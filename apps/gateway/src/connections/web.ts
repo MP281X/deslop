@@ -8,8 +8,6 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ServerRow} from './screen.ts'
 
-const ERROR = 'var(--design-error)'
-
 // A server as one row, on the web and beside list_mcp_connections alike: its logo and name, and the reason it needs attention.
 export function serverRow(
 	h: WebHost,
@@ -24,7 +22,7 @@ export function serverRow(
 ) {
 	return row(h, {
 		...options,
-		color: Option.isSome(server.problem) ? ERROR : undefined,
+		color: Option.isSome(server.problem) ? 'var(--design-error)' : undefined,
 		mark: LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'}),
 		name: server.name,
 		subtitle: Option.getOrUndefined(server.problem),

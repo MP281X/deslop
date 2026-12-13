@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, HashMap, Option} from 'effect'
 
-import {ChapterNumber, ReadingIntent, keyOf} from '#chapters/contract.ts'
+import {ChapterNumber, Position, ReadingIntent, keyOf} from '#chapters/contract.ts'
 import {PlaceState} from '#chapters/shared.ts'
 import {finishedMarks, indexLibrary, libraryRows, shelfOrder} from '#library/screen.ts'
 
@@ -24,7 +24,10 @@ function saved(opened: readonly {done: boolean; number: number; page: number}[])
 		positions: HashMap.fromIterable(
 			Array.map(opened, point => {
 				const key = keyOf({number: ChapterNumber.make(point.number), series: 'manga'})
-				return [key, {key, reading: Option.some({done: point.done, page: point.page}), version: 0}] as const
+				return [
+					key,
+					{key, reading: Option.some(Position.make({done: point.done, page: point.page})), version: 0}
+				] as const
 			})
 		)
 	}
@@ -78,7 +81,7 @@ it('counts a chapter opened at its first page as opened, so older releases are n
 const marked = {number: ChapterNumber.make(245), series: 'manga' as const}
 const markedKey = keyOf(marked)
 
-function progressOf(reading: Option.Option<{done: boolean; page: number}>) {
+function progressOf(reading: Option.Option<Position>) {
 	return Option.some({
 		epoch: 'e',
 		positions: HashMap.make([markedKey, {key: markedKey, reading, version: 1}]),
@@ -99,7 +102,7 @@ function markPlace(state: PlaceState) {
 
 it('counts each Read mark once it stops waiting, landed only when acknowledged or agreed', () => {
 	const waiting = HashMap.make([markedKey, markPlace(PlaceState.cases.Saving.make({}))])
-	const read = progressOf(Option.some({done: true, page: 9}))
+	const read = progressOf(Option.some(Position.make({done: true, page: 9})))
 	assert.deepStrictEqual(finishedMarks(waiting, waiting, read), [])
 	assert.deepStrictEqual(finishedMarks(waiting, HashMap.empty(), read), [true])
 	assert.deepStrictEqual(finishedMarks(waiting, HashMap.empty(), progressOf(Option.none())), [false])

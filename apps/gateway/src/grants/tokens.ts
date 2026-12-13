@@ -19,7 +19,6 @@ import {asStorageAuthError, connectionFailure} from '#connections/failure.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
 import {removedServer} from '#connections/storage.ts'
 
-type TokenRejection = typeof TokenRejection.Type
 const TokenRejection = Schema.Struct({error: Schema.Literal('invalid_grant')})
 
 export function invalidRefresh(status: number, rejected: unknown) {
@@ -46,7 +45,6 @@ export const makeRenewals = Effect.fn('Tokens.makeRenewals')(function* <K, A, E>
 
 // A renewal answered after its claim was replaced by a reconnection or ended by an expiry; the newer grant stays.
 const renewalSuperseded = AuthError.make({
-	cause: Option.none(),
 	message: 'The connection changed during renewal; try again',
 	reason: AuthReason.cases.Failed.make({})
 })

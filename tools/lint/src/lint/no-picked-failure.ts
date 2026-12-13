@@ -6,9 +6,6 @@ import type {Context, ESTree} from 'vite-plus/lint/plugins'
 import {isFunction, memberName, variableFromScope} from '#lib/ast.ts'
 import {importedMember} from '#lib/imports.ts'
 
-const MESSAGE =
-	"Struct.pick and Struct.omit copy only own enumerable properties, so a failure's message and cause vanish; encode the failure through a Schema of the fields it keeps, such as HttpServerResponse.schemaJson."
-
 // Every combinator that hands its callback a failure: catch*, mapError, tapError*, orElse*, and an onFailure case.
 function failureHandler(node: ESTree.Node): boolean {
 	if (Predicate.isNullish(node.parent)) return false
@@ -57,7 +54,11 @@ export const noPickedFailure = defineRule({
 						? failureHandler(node)
 						: node.arguments[0] !== undefined && failureParameter(context, node.arguments[0])
 				) {
-					context.report({message: MESSAGE, node})
+					context.report({
+						message:
+							"Struct.pick and Struct.omit copy only own enumerable properties, so a failure's message and cause vanish; encode the failure through a Schema of the fields it keeps, such as HttpServerResponse.schemaJson.",
+						node
+					})
 				}
 			}
 		}
@@ -68,8 +69,7 @@ export const noPickedFailure = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {Effect, Schema, Struct} from 'effect'
-export class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {message: Schema.String}) {}
-type Refusal = typeof Refusal.Type
+export class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {message: Schema.String}) {}
 const Refusal = Schema.Struct(Struct.pick(ReadError.fields, ['message']))
 export const refusal = Effect.catchTag(Effect.fail(ReadError.make({message: 'Offline.'})), 'ReadError', error =>
 	Schema.encodeEffect(Refusal)(error)
@@ -79,7 +79,7 @@ export const refusal = Effect.catchTag(Effect.fail(ReadError.make({message: 'Off
 				rejected: [
 					{
 						'sample.ts': `import {Effect, Schema, Struct} from 'effect'
-export class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {message: Schema.String}) {}
+export class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {message: Schema.String}) {}
 export const refusal = Effect.catchTag(Effect.fail(ReadError.make({message: 'Offline.'})), 'ReadError', error =>
 	Effect.succeed(Struct.pick(error, ['message']))
 )`

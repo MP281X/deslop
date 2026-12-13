@@ -7,21 +7,16 @@ import {DateTimeUtcFromFiniteMillis, DurationFromSeconds, TimeFrame} from '@desl
 
 import {Connection, ServerId, ServerUrl} from '#connections/contract.ts'
 
-export type OAuthClientId = typeof OAuthClientId.Type
 export const OAuthClientId = pipe(Schema.NonEmptyString, Schema.brand('OAuthClientId'))
 export type ConnectionOAuthState = typeof ConnectionOAuthState.Type
 export const ConnectionOAuthState = pipe(Schema.NonEmptyString, Schema.brand('GatewayOAuthState'))
 export type OAuthCode = typeof OAuthCode.Type
 export const OAuthCode = pipe(Schema.NonEmptyString, Schema.brand('GatewayOAuthCode'))
 
-export type ServerParams = typeof ServerParams.Type
 export const ServerParams = Schema.Struct({id: ServerId})
-export type ConnectParams = typeof ConnectParams.Type
-export const ConnectParams = Schema.Struct({
-	...ServerParams.fields,
-	native: Schema.OptionFromOptional(Schema.Literal('1')),
-	period: TimeFrame
-})
+export class ConnectParams extends Schema.Opaque<ConnectParams, {readonly brand: unique symbol}>()(
+	Schema.Struct({...ServerParams.fields, native: Schema.OptionFromOptional(Schema.Literal('1')), period: TimeFrame})
+) {}
 
 export type ConnectOutcome = typeof ConnectOutcome.Type
 export const ConnectOutcome = Schema.Literals(['connected', 'cancelled', 'failed', 'superseded'])
@@ -39,19 +34,19 @@ export function readNativeConnectReturn(url: string) {
 	return Schema.decodeUnknownOption(ConnectReturn)(Record.fromEntries(new URL(url).searchParams))
 }
 
-export type ServerMetadata = typeof ServerMetadata.Type
-export const ServerMetadata = Schema.Struct({
-	authorization_endpoint: ServerUrl,
-	authorization_response_iss_parameter_supported: Schema.OptionFromOptionalKey(Schema.Boolean),
-	client_id_metadata_document_supported: Schema.OptionFromOptionalKey(Schema.Boolean),
-	code_challenge_methods_supported: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
-	issuer: ServerUrl,
-	registration_endpoint: Schema.OptionFromOptionalKey(ServerUrl),
-	response_types_supported: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
-	token_endpoint: ServerUrl
-})
+export class ServerMetadata extends Schema.Opaque<ServerMetadata, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		authorization_endpoint: ServerUrl,
+		authorization_response_iss_parameter_supported: Schema.OptionFromOptionalKey(Schema.Boolean),
+		client_id_metadata_document_supported: Schema.OptionFromOptionalKey(Schema.Boolean),
+		code_challenge_methods_supported: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+		issuer: ServerUrl,
+		registration_endpoint: Schema.OptionFromOptionalKey(ServerUrl),
+		response_types_supported: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+		token_endpoint: ServerUrl
+	})
+) {}
 
-export type RegistrationBody = typeof RegistrationBody.Type
 export const RegistrationBody = Schema.Struct({
 	client_name: Schema.String,
 	grant_types: Schema.Array(Schema.String),
@@ -60,9 +55,7 @@ export const RegistrationBody = Schema.Struct({
 	token_endpoint_auth_method: Schema.String
 })
 
-export type Registration = typeof Registration.Type
 export const Registration = Schema.Struct({client_id: OAuthClientId})
-export type Token = typeof Token.Type
 export const Token = Schema.Struct({
 	access_token: Schema.RedactedFromValue(Schema.NonEmptyString),
 	expires_in: Schema.OptionFromOptionalKey(
@@ -112,13 +105,14 @@ export const ClaimedGrant = Schema.Struct({
 	serverId: ServerId
 })
 
-export type Callback = typeof Callback.Type
-export const Callback = Schema.Struct({
-	code: Schema.OptionFromOptionalKey(OAuthCode),
-	error: Schema.OptionFromOptionalKey(Schema.String),
-	iss: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
-	state: ConnectionOAuthState
-})
+export class Callback extends Schema.Opaque<Callback, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		code: Schema.OptionFromOptionalKey(OAuthCode),
+		error: Schema.OptionFromOptionalKey(Schema.String),
+		iss: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
+		state: ConnectionOAuthState
+	})
+) {}
 
 export type TokenExchange = typeof TokenExchange.Type
 export const TokenExchange = Schema.Union([
@@ -144,7 +138,6 @@ export const connectable = Effect.fn('Grants.connectable')(function* (metadata: 
 		return
 	}
 	return yield* AuthError.make({
-		cause: Option.none(),
 		message:
 			'This provider neither registers clients nor names itself in its answers, so the gateway cannot connect to it safely.',
 		reason: AuthReason.cases.Failed.make({})

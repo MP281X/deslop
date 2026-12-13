@@ -51,7 +51,6 @@ function ownedBy(found: Connection, owner: GrantOwner) {
 }
 
 export const removedServer = AuthError.make({
-	cause: Option.none(),
 	message: 'This MCP was removed. Add it again on the MCP page.',
 	reason: AuthReason.cases.Failed.make({})
 })
@@ -173,7 +172,7 @@ export const connectionStorage = Effect.gen(function* () {
 						yield* insertTools(Array.map(renamed.value, (name, position) => ({name, position, serverId: id})))
 					}
 				}
-				yield* sql.afterCommit(reactivity.invalidate(['connections']))
+				yield* Reactivity.invalidate(['connections'])
 			},
 			sql.withTransaction,
 			withReactivity,

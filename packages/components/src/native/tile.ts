@@ -9,7 +9,6 @@ import {palettes} from '#src/shared/styles.ts'
 
 const SIZE = 24
 const TILES = {dark: '#2c2c2e', light: '#e5e5ea'} as const satisfies Record<Scheme, string>
-const BACKED = '#1c1c1e'
 
 export type LogoOptions = {
 	// A small secondary SF Symbol placed at the bottom-trailing corner, such as a device icon beside a browser mark.
@@ -36,7 +35,7 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 			Modifier.cases.background.make({
 				cornerRadius: Option.some(6),
 				shape: Option.some('roundedRectangle'),
-				style: backed ? BACKED : TILES[options.scheme]
+				style: backed ? '#1c1c1e' : TILES[options.scheme]
 			})
 		])
 		.children(

@@ -37,11 +37,7 @@ it.effect(
 		assert.deepStrictEqual(
 			(yield* Effect.flip(read(ANSWER_LIMIT, 1))).cause,
 			Option.some(
-				AuthError.make({
-					cause: Option.none(),
-					message: 'The MCP server answered more than 8 MiB',
-					reason: AuthReason.cases.Failed.make({})
-				})
+				AuthError.make({message: 'The MCP server answered more than 8 MiB', reason: AuthReason.cases.Failed.make({})})
 			)
 		)
 	})

@@ -49,10 +49,7 @@ export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (
 		HttpClientRequest.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
 		Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 			if (response.status < 200 || (response.status >= 300 && response.status < 400) || response.status >= 500) {
-				return yield* DeployError.make({
-					cause: Option.none(),
-					message: 'The local runtime probe did not get a definitive answer'
-				})
+				return yield* DeployError.make({message: 'The local runtime probe did not get a definitive answer'})
 			}
 			if (response.status >= 400 || !String.includes(response.headers['content-type'] ?? '', 'json')) {
 				return Option.none<RuntimeConfig>()

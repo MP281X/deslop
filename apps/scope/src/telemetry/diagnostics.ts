@@ -281,7 +281,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			const ids = yield* linkedIds(entry)
 			const result = yield* timelineOf(entry, ids)
 			if (TraceRead.isAnyOf(['Missing'])(result)) {
-				return yield* TelemetryError.make({cause: Option.none(), message: MISSING})
+				return yield* TelemetryError.make({message: MISSING})
 			}
 			return {ids, tree: result.trace}
 		}),

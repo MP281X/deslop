@@ -1,5 +1,6 @@
 import {
 	Array,
+	Clock,
 	Config,
 	Context,
 	DateTime,
@@ -10,8 +11,8 @@ import {
 	Option,
 	Order,
 	Schema,
-	String,
 	Stream,
+	String,
 	Struct,
 	pipe
 } from 'effect'
@@ -74,7 +75,6 @@ export const authorizeMember = Effect.fn('People.authorizeMember')(function* (
 		Option.match({
 			onNone: () =>
 				AuthError.make({
-					cause: Option.none(),
 					message: 'An admin has not allowed this account yet',
 					reason: AuthReason.cases.Refused.make({})
 				}),
@@ -147,13 +147,9 @@ export class People extends Context.Service<
 				const sessions = yield* Sessions
 				const table = sql(Member.table)
 				const bindings = sql(Binding.table)
-				function mutate<A, E, R>(effect: Effect.Effect<A, E, R>) {
-					return pipe(
-						effect,
-						Reactivity.mutation(['people', 'sessions']),
-						Effect.provideService(Reactivity.Reactivity, reactivity)
-					)
-				}
+				// Provided outside each transaction, which defers its invalidations until the commit.
+				const withReactivity = Effect.provideService(Reactivity.Reactivity, reactivity)
+				const mutate = Reactivity.mutation(['people', 'sessions'])
 				const findRow = SqlSchema.findOneOption({
 					Request: UserId,
 					Result: Member,
@@ -222,13 +218,12 @@ export class People extends Context.Service<
 							const row = yield* existing(params.id)
 							if (!Option.contains(row.status, 'Waiting') || isAdmin(admins, row.id)) {
 								return yield* AuthError.make({
-									cause: Option.none(),
 									message: 'This account is not asking for access',
 									reason: AuthReason.cases.Failed.make({})
 								})
 							}
 							if (params.allow) {
-								yield* sql`UPDATE ${table} SET status = 'Allowed', requestedAt = NULL, since = ${DateTime.toEpochMillis(yield* DateTime.now)} WHERE id = ${params.id}`
+								yield* sql`UPDATE ${table} SET status = 'Allowed', requestedAt = NULL, since = ${yield* Clock.currentTimeMillis} WHERE id = ${params.id}`
 							} else if (row.tailnet) {
 								// Declining takes back only what the browser asked for: the tailnet still lets them in.
 								yield* sessions.forgetPerson(params.id)
@@ -240,6 +235,7 @@ export class People extends Context.Service<
 						},
 						mutate,
 						sql.withTransaction,
+						withReactivity,
 						asAuthError('Cannot answer the access request')
 					),
 					bind: Effect.fn('People.bind')(function* (tailnetId, id) {
@@ -298,13 +294,13 @@ export class People extends Context.Service<
 							return yield* existing(user.id)
 						},
 						sql.withTransaction,
+						withReactivity,
 						asAuthError('Cannot register the person')
 					),
 					remove: Effect.fn('People.remove')(
 						function* (id) {
 							if (isAdmin(admins, id)) {
 								return yield* AuthError.make({
-									cause: Option.none(),
 									message: 'Admins cannot be removed',
 									reason: AuthReason.cases.Refused.make({})
 								})
@@ -315,6 +311,7 @@ export class People extends Context.Service<
 						},
 						mutate,
 						sql.withTransaction,
+						withReactivity,
 						asAuthError('Cannot remove the person; no changes committed')
 					),
 					watch: admin => Stream.buffer(sql.reactive(['people'], list(admin)), {capacity: 1, strategy: 'sliding'})

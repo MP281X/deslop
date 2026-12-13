@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, pipe} from 'effect'
+import {Array, DateTime, Option, Record, pipe} from 'effect'
 
 import {detailOf, failureOf, listOf, seriesOf, windowOf} from './compute.ts'
 import type {MetricRow, MetricWindow} from './compute.ts'
@@ -61,6 +61,20 @@ it('uses the newest gauge per label and only fills slots with a reading', () => 
 		),
 		[6, 0, 1, 0]
 	)
+})
+
+it('charts one gauge across runs when a sender reorders its labels', () => {
+	const labels = {method: 'read', status: 200}
+	const reversed = pipe(labels, Record.toEntries, Array.reverse, Record.fromEntries)
+	const series = seriesOf(
+		[
+			{...gauge(1, 1, 4), attributes: {nested: [labels], ...labels}},
+			{...gauge(2, 5, 6), attributes: {...reversed, nested: [reversed]}}
+		],
+		0
+	)
+	assert.strictEqual(listOf(series).metrics[0]?.series, 1)
+	assert.strictEqual(detailIn(series).points[0]?.value, 6)
 })
 
 it('subtracts the baseline, skips repeats and counts a reset once in its own slot', () => {

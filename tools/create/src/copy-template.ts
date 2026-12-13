@@ -40,6 +40,7 @@ export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (in
 			)
 			yield* fs.makeDirectory(root)
 			for (const directory of input.from) {
+				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed copy must abort before the temporary tree is renamed to the destination.
 				yield* Effect.forEach(
 					yield* fs.readDirectory(directory, {recursive: true}),
 					entry => copyEntry({directory, entry, rewrite: input.rewrite, root}),

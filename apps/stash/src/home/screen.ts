@@ -29,7 +29,6 @@ import {
 } from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
 
-type ReadFailure = typeof ReadFailure.Type
 const ReadFailure = Schema.Union([
 	AuthError,
 	NotesError,

@@ -72,9 +72,10 @@ it.effect(
 )
 
 function failures(reason: string) {
-	return Effect.map(
-		Metric.value(Metric.withAttributes(AI_TRANSPORT_FAILURES, {provider: 'openai', reason})),
-		state => state.count
+	return AI_TRANSPORT_FAILURES.pipe(
+		Metric.withAttributes({provider: 'openai', reason}),
+		Metric.value,
+		Effect.map(state => state.count)
 	)
 }
 

@@ -35,7 +35,6 @@ const layerActions = Open.toLayer(request => {
 		}
 		if (result.type !== 'success') {
 			return yield* AuthError.make({
-				cause: Option.none(),
 				message: 'Gateway could not confirm the connection',
 				reason: AuthReason.cases.Failed.make({})
 			})
@@ -46,7 +45,6 @@ const layerActions = Open.toLayer(request => {
 			Option.match({
 				onNone: () =>
 					AuthError.make({
-						cause: Option.none(),
 						message: 'Gateway could not confirm the connection',
 						reason: AuthReason.cases.Failed.make({})
 					}),

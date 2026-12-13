@@ -7,7 +7,7 @@ import {dataFirst, stable} from '#lib/call-shape.ts'
 import {tagFirst} from '#lib/effect-modules.ts'
 import {importedMember} from '#lib/imports.ts'
 import {pipeline} from '#lib/pipeline.ts'
-import {pipeableSubject, receiverText} from '#lint/pipe-form.ts'
+import type {Pipeline} from '#lib/pipeline.ts'
 
 export function directArguments(callee: ESTree.Node, subjects: ESTree.Node[], args: ESTree.Node[]) {
 	if (tagFirst(callee)) return [...args, ...subjects]
@@ -39,17 +39,13 @@ export function schemaOperation(
 	)
 }
 
-export function chain(
-	context: Context,
-	node: ESTree.Node
-): Option.Option<{first: ESTree.Node; steps: string[]; subject: ESTree.Node}> {
+export function chain(context: Context, node: ESTree.Node): Option.Option<{steps: string[]; subject: ESTree.Node}> {
 	if (node.type !== 'CallExpression' || !dataFirst(context, node)) {
-		return Option.some({first: node, steps: [], subject: node})
+		return Option.some({steps: [], subject: node})
 	}
 	const [subject, ...args] = node.arguments
 	if (subject === undefined || !Array.every(args, arg => stable(context, arg))) return Option.none()
 	return Option.map(chain(context, subject), inner => ({
-		first: Array.isArrayEmpty(inner.steps) ? node : inner.first,
 		steps: [
 			...inner.steps,
 			Array.isArrayEmpty(args)
@@ -89,30 +85,17 @@ export function forwardCall(context: Context, call: ESTree.CallExpression, subje
 	return `${context.sourceCode.getText(call.callee)}${typeArguments(context, call)}(${subject}, ${argumentListText(context, Array.drop(call.arguments, 1))})`
 }
 
-// An Effect, Stream, Layer, Schedule or Sink subject pipes through its method, plain data through pipe.
-export type Subject = {plain: string; receiver: string}
-
-export function subjectOf(context: Context, node: ESTree.Node) {
-	return {plain: context.sourceCode.getText(node), receiver: receiverText(context, node)}
-}
-
-export function pipelineText(context: Context, subject: Subject, steps: ESTree.Node[], texts: string[]) {
-	if (Array.isArrayEmpty(texts)) return subject.plain
-	if (
-		Option.exists(Array.head(steps), first =>
-			pipeableSubject(
-				context,
-				Option.getOrElse(forwardedBody(context, first), () => first)
-			)
-		)
-	) {
-		return `${subject.receiver}.pipe(${Array.join(texts, ', ')})`
-	}
-	return `pipe(${subject.plain}, ${Array.join(texts, ', ')})`
-}
-
-export function stepsText(context: Context, steps: ESTree.Node[]) {
-	return Array.map(steps, step => context.sourceCode.getText(step))
+// Keep the spelling selected by the caller. Only the type checker knows whether a subject has a pipe method.
+export function pipelineText(
+	context: Context,
+	piped: Pipeline,
+	steps: ESTree.Node[],
+	subject = context.sourceCode.getText(piped.subject)
+) {
+	if (Array.isArrayEmpty(steps)) return subject
+	const args = argumentListText(context, steps)
+	if (piped.method) return `(${subject}).pipe(${args})`
+	return `${context.sourceCode.getText(piped.node.callee)}(${subject}, ${args})`
 }
 
 // A forwarding arrow whose whole body pipes its parameter onward.

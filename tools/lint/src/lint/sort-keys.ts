@@ -3,8 +3,10 @@ import {Array, Function, Number, Option, Order, Predicate, String, pipe} from 'e
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
+import {suspends} from '#lib/ast.ts'
+
 type Member = ESTree.ObjectExpression['properties'][number] | ESTree.TSSignature
-type Keyed = {member: Member; name: string}
+type Keyed = {member: Member; name: string; tokens: readonly string[]}
 
 // ESLint's natural order, from the natural-compare package: symbols, then digits, then capitals, then lower case, with a run of digits read as one number.
 function charRank(char: string) {
@@ -20,25 +22,17 @@ function charRank(char: string) {
 	return code - 63
 }
 
-function tokens(name: string) {
-	return pipe(
-		String.matchAll(name, /[1-9]\d*|[\s\S]/gu),
-		Array.fromIterable,
-		Array.map(match => match[0])
-	)
-}
-
-const naturalOrder = Order.make<string>((first, second) =>
-	pipe(
-		Array.zipWith(tokens(first), tokens(second), (left, right) =>
-			Option.match(Option.all([Number.parse(left), Number.parse(right)]), {
-				onNone: () => Order.Number(charRank(left), charRank(right)),
-				onSome: numbers => Order.Number(numbers[0], numbers[1])
-			})
-		),
-		Array.findFirst(result => result !== 0),
-		Option.getOrElse(() => Order.Number(tokens(first).length, tokens(second).length))
-	)
+// Compare digit runs without rounding long IDs to the same floating-point value.
+const naturalOrder = Order.mapInput(
+	Order.Array(
+		Order.make<string>((left, right) => {
+			if (Option.isSome(String.match(left, /^\d/u)) && Option.isSome(String.match(right, /^\d/u))) {
+				return left.length === right.length ? Order.String(left, right) : Order.Number(left.length, right.length)
+			}
+			return Order.Number(charRank(left), charRank(right))
+		})
+	),
+	(entry: Keyed) => entry.tokens
 )
 
 function staticName(member: Member) {
@@ -72,19 +66,38 @@ function sortRunOf(
 	context: Context,
 	group: Array.NonEmptyReadonlyArray<{member: Member; name: Option.Option<string>}>
 ) {
+	if (group.length < 2) return
 	const run = pipe(
 		group,
-		Array.map(entry => Option.map(entry.name, name => ({member: entry.member, name}))),
+		Array.map(entry =>
+			Option.map(entry.name, name => ({
+				member: entry.member,
+				name,
+				tokens: pipe(
+					String.matchAll(name, /[1-9]\d*|[\s\S]/gu),
+					Array.fromIterable,
+					Array.map(match => match[0])
+				)
+			}))
+		),
 		Array.getSomes
 	)
 	if (!Array.isArrayNonEmpty(run)) return
 	pipe(
 		run,
 		Array.window(2),
-		Array.findFirst(pair => naturalOrder(pair[0].name, pair[1].name) > 0),
+		Array.findFirst(pair => naturalOrder(pair[0], pair[1]) > 0),
 		Option.match({
 			onNone: Function.constVoid,
 			onSome: misplaced => {
+				// Even a synchronous getter can observe a different value across a suspension.
+				if (Array.countBy(run, entry => suspends(context, entry.member)) > 0) {
+					context.report({
+						message: 'Bind the suspended value in execution order before sorting these keys.',
+						node: misplaced[1].member
+					})
+					return
+				}
 				const ranges = Array.map(run, entry => memberRange(context, entry.member))
 				const separators = pipe(
 					ranges,
@@ -102,7 +115,7 @@ function sortRunOf(
 						run,
 						Array.map(ranges, range => String.slice(context.sourceCode.text, range[0], range[1]))
 					),
-					Array.sort(Order.mapInput(naturalOrder, (pair: readonly [Keyed, string]) => pair[0].name)),
+					Array.sort(Order.mapInput(naturalOrder, (pair: readonly [Keyed, string]) => pair[0])),
 					Array.zipWith(Array.append(separators, ''), (pair, separator) => `${pair[1]}${separator}`),
 					Array.join('')
 				)
@@ -130,7 +143,18 @@ function sortMembers(context: Context, members: readonly Member[]) {
 
 export const sortKeys = defineRule({
 	create: context => ({
-		ObjectExpression: node => sortMembers(context, node.properties),
+		ObjectExpression: node => {
+			// Even an already sorted literal would change execution order after a key rename.
+			if (node.properties.length > 1 && Array.countBy(node.properties, property => suspends(context, property)) > 1) {
+				context.report({
+					message:
+						'Bind each yield or await in execution order before constructing the object. Sorting keys can reorder those operations.',
+					node
+				})
+				return
+			}
+			sortMembers(context, node.properties)
+		},
 		TSInterfaceBody: node => sortMembers(context, node.body),
 		TSTypeLiteral: node => sortMembers(context, node.members)
 	}),

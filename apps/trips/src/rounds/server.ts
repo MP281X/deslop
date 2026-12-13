@@ -38,7 +38,9 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 		const apns = yield* Apns
 
 		const roundState = Effect.gen(function* () {
-			return {activities: yield* activities.list, devices: yield* push.devices} satisfies RoundState
+			const currentActivities = yield* activities.list
+			const devices = yield* push.devices
+			return {activities: currentActivities, devices} satisfies RoundState
 		})
 
 		const ticking = yield* Semaphore.make(1)

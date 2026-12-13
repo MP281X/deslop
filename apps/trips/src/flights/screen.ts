@@ -39,7 +39,7 @@ export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
 ) {
 	const pass = isWalletPass(file)
 	if (file.size === 0 || ((pass || file.type === 'application/pdf') && file.size > IMAGE_BYTES)) {
-		return yield* FlightsError.make({cause: Option.none(), message: 'Choose an image, PDF or Wallet pass up to 4 MB.'})
+		return yield* FlightsError.make({message: 'Choose an image, PDF or Wallet pass up to 4 MB.'})
 	}
 	if (pass) {
 		return yield* Effect.mapError(WalletUpload.makeEffect({pass: yield* read.pass}), cause =>
@@ -203,7 +203,6 @@ export type ShareId = typeof ShareId.Type
 export const ShareId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ShareId'))
 
 // A booking shared to Trips from another app and queued on the iPhone until the server answers: still on its way, refused for good with the server's reason, or failed and worth sending again.
-export type QueuedShare = typeof QueuedShare.Type
 export const QueuedShare = Schema.Struct({
 	cause: Schema.String,
 	id: ShareId,

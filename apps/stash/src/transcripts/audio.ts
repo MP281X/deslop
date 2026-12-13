@@ -55,7 +55,6 @@ const transcriptOf = Effect.fnUntraced(function* (
 		Option.match({
 			onNone: () =>
 				MediaError.make({
-					cause: Option.none(),
 					message: `Audio chunk has no usable answer (${pipe(
 						candidate,
 						Option.flatMap(value => value.finishReason),
@@ -185,7 +184,6 @@ export function audioReader(
 		)
 		if (extracted.exitCode !== 0) {
 			return yield* MediaError.make({
-				cause: Option.none(),
 				message: `ffmpeg cannot decode the audio: ${extracted.stderr}`,
 				reason: Option.none()
 			})

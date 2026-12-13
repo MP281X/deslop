@@ -13,14 +13,12 @@ import {
 	pipelineText,
 	plainForwarding,
 	schemaOperation,
-	stepsText,
-	subjectOf,
 	typeArguments
 } from '#lib/call-text.ts'
 import {dual, tagFirst} from '#lib/effect-modules.ts'
+import {isImportBinding} from '#lib/imports.ts'
 import {enclosingPipeline, pipeline, removeSpecifier} from '#lib/pipeline.ts'
 import type {Pipeline} from '#lib/pipeline.ts'
-import {effectModuleStep} from '#lint/pipe-form.ts'
 
 function normalizeBoundary(context: Context, piped: Pipeline) {
 	const boundary = Option.getOrUndefined(
@@ -34,17 +32,13 @@ function normalizeBoundary(context: Context, piped: Pipeline) {
 	context.report({
 		fix: fixer => {
 			if (!Array.every(after, argument => stable(context, argument))) return []
-			const subject = subjectOf(context, piped.subject)
 			const steps = [...before, ...inner, ...after]
 			if (Array.every(inner, argument => stable(context, argument))) {
-				return fixer.replaceText(piped.node, pipelineText(context, subject, steps, stepsText(context, steps)))
+				return fixer.replaceText(piped.node, pipelineText(context, piped, steps))
 			}
-			const head = pipelineText(context, subject, before, stepsText(context, before))
+			const head = pipelineText(context, piped, before)
 			const rest = [...inner, ...after]
-			return fixer.replaceText(
-				piped.node,
-				pipelineText(context, {plain: head, receiver: `(${head})`}, rest, stepsText(context, rest))
-			)
+			return fixer.replaceText(piped.node, pipelineText(context, boundary.body, rest, head))
 		},
 		message: 'Keep pipeline steps as operations, not an arrow that applies another pipeline.',
 		node: piped.node
@@ -150,9 +144,18 @@ function singleStepFixes(context: Context, piped: Pipeline, fixer: Fixer) {
 	})
 }
 
+function effectModuleStep(context: Context, step: ESTree.Node) {
+	const callee = step.type === 'CallExpression' ? step.callee : step
+	return (
+		callee.type === 'MemberExpression' &&
+		callee.object.type === 'Identifier' &&
+		isImportBinding({context, node: callee.object, source: /^effect(?:\/|$)/u})
+	)
+}
+
 function normalizeSingleStep(context: Context, piped: Pipeline) {
 	const step = piped.steps[0]
-	// Another library's pipe method, such as a Node stream's, takes no Effect step; pipe-form reports it.
+	// Another library's pipe method, such as a Node stream's, takes no Effect step.
 	if (piped.steps.length !== 1 || step === undefined || (piped.method && !effectModuleStep(context, step))) return
 	// A pipeline that is another's subject merges into it, so its one step joins the others.
 	if (Option.exists(enclosingPipeline(context, piped.node), outer => outer.subject === piped.node)) return
@@ -186,25 +189,8 @@ function normalizeSingleStep(context: Context, piped: Pipeline) {
 export function normalizePipe(context: Context, node: ESTree.CallExpression) {
 	const piped = Option.getOrUndefined(pipeline(context, node))
 	if (piped === undefined || normalizeBoundary(context, piped)) return
-	const inner = Option.getOrUndefined(pipeline(context, piped.subject))
-	if (inner !== undefined) {
-		const steps = piped.steps
-		// Flattening otherwise evaluates a step's arguments before the inner pipe has run.
-		if (!Array.every(steps, step => stable(context, step, {allowPropertyReads: true}))) return
-		context.report({
-			fix: fixer => {
-				if (!Array.every(steps, step => stable(context, step))) return []
-				const merged = [...inner.steps, ...steps]
-				return fixer.replaceText(
-					node,
-					pipelineText(context, subjectOf(context, inner.subject), merged, stepsText(context, merged))
-				)
-			},
-			message: 'Keep consecutive steps in one pipeline.',
-			node
-		})
-		return
-	}
+	// The compiler owns consecutive pipes. Flattening can evaluate a later argument before the first pipe runs.
+	if (isPipeCall(context, piped.subject)) return
 	const steps = piped.steps
 	if (steps.length === 1) {
 		normalizeSingleStep(context, piped)
@@ -246,28 +232,23 @@ export function normalizePipe(context: Context, node: ESTree.CallExpression) {
 						)
 					)
 				}
-				// Restore direct calls at unstable steps. Earlier closures remain ordinary pipeline steps, never applied arrows.
+				// A direct call may produce plain data. Only a standalone pipe can safely resume on that result.
+				if (piped.method) return []
 				if (!Array.every(steps, step => Option.isSome(forwarding(context, step)) || stable(context, step))) return []
 				const direct = Array.reduce(
 					steps,
-					{steps: Array.empty<ESTree.Node>(), subject: subjectOf(context, piped.subject)},
+					{steps: Array.empty<ESTree.Node>(), subject: context.sourceCode.getText(piped.subject)},
 					(current, step) =>
 						Option.match(forwarding(context, step), {
+							// oxlint-disable-next-line @deslop/lint/no-accumulating-copy -- Each forwarded call flushes the pending argument list of this single pipe expression.
 							onNone: () => ({...current, steps: [...current.steps, step]}),
 							onSome: call => {
-								const applied = forwardCall(
-									context,
-									call,
-									pipelineText(context, current.subject, current.steps, stepsText(context, current.steps))
-								)
-								return {steps: [], subject: {plain: applied, receiver: applied}}
+								const applied = forwardCall(context, call, pipelineText(context, piped, current.steps, current.subject))
+								return {steps: [], subject: applied}
 							}
 						})
 				)
-				return fixer.replaceText(
-					node,
-					pipelineText(context, direct.subject, direct.steps, stepsText(context, direct.steps))
-				)
+				return fixer.replaceText(node, pipelineText(context, piped, direct.steps, direct.subject))
 			},
 			message: 'Use the curried operation as a pipeline step, not a forwarding arrow.',
 			node

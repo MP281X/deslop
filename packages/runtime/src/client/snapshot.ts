@@ -30,7 +30,10 @@ import type {Account} from '#shared/schema.ts'
 
 const LIMIT = 1_500_000
 
-export class SnapshotError extends Schema.TaggedError<SnapshotError>()('SnapshotError', {cause: Schema.Defect()}) {}
+export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly brand: unique symbol}>()(
+	'SnapshotError',
+	{cause: Schema.Defect()}
+) {}
 
 // When a saved read may show the live one: at once, or only after the account is admitted.
 export type ReadStart = typeof ReadStart.Type
@@ -52,7 +55,6 @@ export type SnapshotHost = {
 	readonly storage: SnapshotStorage
 }
 
-type Binding = typeof Binding.Type
 const Binding = Schema.Struct({
 	app: Schema.String,
 	epoch: Schema.String,
@@ -307,9 +309,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 							const age = ageOf(found.savedAt, get(clockAtom('1 minute')))
 							const message = age === 'now' ? SAVED_VIEW : `${SAVED_VIEW} · ${age} ago`
 							return AsyncResult.failureWithPrevious(
-								Cause.fail(
-									AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Unavailable.make({})})
-								),
+								Cause.fail(AuthError.make({message, reason: AuthReason.cases.Unavailable.make({})})),
 								{
 									previous: Option.some(AsyncResult.success(value, {timestamp: DateTime.toEpochMillis(found.savedAt)})),
 									waiting

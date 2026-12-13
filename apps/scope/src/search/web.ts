@@ -17,7 +17,6 @@ const MODES = [
 ] as const
 
 const KEY = 'scope.search'
-type Saved = typeof Saved.Type
 const Saved = Schema.fromJsonString(Schema.Struct({...SearchDraft.fields, owner: UserId, path: Schema.String}))
 
 // A reload stays in the same tab. Consume the filter once, without putting log text into a link or retaining any rows.
@@ -40,6 +39,13 @@ export function reloadSearch() {
 	)
 }
 
+const storeSearch = Option.liftThrowable((encoded: Option.Option<string>) =>
+	Option.match(encoded, {
+		onNone: () => sessionStorage.removeItem(KEY),
+		onSome: value => sessionStorage.setItem(KEY, value)
+	})
+)
+
 export const SaveSearch = Mount.makeStream(
 	'ScopeSaveSearch',
 	{args: {...SearchDraft.fields, owner: Schema.OptionFromUndefinedOr(UserId)}},
@@ -50,17 +56,12 @@ export const SaveSearch = Mount.makeStream(
 					const latest = MutableRef.make(initial)
 					function save() {
 						const draft = MutableRef.get(latest)
-						Option.liftThrowable(() => {
-							if (draft.value === '') return sessionStorage.removeItem(KEY)
-							Option.match(draft.owner, {
-								onNone: () => sessionStorage.removeItem(KEY),
-								onSome: owner =>
-									sessionStorage.setItem(
-										KEY,
-										Schema.encodeSync(Saved)({owner, path: location.href, value: draft.value})
-									)
-							})
-						})()
+						pipe(
+							draft.owner,
+							Option.filter(() => draft.value !== ''),
+							Option.flatMap(owner => Schema.encodeOption(Saved)({owner, path: location.href, value: draft.value})),
+							storeSearch
+						)
 					}
 					yield* Effect.acquireRelease(
 						Effect.sync(() => addEventListener('pagehide', save)),

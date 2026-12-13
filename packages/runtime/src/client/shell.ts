@@ -81,7 +81,6 @@ function makeShell(
 		const context = yield* AtomRegistry.getResult(registry, runtime, {suspendOnWaiting: true})
 		if (registry.get(lifecycle.blocked) || generation !== registry.get(lifecycle.credentials)) {
 			return yield* AuthError.make({
-				cause: Option.none(),
 				message: 'The account changed. Try again.',
 				reason: AuthReason.cases.Refused.make({})
 			})
@@ -102,18 +101,18 @@ function makeShell(
 				Effect.map(RpcClient.Protocol, protocol =>
 					RpcClient.Protocol.of({
 						...protocol,
-						run: (client, receive) =>
-							protocol.run(client, response =>
+						run(client, receive) {
+							return protocol.run(client, response =>
 								Effect.suspend(() => {
 									if (!active()) return Effect.void
 									return receive(response)
 								})
-							),
-						send: (client, request, transferables) =>
-							Effect.suspend(() => {
-								if (!active()) return Effect.fail(retired)
-								return protocol.send(client, request, transferables)
-							})
+							)
+						},
+						send: Effect.fnUntraced(function* (client, request, transferables) {
+							if (!active()) return yield* retired
+							return yield* protocol.send(client, request, transferables)
+						})
 					})
 				)
 			).pipe(Layer.provideMerge(transport), Layer.fresh)
@@ -183,8 +182,7 @@ export function layerShell(
 					Effect.flatMap(shell.signOut, outcome =>
 						Option.match(signOutProblem(outcome), {
 							onNone: () => Effect.succeed(true),
-							onSome: problem =>
-								AuthError.make({cause: Option.none(), message: problem, reason: AuthReason.cases.Unavailable.make({})})
+							onSome: problem => AuthError.make({message: problem, reason: AuthReason.cases.Unavailable.make({})})
 						})
 					)
 			)

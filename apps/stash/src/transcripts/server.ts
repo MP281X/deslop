@@ -46,11 +46,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		// A caption file is read whole, so one larger than any real track is refused.
 		const readCaption = Effect.fnUntraced(function* (file: string) {
 			if (ByteSize.isGreaterThan((yield* fs.stat(file)).size, ByteSize.mebibytes(16))) {
-				return yield* MediaError.make({
-					cause: Option.none(),
-					message: 'The caption file is too large to read.',
-					reason: Option.none()
-				})
+				return yield* MediaError.make({message: 'The caption file is too large to read.', reason: Option.none()})
 			}
 			return yield* fs.readFileString(file)
 		})
@@ -99,7 +95,6 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			if (result.exitCode !== 0) {
 				if (isBlocked(result.stderr)) return {kind: 'blocked' as const}
 				return yield* MediaError.make({
-					cause: Option.none(),
 					message: `yt-dlp cannot download captions: ${result.stderr}`,
 					reason: Option.none()
 				})
@@ -142,7 +137,6 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			)
 			if (download.exitCode !== 0) {
 				return yield* MediaError.make({
-					cause: Option.none(),
 					message: `yt-dlp cannot download the audio: ${download.stderr}`,
 					reason: Option.none()
 				})
@@ -214,7 +208,6 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			// A listed caption track proves someone speaks, so silence after a failed or blocked download is not confirmed.
 			if (captions.missed && Option.isNone(heard.text)) {
 				return yield* MediaError.make({
-					cause: Option.none(),
 					message: 'Captions exist but could not be downloaded, and no speech was heard.',
 					reason: Option.none()
 				})

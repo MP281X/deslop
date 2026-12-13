@@ -1,5 +1,5 @@
 import type {Equivalence} from 'effect'
-import {Array, Context, DateTime, Duration, Effect, Layer, Option, RcMap, Schema, Stream, Struct} from 'effect'
+import {Array, Clock, Context, DateTime, Duration, Effect, Layer, Option, RcMap, Schema, Stream, Struct} from 'effect'
 
 import type {Statement} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -113,10 +113,7 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 					'Metrics.watch',
 					asTelemetryError(
 						Effect.gen(function* () {
-							const window = windowOf(
-								DateTime.toEpochMillis(yield* DateTime.now),
-								Duration.toMillis(TIME_FRAME_DURATIONS[range])
-							)
+							const window = windowOf(yield* Clock.currentTimeMillis, Duration.toMillis(TIME_FRAME_DURATIONS[range]))
 							return listOf(seriesOf(rowsOf(yield* listRows(boundsOf(window))), window.cutoff))
 						})
 					),
@@ -131,7 +128,7 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 					asTelemetryError(
 						Effect.gen(function* () {
 							const window = windowOf(
-								DateTime.toEpochMillis(yield* DateTime.now),
+								yield* Clock.currentTimeMillis,
 								Duration.toMillis(TIME_FRAME_DURATIONS[query.range])
 							)
 							const series = seriesOf(
@@ -149,7 +146,6 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 							const detail = detailOf(series, query, window, defined)
 							if (Option.isNone(detail)) {
 								return yield* TelemetryError.make({
-									cause: Option.none(),
 									message: `${query.app} keeps no metric named ${query.name}: list_metrics names the ones it reports.`
 								})
 							}

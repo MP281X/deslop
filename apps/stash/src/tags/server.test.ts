@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Layer, Option} from 'effect'
+import {Effect, Layer} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 
@@ -11,7 +11,7 @@ import {Organizer} from './server.ts'
 
 const USER = UserId.make('github:1')
 
-const UNAVAILABLE = AiUnavailableError.make({cause: Option.none(), message: 'AI processing is unavailable.'})
+const UNAVAILABLE = AiUnavailableError.make({message: 'AI processing is unavailable.'})
 
 it.layer(
 	Layer.provide(
@@ -19,7 +19,10 @@ it.layer(
 		Layer.merge(
 			Layer.succeed(
 				AiGateway,
-				AiGateway.of({apiUrl: Effect.fail(UNAVAILABLE), authorize: () => Effect.fail(UNAVAILABLE)})
+				AiGateway.of({
+					apiUrl: Effect.fail(UNAVAILABLE),
+					authorize: Effect.fn('AiGateway.authorize')(() => Effect.fail(UNAVAILABLE))
+				})
 			),
 			FetchHttpClient.layer
 		)

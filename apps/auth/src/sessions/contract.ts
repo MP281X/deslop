@@ -16,13 +16,9 @@ export class ListedSession extends Model.Class<ListedSession>('ListedSession')({
 }) {}
 
 // What one session sent in one slot of a range, counted as the apps asked Auth who the caller was; `at` is the slot's start.
-export type SlotRequests = typeof SlotRequests.Type
-export const SlotRequests = Schema.Struct({
-	allowed: Schema.Int,
-	at: Schema.DateTimeUtcFromMillis,
-	denied: Schema.Int,
-	session: SessionId
-})
+export class SlotRequests extends Schema.Opaque<SlotRequests, {readonly brand: unique symbol}>()(
+	Schema.Struct({allowed: Schema.Int, at: Schema.DateTimeUtcFromMillis, denied: Schema.Int, session: SessionId})
+) {}
 
 export const SessionsRpcs = RpcGroup.make(
 	Rpc.make('sessions.end', {error: AuthError, payload: {id: SessionId}, success: Schema.Void}),

@@ -32,7 +32,7 @@ script -qefc "npm publish $PACK/deslop-<name>-0.1.0.tgz --auth-type=web" /dev/nu
 script -qefc 'npm trust github @deslop/<name> --file deploy.yaml --repo MP281X/deslop --allow-publish --yes' /dev/null
 ```
 
-A publishable tool uses `tools/lint`' publish fields and `pack.deps`, starts at `0.1.0`, joins the Publish changed packages list as a tool, and packs with `vp -C tools/<name> pm pack` for its first publish. Generated libraries are bundled into their consumers, not published.
+A publishable tool uses `tools/lint`' publish fields and `pack.deps`, starts at `0.1.0`, joins `publish`'s folder list in [`release-steps.ts`](../tools/build/src/release-steps.ts), and packs with `vp -C tools/<name> pm pack` for its first publish. Generated libraries are bundled into their consumers, not published.
 
 ## Follow a release
 

@@ -1,4 +1,4 @@
-import {Array, Function, MutableList, Option, Predicate, pipe} from 'effect'
+import {Array, Function, MutableList, Option, Predicate, Result, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -8,6 +8,7 @@ import {checkBinding, inlinePlan, unwrapped} from '#lib/binding-inline.ts'
 import {exportedAlias, reportsIndirection} from '#lib/const-alias.ts'
 import {constantFunction, indirectionMessage, isIdentity} from '#lib/forwarding.ts'
 import {effectImport, importedMember} from '#lib/imports.ts'
+import {checkModulePrimitives} from '#lib/module-literal.ts'
 import {localForwarder, movableName, singleUseHelper} from '#lib/one-use.ts'
 import {composedSteps} from '#lib/pipeline.ts'
 import {inlineFixes, trivialFunction} from '#lib/trivial-function.ts'
@@ -186,12 +187,14 @@ export const noPassThroughName = defineRule({
 			NewExpression: node => MutableList.append(effects, node),
 			'Program:exit': () => {
 				const executed = MutableList.toArray(effects)
-				for (const node of MutableList.toArray(bindings)) {
+				const [moves, others] = Array.partition(MutableList.toArray(bindings), node => {
 					const name = movableName(context, node)
-					if (name !== undefined) {
-						if (Option.isSome(inlinePlan(context, node, executed))) checkBinding(context, node, executed)
-						else context.report({message: 'Inline this binding at its only use in the next statement.', node: name})
-					}
+					return name === undefined ? Result.fail(node) : Result.succeed({name, node})
+				})
+				checkModulePrimitives(context, others)
+				for (const move of moves) {
+					if (Option.isSome(inlinePlan(context, move.node, executed))) checkBinding(context, move.node, executed)
+					else context.report({message: 'Inline this binding at its only use in the next statement.', node: move.name})
 				}
 			},
 			TSTypeAliasDeclaration: node => {
@@ -226,7 +229,26 @@ export const empty = Function.constVoid
 export const signed = Function.constant(-1)
 export function patterns() { return Array.makeBy(2, () => /a/gu) }`
 					},
+					{
+						'sample.ts': `import {Effect} from 'effect'
+
+export const submit = Effect.fn('Sample.submit')(function* (load: Effect.Effect<string>, send: (text: string) => Effect.Effect<void>) {
+	const text = yield* load
+	yield* send(text)
+})`
+					},
 					{'sample.ts': 'export function doubleOf(value: number) { return value * 2 }'},
+					{
+						'sample.ts': `// Thirty days covers a month of reconnects.
+const KEPT_DAYS = 30
+const RETRIES = 3
+const KIND = 'note'
+export const TIMEOUT = '5 seconds'
+export type Kind = typeof KIND
+export function kept(days: number) { return days <= KEPT_DAYS }
+export function retrying(attempt: number) { return attempt < RETRIES }
+export function left(attempt: number) { return RETRIES - attempt }`
+					},
 					{
 						'sample.ts': `function healthOf(state: string) { if (state === 'running') return 'up'; return 'down' }
 export function health(state: string) { return {health: healthOf(state)} }`
@@ -253,6 +275,15 @@ export function peaks(values: readonly number[], floor: number) {
 export const signed = () => -1`
 					},
 					{'sample.ts': 'export function doubleOf(value: number) { const doubled = value * 2; return doubled }'},
+					{
+						'sample.ts': `const greeting = 'he said \`hi\`'
+const RATE = 60 * 1000
+const PROMPT = \`line one
+line two\`
+const LABEL = 'Rate'
+export function greet(name: string) { return \`\${greeting} \${name}\` }
+export function per(ms: number) { return {LABEL, prompt: PROMPT, rate: ms / RATE} }`
+					},
 					{
 						'sample.ts': `import {Option} from 'effect'
 export function defaults(value: Option.Option<boolean>) { return [Option.getOrElse(value, () => false), Option.getOrElse(value, () => true), Option.getOrElse(value, () => undefined), Option.getOrElse(value, () => ''), Option.getOrElse(value, () => 0)] }`

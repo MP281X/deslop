@@ -30,8 +30,9 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size
 		.class('portfolio-cursor', kind, flipped && 'flipped', over && 'over-column')
 		.style({
 			'--cursor-color': cursor.color,
-			'--cursor-transform': transform,
-			...(kind === 'bot' && {'--cursor-drift': `translate(${(cursor.x - 0.5) * 1.5}rem, ${(cursor.y - 0.5) * 0.5}rem)`})
+			'--cursor-drift':
+				kind === 'bot' ? `translate(${(cursor.x - 0.5) * 1.5}rem, ${(cursor.y - 0.5) * 0.5}rem)` : undefined,
+			'--cursor-transform': transform
 		})
 		.children(Icon(h, 'cursor'), (!over || kind === 'bot') && h.span.children(label))
 }

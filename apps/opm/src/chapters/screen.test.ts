@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {ChapterNumber, ChaptersError, Manifest, ReadingIntent, keyOf} from './contract.ts'
+import {ChapterNumber, ChaptersError, Manifest, Position, ReadingIntent, keyOf} from './contract.ts'
 import type {ChapterEntry, ReadingChapter} from './contract.ts'
 import {catalogued, manifested, markedChapter, readerFor, refreshArt, revisedArt} from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
@@ -33,7 +33,7 @@ function turnSave(version: number, page: number, epoch = 'server', pages = 3) {
 	return {base: {epoch, version}, intent: ReadingIntent.cases.Turn.make({chapter: TARGET_ID, page}), pages}
 }
 
-function progressAt(reading: Option.Option<{done: boolean; page: number}>, version: number, epoch = 'server') {
+function progressAt(reading: Option.Option<Position>, version: number, epoch = 'server') {
 	const key = keyOf(TARGET)
 	return AsyncResult.success({epoch, positions: HashMap.make([key, {key, reading, version}]), version})
 }
@@ -100,7 +100,10 @@ function moved(model: ChaptersModel, direction: number) {
 }
 
 it('opens straight from its manifest and only takes a revision the next time it opens', () => {
-	const first = {...manga(253, ['253/1', '253/2', '253/3']), reading: Option.some({done: false, page: 2})}
+	const first = {
+		...manga(253, ['253/1', '253/2', '253/3']),
+		reading: Option.some(Position.make({done: false, page: 2}))
+	}
 	const shortened = {...first, pages: ['253/new-1'] as const}
 	const model = open(first)
 	assert.strictEqual(pageOf(model), 2)
@@ -217,16 +220,14 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 	const model = open(first)
 	const outage = catalogued(
 		model,
-		AsyncResult.failure(Cause.fail(ChaptersError.make({cause: Option.none(), message: 'Catalogue unavailable'})))
+		AsyncResult.failure(Cause.fail(ChaptersError.make({message: 'Catalogue unavailable'})))
 	)
 	assert.strictEqual(outage.reader, model.reader)
 	assert.deepStrictEqual(artIn(outage), Array.fromIterable(first.pages))
 
 	const refused = catalogued(
 		outage,
-		AsyncResult.failure(
-			Cause.fail(AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
-		)
+		AsyncResult.failure(Cause.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})})))
 	)
 	assert.deepStrictEqual(refused.reader, readerFor(refused.route))
 	assert.isEmpty(artIn(refused))
@@ -273,7 +274,7 @@ it('opens at the newer saved place when a delayed manifest was sampled before th
 					state: PlaceState.cases.Saved.make({at: {epoch: 'server', version: 1}})
 				}
 			]),
-			progress: progressAt(Option.some({done: false, page: 2}), 2)
+			progress: progressAt(Option.some(Position.make({done: false, page: 2})), 2)
 		},
 		key,
 		answer(chapter)
@@ -302,7 +303,7 @@ it('opens at the newer saved place when a delayed manifest was sampled before th
 it('bases the next turn on remote progress without rebasing a turn waiting for its art', () => {
 	const model = open(manga(253, ['253/1', '253/2', '253/3']))
 	const turning = moved(model, 1)
-	const progress = progressAt(Option.some({done: true, page: 2}), 2)
+	const progress = progressAt(Option.some(Position.make({done: true, page: 2})), 2)
 	const ready = {aspect: 0.7, index: 1, src: '253/2'}
 	assert.deepStrictEqual(visibleSaves(imageOf({...turning, progress}, ready)).updates, [turnSave(0, 1)])
 	assert.strictEqual(
@@ -365,7 +366,7 @@ it('uses a committed Unread for fresh turns without jumping the open reader', ()
 	const chapter = {
 		...manga(253, ['253/1', '253/2', '253/3']),
 		base: {epoch: 'server', version: 1},
-		reading: Option.some({done: true, page: 2})
+		reading: Option.some(Position.make({done: true, page: 2}))
 	}
 	const key = keyOf(chapter)
 	const model = {...open(chapter), progress: progressAt(Option.none(), 2)}

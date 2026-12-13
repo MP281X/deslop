@@ -17,7 +17,6 @@ export type SessionsRead = typeof SessionsRead.Type
 const RequestsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(SlotRequests)})
 type RequestsRead = typeof RequestsRead.Type
 
-type EndSource = typeof EndSource.Type
 // Where the question before a session ends was asked, so it opens from there: the session's row in the list, or its own page.
 const EndSource = Schema.Literals(['list', 'page'])
 export type Ending = typeof Ending.Type

@@ -6,10 +6,7 @@ import type {Context, ESTree} from 'vite-plus/lint/plugins'
 import {memberName, propertyKey, resolveBinding, variableOf} from '#lib/ast.ts'
 import {importedMember, isImportBinding} from '#lib/imports.ts'
 
-const READ =
-	'An instant is a DateTime: read it with DateTime.now, and time a step with Effect.timed, which gives a Duration.'
-
-// Epoch milliseconds are what gets stored and compared as a number. Effect's Span API takes its times in bigint nanoseconds, so currentTimeNanos stays for spans.
+// Effect's Span API takes its times in bigint nanoseconds, so currentTimeNanos stays for spans.
 const EPOCH_READS = ['currentTimeMillis', 'currentTimeMillisUnsafe']
 
 // Each of these takes nothing numeric but its delay; a schedule's growth factor comes after its base delay.
@@ -23,6 +20,17 @@ const NUMBER_SCHEMAS = ['Finite', 'Int', 'Natural', 'NonNegativeInt', 'Number', 
 
 // A field named for a moment: `createdAt`, `since`, `until`, `expires`, `deadline`.
 const INSTANT = /(?:[a-z]At|^since|^until|^expires|^deadline)$/u
+
+// SQL stores an instant as epoch milliseconds, so a module that imports it reads the number it binds instead of a DateTime it converts at once.
+function sqlBoundary(context: Context, node: ESTree.MemberExpression) {
+	return (
+		importedMember({context, importedName: 'Clock', node, propertyName: 'currentTimeMillis'}) &&
+		Array.some(
+			context.sourceCode.ast.body,
+			statement => statement.type === 'ImportDeclaration' && statement.source.value === 'effect/sql'
+		)
+	)
+}
 
 function numeric(context: Context, node: ESTree.Node): boolean {
 	const value = resolveBinding(context, node)
@@ -59,6 +67,14 @@ function delayCallee(context: Context, callee: ESTree.Expression) {
 
 function delayArguments(context: Context, node: ESTree.CallExpression, callee: ESTree.Expression) {
 	if (!delayCallee(context, callee)) return []
+	// effecttsgo/effect-sleep-zero-to-yield-now owns this scheduler yield.
+	if (
+		node.arguments[0]?.type === 'Literal' &&
+		node.arguments[0].value === 0 &&
+		importedMember({context, importedName: 'Effect', node: callee, propertyName: 'sleep'})
+	) {
+		return []
+	}
 	if (
 		Array.some(['exponential', 'fibonacci'], propertyName =>
 			importedMember({context, importedName: 'Schedule', node: callee, propertyName})
@@ -128,7 +144,13 @@ export const timeAsDateTime = defineRule({
 		},
 		MemberExpression: node => {
 			if (Option.exists(memberName(node), name => Array.contains(EPOCH_READS, name))) {
-				context.report({message: READ, node})
+				if (!sqlBoundary(context, node)) {
+					context.report({
+						message:
+							'An instant is a DateTime: read it with DateTime.now, and time a step with Effect.timed, which gives a Duration. Only a module that binds it into SQL may read Clock.currentTimeMillis.',
+						node
+					})
+				}
 				return
 			}
 			// The Effect compiler's global-date diagnostic owns Date.now() and new Date().

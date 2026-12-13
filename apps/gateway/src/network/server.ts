@@ -35,7 +35,6 @@ const transport = NodeHttpClient.makeDispatcherOptions({
 					callback(
 						error ??
 							AuthError.make({
-								cause: Option.none(),
 								message: 'MCP endpoints must resolve to public addresses',
 								reason: AuthReason.cases.Failed.make({})
 							}),
@@ -78,7 +77,6 @@ const layerPublicFetch = Layer.effect(
 						(Result.isSuccess(NetAddress.ipFromString(hostname)) && !isPublicAddress(hostname))
 					) {
 						return yield* AuthError.make({
-							cause: Option.none(),
 							message: 'MCP endpoints must use public HTTPS URLs',
 							reason: AuthReason.cases.Failed.make({})
 						})

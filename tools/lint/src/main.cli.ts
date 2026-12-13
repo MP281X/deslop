@@ -2,42 +2,14 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Effect, FileSystem, Function, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Option, Path, Record, Schema, String, pipe} from 'effect'
 
 import {Command, Flag} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {checkManifests} from '#manifests.ts'
 
-type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
-
-const checkAppStyle = Effect.fnUntraced(function* (app: string) {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const root = path.join('apps', app)
-	const htmlPath = path.join(root, 'index.html')
-	const html = yield* fs.readFileString(htmlPath)
-	const cssFile = Array.findFirst(
-		yield* fs.readDirectory(path.join(root, 'src'), {recursive: true}),
-		String.endsWith('.css')
-	)
-	const badLink = Array.findFirst(
-		Array.fromIterable(String.matchAll(html, /<link\b[^>]*>/giu)),
-		link =>
-			Option.isSome(String.match(link[0], /\brel\s*=\s*["']stylesheet["']/iu)) &&
-			Option.isNone(String.match(link[0], /\bhref=["']\.\.\/\.\.\/packages\/components\/src\/web\/[a-z-]+\.css["']/u))
-	)
-	const htmlOffender = Option.isSome(String.match(html, /<style\b|\sstyle\s*=/iu))
-		? `${htmlPath} (<style> or style=)`
-		: Option.match(badLink, {onNone: Function.constUndefined, onSome: link => `${htmlPath} (${link[0]})`})
-	const offender = Option.match(cssFile, {onNone: () => htmlOffender, onSome: file => path.join(root, 'src', file)})
-	if (offender !== undefined) {
-		return yield* Effect.fail(
-			`${offender}: move web styles to packages/components/src/web/*.css; apps cannot define stylesheets or inline HTML styles.`
-		)
-	}
-})
 
 function nativePlacement(relative: string, name: string) {
 	const module = `src/modules/${name}-native/`
@@ -74,9 +46,9 @@ function appPlacement(file: string) {
 		String.match(file, /^(?:apps\/(?<name>[^/]+)|tools\/create\/app\/template)\/(?<relative>.+)$/u)
 	)?.groups
 	const relative = groups?.['relative']
-	if (relative === undefined) return undefined
+	if (relative === undefined || file === 'tools/create/app/template/tsconfig.json') return undefined
 	if (Option.isSome(String.match(relative, /^(?:index\.html|tsconfig\.json|vite\.config\.[^/]+|public\/)/u))) {
-		return 'Remove the checked-in web build file; tools/build reads package.json and src to generate it.'
+		return 'Remove the app build file; tools/build owns the TypeScript project and builds the web client from package.json and src.'
 	}
 	if (String.startsWith(relative, 'bin/')) {
 		return 'Put tool binaries and notices in their feature folder under src; tools/build publishes bin/.'
@@ -178,12 +150,6 @@ const command = pipe(
 	Command.make('deslop-lint'),
 	Command.withDescription('Workspace lint checks'),
 	Command.withSubcommands([
-		Command.make('app-styles', {}, () =>
-			Effect.flatMap(
-				FileSystem.FileSystem.use(fs => fs.readDirectory('apps')),
-				Effect.forEach(checkAppStyle, {concurrency: 1, discard: true})
-			)
-		),
 		Command.make('app-files', {}, () => checkAppFiles),
 		Command.make('agent-text', {}, () => checkAgentText),
 		Command.make(

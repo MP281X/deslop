@@ -4,8 +4,7 @@ import {Url} from 'effect/http'
 
 import {User} from '#shared/auth.ts'
 
-export type HttpUrl = typeof HttpUrl.Type
-export const HttpUrl = Schema.String.check(
+const Origin = Schema.String.check(
 	Schema.makeFilter(
 		(value: string) =>
 			Option.exists(
@@ -17,10 +16,7 @@ export const HttpUrl = Schema.String.check(
 					url.hash === ''
 			),
 		{expected: 'an HTTP(S) URL without credentials or a fragment'}
-	)
-)
-
-const Origin = HttpUrl.check(
+	),
 	Schema.makeFilter(
 		(value: string) =>
 			Option.exists(Result.getSuccess(Url.fromString(value)), url => url.pathname === '/' && url.search === ''),
@@ -28,7 +24,6 @@ const Origin = HttpUrl.check(
 	)
 )
 
-export type Port = typeof Port.Type
 export const Port = Schema.String.check(
 	Schema.isPattern(/^\d{1,5}$/u),
 	Schema.makeFilter(
@@ -64,7 +59,6 @@ export const MANIFEST_PATH = '/manifest.webmanifest'
 export type Account = typeof Account.Type
 export const Account = Schema.Struct({...User.fields, signOut: Schema.Boolean})
 
-export type PackageMetadata = typeof PackageMetadata.Type
 export const PackageMetadata = Schema.Struct({
 	config: Schema.Struct({port: Schema.Int}),
 	name: Schema.String,

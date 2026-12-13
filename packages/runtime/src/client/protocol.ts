@@ -7,12 +7,10 @@ import {Socket} from 'effect/socket'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 
 // The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
-type ClientProtocolErrorFrame = typeof ClientProtocolErrorFrame.Type
 const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
 	error: Schema.instanceOf(RpcClientError.RpcClientError),
 	requestIds: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))
 })
-type InterruptFrame = typeof InterruptFrame.Type
 const InterruptFrame = Schema.TaggedStruct('Interrupt', {requestId: Schema.Union([Schema.String, Schema.Finite])})
 
 // Far past the slowest answer Scope has measured, a Trips booking read at under 9 seconds; a stream's first value is its answer, so a subscription that answered once has no deadline.
@@ -67,64 +65,61 @@ export const layerAnswerDeadline = Layer.effect(
 
 		return RpcClient.Protocol.of({
 			...protocol,
-			run: (clientId, receive) =>
-				Effect.suspend(() => {
-					MutableHashMap.set(receivers, clientId, receive)
-					return Effect.ensuring(
-						// A chunk or exit answers its request; a protocol error or defect ends the requests it names, or all of them.
-						protocol.run(clientId, response =>
-							pipe(
-								response,
-								Match.valueTags({
-									Chunk: chunk => settle([chunk.requestId]),
-									ClientProtocolError: failure => settle(failure.requestIds ?? requestsOf(clientId)),
-									Defect: () => settle(requestsOf(clientId)),
-									Exit: exit => settle([exit.requestId]),
-									Pong: () => Effect.void,
-									Request: () => Effect.void
-								}),
-								Effect.andThen(receive(response))
-							)
-						),
-						Effect.sync(() => MutableHashMap.remove(receivers, clientId))
-					)
-				}),
-			send: (clientId, message, transferables) =>
-				Match.valueTags(message, {
+			run: Effect.fnUntraced(function* (clientId, receive) {
+				MutableHashMap.set(receivers, clientId, receive)
+				return yield* Effect.ensuring(
+					// A chunk or exit answers its request; a protocol error or defect ends the requests it names, or all of them.
+					protocol.run(clientId, response =>
+						pipe(
+							response,
+							Match.valueTags({
+								Chunk: chunk => settle([chunk.requestId]),
+								ClientProtocolError: failure => settle(failure.requestIds ?? requestsOf(clientId)),
+								Defect: () => settle(requestsOf(clientId)),
+								Exit: exit => settle([exit.requestId]),
+								Pong: () => Effect.void,
+								Request: () => Effect.void
+							}),
+							Effect.andThen(receive(response))
+						)
+					),
+					Effect.sync(() => MutableHashMap.remove(receivers, clientId))
+				)
+			}),
+			send(clientId, message, transferables) {
+				return Match.valueTags(message, {
 					Ack: () => protocol.send(clientId, message, transferables),
 					Eof: () => protocol.send(clientId, message, transferables),
 					Interrupt: interrupt => Effect.andThen(settle([interrupt.requestId]), protocol.send(clientId, message)),
 					Ping: () => protocol.send(clientId, message, transferables),
-					Request: request =>
-						Effect.gen(function* () {
-							const tracked: Waiting = {
-								clientId,
-								deadline: yield* Effect.gen(function* () {
-									const expired = Option.getOrUndefined(take(request.id))
-									if (expired === undefined) return
-									// A send can reach the wire before its effect finishes.
-									const error = RpcClientError.RpcClientError.make({
-										reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
-									})
-									yield* Deferred.fail(expired.timedOut, error)
-									const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
-									if (receive !== undefined) {
-										yield* receive(ClientProtocolErrorFrame.make({error, requestIds: [request.id]}))
-									}
-									yield* Effect.ignore(protocol.send(clientId, InterruptFrame.make({requestId: request.id})), {
-										log: 'Warn',
-										message: 'The server was not told to stop an unanswered request'
-									})
-								}).pipe(Effect.delay(ANSWER_WITHIN), Effect.forkIn(scope)),
-								timedOut: yield* Deferred.make<never, RpcClientError.RpcClientError>()
+					Request: Effect.fnUntraced(function* (request) {
+						const timedOut = yield* Deferred.make<never, RpcClientError.RpcClientError>()
+						const deadline = yield* Effect.gen(function* () {
+							const expired = Option.getOrUndefined(take(request.id))
+							if (expired === undefined) return
+							// A send can reach the wire before its effect finishes.
+							const error = RpcClientError.RpcClientError.make({
+								reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
+							})
+							yield* Deferred.fail(expired.timedOut, error)
+							const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
+							if (receive !== undefined) {
+								yield* receive(ClientProtocolErrorFrame.make({error, requestIds: [request.id]}))
 							}
-							MutableHashMap.set(waiting, request.id, tracked)
-							yield* protocol.send(clientId, request, transferables).pipe(
-								Effect.raceFirst(Deferred.await(tracked.timedOut)),
-								Effect.onError(() => settle([request.id]))
-							)
-						})
+							yield* Effect.ignore(protocol.send(clientId, InterruptFrame.make({requestId: request.id})), {
+								log: 'Warn',
+								message: 'The server was not told to stop an unanswered request'
+							})
+						}).pipe(Effect.delay(ANSWER_WITHIN), Effect.forkIn(scope))
+						const tracked: Waiting = {clientId, deadline, timedOut}
+						MutableHashMap.set(waiting, request.id, tracked)
+						yield* protocol.send(clientId, request, transferables).pipe(
+							Effect.raceFirst(Deferred.await(tracked.timedOut)),
+							Effect.onError(() => settle([request.id]))
+						)
+					})
 				})
+			}
 		})
 	})
 )
@@ -141,7 +136,7 @@ export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>) {
 }
 
 // A write the transport failed: one the socket never sent changed nothing, while a dropped or unanswered one may have taken effect, so only the first may be offered again.
-export class WriteError extends Schema.TaggedError<WriteError>()('WriteError', {
+export class WriteError extends Schema.TaggedError<WriteError, {readonly brand: unique symbol}>()('WriteError', {
 	cause: Schema.Defect(),
 	message: Schema.String,
 	outcome: Schema.Literals(['unchanged', 'uncertain'])

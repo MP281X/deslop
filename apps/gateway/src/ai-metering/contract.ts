@@ -31,7 +31,6 @@ export const AiUsageBucket = Schema.Struct({
 	tokens: Schema.OptionFromNullOr(Schema.Finite),
 	unknownTokenRows: Schema.Finite
 })
-export type AiUsageReport = typeof AiUsageReport.Type
 export const AiUsageReport = Schema.Struct({series: Schema.Array(AiUsageBucket)})
 
 export type AiUsageWindow = typeof AiUsageWindow.Type
@@ -82,17 +81,14 @@ export const AiUsageEntry = Schema.Struct({
 	spendSource: Schema.OptionFromOptionalKey(SpendSource)
 })
 
-export type Billing = typeof Billing.Type
 export const Billing = Schema.Struct({
 	billing_source: SpendSource,
 	estimated: Schema.OptionFromOptional(Schema.Boolean)
 })
-export type InputTokenDetails = typeof InputTokenDetails.Type
 export const InputTokenDetails = Schema.Struct({
 	cache_write_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
 	cached_tokens: Schema.OptionFromOptionalKey(Schema.Finite)
 })
-export type OpenAiResponse = typeof OpenAiResponse.Type
 export const OpenAiResponse = Schema.Struct({
 	model: Schema.OptionFromOptionalKey(AiModelId),
 	usage: Schema.OptionFromOptionalKey(
@@ -105,53 +101,54 @@ export const OpenAiResponse = Schema.Struct({
 		)
 	)
 })
-export type Usage = typeof Usage.Type
-export const Usage = Schema.Struct({
-	cost: Schema.OptionFromOptionalKey(Schema.Finite),
-	message: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			model: Schema.OptionFromOptionalKey(AiModelId),
-			usage: Schema.OptionFromOptionalKey(
+export class ProviderUsage extends Schema.Opaque<ProviderUsage, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		cost: Schema.OptionFromOptionalKey(Schema.Finite),
+		message: Schema.OptionFromOptionalKey(
+			Schema.Struct({
+				model: Schema.OptionFromOptionalKey(AiModelId),
+				usage: Schema.OptionFromOptionalKey(
+					Schema.Struct({
+						cache_creation_input_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
+						cache_read_input_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
+						cost: Schema.OptionFromOptionalKey(Schema.Finite),
+						input_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
+						opencode: Schema.OptionFromOptionalKey(Billing),
+						output_tokens: Schema.OptionFromOptionalKey(Schema.Finite)
+					})
+				)
+			})
+		),
+		model: Schema.OptionFromOptionalKey(AiModelId),
+		modelVersion: Schema.OptionFromOptionalKey(AiModelId),
+		response: Schema.OptionFromOptionalKey(OpenAiResponse),
+		// The event or object kind: Anthropic's usage is final only at `message_stop`, or on a whole `message`.
+		type: Schema.OptionFromOptionalKey(Schema.String),
+		usage: Schema.OptionFromOptionalKey(
+			Schema.OptionFromNullOr(
 				Schema.Struct({
 					cache_creation_input_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
 					cache_read_input_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
+					completion_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
 					cost: Schema.OptionFromOptionalKey(Schema.Finite),
 					input_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
+					input_tokens_details: Schema.OptionFromOptionalKey(InputTokenDetails),
 					opencode: Schema.OptionFromOptionalKey(Billing),
-					output_tokens: Schema.OptionFromOptionalKey(Schema.Finite)
+					output_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
+					prompt_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
+					prompt_tokens_details: Schema.OptionFromOptionalKey(InputTokenDetails)
 				})
 			)
-		})
-	),
-	model: Schema.OptionFromOptionalKey(AiModelId),
-	modelVersion: Schema.OptionFromOptionalKey(AiModelId),
-	response: Schema.OptionFromOptionalKey(OpenAiResponse),
-	// The event or object kind: Anthropic's usage is final only at `message_stop`, or on a whole `message`.
-	type: Schema.OptionFromOptionalKey(Schema.String),
-	usage: Schema.OptionFromOptionalKey(
-		Schema.OptionFromNullOr(
+		),
+		usageMetadata: Schema.OptionFromOptionalKey(
 			Schema.Struct({
-				cache_creation_input_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
-				cache_read_input_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
-				completion_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
+				cachedContentTokenCount: Schema.OptionFromOptionalKey(Schema.Finite),
+				candidatesTokenCount: Schema.OptionFromOptionalKey(Schema.Finite),
 				cost: Schema.OptionFromOptionalKey(Schema.Finite),
-				input_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
-				input_tokens_details: Schema.OptionFromOptionalKey(InputTokenDetails),
 				opencode: Schema.OptionFromOptionalKey(Billing),
-				output_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
-				prompt_tokens: Schema.OptionFromOptionalKey(Schema.Finite),
-				prompt_tokens_details: Schema.OptionFromOptionalKey(InputTokenDetails)
+				promptTokenCount: Schema.OptionFromOptionalKey(Schema.Finite),
+				thoughtsTokenCount: Schema.OptionFromOptionalKey(Schema.Finite)
 			})
 		)
-	),
-	usageMetadata: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			cachedContentTokenCount: Schema.OptionFromOptionalKey(Schema.Finite),
-			candidatesTokenCount: Schema.OptionFromOptionalKey(Schema.Finite),
-			cost: Schema.OptionFromOptionalKey(Schema.Finite),
-			opencode: Schema.OptionFromOptionalKey(Billing),
-			promptTokenCount: Schema.OptionFromOptionalKey(Schema.Finite),
-			thoughtsTokenCount: Schema.OptionFromOptionalKey(Schema.Finite)
-		})
-	)
-})
+	})
+) {}

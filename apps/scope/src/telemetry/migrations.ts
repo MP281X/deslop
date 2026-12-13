@@ -1,8 +1,10 @@
-import {Effect} from 'effect'
+import {Array, Effect, Record, Schema} from 'effect'
 
-import {SqlClient} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {interned} from './interned.ts'
+
+import {MetricAttributes} from '#metrics/contract.ts'
 
 // The tables Telemetry owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
 export const migrations = {
@@ -264,5 +266,44 @@ export const migrations = {
 		yield* sql`ALTER TABLE metrics_next RENAME TO metrics`
 		yield* sql`ALTER TABLE metric_points_next RENAME TO metric_points`
 		yield* sql`CREATE INDEX metric_points_by_time ON metric_points (time)`
+	}),
+	// Preserve metric ids and cumulative baselines when the next export uses sorted labels.
+	'0016_metric_labels': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		const rows = yield* SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({attributes: MetricAttributes.json, id: Schema.Int}),
+			execute: () => sql`SELECT id, attributes FROM metrics`
+		})()
+		const keys = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)))(
+			Record.fromIterableWith(rows, row => [`${row.id}`, MetricAttributes.seriesKey(row.attributes)])
+		)
+		// If old orders split a series, choose the first identified definition and point independently, as ingestion does.
+		const collisions = yield* SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({ids: Schema.fromJsonString(Schema.NonEmptyArray(Schema.Int))}),
+			execute: () => sql`
+				SELECT json_group_array(metrics.id ORDER BY identified DESC, metrics.id) AS ids
+				FROM json_each(${keys}) AS labels JOIN metrics ON metrics.id = labels.key
+				GROUP BY resource, name, labels.value, kind, temporality HAVING count(*) > 1
+			`
+		})()
+		for (const collision of collisions) {
+			yield* sql`
+				DELETE FROM metric_points WHERE id IN (
+					SELECT id FROM (
+						SELECT id, row_number() OVER (PARTITION BY time ORDER BY identified DESC, id) AS position
+						FROM metric_points WHERE metric IN ${sql.in(collision.ids)}
+					) WHERE position > 1
+				)
+			`
+			const merged = sql.in(Array.tailNonEmpty(collision.ids))
+			yield* sql`UPDATE metric_points SET metric = ${collision.ids[0]} WHERE metric IN ${merged}`
+			yield* sql`DELETE FROM metrics WHERE id IN ${merged}`
+		}
+		yield* sql`
+			UPDATE metrics SET attributes = labels.value FROM json_each(${keys}) AS labels
+			WHERE metrics.id = labels.key AND metrics.attributes <> labels.value
+		`
 	})
 }

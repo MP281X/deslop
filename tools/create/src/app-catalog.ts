@@ -2,10 +2,8 @@ import {Array, Effect, FileSystem, Option, Order, Path, Predicate, Schema, pipe}
 
 export const APP_CATALOG = 'packages/runtime/src/shared/apps.gen.ts'
 
-export type Port = typeof Port.Type
 export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
 
-type AppManifest = typeof AppManifest.Type
 const AppManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({iphone: Schema.Struct({auth: Schema.OptionFromOptionalKey(Schema.Boolean)}), port: Port}),
@@ -42,6 +40,7 @@ export const appManifests = Effect.fn('AppCatalog.appManifests')(function* (root
 		yield* pipe(
 			yield* (yield* FileSystem.FileSystem).readDirectory(apps),
 			Array.sort(Order.String),
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The generated catalog must include every app. One unreadable manifest invalidates the entire catalog.
 			Effect.forEach(app => appManifest(apps, app), {concurrency: 'unbounded'})
 		)
 	)

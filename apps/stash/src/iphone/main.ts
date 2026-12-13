@@ -9,6 +9,7 @@ import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {StashApp} from '#app'
+import type {ShareId} from '#reads'
 import {Device, Refused, StashRoute, layerStash} from '#reads'
 
 import {StashPhone} from '#home/iphone.ts'
@@ -19,7 +20,9 @@ import {atDevice} from '#notes/shared.ts'
 // The phone opens posts in their apps, and hands over, resends or lets go of the saves the share extension queued; saves arrive only by share.
 const layerDevice = Layer.succeed(Device, {
 	activation,
-	discardShare: id => atDevice('The share could not be deleted.', () => StashNative.discardShare(id)),
+	discardShare: Effect.fnUntraced(function* (id: ShareId) {
+		return yield* atDevice('The share could not be deleted.', () => StashNative.discardShare(id))
+	}),
 	drop: Option.none(),
 	openLink: Effect.fnUntraced(function* (url: string) {
 		yield* atDevice('The link could not be opened.', () => Linking.openURL(url))

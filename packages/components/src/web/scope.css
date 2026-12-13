@@ -165,3 +165,6 @@
 	overflow-wrap: anywhere;
 	white-space: normal;
 }
+.scope-chart-bone {
+	height: 44px;
+}

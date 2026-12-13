@@ -35,15 +35,14 @@ const layerServices = SignIns.layer.pipe(
 )
 
 runApp({
-	auth: Layer.provide(
-		Layer.effectContext(
-			Effect.map(Identity, identity =>
-				Auth.makeContext((headers, purpose) =>
-					Effect.withSpan(identity.caller(headers, purpose, 'members'), 'Identity.account')
-				)
+	auth: Identity.pipe(
+		Effect.map(identity =>
+			Auth.makeContext((headers, purpose) =>
+				Effect.withSpan(identity.caller(headers, purpose, 'members'), 'Identity.account')
 			)
 		),
-		layerServices
+		Layer.effectContext,
+		Layer.provide(layerServices)
 	),
 	icon,
 	// Access requests cannot be approved through a framing site.

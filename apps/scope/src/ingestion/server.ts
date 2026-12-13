@@ -145,27 +145,26 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 
 		return {
 			checkIngestion: Effect.fn('Ingestion.checkIngestion')(function* (app: Option.Option<AppName>) {
-				return {
-					rejections: pipe(
-						Record.values(yield* Ref.get(rejections)),
-						Array.map(rejection => ({
-							...Struct.pick(rejection, ['count', 'credential', 'route', 'status']),
-							lastAt: rejection.lastAt
-						})),
-						Option.liftPredicate(Array.isReadonlyArrayNonEmpty)
-					),
-					services: Array.map(yield* store.listRuns(app), run => {
-						const side = sideOf(run.service, run.runtime)
-						return {
-							app: appName(run.service),
-							entries: run.entries,
-							lastEvent: run.lastEvent,
-							release: run.version,
-							runStarted: run.run,
-							side
-						}
-					})
-				} satisfies IngestionAnswer
+				const rejected = pipe(
+					Record.values(yield* Ref.get(rejections)),
+					Array.map(rejection => ({
+						...Struct.pick(rejection, ['count', 'credential', 'route', 'status']),
+						lastAt: rejection.lastAt
+					})),
+					Option.liftPredicate(Array.isReadonlyArrayNonEmpty)
+				)
+				const services = Array.map(yield* store.listRuns(app), run => {
+					const side = sideOf(run.service, run.runtime)
+					return {
+						app: appName(run.service),
+						entries: run.entries,
+						lastEvent: run.lastEvent,
+						release: run.version,
+						runStarted: run.run,
+						side
+					}
+				})
+				return {rejections: rejected, services} satisfies IngestionAnswer
 			}, asTelemetryError),
 			ingestLogGroups,
 			ingestLogs: Effect.fn('Ingestion.ingestLogs')(function* (payload: LogsRequest, origin: Origin) {

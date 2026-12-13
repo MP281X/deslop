@@ -40,11 +40,7 @@ export const filterSpeech = Effect.fn('Speech.filterSpeech')(function* (
 		})
 	)
 	if (Array.isReadonlyArrayEmpty(segments)) {
-		return yield* MediaError.make({
-			cause: Option.none(),
-			message: 'Audio chunk did not contain usable speech',
-			reason: Option.none()
-		})
+		return yield* MediaError.make({message: 'Audio chunk did not contain usable speech', reason: Option.none()})
 	}
 	return {kind: 'speech' as const, segments}
 })

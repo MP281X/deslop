@@ -16,13 +16,12 @@ declare const expo: {
 	readonly modules: {readonly DeslopComponents: unknown}
 }
 
-class ExpoViewRegistrationError extends Schema.TaggedError<ExpoViewRegistrationError>()('ExpoViewRegistrationError', {
-	message: Schema.String
-}) {}
+class ExpoViewRegistrationError extends Schema.TaggedError<
+	ExpoViewRegistrationError,
+	{readonly brand: unique symbol}
+>()('ExpoViewRegistrationError', {message: Schema.String}) {}
 
-type SearchEdit = typeof SearchEdit.Type
 const SearchEdit = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
-type ScopeChoice = typeof ScopeChoice.Type
 const ScopeChoice = Schema.Struct({searchScope: Schema.Struct({scope: Schema.String})})
 
 export type Events = NonNullable<Native.ViewKind['events']>

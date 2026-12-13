@@ -4,7 +4,7 @@ import {Array, Effect, MutableList, Option, References, Schema, Tracer} from 'ef
 
 import {detached, withOutcome} from './spans.ts'
 
-class RefusedError extends Schema.TaggedError<RefusedError>()('RefusedError', {}) {}
+class RefusedError extends Schema.TaggedError<RefusedError, {readonly brand: unique symbol}>()('RefusedError', {}) {}
 
 function recording() {
 	const spans = MutableList.make<Tracer.NativeSpan>()
@@ -56,10 +56,9 @@ it.effect('runs work as a root span linked to its trigger without inherited anno
 					'Usage.sweep',
 					withOutcome(
 						Effect.gen(function* () {
-							return {
-								logAnnotations: yield* References.CurrentLogAnnotations,
-								spanLinks: yield* References.TracerSpanLinks
-							}
+							const logAnnotations = yield* References.CurrentLogAnnotations
+							const spanLinks = yield* References.TracerSpanLinks
+							return {logAnnotations, spanLinks}
 						})
 					),
 					{attributes: {app: 'gateway'}}

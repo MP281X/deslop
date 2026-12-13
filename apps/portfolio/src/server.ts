@@ -10,7 +10,6 @@ import {layerHttp, layerMcp, layerRpc} from '@deslop/runtime/server/http'
 import icon from './web/icon.svg'
 
 import {PresenceRpcs} from '#presence/contract.ts'
-import {PresenceHandlers} from '#presence/handlers.ts'
 import {visitorNotifications} from '#presence/notifications.ts'
 import {Presence} from '#presence/server.ts'
 import {profileResource} from '#profile/mcp-app.ts'
@@ -41,7 +40,18 @@ runApp({
 	icon,
 	// Anyone may open the room's socket, and its largest frame, a join, is a few hundred bytes.
 	maxFrameSize: ByteSize.kibibytes(4),
-	routes: layerRpc({disableTracing: true, group: PresenceRpcs, handlers: PresenceHandlers}).pipe(
+	routes: layerRpc({
+		disableTracing: true,
+		group: PresenceRpcs,
+		handlers: PresenceRpcs.toLayer(
+			Presence.useSync(presence =>
+				PresenceRpcs.of({
+					'presence.join': (payload, options) => presence.join(payload, options.client.id),
+					'presence.move': (payload, options) => presence.move(payload, options.client.id)
+				})
+			)
+		)
+	}).pipe(
 		Layer.merge(visitorNotifications),
 		Layer.provide(Presence.layer),
 		Layer.merge(cvPage),

@@ -19,7 +19,7 @@ import {
 
 import {TestClock} from 'effect/testing'
 
-import {layerDataStore} from '@deslop/runtime/server/store'
+import {layerDataStore, layerMemoryStore} from '@deslop/runtime/server/store'
 
 import {FaFlight} from './contract.ts'
 import {FlightAware} from './flightaware.ts'
@@ -28,8 +28,8 @@ import {Tracking} from './server.ts'
 import {FlightId, Flight, Place} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 
-// One traveller's ticket for BA 553, three hours out.
-function ticket(now: DateTime.Utc, id: FlightId, confirmation: string) {
+// One traveller's ticket three hours out.
+function ticket(now: DateTime.Utc, id: FlightId, confirmation: string, number = '553') {
 	return Flight.make({
 		airline: 'British Airways',
 		airlineCode: 'BA',
@@ -40,7 +40,7 @@ function ticket(now: DateTime.Utc, id: FlightId, confirmation: string) {
 		id,
 		live: Option.none(),
 		mode: 'flight',
-		number: '553',
+		number,
 		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
 		travellers: [
 			{
@@ -115,4 +115,57 @@ it.layer(NodeServices.layer)(test =>
 			)
 		}, Effect.scoped)
 	)
+)
+
+it.effect(
+	'keeps queued lookups through another due round and paces the next attempt from admission',
+	Effect.fnUntraced(function* () {
+		const booked = DateTime.subtractDuration(yield* DateTime.now, Duration.hours(2))
+		const tickets = [
+			ticket(booked, FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123'),
+			ticket(booked, FlightId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e'), 'DEF456', '554')
+		]
+		const ready = yield* Deferred.make<void>()
+		const calls = yield* Queue.unbounded<readonly [string, number, number]>()
+		yield* Layer.build(
+			Tracking.layer.pipe(
+				Layer.provide(
+					Layer.mock(Flights, {
+						find: id =>
+							Effect.as(
+								Deferred.await(ready),
+								Array.findFirst(tickets, flight => flight.id === id)
+							),
+						watch: Stream.concat(Stream.make({documents: [], flights: tickets}), Stream.never)
+					})
+				),
+				Layer.provide(
+					Layer.mock(FlightAware, {
+						flights: Option.some(
+							Effect.fnUntraced(function* (designator: string, _: DateTime.Utc, now: DateTime.Utc) {
+								yield* Queue.offer(calls, [
+									designator,
+									DateTime.toEpochMillis(now),
+									DateTime.toEpochMillis(yield* DateTime.now)
+								])
+								return {flights: []}
+							})
+						)
+					})
+				),
+				Layer.provide(layerMemoryStore)
+			)
+		)
+		// Both are due every two minutes. The first turn still holds the second in line at the two-minute tick.
+		yield* TestClock.adjust('125 seconds')
+		yield* Deferred.succeed(ready, undefined)
+		yield* TestClock.adjust('40 seconds')
+		assert.strictEqual(yield* Queue.size(calls), 4)
+		assert.deepStrictEqual(yield* Queue.takeAll(calls), [
+			['BA553', 0, 125_000],
+			['BA554', 0, 131_000],
+			['BA553', 150_000, 150_000],
+			['BA554', 150_000, 156_000]
+		])
+	}, Effect.scoped)
 )

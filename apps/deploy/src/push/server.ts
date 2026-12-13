@@ -119,7 +119,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 					})
 					const id = Option.getOrUndefined(sessionId)
 					if (id !== undefined && !(yield* active(id))) {
-						return yield* DeployError.make({cause: Option.none(), message: 'Sign in again to register this device.'})
+						return yield* DeployError.make({message: 'Sign in again to register this device.'})
 					}
 					yield* save({...device, sessionId})
 				},

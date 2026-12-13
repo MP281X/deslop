@@ -1,6 +1,5 @@
 import {Schema} from 'effect'
 
-type AssetList = typeof AssetList.Type
 const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // The service worker runs this as plain JavaScript, without the Effect runtime.
@@ -19,11 +18,13 @@ export function nextActivation(
 
 // The generated worker precaches only build artifacts, without credentials, and never stores a navigation response.
 export function offlineWorker(version: string, assets: readonly string[]) {
+	// oxlint-disable-next-line effecttsgo/schema-sync -- The synchronous Vite hook only passes emitted asset paths, all strings.
+	const paths = Schema.encodeSync(AssetList)(assets)
 	return `
 const prefix = 'deslop-static-'
 const version = prefix + '${version}'
 const activationMarker = '/.deslop-activation'
-const assets = new Set(${Schema.encodeSync(AssetList)(assets)})
+const assets = new Set(${paths})
 const routes = new URL(self.location.href).searchParams.getAll('route')
 const nextActivation = (${nextActivation.toString()})
 const otherReleases = () => caches.keys().then(

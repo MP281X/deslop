@@ -32,7 +32,6 @@ import {noUnknownParameter} from '#lint/no-unknown-parameter.ts'
 import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
 import {noWallClock} from '#lint/no-wall-clock.ts'
 import {optionEarlyReturn} from '#lint/option-early-return.ts'
-import {pipeForm} from '#lint/pipe-form.ts'
 import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
 import {retryPolicy} from '#lint/retry-policy.ts'
 import {schemaTypePair} from '#lint/schema-type-pair.ts'
@@ -86,7 +85,6 @@ export const RULES = {
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
 	'option-early-return': optionEarlyReturn,
-	'pipe-form': pipeForm,
 	'recover-named-failures': recoverNamedFailures,
 	'retry-policy': retryPolicy,
 	'schema-type-pair': schemaTypePair,

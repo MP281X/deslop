@@ -30,7 +30,7 @@ import {typescriptRules} from '#typescript-rules.ts'
 import {vitestRules} from '#vitest-rules.ts'
 
 // Escape the marker in this file. The compiler scans even string literals for directives.
-const DISABLE_EFFECT = '// \u0040effect-diagnostics-next-line floatingEffect:off'
+const DISABLE_EFFECT = '// \u0040effect-diagnostics-next-line floatingEffect:off -- The worker owns its fiber.'
 
 type OxlintOutput = typeof OxlintOutput.Type
 const OxlintOutput = Schema.Struct({
@@ -44,10 +44,8 @@ const OxlintOutput = Schema.Struct({
 	)
 })
 
-type InstalledRules = typeof InstalledRules.Type
 const InstalledRules = Schema.Array(Schema.Struct({scope: Schema.String, value: Schema.String}))
 
-type RuleExamples = typeof RuleExamples.Type
 const RuleExamples = Schema.Struct({
 	accepted: Schema.NonEmptyArray(Schema.Record(Schema.String, Schema.String)),
 	fixes: Schema.OptionFromOptionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String))),
@@ -90,23 +88,13 @@ const lintSource = Effect.fnUntraced(function* (
 			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint: {...lint, rules: {...lint.rules, ${Array.join(enabled, ', ')}}}}\n`
 		)
 		yield* fs.writeFileString(path.join(directory, 'package.json'), '{"type":"module"}')
-		yield* fs.writeFileString(
-			path.join(directory, 'tsconfig.json'),
-			yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-				compilerOptions: {
-					allowImportingTsExtensions: true,
-					module: 'ESNext',
-					moduleResolution: 'Bundler',
-					noEmit: true,
-					noUnusedLocals: true,
-					noUnusedParameters: true,
-					skipLibCheck: true,
-					strict: true,
-					target: 'ESNext'
-				}
-			})
-		)
 	}
+	yield* fs.writeFileString(
+		path.join(directory, 'tsconfig.json'),
+		yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+			extends: path.join(root, 'tools/lint/tsconfig.json')
+		})
+	)
 	// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test reads back the sources a lint fix rewrote.
 	const read = Effect.forEach(files, file => fs.readFileString(file), {concurrency: 'unbounded'})
 	const run = Effect.scoped(
@@ -162,10 +150,12 @@ const lintSource = Effect.fnUntraced(function* (
 			'the formatter accepts the fixed sources'
 		)
 	}
+	const sources = yield* read
+	const stdout = yield* Schema.decodeEffect(Schema.fromJsonString(OxlintOutput))(result.linted.stdout)
 	return {
 		exitCode: result.linted.exitCode,
 		settled: result.settled,
-		sources: yield* read,
+		sources,
 		// Rolldown appends a plugin timing warning on a loaded host; it is not a lint diagnostic.
 		stderr: pipe(
 			String.split(result.linted.stderr, '\n'),
@@ -173,7 +163,7 @@ const lintSource = Effect.fnUntraced(function* (
 			Array.join('\n'),
 			String.trim
 		),
-		stdout: yield* Schema.decodeEffect(Schema.fromJsonString(OxlintOutput))(result.linted.stdout)
+		stdout
 	}
 })
 
@@ -310,13 +300,14 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 					child => Stream.mkString(Stream.decodeText(child.stdout))
 				)
 			)
+			const installed = yield* Schema.decodeEffect(Schema.fromJsonString(InstalledRules))(output)
 			const listed = HashSet.fromIterable([
 				...Struct.keys(lint.rules),
 				...Array.flatMap(lint.overrides ?? [], override => Struct.keys(override.rules ?? {}))
 			])
 			assert.deepStrictEqual(
 				pipe(
-					yield* Schema.decodeEffect(Schema.fromJsonString(InstalledRules))(output),
+					installed,
 					Array.filter(rule => Array.contains(lint.plugins ?? [], rule.scope)),
 					Array.map(rule => `${rule.scope}/${rule.value}`),
 					Array.filter(rule => !HashSet.has(listed, rule))
@@ -426,7 +417,7 @@ export const inventory = {kill: Function.constant(Effect.void), stop: () => Effe
 				'apps/gateway/src/grants/provider.ts': `import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
 export {validateAuthorizationResponseIssuer}`,
 				'apps/opm/src/push/contract.ts': `import {Schema} from 'effect'
-export class ChapterPushError extends Schema.TaggedError<ChapterPushError>()('PushError', {message: Schema.String}) {}`,
+export class ChapterPushError extends Schema.TaggedError<ChapterPushError, {readonly brand: unique symbol}>()('PushError', {message: Schema.String}) {}`,
 				'packages/components/src/web/style.ts': `import {page} from './page.ts'
 export {page}`
 			})
@@ -529,7 +520,7 @@ export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success:
 					source,
 					String.replace(
 						'export const InventoryRead',
-						`class DeployError extends Schema.TaggedError<DeployError>()('DeployError', {message: Schema.String}) {}
+						`class DeployError extends Schema.TaggedError<DeployError, {readonly brand: unique symbol}>()('DeployError', {message: Schema.String}) {}
 export const InventoryRead`
 					),
 					String.replace('error: Schema.Unknown', 'error: DeployError')
@@ -565,7 +556,7 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, err
 					source,
 					String.replace(
 						'export class Admit',
-						`class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {message: Schema.String}) {}
+						`class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {message: Schema.String}) {}
 export class Admit`
 					),
 					String.replace('error: Schema.String', 'error: AuthError')
@@ -659,13 +650,22 @@ export class Admit`
 						'export const wrong: number = "a"',
 						DISABLE_EFFECT,
 						'// oxlint-disable eslint/no-implicit-coercion -- the whole file',
-						'export const coerced = !!title("g")'
+						'export const coerced = !!title("g")',
+						'// oxlint-disable-next-line eslint/eqeqeq -- False positive.',
+						'export const generic = title("h") == "h"',
+						'// oxlint-disable-next-line eslint/eqeqeq -- TODO',
+						'export const placeholder = title("i") == "i"',
+						'// oxlint-disable-next-line eslint/eqeqeq -- by design',
+						'export const vague = title("j") == "j"'
 					],
 					'\n'
 				)
 			})
 			// A directive's own text cannot carry the `// reported` mark, which would read as a rule name or a reason.
-			assert.deepStrictEqual(reportedLines(result, 'no-disable-comment').reported, [7, 9, 11, 12, 14, 16, 18, 20, 21])
+			assert.deepStrictEqual(
+				reportedLines(result, 'no-disable-comment').reported,
+				[7, 9, 11, 12, 14, 16, 18, 20, 21, 23, 25, 27]
+			)
 		})
 	)
 	testApi.effect(
@@ -700,6 +700,69 @@ export class Admit`
 		})
 	)
 	testApi.effect(
+		'keeps execution order outside sortable objects, including nested calls and already sorted keys',
+		Effect.fnUntraced(function* () {
+			const source = Array.join(
+				[
+					"import {Effect} from 'effect'",
+					'',
+					'declare const verify: Effect.Effect<string>',
+					'declare const save: Effect.Effect<number>',
+					'export const reversed = Effect.gen(function* () { return {viewer: yield* verify, entry: yield* save} }) // reported',
+					'export const sorted = Effect.gen(function* () { return {entry: yield* save, viewer: yield* verify} }) // reported',
+					'export const nested = Effect.gen(function* () { return send({viewer: check(yield* verify), entry: {id: yield* save}}) }) // reported',
+					'export async function written() { return {viewer: await read(), entry: await write()} } // reported',
+					'export const deferred = {a: Effect.gen(function* () { return yield* verify }), b: Effect.gen(function* () { return yield* save })}',
+					'export const safe = Effect.gen(function* () { const viewer = yield* verify; const entry = yield* save; return {entry, viewer} })'
+				],
+				'\n'
+			)
+			const lines = reportedLines(yield* lintSource({'order.ts': source}), 'sort-keys')
+			assert.deepStrictEqual(lines.reported, lines.marked)
+			const fixed = yield* lintSource({'order.ts': source}, ['--fix'])
+			assert.isTrue(fixed.settled)
+			assert.include(fixed.sources[0] ?? '', 'viewer: yield* verify, entry: yield* save')
+			assert.include(fixed.sources[0] ?? '', 'const viewer = yield* verify')
+			assert.include(fixed.sources[0] ?? '', 'const entry = yield* save')
+		})
+	)
+	testApi.effect(
+		'checks per-item recovery and preserves failures when the batch discards its output',
+		Effect.fnUntraced(function* () {
+			const lines = reportedLines(
+				yield* lintSource({
+					'batch.ts': Array.join(
+						[
+							"import {Effect, Stream, pipe} from 'effect'",
+							'',
+							'declare const items: string[]',
+							'declare const stream: Stream.Stream<string>',
+							'declare function send(item: string): Effect.Effect<void, string>',
+							'export const atomic = Effect.forEach(items, send, {concurrency: 1, discard: true})',
+							"export const parallel = Effect.forEach(items, send, {concurrency: 'unbounded'}) // reported",
+							"export const swallowed = pipe(items, Effect.forEach(send), Effect.ignore({log: 'Warn'})) // reported",
+							'export const collected = Effect.forEach(items, item => send(item).pipe(Effect.result), {concurrency: 3})',
+							'export const lost = Effect.forEach(items, item => Effect.result(send(item)), {discard: true}) // reported',
+							"export const logged = Effect.forEach(items, item => Effect.ignore(send(item), {log: 'Warn'}), {concurrency: 3, discard: true})",
+							'export const drained = stream.pipe(Stream.mapEffect(item => Effect.exit(send(item))), Stream.runDrain) // reported',
+							'export const mapped = Stream.mapEffect(stream, send, {concurrency: 4}) // reported',
+							'export const both = Effect.partition(items, send)',
+							'export const inspected = Effect.andThen(Effect.partition(items, send), ([, failures]) => Effect.log(failures))',
+							'export const recorded = Effect.partition(items, send).pipe(Effect.andThen(Effect.log))',
+							'export const replaced = Effect.partition(items, send).pipe(Effect.andThen(Effect.void)) // reported',
+							'export const ignored = Effect.ignore(Effect.partition(items, send)) // reported',
+							'export const passed = Effect.gen(function* () { const [sent] = yield* Effect.partition(items, send); return sent }) // reported',
+							'export function foreign(Effect: {forEach: Function}) { return Effect.forEach(items, send, {concurrency: 2}) }'
+						],
+						'\n'
+					)
+				}),
+				'isolate-item-failure'
+			)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+		})
+	)
+	testApi.effect(
 		'sorts keys of object literals and types in natural order, each run between spreads and computed keys on its own',
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(
@@ -709,6 +772,7 @@ export class Admit`
 							'declare const rest: {z: number}',
 							'declare const key: string',
 							'export const sorted = {a: 1, b: 2, ...rest, a2: 1, a10: 2, [key]: 3, _tag: 1, Zed: 2, zed: 3}',
+							'export const ids = {run9007199254740993: 1, run9007199254740992: 2} // reported',
 							'export const unsorted = {b: 1, a: 2} // reported',
 							'export const afterSpread = {a: 1, ...rest, c: 1, b: 2} // reported',
 							"export const literal = {'b-c': 1, 'b_c': 2} // reported",
@@ -756,6 +820,20 @@ export class Admit`
 				fixed.sources[0] ?? '',
 				"\tend: {x: 2, y: 1},\n\t// The label reads in the range picker.\n\tlabel: 'week',\n\tstart: 1,\n\t...rest,\n\ta: 2,\n\tb: 1\n"
 			)
+			const ordered = yield* lintSource(
+				{
+					'ordered.ts': `import {Effect} from 'effect'
+declare const send: Effect.Effect<number>
+declare function record(): number
+export const sample = Effect.gen(function* () {
+ return {status: yield* send, at: record()} // reported
+})`
+				},
+				['--fix']
+			)
+			assert.include(ordered.sources[0] ?? '', '{status: yield* send, at: record()}')
+			const unsafe = reportedLines(ordered, 'sort-keys')
+			assert.deepStrictEqual(unsafe.reported, unsafe.marked)
 		})
 	)
 	testApi.effect(
@@ -841,8 +919,8 @@ export class Admit`
 				'wrongSpan: () => Effect.withSpan(Effect.succeed(1), "Other.x"), // reported',
 				'wrongPipe: () => pipe(Effect.succeed(1), Effect.withSpan("Other.x")), // reported',
 				'named: Effect.fn("Sessions.named")(function* () { return 5 }),',
-				'spanned: () => Effect.withSpan(Effect.succeed(6), "Sessions.spanned"),',
-				'tracedPipe: () => pipe(Effect.succeed(1), Effect.withSpan("Sessions.tracedPipe")),',
+				'spanned: () => Effect.withSpan(Effect.succeed(6), "Sessions.spanned"), // reported',
+				'tracedPipe: () => pipe(Effect.succeed(1), Effect.withSpan("Sessions.tracedPipe")), // reported',
 				'plain: () => 7,',
 				'predicate: value => Effect.isEffect(value),',
 				'runner: value => Effect.runSync(value),',
@@ -873,6 +951,14 @@ export class Admit`
 				pipe(
 					reportedLines(result, 'service-method-span').reported,
 					Array.appendAll(reportedLines(result, 'name-by-kind').reported),
+					Array.appendAll(
+						pipe(
+							result.stdout.diagnostics,
+							Array.filter(diagnostic => diagnostic.code === 'effecttsgo(effect-fn-opportunity)'),
+							Array.map(diagnostic => diagnostic.labels[0]?.span.line ?? 0)
+						)
+					),
+					Array.dedupe,
 					Array.sort(Order.Number)
 				),
 				reportedLines(result, 'service-method-span').marked
@@ -881,7 +967,7 @@ export class Admit`
 			assert.include(fixed.sources[0] ?? '', "Effect.fn('Notes.read')")
 			assert.include(fixed.sources[0] ?? '', "Effect.fn('Notes.alias')")
 			assert.include(fixed.sources[0] ?? '', "Effect.fn('Sessions.write')")
-			assert.include(fixed.sources[0] ?? '', "Effect.fn('Sessions.arrow')")
+			assert.include(fixed.sources[0] ?? '', 'arrow: () => Effect.succeed(3)')
 			assert.include(fixed.sources[0] ?? '', "Effect.fn('Apps.read')")
 			assert.include(fixed.sources[0] ?? '', "Effect.fn('Sessions.wrongFn')")
 			assert.include(fixed.sources[0] ?? '', "'Sessions.wrongSpan'")
@@ -1285,10 +1371,9 @@ export const label = fetch()`,
 		})
 	)
 	testApi.effect(
-		'keeps every app in the feature layout and its sources under 600 lines',
+		'keeps every app in the feature layout',
 		Effect.fnUntraced(function* () {
 			const source = 'export const value = 1'
-			const long = `${source}\n${String.repeat('// padding\n', 600)}`
 			const inputs = {
 				'apps/deploy/app.config.ts': source,
 				'apps/deploy/helpers.ts': source,
@@ -1302,8 +1387,6 @@ export const label = fetch()`,
 				'apps/deploy/src/iphone/router.ts': source,
 				'apps/deploy/src/iphone/session.ts': source,
 				'apps/deploy/src/lib/format.ts': source,
-				'apps/deploy/src/metrics/long.test.ts': long,
-				'apps/deploy/src/metrics/long.ts': long,
 				'apps/deploy/src/metrics/server.ts': source,
 				'apps/deploy/src/screens/items.ts': source,
 				'apps/deploy/src/server/main.ts': source,
@@ -1311,19 +1394,17 @@ export const label = fetch()`,
 				'apps/deploy/src/web/main.ts': source,
 				'apps/deploy/src/web/render.ts': source,
 				'apps/fresh/src/lib/format.ts': source,
-				'apps/portfolio/src/lib/format.ts': long,
+				'apps/portfolio/src/lib/format.ts': source,
 				'tools/create/app/template/src/lib/format.ts': source
 			}
-			const result = yield* lintSource(inputs)
-			function reported(rule: string) {
-				return pipe(
-					result.stdout.diagnostics,
-					Array.filter(diagnostic => diagnostic.code === rule),
-					Array.flatMap(diagnostic => inputsOf(Record.keys(inputs), diagnostic)),
-					Array.sort(String.Order)
-				)
-			}
-			assert.deepStrictEqual(reported('@deslop/lint(app-layout)'), [
+
+			const reported = pipe(
+				(yield* lintSource(inputs)).stdout.diagnostics,
+				Array.filter(diagnostic => diagnostic.code === '@deslop/lint(app-layout)'),
+				Array.flatMap(diagnostic => inputsOf(Record.keys(inputs), diagnostic)),
+				Array.sort(String.Order)
+			)
+			assert.deepStrictEqual(reported, [
 				'apps/deploy/helpers.ts',
 				'apps/deploy/src/exposures/lib/format.ts',
 				'apps/deploy/src/exposures/utils.ts',
@@ -1338,10 +1419,6 @@ export const label = fetch()`,
 				'apps/fresh/src/lib/format.ts',
 				'apps/portfolio/src/lib/format.ts',
 				'tools/create/app/template/src/lib/format.ts'
-			])
-			assert.deepStrictEqual(reported('eslint(max-lines)'), [
-				'apps/deploy/src/metrics/long.ts',
-				'apps/portfolio/src/lib/format.ts'
 			])
 		})
 	)
@@ -1441,7 +1518,7 @@ export const label = fetch()`,
 							'declare const values: number[]',
 							'declare const offset: number',
 							'declare const span: Parameters<typeof Effect.withParentSpan>[1]',
-							'class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}',
+							'class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()("Missing", {}) {}',
 							'export function page(offset: number, limit: number) { return Array.take(Array.drop(values, offset), limit + 1) }',
 							'export const lazy = Effect.andThen(Effect.as(Effect.void, 1), Effect.sync(() => 2))',
 							'export const sleeping = Effect.andThen(Effect.as(Effect.void, 1), Effect.sleep("1 second"))',
@@ -1550,46 +1627,6 @@ export const label = fetch()`,
 		})
 	)
 	testApi.effect(
-		'pipes Effect, Stream and Layer values through their method and plain data through pipe',
-		Effect.fnUntraced(function* () {
-			const source = Array.join(
-				[
-					"import {Array, Effect, Function, Layer, Option, Stream, String, pipe} from 'effect'",
-					'',
-					'declare const work: Effect.Effect<number>',
-					'declare const readable: {pipe: (destination: unknown) => unknown}',
-					'declare const destination: unknown',
-					'export const standalone = pipe(work, Effect.map(n => n + 1), Effect.asVoid) // reported',
-					'export const method = work.pipe(Effect.map(n => n + 1), Effect.asVoid)',
-					'export const cast = pipe(work as Effect.Effect<number>, Effect.map(n => n + 1), Effect.asVoid) // reported',
-					'export const stream = pipe(Stream.make(1, 2), Stream.map(n => n + 1), Stream.runCollect) // reported',
-					'export const layer = pipe(Layer.empty, Layer.provide(Layer.empty), Layer.provideMerge(Layer.empty)) // reported',
-					'export const single = pipe(work, Effect.asVoid)',
-					'export const data = Option.some(" a ").pipe(Option.map(String.trim), Option.getOrElse(Function.constant(""))) // reported',
-					'export const fromData = pipe([1, 2], Effect.forEach(n => Effect.succeed(n * 2), {concurrency: 1}), Effect.map(Array.length))',
-					'export const dataFirst = pipe([1, 2], Array.map(n => n + 1), Effect.succeed, Effect.asVoid)',
-					'export const foreign = readable.pipe(destination) // reported'
-				],
-				'\n'
-			)
-			const lines = reportedLines(yield* lintSource({'pipes.ts': source}), 'pipe-form')
-			assert.deepStrictEqual(lines.reported, lines.marked)
-			const fixed = yield* lintSource({'pipes.ts': source}, ['--fix'])
-			const output = fixed.sources[0] ?? ''
-			assert.include(output, 'export const standalone = work.pipe(')
-			assert.include(output, 'export const cast = (work as Effect.Effect<number>).pipe(')
-			assert.include(output, 'export const stream = Stream.make(1, 2).pipe(')
-			assert.include(output, 'export const layer = Layer.empty.pipe(')
-			assert.include(output, "export const data = pipe(Option.some(' a '), Option.map(String.trim)")
-			assert.include(output, 'export const fromData = pipe(\n\t[1, 2],\n\tEffect.forEach(')
-			assert.include(output, 'export const foreign = readable.pipe(destination)')
-			assert.lengthOf(
-				Array.filter(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(pipe-form)'),
-				1
-			)
-		})
-	)
-	testApi.effect(
 		'names atoms produced from an inline runtime',
 		Effect.fnUntraced(function* () {
 			assert.lengthOf(
@@ -1630,6 +1667,10 @@ export const label = fetch()`,
 				'export const badCurriedSet = Array.reduce(items, {}, (all, item) => Record.set(item, item)(all))',
 				'export const badFunction = Array.reduce(items, [], function (all, item) { return [...all, item] })',
 				'export const badBranch = Array.reduce(items, [], (all, item) => Boolean.match(item.length > 0, {onFalse: () => all, onTrue: () => [...all, item]}))',
+				'export const badNested = Array.reduce(items, {rows: []}, (state, item) => ({...state, rows: Array.append(state.rows, item)}))',
+				'export const badNestedSpread = Array.reduce(items, {rows: []}, (state, item) => ({rows: [...state.rows, item]}))',
+				'export const badRecordFold = Record.reduce({a: 1}, [], (all, n) => [...all, n])',
+				'export const badState = Array.mapAccum(items, [], (all, item) => [[...all, item], item])',
 				'export const badDuplicate = Array.reduce(items, [], (all, item) => [...all, ...all, item])',
 				'export const goodScalar = Array.reduce(items, 0, (all, item) => all + item.length)',
 				'export const goodPersistent = Array.reduce(items, HashMap.empty(), (all, item) => HashMap.set(all, item, item))',
@@ -1759,7 +1800,7 @@ export const label = fetch()`,
 						'const lazy = Effect.suspend((): Effect.Effect<number> => Effect.succeed(1))',
 						'function described(): string { return described.name }',
 						'const empties: string[] = []',
-						'class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}',
+						'class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()("Missing", {}) {}',
 						'const failing = Effect.gen(function* () { yield* Effect.void; return yield* Effect.fail(new Missing()) })',
 						'const failingFn = Effect.fn("failing")(function* (id: string) { yield* Effect.logInfo(id); return yield* Effect.fail(Missing.make({})) })',
 						'// The loader reads the value first.',
@@ -1844,10 +1885,6 @@ export const label = fetch()`,
 						'@deslop/lint(no-unvalidated-json-decode)',
 						'@deslop/lint(schema-type-pair)',
 						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)',
 						'@deslop/lint(schema-type-pair)'
 					],
 					String.Order
@@ -1912,8 +1949,7 @@ export const label = fetch()`,
 				),
 				'type-only.ts':
 					"import {Schema} from 'effect'\nexport type TypeOnly = typeof TypeOnly.Type\nconst TypeOnly = Schema.String",
-				'value-only.ts':
-					"import {Schema} from 'effect'\ntype ValueOnly = typeof ValueOnly.Type\nexport const ValueOnly = Schema.String"
+				'value-only.ts': "import {Schema} from 'effect'\nexport const ValueOnly = Schema.String"
 			})
 			assert.deepStrictEqual(customCodes(result.stdout), [
 				'@deslop/lint(effect-call-form)',
@@ -2055,10 +2091,7 @@ export const label = fetch()`,
 						'class Ledger extends Context.Service<Ledger, Ledger.Shape>()("Ledger") {}',
 						'type User = typeof User.Type',
 						'const User = Schema.Struct({name: Schema.String})',
-						'const Minimum = Schema.isMinLength(2)',
-						'type CheckedName = typeof CheckedName.Type',
-						'const CheckedName = Schema.String.check(Minimum)',
-						'export const checkedName = Schema.decodeSync(CheckedName)("ab")',
+						'export const CheckedName = Schema.String.check(Schema.isMinLength(2))',
 						'type Annotated = typeof Annotated.Type',
 						'const Annotated = Schema.String.annotate({description: "value"})',
 						'type CodeStep = typeof CodeStep.Type',
@@ -2291,7 +2324,6 @@ export const label = fetch()`,
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
-				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-property-alias)',
 				'@deslop/lint(no-property-alias)',
 				'@deslop/lint(no-property-alias)',
@@ -2310,7 +2342,7 @@ export const label = fetch()`,
 					'fixes.ts': Array.join(
 						[
 							"import {Array, Effect, Option as Maybe, Schema} from 'effect'",
-							"class Failed extends Schema.TaggedError<Failed>()('Failed', {cause: Schema.Defect(), message: Schema.String}) {}",
+							"class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()('Failed', {cause: Schema.Defect(), message: Schema.String}) {}",
 							'declare const work: Effect.Effect<number, string>',
 							'declare const value: object',
 							'declare const maybe: Maybe.Option<string>',
@@ -2348,7 +2380,7 @@ export const label = fetch()`,
 					'kept.ts': Array.join(
 						[
 							"import {Array, Effect, Schema} from 'effect'",
-							"class Narrow extends Schema.TaggedError<Narrow>()('Narrow', {cause: Schema.String, message: Schema.String}) {}",
+							"class Narrow extends Schema.TaggedError<Narrow, {readonly brand: unique symbol}>()('Narrow', {cause: Schema.String, message: Schema.String}) {}",
 							'declare const loaded: string | undefined',
 							'declare function step(): <A>(self: A) => A',
 							"if (loaded === undefined) throw new Error('missing')",
@@ -2358,6 +2390,9 @@ export const label = fetch()`,
 							'export function shadowed(Label: typeof Schema.Number) {',
 							'	const parsed: typeof Label.Type = 1',
 							'	return Array.of(parsed)',
+							'}',
+							'export function labelled(label: typeof Label.Type) {',
+							'	return `${label}:`',
 							'}',
 							'export const ordered = Effect.succeed(2).pipe(Effect.asVoid).pipe(step())',
 							"export const narrowed = Effect.mapError(Effect.fail(1), () => Narrow.make({message: 'bad'}))",
@@ -2373,15 +2408,17 @@ export const label = fetch()`,
 					[
 						"import {Array, Effect, Option, Schema, pipe} from 'effect'",
 						'',
-						"class Failed extends Schema.TaggedError<Failed>()('Failed', {cause: Schema.Defect(), message: Schema.String}) {}",
+						"class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()('Failed', {",
+						'\tcause: Schema.Defect(),',
+						'\tmessage: Schema.String',
+						'}) {}',
 						'declare const work: Effect.Effect<number, string>',
 						'declare const value: object',
 						'declare const maybe: Option.Option<string>',
 						'declare const socket: {pipe: (target: unknown) => unknown}',
-						'export const piped = Effect.succeed(1).pipe(',
-						'	Effect.map(n => n + 1),',
-						'	Effect.asVoid',
-						')',
+						'export const piped = Effect.succeed(1)',
+						'	.pipe(Effect.map(n => n + 1))',
+						'	.pipe(Effect.asVoid)',
 						'export const streamed = socket.pipe(value)',
 						'export const decoded = Effect.mapError(Schema.decodeUnknownEffect(Schema.String)(value), cause =>',
 						"	Failed.make({cause, message: 'bad'})",
@@ -2420,7 +2457,10 @@ export const label = fetch()`,
 					[
 						"import {Array, Effect, Schema} from 'effect'",
 						'',
-						"class Narrow extends Schema.TaggedError<Narrow>()('Narrow', {cause: Schema.String, message: Schema.String}) {}",
+						"class Narrow extends Schema.TaggedError<Narrow, {readonly brand: unique symbol}>()('Narrow', {",
+						'\tcause: Schema.String,',
+						'\tmessage: Schema.String',
+						'}) {}',
 						'declare const loaded: string | undefined',
 						'declare function step(): <A>(self: A) => A',
 						"if (loaded === undefined) throw new Error('missing')",
@@ -2431,6 +2471,9 @@ export const label = fetch()`,
 						'export function shadowed(Label: typeof Schema.Number) {',
 						'	const parsed: typeof Label.Type = 1',
 						'	return Array.of(parsed)',
+						'}',
+						'export function labelled(label: Label) {',
+						'	return `${label}:`',
 						'}',
 						'export const ordered = Effect.succeed(2).pipe(Effect.asVoid).pipe(step())',
 						"export const narrowed = Effect.mapError(Effect.fail(1), () => Narrow.make({message: 'bad'}))",
@@ -2454,8 +2497,6 @@ export const label = fetch()`,
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
-				'@deslop/lint(pipe-form)',
-				'@deslop/lint(pipe-form)',
 				'@deslop/lint(recover-named-failures)',
 				'@deslop/lint(value-choice)'
 			])
@@ -3036,6 +3077,9 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 							"// The user's record.",
 							'export const User = Schema.Struct({name: Schema.String})',
 							'const Local = Schema.Struct({title: Schema.String})',
+							'export function nameOf(user: typeof User.Type) {',
+							'	return `${user.name}:`',
+							'}',
 							'export const locals = [Local]',
 							'export const present = loose !== null && loose !== undefined',
 							'export const absent = flag || loose === null || loose === undefined',
@@ -3076,8 +3120,10 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 						'export type User = typeof User.Type',
 						"// The user's record.",
 						'export const User = Schema.Struct({name: Schema.String})',
-						'type Local = typeof Local.Type',
 						'const Local = Schema.Struct({title: Schema.String})',
+						'export function nameOf(user: User) {',
+						'	return `${user.name}:`',
+						'}',
 						'export const locals = [Local]',
 						'export const present = Predicate.isNotNullish(loose)',
 						'export const absent = flag || Predicate.isNullish(loose)',
@@ -3160,8 +3206,6 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 				'@deslop/lint(library-operation)',
 				'@deslop/lint(no-unknown-parameter)',
 				'@deslop/lint(no-unknown-parameter)',
-				'@deslop/lint(schema-type-pair)',
-				'@deslop/lint(schema-type-pair)',
 				'@deslop/lint(schema-type-pair)'
 			])
 		})
@@ -3211,6 +3255,7 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 				'@deslop/lint(name-by-kind)',
 				'@deslop/lint(name-by-kind)',
 				'@deslop/lint(no-floating-derived-type)',
+				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-property-alias)',
 				'@deslop/lint(no-property-alias)'
 			])
@@ -3244,7 +3289,9 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 						],
 						'\n'
 					),
-					'rename.ts': 'const maxSize = 10\nexport const sizes = {maxSize, other: maxSize}'
+					'rename.ts': 'const maxSize = 10\nexport const sizes = {maxSize, other: maxSize}',
+					'template.ts':
+						"const MARK = '$'\nconst LEFT = '{'\nexport function show() { return [`${MARK}{text}`, `$${LEFT}text}`] }"
 				},
 				['--fix']
 			)
@@ -3277,7 +3324,8 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 					],
 					'\n'
 				),
-				'const MAX_SIZE = 10\nexport const sizes = {maxSize: MAX_SIZE, other: MAX_SIZE}\n'
+				'const MAX_SIZE = 10\nexport const sizes = {maxSize: MAX_SIZE, other: MAX_SIZE}\n',
+				'export function show() {\n\treturn [`\\u0024{text}`, `$\\u007btext}`]\n}\n'
 			])
 		})
 	)
@@ -3595,7 +3643,7 @@ export type Unknown = 'ready' | unknown`
 						'',
 						'declare function load(id: number): Effect.Effect<number>',
 						'declare function download(): Promise<string>',
-						'class Failed extends Schema.TaggedError<Failed>()("Failed", {cause: Schema.optional(Schema.Defect()), message: Schema.String}) {}',
+						'class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()("Failed", {cause: Schema.optional(Schema.Defect()), message: Schema.String}) {}',
 						'export const dropped = Effect.mapError(load(1), failure => Failed.make({message: "Cannot load"}))',
 						'export const tried = Effect.tryPromise({catch: failure => Failed.make({message: "Cannot download"}), try: download})',
 						'export const kept = Effect.mapError(load(1), cause => Failed.make({cause, message: "Cannot load"}))',
@@ -3677,8 +3725,8 @@ export type Unknown = 'ready' | unknown`
 			const source = [
 				"import {Effect, Redacted, Schema} from 'effect'",
 				'',
-				'class Failed extends Schema.TaggedError<Failed>()("Failed", {cause: Schema.Unknown}) {}',
-				'class Wrapped extends Schema.TaggedError<Wrapped>()("Wrapped", {reason: Failed}) {}',
+				'class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()("Failed", {cause: Schema.Unknown}) {}',
+				'class Wrapped extends Schema.TaggedError<Wrapped, {readonly brand: unique symbol}>()("Wrapped", {reason: Failed}) {}',
 				'export const missing = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: undefined}))',
 				'export const nullCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({"cause": null}))',
 				'export const voidCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: void failure}))',
@@ -3718,7 +3766,7 @@ export type Unknown = 'ready' | unknown`
 						[
 							"import {Effect, Option, Schema} from 'effect'",
 							'',
-							`class Failed extends Schema.TaggedError<Failed>()('Failed', {cause: Schema.${schema}(Schema.Defect()), message: Schema.String}) {}`,
+							`class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()('Failed', {cause: Schema.${schema}(Schema.Defect()), message: Schema.String}) {}`,
 							"export const failure = Effect.mapError(Effect.fail('offline'), () => Failed.make({cause: Option.none(), message: 'down'}))",
 							''
 						],
@@ -3734,7 +3782,7 @@ export type Unknown = 'ready' | unknown`
 						[
 							"import {Effect, Option, Schema} from 'effect'",
 							'',
-							"class Failed extends Schema.TaggedError<Failed>()('Failed', {",
+							"class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()('Failed', {",
 							`\tcause: Schema.${schema}(Schema.Defect()),`,
 							'\tmessage: Schema.String',
 							'}) {}',
@@ -3761,7 +3809,7 @@ export type Unknown = 'ready' | unknown`
 				'declare const source: string',
 				'declare const response: HttpClientResponse.HttpClientResponse',
 				'declare const native: {hasLink: () => Promise<boolean>}',
-				'class BoundaryError extends Schema.TaggedError<BoundaryError>()("BoundaryError", {cause: Schema.Unknown}) {}',
+				'class BoundaryError extends Schema.TaggedError<BoundaryError, {readonly brand: unique symbol}>()("BoundaryError", {cause: Schema.Unknown}) {}',
 				'function empty() { return [] }',
 				'const nothing = () => Effect.void',
 				'export const badEmpty = Effect.orElseSucceed(work, Array.empty<number>)',
@@ -4185,6 +4233,11 @@ export type Unknown = 'ready' | unknown`
 							'	return undefined',
 							'}',
 							'const byId = HashMap.fromIterable(Array.map(services, service => [service.id, service] as const))',
+							'declare const model: {services: Service[]}',
+							'export const lookedUp = Array.map(spans, span => Array.findFirstWithIndex(model.services, service => { return span.serviceId === service.id })) // reported',
+							'export const reduced = Array.reduce(spans, 0, (total, span) => total + Array.filter(services, service => service.id === span.serviceId).length) // reported',
+							'const copied = [...services]',
+							'export const copiedSearch = Array.map(spans, span => Array.some(copied, service => service.id === span.serviceId)) // reported',
 							'export const indexed = Array.map(spans, span => HashMap.get(byId, span.serviceId))',
 							'export const pairwise = Array.filter(spans, span => Array.some(spans, other => other.id === span.serviceId))',
 							"export const fixed = Array.map(spans, span => Array.some(services, service => service.name === 'web'))",
@@ -4548,7 +4601,7 @@ export type Unknown = 'ready' | unknown`
 							'',
 							'declare const ci: boolean',
 							"it.effect.only('runs alone', () => Effect.void) // reported",
-							"it.scoped.skip('never runs', () => Effect.void) // reported",
+							"it.live.skip('never runs', () => Effect.void) // reported",
 							"it.effect('runs', () => Effect.void)",
 							"it.layer(Layer.empty)(test => { test.effect.only('runs alone in its layer', () => Effect.void) }) // reported",
 							"it.layer(Layer.empty)(check => { check.skip('never runs in its layer', () => Effect.void) }) // reported",
@@ -4892,7 +4945,7 @@ export type Unknown = 'ready' | unknown`
 	)
 
 	testApi.effect(
-		'time-as-datetime reports epoch reads, Date members, millisecond delays and instant fields held as numbers',
+		'time-as-datetime reports epoch reads outside SQL, Date members, millisecond delays and instant fields held as numbers',
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(
 				yield* lintSource({
@@ -4940,7 +4993,7 @@ export type Unknown = 'ready' | unknown`
 						[
 							"import {Cause, Predicate, Schema} from 'effect'",
 							"import {HttpClientError} from 'effect/http'",
-							"export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}",
+							"export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}",
 							'export function named(error: unknown) { return Predicate.hasProperty(error, "message") } // reported',
 							'export function guarded(input: unknown) { return HttpClientError.isHttpClientError(input) } // reported',
 							'export function classed(input: unknown) { return input instanceof MissingError } // reported',
@@ -4955,6 +5008,31 @@ export type Unknown = 'ready' | unknown`
 					)
 				}),
 				'no-unknown-parameter'
+			)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+		})
+	)
+
+	testApi.effect(
+		'time-as-datetime lets a module that binds SQL read Clock.currentTimeMillis, never its unsafe read',
+		Effect.fnUntraced(function* () {
+			const lines = reportedLines(
+				yield* lintSource({
+					'stored.ts': Array.join(
+						[
+							"import {Clock, Effect} from 'effect'",
+							"import {SqlClient} from 'effect/sql'",
+							'export const stamp = Effect.gen(function* () {',
+							'	const sql = yield* SqlClient.SqlClient',
+							'	const now = yield* Clock.currentTimeMillis',
+							'	return yield* sql`UPDATE notes SET seenAt = ${now}`',
+							'})',
+							'export const unsafe = Effect.map(Clock.Clock, clock => clock.currentTimeMillisUnsafe()) // reported'
+						],
+						'\n'
+					)
+				}),
+				'time-as-datetime'
 			)
 			assert.deepStrictEqual(lines.reported, lines.marked)
 		})
@@ -5068,6 +5146,11 @@ export type Unknown = 'ready' | unknown`
 							"import {ChildProcess} from 'effect/process'",
 							"import {handlers} from './handlers.ts' // reported",
 							"import {view} from './view.ts' // reported",
+							"import {iphone} from './iphone.ts' // reported",
+							"import {web} from './web.ts' // reported",
+							"import {rowsOf} from './page.ts'",
+							"import {McpServer as mcp} from 'effect/ai' // reported",
+							"import {RpcServer as server} from 'effect/rpc/RpcServer' // reported",
 							"import * as V from '@effect/vitest' // reported",
 							"import {NodeHttpClient, NodeHttpServer} from '@effect/platform-node' // reported",
 							"import {'NodeHttpClient' as literalClient} from '@effect/platform-node' // reported",
@@ -5149,7 +5232,7 @@ export type Unknown = 'ready' | unknown`
 						'',
 						"import {TestClock} from 'effect/testing'",
 						'',
-						"class Bank extends Context.Service<Bank, {readonly balance: Effect.Effect<number>}>()('Bank') {}",
+						"class Bank extends Context.Service<Bank, {readonly balance: Effect.Effect<number>}>()('service.test/Bank') {}",
 						'declare function spend(amount: number): Effect.Effect<number, never, Bank>',
 						'declare function expires(): Effect.Effect<boolean>',
 						'',

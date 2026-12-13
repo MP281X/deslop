@@ -13,9 +13,10 @@ import {Directory} from '#profile/iphone.ts'
 import {ProfileScreen} from '#profile/shared.ts'
 
 const origins = iphoneOrigins('portfolio')
-const notifications = Layer.provide(
-	Layer.effectDiscard(Effect.forkScoped(registerNotifications(origins.appOrigin, {quiet: true}))),
-	FetchHttpClient.layer
+const notifications = registerNotifications(origins.appOrigin, {quiet: true}).pipe(
+	Effect.forkScoped,
+	Layer.effectDiscard,
+	Layer.provide(FetchHttpClient.layer)
 )
 
 registerPhone(

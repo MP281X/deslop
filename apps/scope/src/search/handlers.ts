@@ -18,7 +18,6 @@ import {Search} from './server.ts'
 
 import {TelemetryError} from '#telemetry/contract.ts'
 
-type TextWindow = typeof TextWindow.Type
 const TextWindow = Schema.Struct({
 	textLimit: pipe(
 		Schema.Int.check(Schema.isBetween({maximum: 8000, minimum: 1})),
@@ -27,7 +26,6 @@ const TextWindow = Schema.Struct({
 	textOffset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
 })
 
-type AttributeWindow = typeof AttributeWindow.Type
 const AttributeWindow = Schema.Struct({
 	attribute: Schema.OptionFromOptionalKey(Schema.String),
 	attributeCursor: Schema.OptionFromOptionalKey(Schema.String)
@@ -107,7 +105,12 @@ const searchLogPage = Effect.fnUntraced(function* (
 		}),
 		log =>
 			log.message.length +
-			Number.sumAll(Array.map(Record.values(Option.getOrElse(log.attrs, () => ({}))), value => `${value}`.length))
+			log.attrs.pipe(
+				Option.getOrElse(() => ({})),
+				Record.values,
+				Array.map(value => `${value}`.length),
+				Number.sumAll
+			)
 	)
 	// A page cut short by the budget continues after its last row, as a full one does.
 	return {

@@ -24,22 +24,16 @@ export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.Subs
 ) {}
 
 // Scope the signal to the split that can draw an implicit detail.
-export const reportDetailPane = Stream.unwrap(
+export const reportDetailPane = DetailPane.pipe(
+	Effect.serviceOption,
 	Effect.map(
-		Effect.serviceOption(DetailPane),
 		Option.match({
 			onNone: () => Stream.empty,
 			onSome: pane =>
-				Stream.scoped(
-					Stream.fromEffectDrain(
-						Effect.andThen(
-							Effect.acquireRelease(SubscriptionRef.update(pane, Number.increment), () =>
-								SubscriptionRef.update(pane, Number.decrement)
-							),
-							Effect.never
-						)
-					)
-				)
+				Effect.acquireRelease(SubscriptionRef.update(pane, Number.increment), () =>
+					SubscriptionRef.update(pane, Number.decrement)
+				).pipe(Effect.andThen(Effect.never), Stream.fromEffectDrain, Stream.scoped)
 		})
-	)
+	),
+	Stream.unwrap
 )

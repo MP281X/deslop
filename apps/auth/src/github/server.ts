@@ -55,8 +55,8 @@ export class GitHub extends Context.Service<
 			if (Option.isNone(origins.domain)) {
 				return GitHub.of({
 					...waiting,
-					finish: () => Effect.withSpan(Effect.succeed(DEVELOPER_PROFILE), 'GitHub.finish'),
-					login: () => Effect.withSpan(Effect.succeed(DEVELOPER_PROFILE), 'GitHub.login'),
+					finish: Effect.fn('GitHub.finish')(() => Effect.succeed(DEVELOPER_PROFILE)),
+					login: Effect.fn('GitHub.login')(() => Effect.succeed(DEVELOPER_PROFILE)),
 					resume: sealing.open,
 					start: Effect.fn('GitHub.start')(function* (flow: SignInParams) {
 						const started = yield* start(flow)

@@ -23,18 +23,10 @@ export function readAccount(origin: string, headers: Headers.Input) {
 			HttpClientRequest.get(`${origin}${ACCOUNT_PATH}`, {headers}),
 			Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 				if (response.status === 401) {
-					return yield* AuthError.make({
-						cause: Option.none(),
-						message: 'Sign in first',
-						reason: AuthReason.cases.SignIn.make({})
-					})
+					return yield* AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
 				}
 				if (response.status === 403) {
-					return yield* AuthError.make({
-						cause: Option.none(),
-						message: 'This account is refused',
-						reason: AuthReason.cases.Refused.make({})
-					})
+					return yield* AuthError.make({message: 'This account is refused', reason: AuthReason.cases.Refused.make({})})
 				}
 				return yield* okJson(Account)(response)
 			}),
@@ -55,12 +47,11 @@ export type AccountHost<R = never> = {
 }
 
 const unavailable = AuthError.make({
-	cause: Option.none(),
 	message: 'Account change in progress',
 	reason: AuthReason.cases.Unavailable.make({})
 })
 const signedOut = AsyncResult.failure<Account, AuthError>(
-	Cause.fail(AuthError.make({cause: Option.none(), message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
+	Cause.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
 )
 
 export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
@@ -231,7 +222,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const retireForSignIn = Effect.gen(function* () {
 		if (Option.isSome(yield* state.clearCopy)) {
 			return yield* AuthError.make({
-				cause: Option.none(),
 				message: 'Could not clear offline data before signing in.',
 				reason: AuthReason.cases.Unavailable.make({})
 			})

@@ -1,5 +1,6 @@
 import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
+import {MetricAttributes} from './contract.ts'
 import type {
 	MetricDetail,
 	MetricFigure,
@@ -10,7 +11,7 @@ import type {
 } from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
-import {appName, type AppName, Attributes, Runtime, ServiceName} from '#telemetry/contract.ts'
+import {appName, type AppName, type Attributes, Runtime, ServiceName} from '#telemetry/contract.ts'
 import {counterSteps, histogram, histogramDeltas, histogramFigures, mergeHistograms} from '#telemetry/metrics.ts'
 
 const FAILURE_KEYS = ['outcome', 'result', 'status']
@@ -143,7 +144,6 @@ function sumOfLatest(series: readonly ReturnType<typeof prepare>[]) {
 }
 
 // Keep historical gauge slots, but only the latest sender contributes to the current level.
-type GaugeKey = typeof GaugeKey.Type
 const GaugeKey = Schema.fromJsonString(Schema.Tuple([ServiceName, Runtime, Schema.String]))
 
 export function seriesOf(rows: readonly MetricRow[], cutoff: number) {
@@ -168,7 +168,8 @@ export function seriesOf(rows: readonly MetricRow[], cutoff: number) {
 		Array.groupBy(group => {
 			const first = group[0]
 			return first.kind === 1
-				? Schema.encodeSync(GaugeKey)([first.service, first.runtime, first.name])
+				? // oxlint-disable-next-line effecttsgo/schema-sync -- The group key is a tuple of three decoded strings. Array.groupBy requires a synchronous key.
+					Schema.encodeSync(GaugeKey)([first.service, first.runtime, first.name])
 				: `${first.metric}`
 		}),
 		Record.values,
@@ -182,7 +183,7 @@ export function seriesOf(rows: readonly MetricRow[], cutoff: number) {
 			)
 			return pipe(
 				groups,
-				Array.groupBy(group => Schema.encodeSync(Schema.fromJsonString(Attributes))(group[0].attributes)),
+				Array.groupBy(group => MetricAttributes.seriesKey(group[0].attributes)),
 				Record.values,
 				Array.map(group =>
 					prepare(

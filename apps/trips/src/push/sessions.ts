@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Option, Schema} from 'effect'
+import {Array, Clock, Effect, Option, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -12,7 +12,6 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {PushError} from './contract.ts'
 
-type SessionIds = typeof SessionIds.Type
 const SessionIds = Schema.Array(SessionId)
 
 export const pushSessions = Effect.gen(function* () {
@@ -52,7 +51,7 @@ export const pushSessions = Effect.gen(function* () {
 				Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential)))
 			)
 			if (!Array.contains(yield* active([id]), id)) {
-				return yield* PushError.make({cause: Option.none(), message: 'Sign in again to register this device.'})
+				return yield* PushError.make({message: 'Sign in again to register this device.'})
 			}
 			return Option.some(id)
 		}),
@@ -66,7 +65,7 @@ export const pushSessions = Effect.gen(function* () {
 			if (Array.isReadonlyArrayEmpty(revoked)) return
 			yield* sql.withTransaction(
 				Effect.gen(function* () {
-					const now = DateTime.toEpochMillis(yield* DateTime.now)
+					const now = yield* Clock.currentTimeMillis
 					// Other tokens of the same phone can have been registered under a new session.
 					const lost = sql`
 					EXISTS (SELECT 1 FROM devices WHERE bundle = activities.bundle AND phone = activities.phone

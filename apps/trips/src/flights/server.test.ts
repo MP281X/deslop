@@ -129,7 +129,7 @@ const flightsLayer = Flights.layer.pipe(
 			airport: Effect.fnUntraced(function* (code: string) {
 				if (code === 'SLOW') return yield* Effect.never
 				if (code === 'DOWN') return yield* importOutage('The airport list could not be read.', 'offline')
-				if (code === 'NONE') return yield* FlightsError.make({cause: Option.none(), message: 'Unknown code'})
+				if (code === 'NONE') return yield* FlightsError.make({message: 'Unknown code'})
 				return Place.make({
 					bay: Option.none(),
 					city: Option.none(),
@@ -390,7 +390,7 @@ it.layer(flightsLayer)(test =>
 		'a typed Wallet pass imports while the AI is down, stored or deflated, and an untyped one still asks it',
 		Effect.fnUntraced(function* () {
 			const flights = yield* Flights
-			const down = FlightsError.make({cause: Option.none(), message: 'The AI is down.'})
+			const down = FlightsError.make({message: 'The AI is down.'})
 			MutableRef.set(next, Effect.fail(down))
 			for (const method of ['Store', 'Deflate'] as const) {
 				const bytes = yield* Stream.make(Zip.file('pass.json', TYPED_PASS, {method})).pipe(
@@ -813,7 +813,7 @@ it('reads an AI refusal of the ticket as final and every other AI failure as wor
 			module: 'Test',
 			reason: AiError.InternalProviderError.make({description: 'Overloaded'})
 		}),
-		AiUnavailableError.make({cause: Option.none(), message: 'Gateway is down.'}),
+		AiUnavailableError.make({message: 'Gateway is down.'}),
 		new Cause.TimeoutError()
 	]) {
 		const failure = extractionFailure(cause)

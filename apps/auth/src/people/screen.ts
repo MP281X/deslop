@@ -45,7 +45,6 @@ const Answer = pipe(
 )
 
 // What Auth's toolbar names: the home's range, or an answer to a person waiting.
-export type Choice = typeof Choice.Type
 export const Choice = Schema.Union([TimeFrame, Answer])
 
 // The people an admin sees, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.
@@ -90,7 +89,13 @@ export function isPending(admission: Option.Option<Admission>) {
 }
 
 export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Reader) {
-	if (isSavedRead(result)) return Array.map(Option.toArray(savedNotice(result)), text => notice(text, {retry: true}))
+	if (isSavedRead(result)) {
+		return result.pipe(
+			savedNotice,
+			Option.toArray,
+			Array.map(text => notice(text, {retry: true}))
+		)
+	}
 	return Option.match(blockingFailure(result), {
 		onNone: () => (AsyncResult.isFailure(result) ? [notice(`Couldn’t refresh ${reader}`, {retry: true})] : []),
 		onSome: failure => {
@@ -137,8 +142,10 @@ function personRow(person: Account, membership: Option.Option<{readonly member: 
 		},
 		// Up to two initials, such as `NV` for Nora Vance, where they have no picture.
 		mark: {
-			initial: pipe(
-				String.split(String.trim(Option.getOrElse(person.fullName, () => person.name)), /\s+/u),
+			initial: person.fullName.pipe(
+				Option.getOrElse(() => person.name),
+				String.trim,
+				String.split(/\s+/u),
 				Array.filter(String.isNonEmpty),
 				Array.take(2),
 				Array.map(word => String.toUpperCase(String.slice(word, 0, 1))),

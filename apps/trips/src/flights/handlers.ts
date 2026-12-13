@@ -61,9 +61,7 @@ function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 }
 
 // A refusal is encoded from the failure through these fields, so Share gets its safe copy and never its cause.
-type FlightsRefusal = typeof FlightsRefusal.Type
 const FlightsRefusal = Schema.Struct(Struct.pick(FlightsError.fields, ['message']))
-type ImportRefusal = typeof ImportRefusal.Type
 const ImportRefusal = Schema.Struct(Struct.pick(ImportError.fields, ['issues', 'message', 'reason']))
 
 const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.Effect<BookingSource, FlightsError>> = {

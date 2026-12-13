@@ -18,7 +18,6 @@ const SignOutOutcome = Schema.Struct({
 
 export const ENDING = {cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
 
-export type LocalSignOut = typeof LocalSignOut.Type
 export const LocalSignOut = Schema.Struct({outcome: SignOutOutcome, sealed: Schema.Boolean})
 
 // Asks Auth again when the sign-out request timed out or never connected, 2 seconds later and doubling, five times: an unconfirmed sign-out mends itself, never by a button. An answer, even a refusal, is final.

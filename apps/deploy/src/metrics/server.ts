@@ -201,7 +201,9 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		)
 		// The wall clock read beside the monotonic one, and since when the two have kept pace: history is pruned only by a wall clock that has kept time for ten minutes, so a clock stepped ahead and then corrected deletes nothing.
 		const reading = Effect.gen(function* () {
-			return {monotonic: Duration.nanos(yield* Clock.monotonicTimeNanos), wall: yield* DateTime.now}
+			const monotonic = Duration.nanos(yield* Clock.monotonicTimeNanos)
+			const wall = yield* DateTime.now
+			return {monotonic, wall}
 		})
 		const steady = yield* Ref.make(yield* reading)
 		const prune = detached(
@@ -306,24 +308,24 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		})
 		const histories = yield* RcMap.make({
 			lookup: (minutes: HistoryMinutes) =>
-				Stream.share(
-					Stream.unwrap(
-						Effect.map(PubSub.subscribe(machineChanges), subscription =>
-							Stream.mapAccumEffect(
-								Stream.tick(
-									minutes === 60
-										? Duration.seconds(5)
-										: pipe(Duration.minutes(minutes), Duration.divideUnsafe(60), Duration.min(Duration.seconds(30)))
-								),
-								() => EMPTY_HISTORY,
-								Effect.fnUntraced(function* (previous: typeof EMPTY_HISTORY) {
-									const next = yield* projection(minutes, previous, PubSub.takeUpTo(subscription, Infinity))
-									return [next.state, [next satisfies Snapshot]] as const
-								})
-							)
+				machineChanges.pipe(
+					PubSub.subscribe,
+					Effect.map(subscription =>
+						Stream.mapAccumEffect(
+							Stream.tick(
+								minutes === 60
+									? Duration.seconds(5)
+									: pipe(Duration.minutes(minutes), Duration.divideUnsafe(60), Duration.min(Duration.seconds(30)))
+							),
+							() => EMPTY_HISTORY,
+							Effect.fnUntraced(function* (previous: typeof EMPTY_HISTORY) {
+								const next = yield* projection(minutes, previous, PubSub.takeUpTo(subscription, Infinity))
+								return [next.state, [next satisfies Snapshot]] as const
+							})
 						)
 					),
-					{capacity: 1, replay: 1, strategy: 'sliding'}
+					Stream.unwrap,
+					Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 				)
 		})
 		return {
@@ -341,22 +343,24 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			}),
 			recent: Effect.gen(function* () {
 				const now = yield* DateTime.now
-				return {
-					disks: yield* HashMap.has(yield* Ref.get(problems), 'disks') ? Effect.succeed([]) : Ref.get(sampler.storage),
-					point: Option.filter(
-						yield* Ref.get(recent),
-						sample =>
-							DateTime.isLessThanOrEqualTo(sample.time, now) &&
-							DateTime.isGreaterThan(sample.time, DateTime.subtract(now, {seconds: 5}))
-					)
-				}
+				const disks = yield* HashMap.has(yield* Ref.get(problems), 'disks')
+					? Effect.succeed([])
+					: Ref.get(sampler.storage)
+				const point = Option.filter(
+					yield* Ref.get(recent),
+					sample =>
+						DateTime.isLessThanOrEqualTo(sample.time, now) &&
+						DateTime.isGreaterThan(sample.time, DateTime.subtract(now, {seconds: 5}))
+				)
+				return {disks, point}
 			}),
 			watch: (query: HistoryQuery) =>
 				historyFrames(
-					Stream.unwrap(
-						Effect.flatMap(asHistoryError(Schema.encodeEffect(HistoryQuery.fields.minutes)(query.minutes)), minutes =>
-							RcMap.get(histories, minutes)
-						)
+					query.minutes.pipe(
+						Schema.encodeEffect(HistoryQuery.fields.minutes),
+						asHistoryError,
+						Effect.flatMap(minutes => RcMap.get(histories, minutes)),
+						Stream.unwrap
 					),
 					sameHistoryInfo
 				),

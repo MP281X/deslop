@@ -1,45 +1,46 @@
-import {Schema, pipe} from 'effect'
+import {Effect, Schema, pipe} from 'effect'
 
 import {DurationFromSeconds} from '@deslop/runtime/shared/time'
 
-export class MediaError extends Schema.TaggedError<MediaError>()('MediaError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+export class MediaError extends Schema.TaggedError<MediaError, {readonly brand: unique symbol}>()('MediaError', {
+	cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	message: Schema.String,
 	// Refused: Gateway refused the person's request, such as for a missing key, so every later request would be refused too. Budget: the note's own allowance ran out, whether a tool's deadline or output cap, its folder or its hour.
 	reason: Schema.OptionFromOptional(Schema.Literals(['Refused', 'Budget']))
 }) {}
 
 // Gateway's refusal, whose message tells the person what to do.
-export type Refusal = typeof Refusal.Type
 export const Refusal = Schema.fromJsonString(Schema.Struct({error: Schema.Struct({message: Schema.String})}))
 
-export type Comment = typeof Comment.Type
-export const Comment = Schema.Struct({
-	author: Schema.OptionFromOptionalNullOr(Schema.String),
-	author_is_uploader: Schema.OptionFromOptionalNullOr(Schema.Boolean),
-	is_pinned: Schema.OptionFromOptionalNullOr(Schema.Boolean),
-	like_count: Schema.OptionFromOptionalNullOr(Schema.Finite),
-	parent: Schema.OptionFromOptionalNullOr(Schema.String),
-	text: Schema.String
-})
+export class Comment extends Schema.Opaque<Comment, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		author: Schema.OptionFromOptionalNullOr(Schema.String),
+		author_is_uploader: Schema.OptionFromOptionalNullOr(Schema.Boolean),
+		is_pinned: Schema.OptionFromOptionalNullOr(Schema.Boolean),
+		like_count: Schema.OptionFromOptionalNullOr(Schema.Finite),
+		parent: Schema.OptionFromOptionalNullOr(Schema.String),
+		text: Schema.String
+	})
+) {}
 
 // Caption records are opaque to Stash; yt-dlp downloads their supported formats.
-export type MediaMetadata = typeof MediaMetadata.Type
-export const MediaMetadata = Schema.Struct({
-	_type: Schema.OptionFromOptionalKey(Schema.String),
-	automatic_captions: Schema.OptionFromOptionalNullOr(Schema.Record(Schema.String, Schema.Array(Schema.JsonObject))),
-	chapters: Schema.OptionFromOptionalNullOr(
-		Schema.Array(Schema.Struct({start_time: DurationFromSeconds, title: Schema.String}))
-	),
-	comments: Schema.OptionFromOptionalNullOr(Schema.Array(Comment)),
-	description: Schema.OptionFromOptionalNullOr(Schema.String),
-	duration: Schema.OptionFromOptionalNullOr(DurationFromSeconds),
-	language: Schema.OptionFromOptionalNullOr(Schema.String),
-	subtitles: Schema.OptionFromOptionalNullOr(Schema.Record(Schema.String, Schema.Array(Schema.JsonObject))),
-	title: Schema.String,
-	upload_date: Schema.OptionFromOptionalNullOr(Schema.String),
-	uploader: Schema.OptionFromOptionalNullOr(Schema.String)
-})
+export class MediaMetadata extends Schema.Opaque<MediaMetadata, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		_type: Schema.OptionFromOptionalKey(Schema.String),
+		automatic_captions: Schema.OptionFromOptionalNullOr(Schema.Record(Schema.String, Schema.Array(Schema.JsonObject))),
+		chapters: Schema.OptionFromOptionalNullOr(
+			Schema.Array(Schema.Struct({start_time: DurationFromSeconds, title: Schema.String}))
+		),
+		comments: Schema.OptionFromOptionalNullOr(Schema.Array(Comment)),
+		description: Schema.OptionFromOptionalNullOr(Schema.String),
+		duration: Schema.OptionFromOptionalNullOr(DurationFromSeconds),
+		language: Schema.OptionFromOptionalNullOr(Schema.String),
+		subtitles: Schema.OptionFromOptionalNullOr(Schema.Record(Schema.String, Schema.Array(Schema.JsonObject))),
+		title: Schema.String,
+		upload_date: Schema.OptionFromOptionalNullOr(Schema.String),
+		uploader: Schema.OptionFromOptionalNullOr(Schema.String)
+	})
+) {}
 
 // What one note's media work may spend: every call stops at the deadline, and its tools write only into the folder, whose size is bounded while they run.
 export type MediaBudget = typeof MediaBudget.Type
@@ -48,7 +49,6 @@ export const MediaBudget = Schema.Struct({deadline: Schema.DateTimeUtc, director
 export type Still = typeof Still.Type
 export const Still = Schema.Struct({bytes: Schema.Uint8Array, seconds: DurationFromSeconds})
 
-export type Probe = typeof Probe.Type
 export const Probe = Schema.Struct({
 	format: Schema.OptionFromOptionalKey(
 		Schema.Struct({
@@ -58,11 +58,10 @@ export const Probe = Schema.Struct({
 	streams: Schema.Array(Schema.Struct({codec_type: Schema.String, index: Schema.Int}))
 })
 
-export type CreatorCaptions = typeof CreatorCaptions.Type
 // TikTok's creator-caption JSON is not convertible by FFmpeg.
-export const CreatorCaptions = Schema.Struct({
-	utterances: Schema.Array(Schema.Struct({start_time: Schema.DurationFromMillis, text: Schema.String}))
-})
+export class CreatorCaptions extends Schema.Opaque<CreatorCaptions, {readonly brand: unique symbol}>()(
+	Schema.Struct({utterances: Schema.Array(Schema.Struct({start_time: Schema.DurationFromMillis, text: Schema.String}))})
+) {}
 
 export type Transcript = typeof Transcript.Type
 export const Transcript = Schema.Union([
@@ -73,20 +72,21 @@ export const Transcript = Schema.Union([
 	})
 ])
 
-export type TranscriptionResponse = typeof TranscriptionResponse.Type
-export const TranscriptionResponse = Schema.Struct({
-	candidates: Schema.OptionFromOptionalKey(
-		Schema.Array(
-			Schema.Struct({
-				content: Schema.OptionFromOptionalKey(
-					Schema.Struct({
-						parts: Schema.Array(
-							Schema.Struct({text: Schema.String, thought: Schema.OptionFromOptional(Schema.Boolean)})
-						)
-					})
-				),
-				finishReason: Schema.OptionFromOptionalKey(Schema.String)
-			})
+export class TranscriptionResponse extends Schema.Opaque<TranscriptionResponse, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		candidates: Schema.OptionFromOptionalKey(
+			Schema.Array(
+				Schema.Struct({
+					content: Schema.OptionFromOptionalKey(
+						Schema.Struct({
+							parts: Schema.Array(
+								Schema.Struct({text: Schema.String, thought: Schema.OptionFromOptional(Schema.Boolean)})
+							)
+						})
+					),
+					finishReason: Schema.OptionFromOptionalKey(Schema.String)
+				})
+			)
 		)
-	)
-})
+	})
+) {}

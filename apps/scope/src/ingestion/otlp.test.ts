@@ -186,6 +186,27 @@ function metricExport(metrics: readonly unknown[]) {
 	return metricsOf(Schema.decodeUnknownSync(MetricsRequest)({resourceMetrics: [{scopeMetrics: [{metrics}]}]}), RECEIVED)
 }
 
+it('groups a label set in either order and keeps distinct value types apart', () => {
+	const method = {key: 'method', value: {stringValue: 'GET'}}
+	const code = {key: 'code', value: {intValue: '200'}}
+	const rows = metricExport([
+		{
+			gauge: {
+				dataPoints: [
+					{asInt: '1', attributes: [method, code], timeUnixNano: '1000000'},
+					{asInt: '2', attributes: [code, method], timeUnixNano: '2000000'},
+					{asInt: '3', attributes: [method, {key: 'code', value: {stringValue: '200'}}], timeUnixNano: '3000000'}
+				]
+			},
+			name: 'active'
+		}
+	])
+	assert.deepStrictEqual(
+		Array.map(rows.metrics, metric => Array.map(metric.points, point => point.time)),
+		[[1, 2], [3]]
+	)
+})
+
 it('rejects a histogram point whose buckets do not describe its count, and keeps its well-formed siblings', () => {
 	const point = {timeUnixNano: '3600000000000'}
 	const rows = metricExport([

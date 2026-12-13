@@ -62,7 +62,13 @@ export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
 				)
 				return join.pipe(
 					Stream.onFirst(() => Deferred.succeed(joined, undefined)),
-					Stream.drainFork(Stream.flatMap(Stream.fromEffect(Deferred.await(joined)), () => pending))
+					Stream.drainFork(
+						joined.pipe(
+							Deferred.await,
+							Stream.fromEffect,
+							Stream.flatMap(() => pending)
+						)
+					)
 				)
 			})
 		)
@@ -111,9 +117,10 @@ const joinGuest = Effect.fnUntraced(function* (channel: Option.Option<BroadcastC
 			onSome: Effect.succeed
 		})
 	)
-	Option.liftThrowable(() =>
-		sessionStorage.setItem(GUEST, Schema.encodeSync(Schema.fromJsonString(Identity))(identity))
-	)()
+	Option.flatMap(
+		Schema.encodeOption(Schema.fromJsonString(Identity))(identity),
+		Option.liftThrowable(value => sessionStorage.setItem(GUEST, value))
+	)
 	// The page answers every sibling tab that asks for as long as it is open.
 	Option.map(channel, open =>
 		open.addEventListener('message', event => {

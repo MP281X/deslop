@@ -5,10 +5,10 @@ import {GitHubId} from '@deslop/runtime/shared/auth'
 
 export type GitHubOAuthState = typeof GitHubOAuthState.Type
 export const GitHubOAuthState = pipe(Schema.NonEmptyString, Schema.brand('OAuthState'))
-export type GitHubClientId = typeof GitHubClientId.Type
 export const GitHubClientId = pipe(Schema.String, Schema.brand('GitHubClientId'))
-export type AppSignIn = typeof AppSignIn.Type
-export const AppSignIn = Schema.Struct({app: Schema.Literals(SIGN_IN_APPS)})
+export class AppSignIn extends Schema.Opaque<AppSignIn, {readonly brand: unique symbol}>()(
+	Schema.Struct({app: Schema.Literals(SIGN_IN_APPS)})
+) {}
 export type SignInParams = typeof SignInParams.Type
 export const SignInParams = Schema.Struct({app: Schema.OptionFromOptionalKey(AppSignIn), next: Schema.NonEmptyString})
 // A started sign-in, sealed into its browser's login cookie until GitHub returns.
@@ -18,17 +18,15 @@ export const PendingSignIn = Schema.Struct({
 	expires: Schema.DateTimeUtcFromMillis,
 	verifier: Schema.RedactedFromValue(Schema.NonEmptyString)
 })
-export type PendingSignInJson = typeof PendingSignInJson.Type
 export const PendingSignInJson = Schema.fromJsonString(PendingSignIn)
-export type WaitingSignIn = typeof WaitingSignIn.Type
-export const WaitingSignIn = Schema.Struct({
-	...AppSignIn.fields,
-	expires: Schema.DateTimeUtcFromMillis,
-	session: Schema.RedactedFromValue(Schema.NonEmptyString)
-})
-export type WaitingSignInJson = typeof WaitingSignInJson.Type
+export class WaitingSignIn extends Schema.Opaque<WaitingSignIn, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		...AppSignIn.fields,
+		expires: Schema.DateTimeUtcFromMillis,
+		session: Schema.RedactedFromValue(Schema.NonEmptyString)
+	})
+) {}
 export const WaitingSignInJson = Schema.fromJsonString(WaitingSignIn)
-export type CallbackParams = typeof CallbackParams.Type
 export const CallbackParams = Schema.Struct({code: Schema.NonEmptyString, state: GitHubOAuthState})
 export type GitHubRefusal = typeof GitHubRefusal.Type
 // GitHub answers a refused exchange with 200 and an error code.

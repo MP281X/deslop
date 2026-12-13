@@ -56,8 +56,6 @@ export function writeProblem(cause: WriteCause) {
 }
 
 // Neither a failure nor a save when the person left the picker alone.
-type Written = typeof Written.Type
-
 const Written = Schema.Struct({error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean})
 
 // Runs what the person asked: one at a time, and only while someone is signed in.
@@ -73,7 +71,7 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 							Effect.matchCause(
 								Effect.gen(function* () {
 									if (Option.isNone(registry.get(reads.owner))) {
-										return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to delete a flight.'})
+										return yield* FlightsError.make({message: 'Sign in to delete a flight.'})
 									}
 									yield* reads.remove(input.id)
 								}),
@@ -112,7 +110,7 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 					Effect.gen(function* () {
 						const generation = registry.get(reads.generation)
 						if (Option.isNone(registry.get(reads.owner))) {
-							return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to save a booking.'})
+							return yield* FlightsError.make({message: 'Sign in to save a booking.'})
 						}
 						function send(file: PickedBooking) {
 							return file.read.pipe(
@@ -133,7 +131,7 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 							)
 						}
 						if (ImportIntent.isAnyOf(['Several'])(request.intent)) {
-							return yield* FlightsError.make({cause: Option.none(), message: 'Paste one file at a time.'})
+							return yield* FlightsError.make({message: 'Paste one file at a time.'})
 						}
 						if (ImportIntent.isAnyOf(['Text'])(request.intent)) {
 							const text = String.trim(request.intent.text)

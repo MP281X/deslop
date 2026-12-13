@@ -24,10 +24,7 @@ export const Exit = Context.Reference<Option.Option<Redacted.Redacted>>('@deslop
 })
 
 export function timeLimit(duration: Duration.Input, message: string, reason: NotesError['reason']) {
-	return Effect.timeoutOrElse({
-		duration,
-		orElse: () => Effect.fail(NotesError.make({cause: Option.none(), message, reason}))
-	})
+	return Effect.timeoutOrElse({duration, orElse: () => Effect.fail(NotesError.make({message, reason}))})
 }
 
 function readText(bytes: number) {
@@ -41,13 +38,7 @@ function readText(bytes: number) {
 				})
 			),
 			Stream.limitBytes(ByteSize.bytes(bytes), () =>
-				Stream.fail(
-					NotesError.make({
-						cause: Option.none(),
-						message: 'The source is too large to read.',
-						reason: Option.some('TooLarge')
-					})
-				)
+				Stream.fail(NotesError.make({message: 'The source is too large to read.', reason: Option.some('TooLarge')}))
 			),
 			Stream.decodeText,
 			Stream.mkString
@@ -65,7 +56,7 @@ export function imageBytes(response: HttpClientResponse.HttpClientResponse, rema
 		),
 		// Stop buffering as soon as the document budget is exhausted.
 		Stream.limitBytes(ByteSize.bytes(remaining), () =>
-			Stream.fail(NotesError.make({cause: Option.none(), message: 'The picture is too large.', reason: Option.none()}))
+			Stream.fail(NotesError.make({message: 'The picture is too large.', reason: Option.none()}))
 		),
 		Stream.mkUint8Array
 	)
@@ -164,27 +155,19 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 		Effect.filterOrFail(
 			// A residential exit can be offline or flagged; each new try gets another exit address.
 			found => !proxied || !Array.contains([403, 429, 500, 502, 503], found.status),
-			() => NotesError.make({cause: Option.none(), message: UNREACHABLE, reason: Option.some('Unreachable')})
+			() => NotesError.make({message: UNREACHABLE, reason: Option.some('Unreachable')})
 		),
 		timeLimit('15 seconds', UNREACHABLE, Option.some('Unreachable')),
 		Effect.retry({times: proxied ? 2 : 0, while: error => Option.contains(error.reason, 'Unreachable')})
 	)
 	if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
 		if (hops === 5) {
-			return yield* NotesError.make({
-				cause: Option.none(),
-				message: 'The link redirects too often.',
-				reason: Option.none()
-			})
+			return yield* NotesError.make({message: 'The link redirects too often.', reason: Option.none()})
 		}
 		return yield* follow(new URL(answer.location, url), read, hops + 1, visit)
 	}
 	if (Option.isNone(answer.body)) {
-		return yield* NotesError.make({
-			cause: Option.none(),
-			message: `The link answered with status ${answer.status}.`,
-			reason: Option.none()
-		})
+		return yield* NotesError.make({message: `The link answered with status ${answer.status}.`, reason: Option.none()})
 	}
 	return yield* Effect.succeed({body: answer.body.value, type: answer.type, url})
 })

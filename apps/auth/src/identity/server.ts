@@ -63,11 +63,7 @@ const Admittance = Schema.Literals(['members', 'waiting'])
 const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
 const V6 = IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')
 
-const signInFirst = AuthError.make({
-	cause: Option.none(),
-	message: 'Sign in first',
-	reason: AuthReason.cases.SignIn.make({})
-})
+const signInFirst = AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
 
 function requireUntagged(tags: Option.Option<readonly string[]>) {
 	if (Option.exists(tags, Array.isReadonlyArrayNonEmpty)) return Effect.fail(signInFirst)

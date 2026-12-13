@@ -47,11 +47,7 @@ it.effect(
 		assert.isTrue(yield* Deferred.isDone(stopped))
 		assert.deepStrictEqual(
 			yield* Fiber.join(download),
-			MediaError.make({
-				cause: Option.none(),
-				message: 'yt-dlp took too long to download the video for stills.',
-				reason: Option.none()
-			})
+			MediaError.make({message: 'yt-dlp took too long to download the video for stills.', reason: Option.none()})
 		)
 	})
 )

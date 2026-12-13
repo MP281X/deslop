@@ -1,6 +1,6 @@
 import {Function, Option, Record} from 'effect'
 
-import type {AiUsageEntry, Usage} from './contract.ts'
+import type {AiUsageEntry, ProviderUsage} from './contract.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
 
@@ -17,7 +17,7 @@ const OPENAI_RATES: Record<string, {cached: number; input: number; longContext: 
 }
 
 // Anthropic's usage is final at its `message_stop` or on a whole `message`; the others once an output count or a cost has arrived.
-export function isFinalUsage(decoded: Usage, provider: AiProvider) {
+export function isFinalUsage(decoded: ProviderUsage, provider: AiProvider) {
 	const usage = Option.flatten(decoded.usage)
 	const responseUsage = Option.flatMap(decoded.response, response => Option.flatten(response.usage))
 	if (provider === 'anthropic') {
@@ -41,7 +41,7 @@ export function isFinalUsage(decoded: Usage, provider: AiProvider) {
 }
 
 export function openAiEntry(
-	decoded: Usage,
+	decoded: ProviderUsage,
 	entry: AiUsageEntry,
 	current: AiUsageEntry,
 	options: {readonly finalUsage: boolean}
@@ -87,7 +87,7 @@ export function openAiEntry(
 	}
 }
 
-export function anthropicEntry(decoded: Usage, current: AiUsageEntry, options: {readonly finalUsage: boolean}) {
+export function anthropicEntry(decoded: ProviderUsage, current: AiUsageEntry, options: {readonly finalUsage: boolean}) {
 	const usage = Option.flatten(decoded.usage)
 	const messageUsage = Option.flatMap(decoded.message, message => message.usage)
 	if (Option.isNone(usage) && Option.isNone(messageUsage)) {

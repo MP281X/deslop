@@ -12,7 +12,6 @@ import {PROVIDERS} from '#ai-proxy/screen.ts'
 // A key pasted whole grows the field by at least this much at once; typing never does.
 export const PASTED_LENGTH = 20
 
-export type AddChoice = typeof AddChoice.Type
 export const AddChoice = Schema.Literals(['add-key', 'add-server'])
 
 export const ADD_ITEMS = [

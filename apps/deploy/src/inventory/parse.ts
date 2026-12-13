@@ -234,25 +234,24 @@ export function restartTimes(text: string, after: DateTime.Utc, now: DateTime.Ut
 		text,
 		String.split('\n'),
 		Array.filterMap(Filter.fromPredicateOption(line => Schema.decodeOption(AppLifecycleEvent)(line))),
-		Array.reduce(
-			{boots: HashSet.empty<string>(), invocations: HashSet.empty<string>(), restarts: Array.empty<DateTime.Utc>()},
-			(state, entry) => {
-				const boots = HashSet.add(state.boots, entry._BOOT_ID)
-				if (entry.MESSAGE_ID === RESTART_SCHEDULED) return {...state, boots}
-				const id = Option.getOrElse(entry.USER_INVOCATION_ID, Function.constant(''))
-				if (id === '' || HashSet.has(state.invocations, id)) return state
-				const time = DateTime.makeUnsafe(Math.floor(entry.__REALTIME_TIMESTAMP / 1000))
-				if (
-					entry.MESSAGE_ID === STARTED &&
-					HashSet.has(state.boots, entry._BOOT_ID) &&
-					DateTime.isGreaterThan(time, after) &&
-					DateTime.isLessThanOrEqualTo(time, now)
-				) {
-					return {boots, invocations: HashSet.add(state.invocations, id), restarts: Array.append(state.restarts, time)}
-				}
-				return {...state, boots, invocations: HashSet.add(state.invocations, id)}
-			}
-		),
-		state => state.restarts
+		Array.mapAccum({boots: HashSet.empty<string>(), invocations: HashSet.empty<string>()}, (state, entry) => {
+			const boots = HashSet.add(state.boots, entry._BOOT_ID)
+			if (entry.MESSAGE_ID === RESTART_SCHEDULED) return [{...state, boots}, Option.none<DateTime.Utc>()] as const
+			const id = Option.getOrElse(entry.USER_INVOCATION_ID, Function.constant(''))
+			if (id === '' || HashSet.has(state.invocations, id)) return [state, Option.none<DateTime.Utc>()] as const
+			const time = DateTime.makeUnsafe(Math.floor(entry.__REALTIME_TIMESTAMP / 1000))
+			return [
+				{boots, invocations: HashSet.add(state.invocations, id)},
+				Option.liftPredicate(
+					time,
+					at =>
+						entry.MESSAGE_ID === STARTED &&
+						HashSet.has(state.boots, entry._BOOT_ID) &&
+						DateTime.isGreaterThan(at, after) &&
+						DateTime.isLessThanOrEqualTo(at, now)
+				)
+			] as const
+		}),
+		result => Array.getSomes(result[1])
 	)
 }

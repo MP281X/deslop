@@ -50,11 +50,8 @@ export type Step = <A, I>(
 	effect: Effect.Effect<A, NotesError>
 ) => Effect.Effect<A, NotesError>
 
-type Heard = typeof Heard.Type
 const Heard = Schema.Struct({info: Schema.String, transcript: Schema.String})
-type Chosen = typeof Chosen.Type
 const Chosen = Schema.Struct({chosen: Schema.Array(Linked), spent: Spent})
-type Organized = typeof Organized.Type
 const Organized = Schema.Struct({organization: Organization, spent: Spent})
 
 // Where following a note's links stands: its document so far, the pages read last, and what it read and spent.

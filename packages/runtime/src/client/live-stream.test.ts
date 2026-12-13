@@ -14,12 +14,8 @@ import type {FirstValue} from '#shared/telemetry.ts'
 
 type Read = Stream.Stream<string, AuthError>
 
-const unavailable = AuthError.make({
-	cause: Option.none(),
-	message: 'Auth is down',
-	reason: AuthReason.cases.Unavailable.make({})
-})
-const denied = AuthError.make({cause: Option.none(), message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
+const unavailable = AuthError.make({message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})})
+const denied = AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
 const dropped = Stream.fail(unavailable)
 
 const openRead = Effect.fnUntraced(function* (
@@ -52,7 +48,7 @@ it.effect(
 	'keeps the last value through two misses, showing an outage only on the second, and starts over after an answer',
 	Effect.fnUntraced(function* () {
 		const read = yield* openRead([
-			Stream.concat(Stream.make('kept'), Stream.fromEffect(Effect.delay(Effect.fail(unavailable), '1 second'))),
+			Stream.concat(Stream.make('kept'), unavailable.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect)),
 			dropped,
 			Stream.concat(Stream.make('fresh'), dropped)
 		])
@@ -117,7 +113,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const read = yield* openRead(
 			[
-				Stream.concat(Stream.make('kept'), Stream.fromEffect(Effect.delay(Effect.fail(denied), '1 second'))),
+				Stream.concat(Stream.make('kept'), denied.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect)),
 				dropped,
 				dropped,
 				dropped,
@@ -135,10 +131,10 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		const refused = read()
 		assert.isTrue(Option.isNone(AsyncResult.value(refused)))
-		assert.isTrue(isDeniedCause(Option.getOrThrow(blockingFailure(refused))))
+		assert.isTrue(refused.pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 
 		yield* TestClock.adjust('3 seconds')
-		assert.isTrue(isDeniedCause(Option.getOrThrow(blockingFailure(read()))))
+		assert.isTrue(read().pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual(read()._tag, 'Success')
@@ -149,9 +145,7 @@ it.effect(
 it.effect(
 	'reopens a read that failed for good after 2 seconds, then 4, and never after a refusal',
 	Effect.fnUntraced(function* () {
-		const failed = Stream.fail(
-			AuthError.make({cause: Option.none(), message: 'Broken', reason: AuthReason.cases.Failed.make({})})
-		)
+		const failed = Stream.fail(AuthError.make({message: 'Broken', reason: AuthReason.cases.Failed.make({})}))
 		const read = yield* openRead([failed, failed, Stream.make('back')])
 
 		yield* TestClock.adjust('2 seconds')

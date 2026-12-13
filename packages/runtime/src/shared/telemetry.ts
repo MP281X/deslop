@@ -175,9 +175,10 @@ export const makeClientTelemetry = Effect.fn('Telemetry.makeClientTelemetry')(fu
 			MutableRef.set(remote, tracer)
 			MutableRef.set(
 				exportLoggers,
-				Array.filter(
-					Array.fromIterable(Context.get(exported, Logger.CurrentLoggers)),
-					logger => !localLoggers.has(logger)
+				exported.pipe(
+					Context.get(Logger.CurrentLoggers),
+					Array.fromIterable,
+					Array.filter(logger => !localLoggers.has(logger))
 				)
 			)
 			const flush = Option.getOrUndefined(drain)

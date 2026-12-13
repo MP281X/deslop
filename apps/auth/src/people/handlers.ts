@@ -59,23 +59,24 @@ export const peopleTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 )
 
+// Read per call from the request's CurrentUser, so each tool proves an admin anew.
+const peopleAdmin = CurrentUser.use(user => requireAdmin(user, 'Only an admin can manage people'))
+
 export const peopleToolHandlers = peopleTools.toLayer(
 	Effect.map(People, people => ({
-		admit_person: Effect.fnUntraced(function* (input) {
-			return yield* people.admit(input, yield* requireAdmin(yield* CurrentUser, 'Only an admin can manage people'))
-		}),
-		list_people: Effect.fnUntraced(function* () {
-			return {people: yield* people.list(yield* requireAdmin(yield* CurrentUser, 'Only an admin can manage people'))}
-		}),
+		admit_person: input => Effect.flatMap(peopleAdmin, admin => people.admit(input, admin)),
+		list_people: () =>
+			peopleAdmin.pipe(
+				Effect.flatMap(people.list),
+				Effect.map(listed => ({people: listed}))
+			),
 		people_rows: Effect.fnUntraced(function* () {
-			const admin = yield* requireAdmin(yield* CurrentUser, 'Only an admin can manage people')
+			const admin = yield* peopleAdmin
 			const listed = yield* people.list(admin)
 			const others = othersOf(AsyncResult.success(listed), admin.id, yield* DateTime.now)
 			return yield* renderMcp(h => peopleView(h, others))
 		}),
-		remove_person: Effect.fnUntraced(function* (input) {
-			return yield* people.remove(input.id, yield* requireAdmin(yield* CurrentUser, 'Only an admin can manage people'))
-		})
+		remove_person: input => Effect.flatMap(peopleAdmin, admin => people.remove(input.id, admin))
 	}))
 )
 

@@ -135,7 +135,7 @@ const apple = Effect.fnUntraced(function* (
 			startActivity: () =>
 				Effect.suspend(() => {
 					if (Option.contains(how, 'fails')) {
-						return ApnsError.make({cause: Option.none(), message: 'APNs did not answer.'})
+						return ApnsError.make({message: 'APNs did not answer.'})
 					}
 					if (Option.contains(how, 'hangs')) return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
 					return Effect.succeed(ApnsAnswer.cases.Retry.make(ANSWER))
@@ -181,7 +181,6 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 	}
 })
 
-type Titled = typeof Titled.Type
 const Titled = Schema.Struct({title: Schema.String})
 
 // Keep the Activity update titles and every direct push separate so a duplicate delivery is visible.
@@ -237,9 +236,10 @@ const serve = Effect.fnUntraced(function* <A, E>(
 			Layer.provide(apns),
 			Layer.provide(
 				Layer.mock(Flights, {
-					watch: Stream.concat(
-						Stream.fromEffect(Effect.as(Deferred.succeed(listed, undefined), {documents: [], flights: snapshot})),
-						Stream.never
+					watch: Deferred.succeed(listed, undefined).pipe(
+						Effect.as({documents: [], flights: snapshot}),
+						Stream.fromEffect,
+						Stream.concat(Stream.never)
 					)
 				})
 			),
@@ -251,14 +251,12 @@ const serve = Effect.fnUntraced(function* <A, E>(
 }, Effect.scoped)
 
 // The phone registers, and the round that follows starts the flight's Live Activity on it.
-function register(device: Parameters<Push['Service']['register']>[0]) {
-	return Effect.gen(function* () {
-		const push = yield* Push
-		const rounds = yield* Rounds
-		yield* push.register(device)
-		return yield* rounds.tick
-	})
-}
+const register = Effect.fnUntraced(function* (device: Parameters<Push['Service']['register']>[0]) {
+	const push = yield* Push
+	const rounds = yield* Rounds
+	yield* push.register(device)
+	return yield* rounds.tick
+})
 const registered = register(STARTER)
 
 // A pinned airport clock and real files, so a restart reopens the database the last run wrote.

@@ -2,8 +2,6 @@ import {Array, Effect, Number, Option, Predicate, Schema, Stream, SubscriptionRe
 
 import {Router} from 'effect/ui'
 
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
-
 // `base` is the Router's history index of `entries[0]`.
 export type AppHistory = {
 	readonly base: number
@@ -82,7 +80,7 @@ export function missingSelectionMotion() {
 		document.activeViewTransition.skipTransition()
 		return undefined
 	}
-	if (matchMedia(REDUCED_MOTION).matches) return undefined
+	if (matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
 	return 'design-selection-return' as const
 }
 

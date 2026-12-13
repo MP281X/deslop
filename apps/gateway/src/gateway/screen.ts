@@ -56,7 +56,6 @@ export function shownPane(
 	return Option.some(DirectoryPane.cases.Key.make({provider: busiest.provider}))
 }
 
-export type GatewayChoice = typeof GatewayChoice.Type
 export const GatewayChoice = Schema.Union([AddChoice, TimeFrame, Schema.Literal('submit-entry')])
 
 const directoryFields = {

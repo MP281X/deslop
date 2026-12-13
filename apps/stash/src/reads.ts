@@ -65,13 +65,14 @@ export type ShareId = typeof ShareId.Type
 export const ShareId = Schema.String.pipe(Schema.brand('ShareId'))
 
 // A save the share extension sent that Stash hasn’t taken yet: still with its background upload, or couldn’t be taken and is sent again each minute until it is or is deleted; one Stash refused for good says why and waits to be deleted.
-export type Refused = typeof Refused.Type
-export const Refused = Schema.Struct({
-	id: ShareId,
-	refusal: Schema.OptionFromOptionalKey(Schema.String),
-	sending: Schema.OptionFromOptionalKey(Schema.Literal('true')),
-	text: Schema.String
-})
+export class Refused extends Schema.Opaque<Refused, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		id: ShareId,
+		refusal: Schema.OptionFromOptionalKey(Schema.String),
+		sending: Schema.OptionFromOptionalKey(Schema.Literal('true')),
+		text: Schema.String
+	})
+) {}
 
 const newestFirst = listReducer(
 	pipe(
@@ -82,7 +83,6 @@ const newestFirst = listReducer(
 	(note: NoteItem) => note.id
 )
 
-type SavedStash = typeof SavedStash.Type
 const SavedStash = Schema.Struct({notes: Schema.Array(NoteItem.json), tags: Schema.Array(TagItem)})
 
 const makeReads = Effect.fnUntraced(function* () {
@@ -235,13 +235,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 							Photo: photo =>
 								Option.match(use.device.savePhoto, {
 									onNone: () =>
-										Effect.fail(
-											NotesError.make({
-												cause: Option.none(),
-												message: 'Drop a photo on Stash’s page.',
-												reason: Option.none()
-											})
-										),
+										Effect.fail(NotesError.make({message: 'Drop a photo on Stash’s page.', reason: Option.none()})),
 									onSome: save => save(input.id, photo.jpeg)
 								})
 						}),
@@ -252,8 +246,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 				}).pipe(
 					Effect.timeoutOrElse({
 						duration: '1 minute',
-						orElse: () =>
-							NotesError.make({cause: Option.none(), message: 'Stash did not answer in time.', reason: Option.none()})
+						orElse: () => NotesError.make({message: 'Stash did not answer in time.', reason: Option.none()})
 					}),
 					Effect.matchCause({
 						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none<NoteId>()}),

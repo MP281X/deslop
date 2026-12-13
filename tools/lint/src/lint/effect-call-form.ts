@@ -12,7 +12,6 @@ import {
 	forwardCall,
 	plainForwarding,
 	schemaOperation,
-	subjectOf,
 	typeArguments,
 	unparenthesized
 } from '#lib/call-text.ts'
@@ -20,7 +19,7 @@ import {dual} from '#lib/effect-modules.ts'
 import {effectImport, importedMember} from '#lib/imports.ts'
 import {normalizePipe} from '#lib/pipe-steps.ts'
 import {pipeline} from '#lib/pipeline.ts'
-import {pipeableSubject} from '#lint/pipe-form.ts'
+import {publicServiceName} from '#lint/service-method-span.ts'
 
 function normalizeForwarding(context: Context, node: ESTree.CallExpression) {
 	const arrow = unparenthesized(node.callee)
@@ -148,15 +147,14 @@ function normalizeNestedSteps(context: Context, node: ESTree.CallExpression) {
 	context.report({
 		fix: fixer => {
 			if (nested === undefined) return []
-			const subject = subjectOf(context, nested.subject)
-			if (pipeableSubject(context, nested.first)) {
-				return [fixer.replaceText(node, `${subject.receiver}.pipe(${Array.join(nested.steps, ', ')})`)]
-			}
 			return pipe(
 				effectImport({context, fixer, name: 'pipe', node}),
 				Option.map(imports => [
 					...imports,
-					fixer.replaceText(node, `pipe(${subject.plain}, ${Array.join(nested.steps, ', ')})`)
+					fixer.replaceText(
+						node,
+						`pipe(${context.sourceCode.getText(nested.subject)}, ${Array.join(nested.steps, ', ')})`
+					)
 				]),
 				Option.getOrElse(() => [])
 			)
@@ -181,8 +179,8 @@ function namedGeneratorBoundary(node: ESTree.Function | ESTree.ArrowFunctionExpr
 function effectProperty(context: Context, returned: ESTree.CallExpression) {
 	return (
 		Option.exists(pipeline(context, returned), piped =>
-			Array.some(
-				[piped.subject, ...piped.steps],
+			Option.exists(
+				Array.last(piped.steps),
 				argument =>
 					importedMember({context, importedName: 'Effect', node: argument}) ||
 					(argument.type === 'CallExpression' &&
@@ -214,7 +212,11 @@ function normalizeGenerator(context: Context, node: ESTree.Function | ESTree.Arr
 	const returned = returnedExpression(node)
 	if (returned?.type !== 'CallExpression') return
 	if (node.parent.type === 'Property') {
-		if (Array.isArrayNonEmpty(node.params) && effectProperty(context, returned)) {
+		if (
+			Array.isArrayNonEmpty(node.params) &&
+			effectProperty(context, returned) &&
+			Option.isNone(publicServiceName(context, node.parent))
+		) {
 			context.report({
 				message:
 					'Define the Effect property with Effect.fnUntraced(function* (input) { return yield* work }), or Effect.fn("Service.method")(function* …) for a traced boundary.',
@@ -296,8 +298,7 @@ export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[])
 					{
 						'sample.ts': `import {Array, pipe} from 'effect'
 export function firstTwo(values: readonly number[]) { return [pipe(values, Array.take(2))] }
-export function lastTwo(values: readonly number[]) { return [Array.takeRight(2)(values)] }
-export function shifted(values: readonly number[]) { return pipe(pipe(values, Array.drop(1)), Array.take(2)) }`
+export function lastTwo(values: readonly number[]) { return [Array.takeRight(2)(values)] }`
 					},
 					{
 						'sample.ts': `import {Effect, Schema} from 'effect'
@@ -308,8 +309,7 @@ export const PositiveCount = Schema.check<typeof Schema.Finite>(Schema.isGreater
 					},
 					{
 						'sample.ts': `import {Effect} from 'effect'
-export const logged = Effect.flatMap(Effect.succeed('ready'), (state: string) => Effect.gen(function* () { yield* Effect.logDebug(state); return state }))
-export function actions() { return {read: () => Effect.gen(function* () { yield* Effect.logDebug('read'); return 'ready' })} }`
+export const logged = Effect.flatMap(Effect.succeed('ready'), (state: string) => Effect.gen(function* () { yield* Effect.logDebug(state); return state }))`
 					},
 					{
 						'sample.ts': `import {Array, pipe} from 'effect'

@@ -12,12 +12,14 @@ import {AI_APP_HEADER, AiApp} from '#shared/ai.ts'
 import {ON_BEHALF_HEADER} from '#shared/auth.ts'
 import type {UserId} from '#shared/auth.ts'
 
-export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError>()('AiUnavailableError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
-	message: Schema.String
-}) {}
+export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {readonly brand: unique symbol}>()(
+	'AiUnavailableError',
+	{
+		cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+		message: Schema.String
+	}
+) {}
 
-type Refusal = typeof Refusal.Type
 const Refusal = Schema.fromJsonString(Schema.Struct({error: Schema.Struct({message: Schema.String})}))
 
 // Gateway's instruction reaches the person even when a provider client keeps it in an unknown error's body.
@@ -53,10 +55,9 @@ export class AiGateway extends Context.Service<
 		yield* Effect.annotateCurrentSpan({maxTokens: options.maxTokens, userId})
 		const gateway = yield* AiGateway
 		// Gateway sends Messages to Anthropic with the person's saved API key; callers never receive it.
-		const client = yield* AnthropicClient.make({
-			apiUrl: `${yield* gateway.apiUrl}/anthropic`,
-			transformClient: yield* gateway.authorize(userId)
-		})
+		const apiUrl = `${yield* gateway.apiUrl}/anthropic`
+		const transformClient = yield* gateway.authorize(userId)
+		const client = yield* AnthropicClient.make({apiUrl, transformClient})
 		return yield* Effect.provideService(
 			AnthropicLanguageModel.make({
 				config: {max_tokens: options.maxTokens, output_config: {effort: 'high'}},
@@ -73,8 +74,7 @@ export class AiGateway extends Context.Service<
 			const apiUrl = pipe(
 				(yield* Origins).domain,
 				Option.match({
-					onNone: () =>
-						Effect.fail(AiUnavailableError.make({cause: Option.none(), message: 'AI processing is unavailable.'})),
+					onNone: () => Effect.fail(AiUnavailableError.make({message: 'AI processing is unavailable.'})),
 					onSome: domain => Effect.succeed(new URL('/ai', domain.gateway).href)
 				}),
 				Effect.withSpan('AiGateway.apiUrl')

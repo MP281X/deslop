@@ -26,15 +26,17 @@ const RUNNER = /^(?:@effect\/vitest|vitest|@vitest\/[^/]+|vite-plus\/test)(?:\/|
 function outside(source: string, names: string[]) {
 	return (
 		matches(
-			/^(?:effect\/ui(?:\/|$)|@testing-library\/|jsdom$|happy-dom$|@vitest\/|vitest(?:\/|$)|vite-plus\/test(?:\/|$)|(?:node:)?(?:fs|http|https|net|child_process|sqlite|dgram|dns|tls|http2|worker_threads|vm)(?:\/|$)|@modelcontextprotocol\/|@effect\/rpc|effect\/(?:ai\/Mcp|Tracer|unstable\/http|unstable\/rpc))/u
+			/^(?:effect\/ui(?:\/|$)|@testing-library\/|jsdom$|happy-dom$|@vitest\/|vitest(?:\/|$)|vite-plus\/test(?:\/|$)|(?:node:)?(?:fs|http|https|net|child_process|sqlite|dgram|dns|tls|http2|worker_threads|vm)(?:\/|$)|@modelcontextprotocol\/|@effect\/rpc|effect\/(?:ai\/Mcp|Tracer))/u
 		)(source) ||
-		matches(/(?:^|\/)(?:handlers|contracts|page|registry|view)\.[cm]?[jt]sx?$/u)(source) ||
+		matches(/(?:^|\/)(?:handlers|contracts|iphone|web|view)\.ts$/u)(source) ||
+		(source === 'effect/ai' && Array.some(names, matches(/^Mcp(?:Server|Client)$/u))) ||
 		(source === 'effect/http' && Array.some(names, name => !Array.contains(HTTP_STAND_INS, name))) ||
 		(source === 'effect/rpc' && Array.some(names, name => !Array.contains(RPC_STAND_INS, name))) ||
-		matches(/^effect\/http\//u)(source) ||
+		matches(/^effect\/(?:http|rpc)\//u)(source) ||
 		(source === '@effect/vitest' && Array.some(names, name => Array.contains(['expect', 'vi', 'vitest'], name))) ||
 		(source === '@effect/platform-node' && Array.some(names, matches(/^NodeHttp/u))) ||
 		matches(/^@effect\/platform-node\/(?:NodeHttp|Undici)/u)(source) ||
+		source === '@deslop/components/web/page' ||
 		source === 'effect/reactivity/Atom' ||
 		source === 'effect/reactivity/AtomRegistry'
 	)

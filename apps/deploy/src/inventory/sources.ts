@@ -45,8 +45,6 @@ export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['
 
 export type Command = ReturnType<typeof commandRunner>
 
-type Unit = typeof Unit.Type
-
 const Unit = Schema.Struct({active: Schema.String, description: Schema.String, sub: Schema.String, unit: UnitId})
 
 // The units of these names that are owned apps.
@@ -59,12 +57,10 @@ export function appDetails(command: Command, names: readonly UnitId[]) {
 		Effect.map(ownedUnits),
 		Effect.flatMap(report => {
 			if (Array.every(names, name => HashSet.has(report.checked, name))) return Effect.succeed(report.owned)
-			return DeployError.make({cause: Option.none(), message: 'App ownership could not be read'})
+			return DeployError.make({message: 'App ownership could not be read'})
 		})
 	)
 }
-
-type TimerMicros = typeof TimerMicros.Type
 
 const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: 2 ** 53 - 1, minimum: 1}))
 
@@ -80,13 +76,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 			// Only a known next start participates in ordering; a malformed timer cannot hide a different timer's valid target.
 			scheduled: command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']).pipe(
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
-				Effect.map(rows =>
-					pipe(
-						rows,
-						Array.map(item => Schema.decodeUnknownOption(Timer)(item)),
-						Array.getSomes
-					)
-				),
+				Effect.map(Array.filterMap(item => Schema.decodeUnknownResult(Timer)(item))),
 				Effect.map(
 					Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer: Timer) =>
 						pipe(
@@ -199,11 +189,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 	)
 })
 
-type CpuTicks = typeof CpuTicks.Type
-
 const CpuTicks = Schema.Array(Schema.FiniteFromString)
-
-type ResidentMemoryFromKiB = typeof ResidentMemoryFromKiB.Type
 
 const ResidentMemoryFromKiB = pipe(
 	Schema.FiniteFromString,
@@ -226,15 +212,11 @@ export type ProcessReading = {
 
 export type ProcessMeasurement = {records: readonly ProcessReading[]; time: DateTime.Utc; total: Duration.Duration}
 
-type ProcessStatus = typeof ProcessStatus.Type
-
 const ProcessStatus = Schema.Struct({
 	memory: ResidentMemoryFromKiB,
 	parent: ProcessIdFromString,
 	pid: ProcessIdFromString
 })
-
-type ProcessCounters = typeof ProcessCounters.Type
 
 const ProcessCounters = Schema.Struct({
 	start: Schema.FiniteFromString,
@@ -267,59 +249,57 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 		) * 10
 	)
 
-	return {
-		records: yield* pipe(
-			yield* fs.readDirectory('/proc'),
-			Array.filter(name => Option.isSome(String.match(name, /^[0-9]+$/u))),
-			Effect.forEach(
-				Effect.fnUntraced(function* (pid: string) {
-					const cgroup = yield* fs.readFileString(`/proc/${pid}/cgroup`)
-					const owner = yield* Effect.fromOption(ownerOf(cgroup))
-					const status = yield* fs.readFileString(`/proc/${pid}/status`)
-					const processStat = yield* fs.readFileString(`/proc/${pid}/stat`)
-					const label = executableLabel(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
-					const counters = yield* processCounters(processStat)
+	const records = yield* pipe(
+		yield* fs.readDirectory('/proc'),
+		Array.filter(name => Option.isSome(String.match(name, /^[0-9]+$/u))),
+		Effect.forEach(
+			Effect.fnUntraced(function* (pid: string) {
+				const cgroup = yield* fs.readFileString(`/proc/${pid}/cgroup`)
+				const owner = yield* Effect.fromOption(ownerOf(cgroup))
+				const status = yield* fs.readFileString(`/proc/${pid}/status`)
+				const processStat = yield* fs.readFileString(`/proc/${pid}/stat`)
+				const label = executableLabel(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
+				const counters = yield* processCounters(processStat)
 
-					const values = pipe(
-						String.trim(status),
-						String.split('\n'),
-						Array.flatMap(line => {
-							const at = Option.getOrUndefined(String.indexOf(line, ':'))
-							if (at === undefined) return []
-							return [[String.slice(line, 0, at), String.trim(String.slice(line, at + 1))] as const]
-						}),
-						Record.fromEntries
-					)
-					// A field Linux always prints; missing or empty, it decodes as nothing and fails.
-					function field(name: string) {
-						return pipe(Record.get(values, name), Option.filter(String.isNonEmpty), Option.getOrUndefined)
-					}
-					const parsed = yield* Schema.decodeUnknownEffect(ProcessStatus)({
-						memory: pipe(
-							Record.get(values, 'RssAnon'),
-							Option.getOrElse(Function.constant('')),
-							String.split(/\s+/u),
-							Array.head,
-							Option.filter(String.isNonEmpty),
-							Option.getOrElse(Function.constant('0'))
-						),
-						parent: field('PPid'),
-						pid: field('Pid')
-					})
-					return {
-						cgroup,
-						owner,
-						process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}),
-						...counters
-					}
-				}, Effect.option),
-				{concurrency: 16}
-			),
-			Effect.map(Array.getSomes)
+				const values = pipe(
+					String.trim(status),
+					String.split('\n'),
+					Array.flatMap(line => {
+						const at = Option.getOrUndefined(String.indexOf(line, ':'))
+						if (at === undefined) return []
+						return [[String.slice(line, 0, at), String.trim(String.slice(line, at + 1))] as const]
+					}),
+					Record.fromEntries
+				)
+				// A field Linux always prints; missing or empty, it decodes as nothing and fails.
+				function field(name: string) {
+					return pipe(Record.get(values, name), Option.filter(String.isNonEmpty), Option.getOrUndefined)
+				}
+				const parsed = yield* Schema.decodeUnknownEffect(ProcessStatus)({
+					memory: pipe(
+						Record.get(values, 'RssAnon'),
+						Option.getOrElse(Function.constant('')),
+						String.split(/\s+/u),
+						Array.head,
+						Option.filter(String.isNonEmpty),
+						Option.getOrElse(Function.constant('0'))
+					),
+					parent: field('PPid'),
+					pid: field('Pid')
+				})
+				return {
+					cgroup,
+					owner,
+					process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}),
+					...counters
+				}
+			}, Effect.option),
+			{concurrency: 16}
 		),
-		time: yield* DateTime.now,
-		total
-	}
+		Effect.map(Array.getSomes)
+	)
+	const time = yield* DateTime.now
+	return {records, time, total}
 })
 
 export function processReadings(

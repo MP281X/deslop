@@ -107,7 +107,7 @@ export function observations(
 		) {
 			return reading
 		}
-		return Number.between(Duration.toSeconds(DateTime.distance(before.at, reading.at)), {maximum: 45, minimum: 0})
+		return before.at.pipe(DateTime.distance(reading.at), Duration.toSeconds, Number.between({maximum: 45, minimum: 0}))
 			? {...reading, since: before.since}
 			: reading
 	})

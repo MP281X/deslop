@@ -66,7 +66,9 @@ export class Gateway extends Context.Service<
 			// Connect's confirmed result supersedes reads that started before it, without waiting on their peers.
 			const publications = yield* RcMap.make({
 				lookup: Effect.fnUntraced(function* (_target: ServerIdentity) {
-					return {lock: yield* Semaphore.make(1), revision: yield* Ref.make(0)}
+					const lock = yield* Semaphore.make(1)
+					const revision = yield* Ref.make(0)
+					return {lock, revision}
 				})
 			})
 			// Read outside the lock. Both paths publish success or failure under the same generation guard.
@@ -180,7 +182,6 @@ export class Gateway extends Context.Service<
 				}
 				if (!callable(current.value)) {
 					return yield* AuthError.make({
-						cause: Option.none(),
 						message: `${current.value.name} is not connected; connect it on ${url}`,
 						reason: AuthReason.cases.Failed.make({})
 					})
@@ -200,11 +201,11 @@ export class Gateway extends Context.Service<
 				const connected = Array.filter(candidates, server => callable(server))
 				if (!Array.isArrayNonEmpty(connected)) {
 					return yield* AuthError.make({
-						cause: Option.none(),
 						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`,
 						reason: AuthReason.cases.Failed.make({})
 					})
 				}
+				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- Every matching prefix must resolve before dispatch or an unavailable upstream could hide a name collision.
 				yield* Effect.forEach(connected, server => readServer(server, headers), {
 					concurrency: 'unbounded',
 					discard: true
@@ -217,7 +218,6 @@ export class Gateway extends Context.Service<
 					if (server.generation !== target.generation) return false
 					if (!callable(server)) {
 						return yield* AuthError.make({
-							cause: Option.none(),
 							message: `${server.name} is not connected; connect it on ${url}`,
 							reason: AuthReason.cases.Failed.make({})
 						})

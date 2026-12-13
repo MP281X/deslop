@@ -15,8 +15,6 @@ type Role = {
 	readonly memory: number
 }
 
-const STOPPED = 'Stopped'
-
 const heaviest = pipe(
 	Order.flip(Order.Number),
 	Order.mapInput((role: Role) => Option.getOrElse(role.cpu, Function.constant(0))),
@@ -57,7 +55,7 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history: Opt
 			label: pipe([entry.role.label.name, entry.role.label.detail], Array.filter(String.isNonEmpty), Array.join(' ')),
 			stopped: entry.stopped,
 			value: entry.stopped
-				? STOPPED
+				? 'Stopped'
 				: `${Option.match(entry.role.cpu, {onNone: Function.constant('—'), onSome: cpuPercentOf})} · ${bytesLabel(entry.role.memory)}`
 		})
 	)

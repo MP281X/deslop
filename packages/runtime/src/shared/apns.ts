@@ -53,7 +53,7 @@ export const ApnsAnswer = Schema.TaggedUnion({
 export type Delivered = typeof ApnsAnswer.cases.Accepted.Type
 
 // The cause names the kind of failure only, never a key, bearer or device token, and stays in the process that raised it.
-export class ApnsError extends Schema.TaggedError<ApnsError>()('ApnsError', {
+export class ApnsError extends Schema.TaggedError<ApnsError, {readonly brand: unique symbol}>()('ApnsError', {
 	cause: LocalCause,
 	message: Schema.String
 }) {}

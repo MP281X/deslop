@@ -1,18 +1,4 @@
-import {
-	Array,
-	Cause,
-	DateTime,
-	Effect,
-	Fiber,
-	Function,
-	Layer,
-	Metric,
-	Option,
-	Result,
-	Schema,
-	Stream,
-	Struct
-} from 'effect'
+import {Cause, DateTime, Effect, Fiber, Function, Layer, Metric, Option, Result, Schema, Stream, Struct} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -114,16 +100,19 @@ export const layerOrganizing = Layer.effectDiscard(
 				{attributes: {'note.id': id}, trigger: Option.getOrUndefined(request)}
 			)
 		})
-		const work = Effect.andThen(
-			runs.waiting,
-			Effect.flatMap(runs.start(organize), run =>
-				Effect.forEach(Option.toArray(run), Fiber.await, {concurrency: 1, discard: true})
-			)
+		// Eight workers, each holding its slot until its run ends. A queued token only says a note waits; which note starts is picked when a slot frees.
+		yield* runs.waiting.pipe(
+			Stream.mapEffect(
+				() =>
+					runs.start(organize).pipe(
+						Effect.flatMap(run => Effect.transposeOption(Option.map(run, Fiber.await))),
+						Effect.ignoreCause({log: 'Error', message: 'A queued Stash run could not start'})
+					),
+				{concurrency: 8, unordered: true}
+			),
+			Stream.runDrain,
+			Effect.forkScoped
 		)
-		yield* Effect.forEach(Array.range(1, 8), () => work.pipe(Effect.forever, Effect.forkScoped), {
-			concurrency: 1,
-			discard: true
-		})
 
 		// A pre-document note keeps its old content on failure. Only that note waits for its next model attempt.
 		const unread = SqlSchema.findOneOption({

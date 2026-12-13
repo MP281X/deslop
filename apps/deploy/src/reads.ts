@@ -38,7 +38,6 @@ import {DeployError} from '#machine/contract.ts'
 import {MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 
-type DeployReadFailure = typeof DeployReadFailure.Type
 export const DeployReadFailure = Schema.Union([
 	AuthError,
 	DeployError,
@@ -86,7 +85,6 @@ export function rangeOf(route: DeployRoute): TimeFrame {
 	return Option.getOrElse(selectedRange(route), Function.constant('24h' as const))
 }
 
-type SavedDeploy = typeof SavedDeploy.Type
 const SavedDeploy = Schema.Struct({
 	inventory: InventoryWatch,
 	machine: Schema.OptionFromOptionalKey(MachineHistory),
@@ -108,7 +106,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			() => ({lines: Array.empty<LogLine>(), revision: -1}),
 			(previous, frame) => {
 				if (frame.revision !== 0 && frame.revision !== previous.revision + 1) {
-					return Effect.fail(DeployError.make({cause: Option.none(), message: 'Log updates were interrupted.'}))
+					return Effect.fail(DeployError.make({message: 'Log updates were interrupted.'}))
 				}
 				const next = logLines(previous.lines, frame)
 				return Effect.succeed([{lines: next, revision: frame.revision}, [next]] as const)

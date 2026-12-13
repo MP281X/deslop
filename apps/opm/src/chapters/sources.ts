@@ -62,9 +62,7 @@ export const ARCHIVE_POSTS = Array.map(
 		})
 )
 
-type JsonString = typeof JsonString.Type
 const JsonString = Schema.fromJsonString(Schema.String)
-type JsonPages = typeof JsonPages.Type
 const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // A new chapter tries the primary reader first, then the oldest fallback. A saved chapter is read again only for a repair, which tries newer alternatives before rechecking the original reader.
@@ -312,7 +310,7 @@ export function chaptersFromIndex(index: CubariSeries, kind: Series) {
 						revisedAt: Option.none(),
 						series: kind,
 						source: `https://cubari.moe/read/gist/${INDEXES[kind]}/${entry[0]}/1/`,
-						title: nameOf(Option.getOrElse(Option.flatten(entry[1].title), Function.constant('')))
+						title: entry[1].title.pipe(Option.flatten, Option.getOrElse(Function.constant('')), nameOf)
 					})
 				),
 				Result.fromOption(Function.constUndefined)

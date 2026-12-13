@@ -43,14 +43,14 @@ const POST = 'https://example.com/article'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const USER = UserId.make('github:1')
-const GONE = NotesError.make({cause: Option.none(), message: 'The post is gone.', reason: Option.some('Unreachable')})
+const GONE = NotesError.make({message: 'The post is gone.', reason: Option.some('Unreachable')})
 
 function page(url: string, title: string, text: string) {
 	return Extraction.make({author: Option.none(), image: Option.none(), text, title, url, video: Option.none()})
 }
 
 // The workers over a fresh database and folder, with the extractors and the AI stood in: the post links its docs and a site menu, and the organizer follows only the docs.
-const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Ref<string>) {
+const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Ref<string>, failure: NotesError = GONE) {
 	const reads = yield* Ref.make(Array.empty<string>())
 	const budgets = yield* Ref.make(Array.empty<number>())
 	const context = yield* Layer.build(
@@ -62,25 +62,23 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 			Layer.provideMerge(Runs.layer),
 			Layer.provide([
 				Layer.mock(Sources, {
-					extract: link =>
-						Effect.gen(function* () {
-							yield* Ref.update(reads, Array.append(link))
-							if (String.includes(link, 'docs')) return page(DOCS, 'Docs page', 'Docs words')
-							if ((yield* Ref.getAndUpdate(failing, Number.decrement)) > 0) return yield* GONE
-							return page(
-								POST,
-								'An article',
-								'Intro\n\n![Chart](https://example.com/chart.png)\n\nSee [Docs](https://example.com/docs) or [Menu](https://example.com/menu).'
-							)
-						}),
+					extract: Effect.fnUntraced(function* (link: string) {
+						yield* Ref.update(reads, Array.append(link))
+						if (String.includes(link, 'docs')) return page(DOCS, 'Docs page', 'Docs words')
+						if ((yield* Ref.getAndUpdate(failing, Number.decrement)) > 0) return yield* failure
+						return page(
+							POST,
+							'An article',
+							'Intro\n\n![Chart](https://example.com/chart.png)\n\nSee [Docs](https://example.com/docs) or [Menu](https://example.com/menu).'
+						)
+					}),
 					image: () => Effect.succeed({bytes: new Uint8Array([7]), type: 'image/png' as const})
 				}),
 				Layer.mock(Organizer, {
-					choose: (_user, input) =>
-						Effect.gen(function* () {
-							yield* Ref.update(budgets, Array.append(input.budget))
-							return {chosen: Array.filter(input.links, (link: Linked) => link.text === 'Docs'), spent: nothingSpent}
-						}),
+					choose: Effect.fnUntraced(function* (...[_user, input]: Parameters<Organizer['Service']['choose']>) {
+						yield* Ref.update(budgets, Array.append(input.budget))
+						return {chosen: Array.filter(input.links, (link: Linked) => link.text === 'Docs'), spent: nothingSpent}
+					}),
 					organize: () =>
 						Effect.map(Ref.get(tag), name => ({
 							organization: {
@@ -180,7 +178,7 @@ it.layer(NodeServices.layer)(test => {
 						minimum: DateTime.add(now, {minutes: step.minutes - 1})
 					})
 				)
-				yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.add(due, {minutes: 1})))
+				yield* due.pipe(DateTime.add({minutes: 1}), DateTime.toEpochMillis, TestClock.setTime)
 			}
 			assert.strictEqual((yield* server.settled(3)).status, 'failed')
 			assert.deepStrictEqual(
@@ -190,6 +188,23 @@ it.layer(NodeServices.layer)(test => {
 			yield* server.notes.retry(USER, FIRST)
 			assert.strictEqual((yield* server.settled()).status, 'ready')
 			assert.deepStrictEqual(yield* server.exhausted, [])
+		})
+	)
+
+	test.effect(
+		'never asks a removed post again and never reports it as out of retries',
+		Effect.fnUntraced(function* () {
+			const removed = NotesError.make({message: 'The post was removed.', reason: Option.some('Removed')})
+			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'), removed)
+			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			const failed = yield* server.settled()
+			assert.deepStrictEqual(
+				[failed.status, failed.failure, failed.retryAt],
+				['failed', Option.some('Permanent'), Option.none()]
+			)
+			yield* TestClock.adjust('2 hours')
+			assert.deepStrictEqual(yield* server.exhausted, [])
+			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST])
 		})
 	)
 

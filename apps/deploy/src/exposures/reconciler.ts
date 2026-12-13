@@ -8,7 +8,9 @@ export const makeReconciler = Effect.fn('Reconciler.makeReconciler')(function* <
 	unchanged: Equivalence.Equivalence<A>
 ) {
 	const pending = Effect.gen(function* () {
-		return {answer: yield* Deferred.make<A, E>(), wake: yield* Deferred.make<void>()}
+		const answer = yield* Deferred.make<A, E>()
+		const wake = yield* Deferred.make<void>()
+		return {answer, wake}
 	})
 	const waiting = yield* Ref.make(yield* pending)
 	const interval = Duration.seconds(30)

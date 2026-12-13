@@ -84,18 +84,14 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 			// The lines kept through a drop, then why they stopped arriving.
 			Match.orElse(() => [
 				h.pre
+					.class('deploy-logs')
 					.attr('tabindex', '0')
 					.onMount(FollowLogs({}))
 					.children(
 						pipe(
 							dialog.lines,
 							Option.getOrElse(Array.empty),
-							Array.map(line =>
-								h.span
-									.key(line.key)
-									.style({display: 'block'})
-									.children(line.text === '' ? ' ' : line.text)
-							)
+							Array.map(line => h.span.key(line.key).children(line.text === '' ? ' ' : line.text))
 						)
 					),
 				...Option.toArray(

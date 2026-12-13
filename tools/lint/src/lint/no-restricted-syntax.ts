@@ -8,6 +8,7 @@ export const noRestrictedSyntax = defineRule({
 	// Restrictions that share a selector each report, rather than the last one replacing the others.
 	create: context =>
 		pipe(
+			// oxlint-disable-next-line effecttsgo/schema-sync -- Oxlint validates options against meta.schema before create runs and requires the visitor map synchronously.
 			Schema.decodeUnknownSync(Schema.Array(Schema.Struct({message: Schema.String, selector: Schema.String})))(
 				context.options
 			),

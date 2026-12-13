@@ -16,11 +16,7 @@ const B = String.repeat('b', 64)
 const dropped = RpcClientError.RpcClientError.make({
 	reason: Socket.SocketReadError.make({cause: 'The connection dropped'})
 })
-const refused = AuthError.make({
-	cause: Option.none(),
-	message: 'Access denied',
-	reason: AuthReason.cases.Refused.make({})
-})
+const refused = AuthError.make({message: 'Access denied', reason: AuthReason.cases.Refused.make({})})
 
 const standIn = Effect.fnUntraced(function* () {
 	const tokens = yield* Queue.unbounded<unknown>()
@@ -155,7 +151,7 @@ it.effect(
 		const phone = yield* standIn()
 		const oldAnswer = yield* Deferred.make<void>()
 		yield* Effect.forkChild(
-			phone.watch(token => Effect.asVoid(Effect.when(Deferred.await(oldAnswer), Effect.succeed(token === A))))
+			phone.watch(token => oldAnswer.pipe(Deferred.await, Effect.when(Effect.succeed(token === A)), Effect.asVoid))
 		)
 		yield* phone.send(A)
 		assert.strictEqual(yield* Queue.take(phone.asked), A)

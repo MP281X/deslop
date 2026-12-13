@@ -23,7 +23,6 @@ import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 
 const ERROR = 'var(--design-error)'
-const HUE = 'var(--design-accent-scope)'
 
 // Each level's mark, the same as the iPhone's.
 const LEVELS = {
@@ -43,7 +42,7 @@ export function retryRow(h: WebHost, message: string, press: Press) {
 		message,
 		'',
 		row(h, {
-			action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, press),
+			action: rowAction(h, {disabled: false, hue: 'var(--design-accent-scope)', label: 'Retry'}, press),
 			color: ERROR,
 			id: message,
 			name: message,
@@ -173,7 +172,7 @@ function summary(
 			),
 			// Keep the plot height through the first read.
 			Option.match(options.chart, {
-				onNone: () => h.div.class('split-chart-bone').attr('aria-hidden', 'true').style({height: CHART_HEIGHT}),
+				onNone: () => h.div.class('split-chart-bone scope-chart-bone').attr('aria-hidden', 'true'),
 				onSome: chart => drawsChart(chart) && MirrorChart(h, chart)
 			})
 		)

@@ -1,7 +1,21 @@
-import {Array, DateTime, Duration, Equal, Function, HashSet, Option, Order, Result, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Equal,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Result,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {tripNumberOf} from './contract.ts'
-import type {Flight, LocalTime} from './contract.ts'
+import type {LocalTime} from './contract.ts'
 import {SavedFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
 import {printed, ticketOf, nameOf, newer, leaversOf, seatTicket} from './seating.ts'
@@ -103,7 +117,7 @@ const byClaim = Order.combine(
 // All segments of one ticket stand together: none replaces another, as an itinerary's two flights on one route never do.
 export function mergeBooking(current: readonly SavedFlight[], incoming: readonly SavedFlight[]) {
 	const segments = Array.sort(incoming, bySegment)
-	const services = Array.map(segments, serviceOfFlight)
+	const services = HashSet.fromIterable(Array.map(segments, serviceOfFlight))
 	// Whom each segment takes off the saved flights, all read from them as saved, so no segment's turn changes whom another inherits. A saved place in `resolved` already goes to a segment that names its traveller, so it holds no one back.
 	function claimsOf(resolved: HashSet.HashSet<string>) {
 		return Array.flatMap(segments, (item, segment) => {
@@ -120,7 +134,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 			)
 			// The travellers a segment takes off each flight, by their places there: those it names or its whole reservation, still booked, from the flights it replaces outside the ticket's own.
 			const heldFlights = Array.map(current, flight => {
-				if (Array.contains(services, serviceOfFlight(flight))) return {flight, leavers: Array.empty<Leaver>()}
+				if (HashSet.has(services, serviceOfFlight(flight))) return {flight, leavers: Array.empty<Leaver>()}
 				return {flight, leavers: leaversOf(flight.travellers, movers)} satisfies Held
 			})
 			// A traveller can move only when every segment of this ticket that overlaps a held flight permits the replacement.
@@ -164,14 +178,12 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 		})
 	}
 	// Named travellers settle first: the places they leave cannot then hold back a segment that takes a whole reservation.
-	const claims = claimsOf(
-		HashSet.fromIterable(
-			pipe(
-				claimsOf(HashSet.empty()),
-				Array.filter(claim => claim.identified),
-				Array.map(claim => `${claim.flight}:${claim.index}`)
-			)
-		)
+	const claims = HashSet.empty().pipe(
+		claimsOf,
+		Array.filter(claim => claim.identified),
+		Array.map(claim => `${claim.flight}:${claim.index}`),
+		HashSet.fromIterable,
+		claimsOf
 	)
 	const taken = Array.filter(claims, claim =>
 		Array.every(
@@ -188,20 +200,14 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 		)
 	}
 	// The saved flights without the travellers leaving them, or nothing once nobody is left on one.
-	const kept = Array.filterMap(current, (flight, at) => {
-		const left = Array.filter(flight.travellers, (_, index) => Option.isNone(takerOf(at, index)))
-		if (left.length === flight.travellers.length) return Result.succeed(flight)
-		return Array.isReadonlyArrayNonEmpty(left) ? Result.succeed(withTravellers(flight, left)) : Result.failVoid
-	})
-	return Array.reduce(
+	const [flights, changes] = Array.mapAccum(
 		segments,
-		{
-			cancelled: Array.empty<Flight['id']>(),
-			flights: kept,
-			touched: Array.empty<Flight['id']>(),
-			unmatchedCancellations: 0
-		},
-		(merge, item, segment) => {
+		Array.filterMap(current, (flight, at) => {
+			const left = Array.filter(flight.travellers, (_, index) => Option.isNone(takerOf(at, index)))
+			if (left.length === flight.travellers.length) return Result.succeed(flight)
+			return Array.isReadonlyArrayNonEmpty(left) ? Result.succeed(withTravellers(flight, left)) : Result.failVoid
+		}),
+		(heldFlights, item, segment) => {
 			const arrivals = Array.map(current, (flight, at) =>
 				pipe(
 					flight.travellers,
@@ -216,7 +222,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 					}))
 				)
 			)
-			const target = Array.findFirst(merge.flights, held => serviceOfFlight(held) === serviceOfFlight(item))
+			const target = Array.findFirst(heldFlights, held => serviceOfFlight(held) === serviceOfFlight(item))
 			// Those arriving join one flight at a time, so a traveller leaving two flights a ticket replaces, as a missed connection's, arrives once; the ticket then updates whom it names.
 			const seating = seatTicket(
 				Array.reduce(
@@ -263,23 +269,25 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 				}
 			})
 			// Only the flight the segment joined changes, so a second saved row of one service keeps its travellers and files.
-			const rest = Array.map(merge.flights, flight => (Option.contains(target, flight) ? merged : flight))
-			const next = {
-				cancelled: seating.matchedCancellations > 0,
-				flights: Option.isNone(target) && Array.isReadonlyArrayNonEmpty(merged.travellers) ? [...rest, merged] : rest,
-				id: merged.id,
-				touched: Array.some(item.travellers, isBooked) || seating.matchedCancellations > 0,
-				unmatchedCancellations: Array.countBy(item.travellers, entry => !isBooked(entry)) - seating.matchedCancellations
-			}
-			return {
-				cancelled: Array.appendAll(
-					merge.cancelled,
-					Option.toArray(Option.liftPredicate(next.id, () => next.cancelled))
-				),
-				flights: next.flights,
-				touched: Array.appendAll(merge.touched, Option.toArray(Option.liftPredicate(next.id, () => next.touched))),
-				unmatchedCancellations: merge.unmatchedCancellations + next.unmatchedCancellations
-			}
+			const rest = Array.map(heldFlights, flight => (Option.contains(target, flight) ? merged : flight))
+			return [
+				Option.isNone(target) && Array.isReadonlyArrayNonEmpty(merged.travellers) ? [...rest, merged] : rest,
+				{
+					cancelled: Option.liftPredicate(merged.id, () => seating.matchedCancellations > 0),
+					touched: Option.liftPredicate(
+						merged.id,
+						() => Array.some(item.travellers, isBooked) || seating.matchedCancellations > 0
+					),
+					unmatchedCancellations:
+						Array.countBy(item.travellers, entry => !isBooked(entry)) - seating.matchedCancellations
+				}
+			] as const
 		}
 	)
+	return {
+		cancelled: Array.getSomes(Array.map(changes, change => change.cancelled)),
+		flights,
+		touched: Array.getSomes(Array.map(changes, change => change.touched)),
+		unmatchedCancellations: Number.sumAll(Array.map(changes, change => change.unmatchedCancellations))
+	}
 }

@@ -5,17 +5,19 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {layerNotifications} from '@deslop/runtime/server/notifications'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {NoteId} from '#notes/contract.ts'
+import {RetryPlan, retryPlan} from '#notes/changes.ts'
+import {Failure, Note, NoteId} from '#notes/contract.ts'
 
-// The worker has asked again three times, and the third run has also committed a failure.
+// Failed notes whose automatic retries ran out. A permanent failure never had any, so it is never exhausted, even unscheduled at zero retries.
 export const exhaustedNotes = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	return pipe(
 		yield* SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: Schema.Struct({id: NoteId, requester: UserId}),
-			execute: () => sql`SELECT id, requester FROM notes WHERE status = 'failed' AND retryAt IS NULL`
+			Result: Schema.Struct({failure: Failure, id: NoteId, requester: UserId, retries: Note.fields.retries}),
+			execute: () => sql`SELECT id, requester, failure, retries FROM notes WHERE status = 'failed' AND retryAt IS NULL`
 		})(),
+		Array.filter(note => RetryPlan.isAnyOf(['Exhausted'])(retryPlan(note.failure, note.retries))),
 		Array.groupBy(note => note.requester),
 		Record.values,
 		Array.map(notes => ({

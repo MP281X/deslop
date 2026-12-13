@@ -34,7 +34,6 @@ export function boardAxis(board: Axis, span: string) {
 }
 
 // The slot a finger dragging across is on, -1 once it lifts.
-type ScrubEvent = typeof ScrubEvent.Type
 const ScrubEvent = Schema.Struct({scrub: Schema.Int})
 
 const chart = packageView<MirrorOptions>('MirrorChartView', {

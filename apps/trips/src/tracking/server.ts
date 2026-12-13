@@ -4,8 +4,9 @@ import {
 	DateTime,
 	Duration,
 	Effect,
-	FiberSet,
+	FiberMap,
 	Function,
+	HashMap,
 	HashSet,
 	Layer,
 	Metric,
@@ -46,14 +47,11 @@ const trackingLookups = Metric.counter('trips.tracking.lookups', {
 	description: 'Tracking lookups by provider and outcome'
 })
 
-class TrackingRefusalError extends Schema.TaggedError<TrackingRefusalError>()('TrackingRefusalError', {
-	message: Schema.String,
-	reason: Schema.Literals(['paused', 'spent'])
-}) {}
+class TrackingRefusalError extends Schema.TaggedError<TrackingRefusalError, {readonly brand: unique symbol}>()(
+	'TrackingRefusalError',
+	{message: Schema.String, reason: Schema.Literals(['paused', 'spent'])}
+) {}
 
-function due(group: readonly Flight[], now: DateTime.Utc, tried: Record.ReadonlyRecord<string, DateTime.Utc>) {
-	return Array.some(group, flight => isDue(flight, now, Record.get(tried, trackingIdentity(flight))))
-}
 export class Tracking extends Context.Service<Tracking>()('@deslop/trips/tracking/server/Tracking', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
@@ -152,27 +150,13 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			)
 		})
 
-		// An attempt counts at admission even if it gives no report, and belongs to the booked flight as it then stood.
-		const attempts = yield* Ref.make(Record.empty<string, DateTime.Utc>())
-		const admissions = yield* Semaphore.make(1)
-		const running = yield* Ref.make(Record.empty<string, DateTime.Utc>())
+		const checks = yield* FiberMap.make<string>()
+		const attempts = yield* Ref.make(HashMap.empty<string, DateTime.Utc>())
 
 		const check = Effect.fnUntraced(function* (group: Array.NonEmptyReadonlyArray<Flight>, now: DateTime.Utc) {
-			const first = Array.headNonEmpty(group)
-			yield* Effect.annotateCurrentSpan('flightId', first.id)
-			const key = lookupKey(first)
-			const admittedAt = Record.fromIterableWith(group, flight => [trackingIdentity(flight), now] as const)
-			const admit = Semaphore.withPermit(
-				admissions,
-				Effect.gen(function* () {
-					if (Record.has(yield* Ref.get(running), key)) return false
-					const tried = yield* Ref.get(attempts)
-					if (!due(group, now, tried)) return false
-					yield* Ref.set(attempts, {...tried, ...admittedAt})
-					yield* Ref.update(running, Record.set(key, now))
-					return true
-				})
-			)
+			// Only the admitted fiber records an attempt, before waiting for its turn, even if it gets no report.
+			yield* Ref.update(attempts, HashMap.setMany(Array.map(group, flight => [trackingIdentity(flight), now] as const)))
+			yield* Effect.annotateCurrentSpan('flightId', Array.headNonEmpty(group).id)
 			// Only the flights still stored as they were checked, with nothing written since, take the answer.
 			const reports = Semaphore.withPermit(
 				turns,
@@ -197,18 +181,9 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 					})
 				)
 			})
-			return yield* Effect.uninterruptibleMask(
-				Effect.fnUntraced(function* (restore) {
-					if (!(yield* admit)) return
-					return yield* Effect.ensuring(
-						restore(Effect.flatMap(reports, Effect.forEach(save, {concurrency: 1, discard: true}))),
-						Ref.update(running, Record.remove(key))
-					)
-				})
-			)
+			yield* Effect.forEach(yield* reports, save, {concurrency: 1, discard: true})
 		})
 
-		const checks = yield* FiberSet.make()
 		const round = Effect.ignore(
 			detached(
 				'Tracking.round',
@@ -220,28 +195,28 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 
 						const flown = Array.filter(latest.flights, flight => flight.mode === 'flight')
 						const current = HashSet.fromIterable(Array.map(flown, trackingIdentity))
-						yield* Semaphore.withPermit(
-							admissions,
-							Ref.update(
-								attempts,
-								Record.filter<string, DateTime.Utc>((_, key) => HashSet.has(current, key))
-							)
+						const attempted = yield* Ref.updateAndGet(
+							attempts,
+							HashMap.filter<string, DateTime.Utc>((_, key) => HashSet.has(current, key))
 						)
 						if (yield* flightsPaused(now)) return
-						const attempted = yield* Ref.get(attempts)
 
 						// Every group uses the same pinned query window; a queued group never stalls the cadence of the others.
 						yield* pipe(
 							flown,
 							Array.filter(flight => Option.isSome(checkEvery(flight, now))),
 							Array.groupBy(lookupKey),
-							Record.values,
-							Array.filter(group => due(group, now, attempted)),
+							Record.filter(
+								Array.some<Flight>(flight => isDue(flight, now, HashMap.get(attempted, trackingIdentity(flight))))
+							),
+							Record.toEntries,
 							Effect.forEach(
-								group =>
-									FiberSet.run(
+								entry =>
+									FiberMap.run(
 										checks,
-										Effect.ignore(check(group, now), {log: 'Warn', message: 'A flight report could not be read'})
+										entry[0],
+										Effect.ignore(check(entry[1], now), {log: 'Warn', message: 'A flight report could not be read'}),
+										{onlyIfMissing: true}
 									),
 								{concurrency: 1, discard: true}
 							)

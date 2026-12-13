@@ -10,11 +10,9 @@ import {ProfileScreen} from '#profile/shared.ts'
 
 const PRINT = {id: 'print', label: 'Print', nativeSymbol: 'printer'} as const satisfies ToolbarActionOptions
 
-export type PortfolioRoute = typeof PortfolioRoute.Type
 export const PortfolioRoute = Route.union({Cv: Route.make(ProfileScreen.cvPath), Home: Route.make('/')})
 
 // A row of the iPhone's list: the profile, or one job, project, study or skill area.
-type EntryId = typeof EntryId.Type
 const EntryId = Schema.String.pipe(Schema.brand('EntryId'))
 
 type Message = typeof Message.Type
@@ -31,10 +29,10 @@ const Message = UiSchema.TaggedEnum({
 	RetriedOpen: {}
 })
 
-export class OpenLinkError extends Schema.TaggedError<OpenLinkError>()('OpenLinkError', {
-	cause: Schema.Unknown,
-	url: Schema.String
-}) {}
+export class OpenLinkError extends Schema.TaggedError<OpenLinkError, {readonly brand: unique symbol}>()(
+	'OpenLinkError',
+	{cause: Schema.Unknown, url: Schema.String}
+) {}
 export class OpenLink extends Command.Service<OpenLink>()('Portfolio/OpenLink', {
 	args: {url: Schema.String},
 	error: OpenLinkError

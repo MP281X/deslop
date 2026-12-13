@@ -19,11 +19,11 @@ export const PictureSource = Schema.TaggedUnion({
 })
 
 // A link the Markdown names, with the words it is named by.
-export type Linked = typeof Linked.Type
-export const Linked = Schema.Struct({text: Schema.String, url: Schema.String})
+export class Linked extends Schema.Opaque<Linked, {readonly brand: unique symbol}>()(
+	Schema.Struct({text: Schema.String, url: Schema.String})
+) {}
 
 // A document's parts in reading order: its text, and each picture where it stands.
-type DocumentPart = typeof DocumentPart.Type
 export const DocumentPart = Schema.TaggedUnion({Picture: {position: Schema.Int}, Text: {text: Schema.String}})
 
 // Every match of a global pattern swapped for what `swap` makes of its groups.
@@ -103,16 +103,13 @@ export function withStills(
 	transcript: string,
 	stills: readonly {readonly label: string; readonly position: number; readonly seconds: Duration.Duration}[]
 ) {
-	const woven = Array.reduce(
+	const [left, lines] = Array.mapAccum(
 		pipe(transcript, String.split('\n'), Array.filter(String.isNonEmpty)),
-		{
-			left: Array.sort(
-				stills,
-				Order.mapInput(Order.Number, (still: StillMark) => Duration.toSeconds(still.seconds))
-			),
-			out: Array.empty<string>()
-		},
-		(state, line) => {
+		Array.sort(
+			stills,
+			Order.mapInput(Order.Number, (still: StillMark) => Duration.toSeconds(still.seconds))
+		),
+		(remaining, line) => {
 			const said = pipe(
 				String.match(line, TIMED),
 				Option.flatMap(match =>
@@ -120,13 +117,13 @@ export function withStills(
 				),
 				Option.map(parts => parts[0] * 60 + parts[1])
 			)
-			const [due, later] = Array.span(state.left, still =>
+			const [due, later] = Array.span(remaining, still =>
 				Option.exists(said, seconds => Duration.toSeconds(still.seconds) <= seconds)
 			)
-			return {left: later, out: [...state.out, ...Array.map(due, placed), line]}
+			return [later, [...Array.map(due, placed), line]] as const
 		}
 	)
-	return Array.join([...woven.out, ...Array.map(woven.left, placed)], '\n')
+	return Array.join([...Array.flatten(lines), ...Array.map(left, placed)], '\n')
 }
 
 function textPart(text: string) {
@@ -139,21 +136,21 @@ function textPart(text: string) {
 
 // A document as the parts an agent reads in order: its text, and each picture where it stands.
 export function documentParts(document: string) {
-	const walked = Array.reduce(
+	const [end, parts] = Array.mapAccum(
 		Array.fromIterable(String.matchAll(document, PLACED)),
-		{from: 0, parts: Array.empty<DocumentPart>()},
-		(state, match) => ({
-			from: (match.index ?? 0) + match[0].length,
-			parts: [
-				...state.parts,
-				...textPart(String.slice(document, state.from, match.index)),
-				DocumentPart.cases.Picture.make({
-					position: Option.getOrElse(Number.parse(match[2] ?? ''), Function.constant(0))
-				})
-			]
-		})
+		0,
+		(from, match) =>
+			[
+				(match.index ?? 0) + match[0].length,
+				[
+					...textPart(String.slice(document, from, match.index)),
+					DocumentPart.cases.Picture.make({
+						position: Option.getOrElse(Number.parse(match[2] ?? ''), Function.constant(0))
+					})
+				]
+			] as const
 	)
-	return [...walked.parts, ...textPart(String.slice(document, walked.from))]
+	return [...Array.flatten(parts), ...textPart(String.slice(document, end))]
 }
 
 // A document in the making: Markdown with `picture:N` for each of its pictures' sources.

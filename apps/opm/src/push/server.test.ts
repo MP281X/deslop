@@ -46,19 +46,20 @@ function apple() {
 			Layer.provide(
 				Layer.mock(Apns, {
 					enabled: true,
-					sendToDevice: (target, type, payload) =>
-						Effect.gen(function* () {
-							assert.strictEqual(type, 'alert')
-							const name = String.slice(Redacted.value(target.token), 0, 1)
-							MutableRef.update(sent, names => [...names, name])
-							MutableRef.update(payloads, values => [...values, payload])
-							const hold = MutableRef.get(held)[name]
-							if (hold !== undefined) {
-								yield* Deferred.succeed(hold.asked, undefined)
-								yield* Deferred.await(hold.answer)
-							}
-							return MutableRef.get(answers)[name] ?? ApnsAnswer.cases.Accepted.make(ANSWER)
-						})
+					sendToDevice: Effect.fnUntraced(function* (
+						...[target, type, payload]: Parameters<Context.Service.Shape<typeof Apns>['sendToDevice']>
+					) {
+						assert.strictEqual(type, 'alert')
+						const name = String.slice(Redacted.value(target.token), 0, 1)
+						MutableRef.update(sent, names => [...names, name])
+						MutableRef.update(payloads, values => [...values, payload])
+						const hold = MutableRef.get(held)[name]
+						if (hold !== undefined) {
+							yield* Deferred.succeed(hold.asked, undefined)
+							yield* Deferred.await(hold.answer)
+						}
+						return MutableRef.get(answers)[name] ?? ApnsAnswer.cases.Accepted.make(ANSWER)
+					})
 				})
 			),
 			Layer.provideMerge(Chapters.migrations),
@@ -111,7 +112,9 @@ it.layer(kept.layer)(test => {
 		'keeps a device whose alert was too large, and one registered again while Apple called its token dead',
 		Effect.fnUntraced(function* () {
 			const push = yield* Push
-			const hold = {answer: yield* Deferred.make<void>(), asked: yield* Deferred.make<void>()}
+			const answer = yield* Deferred.make<void>()
+			const asked = yield* Deferred.make<void>()
+			const hold = {answer, asked}
 			MutableRef.set(kept.answers, {
 				a: ApnsAnswer.cases.TooLarge.make({...ANSWER, status: 413}),
 				d: ApnsAnswer.cases.DeadToken.make({...ANSWER, status: 410})
@@ -150,7 +153,7 @@ it.layer(oversized.layer)(test => {
 			assert.isTrue(yield* push.announce(long))
 			assert.isTrue(yield* push.announce(long))
 			assert.deepStrictEqual(MutableRef.get(oversized.sent), ['a'])
-			const sent = Option.getOrThrow(Array.head(MutableRef.get(oversized.payloads)))
+			const sent = oversized.payloads.pipe(MutableRef.get, Array.head, Option.getOrThrow)
 			assert.isAtMost(apnsSize(sent), 4096)
 			assert.deepStrictEqual(sent.aps.alert, {
 				body: '1 page, out now',

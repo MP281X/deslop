@@ -49,7 +49,6 @@ import {Port} from '#shared/schema.ts'
 
 const DEFAULT_HOST = '127.0.0.1'
 
-type TailnetSelf = typeof TailnetSelf.Type
 const TailnetSelf = Schema.Struct({Self: Schema.Struct({DNSName: Schema.NonEmptyString})})
 
 export type Setting = {
@@ -202,13 +201,16 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 				Effect.fnUntraced(function* (input) {
 					const flags = Record.getSomes(input)
 					const port = flags['PORT'] ?? `${metadata.config.port}`
-					return yield* Effect.provideService(
-						Layer.launch(Layer.provide(server(app), Layer.succeed(Origins, yield* deriveOrigins(flags, port)))),
-						ConfigProvider.ConfigProvider,
-						// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
-						ConfigProvider.orElse(
-							ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
-							ConfigProvider.fromEnv()
+					return yield* server(app).pipe(
+						Layer.provide(Layer.succeed(Origins, yield* deriveOrigins(flags, port))),
+						Layer.launch,
+						Effect.provideService(
+							ConfigProvider.ConfigProvider,
+							// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
+							ConfigProvider.orElse(
+								ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
+								ConfigProvider.fromEnv()
+							)
 						)
 					)
 				})

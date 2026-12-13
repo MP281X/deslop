@@ -200,10 +200,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const launch = Effect.fnUntraced(function* (target: Device, showing: Showing, riding: readonly Riding[]) {
 			if (yield* starts.isHeld(target)) return
 			if (Option.isSome(yield* asPushReadError(channels.findUnstarted(target.bundle)))) {
-				return yield* PushError.make({
-					cause: Option.none(),
-					message: 'Apple has not confirmed deleting the channel of an earlier start.'
-				})
+				return yield* PushError.make({message: 'Apple has not confirmed deleting the channel of an earlier start.'})
 			}
 			const body: Parameters<Apns['Service']['startActivity']>[3] = {
 				aps: {
@@ -321,7 +318,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			// Nothing reads an activity two days after it ended.
 			forgetEndedBefore,
 			list: asPushReadError(listActivities()),
-			running: (phone: {bundle: PushBundle; phone: PhoneId}) => runningOn(sql, phone),
+			running(this: void, phone: {bundle: PushBundle; phone: PhoneId}) {
+				return runningOn(sql, phone)
+			},
 			// Shows the day on each app: refreshes the activity that covers the window, or starts one on the app's start token.
 			show: Effect.fn('Activities.show')(function* (
 				journey: Journey,

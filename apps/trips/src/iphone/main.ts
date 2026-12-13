@@ -103,7 +103,6 @@ function listen(attach: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
 }
 
-type ActivityToken = typeof ActivityToken.Type
 const ActivityToken = Schema.Struct({value: Schema.String})
 
 const activation = Stream.callback<void>(queue =>
@@ -145,36 +144,37 @@ const layerShell = layerIPhoneShell({
 
 const layerActions = Layer.succeed(Handset, {
 	activation,
-	checkDistance: point =>
-		nativeCall(
+	checkDistance: Effect.fnUntraced(function* (point: Parameters<Handset['Service']['checkDistance']>[0]) {
+		return yield* nativeCall(
 			() => trips.checkDistance(point.latitude, point.longitude, point.name),
 			'The distance could not be checked.'
-		),
+		)
+	}),
 	drop: Option.none(),
-	keepDocuments: (ids, read) =>
-		Effect.ignore(
-			Effect.gen(function* () {
-				const keep = HashSet.fromIterable(Array.flatMap(ids, id => Array.map(ticketFiles(id), file => file.name)))
-				yield* Effect.try({
-					catch: cause => FlightsError.make({cause: Option.some(cause), message: TICKET_FAILED}),
-					try: () => {
-						if (!tickets.exists) return
-						for (const entry of tickets.list()) if (!HashSet.has(keep, entry.name)) entry.delete()
-					}
-				})
-				yield* Effect.forEach(
-					ids,
-					id => Effect.ignore(keptTicket(id, read(id)), {log: 'Warn', message: TICKET_FAILED}),
-					{concurrency: 1, discard: true}
-				)
-			}),
-			{log: 'Warn', message: TICKET_FAILED}
-		),
-	openDocument: (id, read) =>
-		Effect.flatMap(keptTicket(id, read), file =>
-			nativeCall(() => trips.openDocument(file.uri), 'The booking file could not be opened.')
-		),
-	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
+	keepDocuments: Effect.fnUntraced(
+		function* <E>(ids: readonly DocumentId[], read: (id: DocumentId) => Effect.Effect<BookingDocument, E>) {
+			const keep = HashSet.fromIterable(Array.flatMap(ids, id => Array.map(ticketFiles(id), file => file.name)))
+			yield* Effect.try({
+				catch: cause => FlightsError.make({cause: Option.some(cause), message: TICKET_FAILED}),
+				try: () => {
+					if (!tickets.exists) return
+					for (const entry of tickets.list()) if (!HashSet.has(keep, entry.name)) entry.delete()
+				}
+			})
+			yield* Effect.forEach(ids, id => Effect.ignore(keptTicket(id, read(id)), {log: 'Warn', message: TICKET_FAILED}), {
+				concurrency: 1,
+				discard: true
+			})
+		},
+		Effect.ignore({log: 'Warn', message: TICKET_FAILED})
+	),
+	openDocument: Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
+		const file = yield* keptTicket(id, read)
+		yield* nativeCall(() => trips.openDocument(file.uri), 'The booking file could not be opened.')
+	}),
+	openUrl: Effect.fnUntraced(function* (url: string) {
+		yield* nativeCall(() => Linking.openURL(url), 'The link could not be opened.')
+	}),
 	paste: Stream.empty,
 	push: Option.some({
 		device: Effect.flatMap(

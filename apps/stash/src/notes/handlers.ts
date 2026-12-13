@@ -25,6 +25,7 @@ import {documentOf} from './document.ts'
 import {NOTES, NOTE_TEXT, pageRows, noteTextView, notesView, readingBlocks} from './mcp-app.ts'
 import {Notes} from './server.ts'
 import {openTarget} from './shared.ts'
+import {asNotesError} from './writes.ts'
 
 import {noteRow} from '#home/screen.ts'
 import {Listing} from '#listing/server.ts'
@@ -80,14 +81,12 @@ const Chunk = {
 	)
 }
 
-type Read = typeof Read.Type
 const Read = Schema.Struct({
 	markdown: Schema.String,
 	nextOffset: Schema.OptionFromOptionalKey(Schema.Natural),
 	pictures: Schema.Int
 })
 
-type SearchParams = typeof SearchParams.Type
 const SearchParams = Schema.Struct({
 	cursor: Schema.OptionFromOptionalKey(NotesCursor),
 	limit: pipe(
@@ -101,7 +100,6 @@ const SearchParams = Schema.Struct({
 	)
 })
 
-type NotesPage = typeof NotesPage.Type
 const NotesPage = Schema.Struct({...SearchParams.fields, more: Schema.OptionFromOptionalKey(Schema.Boolean)})
 
 export const notesTools = Toolkit.make(
@@ -175,7 +173,7 @@ export const notesTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 )
 
-const noPicture = NotesError.make({cause: Option.none(), message: 'No such picture.', reason: Option.none()})
+const noPicture = NotesError.make({message: 'No such picture.', reason: Option.none()})
 
 // A piece of a document, a picture cut in half left to the next piece, and where the next starts while one is left.
 function pieceOf(markdown: string, input: {limit: number; offset: number}) {
@@ -202,6 +200,7 @@ const answer = Effect.fnUntraced(function* (
 	output: (parts: readonly Prompt.ToolModelOutputPart[]) => Effect.Effect<void>
 ) {
 	const piece = pieceOf(markdown, input)
+	// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The Picture case turns NotesError into a placeholder at the same document position. Text always succeeds.
 	const parts = yield* Effect.forEach(
 		documentParts(piece.chunk),
 		DocumentPart.match({
@@ -233,7 +232,8 @@ export const notesToolHandlers = notesTools.toLayer(
 		const reader = yield* Reader
 		return notesTools.of({
 			note_text: Effect.fnUntraced(function* (input) {
-				const piece = pieceOf(documentOf(yield* notes.get(input.id)), {limit: NOTE_TEXT, offset: input.offset})
+				const note = yield* notes.get(input.id)
+				const piece = pieceOf(documentOf(note), {limit: NOTE_TEXT, offset: input.offset})
 				return yield* renderMcp(h =>
 					noteTextView(h, {blocks: readingBlocks(piece.chunk), id: input.id, next: piece.next, offset: input.offset})
 				)
@@ -241,15 +241,21 @@ export const notesToolHandlers = notesTools.toLayer(
 			notes_rows: Effect.fnUntraced(function* (input) {
 				const query = Option.getOrElse(input.query, Function.constant(''))
 				const page = yield* listing.list({cursor: input.cursor, limit: input.limit, query})
-				const now = yield* DateTime.now
-				const shown = {
-					more: Option.map(page.next, cursor =>
-						Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(NotesPage)))({
+				const more = yield* pipe(
+					page.next,
+					Option.map(cursor =>
+						Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(NotesPage)))({
 							...input,
 							cursor: Option.some(cursor),
 							more: Option.some(true)
 						})
 					),
+					Effect.transposeOption,
+					asNotesError
+				)
+				const now = yield* DateTime.now
+				const shown = {
+					more,
 					notes: Array.map(page.items, note => ({row: noteRow(note, now), status: note.status, tags: note.tags})),
 					query,
 					total: page.total
@@ -259,16 +265,13 @@ export const notesToolHandlers = notesTools.toLayer(
 				)
 			}),
 			read_note: Effect.fnUntraced(function* (input, context) {
-				return yield* answer(
-					documentOf(yield* notes.get(input.id)),
-					input,
-					position => notes.picture(input.id, position),
-					context.modelOutput
-				)
+				const note = yield* notes.get(input.id)
+				return yield* answer(documentOf(note), input, at => notes.picture(input.id, at), context.modelOutput)
 			}),
 			read_page: input => Effect.map(pages.markdown(input.tag), markdown => ({markdown})),
 			read_url: Effect.fnUntraced(function* (input, context) {
-				const read = yield* reader.readUrl((yield* CurrentUser).id, input.url)
+				const user = yield* CurrentUser
+				const read = yield* reader.readUrl(user.id, input.url)
 				return yield* answer(
 					read.markdown,
 					input,

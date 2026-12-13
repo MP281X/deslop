@@ -18,9 +18,15 @@ import {
 
 const READER_PROVIDER = {manga: 'mangaberri', webcomic: 'opmwc'} as const
 
-class EmptyListingError extends Schema.TaggedError<EmptyListingError>()('EmptyListingError', {url: Schema.String}) {}
+class EmptyListingError extends Schema.TaggedError<EmptyListingError, {readonly brand: unique symbol}>()(
+	'EmptyListingError',
+	{url: Schema.String}
+) {}
 
-class MissingPagesError extends Schema.TaggedError<MissingPagesError>()('MissingPagesError', {url: Schema.String}) {}
+class MissingPagesError extends Schema.TaggedError<MissingPagesError, {readonly brand: unique symbol}>()(
+	'MissingPagesError',
+	{url: Schema.String}
+) {}
 
 export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
 	provider: Effect.Success<typeof makeProviderRead>

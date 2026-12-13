@@ -74,7 +74,7 @@ export class Inventory extends Context.Service<
 			const processState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 			const uid = userInfo().uid
 			const requireOwnedUnit = Effect.fnUntraced(function* (input: AppRequest) {
-				const denied = DeployError.make({cause: Option.none(), message: `${input.id} is not an owned app`})
+				const denied = DeployError.make({message: `${input.id} is not an owned app`})
 				const name = yield* pipe(
 					appUnit(input.id),
 					Effect.fromOption,
@@ -222,7 +222,6 @@ export class Inventory extends Context.Service<
 						)
 					) {
 						return yield* DeployError.make({
-							cause: Option.none(),
 							message: 'The restart job finished, but the service could not be confirmed running. Check its logs.'
 						})
 					}

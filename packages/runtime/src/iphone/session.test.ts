@@ -17,11 +17,7 @@ it.effect(
 		const reads = yield* Ref.make(0)
 		const finish = yield* FiberSet.makeRuntimePromise()
 		const locked = Effect.fail(
-			AuthError.make({
-				cause: Option.none(),
-				message: 'Keychain is locked',
-				reason: AuthReason.cases.Unavailable.make({})
-			})
+			AuthError.make({message: 'Keychain is locked', reason: AuthReason.cases.Unavailable.make({})})
 		)
 		const session = iphoneSession(
 			ORIGINS,

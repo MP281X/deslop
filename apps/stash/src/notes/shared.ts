@@ -161,7 +161,7 @@ export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision
 export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string) {
 	const text = String.trim(copy)
 	if (String.isEmpty(text)) {
-		return yield* NotesError.make({cause: Option.none(), message: 'Copy a link or image first.', reason: Option.none()})
+		return yield* NotesError.make({message: 'Copy a link or image first.', reason: Option.none()})
 	}
 	if (captureUrl(text) !== undefined) return text
 	if (
@@ -170,11 +170,7 @@ export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string)
 	) {
 		return `https://${text}`
 	}
-	return yield* NotesError.make({
-		cause: Option.none(),
-		message: 'The copied text holds no link.',
-		reason: Option.none()
-	})
+	return yield* NotesError.make({message: 'The copied text holds no link.', reason: Option.none()})
 })
 
 export const atDevice = Effect.fn('Notes.atDevice')(function* <A>(message: string, call: () => PromiseLike<A>) {

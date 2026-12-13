@@ -19,11 +19,9 @@ const PLACEHOLDERS = {
 type BrowserMode = typeof BrowserMode.Type
 const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
 
-type ModeChoice = typeof ModeChoice.Type
 const ModeChoice = Schema.Struct({value: BrowserMode})
 
 // What a reload restores of the search: its text, which never goes into the URL; the URL keeps the view.
-export type SearchDraft = typeof SearchDraft.Type
 export const SearchDraft = Schema.Struct({value: Schema.String})
 
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})

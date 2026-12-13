@@ -30,7 +30,7 @@ import {
 	ReadingError,
 	ReadingPosition,
 	ReadingWrite,
-	committedReading,
+	Position,
 	keyOf,
 	readingAt
 } from './contract.ts'
@@ -42,14 +42,12 @@ const EntryRow = ChapterEntry.mapFields(fields => ({
 	postedAt: Chapter.select.fields.postedAt
 }))
 
-type ManifestRow = typeof ManifestRow.Type
 const ManifestRow = Schema.Struct({
 	...ChapterIdentity.fields,
 	pages: Schema.String,
 	revisedAt: Chapter.select.fields.revisedAt
 })
 
-type ManifestPages = typeof ManifestPages.Type
 const ManifestPages = Schema.fromJsonString(ReadingChapter.fields.pages)
 
 export function manifestKey(chapter: ChapterIdentity): `manifest:${string}` {
@@ -101,7 +99,7 @@ export const makeCatalogue = Effect.gen(function* () {
 		positions: HashMap.fromIterable(
 			Array.map(positions, position => {
 				const key = keyOf(position)
-				const reading = Option.some({done: position.done, page: position.page})
+				const reading = Option.some(Position.make({done: position.done, page: position.page}))
 				return [key, ProgressPoint.make({key, reading, version: 0})] as const
 			})
 		),
@@ -177,19 +175,16 @@ export const makeCatalogue = Effect.gen(function* () {
 						onSuccess: pages => pages.length
 					})
 				)
-				const reading = committedReading(save.intent, count, before)
+				const reading = Position.commit(save.intent, count, before)
 				if (Result.isFailure(reading)) {
-					return yield* ReadingError.make({
-						cause: Option.none(),
-						message: 'The chapter’s pages changed before this page could be saved.'
-					})
+					return yield* ReadingError.make({message: 'The chapter’s pages changed before this page could be saved.'})
 				}
 				if (Equal.equals(reading.success, before)) return ReadingWrite.cases.Saved.make({base})
 				yield* pipe(
 					reading.success,
 					Option.match({
 						onNone: () => forget(chapter),
-						onSome: position => upsert(ReadingPosition.make({...chapter, ...position}))
+						onSome: position => upsert(ReadingPosition.make({...chapter, done: position.done, page: position.page}))
 					}),
 					Effect.mapError(cause =>
 						ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})

@@ -100,7 +100,7 @@ export function localDate(at: DateTime.Utc, timeZone: string) {
 
 // The calendar days from one place's local date to another's, as a traveller counts them, whatever the hours between.
 export function daysBetween(from: DateTime.Utc, fromZone: string, to: DateTime.Utc, toZone: string) {
-	return Number.round(Duration.toDays(DateTime.distance(localDate(from, fromZone), localDate(to, toZone))), 0)
+	return localDate(from, fromZone).pipe(DateTime.distance(localDate(to, toZone)), Duration.toDays, Number.round(0))
 }
 
 // The days a clock lands after or before the day it set out, as boarding passes print it: " +1", " −1" or nothing.

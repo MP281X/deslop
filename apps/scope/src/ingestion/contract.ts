@@ -45,7 +45,6 @@ export const SpanIdFromEmpty = pipe(
 	})
 )
 
-export type TraceIdFromEmpty = typeof TraceIdFromEmpty.Type
 export const TraceIdFromEmpty = pipe(
 	Schema.OptionFromOptionalKey(Schema.Union([TraceId, Schema.Literal('')])),
 	Schema.decodeTo(Schema.Option(Schema.toType(TraceId)), {
@@ -63,7 +62,6 @@ export const Resource = Schema.Struct({attributes: Schema.OptionFromOptionalKey(
 	parseOptions: {onExcessProperty: 'preserve'}
 })
 
-export type SpanDetails = typeof SpanDetails.Type
 export const SpanDetails = Schema.Struct({
 	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
 	events: Schema.OptionFromOptionalKey(
@@ -87,7 +85,6 @@ export const SpanDetails = Schema.Struct({
 })
 
 // A span as OTLP exports it; Scope reads it once on arrival into a `Span` row.
-export type ExportedSpan = typeof ExportedSpan.Type
 export const ExportedSpan = Schema.Struct({
 	...SpanDetails.fields,
 	endTimeUnixNano: Schema.OptionFromOptionalKey(Nano),
@@ -125,7 +122,10 @@ function record<A, I>(schema: Schema.Codec<A, I>) {
 	)
 }
 
-export class MalformedExportError extends Schema.TaggedError<MalformedExportError>()('MalformedExportError', {}) {}
+export class MalformedExportError extends Schema.TaggedError<MalformedExportError, {readonly brand: unique symbol}>()(
+	'MalformedExportError',
+	{}
+) {}
 
 export type RejectedRecords = {readonly malformed: number}
 
@@ -146,7 +146,7 @@ export const TracesRequest = Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
 				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeSpans: Schema.OptionFromOptionalKey(
-					Schema.Array(scoped({spans: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedSpan)))}))
+					Schema.Array(scoped({spans: ExportedSpan.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
 				)
 			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 		)
@@ -161,14 +161,13 @@ export const LogsRequest = Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
 				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeLogs: Schema.OptionFromOptionalKey(
-					Schema.Array(scoped({logRecords: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedLog)))}))
+					Schema.Array(scoped({logRecords: ExportedLog.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
 				)
 			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 		)
 	)
 })
 
-type OtlpNumber = typeof OtlpNumber.Type
 // OTLP's number encodings: a double, or an int that may arrive as a decimal string. Any other text fails, so its point is rejected rather than stored as zero.
 const OtlpNumber = Schema.Union([
 	Schema.Finite,
@@ -177,14 +176,12 @@ const OtlpNumber = Schema.Union([
 	)
 ])
 
-type OtlpInt = typeof OtlpInt.Type
 // A sum's or gauge's integer, as a safe JSON integer or its decimal string.
 const OtlpInt = Schema.Union([
 	Schema.Int,
 	Schema.String.check(Schema.isPattern(/^-?\d{1,15}$/u)).pipe(Schema.decodeTo(Schema.FiniteFromString))
 ])
 
-type OtlpCount = typeof OtlpCount.Type
 // A histogram's count, a uint64 OTLP sends as a safe JSON integer or its decimal string.
 const OtlpCount = Schema.Union([
 	Schema.Natural,
@@ -255,7 +252,6 @@ export const HistogramDataPoint = Schema.Struct({
 	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
 	.check(pointTimed, Schema.makeFilter(histogramIssue))
 
-type Temporality = typeof Temporality.Type
 // OTLP's aggregation temporality as its spec encodes it, an integer: 1 delta, 2 cumulative. Unspecified says nothing about how points add up, so its metric is rejected.
 const Temporality = Schema.Literals([1, 2])
 
@@ -264,21 +260,21 @@ export type ExportedMetric = typeof ExportedMetric.Type
 export const ExportedMetric = Schema.Struct({
 	exponentialHistogram: Schema.OptionFromOptionalKey(Schema.Unknown),
 	gauge: Schema.OptionFromOptionalKey(
-		Schema.Struct({dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(NumberDataPoint)))}).annotate({
+		Schema.Struct({dataPoints: NumberDataPoint.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}).annotate({
 			parseOptions: {onExcessProperty: 'preserve'}
 		})
 	),
 	histogram: Schema.OptionFromOptionalKey(
 		Schema.Struct({
 			aggregationTemporality: Temporality,
-			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(HistogramDataPoint)))
+			dataPoints: HistogramDataPoint.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)
 		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 	),
 	name: Schema.String,
 	sum: Schema.OptionFromOptionalKey(
 		Schema.Struct({
 			aggregationTemporality: Temporality,
-			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(NumberDataPoint))),
+			dataPoints: NumberDataPoint.pipe(record, Schema.Array, Schema.OptionFromOptionalKey),
 			// OTLP's JSON omits false.
 			isMonotonic: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false)))
 		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
@@ -314,7 +310,7 @@ export const MetricsRequest = Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
 				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeMetrics: Schema.OptionFromOptionalKey(
-					Schema.Array(scoped({metrics: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedMetric)))}))
+					Schema.Array(scoped({metrics: ExportedMetric.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
 				)
 			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 		)
@@ -345,7 +341,6 @@ export const Rejection = Schema.Struct({
 export type RejectedExport = typeof RejectedExport.Type
 export const RejectedExport = Schema.Struct(Struct.pick(Rejection.fields, ['credential', 'route', 'status']))
 
-export type IngestionService = typeof IngestionService.Type
 export const IngestionService = Schema.Struct({
 	app: AppName,
 	entries: Schema.Int,
@@ -355,7 +350,6 @@ export const IngestionService = Schema.Struct({
 	side: Schema.OptionFromOptionalKey(Side)
 })
 
-export type IngestionRejection = typeof IngestionRejection.Type
 export const IngestionRejection = Schema.Struct({
 	count: Schema.Int,
 	credential: Schema.Literals(['authorization', 'cookie', 'none']),

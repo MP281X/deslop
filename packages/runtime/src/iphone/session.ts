@@ -11,7 +11,6 @@ import {AuthError, AuthReason, isSignOutConfirmed, SESSION_COOKIE} from '#shared
 import {fetchDecoded} from '#shared/fetch.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 
-type Session = typeof Session.Type
 const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
 
 export type IPhoneSessionStore = {
@@ -151,6 +150,7 @@ export function iphoneSession(
 		: Effect.succeed(Headers.empty)
 
 	const closeSockets = Effect.suspend(() =>
+		// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- closeSocket logs and ignores the close failure on each socket before returning.
 		Effect.forEach(Array.fromIterable(sockets), socket => closeSocket(socket, 1001), {
 			concurrency: 'unbounded',
 			discard: true
@@ -192,11 +192,7 @@ export function iphoneSession(
 			const query = new URLSearchParams(String.slice(result.url, callback.length + 1))
 			const refusal = query.get('error')
 			if (refusal !== null) {
-				return yield* AuthError.make({
-					cause: Option.none(),
-					message: refusal,
-					reason: AuthReason.cases.Refused.make({})
-				})
+				return yield* AuthError.make({message: refusal, reason: AuthReason.cases.Refused.make({})})
 			}
 			const secret = query.get('session')
 			if (!Schema.is(Session)(secret)) return yield* signInFailure('Auth did not return a session')

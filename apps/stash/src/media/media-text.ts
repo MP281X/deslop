@@ -34,10 +34,11 @@ export function captionTracks(media: MediaMetadata) {
 	}
 	return pipe(
 		[
-			...Array.map(Record.keys(Option.getOrElse(media.subtitles, () => ({}))), language => ({
-				authored: true,
-				language
-			})),
+			...media.subtitles.pipe(
+				Option.getOrElse(() => ({})),
+				Record.keys,
+				Array.map(language => ({authored: true, language}))
+			),
 			...Array.map(automatic, language => ({authored: false, language}))
 		],
 		Array.filter(

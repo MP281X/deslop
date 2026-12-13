@@ -12,7 +12,6 @@ import {ownerNames} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 
-type MetricSummary = typeof MetricSummary.Type
 const MetricSummary = Schema.Struct({
 	last: Schema.OptionFromOptionalKey(Schema.Finite),
 	max: Schema.OptionFromOptionalKey(Schema.Finite),

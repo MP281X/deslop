@@ -415,3 +415,16 @@ a.stash-citation:is(:hover, :focus-visible) {
 	cursor: default;
 	opacity: 0.45;
 }
+
+.stash-failed {
+	color: var(--design-error);
+}
+
+.stash-delete {
+	overflow-wrap: anywhere;
+}
+
+.stash-preview {
+	max-height: 40dvh;
+	object-fit: contain;
+}

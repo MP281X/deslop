@@ -36,11 +36,10 @@ export const endPageSession = askAgainUnanswered(
 	})
 )
 
-export const layerPageProtocol = layerSocketProtocol(
-	Layer.provide(
-		Socket.layerWebSocket(Effect.sync(() => `${location.origin}${RPC_PATH}`)),
-		Socket.layerWebSocketConstructorGlobal
-	)
+export const layerPageProtocol = Effect.sync(() => `${location.origin}${RPC_PATH}`).pipe(
+	Socket.layerWebSocket,
+	Layer.provide(Socket.layerWebSocketConstructorGlobal),
+	layerSocketProtocol
 )
 
 // Scope's page skips telemetry so it never traces itself.

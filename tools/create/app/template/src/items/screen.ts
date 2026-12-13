@@ -49,7 +49,7 @@ export function rowsOf(items: ItemsRead) {
 	return Option.getOrElse(AsyncResult.value(items), Array.empty<Item>)
 }
 
-type ListProblem = Option.Option<{readonly state: ReadState; readonly text: string}>
+export type ListProblem = Option.Option<{readonly state: ReadState; readonly text: string}>
 
 // What the list and detail panes show while the read loads or fails; a failed refresh keeps the items shown, under its stale line.
 export function paneRead(screen: {readonly listProblem: ListProblem; readonly loading: boolean}) {

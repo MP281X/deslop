@@ -46,7 +46,7 @@ const admin = Brand.nominal<Admin>()
 
 export const requireAdmin = Effect.fn('Auth.requireAdmin')(function* (user: User, message: string) {
 	if (user.admin) return admin(user)
-	return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
+	return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
 })
 
 // What a request carries for Auth: the address the runtime derived, the shared browser cookie and an app's on-behalf claim.
@@ -109,9 +109,11 @@ export class Auth extends Context.Service<
 			Context.make(
 				Auth,
 				Auth.of({
-					account: headers => identify(headers, 'verify'),
-					recheck: headers => refresh(headers, 'verify'),
-					user: headers => user(headers, 'use')
+					account: Effect.fn('Auth.account')(headers => identify(headers, 'verify')),
+					recheck: Effect.fn('Auth.recheck')(headers => refresh(headers, 'verify')),
+					user(headers) {
+						return user(headers, 'use')
+					}
 				})
 			),
 			Context.add(
@@ -159,9 +161,9 @@ export class Auth extends Context.Service<
 						if (response.status === 401 || response.status === 403) {
 							const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
 							if (response.status === 403) {
-								return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
+								return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
 							}
-							return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.SignIn.make({})})
+							return yield* AuthError.make({message, reason: AuthReason.cases.SignIn.make({})})
 						}
 						return yield* HttpClientResponse.schemaBodyJson(Account)(yield* HttpClientResponse.filterStatusOk(response))
 					})
@@ -264,14 +266,12 @@ function declared<E, R>(
 	return {...HttpRouter.route(method, path, handler), [Declared]: access}
 }
 
-function gated<E, R>(
+const gated = Effect.fnUntraced(function* <E, R>(
 	refused: Refusal,
 	handler: (user: User) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
 ) {
-	return Effect.gen(function* () {
-		return yield* gate(yield* Auth, (yield* HttpServerRequest.HttpServerRequest).headers, refused, handler)
-	})
-}
+	return yield* gate(yield* Auth, (yield* HttpServerRequest.HttpServerRequest).headers, refused, handler)
+})
 
 // A public handler cannot read `CurrentUser`, and a member one cannot read `CurrentAdmin`: nothing provides them, so the app does not compile.
 export const route = {

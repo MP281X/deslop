@@ -22,7 +22,6 @@ import {image} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {article, entry} from '#saved/web.ts'
 
-const HUE = 'var(--design-accent-stash)'
 const ERROR = 'var(--design-error)'
 
 const components = webComponents<never>()
@@ -58,10 +57,10 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 					'search-failed',
 					'',
 					row(h, {
-						action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
+						action: rowAction(h, {disabled: false, hue: 'var(--design-accent-stash)', label: 'Retry'}, screen.retry),
 						color: ERROR,
 						id: 'search-failed',
-						mark: h.span.style({color: ERROR}).children(Icon(h, 'exclamationmark.circle', 14)),
+						mark: h.span.class('stash-failed').children(Icon(h, 'exclamationmark.circle', 14)),
 						name: 'Couldn’t search notes'
 					})
 				).attr('role', 'status'),
@@ -197,14 +196,14 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 									.children('Delete')
 							],
 							body: [
-								image(h, screen, note, note.title)?.style({maxHeight: '40dvh', objectFit: 'contain'}),
+								image(h, screen, note, note.title)?.class('stash-preview'),
 								h.p.children('This permanently deletes the original from Stash.')
 							],
 							dismiss: screen.dismissDelete,
 							dismissible: true,
 							label: `Delete ${note.title}?`,
 							open: true
-						}).style({overflowWrap: 'anywhere'})
+						}).class('stash-delete')
 					)
 				),
 				...Option.toArray(accountNotice(h, components, screen.accountSignOut.problem))

@@ -29,7 +29,7 @@ import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
 
-class OpenUrlError extends Schema.TaggedError<OpenUrlError>()('OpenUrlError', {
+class OpenUrlError extends Schema.TaggedError<OpenUrlError, {readonly brand: unique symbol}>()('OpenUrlError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
@@ -84,8 +84,10 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			recordFirstValue: Option.none(),
 			snapshot: Option.map(Option.fromUndefinedOr(snapshots), storage => ({
 				app: options.name,
-				hasSession: Option.some(
-					Effect.map(Effect.option(session.hasSession), present => Option.contains(present, true))
+				hasSession: session.hasSession.pipe(
+					Effect.option,
+					Effect.map(present => Option.contains(present, true)),
+					Option.some
 				),
 				origin: `${origins.appOrigin}\n${origins.authOrigin}`,
 				storage

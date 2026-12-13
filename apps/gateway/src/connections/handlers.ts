@@ -14,7 +14,6 @@ import {removedServer} from './storage.ts'
 
 import {Gateway} from '#gateway/server.ts'
 
-type ListParams = typeof ListParams.Type
 const ListParams = Schema.Struct({
 	server: Schema.OptionFromOptionalKey(
 		ServerId.annotate({description: 'A server id, the prefix before __ in its tool names.'})
@@ -76,7 +75,6 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 			const id = Option.getOrUndefined(server)
 			if (id !== undefined && !Array.some(all, found => found.id === id)) {
 				return yield* AuthError.make({
-					cause: Option.none(),
 					message: `Unknown server ${id}; valid servers: ${pipe(
 						all,
 						Array.map(found => found.id),

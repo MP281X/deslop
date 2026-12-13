@@ -22,7 +22,6 @@ import {Sources} from '#sources/server.ts'
 import {Organizer, nothingSpent} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
-const POST = 'https://example.com/article'
 const NOTE = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const USER = UserId.make('github:1')
 
@@ -105,7 +104,7 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test => {
 			const asked = yield* Ref.make<Asked>({choose: 0, organize: 0})
 			const fetching = yield* Deferred.make<void>()
 			const first = yield* serve(folder, asked, Option.some(fetching))
-			yield* first.notes.capture(USER, {id: NOTE, text: POST})
+			yield* first.notes.capture(USER, {id: NOTE, text: 'https://example.com/article'})
 			yield* Deferred.await(fetching)
 			yield* Scope.close(first.scope, Exit.void)
 			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 0})

@@ -24,8 +24,8 @@ const REJECTED = {
 export type IngestRoute = typeof IngestRoute.Type
 const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs', '/v1/metrics'])
 
-class OtlpError extends Schema.TaggedError<OtlpError>()('OtlpError', {
-	cause: Schema.OptionFromOptional(Schema.Unknown),
+class OtlpError extends Schema.TaggedError<OtlpError, {readonly brand: unique symbol}>()('OtlpError', {
+	cause: Schema.OptionFromOptional(Schema.Unknown).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	reason: Schema.Literals(['body', 'json', 'size', 'storage', 'type'])
 }) {}
 
@@ -51,7 +51,7 @@ export function reply<A, I>(
 				) ||
 				(request.headers['content-encoding'] ?? 'identity') !== 'identity'
 			) {
-				return yield* OtlpError.make({cause: Option.none(), reason: 'type'})
+				return yield* OtlpError.make({reason: 'type'})
 			}
 
 			const rejected = yield* Effect.catchTags(

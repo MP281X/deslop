@@ -1,4 +1,4 @@
-import {Array, Context, DateTime, Effect, Layer, Option, Schema, pipe} from 'effect'
+import {Array, Clock, Context, Effect, Layer, Option, Schema, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {FetchHttpClient} from 'effect/http'
@@ -113,7 +113,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			// Users receive only Live Activities. Ignore old alert registrations.
 			devices: asPushReadError(Effect.andThen(sessions.prune, listDevices())),
 			// APNs can forget a dead token without affecting another token of the phone.
-			forget: (device: Device) => asPushSaveError(forgetDevice(device)),
+			forget: Effect.fn('Push.forget')((device: Device) => asPushSaveError(forgetDevice(device))),
 			// Nothing reads the alerts of a flight that left.
 			forgetAlertsExcept: Effect.fn('Push.forgetAlertsExcept')(function* (ids: readonly FlightId[]) {
 				yield* Effect.all([forgetSentExcept(ids), forgetDeliveriesExcept(ids), forgetAbandonedExcept(ids)], {
@@ -122,27 +122,29 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 				})
 			}),
 			// What a flight's alerts have sent so far, and which phone took each.
-			receipts: (id: FlightId) =>
-				asPushReadError(Effect.all({delivered: listDeliveries(id), sent: listSent(id)}, {concurrency: 1})),
+			receipts: Effect.fn('Push.receipts')((id: FlightId) =>
+				asPushReadError(Effect.all({delivered: listDeliveries(id), sent: listSent(id)}, {concurrency: 1}))
+			),
 			// APNs can accept a broadcast after the phone rotates its token. Resolve it inside the same transaction as the receipts.
-			record: (target: {bundle: string; phone: Device['phone']}, rows: readonly DeviceReceipt[], _proof: Delivered) =>
-				asPushSaveError(
-					Effect.gen(function* () {
-						if (Array.isReadonlyArrayEmpty(rows)) return
-						for (const device of yield* listDevices()) {
-							if (device.phone === target.phone && device.bundle === target.bundle) {
-								for (const row of rows) yield* recordDelivery({...row, disposition: 'accepted', token: device.token})
-							}
-						}
-					})
-				),
+			record: Effect.fn('Push.record')(function* (
+				target: {bundle: string; phone: Device['phone']},
+				rows: readonly DeviceReceipt[],
+				_proof: Delivered
+			) {
+				if (Array.isReadonlyArrayEmpty(rows)) return
+				for (const device of yield* listDevices()) {
+					if (device.phone === target.phone && device.bundle === target.bundle) {
+						for (const row of rows) yield* recordDelivery({...row, disposition: 'accepted', token: device.token})
+					}
+				}
+			}, asPushSaveError),
 			register: Effect.fn('Push.register')(function* (
 				device: typeof Device.insert.Type,
 				secret: Option.Option<string> = Option.none()
 			) {
 				if (device.kind !== 'start') return
 				const sessionId = yield* sessions.bind(secret)
-				const registeredAt = DateTime.toEpochMillis(yield* DateTime.now)
+				const registeredAt = yield* Clock.currentTimeMillis
 				yield* pipe(
 					Effect.gen(function* () {
 						yield* saveDevice({...device, registeredAt: Option.some(registeredAt), sessionId})

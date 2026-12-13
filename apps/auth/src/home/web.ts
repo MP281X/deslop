@@ -46,7 +46,6 @@ import {endId} from '#sessions/screen.ts'
 import {deviceSymbol} from '#sessions/shared.ts'
 import {endAction} from '#sessions/web.ts'
 
-const ERROR = 'var(--design-error)'
 // A waiting person's answers on their row, Deny first so Approve sits under the thumb.
 const ANSWERS = [
 	{label: 'Deny', name: 'deny', symbol: 'xmark'},
@@ -316,7 +315,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 							kpiStrip(h, 'kpis', [
 								{label: 'Requests', value: compactCountFormat.format(totalOf(sent))},
 								{
-									color: sent.denied > 0 ? ERROR : undefined,
+									color: sent.denied > 0 ? 'var(--design-error)' : undefined,
 									label: 'Denied',
 									value: compactCountFormat.format(sent.denied)
 								},

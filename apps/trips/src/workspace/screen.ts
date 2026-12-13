@@ -59,8 +59,6 @@ const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
 const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: ReadBoard})
 
-type Dialog = typeof Dialog.Type
-
 export const Dialog = Schema.TaggedUnion({
 	Delete: {id: FlightId, name: Schema.String, pending: Schema.Boolean},
 	// A write that failed: what failed, such as “Couldn’t Delete FR 206”, and why.

@@ -153,11 +153,8 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 						)
 					}
 				}
-				if (
-					isBooked(incoming) &&
-					(Array.isReadonlyArrayEmpty(seating.travellers) || Option.isSome(printed(incoming.confirmation)))
-				) {
-					return {...seating, travellers: [...seating.travellers, incoming]}
+				if (Array.isReadonlyArrayEmpty(seating.travellers) || Option.isSome(printed(incoming.confirmation))) {
+					return joined(seating, incoming)
 				}
 				return seating
 			}
@@ -204,8 +201,7 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 export type Leaver = {readonly identified: boolean; readonly index: number; readonly mover: number}
 export function leaversOf(travellers: readonly Traveller[], movers: readonly Traveller[]) {
 	return Array.flatten(
-		Array.mapAccum(movers, Array.empty<Leaver>(), (taken, mover, at) => {
-			const places = HashSet.fromIterable(Array.map(taken, leaver => leaver.index))
+		Array.mapAccum(movers, HashSet.empty<number>(), (places, mover, at) => {
 			const available = Array.filterMap(travellers, (held, index) => {
 				if (!isBooked(held) || HashSet.has(places, index)) return Result.failVoid
 				return Result.succeed({evidence: evidenceBetween(held, mover), held, index})
@@ -227,7 +223,7 @@ export function leaversOf(travellers: readonly Traveller[], movers: readonly Tra
 						Option.map(match => ({identified: match.evidence.ticket, index: match.index, mover: at})),
 						Option.toArray
 					)
-			return [Array.appendAll(taken, found), found]
+			return [Array.reduce(found, places, (taken, leaver) => HashSet.add(taken, leaver.index)), found]
 		})[1]
 	)
 }

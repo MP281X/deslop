@@ -4,7 +4,7 @@ import {Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Result, S
 
 import {TestClock} from 'effect/testing'
 
-import {ChapterNumber, Manifest, ReadingIntent, committedReading, keyOf, readingOf} from './contract.ts'
+import {ChapterNumber, Manifest, Position, ReadingIntent, keyOf} from './contract.ts'
 import type {ReadingChapter} from './contract.ts'
 import {
 	PlaceState,
@@ -72,7 +72,7 @@ it.effect(
 			],
 			progress: Option.some({
 				epoch: 'server',
-				positions: HashMap.make([key, {key, reading: Option.some({done: true, page: 1}), version: 1}]),
+				positions: HashMap.make([key, {key, reading: Option.some(Position.make({done: true, page: 1})), version: 1}]),
 				version: 1
 			})
 		})
@@ -112,22 +112,25 @@ function turnTo(page: number) {
 }
 
 it('derives the committed place from the intent: a turn keeps a finished chapter finished, Unread forgets it', () => {
-	const done = Option.some({done: true, page: 9})
+	const done = Option.some(Position.make({done: true, page: 9}))
 	assert.deepStrictEqual(
-		committedReading(turnTo(3), 10, Option.none()),
-		Result.succeed(Option.some({done: false, page: 3}))
+		Position.commit(turnTo(3), 10, Option.none()),
+		Result.succeed(Option.some(Position.make({done: false, page: 3})))
 	)
 	assert.deepStrictEqual(
-		committedReading(turnTo(9), 10, Option.none()),
-		Result.succeed(Option.some({done: true, page: 9}))
+		Position.commit(turnTo(9), 10, Option.none()),
+		Result.succeed(Option.some(Position.make({done: true, page: 9})))
 	)
-	assert.deepStrictEqual(committedReading(turnTo(3), 10, done), Result.succeed(Option.some({done: true, page: 3})))
-	assert.isTrue(Result.isFailure(committedReading(turnTo(10), 10, Option.none())))
+	assert.deepStrictEqual(
+		Position.commit(turnTo(3), 10, done),
+		Result.succeed(Option.some(Position.make({done: true, page: 3})))
+	)
+	assert.isTrue(Result.isFailure(Position.commit(turnTo(10), 10, Option.none())))
 	const finish = ReadingIntent.cases.Finish.make({chapter: CHAPTER_240})
-	assert.deepStrictEqual(committedReading(finish, 10, Option.none()), Result.succeed(done))
+	assert.deepStrictEqual(Position.commit(finish, 10, Option.none()), Result.succeed(done))
 	const unread = ReadingIntent.cases.Mark.make({chapter: CHAPTER_240, read: false})
-	assert.deepStrictEqual(committedReading(unread, 10, done), Result.succeed(Option.none()))
-	assert.strictEqual(readingOf(Option.some({done: false, page: 0})), 'reading')
+	assert.deepStrictEqual(Position.commit(unread, 10, done), Result.succeed(Option.none()))
+	assert.strictEqual(Position.reading(Option.some(Position.make({done: false, page: 0}))), 'reading')
 })
 
 function rowFor(chapter: ReadingChapter, page: number) {
@@ -143,7 +146,7 @@ function rowFor(chapter: ReadingChapter, page: number) {
 				places: HashMap.empty(),
 				positions: HashMap.make([
 					keyOf(chapter),
-					{key: keyOf(chapter), reading: Option.some({done: false, page}), version: 0}
+					{key: keyOf(chapter), reading: Option.some(Position.make({done: false, page})), version: 0}
 				])
 			}
 		)
@@ -151,7 +154,7 @@ function rowFor(chapter: ReadingChapter, page: number) {
 }
 
 it('shows and opens the last page when a revision removes the saved page', () => {
-	const reading = Option.some({done: false, page: 24})
+	const reading = Option.some(Position.make({done: false, page: 24}))
 	const revised = {...item(240, 20), reading}
 	assert.strictEqual(savedPage(revised), 19)
 	const revisedRow = Option.getOrThrow(rowFor(revised, 24))
@@ -181,7 +184,7 @@ function place(chapter: ReadingChapter, intent: ReadingIntent, state: PlaceState
 	return {base, intent, pages: chapter.pages.length, readerVisit: 0, sequence: 2, state}
 }
 
-function progressAt(chapter: ReadingChapter, reading: Option.Option<{done: boolean; page: number}>, version: number) {
+function progressAt(chapter: ReadingChapter, reading: Option.Option<Position>, version: number) {
 	const key = keyOf(chapter)
 	return {epoch: 'server', positions: HashMap.make([key, {key, reading, version}]), version}
 }
@@ -203,17 +206,19 @@ it('keeps an acknowledged turn until the stream reaches its commit, and a failed
 
 	const failed = settlePlace(saved, key, 2, PlaceState.cases.Failed.make({problem: 'Write refused'}))
 	assert.strictEqual(
-		HashMap.size(pendingPlaces(failed, Option.some(progressAt(chapter, Option.some({done: false, page: 5}), 9)))),
+		HashMap.size(
+			pendingPlaces(failed, Option.some(progressAt(chapter, Option.some(Position.make({done: false, page: 5})), 9)))
+		),
 		1
 	)
-	const restarted = {...progressAt(chapter, Option.some({done: false, page: 1}), 0), epoch: 'restarted'}
+	const restarted = {...progressAt(chapter, Option.some(Position.make({done: false, page: 1})), 0), epoch: 'restarted'}
 	assert.isTrue(HashMap.isEmpty(pendingPlaces(failed, Option.some(restarted))))
 })
 
 it('reports a rejected turn without using it as saved progress or to open the reader', () => {
 	const chapter = item(240, 8)
 	const key = keyOf(chapter)
-	const progress = progressAt(chapter, Option.some({done: false, page: 2}), 1)
+	const progress = progressAt(chapter, Option.some(Position.make({done: false, page: 2})), 1)
 	const turn = ReadingIntent.cases.Turn.make({chapter: {number: chapter.number, series: chapter.series}, page: 1})
 	const rejected = pendingPlaces(
 		HashMap.make([key, place(chapter, turn, PlaceState.cases.Stale.make({problem: 'The saved position changed.'}))]),
@@ -229,7 +234,7 @@ it('reports a rejected turn without using it as saved progress or to open the re
 it('shows a mark only while it is on its way and never opens the reader at it', () => {
 	const chapter = item(240, 8)
 	const key = keyOf(chapter)
-	const read = Option.some({done: true, page: 7})
+	const read = Option.some(Position.make({done: true, page: 7}))
 	const progress = progressAt(chapter, read, 1)
 	const saving = place(
 		chapter,

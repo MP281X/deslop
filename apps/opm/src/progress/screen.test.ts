@@ -6,7 +6,7 @@ import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
 import {progressWrites} from './screen.ts'
 
-import {ChapterNumber, ReadingError, ReadingIntent, ReadingWrite, keyOf} from '#chapters/contract.ts'
+import {ChapterNumber, Position, ReadingError, ReadingIntent, ReadingWrite, keyOf} from '#chapters/contract.ts'
 import {PlaceState, pendingPlaces} from '#chapters/shared.ts'
 import type {PlannedSave, Places, Progress} from '#chapters/shared.ts'
 import {indexLibrary, libraryRows, markTurn} from '#library/screen.ts'
@@ -65,7 +65,10 @@ it.layer(AtomRegistry.layer)(test => {
 					registry.get(placesAtom),
 					Option.some({
 						epoch: 'a',
-						positions: HashMap.make([key, {key, reading: Option.some({done: false, page: 2}), version: 2}]),
+						positions: HashMap.make([
+							key,
+							{key, reading: Option.some(Position.make({done: false, page: 2})), version: 2}
+						]),
 						version: 2
 					})
 				),
@@ -88,7 +91,7 @@ it.layer(AtomRegistry.layer)(test => {
 			const placesAtom = Atom.keepAlive(Atom.make<Places>(HashMap.empty()))
 			const progress = {
 				epoch: 'a',
-				positions: HashMap.make([key, {key, reading: Option.some({done: false, page: 8}), version: 3}]),
+				positions: HashMap.make([key, {key, reading: Option.some(Position.make({done: false, page: 8})), version: 3}]),
 				version: 3
 			} satisfies Progress
 			const progressAtom = Atom.keepAlive(Atom.make(AsyncResult.success(progress)))
@@ -100,7 +103,7 @@ it.layer(AtomRegistry.layer)(test => {
 				progressAtom,
 				() => {
 					MutableRef.increment(sent)
-					return Effect.fail(ReadingError.make({cause: Option.none(), message: 'Offline'}))
+					return Effect.fail(ReadingError.make({message: 'Offline'}))
 				}
 			)
 			const library = indexLibrary([
@@ -139,7 +142,7 @@ it.layer(AtomRegistry.layer)(test => {
 			// Once the committed place agrees, the failure has nothing left to say.
 			const landed = {
 				...restarted,
-				positions: HashMap.make([key, {key, reading: Option.some({done: true, page: 9}), version: 1}])
+				positions: HashMap.make([key, {key, reading: Option.some(Position.make({done: true, page: 9})), version: 1}])
 			}
 			assert.isTrue(HashMap.isEmpty(pendingPlaces(failed, Option.some(landed))))
 		})

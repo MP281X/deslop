@@ -98,7 +98,11 @@ export const grantsHttp = layerHttp(
 			route.admin(
 				'GET',
 				'/oauth/callback/:id',
-				returning(Effect.flatMap(HttpRouter.schemaParams(ServerParams), params => callback(Option.some(params.id))))
+				ServerParams.pipe(
+					HttpRouter.schemaParams,
+					Effect.flatMap(params => callback(Option.some(params.id))),
+					returning
+				)
 			)
 		]
 	})

@@ -140,13 +140,11 @@ export class Connections extends Context.Service<
 					const url = new URL(input).href
 					if (new URL(url).origin === origin) {
 						return yield* AuthError.make({
-							cause: Option.none(),
 							message: 'The gateway cannot connect to itself',
 							reason: AuthReason.cases.Failed.make({})
 						})
 					}
 					const added = AuthError.make({
-						cause: Option.none(),
 						message: 'This MCP has already been added.',
 						reason: AuthReason.cases.Failed.make({})
 					})

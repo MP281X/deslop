@@ -29,10 +29,9 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import type {MetricQuery} from '#metrics/contract.ts'
-import type {SourceLogQuery} from '#telemetry/contract.ts'
+import type {DiagnosticQuery, SourceLogQuery} from '#telemetry/contract.ts'
 import {
 	AppName,
-	DiagnosticQuery,
 	Operation,
 	OperationTrace,
 	Overview,
@@ -73,7 +72,6 @@ export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun
 }
 
 // What Scope's toolbar and Back name: copying the trace's link, Back from a detail, all apps or one, a range, or a run of the operation.
-export type Action = typeof Action.Type
 export const Action = Schema.Union([
 	Schema.Literals(['copy-trace', 'dismissed', 'all-apps']),
 	Schema.TemplateLiteralParser(['app:', AppName]),
@@ -81,7 +79,6 @@ export const Action = Schema.Union([
 	Schema.TemplateLiteralParser(['trace:', TraceId])
 ])
 
-type RouteSpan = typeof RouteSpan.Type
 const RouteSpan = pipe(
 	Schema.TemplateLiteralParser([TraceId, ':', SpanId]),
 	Schema.decodeTo(Schema.toType(SpanLocator), {
@@ -178,10 +175,6 @@ export class CopyTrace extends Command.Service<CopyTrace>()('Scope/CopyTrace', {
 	error: TelemetryError
 }) {}
 
-export function encodeDiagnostic(query: DiagnosticQuery) {
-	return Schema.encodeSync(Schema.fromJsonString(DiagnosticQuery))(query)
-}
-
 const ListOperation = Operation.mapFields(operation => ({...operation, traces: Schema.Array(OperationTrace)}))
 export type ListOverview = typeof ListOverview.Type
 export const ListOverview = Overview.mapFields(() => ({
@@ -214,7 +207,6 @@ export function openingApp(overview: ListOverview) {
 	)
 }
 
-type SavedScope = typeof SavedScope.Type
 const SavedScope = Schema.Struct({overview: ListOverview, range: TimeFrame})
 
 const makeReads = Effect.fnUntraced(function* () {
@@ -241,9 +233,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	return {
 		account: shell.account,
 		activity: activityAtoms,
-		diagnostic: Atom.family((key: string) =>
-			liveAtom(shell, Client, 'telemetry.diagnostic', Schema.decodeSync(Schema.fromJsonString(DiagnosticQuery))(key))
-		),
+		diagnostic: Atom.family((query: DiagnosticQuery) => liveAtom(shell, Client, 'telemetry.diagnostic', query)),
 		metric: metricAtoms,
 		metrics: metricsAtoms,
 		overview: Atom.family((range: TimeFrame) =>

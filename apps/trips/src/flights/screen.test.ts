@@ -80,7 +80,7 @@ it('keeps the live board through an outage and calls it stale, never a saved one
 it('preserves a newer acknowledgement on a failed read without overriding a new server epoch', () => {
 	const older: ReadBoard = {cut: Option.some({epoch: 'one', revision: 2}), documents: [], flights: []}
 	const latest = {...older, cut: Option.some({epoch: 'one', revision: 3})}
-	const failed = AsyncResult.failure(Cause.fail(FlightsError.make({cause: Option.none(), message: 'Offline'})), {
+	const failed = AsyncResult.failure(Cause.fail(FlightsError.make({message: 'Offline'})), {
 		previousSuccess: Option.some(AsyncResult.success(older))
 	})
 	const saved = withAcknowledgement(failed, Option.some(latest))
@@ -169,7 +169,7 @@ it.effect(
 it.effect(
 	'refuses an out-of-range file before reading and preserves a host read error',
 	Effect.fnUntraced(function* () {
-		const unreadable = FlightsError.make({cause: Option.none(), message: 'The booking PDF could not be read.'})
+		const unreadable = FlightsError.make({message: 'The booking PDF could not be read.'})
 		const read = {
 			image: Effect.die('The PDF was treated as an image.'),
 			imageError: IMAGE_ERROR,

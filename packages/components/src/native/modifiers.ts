@@ -3,22 +3,18 @@ import {Effect, Predicate, Schema} from 'effect'
 import type {NativeColorValue} from 'react-native'
 
 // A colour SwiftUI draws: a CSS-style string or a system colour from PlatformColor.
-export type Color = typeof Color.Type
 export const Color = Schema.Union([
 	Schema.String,
 	Schema.declare((input): input is NativeColorValue => Predicate.isObject(input))
 ])
 
-type Hierarchy = typeof Hierarchy.Type
-const Hierarchy = Schema.Literals(['primary', 'secondary', 'tertiary'])
-
 // What fills a foreground, a tint or a background: a colour, or a level of the system's text hierarchy.
-export type ShapeStyle = typeof ShapeStyle.Type
-const ShapeStyle = Schema.Union([Color, Schema.Struct({hierarchical: Hierarchy})])
+const ShapeStyle = Schema.Union([
+	Color,
+	Schema.Struct({hierarchical: Schema.Literals(['primary', 'secondary', 'tertiary'])})
+])
 
-type Shape = typeof Shape.Type
 const Shape = Schema.Literals(['capsule', 'circle', 'rectangle', 'roundedRectangle'])
-type Edges = typeof Edges.Type
 const Edges = Schema.Literals(['all', 'vertical'])
 export type TextStyle = typeof TextStyle.Type
 const TextStyle = Schema.Literals([
@@ -34,7 +30,6 @@ const TextStyle = Schema.Literals([
 	'title2',
 	'title3'
 ])
-export type FontWeight = typeof FontWeight.Type
 const FontWeight = Schema.Literals([
 	'black',
 	'bold',
@@ -48,7 +43,6 @@ const FontWeight = Schema.Literals([
 ])
 export type WriteFeedback = typeof WriteFeedback.Type
 const WriteFeedback = Schema.Literals(['error', 'success'])
-type Choice = typeof Choice.Type
 // oxlint-disable-next-line @deslop/lint/typed-id -- Swift's wire: it echoes the id back as the `searchScope` event, which the screen decodes into its own scope union.
 const Choice = Schema.Struct({id: Schema.String, label: Schema.String})
 

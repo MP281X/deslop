@@ -13,8 +13,6 @@ export const ACCENTS = {dark: '#fd7357', light: '#bd4630'} satisfies Record<Sche
 
 export const PROFILE = 'profile'
 
-const CLEAR = '#00000000'
-
 // The list's first row, as Settings draws an account: the person's initials in a circle, the name and the role under it.
 export function profileRow(scheme: Scheme) {
 	return system
@@ -97,7 +95,7 @@ export function head(options: {
 			.prop('spacing', 4)
 			.prop('modifiers', [
 				Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-				Modifier.cases.listRowBackground.make({color: CLEAR})
+				Modifier.cases.listRowBackground.make({color: '#00000000'})
 			])
 			.children(
 				system

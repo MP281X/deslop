@@ -41,24 +41,20 @@ export const metricToolHandlers = metricTools.toLayer(
 		return metricTools.of({
 			list_metrics: input =>
 				Effect.map(Stream.runHead(metrics.metrics(input.range)), Option.getOrElse(Function.constant({metrics: []}))),
-			query_metric: query =>
-				Effect.gen(function* () {
-					const head = yield* Stream.runHead(metrics.metric(Struct.omit(query, ['detail'])))
-					if (Option.isNone(head)) {
-						return yield* TelemetryError.make({
-							cause: Option.none(),
-							message: `No metric ${query.name} for ${query.app} in ${query.range}.`
-						})
-					}
-					const full = Option.contains(query.detail, true)
-					return {
-						...head.value,
-						first: Option.liftPredicate(head.value.first, () => full),
-						labels: Option.liftPredicate(head.value.labels, () => full),
-						points: Option.liftPredicate(head.value.points, () => full),
-						slot: Option.liftPredicate(head.value.slot, () => full)
-					}
-				})
+			query_metric: Effect.fnUntraced(function* (query) {
+				const head = yield* Stream.runHead(metrics.metric(Struct.omit(query, ['detail'])))
+				if (Option.isNone(head)) {
+					return yield* TelemetryError.make({message: `No metric ${query.name} for ${query.app} in ${query.range}.`})
+				}
+				const full = Option.contains(query.detail, true)
+				return {
+					...head.value,
+					first: Option.liftPredicate(head.value.first, () => full),
+					labels: Option.liftPredicate(head.value.labels, () => full),
+					points: Option.liftPredicate(head.value.points, () => full),
+					slot: Option.liftPredicate(head.value.slot, () => full)
+				}
+			})
 		})
 	})
 )

@@ -37,6 +37,7 @@ export const effectRules = {
 	'effecttsgo/effect-try-without-catch': 'error',
 	'effecttsgo/empty-schema-struct-in-tool': 'error',
 	'effecttsgo/error-payload-shadows-name': 'error',
+	'effecttsgo/experimental-api-usage': 'error',
 	'effecttsgo/extends-native-error': 'error',
 	'effecttsgo/fail-cause-to-constructor': 'error',
 	'effecttsgo/flat-map-conditional-to-filter-or-fail': 'error',
@@ -78,6 +79,7 @@ export const effectRules = {
 	'effecttsgo/match-effect-to-map-both': 'error',
 	'effecttsgo/match-effect-to-match': 'error',
 	'effecttsgo/match-to-result-or-option': 'error',
+	'effecttsgo/missed-pipeable-opportunity': 'error',
 	'effecttsgo/missing-concurrency-option': 'error',
 	'effecttsgo/missing-effect-context': 'error',
 	'effecttsgo/missing-effect-error': 'error',
@@ -98,7 +100,6 @@ export const effectRules = {
 	'effecttsgo/option-match-to-from-option': 'error',
 	'effecttsgo/outdated-api': 'error',
 	'effecttsgo/overridden-schema-constructor': 'error',
-	// A package's deep imports are reported only once the shared tsconfig lists it in barrelImportPackages.
 	'effecttsgo/prefer-barrel-import': 'error',
 	'effecttsgo/prefer-effect-array': 'error',
 	'effecttsgo/prefer-effect-number': 'error',
@@ -124,6 +125,7 @@ export const effectRules = {
 	'effecttsgo/return-effect-in-gen': 'error',
 	'effecttsgo/run-effect-inside-effect': 'error',
 	'effecttsgo/run-of-exit-to-run-exit': 'error',
+	'effecttsgo/schema-class-missing-brand': 'error',
 	'effecttsgo/schema-class-object-literal': 'error',
 	'effecttsgo/schema-literal-non-finite': 'error',
 	'effecttsgo/schema-number': 'error',
@@ -144,6 +146,8 @@ export const effectRules = {
 	'effecttsgo/unnecessary-effect-gen': 'error',
 	'effecttsgo/unnecessary-fail-yieldable-error': 'error',
 	'effecttsgo/unnecessary-pipe': 'error',
+	'effecttsgo/unnecessary-pipe-chain': 'error',
 	'effecttsgo/unnecessary-typeof-type': 'error',
-	'effecttsgo/unsafe-effect-type-assertion': 'error'
+	'effecttsgo/unsafe-effect-type-assertion': 'error',
+	'effecttsgo/unstable-api-usage': 'error'
 } satisfies NonNullable<OxlintConfig['rules']>

@@ -8,7 +8,8 @@ import {isFunction, matches, memberName, outermost, variableOf} from '#lib/ast.t
 import {isTestFile, isTimerCall} from '#lib/test-api.ts'
 
 const SOURCE = /\/(?:(?:packages|tools)\/[^/]+|tools\/create\/package\/template)\/src\//u
-const CLI = /\/tools\/(?:build\/src\/(?:web|iphone)|create\/src\/(?:app|package)\.cli|lint\/src\/main\.cli)\.ts$/u
+const CLI =
+	/\/tools\/(?:build\/src\/(?:web|iphone|release)|create\/src\/(?:app|package)\.cli|lint\/src\/main\.cli)\.ts$/u
 
 function reusable(context: Context) {
 	if (isTestFile(context)) return false

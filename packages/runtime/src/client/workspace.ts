@@ -36,8 +36,8 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 					Stream.runForEachWhile(history, state =>
 						Option.match(Option.all({from: routes.parse(router.location().url), to: routes.parse(request.to)}), {
 							onNone: () => Effect.succeed(false),
-							onSome: route => {
-								if (routes.print(route.from) !== request.from) return Effect.succeed(false)
+							onSome: Effect.fnUntraced(function* (route) {
+								if (routes.print(route.from) !== request.from) return false
 								const decision = routeDecision(
 									request.intent,
 									route.from,
@@ -45,20 +45,22 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 									pipe(state.entries, Array.get(state.index - 1), Option.flatMap(routes.parse)),
 									{depth, equal: (left, right) => routes.print(left) === routes.print(right), parent}
 								)
-								if (decision === undefined) return Effect.succeed(false)
-								if (decision === 'back') return Effect.as(router.back, false)
-								if (routes.printPath(route.from) !== routes.printPath(route.to)) {
-									return Effect.as(router.replace(route.to), false)
+								if (decision === undefined) return false
+								if (decision === 'back') {
+									yield* router.back
+									return false
 								}
-								return Effect.as(
-									router.patchSearch(
-										route.from,
-										{...Record.map(route.from.search, Function.constUndefined), ...route.to.search},
-										{history: decision, scroll: false}
-									),
-									false
+								if (routes.printPath(route.from) !== routes.printPath(route.to)) {
+									yield* router.replace(route.to)
+									return false
+								}
+								yield* router.patchSearch(
+									route.from,
+									{...Record.map(route.from.search, Function.constUndefined), ...route.to.search},
+									{history: decision, scroll: false}
 								)
-							}
+								return false
+							})
 						})
 					)
 			})

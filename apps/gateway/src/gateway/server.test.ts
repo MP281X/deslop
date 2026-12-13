@@ -20,6 +20,7 @@ import {
 	pipe
 } from 'effect'
 
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- Gateway registers tools in this in-memory registry. The test reads ownership without opening a transport.
 import {McpSchema, McpServer} from 'effect/ai'
 import {Headers} from 'effect/http'
 
@@ -90,9 +91,7 @@ const setup = Effect.fnUntraced(function* (
 			return yield* pipe(
 				HashMap.get(yield* Ref.get(rows), id),
 				Effect.fromOption,
-				Effect.mapError(() =>
-					AuthError.make({cause: Option.none(), message: 'Removed', reason: AuthReason.cases.Failed.make({})})
-				)
+				Effect.mapError(() => AuthError.make({message: 'Removed', reason: AuthReason.cases.Failed.make({})}))
 			)
 		}),
 		report: (_, __, outcome) => Ref.update(reports, Array.append(outcome)),
@@ -102,10 +101,7 @@ const setup = Effect.fnUntraced(function* (
 				yield* Ref.get(rows),
 				HashMap.get(id),
 				Option.match({
-					onNone: () =>
-						Effect.fail(
-							AuthError.make({cause: Option.none(), message: 'Removed', reason: AuthReason.cases.Failed.make({})})
-						),
+					onNone: () => Effect.fail(AuthError.make({message: 'Removed', reason: AuthReason.cases.Failed.make({})})),
 					onSome: row => Effect.succeed(Struct.pick(row, ['id', 'generation', 'mode', 'status', 'url', 'name']))
 				})
 			)
@@ -198,7 +194,12 @@ it.effect(
 		const replacement = connection('a', 'two')
 		const type = yield* Ref.make('string')
 		const service = yield* setup([original], () =>
-			Effect.succeed(peer(Effect.map(Ref.get(type), current => [descriptor('run', current)])))
+			type.pipe(
+				Ref.get,
+				Effect.map(current => [descriptor('run', current)]),
+				peer,
+				Effect.succeed
+			)
 		)
 		assert.isTrue(yield* service.gateway.connected(original, headers, Option.none()))
 		yield* Ref.update(service.rows, HashMap.set<ServerId, ConnectionState>(replacement.id, replacement))

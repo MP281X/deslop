@@ -29,8 +29,16 @@
 		"plugins": [
 			{
 				"name": "@effect/language-service",
-				// Keep stability diagnostics on for APIs outside the Effect modules this stack uses.
-				"diagnosticSeverity": {"experimentalApiUsage": "error", "unstableApiUsage": "error"},
+				"effectFn": ["span", "inferred-span", "suggested-span", "untraced"],
+				"extendedKeyDetection": true,
+				"keyPatterns": [
+					{"target": "service", "pattern": "default", "skipLeadingPath": ["src/"]},
+					{"target": "custom", "pattern": "default", "skipLeadingPath": ["src/"]},
+					{"target": "error", "pattern": "identifier"},
+					{"target": "taggedClass", "pattern": "identifier"}
+				],
+				"pipeableMinArgCount": 3,
+				"diagnostics": false,
 				"allowedExperimentalApis": [
 					"@effect/platform-node",
 					"@effect/ui-native",
@@ -74,7 +82,6 @@
 					"effect/workflow/Workflow",
 					"effect/workflow/WorkflowEngine"
 				],
-				// @effect/ui-native stays off: its kit barrel reaches react-native, which a shared screen's web build cannot parse.
 				"barrelImportPackages": [
 					"@bacons/apple-targets",
 					"@deslop/build",
@@ -90,10 +97,7 @@
 					"cheerio",
 					"effect",
 					"expo",
-					"expo-clipboard",
 					"expo-file-system",
-					"expo-haptics",
-					"expo-image-manipulator",
 					"expo-notifications",
 					"expo-secure-store",
 					"expo-web-browser",

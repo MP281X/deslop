@@ -32,10 +32,8 @@ import type {ApnsPriority, ApnsPushType, ApnsToken} from '#shared/apns.ts'
 import {keyedLock} from '#shared/keyed-lock.ts'
 import {DateTimeUtcFromSeconds} from '#shared/time.ts'
 
-type JwtClaims = typeof JwtClaims.Type
 const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
 
-type Refusal = typeof Refusal.Type
 const Refusal = Schema.Struct({reason: Schema.String})
 
 type Target = {bundle: string; token: Redacted.Redacted<ApnsToken>}
@@ -142,8 +140,11 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		const signingKey = yield* Effect.cached(
 			Effect.gen(function* () {
 				const found = yield* Effect.fromOption(signer)
-				const der = yield* Effect.fromResult(
-					Base64.decode(String.replaceAll(Redacted.value(found.privateKey), /-----[^-]+-----|\\n|\s/gu, ''))
+				const der = yield* found.privateKey.pipe(
+					Redacted.value,
+					String.replaceAll(/-----[^-]+-----|\\n|\s/gu, ''),
+					Base64.decode,
+					Effect.fromResult
 				)
 				return yield* Jwk.importPkcs8(Redacted.make(der), 'ES256', {kid: found.keyId})
 			})

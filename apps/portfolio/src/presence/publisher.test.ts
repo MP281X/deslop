@@ -24,7 +24,7 @@ it.effect(
 			CursorSink
 		)
 		function start(gate: Deferred.Deferred<void>) {
-			return withMoves(Stream.concat(Stream.fromEffect(Deferred.await(gate)), Stream.never), sink.send).pipe(
+			return withMoves(gate.pipe(Deferred.await, Stream.fromEffect, Stream.concat(Stream.never)), sink.send).pipe(
 				Stream.runForEach(() => Queue.offer(scenes, undefined)),
 				Effect.forkScoped
 			)

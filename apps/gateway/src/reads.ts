@@ -20,7 +20,6 @@ import {AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
 import {McpUsageWindow, ServerId, ServerUrl, WatchedConnection} from '#connections/contract.ts'
 import {ConnectOutcome, ConnectReturn} from '#grants/contract.ts'
 
-type GatewayReadFailure = typeof GatewayReadFailure.Type
 export const GatewayReadFailure = Schema.Union([
 	AuthError,
 	RpcClientError.RpcClientError,
@@ -92,7 +91,6 @@ export type Entry = typeof Entry.Type
 // What someone pastes or types: a key or a server's address, which the model holds redacted.
 export const Entry = Schema.Redacted(Schema.String)
 
-type SavedGateway = typeof SavedGateway.Type
 const SavedGateway = Schema.Struct({
 	ai: Schema.OptionFromOptionalKey(AiUsageWindow),
 	mcp: Schema.OptionFromOptionalKey(McpUsageWindow),
@@ -178,12 +176,16 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 						yield* writeOutcome((yield* reads.client)('ai-proxy.setKey', request.input))
 						return Option.none<{id: ServerId; period: TimeFrame}>()
 					}
-					const url = yield* Effect.mapError(Schema.decodeEffect(ServerUrl)(Redacted.value(request.url)), cause =>
-						AuthError.make({
-							cause: Option.some(cause),
-							message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.',
-							reason: AuthReason.cases.Failed.make({})
-						})
+					const url = yield* request.url.pipe(
+						Redacted.value,
+						Schema.decodeEffect(ServerUrl),
+						Effect.mapError(cause =>
+							AuthError.make({
+								cause: Option.some(cause),
+								message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.',
+								reason: AuthReason.cases.Failed.make({})
+							})
+						)
 					)
 					const server = yield* writeOutcome((yield* reads.client)('connections.add', {url}))
 					return Option.liftPredicate({id: server.id, period: request.period}, () => server.status !== 'Connected')

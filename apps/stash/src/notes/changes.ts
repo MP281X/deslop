@@ -1,13 +1,22 @@
-import {Array, DateTime, Function, HashSet, Match, Option, Order, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashSet, Match, Option, Order, Schema, String, Struct, pipe} from 'effect'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {commentOf} from './content.ts'
 import {Note, NoteChangeResult} from './contract.ts'
-import type {Capture, CaptureLocation, FileType, NoteChange} from './contract.ts'
+import type {Capture, CaptureLocation, Failure, FileType, NoteChange} from './contract.ts'
 import {captureTarget, sourceOf} from './shared.ts'
 
 const earlier = Order.isLessThan(Order.Tuple([DateTime.Order, Order.String]))
+
+// Permanent failures never enter the retry schedule. Each automatic attempt doubles the wait.
+export const RetryPlan = Schema.TaggedUnion({Exhausted: {}, Permanent: {}, Scheduled: {delay: Schema.Duration}})
+
+export function retryPlan(failure: Failure, retries: number) {
+	if (failure === 'Permanent') return RetryPlan.cases.Permanent.make({})
+	if (retries >= 3) return RetryPlan.cases.Exhausted.make({})
+	return RetryPlan.cases.Scheduled.make({delay: Duration.minutes(10 * 2 ** retries)})
+}
 
 export function captureLocation(capture: Capture, receivedAt: DateTime.Utc) {
 	return Option.map(

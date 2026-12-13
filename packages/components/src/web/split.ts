@@ -1,7 +1,7 @@
 import './split.css'
 import './workspace.css'
 
-import {Array, Function, Option, String} from 'effect'
+import {Array, Function, HashSet, Option, String} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -265,6 +265,7 @@ export function rangeControl<M>(
 export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	if (Array.isReadonlyArrayEmpty(toolbar.actions)) return undefined
 	const narrow = narrowOverflow(checkedActions(toolbar.actions))
+	const folded = HashSet.fromIterable(Array.map(narrow.folded, action => action.id))
 	const narrowId = `design-menu-split-${narrow.id}`
 	return h.div
 		.class('design-toolbar')
@@ -274,7 +275,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 		})
 		.children(
 			Array.map(toolbar.actions, action => {
-				const past = Array.contains(narrow.folded, action) && 'design-toolbar-past'
+				const past = HashSet.has(folded, action.id) && 'design-toolbar-past'
 				const symbol = Option.fromUndefinedOr(action.symbol)
 				const content = Option.match(symbol, {
 					onNone: () => actionLabel(action.label),

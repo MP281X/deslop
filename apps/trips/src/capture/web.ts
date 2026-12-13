@@ -15,7 +15,6 @@ import {ImportIntent, PickedBooking, bookingFile, importButton, readTicketFile} 
 
 const BOOKING = 'trips-booking'
 const BOOKING_TEXT = 'trips-booking-text'
-const ACCEPTED = 'image/*,application/pdf,application/vnd.apple.pkpass,.pkpass'
 
 function imageReadError(cause: Option.Option<unknown>) {
 	return FlightsError.make({cause, message: 'The booking image could not be read.'})
@@ -25,7 +24,7 @@ function offer(file: File) {
 	return new PickedBooking(
 		readTicketFile(file, {
 			image: encodeJpeg(file, {
-				canvasError: () => FlightsError.make({cause: Option.none(), message: 'The image canvas is not available.'}),
+				canvasError: () => FlightsError.make({message: 'The image canvas is not available.'}),
 				maxEdge: 1800,
 				quality: 0.88,
 				readError: imageReadError
@@ -44,10 +43,8 @@ function offer(file: File) {
 	)
 }
 
-type FileSelection = typeof FileSelection.Type
 const FileSelection = Schema.Struct({files: Schema.Array(Schema.instanceOf(File))})
 
-type TypedBooking = typeof TypedBooking.Type
 const TypedBooking = Schema.Struct({fields: Schema.Struct({text: Schema.String})})
 
 // The file, else the booking text, the page was pasted; several files at once are refused before any is read.
@@ -126,28 +123,25 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 					.class('split-button split-file')
 					.children(
 						'Choose a file',
-						choose.attrs({accept: ACCEPTED, disabled: screen.pending ? '' : undefined, type: 'file'}).value('')
+						choose
+							.attrs({
+								accept: 'image/*,application/pdf,application/vnd.apple.pkpass,.pkpass',
+								disabled: screen.pending ? '' : undefined,
+								type: 'file'
+							})
+							.value('')
 					),
 				// Only while open, so a closed sheet keeps no text for the next booking.
 				screen.pasteOpen && h.label.attr('for', BOOKING_TEXT).children('Booking text'),
 				screen.pasteOpen &&
-					h.textarea
-						.attrs({
-							id: BOOKING_TEXT,
-							name: 'text',
-							readonly: screen.pending ? '' : undefined,
-							// Add booking with nothing chosen asks for the text.
-							required: screen.retryImport ? undefined : '',
-							rows: '4'
-						})
-						.style({
-							background: 'var(--lyra-canvas)',
-							border: '1px solid var(--design-outline)',
-							color: 'var(--lyra-ink)',
-							font: 'inherit',
-							padding: '8px',
-							resize: 'vertical'
-						})
+					h.textarea.class('trips-booking-text').attrs({
+						id: BOOKING_TEXT,
+						name: 'text',
+						readonly: screen.pending ? '' : undefined,
+						// Add booking with nothing chosen asks for the text.
+						required: screen.retryImport ? undefined : '',
+						rows: '4'
+					})
 			),
 		dismiss: screen.cancel,
 		dismissible: !screen.pending,

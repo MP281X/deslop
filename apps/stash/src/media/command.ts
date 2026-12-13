@@ -16,19 +16,12 @@ function output(
 	limit: ByteSize.ByteSize
 ) {
 	return Stream.limitBytes<PlatformError.PlatformError | MediaError, never>(stream, limit, () =>
-		Stream.fail(
-			MediaError.make({
-				cause: Option.none(),
-				message: `${command} wrote more than Stash reads.`,
-				reason: Option.some('Budget')
-			})
-		)
+		Stream.fail(MediaError.make({message: `${command} wrote more than Stash reads.`, reason: Option.some('Budget')}))
 	)
 }
 
 function outgrown() {
 	return MediaError.make({
-		cause: Option.none(),
 		message: `The note's media work outgrew its ${ByteSize.format(NOTE_BYTES)}.`,
 		reason: Option.some('Budget')
 	})
@@ -104,13 +97,7 @@ export function mediaCommand(fs: FileSystem.FileSystem, path: Path.Path, locate:
 					Match.orElse(() => Duration.minutes(10))
 				),
 				orElse: () =>
-					Effect.fail(
-						MediaError.make({
-							cause: Option.none(),
-							message: `${command} exceeded its time limit`,
-							reason: Option.some('Budget')
-						})
-					)
+					Effect.fail(MediaError.make({message: `${command} exceeded its time limit`, reason: Option.some('Budget')}))
 			})
 		)
 	}, Effect.scoped)

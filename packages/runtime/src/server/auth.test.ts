@@ -68,16 +68,12 @@ const gateAuth = Context.get(
 	Auth.makeContext(headers => {
 		const caller = headers['x-caller']
 		if (caller === 'outage') {
-			return Effect.fail(
-				AuthError.make({cause: Option.none(), message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})})
-			)
+			return Effect.fail(AuthError.make({message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})}))
 		}
 		if (caller === 'member' || caller === 'admin') {
 			return Effect.succeed({...DEVELOPER, admin: caller === 'admin', signOut: false})
 		}
-		return Effect.fail(
-			AuthError.make({cause: Option.none(), message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
-		)
+		return Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
 	}),
 	Auth
 )

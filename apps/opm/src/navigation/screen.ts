@@ -23,7 +23,6 @@ import {MarkChoice, OpmRoute, libraryOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
-type Layout = typeof Layout.Type
 const Layout = Schema.Struct({layout: ReaderSize})
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
@@ -50,7 +49,6 @@ export const Model = Schema.Struct({
 export const LEAVE_SERIES = 'leave-series'
 
 // What OPM's controls name besides a chapter's Read or Unread: a series or the way back from one, Back out of a chapter, or a page turn.
-type Step = typeof Step.Type
 const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, 'back'])])
 
 export const Message = UiSchema.TaggedEnum({
@@ -75,11 +73,9 @@ export const Message = UiSchema.TaggedEnum({
 
 export type Message = typeof Message.Type
 
-type Dimensions = typeof Dimensions.Type
 // What a native picture reports once it loads: the size of its source.
 const Dimensions = Schema.Struct({source: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
 
-type PagerSelection = typeof PagerSelection.Type
 // What the native pager reports once it rests: the key of its slot.
 const PagerSelection = Schema.Struct(chaptersMessages.Turned)
 

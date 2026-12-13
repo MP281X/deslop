@@ -80,8 +80,6 @@ const app = (() => {
 // An MCP App: a tool's result the host draws inline from a ui:// page, which reads its detail through app-only tools that never enter the model's context.
 export type AppUri = `ui://${string}`
 
-const MCP_APP_MIME = 'text/html;profile=mcp-app'
-
 // A tool name as MCP allows it, safe to write into the page's script.
 export type ToolName = Lowercase<string>
 
@@ -95,7 +93,6 @@ export function appOnly(uri: AppUri) {
 	return {ui: {resourceUri: uri, visibility: ['app']}}
 }
 
-export type McpFragment = typeof McpFragment.Type
 export const McpFragment = Schema.Struct({html: Schema.String})
 
 // Only app-only reads carry markup. Hydration state stays on the server.
@@ -219,7 +216,7 @@ ${options.script ?? ''}
 </script></body></html>`
 			return McpServer.resource({
 				content: Effect.succeed(document),
-				mimeType: MCP_APP_MIME,
+				mimeType: 'text/html;profile=mcp-app',
 				name: options.name,
 				uri: options.uri
 			})

@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Function, Schema, Stream, pipe} from 'effect'
+import {Array, Clock, Effect, Function, Schema, Stream, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -17,7 +17,7 @@ export const gatewayNotifications = layerNotifications({
 	events: Stream.tick('1 minute'),
 	read: Effect.fnUntraced(function* (owners: readonly UserId[]) {
 		const sql = yield* SqlClient.SqlClient
-		const now = DateTime.toEpochMillis(yield* DateTime.now)
+		const now = yield* Clock.currentTimeMillis
 		const since = now - 3_600_000
 		const expired = yield* SqlSchema.findAll({
 			Request: Schema.Void,

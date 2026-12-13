@@ -39,8 +39,9 @@ export const lint: OxlintConfig & {
 			excludeFiles: ['**/*.test.ts'],
 			files: ['**/*'],
 			rules: {
-				// A source file stays small enough to read whole; a test may be longer.
-				'eslint/max-lines': ['error', {max: 400}],
+				// The production check covers generators too. In tests only generator calls need the typed error channel.
+				'effecttsgo/schema-sync': 'error',
+				'effecttsgo/schema-sync-in-effect': 'off',
 				'eslint/no-restricted-properties': [
 					'error',
 					...RESTRICTED_PROPERTIES,
@@ -139,7 +140,6 @@ export const lint: OxlintConfig & {
 		...Record.mapEntries(RULES, (_, name) => [`@deslop/lint/${name}`, 'error' as const]),
 		...Record.fromEntries(Array.flatMap(DECLINED, group => Array.map(group.rules, rule => [rule, 'off' as const]))),
 
-		...effectRules,
 		'@deslop/lint/no-restricted-syntax': ['error', ...restrictedSyntax],
 		'eslint/accessor-pairs': ['error', {enforceForClassMembers: true, enforceForTSTypes: true}],
 		'eslint/arrow-body-style': ['error', 'as-needed'],
@@ -309,6 +309,7 @@ export const lint: OxlintConfig & {
 		'oxc/number-arg-out-of-range': 'error',
 		'oxc/only-used-in-recursion': 'error',
 		'oxc/uninvoked-array-callback': 'error',
+		...effectRules,
 		...typescriptRules,
 		'unicorn/catch-error-name': 'error',
 		'unicorn/consistent-empty-array-spread': 'error',

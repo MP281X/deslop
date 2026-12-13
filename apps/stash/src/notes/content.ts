@@ -94,7 +94,8 @@ export function fitPictures(images: readonly Picture[]) {
 }
 
 export function sticky(session: string) {
-	return (proxy: Redacted.Redacted) => Redacted.make(String.replaceAll(Redacted.value(proxy), '{session}', session))
+	return (proxy: Redacted.Redacted) =>
+		proxy.pipe(Redacted.value, String.replaceAll('{session}', session), Redacted.make)
 }
 
 const Checked = Symbol('@deslop/stash/notes/content/PublicUrl')
@@ -111,21 +112,13 @@ export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
 		Result.isSuccess(NetAddress.ipFromString(url.hostname)) ||
 		!String.includes(url.hostname, '.')
 	) {
-		return yield* NotesError.make({
-			cause: Option.none(),
-			message: 'Only public web links can be read.',
-			reason: Option.some('Invalid')
-		})
+		return yield* NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')})
 	}
 	const addresses = yield* Effect.mapError((yield* Dns.Dns).lookup(url.hostname, {family: 'IPv4'}), cause =>
 		NotesError.make({cause: Option.some(cause), message: 'The link host could not be found.', reason: Option.none()})
 	)
 	if (!Array.every(addresses, isPublicIp)) {
-		return yield* NotesError.make({
-			cause: Option.none(),
-			message: 'The link points to a private network.',
-			reason: Option.some('Invalid')
-		})
+		return yield* NotesError.make({message: 'The link points to a private network.', reason: Option.some('Invalid')})
 	}
 	return {address: Array.headNonEmpty(addresses), url, [Checked]: true} satisfies PublicUrl
 })

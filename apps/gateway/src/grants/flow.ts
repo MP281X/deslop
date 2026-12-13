@@ -15,12 +15,10 @@ export type Destination = typeof Destination.Type
 const Destination = Schema.Struct({id: ServerId, native: Schema.Boolean, period: TimeFrame})
 export type ReturnTo = typeof ReturnTo.Type
 const ReturnTo = Schema.Struct({...Destination.fields, expiresAt: Schema.DateTimeUtcFromMillis, userId: UserId})
-type FlowCookie = typeof FlowCookie.Type
 const FlowCookie = Schema.Tuple([
 	Schema.Uint8ArrayFromBase64Url.check(Schema.makeFilter(bytes => bytes.length === 32)),
 	Schema.StringFromBase64Url
 ])
-type ReturnBody = typeof ReturnBody.Type
 const ReturnBody = Schema.fromJsonString(ReturnTo)
 
 export const flowLifetime = Duration.minutes(10)

@@ -5,7 +5,6 @@ import {colors} from '#src/shared/styles.ts'
 const URI = 'text/uri-list'
 const TEXT = 'text/plain'
 const ONE_FILE = 'Drop one file at a time.'
-const REFUSAL_SHOWN = '4 seconds'
 
 function isLink(text: string) {
 	return Option.isSome(String.match(text, /^https?:\/\/[^\s]+$/iu))
@@ -124,7 +123,7 @@ export function dropTarget(label: string, accent: string, options: {available: b
 			)
 			// A refusal stays until it has been read, unless another drag has begun over it.
 			yield* Stream.fromQueue(refused).pipe(
-				Stream.debounce(REFUSAL_SHOWN),
+				Stream.debounce('4 seconds'),
 				Stream.runForEach(() => Effect.sync(() => MutableRef.get(depth) === 0 && clear())),
 				Effect.forkScoped
 			)

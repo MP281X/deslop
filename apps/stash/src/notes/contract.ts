@@ -6,7 +6,7 @@ import {Model} from 'effect/schema'
 import {RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 
-export class NotesError extends Schema.TaggedError<NotesError>()('NotesError', {
+export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: unique symbol}>()('NotesError', {
 	cause: LocalCause,
 	message: Schema.String,
 	// Invalid, TooLarge and Removed are final answers to a capture, so a sender never queues it again. Unavailable is the AI's setup, not the model's answer.
@@ -43,7 +43,6 @@ export function failureOf(error: NotesError): Failure {
 export type NoteId = typeof NoteId.Type
 export const NoteId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('NoteId'))
 
-type CaptureOrder = typeof CaptureOrder.Type
 const CaptureOrder = Schema.Tuple([Schema.DateTimeUtcFromMillis, NoteId])
 export type CaptureLocation = typeof CaptureLocation.Type
 const CaptureLocation = Schema.Struct({order: CaptureOrder, url: Schema.String})
@@ -51,7 +50,6 @@ const CaptureLocation = Schema.Struct({order: CaptureOrder, url: Schema.String})
 export type TagName = typeof TagName.Type
 export const TagName = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(40)), Schema.brand('TagName'))
 
-export type Source = typeof Source.Type
 export const Source = Schema.Literals(['TikTok', 'X', 'Website', 'Note'])
 
 export type ImageType = typeof ImageType.Type
@@ -62,19 +60,18 @@ export const CoverRevision = Schema.String.check(Schema.isPattern(/^(?:original|
 
 // Only a photo arrives as a file; links, videos among them, arrive as text.
 export type FileType = typeof FileType.Type
-export const FileType = Schema.Literals(['image/jpeg'])
+export const FileType = Schema.Literal('image/jpeg')
 
 export const unsupportedUpload = NotesError.make({
-	cause: Option.none(),
 	message: 'Share a link, text or a JPEG photo.',
 	reason: Option.some('Invalid')
 })
 
 // A rule a note teaches, under the short heading a page groups it by.
-export type Lesson = typeof Lesson.Type
-export const Lesson = Schema.Struct({heading: Schema.String, rule: Schema.String})
+export class Lesson extends Schema.Opaque<Lesson, {readonly brand: unique symbol}>()(
+	Schema.Struct({heading: Schema.String, rule: Schema.String})
+) {}
 
-type NoteStatus = typeof NoteStatus.Type
 const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
 
 // One row of `notes`, and what the server, the web and the phone know a note by: absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
@@ -96,10 +93,10 @@ export class Note extends Model.Class<Note>('Note')({
 	image: Model.FieldOption(ImageType),
 	issue: Model.FieldOption(Schema.String),
 	// The rules the note teaches, which its tags' pages are distilled from.
-	lessons: Model.FieldOption(Schema.fromJsonString(Schema.Array(Lesson))),
+	lessons: Lesson.pipe(Schema.Array, Schema.fromJsonString, Model.FieldOption),
 	openUrl: Model.FieldOption(Schema.String),
 	// Receipt time in milliseconds and the id that brought this URL, even if its note joined another.
-	openUrlOrder: Model.FieldOption(Model.Sensitive(Schema.fromJsonString(CaptureOrder))),
+	openUrlOrder: CaptureOrder.pipe(Schema.fromJsonString, Model.Sensitive, Model.FieldOption),
 	// When the document was last read whole; the pages take every note read since their last revision.
 	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.
@@ -149,9 +146,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
 
-const retirement = {Joined: {into: NoteId}, Missing: {}, Removed: {}}
-export type NoteDestination = typeof NoteDestination.Type
-export const NoteDestination = Schema.TaggedUnion(retirement)
+export const NoteDestination = Schema.TaggedUnion({Joined: {into: NoteId}, Missing: {}, Removed: {}})
 
 export type NotesEvent = typeof NotesEvent.Type
 const NotesEvent = Schema.Struct({
@@ -204,7 +199,6 @@ export const TAG_SYMBOLS = [
 	'wrench.and.screwdriver'
 ] as const
 
-export type TagSymbol = typeof TagSymbol.Type
 export const TagSymbol = Schema.Literals(TAG_SYMBOLS)
 
 // A tag's mark, stable for its name when the tag was made before symbols and never given one.
@@ -221,13 +215,10 @@ export function tagSymbolOf(name: string) {
 	)
 }
 
-export type TagDefinition = typeof TagDefinition.Type
 // A tag and what belongs under it, as the AI defines it, and the symbol it wears.
-export const TagDefinition = Schema.Struct({
-	definition: Schema.NonEmptyString.check(Schema.isMaxLength(240)),
-	symbol: TagSymbol,
-	tag: TagName
-})
+export class TagDefinition extends Schema.Opaque<TagDefinition, {readonly brand: unique symbol}>()(
+	Schema.Struct({definition: Schema.NonEmptyString.check(Schema.isMaxLength(240)), symbol: TagSymbol, tag: TagName})
+) {}
 
 export type Image = typeof Image.Type
 export const Image = Schema.Struct({bytes: Schema.Uint8Array, type: ImageType})
@@ -235,7 +226,6 @@ export const Image = Schema.Struct({bytes: Schema.Uint8Array, type: ImageType})
 export type Picture = typeof Picture.Type
 export const Picture = Schema.Struct({...Image.fields, label: Schema.String})
 
-export type NoteChangeResult = typeof NoteChangeResult.Type
 export const NoteChangeResult = Schema.TaggedUnion({
 	Changed: {note: Schema.Struct(Note.fields)},
 	Removed: {},
@@ -277,8 +267,9 @@ export class NoteTag extends Model.Class<NoteTag>('NoteTag')({noteId: NoteId, po
 }
 
 // Where a page of notes, newest first, continues.
-export type NotesCursor = typeof NotesCursor.Type
-export const NotesCursor = Schema.Struct(Struct.pick(Note.json.fields, ['createdAt', 'id']))
+export class NotesCursor extends Schema.Opaque<NotesCursor, {readonly brand: unique symbol}>()(
+	Schema.Struct(Struct.pick(Note.json.fields, ['createdAt', 'id']))
+) {}
 
 export type Extraction = typeof Extraction.Type
 // What a link holds, as Markdown with its pictures inline at their web addresses.
@@ -297,8 +288,9 @@ export type TagEntry = typeof TagEntry.Type
 export const TagEntry = Schema.Struct({...NamedTag.fields, count: Schema.Int})
 
 // A tag as the phone's home lists it: its symbol as stored, and how many notes carry it.
-export type TagItem = typeof TagItem.Type
-export const TagItem = Schema.Struct({count: Schema.Int, name: TagName, symbol: Schema.OptionFromNullOr(Schema.String)})
+export class TagItem extends Schema.Opaque<TagItem, {readonly brand: unique symbol}>()(
+	Schema.Struct({count: Schema.Int, name: TagName, symbol: Schema.OptionFromNullOr(Schema.String)})
+) {}
 
 export type Organization = typeof Organization.Type
 export const Organization = Schema.Struct({
@@ -371,25 +363,15 @@ export const Page = Schema.Struct({
 })
 
 export const NotesRpcs = RpcGroup.make(
-	Rpc.make('notes.article', {
-		error: NotesError,
-		payload: Schema.Struct({id: NoteId}),
-		stream: true,
-		success: Schema.String
-	}),
+	Rpc.make('notes.article', {error: NotesError, payload: {id: NoteId}, stream: true, success: Schema.String}),
 	Rpc.make('notes.events', {error: NotesError, stream: true, success: NotesEvent}),
-	Rpc.make('notes.search', {
-		error: NotesError,
-		payload: Schema.Struct({query: Schema.String}),
-		stream: true,
-		success: NotesEvent
-	}),
+	Rpc.make('notes.search', {error: NotesError, payload: {query: Schema.String}, stream: true, success: NotesEvent}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
-	Rpc.make('notes.retry', {error: NotesError, payload: Schema.Struct({id: NoteId}), success: Schema.Void}),
-	Rpc.make('notes.remove', {error: NotesError, payload: Schema.Struct({id: NoteId}), success: Schema.Boolean}),
+	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
+	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean}),
 	// The rule changes of the last 30 days, newest first.
 	Rpc.make('pages.feed', {error: NotesError, stream: true, success: Schema.Array(RuleChange.json)}),
-	Rpc.make('pages.page', {error: NotesError, payload: Schema.Struct({tag: TagName}), stream: true, success: Page}),
+	Rpc.make('pages.page', {error: NotesError, payload: {tag: TagName}, stream: true, success: Page}),
 	// Every tag and its symbol, most used first.
 	Rpc.make('tags.list', {error: NotesError, stream: true, success: Schema.Array(TagItem)})
 ).middleware(RpcMember)

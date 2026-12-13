@@ -1,6 +1,6 @@
 import {Function, Number, Option, Result, Schema, String, pipe} from 'effect'
 
-import {Usage} from './contract.ts'
+import {ProviderUsage} from './contract.ts'
 import type {AiUsageEntry} from './contract.ts'
 import {anthropicEntry, isFinalUsage, openAiEntry} from './estimate.ts'
 
@@ -8,7 +8,7 @@ import type {AiProvider} from '#ai-proxy/contract.ts'
 
 export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvider = 'opencode') {
 	if (String.isEmpty(String.trim(text)) || text === '[DONE]') return Result.succeed({entry, finalUsage: false})
-	const result = Schema.decodeResult(Schema.fromJsonString(Usage))(text)
+	const result = Schema.decodeResult(Schema.fromJsonString(ProviderUsage))(text)
 	if (Result.isFailure(result)) return Result.fail(result.failure)
 	const decoded = result.success
 	// Anthropic repeats cumulative counts until message_stop; an intervening error leaves them partial.

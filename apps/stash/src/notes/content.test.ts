@@ -110,11 +110,15 @@ it.effect(
 		const answers = yield* Effect.forEach(
 			['https://example.com/clip', 'https://intranet.example/clip', 'http://10.0.0.7/clip', 'file:///etc/passwd'],
 			link =>
-				Effect.map(Effect.result(Effect.provideService(publicUrl(new URL(link)), Dns.Dns, dns)), answer =>
-					Result.match(answer, {
-						onFailure: error => error.message,
-						onSuccess: target => NetAddress.formatIp(target.address)
-					})
+				publicUrl(new URL(link)).pipe(
+					Effect.provideService(Dns.Dns, dns),
+					Effect.result,
+					Effect.map(answer =>
+						Result.match(answer, {
+							onFailure: error => error.message,
+							onSuccess: target => NetAddress.formatIp(target.address)
+						})
+					)
 				),
 			{concurrency: 1}
 		)

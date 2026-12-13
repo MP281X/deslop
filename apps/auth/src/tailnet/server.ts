@@ -25,7 +25,7 @@ export type Machine = {readonly [Asked]: true}
 
 export const machineCaller = Effect.fn('Tailnet.machineCaller')(function* (headers: Headers.Headers, message: string) {
 	if (isMachine(headers[CLIENT_HEADER] ?? '')) return {[Asked]: true} satisfies Machine
-	return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
+	return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
 })
 
 // Only Tailscale saying it knows no such peer refuses a caller; a stopped daemon or an unreadable answer is an outage.
@@ -76,7 +76,12 @@ export class Tailnet extends Context.Service<
 				}
 			)
 
-			return Tailnet.of({status, whois: address => Cache.get(whois, address)})
+			return Tailnet.of({
+				status,
+				whois(address) {
+					return Cache.get(whois, address)
+				}
+			})
 		})
 	)
 }

@@ -8,8 +8,6 @@ import {effectFunctionBody, importedMember} from '#lib/imports.ts'
 
 const MESSAGE =
 	'Type this parameter with what callers pass; only a decoder takes unknown, checking it with Schema.decodeUnknown*, Schema.is, a guard such as Predicate.hasProperty or instanceof, or returning `value is T`.'
-const CLASSIFIER =
-	'A function that sorts failures takes the union of failures its callers pass, so a field whose type changes stops compiling instead of silently not matching: type this parameter with that union.'
 
 type Callable = ESTree.Function | ESTree.ArrowFunctionExpression
 
@@ -123,7 +121,9 @@ function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 			throughFunctions: true
 		})
 	) {
-		return Option.some(CLASSIFIER)
+		return Option.some(
+			'A function that sorts failures takes the union of failures its callers pass, so a field whose type changes stops compiling instead of silently not matching: type this parameter with that union.'
+		)
 	}
 	return containsNode({
 		context,
@@ -169,24 +169,22 @@ export const noUnknownParameter = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {Schema} from 'effect'
-type Port = typeof Port.Type
 const Port = Schema.Int
-export function readPort(input: unknown) { return Schema.decodeUnknownSync(Port)(input) }`
+export function readPort(input: unknown) { return Schema.decodeUnknownEffect(Port)(input) }`
 					},
 					{
 						'sample.ts': `import {Schema} from 'effect'
-export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}
+export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}
 export function isMissing(failure: MissingError) { return failure.status === 404 }`
 					},
 					{
 						'sample.ts': `import {Schema} from 'effect'
-type Options = typeof Options.Type
 const Options = Schema.Record(Schema.String, Schema.String)
-export function readOptions(input: unknown) { return Schema.decodeUnknownSync(Options)(input ?? {}) }`
+export function readOptions(input: unknown) { return Schema.decodeUnknownEffect(Options)(input ?? {}) }`
 					},
 					{
 						'sample.ts': `import {Option, Schema} from 'effect'
-export class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {cause: Schema.OptionFromOptional(Schema.Defect())}) {}
+export class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {cause: Schema.OptionFromOptional(Schema.Defect())}) {}
 export function readError(thrown: unknown) { return ReadError.make({cause: Option.some(thrown)}) }`
 					}
 				],
@@ -203,7 +201,7 @@ export const missing = isMissing(404)`
 					},
 					{
 						'sample.ts': `import {Schema} from 'effect'
-export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}
+export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}
 export function isMissing(failure: unknown) { return Schema.is(MissingError)(failure) && failure.status === 404 }`
 					}
 				]

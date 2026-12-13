@@ -27,8 +27,8 @@ import {ChildProcess} from 'effect/process'
 import {packageMetadata, packageRoot} from '#server/package.ts'
 import {dataDirectory} from '#server/store.ts'
 
-export class AppError extends Schema.TaggedError<AppError>()('AppError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+export class AppError extends Schema.TaggedError<AppError, {readonly brand: unique symbol}>()('AppError', {
+	cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	exitCode: Schema.OptionFromOptional(Schema.Int),
 	message: Schema.String
 }) {}
@@ -50,13 +50,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, name: string) {
 		return stream.pipe(
 			Stream.limitBytes<PlatformError.PlatformError | AppError, never>(ByteSize.mebibytes(4), () =>
-				Stream.fail(
-					AppError.make({
-						cause: Option.none(),
-						exitCode: Option.none(),
-						message: `${command} wrote more than 4 MiB of ${name}`
-					})
-				)
+				Stream.fail(AppError.make({exitCode: Option.none(), message: `${command} wrote more than 4 MiB of ${name}`}))
 			),
 			Stream.decodeText,
 			Stream.mkString
@@ -73,7 +67,6 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 			// Named by the command and its subcommand only: later arguments can carry paths, tokens or package specs.
 			orElse: () =>
 				AppError.make({
-					cause: Option.none(),
 					exitCode: Option.none(),
 					message: `${command} ${args[0] ?? ''} did not finish within ${Duration.format(Duration.fromInputUnsafe(timeout))}`
 				})
@@ -81,7 +74,6 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	)
 	if (result.code !== 0) {
 		return yield* AppError.make({
-			cause: Option.none(),
 			exitCode: Option.some(result.code),
 			message: `${command} failed: ${excerpt(String.trim(result.stderr))}`
 		})

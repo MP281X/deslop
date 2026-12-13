@@ -1,4 +1,4 @@
-import {Layer, Schema} from 'effect'
+import {Effect, Layer, Schema} from 'effect'
 
 import {McpServer} from 'effect/ai'
 
@@ -8,17 +8,30 @@ import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
 import {RpcContracts} from '#contracts'
 
-import {chaptersHandlers} from '#chapters/handlers.ts'
 import {latestResource} from '#chapters/mcp-app.ts'
 import {latestToolHandlers, latestTools} from '#chapters/mcp.ts'
 import {Chapters} from '#chapters/server.ts'
-import {pushHandlers} from '#push/handlers.ts'
 import {Push} from '#push/server.ts'
 import icon from '#web/icon.svg'
 
+const handlers = RpcContracts.toLayer(
+	Effect.gen(function* () {
+		const chapters = yield* Chapters
+		const push = yield* Push
+		return RpcContracts.of({
+			'chapters.events': () => chapters.events,
+			'chapters.manifest': chapters.manifest,
+			'chapters.progress': () => chapters.progress,
+			'chapters.repair': chapters.repair,
+			'chapters.write': chapters.write,
+			'push.register': push.register
+		})
+	})
+)
+
 runApp({
 	icon,
-	routes: layerRpc({group: RpcContracts, handlers: Layer.merge(chaptersHandlers, pushHandlers)}).pipe(
+	routes: layerRpc({group: RpcContracts, handlers}).pipe(
 		Layer.merge(
 			layerMcp({
 				instructions:

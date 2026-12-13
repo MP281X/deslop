@@ -8,11 +8,14 @@ import {RpcMember} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-export class TelemetryError extends Schema.TaggedError<TelemetryError>()('TelemetryError', {
-	// Neither RPC nor MCP encodes the diagnostic.
-	cause: LocalCause,
-	message: Schema.String
-}) {}
+export class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly brand: unique symbol}>()(
+	'TelemetryError',
+	{
+		// Neither RPC nor MCP encodes the diagnostic.
+		cause: LocalCause,
+		message: Schema.String
+	}
+) {}
 
 // What a read of a trace the store keeps nothing of says.
 export const MISSING =
@@ -49,7 +52,6 @@ export const ServiceName = pipe(Schema.String, Schema.brand('ScopeServiceName'))
 export type AppName = typeof AppName.Type
 export const AppName = pipe(Schema.String, Schema.brand('ScopeAppName'))
 
-export type ReleaseVersion = typeof ReleaseVersion.Type
 export const ReleaseVersion = pipe(Schema.String, Schema.brand('ScopeReleaseVersion'))
 
 export type Runtime = typeof Runtime.Type
@@ -260,15 +262,13 @@ export const DiagnosticQuery = Schema.Struct({
 	span: Schema.OptionFromOptionalKey(SpanLocator)
 })
 
-export type DiagnosticLog = typeof DiagnosticLog.Type
-export const DiagnosticLog = Schema.Struct(
-	Struct.pick(Log.fields, ['id', 'message', 'severity', 'spanId', 'time', 'traceId'])
-)
+export class DiagnosticLog extends Schema.Opaque<DiagnosticLog, {readonly brand: unique symbol}>()(
+	Schema.Struct(Struct.pick(Log.fields, ['id', 'message', 'severity', 'spanId', 'time', 'traceId']))
+) {}
 
 export type LogPage = typeof LogPage.Type
 export const LogPage = Schema.Struct({logs: Schema.Array(DiagnosticLog), next: Schema.OptionFromOptionalKey(LogCursor)})
 
-export type DiagnosticRead = typeof DiagnosticRead.Type
 export const DiagnosticRead = Schema.TaggedUnion({
 	Missing: {},
 	Present: {...LogPage.fields, attributes: Schema.OptionFromOptionalKey(Attributes)}
@@ -297,40 +297,42 @@ export const TraceIds = Schema.fromJsonString(Schema.Array(TraceId))
 export type SpanLink = typeof SpanLink.Type
 export const SpanLink = Schema.Struct({linkedSpanId: SpanId, linkedTraceId: TraceId, spanId: SpanId, traceId: TraceId})
 
-export type Trace = typeof Trace.Type
 // What every list reads of a trace, judged again whenever one of its spans arrives; the sender, name and label are its root's.
-export const Trace = Schema.Struct({
-	...Struct.pick(Span.fields, ['run', 'runtime', 'service', 'version']),
-	// Where the failure broke: the earliest failed span without a failed child.
-	broken: Schema.OptionFromNullOr(SpanId),
-	duration: Schema.DurationFromMillis,
-	id: TraceId,
-	// The root's `trace.label`, which names the run a row stands for.
-	label: Schema.OptionFromNullOr(Schema.String),
-	name: Schema.String,
-	// When its first span or log arrived; retention drops the whole trace from then.
-	receivedAt: Schema.DateTimeUtcFromMillis,
-	// The span it starts from: one whose parent the trace doesn't hold, the earliest if a skewed clock leaves several.
-	root: SpanId,
-	// Whether a span without a parent has arrived; children export first, so until then the trace may still be growing.
-	rooted: Schema.Boolean,
-	spans: Schema.Int,
-	start: DateTimeUtcFromFiniteMillis,
-	// A subscription or a machine's timer: its lifetime is a wait, not an operation's latency.
-	waits: Schema.Boolean
-})
+export class Trace extends Schema.Opaque<Trace, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		...Struct.pick(Span.fields, ['run', 'runtime', 'service', 'version']),
+		// Where the failure broke: the earliest failed span without a failed child.
+		broken: Schema.OptionFromNullOr(SpanId),
+		duration: Schema.DurationFromMillis,
+		id: TraceId,
+		// The root's `trace.label`, which names the run a row stands for.
+		label: Schema.OptionFromNullOr(Schema.String),
+		name: Schema.String,
+		// When its first span or log arrived; retention drops the whole trace from then.
+		receivedAt: Schema.DateTimeUtcFromMillis,
+		// The span it starts from: one whose parent the trace doesn't hold, the earliest if a skewed clock leaves several.
+		root: SpanId,
+		// Whether a span without a parent has arrived; children export first, so until then the trace may still be growing.
+		rooted: Schema.Boolean,
+		spans: Schema.Int,
+		start: DateTimeUtcFromFiniteMillis,
+		// A subscription or a machine's timer: its lifetime is a wait, not an operation's latency.
+		waits: Schema.Boolean
+	})
+) {}
 
 // AppFilter tabs count every retained settled trace, independently of the operations' time frame.
 export type RetainedService = typeof RetainedService.Type
 export const RetainedService = Schema.Struct({count: Schema.Int, failures: Schema.Int, service: Span.fields.service})
 
-export type TraceDetail = typeof TraceDetail.Type
 // What a trace's row shows beyond its numbers: its label, and the name and messages of the span where it broke.
-export const TraceDetail = Schema.Struct({
-	...Struct.pick(Trace.fields, ['id', 'label']),
-	...Struct.pick(Span.fields, ['error', 'exception']),
-	broken: Schema.OptionFromNullOr(Span.fields.name)
-})
+export class TraceDetail extends Schema.Opaque<TraceDetail, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		...Struct.pick(Trace.fields, ['id', 'label']),
+		...Struct.pick(Span.fields, ['error', 'exception']),
+		broken: Schema.OptionFromNullOr(Span.fields.name)
+	})
+) {}
 
 // SQL counts the whole range; only the operation's kept traces are decoded separately.
 export type CountedOperation = typeof CountedOperation.Type
@@ -379,12 +381,7 @@ export const SourceLog = Schema.Struct({
 export const TelemetryRpcs = RpcGroup.make(
 	Rpc.make('telemetry.searchLogs', {error: TelemetryError, payload: SourceLogQuery, success: Schema.Array(SourceLog)}),
 	Rpc.make('telemetry.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Overview}),
-	Rpc.make('telemetry.trace', {
-		error: TelemetryError,
-		payload: Schema.Struct({id: TraceId}),
-		stream: true,
-		success: TraceRead
-	}),
+	Rpc.make('telemetry.trace', {error: TelemetryError, payload: {id: TraceId}, stream: true, success: TraceRead}),
 	Rpc.make('telemetry.diagnostic', {
 		error: TelemetryError,
 		payload: DiagnosticQuery,

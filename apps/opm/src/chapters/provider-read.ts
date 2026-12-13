@@ -1,25 +1,31 @@
-import {Cause, Effect, Exit, Function, Metric, Option, Schedule, Schema} from 'effect'
+import {Cause, Effect, Exit, Function, Metric, Option, Schema} from 'effect'
 
 import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
-import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import type {Provider, ProviderStage} from './sources.ts'
 
-const BROWSER =
-	'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
-export class ProviderReadError extends Schema.TaggedError<ProviderReadError>()('ProviderReadError', {
-	cause: Schema.Union([
-		Schema.declare(HttpClientError.isHttpClientError),
-		Schema.declare(Cause.isTimeoutError),
-		Schema.declare(Schema.isSchemaError)
-	]),
-	url: Schema.String
-}) {}
+export class ProviderReadError extends Schema.TaggedError<ProviderReadError, {readonly brand: unique symbol}>()(
+	'ProviderReadError',
+	{
+		cause: Schema.Union([
+			Schema.declare(HttpClientError.isHttpClientError),
+			Schema.declare(Cause.isTimeoutError),
+			Schema.declare(Schema.isSchemaError)
+		]),
+		url: Schema.String
+	}
+) {}
 
 function pageRequest(url: string) {
-	return HttpClientRequest.get(url, {headers: {'user-agent': BROWSER}})
+	return HttpClientRequest.get(url, {
+		headers: {
+			'user-agent':
+				'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+		}
+	})
 }
 
 export const makeProviderRead = Effect.gen(function* () {
@@ -83,7 +89,7 @@ export const makeProviderRead = Effect.gen(function* () {
 							)
 						}),
 						Effect.flatten,
-						Effect.retry({schedule: Schedule.exponential('1 second'), times: 2, while: HttpClient.isTransientError}),
+						retryRead('1 second'),
 						Effect.mapError(cause => ProviderReadError.make({cause, url}))
 					)
 				),

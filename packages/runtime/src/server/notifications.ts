@@ -205,6 +205,7 @@ export function layerNotifications<E, R>(options: {
 					if (roles.length !== candidates.length) {
 						return yield* Effect.logWarning('Auth returned an incomplete device check')
 					}
+					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- store.deliver logs and recovers inside the device callback, so delivery to another device can continue.
 					yield* Effect.forEach(
 						candidates,
 						(device, index) => {

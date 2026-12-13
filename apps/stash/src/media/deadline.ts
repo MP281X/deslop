@@ -25,11 +25,7 @@ export function withinDeadline(budget: MediaBudget) {
 				duration: pipe(now, DateTime.distance(budget.deadline), Duration.max(Duration.zero)),
 				orElse: () =>
 					Effect.fail(
-						MediaError.make({
-							cause: Option.none(),
-							message: "The note's media work ran past its hour.",
-							reason: Option.some('Budget')
-						})
+						MediaError.make({message: "The note's media work ran past its hour.", reason: Option.some('Budget')})
 					)
 			})
 		)

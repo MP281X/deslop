@@ -8,7 +8,6 @@ import {ImageType, Note, NoteId, NotePicture, NotesError} from './contract.ts'
 import type {Image} from './contract.ts'
 import {coverName} from './cover.ts'
 
-type Folder = typeof Folder.Type
 // Old documents own their note id's directory. New ones own a fresh directory per read.
 const Folder = Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9-]+|\.read-[a-zA-Z0-9]+)$/u))
 export type Stored = typeof Stored.Type
@@ -104,6 +103,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		yield* pipe(
 			yield* fs.readDirectory(folder),
 			Array.filter(name => !keep(name)),
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed cleanup must stop startup before saved workflows resume against a partially swept store.
 			Effect.forEach(name => fs.remove(path.join(folder, name), {force: true, recursive: true}), {
 				concurrency: 4,
 				discard: true
@@ -148,11 +148,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		// A late request must never cache new bytes under the discarded read's revision.
 		read: Effect.fnUntraced(function* (row: Option.Option<Stored>, position: number, revision: Option.Option<string>) {
 			if (Option.isNone(row) || (Option.isSome(revision) && !Option.contains(revision, row.value.folder))) {
-				return yield* NotesError.make({
-					cause: Option.none(),
-					message: 'This note has no such picture.',
-					reason: Option.none()
-				})
+				return yield* NotesError.make({message: 'This note has no such picture.', reason: Option.none()})
 			}
 			return {
 				bytes: yield* fs.readFile(path.join(directories.pictures, row.value.folder, `${position}`)),
@@ -165,6 +161,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 			const folder = path.basename(directory)
 			yield* pipe(
 				input,
+				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The staged directory is committed as a unit and discarded on any failed write.
 				Effect.forEach(
 					(image, position) => fs.writeFile(path.join(directory, `${position}`), image.bytes, {mode: 0o600}),
 					{concurrency: 4, discard: true}

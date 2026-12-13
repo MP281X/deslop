@@ -179,14 +179,16 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 
 		return {
 			findTraces: Effect.fn('Search.findTraces')(function* (input: FindTracesParams) {
+				const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since])
+				const services = yield* servicesOf(input.app)
 				const page = pageOf(
 					yield* pageTraces({
 						cursor: input.cursor,
-						cutoff: DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since]),
+						cutoff,
 						errors: input.errors,
 						limit: input.limit,
 						operation: input.operation,
-						services: yield* servicesOf(input.app),
+						services,
 						slowest: input.sort === 'slowest',
 						span: input.span,
 						text: Option.map(input.text, String.toLowerCase)
@@ -209,28 +211,28 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			}, asTelemetryError),
 			// Aggregate completed action spans; return their count, failures and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {
-				const measured = yield* readLatency({
-					cutoff: DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since]),
-					name: input.name,
-					services: yield* servicesOf(input.app)
-				})
+				const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since])
+				const services = yield* servicesOf(input.app)
+				const measured = yield* readLatency({cutoff, name: input.name, services})
 				return {
 					...measured,
 					...pipe(
 						measured,
 						Struct.pick(['maxMs', 'p50Ms', 'p95Ms']),
-						Record.map(duration => Duration.millis(Number.round(Duration.toMillis(duration), 1)))
+						Record.map(duration => duration.pipe(Duration.toMillis, Number.round(1), Duration.millis))
 					)
 				}
 			}, asTelemetryError),
 			searchLogs: Effect.fn('Search.searchLogs')(function* (input: SearchLogsParams) {
+				const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since])
+				const services = yield* servicesOf(input.app)
 				const page = pageOf(
 					yield* pageLogs({
 						cursor: input.cursor,
-						cutoff: DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since]),
+						cutoff,
 						limit: input.limit,
 						minimum: Option.map(input.level, level => LEVELS[level]),
-						services: yield* servicesOf(input.app),
+						services,
 						text: Option.map(input.text, String.toLowerCase),
 						traceId: Option.map(input.trace, id => TraceId.make(String.toLowerCase(id)))
 					} satisfies LogQuery),
