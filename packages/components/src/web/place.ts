@@ -61,11 +61,10 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			}
 			cancelAnimationFrame(state.frame)
 			state.frame = requestAnimationFrame(() => {
-				if (
-					state.pane === node ||
-					state.pane.checkVisibility() ||
-					node.ownerDocument.activeElement !== node.ownerDocument.body
-				) {
+				if (state.pane === node || node.ownerDocument.activeElement !== node.ownerDocument.body) return
+				// A full-screen reader hides both columns. Returning to the same one restores its link, too.
+				if (state.pane.checkVisibility()) {
+					focused.get(state.pane)?.focus({preventScroll: true})
 					return
 				}
 				for (const pane of node.querySelectorAll<HTMLElement>(':scope > [data-pane]')) {
