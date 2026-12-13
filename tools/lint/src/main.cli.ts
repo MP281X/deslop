@@ -11,12 +11,6 @@ import {checkManifests} from '#manifests.ts'
 
 type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
-type StyledManifest = typeof StyledManifest.Type
-const StyledManifest = Schema.fromJsonString(
-	Schema.Struct({
-		config: Schema.Struct({web: Schema.Struct({document: Schema.OptionFromOptionalKey(Schema.Literal('profile'))})})
-	})
-)
 
 const checkAppStyle = Effect.fnUntraced(function* (app: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -43,25 +37,6 @@ const checkAppStyle = Effect.fnUntraced(function* (app: string) {
 			`${offender}: move web styles to packages/components/src/web/*.css; apps cannot define stylesheets or inline HTML styles.`
 		)
 	}
-})
-
-// A profile document brings its own styles; every other app draws with the shared ones.
-const checkAppStyles = Effect.fnUntraced(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	yield* pipe(
-		yield* fs.readDirectory('apps'),
-		Effect.filter(
-			Effect.fnUntraced(function* (app) {
-				return !Option.contains(
-					(yield* Schema.decodeEffect(StyledManifest)(yield* fs.readFileString(path.join('apps', app, 'package.json'))))
-						.config.web.document,
-					'profile'
-				)
-			})
-		),
-		Effect.flatMap(Effect.forEach(checkAppStyle, {concurrency: 1}))
-	)
 })
 
 function nativePlacement(relative: string, name: string) {
@@ -203,7 +178,12 @@ const command = pipe(
 	Command.make('deslop-lint'),
 	Command.withDescription('Workspace lint checks'),
 	Command.withSubcommands([
-		Command.make('app-styles', {}, checkAppStyles),
+		Command.make('app-styles', {}, () =>
+			Effect.flatMap(
+				FileSystem.FileSystem.use(fs => fs.readDirectory('apps')),
+				Effect.forEach(checkAppStyle, {concurrency: 1, discard: true})
+			)
+		),
 		Command.make('app-files', {}, () => checkAppFiles),
 		Command.make('agent-text', {}, () => checkAgentText),
 		Command.make(

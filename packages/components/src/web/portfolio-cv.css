@@ -1,0 +1,255 @@
+/* The CV is the only page set in IBM Plex Sans. */
+@font-face {
+	font-family: 'IBM Plex Sans Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 700;
+	src: url('@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-ext-wght-normal.woff2')
+		format('woff2-variations');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+		U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'IBM Plex Sans Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 700;
+	src: url('@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2') format('woff2-variations');
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+		U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+.portfolio-cv {
+	padding: 5rem 1.5rem calc(1.5rem + env(safe-area-inset-bottom));
+	user-select: text;
+	& article {
+		/* Snap to the 26px grid and include its rightmost line. */
+		width: calc(round(down, min(100%, 48rem) - 1px, 26px) + 1px);
+		margin-inline: auto;
+		font:
+			0.75rem/1.45 'IBM Plex Sans Variable',
+			ui-sans-serif,
+			system-ui,
+			sans-serif;
+		gap: 0.75rem;
+	}
+	& :where(article, article > header, .cv-intro, .cv-intro > div, section, dl, .cv-entries, .cv-entry, ul) {
+		display: flex;
+		flex-direction: column;
+	}
+	& article > header {
+		position: relative;
+		isolation: isolate;
+		justify-content: space-between;
+		height: 16.375rem;
+		padding-block: 1rem 0.75rem;
+		border-bottom: 2px solid var(--foreground);
+	}
+	& h1 {
+		font-size: 1.5rem;
+		font-weight: 700;
+		line-height: 1;
+		text-transform: uppercase;
+		letter-spacing: 0.14em;
+	}
+	& h1 span {
+		display: block;
+		margin-top: 0.125rem;
+		color: color-mix(in oklab, var(--foreground) 60%, transparent);
+		font-size: 1.25rem;
+		font-weight: 500;
+		line-height: 1.4;
+		letter-spacing: 0.18em;
+	}
+	& :is(h2, .cv-role, address, .cv-entry > div > span) {
+		font-size: 0.65625rem;
+		line-height: 1.5;
+	}
+	& :is(h2, .cv-role) {
+		text-transform: uppercase;
+		letter-spacing: 0.18em;
+	}
+	& h2 {
+		font-weight: 700;
+	}
+	& address {
+		white-space: nowrap;
+		font-style: normal;
+	}
+	& address,
+	& .cv-entry span {
+		color: color-mix(in oklab, var(--foreground) 70%, transparent);
+	}
+	& section,
+	& .cv-intro > div {
+		gap: 0.25rem;
+	}
+	& dl,
+	& ul {
+		gap: 0.125rem;
+	}
+	& dl > div {
+		display: flex;
+	}
+	& dt {
+		width: 8rem;
+		flex: none;
+	}
+	& dt,
+	& strong {
+		font-weight: 600;
+	}
+	& li {
+		display: flex;
+		gap: 0.625rem;
+	}
+	& li::before {
+		content: '';
+		flex: none;
+		margin-top: 0.4375rem;
+		width: 0.25rem;
+		height: 0.25rem;
+		border: 2px solid color-mix(in oklab, var(--foreground) 75%, transparent);
+	}
+	@media (hover: hover) {
+		& article a:hover {
+			text-decoration: underline;
+		}
+	}
+}
+.cv-grid {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: -1;
+	width: 100%;
+	height: 100%;
+	border-right: 1px solid;
+	opacity: 0.07;
+}
+.cv-intro {
+	gap: 0.5rem;
+}
+.cv-role {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	white-space: nowrap;
+	&::before {
+		content: '';
+		width: 0.5rem;
+		height: 0.5rem;
+		border: 4px solid;
+	}
+}
+.cv-number {
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+}
+.cv-entries {
+	gap: 0.375rem;
+}
+.cv-entry {
+	break-inside: avoid;
+	gap: 0.125rem;
+	& > div {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		column-gap: 1rem;
+	}
+	& > div > span {
+		margin-left: auto;
+		white-space: nowrap;
+	}
+}
+.portfolio-cv-bar {
+	position: fixed;
+	inset: env(safe-area-inset-top) env(safe-area-inset-right) auto env(safe-area-inset-left);
+	z-index: 30;
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	height: 44px;
+	padding-inline: 16px;
+	border-bottom: 1px solid var(--border);
+	background: var(--background);
+	font-size: 13px;
+	& a {
+		display: flex;
+		height: 100%;
+		align-items: center;
+	}
+	& button {
+		position: relative;
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		gap: 0.375rem;
+		margin-inline-start: auto;
+		min-height: 28px;
+		padding-inline: 10px;
+		background: var(--background);
+		background-clip: padding-box;
+		color: inherit;
+		border: 1px solid var(--border);
+		border-radius: 0;
+		white-space: nowrap;
+		user-select: none;
+		font: 500 0.75rem/1rem var(--font-sans);
+		&:hover {
+			background-color: var(--muted);
+		}
+		@media (pointer: coarse) {
+			&::before {
+				position: absolute;
+				inset: -4px;
+				content: '';
+			}
+		}
+		@media screen and (prefers-color-scheme: dark) {
+			background-color: color-mix(in oklab, var(--input) 30%, transparent);
+			&:hover {
+				background-color: color-mix(in oklab, var(--input) 50%, transparent);
+			}
+		}
+	}
+}
+@media (width >= 40rem) {
+	.portfolio-cv {
+		padding-top: 4rem;
+		& article > header {
+			height: 11.5rem;
+		}
+		& .cv-intro {
+			flex-direction: row;
+			align-items: flex-end;
+			justify-content: space-between;
+			gap: 1.5rem;
+		}
+		& address {
+			text-align: right;
+		}
+	}
+}
+@page {
+	size: A4;
+	margin: 10mm;
+}
+@media print {
+	.portfolio-cv-bar {
+		display: none;
+	}
+	.portfolio-cv article {
+		min-height: 100vh;
+		justify-content: space-between;
+		/* WebKit prints CSS pixels at 0.8pt, leaving about 260 CSS mm on A4. */
+		@supports (font: -apple-system-body) {
+			min-height: 256mm;
+		}
+	}
+}

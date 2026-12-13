@@ -42,14 +42,11 @@
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
 		"@effect/ui-native": "latest",
-		"@fontsource-variable/ibm-plex-sans": "latest",
-		"@tailwindcss/vite": "latest",
 		"effect": "latest",
 		"expo": "latest",
 		"expo-system-ui": "latest",
 		"react": "latest",
-		"react-native": "catalog:",
-		"tailwindcss": "latest"
+		"react-native": "catalog:"
 	},
 	"config": {
 		"iphone": {
