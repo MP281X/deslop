@@ -21,7 +21,10 @@ export type Picked = {readonly at: Option.Option<number>; readonly watch: Mirror
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
 export function appTile(h: WebHost, app: string, apps: readonly string[]) {
 	return LogoTile(h, {
-		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
+		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {
+			onNone: () => ({}),
+			onSome: source => ({pixel: true, source})
+		}),
 		symbol: 'terminal',
 		tint: `light-dark(${appColor('light', app, apps)}, ${appColor('dark', app, apps)})`
 	})

@@ -13,7 +13,7 @@ import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
-import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
+import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
 
@@ -81,9 +81,8 @@ export function accountToolbar(screen: DeployScreen) {
 // The row's address, and whether it is the one the detail shows.
 export function opening(screen: DeployScreen, id: ItemId) {
 	const href = screen.href(id)
-	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
 	return {
-		active: Option.contains(screen.id, id) ? mark : undefined,
+		active: Option.isSome(screen.selection.id) && Option.contains(screen.id, id),
 		id,
 		link:
 			href === undefined

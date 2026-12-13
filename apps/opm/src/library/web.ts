@@ -20,6 +20,8 @@ import {SERIES_NAMES} from '#chapters/contract.ts'
 
 const HUE = 'var(--design-accent-opm)'
 const QUIET = 'var(--design-secondary)'
+// The series as glyphs where a cover is missing or failed: a book for the manga and a globe for the web.
+const SERIES_GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
 // A chapter's Read or Unread button before it is bound, named with its series and chapter.
 export function markButton(h: WebHost, chapter: ChapterRow, mark: NonNullable<ChapterRow['mark']>) {
@@ -74,10 +76,11 @@ function spokenRow(chapter: ChapterRow) {
 	)
 }
 
-// A chapter: its cover, number and name, its day or the page reached in gold, and its status, which marks it read or unread when pressed. A read chapter recedes.
+// A chapter: on a shelf a cover card, in a series' list a row; either way its number and name, its day or the page reached in gold, and its status, which marks it read or unread when pressed. A read chapter recedes.
 function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options: {cover: boolean}) {
 	const mark = chapter.mark
 	const cover: ChapterRow['cover'] = chapter.cover
+	// Without a cover, or once it failed, the series' own tile with the chapter's number stands in for it.
 	const art =
 		cover !== undefined && !HashSet.has(screen.failedArt, cover)
 			? screen.coverFailed(
@@ -89,7 +92,14 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options:
 					chapter.data.id,
 					cover
 				)
-			: h.span.class('split-cover').attr('aria-hidden', 'true')
+			: h.span
+					.class('split-cover opm-fallback')
+					.attr('aria-hidden', 'true')
+					.children(
+						Icon(h, SERIES_GLYPHS[chapter.series], 22),
+						h.small.children(SERIES_NAMES[chapter.series]),
+						h.strong.children(chapter.number)
+					)
 	return row(h, {
 		action:
 			mark === undefined
@@ -121,19 +131,18 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options:
 	})
 }
 
-// Each series under its name, its newest three chapters, and a chevron to every chapter of it.
+// Each series under its name, its newest three chapters as covers, and a chevron to every chapter of it.
 export function home(h: WebHost, screen: OpmScreen) {
 	const chosen = Option.isSome(screen.directory.selection)
 	return list(h, {
 		key: 'home',
 		rows: Array.map(shelfOrder(screen.shelves), series => {
 			const chapters = screen.shelves[series]
-			const shown = screen.series === series
-			const active = chosen ? 'chosen' : 'shown'
+			const active = chosen && screen.series === series
 			return h.div
 				.key(series)
 				.class('split-section opm-shelf')
-				.attr('data-active', shown ? active : undefined)
+				.attrs({'data-active': active ? '' : undefined, 'data-series': series})
 				.children(
 					h.h2.children(
 						screen
@@ -147,18 +156,21 @@ export function home(h: WebHost, screen: OpmScreen) {
 							)
 							.class('opm-shelf-link')
 							.attrs({
-								'aria-current': shown && chosen ? 'true' : undefined,
+								'aria-current': active ? 'true' : undefined,
 								'aria-label': `All ${chapters.length} ${SERIES_NAMES[series]} chapters`
 							})
 							.children(h.span.children(SERIES_NAMES[series]), Icon(h, 'chevron.right', 16))
 					),
-					h.div.attr('role', 'list').children(
-						pipe(
-							chapters,
-							Array.take(3),
-							Array.map(chapter => chapterRow(h, screen, chapter, {cover: true}))
+					h.div
+						.class('opm-covers')
+						.attr('role', 'list')
+						.children(
+							pipe(
+								chapters,
+								Array.take(3),
+								Array.map(chapter => chapterRow(h, screen, chapter, {cover: true}))
+							)
 						)
-					)
 				)
 		})
 	})

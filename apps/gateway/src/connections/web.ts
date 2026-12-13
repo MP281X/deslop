@@ -4,7 +4,6 @@ import type {View} from 'effect/ui'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {row, section} from '@deslop/components/web/split'
-import type {RowMark} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ServerRow} from './screen.ts'
@@ -17,7 +16,7 @@ export function serverRow(
 	server: ServerRow,
 	options: {
 		readonly action?: View.Input<never>
-		readonly active?: RowMark | undefined
+		readonly active?: boolean | undefined
 		readonly id: string
 		readonly link?: Parameters<typeof row<never>>[1]['link']
 		readonly value?: string | undefined

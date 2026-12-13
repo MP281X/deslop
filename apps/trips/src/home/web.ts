@@ -10,44 +10,16 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
 
-import type {FlightId, Mode} from '#flights/contract.ts'
+import type {FlightId} from '#flights/contract.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import type {LegNotice, Itinerary, Leg, Next} from '#itinerary/screen.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
-
-const MODE_ICONS = {bus: 'bus', flight: 'airplane', train: 'tram'} satisfies Record<Mode, SymbolName>
 
 const ERROR = 'var(--design-error)'
 const WARNING = 'var(--design-warning)'
 
 // The tile of a leg or a place: its glyph in the quiet colour.
-export function tile(h: WebHost, symbol: string) {
-	if (symbol === 'bus') {
-		return h.span
-			.class('design-tile')
-			.attrs({'aria-hidden': 'true'})
-			.style({'--tile-tint': 'var(--design-secondary)'})
-			.children(
-				h
-					.el('svg')
-					.attrs({
-						fill: 'none',
-						stroke: 'currentColor',
-						'stroke-linecap': 'round',
-						'stroke-linejoin': 'round',
-						'stroke-width': '1.2',
-						viewBox: '0 0 16 16'
-					})
-					.children(
-						h
-							.el('path')
-							.attr(
-								'd',
-								'M3 11V4Q3 2 5 2H11Q13 2 13 4V11Q13 12 12 12H4Q3 12 3 11Z M3 4H13M3 8H13M5 10h.5M10.5 10h.5M4 12V14H5V12M11 12V14H12V12M1.5 5V7M14.5 5V7'
-							)
-					)
-			)
-	}
+export function tile(h: WebHost, symbol: SymbolName) {
 	return LogoTile(h, {symbol, tint: 'var(--design-secondary)'})
 }
 
@@ -56,20 +28,16 @@ export function stateColor(status: Option.Option<ProblemStatus>) {
 	return Option.match(status, {onNone: Function.constUndefined, onSome: found => (found === 'error' ? ERROR : WARNING)})
 }
 
-// A real link to the leg's flight that a plain click opens in place, marked chosen where the route opened it and shown where it is only the default beside the list. The MCP view draws it without a screen, as text.
+// Keep real links on the web. The embedded itinerary has no screen and draws text instead.
 function legLink(h: WebHost, screen: Option.Option<TripsScreen>, id: FlightId) {
-	const active = pipe(
+	const active = Option.exists(
 		screen,
-		Option.filter(found => Option.contains(found.defaultId, id)),
-		Option.map(found => (Option.isSome(found.selection.id) ? ('chosen' as const) : ('shown' as const)))
+		found => Option.isSome(found.selection.id) && Option.contains(found.defaultId, id)
 	)
 	const anchor = RowLink(
 		h,
 		Option.map(screen, () => TripsRoute.print(flightRoute(id)))
-	).attrs({
-		'aria-current': Option.contains(active, 'chosen') ? 'true' : undefined,
-		'data-active': Option.getOrUndefined(active)
-	})
+	).attr('aria-current', active ? 'true' : undefined)
 	return Option.match(screen, {onNone: () => anchor, onSome: found => found.selection.select(anchor, ROW_OPEN, id)})
 }
 
@@ -81,101 +49,123 @@ function alert(h: WebHost, found: LegNotice, symbol: SymbolName = 'exclamationma
 		.children(Icon(h, symbol, 15), found.text)
 }
 
-// A fact of the next leg: its glyph, the word for screen readers, and its value.
 function fact(
 	h: WebHost,
-	key: string,
-	options: {label: string; shown?: string; symbol?: SymbolName},
-	value: View.Input<never>
+	label: string,
+	symbol: SymbolName,
+	value: View.Input<never>,
+	options: {changed?: boolean} = {}
 ) {
 	return h.div
-		.key(key)
 		.class('trips-fact')
-		.children(
-			h.dt.children(
-				options.symbol === undefined ? undefined : Icon(h, options.symbol, 17),
-				h.span
-					.class(options.shown === undefined ? 'trips-hidden' : 'trips-fact-label')
-					.children(options.shown ?? options.label)
-			),
-			h.dd.children(value)
-		)
+		.attr('data-changed', options.changed === true ? '' : undefined)
+		.children(h.dt.children(Icon(h, symbol, 16), label), h.dd.children(value))
 }
 
-// The next leg told large: the day, number and carrier, the two ends with their times and any delay, a problem with it, then boarding, where it is boarded with the post it moved from, and where the travellers sit.
+// Keep the featured departure's actions when another leg opens beside it.
+function nextActions(h: WebHost, screen: TripsScreen, next: Next) {
+	const ticket = next.tickets[0]
+	return h.div.class('trips-actions').children(
+		!screen.local &&
+			next.tickets.length === 1 &&
+			ticket !== undefined &&
+			screen
+				.openDocument(h.button.class('split-button').attr('type', 'button').disabled(screen.pending), 'click', ticket)
+				.children(Icon(h, 'ticket', 18), 'Open ticket'),
+		!screen.local &&
+			next.tickets.length > 1 &&
+			legLink(h, Option.some(screen), next.id)
+				.class('split-button')
+				.children(Icon(h, 'ticket', 18), 'View tickets'),
+		Option.getOrUndefined(
+			Option.map(next.directions, href =>
+				h.a
+					.class('split-button')
+					.attrs({href, rel: 'noreferrer', target: '_blank'})
+					.children(Icon(h, 'location', 16), 'Directions')
+			)
+		)
+	)
+}
+
 function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
-	const changed = Option.exists(next.post, post => Option.isSome(post.was))
 	const facts = [
+		...Option.toArray(Option.map(next.boarding, time => fact(h, 'Boarding', 'clock', time))),
 		...Option.toArray(
-			Option.map(next.boarding, time => fact(h, 'boarding', {label: 'Boarding', shown: 'Board'}, time))
-		),
-		...Option.toArray(
-			Option.map(next.post, post =>
-				fact(
+			Option.map(next.post, post => {
+				const changed = Option.isSome(post.was)
+				return fact(
 					h,
-					'post',
-					{label: post.label, symbol: 'door.left.hand.open'},
-					h.span.children(
+					changed ? `${post.label} changed` : post.label,
+					'door.left.hand.open',
+					[
 						...Option.toArray(
 							Option.map(post.was, was => h.s.children(h.span.class('trips-hidden').children('was '), was))
 						),
-						Option.isSome(post.was) ? h.span.class('trips-hidden').children(', now ') : undefined,
+						changed && h.span.class('trips-hidden').children(', now '),
 						post.value
-					)
-				).attr('data-changed', changed ? '' : undefined)
-			)
+					],
+					{changed}
+				)
+			})
 		),
 		...Option.toArray(
 			Option.map(next.places, places =>
-				fact(
-					h,
-					'places',
-					{label: places.label, symbol: places.kind === 'seat' ? 'chair' : MODE_ICONS[next.mode]},
-					places.value
-				)
+				fact(h, places.label, places.kind === 'seat' ? 'chair' : next.symbol, places.value)
 			)
 		)
 	]
-	return legLink(h, screen, next.id)
-		.key(`next:${next.id}`)
-		.class('trips-next')
+	return h.div
+		.class('trips-main')
+		.key(next.id)
 		.children(
-			h.p
-				.class('trips-by')
-				.children(h.span.children(next.when), h.b.children(next.number), h.span.children(next.carrier)),
-			h.div.class('trips-route').children(
-				h.div.class('trips-end').children(
-					h.strong.children(next.from),
-					h.span.class('trips-time').children(
-						h.span.class('trips-hidden').children('Departs '),
-						next.departs,
-						...Option.toArray(
-							Option.map(next.delay, delay =>
-								h.span
-									.class('trips-alert')
-									.attr('data-tone', 'warning')
-									.children(Icon(h, 'clock', 15), h.span.class('trips-hidden').children('late '), delay)
-							)
-						)
-					)
+			legLink(h, screen, next.id)
+				.class('trips-next')
+				.children(
+					h.h2.children(next.when),
+					h.p
+						.class('trips-by')
+						.children(
+							h.b.children(next.carrier),
+							next.number,
+							Option.isSome(screen) && h.span.children('Details', Icon(h, 'chevron.right', 12))
+						),
+					h.div
+						.class('trips-route')
+						.attr('data-mode', next.mode)
+						.children(
+							h.div.class('trips-end').children(
+								h.strong.children(next.from),
+								next.fromCity !== next.from && h.span.class('trips-city').children(next.fromCity),
+								h.span.class('trips-time').children(
+									h.span.class('trips-hidden').children('Departs '),
+									next.departs,
+									...Option.toArray(
+										Option.map(next.delay, delay =>
+											h.span
+												.class('trips-alert')
+												.attr('data-tone', 'warning')
+												.children(Icon(h, 'clock', 15), delay)
+										)
+									)
+								)
+							),
+							h.span
+								.class('trips-track')
+								.attr('aria-hidden', 'true')
+								.children(Icon(h, next.symbol, 26)),
+							h.div
+								.class('trips-end')
+								.children(
+									h.strong.children(next.to),
+									next.toCity !== next.to && h.span.class('trips-city').children(next.toCity),
+									h.span.class('trips-time').children(h.span.class('trips-hidden').children('Arrives '), next.arrives)
+								)
+						),
+					...Option.toArray(Option.map(next.issue, found => h.p.class('trips-issue').children(alert(h, found)))),
+					Array.isReadonlyArrayNonEmpty(facts) && h.dl.class('trips-facts').children(facts)
 				),
-				h.span
-					.class('trips-track')
-					.attr('aria-hidden', 'true')
-					.children(Icon(h, MODE_ICONS[next.mode], 20)),
-				h.div
-					.class('trips-end')
-					.children(
-						h.strong.children(next.to),
-						h.span.class('trips-time').children(h.span.class('trips-hidden').children('Arrives '), next.arrives)
-					)
-			),
-			...Option.toArray(Option.map(next.issue, found => h.p.class('trips-issue').children(alert(h, found)))),
-			Array.isReadonlyArrayNonEmpty(facts) &&
-				h.dl
-					.class('trips-facts')
-					.attr('data-changed', changed ? '' : undefined)
-					.children(facts)
+			Option.getOrUndefined(Option.map(screen, found => nextActions(h, found, next)))
 		)
 }
 
@@ -196,7 +186,7 @@ function legRow(h: WebHost, leg: Leg, screen: Option.Option<TripsScreen>) {
 		.attrs({'data-status': Option.getOrUndefined(leg.status), 'data-travelled': leg.travelled ? '' : undefined})
 		.children(
 			h.span.class('trips-clock').children(h.span.class('trips-hidden').children('Departs '), leg.departs),
-			h.span.class('trips-mode').children(Icon(h, MODE_ICONS[leg.mode], 18)),
+			h.span.class('trips-mode').children(Icon(h, leg.symbol, 18)),
 			h.span
 				.class('trips-what')
 				.children(
@@ -208,30 +198,46 @@ function legRow(h: WebHost, leg: Leg, screen: Option.Option<TripsScreen>) {
 		)
 }
 
-// The trips list: the next leg large with the rest of its day under it, each change before its leg, then each later day's legs and the past ones in a line each.
+// Keep transfers attached to their leg, including a tight connection before the featured departure.
 export function directory(h: WebHost, flights: Itinerary, options: {screen?: TripsScreen} = {}) {
 	const screen = Option.fromUndefinedOr(options.screen)
+	const next = flights.next
+	const days = Array.flatMap(flights.sections, part => {
+		const legs = Array.filter(part.legs, leg => !Option.exists(next, found => found.id === leg.id))
+		if (Array.isReadonlyArrayEmpty(legs)) return []
+		return [
+			h.section
+				.key(part.key)
+				.class('trips-day')
+				.children(
+					h.h2.children(legs.length === part.legs.length ? part.title : `Other legs · ${part.title}`),
+					Array.flatMap(legs, leg => [
+						...Option.toArray(Option.map(leg.transfer, transfer => transferLine(h, leg.id, transfer))),
+						legRow(h, leg, screen)
+					])
+				)
+		]
+	})
 	return h.div
 		.key('home')
 		.class('trips-board')
 		.children(
-			Array.map(flights.sections, part => {
-				const next = Option.filter(flights.next, found => Array.some(part.legs, leg => leg.id === found.id))
-				return h.section
-					.key(part.key)
-					.class('trips-day')
-					.attr('aria-label', part.title)
-					.children(
-						Option.isNone(next) && h.h2.children(part.title),
-						Array.flatMap(part.legs, leg => [
-							...Option.toArray(Option.map(leg.transfer, transfer => transferLine(h, leg.id, transfer))),
-							pipe(
-								next,
-								Option.filter(found => found.id === leg.id),
-								Option.match({onNone: () => legRow(h, leg, screen), onSome: found => nextCard(h, found, screen)})
-							)
-						])
+			Option.getOrUndefined(
+				Option.map(next, found => {
+					const connection = pipe(
+						flights.sections,
+						Array.flatMap(part => part.legs),
+						Array.findFirst(leg => leg.id === found.id),
+						Option.flatMap(leg => leg.transfer)
 					)
-			})
+					return h.div
+						.class('trips-feature')
+						.children(
+							...Option.toArray(Option.map(connection, transfer => transferLine(h, found.id, transfer))),
+							nextCard(h, found, screen)
+						)
+				})
+			),
+			Array.isReadonlyArrayNonEmpty(days) && h.div.class('trips-days').children(days)
 		)
 }

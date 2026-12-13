@@ -1,10 +1,13 @@
 /* Trips' list: the next leg large, the change before each leg, then one line per leg. The page sets the tokens and the list's inline padding. */
 .trips-board {
-	color: var(--ink);
+	color: var(--lyra-ink);
 	font-variant-numeric: tabular-nums;
 	letter-spacing: -0.02em;
 	line-height: 1.26;
-	padding-block-end: 18px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 32px;
+	padding-block: 14px 36px;
 }
 .trips-board a {
 	color: inherit;
@@ -31,150 +34,194 @@
 	gap: 4px;
 	letter-spacing: -0.01em;
 	vertical-align: middle;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 }
 .trips-alert[data-tone='warning'] {
 	color: var(--gold);
 }
 
-/* A later day's caption, ruled off from the day above. */
-.trips-day > h2 {
-	border-top: 1px solid var(--line);
-	color: var(--ash);
-	font-size: 0.875rem;
-	font-weight: 500;
-	letter-spacing: -0.01em;
-	margin: 6px 0 0;
-	padding: 14px 0 4px;
+.trips-feature {
+	min-width: 0;
 }
-.trips-day:first-child > h2 {
-	border-top: 0;
-	margin-top: 0;
+@container (width >= 860px) {
+	.trips-board:has(.trips-feature + .trips-days) {
+		grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+		gap: clamp(28px, 4cqw, 52px);
+	}
+	.trips-feature + .trips-days {
+		border-inline-start: 1px solid var(--lyra-border);
+		padding-inline-start: clamp(22px, 3cqw, 40px);
+	}
 }
-
-/* The next leg. */
+.trips-main {
+	container-type: inline-size;
+}
+.trips-board h2 {
+	font-size: 18px;
+	letter-spacing: -0.025em;
+	font-weight: 600;
+	margin: 0 0 16px;
+}
+.trips-day + .trips-day {
+	margin-block-start: 26px;
+}
 .trips-next {
-	border-radius: 8px;
 	display: block;
-	padding: 12px 0 4px;
 }
-.trips-next[data-active] {
-	box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent);
-	background: color-mix(in srgb, var(--accent) 10%, transparent);
+.trips-next h2 {
+	font-size: clamp(20px, 4cqw, 26px);
 }
 .trips-by {
-	align-items: baseline;
-	color: var(--ash);
 	display: flex;
-	font-size: 0.875rem;
-	gap: 8px;
-	margin: 0 0 8px;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 5px 10px;
+	margin: 0 0 22px;
+	color: var(--lyra-muted);
+	font-size: 15px;
 }
-.trips-by > b {
-	color: var(--ink);
-	font-weight: 640;
+.trips-by b {
+	color: var(--lyra-ink);
+	font-weight: 550;
+}
+.trips-by span {
+	display: inline-flex;
+	align-items: center;
 	margin-inline-start: auto;
+	gap: 6px;
+}
+.trips-next:is(:hover, [aria-current]) .trips-by span {
+	color: var(--accent);
 }
 .trips-route {
-	align-items: start;
 	display: grid;
-	gap: 8px;
-	grid-template-columns: minmax(0, 1fr) minmax(48px, 30%) minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr) minmax(44px, 25%) minmax(0, 1fr);
+	gap: 10px;
+}
+.trips-route[data-mode='flight'] {
+	grid-template-columns: minmax(0, 1fr) 36% minmax(0, 1fr);
 }
 .trips-end {
 	display: flex;
 	flex-direction: column;
+	align-items: start;
 	gap: 6px;
-	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .trips-end:last-child {
 	align-items: end;
 	text-align: end;
 }
-.trips-end > strong {
-	font-size: clamp(2.25rem, 12cqw, 3.4rem);
-	font-weight: 660;
-	letter-spacing: -0.075em;
-	line-height: 1;
-	overflow-wrap: anywhere;
+.trips-end strong {
+	font: 620 clamp(20px, 5.5cqw, 38px)/1.07 var(--font-sans);
+	letter-spacing: -0.045em;
+}
+.trips-route[data-mode='flight'] strong {
+	font-size: clamp(34px, 11cqw, 76px);
+	letter-spacing: -0.065em;
 }
 .trips-time {
-	align-items: center;
+	font-size: clamp(19px, 4cqw, 26px);
+	font-weight: 550;
 	display: flex;
+	gap: 6px;
+	align-items: center;
 	flex-wrap: wrap;
-	font-size: 1.1875rem;
-	font-weight: 520;
-	gap: 4px 8px;
+}
+.trips-city {
+	color: var(--lyra-muted);
+}
+.trips-city:empty {
+	display: none;
 }
 .trips-track {
-	align-items: center;
 	color: var(--accent);
-	display: flex;
-	gap: 6px;
-	height: clamp(2.25rem, 12cqw, 3.4rem);
+	display: grid;
+	justify-items: center;
+	align-content: start;
+	margin-block-start: 1cqw;
 }
 .trips-track::before,
-.trips-track::after {
-	background: color-mix(in srgb, var(--accent) 40%, var(--line));
+.trips-track > span {
+	grid-area: 1/1;
+}
+.trips-track::before {
 	content: '';
-	flex: 1;
-	height: 1px;
+	width: 100%;
+	margin-top: 12px;
+	border-top: 1.5px dashed color-mix(in srgb, currentColor 60%, transparent);
+}
+[data-mode='flight'] .trips-track::before {
+	border-radius: 50%;
+	height: 9cqw;
+}
+.trips-track > span {
+	box-shadow: 0 0 0 5px var(--lyra-canvas);
 }
 .trips-issue {
-	margin: 10px 0 0;
+	margin: 12px 0 0;
 }
-
-/* Boarding, where it is boarded and where the travellers sit, on one strip. */
 .trips-facts {
-	align-items: center;
-	background: color-mix(in srgb, var(--ink) 7%, var(--paper));
-	border-radius: 6px;
 	display: flex;
+	gap: 16px;
 	flex-wrap: wrap;
-	gap: 8px 16px;
 	justify-content: space-between;
-	margin: 16px 0 0;
-	padding: 12px;
+	margin: 24px 0 0;
+	border-top: 1px solid var(--lyra-border);
+	padding-top: 18px;
 }
-.trips-fact {
-	align-items: center;
+.trips-fact dt {
 	display: flex;
+	align-items: center;
 	gap: 6px;
+	font-size: clamp(13px, 3cqw, 15px);
+	color: var(--lyra-muted);
 }
-.trips-fact > dt {
-	align-items: center;
-	color: var(--ash);
-	display: flex;
-	gap: 4px;
-}
-.trips-fact-label {
-	font-size: 0.75rem;
-}
-.trips-fact > dd {
-	font-size: 1rem;
-	font-weight: 590;
-	margin: 0;
-	white-space: nowrap;
+.trips-fact dd {
+	font-size: clamp(20px, 4cqw, 26px);
+	font-weight: 600;
+	margin: 6px 0 0;
+	overflow-wrap: anywhere;
+	letter-spacing: -0.035em;
 }
 .trips-fact s {
-	color: var(--ash);
-	font-size: 0.8125rem;
+	color: var(--lyra-muted);
+	font-size: 0.77em;
 	font-weight: 450;
-	margin-inline-end: 4px;
+	margin-inline-end: 8px;
 }
-.trips-fact[data-changed] > :is(dt, dd) {
+.trips-fact[data-changed] :is(dd, dt) {
 	color: var(--gold);
 }
-
+.trips-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 24px;
+}
+.trips-actions:empty {
+	display: none;
+}
+.trips-actions .split-button {
+	min-height: 44px;
+	font-size: 15px;
+	padding-inline: 16px;
+}
+.trips-actions button.split-button {
+	background: var(--accent);
+	color: var(--lyra-canvas);
+	border-color: transparent;
+	font-weight: 600;
+}
 /* The change before a leg, ruled out to the edge. */
 .trips-transfer {
 	align-items: center;
-	color: var(--ash);
+	color: var(--lyra-muted);
 	display: flex;
 	font-size: 0.8125rem;
 	font-weight: 590;
 	gap: 7px;
-	margin: 14px 0 0;
+	margin: 14px 0 6px;
 }
 .trips-transfer[data-tight] {
 	color: var(--gold);
@@ -192,11 +239,11 @@
 	border-radius: 6px;
 	display: grid;
 	gap: 10px;
-	grid-template-columns: 3.1em 22px minmax(0, 1fr) auto;
+	grid-template-columns: minmax(4.5em, max-content) 22px minmax(0, 1fr) auto;
 	min-height: 66px;
 	padding-block: 8px;
 }
-.trips-leg[data-active] {
+.trips-leg[aria-current] {
 	background: color-mix(in srgb, var(--accent) 10%, transparent);
 	box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent);
 }
@@ -204,7 +251,7 @@
 	opacity: 0.6;
 }
 @media (hover: hover) {
-	.trips-board a:not([data-active]):hover {
+	.trips-board .trips-leg:not([aria-current]):hover {
 		background: color-mix(in srgb, var(--ink) 5%, transparent);
 		box-shadow: 0 0 0 6px color-mix(in srgb, var(--ink) 5%, transparent);
 	}
@@ -217,7 +264,7 @@
 	text-align: end;
 }
 .trips-mode {
-	color: var(--ash);
+	color: var(--lyra-muted);
 	display: flex;
 }
 .trips-leg[data-status='warning'] .trips-mode {
@@ -237,14 +284,14 @@
 	font-weight: 560;
 }
 .trips-detail {
-	color: var(--ash);
+	color: var(--lyra-muted);
 	font-size: 0.8125rem;
 	font-weight: 450;
 	letter-spacing: -0.01em;
 }
 
 /* At the largest text the line stacks, so nothing is cut. */
-@media (width < 340px) {
+@container (width < 340px) {
 	.trips-leg {
 		grid-template-columns: 22px minmax(0, 1fr);
 	}
@@ -255,7 +302,8 @@
 		grid-column: 2;
 		text-align: start;
 	}
-	.trips-route {
+	.trips-route,
+	.trips-route[data-mode='flight'] {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 	}
 	.trips-track {

@@ -5,16 +5,9 @@ import type {WebHost} from '@deslop/components/web/page'
 import type {Sheet} from '@deslop/components/web/split'
 
 import {endId} from './screen.ts'
-import {deviceSymbol} from './shared.ts'
 
 import type {BoardRow} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-
-// A session's device as the list draws it: the web has no iPad glyph, so an iPad shows the phone's.
-export function deviceGlyph(device: string) {
-	const symbol = deviceSymbol(device)
-	return symbol === 'ipad' ? ('iphone' as const) : symbol
-}
 
 // The detail's way to end another browser session; its row in the list asks the same question. Ending it is destructive, so it reads red.
 export function endAction(session: BoardRow) {

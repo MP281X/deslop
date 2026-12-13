@@ -6,7 +6,6 @@ import type {Press, SymbolName} from '@deslop/components/model'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import type {RowMark} from '@deslop/components/web/split'
 
 import type {GatewayScreen} from '#app'
 
@@ -17,32 +16,47 @@ import type {Flag} from '#gateway/shared.ts'
 // A row's one answer to what it needs, as its glyph and word in the app's hue.
 export function inlineAction(
 	h: WebHost,
-	options: {readonly disabled: boolean; readonly label: string; readonly symbol: SymbolName},
+	options: {readonly disabled: boolean; readonly label: string; readonly name: string; readonly symbol: SymbolName},
 	press: Press
 ) {
-	return press(h.button.class('gateway-act').attr('type', 'button').disabled(options.disabled), 'click').children(
-		Icon(h, options.symbol, 16),
-		options.label
-	)
+	return press(
+		h.button
+			.class('gateway-act')
+			.attrs({'aria-label': `${options.label} ${options.name}`, type: 'button'})
+			.disabled(options.disabled),
+		'click'
+	).children(Icon(h, options.symbol, 16), options.label)
 }
 
-// A list's title with what its rows' numbers count at the trailing edge.
+// A list's title with what its rows' numbers count over their column at the trailing edge.
 export function counted(h: WebHost, key: string, title: string, unit: string, rows: View.Input<never>) {
 	return h.div
 		.key(key)
 		.class('split-section gateway-section')
-		.children(h.h2.children(title, h.small.children(unit)), h.div.attr('role', 'list').children(rows))
+		.children(
+			h.h2.children(title, h.small.attr('aria-hidden', 'true').children(unit)),
+			h.div.attrs({'aria-label': title, role: 'list'}).children(rows)
+		)
 }
 
-// A key or server as one line that opens its page: its name, then its tail or why it needs him, then its number or the one action that answers it.
+// A key's mark where no provider logo is bundled: the lock on the same neutral tile a server's logo sits on.
+export function keyMark(h: WebHost) {
+	return h.span
+		.class('design-tile')
+		.attr('aria-hidden', 'true')
+		.style({'--tile-tint': 'var(--lyra-muted)'})
+		.children(Icon(h, 'lock', 16))
+}
+
+// A key or server as one line that opens its page: its logo and name, then its tail or why it needs him, then its number or the one action that answers it in the same trailing column.
 export function compactRow(
 	h: WebHost,
 	screen: GatewayScreen,
-	shown: Option.Option<DirectoryPane>,
 	pane: DirectoryPane,
 	options: {
 		readonly action: Option.Option<View.Input<never>>
 		readonly flag: Option.Option<Flag>
+		readonly mark: View.Input<never>
 		readonly name: string
 		readonly note: Option.Option<string>
 		readonly problem: Option.Option<string>
@@ -50,8 +64,7 @@ export function compactRow(
 	}
 ) {
 	const id = paneId(pane)
-	const mark: RowMark = Option.isSome(screen.directory.pane) ? 'chosen' : 'shown'
-	const active = Option.exists(shown, found => paneId(found) === id) ? mark : undefined
+	const active = Option.exists(screen.directory.pane, found => paneId(found) === id)
 	const aside = Option.match(options.flag, {
 		onNone: () => Option.map(options.note, note => h.span.class('gateway-tail').children(note)),
 		onSome: flag =>
@@ -72,12 +85,13 @@ export function compactRow(
 	return h.div
 		.key(id)
 		.class('split-row gateway-row')
-		.attrs({'data-active': active, role: 'listitem'})
+		.attrs({'data-active': active ? '' : undefined, role: 'listitem'})
 		.children(
 			screen.directory
 				.open(RowLink(h, Option.some(screen.directory.href(pane))).class('split-row-label'), ROW_OPEN, pane)
-				.attr('aria-current', active === 'chosen' ? 'true' : undefined)
+				.attr('aria-current', active ? 'true' : undefined)
 				.children(
+					options.mark,
 					h.span.class('split-name').children(options.name),
 					Option.getOrUndefined(aside),
 					Option.isNone(options.action) && h.span.class('gateway-value').children(options.value)

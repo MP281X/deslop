@@ -1,7 +1,8 @@
-/* Deploy's list: the machine's CPU, RAM and disks, then every service with its CPU and RAM in aligned columns. */
+/* Deploy's dashboard: the machine's CPU beside its RAM and disk, then every service with its state, CPU, RAM and memory over the range in aligned columns. */
 [data-workspace='Deploy'] {
-	--deploy-cpu: 3.6em;
-	--deploy-ram: 4.9em;
+	--deploy-cpu: 4.2em;
+	--deploy-ram: 5.4em;
+	--deploy-trend: minmax(96px, 168px);
 }
 
 .deploy-hidden {
@@ -13,137 +14,310 @@
 	white-space: nowrap;
 }
 
-/* RAM and disk side by side, each its figure over a thin meter; the pair opens the machine. */
+.deploy-board {
+	container: deploy / inline-size;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The machine: CPU with its chart, then RAM and disk as meters; side by side when there is room. */
+.deploy-totals {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0;
+	padding-block: 14px 18px;
+	border-bottom: 1px solid var(--lyra-border);
+}
+@container deploy (width >= 560px) {
+	.deploy-totals {
+		grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+		align-items: end;
+	}
+	.deploy-totals .deploy-meters > .split-row-label {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 12px clamp(12px, 3cqw, 24px);
+	}
+	.deploy-totals > .deploy-meters {
+		border-inline-start: 1px solid var(--lyra-border);
+	}
+}
+
+.deploy-cpu {
+	display: grid;
+	grid-template-columns: fit-content(40%) minmax(0, 1fr);
+	align-items: end;
+	gap: 16px;
+	padding-block: 2px 8px;
+}
+.deploy-cpu > div:first-child > small,
+.deploy-meter > span {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--lyra-muted);
+	font-size: 13px;
+	letter-spacing: -0.01em;
+	white-space: nowrap;
+}
+.deploy-cpu > div:first-child > small {
+	margin-bottom: 8px;
+	flex-wrap: wrap;
+	white-space: normal;
+}
+.deploy-cpu > div:first-child > strong {
+	display: block;
+	color: var(--lyra-ink);
+	font-size: clamp(30px, 7cqw, 44px);
+	font-weight: 660;
+	letter-spacing: -0.06em;
+	line-height: 1;
+	overflow-wrap: anywhere;
+}
+.deploy-cpu .split-chart {
+	padding: 0;
+	border: 0;
+}
+.deploy-cpu .design-mirror {
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: 52px;
+}
+.deploy-cpu :is(.design-mirror-grid, .design-mirror-ticks) {
+	display: none;
+}
+
+/* RAM and disk, each its figure over a ticked meter; the pair opens the machine. */
 .split-row.deploy-meters {
 	border: 0;
-	margin-inline: calc(-1 * var(--gutter));
 	padding: 0;
 }
 .deploy-meters > .split-row-label {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5em), 1fr));
-	gap: 10px 22px;
-	padding: 6px var(--gutter) 14px;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5em), 1fr));
+	gap: 12px 24px;
+	padding: 10px var(--gutter) 8px;
+}
+@container deploy (width < 560px) {
+	.split-row.deploy-meters {
+		margin-inline: calc(-1 * var(--gutter));
+	}
 }
 .deploy-meter {
 	display: grid;
-	grid-template-columns: auto minmax(0, 1fr);
-	align-items: baseline;
-	gap: 6px 8px;
-	color: var(--ash);
-	font-size: 12px;
-	letter-spacing: -0.01em;
+	gap: 8px;
+	min-width: 0;
 }
 .deploy-meter > strong {
-	display: inline-flex;
-	align-items: center;
-	justify-content: flex-end;
-	gap: 4px;
-	color: var(--ink);
-	font-weight: 490;
-	text-align: end;
+	color: var(--lyra-ink);
+	font-size: clamp(20px, 3.4cqw, 26px);
+	font-weight: 600;
+	white-space: nowrap;
+	letter-spacing: -0.04em;
+	line-height: 1;
 	overflow-wrap: anywhere;
 }
+.deploy-meter > strong > small {
+	color: var(--lyra-muted);
+	font-size: 13px;
+	font-weight: 440;
+	letter-spacing: -0.01em;
+}
 .deploy-meter > i {
-	grid-column: 1 / -1;
-	height: 4px;
+	height: 8px;
 	background: linear-gradient(
 		90deg,
 		var(--accent) var(--fill),
-		color-mix(in srgb, var(--line) 80%, transparent) var(--fill)
+		color-mix(in srgb, var(--lyra-border) 90%, var(--lyra-muted)) var(--fill)
 	);
+	mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px);
 }
 .deploy-meter[data-tone='warning'] > strong {
 	color: var(--gold);
-	font-weight: 590;
 }
 .deploy-meter[data-tone='warning'] > i {
 	background: linear-gradient(
 		90deg,
 		var(--gold) var(--fill),
-		color-mix(in srgb, var(--line) 80%, transparent) var(--fill)
+		color-mix(in srgb, var(--lyra-border) 90%, var(--lyra-muted)) var(--fill)
 	);
 }
 
-/* A section's title over its column names, then one row per service, the numbers right-aligned under them. */
-.deploy-table + .deploy-table {
-	margin-top: 10px;
+/*
+ * A section's title over its column names, then one row per service, the numbers right-aligned under them.
+ * Narrow: name, CPU and RAM, with a failure or warning under the name. From 560px: a State column and a chevron. From 860px: memory over the range.
+ */
+.deploy-table {
+	margin-top: 14px;
 }
 .deploy-head,
 .deploy-row > .split-row-label {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram);
 	align-items: center;
-	gap: 0 10px;
+	gap: 2px 14px;
 }
 .deploy-head {
 	align-items: baseline;
-	min-height: 34px;
-	color: var(--ash);
+	min-height: 38px;
+	color: var(--lyra-muted);
 	font-size: 13px;
 	font-weight: 440;
 	text-align: end;
+	border-bottom: 1px solid var(--lyra-border);
 }
 .deploy-head > h2 {
 	margin: 0;
-	color: var(--ink);
+	color: var(--lyra-ink);
 	font-size: 18px;
 	font-weight: 635;
 	letter-spacing: -0.045em;
 	text-align: start;
 }
+.deploy-head > [data-state],
+.deploy-head > [data-trend],
+.deploy-row .deploy-trend,
+.deploy-row .deploy-go,
+.deploy-row .deploy-state[data-quiet] {
+	display: none;
+}
+.deploy-row .deploy-state {
+	grid-column: 1 / -1;
+	grid-row: 2;
+	padding-inline-start: 40px;
+}
 :is(.deploy-head, .deploy-row) [data-wide] {
 	grid-column: 2 / -1;
 }
+
+@container deploy (width >= 560px) {
+	.deploy-head,
+	.deploy-row > .split-row-label {
+		grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram) 12px;
+	}
+	.deploy-head > [data-state] {
+		display: block;
+		text-align: start;
+	}
+	.deploy-row .deploy-state,
+	.deploy-row .deploy-state[data-quiet] {
+		display: inline-flex;
+		grid-column: auto;
+		grid-row: auto;
+		padding-inline-start: 0;
+	}
+	.deploy-row .deploy-go {
+		display: inline-flex;
+		grid-column: -2;
+		color: var(--lyra-muted);
+	}
+	:is(.deploy-head, .deploy-row) [data-wide] {
+		grid-column: 3 / span 2;
+	}
+}
+
+@container deploy (width >= 860px) {
+	.deploy-table[data-trend] :is(.deploy-head, .deploy-row > .split-row-label) {
+		grid-template-columns:
+			minmax(0, 1.3fr) minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram)
+			var(--deploy-trend) 12px;
+	}
+	.deploy-table[data-trend] .deploy-head > [data-trend] {
+		display: block;
+	}
+	.deploy-table[data-trend] .deploy-row .deploy-trend {
+		display: flex;
+	}
+}
+
 .split-row.deploy-row {
+	position: relative;
 	border: 0;
 	margin-inline: calc(-1 * var(--gutter));
 	padding: 0;
 }
+.split-row.deploy-row + .split-row.deploy-row::before {
+	content: '';
+	position: absolute;
+	inset: 0 var(--gutter) auto;
+	height: 1px;
+	background: var(--lyra-border);
+}
 .deploy-row > .split-row-label {
-	min-height: 44px;
-	padding: 5px var(--gutter);
+	min-height: 48px;
+	padding: 7px var(--gutter);
 	box-sizing: border-box;
 }
 .deploy-name {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 12px;
+	gap: 12px;
 	min-width: 0;
 }
 .deploy-name > .split-name {
 	flex: 0 1 auto;
+	color: var(--lyra-ink);
 	font-weight: 560;
 }
 .deploy-value {
+	color: var(--lyra-ink);
 	font-size: 15px;
 	letter-spacing: -0.02em;
 	text-align: end;
 	white-space: nowrap;
-	font-variant-numeric: tabular-nums;
 }
 
-/* What a row says beside its name, in the colour of its state: a restart, a failure or a warning. */
+/* What a service is doing: running or stopped, quietly, else a restart, failure or warning in the colour of its state. */
+.deploy-state {
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+	color: var(--lyra-muted);
+	font-size: 14px;
+	letter-spacing: -0.01em;
+	white-space: nowrap;
+}
+.deploy-state[data-quiet] > i {
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--lyra-border);
+}
+.deploy-state[data-quiet='running'] > i {
+	background: var(--accent);
+}
 .deploy-badge {
 	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	min-width: 0;
-	max-width: 100%;
-	color: var(--ash);
-	font-size: 14px;
-	font-weight: 590;
-	letter-spacing: -0.01em;
+	gap: 5px;
+	font-weight: 560;
 }
 .deploy-badge > span[aria-hidden] {
+	white-space: normal;
+	overflow-wrap: anywhere;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 .deploy-badge[data-tone='error'] {
 	color: var(--hot);
 }
 .deploy-badge[data-tone='warning'] {
 	color: var(--gold);
+}
+
+/* One service's memory over the range, a bar per slot like the CPU chart; the slot a tap chose stays full. */
+.deploy-trend {
+	align-items: flex-end;
+	gap: 1px;
+	height: 22px;
+}
+.deploy-trend > i {
+	flex: 1 1 0;
+	min-width: 0;
+	height: var(--fill);
+	background: var(--accent);
+	opacity: 0.7;
+}
+.deploy-trend[data-picking] > i {
+	opacity: 0.3;
+}
+.deploy-trend[data-picking] > i[data-picked] {
+	opacity: 1;
 }

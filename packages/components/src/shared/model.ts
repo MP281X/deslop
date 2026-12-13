@@ -60,10 +60,13 @@ export function paneChildren<Leaf>(content: Option.Option<PaneContent<Leaf>>): r
 
 export type SymbolName = typeof SymbolName.Type
 const SymbolName = Schema.Literals([
-	'airplane',
 	'airplane.arrival',
 	'airplane.departure',
+	'airplane',
+	'ant',
+	'app',
 	'arrow.clockwise',
+	'book.closed.fill',
 	'bus',
 	'chair',
 	'checkmark',
@@ -72,13 +75,17 @@ const SymbolName = Schema.Literals([
 	'chevron.right',
 	'clock',
 	'cpu',
+	'cube.fill',
 	'desktopcomputer',
 	'doc.text',
 	'door.left.hand.open',
 	'ellipsis',
 	'exclamationmark.circle',
 	'exclamationmark.triangle',
+	'globe',
+	'info.circle',
 	'internaldrive',
+	'ipad',
 	'iphone',
 	'laptopcomputer',
 	'line.3.horizontal.decrease',
@@ -86,15 +93,19 @@ const SymbolName = Schema.Literals([
 	'location',
 	'lock',
 	'magnifyingglass',
+	'memorychip',
 	'photo',
 	'plus',
+	'point.topleft.down.to.point.bottomright.curvepath',
+	'rectangle.on.rectangle',
 	'rectangle.portrait.and.arrow.right',
 	'square.and.arrow.up',
+	'terminal',
 	'ticket',
-	'tram',
+	'train.side.front.car',
 	'trash',
-	'xmark',
-	'xmark.octagon'
+	'xmark.octagon',
+	'xmark'
 ])
 
 export type ToolbarMenuItemOptions = {
