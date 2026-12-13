@@ -820,6 +820,20 @@ export class Admit`
 				fixed.sources[0] ?? '',
 				"\tend: {x: 2, y: 1},\n\t// The label reads in the range picker.\n\tlabel: 'week',\n\tstart: 1,\n\t...rest,\n\ta: 2,\n\tb: 1\n"
 			)
+			const ordered = yield* lintSource(
+				{
+					'ordered.ts': `import {Effect} from 'effect'
+declare const send: Effect.Effect<number>
+declare function record(): number
+export const sample = Effect.gen(function* () {
+ return {status: yield* send, at: record()} // reported
+})`
+				},
+				['--fix']
+			)
+			assert.include(ordered.sources[0] ?? '', '{status: yield* send, at: record()}')
+			const unsafe = reportedLines(ordered, 'sort-keys')
+			assert.deepStrictEqual(unsafe.reported, unsafe.marked)
 		})
 	)
 	testApi.effect(

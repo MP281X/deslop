@@ -113,7 +113,7 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 			// The run ended without recording its outcome.
 			unrecord: Effect.fn('Runs.unrecord')((id: NoteId) => Effect.sync(() => MutableHashSet.add(unrecorded, id))),
 			// A worker waits here for a queued note.
-			waiting: Queue.take(ready)
+			waiting: Stream.fromQueue(ready)
 		}
 	})
 }) {

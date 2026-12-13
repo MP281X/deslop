@@ -101,10 +101,13 @@ export const layerOrganizing = Layer.effectDiscard(
 			)
 		})
 		// Eight workers, each holding its slot until its run ends. A queued token only says a note waits; which note starts is picked when a slot frees.
-		yield* Stream.fromEffectRepeat(runs.waiting).pipe(
-			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- Fiber.await returns an Exit even for a cancelled note. Its failure cannot interrupt the other workers.
+		yield* runs.waiting.pipe(
 			Stream.mapEffect(
-				() => Effect.flatMap(runs.start(organize), run => Effect.transposeOption(Option.map(run, Fiber.await))),
+				() =>
+					runs.start(organize).pipe(
+						Effect.flatMap(run => Effect.transposeOption(Option.map(run, Fiber.await))),
+						Effect.ignoreCause({log: 'Error', message: 'A queued Stash run could not start'})
+					),
 				{concurrency: 8, unordered: true}
 			),
 			Stream.runDrain,

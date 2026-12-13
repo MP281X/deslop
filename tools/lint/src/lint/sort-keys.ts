@@ -90,6 +90,14 @@ function sortRunOf(
 		Option.match({
 			onNone: Function.constVoid,
 			onSome: misplaced => {
+				// Even a synchronous getter can observe a different value across a suspension.
+				if (Array.countBy(run, entry => suspends(context, entry.member)) > 0) {
+					context.report({
+						message: 'Bind the suspended value in execution order before sorting these keys.',
+						node: misplaced[1].member
+					})
+					return
+				}
 				const ranges = Array.map(run, entry => memberRange(context, entry.member))
 				const separators = pipe(
 					ranges,
