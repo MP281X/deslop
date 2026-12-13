@@ -3,9 +3,11 @@ import {Array, Effect, Option, Schema, Stream, Struct, pipe} from 'effect'
 import {Tool, Toolkit} from 'effect/ai'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
+import {appView} from '@deslop/runtime/server/mcp-app'
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId} from './contract.ts'
+import {CONNECTIONS} from './mcp-app.ts'
 import {Connections, connectionItem} from './server.ts'
 import {removedServer} from './storage.ts'
 
@@ -34,7 +36,8 @@ export const connectionsTools = Toolkit.make(
 		})
 	})
 		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true),
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appView(CONNECTIONS)),
 	Tool.make('remove_mcp_server', {
 		dependencies: [CurrentUser],
 		description:

@@ -2,10 +2,12 @@ import {Effect, Function, Option, Schema, Stream, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
+import {appView} from '@deslop/runtime/server/mcp-app'
 import {Origins} from '@deslop/runtime/server/origins'
 import {CurrentAdmin} from '@deslop/runtime/shared/auth'
 
 import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, ManagedApp} from './contract.ts'
+import {HEALTH} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
 import {Inventory} from './server.ts'
 
@@ -44,6 +46,7 @@ export const inventoryTools = Toolkit.make(
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appView(HEALTH))
 )
 
 export const inventoryToolHandlers = inventoryTools.toLayer(

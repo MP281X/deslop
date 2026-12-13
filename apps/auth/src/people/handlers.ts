@@ -3,9 +3,11 @@ import {Effect, Schema, Stream} from 'effect'
 import {Tool, Toolkit} from 'effect/ai'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
+import {appOnly, appView} from '@deslop/runtime/server/mcp-app'
 import {AuthError, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shared/auth'
 
-import {PeopleReadError, Person, PeopleRpcs} from './contract.ts'
+import {AdmitParams, PeopleReadError, Person, PeopleRpcs} from './contract.ts'
+import {PEOPLE} from './mcp-app.ts'
 import {People} from './server.ts'
 
 export const peopleTools = Toolkit.make(
@@ -18,7 +20,19 @@ export const peopleTools = Toolkit.make(
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Destructive, false)
-		.annotate(Tool.Strict, true),
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appView(PEOPLE)),
+	// Only the people page offers it, after the user's own tap; hiding it from the model is no permission, so it proves an admin like every people tool.
+	Tool.make('admit_person', {
+		dependencies: [CurrentUser],
+		description: 'Allow or decline one waiting access request, for the people page.',
+		failure: AuthError,
+		parameters: AdmitParams,
+		success: Person
+	})
+		.annotate(Tool.Destructive, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(PEOPLE)),
 	Tool.make('remove_person', {
 		dependencies: [CurrentUser],
 		description:
@@ -33,6 +47,9 @@ export const peopleTools = Toolkit.make(
 
 export const peopleToolHandlers = peopleTools.toLayer(
 	Effect.map(People, people => ({
+		admit_person: Effect.fnUntraced(function* (input) {
+			return yield* people.admit(input, yield* requireAdmin(yield* CurrentUser, 'Only an admin can manage people'))
+		}),
 		list_people: Effect.fnUntraced(function* () {
 			return {people: yield* people.list(yield* requireAdmin(yield* CurrentUser, 'Only an admin can manage people'))}
 		}),

@@ -1,9 +1,11 @@
 import {ByteSize, Layer, Schema} from 'effect'
 
+import {McpServer} from 'effect/ai'
+
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerRpc} from '@deslop/runtime/server/http'
+import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
 import {RpcContracts} from '#contracts'
 
@@ -11,6 +13,8 @@ import {activitiesHandlers} from '#activities/handlers.ts'
 import {Activities} from '#activities/server.ts'
 import {Extractor} from '#flights/extractor.ts'
 import {flightsHandlers, flightsHttp} from '#flights/handlers.ts'
+import {itineraryResource} from '#flights/mcp-app.ts'
+import {itineraryToolHandlers, itineraryTools} from '#flights/mcp.ts'
 import {Flights, Places} from '#flights/server.ts'
 import {pushHandlers} from '#push/handlers.ts'
 import {Push} from '#push/server.ts'
@@ -25,7 +29,15 @@ runApp({
 	maxFrameSize: ByteSize.mebibytes(5),
 	routes: Layer.mergeAll(
 		layerRpc({group: RpcContracts, handlers: Layer.mergeAll(activitiesHandlers, flightsHandlers, pushHandlers)}),
-		flightsHttp
+		flightsHttp,
+		layerMcp({
+			instructions:
+				'show_itinerary shows the coming trip legs and what changed in them; it never names travellers, booking codes, tickets or documents.',
+			registrations: McpServer.toolkit(itineraryTools).pipe(
+				Layer.provide(itineraryToolHandlers),
+				Layer.merge(itineraryResource)
+			)
+		})
 	).pipe(
 		Layer.provide(
 			Layer.mergeAll(

@@ -5,14 +5,16 @@ import {McpServer} from 'effect/ai'
 // The page's half of the host bridge, as `app`: the theme and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as a gateway's `scope__`.
 const BRIDGE = `
 const app = (() => {
-  let next = 1, own, named
+  let next = 1, own, named, generation = 0
   const pending = new Map(), listeners = []
   // The host may name the opening tool after initialize; a sibling call waits a moment for that name.
   const naming = new Promise(resolve => { named = resolve })
   const post = message => parent.postMessage({jsonrpc: '2.0', ...message}, '*')
+  // A host that never answers fails the request after 30 s instead of leaving the page loading.
   const request = (method, params) => new Promise((resolve, reject) => {
     const id = next++
-    pending.set(id, {reject, resolve})
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error('The host did not answer ' + method + ' in time')) }, 30000)
+    pending.set(id, {reject: error => { clearTimeout(timer); reject(error) }, resolve: value => { clearTimeout(timer); resolve(value) }})
     post({id, method, params})
   })
   function theme(context) {
@@ -30,7 +32,10 @@ const app = (() => {
       pending.delete(data.id)
       return data.error ? call.reject(new Error(data.error.message)) : call.resolve(data.result)
     }
-    if (data.method === 'ui/notifications/tool-result') for (const listen of listeners) listen(data.params)
+    if (data.method === 'ui/notifications/tool-result') {
+      generation++
+      for (const listen of listeners) listen(data.params)
+    }
     if (data.method === 'ui/notifications/host-context-changed') theme(data.params)
   })
   new ResizeObserver(() => post({method: 'ui/notifications/size-changed', params: {height: Math.ceil(document.documentElement.getBoundingClientRect().height)}})).observe(document.body)
@@ -50,6 +55,14 @@ const app = (() => {
       if (result?.isError) throw new Error(textOf(result) || name + ' failed')
       return result.structuredContent
     },
+    // Settles only while no newer tool result has arrived, so a slow read never draws over a newer answer.
+    latest(promise) {
+      const at = generation
+      return new Promise((resolve, reject) => promise.then(value => at === generation && resolve(value), error => at === generation && reject(error)))
+    },
+    esc: text => String(text ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]),
+    // The host opens a link the user tapped, since the sandboxed page cannot navigate.
+    open: url => request('ui/open-link', {url}),
     tell: text => request('ui/update-model-context', {content: [{type: 'text', text}]}),
     say: text => request('ui/message', {role: 'user', content: [{type: 'text', text}]})
   }
@@ -63,6 +76,23 @@ html,body{margin:0;background:transparent;color:var(--fg);font:13px/1.35 var(--f
 body{padding:2px 0 6px}
 .note{padding-top:8px;color:var(--muted);font-size:12px}
 .note.bad{color:var(--bad)}
+.x-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding-bottom:6px}
+.x-head b{font-size:14px;font-weight:600}.x-head span{color:var(--muted);font-size:12px}
+.x-list{margin:0;padding:0;list-style:none;border-top:1px solid var(--rule)}
+.x-list>li{border-bottom:1px solid color-mix(in oklch,var(--rule) 55%,transparent)}
+.x-row{display:flex;align-items:baseline;gap:8px;width:100%;min-height:32px;padding:6px 0;border:0;background:none;color:inherit;font:inherit;text-align:left}
+button.x-row{cursor:pointer}
+@media(hover:hover){button.x-row:hover{background:color-mix(in oklch,var(--fg) 4%,transparent)}}
+.x-row>.x-main{flex:1;min-width:0}.x-row>.x-main>*{display:block;overflow:hidden;text-overflow:ellipsis}
+.x-row small,.x-dim{color:var(--muted);font-size:12px}
+.x-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted);transform:translateY(-1px)}
+.x-bad{color:var(--bad)}.x-dot.x-bad{background:var(--bad)}.x-dot.x-ok{background:oklch(0.7 0.15 150)}.x-dot.x-warn{background:oklch(0.78 0.15 80)}
+.x-detail{padding:0 0 8px 16px;font-size:12px;overflow-wrap:anywhere}
+.x-btn{min-height:32px;padding:0 12px;border:1px solid var(--rule);border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer}
+.x-btn:disabled{opacity:.5;cursor:default}
+.x-tabs{display:flex;gap:4px;padding-bottom:6px}.x-tabs .x-btn[aria-pressed=true]{background:color-mix(in oklch,var(--fg) 10%,transparent)}
+:focus-visible{outline:2px solid var(--color-ring-primary,Highlight);outline-offset:1px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 `
 
 // An MCP App: a tool's result the host draws inline from a ui:// page, which reads its detail through app-only tools that never enter the model's context.

@@ -4,7 +4,7 @@ One developer, one user. Break routes, RPCs, keys and stored shapes rather than 
 
 - **Data.** Change service tables only through a new numbered migration in that service. Use library migrations for library tables. Run on a production copy and compare row counts. Narrowing a stored schema, including JSON, also requires a migration and decoding every affected row on that copy. Non-SQL data is disposable.
 - **Access.** Only Auth identifies callers, by tailnet device or GitHub sign-in.
-- **Dependencies.** Ask before adding one. Use `latest` except existing pins. No patches, forks, AI wrapper packages, stdio bridges, containers or OpenTelemetry Collectors. No MCP tools for Trips, OPM or Portfolio.
+- **Dependencies.** Ask before adding one. Use `latest` except existing pins. No patches, forks, AI wrapper packages, stdio bridges, containers or OpenTelemetry Collectors. Every app has an interactive MCP App. Keep private documents, credentials and visitor details out of model context.
 - **Apps.** Share one Effect model between web and iPhone. Use native Liquid Glass controls. Design for one hand folded and extra context open. Preserve selection, scroll, focus and pending work across folds. Distribute native updates through TestFlight only, never EAS.
 - **Generators.** Use `vp create app -- --name <name>` or `vp create package -- --name <name>` instead of copying. After generator changes create and build both.
 
