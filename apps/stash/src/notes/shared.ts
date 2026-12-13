@@ -100,10 +100,11 @@ export function captureUrl(text: string) {
 					url.search = ''
 				} else {
 					// Keep signed query strings byte-for-byte, including spaces, repeated keys and their order.
+					const tracking = url.hostname === 'open.spotify.com' ? [...TRACKING_PARAMETERS, 'si'] : TRACKING_PARAMETERS
 					url.search = pipe(
 						String.slice(url.search, 1),
 						String.split('&'),
-						Array.filter(part => !Array.contains(TRACKING_PARAMETERS, Array.headNonEmpty(String.split(part, '=')))),
+						Array.filter(part => !Array.contains(tracking, Array.headNonEmpty(String.split(part, '=')))),
 						Array.join('&')
 					)
 				}

@@ -5,7 +5,7 @@ import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {NoteId} from './contract.ts'
-import {captureKey, captureUrl, imageKey, linkKey} from './shared.ts'
+import {captureKey, imageKey} from './shared.ts'
 
 // What makes each saved note the one a later capture repeats. The oldest of notes that already repeat one another keeps it and the rest keep none, so nothing saved is joined without evidence.
 export const keptIdentities = Effect.fn('Notes.keptIdentities')(function* (sql: SqlClient.SqlClient) {
@@ -14,13 +14,8 @@ export const keptIdentities = Effect.fn('Notes.keptIdentities')(function* (sql: 
 	const digest = yield* Digest.Digest
 	const rows = yield* SqlSchema.findAll({
 		Request: Schema.Void,
-		Result: Schema.Struct({
-			file: Schema.OptionFromNullOr(Schema.String),
-			id: NoteId,
-			text: Schema.String,
-			url: Schema.OptionFromNullOr(Schema.String)
-		}),
-		execute: () => sql`SELECT id, file, text, url FROM notes ORDER BY createdAt, id`
+		Result: Schema.Struct({file: Schema.OptionFromNullOr(Schema.String), id: NoteId, text: Schema.String}),
+		execute: () => sql`SELECT id, file, text FROM notes ORDER BY createdAt, id`
 	})()
 	// Only the database being migrated can name its originals. A fresh memory database has no photos.
 	const database = yield* SqlSchema.findOne({
@@ -34,18 +29,14 @@ export const keptIdentities = Effect.fn('Notes.keptIdentities')(function* (sql: 
 			rows,
 			Effect.fnUntraced(function* (row) {
 				if (Option.isNone(row.file)) {
-					return Option.some({
-						id: row.id,
-						identity: Option.match(row.url, {
-							onNone: () => captureKey(row.text),
-							onSome: url => linkKey(captureUrl(url) ?? url)
-						})
-					})
+					// Old URL columns discarded hash routes. The original share still has them.
+					return Option.some({id: row.id, identity: captureKey(row.text)})
 				}
 				// A photo whose file is gone has no bytes to compare.
-				const bytes = yield* Effect.option(fs.readFile(path.join(directory, 'images', row.id)))
-				if (Option.isNone(bytes)) return Option.none()
-				return Option.some({id: row.id, identity: imageKey(yield* digest.digestHex(Digest.sha256, bytes.value))})
+				const image = path.join(directory, 'images', row.id)
+				if (!(yield* fs.exists(image))) return Option.none()
+				const bytes = yield* fs.readFile(image)
+				return Option.some({id: row.id, identity: imageKey(yield* digest.digestHex(Digest.sha256, bytes))})
 			}),
 			{concurrency: 1}
 		)

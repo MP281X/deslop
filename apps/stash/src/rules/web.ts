@@ -44,7 +44,7 @@ export function noteMark(h: WebHost, note: ReturnType<typeof noteRow>) {
 					h.span.style({display: 'flex', gridArea: '1 / 1'}).children(fallbackMark(h, note)),
 					h.img
 						.class('split-thumb')
-						.style({gridArea: '1 / 1'})
+						.style({gridArea: '1 / 1', zIndex: '1'})
 						.attrs({alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src})
 				)
 	})

@@ -46,7 +46,7 @@ export function failedNote(note: NoteItem, now: DateTime.Utc) {
 		],
 		issue
 	)
-	const reason = unavailable ? 'Couldn’t summarize' : issue
+	const reason = unavailable ? 'AI unavailable' : issue
 	return {...row, canRetry: !permanent, line: reason}
 }
 

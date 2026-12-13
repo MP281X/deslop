@@ -133,12 +133,42 @@ const layerDevice = Layer.provide(
 	FetchHttpClient.layer
 )
 
+// Text fields, system shortcuts and open sheets keep their own keyboard behaviour.
+function shortcuts(event: KeyboardEvent) {
+	if (
+		event.defaultPrevented ||
+		event.isComposing ||
+		event.metaKey ||
+		event.ctrlKey ||
+		event.altKey ||
+		editsText(event.target)
+	) {
+		return
+	}
+	if (event.key !== '/' && event.key !== 'Escape') return
+	if (document.querySelector('dialog[open], :popover-open') !== null) return
+	const target = document.querySelector(event.key === '/' ? '.stash-search' : '[data-stash] .split-back')
+	if (!(target instanceof HTMLElement) || !target.checkVisibility()) return
+	event.preventDefault()
+	if (event.key === '/') target.focus()
+	else target.click()
+}
+const keyboard = Layer.effectDiscard(
+	Effect.acquireRelease(
+		Effect.sync(() => document.addEventListener('keydown', shortcuts)),
+		() => Effect.sync(() => document.removeEventListener('keydown', shortcuts))
+	)
+)
 mountPage(StashRoute, root =>
 	Layer.provide(
 		mountWeb(elements => StashApp(elements, (h, screen) => Stash(h, screen, dropped)), Router.props(StashRoute), root),
 		Layer.provideMerge(
 			layerStash,
-			Layer.merge(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/tags/', '/saves/']}))
+			Layer.mergeAll(
+				keyboard,
+				layerDevice,
+				layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/tags/', '/saves/']})
+			)
 		)
 	)
 )

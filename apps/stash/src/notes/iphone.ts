@@ -313,7 +313,8 @@ export function article(screen: StashScreen): ColumnOptions<never> {
 							text(source, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY])
 						)
 					),
-					text(note.title, [Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})])
+					text(note.title, [Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})]),
+					...(found.summaryOnly ? [text('Offline · Summary', [SECONDARY])] : [])
 				)
 			const body = Array.map(paragraphs, (paragraph, index) =>
 				text(paragraph, [Modifier.cases.font.make({textStyle: Option.some('body')}), LEADING, NO_SEPARATOR]).key(

@@ -75,6 +75,12 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			if (!(event.target instanceof HTMLElement)) return
 			const pane = event.target.closest<HTMLElement>('[data-pane]')
 			if (pane === null) return
+			// Tabbing through the list on the way to the reader can pass its opener.
+			if (pane.getAttribute('data-pane') === 'detail') {
+				const list = pane.parentElement?.querySelector<HTMLElement>('[data-pane="list"]')
+				const opener = list?.querySelector<HTMLElement>('a[aria-current="page"]')
+				if (list instanceof HTMLElement && opener instanceof HTMLElement) focused.set(list, opener)
+			}
 			focused.set(pane, event.target)
 			state.pane = pane
 		}

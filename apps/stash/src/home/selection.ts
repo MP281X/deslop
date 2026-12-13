@@ -10,11 +10,12 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {Action, StashRoute, articleOf, homeOf, tagOf} from '#reads'
 
-import {Message, noteRow, paneOf, settle, tagOfRowId, valueOf} from './screen.ts'
+import {Message, paneOf, settle, tagOfRowId, valueOf} from './screen.ts'
 import type {Model} from './screen.ts'
 
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
+import {libraryRow} from '#notes/screen.ts'
 
 export function selected(id: string): Option.Option<Message> {
 	if (String.startsWith(id, 'save:')) {
@@ -33,9 +34,11 @@ export function reading(model: Model, now: DateTime.Utc) {
 	})
 	return {
 		article: Option.map(item, note => ({
-			body: Option.getOrElse(AsyncResult.value(model.article), () => note.summary),
-			duplicate: Option.contains(model.duplicate, note.id),
-			note: noteRow(note, now),
+			body: note.status === 'ready' ? Option.getOrElse(AsyncResult.value(model.article), () => note.summary) : '',
+			duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
+			note: libraryRow(note, now),
+			summaryOnly:
+				note.status === 'ready' && isSavedRead(model.notes) && Option.isNone(AsyncResult.value(model.article)),
 			tags: note.tags
 		})),
 		articleOpen: Option.isSome(id),

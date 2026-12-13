@@ -29,6 +29,11 @@ it('names one post, link, text or photo the same however it was shared, and keep
 			'Read https://emilkowal.ski/ui/building-a-drawer-component#snap.'
 		],
 		['https://www.youtube.com/watch?v=abcd1234567', 'https://youtu.be/abcd1234567'],
+		[
+			'https://open.spotify.com/track/1?si=a',
+			'https://open.spotify.com/track/1?si=b',
+			'https://open.spotify.com/track/1'
+		],
 		['Revisit this idea', '  Revisit this idea\r\n']
 	]
 	for (const group of same) {

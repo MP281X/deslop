@@ -158,11 +158,11 @@
 	position: absolute;
 }
 .stash-title[aria-current],
-.stash-title:hover,
 a.stash-source:hover,
 .stash-photo:hover {
 	color: var(--accent);
 }
+.stash-title:hover,
 a.stash-source:hover {
 	text-decoration: underline;
 	text-underline-offset: 3px;
@@ -250,20 +250,35 @@ a.stash-source:hover {
 	}
 }
 
-.stash-warning {
+.stash-progress {
 	position: relative;
-	display: inline-flex;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	grid-column: 1/-1;
+	color: light-dark(#994000, #ffb060);
+	font-size: 14px;
+	min-height: 44px;
 }
-.stash-warning > svg {
-	position: absolute;
-	bottom: -3px;
-	right: -3px;
-	border-radius: 50%;
-	box-shadow: 0 0 0 2px var(--paper);
-	background: var(--paper);
-	color: light-dark(#ae4900, #ffb060);
+.stash-progress > svg {
+	flex: none;
 }
-
+.stash-progress button {
+	background: none;
+	color: var(--lyra-ink);
+	font: inherit;
+	font-weight: 580;
+	border: 0;
+	padding: 0 10px;
+	min-height: 44px;
+	cursor: pointer;
+}
+.stash-progress button:hover {
+	text-decoration: underline;
+}
+[data-stash] [data-pane='detail'] .split-controls {
+	margin-left: auto;
+}
 .stash-kept {
 	display: flex;
 	gap: 5px;
@@ -286,6 +301,6 @@ a.stash-source:hover {
 .stash-remove:hover {
 	color: var(--design-error);
 }
-[data-stash] .stash-entry:focus-within .stash-title {
-	color: var(--accent);
+.stash-title:focus-visible {
+	text-decoration: underline;
 }

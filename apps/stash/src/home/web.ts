@@ -21,19 +21,19 @@ import {tagRowId} from './screen.ts'
 import type {TagName} from '#notes/contract.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
-import {detail, noteMark} from '#rules/web.ts'
+import {detail} from '#rules/web.ts'
 
 const HUE = 'var(--design-accent-stash)'
 const ERROR = 'var(--design-error)'
-const QUIET = 'var(--design-secondary)'
 
 const components = webComponents<never>()
 
 // Where a tag's row leads, and whether it is the page the detail shows.
 function opening(screen: StashScreen, tag: TagName) {
-	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
+	const mark: RowMark = 'chosen'
 	return {
-		active: Option.exists(screen.detail, shown => shown.tag === tag) ? mark : undefined,
+		active:
+			Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === tag) ? mark : undefined,
 		link: {
 			href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
 			open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
@@ -42,50 +42,7 @@ function opening(screen: StashScreen, tag: TagName) {
 }
 
 function entries(h: WebHost, screen: StashScreen, notes: readonly ReturnType<typeof libraryRow>[]) {
-	return Array.map(notes, note => {
-		if (note.status === 'ready') return entry(h, screen, note)
-		if (note.status === 'organizing') {
-			return row(h, {
-				color: QUIET,
-				id: `reading:${note.id}`,
-				mark: noteMark(h, note),
-				name: note.title,
-				value: 'Reading'
-			})
-		}
-		const waiting = Array.contains(screen.waiting, note.id)
-		return row(h, {
-			action: h.span
-				.class('split-controls')
-				.style({alignSelf: 'center'})
-				.children(
-					note.canRetry &&
-						rowAction(h, {disabled: waiting, hue: HUE, label: 'Retry'}, el => screen.retryNote(el, 'click', note.id)),
-					screen
-						.askDelete(
-							h.button
-								.class('split-button')
-								.attrs({'aria-label': `Delete ${note.title}`, 'data-danger': '', type: 'button'})
-								.disabled(waiting),
-							'click',
-							note.id
-						)
-						.children('Delete')
-				),
-
-			id: `failed:${note.id}`,
-			link: Option.getOrUndefined(
-				Option.map(note.link, href => ({
-					href,
-					open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
-				}))
-			),
-			mark: h.span.class('stash-warning').children(noteMark(h, note), Icon(h, 'exclamationmark.circle', 15)),
-			name: note.title,
-			subtitle: note.line,
-			wrap: true
-		})
-	})
+	return Array.map(notes, note => entry(h, screen, note))
 }
 
 // A search shows the tags it names, then the notes it finds, in place of the home.
