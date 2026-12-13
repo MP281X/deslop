@@ -2,7 +2,8 @@ import {Array, Function, Option, Order, Record, String, pipe} from 'effect'
 
 import {countOf} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
-import {list, row, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {list, section} from '@deslop/components/web/split'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
@@ -14,10 +15,10 @@ import {noteLine} from '#rules/web.ts'
 
 // How a note still being read, or whose read failed, is marked beside its title.
 const STATES = {
-	failed: {color: 'var(--design-error)', value: 'Failed'},
-	organizing: {color: 'var(--design-secondary)', value: 'Reading'},
+	failed: {tone: 'error', value: 'Failed'},
+	organizing: {tone: 'secondary', value: 'Reading'},
 	ready: {}
-}
+} as const
 
 // A tag shows its notes in place of the page; More notes and Read on add their rows under the last; Read opens a note under its row and closes it again. Each button waits while it reads, and a read that lands after the page moved on is dropped.
 const SCRIPT = `
@@ -114,10 +115,7 @@ export function pageRows(h: WebHost, page: NotesPage) {
 				h,
 				{...note.row, picture: Option.none()},
 				{
-					action: h.button
-						.class('split-button')
-						.attrs({'aria-expanded': 'false', 'data-read': note.row.id, type: 'button'})
-						.children('Read'),
+					action: Row.Action(h).attrs({'aria-expanded': 'false', 'data-read': note.row.id}).children('Read'),
 					...STATES[note.status],
 					id: `note:${note.row.id}`
 				}
@@ -125,11 +123,7 @@ export function pageRows(h: WebHost, page: NotesPage) {
 		),
 		...Option.toArray(
 			Option.map(page.more, more =>
-				h.div
-					.key(`more:${more}`)
-					.class('split-row')
-					.attr('role', 'listitem')
-					.children(h.button.class('split-button').attrs({'data-more': more, type: 'button'}).children('More notes'))
+				Row.Root(h, {key: `more:${more}`}).children(Row.Action(h).attr('data-more', more).children('More notes'))
 			)
 		)
 	]
@@ -147,15 +141,13 @@ export function notesView(h: WebHost, page: NotesPage) {
 		Record.values,
 		Array.sort(Order.flip(Order.mapInput(Order.Number, (found: readonly TagName[]) => found.length))),
 		Array.map(found =>
-			row(h, {
-				action: h.button
-					.class('split-button')
-					.attrs({'data-query': `#${found[0]}`, type: 'button'})
-					.children('Show'),
-				id: tagRowId(found[0]),
-				name: found[0],
-				value: countOf(found.length, 'note', 'notes')
-			})
+			Row.Root(h, {key: tagRowId(found[0])}).children(
+				Row.Content(h).children(
+					Row.Title(h, {text: found[0]}),
+					Row.Value(h, {text: countOf(found.length, 'note', 'notes')})
+				),
+				Row.Action(h).attr('data-query', `#${found[0]}`).children('Show')
+			)
 		)
 	)
 	const empty = query === '' ? 'No notes yet' : `No results for “${query}”`
@@ -183,10 +175,8 @@ export function noteTextView(
 		readonly offset: number
 	}
 ) {
-	return h.div
-		.key(`doc:${note.id}:${note.offset}`)
-		.class('split-row')
-		.attrs({'data-doc': note.id, role: 'listitem'})
+	return Row.Root(h, {key: `doc:${note.id}:${note.offset}`})
+		.attr('data-doc', note.id)
 		.children(
 			h.div
 				.class('stash-doc')
@@ -199,9 +189,8 @@ export function noteTextView(
 				),
 			...Option.toArray(
 				Option.map(note.next, next =>
-					h.button
-						.class('split-button')
-						.attrs({'data-next': `${next}`, 'data-note': note.id, type: 'button'})
+					Row.Action(h)
+						.attrs({'data-next': `${next}`, 'data-note': note.id})
 						.children('Read on')
 				)
 			)

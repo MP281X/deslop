@@ -1,12 +1,16 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
+import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {READY} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {colors} from '@deslop/components/styles'
 import {boardingPassHero} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import type {Target} from '@deslop/components/web/row'
+import {headerActions, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
@@ -18,20 +22,19 @@ import {stateColor, tile} from '#home/web.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 
 // A row of the pass: its name, the line under it, its one number, and colour when it is wrong.
-function passRow(
-	h: WebHost,
-	item: PassRow,
-	link: Option.Option<NonNullable<Parameters<typeof row<never>>[1]['link']>>
-) {
-	return row(h, {
-		color: stateColor(item.status),
-		id: item.id,
-		link: Option.getOrUndefined(link),
-		name: item.name,
-		subtitle: item.subtitle,
-		value: Option.getOrUndefined(item.value),
-		wrap: true
-	})
+function passRow(h: WebHost, item: PassRow, target: Option.Option<Target<never>>) {
+	const title = Row.Title(h, {text: item.name, tone: Option.getOrUndefined(item.status), wrap: true})
+	return Row.Root(h, {key: item.id}).children(
+		Row.Content(h, {target: Option.getOrUndefined(target)}).children(
+			item.subtitle === '' ? title : Row.Labels(h).children(title, Row.Line(h, {wrap: true}).children(item.subtitle)),
+			pipe(
+				item.value,
+				Option.filter(String.isNonEmpty),
+				Option.map(value => Row.Value(h, {text: value, wrap: true})),
+				Option.getOrUndefined
+			)
+		)
+	)
 }
 
 // The pass's page: boarding pass hero at top, saved tickets, remaining facts, then the calls, the onward leg and who sits where.
@@ -45,7 +48,7 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				carrier: pass.airline,
 				facts: facts.strip,
 				from: {city: endCity(pass, pass.from), code: pass.from.code, time: pass.from.time},
-				hue: 'var(--design-accent-trips)',
+				hue: colors.accent.trips,
 				mark: tile(h, pass.symbol),
 				status: Option.getOrUndefined(
 					Option.map(pass.status, state => ({
@@ -81,14 +84,15 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 					'tickets',
 					'Ticket',
 					Array.map(pass.documents, doc =>
-						row(h, {
-							action: rowAction(h, {disabled: screen.pending, hue: 'var(--design-accent-trips)', label: 'Open'}, el =>
-								screen.openDocument(el, 'click', doc.id)
+						Row.Root(h, {key: `doc:${doc.id}`}).children(
+							Row.Content(h).children(
+								tile(h, doc.mime === 'application/pdf' ? 'doc.text' : 'photo'),
+								Row.Title(h, {text: doc.label})
 							),
-							id: `doc:${doc.id}`,
-							mark: tile(h, doc.mime === 'application/pdf' ? 'doc.text' : 'photo'),
-							name: doc.label
-						})
+							screen
+								.openDocument(Row.Action(h, {disabled: screen.pending, prominent: 'trips'}), 'click', doc.id)
+								.children('Open')
+						)
 					)
 				),
 			section(
@@ -96,14 +100,16 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				'places',
 				'Journey links',
 				Array.map(pass.links, item =>
-					row(h, {
-						id: item.id,
-						link: {href: item.url, open: link => link},
-						mark: tile(h, item.id === 'track' ? 'bus' : 'mappin'),
-						name: item.name,
-						subtitle: item.subtitle,
-						wrap: true
-					})
+					Row.Root(h, {key: item.id}).children(
+						Row.External(h, {href: item.url}).children(
+							item.subtitle === ''
+								? Row.Title(h, {text: item.name, wrap: true})
+								: Row.Labels(h).children(
+										Row.Title(h, {text: item.name, wrap: true}),
+										Row.Line(h, {wrap: true}).children(item.subtitle)
+									)
+						)
+					)
 				)
 			),
 
@@ -112,7 +118,14 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 					h,
 					'facts',
 					'Details',
-					Array.map(facts.details, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
+					Array.map(facts.details, fact =>
+						Row.Root(h, {key: fact.label}).children(
+							Row.Content(h).children(
+								Row.Title(h, {text: fact.label}),
+								fact.value !== '' && Row.Value(h, {text: fact.value})
+							)
+						)
+					)
 				),
 			Array.isReadonlyArrayNonEmpty(pass.stops) &&
 				section(
@@ -140,7 +153,12 @@ function toolbarOf(screen: TripsScreen, id: string) {
 			...(screen.local || screen.stale
 				? []
 				: [
-						{id: 'more', label: 'More', menu: [deleteItem(id, {disabled: screen.pending})], symbol: 'ellipsis' as const}
+						Control.cases.Menu.make({
+							id: 'more',
+							items: [deleteItem(id, {disabled: screen.pending})],
+							label: 'More',
+							symbol: Option.some('ellipsis')
+						})
 					])
 		],
 		choose: (el, event, idOf) =>
@@ -153,21 +171,19 @@ function toolbarOf(screen: TripsScreen, id: string) {
 }
 
 // A detail with nothing to show: one centred line, or just the waiting while the board loads.
-function unavailable(options: {readonly line: string; readonly loading: boolean}) {
-	return {
-		content: Function.constUndefined,
-		read: {loading: options.loading, problem: Option.liftPredicate(options.line, () => !options.loading), retry: false},
-		title: ''
-	} satisfies ColumnOptions<never>
+function unavailable(read: PaneRead) {
+	return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
 }
 
 // The leg open beside or over the list: the one chosen, else the next one or the most recent past trip.
 export function detail(h: WebHost, screen: TripsScreen) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		onNone: () => {
-			if (screen.loading) return unavailable({line: '', loading: true})
-			if (screen.missing) return unavailable({line: 'Not found', loading: false})
-			return unavailable({line: 'Add a booking, or paste or drop an image, PDF or Wallet pass here.', loading: false})
+			if (screen.loading) return unavailable(LOADING)
+			if (screen.missing) return unavailable(PaneRead.Failed({message: 'Not found', retry: false}))
+			return unavailable(
+				PaneRead.Failed({message: 'Add a booking, or paste or drop an image, PDF or Wallet pass here.', retry: false})
+			)
 		},
 		onSome: found =>
 			({

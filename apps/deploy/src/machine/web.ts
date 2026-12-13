@@ -6,18 +6,20 @@ import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import type {MirrorBar} from '@deslop/components/slots'
+import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {chartCell, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, boardOfHistory, historyRead, indexOf, memoryAt, memoryBarsOf, readingTime, usageAt} from './screen.ts'
+import {MACHINE, boardOfHistory, indexOf, memoryAt, memoryBarsOf, readingTime, usageAt} from './screen.ts'
 import type {Board, HistoryNotice, Moment} from './screen.ts'
 
 import type {AppId, ItemId} from '#inventory/contract.ts'
@@ -25,25 +27,19 @@ import {shown} from '#inventory/screen.ts'
 import {cover} from '#inventory/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
-const ERROR = 'var(--design-error)'
-const WARNING = 'var(--design-warning)'
-export const HUE = 'var(--design-accent-deploy)'
-
 // Colour is for state only: a quiet row has none.
-export function colorOf(health: string) {
-	if (health === 'error') return ERROR
-	if (health === 'warning') return WARNING
+export function toneOf(health: string) {
+	if (health === 'error') return 'error' as const
+	if (health === 'warning') return 'warning' as const
 	return undefined
 }
 
 // A history problem: red with Retry when asking again can help, else amber.
 function noticeRow(h: WebHost, screen: DeployScreen, id: string, notice: HistoryNotice) {
-	return row(h, {
-		action: notice.retry ? rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry) : undefined,
-		color: notice.retry ? ERROR : WARNING,
-		id,
-		name: notice.line
-	})
+	return Row.Root(h, {key: id}).children(
+		Row.Content(h).children(Row.Title(h, {text: notice.line, tone: notice.retry ? 'error' : 'warning'})),
+		notice.retry && screen.retry(Row.Action(h, {prominent: 'deploy'}), 'click').children('Retry')
+	)
 }
 
 // The machine's history notice in its own section under its chart.
@@ -122,7 +118,7 @@ export function boardChart(
 	picked: Picked,
 	options: {
 		readonly format: (value: number) => string
-		readonly height: string
+		readonly height: MirrorOptions['height']
 		readonly label: string
 		readonly up: readonly MirrorBar[]
 	}
@@ -163,7 +159,7 @@ export function withChart(
 							format: bytes => (bytes === 0 ? '0' : bytesLabel(bytes)),
 							height: 'clamp(116px, 20dvh, 216px)',
 							label: options.label,
-							up: memoryBarsOf(board, HUE, options.id)
+							up: memoryBarsOf(board, colors.accent.deploy, options.id)
 						}),
 						total: Option.some({
 							unit: Option.match(picked.at, {
@@ -182,23 +178,19 @@ export function withChart(
 export function workloadRow(
 	h: WebHost,
 	app: DeployScreen['list'][number],
-	options: {
-		readonly moment: Option.Option<Moment>
-		readonly open?: ReturnType<typeof opening>
-		readonly valued: boolean
-	}
+	options: {readonly moment: Option.Option<Moment>; readonly valued: boolean}
 ) {
 	const reading = app.job ? app.next : usageAt(options.moment, app.item)
-	return row(h, {
-		...options.open,
-		color: colorOf(app.item.health),
-		id: app.id,
-		mark: cover(h, app.item),
-		name: app.title,
-		subtitle: app.reason,
-		value: options.valued ? reading : undefined,
-		wrap: true
-	})
+	const title = Row.Title(h, {text: app.title, tone: toneOf(app.item.health), wrap: true})
+	return Row.Root(h, {key: app.id}).children(
+		Row.Content(h).children(
+			cover(h, app.item),
+			app.reason === undefined || app.reason === ''
+				? title
+				: Row.Labels(h).children(title, Row.Line(h, {wrap: true}).children(app.reason)),
+			options.valued && reading !== '' && Row.Value(h, {text: reading, wrap: true})
+		)
+	)
 }
 
 // The machine's page: its memory over the range, its disk and its load.
@@ -229,7 +221,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 								]
 							})
 					),
-				read: historyRead(screen, directory.board),
+				read: screen.historyRead,
 				title: machine.name
 			}) satisfies ColumnOptions<never>
 	})

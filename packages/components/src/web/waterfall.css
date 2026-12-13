@@ -152,3 +152,14 @@ button.design-time-row[data-inspected] {
 		--design-time-gap: 6px;
 	}
 }
+
+/* The waterfall in a detail section takes the rows' inset, so its spans, errors and figures line up with the runs at every width. */
+.design-time-waterfall[data-inset] :is(.design-time-row, .design-time-scale, .design-time-heading) {
+	box-sizing: border-box;
+	padding-inline: 14px 10px;
+}
+
+.design-time-waterfall[data-inset] .design-time-label > span {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}

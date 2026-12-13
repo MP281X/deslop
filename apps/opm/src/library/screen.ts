@@ -4,7 +4,7 @@ import {Effect, Array, Function, HashMap, Number, Option, Order, Schema, SchemaG
 import {Route} from 'effect/ui'
 
 import {dayOf, isSameDay} from '@deslop/components/format'
-import type {ToolbarMenuItemOptions} from '@deslop/components/model'
+import {Control} from '@deslop/components/model'
 
 import {
 	ChapterNumberFromString,
@@ -88,8 +88,8 @@ function rowOf(
 		onSome: at => (isSameDay(at, now) ? 'Today' : dayOf(at, now))
 	})
 	const toggle = done
-		? ({id: `unread:${keyOf(entry)}`, label: 'Unread', symbol: 'xmark'} satisfies ToolbarMenuItemOptions)
-		: ({id: `read:${keyOf(entry)}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItemOptions)
+		? Control.cases.Command.make({id: `unread:${keyOf(entry)}`, label: 'Unread', symbol: Option.some('xmark')})
+		: Control.cases.Command.make({id: `read:${keyOf(entry)}`, label: 'Read', symbol: Option.some('checkmark')})
 	const title = `Chapter ${entry.number}`
 	const name = String.trim(entry.title)
 	const named = String.isNonEmpty(name) && name !== title

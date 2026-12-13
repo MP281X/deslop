@@ -1,14 +1,21 @@
-import {Context, Effect, Number, Option, Stream, SubscriptionRef} from 'effect'
+import {Context, Effect, Number, Option, Schema, Stream, SubscriptionRef} from 'effect'
 
-// How a pane's read stands, on the web and the iPhone alike: waiting for its first answer, failed with nothing to show, or ready.
-export type PaneRead = {
-	readonly loading: boolean
-	readonly problem: Option.Option<string>
-	// Whether asking again can help; a refusal cannot.
-	readonly retry: boolean
-}
+import {UiSchema} from 'effect/ui'
 
-export const READY: PaneRead = {loading: false, problem: Option.none(), retry: false}
+// How a pane's read stands, on the web and the iPhone alike: waiting for its first answer, ready, or failed with nothing to show. A failed refresh that keeps its content is Ready, under the split's notice.
+export type PaneRead = typeof PaneRead.Type
+export const PaneRead = UiSchema.TaggedEnum({
+	Failed: {
+		message: Schema.String,
+		// Whether asking again can help; a refusal or a sign-in in progress cannot.
+		retry: Schema.Boolean
+	},
+	Loading: {},
+	Ready: {}
+})
+
+export const READY = PaneRead.Ready()
+export const LOADING = PaneRead.Loading()
 
 // The row the list selects: the one chosen, else, while the detail stands beside the list, the one it opens on, such as the first, so the open Duo never starts on a blank detail with nothing selected. Folded, nothing is selected until a tap.
 export function shownItem<Id>(options: {

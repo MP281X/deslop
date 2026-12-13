@@ -4,7 +4,7 @@ import {McpServer} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
-import {designVariables, webPalettes} from '@deslop/components/styles'
+import {designVariables} from '@deslop/components/styles'
 import type {WebHost} from '@deslop/components/web/page'
 
 // The page's half of the host bridge, as `app`: the theme and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as a gateway's `scope__`.
@@ -105,9 +105,9 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 	return Effect.map(HtmlServer.renderToHtml(content, {}, {static: true}), rendered => ({html: rendered.html}))
 }
 
-const dark = Record.fromEntries(designVariables(webPalettes.dark))
+const dark = Record.fromEntries(designVariables('dark'))
 const palette = pipe(
-	designVariables(webPalettes.light),
+	designVariables('light'),
 	Array.map(entry => `${entry[0]}:light-dark(${entry[1]},${dark[entry[0]]})`),
 	Array.join(';')
 )
@@ -147,7 +147,6 @@ html,body{margin:0;background:transparent;color:var(--fg);font:13px/1.45 var(--f
 #out summary::-webkit-details-marker{display:none}
 #out summary::before{content:'▸';color:var(--muted)}
 #out details[open]>summary::before{content:'▾'}
-#out summary>.split-row{flex:1;min-width:0}
 #problem{color:var(--bad);overflow-wrap:anywhere}
 #out[aria-busy=true]:empty::before{content:'Loading…';color:var(--muted)}
 ${options.style ?? ''}

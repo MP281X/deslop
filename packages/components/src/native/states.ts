@@ -5,6 +5,7 @@ import {Array, Option} from 'effect'
 import {Modifier} from './modifiers.ts'
 import {row, section} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
+import type {Theme} from './theme.ts'
 
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 
@@ -65,12 +66,12 @@ export function listMessage<M>(ui: SwiftUI, options: Parameters<typeof unavailab
 		.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
 }
 
-export function searching<M>(ui: SwiftUI, title: string) {
+export function searching<M>(ui: SwiftUI, theme: Theme, title: string) {
 	return section<M>(
 		ui,
 		'searching',
 		'',
-		row<M>(ui, {action: ui.Progress<M>().key('searching'), id: 'searching', name: title})
+		row<M>(ui, theme, {action: ui.Progress<M>().key('searching'), id: 'searching', name: title})
 	)
 }
 

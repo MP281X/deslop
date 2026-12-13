@@ -1,6 +1,6 @@
 import {Array, DateTime, Function, HashSet, Option, Record, Result, pipe} from 'effect'
 
-import type {PaneRead} from '@deslop/components/panes'
+import {PaneRead} from '@deslop/components/panes'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -8,9 +8,7 @@ import {noteRow} from '#home/screen.ts'
 import type {NoteItem, Page, RuleChange, TagName} from '#notes/contract.ts'
 
 // Whether the detail may say it has nothing to show: only once the notes are read. Until then it waits on them, or offers their failure and Retry.
-export function absenceConfirmed(notesRead: PaneRead) {
-	return !notesRead.loading && Option.isNone(notesRead.problem)
-}
+export const absenceConfirmed = PaneRead.is('Ready')
 
 function lineOf(rule: {readonly heading: string; readonly rule: string}) {
 	return {key: `${rule.heading}:${rule.rule}`, rule: rule.rule, title: rule.heading}

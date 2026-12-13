@@ -3,12 +3,12 @@ import {Function, Option, Schema} from 'effect'
 import {Command, Component, Route, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {chooseRow, chooseToolbar} from '@deslop/components/model'
-import type {ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
+import {Control, chooseRow, chooseToolbar} from '@deslop/components/model'
+import type {ToolbarOptions} from '@deslop/components/model'
 
 import {ProfileScreen} from '#profile/shared.ts'
 
-const PRINT = {id: 'print', label: 'Print', nativeSymbol: 'printer'} as const satisfies ToolbarActionOptions
+const PRINT = Control.cases.Command.make({id: 'print', label: 'Print', nativeSymbol: Option.some('printer')})
 
 export const PortfolioRoute = Route.union({Cv: Route.make(ProfileScreen.cvPath), Home: Route.make('/')})
 
@@ -73,7 +73,7 @@ const Screen = Component.define({
 		toolbar: {
 			actions: [PRINT],
 			choose: p.part(
-				chooseToolbar(Schema.Literal(PRINT.id), () => Message.OpenedLink({name: 'the CV', url: p.props.printUrl}))
+				chooseToolbar(Schema.Literal('print'), () => Message.OpenedLink({name: 'the CV', url: p.props.printUrl}))
 			)
 		} satisfies ToolbarOptions
 	}),

@@ -1,5 +1,6 @@
 import {Option, Predicate, String} from 'effect'
 
+import {Control, SheetKind} from '@deslop/components/model'
 import type {SheetOptions} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
@@ -114,19 +115,21 @@ export function bookingSheet(h: PhoneHost, screen: TripsScreen, scheme: Scheme) 
 			)
 		),
 		dismiss: screen.cancel,
+		kind: SheetKind.cases.Form.make({
+			pending: screen.pending,
+			toolbar: {
+				actions: [
+					Control.cases.Command.make({
+						disabled: screen.pending || String.trim(screen.typed) === '',
+						id: SUBMIT_TYPED,
+						label: 'Add',
+						symbol: Option.some('checkmark')
+					})
+				],
+				choose: screen.toolbar.choose
+			}
+		}),
 		label: 'Add Booking',
-		open: screen.pasteOpen,
-		pending: screen.pending,
-		toolbar: {
-			actions: [
-				{
-					disabled: screen.pending || String.trim(screen.typed) === '',
-					id: SUBMIT_TYPED,
-					label: 'Add',
-					symbol: 'checkmark'
-				}
-			],
-			choose: screen.toolbar.choose
-		}
+		open: screen.pasteOpen
 	} satisfies SheetOptions<Content<never>>
 }

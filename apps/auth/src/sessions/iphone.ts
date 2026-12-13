@@ -1,5 +1,6 @@
 import {HashSet, Option} from 'effect'
 
+import {Control} from '@deslop/components/model'
 import {command} from '@deslop/components/native/commands'
 import {confirmFrom} from '@deslop/components/native/confirmation'
 import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
@@ -7,6 +8,7 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import type {chartCell} from '@deslop/components/native/pane'
 import {list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 
 import {endId} from './screen.ts'
 import type {Ending} from './screen.ts'
@@ -31,12 +33,12 @@ export function SessionGlyph(session: BoardRow) {
 
 // The one End of a session, asked from its row's swipe or from its page. Ending it is destructive, so it carries the system's trash.
 export function endItem(session: BoardRow, from: Ending['from']) {
-	return {
+	return Control.cases.Command.make({
 		destructive: true,
 		id: endId(from, session.id),
 		label: from === 'list' ? 'End' : 'End Session',
-		symbol: 'trash'
-	} as const
+		symbol: Option.some('trash')
+	})
 }
 
 // The question before a session ends, opened from where it was asked: its row in the list, or the button on its page.
@@ -53,6 +55,7 @@ export function endQuestion(screen: ListedScreen, session: BoardRow, from: Endin
 // A session's page: its requests over the range heading their chart, where it is from, and End Session unless it is this browser. When it last did anything is on its row.
 export function sessionDetail(
 	screen: ListedScreen,
+	theme: Theme,
 	options: {readonly chart: ReturnType<typeof chartCell<never>>; readonly session: BoardRow}
 ) {
 	return list<never>(system, {
@@ -63,7 +66,7 @@ export function sessionDetail(
 				system,
 				'from',
 				'',
-				row<never>(system, {id: 'address', name: 'IP address', value: options.session.address})
+				row<never>(system, theme, {id: 'address', name: 'IP address', value: options.session.address})
 			),
 			!options.session.current &&
 				section<never>(

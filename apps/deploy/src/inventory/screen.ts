@@ -18,7 +18,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf, inZone} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
-import type {ToolbarMenuItemOptions} from '@deslop/components/model'
+import type {CommandControl} from '@deslop/components/model'
 
 import {DeployReadFailure, Operation} from '#reads'
 
@@ -167,7 +167,7 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restart: Restart
 export function listItem(
 	row: Pick<Row, 'item'>,
 	now: DateTime.Utc,
-	swipe: readonly ToolbarMenuItemOptions[],
+	swipe: readonly CommandControl[],
 	restart: RestartStatus
 ) {
 	const job = Option.contains(row.item.scheduled, true)

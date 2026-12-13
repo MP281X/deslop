@@ -3,11 +3,13 @@ import {Array, Function, Option} from 'effect'
 import type {View} from 'effect/ui'
 
 import {countOf} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
+import {PaneRead} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {list, row, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import type {Target, Tone} from '@deslop/components/web/row'
+import {list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {StashScreen} from '#app'
@@ -24,26 +26,33 @@ export function noteLine(
 	note: ReturnType<typeof noteRow>,
 	options: {
 		readonly action?: View.Input<never>
-		readonly color?: string | undefined
 		readonly id: string
-		readonly link?: Parameters<typeof row<never>>[1]['link']
 		readonly mark?: View.Input<never>
+		readonly target?: Target<never> | undefined
+		readonly tone?: Tone | undefined
 		readonly value?: string | undefined
 	}
 ) {
-	return row(h, {
-		...options,
-		mark: options.mark ?? sourceIcon(h, note),
-		name: note.title,
-		subtitle: note.description === '' ? undefined : note.description
-	})
+	return Row.Root(h, {key: options.id}).children(
+		Row.Content(h, {target: options.target}).children(
+			options.mark ?? sourceIcon(h, note),
+			note.description === ''
+				? Row.Title(h, {text: note.title, tone: options.tone})
+				: Row.Labels(h).children(
+						Row.Title(h, {text: note.title, tone: options.tone}),
+						Row.Line(h).children(note.description)
+					),
+			options.value !== undefined && options.value !== '' && Row.Value(h, {text: options.value})
+		),
+		options.action
+	)
 }
 
 // The detail's one centred line, said only once the notes are read; until then it waits, or says their read failed with Retry.
 function unavailable(screen: StashScreen, line: string) {
 	return {
 		content: Function.constUndefined,
-		read: absenceConfirmed(screen.shownRead) ? {...READY, problem: Option.some(line)} : screen.shownRead,
+		read: absenceConfirmed(screen.shownRead) ? PaneRead.Failed({message: line, retry: false}) : screen.shownRead,
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -62,33 +71,29 @@ function rules(
 			place.key,
 			place.title,
 			Array.map(lines, line =>
-				h.div
-					.key(`${place.key}:${line.key}`)
-					.class('split-row')
-					.attrs({'data-wrap': '', role: 'listitem'})
-					.children(
-						h.span.class('split-row-label').children(
-							h.span.class('split-labels').children(
-								h.span.class('split-name').children(`${line.title}: ${line.rule}`),
-								...Array.map(line.cited, note => {
-									const mark = sourceIcon(h, note)
-									return Option.match(note.link, {
-										onNone: () => h.span.key(note.id).class('stash-citation').children(mark, note.title),
-										onSome: href =>
-											screen.openNote(
-												RowLink(h, Option.some(href))
-													.key(note.id)
-													.class('stash-citation')
-													.attrs({'aria-label': `Open ${note.title} on ${note.mark.label}`, rel: 'noreferrer'})
-													.children(mark, h.span.children(note.title), Icon(h, 'arrow.up.right', 12)),
-												ROW_OPEN,
-												note.id
-											)
-									})
+				Row.Root(h, {key: `${place.key}:${line.key}`}).children(
+					Row.Content(h).children(
+						Row.Labels(h).children(
+							Row.Title(h, {text: `${line.title}: ${line.rule}`, wrap: true}),
+							...Array.map(line.cited, note => {
+								const mark = sourceIcon(h, note)
+								return Option.match(note.link, {
+									onNone: () => h.span.key(note.id).class('stash-citation').children(mark, note.title),
+									onSome: href =>
+										screen.openNote(
+											RowLink(h, Option.some(href))
+												.key(note.id)
+												.class('stash-citation')
+												.attrs({'aria-label': `Open ${note.title} on ${note.mark.label}`, rel: 'noreferrer'})
+												.children(mark, h.span.children(note.title), Icon(h, 'arrow.up.right', 12)),
+											ROW_OPEN,
+											note.id
+										)
 								})
-							)
+							})
 						)
 					)
+				)
 			)
 		)
 	)
@@ -119,13 +124,13 @@ export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 									Array.map(found.notes, note =>
 										noteLine(h, note, {
 											id: `note:${note.id}`,
-											link: Option.getOrUndefined(
+											mark: thumbnail(h, screen, note),
+											target: Option.getOrUndefined(
 												Option.map(note.link, href => ({
 													href,
 													open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
 												}))
-											),
-											mark: thumbnail(h, screen, note)
+											)
 										})
 									)
 								)

@@ -6,8 +6,9 @@ import {list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {READY, shownItem} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
@@ -106,16 +107,16 @@ function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 }
 
 // A chapter: its cover, number and name, its day or the page reached in gold, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
-function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
-	const palette = palettes[scheme]
+function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
+	const palette = palettes[theme.scheme]
 	return swipeRow(system, {
 		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
 		choose: screen.choose,
-		content: row<never>(system, {
-			action: chapterEnd(scheme, chapter),
+		content: row<never>(system, theme, {
+			action: chapterEnd(theme.scheme, chapter),
 			color: chapter.muted ? palette.secondary : undefined,
 			id: chapter.data.id,
-			mark: coverMark(screen, scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
+			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
 			name: chapter.display
 		}),
 		id: chapter.data.id,
@@ -124,7 +125,7 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 }
 
 // Each series under its name, which opens all of it, and its newest three chapters, which open directly.
-export function home(screen: OpmScreen, scheme: Scheme, layout: {readonly beside: boolean}) {
+export function home(screen: OpmScreen, theme: Theme, layout: {readonly beside: boolean}) {
 	const order = shelfOrder(screen.shelves)
 	if (Array.isReadonlyArrayEmpty(order)) {
 		return unavailable<never>(system, {symbol: 'book.closed', title: 'No Chapters'})
@@ -158,7 +159,7 @@ export function home(screen: OpmScreen, scheme: Scheme, layout: {readonly beside
 						system
 							.Image<never>()
 							.prop('systemName', 'chevron.right')
-							.prop('color', palettes[scheme].accent.opm)
+							.prop('color', palettes[theme.scheme].accent.opm)
 							.prop('modifiers', [
 								Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
 								HIDDEN
@@ -167,7 +168,7 @@ export function home(screen: OpmScreen, scheme: Scheme, layout: {readonly beside
 				...pipe(
 					chapters,
 					Array.take(3),
-					Array.map(chapter => chapterRow(screen, scheme, chapter))
+					Array.map(chapter => chapterRow(screen, theme, chapter))
 				)
 			])
 		}),
@@ -183,7 +184,7 @@ export function home(screen: OpmScreen, scheme: Scheme, layout: {readonly beside
 }
 
 // The series chosen, else the one the home lists first: its name, large, titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits in place and is otherwise empty.
-export function detail(screen: OpmScreen, scheme: Scheme, read: {readonly loading: boolean}) {
+export function detail(screen: OpmScreen, theme: Theme, read: PaneRead) {
 	return {
 		content: () =>
 			list<never>(system, {
@@ -195,13 +196,14 @@ export function detail(screen: OpmScreen, scheme: Scheme, read: {readonly loadin
 					// The covered list can only be seen during the edge swipe. Rebuilding the entire archive on every decoded page blocks the reader.
 					Array.map(
 						screen.reader === undefined ? screen.chapters.rows : Array.take(screen.chapters.rows, 20),
-						chapter => chapterRow(screen, scheme, chapter)
+						chapter => chapterRow(screen, theme, chapter)
 					)
 				),
 				selection: {id: Option.none(), select: screen.chapterChosen}
 			}),
 		large: false,
-		read: {...READY, loading: read.loading},
+		// The chapters' failure is the list's to say; the detail only waits with it.
+		read: PaneRead.is('Loading')(read) ? LOADING : READY,
 		subtitle: screen.offline ? SAVED_VIEW : undefined,
 		title: screen.chapters.empty ? '' : SERIES_NAMES[screen.series]
 	} satisfies ColumnOptions<never>

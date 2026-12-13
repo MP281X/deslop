@@ -1,23 +1,12 @@
 import './base.css'
 
-import {Array, Predicate, Record} from 'effect'
+import type {Record} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
-import type {LayoutStyle} from '#src/shared/components.ts'
 import type {SymbolName} from '#src/shared/model.ts'
 
-const UNITLESS = ['flex', 'zIndex']
-
 export const ICON_SIZE = 18
-
-export function webStyle(style: LayoutStyle) {
-	return Record.map(style, (value, key) => {
-		if (Predicate.isString(value)) return value
-		if (Array.contains(UNITLESS, key)) return `${value}`
-		return `${value}px`
-	})
-}
 
 const images = {
 	airplane: new URL('./symbols/airplane.png', import.meta.url).href,

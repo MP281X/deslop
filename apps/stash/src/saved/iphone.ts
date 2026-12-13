@@ -5,9 +5,9 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import {listMessage, searching, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
 
@@ -18,28 +18,28 @@ import {tagMark, tagSymbol} from '#rules/iphone.ts'
 
 type Home = StashScreen['home']
 
-function entry(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof libraryRow>) {
-	if (note.status === 'failed') return failedRow(screen, scheme, note)
-	if (note.status === 'organizing') return readingRow(screen, scheme, note)
-	return saveRow(screen, scheme, note)
+function entry(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>) {
+	if (note.status === 'failed') return failedRow(screen, theme, note)
+	if (note.status === 'organizing') return readingRow(screen, theme, note)
+	return saveRow(screen, theme, note)
 }
 
 // The browsing home: what needs a look, the saves still being read, every ready save newest first under its day, then every tag with its saves, each opening its page.
-function browse(screen: StashScreen, scheme: Scheme, home: Home) {
-	const quiet = palettes[scheme].secondary
-	const answer = Array.map(home.refused, share => unsentRow(screen, scheme, share))
+function browse(screen: StashScreen, theme: Theme, home: Home) {
+	const quiet = palettes[theme.scheme].secondary
+	const answer = Array.map(home.refused, share => unsentRow(screen, theme, share))
 	const days = Array.map(home.days, day =>
 		section<never>(
 			system,
 			`day:${day.key}`,
 			day.label,
-			Array.map(day.rows, note => entry(screen, scheme, note))
+			Array.map(day.rows, note => entry(screen, theme, note))
 		)
 	)
 	const tags = Array.map(home.tags, tag =>
-		row<never>(system, {
+		row<never>(system, theme, {
 			id: tagRowId(tag.name),
-			mark: tagMark(scheme, tagSymbol(tag.name, tag.symbol), quiet),
+			mark: tagMark(theme.scheme, tagSymbol(tag.name, tag.symbol), quiet),
 			name: tag.name,
 			value: countFormat.format(tag.count)
 		})
@@ -52,34 +52,38 @@ function browse(screen: StashScreen, scheme: Scheme, home: Home) {
 }
 
 // A search lists the tags it names, then the notes it finds, in place of the home; the list stays, so its field keeps the keyboard. What it has found is listed as it comes, with one line under it for a search still reading or one that failed, and a state of its own when it found nothing, never the same blank for waiting and for none.
-function results(screen: StashScreen, scheme: Scheme, home: Home, found: Option.Option.Value<Home['results']>) {
+function results(screen: StashScreen, theme: Theme, home: Home, found: Option.Option.Value<Home['results']>) {
 	const named = Array.map(found.tags, match =>
-		row<never>(system, {
+		row<never>(system, theme, {
 			id: tagRowId(match.tag),
-			mark: tagMark(scheme, tagSymbol(match.tag, storedSymbolOfTag(home.tags, match.tag)), palettes[scheme].secondary),
+			mark: tagMark(
+				theme.scheme,
+				tagSymbol(match.tag, storedSymbolOfTag(home.tags, match.tag)),
+				palettes[theme.scheme].secondary
+			),
 			name: match.tag,
 			value: match.line
 		})
 	)
-	const notes = Array.map(found.rows, note => entry(screen, scheme, note))
+	const notes = Array.map(found.rows, note => entry(screen, theme, note))
 	const listed = Array.isReadonlyArrayNonEmpty(named) || Array.isReadonlyArrayNonEmpty(notes)
 	return [
 		Array.isReadonlyArrayNonEmpty(named) && section<never>(system, 'named', 'Tags', named),
 		// Until the answer lands the list says it is searching, so waiting never reads as no results.
-		found.loading && searching<never>(system, 'Searching Notes'),
+		found.loading && searching<never>(system, theme, 'Searching Notes'),
 		found.failed &&
 			(listed
 				? section<never>(
 						system,
 						'search-failed',
 						'',
-						row<never>(system, {
+						row<never>(system, theme, {
 							action: rowAction<never>(
 								system,
-								{disabled: false, hue: palettes[scheme].accent.stash, label: 'Retry'},
+								{disabled: false, hue: palettes[theme.scheme].accent.stash, label: 'Retry'},
 								el => screen.retry(el, 'buttonPress')
 							),
-							color: palettes[scheme].error,
+							color: palettes[theme.scheme].error,
 							id: 'search-failed',
 							name: 'Couldn’t search notes'
 						})
@@ -101,7 +105,7 @@ function results(screen: StashScreen, scheme: Scheme, home: Home, found: Option.
 }
 
 // The home or the search, whichever the field holds. Beside the open detail, the save or tag it shows is selected before any tap; only the rows of the one shown are built.
-export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme, layout: {readonly beside: boolean}) {
+export function saved(h: PhoneHost, screen: StashScreen, theme: Theme, layout: {readonly beside: boolean}) {
 	const home = screen.home
 	if (
 		Option.isNone(home.results) &&
@@ -113,8 +117,8 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme, layout:
 	return list<never>(system, {
 		key: 'home',
 		rows: Option.match(home.results, {
-			onNone: () => browse(screen, scheme, home),
-			onSome: found => results(screen, scheme, home, found)
+			onNone: () => browse(screen, theme, home),
+			onSome: found => results(screen, theme, home, found)
 		}),
 		search: {host: h, input: screen.searchInput, prompt: 'Search Notes', query: screen.searchText},
 		selection: {

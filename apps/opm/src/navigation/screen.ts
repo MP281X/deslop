@@ -4,8 +4,8 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {chooseRow, chooseToolbar} from '@deslop/components/model'
-import type {ToolbarActionOptions} from '@deslop/components/model'
+import {Control, chooseRow, chooseToolbar} from '@deslop/components/model'
+import type {ToolbarAction} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {selection} from '@deslop/runtime/client/workspace'
@@ -323,13 +323,17 @@ export function chapterParts(
 }
 
 // Sign out wherever it is available.
-export function toolbarOf(screen: {
-	readonly busy: boolean
-	readonly signOut: boolean
-}): readonly ToolbarActionOptions[] {
+export function toolbarOf(screen: {readonly busy: boolean; readonly signOut: boolean}) {
 	return screen.signOut
-		? [{disabled: screen.busy, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}]
-		: []
+		? [
+				Control.cases.Command.make({
+					disabled: screen.busy,
+					id: 'sign-out',
+					label: 'Sign out',
+					symbol: Option.some('rectangle.portrait.and.arrow.right')
+				})
+			]
+		: Array.empty<ToolbarAction>()
 }
 
 // The reader measures its own size, which decides whether it pairs pages into spreads.

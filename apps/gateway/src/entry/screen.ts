@@ -2,6 +2,7 @@ import {Option, Redacted, Result, Schema, String} from 'effect'
 
 import {Url} from 'effect/http'
 
+import {Control} from '@deslop/components/model'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Action} from '#reads'
@@ -15,9 +16,9 @@ export const PASTED_LENGTH = 20
 export const AddChoice = Schema.Literals(['add-key', 'add-server'])
 
 export const ADD_ITEMS = [
-	{id: 'add-key', label: 'Add Key'},
-	{id: 'add-server', label: 'Add Server'}
-] as const
+	Control.cases.Command.make({id: 'add-key', label: 'Add Key'}),
+	Control.cases.Command.make({id: 'add-server', label: 'Add Server'})
+]
 
 // Native fields keep the same keyboard and masking for the entire edit. The web's inline field accepts either.
 export type EntrySheet = typeof EntrySheet.Type

@@ -8,12 +8,11 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES} from '@deslop/components/native/theme'
+import {frame} from '@deslop/components/native/theme'
+import type {Theme} from '@deslop/components/native/theme'
 import {problemScreen} from '@deslop/components/shell'
-import type {Scheme} from '@deslop/components/styles'
 
 import type {AuthScreen} from '#app'
 
@@ -23,8 +22,8 @@ import {detail, home} from '#home/iphone.ts'
 import type {Directory} from '#home/iphone.ts'
 
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
-export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): View.Content<never> {
-	const ui = nativeComponents<never>(scheme)
+export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.Content<never> {
+	const ui = nativeComponents<never>(theme.scheme)
 	if (screen.kind === 'not-found') {
 		return problemScreen(h, ui, {
 			back: screen.back,
@@ -39,13 +38,13 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 			...accessProblem(screen),
 			signOut: Option.getOrUndefined(
 				Option.map(signOut, action => ({
-					pending: action.disabled === true,
+					pending: action.disabled,
 					press: (el, event) => screen.toolbar.choose(el, event, () => Option.some(action.id))
 				}))
 			)
 		})
 	}
-	const directory = {board: screen.home.board, people: screen.people, scheme} satisfies Directory
+	const directory = {board: screen.home.board, people: screen.people, theme} satisfies Directory
 	const counts = pipe(
 		[
 			`Last ${screen.home.range}`,
@@ -61,7 +60,7 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 		Option.liftPredicate(text => text !== ''),
 		Option.getOrUndefined
 	)
-	return h.view.style(NATIVE_STYLES[scheme].frame).children(
+	return h.view.style(frame(theme.scheme)).children(
 		splitPane<never>(h, system, {
 			detail: detail(h, screen, directory),
 			list: {
@@ -77,7 +76,7 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 				overlay(h, system, {
 					sheet: Option.getOrUndefined(
 						Option.map(screen.failure, found =>
-							failureAlert<Leaf<never>>({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
+							failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
 						)
 					)
 				}) ??

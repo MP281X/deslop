@@ -42,6 +42,15 @@ export const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (nod
 	)
 )
 
+// Selectors in a comma list use document order, so a heading would beat the action below it.
+function fallback(pane: HTMLElement) {
+	return (
+		pane.querySelector<HTMLElement>('[data-recovery] button:enabled') ??
+		pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
+		pane.querySelector<HTMLElement>('header > h1[tabindex], [data-back]')
+	)
+}
+
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
 export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: unknown) =>
 	watch<never>(() => {
@@ -53,7 +62,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		function scrolled(event: Event) {
 			if (
 				event.target instanceof HTMLElement &&
-				event.target.matches('.split-content') &&
+				event.target.matches('[data-scroll]') &&
 				event.target.checkVisibility()
 			) {
 				scrolls.set(event.target, event.target.scrollTop)
@@ -87,11 +96,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				// A full-screen reader hides both columns. Returning to the same one restores its link, too.
 				if (state.pane.checkVisibility()) {
 					const prior = focused.get(state.pane)
-					const target =
-						prior?.isConnected === true
-							? prior
-							: (state.pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
-								state.pane.querySelector<HTMLElement>('.split-head > h1'))
+					const target = prior?.isConnected === true ? prior : fallback(state.pane)
 					target?.focus({preventScroll: true})
 					return
 				}
@@ -99,11 +104,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 					if (pane.checkVisibility()) {
 						const prior = focused.get(pane)
 						const target =
-							pane.getAttribute('data-pane') === 'list' && prior?.isConnected === true
-								? prior
-								: pane.querySelector<HTMLElement>(
-										'.split-state button, a[aria-current="true"], .split-head > h1, .split-back'
-									)
+							pane.getAttribute('data-pane') === 'list' && prior?.isConnected === true ? prior : fallback(pane)
 						target?.focus({preventScroll: true})
 						return
 					}
@@ -115,7 +116,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				if (!entry.target.checkVisibility()) {
 					hidden.add(entry.target)
 				} else if (hidden.delete(entry.target)) {
-					const scroller = entry.target.querySelector('.split-content')
+					const scroller = entry.target.querySelector('[data-scroll]')
 					if (scroller !== null) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
 				}
 			}

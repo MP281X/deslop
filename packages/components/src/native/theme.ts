@@ -1,89 +1,46 @@
 import type {Native} from '@effect/ui-native'
-import {Dimensions} from '@effect/ui-native/kit'
+import {Appearance, Dimensions} from '@effect/ui-native/kit'
 
-import {Effect, Option, Predicate, Queue, Record, Schema, Stream, pipe} from 'effect'
+import {Schema} from 'effect'
 
-import {Component, Subscription, UiSchema} from 'effect/ui'
+import {Component, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
-import {Appearance, PixelRatio} from 'react-native'
+import {Appearance as SystemAppearance, PixelRatio} from 'react-native'
 
-import {designVariables, palettes, Scheme, styles} from '#src/shared/styles.ts'
+import {palettes, Scheme} from '#src/shared/styles.ts'
 
-const REFERENCES: Record<Scheme, Record<string, string>> = Record.map(palettes, (_palette, scheme) =>
-	Record.fromIterableWith(designVariables(palettes[scheme]), entry => [`var(${entry[0]})`, entry[1]])
-)
-
-export function nativeColor(scheme: Scheme, color: string) {
-	return pipe(
-		REFERENCES[scheme],
-		Record.get(color),
-		Option.getOrElse(() => color)
-	)
+// The screen's backdrop, which its panes fill.
+export function frame(scheme: Scheme) {
+	return {backgroundColor: palettes[scheme].canvas, flex: 1, minHeight: 0} as const satisfies Native.ViewStyle
 }
 
-export const NATIVE_STYLES = Record.map(palettes, (_palette, scheme) => {
-	const resolved = {...styles}
-	// The resolver changes only color strings, never their type or other properties.
-	const entries: Record<string, Record.ReadonlyRecord<string, unknown>> = resolved
-	for (const key of Record.keys(styles)) {
-		const style: Record.ReadonlyRecord<string, unknown> = styles[key]
-		entries[key] = Record.map(style, value => {
-			if (Predicate.isString(value)) return nativeColor(scheme, value)
-			return value
-		})
-	}
-	return resolved
-})
-
-function schemeOf(value: ReturnType<typeof Appearance.getColorScheme>) {
-	if (value === 'dark') return 'dark'
-	return 'light'
-}
-
-function currentScheme() {
-	return schemeOf(Appearance.getColorScheme())
-}
-
-export function largeText(scale = PixelRatio.getFontScale()) {
+// Accessibility text sizes, where rows stack and lines stop clamping.
+function largeText(scale: number) {
 	return scale >= 1.5
 }
 
+// What every native renderer draws from: the colour scheme and whether text is at an accessibility size, both following the system.
+export type Theme = typeof Theme.Type
+const Theme = Schema.Struct({large: Schema.Boolean, scheme: Scheme})
+
 const ThemeMessage = UiSchema.TaggedEnum({Changed: {scheme: Scheme}, Resized: {large: Schema.Boolean}})
-const Theme = Component.define({
-	message: ThemeMessage,
-	model: Schema.Struct({large: Schema.Boolean, scheme: Scheme}),
-	name: 'NativeTheme',
-	restore: false
-}).make({
-	init: () => ({large: largeText(), scheme: currentScheme()}),
+const Themed = Component.define({message: ThemeMessage, model: Theme, name: 'NativeTheme', restore: false}).make({
+	// The first render reads the system synchronously; the subscriptions follow it from there.
+	init: () => ({
+		large: largeText(PixelRatio.getFontScale()),
+		scheme: SystemAppearance.getColorScheme() === 'dark' ? 'dark' : 'light'
+	}),
 	parts: (_p, model) => model,
 	subscriptions: () => [
-		Dimensions.onChange(size => ThemeMessage.Resized({large: largeText(size.window.fontScale)})),
-		Subscription.make(
-			'NativeTheme',
-			Stream.callback<Scheme>(queue =>
-				Effect.acquireRelease(
-					Effect.sync(() => {
-						const listener = Appearance.addChangeListener(event => {
-							Queue.offerUnsafe(queue, schemeOf(event.colorScheme))
-						})
-						Queue.offerUnsafe(queue, currentScheme())
-						return listener
-					}),
-					listener => Effect.sync(() => listener.remove())
-				)
-			).pipe(
-				Stream.changes,
-				Stream.map(scheme => ThemeMessage.Changed({scheme}))
-			)
-		)
+		Appearance.onChange(scheme => ThemeMessage.Changed({scheme})),
+		Dimensions.onChange(size => ThemeMessage.Resized({large: largeText(size.window.fontScale)}))
 	],
 	update: {
-		Changed: ($, message) => $.evolve({scheme: message.scheme}),
+		Changed: ($, message) => ($.model.scheme === message.scheme ? $ : $.evolve({scheme: message.scheme})),
 		Resized: ($, message) => ($.model.large === message.large ? $ : $.evolve({large: message.large}))
 	}
 })
 
-export function NativeTheme<M, R>(h: Native.H<M>, draw: (scheme: Scheme) => View.Content<M, R>) {
-	return Theme(h, {key: 'native-theme', view: theme => draw(theme.scheme)})
+export function NativeTheme<M, R>(h: Native.H<M>, draw: (theme: Theme) => View.Content<M, R>) {
+	return Themed(h, {key: 'native-theme', view: draw})
 }

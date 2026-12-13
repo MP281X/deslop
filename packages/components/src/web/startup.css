@@ -33,20 +33,29 @@ html[data-design-first-load='waiting'] .design-startup {
 		linear-gradient(var(--design-control) 0 0) 0 0 / 48% 16px no-repeat,
 		linear-gradient(var(--design-control) 0 0) 0 36px / 64% 10px no-repeat;
 }
+
+/* The first paint and the mounted workspace share one split. A selected item takes the whole screen until both panes fit. */
+.design-startup[data-detail] .design-start-detail {
+	display: block;
+}
+.design-startup[data-detail] .design-start-list,
+.split[data-open] > [data-pane='list'] {
+	display: none;
+}
 @media (width >= 1100px) {
-	.design-startup[data-detail] {
+	.design-startup[data-detail],
+	.split[data-open] {
 		grid-template-columns: minmax(0, 1fr) minmax(480px, 42%);
 	}
-	.design-startup[data-detail] .design-start-detail {
-		display: block;
+	.design-startup[data-detail] .design-start-list,
+	.split[data-open] > [data-pane='list'] {
+		display: flex;
+	}
+	.design-startup[data-detail] .design-start-detail,
+	.split[data-open] > [data-pane='detail'] {
 		border-inline-start: 1px solid var(--design-rule);
 	}
-}
-@media (width < 1100px) {
-	.design-startup[data-detail] .design-start-list {
-		display: none;
-	}
-	.design-startup[data-detail] .design-start-detail {
-		display: block;
+	.split[data-open] > [data-pane='detail'] {
+		background: var(--lyra-rail);
 	}
 }

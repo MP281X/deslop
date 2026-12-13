@@ -1,26 +1,14 @@
 import {Array, Function, MutableRef, Option, Predicate, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
+import {HtmlSubscription} from 'effect/ui/html'
+import {ListNavigation} from 'effect/ui/kit'
 
 import {watch} from './layout.ts'
 
 // What the arrows walk: the menu's items.
-const MENU_STOPS = '.design-menu-item:not(:disabled)'
+const MENU_STOPS = '[data-menu-item]:not(:disabled)'
 
-// Where the arrows, Home and End move focus among a menu's items, wrapping at either end.
-function focusedIndex(key: string, at: number, last: number) {
-	if (key === 'Home') return 0
-	if (key === 'End') return last
-	if (key === 'ArrowDown') {
-		if (at >= last) return 0
-		return at + 1
-	}
-	if (key === 'ArrowUp') {
-		if (at <= 0) return last
-		return at - 1
-	}
-	return undefined
-}
 function menuReturn(menu: HTMLElement) {
 	const origin = menu.parentElement?.querySelector<HTMLElement>('[data-menu-origin]')
 	if (Predicate.isNotNullish(origin)) return origin
@@ -28,13 +16,18 @@ function menuReturn(menu: HTMLElement) {
 	return undefined
 }
 
-// Native auto popovers still own Escape and light dismissal; the menu owns focus and item navigation.
+// Native auto popovers own Escape and light dismissal, and an open menu holds the page as a modal so its shortcuts wait.
 export const NavigateMenu = Mount.makeStream(
 	'NavigateDesignMenu',
 	{args: {}, beforeCommit: true},
 	(node: HTMLElement) =>
 		watch<never>(() => {
 			const returnTo = MutableRef.make(Option.none<HTMLElement>())
+			const release = MutableRef.make(Function.constVoid)
+			function unhold() {
+				MutableRef.get(release)()
+				MutableRef.set(release, Function.constVoid)
+			}
 			function trigger() {
 				return Option.orElse(MutableRef.get(returnTo), () => Option.fromUndefinedOr(menuReturn(node)))
 			}
@@ -52,9 +45,9 @@ export const NavigateMenu = Mount.makeStream(
 					Array.findFirstIndex(item => item === document.activeElement),
 					Option.getOrElse(Function.constant(-1))
 				)
-				const last = items.length - 1
-				const next = focusedIndex(event.key, at, last)
-				if (next === undefined) return
+				// Arrows wrap at either end; an empty menu has no target and keeps the key.
+				const next = ListNavigation.target(event.key, {at, last: items.length - 1})
+				if (next === undefined || next < 0) return
 				event.preventDefault()
 				items[next]?.focus()
 			}
@@ -62,7 +55,7 @@ export const NavigateMenu = Mount.makeStream(
 				if (!(
 					event.target instanceof Element &&
 					node.contains(event.target) &&
-					event.target.closest('.design-menu-item:not(:disabled)') !== null
+					event.target.closest(MENU_STOPS) !== null
 				)) {
 					return
 				}
@@ -73,8 +66,11 @@ export const NavigateMenu = Mount.makeStream(
 			function onBeforeToggle(event: ToggleEvent) {
 				if (event.newState !== 'open') {
 					removeEventListener('click', onClick, true)
+					unhold()
 					return
 				}
+				unhold()
+				MutableRef.set(release, HtmlSubscription.holdModal(node))
 				// Handle activation before the host's document listener can disable the chosen item.
 				addEventListener('click', onClick, true)
 				const active: Document['activeElement'] = document.activeElement
@@ -106,6 +102,7 @@ export const NavigateMenu = Mount.makeStream(
 				node.removeEventListener('beforetoggle', onBeforeToggle)
 				node.removeEventListener('toggle', onToggle)
 				removeEventListener('click', onClick, true)
+				unhold()
 				Option.map(MutableRef.get(returnTo), element => element.removeAttribute('data-menu-origin'))
 			}
 		})
@@ -142,7 +139,7 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 					active,
 					Option.filter((element): element is HTMLElement => element instanceof HTMLElement),
 					Option.flatMap(element =>
-						Option.match(Option.fromNullishOr(element.closest<HTMLElement>('.design-menu')), {
+						Option.match(Option.fromNullishOr(element.closest<HTMLElement>('[data-menu]')), {
 							onNone: () => Option.some(element),
 							onSome: menu => Option.fromUndefinedOr(menuReturn(menu))
 						})

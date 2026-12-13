@@ -4,28 +4,42 @@ import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
 import {NavigateMenu} from './focus.ts'
-import {actionLabel} from './status.ts'
-import {ICON_SIZE, Icon, webStyle} from './style.ts'
+import {ICON_SIZE, Icon} from './style.ts'
 
-import {checkedActions} from '#src/shared/model.ts'
-import type {ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
-import {colors, workbenchStyles} from '#src/shared/styles.ts'
+import {Control, checkedActions} from '#src/shared/model.ts'
+import type {MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
+import {colors} from '#src/shared/styles.ts'
 
-const control = {
-	...webStyle(workbenchStyles.control),
-	border: '0',
-	color: colors.ink,
-	cursor: 'pointer',
-	fontFamily: 'var(--font-sans)'
+// A square-edged control at least 44 wide, with the workbench's 28-point rows.
+const BUTTON = {
+	alignItems: 'center',
+	backgroundColor: colors.raised,
+	borderColor: colors.rule,
+	borderRadius: '0px',
+	borderStyle: 'solid',
+	borderWidth: '1px',
+	display: 'flex',
+	justifyContent: 'center',
+	minHeight: '28px',
+	minWidth: '44px',
+	paddingInline: '10px'
+} as const
+
+const control = {...BUTTON, border: '0', color: colors.ink, cursor: 'pointer', fontFamily: 'var(--font-sans)'}
+
+// What the web shows for an action: its own words where they differ from the iPhone's.
+export function webLabel(item: Control) {
+	return Option.getOrElse(item.webLabel, () => item.label)
 }
 
 // The popover under a menu; its items are each its symbol and label, destructive ones in red after a separator.
 export function Menu<M>(
 	h: Html.H<M>,
-	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly ToolbarMenuItemOptions[]; label: string}
+	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly MenuItem[]; label: string}
 ) {
 	return h.div
 		.class('design-menu')
+		.attr('data-menu', '')
 		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
 		.onMount(NavigateMenu({}))
 		.children(
@@ -41,40 +55,27 @@ export function Menu<M>(
 					width: '100%'
 				}
 				const content = [
-					item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
-					h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(actionLabel(item.label))
+					Option.getOrUndefined(Option.map(item.symbol, symbol => Icon(h, symbol, ICON_SIZE))),
+					h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(webLabel(item))
 				]
+				const destructive = Control.isAnyOf(['Command'])(item) && item.destructive
+				const checked = Control.isAnyOf(['Choice'])(item) ? Option.some(item.checked) : Option.none()
+				const ink = destructive ? colors.error : colors.ink
+				const previous = Option.fromUndefinedOr(options.items[index - 1])
 				return [
-					item.destructive === true &&
-						options.items[index - 1]?.destructive !== true &&
+					destructive &&
+						!Option.exists(previous, before => Control.isAnyOf(['Command'])(before) && before.destructive) &&
 						index > 0 &&
 						h.div
 							.key(`${item.id}-separator`)
 							.attr('role', 'separator')
 							.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
-					Option.match(Option.fromUndefinedOr(item.disabled === true ? undefined : item.href), {
-						onNone: () =>
-							options.choose(
-								Button(h, {props: {disabled: item.disabled}})
-									.key(item.id)
-									.class('design-menu-item')
-									.attrs({
-										'aria-pressed': pipe(
-											Option.fromUndefinedOr(item.checked),
-											Option.map(checked => `${checked}` as const),
-											Option.getOrUndefined
-										)
-									})
-									.style({...look, color: item.destructive === true ? colors.error : colors.ink})
-									.children(...content, item.checked === true && Icon(h, 'checkmark', ICON_SIZE)),
-								'click',
-								() => (item.disabled === true ? Option.none() : Option.some(item.id))
-							),
-						onSome: href =>
-							h.a
+					Control.isAnyOf(['Link'])(item) && !item.disabled
+						? h.a
 								.key(item.id)
 								.class('design-menu-item')
-								.attrs({href, rel: 'noreferrer', target: '_blank'})
+								.attr('data-menu-item', '')
+								.attrs({href: item.href, rel: 'noreferrer', target: '_blank'})
 								.style({
 									...look,
 									alignItems: 'center',
@@ -83,7 +84,17 @@ export function Menu<M>(
 									textDecoration: 'none'
 								})
 								.children(content)
-					})
+						: options.choose(
+								Button(h, {props: {disabled: item.disabled}})
+									.key(item.id)
+									.class('design-menu-item')
+									.attr('data-menu-item', '')
+									.attrs({'aria-pressed': Option.getOrUndefined(Option.map(checked, chosen => `${chosen}` as const))})
+									.style({...look, color: ink})
+									.children(...content, Option.contains(checked, true) && Icon(h, 'checkmark', ICON_SIZE)),
+								'click',
+								() => (item.disabled ? Option.none() : Option.some(item.id))
+							)
 				]
 			})
 		)
@@ -97,7 +108,7 @@ export function ControlButton<M>(
 		.class('design-control design-button')
 		.attr('type', 'button')
 		.disabled(options.disabled === true)
-		.style({...webStyle(workbenchStyles.control), ...(options.destructive === true && {color: colors.error})})
+		.style({...BUTTON, ...(options.destructive === true && {color: colors.error})})
 }
 
 export function readNotice<M>(h: Html.H<M>, text: string) {
@@ -115,18 +126,20 @@ export function Notice<M>(h: Html.H<M>, text: string) {
 		.children(
 			h.p
 				.attr('role', 'status')
-				.style({...webStyle(workbenchStyles.line), margin: '0'})
+				.style({color: colors.secondary, fontSize: '13px', lineHeight: '18px', margin: '0'})
 				.children(text)
 		)
 }
 
 // A narrow header keeps its first action and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
-export function narrowOverflow(actions: readonly ToolbarActionOptions[]) {
+export function narrowOverflow(actions: readonly ToolbarAction[]) {
 	const kept = Option.getOrUndefined(
-		Array.findFirst(actions, action => !(action.menu !== undefined && action.symbol === 'ellipsis'))
+		Array.findFirst(
+			actions,
+			action => !(Control.isAnyOf(['Menu'])(action) && Option.contains(action.symbol, 'ellipsis'))
+		)
 	)
-	const folded =
-		actions.length < 3 ? Array.empty<ToolbarActionOptions>() : Array.filter(actions, action => action !== kept)
+	const folded = actions.length < 3 ? Array.empty<ToolbarAction>() : Array.filter(actions, action => action !== kept)
 	return {
 		folded,
 		id: encodeURIComponent(
@@ -137,17 +150,9 @@ export function narrowOverflow(actions: readonly ToolbarActionOptions[]) {
 			)
 		),
 		items: Array.flatMap(folded, action =>
-			Array.map(
-				action.menu ?? [
-					{
-						href: action.href,
-						id: action.id,
-						label: action.label,
-						symbol: action.symbol
-					} satisfies ToolbarMenuItemOptions
-				],
-				item => ({...item, disabled: action.disabled === true || item.disabled === true})
-			)
+			Control.isAnyOf(['Menu'])(action)
+				? Array.map(action.items, item => ({...item, disabled: action.disabled || item.disabled}))
+				: [action]
 		)
 	}
 }

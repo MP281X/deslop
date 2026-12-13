@@ -5,7 +5,9 @@ import {Tool, Toolkit} from 'effect/ai'
 import {durationOf, inZone, shortHash} from '@deslop/components/format'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
-import {list, row, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import type {Tone} from '@deslop/components/web/row'
+import {list, section} from '@deslop/components/web/split'
 import {McpFragment, appOnly, appView, layerMcpView, renderMcp} from '@deslop/runtime/server/mcp-app'
 
 import {milliseconds} from './screen.ts'
@@ -28,7 +30,7 @@ import {spanDetail} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosis} from '#telemetry/shared.ts'
 
-const LOG_COLORS: Readonly<Record<string, string>> = {error: 'var(--design-error)', warn: 'var(--design-warning)'}
+const LOG_TONES: Readonly<Record<string, Tone>> = {error: 'error', warn: 'warning'}
 const WATERFALL = 'ui://scope/trace-waterfall'
 // The failing span's own lines the model reads; the page shows every span's.
 const FAILURE_LOGS = 10
@@ -156,12 +158,11 @@ function traceView(h: WebHost, tree: TraceTree) {
 			]),
 			Option.getOrUndefined(
 				Option.map(failed, span =>
-					row(h, {
-						color: 'var(--design-error)',
-						id: 'failure',
-						name: `Failed in ${span.name} · ${appName(span.service)}`,
-						wrap: true
-					})
+					Row.Root(h, {key: 'failure'}).children(
+						Row.Content(h).children(
+							Row.Title(h, {text: `Failed in ${span.name} · ${appName(span.service)}`, tone: 'error', wrap: true})
+						)
+					)
 				)
 			),
 			section(
@@ -169,7 +170,7 @@ function traceView(h: WebHost, tree: TraceTree) {
 				'waterfall',
 				'',
 				Array.isReadonlyArrayEmpty(tree.spans)
-					? row(h, {id: 'empty', name: 'No spans recorded'})
+					? Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No spans recorded'})))
 					: waterfall(h, {active: Option.none(), duration: tree.durationMs, spans: tree.spans}, {apps}).attr(
 							'data-trace',
 							tree.id
@@ -188,48 +189,58 @@ function spanView(
 	return list(h, {
 		key: spanKey(span),
 		rows: [
-			row(h, {
-				action: h.button
-					.class('split-button')
-					.attrs({'data-share': spanKey(span), type: 'button'})
-					.children('Share span ID with agent'),
-				id: 'selected',
-				name: diagnostic.title,
-				subtitle: `${appName(span.service)} · +${milliseconds(Duration.toMillis(span.offsetMs))} ms`,
-				wrap: true
-			}),
+			Row.Root(h, {key: 'selected'}).children(
+				Row.Content(h).children(
+					Row.Labels(h).children(
+						Row.Title(h, {text: diagnostic.title, wrap: true}),
+						Row.Line(h, {wrap: true}).children(
+							`${appName(span.service)} · +${milliseconds(Duration.toMillis(span.offsetMs))} ms`
+						)
+					)
+				),
+				Row.Action(h).attr('data-share', spanKey(span)).children('Share span ID with agent')
+			),
 			...Option.toArray(
 				pipe(
 					diagnostic.failure,
 					Option.filter(failure => span.status !== 'failed' || !Option.contains(diagnosis(span), failure.message)),
 					Option.map(failure =>
-						row(h, {
-							color: 'var(--design-error)',
-							id: 'error',
-							name: failure.title,
-							subtitle: failure.message,
-							wrap: true
-						})
+						Row.Root(h, {key: 'error'}).children(
+							Row.Content(h).children(
+								failure.message === ''
+									? Row.Title(h, {text: failure.title, tone: 'error', wrap: true})
+									: Row.Labels(h).children(
+											Row.Title(h, {text: failure.title, tone: 'error', wrap: true}),
+											Row.Line(h, {wrap: true}).children(failure.message)
+										)
+							)
+						)
 					)
 				)
 			),
 			...Array.map(diagnostic.fields, field =>
-				row(h, {full: field.full, id: field.id, mono: true, name: field.label, value: field.value, wrap: true})
+				Row.Root(h, {code: true, key: field.id}).children(
+					Row.Content(h).children(
+						Row.Title(h, {text: field.label, wrap: true}),
+						field.value !== '' && Row.Value(h, {full: field.full, text: field.value, wrap: true})
+					)
+				)
 			),
 			...Array.map(detail.logs, (log, i) =>
-				row(h, {
-					color: LOG_COLORS[log.level],
-					id: `log:${i}`,
-					mono: true,
-					name: log.message,
-					value: `${log.level} · ${inZone(log.at, 'second')}`,
-					wrap: true
-				})
+				Row.Root(h, {code: true, key: `log:${i}`}).children(
+					Row.Content(h).children(
+						Row.Title(h, {text: log.message, tone: LOG_TONES[log.level], wrap: true}),
+						Row.Value(h, {text: `${log.level} · ${inZone(log.at, 'second')}`, wrap: true})
+					)
+				)
 			),
-			detail.more && row(h, {id: 'more', name: `Showing the first ${detail.logs.length} log lines`}),
+			detail.more &&
+				Row.Root(h, {key: 'more'}).children(
+					Row.Content(h).children(Row.Title(h, {text: `Showing the first ${detail.logs.length} log lines`}))
+				),
 			Array.isReadonlyArrayEmpty(diagnostic.fields) &&
 				Array.isReadonlyArrayEmpty(detail.logs) &&
-				row(h, {id: 'empty', name: 'No attributes or logs'})
+				Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No attributes or logs'})))
 		]
 	})
 }

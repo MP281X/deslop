@@ -1,0 +1,160 @@
+/* The row's own look sits in a layer, so an app's class on a part it composes always outweighs it. */
+@layer design-row {
+	.design-row {
+		align-items: center;
+		border-block-end: 1px solid var(--lyra-border-subtle);
+		border-radius: 0;
+		display: flex;
+		gap: 8px;
+		min-height: 44px;
+		padding-inline-end: 10px;
+		transition: background-color 80ms ease;
+	}
+
+	/* A disclosure's summary row fills the summary beside its marker. */
+	summary > .design-row {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.design-row:last-child {
+		border-block-end: 0;
+	}
+
+	.design-row:has(> [aria-current='true']) {
+		background: var(--split-selected);
+	}
+
+	@media (hover: hover) {
+		.design-row:not(:has(> [aria-current='true'])):has(> a:hover) {
+			background: var(--split-hover);
+		}
+	}
+
+	.design-row[aria-busy='true'] > .design-row-content {
+		opacity: 0.45;
+	}
+
+	.design-row-content {
+		align-items: center;
+		align-self: stretch;
+		border-radius: 0;
+		color: inherit;
+		display: flex;
+		flex: 1;
+		gap: 10px;
+		min-width: 0;
+		padding-inline: 14px 4px;
+		text-decoration: none;
+	}
+
+	.design-row-content:focus-visible {
+		outline: 1px solid var(--lyra-ink);
+		outline-offset: -1px;
+	}
+
+	/* The name fills the row and the value trails it; both shrink and ellipsise, the longer the more. */
+	.design-row-title {
+		flex: 1 1 auto;
+		font-weight: 450;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.design-row-labels {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		gap: 1px;
+		min-width: 0;
+		padding-block: 5px;
+	}
+
+	.design-row-labels > .design-row-title {
+		flex: none;
+	}
+
+	.design-row-line {
+		color: var(--lyra-muted);
+		font-size: 13px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.design-row-value {
+		color: var(--lyra-muted);
+		flex: 0 1 auto;
+		font-size: 15px;
+		font-variant-numeric: tabular-nums;
+		min-width: 0;
+		overflow: hidden;
+		text-align: end;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.design-row-status {
+		align-items: center;
+		display: inline-flex;
+		flex: none;
+		gap: 5px;
+		min-width: 0;
+	}
+
+	.design-row[data-code] :is(.design-row-title, .design-row-value) {
+		font-family: var(--font-mono);
+		font-size: 12px;
+	}
+
+	/* A sentence wraps whole: the name over its lines, or the value beside the name. */
+	.design-row:has([data-wrap]) {
+		align-items: flex-start;
+	}
+
+	.design-row:has([data-wrap]) > .split-button {
+		align-self: center;
+	}
+
+	.design-row:has([data-wrap]) > .design-row-content {
+		align-items: flex-start;
+		padding-block: 8px;
+	}
+
+	:is(.design-row-title, .design-row-line, .design-row-value)[data-wrap] {
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+	}
+
+	.design-row:has([data-wrap]) > .design-row-content > :is(.design-row-title, .design-row-labels) {
+		flex: 1 1 0;
+	}
+
+	.design-row-value[data-wrap] {
+		max-width: 60%;
+	}
+
+	.design-row-avatar {
+		align-items: center;
+		background: var(--lyra-surface);
+		border: 1px solid var(--lyra-border);
+		border-radius: 50%;
+		display: flex;
+		flex: none;
+		font-family: var(--font-mono);
+		font-size: 10px;
+		font-weight: 700;
+		height: 20px;
+		justify-content: center;
+		overflow: hidden;
+		width: 20px;
+	}
+
+	.design-row-avatar > img {
+		height: 100%;
+		object-fit: cover;
+		width: 100%;
+	}
+}

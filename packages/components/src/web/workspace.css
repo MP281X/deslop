@@ -1,25 +1,3 @@
-[data-workspace='Auth'] {
-	--accent: var(--design-accent-auth);
-}
-[data-workspace='Deploy'] {
-	--accent: var(--design-accent-deploy);
-}
-[data-workspace='Gateway'] {
-	--accent: var(--design-accent-gateway);
-}
-[data-workspace='OPM'] {
-	--accent: var(--design-accent-opm);
-}
-[data-workspace='Scope'] {
-	--accent: var(--design-accent-scope);
-}
-[data-workspace='Stash'] {
-	--accent: var(--design-accent-stash);
-}
-[data-workspace='Trips'] {
-	--accent: var(--design-accent-trips);
-}
-
 .split[data-workspace] {
 	--paper: var(--lyra-canvas);
 	--ink: var(--lyra-ink);
@@ -132,17 +110,6 @@
 	color: var(--ash);
 	font-size: 13px;
 	letter-spacing: -0.01em;
-}
-.summary-plot .split-chart {
-	padding: 0;
-	border: 0;
-}
-.summary-plot .design-mirror {
-	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: 52px;
-}
-.summary-plot :is(.design-mirror-grid, .design-mirror-ticks) {
-	display: none;
 }
 .split-action-label {
 	display: none;

@@ -1,13 +1,13 @@
 import {Array, Function, Option} from 'effect'
 
-import {accountMenu, signOutChoice} from '@deslop/components/model'
+import {Control, accountMenu, signOutChoice} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
 
 import type {DeployScreen} from '#app'
@@ -58,12 +58,12 @@ function listSubtitle(screen: DeployScreen) {
 
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
-	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>(scheme)
+	return NativeTheme(h, theme => {
+		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
-				const directory = directoryOf(screen, scheme)
-				return h.view.style(NATIVE_STYLES[scheme].frame).children(
+				const directory = directoryOf(screen, theme)
+				return h.view.style(frame(theme.scheme)).children(
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, directory),
 						list: {
@@ -82,14 +82,20 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 										pending: screen.accountSignOut.pending
 									}),
 									...(screen.canAskAlerts && Array.isReadonlyArrayNonEmpty(screen.list)
-										? [{id: 'ask-alerts', label: 'Enable Service Alerts', nativeSymbol: 'bell' as const}]
+										? [
+												Control.cases.Command.make({
+													id: 'ask-alerts',
+													label: 'Enable Service Alerts',
+													nativeSymbol: Option.some('bell')
+												})
+											]
 										: [])
 								],
 								choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 							}
 						},
 						presentation:
-							overlay(h, system, {sheet: dialogSheet(screen, scheme) ?? failureSheet(screen)}) ??
+							overlay(h, system, {sheet: dialogSheet(screen, theme) ?? failureSheet(screen)}) ??
 							restartQuestion(screen) ??
 							accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.retry,

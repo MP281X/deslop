@@ -1,5 +1,6 @@
 import {Array, Option} from 'effect'
 
+import {SheetKind} from '@deslop/components/model'
 import type {PaneLeaf, SheetOptions} from '@deslop/components/model'
 import {Modifier} from '@deslop/components/native/modifiers'
 import type {Content} from '@deslop/components/native/pane'
@@ -12,13 +13,8 @@ import type {DeployScreen} from '#app'
 
 export type PhoneLeaf = PaneLeaf<Content<never>>
 
-// What every sheet shares: what closes it, its title, and whether its submit is in flight.
-export type SheetCommon = {
-	readonly dismiss: DeployScreen['dismiss']
-	readonly label: string
-	readonly open: true
-	readonly pending: boolean
-}
+// What every sheet shares: what closes it and its title.
+export type SheetCommon = {readonly dismiss: DeployScreen['dismiss']; readonly label: string; readonly open: true}
 
 // A failed operation as the system's alert, grown from a view inside the open sheet so it stands over the sheet, which stays as it was under it: OK, or Retry to ask again. The view stays wrapped whether or not anything failed, so it keeps its identity.
 export function failureOver(screen: DeployScreen, trigger: PhoneLeaf) {
@@ -57,7 +53,11 @@ export function logsPage(
 ) {
 	// A Restart that fails while its logs are read says so over them. The sheet opens on the newest line and follows those that arrive.
 	function sheet(body: PhoneLeaf) {
-		return {...common, anchor: 'bottom', body: failureOver(screen, body), large: true} satisfies SheetOptions<PhoneLeaf>
+		return {
+			...common,
+			body: failureOver(screen, body),
+			kind: SheetKind.cases.Content.make({anchor: Option.some('bottom'), large: true})
+		} satisfies SheetOptions<PhoneLeaf>
 	}
 	if (dialog.state === 'failed') {
 		return sheet(

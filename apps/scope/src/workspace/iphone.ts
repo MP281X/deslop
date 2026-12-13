@@ -6,7 +6,7 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 
@@ -43,24 +43,24 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 			key: 'source',
 			props: {app: screen.directorySource, draft: Option.none(), range: screen.range, route: screen.route},
 			view: filter =>
-				NativeTheme(h, scheme => {
-					const ui = nativeComponents<never>(scheme)
+				NativeTheme(h, theme => {
+					const ui = nativeComponents<never>(theme.scheme)
 					return Option.match(shellProblem(h, ui, screen), {
 						onNone: () =>
-							h.view.style(NATIVE_STYLES[scheme].frame).children(
+							h.view.style(frame(theme.scheme)).children(
 								splitPane<never>(h, system, {
 									detail: Option.match(screen.metric, {
-										onNone: () => detail(h, screen, scheme),
+										onNone: () => detail(h, screen, theme),
 										onSome: metric =>
 											metricDetail(metric, {
 												list: Option.fromUndefinedOr(screen.metrics),
 												range: screen.range,
 												retry: screen.retry,
-												scheme
+												theme
 											})
 									}),
 									list: {
-										content: layout => home(h, screen, scheme, filter, layout),
+										content: layout => home(h, screen, theme, filter, layout),
 										// The log search draws its own state in the list, under the field; the operations never wait for their chart, which holds its place while it is read.
 										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 										subtitle: listSubtitle(screen, filter.mode),
@@ -68,7 +68,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 										title: 'Scope',
 										toolbar: toolbarOf(screen),
 										// The same list while a mode's first read lands, so the search keeps the keyboard and only the rows wait.
-										waiting: layout => home(h, screen, scheme, filter, layout)
+										waiting: layout => home(h, screen, theme, filter, layout)
 									},
 									presentation: accountAlert<never>(system, screen.accountSignOut),
 									retry: screen.retry

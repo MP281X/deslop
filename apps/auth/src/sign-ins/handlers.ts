@@ -2,7 +2,7 @@ import {Array, Effect, Option, Redacted, pipe} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {webPalettes, styles} from '@deslop/components/styles'
+import {webPalettes} from '@deslop/components/styles'
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {Origins} from '@deslop/runtime/server/origins'
@@ -27,7 +27,7 @@ function waitingPage(options: {readonly unavailable: boolean}) {
 <meta http-equiv="refresh" content="5"><title>Auth</title></head>
 <body style="display:grid;place-items:center;min-height:100dvh;margin:0;
 background:light-dark(${webPalettes.light.canvas},${webPalettes.dark.canvas});color:light-dark(${webPalettes.light.secondary},${webPalettes.dark.secondary});
-font:${styles.line.fontSize}px/${styles.line.lineHeight}px system-ui"><p role="status">${text}</p></body></html>`)
+font:13px/18px system-ui"><p role="status">${text}</p></body></html>`)
 }
 
 const association = {

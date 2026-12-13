@@ -4,14 +4,15 @@ import type {View} from 'effect/ui'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {countFormat, usdOf} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
-import type {PaneRead} from '@deslop/components/panes'
+import {PaneRead, READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
+import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {chartCell, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -23,6 +24,7 @@ import {
 	indexOf,
 	keyOver,
 	lookupRead,
+	problemOf,
 	spanOf,
 	spendDetail,
 	spendLabel,
@@ -30,7 +32,7 @@ import {
 	tokensLabel,
 	totalOver
 } from './screen.ts'
-import type {Board} from './screen.ts'
+import type {Board, ListRead} from './screen.ts'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {spendSections} from '#ai-proxy/web.ts'
@@ -38,9 +40,6 @@ import type {ServerRow} from '#connections/screen.ts'
 import {serverDetail} from '#connections/web.ts'
 import {compactRow, counted, inlineAction, keyMark} from '#figure/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
-
-const HUE = 'var(--design-accent-gateway)'
-const ERROR = 'var(--design-error)'
 
 // What both columns draw from: the board over the range, and the keys and servers as rows.
 export type Directory = {
@@ -74,7 +73,7 @@ function boardChart(
 	picked: Picked,
 	options: {
 		readonly format: (value: number) => string
-		readonly height: string
+		readonly height: MirrorOptions['height']
 		readonly label: string
 		readonly up: readonly MirrorBar[]
 	}
@@ -101,7 +100,7 @@ function spendChart(
 	picked: Picked,
 	bars: readonly MirrorBar[],
 	title: string,
-	height: string
+	height: MirrorOptions['height']
 ) {
 	return boardChart(board, screen, picked, {
 		format: value => (value > 0 && value < 10_000 ? `$${value / 1_000_000}` : usdOf(value / 1_000_000)),
@@ -111,17 +110,18 @@ function spendChart(
 	})
 }
 
-function retryRows(h: WebHost, screen: GatewayScreen, reads: readonly PaneRead[]) {
+function retryRows(h: WebHost, screen: GatewayScreen, reads: readonly ListRead<unknown>[]) {
 	const failures = Array.getSomes(
 		Array.map(reads, read =>
-			Option.map(read.problem, problem =>
-				row(h, {
-					action: read.retry && rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
-					color: ERROR,
-					id: problem,
-					name: problem,
-					wrap: true
-				})
+			Option.map(problemOf(read), problem =>
+				Row.Root(h, {key: problem.text})
+					.class('gateway-line')
+					.children(
+						Row.Content(h)
+							.class('gateway-line-content')
+							.children(Row.Title(h, {text: problem.text, tone: 'error', wrap: true}).class('gateway-line-title')),
+						problem.retry && screen.retry(Row.Action(h, {prominent: 'gateway'}), 'click').children('Retry')
+					)
 			)
 		)
 	)
@@ -162,7 +162,17 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 						.children(
 							h.div.children(h.strong.children(spendLabel(use)), h.small.children(spendDetail(use))),
 							chartCell(h, {
-								chart: spendChart(found.board, screen, picked, barsOf(found.board, HUE).up, 'AI', '52px'),
+								chart: {
+									...spendChart(
+										found.board,
+										screen,
+										picked,
+										barsOf(found.board, colors.accent.gateway).up,
+										'AI',
+										'52px'
+									),
+									summary: true
+								},
 								total: Option.none()
 							})
 						)
@@ -199,7 +209,9 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 						compactRow(h, screen, DirectoryPane.cases.Server.make({id: server.id}), {
 							action: Option.fromUndefinedOr(reconnect(h, screen, server)),
 							flag: server.flag,
-							mark: LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'}),
+							mark: LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'}).class(
+								'gateway-mark'
+							),
 							name: server.name,
 							note: Option.none(),
 							problem: server.problem,
@@ -223,10 +235,10 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 }
 
 // A detail with nothing to show: one centred line once the lists it is looked up in answered; until then it waits, and a failed one says so with Retry.
-function unavailable(lists: readonly PaneRead[], line: string) {
+function unavailable(lists: readonly ListRead<unknown>[], line: string) {
 	return {
 		content: Function.constUndefined,
-		read: Option.getOrElse(lookupRead(lists), () => ({...READY, problem: Option.some(line)})),
+		read: Option.getOrElse(lookupRead(lists), () => PaneRead.Failed({message: line, retry: false})),
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -242,7 +254,7 @@ function usageRows(
 ) {
 	const board = Option.getOrUndefined(directory.board)
 	if (board === undefined) return []
-	const bars = barsOf(board, HUE)
+	const bars = barsOf(board, colors.accent.gateway)
 	const slots = spanOf(board, picked.at)
 	const height = 'clamp(140px, 24dvh, 280px)'
 	return DirectoryPane.match(pane, {
@@ -327,7 +339,18 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 			rows: [
 				Option.getOrUndefined(
 					Option.map(selected.item.problem, problem =>
-						section(h, 'attention', '', row(h, {color: ERROR, id: 'attention', name: problem, wrap: true}))
+						section(
+							h,
+							'attention',
+							'',
+							Row.Root(h, {key: 'attention'})
+								.class('gateway-line')
+								.children(
+									Row.Content(h)
+										.class('gateway-line-content')
+										.children(Row.Title(h, {text: problem, tone: 'error', wrap: true}).class('gateway-line-title'))
+								)
+						)
 					)
 				),
 				retryRows(h, screen, selected.item.reads),

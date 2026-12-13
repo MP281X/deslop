@@ -35,7 +35,7 @@ const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 		}
 		// A held chart keeps its slider, so focus stays on it, but no key or tap moves it.
 		function held() {
-			return plot.closest('.design-mirror[data-held]') !== null
+			return plot.closest('[data-held]') !== null
 		}
 		function down(event: Event) {
 			if (held()) {
@@ -72,7 +72,7 @@ export type MirrorOptions = {
 	// Round gridlines over a whole chart, each labelled by this, and the bars drawn to that scale.
 	readonly grid?: (value: number) => string
 	// A CSS length: the height of both halves and the gap between them.
-	readonly height: string
+	readonly height: `${number}px` | `clamp(${number}px, ${number}dvh, ${number}px)`
 	// Data that is no longer current: the chart is dimmed, says it is updating and answers no tap or key.
 	readonly held?: boolean
 	readonly label: string
@@ -81,6 +81,8 @@ export type MirrorOptions = {
 	// The slot a tap chose, marked behind its bar.
 	readonly picked?: number | undefined
 	readonly slots: number
+	// A summary keeps the full chart scale and omits the axes.
+	readonly summary?: boolean
 	// Labels under chosen slots; none leaves the time axis out.
 	readonly ticks: readonly MirrorTick[]
 	readonly up: readonly MirrorBar[]
@@ -236,6 +238,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		)
 	return h.div
 		.class('design-mirror')
+		.attr('data-summary', options.summary === true ? '' : undefined)
 		.attr('data-held', held ? '' : undefined)
 		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
 		.style({'--mirror-height': options.height})
@@ -244,29 +247,30 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 				onNone: Function.constant(plot),
 				onSome: watching => watching(plot, Tap({}))
 			}),
-			!Array.isReadonlyArrayEmpty(options.ticks) && [
-				h.div
-					.key('ticks')
-					.class('design-mirror-ticks')
-					.attr('aria-hidden', 'true')
-					.children(
-						Array.map(options.ticks, tick =>
-							h.span
-								.key(String.String(tick.x))
-								.style({'--at': String.String((tick.x + 0.5) / options.slots)})
-								.attr(
-									'data-edge',
-									pipe(
-										Match.value(tick.x),
-										Match.when(0, Function.constant('start')),
-										Match.when(options.slots - 1, Function.constant('end')),
-										Match.orElse(Function.constUndefined)
+			options.summary !== true &&
+				!Array.isReadonlyArrayEmpty(options.ticks) && [
+					h.div
+						.key('ticks')
+						.class('design-mirror-ticks')
+						.attr('aria-hidden', 'true')
+						.children(
+							Array.map(options.ticks, tick =>
+								h.span
+									.key(String.String(tick.x))
+									.style({'--at': String.String((tick.x + 0.5) / options.slots)})
+									.attr(
+										'data-edge',
+										pipe(
+											Match.value(tick.x),
+											Match.when(0, Function.constant('start')),
+											Match.when(options.slots - 1, Function.constant('end')),
+											Match.orElse(Function.constUndefined)
+										)
 									)
-								)
-								.children(tick.label)
+									.children(tick.label)
+							)
 						)
-					)
-			]
+				]
 		)
 }
 

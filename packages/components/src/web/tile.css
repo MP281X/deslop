@@ -4,7 +4,7 @@
 	border: 1px solid var(--design-rule);
 	border-radius: 6px;
 	box-sizing: border-box;
-	color: var(--tile-tint);
+	color: var(--tile-tint, var(--design-secondary));
 	display: inline-flex;
 	flex: none;
 	height: 24px;
@@ -46,4 +46,8 @@
 .design-tile:has(> img[data-pixel]) {
 	background: transparent;
 	border: 0;
+}
+.design-tile[data-artwork] > :is(img, svg) {
+	width: var(--tile-icon-size, 16px);
+	height: var(--tile-icon-size, 16px);
 }

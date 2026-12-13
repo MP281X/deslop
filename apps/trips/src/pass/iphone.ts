@@ -6,8 +6,9 @@ import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {READY} from '@deslop/components/panes'
+import {LOADING, READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -34,7 +35,7 @@ function passRow(scheme: Scheme, item: PassRow) {
 // The pass's page: the hero with as many single facts as its width holds, the rest as rows, then the calls, the onward leg and who sits where.
 function passList(
 	screen: TripsScreen,
-	scheme: Scheme,
+	theme: Theme,
 	id: string,
 	pass: BoardingPass,
 	options: {readonly beside: boolean}
@@ -43,7 +44,7 @@ function passList(
 	return list<never>(system, {
 		key: `flight:${id}`,
 		rows: [
-			boardingPassHero<never>(system, {
+			boardingPassHero<never>(system, theme, {
 				carrier: pass.airline,
 				countdown: Option.getOrUndefined(pass.countdown),
 				facts: facts.strip,
@@ -53,10 +54,10 @@ function passList(
 					time: pass.from.time,
 					was: Option.getOrUndefined(pass.from.was)
 				},
-				hue: palettes[scheme].accent.trips,
+				hue: palettes[theme.scheme].accent.trips,
 				status: Option.getOrUndefined(
 					Option.map(pass.status, state => ({
-						color: stateColor(scheme, Option.fromUndefinedOr(state.problem)),
+						color: stateColor(theme.scheme, Option.fromUndefinedOr(state.problem)),
 						text: state.text
 					}))
 				),
@@ -70,7 +71,7 @@ function passList(
 						'connection',
 						'Next connection',
 						// The onward leg opens over this one, so Back returns to it.
-						linkRow<never>(system, {...passRow(scheme, found), opens: 'inside'}, el =>
+						linkRow<never>(system, theme, {...passRow(theme.scheme, found), opens: 'inside'}, el =>
 							screen.connect(el, 'buttonPress', found.target)
 						)
 					)
@@ -80,6 +81,7 @@ function passList(
 				Option.map(pass.transfer, point =>
 					linkRow<never>(
 						system,
+						theme,
 						{id: 'distance', name: 'Check distance', opens: 'inside', subtitle: point.name, wrap: true},
 						el => screen.checkDistance(el, 'buttonPress', point)
 					)
@@ -92,12 +94,13 @@ function passList(
 				Array.map(pass.links, item =>
 					linkRow<never>(
 						system,
+						theme,
 						{
 							id: item.id,
 							mark: LogoTile<never>(system, {
-								scheme,
+								scheme: theme.scheme,
 								symbol: item.id === 'track' ? 'bus' : 'mappin',
-								tint: palettes[scheme].secondary
+								tint: palettes[theme.scheme].secondary
 							}),
 							name: item.name,
 							opens: 'outside',
@@ -114,21 +117,23 @@ function passList(
 					system,
 					'facts',
 					'Details',
-					Array.map(facts.details, fact => row<never>(system, {id: fact.label, name: fact.label, value: fact.value}))
+					Array.map(facts.details, fact =>
+						row<never>(system, theme, {id: fact.label, name: fact.label, value: fact.value})
+					)
 				),
 			Array.isReadonlyArrayNonEmpty(pass.stops) &&
 				section<never>(
 					system,
 					'stops',
 					'Intermediate stops',
-					Array.map(pass.stops, stop => row<never>(system, passRow(scheme, stop)))
+					Array.map(pass.stops, stop => row<never>(system, theme, passRow(theme.scheme, stop)))
 				),
 			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
 				section<never>(
 					system,
 					'travellers',
 					'Travellers',
-					Array.map(pass.travellers, traveller => row<never>(system, passRow(scheme, traveller)))
+					Array.map(pass.travellers, traveller => row<never>(system, theme, passRow(theme.scheme, traveller)))
 				)
 		]
 	})
@@ -140,7 +145,7 @@ const TICKET = [
 ]
 
 // The leg open beside or over the list: the one chosen, else the next one or the most recent past trip.
-export function detail(screen: TripsScreen, scheme: Scheme) {
+export function detail(screen: TripsScreen, theme: Theme) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		// With no leg, the list says so once; the detail beside it stays blank.
 		onNone: () =>
@@ -152,7 +157,7 @@ export function detail(screen: TripsScreen, scheme: Scheme) {
 						symbol: 'questionmark.folder',
 						title: 'Not Found'
 					}),
-				read: screen.loading ? {...READY, loading: true} : READY,
+				read: screen.loading ? LOADING : READY,
 				title: ''
 			}) satisfies ColumnOptions<never>,
 		onSome: found =>
@@ -168,7 +173,10 @@ export function detail(screen: TripsScreen, scheme: Scheme) {
 										.key('ticket')
 										.prop('label', 'Ticket')
 										.prop('systemImage', 'ticket')
-										.prop('modifiers', [...TICKET, Modifier.cases.tint.make({tint: palettes[scheme].accent.trips})]),
+										.prop('modifiers', [
+											...TICKET,
+											Modifier.cases.tint.make({tint: palettes[theme.scheme].accent.trips})
+										]),
 									'buttonPress',
 									documents[0].id
 								)
@@ -177,7 +185,7 @@ export function detail(screen: TripsScreen, scheme: Scheme) {
 									.key('tickets')
 									.prop('label', 'Tickets')
 									.prop('systemImage', 'ticket')
-									.prop('modifiers', [...TICKET, Modifier.cases.tint.make({tint: palettes[scheme].accent.trips})])
+									.prop('modifiers', [...TICKET, Modifier.cases.tint.make({tint: palettes[theme.scheme].accent.trips})])
 									.children(
 										Array.map(documents, doc =>
 											screen.openDocument(
@@ -192,7 +200,7 @@ export function detail(screen: TripsScreen, scheme: Scheme) {
 										)
 									)
 				}),
-				content: layout => passList(screen, scheme, found.id, found.board, {beside: layout.beside}),
+				content: layout => passList(screen, theme, found.id, found.board, {beside: layout.beside}),
 				read: READY,
 				// A saved board, or one kept through an outage, says so on every page it shows, the pass a push away from the list included.
 				subtitle: notCurrent(screen) ?? found.board.line,

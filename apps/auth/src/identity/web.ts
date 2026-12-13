@@ -3,8 +3,8 @@ import {Array, Option} from 'effect'
 import type {View} from 'effect/ui'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {accountNotice, problemScreen} from '@deslop/components/shell'
-import {webComponents} from '@deslop/components/web/components'
+import {problemScreen} from '@deslop/components/shell'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -39,7 +39,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 			...accessProblem(screen),
 			signOut: Option.getOrUndefined(
 				Option.map(signOut, action => ({
-					pending: action.disabled === true,
+					pending: action.disabled,
 					press: (el, event) => screen.toolbar.choose(el, event, () => Option.some(action.id))
 				}))
 			)
@@ -61,7 +61,8 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 				title: 'Auth'
 			},
 			notice: Option.getOrUndefined(screen.home.stale),
-			retry: screen.retry
+			retry: screen.retry,
+			workspace: 'auth'
 		}),
 		sheet(
 			h,
@@ -70,7 +71,6 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 		...Option.toArray(
 			accountNotice(
 				h,
-				ui,
 				Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
 			)
 		)

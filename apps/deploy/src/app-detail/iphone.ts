@@ -6,6 +6,7 @@ import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 
@@ -22,11 +23,11 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 }
 
 // A fact's row; a port nobody can reach yet opens its Expose sheet from its own row, and a running count such as uptime counts up in its own text, so the screen isn't redrawn each second.
-function factRow(screen: DeployScreen, fact: NonNullable<DeployScreen['detail']>['facts'][number]) {
+function factRow(screen: DeployScreen, theme: Theme, fact: NonNullable<DeployScreen['detail']>['facts'][number]) {
 	const action = Option.getOrUndefined(fact.action)
 	const since = Option.getOrUndefined(fact.since)
 	if (since !== undefined) {
-		return row<never>(system, {
+		return row<never>(system, theme, {
 			action: system
 				.Text<never>()
 				.prop('date', DateTime.toEpochMillis(since))
@@ -40,8 +41,8 @@ function factRow(screen: DeployScreen, fact: NonNullable<DeployScreen['detail']>
 			name: fact.label
 		})
 	}
-	if (action === undefined) return row<never>(system, {id: fact.id, name: fact.label, value: fact.value})
-	return linkRow<never>(system, {id: fact.id, name: fact.label, opens: 'inside', value: fact.value}, el =>
+	if (action === undefined) return row<never>(system, theme, {id: fact.id, name: fact.label, value: fact.value})
+	return linkRow<never>(system, theme, {id: fact.id, name: fact.label, opens: 'inside', value: fact.value}, el =>
 		screen.choose(el, 'buttonPress', () => Option.some(action))
 	)
 }
@@ -77,12 +78,12 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 			}))
 		),
 		...Array.flatMap(app.exposures, site => {
-			const color = site.status === undefined ? undefined : palettes[directory.scheme][site.status]
+			const color = site.status === undefined ? undefined : palettes[directory.theme.scheme][site.status]
 			// A failing address says why under its host, as a failing service does in the list.
 			return site.url === undefined ? [] : [{color, id: site.id, line: site.line, name: site.label, url: site.url}]
 		})
 	]
-	const palette = palettes[directory.scheme]
+	const palette = palettes[directory.theme.scheme]
 	// What isn't charted has no figure to sit under, so its CPU is the first of its facts.
 	const facts = [
 		...(!app.charted && !app.scheduled && app.cpu !== '—'
@@ -113,7 +114,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
 								section<never>(system, 'processes', app.processTitle, [
 									...Array.map(app.processes, process =>
-										row<never>(system, {
+										row<never>(system, directory.theme, {
 											// One that stopped within the hour steps back, and says so where its memory was.
 											color: process.stopped ? palette.secondary : undefined,
 											id: process.key,
@@ -131,6 +132,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 									Array.map(links, link =>
 										linkRow<never>(
 											system,
+											directory.theme,
 											{color: link.color, id: link.id, name: link.name, opens: 'outside', subtitle: link.line},
 											el => screen.openUrl(el, 'buttonPress', link.url)
 										)
@@ -139,7 +141,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 							(Array.isReadonlyArrayNonEmpty(facts) || Option.isSome(app.restartProblem)) &&
 								section<never>(system, 'facts', 'Details', [
 									problemRow(screen, directory, 'restarts-problem', app.restartProblem),
-									...Array.map(facts, fact => factRow(screen, fact))
+									...Array.map(facts, fact => factRow(screen, directory.theme, fact))
 								])
 						]
 					})

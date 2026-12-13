@@ -8,7 +8,7 @@ import {list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
-import {largeText} from '@deslop/components/native/theme'
+import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import type {Scheme} from '@deslop/components/styles'
@@ -24,7 +24,7 @@ import type {ruleSections} from '#rules/screen.ts'
 const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 
 // Keep each source independently tappable in a list row, with the destination named for VoiceOver.
-function citation(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof ruleSections>['notes'][number]) {
+function citation(screen: StashScreen, theme: Theme, note: ReturnType<typeof ruleSections>['notes'][number]) {
 	const linked = Option.isSome(note.link)
 	const label = system
 		.Stack<never>()
@@ -34,10 +34,10 @@ function citation(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof r
 			Modifier.cases.contentShape.make({shape: 'rectangle'})
 		])
 		.children(
-			sourceIcon(scheme, note),
+			sourceIcon(theme.scheme, note),
 			text(note.title, [
 				Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-				...(largeText() ? [] : [Modifier.cases.lineLimit.make({limit: 2})]),
+				...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 2})]),
 				SECONDARY
 			]),
 			system.Spacer<never>().prop('minLength', 0),
@@ -70,7 +70,7 @@ function citation(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof r
 // A rule as one uniform row: its heading, what it says, and under it each note it cites as its own link.
 function rules(
 	screen: StashScreen,
-	scheme: Scheme,
+	theme: Theme,
 	place: {readonly key: string; readonly title: string},
 	lines: ReturnType<typeof ruleSections>['added']
 ) {
@@ -93,7 +93,7 @@ function rules(
 					.children(
 						text(line.title, [Modifier.cases.font.make({textStyle: Option.some('headline')})]),
 						text(line.rule, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
-						...Array.map(line.cited, note => citation(screen, scheme, note))
+						...Array.map(line.cited, note => citation(screen, theme, note))
 					)
 			)
 		)
@@ -111,7 +111,7 @@ function unavailableColumn(screen: StashScreen, options: Parameters<typeof unava
 }
 
 // The detail beside or over the list: the tag chosen, else the one the rules changed in last, its rules added and rewritten over the range, then the rest of its page.
-export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never> {
+export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> {
 	return Option.match(screen.detail, {
 		onNone: () =>
 			unavailableColumn(screen, {
@@ -134,15 +134,15 @@ export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never
 					list<never>(system, {
 						key: `rules:${tag}`,
 						rows: [
-							rules(screen, scheme, {key: 'added', title: 'Added'}, found.added),
-							rules(screen, scheme, {key: 'changed', title: 'Changed'}, found.changed),
-							rules(screen, scheme, {key: 'rest', title: 'Rules'}, found.rest),
+							rules(screen, theme, {key: 'added', title: 'Added'}, found.added),
+							rules(screen, theme, {key: 'changed', title: 'Changed'}, found.changed),
+							rules(screen, theme, {key: 'rest', title: 'Rules'}, found.rest),
 							Array.isReadonlyArrayNonEmpty(found.notes) &&
 								section<never>(
 									system,
 									'notes',
 									'Notes',
-									Array.map(found.notes, note => noteLink(screen, note, `note:${note.id}`))
+									Array.map(found.notes, note => noteLink(screen, theme, note, `note:${note.id}`))
 								)
 						]
 					}),

@@ -3,8 +3,8 @@ import {Array, Effect, Function, Option, Predicate, pipe} from 'effect'
 import {Component, Mount} from 'effect/ui'
 
 import '@deslop/components/web/gateway.css'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {webComponents} from '@deslop/components/web/components'
+import {shellProblem} from '@deslop/components/shell'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, rangeControl, section, sheet, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -51,7 +51,7 @@ function addField(h: WebHost, screen: GatewayScreen) {
 			return Option.liftPredicate(payload.fields.entry, Predicate.isString)
 		})
 		.attr('id', ADD)
-		.class('split-add')
+		.class('split-add gateway-add')
 		.children(
 			screen.directory
 				.edit(h.input, 'input', inputValue)
@@ -125,7 +125,8 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 						subtitle: Option.getOrUndefined(screen.directory.lists.note),
 						title: 'Gateway'
 					},
-					retry: screen.retry
+					retry: screen.retry,
+					workspace: 'gateway'
 				}),
 				...Option.toArray(
 					Option.map(screen.directory.entrySheet, entry =>
@@ -135,13 +136,13 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 								.children('Cancel'),
 							body: addField(h, screen),
 							dismiss: screen.directory.dismissSheet,
-							dismissible: !screen.busy,
 							label: Predicate.isTagged(entry, 'Replace') ? `Replace ${PROVIDERS[entry.provider].name} key` : ADD_LABEL,
-							open: true
+							open: true,
+							pending: screen.busy
 						})
 					)
 				),
-				...Option.toArray(accountNotice(h, ui, screen.signOutProblem))
+				...Option.toArray(accountNotice(h, screen.signOutProblem))
 			)
 		},
 		onSome: Function.identity

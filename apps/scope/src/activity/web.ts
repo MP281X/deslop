@@ -53,7 +53,7 @@ export function boardChart(
 	picked: Picked,
 	options: {
 		readonly down?: MirrorOptions['down']
-		readonly height: string
+		readonly height: MirrorOptions['height']
 		readonly label: string
 		readonly up: MirrorOptions['up']
 	}

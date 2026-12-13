@@ -1,13 +1,14 @@
 import {Array, Function, Option, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
-import type {SFSymbol, ToolbarMenuItemOptions} from '@deslop/components/model'
+import {Control} from '@deslop/components/model'
+import type {SFSymbol} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {list, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {ColumnAlignment} from '@deslop/components/native/swift-ui'
-import {largeText} from '@deslop/components/native/theme'
+import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -66,7 +67,7 @@ function rowModifiers(id: string, options: {readonly pending: boolean}) {
 }
 
 // One end of the next leg: its code large, then its time with any delay beside it.
-function end(scheme: Scheme, code: string, time: string, delay: Option.Option<string>, alignment: ColumnAlignment) {
+function end(theme: Theme, code: string, time: string, delay: Option.Option<string>, alignment: ColumnAlignment) {
 	return system
 		.Column<never>()
 		.prop('alignment', alignment)
@@ -79,7 +80,7 @@ function end(scheme: Scheme, code: string, time: string, delay: Option.Option<st
 				}),
 				Modifier.cases.fixedSize.make({horizontal: false})
 			]),
-			(largeText() ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+			(theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 				.prop('spacing', 6)
 				.children(
 					text(time, [
@@ -87,7 +88,7 @@ function end(scheme: Scheme, code: string, time: string, delay: Option.Option<st
 						DIGITS,
 						Modifier.cases.contentTransition.make({transitionType: 'numericText'})
 					]),
-					...Option.toArray(Option.map(delay, late => alert(scheme, {status: 'warning', text: late}, 'clock')))
+					...Option.toArray(Option.map(delay, late => alert(theme.scheme, {status: 'warning', text: late}, 'clock')))
 				)
 		)
 }
@@ -129,16 +130,15 @@ function fact(
 }
 
 // The next leg told large: the day, number and carrier, the two ends with their times and any delay, a problem with it, then boarding, where it is boarded with the post it moved from, and where the travellers sit.
-function nextCard(scheme: Scheme, next: Next, options: {readonly pending: boolean}) {
-	const accessible = largeText()
+function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}) {
 	const facts = [
 		...Option.toArray(
-			Option.map(next.boarding, time => fact(scheme, 'boarding', {spoken: 'Boarding', word: 'Board'}, time))
+			Option.map(next.boarding, time => fact(theme.scheme, 'boarding', {spoken: 'Boarding', word: 'Board'}, time))
 		),
 		...Option.toArray(
 			Option.map(next.post, post =>
-				fact(scheme, 'post', {spoken: post.label, symbol: 'door.left.hand.open'}, post.value, {
-					...(Option.isSome(post.was) && {color: palettes[scheme].warning}),
+				fact(theme.scheme, 'post', {spoken: post.label, symbol: 'door.left.hand.open'}, post.value, {
+					...(Option.isSome(post.was) && {color: palettes[theme.scheme].warning}),
 					was: post.was
 				})
 			)
@@ -146,7 +146,7 @@ function nextCard(scheme: Scheme, next: Next, options: {readonly pending: boolea
 		...Option.toArray(
 			Option.map(next.places, places =>
 				fact(
-					scheme,
+					theme.scheme,
 					'places',
 					{spoken: places.label, symbol: places.kind === 'seat' ? 'chair' : next.symbol},
 					places.value
@@ -165,7 +165,7 @@ function nextCard(scheme: Scheme, next: Next, options: {readonly pending: boolea
 			...rowModifiers(next.id, options)
 		])
 		.children(
-			accessible
+			theme.large
 				? text(`${next.when} · ${next.number} · ${next.carrier}`, [
 						FOOTNOTE,
 						SECONDARY,
@@ -182,32 +182,32 @@ function nextCard(scheme: Scheme, next: Next, options: {readonly pending: boolea
 							]),
 							text(next.carrier, [FOOTNOTE, SECONDARY, Modifier.cases.lineLimit.make({limit: 1})])
 						),
-			accessible
+			theme.large
 				? system
 						.Column<never>()
 						.prop('alignment', 'leading')
 						.prop('spacing', 10)
 						.children(
-							end(scheme, next.from, next.departs, next.delay, 'leading'),
-							end(scheme, next.to, next.arrives, Option.none(), 'leading')
+							end(theme, next.from, next.departs, next.delay, 'leading'),
+							end(theme, next.to, next.arrives, Option.none(), 'leading')
 						)
 				: system
 						.Stack<never>()
 						.prop('spacing', 10)
 						.children(
-							end(scheme, next.from, next.departs, next.delay, 'leading'),
+							end(theme, next.from, next.departs, next.delay, 'leading'),
 							system.Spacer<never>(),
 							system
 								.Image<never>()
 								.prop('systemName', next.symbol)
 								.prop('size', 20)
-								.prop('color', palettes[scheme].accent.trips),
+								.prop('color', palettes[theme.scheme].accent.trips),
 							system.Spacer<never>(),
-							end(scheme, next.to, next.arrives, Option.none(), 'trailing')
+							end(theme, next.to, next.arrives, Option.none(), 'trailing')
 						),
-			...Option.toArray(Option.map(next.issue, found => alert(scheme, found))),
+			...Option.toArray(Option.map(next.issue, found => alert(theme.scheme, found))),
 			Array.isReadonlyArrayNonEmpty(facts) &&
-				(accessible
+				(theme.large
 					? system.Column<never>().prop('alignment', 'leading').prop('spacing', 8)
 					: system.Stack<never>().prop('spacing', 14)
 				)
@@ -217,7 +217,7 @@ function nextCard(scheme: Scheme, next: Next, options: {readonly pending: boolea
 						Modifier.cases.background.make({
 							cornerRadius: Option.some(12),
 							shape: Option.some('roundedRectangle'),
-							style: palettes[scheme].control
+							style: palettes[theme.scheme].control
 						})
 					])
 					.children(facts)
@@ -253,9 +253,8 @@ function clock(value: string) {
 }
 
 // A coming or past leg in one line: when it leaves, how it travels, where it goes with its number and post, any problem, and when it arrives; at the largest sizes the parts stack.
-function legRow(scheme: Scheme, leg: Leg, options: {readonly pending: boolean}) {
-	const accessible = largeText()
-	const color = stateColor(scheme, leg.status)
+function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
+	const color = stateColor(theme.scheme, leg.status)
 	const what = system
 		.Column<never>()
 		.prop('alignment', 'leading')
@@ -267,20 +266,20 @@ function legRow(scheme: Scheme, leg: Leg, options: {readonly pending: boolean}) 
 			]),
 			leg.detail !== '' &&
 				text(leg.detail, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
-			...Option.toArray(Option.map(leg.issue, found => alert(scheme, found)))
+			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found)))
 		)
 	const mark = system
 		.Image<never>()
 		.prop('systemName', leg.symbol)
 		.prop('size', 17)
-		.prop('color', color ?? palettes[scheme].secondary)
+		.prop('color', color ?? palettes[theme.scheme].secondary)
 	const modifiers = [
 		...rowModifiers(leg.id, options),
 		Modifier.cases.accessibilityLabel.make({
 			label: `${leg.name}, ${leg.departs} to ${leg.arrives}${leg.detail === '' ? '' : `, ${leg.detail}`}${Option.match(leg.issue, {onNone: Function.constant(''), onSome: found => `, ${found.text}`})}`
 		})
 	]
-	if (accessible) {
+	if (theme.large) {
 		return system
 			.Column<never>()
 			.key(leg.id)
@@ -317,9 +316,8 @@ function legRow(scheme: Scheme, leg: Leg, options: {readonly pending: boolean}) 
 function legActions(screen: TripsScreen, leg: Leg) {
 	return [
 		...Option.toArray(
-			Option.map(
-				leg.ticket,
-				ticket => ({id: `ticket:${ticket}`, label: 'Ticket', symbol: 'ticket'}) satisfies ToolbarMenuItemOptions
+			Option.map(leg.ticket, ticket =>
+				Control.cases.Command.make({id: `ticket:${ticket}`, label: 'Ticket', symbol: Option.some('ticket')})
 			)
 		),
 		// The saved board, or the live one kept through an outage, takes no writes.
@@ -328,7 +326,7 @@ function legActions(screen: TripsScreen, leg: Leg) {
 }
 
 // The trips list: the next leg large with the rest of its day under it, each change before its leg, then each later day's legs and the past ones in a line each. A swipe opens a leg's ticket or deletes it.
-export function home(screen: TripsScreen, scheme: Scheme, flights: Itinerary, layout: {readonly beside: boolean}) {
+export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: {readonly beside: boolean}) {
 	// The leg a delete asks about, from its own row, then waits on: it dims in place with a spinner until it goes.
 	const asked = Option.filter(screen.dialog, Dialog.isAnyOf(['Delete']))
 	return list<never>(system, {
@@ -346,12 +344,12 @@ export function home(screen: TripsScreen, scheme: Scheme, flights: Itinerary, la
 						next,
 						Option.filter(found => found.id === leg.id),
 						Option.match({
-							onNone: () => legRow(scheme, leg, {pending}),
-							onSome: found => nextCard(scheme, found, {pending})
+							onNone: () => legRow(theme, leg, {pending}),
+							onSome: found => nextCard(theme, found, {pending})
 						})
 					)
 					return [
-						...Option.toArray(Option.map(leg.transfer, transfer => transferLine(scheme, leg.id, transfer))),
+						...Option.toArray(Option.map(leg.transfer, transfer => transferLine(theme.scheme, leg.id, transfer))),
 						swipeRow(system, {
 							actions: legActions(screen, leg),
 							choose: screen.legAction,
@@ -365,7 +363,7 @@ export function home(screen: TripsScreen, scheme: Scheme, flights: Itinerary, la
 							content,
 							id: leg.id,
 							pending,
-							tint: palettes[scheme].accent.trips
+							tint: palettes[theme.scheme].accent.trips
 						})
 					]
 				})

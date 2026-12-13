@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {checkedActions} from '#src/shared/model.ts'
+import {Control, checkedActions} from '#src/shared/model.ts'
 
 it('rejects repeated ids before a toolbar or its folded menu can dispatch them', () => {
-	const remove = {id: 'remove', label: 'Delete'}
-	const more = {id: 'more', label: 'More', menu: [remove]}
+	const remove = Control.cases.Command.make({id: 'remove', label: 'Delete'})
+	const more = Control.cases.Menu.make({id: 'more', items: [remove], label: 'More'})
 	assert.throws(() => {
 		checkedActions([remove, remove])
 	})
@@ -12,8 +12,8 @@ it('rejects repeated ids before a toolbar or its folded menu can dispatch them',
 		checkedActions([more, remove])
 	})
 	assert.throws(() => {
-		checkedActions([more, {id: 'edit', label: 'Edit', menu: [remove]}])
+		checkedActions([more, Control.cases.Menu.make({id: 'edit', items: [remove], label: 'Edit'})])
 	})
-	const actions = [more, {id: 'close', label: 'Close'}]
+	const actions = [more, Control.cases.Command.make({id: 'close', label: 'Close'})]
 	assert.strictEqual(checkedActions(actions), actions)
 })

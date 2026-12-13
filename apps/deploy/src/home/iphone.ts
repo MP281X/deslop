@@ -6,11 +6,10 @@ import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {chartCell, list, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
-import {largeText} from '@deslop/components/native/theme'
+import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
@@ -49,24 +48,23 @@ function rowModifiers(id: string) {
 }
 
 // One service: its name and badge, then its CPU and RAM in their columns, or when a job runs next; at accessibility sizes the numbers go under the name.
-function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Moment>, scheme: Scheme) {
-	const accessible = largeText()
+function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Moment>, theme: Theme) {
 	const usage = usageOf(moment, app.item)
 	const mark = markOf(app.title, Option.some(app.item))
 	const icon = LogoTile<never>(system, {
 		...(mark !== undefined && {pale: mark.pale, source: mark.source}),
-		scheme,
+		scheme: theme.scheme,
 		symbol: symbolOf(app.title),
-		tint: palettes[scheme].secondary
+		tint: palettes[theme.scheme].secondary
 	})
 	const name = system
 		.Text<never>()
 		.prop('text', app.title)
 		.prop('modifiers', [
 			Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('medium')}),
-			...(accessible ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})])
+			...(theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})])
 		])
-	const palette = palettes[scheme]
+	const palette = palettes[theme.scheme]
 	// The badge: an SF Symbol and a word or two in the colour of its state, read whole by VoiceOver.
 	const badge = Option.getOrUndefined(
 		Option.map(app.badge, found => {
@@ -91,14 +89,14 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 				)
 		})
 	)
-	const used = accessible
+	const used = theme.large
 		? [figureText(`CPU ${usage.cpu} · RAM ${usage.memory}`, 0, {accessible: true})]
 		: [
 				figureText(usage.cpu, COLUMNS.cpu, {accessible: false}),
 				figureText(usage.memory, COLUMNS.ram, {accessible: false})
 			]
-	const figures = app.job ? [figureText(app.next, COLUMNS.ram, {accessible})] : used
-	if (accessible) {
+	const figures = app.job ? [figureText(app.next, COLUMNS.ram, {accessible: theme.large})] : used
+	if (theme.large) {
 		return system
 			.Column<never>()
 			.key(app.id)
@@ -126,7 +124,7 @@ function metersRow(
 	moment: Option.Option<Moment>,
 	directory: Directory
 ) {
-	const palette = palettes[directory.scheme]
+	const palette = palettes[directory.theme.scheme]
 	const readings = metersOf(machine, moment)
 	const meters = Array.map(readings, meter =>
 		system
@@ -172,7 +170,7 @@ function metersRow(
 		Array.join(', ')
 	)}`
 	const modifiers = [...rowModifiers(MACHINE), Modifier.cases.accessibilityLabel.make({label})]
-	return largeText()
+	return directory.theme.large
 		? system
 				.Column<never>()
 				.key(MACHINE)
@@ -191,7 +189,6 @@ function metersRow(
 
 // The home: the range and the machine's CPU over it, its RAM and disks, then every service with its CPU and RAM in the moment under a finger.
 export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, layout: {readonly beside: boolean}) {
-	const scheme = directory.scheme
 	const drawing = Option.map(directory.board, board => ({
 		...boardAxis(board, directory.range),
 		down: [],
@@ -214,7 +211,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 				key: 'home',
 				rows: [
 					...historyCells(screen, directory, {inlineNotice: false}, () =>
-						chartCell<never>(system, {
+						chartCell<never>(system, directory.theme, {
 							chart: Option.getOrUndefined(drawing),
 							pick: state.pick,
 							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range, tint: directory.hue},
@@ -245,9 +242,9 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 									swipeRow<never>(system, {
 										actions: app.swipe,
 										choose: screen.choose,
-										content: serviceRow(app, moment, scheme),
+										content: serviceRow(app, moment, directory.theme),
 										id: app.id,
-										tint: palettes[scheme].accent.deploy
+										tint: palettes[directory.theme.scheme].accent.deploy
 									})
 								)
 							)

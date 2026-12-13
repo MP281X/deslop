@@ -1,26 +1,25 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
+import {PaneRead, READY} from '@deslop/components/panes'
+import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
-import {chartCell, headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {chartCell, headerActions, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'
 
 import {boardOfActivity} from '#activity/screen.ts'
-import type {Row} from '#activity/screen.ts'
+import type {Row as ActivityRow} from '#activity/screen.ts'
 import {boardChart, picking} from '#activity/web.ts'
 import {operationLine} from '#directory/screen.ts'
 import {levelMark, retryRow} from '#list/web.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanChart} from '#traces/web.ts'
-
-const ERROR = 'var(--design-error)'
-const HUE = 'var(--design-accent-scope)'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
@@ -28,7 +27,7 @@ type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 function unavailable(line: string) {
 	return {
 		content: Function.constUndefined,
-		read: {...READY, problem: Option.some(line)},
+		read: PaneRead.Failed({message: line, retry: false}),
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -39,31 +38,24 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 	return [
 		section(h, `logs:${scope}`, title, [
 			...Array.map(page.entries, log =>
-				row(h, {
-					color: log.failed ? ERROR : undefined,
-					id: log.id,
-					mark: levelMark(h, log.level),
-					mono: true,
-					name: log.text,
-					value: log.time,
-					wrap: true
-				})
+				Row.Root(h, {code: true, key: log.id}).children(
+					Row.Content(h).children(
+						levelMark(h, log.level),
+						Row.Title(h, {text: log.text, tone: log.failed ? 'error' : undefined, wrap: true}),
+						log.time !== '' && Row.Value(h, {text: log.time, wrap: true})
+					)
+				)
 			),
 			page.more &&
-				row(h, {
-					action: rowAction(h, {disabled: false, hue: HUE, label: 'More logs'}, (el, event) =>
-						screen.logPage(el, event, scope)
-					),
-					id: 'pager',
-					name: ''
-				}),
+				Row.Root(h, {key: 'pager'}).children(
+					Row.Content(h),
+					screen.logPage(Row.Action(h, {prominent: 'scope'}), 'click', scope).children('More logs')
+				),
 			page.failed &&
-				row(h, {
-					action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, (el, event) => screen.retry(el, event)),
-					color: ERROR,
-					id: 'pager',
-					name: 'Couldn’t load logs'
-				})
+				Row.Root(h, {key: 'pager'}).children(
+					Row.Content(h).children(Row.Title(h, {text: 'Couldn’t load logs', tone: 'error'})),
+					screen.retry(Row.Action(h, {prominent: 'scope'}), 'click').children('Retry')
+				)
 		])
 	]
 }
@@ -75,17 +67,23 @@ function runs(h: WebHost, screen: ScopeScreen) {
 		h,
 		'runs',
 		'Runs · slowest first',
-		Array.map(screen.runs, item =>
-			row(h, {
-				active: item.id === screen.activeTrace,
-				color: Option.isSome(item.problem) ? ERROR : undefined,
-				id: item.id,
-				link: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
-				name: item.title,
-				subtitle: item.line,
-				value: Option.getOrUndefined(item.trailing)
-			})
-		)
+		Array.map(screen.runs, item => {
+			const title = Row.Title(h, {text: item.title, tone: Option.isSome(item.problem) ? 'error' : undefined})
+			return Row.Root(h, {key: item.id}).children(
+				Row.Content(h, {
+					current: item.id === screen.activeTrace,
+					target: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)}
+				}).children(
+					item.line === '' ? title : Row.Labels(h).children(title, Row.Line(h).children(item.line)),
+					...pipe(
+						item.trailing,
+						Option.filter(String.isNonEmpty),
+						Option.map(value => Row.Value(h, {text: value})),
+						Option.toArray
+					)
+				)
+			)
+		})
 	)
 }
 
@@ -96,24 +94,27 @@ function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 		found === undefined
 			? []
 			: Array.map(found.fields, field =>
-					row(h, {
-						action: Option.getOrUndefined(
-							Option.map(Option.fromUndefinedOr(field.url), url =>
-								h.a.class('split-button').attrs({href: url, rel: 'noreferrer', target: '_blank'}).children('Open')
-							)
+					Row.Root(h, {code: true, key: field.id}).children(
+						Row.Content(h).children(
+							Row.Title(h, {text: field.label, wrap: true}),
+							field.value !== '' && Row.Value(h, {full: field.full, text: field.value, wrap: true})
 						),
-						full: field.full,
-						id: field.id,
-						mono: true,
-						name: field.label,
-						value: field.value,
-						wrap: true
-					})
+						field.url !== undefined && Row.ActionLink(h, {href: field.url}).children('Open')
+					)
 				)
 	return [
 		...(found !== undefined && Array.isReadonlyArrayNonEmpty(rows) ? [section(h, 'span', found.title, rows)] : []),
 		...(ready.spanMissing
-			? [section(h, 'missing', '', row(h, {id: 'missing', name: 'No kept span has this locator'}))]
+			? [
+					section(
+						h,
+						'missing',
+						'',
+						Row.Root(h, {key: 'missing'}).children(
+							Row.Content(h).children(Row.Title(h, {text: 'No kept span has this locator'}))
+						)
+					)
+				]
 			: []),
 		...logs(h, screen, 'span', 'Logs', ready.spanLogs),
 		...logs(h, screen, 'trace', 'Trace logs', ready.logs)
@@ -141,8 +142,12 @@ function body(
 				Option.flatMap(found =>
 					Option.map(found.failure, error =>
 						section(h, 'failure', found.title, [
-							row(h, {color: ERROR, id: 'failure', name: error.title}),
-							row(h, {color: ERROR, id: 'failure:message', name: error.message, wrap: true})
+							Row.Root(h, {key: 'failure'}).children(
+								Row.Content(h).children(Row.Title(h, {text: error.title, tone: 'error'}))
+							),
+							Row.Root(h, {key: 'failure:message'}).children(
+								Row.Content(h).children(Row.Title(h, {text: error.message, tone: 'error', wrap: true}))
+							)
 						])
 					)
 				)
@@ -159,7 +164,7 @@ function body(
 						onSome: found => [
 							{label: 'Runs', value: countFormat.format(found.runs)},
 							{
-								color: found.failures > 0 ? ERROR : undefined,
+								color: found.failures > 0 ? colors.error : undefined,
 								label: 'Failed',
 								value: countFormat.format(found.failures)
 							}
@@ -207,7 +212,7 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 				return pipe(
 					drawn.board.rows,
 					Array.findFirstIndex(
-						(candidate: Row) =>
+						(candidate: ActivityRow) =>
 							candidate.app === own.heading.key.app &&
 							candidate.name === own.heading.key.name &&
 							candidate.runtime === own.heading.key.runtime

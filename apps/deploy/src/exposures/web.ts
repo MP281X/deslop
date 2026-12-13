@@ -3,11 +3,9 @@ import {Array, Effect, MutableRef, Match, Option, Predicate, String, pipe} from 
 import {Component, Mount} from 'effect/ui'
 
 import type {WebHost} from '@deslop/components/web/page'
-import {sheet} from '@deslop/components/web/split'
+import {PrimaryButton, sheet} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
-
-import {HUE} from '#machine/web.ts'
 
 const EXPOSURE = 'deploy-exposure'
 
@@ -112,12 +110,9 @@ function exposeActions(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 		screen
 			.dismiss(h.button.class('split-button').attr('type', 'button').disabled(dialog.pending), 'click')
 			.children('Cancel'),
-		h.button
-			.class('split-button')
-			.attrs({'data-prominent': '', form: EXPOSURE, type: 'submit'})
-			.style({'--split-hue': HUE})
-			.disabled(dialog.disabled)
-			.children(dialog.pending ? 'Exposing…' : 'Expose')
+		PrimaryButton(h, {accent: 'deploy', disabled: dialog.disabled, form: EXPOSURE}).children(
+			dialog.pending ? 'Exposing…' : 'Expose'
+		)
 	]
 }
 
@@ -128,19 +123,13 @@ function restartSheet(h: WebHost, screen: DeployScreen) {
 	return sheet(h, {
 		actions: h.div.children(
 			screen.restartCancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
-			screen
-				.restartConfirm(
-					h.button.class('split-button').attrs({'data-prominent': '', type: 'button'}).style({'--split-hue': HUE}),
-					'click',
-					asked.id
-				)
-				.children('Restart')
+			screen.restartConfirm(PrimaryButton(h, {accent: 'deploy'}), 'click', asked.id).children('Restart')
 		),
 		body: h.p.class('split-caption').children('It stops, then starts again.'),
 		dismiss: screen.restartCancel,
-		dismissible: true,
 		label: `Restart ${asked.name}?`,
-		open: true
+		open: true,
+		pending: false
 	})
 }
 
@@ -155,9 +144,9 @@ export function dialogSheet(h: WebHost, screen: DeployScreen) {
 			actions: undefined,
 			body: h.p.attr('role', 'alert').children(failed.cause),
 			dismiss: screen.dismissFailure,
-			dismissible: true,
 			label: failed.title,
-			open: true
+			open: true,
+			pending: false
 		})
 	}
 	if (screen.dialog === undefined) return undefined
@@ -165,8 +154,8 @@ export function dialogSheet(h: WebHost, screen: DeployScreen) {
 		actions: exposeActions(h, screen, screen.dialog),
 		body: body(h, screen, screen.dialog),
 		dismiss: screen.dismiss,
-		dismissible: !screen.dialog.pending,
 		label: screen.dialog.label,
-		open: screen.dialog.open
+		open: screen.dialog.open,
+		pending: screen.dialog.pending
 	})
 }

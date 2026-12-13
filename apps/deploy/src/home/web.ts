@@ -1,11 +1,10 @@
 import {Array, Function, Number, Option, String, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
-
 import {momentLabel} from '@deslop/components/board'
+import {colors} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
-import {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
+import {Row} from '@deslop/components/web/row'
 import {chartCell, list} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
@@ -15,27 +14,10 @@ import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
 import {MACHINE, cpuBarsOf, cpuLabel, memoryAt, metersOf, usageOf} from '#machine/screen.ts'
 import type {Board, Moment} from '#machine/screen.ts'
-import {HUE, boardChart, momentOf, noticeSection, opening, picking} from '#machine/web.ts'
+import {boardChart, momentOf, noticeSection, opening, picking} from '#machine/web.ts'
 import type {Directory, Picked} from '#machine/web.ts'
 
 type App = DeployScreen['list'][number]
-
-// A row's content: a link that opens its item in place when it has one.
-function opener(
-	h: WebHost,
-	open: ReturnType<typeof opening>,
-	content: View.Input<never>,
-	options: {readonly label?: string} = {}
-) {
-	const current = open.active ? 'true' : undefined
-	if (open.link === undefined) return h.span.class('split-row-label').children(content)
-	return open.link.open(
-		RowLink(h, Option.some(open.link.href))
-			.class('split-row-label')
-			.attrs({'aria-current': current, 'aria-label': options.label})
-			.children(content)
-	)
-}
 
 // One service's memory over the range, slot for slot under the machine's CPU, on its own scale; the slot a tap chose stands out.
 function trendCell(h: WebHost, board: Board, app: App, picked: Picked) {
@@ -80,7 +62,9 @@ function serviceRow(
 				...Option.toArray(Option.map(trend, found => trendCell(h, found.board, app, found.picked)))
 			]
 	const label = [
-		h.span.class('deploy-name').children(cover(h, app.item), h.span.class('split-name').children(app.title)),
+		h.span
+			.class('deploy-name')
+			.children(cover(h, app.item), Row.Title(h, {text: app.title}).class('deploy-name-title')),
 		// What it is doing: its badge in the colour of its state when it has one, else whether it runs.
 		Option.match(app.badge, {
 			onNone: () =>
@@ -90,9 +74,9 @@ function serviceRow(
 					.children(h.i.attr('aria-hidden', 'true'), app.item.running ? 'Running' : idle),
 			// A word or two in the row, and the whole of it for VoiceOver and a hover.
 			onSome: found =>
-				h.span
+				Row.Status(h, {tone: found.tone === 'quiet' ? undefined : found.tone})
 					.class('deploy-state deploy-badge')
-					.attrs({'data-tone': found.tone, title: found.label})
+					.attr('title', found.label)
 					.children(
 						Icon(h, found.symbol, 15),
 						h.span
@@ -106,11 +90,9 @@ function serviceRow(
 		...cells,
 		open.link !== undefined && h.span.class('deploy-go').children(Icon(h, 'chevron.right', 12))
 	]
-	return h.div
-		.key(app.id)
-		.class('split-row deploy-row')
-		.attrs({'data-active': open.active ? '' : undefined, role: 'listitem'})
-		.children(opener(h, open, label))
+	return Row.Root(h, {key: app.id})
+		.class('deploy-row')
+		.children(Row.Content(h, {current: open.active, target: open.link}).class('deploy-row-content').children(label))
 }
 
 // The list: the machine's CPU over the range beside its RAM and disks, then every service with its state, its CPU and RAM in the moment a tap chose, and its memory over the range.
@@ -145,12 +127,15 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 						)
 					),
 					chartCell(h, {
-						chart: boardChart(entry.board, screen, picked, {
-							format: cpuLabel,
-							height: '52px',
-							label: 'Machine CPU',
-							up: cpuBarsOf(entry.board, HUE)
-						}),
+						chart: {
+							...boardChart(entry.board, screen, picked, {
+								format: cpuLabel,
+								height: '52px',
+								label: 'Machine CPU',
+								up: cpuBarsOf(entry.board, colors.accent.deploy)
+							}),
+							summary: true
+						},
 						total: Option.none()
 					})
 				)
@@ -183,18 +168,20 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 						h.i.attr('aria-hidden', 'true')
 					)
 			)
-			return h.div
-				.key('machine')
-				.class('split-row deploy-meters')
-				.attr('data-active', open.active ? '' : undefined)
+			return Row.Root(h, {key: 'machine'})
+				.class('deploy-meters')
 				.children(
-					opener(h, open, content, {
+					Row.Content(h, {
+						current: open.active,
 						label: `${machine.name}: ${pipe(
 							readings,
 							Array.map(meter => `${meter.label} ${meter.value}`),
 							Array.join(', ')
-						)}`
+						)}`,
+						target: open.link
 					})
+						.class('deploy-meters-content')
+						.children(content)
 				)
 		})
 		return h.div

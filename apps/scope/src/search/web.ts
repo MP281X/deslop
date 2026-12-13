@@ -1,7 +1,8 @@
 import {Array, Effect, Function, MutableRef, Option, Schema, Stream, pipe} from 'effect'
 
-import {Component, Mount} from 'effect/ui'
+import {Mount} from 'effect/ui'
 
+import {Control} from '@deslop/components/model'
 import {ICON_SIZE, Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions} from '@deslop/components/web/split'
@@ -73,83 +74,14 @@ export const SaveSearch = Mount.makeStream(
 		)
 )
 
-const FocusOnOpen = Mount.make('ScopeFocusOnOpen', {}, (node: HTMLElement) =>
-	Effect.as(
-		Effect.sync(() => {
-			// The field takes focus when it opens from the header, never from a reload that restored a search.
-			if (node.hasAttribute('data-opened')) node.focus()
-		}),
-		Component.noop
-	)
-)
-
-function editing(event: KeyboardEvent) {
-	return (
-		event.target instanceof HTMLElement &&
-		(event.target.isContentEditable || event.target.matches('input, textarea, select'))
-	)
-}
-
-// `/` opens the search from anywhere outside a field, and the button takes focus back when the search closes.
-const SearchShortcut = Mount.make('ScopeSearchShortcut', {}, (button: HTMLElement) => {
-	function press(event: KeyboardEvent) {
-		if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || editing(event)) return
-		event.preventDefault()
-		button.click()
-	}
-	return Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				document.addEventListener('keydown', press)
-				return () => document.removeEventListener('keydown', press)
-			}),
-			() => Effect.never,
-			cleanup => Effect.sync(cleanup)
-		),
-		Component.noop
-	)
-})
-
-function restore() {
-	requestAnimationFrame(() => {
-		if (document.activeElement === document.body) document.querySelector<HTMLElement>('.scope-find')?.focus()
-	})
-}
-
-// Escape in the search closes it, as its close button does.
-const EscapeCloses = Mount.make('ScopeEscapeCloses', {}, (form: HTMLElement) =>
-	Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				const close = form.querySelector<HTMLElement>('[data-close]')
-				close?.addEventListener('click', restore)
-				function press(event: KeyboardEvent) {
-					if (event.key !== 'Escape') return
-					event.preventDefault()
-					close?.click()
-				}
-				form.addEventListener('keydown', press)
-				return () => {
-					form.removeEventListener('keydown', press)
-					close?.removeEventListener('click', restore)
-				}
-			}),
-			() => Effect.never,
-			cleanup => Effect.sync(cleanup)
-		),
-		Component.noop
-	)
-)
-
-// The header's search, in place of permanent modes: `/` opens it over the list.
+// The header's search, in place of permanent modes: `/` opens it over the list, and it takes focus back when the search closes.
 export function searchButton(h: WebHost, filter: BrowserParts) {
 	return filter
 		.open(
 			h.button
 				.key('search')
-				.class('design-control design-icon-control scope-find')
-				.attrs({'aria-keyshortcuts': '/', 'aria-label': 'Search (/)', title: 'Search (/)', type: 'button'})
-				.onMount(SearchShortcut({})),
+				.class('design-control design-icon-control')
+				.attrs({'aria-keyshortcuts': '/', 'aria-label': 'Search (/)', title: 'Search (/)', type: 'button'}),
 			'click'
 		)
 		.children(Icon(h, 'magnifyingglass', ICON_SIZE))
@@ -159,25 +91,30 @@ export function searchButton(h: WebHost, filter: BrowserParts) {
 export function viewMenu(h: WebHost, filter: BrowserParts) {
 	return headerActions(h, {
 		actions: [
-			{
+			Control.cases.Menu.make({
 				id: 'view',
+				items: Array.map(MODES, mode =>
+					Control.cases.Choice.make({checked: filter.mode === mode.id, id: mode.id, label: mode.label})
+				),
 				label: 'View',
-				menu: Array.map(MODES, mode => ({checked: filter.mode === mode.id, id: mode.id, label: mode.label})),
-				symbol: 'ellipsis'
-			}
+				symbol: Option.some('ellipsis')
+			})
 		],
 		choose: filter.chooseView
 	})
 }
 
-// The search field, opened from the header, and its close button, which clears it and returns to the operations.
+// The search field, opened from the header, and its close button, which clears it and returns to the operations. Escape closes it too.
 export function searchField(h: WebHost, filter: BrowserParts) {
-	return h.form
-		.key('search')
-		.class('split-add scope-search')
-		.attr('role', 'search')
-		.on('submit', Function.constUndefined, {preventDefault: 'always'})
-		.onMount(EscapeCloses({}))
+	return filter
+		.closeKeys(
+			h.form
+				.key('search')
+				.class('split-add scope-search')
+				.attr('role', 'search')
+				.on('submit', Function.constUndefined, {preventDefault: 'always'}),
+			'keydown'
+		)
 		.children(
 			Icon(h, 'magnifyingglass', ICON_SIZE),
 			filter
@@ -186,19 +123,17 @@ export function searchField(h: WebHost, filter: BrowserParts) {
 					'aria-label': filter.label,
 					autocapitalize: 'none',
 					autocomplete: 'off',
-					'data-opened': filter.focusOnOpen ? '' : undefined,
 					enterkeyhint: 'search',
 					placeholder: filter.label,
 					spellcheck: 'false',
 					type: 'search'
 				})
-				.onMount(FocusOnOpen({}))
 				.value(filter.value),
 			filter
 				.close(
 					h.button
 						.class('design-control design-icon-control')
-						.attrs({'aria-label': 'Close search', 'data-close': '', title: 'Close search', type: 'button'}),
+						.attrs({'aria-label': 'Close search', title: 'Close search', type: 'button'}),
 					'click'
 				)
 				.children(Icon(h, 'xmark', ICON_SIZE))

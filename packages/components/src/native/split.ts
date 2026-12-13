@@ -14,7 +14,7 @@ import {toolbarControl} from './toolbar-control.ts'
 
 import {checkedActions} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
-import type {PaneRead} from '#src/shared/panes.ts'
+import {PaneRead} from '#src/shared/panes.ts'
 
 // One column of the split: its title, its toolbar, and its read state or content.
 export type ColumnOptions<M> = {
@@ -51,23 +51,22 @@ function column<M>(
 		readonly retry: Press
 	}
 ) {
-	// A failed read takes precedence over loading and empty content; a loading one without its own waiting view waits for its first result.
-	const content = Option.match(pane.read.problem, {
-		onNone: () => {
-			if (!pane.read.loading) return pane.content({beside: place.beside})
-			return pane.waiting === undefined ? loadingView<M>(ui) : pane.waiting({beside: place.beside})
-		},
-		onSome: problem =>
+	const content = PaneRead.match(pane.read, {
+		Failed: failed =>
 			unavailable<M>(ui, {
-				...(pane.noun === undefined ? {title: problem} : {cause: problem, title: `Couldn’t Load ${pane.noun}`}),
-				retry: pane.read.retry ? place.retry : undefined,
+				...(pane.noun === undefined
+					? {title: failed.message}
+					: {cause: failed.message, title: `Couldn’t Load ${pane.noun}`}),
+				retry: failed.retry ? place.retry : undefined,
 				symbol: 'exclamationmark.triangle'
-			})
+			}),
+		Loading: () => (pane.waiting === undefined ? loadingView<M>(ui) : pane.waiting({beside: place.beside})),
+		Ready: () => pane.content({beside: place.beside})
 	})
 	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
 	const extra = place.extra ?? Option.none()
 	const subtitle = Option.orElse(Option.fromUndefinedOr(pane.subtitle), () =>
-		Option.liftPredicate(' ', () => place.beside || (pane.subtitled === true && pane.read.loading))
+		Option.liftPredicate(' ', () => place.beside || (pane.subtitled === true && PaneRead.is('Loading')(pane.read)))
 	)
 	const largeSubtitle = Option.filter(subtitle, () => place.large)
 	const inlineSubtitle = Option.filter(subtitle, () => !place.large)
@@ -134,8 +133,8 @@ function column<M>(
 								.key(`${group.prefix}${action.id}`)
 								.prop('name', 'item')
 								.prop('extraProps', {
-									placement: action.placement ?? 'topBarTrailing',
-									visibilityPriority: action.placement === 'primaryAction' ? 'high' : 'automatic'
+									placement: action.primary ? 'primaryAction' : 'topBarTrailing',
+									visibilityPriority: action.primary ? 'high' : 'automatic'
 								})
 								.children(toolbarControl<M>(ui, action, group.found.choose, {neutral: true}))
 						)

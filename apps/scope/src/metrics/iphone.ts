@@ -10,8 +10,8 @@ import {CHART_HEIGHT, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {listMessage} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MetricDetail, MetricList} from './contract.ts'
@@ -106,10 +106,10 @@ export function metricDetail(
 		readonly list: Option.Option<MetricList>
 		readonly range: TimeFrame
 		readonly retry: Press
-		readonly scheme: Scheme
+		readonly theme: Theme
 	}
 ): ColumnOptions<never> {
-	const palette = palettes[look.scheme]
+	const palette = palettes[look.theme.scheme]
 	const heading = {
 		subtitle: pipe(
 			AsyncResult.value(metric.result),
@@ -134,7 +134,7 @@ export function metricDetail(
 				list<never>(system, {
 					key: `metric:${metric.app}:${metric.name}`,
 					rows: [
-						metric.notice !== undefined && retryRow(look.scheme, metric.notice, look.retry),
+						metric.notice !== undefined && retryRow(look.theme, metric.notice, look.retry),
 						detail.count === 0
 							? listMessage<never>(system, {symbol: 'chart.bar', title: 'No Samples in This Range'})
 							: chart(detail, look.range, palette.accent.scope),
@@ -144,7 +144,7 @@ export function metricDetail(
 								`label:${label.key}`,
 								label.key,
 								Array.map(label.values, entry =>
-									row<never>(system, {
+									row<never>(system, look.theme, {
 										color: entry.failing ? palette.error : undefined,
 										id: `label:${label.key}:${entry.value}`,
 										name: entry.failing ? `Failed · ${shortHash(entry.value)}` : shortHash(entry.value),

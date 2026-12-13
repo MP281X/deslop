@@ -4,7 +4,7 @@ import {Modifier, SECONDARY} from './modifiers.ts'
 import {section} from './pane.ts'
 import type {ButtonElement, Leaf, SectionElement} from './pane.ts'
 import type {ColumnAlignment, SwiftUI} from './swift-ui.ts'
-import {largeText} from './theme.ts'
+import type {Theme} from './theme.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
 
@@ -84,6 +84,7 @@ function passEnd<M>(ui: SwiftUI, end: PassEndOptions, alignment: ColumnAlignment
 // A boarding pass as Wallet and the airlines' apps draw it: the carrier, the status as the headline with what it counts down to under it, the two ends large, and a strip of single facts.
 export function boardingPassHero<M>(
 	ui: SwiftUI,
+	theme: Theme,
 	options: {
 		readonly carrier: string
 		// What comes next on the clock, such as `Boarding in 25 min`.
@@ -96,8 +97,7 @@ export function boardingPassHero<M>(
 		readonly to: PassEndOptions
 	}
 ): SectionElement<M> {
-	const accessible = largeText()
-	const lines = accessible ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 1})]
+	const lines = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 1})]
 	return section<M>(
 		ui,
 		'pass-hero',
@@ -146,7 +146,7 @@ export function boardingPassHero<M>(
 									Modifier.cases.contentTransition.make({transitionType: 'numericText'})
 								])
 					),
-				accessible
+				theme.large
 					? ui
 							.Column<M>()
 							.prop('alignment', 'leading')
@@ -163,7 +163,7 @@ export function boardingPassHero<M>(
 								passEnd<M>(ui, options.to, 'trailing')
 							),
 				Array.isReadonlyArrayNonEmpty(options.facts) &&
-					(accessible
+					(theme.large
 						? ui.Column<M>().prop('alignment', 'leading').prop('spacing', 10)
 						: ui.Stack<M>().prop('spacing', 10)
 					).children(

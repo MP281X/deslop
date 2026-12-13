@@ -4,6 +4,8 @@ import {Array, DateTime, HashMap, HashSet, Option, Schema, String, pipe} from 'e
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {Control} from '@deslop/components/model'
+
 import {InventoryItem, ItemId, Process, UnitId} from './contract.ts'
 import {absenceConfirmed, badgeOf, rowsOf} from './screen.ts'
 import {logLines} from './shared.ts'
@@ -149,8 +151,10 @@ it('offers Restart in the detail’s More menu, named', () => {
 	const owned = {exposures: [], item: {...SERVICE, owned: Option.some(true)}, listeners: []}
 	const menu = rowMenu({admin: true, pending: false}, owned, HashMap.empty())
 	assert.isTrue(
-		Array.some(actionsOf(menu), action =>
-			Array.some(action.menu ?? [], item => splitAction(item.id).action === 'restart')
+		Array.some(
+			actionsOf(menu),
+			action =>
+				Control.isAnyOf(['Menu'])(action) && Array.some(action.items, item => splitAction(item.id).action === 'restart')
 		)
 	)
 })

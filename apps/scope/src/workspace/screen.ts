@@ -5,6 +5,7 @@ import {Command, Component} from 'effect/ui'
 
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
+import {PaneRead} from '@deslop/components/panes'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
@@ -124,14 +125,15 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const home = depth === 0 && !listed
 			const listRead = paneRead(model.overview, 'Operations')
 			const overviewNotice = keptNotice(model.overview, 'operations')
+			const runsRead = paneRead(model.activity, 'Runs')
 			const activityNotice =
-				keptNotice(model.activity, 'runs') ?? Option.getOrUndefined(paneRead(model.activity, 'Runs').problem)
+				keptNotice(model.activity, 'runs') ?? (PaneRead.is('Failed')(runsRead) ? runsRead.message : undefined)
 			const detail = detailOf({
 				activeTrace: traced.selected.activeTrace,
 				chartWidth: model.chartWidth,
 				diagnostics: traced.diagnostics,
 				failed: Option.contains(traceReads.traceState, 'failed'),
-				loading: listRead.loading,
+				loading: PaneRead.is('Loading')(listRead),
 				now: p.props.now,
 				operation: Option.map(traced.selected.activeKey, key => key.name),
 				pickedSpan: traced.selected.pickedSpan,

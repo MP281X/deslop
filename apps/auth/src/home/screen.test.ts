@@ -4,6 +4,7 @@ import {Array, Cause, DateTime, HashSet, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {AuthError, AuthReason, SessionId, UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -158,11 +159,8 @@ it('finds the slot of a number', () => {
 
 it('keeps the list waiting until the requests have arrived, and says when an admin’s people could not be read only on their pages', () => {
 	const waiting = homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer))
-	assert.isTrue(waiting.read.loading)
-	assert.isTrue(waiting.paneReads.Session.loading)
-	const ready = homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).read
-	assert.isFalse(ready.loading)
-	assert.isTrue(Option.isNone(ready.problem))
+	assert.deepStrictEqual([waiting.read, waiting.paneReads.Session], [LOADING, LOADING])
+	assert.deepStrictEqual(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).read, READY)
 	const admin = {...viewer, role: 'Admin'} as const
 	const home = homeOf(
 		{
@@ -175,11 +173,8 @@ it('keeps the list waiting until the requests have arrived, and says when an adm
 		now,
 		Option.some(admin)
 	)
-	assert.deepStrictEqual(
-		[home.read.problem, home.paneReads.Person.problem, home.paneReads.Session.problem],
-		[Option.some('Couldn’t load people'), Option.some('Couldn’t load people'), Option.none()]
-	)
-	assert.isTrue(home.read.retry && home.paneReads.Person.retry)
+	const failed = PaneRead.Failed({message: 'Couldn’t load people', retry: true})
+	assert.deepStrictEqual([home.read, home.paneReads.Person, home.paneReads.Session], [failed, failed, READY])
 })
 
 it('keeps the rows of a read that failed to refresh and says the figures may be out of date', () => {
@@ -188,8 +183,7 @@ it('keeps the rows of a read that failed to refresh and says the figures may be 
 		{previousSuccess: Option.some(AsyncResult.success([]))}
 	)
 	const home = homeOf({...modelOf([phone], AsyncResult.success([]), '24h'), requests: stale}, now, Option.some(viewer))
-	assert.isFalse(home.read.loading)
-	assert.isTrue(Option.isNone(home.read.problem))
+	assert.deepStrictEqual(home.read, READY)
 	assert.deepStrictEqual(home.stale, Option.some('Couldn’t refresh requests'))
 	assert.isTrue(Option.isNone(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).stale))
 })

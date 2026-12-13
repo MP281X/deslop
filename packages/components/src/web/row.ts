@@ -1,0 +1,126 @@
+import './row.css'
+
+import {Option, Schema, String} from 'effect'
+
+import type {Html} from 'effect/ui/html'
+
+import {RowLink} from './menu.ts'
+
+import {Hue, colors} from '#src/shared/styles.ts'
+
+// Colour only for state: an app's hue, a problem, or receding text.
+export type Tone = typeof Tone.Type
+const Tone = Schema.Union([Schema.Literals(['error', 'secondary', 'warning']), Hue])
+
+function toneStyle(tone: Tone) {
+	if (tone === 'error' || tone === 'secondary' || tone === 'warning') return {color: colors[tone]}
+	return {color: colors.accent[tone]}
+}
+
+// Where a row leads: its item's address, which a plain click opens in place through `open`.
+export type Target<M> = {
+	readonly href: string
+	readonly open: (link: ReturnType<typeof RowLink<M>>) => ReturnType<typeof RowLink<M>>
+}
+
+export type TextOptions = {
+	// The whole identifier, for hover, selection and copy, where `text` shows its start.
+	readonly full?: string | undefined
+	readonly text: string
+	readonly tone?: Tone | undefined
+	// A sentence, such as a rule or a log line, wraps whole instead of ellipsising.
+	readonly wrap?: boolean | undefined
+}
+
+// A name or value: one line that ellipsises with the whole of it on hover, or a sentence that wraps; a shortened identifier keeps the rest for selection and copy.
+function text<M>(h: Html.H<M>, name: string, options: TextOptions) {
+	const full = options.full ?? options.text
+	return h.span
+		.class(name)
+		.style(options.tone === undefined ? {} : toneStyle(options.tone))
+		.attrs({
+			'data-wrap': options.wrap === true ? '' : undefined,
+			title: options.full ?? (options.wrap === true ? undefined : options.text)
+		})
+		.children(
+			full === options.text || !String.startsWith(full, options.text)
+				? options.text
+				: h.span
+						.style({userSelect: 'all'})
+						.children(options.text, h.span.style({fontSize: '0px'}).children(String.slice(full, options.text.length)))
+		)
+}
+
+// The one row, composed from its parts: Root holds Content, which holds a mark, Title or Labels, Value and Status; an Action trails it.
+export const Row = {
+	// The row's one action, the split's small button; filled in an app's hue when it is what the row asks for, such as Retry.
+	Action: <M>(
+		h: Html.H<M>,
+		options: {readonly disabled?: boolean | undefined; readonly prominent?: Hue | undefined} = {}
+	) =>
+		h.button
+			.class('split-button')
+			.attrs({'data-prominent': options.prominent === undefined ? undefined : '', type: 'button'})
+			.style(options.prominent === undefined ? {} : {'--split-hue': colors.accent[options.prominent]})
+			.disabled(options.disabled === true),
+	// The row's one action as a link out, such as Open.
+	ActionLink: <M>(h: Html.H<M>, options: {readonly href: string}) =>
+		h.a.class('split-button').attrs({href: options.href, rel: 'noreferrer', target: '_blank'}),
+	// A person's mark: their picture in a circle, or their initial where they have none.
+	Avatar: <M>(h: Html.H<M>, options: {readonly initial: string; readonly url: Option.Option<string>}) =>
+		h.span
+			.class('design-row-avatar')
+			.attr('aria-hidden', 'true')
+			.children(
+				Option.match(options.url, {
+					onNone: () => options.initial,
+					onSome: url => h.img.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
+				})
+			),
+	// What the row says. With a target it is the link to the row's item, opened in place by a plain click through `open`, and the open item's row stands out.
+	Content: <M>(
+		h: Html.H<M>,
+		options: {
+			readonly current?: boolean | undefined
+			// What VoiceOver says for a link whose parts only decorate.
+			readonly label?: string | undefined
+			readonly target?: Target<M> | undefined
+		} = {}
+	) => {
+		if (options.target === undefined) return h.span.class('design-row-content')
+		const current = options.current === true ? 'true' : undefined
+		return options.target.open(
+			RowLink(h, Option.some(options.target.href))
+				.class('design-row-content')
+				.attrs({'aria-current': current, 'aria-label': options.label})
+		)
+	},
+	// What the row says as a link to a page elsewhere, which the browser opens in a new tab.
+	External: <M>(h: Html.H<M>, options: {readonly href: string}) =>
+		h.a.class('design-row-content').attrs({href: options.href, rel: 'noreferrer', target: '_blank'}),
+	// A name over its quiet line, as in Settings.
+	Labels: <M>(h: Html.H<M>) => h.span.class('design-row-labels'),
+	// The quiet line under the name, such as where a session is from.
+	Line: <M>(h: Html.H<M>, options: {readonly wrap?: boolean | undefined} = {}) =>
+		h.span.class('design-row-line').attr('data-wrap', options.wrap === true ? '' : undefined),
+	// The row: one list item, a line of code or prose, dimmed while a write on it runs.
+	Root: <M>(
+		h: Html.H<M>,
+		options: {readonly busy?: boolean | undefined; readonly code?: boolean | undefined; readonly key: string}
+	) =>
+		h.div
+			.key(options.key)
+			.class('design-row')
+			.attrs({
+				'aria-busy': options.busy === true ? 'true' : undefined,
+				'data-code': options.code === true ? '' : undefined,
+				role: 'listitem'
+			}),
+	// A state in its colour, such as Failed.
+	Status: <M>(h: Html.H<M>, options: {readonly tone?: Tone | undefined} = {}) =>
+		h.span.class('design-row-status').style(options.tone === undefined ? {} : toneStyle(options.tone)),
+	// The name, which fills the row.
+	Title: <M>(h: Html.H<M>, options: TextOptions) => text(h, 'design-row-title', options),
+	// At most one number or word, trailing the name.
+	Value: <M>(h: Html.H<M>, options: TextOptions) => text(h, 'design-row-value', options)
+}

@@ -8,6 +8,7 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell} from '@deslop/components/native/pane'
 import type {RangeOptions} from '@deslop/components/native/range'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -60,7 +61,7 @@ export function failedBadge(system: SwiftUI, scheme: Scheme, count: string) {
 export function homeChart(
 	system: SwiftUI,
 	screen: ScopeScreen,
-	scheme: Scheme,
+	theme: Theme,
 	options: {
 		readonly drawn: Option.Option<{readonly board: Board; readonly chart: MirrorOptions}>
 		readonly shown: boolean
@@ -79,16 +80,16 @@ export function homeChart(
 			)) satisfies ScopeScreen['toolbar']['choose'],
 		ranges: TimeFrame.literals,
 		selected: screen.range,
-		tint: palettes[scheme].accent.scope
+		tint: palettes[theme.scheme].accent.scope
 	} satisfies RangeOptions
 	const empty = {down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []}
 	if (!options.shown || screen.activityFailed) {
-		return chartCell<never>(system, {chart: empty, pick: options.state.pick, range, total: Option.none()})
+		return chartCell<never>(system, theme, {chart: empty, pick: options.state.pick, range, total: Option.none()})
 	}
 	return Option.match(options.drawn, {
 		onNone: () =>
-			chartCell<never>(system, {
-				...runFigure(scheme, {failures: 0, runs: 0}),
+			chartCell<never>(system, theme, {
+				...runFigure(theme.scheme, {failures: 0, runs: 0}),
 				pick: options.state.pick,
 				range,
 				total: Option.some({unit: 'runs', value: '0000'})
@@ -107,8 +108,8 @@ export function homeChart(
 					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
 				})
 			)
-			return chartCell<never>(system, {
-				...runFigure(scheme, moment),
+			return chartCell<never>(system, theme, {
+				...runFigure(theme.scheme, moment),
 				chart: {...drawn.chart, label: 'Runs', ...(held && {readouts: []})},
 				held,
 				pick: options.state.pick,

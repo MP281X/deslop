@@ -19,7 +19,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {bars} from '@deslop/components/board'
 import {compactCountFormat, usdOf} from '@deslop/components/format'
-import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -32,29 +32,56 @@ import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '
 // A slot holds this many of a range's buckets: the buckets of a day or a week would crowd a chart.
 const MERGED: Readonly<Record<TimeFrame, number>> = {'1h': 1, '7d': 3, '10m': 1, '24h': 4, '30d': 1}
 
-function unavailable<A>(problem: string, options: {readonly retry: boolean}) {
-	return {loading: false, problem: Option.some(problem), retry: options.retry, value: Option.none<A>()}
+// A list's read and what it holds: a failed refresh keeps the value it had, Ready under its stale line.
+export type ListRead<A> = {
+	readonly read: PaneRead
+	readonly stale: Option.Option<string>
+	readonly value: Option.Option<A>
+}
+
+function unavailable<A>(message: string, options: {readonly retry: boolean}) {
+	return {
+		read: PaneRead.Failed({message, retry: options.retry}),
+		stale: Option.none(),
+		value: Option.none()
+	} satisfies ListRead<A>
 }
 
 // Each read holds only its own previous value through an outage. A refusal clears even that value.
-export function readPane<A>(read: AsyncResult.AsyncResult<A, unknown>, label: string) {
+export function readPane<A>(read: AsyncResult.AsyncResult<A, unknown>, label: string): ListRead<A> {
 	const failure = blockingFailure(read)
-	if (Option.exists(failure, needsSignInCause)) return unavailable<A>('Signing in…', {retry: false})
-	if (Option.exists(failure, isDeniedCause)) return unavailable<A>(`Access denied · ${label}`, {retry: false})
-	if (Option.isSome(failure)) return unavailable<A>(`Couldn’t load ${label}`, {retry: true})
+	if (Option.exists(failure, needsSignInCause)) return unavailable('Signing in…', {retry: false})
+	if (Option.exists(failure, isDeniedCause)) return unavailable(`Access denied · ${label}`, {retry: false})
+	if (Option.isSome(failure)) return unavailable(`Couldn’t load ${label}`, {retry: true})
 	const value = AsyncResult.value(read)
-	if (AsyncResult.isFailure(read)) {
-		return {loading: false, problem: Option.some(`Couldn’t refresh ${label}`), retry: true, value}
+	return {
+		read: Option.isNone(value) ? LOADING : READY,
+		stale: Option.liftPredicate(`Couldn’t refresh ${label}`, () => AsyncResult.isFailure(read)),
+		value
 	}
-	return {loading: Option.isNone(value), problem: Option.none<string>(), retry: false, value}
 }
 
-// What keeps a detail from saying its item is missing: the first list it is looked up in that failed, with Retry where asking again can help, else one still on its way.
-export function lookupRead(lists: readonly PaneRead[]) {
+// The line a list says about its read: why it failed, or that its kept value could not be refreshed, with Retry where asking again can help.
+export function problemOf(list: ListRead<unknown>) {
+	return PaneRead.match(list.read, {
+		Failed: failed => Option.some({retry: failed.retry, text: failed.message}),
+		Loading: () => Option.none(),
+		Ready: () => Option.map(list.stale, text => ({retry: true, text}))
+	})
+}
+
+// What keeps a detail from saying its item is missing: the first list it is looked up in that failed or could not refresh, with Retry where asking again can help, else one still on its way.
+export function lookupRead(lists: readonly ListRead<unknown>[]) {
 	return pipe(
-		Array.findFirst(lists, list => Option.isSome(list.problem)),
-		Option.orElse(() => Array.findFirst(lists, list => list.loading)),
-		Option.map(list => ({loading: list.loading, problem: list.problem, retry: list.retry}) satisfies PaneRead)
+		Array.findFirst(lists, problemOf),
+		Option.map(found => PaneRead.Failed({message: found.text, retry: found.retry})),
+		Option.orElse(() =>
+			pipe(
+				lists,
+				Array.findFirst(list => PaneRead.is('Loading')(list.read)),
+				Option.as(LOADING)
+			)
+		)
 	)
 }
 

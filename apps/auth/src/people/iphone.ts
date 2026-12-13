@@ -6,6 +6,7 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import type {TextStyle} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
@@ -79,9 +80,9 @@ function answerButton(
 }
 
 // A person waiting to join, first in the list: their face and name over their handle and how long ago they asked, and Deny and Approve, so answering takes one tap from the list: Deny asks first, from its own button, and while the answer is on its way the row waits in place.
-export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRow) {
+export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow) {
 	const disabled = Option.isSome(screen.answering)
-	return row<never>(system, {
+	return row<never>(system, theme, {
 		action:
 			person.waiting && screen.kind === 'directory'
 				? pipe(
@@ -95,7 +96,7 @@ export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRo
 									confirmFrom<never>(
 										system,
 										answerButton(screen, {
-											color: systemColor(scheme, DENIED_COLOR),
+											color: systemColor(theme.scheme, DENIED_COLOR),
 											disabled,
 											id: answerId('deny', person.item.id),
 											label: `Deny ${person.item.title}`,
@@ -111,7 +112,7 @@ export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRo
 										}
 									),
 									answerButton(screen, {
-										color: palettes[scheme].accent.auth,
+										color: palettes[theme.scheme].accent.auth,
 										disabled,
 										id: answerId('approve', person.item.id),
 										label: `Approve ${person.item.title}`,
@@ -124,7 +125,7 @@ export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRo
 					)
 				: undefined,
 		id: paneId(Pane.cases.Person.make({id: person.item.id})),
-		mark: portrait(scheme, person, {initial: 'subheadline', size: 40}),
+		mark: portrait(theme.scheme, person, {initial: 'subheadline', size: 40}),
 		name: person.item.title,
 		pending: Option.contains(screen.answering, person.item.id),
 		subtitle: Option.getOrElse(person.asked, () => person.item.line)
@@ -132,8 +133,8 @@ export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRo
 }
 
 // A member's row in the list: their name, and the day they joined.
-export function memberEntry(person: AuthRow) {
-	return row<never>(system, {
+export function memberEntry(theme: Theme, person: AuthRow) {
+	return row<never>(system, theme, {
 		id: paneId(Pane.cases.Person.make({id: person.item.id})),
 		name: person.item.title,
 		value: Option.getOrUndefined(person.item.trailing)
@@ -141,7 +142,7 @@ export function memberEntry(person: AuthRow) {
 }
 
 // A person's page: their face and name, then one field per fact. Someone waiting is answered from their row.
-export function personPage(scheme: Scheme, person: AuthRow) {
+export function personPage(theme: Theme, person: AuthRow) {
 	return list<never>(system, {
 		key: `person:${person.item.id}`,
 		rows: [
@@ -160,7 +161,7 @@ export function personPage(scheme: Scheme, person: AuthRow) {
 								.prop('spacing', 8)
 								.prop('modifiers', [Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})])
 								.children(
-									portrait(scheme, person, {initial: 'largeTitle', size: 88}),
+									portrait(theme.scheme, person, {initial: 'largeTitle', size: 88}),
 									system
 										.Text<never>()
 										.prop('text', person.item.title)
@@ -172,11 +173,11 @@ export function personPage(scheme: Scheme, person: AuthRow) {
 						)
 				),
 			section<never>(system, 'person', '', [
-				row<never>(system, {id: 'username', name: 'Username', value: person.facts.username}),
-				row<never>(system, {id: 'sign-in', name: 'Sign-in', value: person.facts.signIn}),
-				...(person.waiting ? [] : [row<never>(system, {id: 'role', name: 'Role', value: person.facts.role})]),
+				row<never>(system, theme, {id: 'username', name: 'Username', value: person.facts.username}),
+				row<never>(system, theme, {id: 'sign-in', name: 'Sign-in', value: person.facts.signIn}),
+				...(person.waiting ? [] : [row<never>(system, theme, {id: 'role', name: 'Role', value: person.facts.role})]),
 				...Array.map(Option.toArray(person.item.trailing), since =>
-					row<never>(system, {id: 'since', name: person.waiting ? 'Requested' : 'Joined', value: since})
+					row<never>(system, theme, {id: 'since', name: person.waiting ? 'Requested' : 'Joined', value: since})
 				)
 			])
 		]

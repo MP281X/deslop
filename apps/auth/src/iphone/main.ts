@@ -23,7 +23,7 @@ const layerActions = Layer.provideMerge(
 )
 
 registerPhone(
-	elements => App(elements, (h, screen) => NativeTheme(h, scheme => Workspace(h, withSignOut(screen), scheme))),
+	elements => App(elements, (h, screen) => NativeTheme(h, theme => Workspace(h, withSignOut(screen), theme))),
 	Router.props(AuthRoute),
 	app =>
 		Layer.provide(

@@ -1,9 +1,10 @@
 import {Array, Function, Option} from 'effect'
 
-import {READY} from '@deslop/components/panes'
+import {PaneRead, READY} from '@deslop/components/panes'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, list, row, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {headerActions, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
@@ -11,14 +12,14 @@ import type {DeployScreen} from '#app'
 import {tracesSite} from './screen.ts'
 
 import {itemOwner} from '#inventory/shared.ts'
-import {colorOf, machinePage, noticeSection, problemRow, withChart} from '#machine/web.ts'
+import {machinePage, noticeSection, problemRow, toneOf, withChart} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 
 // A detail with nothing to show: one centred line.
 function unavailable(line: string) {
 	return {
 		content: Function.constUndefined,
-		read: {...READY, problem: Option.some(line)},
+		read: PaneRead.Failed({message: line, retry: false}),
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -36,16 +37,16 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const links = [
 		...Option.toArray(
 			Option.map(tracesSite(app, screen.range, screen.scopeOrigin), site => ({
-				color: undefined,
 				id: 'scope',
 				line: undefined,
 				name: 'Scope',
+				tone: undefined,
 				url: site.url
 			}))
 		),
 		...Array.flatMap(app.exposures, site => {
-			const color = site.status === undefined ? undefined : colorOf(site.status)
-			return site.url === undefined ? [] : [{color, id: site.id, line: site.line, name: site.label, url: site.url}]
+			const tone = site.status === undefined ? undefined : toneOf(site.status)
+			return site.url === undefined ? [] : [{id: site.id, line: site.line, name: site.label, tone, url: site.url}]
 		})
 	]
 	return {
@@ -74,7 +75,12 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
 								section(h, 'processes', app.processTitle, [
 									...Array.map(app.processes, process =>
-										row(h, {id: process.key, name: process.label, value: process.value, wrap: true})
+										Row.Root(h, {key: process.key}).children(
+											Row.Content(h).children(
+												Row.Title(h, {text: process.label, wrap: true}),
+												process.value !== '' && Row.Value(h, {text: process.value, wrap: true})
+											)
+										)
 									),
 									problemRow(h, screen, 'processes-problem', app.processProblem)
 								]),
@@ -84,23 +90,31 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 									'links',
 									'',
 									Array.map(links, link =>
-										row(h, {
+										Row.Root(h, {key: link.id}).children(
+											Row.Content(h).children(
+												link.line === undefined || link.line === ''
+													? Row.Title(h, {text: link.name, tone: link.tone})
+													: Row.Labels(h).children(
+															Row.Title(h, {text: link.name, tone: link.tone}),
+															Row.Line(h).children(link.line)
+														)
+											),
 											// One Open that goes there, as a link out.
-											action: h.a
-												.class('split-button')
-												.attrs({href: link.url, rel: 'noreferrer', target: '_blank'})
-												.children('Open'),
-											color: link.color,
-											id: link.id,
-											name: link.name,
-											subtitle: link.line
-										})
+											Row.ActionLink(h, {href: link.url}).children('Open')
+										)
 									)
 								),
 							(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
 								section(h, 'facts', 'Details', [
 									problemRow(h, screen, 'restarts-problem', app.restartProblem),
-									...Array.map(app.facts, fact => row(h, {id: fact.id, name: fact.label, value: fact.value}))
+									...Array.map(app.facts, fact =>
+										Row.Root(h, {key: fact.id}).children(
+											Row.Content(h).children(
+												Row.Title(h, {text: fact.label}),
+												fact.value !== '' && Row.Value(h, {text: fact.value})
+											)
+										)
+									)
 								])
 						]
 					})

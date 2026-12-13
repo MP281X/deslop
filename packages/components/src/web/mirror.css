@@ -7,6 +7,13 @@
 	min-width: 0;
 }
 
+.design-mirror[data-summary] {
+	grid-template-rows: var(--mirror-height);
+}
+.design-mirror[data-summary] .design-mirror-grid {
+	display: none;
+}
+
 .design-mirror-plot {
 	display: flex;
 	flex-direction: column;

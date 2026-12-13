@@ -1,5 +1,6 @@
 import {Option} from 'effect'
 
+import {Control, SheetKind} from '@deslop/components/model'
 import type {SheetOptions} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
@@ -63,19 +64,21 @@ export function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, 
 			)
 		),
 		dismiss: screen.directory.dismissSheet,
+		kind: SheetKind.cases.Form.make({
+			pending: screen.busy,
+			toolbar: {
+				actions: [
+					Control.cases.Command.make({
+						disabled: screen.busy || screen.directory.draft === '',
+						id: 'submit-entry',
+						label: words.submit,
+						symbol: Option.some('checkmark')
+					})
+				],
+				choose: screen.toolbar.choose
+			}
+		}),
 		label: words.title,
-		open: true,
-		pending: screen.busy,
-		toolbar: {
-			actions: [
-				{
-					disabled: screen.busy || screen.directory.draft === '',
-					id: 'submit-entry',
-					label: words.submit,
-					symbol: 'checkmark' as const
-				}
-			],
-			choose: screen.toolbar.choose
-		}
+		open: true
 	} satisfies SheetOptions<Content<never>>
 }

@@ -1,9 +1,8 @@
 import {Function, Option, pipe} from 'effect'
 
 import '@deslop/components/web/trips.css'
-import {READY} from '@deslop/components/panes'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {webComponents} from '@deslop/components/web/components'
+import {shellProblem} from '@deslop/components/shell'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
@@ -20,18 +19,21 @@ import {detail} from '#pass/web.ts'
 
 // No bookings yet: the line, and the sheet that takes a file or text, since a phone has no visible place to paste or drop.
 function firstBooking(h: WebHost, screen: TripsScreen) {
-	return h.div.class('split-state').children(
-		h.p.attr('role', 'status').children('No bookings'),
-		screen
-			.addBooking(
-				h.button
-					.class('split-button')
-					.attr('type', 'button')
-					.disabled(screen.pending || screen.local),
-				'click'
-			)
-			.children('Add booking')
-	)
+	return h.div
+		.class('split-state')
+		.attr('data-recovery', '')
+		.children(
+			h.p.attr('role', 'status').children('No bookings'),
+			screen
+				.addBooking(
+					h.button
+						.class('split-button')
+						.attr('type', 'button')
+						.disabled(screen.pending || screen.local),
+					'click'
+				)
+				.children('Add booking')
+		)
 }
 
 // Trips' one screen: the legs beside the one open, and over them what is asked of him.
@@ -39,21 +41,17 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
-			// Waiting for the board, or the board failed with nothing saved to show; nothing booked yet lists the way to add the first.
+			// Nothing booked yet lists the way to add the first.
 			const empty = Option.exists(screen.itinerary, flights => flights.count === 0)
-			const read = Option.match(screen.failure, {
-				onNone: () => ({...READY, loading: screen.loading}),
-				onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
-			})
 			// What is asked of him over the legs: the delete question, the time to an airport, a failure, else the booking sheet.
 			function failureSheet(text: string, dismiss: Sheet<never>['dismiss']) {
 				return {
 					actions: [],
 					body: [h.p.children(text)],
 					dismiss,
-					dismissible: true,
 					label: 'Couldn’t complete the action',
-					open: true
+					open: true,
+					pending: false
 				} satisfies Sheet<never>
 			}
 			const asked = Option.match(screen.dialog, {
@@ -84,9 +82,9 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								],
 								body: [],
 								dismiss: screen.dismiss,
-								dismissible: !dialog.pending,
 								label: `Delete ${dialog.name}?`,
-								open: true
+								open: true,
+								pending: dialog.pending
 							}) satisfies Sheet<never>,
 						Failure: dialog => failureSheet(dialog.text, screen.dismiss)
 					})
@@ -107,14 +105,15 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								onSome: flights => (empty ? firstBooking(h, screen) : directory(h, flights, {screen}))
 							}),
 						controls: headerActions(h, screen.toolbar),
-						read,
+						read: screen.listRead,
 						title: 'Trips'
 					},
 					notice: notCurrent(screen),
-					retry: screen.reload
+					retry: screen.reload,
+					workspace: 'trips'
 				}),
 				sheet(h, asked),
-				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},
 		onSome: Function.identity

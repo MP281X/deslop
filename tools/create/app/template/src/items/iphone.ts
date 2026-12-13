@@ -1,5 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
+import {Control, SheetKind} from '@deslop/components/model'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -10,7 +11,7 @@ import type {Content} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
@@ -30,13 +31,13 @@ function unavailable(title: string) {
 
 // The items screen drawn for the iPhone: the items beside the one chosen, and Add's sheet over them.
 export function Workspace(h: PhoneHost, screen: ItemsScreen) {
-	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>(scheme)
+	return NativeTheme(h, theme => {
+		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const read = paneRead(screen)
 				const stale = staleLine(screen)
-				return h.view.style(NATIVE_STYLES[scheme].frame).children(
+				return h.view.style(frame(theme.scheme)).children(
 					splitPane<never>(h, system, {
 						detail: Shown.match(shownDetail(screen, read), {
 							Item: found => ({
@@ -47,7 +48,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 											system,
 											'body',
 											'',
-											row<never>(system, {id: 'body', name: found.item.body, wrap: true})
+											row<never>(system, theme, {id: 'body', name: found.item.body, wrap: true})
 										)
 									}),
 								read: READY,
@@ -74,14 +75,14 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 															text,
 															rowAction<never>(
 																system,
-																{disabled: false, hue: palettes[scheme].accent.deploy, label: 'Retry'},
+																{disabled: false, hue: palettes[theme.scheme].accent.deploy, label: 'Retry'},
 																el => screen.retry(el, 'buttonPress')
 															)
 														)
 													)
 												),
 												...Array.map(screen.list, item =>
-													row<never>(system, {id: item.id, name: item.title, subtitle: item.line})
+													row<never>(system, theme, {id: item.id, name: item.title, subtitle: item.line})
 												)
 											],
 											selection: {id: screen.selection.id, select: screen.chosen}
@@ -116,13 +117,22 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 														)
 													),
 												dismiss: screen.cancelAdd,
+												kind: SheetKind.cases.Form.make({
+													pending: draft.pending,
+													toolbar: {
+														actions: [
+															Control.cases.Command.make({
+																disabled: !screen.canSubmit,
+																id: SUBMIT,
+																label: 'Add',
+																symbol: Option.some('checkmark')
+															})
+														],
+														choose: screen.choose
+													}
+												}),
 												label: 'Add Item',
-												open: true,
-												pending: draft.pending,
-												toolbar: {
-													actions: [{disabled: !screen.canSubmit, id: SUBMIT, label: 'Add', symbol: 'checkmark'}],
-													choose: screen.choose
-												}
+												open: true
 											}) satisfies SheetOptions<Content<never>>
 									)
 								)

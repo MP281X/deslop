@@ -7,11 +7,9 @@ import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {chartCell, row, rowAction, section} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
-import {largeText} from '@deslop/components/native/theme'
-import type {PaneRead} from '@deslop/components/panes'
+import type {Theme} from '@deslop/components/native/theme'
 import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
@@ -19,8 +17,8 @@ import type {GatewayScreen} from '#app'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import type {Flag} from '#gateway/shared.ts'
-import {barsOf, indexOf, spanOf, spendDetail, spendLabel} from '#usage/screen.ts'
-import type {Board, KeyUse} from '#usage/screen.ts'
+import {problemOf, barsOf, indexOf, spanOf, spendDetail, spendLabel} from '#usage/screen.ts'
+import type {Board, KeyUse, ListRead} from '#usage/screen.ts'
 
 // A chart with nothing to draw: a read that failed keeps only its range.
 const EMPTY_AXIS = {down: [], readouts: [], slots: 0, ticks: [], up: []} as const
@@ -69,7 +67,7 @@ export function spendFigure(use: KeyUse) {
 // Keep the chart and its range in place through loading, failed refreshes and retries.
 export function usageCell(
 	screen: GatewayScreen,
-	scheme: Scheme,
+	theme: Theme,
 	options: {
 		readonly drawn: Option.Option<{
 			readonly axis: Drawing['axis']
@@ -81,7 +79,7 @@ export function usageCell(
 		readonly pick: View.Part<string, []>
 		// The range sits in the header of the chart it scopes; beside the open detail the home leaves it to the detail.
 		readonly ranged: boolean
-		readonly read: PaneRead
+		readonly read: ListRead<unknown>
 		readonly reserved: Figure
 	}
 ) {
@@ -90,17 +88,17 @@ export function usageCell(
 				choose: screen.toolbar.choose,
 				ranges: TimeFrame.literals,
 				selected: screen.directory.period,
-				tint: palettes[scheme].accent.gateway
+				tint: palettes[theme.scheme].accent.gateway
 			}
 		: undefined
 	function quiet(text: string) {
-		return {color: palettes[scheme].secondary, text}
+		return {color: palettes[theme.scheme].secondary, text}
 	}
 	return Option.match(options.drawn, {
 		onNone: () =>
-			Option.match(options.read.problem, {
+			Option.match(problemOf(options.read), {
 				onNone: () => [
-					chartCell<never>(system, {
+					chartCell<never>(system, theme, {
 						detail: Option.getOrUndefined(Option.map(options.reserved.detail, quiet)),
 						pick: options.pick,
 						range,
@@ -112,21 +110,21 @@ export function usageCell(
 						system,
 						'chart-failure',
 						'',
-						row<never>(system, {
-							action: options.read.retry
+						row<never>(system, theme, {
+							action: problem.retry
 								? rowAction<never>(
 										system,
-										{disabled: false, hue: palettes[scheme].accent.gateway, label: 'Retry'},
+										{disabled: false, hue: palettes[theme.scheme].accent.gateway, label: 'Retry'},
 										el => screen.retry(el, 'buttonPress')
 									)
 								: undefined,
-							color: palettes[scheme].error,
+							color: palettes[theme.scheme].error,
 							id: 'chart-failure',
-							name: options.read.retry ? options.failed : problem,
+							name: problem.retry ? options.failed : problem.text,
 							wrap: true
 						})
 					),
-					chartCell<never>(system, {
+					chartCell<never>(system, theme, {
 						chart: {...EMPTY_AXIS, span: screen.directory.usagePeriod},
 						pick: options.pick,
 						range,
@@ -135,12 +133,12 @@ export function usageCell(
 				]
 			}),
 		onSome: found => [
-			chartCell<never>(system, {
+			chartCell<never>(system, theme, {
 				// Bars over the board's slots: time along the foot, and a finger across them names each slot.
 				chart: {...found.axis, down: [], up: found.up},
 				detail: pipe(
-					options.read.problem,
-					Option.map(text => ({color: palettes[scheme].error, text})),
+					problemOf(options.read),
+					Option.map(problem => ({color: palettes[theme.scheme].error, text: problem.text})),
 					Option.orElse(() => Option.map(found.figure.detail, quiet)),
 					Option.getOrUndefined
 				),
@@ -154,7 +152,7 @@ export function usageCell(
 
 // A key or server as one line: its mark, its name, then its tail or why it needs him, then its number or the one action that answers it. At accessibility sizes the parts stack so each keeps its whole text.
 export function compactRow(
-	scheme: Scheme,
+	theme: Theme,
 	options: {
 		readonly action: Option.Option<Leaf<never>>
 		readonly flag: Option.Option<Flag>
@@ -191,7 +189,7 @@ export function compactRow(
 					.key('flag')
 					.prop('spacing', 4)
 					.prop('modifiers', [
-						Modifier.cases.foregroundStyle.make({style: palettes[scheme][TONES[flag.tone]]}),
+						Modifier.cases.foregroundStyle.make({style: palettes[theme.scheme][TONES[flag.tone]]}),
 						...Option.toArray(
 							Option.map(options.problem, problem =>
 								Modifier.cases.accessibilityLabel.make({label: `${flag.label}, ${problem}`})
@@ -227,7 +225,7 @@ export function compactRow(
 			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
 			: [])
 	]
-	if (largeText()) {
+	if (theme.large) {
 		return system
 			.Column<never>()
 			.key(options.id)

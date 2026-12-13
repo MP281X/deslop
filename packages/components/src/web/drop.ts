@@ -1,6 +1,7 @@
 import {Array, Effect, MutableRef, Option, Queue, Stream, String, pipe} from 'effect'
 
 import {colors} from '#src/shared/styles.ts'
+import type {Hue} from '#src/shared/styles.ts'
 
 const URI = 'text/uri-list'
 const TEXT = 'text/plain'
@@ -33,7 +34,7 @@ function several(payload: DataTransfer) {
 }
 
 // Catch the browser's default navigation even over a sheet or a signed-out page. One file or link at a time: a drag of several says so and reads none of them.
-export function dropTarget(label: string, accent: string, options: {available: boolean}) {
+export function dropTarget(label: string, accent: Hue, options: {available: boolean}) {
 	function over(event: DragEvent) {
 		const payload = transfer(event)
 		if (payload === undefined) return
@@ -46,16 +47,14 @@ export function dropTarget(label: string, accent: string, options: {available: b
 			const target = document.createElement('div')
 			target.popover = 'manual'
 			target.setAttribute('role', 'status')
-			target.style.cssText = `background-color:${colors.glass};border:2px dashed ${accent};border-radius:24px;
-			box-sizing:border-box;color:${colors.ink};font:600 17px/1.35 var(--font-sans);height:auto;
-			inset:12px;margin:0;padding:24px;place-items:center;pointer-events:none;text-align:center;width:auto`
+			target.className = 'design-drop'
+			target.style.setProperty('--drop-accent', colors.accent[accent])
 			target.textContent = label
 			document.body.append(target)
 			const depth = MutableRef.make(0)
 
 			function clear() {
 				MutableRef.set(depth, 0)
-				target.style.removeProperty('display')
 				target.hidePopover()
 			}
 
@@ -63,7 +62,6 @@ export function dropTarget(label: string, accent: string, options: {available: b
 				target.textContent = text
 				if (target.matches(':popover-open')) return
 				target.showPopover()
-				target.style.display = 'grid'
 			}
 
 			function enter(event: DragEvent) {

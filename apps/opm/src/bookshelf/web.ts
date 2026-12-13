@@ -1,8 +1,8 @@
 import {Array, Function, Option} from 'effect'
 
-import {READY} from '@deslop/components/panes'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {webComponents} from '@deslop/components/web/components'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {shellProblem} from '@deslop/components/shell'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, splitPane} from '@deslop/components/web/split'
 
@@ -15,10 +15,10 @@ import {ReaderPage} from '#reader/web.ts'
 
 // What the chapters' read stands at: waiting, failed, empty or ready.
 function chaptersRead(screen: OpmScreen) {
-	if (screen.failed) return {loading: false, problem: Option.some('Couldn’t load chapters'), retry: true}
-	if (screen.waiting) return {...READY, loading: true}
+	if (screen.failed) return PaneRead.Failed({message: 'Couldn’t load chapters', retry: true})
+	if (screen.waiting) return LOADING
 	if (Array.isReadonlyArrayEmpty(screen.shelves.manga) && Array.isReadonlyArrayEmpty(screen.shelves.webcomic)) {
-		return {loading: false, problem: Option.some('No chapters'), retry: false}
+		return PaneRead.Failed({message: 'No chapters', retry: false})
 	}
 	return READY
 }
@@ -42,14 +42,16 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 								press: (el, event) => screen.choose(el, event, () => Option.some(LEAVE_SERIES))
 							})),
 							detail: detail(h, screen, read),
-							detailKey: screen.directory.selection,
+							// Opening the reader clears the native selection. The hidden web list still owns focus and scroll.
+							detailKey: Option.some(screen.series),
 							list: {content: () => home(h, screen), controls: [headerActions(h, toolbar)], read, title: 'OPM'},
 							notice: Option.getOrUndefined(Option.map(screen.saveAlert, issue => `${issue.title}. ${issue.cause}`)),
-							retry: screen.retry
+							retry: screen.retry,
+							workspace: 'opm'
 						}).attr('data-opm', '')
 					),
 				screen.reader !== undefined && ReaderPage(h, screen, screen.reader),
-				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},
 		onSome: Function.identity

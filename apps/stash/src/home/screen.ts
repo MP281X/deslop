@@ -7,7 +7,9 @@ import {Command, UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
 import {ageOf, countOf, dayOf, inZone} from '@deslop/components/format'
-import {blockingFailure} from '@deslop/runtime/client/live-stream'
+import {focusTarget} from '@deslop/components/keys'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -63,6 +65,7 @@ export const Model = Schema.Struct({
 	route: StashRoute,
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
+	searchVisible: Schema.Boolean,
 	tags: ReadTags,
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
@@ -88,17 +91,23 @@ export const Message = UiSchema.TaggedEnum({
 	OpenArticle: {id: NoteId},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
+	// `/` on the web, which moves focus to the search field.
+	PressedSearch: {},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	Route: {route: StashRoute},
 	Run: {action: Action},
 	SavedSignOut: {value: Schema.Boolean},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
+	SearchVisible: {visible: Schema.Boolean},
 	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
 	Tags: {result: Model.fields.tags},
 	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
 	Wake: {}
 })
+
+// The web's search field, which `/` focuses.
+export const SearchField = focusTarget('StashSearch')
 
 export function initialModel(route: StashRoute): Model {
 	return {
@@ -116,6 +125,7 @@ export function initialModel(route: StashRoute): Model {
 		route,
 		savedSignOut: false,
 		search: {result: AsyncResult.initial(), revision: 0, text: ''},
+		searchVisible: false,
 		tags: AsyncResult.initial(),
 		thumbnails: {},
 		waiting: [],
@@ -362,11 +372,12 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 	)
 }
 
-// How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. A refusal is the shell's, and an outage after a first answer leaves the last one on screen.
+// How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. A refusal is the shell's, so Retry answers only an outage, and an outage after a first answer leaves the last one on screen.
 export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return Option.match(blockingFailure(read), {
-		onNone: () => ({loading: Option.isNone(AsyncResult.value(read)), problem: Option.none<string>(), retry: false}),
-		onSome: cause => ({loading: false, problem: Option.some(problemText(cause)), retry: true})
+		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
+		onSome: cause =>
+			PaneRead.Failed({message: problemText(cause), retry: !isDeniedCause(cause) && !needsSignInCause(cause)})
 	})
 }
 
