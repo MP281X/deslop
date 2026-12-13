@@ -29,8 +29,51 @@
 		"plugins": [
 			{
 				"name": "@effect/language-service",
-				// Match the preset's stability policy for Effect UI, SQL, RPC and platform modules.
-				"diagnosticSeverity": {"experimentalApiUsage": "off", "unstableApiUsage": "off"},
+				// Keep stability diagnostics on for APIs outside the Effect modules this stack uses.
+				"diagnosticSeverity": {"experimentalApiUsage": "error", "unstableApiUsage": "error"},
+				"allowedExperimentalApis": [
+					"@effect/platform-node",
+					"@effect/ui-native",
+					"effect/ai",
+					"effect/encoding",
+					"effect/net",
+					"effect/ui"
+				],
+				"allowedUnstableApis": [
+					"@effect/ai-anthropic",
+					"@effect/platform-node",
+					"@effect/platform-node-shared",
+					"@effect/sql-sqlite-node",
+					"@effect/vitest#it",
+					"effect/ByteSize",
+					"effect/FileSystem",
+					"effect/Graph",
+					"effect/Path",
+					"effect/PlatformError",
+					"effect/Stdio#Stdio",
+					"effect/Stream#limitBytes",
+					"effect/ai",
+					"effect/cli",
+					"effect/cluster/ClusterWorkflowEngine",
+					"effect/cluster/SingleRunner",
+					"effect/crypto",
+					"effect/encoding",
+					"effect/http",
+					"effect/jose/Jwk",
+					"effect/jose/Jws",
+					"effect/net",
+					"effect/observability/Otlp",
+					"effect/observability/OtlpExporter",
+					"effect/process",
+					"effect/reactivity",
+					"effect/rpc",
+					"effect/schema",
+					"effect/socket/Socket",
+					"effect/sql",
+					"effect/workflow/Activity",
+					"effect/workflow/Workflow",
+					"effect/workflow/WorkflowEngine"
+				],
 				// @effect/ui-native stays off: its kit barrel reaches react-native, which a shared screen's web build cannot parse.
 				"barrelImportPackages": [
 					"@bacons/apple-targets",

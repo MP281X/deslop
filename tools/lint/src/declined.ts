@@ -353,8 +353,12 @@ export const DECLINED = [
 		rules: ['effecttsgo/no-static-layer-on-service']
 	},
 	{
-		reason: 'The stack builds on unstable and experimental Effect modules by choice.',
-		rules: ['effecttsgo/api-stability-leak', 'effecttsgo/experimental-api-usage', 'effecttsgo/unstable-api-usage']
+		reason: 'The compiler already checks both against the API lists in the shared tsconfig.',
+		rules: ['effecttsgo/experimental-api-usage', 'effecttsgo/unstable-api-usage']
+	},
+	{
+		reason: 'App services expose Effect UI, RPC and SQL types within the workspace.',
+		rules: ['effecttsgo/api-stability-leak']
 	},
 	{
 		reason:
