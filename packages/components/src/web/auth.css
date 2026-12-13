@@ -10,7 +10,7 @@
 		border: 0;
 		color: var(--ash);
 		display: flex;
-		font: 460 13px/1.2 var(--lyra-sans);
+		font: 460 13px/1.2 var(--font-sans);
 		gap: 12px;
 		justify-content: space-between;
 		letter-spacing: normal;
@@ -53,7 +53,7 @@
 
 	.split-value {
 		color: var(--ink);
-		font: 470 15px/1.2 var(--lyra-sans);
+		font: 470 15px/1.2 var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		letter-spacing: -0.02em;
 		margin-inline-start: auto;
@@ -71,7 +71,7 @@
 		background: color-mix(in srgb, var(--accent) 22%, var(--paper));
 		border: 0;
 		color: var(--accent);
-		font: 575 15px/1 var(--lyra-sans);
+		font: 575 15px/1 var(--font-sans);
 		height: 42px;
 		letter-spacing: -0.02em;
 		width: 42px;

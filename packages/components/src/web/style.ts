@@ -9,8 +9,6 @@ import type {SymbolName} from '#src/shared/model.ts'
 
 const UNITLESS = ['flex', 'zIndex']
 
-export const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
-
 export const ICON_SIZE = 18
 
 export function webStyle(style: LayoutStyle) {

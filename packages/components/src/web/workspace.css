@@ -70,7 +70,7 @@
 	background: var(--paper);
 }
 .split:not([data-stash]) .split-head h1 {
-	font: 620 17px/1.2 var(--lyra-sans);
+	font: 620 17px/1.2 var(--font-sans);
 	letter-spacing: -0.03em;
 }
 .split:not([data-stash]) [data-pane='list'] .split-head h1 {
@@ -93,7 +93,7 @@
 	container-type: inline-size;
 	padding-inline: var(--gutter);
 	padding-bottom: 18px;
-	font: 470 16px/1.26 var(--lyra-sans);
+	font: 470 16px/1.26 var(--font-sans);
 	font-variant-numeric: tabular-nums;
 	letter-spacing: -0.025em;
 }
@@ -109,7 +109,7 @@
 	border-radius: 8px;
 	box-sizing: border-box;
 	color: var(--lyra-ink);
-	font: 550 14px/1.2 var(--lyra-sans);
+	font: 550 14px/1.2 var(--font-sans);
 	height: 44px;
 	min-width: 44px;
 	padding-inline: 8px;
@@ -181,7 +181,7 @@
 }
 
 .split:not([data-stash]) [data-pane='detail'] .split-subtitle {
-	font: 470 12px/1.3 var(--lyra-sans);
+	font: 470 12px/1.3 var(--font-sans);
 	padding-inline: 4px;
 	white-space: normal;
 	overflow-wrap: anywhere;

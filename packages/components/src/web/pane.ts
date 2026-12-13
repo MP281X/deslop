@@ -3,7 +3,7 @@ import type {Html} from 'effect/ui/html'
 
 import {RestoreSheetFocus} from './focus.ts'
 import {ReadStatus} from './status.ts'
-import {FONT, webStyle} from './style.ts'
+import {webStyle} from './style.ts'
 
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
@@ -15,7 +15,7 @@ export function Layout<M, R>(h: Html.H<M>, options: {content: View.Input<M, R>; 
 			...webStyle(workbenchStyles.frame),
 			color: colors.ink,
 			flexDirection: 'column',
-			fontFamily: FONT,
+			fontFamily: 'var(--font-sans)',
 			height: '100%',
 			overflow: 'hidden'
 		})

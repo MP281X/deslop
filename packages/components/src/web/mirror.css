@@ -1,10 +1,7 @@
 .design-mirror {
 	color: var(--design-secondary);
 	display: grid;
-	font:
-		11px/14px 'SF Mono',
-		'Geist Mono Variable',
-		monospace;
+	font: 11px/14px var(--font-mono);
 	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: var(--mirror-height) auto;
 	min-width: 0;

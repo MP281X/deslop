@@ -8,7 +8,7 @@
 	border: 0;
 	color: var(--ink);
 	display: flex;
-	font: 610 1.125rem/1.2 var(--lyra-sans);
+	font: 610 1.125rem/1.2 var(--font-sans);
 	gap: 8px;
 	justify-content: space-between;
 	letter-spacing: -0.045em;
@@ -90,7 +90,7 @@
 	cursor: pointer;
 	display: inline-flex;
 	flex: none;
-	font: 560 0.875rem/1.2 var(--lyra-sans);
+	font: 560 0.875rem/1.2 var(--font-sans);
 	gap: 5px;
 	letter-spacing: -0.01em;
 	margin-inline-end: -8px;
@@ -115,6 +115,6 @@
 	border: 0;
 }
 [data-workspace='Gateway'] [data-pane='list'] .split-section .split-value {
-	font: 520 15px/1.3 var(--lyra-sans);
+	font: 520 15px/1.3 var(--font-sans);
 	font-variant-numeric: tabular-nums;
 }

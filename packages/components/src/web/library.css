@@ -42,7 +42,7 @@
 [data-stash] [data-pane='list'] .split-head > h1 {
 	align-items: center;
 	display: flex;
-	font: 720 clamp(23px, 4.1cqw, 31px)/1.2 var(--lyra-sans);
+	font: 720 clamp(23px, 4.1cqw, 31px)/1.2 var(--font-sans);
 	gap: 0.3em;
 	letter-spacing: -0.07em;
 }
@@ -67,7 +67,7 @@
 	border-radius: 0;
 	color: inherit;
 	cursor: text;
-	font: 440 16px/1.35 var(--lyra-sans);
+	font: 440 16px/1.35 var(--font-sans);
 	height: 44px;
 	max-width: 27cqw;
 	padding-inline: 5px;
@@ -94,7 +94,7 @@
 .stash-empty,
 [data-stash] [data-pane='list'] .split-content > .split-list {
 	box-sizing: border-box;
-	font-family: var(--lyra-sans);
+	font-family: var(--font-sans);
 	margin-inline: auto;
 	max-width: 792px;
 	padding: 0 var(--gutter) 32px;
@@ -111,7 +111,7 @@
 	color: var(--ash);
 	display: flex;
 	flex-direction: column;
-	font: 500 12px/1.15 var(--lyra-mono);
+	font: 500 12px/1.15 var(--font-mono);
 	gap: 3px;
 	margin: 0;
 	padding-top: 22px;
@@ -119,7 +119,7 @@
 }
 .stash-day > h2 span:first-child {
 	color: var(--lyra-ink);
-	font: 500 29px/1 var(--lyra-sans);
+	font: 500 29px/1 var(--font-sans);
 	font-variant-numeric: tabular-nums;
 	letter-spacing: -0.065em;
 }
@@ -137,7 +137,7 @@
 .stash-source {
 	color: var(--ash);
 	display: inline-block;
-	font: 450 12px/1.35 var(--lyra-mono);
+	font: 450 12px/1.35 var(--font-mono);
 	letter-spacing: -0.035em;
 	margin-bottom: 7px;
 	position: relative;
@@ -147,7 +147,7 @@
 .stash-title {
 	color: inherit;
 	display: block;
-	font: 635 clamp(18px, 3.2cqw, 24px)/1.15 var(--lyra-sans);
+	font: 635 clamp(18px, 3.2cqw, 24px)/1.15 var(--font-sans);
 	letter-spacing: -0.045em;
 	text-decoration: none;
 	text-wrap: pretty;
@@ -170,7 +170,7 @@ a.stash-source:hover {
 .stash-copy p {
 	color: light-dark(#50504c, #bdbdb7);
 	display: -webkit-box;
-	font: 410 clamp(14px, 2.25cqw, 16px)/1.43 var(--lyra-sans);
+	font: 410 clamp(14px, 2.25cqw, 16px)/1.43 var(--font-sans);
 	letter-spacing: -0.013em;
 	margin: 7px 0 0;
 	overflow: hidden;
@@ -188,7 +188,7 @@ a.stash-source:hover {
 	padding-top: 26px;
 }
 .stash-reader h2 {
-	font: 650 clamp(25px, 4.6cqw, 36px)/1.1 var(--lyra-sans);
+	font: 650 clamp(25px, 4.6cqw, 36px)/1.1 var(--font-sans);
 	letter-spacing: -0.05em;
 	margin: 5px 0 18px;
 }
@@ -200,7 +200,7 @@ a.stash-source:hover {
 	object-fit: contain;
 }
 .stash-reader p {
-	font: 410 clamp(16px, 2.55cqw, 19px)/1.52 var(--lyra-sans);
+	font: 410 clamp(16px, 2.55cqw, 19px)/1.52 var(--font-sans);
 	letter-spacing: -0.012em;
 	margin: 0 0 1em;
 	white-space: pre-wrap;
@@ -212,7 +212,7 @@ a.stash-source:hover {
 }
 .stash-tags a {
 	color: var(--ash);
-	font: 500 13px/2 var(--lyra-mono);
+	font: 500 13px/2 var(--font-mono);
 }
 @container (width <= 500px) {
 	.stash-day {
