@@ -173,10 +173,9 @@ jobs:
         with:
           node-version: '26'
           run-install: true
-      # Retrying just a failed upload reuses Verify's outputs. Check receipts again under the app's concurrency lock.
+      # Another run can upload while this job waits for the app's concurrency lock.
       - name: Check TestFlight receipts
         id: receipt
-        if: github.run_attempt > 1
         env:
           GH_TOKEN: ${{ github.token }}
           APP: ${{ matrix.app }}

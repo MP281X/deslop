@@ -132,6 +132,9 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 								})
 							)
 						}
+						if (ImportIntent.isAnyOf(['Several'])(request.intent)) {
+							return yield* FlightsError.make({cause: Option.none(), message: 'Paste one file at a time.'})
+						}
 						if (ImportIntent.isAnyOf(['Text'])(request.intent)) {
 							yield* rejectBookingLink(request.intent.text)
 							return yield* send(
@@ -156,6 +159,7 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 								error: Cause.fail(error),
 								selection: ImportIntent.match(request.intent, {
 									File: intent => intent.selection,
+									Several: () => Option.none<TicketSelection>(),
 									Text: () => Option.none<TicketSelection>()
 								})
 							}),

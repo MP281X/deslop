@@ -50,7 +50,7 @@ export function Menu<M>(
 							.key(`${item.id}-separator`)
 							.attr('role', 'separator')
 							.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
-					Option.match(Option.fromUndefinedOr(item.href), {
+					Option.match(Option.fromUndefinedOr(item.disabled === true ? undefined : item.href), {
 						onNone: () =>
 							options.choose(
 								Button(h, {props: {disabled: item.disabled}})

@@ -159,7 +159,7 @@ ${options.style ?? ''}
 <script>const TOOL = '${options.tool}'
 ${BRIDGE}
 const out = document.getElementById('out'), problemBox = document.getElementById('problem')
-let original = {}, sequence = 0, readable = false
+let original = {}, sequence = 0, writing, readable = false
 function failed(message) {
   problemBox.textContent = message
   out.setAttribute('aria-busy', 'false')
@@ -182,20 +182,26 @@ async function refresh(args = original) {
   }
 }
 async function write(promise, focus) {
+  writing = promise
   out.inert = true
   try {
     let failure
     try { await promise } catch (error) { failure = error.message }
-    if (!readable) return
+    if (writing !== promise || !readable) return
     await refresh()
-    if (failure && readable) failed(failure)
+    if (writing === promise && failure) failed(failure)
   } finally {
-    out.inert = false
-    if (document.activeElement === document.body) out.querySelector(focus)?.focus({preventScroll:true})
+    if (writing === promise) {
+      writing = undefined
+      out.inert = false
+      if (document.activeElement === document.body) out.querySelector(focus)?.focus({preventScroll:true})
+    }
   }
 }
 function reset() {
   sequence++
+  writing = undefined
+  out.inert = false
   readable = false
   out.replaceChildren()
   out.setAttribute('aria-busy', 'true')

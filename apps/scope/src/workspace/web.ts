@@ -17,6 +17,7 @@ import {toolbarOf} from '#directory/screen.ts'
 import {home, searchField} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
 import {SourceBrowser} from '#search/screen.ts'
+import {reloadSearch, SaveSearch} from '#search/web.ts'
 
 // The list's address: the operations of the chosen app, none opened.
 function listHref(screen: ScopeScreen) {
@@ -41,14 +42,23 @@ const ui = webComponents<never>()
 
 // Scope's one screen: the operations and the runs over the range beside the one chosen.
 export function ScopeWebApp(elements: WebVocabulary) {
+	const previous = reloadSearch()
 	return scopeApp()(elements, (h, screen) =>
 		SourceBrowser(h, {
 			key: 'source',
-			props: {app: screen.directorySource, range: screen.range},
+			props: {
+				app: screen.directorySource,
+				draft: Option.filter(
+					previous,
+					saved => screen.accountGeneration === 0 && Option.contains(screen.searchOwner, saved.owner)
+				),
+				metric: Option.isSome(screen.metric),
+				range: screen.range
+			},
 			view: filter =>
 				Option.match(shellProblem(h, ui, screen), {
 					onNone: () =>
-						h.div.children(
+						h.div.onMount(SaveSearch({mode: filter.mode, owner: screen.searchOwner, value: filter.value})).children(
 							splitPane(h, {
 								back: Option.liftPredicate(
 									{href: listHref(screen), press: screen.selection.back},

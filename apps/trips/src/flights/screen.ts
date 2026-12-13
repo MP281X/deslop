@@ -1,5 +1,4 @@
-import {Cause, Option, Schema, Stream, pipe} from 'effect'
-import type {Effect} from 'effect'
+import {Cause, Effect, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
@@ -7,19 +6,53 @@ import {AsyncResult} from 'effect/reactivity'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
-import {ImportId} from './contract.ts'
-import type {FlightsError, ReadBoard, TicketSource} from './contract.ts'
+import {FlightsError, IMAGE_BYTES, ImportId, TicketSource, WalletUpload} from './contract.ts'
+import type {BookingUpload, ReadBoard} from './contract.ts'
 
 import type {LocalBoard} from '#itinerary/contract.ts'
 
 // Hold the host's read of the picked original, not another stored copy.
 export class PickedBooking {
 	readonly id = ImportId.make(SecureRandom.uuidV4Unsafe())
-	readonly read: Effect.Effect<TicketSource, FlightsError>
-	constructor(read: Effect.Effect<TicketSource, FlightsError>) {
+	readonly read: Effect.Effect<BookingUpload, FlightsError>
+	constructor(read: Effect.Effect<BookingUpload, FlightsError>) {
 		this.read = read
 	}
 }
+
+// Browsers often give a pass no type, so its extension names it too.
+function isWalletPass(file: {readonly name: string; readonly type: string}) {
+	return file.type === 'application/vnd.apple.pkpass' || String.endsWith(String.toLowerCase(file.name), '.pkpass')
+}
+
+// The picker's metadata rejects an empty file or an oversized PDF or pass early; an image is shrunk before it is sent, so only the bytes read from it must fit.
+export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
+	file: {readonly name: string; readonly size: number; readonly type: string},
+	read: {
+		readonly image: Effect.Effect<Uint8Array, FlightsError>
+		readonly imageError: string
+		readonly pass: Effect.Effect<Uint8Array, FlightsError>
+		readonly pdf: Effect.Effect<Uint8Array, FlightsError>
+	}
+) {
+	const pass = isWalletPass(file)
+	if (file.size === 0 || ((pass || file.type === 'application/pdf') && file.size > IMAGE_BYTES)) {
+		return yield* FlightsError.make({cause: Option.none(), message: 'Choose an image, PDF or Wallet pass up to 4 MB.'})
+	}
+	if (pass) {
+		return yield* Effect.mapError(WalletUpload.makeEffect({pass: yield* read.pass}), cause =>
+			FlightsError.make({cause: Option.some(cause), message: 'The Wallet pass could not be read.'})
+		)
+	}
+	if (file.type === 'application/pdf') {
+		return yield* Effect.mapError(TicketSource.cases.pdf.makeEffect({pdf: yield* read.pdf}), cause =>
+			FlightsError.make({cause: Option.some(cause), message: 'The booking PDF could not be read.'})
+		)
+	}
+	return yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* read.image}), cause =>
+		FlightsError.make({cause: Option.some(cause), message: read.imageError})
+	)
+})
 
 export type TicketSelection = typeof TicketSelection.Type
 export const TicketSelection = Schema.instanceOf(PickedBooking)
@@ -46,6 +79,8 @@ export const emptyBooking = {
 export type ImportIntent = typeof ImportIntent.Type
 export const ImportIntent = Schema.TaggedUnion({
 	File: {selection: Schema.OptionFromUndefinedOr(TicketSelection)},
+	// Several files pasted at once, refused before any is read.
+	Several: {},
 	Text: {text: Schema.String}
 })
 
@@ -75,8 +110,17 @@ export function startBooking(paste: BookingDraft, request: BookingCapture) {
 	if (importing(paste)) {
 		return Option.as(request.input, {draft: {...paste, state: 'refused' as const}, intent: Option.none<ImportIntent>()})
 	}
+	// A new input replaces the one that failed, so Retry never sends an earlier file in its place.
+	const replaced = Option.match(request.input, {
+		onNone: () => paste.selection,
+		onSome: ImportIntent.match({
+			File: input => input.selection,
+			Several: () => Option.none<TicketSelection>(),
+			Text: () => Option.none<TicketSelection>()
+		})
+	})
 	return Option.some<BookingStart>({
-		draft: {...paste, error: Option.none(), open: true, state: 'importing'},
+		draft: {...paste, error: Option.none(), open: true, selection: replaced, state: 'importing'},
 		intent: Option.orElse(request.input, () =>
 			Option.map(paste.selection, selection => bookingFile(Option.some(selection)))
 		)

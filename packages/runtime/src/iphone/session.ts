@@ -201,13 +201,17 @@ export function iphoneSession(
 			const secret = query.get('session')
 			if (!Schema.is(Session)(secret)) return yield* signInFailure('Auth did not return a session')
 			return Option.some(
-				Effect.gen(function* () {
-					MutableRef.set(sealed, true)
-					MutableRef.incrementAndGet(revision)
-					yield* closeSockets
-					yield* store.write(secret)
-					MutableRef.set(sealed, false)
-				})
+				Effect.uninterruptible(
+					Effect.gen(function* () {
+						const wasSealed = MutableRef.getAndSet(sealed, true)
+						const attempt = MutableRef.incrementAndGet(revision)
+						yield* closeSockets
+						const saved = yield* Effect.result(store.write(secret))
+						// A failed replacement leaves the old credential intact. Never undo a later sign-out.
+						if (MutableRef.get(revision) === attempt) MutableRef.set(sealed, Result.isFailure(saved) && wasSealed)
+						if (Result.isFailure(saved)) return yield* saved.failure
+					})
+				)
 			)
 		}),
 		hasSession,

@@ -1,10 +1,11 @@
 import type {Native} from '@effect/ui-native'
+import {Dimensions} from '@effect/ui-native/kit'
 
-import {Effect, Option, Predicate, Queue, Record, Stream, pipe} from 'effect'
+import {Effect, Option, Predicate, Queue, Record, Schema, Stream, pipe} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
-import {Appearance} from 'react-native'
+import {Appearance, PixelRatio} from 'react-native'
 
 import {designVariables, palettes, Scheme, styles} from '#src/shared/styles.ts'
 
@@ -43,11 +44,21 @@ function currentScheme() {
 	return schemeOf(Appearance.getColorScheme())
 }
 
-const ThemeMessage = UiSchema.TaggedEnum({Changed: {scheme: Scheme}})
-const Theme = Component.define({message: ThemeMessage, model: Scheme, name: 'NativeTheme'}).make({
-	init: currentScheme,
-	parts: (_p, scheme) => ({scheme}),
+export function largeText(scale = PixelRatio.getFontScale()) {
+	return scale >= 1.5
+}
+
+const ThemeMessage = UiSchema.TaggedEnum({Changed: {scheme: Scheme}, Resized: {large: Schema.Boolean}})
+const Theme = Component.define({
+	message: ThemeMessage,
+	model: Schema.Struct({large: Schema.Boolean, scheme: Scheme}),
+	name: 'NativeTheme',
+	restore: false
+}).make({
+	init: () => ({large: largeText(), scheme: currentScheme()}),
+	parts: (_p, model) => model,
 	subscriptions: () => [
+		Dimensions.onChange(size => ThemeMessage.Resized({large: largeText(size.window.fontScale)})),
 		Subscription.make(
 			'NativeTheme',
 			Stream.callback<Scheme>(queue =>
@@ -68,10 +79,8 @@ const Theme = Component.define({message: ThemeMessage, model: Scheme, name: 'Nat
 		)
 	],
 	update: {
-		Changed: ($, message) => {
-			if ($.model === message.scheme) return $
-			return $.set(message.scheme)
-		}
+		Changed: ($, message) => $.evolve({scheme: message.scheme}),
+		Resized: ($, message) => ($.model.large === message.large ? $ : $.evolve({large: message.large}))
 	}
 })
 

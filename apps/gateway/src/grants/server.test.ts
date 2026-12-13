@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Fiber, Number, Option, Ref, Result} from 'effect'
+import {Deferred, Effect, Fiber, Number, Option, Ref, Result, pipe} from 'effect'
 
 import {
 	ConnectionOAuthState,
@@ -11,7 +11,7 @@ import {
 	readNativeConnectReturn
 } from './contract.ts'
 import {Grants} from './server.ts'
-import {invalidRefresh} from './tokens.ts'
+import {invalidRefresh, makeRenewals} from './tokens.ts'
 
 import {ServerId} from '#connections/contract.ts'
 
@@ -142,4 +142,55 @@ it.effect(
 		assert.isFalse(yield* signIns.commit(id, first, Ref.update(saved, Number.increment), Ref.get(current)))
 		assert.strictEqual(yield* Ref.get(saved), 0)
 	}, Effect.scoped)
+)
+
+it.effect(
+	'a renewal past its claim finishes and saves after its caller gives up, and the next caller awaits it',
+	Effect.fnUntraced(function* () {
+		const renewals = yield* makeRenewals<string, string, never>()
+		const claimed = yield* Deferred.make<void>()
+		const answer = yield* Deferred.make<void>()
+		const exchanges = yield* Ref.make(0)
+		const saved = yield* Ref.make(Option.none<string>())
+		const caller = yield* Effect.forkChild(
+			Effect.flatten(
+				// A slow provider: the exchange answers only when the test lets it.
+				renewals.start(
+					'provider',
+					Deferred.succeed(claimed, undefined),
+					Effect.fnUntraced(function* () {
+						yield* Ref.update(exchanges, Number.increment)
+						yield* Deferred.await(answer)
+						yield* Ref.set(saved, Option.some('renewed'))
+						return 'renewed'
+					})
+				)
+			),
+			{startImmediately: true}
+		)
+		yield* Deferred.await(claimed)
+		yield* Fiber.interrupt(caller)
+		const running = yield* renewals.running('provider')
+		assert.isTrue(Option.isSome(running))
+		yield* Deferred.succeed(answer, undefined)
+		assert.strictEqual(yield* Option.getOrThrow(running), 'renewed')
+		assert.deepStrictEqual(yield* Ref.get(saved), Option.some('renewed'))
+		assert.strictEqual(yield* Ref.get(exchanges), 1)
+	})
+)
+
+it.effect(
+	'a refused claim never dispatches a rotation',
+	Effect.fnUntraced(function* () {
+		const renewals = yield* makeRenewals<string, string, never>()
+		const exchanges = yield* Ref.make(0)
+		const outcome = yield* Effect.result(
+			renewals.start('provider', Effect.fail('removed'), () =>
+				pipe(exchanges, Ref.update(Number.increment), Effect.as('renewed'))
+			)
+		)
+		assert.isTrue(Result.isFailure(outcome))
+		assert.strictEqual(yield* Ref.get(exchanges), 0)
+		assert.isTrue(Option.isNone(yield* renewals.running('provider')))
+	})
 )

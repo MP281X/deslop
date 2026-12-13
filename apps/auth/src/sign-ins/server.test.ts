@@ -231,7 +231,7 @@ it.layer(layer(admission, forgotten, purposes))(test =>
 			})
 			const wait = signIns.wait(new URLSearchParams({app: 'stash', state: 'stash'}), headers)
 			assert.isTrue(Option.isNone(yield* wait))
-			assert.deepStrictEqual(MutableRef.get(purposes), ['use', 'use', 'verify'])
+			assert.deepStrictEqual(MutableRef.get(purposes), ['verify', 'verify', 'verify'])
 			assert.isTrue(
 				Result.isFailure(
 					yield* Effect.result(signIns.wait(new URLSearchParams({app: 'deploy', state: 'stash'}), headers))

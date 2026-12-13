@@ -33,16 +33,16 @@ html[data-design-first-load='waiting'] .design-startup {
 		linear-gradient(var(--design-control) 0 0) 0 0 / 48% 16px no-repeat,
 		linear-gradient(var(--design-control) 0 0) 0 36px / 64% 10px no-repeat;
 }
-@media (width >= 800px), (width >= 640px) and (height >= 600px) {
+@media (width >= 800px) {
 	.design-startup:has(.design-start-detail) {
-		grid-template-columns: min(45%, 400px) minmax(0, 1fr);
+		grid-template-columns: clamp(320px, 28vw, 400px) minmax(0, 1fr);
 	}
 	.design-start-detail {
 		display: block;
 		border-inline-start: 1px solid var(--design-rule);
 	}
 }
-@media (width < 640px), (640px <= width < 800px) and (height < 600px) {
+@media (width < 800px) {
 	.design-startup[data-detail] .design-start-list {
 		display: none;
 	}

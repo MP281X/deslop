@@ -8,7 +8,7 @@ import {StoredMetric, StoredMetricPoint} from '#metrics/contract.ts'
 // How many points one eviction batch deletes.
 export const EVICTED_POINTS = 1024
 
-// Metric series and their points: a batch adds the new series, then the points it had not stored.
+// Metric series and their points: a batch adds the new series, then the points it had not stored; an identified sender outranks an anonymous one.
 export function metricStorage(
 	sql: SqlClient.SqlClient,
 	saveResources: (batch: string, path: string) => Effect.Effect<unknown, SqlError.SqlError>,
@@ -55,34 +55,43 @@ export function metricStorage(
 			execute: batch =>
 				Effect.gen(function* () {
 					yield* saveResources(batch, '$.metrics')
-					// A series is its sender, name and label set; the row keeps what every export of it repeats.
+					// A series is its sender, name, label set, kind and temporality, so a conflicting definition keeps its own points. An identified export's unit and monotonicity replace an anonymous one's, never the reverse.
 					yield* sql`
-						INSERT INTO metrics (resource, name, unit, kind, monotonic, temporality, attributes)
+						INSERT INTO metrics (resource, name, unit, kind, monotonic, temporality, attributes, identified)
 						SELECT DISTINCT
 							resources.id, arriving.value ->> 'name', arriving.value ->> 'unit', arriving.value ->> 'kind',
-							arriving.value ->> 'monotonic', coalesce(arriving.value ->> 'temporality', 2), arriving.value ->> 'attributes'
+							arriving.value ->> 'monotonic', coalesce(arriving.value ->> 'temporality', 2), arriving.value ->> 'attributes',
+							${batch} ->> 'identified'
 						FROM json_each(${batch}, '$.metrics') AS arriving
 						JOIN resources ON ${sender}
-						ON CONFLICT DO NOTHING
+						WHERE true
+						ON CONFLICT (resource, name, attributes, kind, temporality) DO UPDATE SET
+							unit = excluded.unit, monotonic = excluded.monotonic, identified = excluded.identified
+						WHERE excluded.identified AND NOT metrics.identified
 					`
-					// Points are cumulative snapshots: a retried export's point has its time already, so it is kept once.
+					// Points are snapshots: a retried export's point has its time already, so it is kept once. An identified point replaces an anonymous one at that time, never the reverse.
 					return [
 						{
 							changed: Array.isReadonlyArrayNonEmpty(
 								yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
 									yield* sql`
-										INSERT INTO metric_points (metric, time, value, count, sum, min, max, bounds, buckets)
+										INSERT INTO metric_points (metric, time, value, count, sum, min, max, bounds, buckets, identified)
 										SELECT
 											metrics.id, point.value ->> 'time', point.value ->> 'value',
 											point.value ->> 'count', point.value ->> 'sum', point.value ->> 'min', point.value ->> 'max',
-											coalesce(point.value ->> 'bounds', '[]'), coalesce(point.value ->> 'buckets', '[]')
+											coalesce(point.value ->> 'bounds', '[]'), coalesce(point.value ->> 'buckets', '[]'),
+											${batch} ->> 'identified'
 										FROM json_each(${batch}, '$.metrics') AS arriving
 										JOIN resources ON ${sender}
 										JOIN metrics ON metrics.resource = resources.id AND metrics.name = arriving.value ->> 'name'
-											AND metrics.attributes = arriving.value ->> 'attributes'
+											AND metrics.attributes = arriving.value ->> 'attributes' AND metrics.kind = arriving.value ->> 'kind'
+											AND metrics.temporality = coalesce(arriving.value ->> 'temporality', 2)
 										JOIN json_each(arriving.value, '$.points') AS point
 										WHERE true
-										ON CONFLICT DO NOTHING
+										ON CONFLICT (metric, time) DO UPDATE SET
+											value = excluded.value, count = excluded.count, sum = excluded.sum, min = excluded.min,
+											max = excluded.max, bounds = excluded.bounds, buckets = excluded.buckets, identified = excluded.identified
+										WHERE excluded.identified AND NOT metric_points.identified
 										RETURNING metric
 									`
 								)

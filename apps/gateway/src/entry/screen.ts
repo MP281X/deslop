@@ -1,4 +1,4 @@
-import {Option, Redacted, Result, Schema} from 'effect'
+import {Option, Redacted, Result, Schema, String} from 'effect'
 
 import {Url} from 'effect/http'
 
@@ -12,9 +12,29 @@ import {PROVIDERS} from '#ai-proxy/screen.ts'
 // A key pasted whole grows the field by at least this much at once; typing never does.
 export const PASTED_LENGTH = 20
 
-// The sheet a key or a server is pasted into: the list's Add, which takes either, or one key's Replace, which takes that provider's key alone.
+export type AddChoice = typeof AddChoice.Type
+export const AddChoice = Schema.Literals(['add-key', 'add-server'])
+
+export const ADD_ITEMS = [
+	{id: 'add-key', label: 'Add Key'},
+	{id: 'add-server', label: 'Add Server'}
+] as const
+
+// Native fields keep the same keyboard and masking for the entire edit. The web's inline field accepts either.
 export type EntrySheet = typeof EntrySheet.Type
-export const EntrySheet = Schema.TaggedUnion({Add: {}, Replace: {provider: AiProvider}})
+export const EntrySheet = Schema.TaggedUnion({Key: {}, Replace: {provider: AiProvider}, Server: {}})
+
+// How the field draws its draft: masked as a key, or plainly as an address so a refused one can be corrected. A key's Replace takes a key alone; the Add field shows its draft only once it has a character no key has and does not begin as one, so a mistyped or refused key stays masked.
+export type EntryContent = typeof EntryContent.Type
+const EntryContent = Schema.Literals(['key', 'url'])
+export function entryContent(sheet: Option.Option<EntrySheet>, draft: string): EntryContent {
+	if (Option.isSome(sheet)) return Option.exists(sheet, EntrySheet.isAnyOf(['Server'])) ? 'url' : 'key'
+	const value = String.trim(draft)
+	if (Option.isSome(String.match(value, /^(?:oc_|sk-|sk_)/iu)) || Option.isNone(String.match(value, /[./:]/u))) {
+		return 'key'
+	}
+	return 'url'
+}
 
 // What a submitted entry does: the action it runs, or why it is refused. A key's Replace refuses a server's address and another provider's key, which would leave the refused key in place.
 export function entryOutcome(
@@ -23,11 +43,21 @@ export function entryOutcome(
 ): Result.Result<Action, string> {
 	const entry = Redacted.make(value)
 	const replaced = Option.flatMap(open.sheet, sheet =>
-		EntrySheet.match(sheet, {Add: () => Option.none<AiProvider>(), Replace: found => Option.some(found.provider)})
+		EntrySheet.match(sheet, {
+			Key: () => Option.none<AiProvider>(),
+			Replace: found => Option.some(found.provider),
+			Server: () => Option.none<AiProvider>()
+		})
 	)
 	const key = Option.liftPredicate(value, Schema.is(AiKeySecret))
 	return Option.match(replaced, {
 		onNone: () => {
+			if (Option.exists(open.sheet, EntrySheet.isAnyOf(['Server'])) && Option.isSome(key)) {
+				return Result.fail('Enter an HTTPS MCP server URL.')
+			}
+			if (Option.exists(open.sheet, EntrySheet.isAnyOf(['Key'])) && Option.isNone(key)) {
+				return Result.fail('Enter an OpenCode, Anthropic or OpenAI key.')
+			}
 			if (Option.isSome(key)) return Result.succeed(Action.cases.SaveKey.make({input: {secret: entry}}))
 			if (Result.isFailure(Url.fromString(value))) {
 				return Result.fail(

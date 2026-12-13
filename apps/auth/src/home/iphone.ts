@@ -4,7 +4,7 @@ import {compactCountFormat, countFormat} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
-import {chartCell, list, row, section} from '@deslop/components/native/pane'
+import {chartCell, fact, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -14,6 +14,7 @@ import {palettes} from '@deslop/components/styles'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {
+	NO_SESSIONS,
 	Pane,
 	countOver,
 	detailRead,
@@ -144,19 +145,21 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory, l
 							})
 						)
 					),
+					// An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
 					...Option.toArray(
-						Option.flatMap(span, found =>
-							pipe(
-								found.board.rows,
-								Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-								Option.map(sessions =>
-									section<never>(
-										system,
-										'sessions',
-										'Sessions',
-										Array.map(sessions, session => sessionRow(screen, directory.scheme, session, found.slots))
-									)
-								)
+						Option.map(span, found =>
+							section<never>(
+								system,
+								'sessions',
+								'Sessions',
+								Array.isReadonlyArrayNonEmpty(found.board.rows)
+									? Array.map(found.board.rows, session => sessionRow(screen, directory.scheme, session, found.slots))
+									: fact<never>(system, {
+											id: 'no-sessions',
+											name: NO_SESSIONS.title,
+											subtitle: NO_SESSIONS.cause,
+											wrap: true
+										})
 							)
 						)
 					),
@@ -242,12 +245,7 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 		return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
 	}
 	return Option.match(screen.shown, {
-		onNone: () =>
-			unavailableColumn({
-				cause: 'Each browser signed in to Auth is listed here.',
-				symbol: 'person.2',
-				title: 'No Sessions'
-			}),
+		onNone: () => unavailableColumn({...NO_SESSIONS, symbol: 'person.2'}),
 		onSome: pane =>
 			Pane.match(pane, {
 				Person: found =>

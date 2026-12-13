@@ -8,7 +8,7 @@ import type {SwiftUI} from './swift-ui.ts'
 
 import type {Press} from '#src/shared/model.ts'
 
-// What a field takes: a web address gets the URL keyboard, and an address or a key is never capitalised or corrected, so a pasted or typed one stays as it was.
+// What a field takes: a web address gets the URL keyboard, and an address or a key is never capitalised or corrected, so a pasted or typed one stays as it was. A key is drawn by the system's secure field, which shows dots and reads no characters aloud.
 export type FieldContent = typeof FieldContent.Type
 const FieldContent = Schema.Literals(['key', 'text', 'url'])
 
@@ -26,6 +26,8 @@ export function formField<M>(
 	h: Native.H<M>,
 	system: SwiftUI,
 	options: {
+		// Takes the keyboard as it appears, such as when a field changes between secure and plain while it is edited.
+		autoFocus?: boolean
 		content?: FieldContent
 		disabled?: boolean
 		input: Press
@@ -36,19 +38,20 @@ export function formField<M>(
 		value: string
 	}
 ) {
+	const content = options.content ?? 'text'
+	// A field that turns secure or plain is a new view with a new text object, attached afresh with the screen's value.
 	return NativeField(h, {
-		key: options.key,
+		key: `${options.key}:${content}`,
 		view: field => {
-			const text = system
-				.Field<M>()
-				.prop('axis', 'horizontal')
+			const text = (content === 'key' ? system.SecureField<M>() : system.Field<M>().prop('axis', 'horizontal'))
+				.prop('autoFocus', options.autoFocus === true)
 				.prop('placeholder', options.placeholder)
-				// Expo's field takes the shared text object's numeric id, absent until the field attaches.
+				// Expo's field takes the shared text object's numeric id, absent until the field attaches; a field drawn anew keeps the screen's value.
 				.prop('text', Option.getOrUndefined(field.id))
 				.prop('modifiers', [
 					Modifier.cases.accessibilityLabel.make({label: options.label}),
 					Modifier.cases.disabled.make({disabled: options.disabled === true}),
-					...traitsOf(options.content ?? 'text')
+					...traitsOf(content)
 				])
 			return system
 				.Section<M>()

@@ -74,7 +74,7 @@ export class AiGateway extends Context.Service<
 				(yield* Origins).domain,
 				Option.match({
 					onNone: () =>
-						Effect.fail(AiUnavailableError.make({cause: Option.none(), message: 'Start the app with --domain'})),
+						Effect.fail(AiUnavailableError.make({cause: Option.none(), message: 'AI processing is unavailable.'})),
 					onSome: domain => Effect.succeed(new URL('/ai', domain.gateway).href)
 				}),
 				Effect.withSpan('AiGateway.apiUrl')

@@ -152,7 +152,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 										screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
 								},
 								mark: appTile(h, metric.app, apps),
-								name: metric.name,
+								name: metric.failing ? `⚠ ${metric.name}` : metric.name,
 								subtitle: metric.series > 1 ? `${metric.series} label sets` : undefined,
 								value: metric.value
 							})
@@ -208,7 +208,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 				section(
 					h,
 					'answer',
-					'',
+					'Failed',
 					Array.map(failed, operation =>
 						row(h, {
 							...opening(operation),

@@ -3,6 +3,7 @@ import {
 	Cause,
 	Deferred,
 	Effect,
+	FiberSet,
 	Filter,
 	Function,
 	Option,
@@ -91,39 +92,51 @@ const askedIdentity = Effect.fnUntraced(function* (channel: Option.Option<Broadc
 	)
 })
 
-// The tab's guest key and label: kept through reloads in the tab's own storage and shared with its open sibling tabs, never anywhere that outlives them. A browser may refuse that storage, as private windows and blocked storage do, and then the guest lives as long as the page. The key is a secret its tabs share, never shown or broadcast to the room.
+// Keep the guest only for the tab session. Storage and cross-tab coordination can both be denied.
+const joinGuest = Effect.fnUntraced(function* (channel: Option.Option<BroadcastChannel>) {
+	// The guest this tab kept before a reload.
+	const identity = yield* pipe(
+		Option.liftThrowable(() => sessionStorage.getItem(GUEST))(),
+		Option.flatMap(Option.fromNullOr),
+		Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(Identity))),
+		Option.match({
+			onNone: () =>
+				Effect.map(
+					askedIdentity(channel),
+					Option.getOrElse(() => ({
+						key: GuestKey.make(SecureRandom.uuidV4Unsafe()),
+						name: `Guest-${String.slice(SecureRandom.uuidV4Unsafe(), 0, 3)}`
+					}))
+				),
+			onSome: Effect.succeed
+		})
+	)
+	Option.liftThrowable(() =>
+		sessionStorage.setItem(GUEST, Schema.encodeSync(Schema.fromJsonString(Identity))(identity))
+	)()
+	// The page answers every sibling tab that asks for as long as it is open.
+	Option.map(channel, open =>
+		open.addEventListener('message', event => {
+			// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel reaches only this origin's tabs.
+			if (event.data === 'ask') open.postMessage(identity)
+		})
+	)
+	return identity
+})
+
+// The first tab must be answering before the next one asks, even when both open together.
 const identityAtom = Atom.keepAlive(
 	Atom.make(
 		Effect.gen(function* () {
 			const channel = Option.liftThrowable(() => new BroadcastChannel(GUEST))()
-			// The guest this tab kept before a reload.
-			const identity = yield* pipe(
-				Option.liftThrowable(() => sessionStorage.getItem(GUEST))(),
-				Option.flatMap(Option.fromNullOr),
-				Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(Identity))),
-				Option.match({
-					onNone: () =>
-						Effect.map(
-							askedIdentity(channel),
-							Option.getOrElse(() => ({
-								key: GuestKey.make(SecureRandom.uuidV4Unsafe()),
-								name: `Guest-${String.slice(SecureRandom.uuidV4Unsafe(), 0, 3)}`
-							}))
-						),
-					onSome: Effect.succeed
-				})
-			)
-			Option.liftThrowable(() =>
-				sessionStorage.setItem(GUEST, Schema.encodeSync(Schema.fromJsonString(Identity))(identity))
-			)()
-			// The page answers every sibling tab that asks for as long as it is open.
-			Option.map(channel, open =>
-				open.addEventListener('message', event => {
-					// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel reaches only this origin's tabs.
-					if (event.data === 'ask') open.postMessage(identity)
-				})
-			)
-			return identity
+			const open = Option.getOrUndefined(channel)
+			if (open !== undefined) yield* Effect.addFinalizer(() => Effect.sync(() => open.close()))
+			const run = yield* FiberSet.makeRuntimePromise()
+			const join = joinGuest(channel)
+			return yield* Effect.tryPromise({
+				catch: cause => new Cause.UnknownError(cause, 'Guest lock unavailable'),
+				try: signal => navigator.locks.request(GUEST, {signal}, () => run(join))
+			}).pipe(Effect.option, Effect.flatMap(Option.match({onNone: () => join, onSome: Effect.succeed})))
 		})
 	)
 )
@@ -141,7 +154,7 @@ const ownColorAtom = Atom.make(
 // Changes only with this tab's pointer: a tab joining for a guest already present must not move the shared cursor.
 const ownCursorAtom = Atom.make(Option.none<MoveVisitor>())
 
-// The room as this tab last read it, with the trails its cursors left since it joined; a rejoin starts with no trails, and an outage past the quiet reconnect fails it until a scene arrives again.
+// The room stays joined regardless of motion preferences or tab visibility.
 const sceneAtom = Atom.keepAlive(
 	RpcClient.runtime.atom(get =>
 		Stream.unwrap(
@@ -153,11 +166,12 @@ const sceneAtom = Atom.keepAlive(
 				// A dropped socket can rejoin, but retrying an unreadable scene will not repair it.
 				return keepValueThroughOutages(
 					get,
-					withMoves(
-						Stream.suspend(() => call('presence.join', {...identity, color: get.once(ownColorAtom)})),
-						cursor => call('presence.move', cursor)
-					).pipe(
-						Stream.map(scene => {
+					Stream.map(
+						withMoves(
+							Stream.suspend(() => call('presence.join', {...identity, color: get.once(ownColorAtom)})),
+							cursor => call('presence.move', cursor)
+						),
+						scene => {
 							for (const visitor of scene.visitors) {
 								if (visitor.id === scene.own && visitor.color !== get.once(ownColorAtom)) {
 									get.set(ownColorAtom, visitor.color)
@@ -165,14 +179,7 @@ const sceneAtom = Atom.keepAlive(
 								}
 							}
 							return scene
-						}),
-						Stream.mapAccum(
-							() => ({bots: [], trails: [], visitors: []}),
-							(previous: {bots: Visitors; trails: Visitors; visitors: Visitors}, update: Scene) => {
-								const next = {...update, trails: appendTrails(previous.trails, previous, update)}
-								return Tuple.make(next, [next])
-							}
-						)
+						}
 					),
 					reconnectOnDrop
 				)
@@ -183,35 +190,70 @@ const sceneAtom = Atom.keepAlive(
 
 export type Viewport = typeof Viewport.Type
 const Viewport = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
-const SceneRead = AsyncResult.Schema({
+const CountRead = AsyncResult.Schema({
 	error: Schema.Union([PresenceError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)]),
-	success: Schema.Struct({...Scene.fields, trails: Visitors})
+	success: Schema.Int
 })
+
+type Drawing = typeof Drawing.Type
+const Drawing = Schema.Struct({...Scene.fields, trails: Visitors})
+
+// Suspending the drawing drops the trail history. Resuming samples just the latest room.
+export function drawings(motion: Stream.Stream<boolean>, scenes: Stream.Stream<Option.Option<Scene>>) {
+	const active = Stream.mapAccum(
+		scenes,
+		() => Option.none<Drawing>(),
+		(previous, scene) => {
+			const next = Option.map(scene, update => {
+				const last = pipe(
+					previous,
+					Option.filter(value => value.own === update.own),
+					Option.getOrElse(() => ({bots: [], trails: [], visitors: []}))
+				)
+				return {...update, trails: appendTrails(last.trails, last, update)}
+			})
+			return Tuple.make(next, [next])
+		}
+	)
+	return motion.pipe(
+		Stream.changes,
+		Stream.switchMap(enabled => (enabled ? active : Stream.make(Option.none<Drawing>())))
+	)
+}
 
 export type PresenceModel = typeof PresenceModel.Type
 // No cursor until this tab's pointer first moves: the system pointer shows until then.
 export const PresenceModel = Schema.Struct({
 	color: Color,
+	count: CountRead,
 	cursor: Schema.Option(MoveVisitor),
-	scene: SceneRead,
+	scene: Schema.Option(Drawing),
 	viewport: Viewport
 })
 
 export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
+	CountChanged: {count: CountRead},
 	CursorMoved: {cursor: MoveVisitor},
 	Resized: {viewport: Viewport},
-	SceneChanged: {scene: SceneRead}
+	SceneChanged: {scene: Schema.Option(Drawing)}
 })
 
 export type PresenceHost = {
+	readonly motion: Stream.Stream<boolean>
 	readonly pointer: Stream.Stream<MoveVisitor>
 	readonly resize: Stream.Stream<Viewport>
 	readonly viewport: () => Viewport
 }
 
 export function initialPresence(host: PresenceHost): PresenceModel {
-	return {color: Color.literals[0], cursor: Option.none(), scene: AsyncResult.initial(), viewport: host.viewport()}
+	return {
+		color: Color.literals[0],
+		count: AsyncResult.initial(),
+		cursor: Option.none(),
+		scene: Option.none(),
+		viewport: host.viewport()
+	}
 }
 
 export function presenceSubscriptions(host: PresenceHost) {
@@ -219,14 +261,19 @@ export function presenceSubscriptions(host: PresenceHost) {
 		Subscription.make(
 			'presence',
 			Stream.unwrap(
-				Effect.map(AtomRegistry.AtomRegistry, registry =>
-					Stream.mergeAll<typeof PresenceMessage.Type, never, never>(
+				Effect.map(AtomRegistry.AtomRegistry, registry => {
+					const room = AtomRegistry.toStream(registry, sceneAtom)
+					const current = Stream.map(room, read =>
+						AsyncResult.isSuccess(read) ? Option.some(read.value) : Option.none()
+					)
+					return Stream.mergeAll<typeof PresenceMessage.Type, never, never>(
 						[
-							pipe(
-								registry,
-								AtomRegistry.toStream(sceneAtom),
-								Stream.map(scene => PresenceMessage.SceneChanged({scene}))
+							room.pipe(
+								Stream.map(read => AsyncResult.map(read, scene => scene.visitors.length)),
+								Stream.changes,
+								Stream.map(count => PresenceMessage.CountChanged({count}))
 							),
+							Stream.map(drawings(host.motion, current), scene => PresenceMessage.SceneChanged({scene})),
 							pipe(
 								registry,
 								AtomRegistry.toStream(ownColorAtom),
@@ -241,7 +288,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 						],
 						{concurrency: 'unbounded'}
 					)
-				)
+				})
 			)
 		),
 		Subscription.make(

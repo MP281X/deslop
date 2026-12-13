@@ -10,7 +10,7 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
-import {LogsRequest, TracesRequest} from './contract.ts'
+import {LogsRequest, MetricsRequest, TracesRequest} from './contract.ts'
 import {EVICTED_POINTS} from './metric-storage.ts'
 import {Ingestion} from './server.ts'
 import {ingestionStore} from './storage.ts'
@@ -604,13 +604,13 @@ it.layer(storeLayer)(test =>
 			const sql = yield* SqlClient.SqlClient
 			const store = ingestionStore(sql)
 			yield* sql`
-				INSERT INTO metrics (id, resource, name, unit, kind, monotonic, temporality, attributes)
-				VALUES (1, 1, 'rpc.requests', '', 0, 1, 2, '{}')
+				INSERT INTO metrics (id, resource, name, unit, kind, monotonic, temporality, attributes, identified)
+				VALUES (1, 1, 'rpc.requests', '', 0, 1, 2, '{}', 1)
 			`
 			// Stored newest first, so the order is the points' time and not their arrival.
 			yield* sql`
 				WITH RECURSIVE point(time) AS (SELECT ${EVICTED_POINTS + 10} UNION ALL SELECT time - 1 FROM point WHERE time > 1)
-				INSERT INTO metric_points (metric, time, bounds, buckets) SELECT 1, time, '[]', '[]' FROM point
+				INSERT INTO metric_points (metric, time, bounds, buckets, identified) SELECT 1, time, '[]', '[]', 1 FROM point
 			`
 			const left = sql`SELECT count(*) AS points, coalesce(min(time), 0) AS oldest, (SELECT count(*) FROM metrics) AS series FROM metric_points`
 
@@ -621,6 +621,104 @@ it.layer(storeLayer)(test =>
 			assert.isTrue(yield* store.deleteMetrics(Option.none()))
 			assert.deepStrictEqual(yield* left, [{oldest: 0, points: 0, series: 0}])
 			assert.isFalse(yield* store.deleteMetrics(Option.none()))
+		})
+	)
+)
+
+// Ingestion over a database the test reads back directly.
+const metricLayer = Ingestion.layer.pipe(
+	Layer.provideMerge(Telemetry.layer),
+	Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
+	Layer.provide(NodeCrypto.layer)
+)
+
+function gaugeExport(name: string, unit: string, value: number) {
+	return Schema.decodeEffect(MetricsRequest)({
+		resourceMetrics: [
+			{
+				resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
+				scopeMetrics: [{metrics: [{gauge: {dataPoints: [{asDouble: value, timeUnixNano: '1000000'}]}, name, unit}]}]
+			}
+		]
+	})
+}
+
+it.layer(metricLayer)(test =>
+	test.effect(
+		'keeps an identified definition and point over an anonymous one in either order, retries once and kinds apart',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const sql = yield* SqlClient.SqlClient
+			yield* ingestion.ingestMetrics(yield* gaugeExport('first.anonymous', 'ms', 1), 'anonymous')
+			yield* ingestion.ingestMetrics(yield* gaugeExport('first.anonymous', '1', 2), 'identified')
+			yield* ingestion.ingestMetrics(yield* gaugeExport('first.identified', '1', 2), 'identified')
+			yield* ingestion.ingestMetrics(yield* gaugeExport('first.identified', 'ms', 1), 'anonymous')
+			yield* ingestion.ingestMetrics(yield* gaugeExport('first.identified', '1', 3), 'identified')
+			yield* ingestion.ingestMetrics(
+				yield* Schema.decodeEffect(MetricsRequest)({
+					resourceMetrics: [
+						{
+							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
+							scopeMetrics: [
+								{
+									metrics: [
+										{
+											name: 'first.identified',
+											sum: {dataPoints: [{asInt: '5', timeUnixNano: '1000000'}], isMonotonic: true}
+										}
+									]
+								}
+							]
+						}
+					]
+				}),
+				'anonymous'
+			)
+			assert.deepStrictEqual(
+				yield* sql`
+					SELECT metrics.name, metrics.kind, metrics.unit, metrics.identified AS series, point.value, point.identified AS point
+					FROM metrics JOIN metric_points AS point ON point.metric = metrics.id ORDER BY metrics.name, metrics.kind
+				`,
+				[
+					{kind: 1, name: 'first.anonymous', point: 1, series: 1, unit: '1', value: 2},
+					{kind: 0, name: 'first.identified', point: 0, series: 0, unit: '', value: 5},
+					{kind: 1, name: 'first.identified', point: 1, series: 1, unit: '1', value: 2}
+				]
+			)
+		})
+	)
+)
+
+it.layer(metricLayer)(test =>
+	test.effect(
+		'answers a malformed metric point as rejected and stores its valid sibling',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const sql = yield* SqlClient.SqlClient
+			const point = {timeUnixNano: '1000000'}
+			const rejected = yield* ingestion.ingestMetrics(
+				yield* Schema.decodeEffect(MetricsRequest)({
+					resourceMetrics: [
+						{
+							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
+							scopeMetrics: [
+								{
+									metrics: [
+										{gauge: {dataPoints: [{...point, asDouble: 'missing'}]}, name: 'invalid.sample'},
+										{gauge: {dataPoints: [{...point, asInt: '0'}]}, name: 'valid.sample'}
+									]
+								}
+							]
+						}
+					]
+				}),
+				'identified'
+			)
+			assert.deepStrictEqual(rejected, {malformed: 1})
+			assert.deepStrictEqual(
+				yield* sql`SELECT metrics.name, point.value FROM metrics JOIN metric_points AS point ON point.metric = metrics.id`,
+				[{name: 'valid.sample', value: 0}]
+			)
 		})
 	)
 )

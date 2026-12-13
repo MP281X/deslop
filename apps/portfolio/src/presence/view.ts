@@ -30,20 +30,19 @@ export function ProfilePage(
 			subscriptions: () => presenceSubscriptions(host),
 			update: {
 				ColorChanged: ($, message) => $.evolve({color: message.color}),
+				CountChanged: ($, message) => $.evolve({count: message.count}),
 				CursorMoved: ($, message) => $.evolve({cursor: Option.some(message.cursor)}),
 				Resized: ($, message) => $.evolve({viewport: message.viewport}),
 				SceneChanged: ($, message) => $.evolve({scene: message.scene})
 			},
 			view: (h, model) => {
-				const visitors = Option.getOrUndefined(
-					Option.map(AsyncResult.value(model.scene), scene => scene.visitors.length)
-				)
-				const connecting = AsyncResult.isFailure(model.scene) ? 'presence unavailable' : 'presence connecting'
+				const visitors = Option.getOrUndefined(AsyncResult.value(model.count))
+				const connecting = AsyncResult.isFailure(model.count) ? 'presence unavailable' : 'presence connecting'
 				const noun = visitors === 1 ? 'visitor' : 'visitors'
 				const presence = h.span
 					.class('flex min-w-0 items-center gap-2 sm:order-last')
 					.children(
-						AsyncResult.isSuccess(model.scene)
+						AsyncResult.isSuccess(model.count)
 							? [
 									h.span.class('size-1.5 rounded-full bg-(--identity-color)').style({'--identity-color': model.color}),
 									h.span.class('text-foreground font-mono tabular-nums').children(`${visitors}`),

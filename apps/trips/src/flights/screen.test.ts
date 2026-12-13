@@ -1,14 +1,25 @@
 import {assert, it} from '@effect/vitest'
 
-import {Cause, Effect, Option} from 'effect'
+import {Cause, Effect, Number, Option, Ref, Result, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {FlightsError, TicketSource} from './contract.ts'
+import {FlightsError, IMAGE_BYTES, TicketSource, WalletUpload} from './contract.ts'
 import type {ReadBoard} from './contract.ts'
-import {ImportIntent, bookingFile, emptyBooking, PickedBooking, shownBoard, startBooking} from './screen.ts'
+import {
+	ImportIntent,
+	bookingFile,
+	emptyBooking,
+	PickedBooking,
+	readTicketFile,
+	shownBoard,
+	startBooking
+} from './screen.ts'
 
 import {withAcknowledgement} from '#board/screen.ts'
+
+const IMAGE_ERROR = 'The booking image is too large.'
+const PDF_TYPE = 'application/pdf'
 
 it('opens a dropped booking in the Paste draft and refuses a second input until it finishes', () => {
 	const input = bookingFile(
@@ -62,3 +73,124 @@ it('preserves a newer acknowledgement on a failed read without overriding a new 
 		Option.some(restarted)
 	)
 })
+
+it('binds Retry to the input that failed, never a file chosen before it', () => {
+	const chosen = new PickedBooking(Effect.succeed(TicketSource.cases.pdf.make({pdf: Uint8Array.of(37)})))
+	const failed = {
+		...emptyBooking,
+		error: Option.some('The booking image could not be read.'),
+		open: true,
+		selection: Option.some(chosen)
+	}
+	const link = ImportIntent.cases.Text.make({text: 'https://example.com/booking'})
+	const replaced = startBooking(failed, {dropped: false, input: Option.some(link)})
+	assert.isTrue(Option.exists(replaced, capture => Option.isNone(capture.draft.selection)))
+	assert.isTrue(
+		Option.isNone(
+			Option.flatMap(replaced, capture =>
+				startBooking({...capture.draft, state: 'ready'}, {dropped: false, input: Option.none()})
+			)
+		),
+		'Retry after a rejected link read the earlier file'
+	)
+	const retried = startBooking(failed, {dropped: false, input: Option.none()})
+	assert.isTrue(
+		Option.exists(retried, capture =>
+			Option.exists(
+				capture.intent,
+				intent => ImportIntent.isAnyOf(['File'])(intent) && Option.contains(intent.selection, chosen)
+			)
+		)
+	)
+})
+
+it.effect(
+	'reads only the selected format once and returns the bytes as a ticket',
+	Effect.fnUntraced(function* () {
+		const reads = yield* Ref.make(0)
+		const pdf = new Uint8Array([37, 80, 68, 70])
+		const ticket = yield* readTicketFile(
+			{name: 'ticket.pdf', size: pdf.length, type: PDF_TYPE},
+			{
+				image: Effect.die('The PDF was treated as an image.'),
+				imageError: IMAGE_ERROR,
+				pass: Effect.die('The PDF was treated as a Wallet pass.'),
+				pdf: pipe(reads, Ref.update(Number.increment), Effect.as(pdf))
+			}
+		)
+		assert.deepStrictEqual(ticket, TicketSource.cases.pdf.make({pdf}))
+		assert.strictEqual(yield* Ref.get(reads), 1)
+	})
+)
+
+it.effect(
+	'uses the bytes read, not the picker size, to accept a ticket',
+	Effect.fnUntraced(function* () {
+		const readWrongSize = {
+			image: Effect.succeed(new Uint8Array(IMAGE_BYTES + 1)),
+			imageError: IMAGE_ERROR,
+			pass: Effect.succeed(new Uint8Array()),
+			pdf: Effect.succeed(new Uint8Array())
+		}
+		const pdf = yield* Effect.result(readTicketFile({name: 'ticket.pdf', size: 4, type: PDF_TYPE}, readWrongSize))
+		const image = yield* Effect.result(readTicketFile({name: 'ticket.png', size: 4, type: 'image/png'}, readWrongSize))
+		assert.strictEqual(Result.isFailure(pdf) && pdf.failure.message, 'The booking PDF could not be read.')
+		assert.strictEqual(Result.isFailure(image) && image.failure.message, IMAGE_ERROR)
+		const shrunk = new Uint8Array([255, 216, 255])
+		assert.deepStrictEqual(
+			yield* readTicketFile(
+				{name: 'ticket.jpg', size: IMAGE_BYTES + 1, type: 'image/jpeg'},
+				{...readWrongSize, image: Effect.succeed(shrunk)}
+			),
+			TicketSource.cases.image.make({image: shrunk})
+		)
+	})
+)
+
+it.effect(
+	'refuses an out-of-range file before reading and preserves a host read error',
+	Effect.fnUntraced(function* () {
+		const unreadable = FlightsError.make({cause: Option.none(), message: 'The booking PDF could not be read.'})
+		const read = {
+			image: Effect.die('The PDF was treated as an image.'),
+			imageError: IMAGE_ERROR,
+			pass: Effect.die('The PDF was treated as a Wallet pass.'),
+			pdf: Effect.fail(unreadable)
+		}
+		const tooLarge = yield* Effect.result(
+			readTicketFile({name: 'ticket.pdf', size: IMAGE_BYTES + 1, type: PDF_TYPE}, read)
+		)
+		const failure = yield* Effect.result(readTicketFile({name: 'ticket.pdf', size: 4, type: PDF_TYPE}, read))
+		assert.strictEqual(
+			Result.isFailure(tooLarge) && tooLarge.failure.message,
+			'Choose an image, PDF or Wallet pass up to 4 MB.'
+		)
+		assert.strictEqual(Result.isFailure(failure) && failure.failure, unreadable)
+	})
+)
+
+it.effect(
+	'sends a Wallet pass whole for the pass reader, named by type or extension, never through the image decoder',
+	Effect.fnUntraced(function* () {
+		const pass = new Uint8Array([80, 75, 3, 4])
+		const read = {
+			image: Effect.die('The Wallet pass was treated as an image.'),
+			imageError: IMAGE_ERROR,
+			pass: Effect.succeed(pass),
+			pdf: Effect.die('The Wallet pass was treated as a PDF.')
+		}
+		const expected = WalletUpload.make({pass})
+		assert.deepStrictEqual(
+			yield* readTicketFile({name: 'boarding.pkpass', size: 4, type: 'application/vnd.apple.pkpass'}, read),
+			expected
+		)
+		assert.deepStrictEqual(yield* readTicketFile({name: 'Boarding.PKPASS', size: 4, type: ''}, read), expected)
+		const tooLarge = yield* Effect.result(
+			readTicketFile({name: 'boarding.pkpass', size: IMAGE_BYTES + 1, type: ''}, read)
+		)
+		assert.strictEqual(
+			Result.isFailure(tooLarge) && tooLarge.failure.message,
+			'Choose an image, PDF or Wallet pass up to 4 MB.'
+		)
+	})
+)

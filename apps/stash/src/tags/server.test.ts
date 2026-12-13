@@ -11,7 +11,7 @@ import {Organizer} from './server.ts'
 
 const USER = UserId.make('github:1')
 
-const UNAVAILABLE = AiUnavailableError.make({cause: Option.none(), message: 'Start the app with --domain'})
+const UNAVAILABLE = AiUnavailableError.make({cause: Option.none(), message: 'AI processing is unavailable.'})
 
 it.layer(
 	Layer.provide(
@@ -26,7 +26,7 @@ it.layer(
 	)
 )(test => {
 	test.effect(
-		'keeps the gateway instruction when no gateway is configured',
+		'keeps the explanation when AI processing is unavailable',
 		Effect.fnUntraced(function* () {
 			assert.deepStrictEqual(
 				yield* Effect.flatMap(Organizer, organizer =>
@@ -35,7 +35,7 @@ it.layer(
 					Effect.flip,
 					Effect.map(error => ({issue: error.message, tag: error._tag}))
 				),
-				{issue: 'Start the app with --domain', tag: 'NotesError'}
+				{issue: 'AI processing is unavailable.', tag: 'NotesError'}
 			)
 		})
 	)

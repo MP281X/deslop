@@ -4,13 +4,15 @@ import {DateTime, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {dayOf, inZone} from '@deslop/components/format'
+
 import {Action, StashRoute} from '#reads'
 
 import {begin, initialModel, landed, settle, waitingNotes, writing} from './screen.ts'
 import type {Model} from './screen.ts'
 
-import {NoteId} from '#notes/contract.ts'
-import type {NoteItem} from '#notes/contract.ts'
+import {NoteId, NoteItem} from '#notes/contract.ts'
+import {failedNote} from '#notes/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
 
@@ -78,4 +80,38 @@ it('sends no second write on a note that is still waiting', () => {
 	const remove = Action.cases.Remove.make({id: ID})
 	const sent = asked(listing(AsyncResult.success([note('ready')])), remove)
 	assert.isTrue(Option.isNone(begin(sent, remove)))
+})
+
+it('identifies a saved photo even when the organizer was unavailable', () => {
+	const photo = {
+		...note('failed'),
+		coverRevision: Option.some('original'),
+		file: Option.some('image/jpeg' as const),
+		title: 'photo',
+		url: Option.none<string>()
+	}
+	const now = DateTime.makeUnsafe(1000)
+	for (const issue of ['Start the app with --domain', 'AI processing is unavailable.']) {
+		const row = failedNote(NoteItem.make({...photo, issue: Option.some(issue)}), now)
+		assert.strictEqual(row.title, `Photo · ${dayOf(photo.createdAt, now)} ${inZone(photo.createdAt, 'second')}`)
+		assert.deepStrictEqual(row.picture, Option.some(`/api/images/${ID}/original`))
+		assert.strictEqual(row.line, 'Photo saved. AI processing is unavailable.')
+		assert.isTrue(row.canRetry)
+	}
+})
+
+it('preserves the link and offers another read when its site did not answer', () => {
+	const post = {...note('failed'), issue: Option.some('The link could not be loaded.')}
+	const row = failedNote(NoteItem.make(post), post.createdAt)
+	assert.deepStrictEqual(row.link, post.url)
+	assert.strictEqual(row.line, 'Link saved. The link could not be loaded.')
+	assert.isTrue(row.canRetry)
+})
+
+it('withdraws a delete question if another read starts or the save disappears', () => {
+	const failed = AsyncResult.success([note('failed')])
+	const asking = {...listing(failed), deleting: Option.some(ID)}
+	assert.deepStrictEqual(landed(asking, failed).deleting, Option.some(ID))
+	assert.deepStrictEqual(landed(asking, AsyncResult.success([note('organizing')])).deleting, Option.none())
+	assert.deepStrictEqual(landed(asking, AsyncResult.success([])).deleting, Option.none())
 })

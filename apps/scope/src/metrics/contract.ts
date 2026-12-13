@@ -16,10 +16,12 @@ export const MetricKindNumber = Schema.Literals([0, 1, 2])
 export type MetricTemporality = typeof MetricTemporality.Type
 export const MetricTemporality = Schema.Literals([1, 2])
 
-// A metric series is one sender's name and label set; its points follow its temporality.
+// A metric series is one sender's name, label set, kind and temporality; its points follow its temporality.
 export class StoredMetric extends Model.Class<StoredMetric>('StoredMetric')({
 	attributes: Model.JsonFromString(Attributes),
 	id: Schema.Int,
+	// Whether Auth identified any sender of this definition; an identified export's definition outranks an anonymous one.
+	identified: Model.BooleanSqlite,
 	kind: MetricKindNumber,
 	monotonic: Model.BooleanSqlite,
 	name: Schema.String,
@@ -38,6 +40,8 @@ export class StoredMetricPoint extends Model.Class<StoredMetricPoint>('StoredMet
 	// A histogram's observations and their total, least and greatest.
 	count: Model.FieldOption(Schema.Finite),
 	id: Schema.Int,
+	// Whether Auth identified the point's sender; an identified point replaces an anonymous one at the same time, never the reverse.
+	identified: Model.BooleanSqlite,
 	max: Model.FieldOption(Schema.Finite),
 	metric: Schema.Int,
 	min: Model.FieldOption(Schema.Finite),
@@ -95,7 +99,7 @@ export const MetricDetail = Schema.Struct({
 	app: AppName,
 	// The observations of a histogram, else the points read.
 	count: Schema.Int,
-	// The range's first slot and one slot's length in milliseconds, as the activity chart keeps them.
+	// The slot the range starts in and one slot's length in milliseconds; `points` runs from it to the current slot.
 	first: Schema.Int,
 	kind: MetricKind,
 	labels: Schema.Array(MetricLabel),

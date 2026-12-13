@@ -207,7 +207,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 			const key = {app: entry.app.name, name: entry.operation.name, runtime: entry.operation.runtime}
 			return {
 				failed: entry.operation.failures > 0,
-				failures: compactCountFormat.format(entry.operation.failures),
+				failures: `${compactCountFormat.format(entry.operation.failures)} of ${compactCountFormat.format(entry.operation.count)}`,
 				hint: pipe(
 					entry.operation.traces,
 					Array.findFirst(trace => Option.isSome(trace.failure)),

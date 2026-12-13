@@ -45,7 +45,12 @@ export type SwiftUIViewsEncoded = {
 	Column: {readonly alignment?: ColumnAlignment; readonly spacing?: number}
 	Confirmation: {readonly isPresented?: boolean; readonly title?: string; readonly titleVisibility?: 'visible'}
 	// A field's text is the object id of the shared state that holds it.
-	Field: {readonly axis?: FieldAxis; readonly placeholder?: string; readonly text?: number | undefined}
+	Field: {
+		readonly autoFocus?: boolean
+		readonly axis?: FieldAxis
+		readonly placeholder?: string
+		readonly text?: number | undefined
+	}
 	// The host hands Swift its content's size split by axis.
 	Host: {
 		readonly colorScheme?: Scheme | undefined
@@ -73,6 +78,7 @@ export type SwiftUIViewsEncoded = {
 		readonly matchContentsVertical?: boolean
 	}
 	Section: {readonly isExpanded?: boolean; readonly title?: string | undefined}
+	SecureField: {readonly autoFocus?: boolean; readonly placeholder?: string; readonly text?: number | undefined}
 	// A slot names the part of its parent it fills; its extra props are the parent's settings for that part.
 	Slot: {readonly extraProps?: Readonly<Record<string, Schema.Json>>; readonly name: string}
 	Spacer: {readonly minLength?: number}
@@ -133,6 +139,7 @@ export const system = {
 	RNHost: expoView<SwiftUIViewEncoded<'RNHost'>>('RNHost'),
 	Scroll: expoView<SwiftUIPropsEncoded<object>>('Scroll'),
 	Section: expoView<SwiftUIViewEncoded<'Section'>>('Section'),
+	SecureField: expoView<SwiftUIViewEncoded<'SecureField'>>('SecureField'),
 	Sheet: expoView<SwiftUIPropsEncoded<object>>('Sheet'),
 	Slot: expoView<SwiftUIViewEncoded<'Slot'>>('Slot'),
 	Spacer: expoView<SwiftUIViewEncoded<'Spacer'>>('Spacer'),

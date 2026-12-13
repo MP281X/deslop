@@ -1,4 +1,4 @@
-import {Effect, Function, Number, Option, Predicate, Schema, SchemaGetter, Struct, pipe} from 'effect'
+import {Effect, Function, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -150,15 +150,13 @@ export const LogsRequest = Schema.Struct({
 })
 
 type OtlpNumber = typeof OtlpNumber.Type
-// OTLP's number encodings: a double, or an int that may arrive as a decimal string.
-const OtlpNumber = Schema.Union([Schema.Finite, Schema.String]).pipe(
-	Schema.decodeTo(Schema.Finite, {
-		decode: SchemaGetter.transform(value =>
-			Predicate.isNumber(value) ? value : Option.getOrElse(Number.parse(value), Function.constant(0))
-		),
-		encode: SchemaGetter.transform(value => `${value}`)
-	})
-)
+// OTLP's number encodings: a double, or an int that may arrive as a decimal string. Any other text fails, so its point is rejected rather than stored as zero.
+const OtlpNumber = Schema.Union([
+	Schema.Finite,
+	Schema.String.check(Schema.isPattern(/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/u)).pipe(
+		Schema.decodeTo(Schema.FiniteFromString)
+	)
+])
 
 export type MetricDataPoint = typeof MetricDataPoint.Type
 export const MetricDataPoint = Schema.Struct({

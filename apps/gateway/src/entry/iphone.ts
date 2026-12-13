@@ -12,15 +12,15 @@ import type {Scheme} from '@deslop/components/styles'
 
 import type {GatewayScreen} from '#app'
 
-import {EntrySheet} from './screen.ts'
+import {EntrySheet, entryContent} from './screen.ts'
 
 import {PROVIDERS} from '#ai-proxy/screen.ts'
-import {ADD_LABEL, inputValue} from '#gateway/shared.ts'
+import {inputValue} from '#gateway/shared.ts'
 
-// The sheet that takes a pasted key or MCP server URL: the list's Add, or one key's Replace. Its title says what it takes and the field's placeholder how; a key pasted whole is saved as it lands.
+// The sheet that takes a pasted key or MCP server URL: the list's Add, or one key's Replace. Its title says what it takes and the field's placeholder how; a key pasted whole is saved as it lands. A key stays masked; an address shows so it can be corrected.
 export function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: EntrySheet) {
 	const words = EntrySheet.match(sheet, {
-		Add: () => ({field: ADD_LABEL, hint: 'Paste a key or MCP server URL', submit: 'Add', title: 'Add Key or Server'}),
+		Key: () => ({field: 'Provider key', hint: 'Paste an AI provider key', submit: 'Add', title: 'Add Key'}),
 		Replace: found => {
 			const provider = PROVIDERS[found.provider]
 			return {
@@ -29,12 +29,14 @@ export function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, 
 				submit: 'Replace',
 				title: `Replace ${provider.name} Key`
 			}
-		}
+		},
+		Server: () => ({field: 'MCP server URL', hint: 'https://example.com/mcp', submit: 'Add', title: 'Add Server'})
 	})
 	return {
 		body: system.Group<never>().children(
 			formField(h, system, {
-				content: 'key',
+				autoFocus: true,
+				content: entryContent(Option.some(sheet), screen.directory.draft),
 				disabled: screen.busy,
 				input: (el, event) => screen.directory.edit(el, event, inputValue),
 				key: `entry:${screen.fieldVersion}`,

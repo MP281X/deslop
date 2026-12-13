@@ -3,7 +3,6 @@ import type {Native} from '@effect/ui-native'
 import {Array, Option, Schema} from 'effect'
 
 import type {View} from 'effect/ui'
-import {PixelRatio} from 'react-native'
 
 import {figureColumn, figureValue} from './figures.ts'
 import type {FigureOptions} from './figures.ts'
@@ -15,6 +14,7 @@ import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
 import type {SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
+import {largeText} from './theme.ts'
 
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {drawsChart} from '#src/shared/slots.ts'
@@ -111,7 +111,7 @@ export function row<M>(
 	}
 ) {
 	// At accessibility sizes two lines can cut off even the first word. Stack the mark and action so text can take the full width.
-	const accessible = PixelRatio.getFontScale() >= 1.5
+	const accessible = largeText()
 	const lines = accessible ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})]
 	const pending = options.pending === true
 	const value =

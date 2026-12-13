@@ -9,14 +9,13 @@ import {
 	MutableHashMap,
 	MutableHashSet,
 	Queue,
-	Number,
 	Option,
 	Predicate,
 	Record,
-	Schedule,
 	Stream,
 	String,
 	SubscriptionRef,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -70,52 +69,38 @@ export class Presence extends Context.Service<
 			// Only the first meaningful move per live cursor signals a visit. Neither keys nor coordinates enter the queue.
 			const moved = MutableHashSet.empty<VisitorId>()
 			const visits = yield* Queue.sliding<void>(1)
-			const start = yield* DateTime.now
 			const random = yield* SecureRandom.SecureRandom
 			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
 			const connections = MutableHashMap.empty<number, {due: Option.Option<DateTime.Utc>; id: VisitorId}>()
 			// One cursor per guest key; a visitor remains until its last tab closes.
 			const room = yield* SubscriptionRef.make<{
-				bots: Visitors
 				guests: Record<GuestKey, {id: VisitorId; tabs: number}>
 				visitors: Visitors
-			}>({bots: [], guests: {}, visitors: []})
+			}>({guests: {}, visitors: []})
 			// What every joined socket reads: the room at most once per 50 ms, however many cursors changed in between.
 			const published = yield* SubscriptionRef.make<{bots: Visitors; visitors: Visitors}>({bots: [], visitors: []})
-			const wander = Stream.fromEffectSchedule(
-				Effect.map(DateTime.now, now => {
-					const seconds = Duration.toSeconds(DateTime.distance(start, now))
-					return Array.map(SERVER_BOTS, bot =>
-						Visitor.make({
-							color: bot.color,
-							id: bot.id,
-							name: bot.name,
-							x: Number.clamp(0.5 + 0.4 * Math.sin(seconds * bot.xFreq + bot.xPhase), {maximum: 0.995, minimum: 0.005}),
-							y: Number.clamp(0.5 + 0.4 * Math.cos(seconds * bot.yFreq + bot.yPhase), {maximum: 0.995, minimum: 0.005})
-						})
-					)
-				}),
-				Schedule.spaced('55 millis')
-			)
-			// One untraced timer for the room, interrupted as soon as the last tab leaves.
 			yield* SubscriptionRef.changes(room).pipe(
-				Stream.map(scene => !Array.isReadonlyArrayEmpty(scene.visitors)),
-				Stream.changes,
-				Stream.switchMap(occupied => (occupied ? wander : Stream.empty)),
-				Stream.runForEach(bots =>
-					SubscriptionRef.updateSome(room, scene => {
-						if (Array.isReadonlyArrayEmpty(scene.visitors)) return Option.none()
-						return Option.some({...scene, bots})
-					})
-				),
-				Effect.forkScoped
-			)
-			yield* SubscriptionRef.changes(room).pipe(
-				Stream.map(scene => ({bots: scene.bots, visitors: scene.visitors})),
+				Stream.map(scene => scene.visitors),
 				// A second tab of a present guest changes no cursor.
-				Stream.changesWith((previous, next) => previous.bots === next.bots && previous.visitors === next.visitors),
+				Stream.changesWith((previous, next) => previous === next),
 				Stream.buffer({capacity: 1, strategy: 'sliding'}),
 				Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
+				// Advance both marks one frame with each published change. An idle room needs no clock.
+				Stream.mapAccum(Function.constant(0), (seconds, visitors) => {
+					const vacant = Array.isReadonlyArrayEmpty(visitors)
+					const bots = vacant
+						? []
+						: Array.map(SERVER_BOTS, bot =>
+								Visitor.make({
+									color: bot.color,
+									id: bot.id,
+									name: bot.name,
+									x: 0.5 + 0.4 * Math.sin(seconds * bot.xFreq + bot.xPhase),
+									y: 0.5 + 0.4 * Math.cos(seconds * bot.yFreq + bot.yPhase)
+								})
+							)
+					return Tuple.make(vacant ? 0 : seconds + Duration.toSeconds(MOVE_SPACING), [{bots, visitors}])
+				}),
 				Stream.runForEach(scene => SubscriptionRef.set(published, scene)),
 				Effect.forkScoped
 			)
@@ -194,11 +179,7 @@ export class Presence extends Context.Service<
 												}
 												MutableHashSet.remove(moved, leaving)
 												const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(leaving)))
-												return {
-													bots: Array.isReadonlyArrayEmpty(visitors) ? [] : scene.bots,
-													guests: Record.remove(scene.guests, payload.key),
-													visitors
-												}
+												return {guests: Record.remove(scene.guests, payload.key), visitors}
 											})
 									})
 								)

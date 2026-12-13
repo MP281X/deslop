@@ -39,7 +39,7 @@ import {ItemId} from '#inventory/contract.ts'
 import {ownerOf, rowsOf} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
-import {serviceNotifications} from '#push/screen.ts'
+import {AskForAlerts, serviceNotifications} from '#push/screen.ts'
 
 // A job returns to the service it opened from, anything else to the list.
 const navigation = workspaceNavigation(DeployRoute, routeDepth, (previous, target) => {
@@ -57,6 +57,7 @@ const Screen = Component.define({
 		...model,
 		...selectHistory(model, props.route, AsyncResult.initial(), {implicitDetailVisible: false}),
 		admin: false,
+		canAskAlerts: false,
 		closed: Option.none(),
 		dialog: Option.none(),
 		executing: Option.none(),
@@ -71,6 +72,7 @@ const Screen = Component.define({
 	init: $ => ({
 		admin: false,
 		appHistory: AsyncResult.initial(),
+		canAskAlerts: false,
 		closed: Option.none(),
 		defaultApp: Option.none(),
 		dialog: Option.none(),
@@ -91,11 +93,13 @@ const Screen = Component.define({
 		const screen = screenOf(model, p.props.now)
 		return {
 			...screen,
+			canAskAlerts: model.canAskAlerts,
 			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(event, value => {
 					const action = Option.getOrUndefined(id(value))
 					if (action === undefined) return undefined
 					if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
+					if (action === 'ask-alerts') return Message.AskAlerts()
 					if (action === 'close') return Message.ClosedDialog()
 					if (action === 'expose') return Message.Expose()
 					if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
@@ -200,10 +204,12 @@ const Screen = Component.define({
 				signOutAccount: message.signOutAccount,
 				...(!message.admin && {dialog: Option.none(), failure: Option.none(), requested: [], restart: Option.none()})
 			}),
+		AlertsAvailable: ($, message) => $.evolve({canAskAlerts: message.canAsk}),
 		AppHistory: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({appHistory: message.result})
 		},
+		AskAlerts: $ => ($.model.canAskAlerts ? $.run(Command.asNoop(AskForAlerts.make({}))) : $.model),
 		AskRestart: ($, message) => {
 			if (!canManage($.model, $.props.now) || Option.isSome($.model.executing)) return $.model
 			return $.evolve({restart: Option.some({id: message.id})})
