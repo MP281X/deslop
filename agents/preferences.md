@@ -1,6 +1,6 @@
 # Preferences
 
-Work quietly. Answer direct questions. Show what you can demonstrate visually. Use a working prototype for interactions. Skip prose that repeats the visual, the process or what to type next.
+Work quietly. Answer direct questions. Show what you can demonstrate visually. Use compact Duo stills first. Make a prototype interactive only when evaluating the interaction. Number every section once across the conversation. Reserve letters for alternatives. Skip prose that repeats the visual, the process or what to type next.
 
 - **Decide.** Follow the platform and surrounding product. Measure the bottleneck. For consequential choices, compare independent alternatives when useful. Test the strongest, then simplify. Leave only design or architecture ties to the user.
 - **Questions.** Ask directly in the thread. Never use question tools or answer forms. Keep each decision short and allow mixed answers. Never recommend or preselect approval. Feedback and dismissal grant nothing.
