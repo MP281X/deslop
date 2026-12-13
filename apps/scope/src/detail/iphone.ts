@@ -16,7 +16,6 @@ import type {ScopeScreen} from '#app'
 import {runFigure} from '#activity/iphone.ts'
 import {boardOfActivity, indexOf} from '#activity/screen.ts'
 import {logRow, retryRow} from '#list/iphone.ts'
-import type {BrowserParts} from '#search/screen.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
 
@@ -239,12 +238,7 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(
-	h: PhoneHost,
-	screen: ScopeScreen,
-	scheme: Scheme,
-	mode: BrowserParts['mode']
-): ColumnOptions<never> {
+export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
@@ -265,8 +259,6 @@ export function detail(
 	if (found.state !== 'empty') {
 		return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}
 	}
-	if (mode === 'logs') return unavailableColumn({symbol: 'magnifyingglass', title: 'Select a Log Entry'})
-	if (mode === 'metrics') return unavailableColumn({symbol: 'chart.bar', title: 'Select a Metric'})
 	if (heading !== undefined) {
 		return unavailableColumn({
 			cause: 'Choose a longer range to see older runs.',
@@ -281,9 +273,5 @@ export function detail(
 			title: 'Not Found'
 		})
 	}
-	return unavailableColumn({
-		cause: 'Operations appear once an app sends traces.',
-		symbol: 'list.bullet',
-		title: 'No Operations'
-	})
+	return {content: Function.constUndefined, read: READY, title: ''}
 }

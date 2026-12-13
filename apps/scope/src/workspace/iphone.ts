@@ -50,7 +50,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 							h.view.style(NATIVE_STYLES[scheme].frame).children(
 								splitPane<never>(h, system, {
 									detail: Option.match(screen.metric, {
-										onNone: () => detail(h, screen, scheme, filter.mode),
+										onNone: () => detail(h, screen, scheme),
 										onSome: metric =>
 											metricDetail(metric, {
 												list: Option.fromUndefinedOr(screen.metrics),

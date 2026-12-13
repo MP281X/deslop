@@ -14,7 +14,6 @@ import {boardOfActivity} from '#activity/screen.ts'
 import type {Row} from '#activity/screen.ts'
 import {boardChart, picking} from '#activity/web.ts'
 import {retryRow} from '#list/web.ts'
-import type {BrowserParts} from '#search/screen.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanChart} from '#traces/web.ts'
 
@@ -168,7 +167,7 @@ function body(h: WebHost, screen: ScopeScreen, ready: Ready, chart: ReturnType<t
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(h: WebHost, screen: ScopeScreen, filter: BrowserParts): ColumnOptions<never> {
+export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
@@ -224,18 +223,11 @@ export function detail(h: WebHost, screen: ScopeScreen, filter: BrowserParts): C
 			title: heading?.name ?? found.title
 		}
 	}
-	if (found.state === 'empty') {
-		if (heading !== undefined) return unavailable('No traces in this time frame')
-		if (Option.isSome(screen.selection.id)) return unavailable('Not found')
-		if (filter.mode === 'logs' && !Array.some(filter.rows, log => Option.isSome(log.trace))) {
-			return {content: Function.constUndefined, read: READY, title: ''}
-		}
-		return unavailable(
-			{logs: 'Select a log entry', metrics: 'Select a metric', operations: 'Choose a longer range to see older runs'}[
-				filter.mode
-			]
-		)
+	// Loading and failed reads supply the pane's own state.
+	if (found.state !== 'empty') {
+		return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}
 	}
-	// While the trace is on its way or failed, the pane draws that state in place of this.
-	return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}
+	if (heading !== undefined) return unavailable('No traces in this time frame')
+	if (Option.isSome(screen.selection.id)) return unavailable('Not found')
+	return {content: Function.constUndefined, read: READY, title: ''}
 }
