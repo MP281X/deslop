@@ -13,7 +13,7 @@ import type {ChaptersModel} from './screen.ts'
 import {PlaceState} from './shared.ts'
 
 import {OpmRoute, emptyLibrary} from '#library/screen.ts'
-import {chaptersScreen, imageOf, replaced, rested, settleTurn, visibleSaves} from '#reader/screen.ts'
+import {chaptersScreen, imageOf, replaced, reshaped, rested, settleTurn, visibleSaves} from '#reader/screen.ts'
 
 const TARGET = {number: ChapterNumber.make(253), series: 'manga'} as const
 
@@ -176,6 +176,23 @@ it('takes a rest more than one turn away, or on the next chapter from the middle
 	const turned = rested(model, 1)
 	assert.strictEqual(pageOf(turned), 1)
 	assert.isTrue(Option.exists(turned.reader, reader => reader.placed === 0))
+})
+
+it('keeps a swipe on its way when a wide page further on decodes, and re-places the pager when the spread shown splits', () => {
+	const pages = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const
+	const model = {...open(manga(253, pages)), readerSize: {height: 669, width: 951}, renderer: 1}
+	function decoded(from: typeof model, index: number) {
+		return reshaped(from, imageOf(from, {aspect: 1.4, index, src: pages[index] ?? ''}))
+	}
+	const ahead = decoded(model, 4)
+	assert.isTrue(Option.exists(ahead.reader, reader => reader.placed === 0))
+	const swipe = {from: '0', page: 1, placed: 0, renderer: 1}
+	assert.strictEqual(pageOf(settleTurn(ahead, swipe)), 1)
+	const spread = settleTurn(settleTurn(model, swipe), {...swipe, from: '1', page: 3})
+	assert.strictEqual(pageOf(spread), 3)
+	const split = decoded(spread, 4)
+	assert.isTrue(Option.exists(split.reader, reader => reader.placed === 1))
+	assert.strictEqual(settleTurn(split, {...swipe, from: '3', page: 5}), split)
 })
 
 it('replaces revised native art without moving the open chapter or keeping its loaded flags', () => {
@@ -381,7 +398,9 @@ it('settles one page per swipe across chapters and discards stale rests after fo
 	const forward = {from: '0', page: 1, placed: 0, renderer: 3}
 	const last = settleTurn(opened.model, forward)
 	assert.strictEqual(pageOf(last), 1)
-	assert.strictEqual(settleTurn(last, forward), last)
+	const repeated = settleTurn(last, forward)
+	assert.strictEqual(pageOf(repeated), 1)
+	assert.isTrue(Option.exists(repeated.reader, reader => reader.placed === 1))
 	const crossed = settleTurn(last, {...forward, from: '1', page: 2})
 	assert.strictEqual(pageOf(crossed), 2)
 	assert.deepStrictEqual(

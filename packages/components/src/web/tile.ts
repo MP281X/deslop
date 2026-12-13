@@ -29,7 +29,7 @@ export function LogoTile<M>(h: Html.H<M>, options: TileOptions) {
 		.style({'--tile-tint': options.tint})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.source), {
-				onNone: () => Icon(h, options.symbol, 18),
+				onNone: () => Icon(h, options.symbol, 14),
 				onSome: source => h.img.attrs({alt: '', 'data-pixel': options.pixel === true ? '' : undefined, src: source})
 			}),
 			options.badge !== undefined && h.span.class('design-tile-badge').children(Icon(h, options.badge, 10))

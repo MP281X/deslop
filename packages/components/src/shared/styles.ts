@@ -23,7 +23,7 @@ export const palettes = {
 			gateway: '#ec87ae',
 			opm: '#ffd60a',
 			scope: '#5cc9c0',
-			stash: '#bf5af2',
+			stash: '#64b5ff',
 			trips: '#f39a4b'
 		},
 		canvas: '#000000',
@@ -45,7 +45,7 @@ export const palettes = {
 			gateway: '#8c315a',
 			opm: '#b25000',
 			scope: '#126962',
-			stash: '#8944ab',
+			stash: '#005bbf',
 			trips: '#8b4617'
 		},
 		canvas: '#f2f2f7',

@@ -178,26 +178,6 @@ function transferLine(h: WebHost, id: string, transfer: NonNullable<Option.Optio
 		.children(Icon(h, transfer.tight ? 'exclamationmark.triangle' : 'clock', 15), transfer.text)
 }
 
-// A coming or past leg in one line: when it leaves, how it travels, where it goes with its number and post, any problem, and when it arrives.
-function legRow(h: WebHost, leg: Leg, screen: Option.Option<TripsScreen>) {
-	return legLink(h, screen, leg.id)
-		.key(leg.id)
-		.class('trips-leg')
-		.attrs({'data-status': Option.getOrUndefined(leg.status), 'data-travelled': leg.travelled ? '' : undefined})
-		.children(
-			h.span.class('trips-clock').children(h.span.class('trips-hidden').children('Departs '), leg.departs),
-			h.span.class('trips-mode').children(Icon(h, leg.symbol, 18)),
-			h.span
-				.class('trips-what')
-				.children(
-					h.span.class('trips-name').children(leg.name),
-					h.span.class('trips-detail').children(leg.detail),
-					...Option.toArray(Option.map(leg.issue, found => alert(h, found)))
-				),
-			h.span.class('trips-clock').children(h.span.class('trips-hidden').children('Arrives '), leg.arrives)
-		)
-}
-
 // Keep transfers attached to their leg, including a tight connection before the featured departure.
 export function directory(h: WebHost, flights: Itinerary, options: {screen?: TripsScreen} = {}) {
 	const screen = Option.fromUndefinedOr(options.screen)
@@ -210,10 +190,25 @@ export function directory(h: WebHost, flights: Itinerary, options: {screen?: Tri
 				.key(part.key)
 				.class('trips-day')
 				.children(
-					h.h2.children(legs.length === part.legs.length ? part.title : `Other legs · ${part.title}`),
+					h.h2.children(part.title),
 					Array.flatMap(legs, leg => [
 						...Option.toArray(Option.map(leg.transfer, transfer => transferLine(h, leg.id, transfer))),
-						legRow(h, leg, screen)
+						legLink(h, screen, leg.id)
+							.key(leg.id)
+							.class('trips-leg')
+							.attrs({'data-status': Option.getOrUndefined(leg.status)})
+							.children(
+								h.span.class('trips-clock').children(h.span.class('trips-hidden').children('Departs '), leg.departs),
+								h.span.class('trips-mode').children(Icon(h, leg.symbol, 18)),
+								h.span
+									.class('trips-what')
+									.children(
+										h.span.class('trips-name').children(leg.name),
+										h.span.class('trips-detail').children(leg.detail),
+										...Option.toArray(Option.map(leg.issue, found => alert(h, found)))
+									),
+								h.span.class('trips-clock').children(h.span.class('trips-hidden').children('Arrives '), leg.arrives)
+							)
 					])
 				)
 		]

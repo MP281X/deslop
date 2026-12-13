@@ -2,13 +2,10 @@ import {Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {figureValue} from '@deslop/components/native/figures'
-import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
+import {boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {chartCell, section} from '@deslop/components/native/pane'
-import type {Content, Leaf} from '@deslop/components/native/pane'
-import {rangeMenu} from '@deslop/components/native/range'
-import {unavailable} from '@deslop/components/native/states'
+import {chartCell, row, rowAction, section} from '@deslop/components/native/pane'
+import type {Leaf} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {largeText} from '@deslop/components/native/theme'
 import type {PaneRead} from '@deslop/components/panes'
@@ -25,14 +22,12 @@ import type {Flag} from '#gateway/shared.ts'
 import {barsOf, indexOf, spanOf, spendDetail, spendLabel} from '#usage/screen.ts'
 import type {Board, KeyUse} from '#usage/screen.ts'
 
-// The home's bars beside its spend.
-const SUMMARY_CHART = 52
+// A chart with nothing to draw: a read that failed keeps only its range.
+const EMPTY_AXIS = {down: [], readouts: [], slots: 0, ticks: [], up: []} as const
 // The palette colour each flag's tone draws in.
 const TONES = {error: 'error', quiet: 'secondary', warning: 'warning'} as const
 
-// A page's chart sits over its rows.
-export const PAGE_CHART = 110
-// A spend as long as the one that lands, which the redaction draws as grey bars while it loads.
+// Reserve the height of the spend and its caption while they load.
 export const RESERVED_SPEND = {detail: Option.some('0.0M tokens'), unit: '', value: '$00.00'}
 
 // What every scrub frame reuses: the time axis and the bars, drawn once from the board, not on every slot a finger crosses.
@@ -71,7 +66,7 @@ export function spendFigure(use: KeyUse) {
 	return {detail: Option.some(spendDetail(use)), unit: '', value: spendLabel(use)} satisfies Figure
 }
 
-// One usage read's figure and chart, in the place they keep through every state: redacted while its first read loads, the failure with Retry when it failed with nothing held, else drawn, with a failed refresh said under the figure it left stale.
+// Keep the chart and its range in place through loading, failed refreshes and retries.
 export function usageCell(
 	screen: GatewayScreen,
 	scheme: Scheme,
@@ -83,9 +78,8 @@ export function usageCell(
 		}>
 		// What a read that failed with nothing held is titled, such as “Couldn’t Load Spend”.
 		readonly failed: string
-		readonly height: number
 		readonly pick: View.Part<string, []>
-		// The range sits with the figure it scopes; beside the open detail the home leaves it to the detail.
+		// The range sits in the header of the chart it scopes; beside the open detail the home leaves it to the detail.
 		readonly ranged: boolean
 		readonly read: PaneRead
 		readonly reserved: Figure
@@ -105,38 +99,42 @@ export function usageCell(
 	return Option.match(options.drawn, {
 		onNone: () =>
 			Option.match(options.read.problem, {
-				onNone: () =>
+				onNone: () => [
 					chartCell<never>(system, {
 						detail: Option.getOrUndefined(Option.map(options.reserved.detail, quiet)),
-						height: options.height,
 						pick: options.pick,
 						range,
 						total: Option.some(options.reserved)
-					}),
-				onSome: problem =>
+					})
+				],
+				onSome: problem => [
 					section<never>(
 						system,
-						'chart',
+						'chart-failure',
 						'',
-						system
-							.Column<never>()
-							.key('chart')
-							// The height of the figure and the chart it stands for.
-							.prop('modifiers', [
-								Modifier.cases.frame.make({
-									height: Option.some(options.height + (Option.isSome(options.reserved.detail) ? 62 : 40))
-								})
-							])
-							.children(
-								unavailable<never>(system, {
-									retry: options.read.retry ? screen.retry : undefined,
-									symbol: 'exclamationmark.triangle',
-									title: options.read.retry ? options.failed : problem
-								})
-							)
-					)
+						row<never>(system, {
+							action: options.read.retry
+								? rowAction<never>(
+										system,
+										{disabled: false, hue: palettes[scheme].accent.gateway, label: 'Retry'},
+										el => screen.retry(el, 'buttonPress')
+									)
+								: undefined,
+							color: palettes[scheme].error,
+							id: 'chart-failure',
+							name: options.read.retry ? options.failed : problem,
+							wrap: true
+						})
+					),
+					chartCell<never>(system, {
+						chart: {...EMPTY_AXIS, span: screen.directory.usagePeriod},
+						pick: options.pick,
+						range,
+						total: Option.none()
+					})
+				]
 			}),
-		onSome: found =>
+		onSome: found => [
 			chartCell<never>(system, {
 				// Bars over the board's slots: time along the foot, and a finger across them names each slot.
 				chart: {...found.axis, down: [], up: found.up},
@@ -146,147 +144,23 @@ export function usageCell(
 					Option.orElse(() => Option.map(found.figure.detail, quiet)),
 					Option.getOrUndefined
 				),
-				height: options.height,
 				pick: options.pick,
 				range,
 				total: Option.some(found.figure)
 			})
+		]
 	})
 }
 
-// The home's spend beside its bars, as the web draws it: the figure and its tokens leading, the chart filling the rest. At accessibility sizes the chart goes under the figure, and a read that failed with nothing held says so with Retry in the same place.
-export function summaryCell(
-	screen: GatewayScreen,
-	scheme: Scheme,
-	options: {
-		readonly drawn: Option.Option<{
-			readonly axis: Drawing['axis']
-			readonly figure: Figure
-			readonly up: readonly MirrorBar[]
-		}>
-		readonly pick: View.Part<string, []>
-		// The range sits over the figure it scopes, at the trailing edge as the web's header has it; beside the open detail the home leaves it to the detail.
-		readonly ranged: boolean
-		readonly read: PaneRead
-	}
-) {
-	if (Option.isNone(options.drawn) && Option.isSome(options.read.problem)) {
-		return usageCell(screen, scheme, {
-			drawn: options.drawn,
-			failed: 'Couldn’t Load Spend',
-			height: SUMMARY_CHART,
-			pick: options.pick,
-			ranged: options.ranged,
-			read: options.read,
-			reserved: RESERVED_SPEND
-		})
-	}
-	const held = Option.isNone(options.drawn)
-	const figure = pipe(
-		options.drawn,
-		Option.map(found => found.figure),
-		Option.getOrElse(() => RESERVED_SPEND)
-	)
-	const detail = pipe(
-		options.read.problem,
-		Option.map(text => ({color: palettes[scheme].error, text})),
-		Option.orElse(() => Option.map(figure.detail, text => ({color: palettes[scheme].secondary, text})))
-	)
-	const lead = system
-		.Column<never>()
-		.key('figure')
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.children(
-			figureValue<never>(system, figure.value, {held}),
-			...Option.toArray(
-				Option.map(detail, found =>
-					system
-						.Text<never>()
-						.prop('text', found.text)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-							Modifier.cases.monospacedDigit.make({}),
-							Modifier.cases.foregroundStyle.make({style: found.color}),
-							...(held ? [Modifier.cases.redacted.make({reasons: ['placeholder']})] : [])
-						])
-				)
-			)
-		)
-	const chart = system
-		.Column<never>()
-		.key('bars')
-		.prop('modifiers', [
-			Modifier.cases.frame.make({height: Option.some(SUMMARY_CHART), maxWidth: Option.some(Infinity)})
-		])
-		.children(
-			Option.match(options.drawn, {
-				onNone: () => system.Spacer<never>(),
-				onSome: found =>
-					options.pick(MirrorChart<never>({...found.axis, down: [], label: 'AI spend', ticks: [], up: found.up}))
-			})
-		)
-	const body = largeText()
-		? system.Column<never>().key('summary').prop('alignment', 'leading').prop('spacing', 12).children(lead, chart)
-		: system.Stack<never>().key('summary').prop('alignment', 'bottom').prop('spacing', 14).children(lead, chart)
-	return system
-		.Section<never>()
-		.key('chart')
-		.children(
-			options.ranged &&
-				system
-					.Slot<never>()
-					.prop('name', 'header')
-					.children(
-						system
-							.Stack<never>()
-							.children(
-								system.Spacer<never>(),
-								rangeMenu<never>(system, {
-									choose: screen.toolbar.choose,
-									ranges: TimeFrame.literals,
-									selected: screen.directory.period,
-									tint: palettes[scheme].accent.gateway
-								})
-							)
-					),
-			system.Slot<never>().prop('name', 'content').children(body)
-		)
-}
-
-// A list's title with what its rows' numbers count at the trailing edge, as the system draws a section header.
-export function countedSection(key: string, title: string, unit: string, rows: Content<never>) {
-	return system
-		.Section<never>()
-		.key(key)
-		.children(
-			system
-				.Slot<never>()
-				.prop('name', 'header')
-				.children(
-					system
-						.Stack<never>()
-						.prop('alignment', 'firstTextBaseline')
-						.children(
-							system.Text<never>().prop('text', title),
-							system.Spacer<never>(),
-							system
-								.Text<never>()
-								.prop('text', unit)
-								.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY])
-						)
-				),
-			system.Slot<never>().prop('name', 'content').children(rows)
-		)
-}
-
-// A key or server as one line: its name, then its tail or why it needs him, then its number or the one action that answers it. At accessibility sizes the parts stack so each keeps its whole text.
+// A key or server as one line: its mark, its name, then its tail or why it needs him, then its number or the one action that answers it. At accessibility sizes the parts stack so each keeps its whole text.
 export function compactRow(
 	scheme: Scheme,
 	options: {
 		readonly action: Option.Option<Leaf<never>>
 		readonly flag: Option.Option<Flag>
 		readonly id: string
+		// Its provider's or server's logo on the shared tile.
+		readonly mark: Leaf<never>
 		readonly name: string
 		readonly note: Option.Option<string>
 		readonly pending: boolean
@@ -360,12 +234,17 @@ export function compactRow(
 			.prop('alignment', 'leading')
 			.prop('spacing', 6)
 			.prop('modifiers', modifiers)
-			.children(name, Option.getOrUndefined(aside), trailing)
+			.children(options.mark, name, Option.getOrUndefined(aside), trailing)
 	}
 	return system
 		.Stack<never>()
 		.key(options.id)
 		.prop('spacing', 10)
 		.prop('modifiers', modifiers)
-		.children(name, Option.getOrUndefined(aside), system.Spacer<never>().prop('minLength', 0), trailing)
+		.children(
+			system.Stack<never>().prop('spacing', 12).children(options.mark, name),
+			Option.getOrUndefined(aside),
+			system.Spacer<never>().prop('minLength', 0),
+			trailing
+		)
 }

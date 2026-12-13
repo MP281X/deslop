@@ -27,3 +27,10 @@ it('reads a page as Markdown with its links, without its menus and scripts, and 
 		'Two recipes.\n\n# Soup\n\nSimmer the [lentils](https://example.com/lentils).\n\n- Salt'
 	)
 })
+
+it('keeps icon lookup on the page origin and sends no domain to an icon service', () => {
+	const site = new URL('https://example.com/private')
+	const external = '<link rel="icon" sizes="512x512" href="https://elsewhere.test/track.png">'
+	assert.deepStrictEqual(pageText(external, site).image, Option.none())
+	assert.deepStrictEqual(pageText(external + HTML, site).image, Option.some('https://example.com/large.png'))
+})

@@ -33,7 +33,7 @@ export type SheetOptions<Content> = {
 	// A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
 	failure?: FailureOptions | undefined
 	label: string
-	// Let a content-sized sheet such as logs expand to full height. Forms use the system heights.
+	// Use stable medium and large heights for a stream such as logs.
 	large?: boolean | undefined
 	open: boolean
 	// A submit in flight: its ✓ waits as a spinner, while ✕ and the swipe still close the sheet.
@@ -66,6 +66,7 @@ const SymbolName = Schema.Literals([
 	'ant',
 	'app',
 	'arrow.clockwise',
+	'arrow.up.right',
 	'book.closed.fill',
 	'bus',
 	'chair',
@@ -93,6 +94,7 @@ const SymbolName = Schema.Literals([
 	'location',
 	'lock',
 	'magnifyingglass',
+	'mappin',
 	'memorychip',
 	'photo',
 	'plus',

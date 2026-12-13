@@ -6,6 +6,7 @@ import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
+import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -84,17 +85,6 @@ function passList(
 					)
 				)
 			),
-			Array.isReadonlyArrayNonEmpty(pass.otherLegs) &&
-				section<never>(
-					system,
-					'day',
-					'Other legs',
-					Array.map(pass.otherLegs, leg =>
-						linkRow<never>(system, {...passRow(scheme, leg), opens: 'inside'}, el =>
-							screen.connect(el, 'buttonPress', leg.id)
-						)
-					)
-				),
 			section<never>(
 				system,
 				'places',
@@ -102,7 +92,18 @@ function passList(
 				Array.map(pass.links, item =>
 					linkRow<never>(
 						system,
-						{id: item.id, name: item.name, opens: 'outside', subtitle: item.subtitle, wrap: true},
+						{
+							id: item.id,
+							mark: LogoTile<never>(system, {
+								scheme,
+								symbol: item.id === 'track' ? 'bus' : 'mappin',
+								tint: palettes[scheme].secondary
+							}),
+							name: item.name,
+							opens: 'outside',
+							subtitle: item.subtitle,
+							wrap: true
+						},
 						el => screen.openUrl(el, 'buttonPress', item.url)
 					)
 				)

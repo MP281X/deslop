@@ -18,6 +18,7 @@ import {tagRowId} from './screen.ts'
 import type {TagName} from '#notes/contract.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
+import {image} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {article, entry} from '#saved/web.ts'
 
@@ -196,11 +197,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 									.children('Delete')
 							],
 							body: [
-								...Option.toArray(
-									Option.map(note.picture, src =>
-										h.img.attrs({alt: note.title, src}).style({maxHeight: '40dvh', objectFit: 'contain'})
-									)
-								),
+								image(h, screen, note, note.title)?.style({maxHeight: '40dvh', objectFit: 'contain'}),
 								h.p.children('This permanently deletes the original from Stash.')
 							],
 							dismiss: screen.dismissDelete,

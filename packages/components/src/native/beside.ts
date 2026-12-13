@@ -7,25 +7,28 @@ import {Dimensions as Window} from 'react-native'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
 
-const BesideMessage = UiSchema.TaggedEnum({Arranged: {beside: Schema.Boolean}})
+type Layout = typeof Layout.Type
+const Layout = Schema.Struct({beside: Schema.Boolean, rail: Schema.Boolean})
+const BesideMessage = UiSchema.TaggedEnum({Arranged: Layout.fields})
 
 // The Duo's shorter side is 466 points folded and 669 open. Measure the window, not the space left above the keyboard.
-function unfolded(window: Dimensions.Size) {
-	return Number.min(window.width, window.height) >= 600
+function layout(window: Dimensions.Size) {
+	const beside = Number.min(window.width, window.height) >= 600
+	return {beside, rail: beside && window.width > window.height} satisfies Layout
 }
 
 // The same size change drives the native split, toolbar placement and detail reads.
 export const Beside = Component.define({
 	message: BesideMessage,
-	model: Schema.Boolean,
+	model: Layout,
 	name: 'PaneBeside',
 	restore: false
 }).make({
-	init: () => unfolded(Window.get('window')),
-	parts: (_p, beside) => ({beside}),
+	init: () => layout(Window.get('window')),
+	parts: (_p, state) => state,
 	subscriptions: $ => [
-		Dimensions.onChange(size => BesideMessage.Arranged({beside: unfolded(size.window)})),
-		$.model && Subscription.make('detail-pane', reportDetailPane)
+		Dimensions.onChange(size => BesideMessage.Arranged(layout(size.window))),
+		$.model.beside && Subscription.make('detail-pane', reportDetailPane)
 	],
-	update: {Arranged: ($, event) => $.set(event.beside)}
+	update: {Arranged: ($, event) => $.set({beside: event.beside, rail: event.rail})}
 })

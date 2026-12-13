@@ -41,9 +41,11 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 		.prop('modifiers', [
 			Modifier.cases.buttonStyle.make({style: 'glass'}),
 			Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
-			Modifier.cases.controlSize.make({size: 'large'}),
+			Modifier.cases.controlSize.make({size: 'small'}),
 			Modifier.cases.tint.make({tint: options.tint}),
 			Modifier.cases.fixedSize.make({horizontal: true}),
+			Modifier.cases.frame.make({minHeight: Option.some(44), minWidth: Option.some(44)}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'}),
 			Modifier.cases.accessibilityLabel.make({label: `Range: ${options.selected}`})
 		])
 		.children(
@@ -59,7 +61,7 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 								.Text<M>()
 								.prop('text', options.selected)
 								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
+									Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
 									Modifier.cases.monospacedDigit.make({})
 								]),
 							ui

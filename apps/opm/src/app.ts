@@ -34,6 +34,7 @@ import {
 	imageOf,
 	mountedPages,
 	replaced,
+	reshaped,
 	rested,
 	settleTurn,
 	shownSeries,
@@ -189,7 +190,9 @@ const Screen = Component.define({
 			const loaded = imageOf($.model, message)
 			if (loaded === $.model) return $.model
 			const model =
-				bookOf(loaded.readerSize) && !Equal.equals(loaded.widePages, $.model.widePages) ? replaced(loaded) : loaded
+				bookOf(loaded.readerSize) && !Equal.equals(loaded.widePages, $.model.widePages)
+					? reshaped($.model, loaded)
+					: loaded
 			const step = message.aspect <= 0 ? reportPage($.set(model), message) : $.set(model)
 			return Option.match(message.uri, {
 				onNone: () => recordPage(step, step.model),

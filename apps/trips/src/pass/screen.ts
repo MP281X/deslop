@@ -10,7 +10,7 @@ import {
 	cancelledOf,
 	cityOf,
 	departureOf,
-	directionsTo,
+	mapsLink,
 	endsOf,
 	gateAt,
 	labelled,
@@ -276,22 +276,9 @@ export function boardingPass(
 					Option.some(index === 0 ? 'Departure · Apple Maps' : 'Arrival · Apple Maps'),
 					labelled('Bay', place.bay)
 				]),
-				url: directionsTo(place)
+				url: mapsLink(place, 'place')
 			}))
 		],
-		otherLegs: Array.flatMap(position.day, (leg, index) => {
-			if (index === position.index || index === position.index + 1) return []
-			const issue = troubleOf(leg, now)
-			return [
-				{
-					id: leg.id,
-					name: `${index + 1}. ${titleOf(leg)} to ${cityOf(leg.to)}`,
-					status: Option.map(issue, item => item.status),
-					subtitle: line([Option.some(leg.from.name), Option.map(issue, item => item.reason), boardingPost(leg, now)]),
-					value: Option.some(clockIn(departureOf(leg), leg.from.timeZone))
-				}
-			]
-		}),
 		// What the flight is doing now, with any delay beside it: the pass's headline.
 		status: pipe(
 			problem,

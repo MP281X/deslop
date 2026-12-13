@@ -247,9 +247,6 @@
 	background: color-mix(in srgb, var(--accent) 10%, transparent);
 	box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.trips-leg[data-travelled] {
-	opacity: 0.6;
-}
 @media (hover: hover) {
 	.trips-board .trips-leg:not([aria-current]):hover {
 		background: color-mix(in srgb, var(--ink) 5%, transparent);

@@ -3,6 +3,7 @@ import {Array, Option, Order, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {appMarks} from '@deslop/components/marks'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
@@ -27,13 +28,14 @@ export const connectionsMessages = {
 const MARKS: Readonly<Record<string, {readonly pale: boolean; readonly pixel: boolean; readonly source: string}>> = {
 	'api.mobbin.com': {pale: false, pixel: false, source: artwork.mobbin},
 	'app.dualos.ai': {pale: true, pixel: false, source: artwork.dual},
-	'auth.mp281x.xyz': {pale: false, pixel: true, source: artwork.auth},
-	'deploy.mp281x.xyz': {pale: false, pixel: true, source: artwork.deploy},
-	'gateway.mp281x.xyz': {pale: false, pixel: true, source: artwork.gateway},
-	'opm.mp281x.xyz': {pale: false, pixel: true, source: artwork.opm},
-	'scope.mp281x.xyz': {pale: false, pixel: true, source: artwork.scope},
-	'stash.mp281x.xyz': {pale: false, pixel: true, source: artwork.stash},
-	'trips.mp281x.xyz': {pale: false, pixel: true, source: artwork.trips}
+	'auth.mp281x.xyz': {pale: false, pixel: true, source: appMarks.auth},
+	'deploy.mp281x.xyz': {pale: false, pixel: true, source: appMarks.deploy},
+	'gateway.mp281x.xyz': {pale: false, pixel: true, source: appMarks.gateway},
+	'opm.mp281x.xyz': {pale: false, pixel: true, source: appMarks.opm},
+	'portfolio.mp281x.xyz': {pale: false, pixel: true, source: appMarks.portfolio},
+	'scope.mp281x.xyz': {pale: false, pixel: true, source: appMarks.scope},
+	'stash.mp281x.xyz': {pale: false, pixel: true, source: appMarks.stash},
+	'trips.mp281x.xyz': {pale: false, pixel: true, source: appMarks.trips}
 }
 
 // A server's logo, or none for a server nobody has a logo for or one still unread.

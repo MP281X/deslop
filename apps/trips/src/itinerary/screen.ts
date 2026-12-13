@@ -14,11 +14,11 @@ import {
 	cityOf,
 	daysBetween,
 	departureOf,
-	directionsTo,
 	endsOf,
 	gateAt,
 	isBooked,
 	line,
+	mapsLink,
 	postOf,
 	titleOf
 } from '#flights/shared.ts'
@@ -98,8 +98,7 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, ticket: Option.Op
 		transfer: Option.map(transfer, change => ({
 			text: line([Option.some(change.label), Option.flatMap(feeder, before => stationChange(before, flight))]),
 			tight: change.tight
-		})),
-		travelled: !going
+		}))
 	}
 }
 
@@ -135,7 +134,9 @@ function nextOf(flight: Flight, now: DateTime.Utc, documents: readonly FlightDoc
 		carrier: flight.airline,
 		delay: Option.liftPredicate(`+${minutes}m`, () => going && minutes >= 5),
 		departs: clockIn(departureOf(flight), flight.from.timeZone),
-		directions: Option.liftPredicate(directionsTo(flight.from), () => Array.some(flight.travellers, isBooked)),
+		directions: Option.liftPredicate(mapsLink(flight.from, 'directions'), () =>
+			Array.some(flight.travellers, isBooked)
+		),
 		from: ends.from,
 		fromCity: flight.mode === 'flight' ? cityOf(flight.from) : flight.from.name,
 		id: flight.id,

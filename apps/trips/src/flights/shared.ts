@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Number, Option, Order, Record, Result, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Order, Record, Result, Schema, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -355,8 +355,11 @@ export function afterArrival(flight: Flight, now: DateTime.Utc) {
 	)
 }
 
-export function directionsTo(place: Place) {
-	const destination = Option.match(Option.all({latitude: place.latitude, longitude: place.longitude}), {
+export type MapMode = typeof MapMode.Type
+const MapMode = Schema.Literals(['place', 'directions'])
+
+export function mapsLink(place: Place, mode: MapMode) {
+	const target = Option.match(Option.all({latitude: place.latitude, longitude: place.longitude}), {
 		onNone: () =>
 			Option.match(place.city, {
 				onNone: () => place.name,
@@ -367,7 +370,9 @@ export function directionsTo(place: Place) {
 			}),
 		onSome: coordinates => `${coordinates.latitude},${coordinates.longitude}`
 	})
-	return `https://maps.apple.com/?${new URLSearchParams({daddr: destination})}`
+	if (mode === 'directions') return `https://maps.apple.com/?${new URLSearchParams({daddr: target})}`
+	const pinned = Option.isSome(place.latitude) && Option.isSome(place.longitude)
+	return `https://maps.apple.com/?${new URLSearchParams(pinned ? {ll: target, q: place.name} : {q: target})}`
 }
 
 // A province code can represent several stations. Match actual stations, even for bus and rail at one stop.

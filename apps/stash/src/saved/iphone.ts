@@ -21,7 +21,7 @@ type Home = StashScreen['home']
 function entry(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof libraryRow>) {
 	if (note.status === 'failed') return failedRow(screen, scheme, note)
 	if (note.status === 'organizing') return readingRow(screen, scheme, note)
-	return saveRow(screen, note)
+	return saveRow(screen, scheme, note)
 }
 
 // The browsing home: what needs a look, the saves still being read, every ready save newest first under its day, then every tag with its saves, each opening its page.

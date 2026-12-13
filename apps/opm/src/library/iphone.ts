@@ -22,7 +22,7 @@ import {SERIES_NAMES} from '#chapters/contract.ts'
 // A glyph for each series when it has no cover: a book for the manga and a globe for the web.
 const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
-// A cover's size in a series row and in a chapter row.
+// A cover's size in every chapter row.
 const CHAPTER_COVER = {height: 42, width: 30}
 
 // A read chapter recedes: its cover dims and its title turns secondary.
@@ -106,7 +106,7 @@ function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 }
 
 // A chapter: its cover, number and name, its day or the page reached in gold, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
-function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow, options: {cover: boolean}) {
+function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 	const palette = palettes[scheme]
 	return swipeRow(system, {
 		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
@@ -115,7 +115,7 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow, opti
 			action: chapterEnd(scheme, chapter),
 			color: chapter.muted ? palette.secondary : undefined,
 			id: chapter.data.id,
-			mark: options.cover ? coverMark(screen, scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}) : undefined,
+			mark: coverMark(screen, scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
 			name: chapter.display
 		}),
 		id: chapter.data.id,
@@ -167,7 +167,7 @@ export function home(screen: OpmScreen, scheme: Scheme, layout: {readonly beside
 				...pipe(
 					chapters,
 					Array.take(3),
-					Array.map(chapter => chapterRow(screen, scheme, chapter, {cover: true}))
+					Array.map(chapter => chapterRow(screen, scheme, chapter))
 				)
 			])
 		}),
@@ -182,7 +182,7 @@ export function home(screen: OpmScreen, scheme: Scheme, layout: {readonly beside
 	})
 }
 
-// The series chosen, else the one the home lists first: its name, large, titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits as placeholder rows and is otherwise empty.
+// The series chosen, else the one the home lists first: its name, large, titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits in place and is otherwise empty.
 export function detail(screen: OpmScreen, scheme: Scheme, read: {readonly loading: boolean}) {
 	return {
 		content: () =>
@@ -195,7 +195,7 @@ export function detail(screen: OpmScreen, scheme: Scheme, read: {readonly loadin
 					// The covered list can only be seen during the edge swipe. Rebuilding the entire archive on every decoded page blocks the reader.
 					Array.map(
 						screen.reader === undefined ? screen.chapters.rows : Array.take(screen.chapters.rows, 20),
-						chapter => chapterRow(screen, scheme, chapter, {cover: false})
+						chapter => chapterRow(screen, scheme, chapter)
 					)
 				),
 				selection: {id: Option.none(), select: screen.chapterChosen}

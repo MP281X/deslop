@@ -75,12 +75,20 @@ struct MirrorChart: View {
     return bar.y
   }
 
-  private var marks: [(y: Double, label: String)] {
+  @ScaledMetric(relativeTo: .caption2) private var labelSpacing: CGFloat = 17
+
+  private func marks(height: CGFloat) -> [(y: Double, label: String)] {
     let upMarks = upAxis?.marks ?? []
     let downMarks = downAxis?.marks ?? []
     let label = { (count: Double) in count.formatted(.number.notation(.compactName).precision(.significantDigits(1...2))) }
-    return upMarks.map { (y: $0.y, label: label($0.count)) }
-      + downMarks.map { (y: -$0.y, label: label($0.count)) }
+    // Keep the outer values when two axes share a short plot.
+    let half = height / (up.isEmpty || down.isEmpty ? 1 : 2)
+    func spaced(_ values: [(y: Double, count: Double)]) -> [(y: Double, count: Double)] {
+      guard half < labelSpacing * CGFloat(values.count) else { return values }
+      return Array(values.suffix(1))
+    }
+    return spaced(upMarks).map { (y: $0.y, label: label($0.count)) }
+      + spaced(downMarks).map { (y: -$0.y, label: label($0.count)) }
   }
 
   private var isEmpty: Bool {
@@ -111,6 +119,7 @@ struct MirrorChart: View {
     let upFit = upAxis
     let downFit = downAxis
     GeometryReader { bounds in
+      let marks = marks(height: bounds.size.height - (ticks.isEmpty ? 0 : labelSpacing))
       // Adapt bar width to the slot density instead of relying on Swift Charts' sparse-data ratio.
       let barWidth = max(2, min(14, (max(bounds.size.width - 36, 40) / CGFloat(max(slots, 1))) * 0.62))
       Chart {
@@ -177,6 +186,8 @@ struct MirrorChart: View {
             )
         }
       }
+      // Swift Charts would otherwise announce the normalized drawing coordinates as data.
+      .accessibilityHidden(true)
       .sensoryFeedback(.selection, trigger: slot)
       .onChange(of: slot) { _, slot in scrubbing(slot) }
       .onChange(of: span) {
@@ -184,18 +195,19 @@ struct MirrorChart: View {
       }
     }
     // One VoiceOver element: its name, the slot's readout or the span it covers, and the slots one swipe at a time.
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(label.isEmpty ? "Chart" : label)
-    .accessibilityValue(spoken)
-    .accessibilityAdjustableAction { direction in
-      guard slots > 0, !readouts.isEmpty else { return }
-      switch direction {
-      case .increment: scrub = Double(min(slots - 1, (slot ?? -1) + 1))
-      case .decrement: scrub = Double(max(0, (slot ?? slots) - 1))
-      @unknown default: break
-      }
+    .accessibilityRepresentation {
+      Text(label.isEmpty ? "Chart" : label)
+        .accessibilityValue(spoken)
+        .accessibilityAdjustableAction { direction in
+          guard slots > 0, !readouts.isEmpty else { return }
+          switch direction {
+          case .increment: scrub = Double(min(slots - 1, (slot ?? -1) + 1))
+          case .decrement: scrub = Double(max(0, (slot ?? slots) - 1))
+          @unknown default: break
+          }
+        }
+        .accessibilityAction(named: Text("Show total")) { scrub = nil }
     }
-    .accessibilityAction(named: Text("Show total")) { scrub = nil }
   }
 
   // The slot's readout while one is chosen; else the first and last readouts, or that the span is empty.

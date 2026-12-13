@@ -7,7 +7,7 @@ import type {SFSymbol} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 import {palettes} from '#src/shared/styles.ts'
 
-const SIZE = 30
+const SIZE = 24
 const TILES = {dark: '#2c2c2e', light: '#e5e5ea'} as const satisfies Record<Scheme, string>
 const BACKED = '#1c1c1e'
 
@@ -34,7 +34,7 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 			Modifier.cases.accessibilityHidden.make({hidden: true}),
 			Modifier.cases.frame.make({height: Option.some(SIZE), width: Option.some(SIZE)}),
 			Modifier.cases.background.make({
-				cornerRadius: Option.some(7),
+				cornerRadius: Option.some(6),
 				shape: Option.some('roundedRectangle'),
 				style: backed ? BACKED : TILES[options.scheme]
 			})
@@ -48,10 +48,7 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 						.prop('size', 14)
 						.prop('systemName', options.symbol ?? 'questionmark'),
 				onSome: source =>
-					ui.sourceImage<M>(source, [
-						Modifier.cases.aspectRatio.make({contentMode: 'fit'}),
-						Modifier.cases.frame.make({height: Option.some(17), width: Option.some(17)})
-					])
+					ui.sourceImage<M>(source, [Modifier.cases.frame.make({height: Option.some(16), width: Option.some(16)})])
 			})
 		)
 	if (options.badge === undefined) return tile

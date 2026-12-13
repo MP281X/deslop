@@ -5,7 +5,7 @@ import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, fact, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
-import {placeholderRows, unavailable} from '@deslop/components/native/states'
+import {loadingSection, unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -23,8 +23,6 @@ import {spanRows} from '#traces/iphone.ts'
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
 const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
-// Every detail chart's height.
-const CHART_HEIGHT = 110
 
 function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
@@ -184,7 +182,7 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Option.O
 	]
 	const rows = [
 		Option.match(ready, {
-			onNone: () => placeholderRows<never>(system, 'waterfall', 6),
+			onNone: () => loadingSection<never>(system, 'waterfall'),
 			onSome: found =>
 				Array.isReadonlyArrayNonEmpty(found.chart.spans) &&
 				section<never>(system, 'waterfall', 'Spans', spanRows(screen, found.chart, {apps, scheme}))
@@ -240,7 +238,6 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Option.O
 			const cell = chartCell<never>(system, {
 				...runFigure(scheme, moment),
 				chart: held ? {...chart, readouts: []} : chart,
-				height: CHART_HEIGHT,
 				held,
 				pick: state.pick
 			})

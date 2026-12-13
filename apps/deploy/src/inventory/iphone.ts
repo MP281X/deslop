@@ -3,21 +3,12 @@ import {Array, Option} from 'effect'
 import type {PaneLeaf, SheetOptions} from '@deslop/components/model'
 import {Modifier} from '@deslop/components/native/modifiers'
 import type {Content} from '@deslop/components/native/pane'
-import {systemText} from '@deslop/components/native/recycled'
-import {unavailable} from '@deslop/components/native/states'
+import {loadingView, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
-
-// Lines the logs draw as grey bars while they load.
-const LOADING_LOGS = `Starting the service and reading its settings
-Listening on its port
-Serving the first request from the network
-Reading the latest state
-Answered in a few milliseconds
-Watching for changes`
 
 export type PhoneLeaf = PaneLeaf<Content<never>>
 
@@ -78,14 +69,7 @@ export function logsPage(
 			unavailable<never>(system, {cause: 'The service has written nothing yet.', symbol: 'doc.text', title: 'No Logs'})
 		)
 	}
-	if (dialog.state === 'loading') {
-		return sheet(
-			systemText<never>(system, LOADING_LOGS, 'caption').prop('modifiers', [
-				LOG_FONT,
-				Modifier.cases.redacted.make({reasons: ['placeholder']})
-			])
-		)
-	}
+	if (dialog.state === 'loading') return sheet(loadingView<never>(system))
 	return sheet(
 		system
 			.Column<never>()

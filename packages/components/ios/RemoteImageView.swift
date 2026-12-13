@@ -5,6 +5,7 @@ import SwiftUI
 
 final class RemoteImageProps: UIBaseViewProps {
   @Field var url: URL?
+  @Field var progress = false
   @Field var template = false
   @Field var fill = false
   // The SF Symbol shown until the picture arrives, such as the account glyph under a profile picture; none leaves the space clear.
@@ -19,6 +20,7 @@ private enum DecodedImages {
   static let cache: NSCache<NSString, Decoded> = {
     let cache = NSCache<NSString, Decoded>()
     cache.countLimit = 300
+    cache.totalCostLimit = 96 * 1024 * 1024
     return cache
   }()
 
@@ -102,6 +104,9 @@ struct RemoteImageView: ExpoSwiftUI.View {
             .resizable()
             .aspectRatio(contentMode: .fit)
         }
+      } else if props.progress {
+        // Keep the proposed frame while the image is measured and decoded, including after a remount.
+        Color.clear.overlay { ProgressView() }
       } else if let placeholder = props.placeholder {
         Image(systemName: placeholder).resizable().aspectRatio(contentMode: .fit)
       } else {
@@ -133,7 +138,8 @@ struct RemoteImageView: ExpoSwiftUI.View {
       let (data, _) = try await URLSession.shared.data(from: url)
       let decoded = try await Self.decode(data, frame: frame, scale: scale)
       if Task.isCancelled { return }
-      DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, fill: frame.fill))
+      let cost = decoded.image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+      DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, fill: frame.fill), cost: cost)
       loaded = (url, decoded.image, frame)
       props.onLoad(["source": ["width": decoded.source.width, "height": decoded.source.height]])
     } catch {

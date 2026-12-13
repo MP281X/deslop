@@ -25,7 +25,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 				.style(NATIVE_STYLES[scheme].frame)
 				.children(
 					splitPane<never>(h, system, {
-						detail: screen.articleOpen ? article(screen) : detail(screen, scheme),
+						detail: screen.articleOpen ? article(screen, scheme) : detail(screen, scheme),
 						list: {
 							content: layout => saved(h, screen, scheme, layout),
 							noun: 'Notes',

@@ -32,61 +32,80 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     Placement(renderer: props.renderer, placed: props.placed, selection: props.selection)
   }
 
+  // Where the pager belongs: the last turn it reported, or the one the screen shows.
+  private var target: String {
+    pending.last ?? props.selection
+  }
+
   var body: some View {
-    ScrollView(.horizontal) {
-      // The window includes the neighbouring turns so their images decode
-      // before a swipe. All other slots are empty and keep their stable IDs.
-      HStack(spacing: 0) {
-        ForEach(props.keys, id: \.self) { key in
-          ZStack {
-            Color.clear
-            artwork(key)
-              .environment(\.layoutDirection, .leftToRight)
+    ScrollViewReader { proxy in
+      ScrollView(.horizontal) {
+        // The window includes the neighbouring turns so their images decode
+        // before a swipe. All other slots are empty and keep their stable IDs.
+        HStack(spacing: 0) {
+          ForEach(props.keys, id: \.self) { key in
+            ZStack {
+              Color.clear
+              artwork(key)
+                .environment(\.layoutDirection, .leftToRight)
+            }
+            .containerRelativeFrame([.horizontal, .vertical])
+            .id(key)
           }
-          .containerRelativeFrame([.horizontal, .vertical])
-          .id(key)
         }
+        .scrollTargetLayout()
       }
-      .scrollTargetLayout()
-    }
-    .environment(\.layoutDirection, .rightToLeft)
-    .scrollIndicators(.hidden)
-    .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-    .scrollPosition(id: $position, anchor: .center)
-    .onChange(of: destination, initial: true) { previous, target in
-      // An acknowledgement can arrive during the following swipe.
-      if previous.renderer == target.renderer, previous.placed == target.placed,
-         let acknowledged = pending.lastIndex(of: target.selection) {
-        pending.removeFirst(acknowledged + 1)
-        return
-      }
-      pending.removeAll()
-      gesture = nil
-      position = target.selection
-    }
-    .onScrollPhaseChange { _, phase in
-      if phase == .interacting {
-        gesture = Placement(renderer: props.renderer, placed: props.placed,
-                            selection: pending.last ?? props.selection)
-      } else if phase == .idle {
-        defer { gesture = nil }
-        guard let origin = gesture, origin.renderer == props.renderer,
-              origin.placed == props.placed,
-              let slot = position, let page = Int(slot), props.keys.contains(slot)
-        else {
-          // A resize can cancel the gesture before deceleration has ended.
-          let target = pending.last ?? props.selection
-          if position != target { position = target }
+      .environment(\.layoutDirection, .rightToLeft)
+      .scrollIndicators(.hidden)
+      .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+      .scrollPosition(id: $position, anchor: .center)
+      .onChange(of: destination) { previous, next in
+        // An acknowledgement can arrive during the following swipe.
+        if previous.renderer == next.renderer, previous.placed == next.placed,
+           let acknowledged = pending.lastIndex(of: next.selection) {
+          pending.removeFirst(acknowledged + 1)
           return
         }
-        guard slot != origin.selection else { return }
-        pending.append(slot)
-        props.onSettled([
-          "from": origin.selection, "page": page,
-          "renderer": origin.renderer, "placed": origin.placed
-        ])
+        pending.removeAll()
+        // A swipe under way is never pulled back mid-gesture; it returns to the turn shown once it rests.
+        if gesture == nil { place(proxy, force: false) }
+      }
+      .onChange(of: props.keys, initial: true) {
+        // Slots that appear or reflow keep the turn shown in view, rather than whichever slot now lies under the scroll offset.
+        if gesture == nil { place(proxy, force: true) }
+      }
+      .onScrollPhaseChange { _, phase in
+        if phase == .interacting {
+          // Catching a swipe that is still settling keeps the turn it started from.
+          if gesture == nil {
+            gesture = Placement(renderer: props.renderer, placed: props.placed, selection: target)
+          }
+        } else if phase == .idle {
+          let origin = gesture
+          gesture = nil
+          // A swipe that came back, or one the slots moved under, as on a fold, returns to the turn shown.
+          guard let origin, origin.renderer == props.renderer, origin.placed == props.placed,
+                let slot = position, let page = Int(slot), props.keys.contains(slot),
+                slot != origin.selection
+          else {
+            place(proxy, force: false)
+            return
+          }
+          pending.append(slot)
+          props.onSettled([
+            "from": origin.selection, "page": page,
+            "renderer": origin.renderer, "placed": origin.placed
+          ])
+        }
       }
     }
+  }
+
+  private func place(_ proxy: ScrollViewProxy, force: Bool) {
+    let slot = target
+    guard props.keys.contains(slot), force || position != slot else { return }
+    position = slot
+    proxy.scrollTo(slot, anchor: .center)
   }
 
   @ViewBuilder
