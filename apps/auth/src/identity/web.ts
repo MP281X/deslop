@@ -50,6 +50,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 		splitPane(h, {
 			back: Option.map(screen.directory.selected, () => ({href: listHref(screen), press: screen.directory.back})),
 			detail: detail(h, screen, directory),
+			detailKey: screen.directory.selected,
 			list: {
 				content: () => home(h, screen, directory),
 				controls: [

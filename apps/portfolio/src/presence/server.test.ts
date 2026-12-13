@@ -46,7 +46,7 @@ const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, key:
 	const read = yield* Ref.make(0)
 
 	return {
-		fiber: yield* presence.join({color: '#da702c', key, name: `tab-${connection}`}, connection).pipe(
+		fiber: yield* presence.join({at: Option.none(), color: '#da702c', key, name: `tab-${connection}`}, connection).pipe(
 			Stream.runForEach(
 				Effect.fnUntraced(function* (scene) {
 					yield* SubscriptionRef.set(seen, Option.some(scene))
@@ -69,6 +69,20 @@ const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, key:
 		})
 	}
 })
+
+it.effect(
+	'joins at the resting pointer and includes the visitor in the first scene',
+	Effect.fnUntraced(function* () {
+		const presence = yield* room
+		const point = {x: 0.72, y: 0.4}
+		const joined = yield* Effect.forkScoped(
+			Stream.runHead(presence.join({at: Option.some(point), color: '#da702c', key: GUEST, name: 'Returning'}, 7))
+		)
+		yield* publish
+		const scene = Option.getOrThrow(yield* Fiber.join(joined))
+		assert.isTrue(at(scene.own, point.x, point.y)(scene))
+	})
+)
 
 it.effect(
 	'shares one cursor among the tabs that hold a guest key until the last one leaves',
@@ -166,7 +180,12 @@ it.effect(
 			yield* Effect.flip(
 				Stream.runHead(
 					presence.join(
-						{color: '#da702c', key: GuestKey.make('00000000-0000-4000-8000-000000000999'), name: 'Overflow'},
+						{
+							at: Option.none(),
+							color: '#da702c',
+							key: GuestKey.make('00000000-0000-4000-8000-000000000999'),
+							name: 'Overflow'
+						},
 						5000
 					)
 				)
@@ -179,7 +198,9 @@ it.effect(
 			discard: true
 		})
 		assert.instanceOf(
-			yield* Effect.flip(Stream.runHead(presence.join({color: '#da702c', key: shared, name: 'Extra tab'}, 5001))),
+			yield* Effect.flip(
+				Stream.runHead(presence.join({at: Option.none(), color: '#da702c', key: shared, name: 'Extra tab'}, 5001))
+			),
 			PresenceError
 		)
 	})

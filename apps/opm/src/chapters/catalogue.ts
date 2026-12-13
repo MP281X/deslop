@@ -1,4 +1,17 @@
-import {Array, Effect, Equal, Function, HashMap, Option, Schema, Semaphore, Stream, SubscriptionRef} from 'effect'
+import {
+	Array,
+	Effect,
+	Equal,
+	Function,
+	HashMap,
+	Option,
+	Result,
+	Schema,
+	Semaphore,
+	Stream,
+	SubscriptionRef,
+	pipe
+} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import type {SqlError} from 'effect/sql'
@@ -17,9 +30,11 @@ import {
 	ReadingError,
 	ReadingPosition,
 	ReadingWrite,
-	keyOf
+	committedReading,
+	keyOf,
+	readingAt
 } from './contract.ts'
-import type {ReadingTurn} from './contract.ts'
+import type {ReadingSave} from './contract.ts'
 
 const EntryRow = ChapterEntry.mapFields(fields => ({
 	...fields,
@@ -80,20 +95,30 @@ export const makeCatalogue = Effect.gen(function* () {
 		})(),
 		readError
 	)
+	// An Unread leaves its chapter's point without a position, so the version a reader saw stays comparable until the next restart.
 	const progress = yield* SubscriptionRef.make({
 		last: Option.none<ProgressPoint>(),
 		positions: HashMap.fromIterable(
-			Array.map(positions, position => [keyOf(position), ProgressPoint.make({position, version: 0})] as const)
+			Array.map(positions, position => {
+				const key = keyOf(position)
+				const reading = Option.some({done: position.done, page: position.page})
+				return [key, ProgressPoint.make({key, reading, version: 0})] as const
+			})
 		),
 		version: 0
 	})
 	const epoch = yield* Effect.sync(() => SecureRandom.uuidV4Unsafe())
 
 	const permit = Semaphore.makeUnsafe(1)
-	const write = SqlSchema.void({
+	const upsert = SqlSchema.void({
 		Request: ReadingPosition.insert,
 		execute: row =>
 			sql`INSERT INTO ${sql(ReadingPosition.table)} ${sql.insert(row)} ON CONFLICT (series, number) DO UPDATE SET done = excluded.done, page = excluded.page`
+	})
+	const forget = SqlSchema.void({
+		Request: ChapterIdentity,
+		execute: chapter =>
+			sql`DELETE FROM ${sql(ReadingPosition.table)} WHERE series = ${chapter.series} AND number = ${chapter.number}`
 	})
 
 	return {
@@ -115,7 +140,7 @@ export const makeCatalogue = Effect.gen(function* () {
 								base: {epoch, version: point?.version ?? 0},
 								number: found.number,
 								pages,
-								reading: Option.fromUndefinedOr(point?.position),
+								reading: readingAt(saved.positions, key),
 								series: found.series
 							},
 							key,
@@ -135,19 +160,16 @@ export const makeCatalogue = Effect.gen(function* () {
 			})
 		),
 		write: Effect.fn('Chapters.write')(
-			function* (turn: ReadingTurn) {
-				const key = keyOf(turn.position)
+			function* (save: ReadingSave) {
+				const chapter = save.intent.chapter
+				const key = keyOf(chapter)
 				const current = yield* SubscriptionRef.get(progress)
-				const before = Option.getOrUndefined(HashMap.get(current.positions, key))
-				const base = {epoch, version: before?.version ?? 0}
-				// Another reader's commit is not the base this turn saw, even when the new page is lower.
-				if (
-					!Equal.equals(turn.base, base) ||
-					(before?.position.done === true && !turn.position.done && !Option.contains(turn.mark, true))
-				) {
-					return ReadingWrite.cases.Stale.make({base})
-				}
-				const count = yield* readManifest(turn.position).pipe(
+				const point = Option.getOrUndefined(HashMap.get(current.positions, key))
+				const before = readingAt(current.positions, key)
+				const base = {epoch, version: point?.version ?? 0}
+				// Another reader's commit is not the base this intent was decided against.
+				if (!Equal.equals(save.base, base)) return ReadingWrite.cases.Stale.make({base})
+				const count = yield* readManifest(chapter).pipe(
 					Effect.flatMap(Effect.fromOption),
 					Effect.flatMap(row => Effect.fromOption(Schema.decodeOption(ManifestPages)(row.pages))),
 					Effect.mapBoth({
@@ -155,32 +177,40 @@ export const makeCatalogue = Effect.gen(function* () {
 						onSuccess: pages => pages.length
 					})
 				)
-				const end = turn.position.done ? count - 1 : 0
-				const page = Option.contains(turn.mark, true) ? end : turn.position.page
-				if (page >= count || (before?.position.done !== true && turn.position.done && page !== count - 1)) {
-					return ReadingWrite.cases.Stale.make({base})
+				const reading = committedReading(save.intent, count, before)
+				if (Result.isFailure(reading)) {
+					return yield* ReadingError.make({
+						cause: Option.none(),
+						message: 'The chapter’s pages changed before this page could be saved.'
+					})
 				}
-				const position = ReadingPosition.make({...turn.position, page})
-				if (Equal.equals(before?.position, position)) return ReadingWrite.cases.Saved.make({base})
-				yield* Effect.mapError(write(position), cause =>
-					ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
+				if (Equal.equals(reading.success, before)) return ReadingWrite.cases.Saved.make({base})
+				yield* pipe(
+					reading.success,
+					Option.match({
+						onNone: () => forget(chapter),
+						onSome: position => upsert(ReadingPosition.make({...chapter, ...position}))
+					}),
+					Effect.mapError(cause =>
+						ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
+					)
 				)
-				// A saved position and its version refer to the same committed point.
+				// A committed point and its version refer to the same commit.
 				const version = current.version + 1
+				const next = ProgressPoint.make({key, reading: reading.success, version})
 				yield* SubscriptionRef.set(progress, {
-					last: Option.some({position, version}),
-					positions: HashMap.set(current.positions, key, {position, version}),
+					last: Option.some(next),
+					positions: HashMap.set(current.positions, key, next),
 					version
 				})
 				return ReadingWrite.cases.Saved.make({base: {epoch, version}})
 			},
-			(effect, turn) =>
+			(effect, save) =>
 				Effect.andThen(
 					Effect.annotateCurrentSpan({
-						chapter: turn.position.number,
-						done: turn.position.done,
-						page: turn.position.page,
-						series: turn.position.series
+						chapter: save.intent.chapter.number,
+						intent: save.intent._tag,
+						series: save.intent.chapter.series
 					}),
 					permit.withPermit(Effect.uninterruptible(effect))
 				)

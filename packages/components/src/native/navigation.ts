@@ -11,6 +11,7 @@ import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
+import {checkedActions} from '#src/shared/model.ts'
 import type {SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 const SIGN_OUT = 'sign-out'
@@ -177,15 +178,15 @@ export function systemSheet<M, R = never>(
 						...Option.match(toolbar, {
 							onNone: Array.empty,
 							onSome: found =>
-								Array.map(found.actions, action =>
+								Array.map(checkedActions(found.actions), action =>
 									ui
 										.Slot<M>()
-										.key(action.id)
+										.key(`action:${action.id}`)
 										.prop('name', 'item')
 										.prop('extraProps', {placement: 'confirmationAction'})
 										.children(
 											sheet.pending === true
-												? ui.Progress<M>().key(action.id)
+												? ui.Progress<M>().key(`action:${action.id}`)
 												: toolbarControl<M>(ui, action, found.choose, {neutral: true})
 										)
 								)

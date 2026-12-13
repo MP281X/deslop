@@ -4,10 +4,10 @@ import {Array, Function, HashMap, HashSet, Number, Option, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import type {ChapterKey, ReadingChapter, Series} from '#chapters/contract.ts'
-import {Manifest, keyOf} from '#chapters/contract.ts'
+import {Manifest, ReadingIntent, keyOf} from '#chapters/contract.ts'
 import type {ChaptersModel} from '#chapters/screen.ts'
 import {emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
-import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
+import {PlaceState, basedTurn, bookOf, isPending, problemOf, turnPage, turnsOf} from '#chapters/shared.ts'
 import {libraryOf, libraryRows, shelfOrder, targetOf} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
@@ -105,31 +105,38 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 	const pages = reading.turns[index]
 	if (pages === undefined) return model
 	const progress = AsyncResult.value(model.progress)
-	const reader = readerAfterReset(current, model.places, progress)
-	const turned = Option.getOrUndefined(turnPage(reader, {opened: target.number, pages}))
+	const turned = Option.getOrUndefined(turnPage(current, {opened: target.number, pages}))
 	if (turned === undefined) return model
-	// Crossing away from broken art must not mark that chapter's closing page read.
+	// Crossing away from broken art must not finish the chapter it leaves.
 	const before: readonly number[] = reading.turns[reading.turn] ?? []
 	const pending = pipe(
 		turned.saves,
 		Array.filter(
 			(save, at) =>
 				at === turned.saves.length - 1 ||
-				(save.position.done && Array.every(before, page => HashSet.has(model.loaded, page)))
+				(ReadingIntent.isAnyOf(['Finish'])(save.intent) && Array.every(before, page => HashSet.has(model.loaded, page)))
 		),
+		// A Read or Unread on its way decides the chapter; a turn does not overtake it.
 		Array.filter(
 			save =>
 				!pipe(
 					model.places,
-					HashMap.get(keyOf(save.position)),
-					Option.exists(place => Option.contains(place.mark, true) && Option.isNone(place.problem))
+					HashMap.get(keyOf(save.intent.chapter)),
+					Option.exists(place => ReadingIntent.isAnyOf(['Mark'])(place.intent) && isPending(place))
 				)
 		),
-		Array.map(save => basedTurn(save, progress))
+		Array.flatMap(save =>
+			pipe(
+				current.strip,
+				Array.findFirst(chapter => keyOf(chapter) === keyOf(save.intent.chapter)),
+				Option.map(chapter => ({...basedTurn(save, progress), pages: chapter.pages.length})),
+				Option.toArray
+			)
+		)
 	)
 	return opened({
 		...model,
-		reader: Option.some({...reader, edge: false, inView: turned.next.inView, page: Option.some(turned.index), pending})
+		reader: Option.some({...current, edge: false, inView: turned.next.inView, page: Option.some(turned.index), pending})
 	})
 }
 
@@ -196,14 +203,7 @@ export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 		if (HashSet.size(loaded) === HashSet.size(model.loaded)) return {model, ready, updates: []}
 		return {model: {...model, loaded}, ready, updates: []}
 	}
-	const finished = Array.reduce(reader.pending, reader.finished, (done, update) =>
-		update.position.done ? HashSet.add(done, update.position.number) : done
-	)
-	return {
-		model: {...model, loaded, reader: Option.some({...reader, finished, pending: []})},
-		ready,
-		updates: reader.pending
-	}
+	return {model: {...model, loaded, reader: Option.some({...reader, pending: []})}, ready, updates: reader.pending}
 }
 
 // Whether a page is still in the window the strip keeps; the window is read once, however many pages are asked about.
@@ -341,8 +341,8 @@ export function chaptersScreen(
 		saveProblem: pipe(
 			current,
 			Option.flatMap(number => HashMap.get(model.places, keyOf({number, series}))),
-			Option.filter(place => !Option.contains(place.stale, true) || place.readerVisit === model.readerVisit),
-			Option.flatMap(place => place.problem),
+			Option.filter(place => !PlaceState.isAnyOf(['Stale'])(place.state) || place.readerVisit === model.readerVisit),
+			Option.flatMap(problemOf),
 			Option.getOrUndefined
 		),
 		series,

@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Function, Option, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -14,6 +14,7 @@ import {
 	endsOf,
 	gateAt,
 	isBooked,
+	placeOf,
 	postOf,
 	titleOf
 } from '#flights/shared.ts'
@@ -56,22 +57,20 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		const next = Array.get(journey, index + 1)
 		const train = flight.mode === 'train'
 		const title = titleOf(flight)
-		// The seats still booked, a train's told apart from the coaches they are saved after: "7 9A" and "7 9B" are coach 7, seats 9A and 9B.
-		const booked = pipe(
+		// The places still booked, a train's coaches told apart from its seats: "7 9A" and "7 9B" are coach 7, seats 9A and 9B, and a coach printed alone is never a seat.
+		const places = pipe(
 			flight.travellers,
 			Array.filter(isBooked),
-			Array.flatMap(traveller => Option.toArray(traveller.seat)),
-			Array.dedupe,
-			Array.map(seat => (train ? String.split(seat, ' ') : [seat]))
+			Array.map(traveller => placeOf(traveller, flight.mode)),
+			Array.dedupeWith((left, right) => Equal.equals(left.coach, right.coach) && Equal.equals(left.seat, right.seat))
 		)
 		const seating = {
 			coaches: pipe(
-				booked,
-				Array.map(part => pipe(part, Array.dropRight(1), Array.join(' '))),
-				Array.filter(String.isNonEmpty),
+				places,
+				Array.flatMap(place => Option.toArray(place.coach)),
 				Array.dedupe
 			),
-			seats: Array.flatMap(booked, part => Array.takeRight(part, 1))
+			seats: Array.flatMap(places, place => Option.toArray(place.seat))
 		}
 		const seats = Array.join(seating.seats, ' ')
 		const coach = Option.liftPredicate(`Coach ${Array.join(seating.coaches, ', ')}`, () =>

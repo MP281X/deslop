@@ -16,7 +16,7 @@ import type {Scheme} from '@deslop/components/styles'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MetricDetail, MetricList} from './contract.ts'
-import {chartBars, metricFigures, metricLine, metricValue} from './screen.ts'
+import {chartBars, metricFigures, metricLine, figureText} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 import {retryRow} from '#list/iphone.ts'
@@ -155,7 +155,7 @@ export function metricDetail(
 										id: `label:${label.key}:${entry.value}`,
 										name: entry.failing ? `⚠ ${shortHash(entry.value)}` : shortHash(entry.value),
 										subtitle: entry.count > 0 ? countPart(entry.count, 'observation', 'observations') : undefined,
-										value: metricValue(entry.figure, detail.unit)
+										value: figureText(entry.figure, detail.unit)
 									})
 								)
 							)

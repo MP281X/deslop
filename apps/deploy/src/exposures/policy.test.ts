@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import {AppVersion} from '@deslop/runtime/shared/schema'
 import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {Exposure} from './contract.ts'
-import {Listener, ownedConflict, ownsMapping, publicHost, refusal, restoreRefusal} from './policy.ts'
+import {Listener, ownedConflict, ownsMapping, publicHost, publishable, refusal, restoreRefusal} from './policy.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
 import type {Serve} from '#proxies/contract.ts'
@@ -83,6 +83,19 @@ it('serves a public app at its own name on its Auth domain, and an app without A
 		Option.some('stash.example.com')
 	)
 	assert.deepStrictEqual(publicHost(Option.getOrThrow(app('stash', Option.none()))), Option.none())
+})
+
+function publishes(name: string) {
+	const hostname = Option.getOrThrow(publicHost(Option.getOrThrow(app(name, Option.some('example.com')))))
+	return Option.isSome(publishable({...exposure(name, hostname), owner: Option.none(), state: 'active'}))
+}
+
+it('refuses a hostname DNS cannot carry without throwing, and keeps a valid app unchanged', () => {
+	assert.isTrue(publishes('stash'))
+	assert.isTrue(publishes(String.repeat('a', 63)))
+	assert.isFalse(publishes(String.repeat('a', 64)))
+	assert.isFalse(publishes('Bad_App'))
+	assert.isFalse(publishes(pipe(String.repeat('a', 63), Array.replicate(4), Array.join('.'))))
 })
 
 it('does not restore a row whose port is empty or now belongs to another owner, and checks a row saved without one only by policy', () => {

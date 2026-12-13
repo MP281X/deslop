@@ -18,6 +18,7 @@ import {
 	reported,
 	postOf,
 	titleOf,
+	placeLabel,
 	travellersLine
 } from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
@@ -172,7 +173,7 @@ export function boardingPass(
 	const ends = endsOf(flight)
 	const problem = troubleOf(flight, now)
 	const several = flight.travellers.length > 1
-	const seats = travellersLine(flight, traveller => traveller.seat)
+	const seats = travellersLine(flight, traveller => placeLabel(traveller, flight.mode))
 	// What is known about the leg, each once and each a single value: the short ones on the pass's strip, the rest under it. Boarding is the printed time moved by any delay; a train has none of its own.
 	const known = Array.getSomes([
 		fact(
@@ -347,7 +348,7 @@ export function boardingPass(
 					name: Option.getOrElse(traveller.name, Function.constant('Traveller')),
 					status: Option.liftPredicate('error' as const, () => cancelled),
 					subtitle,
-					value: Option.filter(traveller.seat, () => several)
+					value: Option.filter(placeLabel(traveller, flight.mode), () => several)
 				} satisfies PassRow
 			]
 		})

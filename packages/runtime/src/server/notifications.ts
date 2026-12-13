@@ -102,10 +102,11 @@ export const notificationStore = Effect.gen(function* () {
 		Result: Registered,
 		execute: () => sql`SELECT * FROM notification_devices`
 	})
+	// A receipt follows the same owner across session renewal. Revocation still requires the exact registration.
 	const save = SqlSchema.void({
 		Request: Registered,
 		execute: device => sql`UPDATE notification_devices SET delivered = ${device.delivered}, sentAt = ${device.sentAt}
-			WHERE token = ${device.token} AND owner = ${device.owner} AND session IS ${device.session}`
+			WHERE token = ${device.token} AND owner = ${device.owner}`
 	})
 	const forget = SqlSchema.void({
 		Request: Registered,

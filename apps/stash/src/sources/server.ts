@@ -12,10 +12,10 @@ import {readPublicArticle} from './reader.ts'
 import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
 
 import {sourceProxy} from '#media/deadline.ts'
-import {plainText, publicUrl} from '#notes/content.ts'
+import {publicUrl} from '#notes/content.ts'
 import {Extraction, ImageType, NotesError} from '#notes/contract.ts'
 import type {Image} from '#notes/contract.ts'
-import {canonical, isYouTube, sourceOf} from '#notes/shared.ts'
+import {canonical, isYouTube, plainText, sourceOf} from '#notes/shared.ts'
 
 const CHALLENGE =
 	/Just a moment\.\.\.|Verify you are human|Attention Required! \| Cloudflare|Enable JavaScript and cookies to continue|Performing security verification/u

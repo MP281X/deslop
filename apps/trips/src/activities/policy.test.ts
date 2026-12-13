@@ -49,6 +49,7 @@ function traveller(name: string, seat: string) {
 	return {
 		boardingGroup: Option.none(),
 		boardingPass: true,
+		coach: Option.none(),
 		confirmation: Option.some('RYR123'),
 		name: Option.some(name),
 		seat: Option.some(seat),

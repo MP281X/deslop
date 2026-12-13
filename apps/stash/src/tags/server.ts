@@ -107,7 +107,8 @@ function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutErro
 				: aiFailure(cause),
 			Function.constant('Stash could not organize this note.')
 		),
-		reason: Option.some('Model')
+		// The AI's setup is no answer of the model's, so it is classified apart.
+		reason: Option.some(Predicate.isTagged(cause, 'AiUnavailableError') ? 'Unavailable' : 'Model')
 	})
 }
 

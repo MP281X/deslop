@@ -285,5 +285,9 @@ export function readState(reads: readonly AsyncResult.AsyncResult<unknown, unkno
 
 // A list/detail workspace reports the pane the host actually draws, not a second interpretation of its route.
 export function observeDetailPane<M>(toMessage: (visible: boolean) => M) {
-	return Stream.map(Stream.unwrap(DetailPane.useSync(SubscriptionRef.changes)), toMessage)
+	return Stream.unwrap(DetailPane.useSync(SubscriptionRef.changes)).pipe(
+		Stream.map(count => count > 0),
+		Stream.changes,
+		Stream.map(toMessage)
+	)
 }

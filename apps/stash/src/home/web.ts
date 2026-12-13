@@ -100,6 +100,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 						press: screen.selection.back
 					})),
 					detail: screen.articleOpen ? article(h, screen) : detail(h, screen),
+					detailKey: screen.selection.id,
 					list: {
 						content: () => [
 							empty && h.p.class('stash-empty').children('Paste a link or drop a photo to save it.'),

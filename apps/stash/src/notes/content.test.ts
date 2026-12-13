@@ -4,9 +4,9 @@ import {Array, Effect, Option, Result, String, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
-import {fitPictures, fitText, longestSide, publicUrl, queryWords} from './content.ts'
+import {fitPictures, fitText, longestSide, publicUrl} from './content.ts'
 import type {PublicUrl} from './content.ts'
-import {captureUrl} from './shared.ts'
+import {captureUrl, queryWords} from './shared.ts'
 
 it('maps every share of the same post to one canonical link', () => {
 	assert.deepStrictEqual(

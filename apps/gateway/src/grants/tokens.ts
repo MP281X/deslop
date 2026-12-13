@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Fiber, FiberMap, Match, Option, Redacted, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Fiber, FiberMap, Match, Option, Redacted, Schema, Struct, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 import type {HttpClient, HttpClientResponse} from 'effect/http'
@@ -8,9 +8,10 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import type {ConnectionIssuer, TokenExchange} from './contract.ts'
-import {ConnectionAddress, ConnectionGrant, Token} from './contract.ts'
+import type {ConnectionIssuer, IssuedGrant, TokenExchange} from './contract.ts'
+import {ClaimedGrant, ConnectionAddress, ConnectionGrant, Token} from './contract.ts'
 
 import {FailureReason} from '#connections/contract.ts'
 import type {ConnectionGeneration, ServerId} from '#connections/contract.ts'
@@ -43,17 +44,21 @@ export const makeRenewals = Effect.fn('Tokens.makeRenewals')(function* <K, A, E>
 	}
 })
 
-export const makeTokens = Effect.gen(function* () {
+// A renewal answered after its claim was replaced by a reconnection or ended by an expiry; the newer grant stays.
+const renewalSuperseded = AuthError.make({
+	cause: Option.none(),
+	message: 'The connection changed during renewal; try again',
+	reason: AuthReason.cases.Failed.make({})
+})
+
+// A server's grant, and its guarded writes: each lands only on the row it names, whatever was written since it was read.
+export const grantRows = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
-	const reactivity = yield* Reactivity.Reactivity
-	const connections = yield* Connections
-	const origin = yield* gatewayUrl
-	const findGrant = SqlSchema.findOneOption({
+	const find = SqlSchema.findOneOption({
 		Request: ConnectionGrant.fields.serverId,
 		Result: ConnectionGrant,
 		execute: id => sql`SELECT * FROM ${sql(ConnectionGrant.table)} WHERE serverId = ${id}`
 	})
-	const lock = yield* keyedLock<ServerId>()
 	// Only the bearer actually refused can invalidate its grant. No remote call runs inside a transaction.
 	const reject = SqlSchema.findOneOption({
 		Request: Schema.Struct({
@@ -69,15 +74,6 @@ export const makeTokens = Effect.gen(function* () {
 			RETURNING serverId
 		`
 	})
-	const expire = Effect.fnUntraced(function* (
-		id: ServerId,
-		generation: ConnectionGeneration,
-		accessToken: Redacted.Redacted
-	) {
-		if (Option.isSome(yield* asStorageAuthError(reject({accessToken, generation, serverId: id})))) {
-			yield* reactivity.invalidate(['connections'])
-		}
-	})
 	const claim = SqlSchema.findOneOption({
 		Request: Schema.Struct({
 			generation: ConnectionAddress.fields.generation,
@@ -91,6 +87,60 @@ export const makeTokens = Effect.gen(function* () {
 			AND EXISTS (SELECT 1 FROM connections WHERE id = ${request.serverId} AND generation = ${request.generation})
 			RETURNING serverId
 		`
+	})
+	// A renewal's answer lands only on the grant it claimed, of the server it claimed it for: a reconnection or an expiry since then is newer and stays.
+	const Claim = Schema.Struct({...ClaimedGrant.fields, generation: ConnectionAddress.fields.generation})
+	function claimedBy(held: typeof Claim.Encoded) {
+		return sql`serverId = ${held.serverId} AND renewalPending = 1 AND refreshToken IS NULL
+			AND accessToken = ${held.accessToken} AND clientId = ${held.clientId} AND tokenEndpoint = ${held.tokenEndpoint}
+			AND EXISTS (SELECT 1 FROM connections WHERE id = ${held.serverId} AND generation = ${held.generation} AND mode = 'oauth')`
+	}
+	const settle = SqlSchema.findOneOption({
+		Request: Schema.Struct({
+			claim: Claim,
+			expiresAt: Schema.OptionFromNullOr(DateTimeUtcFromFiniteMillis),
+			issuedToken: Token.fields.access_token,
+			refreshToken: Schema.OptionFromNullOr(Token.fields.access_token)
+		}),
+		Result: Schema.Struct({serverId: ConnectionGrant.fields.serverId}),
+		execute: request => sql`
+			UPDATE ${sql(ConnectionGrant.table)}
+			SET accessToken = ${request.issuedToken}, refreshToken = ${request.refreshToken}, expiresAt = ${request.expiresAt}, renewalPending = 0
+			WHERE ${claimedBy(request.claim)}
+			RETURNING serverId
+		`
+	})
+	return {
+		claim,
+		find,
+		refuseClaim: SqlSchema.findOneOption({
+			Request: Claim,
+			Result: Schema.Struct({serverId: ConnectionGrant.fields.serverId}),
+			execute: request => sql`
+				UPDATE ${sql(ConnectionGrant.table)} SET expiresAt = 0, renewalPending = 0
+				WHERE ${claimedBy(request)}
+				RETURNING serverId
+			`
+		}),
+		reject,
+		settle
+	}
+})
+
+export const makeTokens = Effect.gen(function* () {
+	const reactivity = yield* Reactivity.Reactivity
+	const connections = yield* Connections
+	const origin = yield* gatewayUrl
+	const lock = yield* keyedLock<ServerId>()
+	const writes = yield* grantRows
+	const expire = Effect.fnUntraced(function* (
+		id: ServerId,
+		generation: ConnectionGeneration,
+		accessToken: Redacted.Redacted
+	) {
+		if (Option.isSome(yield* asStorageAuthError(writes.reject({accessToken, generation, serverId: id})))) {
+			yield* reactivity.invalidate(['connections'])
+		}
 	})
 	const http = yield* Effect.context<HttpClient.HttpClient>()
 	const exchange = Effect.fnUntraced(function* (
@@ -141,28 +191,34 @@ export const makeTokens = Effect.gen(function* () {
 			expiresAt: Option.map(token.expires_in, lifetime => DateTime.addDuration(issuedAt, lifetime)),
 			// A refresh answer may leave the refresh token out, which keeps the one it spent.
 			refreshToken: Option.orElse(token.refresh_token, () => spent),
-			renewalPending: false,
-			serverId: connection.id,
 			tokenEndpoint: issued.tokenEndpoint
-		}
+		} satisfies IssuedGrant
 	})
-	// The rotation a claimed refresh token starts: the bounded exchange, then the save that names its generation.
-	function renew(
-		connection: ConnectionAddress,
-		grant: ConnectionGrant,
-		refreshToken: Redacted.Redacted,
-		generation: ConnectionGeneration
-	) {
-		return exchange(connection, grant, {grant_type: 'refresh_token', refresh_token: refreshToken}).pipe(
-			Effect.tap(renewed => connections.authorize(generation, renewed, {awaitingDiscovery: false})),
+	// The rotation a claimed refresh token starts: the bounded exchange, then the save or the refusal, each only on the grant it claimed.
+	function renew(connection: ConnectionAddress, held: ClaimedGrant, refreshToken: Redacted.Redacted) {
+		const claimed = {...held, generation: connection.generation}
+		return exchange(connection, held, {grant_type: 'refresh_token', refresh_token: refreshToken}).pipe(
+			Effect.flatMap(renewed =>
+				asStorageAuthError(
+					writes.settle({
+						claim: claimed,
+						expiresAt: renewed.expiresAt,
+						issuedToken: renewed.accessToken,
+						refreshToken: renewed.refreshToken
+					})
+				).pipe(
+					Effect.flatMap(Option.match({onNone: () => Effect.fail(renewalSuperseded), onSome: () => Effect.void})),
+					Effect.as(Redacted.value(renewed.accessToken))
+				)
+			),
 			Effect.tapError(error => {
 				if (Schema.is(AuthError)(error) && Option.exists(error.cause, Schema.is(FailureReason.cases.Unauthorized))) {
-					return expire(connection.id, generation, grant.accessToken)
+					return asStorageAuthError(writes.refuseClaim(claimed))
 				}
 				return Effect.void
 			}),
-			Effect.onError(() => reactivity.invalidate(['connections'])),
-			Effect.map(renewed => Redacted.value(renewed.accessToken))
+			// Every outcome may have changed the grant, so the list reads it again.
+			Effect.ensuring(reactivity.invalidate(['connections']))
 		)
 	}
 	const renewals = yield* makeRenewals<ConnectionGeneration, string, Effect.Error<ReturnType<typeof renew>>>()
@@ -177,7 +233,7 @@ export const makeTokens = Effect.gen(function* () {
 		// A renewal this process started is awaited, whatever the grant shows meanwhile; one lost to a restart or a failure is never replayed.
 		const running = yield* renewals.running(generation)
 		if (Option.isSome(running)) return {wait: running.value}
-		const grant = Option.getOrUndefined(yield* asStorageAuthError(findGrant(id)))
+		const grant = Option.getOrUndefined(yield* asStorageAuthError(writes.find(id)))
 		if (grant === undefined || grant.renewalPending) {
 			return yield* AuthError.make({
 				cause: Option.some(
@@ -208,10 +264,11 @@ export const makeTokens = Effect.gen(function* () {
 		return {
 			wait: yield* renewals.start(
 				generation,
-				Effect.flatMap(asStorageAuthError(claim({generation, refreshToken, serverId: id})), claimed =>
+				Effect.flatMap(asStorageAuthError(writes.claim({generation, refreshToken, serverId: id})), claimed =>
 					Option.isSome(claimed) ? Effect.void : removedServer
 				),
-				() => renew(connection, grant, refreshToken, generation)
+				() =>
+					renew(connection, Struct.pick(grant, ['accessToken', 'clientId', 'serverId', 'tokenEndpoint']), refreshToken)
 			)
 		}
 	})

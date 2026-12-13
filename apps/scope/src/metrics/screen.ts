@@ -1,4 +1,4 @@
-import {Array, Duration, Function, Number, Option, Order, String, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -10,7 +10,7 @@ import type {ScopeScreen} from '#app'
 import {keptNotice, paneRead, rangeOf} from '#reads'
 import type {ScopeReadFailure, Search} from '#reads'
 
-import type {MetricDetail, MetricKind, MetricList, MetricSummary} from './contract.ts'
+import type {MetricDetail, MetricFigure, MetricKind, MetricList, MetricSummary} from './contract.ts'
 
 import {Message} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
@@ -26,10 +26,21 @@ function kindOf(kind: MetricKind) {
 }
 
 // A metric's figure in the unit it reports: milliseconds as a duration, counts as a compact number.
-export function metricValue(value: number, unit: string) {
+function metricValue(value: number, unit: string) {
 	if (unit === 'ms') return durationOf(Duration.millis(value))
 	const formatted = compactCountFormat.format(value)
 	return unit === '' || unit === '1' ? formatted : `${formatted} ${unit}`
+}
+
+// A figure as far as the range bounds it: a dash when it bounds nothing, and `≥` before one only known from below.
+export function figureText(figure: Option.Option<MetricFigure | number>, unit: string) {
+	return Option.match(figure, {
+		onNone: Function.constant('—'),
+		onSome: found => {
+			if (Predicate.isNumber(found)) return metricValue(found, unit)
+			return found.atLeast ? `≥${metricValue(found.value, unit)}` : metricValue(found.value, unit)
+		}
+	})
 }
 
 // A metric's row id, which the list's selection carries.
@@ -71,7 +82,7 @@ export function metricRows(metrics: Option.Option<MetricList>, query: string) {
 					kind: metric.kind,
 					name: metric.name,
 					series: metric.series,
-					value: metricValue(metric.value, metric.unit)
+					value: figureText(metric.value, metric.unit)
 				}) satisfies MetricRow
 		)
 	)
@@ -102,37 +113,37 @@ export function selectedRow(
 
 // The headline figure beside the chart: latest for gauges, p95 for histograms, total delta for counters.
 export function metricHeadline(detail: MetricDetail) {
-	if (detail.kind === 'gauge') return metricValue(detail.latest, detail.unit)
-	if (detail.kind === 'histogram') return metricValue(detail.p95, detail.unit)
-	return metricValue(detail.total, detail.unit)
+	if (detail.kind === 'gauge') return figureText(detail.latest, detail.unit)
+	if (detail.kind === 'histogram') return figureText(detail.p95, detail.unit)
+	return figureText(detail.total, detail.unit)
 }
 
 // The three headline figures at the top of a metric's detail, matching Operations' KPI strip.
 export function metricKpis(detail: MetricDetail) {
 	if (detail.kind === 'histogram') {
 		return [
-			{label: 'p50', value: metricValue(detail.p50, detail.unit)},
-			{label: 'p95', value: metricValue(detail.p95, detail.unit)},
+			{label: 'p50', value: figureText(detail.p50, detail.unit)},
+			{label: 'p95', value: figureText(detail.p95, detail.unit)},
 			{label: 'Observations', value: compactCountFormat.format(detail.count)}
 		] as const
 	}
 	if (detail.kind === 'gauge') {
 		return [
-			{label: 'Latest', value: metricValue(detail.latest, detail.unit)},
-			{label: 'Min', value: metricValue(detail.min, detail.unit)},
-			{label: 'Max', value: metricValue(detail.max, detail.unit)}
+			{label: 'Latest', value: figureText(detail.latest, detail.unit)},
+			{label: 'Min', value: figureText(detail.min, detail.unit)},
+			{label: 'Max', value: figureText(detail.max, detail.unit)}
 		] as const
 	}
 	return [
-		{label: 'Total', value: metricValue(detail.total, detail.unit)},
-		{label: 'Latest', value: metricValue(detail.latest, detail.unit)},
+		{label: 'Total', value: figureText(detail.total, detail.unit)},
+		{label: 'Latest', value: figureText(detail.latest, detail.unit)},
 		{label: 'Samples', value: compactCountFormat.format(detail.count)}
 	] as const
 }
 
 // One figure over a metric's chart: its name, the number large and its unit beside it.
-function figureOf(label: string, figure: number, unit: string) {
-	const parts = String.split(metricValue(figure, unit), ' ')
+function figureOf(label: string, figure: Option.Option<MetricFigure | number>, unit: string) {
+	const parts = String.split(figureText(figure, unit), ' ')
 	return {label, unit: pipe(parts, Array.drop(1), Array.join(' ')), value: Array.headNonEmpty(parts)}
 }
 
@@ -182,8 +193,8 @@ export function metricFacts(detail: MetricDetail) {
 		...(detail.unit === '' ? [] : [{label: 'Unit', value: detail.unit}]),
 		...(detail.kind === 'histogram'
 			? [
-					{label: 'Fastest', value: metricValue(detail.min, detail.unit)},
-					{label: 'Slowest', value: metricValue(detail.max, detail.unit)}
+					{label: 'Fastest', value: figureText(detail.min, detail.unit)},
+					{label: 'Slowest', value: figureText(detail.max, detail.unit)}
 				]
 			: [])
 	]

@@ -35,7 +35,8 @@ import {
 	QueuedShare,
 	SettledShares,
 	ShareId,
-	emptyBooking,
+	awaits,
+	clearedBooking,
 	importing,
 	shownBoard,
 	staleCopy,
@@ -109,7 +110,8 @@ export const Message = UiSchema.TaggedEnum({
 	DropShare: {id: ShareId},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Import: BookingCapture.fields,
-	Imported: {outcome: ImportOutcome},
+	// The reply to the draft's import numbered `attempt`.
+	Imported: {attempt: Schema.Int, outcome: ImportOutcome},
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
 	OpenedDelete: {id: FlightId},
@@ -168,7 +170,12 @@ export const update = {
 		if (Equal.equals(ownerOf($.model.account), ownerOf(message.result))) {
 			return $.evolve({account: message.result})
 		}
-		return $.evolve({account: message.result, board: AsyncResult.initial(), dialog: Option.none(), paste: emptyBooking})
+		return $.evolve({
+			account: message.result,
+			board: AsyncResult.initial(),
+			dialog: Option.none(),
+			paste: clearedBooking($.model.paste, {open: false})
+		})
 	},
 	Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 	Board: ($, message) => {
@@ -255,17 +262,19 @@ export const update = {
 					onNone: () => $.evolve({paste: capture.draft}),
 					onSome: intent =>
 						$.evolve({paste: capture.draft}).run(
-							Command.map(ImportBooking.make({intent}), (outcome: ImportOutcome) => Message.Imported({outcome}))
+							Command.map(ImportBooking.make({intent}), (outcome: ImportOutcome) =>
+								Message.Imported({attempt: capture.draft.attempt, outcome})
+							)
 						)
 				})
 		}),
 	Imported: ($, message) => {
 		const paste = $.model.paste
-		if (!importing(paste)) return $.model
+		if (!awaits(paste, message.attempt)) return $.model
 		const ignored = paste.state === 'refused'
 		const state = ignored ? ('retry' as const) : ('ready' as const)
 		return ImportOutcome.match(message.outcome, {
-			Accepted: () => $.evolve({paste: {...emptyBooking, open: ignored, state}}),
+			Accepted: () => $.evolve({paste: {...clearedBooking(paste, {open: ignored}), state}}),
 			Cancelled: () => $.evolve({paste: {...paste, state}}),
 			Failed: result =>
 				$.evolve({
@@ -304,7 +313,7 @@ export const update = {
 	},
 	PasteVisibility: ($, message) => {
 		if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
-		return $.evolve({error: Option.none(), paste: {...emptyBooking, open: message.open}})
+		return $.evolve({error: Option.none(), paste: clearedBooking($.model.paste, {open: message.open})})
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),

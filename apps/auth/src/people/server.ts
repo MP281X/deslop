@@ -23,8 +23,8 @@ import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, GitHubId, GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 
-import type {MemberStatus, AdmitParams, Role} from './contract.ts'
-import {Person, Binding, Member, PeopleReadError} from './contract.ts'
+import type {AdmitParams, Role} from './contract.ts'
+import {Person, Binding, Member, MemberStatus, PeopleReadError} from './contract.ts'
 import {peopleMigrations} from './migrations.ts'
 
 import {Sessions} from '#sessions/server.ts'
@@ -47,8 +47,15 @@ export function isAdmin(admins: readonly GitHubId[], id: UserId) {
 	return Array.some(admins, admin => `github:${admin}` === id)
 }
 
+// What decides whether a stored person is let in; an admin is one by GITHUB_ADMINS alone, never by a stored answer.
+export type MemberAccess = typeof MemberAccess.Type
+export const MemberAccess = Schema.Struct({
+	status: Schema.OptionFromNullOr(MemberStatus),
+	tailnet: Schema.BooleanFromBit
+})
+
 // A browser enters only once an admin allowed it; the tailnet, and an app acting for someone, need only a tailnet sighting.
-function isLetIn(member: Member, entry: Entry) {
+function isLetIn(member: MemberAccess, entry: Entry) {
 	return Option.contains(member.status, 'Allowed') || (entry === 'tailnet' && member.tailnet)
 }
 
@@ -76,7 +83,7 @@ export const authorizeMember = Effect.fn('People.authorizeMember')(function* (
 	)
 })
 
-export function roleOf(admins: readonly GitHubId[], id: UserId, row: Option.Option<Member>, entry: Entry) {
+export function roleOf(admins: readonly GitHubId[], id: UserId, row: Option.Option<MemberAccess>, entry: Entry) {
 	if (isAdmin(admins, id)) return 'Admin' as const
 	if (Option.exists(row, found => isLetIn(found, entry))) return 'Member' as const
 	return 'Waiting' as const
@@ -251,10 +258,10 @@ export class People extends Context.Service<
 							const unanswered = tailnet
 								? Option.flatMap(row, member => member.status)
 								: Option.some('Waiting' as const)
-							const status =
-								isAdmin(admins, user.id) || Option.exists(row, member => Option.contains(member.status, 'Allowed'))
-									? Option.some('Allowed' as const)
-									: unanswered
+							// Only an admin's answer is stored: GITHUB_ADMINS lets an admin in while listed, and asks for nothing.
+							const status = Option.exists(row, member => Option.contains(member.status, 'Allowed'))
+								? Option.some('Allowed' as const)
+								: Option.filter(unanswered, () => !isAdmin(admins, user.id))
 							const seen = tailnet || Option.exists(row, member => member.tailnet)
 							if (
 								Option.exists(

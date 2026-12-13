@@ -14,11 +14,11 @@ import {DetailDrawn, KeepPlace, skeleton} from './place.ts'
 import {actionLabel} from './status.ts'
 import {FONT, ICON_SIZE, Icon} from './style.ts'
 
+import {checkedActions} from '#src/shared/model.ts'
 import type {Press, ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 import type {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
 
-// The row chosen, or the one the detail shows by default, which only a wide screen marks as it shows the detail beside it.
 export type RowMark = typeof RowMark.Type
 const RowMark = Schema.Literals(['chosen', 'shown'])
 
@@ -36,11 +36,10 @@ export type ColumnOptions<M> = {
 // The list's address, and the press that returns to it in place.
 export type Back = {readonly href: string; readonly press: Press}
 
-// A column: its header, whose title takes focus when the column replaces the other, then its one state: what it draws while it waits, else skeleton rows, one line and Retry when it failed, else its content.
 function column<M>(
 	h: Html.H<M>,
 	pane: ColumnOptions<M>,
-	place: {readonly back: Option.Option<Back>; readonly name: string; readonly retry: Press}
+	place: {readonly back: Option.Option<Back>; readonly contentKey: string; readonly name: string; readonly retry: Press}
 ) {
 	const heading = pane.title === '' ? undefined : `split-title-${place.name}`
 	return h.section
@@ -71,7 +70,7 @@ function column<M>(
 			Option.match(pane.read.problem, {
 				onNone: () => {
 					const draw = pane.read.loading ? pane.waiting : pane.content
-					return draw === undefined ? skeleton(h) : h.div.key('content').class('split-content').children(draw())
+					return draw === undefined ? skeleton(h) : h.div.key(place.contentKey).class('split-content').children(draw())
 				},
 				onSome: problem =>
 					h.div
@@ -86,13 +85,14 @@ function column<M>(
 		)
 }
 
-// The screen: the list beside the detail. Narrow, one shows at a time: the list, or the chosen item's detail with a Back link to the list.
 export function splitPane<M>(
 	h: Html.H<M>,
 	options: {
 		// Where Back leads while an item is chosen; none leaves the list in front on a narrow screen.
 		readonly back: Option.Option<Back>
 		readonly detail: ColumnOptions<M>
+		// A fold retains the element and scroll offset. A different selection starts at the top.
+		readonly detailKey: Option.Option<string>
 		readonly list: ColumnOptions<M>
 		readonly notice?: string | undefined
 		readonly retry: Press
@@ -105,12 +105,19 @@ export function splitPane<M>(
 		.style({fontFamily: FONT})
 		.children(
 			options.notice !== undefined && readNotice(h, options.notice),
-			column(h, options.list, {back: Option.none(), name: 'list', retry: options.retry}),
-			column(h, options.detail, {back: options.back, name: 'detail', retry: options.retry}).onMount(DetailDrawn({}))
+			column(h, options.list, {back: Option.none(), contentKey: 'content', name: 'list', retry: options.retry}),
+			column(h, options.detail, {
+				back: options.back,
+				contentKey: Option.match(options.detailKey, {
+					onNone: Function.constant('default'),
+					onSome: key => `detail:${key}`
+				}),
+				name: 'detail',
+				retry: options.retry
+			}).onMount(DetailDrawn({}))
 		)
 }
 
-// The list or a detail's content: sections one under the other, or side by side where the detail is wide.
 export function list<M>(
 	h: Html.H<M>,
 	options: {readonly columns?: boolean; readonly key: string; readonly rows: View.Input<M>}
@@ -122,7 +129,6 @@ export function list<M>(
 		.children(options.rows)
 }
 
-// A section: an optional header over its rows; '' for no header.
 export function section<M>(h: Html.H<M>, key: string, title: string, rows: View.Input<M>) {
 	return h.div
 		.key(key)
@@ -195,7 +201,7 @@ export function row<M>(
 					link.open(
 						RowLink(h, Option.some(link.href))
 							.class('split-row-label')
-							.attr('aria-current', Option.getOrUndefined(Option.as(Option.fromUndefinedOr(options.active), 'true')))
+							.attr('aria-current', options.active === 'chosen' ? 'true' : undefined)
 							.children(options.mark, label, value)
 					)
 			}),
@@ -283,16 +289,14 @@ function narrowOverflow(actions: readonly ToolbarActionOptions[]) {
 	}
 }
 
-// The column's own actions, such as the account menu: each as its glyph where it has one, else as its label.
 export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	if (Array.isReadonlyArrayEmpty(toolbar.actions)) return undefined
-	const narrow = narrowOverflow(toolbar.actions)
+	const narrow = narrowOverflow(checkedActions(toolbar.actions))
 	const narrowId = `design-menu-split-${narrow.id}`
 	return h.div
 		.class('design-toolbar')
 		.attrs({'aria-label': 'Actions', role: 'group'})
 		.children(
-			// A named action either dispatches its existing binding or opens its own scoped popover.
 			Array.map(toolbar.actions, action => {
 				const past = Array.contains(narrow.folded, action) && 'design-toolbar-past'
 				const symbol = Option.fromUndefinedOr(action.symbol)
@@ -319,9 +323,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 					.children(content)
 				if (action.menu === undefined) {
 					return toolbar.choose(button.class(past).key(action.id), 'click', () =>
-						action.disabled === true || Array.countBy(toolbar.actions, other => other.id === action.id) !== 1
-							? Option.none()
-							: Option.some(action.id)
+						action.disabled === true ? Option.none() : Option.some(action.id)
 					)
 				}
 				const id = `design-menu-split-${encodeURIComponent(action.id)}`

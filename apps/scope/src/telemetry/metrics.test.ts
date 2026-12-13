@@ -1,9 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number, Schema, pipe} from 'effect'
+import {Array, Number, Option, Schema, pipe} from 'effect'
 
-import type {HistogramSnapshot, NumberSnapshot} from './metrics.ts'
-import {counterDelta, histogramDeltas, histogramState} from './metrics.ts'
+import type {HistogramSnapshot, NumberSnapshot, Quantile} from './metrics.ts'
+import {counterDelta, histogram, histogramDeltas, histogramFigures, histogramState, mergeHistograms} from './metrics.ts'
+
+const MONOTONE = {monotonic: true, temporality: 2} as const
 
 type Step = typeof Step.Type
 const Step = Schema.Struct({
@@ -62,9 +64,9 @@ function histogramSnapshot(observations: readonly number[], bounds: readonly num
 			index => (cumulative[index] ?? observations.length) - (cumulative[index - 1] ?? 0)
 		),
 		count: observations.length,
-		max: Array.reduce(observations, first, Number.max),
-		min: Array.reduce(observations, first, Number.min),
-		sum: Number.sumAll(observations),
+		max: Option.some(Array.reduce(observations, first, Number.max)),
+		min: Option.some(Array.reduce(observations, first, Number.min)),
+		sum: Option.some(Number.sumAll(observations)),
 		time
 	} satisfies HistogramSnapshot
 }
@@ -79,7 +81,7 @@ it.prop('counts cumulative counter rises and restarts accurately across arbitrar
 	const points = cumulativeSeries(args[0])
 	const maxTime = points[points.length - 1]?.time ?? 0
 	const cutoff = Math.floor((args[0].cutoffRatio / 100) * maxTime)
-	assert.strictEqual(counterDelta(points, cutoff, 2), referenceCumulativeDelta(points, cutoff))
+	assert.strictEqual(counterDelta(points, cutoff, MONOTONE), referenceCumulativeDelta(points, cutoff))
 	return true
 })
 
@@ -97,7 +99,7 @@ it.prop('sums delta counter intervals strictly after cutoff', [CounterInput], ar
 			Array.map(point => point.value)
 		)
 	)
-	assert.strictEqual(counterDelta(points, cutoff, 1), expected)
+	assert.strictEqual(counterDelta(points, cutoff, {monotonic: true, temporality: 1}), expected)
 	return true
 })
 
@@ -108,9 +110,9 @@ it.prop('splits a counter window at any point without changing the total', [Coun
 	const before = counterDelta(
 		Array.filter(points, point => point.time <= split),
 		cutoff,
-		2
+		MONOTONE
 	)
-	assert.strictEqual(before + counterDelta(points, split, 2), counterDelta(points, cutoff, 2))
+	assert.strictEqual(before + counterDelta(points, split, MONOTONE), counterDelta(points, cutoff, MONOTONE))
 	return true
 })
 
@@ -119,10 +121,13 @@ it.prop('ignores a retried cumulative snapshot and adds a restart cleanly', [Cou
 	const last = points[points.length - 1]
 	if (last === undefined) return true
 	const cutoff = Math.floor((args[0].cutoffRatio / 100) * last.time)
-	assert.strictEqual(counterDelta([...points, last], cutoff, 2), counterDelta(points, cutoff, 2))
+	assert.strictEqual(counterDelta([...points, last], cutoff, MONOTONE), counterDelta(points, cutoff, MONOTONE))
 	if (last.value > 0) {
 		const restart = {time: last.time + 1, value: last.value - 1}
-		assert.strictEqual(counterDelta([...points, restart], cutoff, 2), counterDelta(points, cutoff, 2) + restart.value)
+		assert.strictEqual(
+			counterDelta([...points, restart], cutoff, MONOTONE),
+			counterDelta(points, cutoff, MONOTONE) + restart.value
+		)
 	}
 	return true
 })
@@ -140,15 +145,26 @@ it.prop(
 		const lowest = Array.reduce(all, all[0] ?? 0, Number.min)
 		const highest = Array.reduce(all, all[0] ?? 0, Number.max)
 		assert.strictEqual(state.count, all.length)
-		assert.strictEqual(state.sum, Number.sumAll(all))
-		assert.strictEqual(state.min, lowest)
-		assert.strictEqual(state.max, highest)
-		assert.strictEqual(state.p50, referencePercentile(all, 0.5))
-		assert.strictEqual(state.p95, referencePercentile(all, 0.95))
-		assert.ok(state.p95 >= state.p50)
+		assert.deepStrictEqual(
+			[state.sum, state.min, state.max, state.p50, state.p95],
+			[
+				Option.some(Number.sumAll(all)),
+				Option.some(lowest),
+				Option.some(highest),
+				Option.some({atLeast: false, value: referencePercentile(all, 0.5)}),
+				Option.some({atLeast: false, value: referencePercentile(all, 0.95)})
+			]
+		)
 		return true
 	}
 )
+
+// A percentile its buckets bound: from above, no lower than the true one and no higher than the bucket bound alone gives.
+function boundsFromAbove(found: Option.Option<Quantile>, ceiling: Option.Option<Quantile>, reference: number) {
+	const value = Option.getOrThrow(found)
+	assert.isFalse(value.atLeast)
+	assert.isTrue(Number.between(value.value, {maximum: Option.getOrThrow(ceiling).value, minimum: reference}))
+}
 
 it.prop(
 	'subtracts consecutive cumulative histogram snapshots instead of double-counting observations',
@@ -165,18 +181,110 @@ it.prop(
 		]
 		const windowObservations = [...step1, ...step2]
 		const fromCumulative = histogramState(histogramDeltas(snapshots, 10, 2), 10)
-		const expected = histogramState([histogramSnapshot(windowObservations, bounds, 25)], 10)
+		// A cumulative point's extremes cover the run, so the window's are known only where they moved; any it does know are the window's own, and its percentiles still bound the true ones.
+		const unclamped = histogramState(
+			[{...histogramSnapshot(windowObservations, bounds, 25), max: Option.none(), min: Option.none()}],
+			10
+		)
 		assert.strictEqual(fromCumulative.count, windowObservations.length)
-		assert.strictEqual(fromCumulative.sum, Number.sumAll(windowObservations))
-		assert.strictEqual(fromCumulative.p50, expected.p50)
-		assert.strictEqual(fromCumulative.p95, expected.p95)
+		assert.deepStrictEqual(fromCumulative.sum, Option.some(Number.sumAll(windowObservations)))
+		assert.isTrue(
+			Option.isNone(fromCumulative.max) ||
+				Option.contains(fromCumulative.max, Array.reduce(windowObservations, -Infinity, Number.max))
+		)
+		assert.isTrue(
+			Option.isNone(fromCumulative.min) ||
+				Option.contains(fromCumulative.min, Array.reduce(windowObservations, Infinity, Number.min))
+		)
+		boundsFromAbove(fromCumulative.p50, unclamped.p50, referencePercentile(windowObservations, 0.5))
+		boundsFromAbove(fromCumulative.p95, unclamped.p95, referencePercentile(windowObservations, 0.95))
 		return true
 	}
 )
 
-it('places overflow at the next merged bound and falls back to max above the last bound', () => {
+it('bounds overflow by each sender’s greatest observation, merged across different bounds', () => {
 	const first = histogramSnapshot([2, 3, 4], [1], 10)
 	const second = histogramSnapshot([9], [5], 20)
 	const merged = histogramState([first, second], 0)
-	assert.deepStrictEqual([merged.p50, merged.p95], [5, 9])
+	assert.deepStrictEqual(
+		[merged.p50, merged.p95],
+		[Option.some({atLeast: false, value: 4}), Option.some({atLeast: false, value: 9})]
+	)
+})
+
+// A delta interval as Effect's exporter sends every one after the first: buckets, count and sum, no extremes.
+function withoutExtremes(snapshot: HistogramSnapshot) {
+	return {...snapshot, max: Option.none(), min: Option.none()}
+}
+
+it('keeps omitted delta extremes unknown instead of zero, and known where the buckets settle them', () => {
+	const reported = histogramSnapshot([40, 60], [10, 50, 100], 10)
+	const bare = withoutExtremes(histogramSnapshot([3, 7], [10, 50, 100], 20))
+	// The bare interval lies at or below 10, under the reported greatest, so only that one is settled.
+	const state = histogramState(histogramDeltas([reported, bare], 0, 1), 0)
+	assert.deepStrictEqual([state.max, state.min, state.count], [Option.some(60), Option.none(), 4])
+	const alone = histogramState([bare], 0)
+	assert.deepStrictEqual(
+		[alone.max, alone.min, alone.p95],
+		[Option.none(), Option.none(), Option.some({atLeast: false, value: 10})]
+	)
+})
+
+it('reports an overflow percentile without a greatest observation as at least the last bound', () => {
+	const state = histogramState([withoutExtremes(histogramSnapshot([3, 700, 800, 900], [10, 100], 5))], 0)
+	assert.deepStrictEqual(
+		[state.p50, state.p95, state.max],
+		[Option.some({atLeast: true, value: 100}), Option.some({atLeast: true, value: 100}), Option.none()]
+	)
+	const bucketless = histogramState([{...withoutExtremes(histogramSnapshot([5], [], 5)), buckets: []}], 0)
+	assert.deepStrictEqual([bucketless.count, bucketless.p95, bucketless.sum], [1, Option.none(), Option.some(5)])
+})
+
+it('keeps an unknown sum unknown when distributions merge', () => {
+	const known = histogram()
+	known.add(histogramSnapshot([1, 2], [5], 1))
+	const unknown = histogram()
+	unknown.add({...histogramSnapshot([3], [5], 2), sum: Option.none()})
+	assert.deepStrictEqual(
+		[histogramFigures(known).sum, mergeHistograms([known, unknown]).sum],
+		[Option.some(3), Option.none()]
+	)
+})
+
+it('reads a cumulative bucket that fell as a restart, and a raised greatest observation as the interval’s own', () => {
+	const bounds = [10, 100]
+	const start = histogramSnapshot([5, 50], bounds, 1)
+	const deltas = histogramDeltas(
+		[start, histogramSnapshot([5, 50, 500], bounds, 2), histogramSnapshot([50, 50, 60], bounds, 3)],
+		0,
+		2
+	)
+	assert.deepStrictEqual(
+		Array.map(deltas, delta => [delta.count, delta.buckets, delta.max]),
+		[
+			[2, [1, 1, 0], Option.some(50)],
+			[1, [0, 0, 1], Option.some(500)],
+			[3, [0, 3, 0], Option.some(60)]
+		]
+	)
+	assert.deepStrictEqual(
+		Array.map(histogramDeltas([start, histogramSnapshot([5, 50, 7], bounds, 4)], 1, 2), delta => [
+			delta.count,
+			delta.max,
+			delta.min
+		]),
+		[[1, Option.none(), Option.none()]]
+	)
+})
+
+it('counts a non-monotone cumulative sum’s fall as a decrease, and a monotone one’s as a restart', () => {
+	const points = [
+		{time: 1, value: 10},
+		{time: 2, value: 4},
+		{time: 3, value: 6}
+	]
+	assert.deepStrictEqual(
+		[counterDelta(points, 1, {monotonic: false, temporality: 2}), counterDelta(points, 1, MONOTONE)],
+		[-4, 6]
+	)
 })

@@ -1,47 +1,58 @@
-import {Array, MutableHashMap, Number, Option, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Order, pipe} from 'effect'
 
 import type {MetricTemporality} from '#metrics/contract.ts'
 
 export type NumberSnapshot = {readonly time: number; readonly value: number}
+
+// One histogram point: its explicit bounds, one count per bucket and one past the last bound, and the extremes and sum its sender reported, each absent when it did not.
 export type HistogramSnapshot = {
 	readonly bounds: readonly number[]
 	readonly buckets: readonly number[]
 	readonly count: number
-	readonly max: number
-	readonly min: number
-	readonly sum: number
+	readonly max: Option.Option<number>
+	readonly min: Option.Option<number>
+	readonly sum: Option.Option<number>
 	readonly time: number
 }
 
-// Each counter snapshot's contribution after `cutoff`: delta points count as reported, cumulative points count their rise (or full value after a restart).
+// How a sum's points add up: as reported for delta, by their change for cumulative. A monotone cumulative sum that falls was restarted, so its value counts in full; any other sum's fall is a real decrease.
+export type SumShape = {readonly monotonic: boolean; readonly temporality: MetricTemporality}
+
+// Each sum snapshot's contribution after `cutoff`.
 export function counterSteps(
 	points: readonly NumberSnapshot[],
 	cutoff: number,
-	temporality: MetricTemporality
+	shape: SumShape
 ): readonly NumberSnapshot[] {
-	if (temporality === 1) {
-		return Array.filter(points, point => point.time > cutoff)
-	}
+	if (shape.temporality === 1) return Array.filter(points, point => point.time > cutoff)
 	return pipe(
 		points,
 		Array.mapAccum(0, (previous, point) => {
 			if (point.time <= cutoff) return [point.value, {time: point.time, value: 0}] as const
-			return [
-				point.value,
-				{time: point.time, value: point.value >= previous ? point.value - previous : point.value}
-			] as const
+			const change = shape.monotonic && point.value < previous ? point.value : point.value - previous
+			return [point.value, {time: point.time, value: change}] as const
 		}),
 		steps => Array.filter(steps[1], step => step.time > cutoff)
 	)
 }
 
-// A counter's total change over `(cutoff, now]`, whether its sender exported delta intervals or cumulative totals.
-export function counterDelta(points: readonly NumberSnapshot[], cutoff: number, temporality: MetricTemporality) {
-	return Number.sumAll(Array.map(counterSteps(points, cutoff, temporality), step => step.value))
+// A sum's total change over `(cutoff, now]`, whether its sender exported delta intervals or cumulative totals.
+export function counterDelta(points: readonly NumberSnapshot[], cutoff: number, shape: SumShape) {
+	return Number.sumAll(Array.map(counterSteps(points, cutoff, shape), step => step.value))
 }
 
 function sameBounds(left: readonly number[], right: readonly number[]) {
 	return left.length === right.length && Array.every(left, (value, index) => value === right[index])
+}
+
+// A cumulative histogram never loses an observation, so any fall, or new bounds, means its sender started over.
+function restarted(prior: HistogramSnapshot, point: HistogramSnapshot) {
+	return (
+		point.count < prior.count ||
+		!sameBounds(prior.bounds, point.bounds) ||
+		point.buckets.length !== prior.buckets.length ||
+		Array.some(point.buckets, (value, index) => value < (prior.buckets[index] ?? 0))
+	)
 }
 
 // Turns one series' histogram snapshots into non-empty per-interval deltas after `cutoff`, avoiding cumulative double-counting.
@@ -50,123 +61,180 @@ export function histogramDeltas(
 	cutoff: number,
 	temporality: MetricTemporality
 ): readonly HistogramSnapshot[] {
-	if (temporality === 1) {
-		return Array.filter(points, point => point.time > cutoff && point.count > 0)
-	}
+	if (temporality === 1) return Array.filter(points, point => point.time > cutoff && point.count > 0)
 	return pipe(
 		points,
 		Array.mapAccum(Option.none<HistogramSnapshot>(), (previous, point) => {
 			if (point.time <= cutoff) return [Option.some(point), Option.none<HistogramSnapshot>()] as const
-			return [
-				Option.some(point),
-				Option.match(previous, {
-					onNone: () => (point.count > 0 ? Option.some(point) : Option.none<HistogramSnapshot>()),
-					onSome: prior => {
-						if (
-							point.count < prior.count ||
-							!sameBounds(prior.bounds, point.bounds) ||
-							point.buckets.length !== prior.buckets.length
-						) {
-							return point.count > 0 ? Option.some(point) : Option.none<HistogramSnapshot>()
-						}
-						const count = point.count - prior.count
-						if (count <= 0) return Option.none<HistogramSnapshot>()
-						return Option.some({
-							bounds: point.bounds,
-							buckets: Array.map(point.buckets, (value, index) => Number.max(0, value - (prior.buckets[index] ?? 0))),
-							count,
-							max: point.max,
-							min: point.min,
-							sum: Number.max(0, point.sum - prior.sum),
-							time: point.time
-						})
-					}
-				})
-			] as const
+			const delta = Option.match(previous, {
+				onNone: () => point,
+				// A cumulative point's extremes cover the whole run, so an interval's own are known only where they moved.
+				onSome: prior =>
+					restarted(prior, point)
+						? point
+						: ({
+								bounds: point.bounds,
+								buckets: Array.map(point.buckets, (value, index) => value - (prior.buckets[index] ?? 0)),
+								count: point.count - prior.count,
+								max: Option.filter(point.max, max => Option.exists(prior.max, before => max > before)),
+								min: Option.filter(point.min, min => Option.exists(prior.min, before => min < before)),
+								sum: Option.zipWith(point.sum, prior.sum, (after, before) => after - before),
+								time: point.time
+							} satisfies HistogramSnapshot)
+			})
+			return [Option.some(point), Option.liftPredicate(delta, interval => interval.count > 0)] as const
 		}),
 		result => Array.getSomes(result[1])
 	)
 }
 
-// A sender's open bucket contributes at the next greater bound, or falls back to max.
-type Bucket = {count: number; overflow: number}
+// Whether a bound bounds anything.
+function finite(value: number) {
+	return Math.abs(value) !== Infinity
+}
+
+// One bucket of observations, each in `(lower, upper]`; an infinite side is one nothing bounds.
+type Interval = {readonly count: number; readonly lower: number; readonly upper: number}
+
+// What a distribution adds up: the greatest and least reported extremes, and how far a snapshot that did not report one could reach.
+
+// A snapshot's buckets as intervals, narrowed by the extremes it reported. Observations its buckets do not account for may lie anywhere.
+function intervalsOf(snapshot: HistogramSnapshot) {
+	const floor = Option.getOrElse(snapshot.min, () => -Infinity)
+	const ceiling = Option.getOrElse(snapshot.max, () => Infinity)
+	const counted = Array.isReadonlyArrayEmpty(snapshot.buckets) ? [] : snapshot.buckets
+	const unaccounted = snapshot.count - Number.sumAll(counted)
+	return Array.filter(
+		[
+			...Array.map(counted, (count, index) => {
+				const lower = Number.max(snapshot.bounds[index - 1] ?? -Infinity, floor)
+				return {
+					count,
+					lower,
+					upper: Number.clamp(snapshot.bounds[index] ?? Infinity, {maximum: Number.max(lower, ceiling), minimum: lower})
+				}
+			}),
+			{count: unaccounted, lower: floor, upper: Number.max(floor, ceiling)}
+		],
+		interval => interval.count > 0
+	)
+}
+
+// A quantile as buckets bound it: at most `value`, or, when `atLeast`, no less than it and with nothing bounding it above.
+export type Quantile = {readonly atLeast: boolean; readonly value: number}
 
 export function histogram() {
-	const buckets = MutableHashMap.empty<number, Bucket>()
-	const totals = {count: 0, max: -Infinity, min: Infinity, sum: 0}
-	function bucketAt(bound: number) {
-		return pipe(
-			buckets,
-			MutableHashMap.get(bound),
-			Option.getOrElse(() => {
-				const bucket = {count: 0, overflow: 0}
-				MutableHashMap.set(buckets, bound, bucket)
-				return bucket
+	const intervals = MutableHashMap.empty<string, Interval>()
+	const totals = {ceiling: -Infinity, count: 0, floor: Infinity, max: -Infinity, min: Infinity, sum: Option.some(0)}
+	function addInterval(interval: Interval) {
+		const key = `${interval.lower}:${interval.upper}`
+		pipe(
+			intervals,
+			MutableHashMap.get(key),
+			Option.match({
+				onNone: () => MutableHashMap.set(intervals, key, interval),
+				onSome: found => MutableHashMap.set(intervals, key, {...found, count: found.count + interval.count})
 			})
 		)
 	}
 	function addTotals(values: typeof totals) {
 		totals.count += values.count
-		totals.sum += values.sum
+		totals.sum = Option.zipWith(totals.sum, values.sum, Number.sum)
 		totals.max = Number.max(totals.max, values.max)
 		totals.min = Number.min(totals.min, values.min)
+		totals.ceiling = Number.max(totals.ceiling, values.ceiling)
+		totals.floor = Number.min(totals.floor, values.floor)
 	}
 	return {
 		add(snapshot: HistogramSnapshot) {
-			addTotals(snapshot)
-			const remaining = Array.reduce(snapshot.bounds, snapshot.count, (rest, bound, index) => {
-				const value = snapshot.buckets[index] ?? 0
-				bucketAt(bound).count += value
-				return rest - value
+			if (snapshot.count <= 0) return
+			const own = intervalsOf(snapshot)
+			for (const interval of own) addInterval(interval)
+			addTotals({
+				ceiling: Option.isSome(snapshot.max)
+					? -Infinity
+					: Array.reduce(own, -Infinity, (most, interval) => Number.max(most, interval.upper)),
+				count: snapshot.count,
+				floor: Option.isSome(snapshot.min)
+					? Infinity
+					: Array.reduce(own, Infinity, (least, interval) => Number.min(least, interval.lower)),
+				max: Option.getOrElse(snapshot.max, () => -Infinity),
+				min: Option.getOrElse(snapshot.min, () => Infinity),
+				sum: snapshot.sum
 			})
-			const last = snapshot.bounds[snapshot.bounds.length - 1]
-			if (last !== undefined) bucketAt(last).overflow += remaining
 		},
-		buckets,
-		merge(other: {buckets: typeof buckets; totals: typeof totals}) {
+		intervals,
+		merge(other: {readonly intervals: typeof intervals; readonly totals: typeof totals}) {
 			addTotals(other.totals)
-			for (const entry of other.buckets) {
-				const target = bucketAt(entry[0])
-				target.count += entry[1].count
-				target.overflow += entry[1].overflow
-			}
+			for (const entry of other.intervals) addInterval(entry[1])
 		},
 		totals
 	}
 }
 
+// The nearest-rank quantile the intervals allow: the least upper bound that holds its rank, else the greatest lower bound enough observations exceed; none when nothing bounds it.
+function quantileOf(intervals: readonly Interval[], count: number, quantile: number, max: Option.Option<number>) {
+	const rank = Number.max(1, Math.ceil(count * quantile))
+	return Option.match(
+		pipe(
+			Array.sortWith(intervals, interval => interval.upper, Number.Order),
+			Array.mapAccum(0, (seen, interval) => [
+				seen + interval.count,
+				{seen: seen + interval.count, upper: interval.upper}
+			]),
+			result => Array.findFirst(result[1], entry => entry.seen >= rank),
+			Option.map(entry => entry.upper),
+			Option.filter(finite)
+		),
+		{
+			// No finite upper bound holds the rank: the greatest lower bound that enough observations reach.
+			onNone: () =>
+				pipe(
+					Array.sortWith(intervals, interval => interval.lower, Order.flip(Number.Order)),
+					Array.mapAccum(0, (seen, interval) => [
+						seen + interval.count,
+						{lower: interval.lower, seen: seen + interval.count}
+					]),
+					result => Array.findFirst(result[1], entry => entry.seen >= count - rank + 1),
+					Option.map(entry => entry.lower),
+					Option.filter(finite),
+					Option.map(value => ({atLeast: true, value}) satisfies Quantile)
+				),
+			onSome: value =>
+				Option.some<Quantile>({
+					atLeast: false,
+					value: Option.match(max, {onNone: () => value, onSome: Number.min(value)})
+				})
+		}
+	)
+}
+
+// A distribution's figures; an extreme is known when every snapshot that left it out could not have reached past a reported one.
 export function histogramFigures(distribution: ReturnType<typeof histogram>) {
-	if (distribution.totals.count === 0) return {count: 0, max: 0, min: 0, p50: 0, p95: 0, sum: 0}
-	const cumulative = {count: 0, median: false}
-	const figures = {
+	const max = Option.liftPredicate(
+		distribution.totals.max,
+		value => finite(value) && value >= distribution.totals.ceiling
+	)
+	const min = Option.liftPredicate(
+		distribution.totals.min,
+		value => finite(value) && value <= distribution.totals.floor
+	)
+	const intervals = Array.map(Array.fromIterable(distribution.intervals), entry => entry[1])
+	const known = distribution.totals.count > 0
+	return {
 		count: distribution.totals.count,
-		max: distribution.totals.max,
-		min: distribution.totals.min,
-		p50: distribution.totals.max,
-		p95: distribution.totals.max,
-		sum: distribution.totals.sum
+		max,
+		min,
+		p50: known ? quantileOf(intervals, distribution.totals.count, 0.5, max) : Option.none<Quantile>(),
+		p95: known ? quantileOf(intervals, distribution.totals.count, 0.95, max) : Option.none<Quantile>(),
+		sum: known ? distribution.totals.sum : Option.none<number>()
 	}
-	for (const entry of Array.sortWith(distribution.buckets, pair => pair[0], Number.Order)) {
-		const bound = entry[0]
-		const bucket = entry[1]
-		cumulative.count += bucket.count
-		if (!cumulative.median && cumulative.count >= Math.ceil(distribution.totals.count * 0.5)) {
-			figures.p50 = bound
-			cumulative.median = true
-		}
-		if (cumulative.count >= Math.ceil(distribution.totals.count * 0.95)) {
-			figures.p95 = bound
-			break
-		}
-		cumulative.count += bucket.overflow
-	}
-	return figures
 }
 
 export function histogramState(snapshots: readonly HistogramSnapshot[], cutoff: number) {
 	const state = histogram()
 	for (const snapshot of snapshots) {
-		if (snapshot.time > cutoff && snapshot.count > 0) state.add(snapshot)
+		if (snapshot.time > cutoff) state.add(snapshot)
 	}
 	return histogramFigures(state)
 }

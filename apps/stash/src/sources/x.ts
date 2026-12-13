@@ -3,9 +3,8 @@ import {Array, DateTime, Function, HashMap, HashSet, Match, Option, Order, Resul
 import {PostId} from './contract.ts'
 import type {FxArticle, FxConversation, FxPost, TikTokPage} from './contract.ts'
 
-import {plainText} from '#notes/content.ts'
 import {Extraction} from '#notes/contract.ts'
-import {canonical} from '#notes/shared.ts'
+import {canonical, plainText} from '#notes/shared.ts'
 
 const X_LINK = /^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\//u
 

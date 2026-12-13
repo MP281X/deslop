@@ -5,8 +5,8 @@ import {AsyncResult} from 'effect/reactivity'
 import {CatalogueRead, ManifestRead, ProgressRead} from '#reads'
 
 import type {ProgressPoint} from './contract.ts'
-import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, ReadingTurn, keyOf} from './contract.ts'
-import {Places, openedPlace, savedPage} from './shared.ts'
+import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, ReadingIntent, keyOf} from './contract.ts'
+import {PlannedSave, Places, openedPlace, savedPage} from './shared.ts'
 
 import {OpmRoute, targetOf, Library, emptyLibrary, indexLibrary, markTurn} from '#library/screen.ts'
 import type {MarkChoice} from '#library/screen.ts'
@@ -19,10 +19,9 @@ const ReadingState = Schema.Struct({
 	// The pager rests on the place of a next chapter whose pages have not arrived.
 	edge: Schema.Boolean,
 	expired: Schema.Boolean,
-	finished: Schema.HashSet(ChapterNumber),
 	inView: Schema.Option(ChapterNumber),
 	page: Schema.OptionFromUndefinedOr(Schema.Natural),
-	pending: Schema.Array(ReadingTurn),
+	pending: Schema.Array(PlannedSave),
 	// How often the pager was told to come back to the turn shown: a reflow or a rest that was no turn.
 	placed: Schema.Natural,
 	strip: Schema.Array(ReadingChapter)
@@ -65,13 +64,16 @@ export function markedChapter<Model extends ChaptersModel>(model: Model, mark: M
 	if (!AsyncResult.isSuccess(model.progress)) return undefined
 	const turn = markTurn(model.library, model.places, model.progress.value, mark)
 	if (turn === undefined) return undefined
-	const key = keyOf(turn.position)
+	const key = keyOf(turn.intent.chapter)
 	return Option.match(model.reader, {
 		onNone: () => ({model, turn}),
 		onSome: reader => ({
 			model: {
 				...model,
-				reader: Option.some({...reader, pending: Array.filter(reader.pending, save => keyOf(save.position) !== key)})
+				reader: Option.some({
+					...reader,
+					pending: Array.filter(reader.pending, save => keyOf(save.intent.chapter) !== key)
+				})
 			},
 			turn
 		})
@@ -81,7 +83,6 @@ export function markedChapter<Model extends ChaptersModel>(model: Model, mark: M
 const initialReader = ReadingState.make({
 	edge: false,
 	expired: false,
-	finished: HashSet.empty(),
 	inView: Option.none(),
 	page: Option.none(),
 	pending: [],
@@ -134,15 +135,18 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 				onSome: chapter => {
 					const shown = openedPlace(chapter, model.places, AsyncResult.value(model.progress))
 					// Preloading a neighbour must never count as opening it.
-					const pending: readonly ReadingTurn[] =
+					const pending: readonly PlannedSave[] =
 						Option.isNone(shown.reading) &&
 						AsyncResult.isSuccess(model.manifest) &&
 						!HashMap.has(model.places, keyOf(shown))
 							? [
 									{
 										base: shown.base,
-										mark: Option.none(),
-										position: {done: shown.pages.length === 1, number: shown.number, page: 0, series: shown.series}
+										intent: ReadingIntent.cases.Turn.make({
+											chapter: {number: shown.number, series: shown.series},
+											page: 0
+										}),
+										pages: shown.pages.length
 									}
 								]
 							: []
@@ -238,7 +242,7 @@ export function refreshArt<Model extends ChaptersModel>(model: Model, result = m
 		reader: Option.some({
 			...reader,
 			page: Option.some(shifted),
-			pending: Array.filter(reader.pending, turn => keyOf(turn.position) !== revision.key),
+			pending: Array.filter(reader.pending, save => keyOf(save.intent.chapter) !== revision.key),
 			strip: Array.map(reader.strip, (original, at) => (at === index ? chapter : original))
 		})
 	}

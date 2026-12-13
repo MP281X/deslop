@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
+	Cause,
 	DateTime,
 	Deferred,
 	Effect,
@@ -19,6 +20,7 @@ import {
 	pipe
 } from 'effect'
 
+import {AiError} from 'effect/ai'
 import {SecureRandom} from 'effect/crypto'
 import {Zip} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
@@ -26,6 +28,7 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
+import {AiUnavailableError} from '@deslop/runtime/server/ai'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
@@ -42,8 +45,8 @@ import {
 	bareUrlMessage
 } from './contract.ts'
 import type {BoardEvent, ExtractedFlight, ExtractedFlights, ImportChannel} from './contract.ts'
-import {Extractor} from './extractor.ts'
-import {BookingSource} from './import.ts'
+import {Extractor, extractionFailure} from './extractor.ts'
+import {BookingSource, importOutage, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights, Places} from './server.ts'
 
@@ -108,7 +111,7 @@ function pass(confirmation: string, name: string, seat: string) {
 	} satisfies ExtractedFlight
 }
 
-const next = MutableRef.make<Effect.Effect<ExtractedFlights, FlightsError>>(Effect.succeed([]))
+const next = MutableRef.make<Effect.Effect<ExtractedFlights, FlightsError | ImportError>>(Effect.succeed([]))
 
 // The test sets what the next shared ticket reads as; each test gets its own scratch database.
 const flightsLayer = Flights.layer.pipe(
@@ -125,6 +128,8 @@ const flightsLayer = Flights.layer.pipe(
 		Layer.mock(Places, {
 			airport: Effect.fnUntraced(function* (code: string) {
 				if (code === 'SLOW') return yield* Effect.never
+				if (code === 'DOWN') return yield* importOutage('The airport list could not be read.', 'offline')
+				if (code === 'NONE') return yield* FlightsError.make({cause: Option.none(), message: 'Unknown code'})
 				return Place.make({
 					bay: Option.none(),
 					city: Option.none(),
@@ -511,6 +516,7 @@ it.layer(flightsLayer)(test =>
 							{
 								boardingGroup: Option.none(),
 								boardingPass: true,
+								coach: Option.none(),
 								confirmation: Option.some('ABC123'),
 								name: Option.some('Matteo Rossi'),
 								seat: Option.some('14C'),
@@ -520,6 +526,7 @@ it.layer(flightsLayer)(test =>
 							{
 								boardingGroup: Option.none(),
 								boardingPass: true,
+								coach: Option.none(),
 								confirmation: Option.some('XYZ789'),
 								name: Option.some('Anna Bianchi'),
 								seat: Option.some('14D'),
@@ -771,3 +778,79 @@ it.layer(flightsLayer)(test => {
 		})
 	)
 })
+
+it.layer(flightsLayer)(test =>
+	test.effect(
+		"an airport list or AI that could not answer stops the import as worth retrying, while an unknown airport is the ticket's",
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const valid = flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')
+			const down = timeError(yield* Effect.flip(share([valid, {...valid, flightNumber: '554', to: 'DOWN'}])))
+			assert.deepStrictEqual([down.reason, retryable(down)], ['outage', true])
+			const unknown = timeError(yield* Effect.flip(share([{...valid, to: 'NONE'}])))
+			assert.deepStrictEqual([unknown.reason, retryable(unknown)], ['invalid-segments', false])
+			assert.deepStrictEqual(yield* flights.list, [])
+
+			MutableRef.set(next, Effect.fail(importOutage('The AI is busy.', 'rate limited')))
+			assert.isTrue(retryable(timeError(yield* Effect.flip(submit('ticket', 'share')))))
+		})
+	)
+)
+
+it('reads an AI refusal of the ticket as final and every other AI failure as worth retrying', () => {
+	const refused = extractionFailure(
+		AiError.make({
+			method: 'generateObject',
+			module: 'Test',
+			reason: AiError.ContentPolicyError.make({description: 'Refused'})
+		})
+	)
+	assert.isTrue(Schema.is(FlightsError)(refused))
+	for (const cause of [
+		AiError.make({method: 'generateObject', module: 'Test', reason: AiError.RateLimitError.make({})}),
+		AiError.make({
+			method: 'generateObject',
+			module: 'Test',
+			reason: AiError.InternalProviderError.make({description: 'Overloaded'})
+		}),
+		AiUnavailableError.make({cause: Option.none(), message: 'Gateway is down.'}),
+		new Cause.TimeoutError()
+	]) {
+		const failure = extractionFailure(cause)
+		assert.isTrue(Schema.is(ImportError)(failure) && retryable(failure))
+	}
+})
+
+it.layer(flightsLayer)(test =>
+	test.effect(
+		'a train ticket that prints only a coach saves the coach, never a seat',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const extraction = yield* Schema.decodeEffect(FlightExtraction)({
+				buses: [],
+				codeOnly: false,
+				flights: [],
+				trains: [
+					{
+						arrival: '2026-11-23T08:10',
+						category: 'FR',
+						confirmation: 'PNR123',
+						departure: '2026-11-23T06:00',
+						from: {city: 'Milano', code: 'MI', name: 'Milano Centrale'},
+						operator: 'Trenitalia',
+						status: 'confirmed',
+						to: {city: 'Roma', code: 'RM', name: 'Roma Termini'},
+						trainNumber: '9505',
+						travellers: [{coach: ' 7 ', name: 'Ada Lane'}]
+					}
+				]
+			})
+			yield* flights.save(USER, Effect.succeed(BookingSource.cases.typed.make({extraction})), 'share')
+			const travellers = Array.flatMap(yield* flights.list, leg => leg.travellers)
+			assert.deepStrictEqual(
+				Array.map(travellers, held => [held.coach, held.seat]),
+				[[Option.some('7'), Option.none()]]
+			)
+		})
+	)
+)

@@ -59,7 +59,7 @@ export const activityDelivery = Effect.fn('ActivityDelivery.activityDelivery')(f
 	return Apns.of({
 		...apns,
 		broadcast: Effect.fnUntraced(function* (bundle, id, aps, priority, now) {
-			if (!(yield* authorized(broadcastTarget({bundle, channel: id, end: aps['event'] === 'end'})))) return retired
+			if (!(yield* authorized(broadcastTarget({bundle, channel: id, end: aps.event === 'end'})))) return retired
 			return yield* apns.broadcast(bundle, id, aps, priority, now)
 		}),
 		startActivity: Effect.fnUntraced(function* (target, leg, channel, body) {

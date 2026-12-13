@@ -33,7 +33,11 @@ it.effect(
 )
 
 // A service whose releases 0.1.1 and 0.1.2 are on disk, and whose 0.1.2 never answers; `restarts` counts what the service manager was asked.
-const service = Effect.fnUntraced(function* (links: {readonly current: string; readonly unconfirmed: string}) {
+const service = Effect.fnUntraced(function* (links: {
+	readonly current: string
+	readonly latest?: string
+	readonly unconfirmed: string
+}) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const home = yield* fs.makeTempDirectoryScoped()
@@ -52,7 +56,7 @@ const service = Effect.fnUntraced(function* (links: {readonly current: string; r
 			if (String.includes(request.url, 'registry.npmjs.org')) {
 				return HttpClientResponse.fromWeb(
 					request,
-					HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe({version: '0.1.2'}))
+					HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe({version: links.latest ?? '0.1.2'}))
 				)
 			}
 			// oxlint-disable-next-line @deslop/lint/recover-named-failures -- the fixture made this link; a stub Apple has no failure of its own to report
@@ -108,6 +112,15 @@ function settle<A, E, R>(run: Effect.Effect<A, E, R>) {
 }
 
 it.layer(NodeServices.layer)(test => {
+	test.effect(
+		'does not install an older registry version over a serving release',
+		Effect.fnUntraced(function* () {
+			const app = yield* service({current: '0.1.1', latest: '0.0.12', unconfirmed: '0.1.2'})
+			assert.include(yield* settle(app.run), '0.1.1 stays')
+			assert.strictEqual(yield* Ref.get(app.restarts), 0)
+		})
+	)
+
 	test.effect(
 		'leaves a release that failed to serve alone until a newer one is published',
 		Effect.fnUntraced(function* () {

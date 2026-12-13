@@ -10,7 +10,7 @@ import {counted} from '@deslop/runtime/shared/metrics'
 
 import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, ImportReceipt, TicketSource} from './contract.ts'
 import type {BookingUpload} from './contract.ts'
-import {BookingSource} from './import.ts'
+import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
@@ -107,13 +107,12 @@ export const flightsHttp = layerHttp(
 								Match.when({reason: 'BodyTooLarge'}, () =>
 									HttpServerResponse.text('The ticket is too large.', {status: 413})
 								),
-								Match.orElse(() => HttpServerResponse.text('The ticket could not be read.', {status: 400}))
+								Match.orElse(() => HttpServerResponse.text('The transfer was interrupted.', {status: 503}))
 							)
 						),
+					// Share keeps a 5xx for Retry and lets a 4xx go as the ticket's own refusal.
 					ImportError: error =>
-						HttpServerResponse.schemaJson(ImportRefusal)(error, {
-							status: error.reason === 'preparation-timeout' ? 503 : 422
-						})
+						HttpServerResponse.schemaJson(ImportRefusal)(error, {status: retryable(error) ? 503 : 422})
 				}),
 				Effect.catchTag('HttpBodyError', cause =>
 					Effect.as(

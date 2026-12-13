@@ -31,6 +31,7 @@ import {
 	ownedConflict,
 	ownsMapping,
 	publicHost,
+	publishable,
 	reachExposure,
 	refusal,
 	reservedPort,
@@ -280,7 +281,14 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					onSome: chosen => Effect.succeed({...reach, name: chosen})
 				})
 				yield* Effect.annotateCurrentSpan({exposure: input.name})
-				const exposure = Exposure.make({...input, hostname, owner: Option.some(found.owner), state: 'active'})
+				const exposure = yield* Option.match(
+					publishable({...input, hostname, owner: Option.some(found.owner), state: 'active'}),
+					{
+						onNone: () =>
+							DeployError.make({cause: Option.none(), message: `${hostname} is not a name DNS can publish`}),
+						onSome: Effect.succeed
+					}
+				)
 				const refused = refusal(exposure, found)
 				if (Option.isSome(refused)) return yield* DeployError.make({cause: Option.none(), message: refused.value})
 				const current = yield* owned

@@ -8,7 +8,9 @@ import {FlightsError, IMAGE_BYTES, TicketSource, WalletUpload} from './contract.
 import type {ReadBoard} from './contract.ts'
 import {
 	ImportIntent,
+	awaits,
 	bookingFile,
+	clearedBooking,
 	emptyBooking,
 	PickedBooking,
 	readTicketFile,
@@ -41,8 +43,25 @@ it('imports a dropped link without replacing the open Paste draft', () => {
 	const input = ImportIntent.cases.Text.make({text: 'https://example.com/booking'})
 	assert.deepStrictEqual(
 		startBooking(draft, {dropped: true, input: Option.some(input)}),
-		Option.some({draft: {...draft, state: 'importing' as const}, intent: Option.some(input)})
+		Option.some({draft: {...draft, attempt: 1, state: 'importing' as const}, intent: Option.some(input)})
 	)
+})
+
+it('lets only the reply to the latest import settle the draft, across a reset', () => {
+	const input = ImportIntent.cases.Text.make({text: 'Booking ABC123'})
+	const first = Option.getOrThrow(
+		startBooking({...emptyBooking, open: true}, {dropped: false, input: Option.some(input)})
+	)
+	// The account changed while the first import was on its way, and the next one started from the cleared draft.
+	const cleared = clearedBooking(first.draft, {open: true})
+	const second = Option.getOrThrow(startBooking(cleared, {dropped: false, input: Option.some(input)}))
+	assert.deepStrictEqual([first.draft.attempt, second.draft.attempt], [1, 2])
+	assert.isFalse(awaits(second.draft, first.draft.attempt))
+	assert.isTrue(awaits(second.draft, second.draft.attempt))
+	assert.isFalse(awaits(cleared, first.draft.attempt))
+	// A second input refused while one is on its way leaves the reply to the first in charge.
+	const refused = Option.getOrThrow(startBooking(second.draft, {dropped: false, input: Option.some(input)}))
+	assert.isTrue(awaits(refused.draft, second.draft.attempt))
 })
 
 it('keeps the live board through an outage and calls it stale, never a saved one', () => {

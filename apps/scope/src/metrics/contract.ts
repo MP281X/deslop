@@ -57,6 +57,10 @@ export class StoredMetricPoint extends Model.Class<StoredMetricPoint>('StoredMet
 export type MetricKind = typeof MetricKind.Type
 export const MetricKind = Schema.Literals(['counter', 'gauge', 'histogram'])
 
+// A figure as far as the points bound it: the value, or with `atLeast` no less than it and nothing bounding it above, such as a p95 past a histogram's last bound whose sender reported no greatest observation.
+export type MetricFigure = typeof MetricFigure.Type
+export const MetricFigure = Schema.Struct({atLeast: Schema.Boolean, value: Schema.Finite})
+
 export type MetricSummary = typeof MetricSummary.Type
 export const MetricSummary = Schema.Struct({
 	app: AppName,
@@ -68,7 +72,8 @@ export const MetricSummary = Schema.Struct({
 	// How many label sets of the sender report it.
 	series: Schema.Int,
 	unit: Schema.String,
-	value: Schema.Finite
+	// Absent when the range bounds nothing: a gauge without a current reading, a histogram whose buckets say nothing.
+	value: Schema.OptionFromOptionalKey(MetricFigure)
 })
 
 export type MetricList = typeof MetricList.Type
@@ -77,7 +82,7 @@ export const MetricList = Schema.Struct({metrics: Schema.Array(MetricSummary)})
 export type MetricQuery = typeof MetricQuery.Type
 export const MetricQuery = Schema.Struct({app: AppName, name: Schema.NonEmptyString, range: TimeFrame})
 
-// One slot of a metric's chart: the slot's number from the epoch, and what it held.
+// One slot of a metric's chart: the slot's number from the epoch, and what it held. A histogram's slot holds its p95, the least it can be when nothing bounds it above, and 0 when its buckets say nothing.
 export type MetricPoint = typeof MetricPoint.Type
 export const MetricPoint = Schema.Struct({at: Schema.Int, value: Schema.Finite})
 
@@ -87,7 +92,7 @@ export const MetricLabelValue = Schema.Struct({
 	// The observations the figure rests on, when the kind has them.
 	count: Schema.Int,
 	failing: Schema.Boolean,
-	figure: Schema.Finite,
+	figure: Schema.OptionFromOptionalKey(MetricFigure),
 	value: Schema.String
 })
 
@@ -103,18 +108,20 @@ export const MetricDetail = Schema.Struct({
 	first: Schema.Int,
 	kind: MetricKind,
 	labels: Schema.Array(MetricLabel),
-	// The newest value of a counter or gauge; a histogram's greatest observation.
-	latest: Schema.Finite,
-	max: Schema.Finite,
-	min: Schema.Finite,
+	// The newest value of a counter or gauge; a histogram has none.
+	latest: Schema.OptionFromOptionalKey(Schema.Finite),
+	// The range's extremes; a histogram's are absent when its senders left them out and its buckets cannot settle them.
+	max: Schema.OptionFromOptionalKey(Schema.Finite),
+	min: Schema.OptionFromOptionalKey(Schema.Finite),
 	monotonic: Schema.Boolean,
 	name: Schema.String,
-	p50: Schema.Finite,
-	p95: Schema.Finite,
+	// A histogram's percentiles as its buckets bound them.
+	p50: Schema.OptionFromOptionalKey(MetricFigure),
+	p95: Schema.OptionFromOptionalKey(MetricFigure),
 	points: Schema.Array(MetricPoint),
 	slot: Schema.Finite,
-	// A counter's delta or a histogram's sum over the range.
-	total: Schema.Finite,
+	// A counter's delta or a histogram's sum over the range, absent when a histogram's sender left its sum out; a gauge's latest value.
+	total: Schema.OptionFromOptionalKey(Schema.Finite),
 	unit: Schema.String
 })
 

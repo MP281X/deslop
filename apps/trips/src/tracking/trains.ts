@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Schema, String, pip
 
 import {ProviderFlightId} from '#flights/contract.ts'
 import type {Flight, FlightTracking} from '#flights/contract.ts'
-import {arrivalOf, cancelledOf, localDate} from '#flights/shared.ts'
+import {arrivalOf, cancelledOf, localDate, wallTime} from '#flights/shared.ts'
 
 const ROME = 'Europe/Rome'
 // Only whole platforms are numeric. A suffix such as 1A distinguishes a different platform.
@@ -177,23 +177,18 @@ export function trenitaliaTracking(run: Run, train: Flight, key: string, now: Da
 	)
 }
 
-// An Italo clock on the booked day, the next day when it reads more than twelve hours before the departure.
+// An Italo clock on the booked day, the next day when it reads more than twelve hours before the departure; a clock Rome skips or shows twice on that day says nothing.
 function italoAt(clock: Text, train: Flight) {
-	return pipe(
-		clock,
-		Option.flatMap(found =>
-			DateTime.makeZoned(`${DateTime.formatIsoDateUtc(localDate(train.departs, ROME))}T${found}`, {
-				adjustForTimeZone: true,
-				timeZone: ROME
-			})
-		),
-		Option.map(DateTime.toUtc),
-		Option.map(utc =>
-			DateTime.isLessThan(utc, DateTime.subtractDuration(train.departs, Duration.hours(12)))
-				? DateTime.addDuration(utc, Duration.days(1))
-				: utc
+	const booked = localDate(train.departs, ROME)
+	return Option.flatMap(clock, found => {
+		const day = Option.exists(
+			DateTime.makeZoned(`${DateTime.formatIsoDateUtc(booked)}T${found}`, {adjustForTimeZone: true, timeZone: ROME}),
+			at => DateTime.isLessThan(at, DateTime.subtractDuration(train.departs, Duration.hours(12)))
 		)
-	)
+			? DateTime.addDuration(booked, Duration.days(1))
+			: booked
+		return wallTime(`${DateTime.formatIsoDateUtc(day)}T${found}`, ROME)
+	})
 }
 
 // Italo's train running now applied to the booked leg, at its calls at the booked times; no information, or information not updated, says nothing about the train, least of all that it is cancelled.

@@ -7,7 +7,8 @@ import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
 import {FlightId, Flight, FlightTracking, Place, TripNumber} from './contract.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
-import {arrivalClockOf, daysBetween, cancelledOf} from './shared.ts'
+import {seatTicket} from './seating.ts'
+import {arrivalClockOf, daysBetween, cancelledOf, placeLabel, placeOf} from './shared.ts'
 
 const DEPARTS = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
 
@@ -47,10 +48,15 @@ it('reads no moment from a date or clock the place never shows', () => {
 		],
 		[Option.none(), Option.none(), Option.none(), Option.none()]
 	)
-	// The hour repeated as summer time ends reads as its first occurrence.
+	// The hour repeated as summer time ends names two moments, so it reads as neither; the same clock with its offset names one.
+	assert.deepStrictEqual(instantOf('2026-10-25T02:30', Option.some('Europe/Rome')), Option.none())
 	assert.deepStrictEqual(
-		instantOf('2026-10-25T02:30', Option.some('Europe/Rome')),
-		Option.some(DateTime.makeUnsafe('2026-10-25T00:30:00Z'))
+		instantOf('2026-10-25T02:30+01:00', Option.none()),
+		Option.some(DateTime.makeUnsafe('2026-10-25T01:30:00Z'))
+	)
+	assert.deepStrictEqual(
+		instantOf('2026-10-25T03:30', Option.some('Europe/Rome')),
+		Option.some(DateTime.makeUnsafe('2026-10-25T02:30:00Z'))
 	)
 })
 
@@ -93,6 +99,7 @@ function traveller(
 	return {
 		boardingGroup: Option.none(),
 		boardingPass: false,
+		coach: Option.none(),
 		confirmation: Option.some(confirmation),
 		name,
 		seat,
@@ -1072,4 +1079,37 @@ it('joins a flight saved with a leading zero to its pass, and keeps a second sav
 		['553', [['EVA LEE', '12A']]],
 		['553', [['MAX LEE', '']]]
 	])
+})
+
+it('keeps a coach printed alone apart from a seat, and reads a seat saved before coaches as it was saved', () => {
+	const ada = traveller('TRAIN', Option.some('Ada Lane'), Option.none())
+	const coachOnly = {...ada, coach: Option.some('7')}
+	const seated = {...ada, coach: Option.some('7'), seat: Option.some('9A')}
+	const legacyPair = {...ada, seat: Option.some('7 9A')}
+	const legacyLone = {...ada, seat: Option.some('7')}
+	assert.deepStrictEqual(
+		Array.map([coachOnly, seated, legacyPair, legacyLone], held => placeOf(held, 'train')),
+		[
+			{coach: Option.some('7'), seat: Option.none()},
+			{coach: Option.some('7'), seat: Option.some('9A')},
+			{coach: Option.some('7'), seat: Option.some('9A')},
+			// Saved before coaches were kept, a lone value could be either, so it stays the seat it was saved as.
+			{coach: Option.none(), seat: Option.some('7')}
+		]
+	)
+	assert.deepStrictEqual(
+		Array.map([coachOnly, seated, legacyPair], held => placeLabel(held, 'train')),
+		[Option.some('Coach 7'), Option.some('7 9A'), Option.some('7 9A')]
+	)
+	// A flight's seat never splits.
+	assert.deepStrictEqual(placeOf({...ada, seat: Option.some('7 9A')}, 'flight').coach, Option.none())
+	// A ticket that moves the traveller to another coach takes the old seat with it, even when it prints none.
+	const moved = seatTicket(
+		[{...legacyPair, seatOnPass: Option.none()}],
+		[{...ada, coach: Option.some('8'), seatOnPass: Option.none()}]
+	)
+	assert.deepStrictEqual(
+		Array.map(moved.travellers, held => [held.coach, held.seat]),
+		[[Option.some('8'), Option.none()]]
+	)
 })

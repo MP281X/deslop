@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Number, Option, Order, Record, Result, String
 
 import {clockIn} from '@deslop/components/format'
 
-import type {Flight, FlightList, FlightTracking, Place, Traveller} from './contract.ts'
+import type {Flight, FlightList, FlightTracking, Mode, Place, Traveller} from './contract.ts'
 
 export const HOUR = Duration.hours(1)
 
@@ -22,6 +22,24 @@ export function labelled(label: string, value: Option.Option<string>) {
 
 export function line(parts: Option.Option<string>[]) {
 	return Array.join(Array.getSomes(parts), ' · ')
+}
+
+// A train saved before coaches were kept holds "7 9A" in its seat; a lone value then could be either, so it stays a seat.
+export function placeOf(traveller: Traveller, mode: Mode) {
+	if (mode !== 'train' || Option.isSome(traveller.coach)) return {coach: traveller.coach, seat: traveller.seat}
+	const parts = pipe(traveller.seat, Option.map(String.split(' ')), Option.getOrElse(Array.empty<string>))
+	if (parts.length < 2) return {coach: Option.none<string>(), seat: traveller.seat}
+	return {coach: Option.some(pipe(parts, Array.dropRight(1), Array.join(' '))), seat: Array.last(parts)}
+}
+
+// A traveller's place in one value: "7 9A" for a coach and seat, "Coach 7" for a coach alone, else the seat.
+export function placeLabel(traveller: Traveller, mode: Mode) {
+	const place = placeOf(traveller, mode)
+	return Option.match(place.coach, {
+		onNone: () => place.seat,
+		onSome: coach =>
+			Option.some(Option.match(place.seat, {onNone: () => `Coach ${coach}`, onSome: seat => `${coach} ${seat}`}))
+	})
 }
 
 // What the travellers still booked share, such as their seats, each told once: "14C, 14D".
@@ -51,6 +69,27 @@ export function arrivalOf(flight: Flight) {
 		flight.live,
 		Option.flatMap(live => Option.orElse(live.arrivalActual, () => live.arrivalEstimated)),
 		Option.getOrElse(() => flight.arrives)
+	)
+}
+
+// Whether a zoned instant shows the printed date and minute, so 30 February never reads as 2 March.
+export function printedOn(time: string, at: DateTime.Zoned) {
+	const parts = DateTime.toParts(at)
+	return (
+		`${parts.year}${pipe(
+			[parts.month, parts.day, parts.hour, parts.minute],
+			Array.map(part => String.padStart(`${part}`, 2, '0')),
+			Array.join('')
+		)}` === pipe(time, String.slice(0, 16), String.replaceAll(/\D/gu, ''))
+	)
+}
+
+// A printed wall time in a named zone, as "2026-10-28T16:40": the one instant it names, or nothing for a time the place never shows, such as 30 February or 02:30 as summer time begins, and for one it shows twice, such as 02:30 as summer time ends, rather than choosing either.
+export function wallTime(time: string, timeZone: string) {
+	return pipe(
+		DateTime.makeZoned(time, {adjustForTimeZone: true, disambiguation: 'reject', timeZone}),
+		Option.filter(at => printedOn(time, at)),
+		Option.map(DateTime.toUtc)
 	)
 }
 

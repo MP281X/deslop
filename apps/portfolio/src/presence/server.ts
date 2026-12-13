@@ -158,7 +158,12 @@ export class Presence extends Context.Service<
 												visitors: Option.isNone(guest)
 													? Array.append(
 															scene.visitors,
-															Visitor.make({color: payload.color, id, name: payload.name, x: 0.5, y: 0.5})
+															Visitor.make({
+																color: payload.color,
+																id,
+																name: payload.name,
+																...Option.getOrElse(payload.at, Function.constant({x: 0.5, y: 0.5}))
+															})
 														)
 													: scene.visitors
 											}
@@ -187,8 +192,18 @@ export class Presence extends Context.Service<
 									return yield* PresenceError.make({message: 'Room capacity reached or connection already joined'})
 								}
 								const own = joined.value
-								return SubscriptionRef.changes(published).pipe(
-									Stream.map(scene => ({...scene, own})),
+								// Seed the socket from the room while the throttled publication catches up.
+								const initial = {
+									bots: (yield* SubscriptionRef.get(published)).bots,
+									own,
+									visitors: (yield* SubscriptionRef.get(room)).visitors
+								}
+								const changes = SubscriptionRef.changes(published).pipe(
+									Stream.filter(scene => Array.some(scene.visitors, visitorWithId(own))),
+									Stream.map(scene => ({...scene, own}))
+								)
+								return Stream.succeed(initial).pipe(
+									Stream.concat(changes),
 									Stream.buffer({capacity: 1, strategy: 'sliding'})
 								)
 							})

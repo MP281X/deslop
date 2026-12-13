@@ -244,7 +244,7 @@ export function shellApp<
 							})
 					})
 			}),
-			Component.provide([Layer.effect(DetailPane, SubscriptionRef.make(false)), options.workspace], {local: true})
+			Component.provide([Layer.effect(DetailPane, SubscriptionRef.make(0)), options.workspace], {local: true})
 		)
 	}
 }

@@ -6,10 +6,11 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {ChapterNumber, ChaptersError, Manifest, keyOf} from './contract.ts'
+import {ChapterNumber, ChaptersError, Manifest, ReadingIntent, keyOf} from './contract.ts'
 import type {ChapterEntry, ReadingChapter} from './contract.ts'
 import {catalogued, manifested, markedChapter, readerFor, refreshArt, revisedArt} from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
+import {PlaceState} from './shared.ts'
 
 import {OpmRoute, emptyLibrary} from '#library/screen.ts'
 import {chaptersScreen, imageOf, replaced, rested, settleTurn, visibleSaves} from '#reader/screen.ts'
@@ -24,6 +25,17 @@ function manga(number: number, pages: Array.NonEmptyReadonlyArray<string>) {
 		reading: Option.none(),
 		series: 'manga'
 	} satisfies ReadingChapter
+}
+
+const TARGET_ID = {number: TARGET.number, series: TARGET.series}
+
+function turnSave(version: number, page: number, epoch = 'server', pages = 3) {
+	return {base: {epoch, version}, intent: ReadingIntent.cases.Turn.make({chapter: TARGET_ID, page}), pages}
+}
+
+function progressAt(reading: Option.Option<{done: boolean; page: number}>, version: number, epoch = 'server') {
+	const key = keyOf(TARGET)
+	return AsyncResult.success({epoch, positions: HashMap.make([key, {key, reading, version}]), version})
 }
 
 function entry(chapter: ReadingChapter) {
@@ -160,7 +172,6 @@ it('takes a rest more than one turn away, or on the next chapter from the middle
 		assert.strictEqual(pageOf(lost), 0)
 		assert.isTrue(Option.exists(lost.reader, reader => reader.placed === 1))
 		assert.isEmpty(visibleSaves(lost).updates)
-		assert.isTrue(Option.exists(lost.reader, reader => HashSet.isEmpty(reader.finished)))
 	}
 	const turned = rested(model, 1)
 	assert.strictEqual(pageOf(turned), 1)
@@ -215,13 +226,7 @@ it('keeps the saved place until visible art loads, and disregards a late load af
 	const next = imageOf(moved(movedToFailure, 1), {aspect: 0.7, index: 1, src: '253/2'})
 	assert.isEmpty(visibleSaves(next).updates)
 	const ready = visibleSaves(imageOf(next, {aspect: 0.7, index: 2, src: '253/3'}))
-	assert.deepStrictEqual(ready.updates, [
-		{
-			base: {epoch: 'server', version: 0},
-			mark: Option.none(),
-			position: {done: true, number: TARGET.number, page: 2, series: 'manga'}
-		}
-	])
+	assert.deepStrictEqual(ready.updates, [turnSave(0, 2)])
 	assert.isEmpty(visibleSaves(ready.model).updates)
 })
 
@@ -232,13 +237,7 @@ it('does not save a closing spread until both visible pages have loaded', () => 
 	)
 	assert.isEmpty(visibleSaves(one).updates)
 	assert.strictEqual(pageOf(one), 2)
-	assert.deepStrictEqual(visibleSaves(imageOf(one, {aspect: 0.71, index: 1, src: '253/2'})).updates, [
-		{
-			base: {epoch: 'server', version: 0},
-			mark: Option.none(),
-			position: {done: true, number: TARGET.number, page: 2, series: 'manga'}
-		}
-	])
+	assert.deepStrictEqual(visibleSaves(imageOf(one, {aspect: 0.71, index: 1, src: '253/2'})).updates, [turnSave(0, 2)])
 })
 
 it('opens at the newer saved place when a delayed manifest was sampled before the progress update', () => {
@@ -251,21 +250,13 @@ it('opens at the newer saved place when a delayed manifest was sampled before th
 			places: HashMap.make([
 				key,
 				{
-					base: chapter.base,
-					mark: Option.none(),
-					position: old,
-					problem: Option.none(),
+					...turnSave(0, old.page),
 					readerVisit: 0,
-					saving: false,
 					sequence: 1,
-					stale: Option.none()
+					state: PlaceState.cases.Saved.make({at: {epoch: 'server', version: 1}})
 				}
 			]),
-			progress: AsyncResult.success({
-				epoch: 'server',
-				positions: HashMap.make([key, {position: {...old, page: 2}, version: 2}]),
-				version: 2
-			})
+			progress: progressAt(Option.some({done: false, page: 2}), 2)
 		},
 		key,
 		answer(chapter)
@@ -294,25 +285,15 @@ it('opens at the newer saved place when a delayed manifest was sampled before th
 it('bases the next turn on remote progress without rebasing a turn waiting for its art', () => {
 	const model = open(manga(253, ['253/1', '253/2', '253/3']))
 	const turning = moved(model, 1)
-	const version = 2
-	const position = {...TARGET, done: true, page: 2}
-	const progress = AsyncResult.success({
-		epoch: 'server',
-		positions: HashMap.make([keyOf(TARGET), {position, version}]),
-		version
-	})
+	const progress = progressAt(Option.some({done: true, page: 2}), 2)
 	const ready = {aspect: 0.7, index: 1, src: '253/2'}
-	assert.deepStrictEqual(visibleSaves(imageOf({...turning, progress}, ready)).updates, [
-		{base: {epoch: 'server', version: 0}, mark: Option.none(), position: {...TARGET, done: false, page: 1}}
-	])
+	assert.deepStrictEqual(visibleSaves(imageOf({...turning, progress}, ready)).updates, [turnSave(0, 1)])
 	assert.strictEqual(
 		chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), {shown: Option.none(), viewer: true}).turns[0]
 			?.pages[0]?.src,
 		'253/1'
 	)
-	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [
-		{base: {epoch: 'server', version: 2}, mark: Option.none(), position: {...TARGET, done: true, page: 1}}
-	])
+	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [turnSave(2, 1)])
 })
 
 it('uses the restarted server’s witness without reopening the art', () => {
@@ -320,7 +301,7 @@ it('uses the restarted server’s witness without reopening the art', () => {
 	const model = {...open(manga(253, ['253/1', '253/2', '253/3'])), progress}
 	assert.strictEqual(pageOf(model), 0)
 	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, 1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
-		{base: {epoch: 'restarted', version: 0}, mark: Option.none(), position: {...TARGET, done: false, page: 1}}
+		turnSave(0, 1, 'restarted')
 	])
 })
 
@@ -330,16 +311,7 @@ it('shows a rejected turn only in the reader visit that sent it', () => {
 	const problem = 'The saved position changed before this turn could be saved.'
 	const places = HashMap.make([
 		keyOf(chapter),
-		{
-			base: chapter.base,
-			mark: Option.none(),
-			position: {...TARGET, done: false, page: 1},
-			problem: Option.some(problem),
-			readerVisit: 0,
-			saving: false,
-			sequence: 1,
-			stale: Option.some(true)
-		}
+		{...turnSave(0, 1), readerVisit: 0, sequence: 1, state: PlaceState.cases.Stale.make({problem})}
 	])
 	const now = DateTime.makeUnsafe(0)
 	assert.strictEqual(chaptersScreen({...model, places}, now, {shown: Option.none(), viewer: true}).saveProblem, problem)
@@ -358,8 +330,8 @@ it('marks a chapter without moving the open art or saving a superseded turn when
 	const other = markedChapter(model, {done: true, key: keyOf(second)})
 	assert.deepStrictEqual(other?.turn, {
 		base: {epoch: 'server', version: 0},
-		mark: Option.some<true>(true),
-		position: {done: true, number: second.number, page: 1, series: second.series}
+		intent: ReadingIntent.cases.Mark.make({chapter: {number: second.number, series: second.series}, read: true}),
+		pages: 2
 	})
 	assert.deepStrictEqual(other?.model.reader, model.reader)
 	const marked = pipe(
@@ -379,15 +351,11 @@ it('uses a committed Unread for fresh turns without jumping the open reader', ()
 		reading: Option.some({done: true, page: 2})
 	}
 	const key = keyOf(chapter)
-	const position = {...TARGET, done: false, page: 0}
-	const model = {
-		...open(chapter),
-		progress: AsyncResult.success({epoch: 'server', positions: HashMap.make([key, {position, version: 2}]), version: 2})
-	}
+	const model = {...open(chapter), progress: progressAt(Option.none(), 2)}
 	assert.strictEqual(pageOf(model), 2)
 	assert.strictEqual(pageOf(manifested({...model, reader: readerFor(model.route)}, key, answer(chapter))), 0)
 	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, -1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
-		{base: {epoch: 'server', version: 2}, mark: Option.none(), position: {...position, page: 1}}
+		turnSave(2, 1)
 	])
 })
 
@@ -407,8 +375,8 @@ it('settles one page per swipe across chapters and discards stale rests after fo
 	assert.isEmpty(visibleSaves(preloaded).updates)
 	const opened = visibleSaves(imageOf(preloaded, {aspect: 0.7, index: 0, src: 'a'}))
 	assert.deepStrictEqual(
-		Array.map(opened.updates, update => update.position),
-		[{...TARGET, done: false, page: 0}]
+		Array.map(opened.updates, update => update.intent),
+		[ReadingIntent.cases.Turn.make({chapter: TARGET_ID, page: 0})]
 	)
 	const forward = {from: '0', page: 1, placed: 0, renderer: 3}
 	const last = settleTurn(opened.model, forward)
@@ -417,8 +385,8 @@ it('settles one page per swipe across chapters and discards stale rests after fo
 	const crossed = settleTurn(last, {...forward, from: '1', page: 2})
 	assert.strictEqual(pageOf(crossed), 2)
 	assert.deepStrictEqual(
-		Array.map(visibleSaves(crossed).updates, update => update.position),
-		[{done: false, number: 254, page: 0, series: 'manga'}]
+		Array.map(visibleSaves(crossed).updates, update => update.intent),
+		[ReadingIntent.cases.Turn.make({chapter: {number: ChapterNumber.make(254), series: 'manga'}, page: 0})]
 	)
 	const folded = replaced({...crossed, readerSize: {height: 678, width: 466}})
 	const back = {...forward, from: '2'}

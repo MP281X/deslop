@@ -4,9 +4,9 @@ import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
 
 import {LogsRequest, MetricsRequest, Nano, TracesRequest} from './contract.ts'
 import {metricsOf} from './metric-parsing.ts'
-import {logGroups, spansOf} from './otlp.ts'
+import {logGroups, logOf, logTimeOf, senderOf, spansOf} from './otlp.ts'
 
-import {TelemetryError} from '#telemetry/contract.ts'
+import {LogId, TelemetryError} from '#telemetry/contract.ts'
 
 const RECEIVED = DateTime.makeUnsafe(3_600_000)
 
@@ -154,6 +154,7 @@ it('rejects a metric point that is not a number and keeps its siblings, a litera
 								},
 								{
 									histogram: {
+										aggregationTemporality: 1,
 										dataPoints: [
 											{...point, bucketCounts: ['1', 'x'], count: '1', explicitBounds: [5]},
 											{...point, bucketCounts: ['1', '2'], count: '3', explicitBounds: [5]}
@@ -179,3 +180,101 @@ it('rejects a metric point that is not a number and keeps its siblings, a litera
 		]
 	)
 })
+
+// One sender's export of the given metrics, decoded as the receiver decodes it.
+function metricExport(metrics: readonly unknown[]) {
+	return metricsOf(Schema.decodeUnknownSync(MetricsRequest)({resourceMetrics: [{scopeMetrics: [{metrics}]}]}), RECEIVED)
+}
+
+it('rejects a histogram point whose buckets do not describe its count, and keeps its well-formed siblings', () => {
+	const point = {timeUnixNano: '3600000000000'}
+	const rows = metricExport([
+		{
+			histogram: {
+				aggregationTemporality: 1,
+				dataPoints: [
+					{...point, bucketCounts: [1, 1, 0], count: 2, explicitBounds: [10, 5]},
+					{...point, bucketCounts: [1, 1], count: 2, explicitBounds: [5, 10]},
+					{...point, bucketCounts: [1, 1], count: 3, explicitBounds: [5]},
+					{...point, bucketCounts: [], count: 2, explicitBounds: [5]},
+					{...point, bucketCounts: [-1, 3], count: 2, explicitBounds: [5]},
+					{...point, bucketCounts: [1, 1], count: 2, explicitBounds: [5], max: 1, min: 9},
+					{bucketCounts: [1, 1], count: 2, explicitBounds: [5], timeUnixNano: '0'},
+					{...point, bucketCounts: [1, 1], count: 2, explicitBounds: [5]},
+					{...point, sum: 4}
+				]
+			},
+			name: 'latency'
+		}
+	])
+	assert.deepStrictEqual(rows.rejected, {malformed: 7})
+	assert.deepStrictEqual(
+		Array.flatMap(rows.metrics, metric => Array.map(metric.points, item => [item.buckets, item.count, item.max])),
+		[
+			[[1, 1], Option.some(2), Option.none()],
+			[[], Option.some(0), Option.none()]
+		]
+	)
+})
+
+it('rejects a metric with several kinds, one Scope does not read, or no temporality, and a point with two values', () => {
+	const point = {asInt: 1, timeUnixNano: '3600000000000'}
+	const rows = metricExport([
+		{gauge: {dataPoints: [point]}, name: 'two', sum: {aggregationTemporality: 2, dataPoints: [point]}},
+		{name: 'summary', summary: {dataPoints: []}},
+		{exponentialHistogram: {aggregationTemporality: 1, dataPoints: []}, name: 'exponential'},
+		{name: 'nothing'},
+		{name: 'unspecified', sum: {aggregationTemporality: 0, dataPoints: [point]}},
+		{name: 'unset', sum: {dataPoints: [point]}},
+		{gauge: {dataPoints: [{...point, asDouble: 2}, point]}, name: 'kept'}
+	])
+	assert.deepStrictEqual(rows.rejected, {malformed: 7})
+	assert.deepStrictEqual(
+		Array.map(rows.metrics, metric => [metric.name, metric.kind, metric.points.length]),
+		[['kept', 'gauge', 1]]
+	)
+})
+
+it('reads a sum without isMonotonic as OTLP does, non-monotone, under its own temporality', () => {
+	const rows = metricExport([
+		{name: 'queue', sum: {aggregationTemporality: 1, dataPoints: [{asInt: '-3', timeUnixNano: '3600000000000'}]}}
+	])
+	assert.deepStrictEqual(
+		Array.map(rows.metrics, metric => [
+			metric.kind,
+			metric.monotonic,
+			metric.temporality,
+			Array.map(metric.points, point => point.value)
+		]),
+		[['counter', false, 1, [Option.some(-3)]]]
+	)
+})
+
+it.effect(
+	'reads an OTLP zero time or severity as unset, and rejects a severity off the scale',
+	Effect.fnUntraced(function* () {
+		const batch = logGroups(
+			yield* Schema.decodeEffect(LogsRequest)({
+				resourceLogs: [
+					{
+						scopeLogs: [
+							{
+								logRecords: [
+									{observedTimeUnixNano: '5', severityNumber: 0, severityText: 'WARN', timeUnixNano: '0'},
+									{severityNumber: 25}
+								]
+							}
+						]
+					}
+				]
+			})
+		)
+		assert.strictEqual(batch.malformed, 1)
+		const log = Option.getOrThrow(Array.head(Array.flatMap(batch.groups, group => group.records)))
+		assert.deepStrictEqual(
+			[log.timeUnixNano, log.severityNumber, Option.map(logTimeOf(log), Duration.toNanosUnsafe)],
+			[Option.none(), Option.none(), Option.some(5n)]
+		)
+		assert.strictEqual(logOf(senderOf(Option.none()), log, LogId.make(1), RECEIVED, Duration.zero).severity, 13)
+	})
+)

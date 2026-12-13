@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option, Schema} from 'effect'
+import {Option, Schema, String} from 'effect'
 
 import {Port, RuntimeConfig} from './schema.ts'
 
@@ -18,4 +18,12 @@ it.each([
 	'https://example.test/?query'
 ])('rejects %s as an app origin', auth => {
 	assert.isTrue(Option.isNone(Schema.decodeOption(RuntimeConfig)({...CONFIG, auth})))
+})
+
+it.each(['Bad_App', '-name', 'app-', 'a.b', String.repeat('a', 64)])('rejects invalid service label %s', name => {
+	assert.isFalse(Schema.is(RuntimeConfig.fields.name)(name))
+})
+
+it.each(['0.2.0', '1.0.0', '1.12.3'])('accepts stable release %s', version => {
+	assert.isTrue(Schema.is(RuntimeConfig.fields.version)(version))
 })

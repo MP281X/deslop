@@ -70,6 +70,7 @@ export function changeNote(note: Note, update: NoteChange) {
 					body: Option.none(),
 					content: '',
 					document: Option.some(change.document),
+					failure: Option.none(),
 					issue: Option.none(),
 					lessons: Option.some(change.lessons),
 					readAt: Option.some(change.readAt),
@@ -88,19 +89,35 @@ export function changeNote(note: Note, update: NoteChange) {
 		),
 		Match.tag('fail', change =>
 			NoteChangeResult.cases.Changed.make({
-				note: {...fields, issue: Option.some(change.issue), status: 'failed' as const}
+				note: {
+					...fields,
+					failure: Option.some(change.failure),
+					issue: Option.some(change.issue),
+					status: 'failed' as const
+				}
 			})
 		),
 		Match.tag('stop', () =>
 			note.status === 'organizing'
 				? NoteChangeResult.cases.Changed.make({
-						note: {...fields, issue: Option.some('Tagging stopped before it finished.'), status: 'failed' as const}
+						note: {
+							...fields,
+							failure: Option.some('Transient' as const),
+							issue: Option.some('Tagging stopped before it finished.'),
+							status: 'failed' as const
+						}
 					})
 				: NoteChangeResult.cases.Unchanged.make({})
 		),
 		Match.tag('retry', change =>
 			NoteChangeResult.cases.Changed.make({
-				note: {...fields, issue: Option.none(), requester: change.requester, status: 'organizing' as const}
+				note: {
+					...fields,
+					failure: Option.none(),
+					issue: Option.none(),
+					requester: change.requester,
+					status: 'organizing' as const
+				}
 			})
 		),
 		Match.exhaustive
@@ -121,6 +138,7 @@ export function newNote(
 		content: '',
 		coverRevision: Option.as(file, 'original'),
 		document: Option.none(),
+		failure: Option.none(),
 		file,
 		id: input.id,
 		identity,

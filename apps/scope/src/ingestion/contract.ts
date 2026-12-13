@@ -1,4 +1,4 @@
-import {Effect, Function, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Number, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -13,6 +13,26 @@ export const Nano = pipe(
 		encode: SchemaGetter.passthrough()
 	}),
 	Schema.decodeTo(Schema.DurationFromNanos)
+)
+
+export type SetNano = typeof SetNano.Type
+// OTLP's 0 means a time was never set, the same as an absent one.
+export const SetNano = pipe(
+	Schema.OptionFromOptionalKey(Nano),
+	Schema.decodeTo(Schema.Option(Schema.toType(Nano)), {
+		decode: SchemaGetter.transform(value => Option.filter(value, Duration.isPositive)),
+		encode: SchemaGetter.transform(Function.identity)
+	})
+)
+
+export type Severity = typeof Severity.Type
+// OTLP's severity scale runs 1 to 24; its 0 means unset, so a text level can stand in. Anything off the scale rejects its record.
+export const Severity = pipe(
+	Schema.OptionFromOptionalKey(Schema.Int.check(Schema.isBetween({maximum: 24, minimum: 0}))),
+	Schema.decodeTo(Schema.Option(Schema.Int.check(Schema.isBetween({maximum: 24, minimum: 1}))), {
+		decode: SchemaGetter.transform(value => Option.filter(value, level => level > 0)),
+		encode: SchemaGetter.transform(Function.identity)
+	})
 )
 
 export type SpanIdFromEmpty = typeof SpanIdFromEmpty.Type
@@ -89,12 +109,11 @@ export type ExportedLog = typeof ExportedLog.Type
 export const ExportedLog = Schema.Struct({
 	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
 	body: Schema.OptionFromOptionalKey(Schema.JsonObject),
-	observedTimeUnixNano: Schema.OptionFromOptionalKey(Nano),
-	severityNumber: Schema.OptionFromOptionalKey(Schema.Int),
+	observedTimeUnixNano: SetNano,
+	severityNumber: Severity,
 	severityText: Schema.OptionFromOptionalKey(Schema.String),
 	spanId: SpanIdFromEmpty,
-	// Optional in OTLP, where 0 also means unknown.
-	timeUnixNano: Schema.OptionFromOptionalKey(Nano),
+	timeUnixNano: SetNano,
 	traceId: TraceIdFromEmpty
 }).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 
@@ -158,42 +177,134 @@ const OtlpNumber = Schema.Union([
 	)
 ])
 
-export type MetricDataPoint = typeof MetricDataPoint.Type
-export const MetricDataPoint = Schema.Struct({
+type OtlpInt = typeof OtlpInt.Type
+// A sum's or gauge's integer, as a safe JSON integer or its decimal string.
+const OtlpInt = Schema.Union([
+	Schema.Int,
+	Schema.String.check(Schema.isPattern(/^-?\d{1,15}$/u)).pipe(Schema.decodeTo(Schema.FiniteFromString))
+])
+
+type OtlpCount = typeof OtlpCount.Type
+// A histogram's count, a uint64 OTLP sends as a safe JSON integer or its decimal string.
+const OtlpCount = Schema.Union([
+	Schema.Natural,
+	Schema.String.check(Schema.isPattern(/^\d{1,15}$/u)).pipe(Schema.decodeTo(Schema.FiniteFromString))
+])
+
+const pointFields = {attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)), timeUnixNano: SetNano}
+
+// A point without a time cannot be placed, so it is rejected rather than stored at the epoch.
+const pointTimed = Schema.makeFilter((point: {readonly timeUnixNano: SetNano}) =>
+	Option.isSome(point.timeUnixNano) ? true : 'a point needs a time'
+)
+
+export type NumberDataPoint = typeof NumberDataPoint.Type
+// A sum's or gauge's point carries exactly one value: without one it would read as zero, and two disagree.
+export const NumberDataPoint = Schema.Struct({
+	...pointFields,
 	asDouble: Schema.OptionFromOptionalKey(OtlpNumber),
-	asInt: Schema.OptionFromOptionalKey(OtlpNumber),
-	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
-	// A histogram's own shape: explicit upper bounds and one count per bucket, the last of them unbounded.
-	bucketCounts: Schema.OptionFromOptionalKey(Schema.Array(OtlpNumber)),
-	count: Schema.OptionFromOptionalKey(OtlpNumber),
-	explicitBounds: Schema.OptionFromOptionalKey(Schema.Array(OtlpNumber)),
+	asInt: Schema.OptionFromOptionalKey(OtlpInt)
+})
+	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	.check(
+		pointTimed,
+		Schema.makeFilter(point =>
+			Option.isSome(point.asDouble) === Option.isSome(point.asInt) ? 'a point needs exactly one value' : true
+		)
+	)
+
+// What makes a histogram point's buckets mean what they say, or the reason they cannot.
+function histogramIssue(point: {
+	readonly bucketCounts: readonly number[]
+	readonly count: number
+	readonly explicitBounds: readonly number[]
+	readonly max: Option.Option<number>
+	readonly min: Option.Option<number>
+}) {
+	const bounds = point.explicitBounds
+	if (
+		pipe(
+			bounds,
+			Array.drop(1),
+			Array.some((bound, index) => bound <= (bounds[index] ?? -Infinity))
+		)
+	) {
+		return 'bounds must rise strictly'
+	}
+	if (Array.isReadonlyArrayEmpty(point.bucketCounts)) {
+		return Array.isReadonlyArrayEmpty(bounds) ? true : 'bounds need their buckets'
+	}
+	if (point.bucketCounts.length !== bounds.length + 1) return 'a histogram needs one bucket past its bounds'
+	if (Number.sumAll(point.bucketCounts) !== point.count) return 'buckets must add up to the count'
+	return pipe(point.min, Option.zipWith(point.max, Number.isGreaterThan), Option.contains(true))
+		? 'min must not exceed max'
+		: true
+}
+
+export type HistogramDataPoint = typeof HistogramDataPoint.Type
+// A histogram's point: finite upper bounds that rise strictly, one count per bucket and one more past the last bound, adding up to its count. OTLP's JSON omits a zero count and empty lists; its min, max and sum are optional.
+export const HistogramDataPoint = Schema.Struct({
+	...pointFields,
+	bucketCounts: Schema.Array(OtlpCount).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+	count: OtlpCount.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+	explicitBounds: Schema.Array(OtlpNumber).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
 	max: Schema.OptionFromOptionalKey(OtlpNumber),
 	min: Schema.OptionFromOptionalKey(OtlpNumber),
-	sum: Schema.OptionFromOptionalKey(OtlpNumber),
-	timeUnixNano: Schema.OptionFromOptionalKey(Nano)
-}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	sum: Schema.OptionFromOptionalKey(OtlpNumber)
+})
+	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	.check(pointTimed, Schema.makeFilter(histogramIssue))
+
+type Temporality = typeof Temporality.Type
+// OTLP's aggregation temporality as its spec encodes it, an integer: 1 delta, 2 cumulative. Unspecified says nothing about how points add up, so its metric is rejected.
+const Temporality = Schema.Literals([1, 2])
 
 export type ExportedMetric = typeof ExportedMetric.Type
+// A metric carries exactly one kind. Several, none, or one Scope does not read, such as a summary or an exponential histogram, reject the metric.
 export const ExportedMetric = Schema.Struct({
+	exponentialHistogram: Schema.OptionFromOptionalKey(Schema.Unknown),
 	gauge: Schema.OptionFromOptionalKey(
-		Schema.Struct({dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint)))})
+		Schema.Struct({dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(NumberDataPoint)))}).annotate({
+			parseOptions: {onExcessProperty: 'preserve'}
+		})
 	),
 	histogram: Schema.OptionFromOptionalKey(
 		Schema.Struct({
-			aggregationTemporality: Schema.OptionFromOptionalKey(Schema.Int),
-			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint)))
+			aggregationTemporality: Temporality,
+			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(HistogramDataPoint)))
 		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 	),
 	name: Schema.String,
 	sum: Schema.OptionFromOptionalKey(
 		Schema.Struct({
-			aggregationTemporality: Schema.OptionFromOptionalKey(Schema.Int),
-			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint))),
-			isMonotonic: Schema.OptionFromOptionalKey(Schema.Boolean)
+			aggregationTemporality: Temporality,
+			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(NumberDataPoint))),
+			// OTLP's JSON omits false.
+			isMonotonic: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false)))
 		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 	),
+	summary: Schema.OptionFromOptionalKey(Schema.Unknown),
 	unit: Schema.OptionFromOptionalKey(Schema.String)
-}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+})
+	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	.check(
+		Schema.makeFilter(
+			(metric: {
+				readonly exponentialHistogram: Option.Option<unknown>
+				readonly gauge: Option.Option<unknown>
+				readonly histogram: Option.Option<unknown>
+				readonly sum: Option.Option<unknown>
+				readonly summary: Option.Option<unknown>
+			}) => {
+				if (Option.isSome(metric.summary) || Option.isSome(metric.exponentialHistogram)) {
+					return 'Scope reads sums, gauges and explicit histograms'
+				}
+				return Array.getSomes([metric.gauge, metric.histogram, metric.sum]).length === 1
+					? true
+					: 'a metric needs exactly one kind'
+			}
+		)
+	)
 
 export type MetricsRequest = typeof MetricsRequest.Type
 export const MetricsRequest = Schema.Struct({

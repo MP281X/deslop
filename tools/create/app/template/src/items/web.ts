@@ -74,6 +74,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 						Nothing: () => unavailable('No items'),
 						Read: () => ({content: Function.constUndefined, read, title: ''}) satisfies ColumnOptions<never>
 					}),
+					detailKey: screen.id,
 					list: {
 						content: () =>
 							list(h, {

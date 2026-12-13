@@ -23,7 +23,8 @@ export function runCreate(mode: Mode) {
 		Flag.String('name'),
 		Flag.withSchema(
 			Schema.String.check(
-				Schema.isPattern(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u, {message: 'Use an unscoped kebab-case package name.'})
+				Schema.isPattern(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u, {message: 'Use an unscoped kebab-case package name.'}),
+				...(mode === 'app' ? [Schema.isMaxLength(63)] : [])
 			)
 		),
 		Flag.withDescription(selected.name)

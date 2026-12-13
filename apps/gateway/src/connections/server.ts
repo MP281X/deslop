@@ -45,8 +45,9 @@ import type {ConnectionFailure} from './failure.ts'
 import {serverName} from './metadata.ts'
 import {migrations} from './migrations.ts'
 import {connectionStorage, removedServer} from './storage.ts'
+import type {ConnectionReport} from './storage.ts'
 
-import type {ConnectionGrant} from '#grants/contract.ts'
+import type {GrantOwner, IssuedGrant} from '#grants/contract.ts'
 import {Upstreams} from '#upstreams/server.ts'
 import type {UsageRange} from '#usage/contract.ts'
 
@@ -83,20 +84,16 @@ export class Connections extends Context.Service<
 			user: Admin,
 			headers: Headers.Headers
 		) => Effect.Effect<ConnectionItem & ServerIdentity, AuthError>
-		// New tokens land with the client they were issued to; only discovery clears the server's last failure.
-		readonly authorize: (
-			generation: ConnectionGeneration,
-			grant: typeof ConnectionGrant.insert.Type,
-			options: {awaitingDiscovery: boolean}
-		) => Effect.Effect<void, AuthError>
 		// Counted only while the server is the one the call began with.
 		readonly called: (id: ServerId, generation: ConnectionGeneration) => Effect.Effect<void>
 		// The server is read again inside the write, so one removed or replaced meanwhile is left alone.
 		readonly change: (
 			id: ServerId,
 			generation: ConnectionGeneration,
-			patch: (connection: Connection) => Partial<typeof Connection.update.Type>
+			patch: (connection: Connection) => ConnectionReport
 		) => Effect.Effect<void, AuthError>
+		// A sign-in's tokens, saved only while the server is still the one it began with; only discovery clears the failure shown meanwhile.
+		readonly connect: (owner: GrantOwner, grant: IssuedGrant) => Effect.Effect<void, AuthError>
 		readonly definitions: Effect.Effect<ConnectionState[], AuthError>
 		readonly get: (id: ServerId) => Effect.Effect<ConnectionState, AuthError>
 		readonly remove: (id: ServerId, user: Admin) => Effect.Effect<void, AuthError>
@@ -201,7 +198,6 @@ export class Connections extends Context.Service<
 					connectionFailure('Cannot add this MCP. Check its public HTTPS URL and OAuth discovery support')
 				)
 			),
-			authorize: storage.authorize,
 			called: Effect.fn('Connections.called')(function* (id, generation) {
 				yield* Effect.annotateCurrentSpan('serverId', id)
 				yield* pipe(
@@ -212,6 +208,7 @@ export class Connections extends Context.Service<
 				)
 			}),
 			change: storage.change,
+			connect: storage.connect,
 			definitions,
 			get,
 			// The server's grant and calls go with it.

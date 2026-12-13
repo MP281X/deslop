@@ -29,17 +29,9 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
-import {
-	ChapterEntry,
-	ChapterIdentity,
-	ChaptersError,
-	Manifest,
-	ReadingTurn,
-	byChapterNumber,
-	keyOf
-} from '#chapters/contract.ts'
+import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, byChapterNumber, keyOf} from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
-import {Progress, pendingPlaces, progressWith} from '#chapters/shared.ts'
+import {PlannedSave, Progress, pendingPlaces, progressWith} from '#chapters/shared.ts'
 import type {Places, SavedChapters} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {progressWrites} from '#progress/screen.ts'
@@ -68,7 +60,7 @@ function savedManifest(saved: SavedChapters, key: ChapterKey) {
 					Option.flatMap(progress => HashMap.get(progress.positions, key)),
 					Option.match({
 						onNone: () => manifest,
-						onSome: found => ({...manifest, chapter: {...manifest.chapter, reading: Option.some(found.position)}})
+						onSome: found => ({...manifest, chapter: {...manifest.chapter, reading: found.reading}})
 					})
 				)
 			)
@@ -262,9 +254,9 @@ export function watchManifest<M>(
 	)
 }
 
-// Saves where a page turn left a reader, in order, and keeps the places a dropped connection could not save.
+// Saves each reading intent once, in order, and keeps the ones a dropped connection could not save.
 export class Save extends Command.Service<Save>()('Opm/Save', {
-	args: {generation: Schema.Natural, readerVisit: Schema.Natural, updates: Schema.Array(ReadingTurn)}
+	args: {generation: Schema.Natural, readerVisit: Schema.Natural, updates: Schema.Array(PlannedSave)}
 }) {
 	static readonly layer = this.toLayer(OpmReads.useSync(reads => reads.save))
 }
@@ -282,7 +274,7 @@ export class RepairChapter extends Command.Service<RepairChapter>()('Opm/RepairC
 	)
 }
 
-export function saveProgress(model: {generation: number; readerVisit: number}, updates: readonly ReadingTurn[]) {
+export function saveProgress(model: {generation: number; readerVisit: number}, updates: readonly PlannedSave[]) {
 	return Command.asNoop(Save.make({generation: model.generation, readerVisit: model.readerVisit, updates}))
 }
 

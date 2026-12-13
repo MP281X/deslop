@@ -110,6 +110,7 @@ function tracking(fields: Partial<FlightTracking>) {
 const PASSENGER = {
 	boardingGroup: Option.some('3'),
 	boardingPass: true,
+	coach: Option.none(),
 	confirmation: Option.none<string>(),
 	name: Option.none<string>(),
 	seat: Option.some('14C'),

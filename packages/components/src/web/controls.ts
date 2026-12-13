@@ -7,6 +7,7 @@ import {NavigateMenu} from './focus.ts'
 import {actionLabel} from './status.ts'
 import {FONT, ICON_SIZE, Icon, webStyle} from './style.ts'
 
+import {checkedActions} from '#src/shared/model.ts'
 import type {ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
@@ -28,7 +29,7 @@ export function Menu<M>(
 		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
 		.onMount(NavigateMenu({}))
 		.children(
-			Array.flatMap(options.items, (item, index) => {
+			Array.flatMap(checkedActions(options.items), (item, index) => {
 				// A command and a link look alike: the symbol, then the label taking the row.
 				const look = {
 					...control,
@@ -66,10 +67,7 @@ export function Menu<M>(
 									.style({...look, color: item.destructive === true ? colors.error : colors.ink})
 									.children(...content, item.checked === true && Icon(h, 'checkmark', ICON_SIZE)),
 								'click',
-								() =>
-									item.disabled === true || Array.countBy(options.items, other => other.id === item.id) !== 1
-										? Option.none()
-										: Option.some(item.id)
+								() => (item.disabled === true ? Option.none() : Option.some(item.id))
 							),
 						onSome: href =>
 							h.a

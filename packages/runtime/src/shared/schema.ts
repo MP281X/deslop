@@ -38,7 +38,7 @@ export const Port = Schema.String.check(
 )
 
 export type AppVersion = typeof AppVersion.Type
-export const AppVersion = Schema.String.check(Schema.isPattern(/^0\.1\.\d+$/u))
+export const AppVersion = Schema.String.check(Schema.isPattern(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u))
 
 export const RUNTIME_PATH = '/api/runtime'
 
@@ -48,7 +48,7 @@ export const SIGN_OUT_PATH = '/auth/sign-out'
 export type RuntimeConfig = typeof RuntimeConfig.Type
 export const RuntimeConfig = Schema.Struct({
 	auth: Schema.OptionFromOptionalKey(Origin),
-	name: Schema.String,
+	name: Schema.String.check(Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u)),
 	traces: Schema.OptionFromOptionalKey(Origin),
 	version: AppVersion
 })

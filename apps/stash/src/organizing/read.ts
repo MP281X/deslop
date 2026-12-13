@@ -1,7 +1,6 @@
 import {
 	Array,
 	Context,
-	DateTime,
 	Effect,
 	FileSystem,
 	Function,
@@ -358,7 +357,6 @@ function* makeReader() {
 							})
 						),
 						pictures: document.pictures,
-						readAt: yield* DateTime.now,
 						version
 					})
 				})

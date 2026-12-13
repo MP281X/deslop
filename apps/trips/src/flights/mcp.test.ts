@@ -33,6 +33,7 @@ const BOOKED = {
 		{
 			boardingGroup: Option.some('Priority'),
 			boardingPass: true,
+			coach: Option.none(),
 			confirmation: Option.some('QXZ7PL'),
 			name: Option.some('Ada Traveller'),
 			seat: Option.some('14C'),

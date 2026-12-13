@@ -20,7 +20,7 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {readNote} from './workflow.ts'
 
-import {Note, NoteChange, NoteId, NoteChangeVersion} from '#notes/contract.ts'
+import {Note, NoteChange, NoteId, NoteChangeVersion, failureOf} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {asNotesError} from '#notes/writes.ts'
@@ -92,7 +92,11 @@ export const layerOrganizing = Layer.effectDiscard(
 						Effect.catchTag('NotesError', error =>
 							Effect.andThen(
 								Metric.update(notesFailed, 1),
-								notes.persist(id, NoteChange.cases.fail.make({issue: error.message}), read.version)
+								notes.persist(
+									id,
+									NoteChange.cases.fail.make({failure: failureOf(error), issue: error.message}),
+									read.version
+								)
 							)
 						),
 						Effect.onError(cause =>
@@ -138,7 +142,11 @@ export const layerOrganizing = Layer.effectDiscard(
 				})
 			)
 			if (Result.isSuccess(outcome)) return yield* pages.touched
-			if (Option.contains(outcome.failure.reason, 'Model') && note.retries < 2) {
+			// The AI's setup was the model's reason before it had its own, so both still wait for the next attempt.
+			if (
+				Option.exists(outcome.failure.reason, reason => reason === 'Model' || reason === 'Unavailable') &&
+				note.retries < 2
+			) {
 				return yield* notes.defer(note.id, note.version)
 			}
 			yield* notes.persist(note.id, NoteChange.cases.reread.make({issue: outcome.failure.message}), note.version)

@@ -270,11 +270,7 @@ export function logGroups(payload: LogsRequest) {
 
 // When a log record says it happened: its event time, else when it was observed.
 export function logTimeOf(log: ExportedLog) {
-	return pipe(
-		log.timeUnixNano,
-		Option.filter(Duration.isPositive),
-		Option.orElse(() => Option.filter(log.observedTimeUnixNano, Duration.isPositive))
-	)
+	return Option.orElse(log.timeUnixNano, Function.constant(log.observedTimeUnixNano))
 }
 
 // One log record of an OTLP logs export, under the identity its digest gave it; `skew` is its group's.

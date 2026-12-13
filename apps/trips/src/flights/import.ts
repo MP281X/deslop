@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Option, Predicate, Result, Schema, String, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 
@@ -29,7 +29,7 @@ export type ReadBooking = typeof BookingSource.cases.read.Type
 
 // Resolve each field in its own airport's zone and check the resulting instants, not the printed clock times.
 const resolve = Effect.fnUntraced(function* (
-	airport: (code: string) => Effect.Effect<Place, FlightsError>,
+	airport: (code: string) => Effect.Effect<Place, FlightsError | ImportError>,
 	item: ExtractedFlight,
 	segment: number,
 	options: {readonly wallet: boolean}
@@ -44,10 +44,13 @@ const resolve = Effect.fnUntraced(function* (
 			Effect.mapError(() => issue(field, `The ${field} time could not be read.`))
 		)
 	}
-	const from = yield* Effect.mapError(airport(item.from), () =>
-		issue('from', 'The departure airport could not be read.')
+	// Only an airport the list lacks is the segment's issue; a list that could not be read stops the import as it is.
+	const from = yield* Effect.catchTag(airport(item.from), 'FlightsError', () =>
+		Effect.fail(issue('from', 'The departure airport could not be read.'))
 	)
-	const to = yield* Effect.mapError(airport(item.to), () => issue('to', 'The arrival airport could not be read.'))
+	const to = yield* Effect.catchTag(airport(item.to), 'FlightsError', () =>
+		Effect.fail(issue('to', 'The arrival airport could not be read.'))
+	)
 	const departs = yield* at('departure', item.departure, from)
 	const arrives = yield* at('arrival', item.arrival, to)
 	if (!DateTime.isLessThan(departs, arrives)) {
@@ -78,6 +81,7 @@ const resolve = Effect.fnUntraced(function* (
 					...reservation,
 					boardingGroup: Option.none(),
 					boardingPass: false,
+					coach: Option.none(),
 					name: Option.none(),
 					seat: Option.none(),
 					seatOnPass: Option.none(),
@@ -91,6 +95,7 @@ const resolve = Effect.fnUntraced(function* (
 						...traveller,
 						...reservation,
 						boardingPass,
+						coach: Option.none(),
 						name: Option.some(traveller.name),
 						seatOnPass: boardingPass && Option.isSome(traveller.seat) ? Option.some(true as const) : Option.none()
 					}
@@ -98,6 +103,10 @@ const resolve = Effect.fnUntraced(function* (
 		})
 	})
 })
+
+function printedPart(value: Option.Option<string>) {
+	return pipe(value, Option.map(String.trim), Option.filter(String.isNonEmpty))
+}
 
 // A station is told by its name, its city and its province code.
 function stationOf(station: ExtractedTrain['from']) {
@@ -163,16 +172,14 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 		status: item.status,
 		ticket: Option.none()
 	}
+	// A coach printed without a seat stays a coach, never read as a seat.
 	const passengers = Predicate.hasProperty(item, 'operator')
 		? Array.map(item.travellers, traveller => ({
+				coach: printedPart(traveller.coach),
 				name: Option.some(traveller.name),
-				seat: pipe(
-					Array.getSomes([traveller.coach, traveller.seat]),
-					Array.join(' '),
-					Option.liftPredicate(String.isNonEmpty)
-				)
+				seat: printedPart(traveller.seat)
 			}))
-		: item.travellers
+		: Array.map(item.travellers, traveller => ({...traveller, coach: Option.none<string>()}))
 	return SavedFlight.make({
 		...service,
 		arrives,
@@ -181,7 +188,7 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 		id: FlightId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
 		live: Option.none(),
 		travellers: Array.match(passengers, {
-			onEmpty: () => [{...held, name: Option.none(), seat: Option.none()}],
+			onEmpty: () => [{...held, coach: Option.none(), name: Option.none(), seat: Option.none()}],
 			onNonEmpty: travellers => Array.map(travellers, traveller => ({...held, ...traveller}))
 		})
 	})
@@ -200,8 +207,8 @@ function attachmentOf(booking: BookingSource) {
 
 export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	input: Effect.Effect<BookingSource, E, R>,
-	read: (input: ReadBooking) => Effect.Effect<FlightExtraction, FlightsError>,
-	airport: (code: string) => Effect.Effect<Place, FlightsError>
+	read: (input: ReadBooking) => Effect.Effect<FlightExtraction, FlightsError | ImportError>,
+	airport: (code: string) => Effect.Effect<Place, FlightsError | ImportError>
 ) {
 	const booking = yield* input
 	const attachment = attachmentOf(booking)
@@ -240,7 +247,11 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 				...Array.map(ground, (item, index) => resolveGround(item, items.length + index + 1))
 			],
 			Effect.validate(Function.identity),
-			Effect.mapError((issues: readonly SegmentIssue[]) => {
+			Effect.mapError((failures: readonly (SegmentIssue | ImportError)[]) => {
+				const [stopped, issues] = Array.partition(failures, failure =>
+					Predicate.isTagged(failure, 'ImportError') ? Result.succeed(failure) : Result.fail(failure)
+				)
+				if (Array.isReadonlyArrayNonEmpty(stopped)) return Array.headNonEmpty(stopped)
 				const details = pipe(
 					issues,
 					Array.take(3),
@@ -262,3 +273,12 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 		)
 	}
 })
+
+// A failure of Trips or a service it needs, never of the ticket, so the same ticket is worth sending again.
+export function retryable(error: ImportError) {
+	return error.reason === 'preparation-timeout' || error.reason === 'outage'
+}
+
+export function importOutage(message: string, cause: unknown) {
+	return ImportError.make({cause: Option.some(cause), issues: Option.none(), message, reason: 'outage'})
+}

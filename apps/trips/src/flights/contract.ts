@@ -37,7 +37,7 @@ export class ImportError extends Schema.TaggedError<ImportError>()('ImportError'
 	cause: LocalCause,
 	issues: Schema.OptionFromOptionalKey(Schema.Array(SegmentIssue)),
 	message: Schema.String,
-	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout'])
+	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout', 'outage'])
 }) {}
 
 export const bookingInstructions = 'Choose or drop a booking image, PDF or Wallet pass, or paste its text.'
@@ -143,11 +143,12 @@ export const FlightTracking = Schema.Struct({
 	takeoffActual: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis)
 })
 
-// One person on a flight, train or bus under their own reservation, a train's seat after its coach, as "7 9A"; with its code, whether it stands and whether a boarding pass for them was read; a ticket that names nobody, or a flight saved before Trips read names, holds its reservation under no name. The e-ticket number, when a ticket prints it, tells two people of one name apart.
+// One person on a flight, train or bus under their own reservation, a train's coach apart from its seat, either printed alone; a train saved before coaches were kept holds both in its seat, as "7 9A"; with its code, whether it stands and whether a boarding pass for them was read; a ticket that names nobody, or a flight saved before Trips read names, holds its reservation under no name. The e-ticket number, when a ticket prints it, tells two people of one name apart.
 export type Traveller = typeof Traveller.Type
 export const Traveller = Schema.Struct({
 	boardingGroup: Schema.OptionFromOptionalKey(Schema.String),
 	boardingPass: Schema.Boolean,
+	coach: Schema.OptionFromOptionalKey(Schema.String),
 	confirmation: Schema.OptionFromOptionalKey(Schema.String),
 	name: Schema.OptionFromOptionalKey(Schema.String),
 	seat: Schema.OptionFromOptionalKey(Schema.String),

@@ -48,7 +48,7 @@ import {
 } from './contract.ts'
 import {makeDocuments} from './documents.ts'
 import {Extractor} from './extractor.ts'
-import {prepare} from './import.ts'
+import {importOutage, prepare} from './import.ts'
 import type {BookingSource, TicketAttachment} from './import.ts'
 import {migrations} from './migrations.ts'
 import {importReceipts, type ImportIdentity} from './receipts.ts'
@@ -70,7 +70,8 @@ const Airport = Schema.Struct({
 
 export class Places extends Context.Service<
 	Places,
-	{readonly airport: (code: string) => Effect.Effect<Place, FlightsError>}
+	// An unknown code is the ticket's; a list that could not be read is not.
+	{readonly airport: (code: string) => Effect.Effect<Place, FlightsError | ImportError>}
 >()('@deslop/trips/flights/server/Places') {
 	static readonly layer = Layer.effect(
 		this,
@@ -113,9 +114,7 @@ export class Places extends Context.Service<
 			return Places.of({
 				airport: Effect.fn('Places.airport')(function* (code) {
 					const airport = yield* pipe(
-						yield* Effect.mapError(index, cause =>
-							FlightsError.make({cause: Option.some(cause), message: 'The airport list could not be read.'})
-						),
+						yield* Effect.mapError(index, cause => importOutage('The airport list could not be read.', cause)),
 						Record.get(PlaceCode.make(String.toUpperCase(String.trim(code)))),
 						Effect.fromOption,
 						Effect.mapError(() => FlightsError.make({cause: Option.none(), message: `Unknown airport code ${code}.`}))

@@ -8,10 +8,10 @@ import {dayOf, inZone} from '@deslop/components/format'
 
 import {Action, StashRoute} from '#reads'
 
-import {begin, initialModel, landed, settle, waitingNotes, writing} from './screen.ts'
+import {begin, initialModel, landed, settle, tagMatches, waitingNotes, writing} from './screen.ts'
 import type {Model} from './screen.ts'
 
-import {NoteId, NoteItem} from '#notes/contract.ts'
+import {NoteId, NoteItem, TagName} from '#notes/contract.ts'
 import {failedNote} from '#notes/screen.ts'
 import {reading, showing} from '#saved/screen.ts'
 
@@ -22,6 +22,7 @@ function note(status: NoteItem['status']) {
 		author: Option.none(),
 		coverRevision: Option.none(),
 		createdAt: DateTime.makeUnsafe(0),
+		failure: Option.none(),
 		file: Option.none(),
 		id: ID,
 		image: Option.none(),
@@ -93,12 +94,28 @@ it('identifies a saved photo even when the organizer was unavailable', () => {
 	}
 	const now = DateTime.makeUnsafe(1000)
 	for (const issue of ['Start the app with --domain', 'AI processing is unavailable.']) {
-		const row = failedNote(NoteItem.make({...photo, issue: Option.some(issue)}), now)
+		const row = failedNote(
+			NoteItem.make({...photo, failure: Option.some('Unavailable' as const), issue: Option.some(issue)}),
+			now
+		)
 		assert.strictEqual(row.title, `Photo · ${dayOf(photo.createdAt, now)} ${inZone(photo.createdAt, 'second')}`)
 		assert.deepStrictEqual(row.picture, Option.some(`/api/images/${ID}/original`))
 		assert.strictEqual(row.line, 'AI unavailable')
 		assert.isTrue(row.canRetry)
 	}
+})
+
+it('offers no Retry for a read classified as never succeeding, whatever its words', () => {
+	const post = {...note('failed'), failure: Option.some('Permanent' as const), issue: Option.some('Any words')}
+	const row = failedNote(NoteItem.make(post), post.createdAt)
+	assert.isFalse(row.canRetry)
+	assert.strictEqual(row.line, 'Any words')
+})
+
+it('finds no tag for lone punctuation, as the search finds no note', () => {
+	const tagged = {...note('ready'), tags: [TagName.make('ai-coding')]}
+	assert.deepStrictEqual(tagMatches([NoteItem.make(tagged)], '-'), [])
+	assert.strictEqual(tagMatches([NoteItem.make(tagged)], 'coding').length, 1)
 })
 
 it('preserves the link and offers another read when its site did not answer', () => {

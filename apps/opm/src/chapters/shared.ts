@@ -1,22 +1,29 @@
 import type {Effect} from 'effect'
-import {Context, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Context, Array, Equal, Function, HashMap, HashSet, Number, Option, Result, Schema, pipe} from 'effect'
 
-import {ChapterEntry, ChapterKey, Manifest, ProgressPoint, ProgressVersion, ReadingTurn, keyOf} from './contract.ts'
-import type {ChapterList, ProgressEvent, ReadingChapter, ChapterNumber} from './contract.ts'
+import {
+	ChapterEntry,
+	ChapterKey,
+	Manifest,
+	ProgressPoint,
+	ProgressVersion,
+	ReadingIntent,
+	ReadingSave,
+	committedReading,
+	keyOf,
+	readingAt
+} from './contract.ts'
+import type {ChapterList, ChapterNumber, Position, ProgressEvent, ReadingChapter} from './contract.ts'
 
 // Whether the reader is wide enough to lay two pages side by side, like a book.
 export function bookOf(size: {height: number; width: number}) {
 	return size.width >= 700 && size.height > 0 && size.width > size.height
 }
 
-// The chapters the reader shows, the chapter in view and those it finished. Once opened, the strip only grows at its end, so revisions and filled gaps cannot move existing pages.
-export type ReaderState = {
-	finished: HashSet.HashSet<ChapterNumber>
-	inView: Option.Option<ChapterNumber>
-	strip: ChapterList
-}
+// The chapters the reader shows and the chapter in view. Once opened, the strip only grows at its end, so revisions and filled gaps cannot move existing pages.
+export type ReaderState = {inView: Option.Option<ChapterNumber>; strip: ChapterList}
 
-// The position and state after a turn, and the positions to save, in order. Passing into the next chapter finishes every page of the one before it.
+// The position after a turn and the intents to save, in order: passing into the next chapter finishes the one before it, and the server decides what each intent commits.
 export function turnPage(
 	state: ReaderState,
 	turn: {opened: ChapterNumber; pages: Array.NonEmptyReadonlyArray<number>}
@@ -31,34 +38,28 @@ export function turnPage(
 		Array.findFirst(pair => first < pair[1] + pair[0].pages.length),
 		Option.map(pair => {
 			const chapter = pair[0]
-			// The left page of a spread counts as read when it is the chapter's last page.
-			const atEnd = last === pair[1] + chapter.pages.length - 1
-			const index = atEnd ? last : first
-			const page = index - pair[1]
+			// A spread that ends the chapter saves its left page, the last one, so the server finishes the chapter.
+			const index = last === pair[1] + chapter.pages.length - 1 ? last : first
 			const previous = Option.getOrElse(state.inView, () => turn.opened)
-			const before = Array.findFirst(state.strip, item => item.number === previous && item.number < chapter.number)
-			const passed = Option.match(before, {
-				onNone: () => state.finished,
-				onSome: item => HashSet.add(state.finished, item.number)
-			})
-			// A finished chapter stays finished while it is read again; only "Unread" in the list starts it over.
-			const finished =
-				atEnd || Option.exists(chapter.reading, reading => reading.done) ? HashSet.add(passed, chapter.number) : passed
-			const saves: ReadingTurn[] = [
-				...Option.toArray(
-					Option.map(before, item => ({
+			const saves: ReadingSave[] = [
+				...pipe(
+					state.strip,
+					Array.findFirst(item => item.number === previous && item.number < chapter.number),
+					Option.map(item => ({
 						base: item.base,
-						mark: Option.none(),
-						position: {done: true, number: item.number, page: item.pages.length - 1, series: item.series}
-					}))
+						intent: ReadingIntent.cases.Finish.make({chapter: {number: item.number, series: item.series}})
+					})),
+					Option.toArray
 				),
 				{
 					base: chapter.base,
-					mark: Option.none(),
-					position: {done: HashSet.has(finished, chapter.number), number: chapter.number, page, series: chapter.series}
+					intent: ReadingIntent.cases.Turn.make({
+						chapter: {number: chapter.number, series: chapter.series},
+						page: index - pair[1]
+					})
 				}
 			]
-			return {index, next: {finished, inView: Option.some(chapter.number), strip: state.strip}, saves}
+			return {index, next: {inView: Option.some(chapter.number), strip: state.strip}, saves}
 		})
 	)
 }
@@ -99,15 +100,28 @@ export const SavedChapters = Schema.Struct({
 	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress))
 })
 
-type Place = typeof Place.Type
-const Place = Schema.Struct({
-	...ReadingTurn.fields,
-	problem: Schema.OptionFromOptionalKey(Schema.String),
-	readerVisit: Schema.Natural,
-	saving: Schema.Boolean,
-	sequence: Schema.Natural,
-	stale: Schema.OptionFromOptionalKey(Schema.Boolean)
+// Where a save stands. Only a save on its way or acknowledged shows as progress; a failed or outdated one stays, unsent, until a later intent for its chapter replaces it or the committed place already agrees with it.
+export type PlaceState = typeof PlaceState.Type
+export const PlaceState = Schema.TaggedUnion({
+	Failed: {problem: Schema.String},
+	Saved: {at: ProgressVersion},
+	Saving: {},
+	Stale: {problem: Schema.String}
 })
+
+export type Place = typeof Place.Type
+const Place = Schema.Struct({
+	...ReadingSave.fields,
+	// The chapter's page count when the intent was made, so the place it asks for can be shown before the server answers.
+	pages: Schema.Natural,
+	readerVisit: Schema.Natural,
+	sequence: Schema.Natural,
+	state: PlaceState
+})
+
+// A save as the reader plans it: the intent, its witness and the chapter's page count.
+export type PlannedSave = typeof PlannedSave.Type
+export const PlannedSave = Schema.Struct({...ReadingSave.fields, pages: Schema.Natural})
 
 export type Places = typeof Places.Type
 export const Places = Schema.HashMap(ChapterKey, Place)
@@ -116,105 +130,87 @@ export function progressWith(previous: Progress, event: ProgressEvent): Progress
 	return {
 		epoch: event.epoch,
 		positions: Array.reduce(event.upserted, event.reset ? HashMap.empty() : previous.positions, (positions, point) =>
-			HashMap.set(positions, keyOf(point.position), point)
+			HashMap.set(positions, point.key, point)
 		),
 		version: event.version
 	}
 }
 
-// Even when a write's answer is lost, a newer commit to its chapter supersedes the pending turn.
-export function pendingPlaces(places: Places, progress: Option.Option<Progress>) {
-	return HashMap.filter(places, place => {
-		if (place.saving || Option.contains(place.stale, true)) return true
-		return Option.match(progress, {
-			onNone: Function.constant(true),
-			onSome: saved =>
-				saved.epoch === place.base.epoch &&
-				!pipe(
-					saved.positions,
-					HashMap.get(keyOf(place.position)),
-					Option.exists(point => point.version > place.base.version || Equal.equals(point.position, place.position))
-				)
-		})
-	})
-}
-
-export function amendPlace(
-	places: Places,
-	key: ChapterKey,
-	sequence: number,
-	problem: string,
-	options: {readonly stale: boolean}
-) {
-	return HashMap.modifyAt(places, key, current =>
-		Option.flatMap(current, place => {
-			if (place.sequence !== sequence) return current
-
-			return Option.some({
-				...place,
-				problem: Option.some(problem),
-				saving: false,
-				stale: Option.some(options.stale || Option.contains(place.mark, true))
-			})
-		})
-	)
-}
-
-// A committed reset updates the witness for the next turn, not the page already on screen.
-function resetWith<Reader extends ReaderState>(reader: Reader, places: Places, progress: Progress) {
-	const [result, strip] = Array.mapAccum(
-		reader.strip,
-		{changed: false, finished: reader.finished},
-		(state, chapter) => {
-			const key = keyOf(chapter)
-			const point = Option.getOrUndefined(HashMap.get(progress.positions, key))
-			if (
-				point?.position.done !== false ||
-				(!HashSet.has(reader.finished, chapter.number) && !Option.exists(chapter.reading, position => position.done)) ||
-				(progress.epoch === chapter.base.epoch && point.version <= chapter.base.version) ||
-				pipe(
-					places,
-					HashMap.get(key),
-					Option.exists(place => !Option.contains(place.stale, true) && place.position.done)
-				)
-			) {
-				return [state, chapter]
-			}
-			return [
-				{changed: true, finished: HashSet.remove(state.finished, chapter.number)},
-				{...chapter, base: {epoch: progress.epoch, version: point.version}, reading: Option.some(point.position)}
-			]
-		}
-	)
-	if (!result.changed) return reader
-	return {...reader, finished: result.finished, strip}
-}
-
-export function readerAfterReset<Reader extends ReaderState>(
-	reader: Reader,
-	places: Places,
-	latest: Option.Option<Progress>
-) {
-	return Option.match(latest, {
-		onNone: Function.constant(reader),
-		onSome: progress => resetWith(reader, places, progress)
-	})
-}
-
-// A fresh gesture sees the latest saved place. Its witness then stays fixed while art loads and the write waits.
-function basedOn(turn: ReadingTurn, progress: Progress) {
-	const point = Option.getOrUndefined(HashMap.get(progress.positions, keyOf(turn.position)))
-	const version = point?.version ?? 0
-	if (progress.epoch === turn.base.epoch && version <= turn.base.version) return turn
+export function baseOf(progress: Progress, key: ChapterKey): ProgressVersion {
 	return {
-		base: {epoch: progress.epoch, version},
-		mark: Option.none(),
-		position: {...turn.position, done: turn.position.done || point?.position.done === true}
+		epoch: progress.epoch,
+		version: pipe(
+			progress.positions,
+			HashMap.get(key),
+			Option.match({onNone: Function.constant(0), onSome: point => point.version})
+		)
 	}
 }
 
-export function basedTurn(turn: ReadingTurn, latest: Option.Option<Progress>): ReadingTurn {
-	return Option.match(latest, {onNone: Function.constant(turn), onSome: progress => basedOn(turn, progress)})
+// What a place would commit over the given position, when its chapter still has the page.
+function intended(place: Place, committed: Option.Option<Position>) {
+	return Result.getSuccess(committedReading(place.intent, place.pages, committed))
+}
+
+export function isPending(place: Place) {
+	return PlaceState.isAnyOf(['Saving', 'Saved'])(place.state)
+}
+
+export function problemOf(place: Place) {
+	return PlaceState.match(place.state, {
+		Failed: failed => Option.some(failed.problem),
+		Saved: () => Option.none(),
+		Saving: () => Option.none(),
+		Stale: stale => Option.some(stale.problem)
+	})
+}
+
+// What a chapter shows: the place a pending save asks for, else the committed one. A failed save never shows as progress.
+export function shownReading(place: Option.Option<Place>, committed: Option.Option<Position>) {
+	return pipe(
+		place,
+		Option.filter(isPending),
+		Option.flatMap(found => intended(found, committed)),
+		Option.getOrElse(() => committed)
+	)
+}
+
+function satisfied(place: Place, progress: Progress) {
+	const committed = readingAt(progress.positions, keyOf(place.intent.chapter))
+	return Option.exists(intended(place, committed), next => Equal.equals(next, committed))
+}
+
+// A saved place leaves once the stream reached its commit; a failed one once the committed place already agrees with it, even under a new epoch.
+export function pendingPlaces(places: Places, progress: Option.Option<Progress>) {
+	return Option.match(progress, {
+		onNone: () => places,
+		onSome: saved =>
+			HashMap.filter(places, place =>
+				PlaceState.match(place.state, {
+					Failed: () => !satisfied(place, saved),
+					Saved: done => done.at.epoch === saved.epoch && saved.version < done.at.version,
+					Saving: Function.constTrue,
+					Stale: () => !satisfied(place, saved)
+				})
+			)
+	})
+}
+
+// Settles only the save that is still the chapter's latest.
+export function settlePlace(places: Places, key: ChapterKey, sequence: number, state: PlaceState) {
+	return HashMap.modify(places, key, place => (place.sequence === sequence ? {...place, state} : place))
+}
+
+// A fresh gesture is decided against the latest committed version. Its witness then stays fixed while art loads and the write waits.
+export function basedTurn(save: ReadingSave, latest: Option.Option<Progress>): ReadingSave {
+	return Option.match(latest, {
+		onNone: Function.constant(save),
+		onSome: progress => {
+			const base = baseOf(progress, keyOf(save.intent.chapter))
+			if (progress.epoch === save.base.epoch && base.version <= save.base.version) return save
+			return {...save, base}
+		}
+	})
 }
 
 // A late manifest can carry older progress, but nothing can move art that is already open.
@@ -228,30 +224,24 @@ export function openedPlace(chapter: ReadingChapter, places: Places, progress: O
 		Option.filter(canonical => canonical.version > chapter.base.version),
 		Option.match({
 			onNone: Function.constant(chapter),
-			onSome: canonical => ({
-				...chapter,
-				base: {epoch, version: canonical.version},
-				reading: Option.some(canonical.position)
-			})
+			onSome: canonical => ({...chapter, base: {epoch, version: canonical.version}, reading: canonical.reading})
 		})
 	)
 
+	// The reader resumes where its own unsent or failed turn left it; a mark or an outdated turn does not move it.
 	return pipe(
 		HashMap.get(places, key),
 		Option.filter(
 			place =>
-				!Option.contains(place.mark, true) &&
-				!Option.contains(place.stale, true) &&
+				!ReadingIntent.isAnyOf(['Mark'])(place.intent) &&
+				!PlaceState.isAnyOf(['Stale'])(place.state) &&
 				place.base.epoch === epoch &&
 				place.base.version >= shown.base.version
 		),
-		Option.match({
-			onNone: Function.constant(shown),
-			onSome: place => ({...shown, reading: Option.some(place.position)})
-		})
+		Option.flatMap(place => intended(place, shown.reading)),
+		Option.match({onNone: Function.constant(shown), onSome: reading => ({...shown, reading})})
 	)
 }
-
 export type PageAddress = {readonly chapter: ChapterKey; readonly page: number; readonly src: string}
 
 export class PageDevice extends Context.Service<

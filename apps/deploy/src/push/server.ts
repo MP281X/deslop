@@ -16,7 +16,7 @@ import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 import {AlertDevice} from './contract.ts'
 import {migrations} from './migrations.ts'
 import type {Observation} from './policy.ts'
-import {changes, notification, observations} from './policy.ts'
+import {changes, notification, observations, settled} from './policy.ts'
 
 import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
@@ -86,13 +86,18 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 			const resources = yield* metrics.recent
 			const readings = yield* Ref.updateAndGet(previous, last => observations(last, snapshot, resources))
 			for (const device of devices) {
-				const events = changes(readings, device.open)
-				if (Array.isArrayNonEmpty(events)) {
-					yield* Effect.ignore(deliver(device, events), {
-						log: 'Warn',
-						message: 'A Deploy alert could not be delivered to one device'
-					})
-				}
+				// A failed close keeps the alert open on this device rather than opening the same incident twice.
+				yield* Effect.ignore(
+					Effect.gen(function* () {
+						const quiet = settled(snapshot, device.open)
+						if (Array.isArrayNonEmpty(quiet)) {
+							yield* sql`DELETE FROM service_alerts WHERE token = ${Redacted.value(device.token)} AND item IN ${sql.in(quiet)}`
+						}
+						const events = changes(readings, Array.difference(device.open, quiet))
+						if (Array.isArrayNonEmpty(events)) yield* deliver(device, events)
+					}),
+					{log: 'Warn', message: 'A Deploy alert could not be delivered to one device'}
+				)
 			}
 		})
 		if (apns.enabled && (yield* liveHostControls(yield* dataDirectory))) {

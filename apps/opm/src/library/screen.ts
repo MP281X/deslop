@@ -6,9 +6,20 @@ import {Route} from 'effect/ui'
 import {dayOf, isSameDay} from '@deslop/components/format'
 import type {ToolbarMenuItemOptions} from '@deslop/components/model'
 
-import {ChapterNumberFromString, Series, ChapterEntry, ChapterKey, keyOf} from '#chapters/contract.ts'
-import type {ChapterIdentity, ChapterNumber, Position, ReadingTurn} from '#chapters/contract.ts'
-import type {Progress, Places} from '#chapters/shared.ts'
+import {
+	ChapterNumberFromString,
+	Series,
+	ChapterEntry,
+	ChapterKey,
+	ReadingIntent,
+	isNewRelease,
+	keyOf,
+	readingAt,
+	readingOf
+} from '#chapters/contract.ts'
+import type {ChapterIdentity, ChapterNumber, Position} from '#chapters/contract.ts'
+import {PlaceState, baseOf, isPending, shownReading} from '#chapters/shared.ts'
+import type {PlannedSave, Progress, Places} from '#chapters/shared.ts'
 
 export type Library = typeof Library.Type
 export const Library = Schema.Struct({
@@ -104,20 +115,7 @@ export function shelfOrder(shelves: Record<Series, readonly ChapterRow[]>): read
 export type Selection = {readonly canMark: boolean; readonly places: Places; readonly positions: Progress['positions']}
 function positionOf(chapter: ChapterEntry, state: Selection) {
 	const key = keyOf(chapter)
-	return Option.orElse(
-		pipe(
-			state.places,
-			HashMap.get(key),
-			Option.filter(place => !Option.contains(place.stale, true)),
-			Option.map(place => place.position)
-		),
-		() =>
-			pipe(
-				state.positions,
-				HashMap.get(key),
-				Option.map(point => point.position)
-			)
-	)
+	return shownReading(HashMap.get(state.places, key), readingAt(state.positions, key))
 }
 
 function markState(chapter: ChapterEntry, state: Selection) {
@@ -125,7 +123,7 @@ function markState(chapter: ChapterEntry, state: Selection) {
 	return pipe(
 		state.places,
 		HashMap.get(keyOf(chapter)),
-		Option.exists(place => Option.contains(place.mark, true) && Option.isNone(place.problem))
+		Option.exists(place => ReadingIntent.isAnyOf(['Mark'])(place.intent) && isPending(place))
 	)
 		? ('saving' as const)
 		: ('ready' as const)
@@ -145,42 +143,32 @@ export function markTurn(library: Library, places: Places, progress: Progress, m
 	const chapter = Option.getOrUndefined(HashMap.get(library.entries, mark.key))
 	const state = {canMark: true, places, positions: progress.positions}
 	if (chapter === undefined || markState(chapter, state) !== 'ready') return undefined
-	const point = Option.getOrUndefined(HashMap.get(progress.positions, mark.key))
 	if (Option.exists(positionOf(chapter, state), position => position.done) === mark.done) return undefined
 	return {
-		base: {epoch: progress.epoch, version: point?.version ?? 0},
-		mark: Option.some<true>(true),
-		position: {
-			done: mark.done,
-			number: chapter.number,
-			page: mark.done ? chapter.pageCount - 1 : 0,
-			series: chapter.series
-		}
-	} satisfies ReadingTurn
+		base: baseOf(progress, mark.key),
+		intent: ReadingIntent.cases.Mark.make({chapter: {number: chapter.number, series: chapter.series}, read: mark.done}),
+		pages: chapter.pageCount
+	} satisfies PlannedSave
 }
 
-// The Read and Unread marks that finished between two reads of the places: each one a mark that waited and waits no more, landed when the saved place now agrees with it.
+// The Read and Unread marks that stopped waiting between two reads of the places: each landed when acknowledged, or when its place left because the committed one agrees with it.
 export function finishedMarks(before: Places, after: Places, progress: Option.Option<Progress>) {
-	return pipe(
-		HashMap.toEntries(before),
-		Array.filter(
-			entry =>
-				Option.contains(entry[1].mark, true) &&
-				Option.isNone(entry[1].problem) &&
-				!pipe(
-					after,
-					HashMap.get(entry[0]),
-					Option.exists(place => Option.isNone(place.problem))
-				)
-		),
-		Array.map(entry =>
-			pipe(
-				progress,
-				Option.flatMap(saved => HashMap.get(saved.positions, entry[0])),
-				Option.exists(point => point.position.done === entry[1].position.done)
-			)
+	return Array.flatMap(HashMap.toEntries(before), entry => {
+		const place = entry[1]
+		if (!ReadingIntent.isAnyOf(['Mark'])(place.intent) || !PlaceState.isAnyOf(['Saving'])(place.state)) return []
+		const wanted = place.intent.read ? 'read' : 'unread'
+		return pipe(
+			after,
+			HashMap.get(entry[0]),
+			Option.match({
+				onNone: () => [Option.exists(progress, saved => readingOf(readingAt(saved.positions, entry[0])) === wanted)],
+				onSome: next => {
+					if (next.sequence !== place.sequence || PlaceState.isAnyOf(['Saving'])(next.state)) return []
+					return [PlaceState.isAnyOf(['Saved'])(next.state)]
+				}
+			})
 		)
-	)
+	})
 }
 
 type Rows = Selection & {now: DateTime.Utc; rows: readonly ChapterRow[]}
@@ -200,7 +188,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	}
 	const latest = pipe(
 		entries,
-		Array.filter(chapter => Option.isSome(positionOf(chapter, saved))),
+		Array.filter(chapter => readingOf(positionOf(chapter, saved)) !== 'unread'),
 		Array.map(chapter => chapter.number),
 		Array.match({
 			onEmpty: Option.none<ChapterNumber>,
@@ -211,7 +199,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 		const progress = positionOf(chapter, saved)
 		const cached = previous?.rows[index]
 		const mark = markState(chapter, saved)
-		const fresh = Option.isNone(progress) && Option.exists(latest, number => chapter.number > number)
+		const fresh = isNewRelease(readingOf(progress), chapter.number, latest)
 		if (
 			cached !== undefined &&
 			previous?.now === now &&

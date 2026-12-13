@@ -1,4 +1,4 @@
-import {Array, Effect, Match, Option, Random, Schema, String, pipe} from 'effect'
+import {Array, Effect, Filter, Match, Option, Random, Schema, String, pipe} from 'effect'
 
 import {NoteId, NotesError} from './contract.ts'
 import type {NoteItem} from './contract.ts'
@@ -206,4 +206,36 @@ export function captureId() {
 	}
 	const variant = (8 + Math.floor(random.nextDoubleUnsafe() * 4)).toString(16)
 	return NoteId.make(`${hex(8)}-${hex(4)}-4${hex(3)}-${variant}${hex(3)}-${hex(8)}${hex(4)}`)
+}
+
+export function plainText(text: string) {
+	return pipe(text, String.replaceAll(/\s+/gu, ' '), String.trim)
+}
+
+// The text search indexes and reads, so both sides spell a word alike: compatibility and decomposed forms folded, a language name such as c++ or c# one word of its own, and each character of Chinese and Japanese, written without spaces, a word, so a phrase of them matches inside a longer run.
+export function searchable(text: string) {
+	return pipe(
+		text,
+		String.normalize('NFKC'),
+		String.replaceAll(/(?<letter>\p{L})\+\+(?![\p{L}\p{N}+])/gu, '$<letter>plusplus'),
+		String.replaceAll(/(?<letter>\p{L})#(?![\p{L}\p{N}#])/gu, '$<letter>sharp'),
+		String.replaceAll(/(?<glyph>[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])/gu, ' $<glyph> '),
+		plainText
+	)
+}
+
+// A query's lowercase words: a `#word` names a tag every result carries, any other word is text every result contains; a word search cannot index, such as lone punctuation, asks for nothing.
+export function queryWords(query: string) {
+	const [tags, terms] = Array.partition(
+		pipe(query, String.toLowerCase, String.split(/\s+/u), Array.filter(String.isNonEmpty)),
+		Filter.fromPredicate(String.startsWith('#'))
+	)
+	return {
+		tags: pipe(tags, Array.map(String.slice(1)), Array.filter(String.isNonEmpty)),
+		terms: pipe(
+			terms,
+			Array.map(searchable),
+			Array.filter(term => Option.isSome(String.match(term, /[\p{L}\p{N}]/u)))
+		)
+	}
 }

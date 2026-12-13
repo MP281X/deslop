@@ -46,6 +46,7 @@ function ticket(now: DateTime.Utc, id: FlightId, confirmation: string) {
 			{
 				boardingGroup: Option.none(),
 				boardingPass: false,
+				coach: Option.none(),
 				confirmation: Option.some(confirmation),
 				name: Option.none(),
 				seat: Option.none(),

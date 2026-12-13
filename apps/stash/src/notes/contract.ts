@@ -9,11 +9,36 @@ import {LocalCause} from '@deslop/runtime/shared/cause'
 export class NotesError extends Schema.TaggedError<NotesError>()('NotesError', {
 	cause: LocalCause,
 	message: Schema.String,
-	// Invalid, TooLarge and Removed are final answers to a capture, so a sender never queues it again.
+	// Invalid, TooLarge and Removed are final answers to a capture, so a sender never queues it again. Unavailable is the AI's setup, not the model's answer.
 	reason: Schema.OptionFromOptional(
-		Schema.Literals(['Unreachable', 'UnreadablePhoto', 'Invalid', 'TooLarge', 'Removed', 'ReaderPrivate', 'Model'])
+		Schema.Literals([
+			'Unreachable',
+			'UnreadablePhoto',
+			'Invalid',
+			'TooLarge',
+			'Removed',
+			'ReaderPrivate',
+			'Model',
+			'Unavailable'
+		])
 	)
 }) {}
+
+// What a failed read can expect from asking again, decided where it failed: never a read again, once the AI is set up, or soon.
+export type Failure = typeof Failure.Type
+export const Failure = Schema.Literals(['Permanent', 'Unavailable', 'Transient'])
+
+export function failureOf(error: NotesError): Failure {
+	return Option.match(error.reason, {
+		onNone: Function.constant('Transient'),
+		onSome: reason => {
+			if (reason === 'Unavailable') return 'Unavailable'
+			// A private-looking link only stays unread while its site does not answer directly, and a photo may load on the next try.
+			if (reason === 'Invalid' || reason === 'TooLarge' || reason === 'Removed') return 'Permanent'
+			return 'Transient'
+		}
+	})
+}
 
 export type NoteId = typeof NoteId.Type
 export const NoteId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('NoteId'))
@@ -61,6 +86,8 @@ export class Note extends Model.Class<Note>('Note')({
 	createdAt: Model.DateTimeInsertFromNumber,
 	// The whole post as Markdown, its pictures inline as `picture:N`, and the pages it led to; absent until read the new way.
 	document: Model.FieldOption(Schema.String),
+	// How a failed read's issue was classified, so retrying never guesses from its words.
+	failure: Model.FieldOption(Failure),
 	file: Model.FieldOption(FileType),
 	// A capture brings the id its device made, so a retried upload saves one note.
 	id: NoteId,
@@ -284,7 +311,7 @@ export const Organization = Schema.Struct({
 
 export type NoteChange = typeof NoteChange.Type
 export const NoteChange = Schema.TaggedUnion({
-	fail: {issue: Schema.String},
+	fail: {failure: Failure, issue: Schema.String},
 	// The note read whole: its document replaces what an older read left, which it keeps until then.
 	read: {
 		author: Schema.Option(Schema.String),
