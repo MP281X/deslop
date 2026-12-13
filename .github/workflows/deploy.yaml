@@ -71,29 +71,10 @@ jobs:
           TSRS_FAST=1 vp exec effect-tsgo --tsrs-lint vp lint --type-aware --type-check apps/smoke-app packages/smoke-package
           vp run --filter @deslop/smoke-app --filter @deslop/smoke-package test
 
-      # A rerun keeps its run's number, so once a later run has published a package or uploaded a build it would move latest backwards.
-      - name: Check for later TestFlight uploads
-        id: release
-        if: github.run_attempt > 1 && (github.event_name == 'push' || github.ref == 'refs/heads/main' || github.event.pull_request.merged)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          testflight=0
-          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | select((.expired | not) and (.name | test("-testflight-[0-9a-f]{64}$"))) | .workflow_run.id' | sort -u)
-          for run in $runs; do
-            number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .run_number)
-            if (( number > testflight )); then testflight=$number; fi
-          done
-          if (( testflight > RELEASE_NUMBER )); then
-            echo "- TestFlight already holds release $testflight; skipping $RELEASE_NUMBER" >> "$GITHUB_STEP_SUMMARY"
-            echo "testflight=stale" >> "$GITHUB_OUTPUT"
-          fi
-
       # 80-day receipts expire ten days before the corresponding TestFlight builds.
       - name: Find iPhone builds without a TestFlight receipt
         id: native
-        if: steps.release.outputs.testflight != 'stale' && (github.event_name == 'push' || github.ref == 'refs/heads/main' || github.event.pull_request.merged)
+        if: github.event_name == 'push' || github.ref == 'refs/heads/main' || github.event.pull_request.merged
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -192,7 +173,27 @@ jobs:
         with:
           node-version: '26'
           run-install: true
+      # Retrying just a failed upload reuses Verify's outputs. Check receipts again under the app's concurrency lock.
+      - name: Check TestFlight receipts
+        id: receipt
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ matrix.app }}
+        run: |
+          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired | not) | [.name, .workflow_run.id] | @tsv' |
+            awk -v prefix="$APP-testflight-" 'index($1,prefix)==1 {print $2}' | sort -u)
+          for run in $runs; do
+            number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .run_number)
+            if (( number >= RELEASE_NUMBER )); then
+              echo "- $APP has a TestFlight receipt for $number; skipping $RELEASE_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
       - name: Prepare the iPhone app
+        if: steps.receipt.outputs.skip != 'true'
         id: prepare
         run: |
           source "$GITHUB_WORKSPACE/.github/iphone.sh"
@@ -203,6 +204,7 @@ jobs:
           echo "workspace=$workspace" >> "$GITHUB_OUTPUT"
           echo "scheme=$scheme" >> "$GITHUB_OUTPUT"
       - name: Sign and upload to TestFlight
+        if: steps.receipt.outputs.skip != 'true'
         id: upload
         env:
           APP: ${{ matrix.app }}

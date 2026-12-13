@@ -37,8 +37,11 @@ function passEnd<M>(ui: SwiftUI, end: PassEndOptions, alignment: ColumnAlignment
 				.Text<M>()
 				.prop('text', end.code)
 				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('largeTitle'), weight: Option.some('bold')}),
-					Modifier.cases.lineLimit.make({limit: 1})
+					Modifier.cases.font.make({
+						textStyle: Option.some(end.code.length > 4 ? 'headline' : 'largeTitle'),
+						weight: Option.some('bold')
+					}),
+					Modifier.cases.fixedSize.make({horizontal: false})
 				]),
 			end.city !== '' &&
 				ui

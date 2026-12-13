@@ -15,7 +15,7 @@ h2{margin:8px 0 2px;font-size:12px;font-weight:600;color:var(--muted)}
 
 const SCRIPT = `
 const out = document.getElementById('out'), esc = app.esc
-let list, history, minutes = 60, open = new Map(), opens = 0
+let list, history, minutes = 60, requests = 0, open = new Map(), opens = 0
 const WINDOWS = [[60, '1 h'], [1440, '24 h'], [10080, '7 d']]
 const failed = message => { out.innerHTML = '<div class="note bad" role="alert">' + esc(message) + '</div>' }
 // Deploy names a failure only for an item that is not quiet, so it alone marks a row.
@@ -32,11 +32,12 @@ app.onResult(result => {
 })
 
 function readHistory() {
+  const request = ++requests
   history = undefined
   draw()
   app.latest(app.call('read_resource_history', {minutes, series: true}))
-    .then(value => { history = value; draw() })
-    .catch(error => { history = {failed: error.message}; draw() })
+    .then(value => { if (request === requests) { history = value; draw() } })
+    .catch(error => { if (request === requests) { history = {failed: error.message}; draw() } })
 }
 
 function spark(values) {

@@ -494,18 +494,20 @@
 	letter-spacing: -0.03em;
 	line-height: 28px;
 	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
+}
+
+.split-pass-code[data-name] {
+	font-family: inherit;
+	font-size: 17px;
+	line-height: 21px;
 }
 
 .split-pass-city {
 	color: var(--lyra-muted);
 	font-size: 12px;
 	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 }
 
 .split-pass-time {
