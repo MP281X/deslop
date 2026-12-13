@@ -1,10 +1,9 @@
-import {Array, DateTime, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
 
 import type {AsyncResult} from 'effect/reactivity'
 
-import type {BarPart} from '@deslop/components/board'
 import {HEADROOM, bars} from '@deslop/components/board'
-import {countFormat} from '@deslop/components/format'
+import {ageOf, countFormat} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
@@ -33,6 +32,8 @@ export type Count = {readonly allowed: number; readonly denied: number}
 
 export type BoardRow = {
 	readonly address: string
+	// How long ago it last did anything, as short as the list's line: `8m`, `2h`.
+	readonly age: Option.Option<string>
 	readonly browser: ReturnType<typeof browserOf>
 	readonly color: number
 	readonly counts: readonly Count[]
@@ -48,25 +49,17 @@ export function sessionName(session: BoardRow) {
 	return `${session.browser} · ${session.device}`
 }
 
-// Under its name, that this is the device in hand, such as “This iPhone”, and when it last did anything; its IP stays in the detail. A session with neither has no line.
-export function sessionLine(session: BoardRow, sent: Count) {
-	return pipe(
-		[
-			Option.liftPredicate(
-				session.device === 'Browser' ? 'This browser' : `This ${session.device}`,
-				() => session.current
-			),
-			session.seen,
-			Option.liftPredicate(`${countFormat.format(sent.denied)} denied`, () => sent.denied > 0)
-		],
-		Array.getSomes,
-		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-		Option.map(Array.join(' · '))
-	)
+// Under its name: where it is from and, unless it is the device in hand, how long ago it last did anything, such as `100.64.0.31 · 8m`. The device in hand is marked live beside its count instead.
+export function sessionLine(session: BoardRow) {
+	return Array.join([session.address, ...Option.toArray(Option.filter(session.age, () => !session.current))], ' · ')
+}
+
+// The refused requests beside a session's name, as a screen reader says them.
+export function deniedLabel(sent: Count) {
+	return `${countFormat.format(sent.denied)} denied`
 }
 
 export type Board = {
-	readonly devices: readonly {readonly allowed: readonly number[]; readonly color: number}[]
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
 	readonly first: number
 	readonly moments: readonly Count[]
@@ -87,14 +80,6 @@ export function totalOf(count: Count) {
 	return count.allowed + count.denied
 }
 
-function colorIndex(device: string) {
-	return pipe(
-		DEVICE_COLORS,
-		Record.get(device),
-		Option.getOrElse(() => BROWSER_COLOR)
-	)
-}
-
 // The index of a slot number; a slot that has left the window has none.
 export function indexOf(board: Board, slot: number) {
 	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < board.slots)
@@ -107,18 +92,6 @@ export function spanOf(board: Board, at: Option.Option<number>) {
 
 export function countOver(counts: readonly Count[], span: readonly number[]) {
 	return sum(Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(counts[at]))))
-}
-
-// The whole range: the web stacks devices, the phone draws their combined count.
-export function requestBars(board: Board, allowed: (at: number, count: Count) => readonly BarPart[], denied: string) {
-	const mostAllowed = Array.reduce(board.moments, 1, (peak, moment) => Number.max(peak, moment.allowed))
-	const mostDenied = Array.reduce(board.moments, 1, (peak, moment) => Number.max(peak, moment.denied))
-	return {
-		down: Array.flatMap(board.moments, (moment, at) =>
-			bars(at, [{color: denied, value: moment.denied}], mostDenied * HEADROOM)
-		),
-		up: Array.flatMap(board.moments, (moment, at) => bars(at, allowed(at, moment), mostAllowed * HEADROOM))
-	}
 }
 
 // Scale across all sessions, but only draw the one that is open.
@@ -199,8 +172,13 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 		const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
 		return {
 			address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
+			age: Option.map(session.lastActivityAt, at => ageOf(at, now)),
 			browser: browserOf(session.browser),
-			color: colorIndex(device),
+			color: pipe(
+				DEVICE_COLORS,
+				Record.get(device),
+				Option.getOrElse(() => BROWSER_COLOR)
+			),
 			counts: Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? [])),
 			current: session.current,
 			device,
@@ -208,22 +186,9 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 			seen: Option.map(session.lastActivityAt, at => activityOf(at, now))
 		} satisfies BoardRow
 	})
-	const moments = Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE)))
 	return Option.some({
-		devices: pipe(
-			rows,
-			Array.groupBy(row => row.device),
-			Record.toEntries,
-			Array.map(entry => ({
-				allowed: Array.makeBy(slots, index =>
-					Number.sumAll(Array.map(entry[1], row => row.counts[index]?.allowed ?? 0))
-				),
-				color: colorIndex(entry[0])
-			})),
-			Array.sort(Order.mapInput(Order.Number, (device: {readonly color: number}) => device.color))
-		),
 		first,
-		moments,
+		moments: Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE))),
 		rows,
 		slot,
 		slots

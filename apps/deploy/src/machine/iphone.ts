@@ -1,7 +1,6 @@
-import {Array, Function, Match, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import {swipeRow} from '@deslop/components/native/commands'
 import type {FigureOptions} from '@deslop/components/native/figures'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
@@ -9,35 +8,21 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {LogoTile} from '@deslop/components/native/tile'
-import {READY, shownItem} from '@deslop/components/panes'
+import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {
-	MACHINE,
-	boardOfHistory,
-	cpuBarsOf,
-	cpuLabel,
-	indexOf,
-	memoryAt,
-	memoryBarsOf,
-	readingTime,
-	usageAt,
-	usedLabel
-} from './screen.ts'
+import {MACHINE, boardOfHistory, indexOf, memoryAt, memoryBarsOf, readingTime} from './screen.ts'
 import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
-import {cover} from '#inventory/iphone.ts'
-import {SECTIONS, shown} from '#inventory/screen.ts'
+import {shown} from '#inventory/screen.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
 // The chart's height on the home, and under a detail's title.
-const CHART = {detail: {height: 96, inlineNotice: true}, home: {height: 108, inlineNotice: false}} as const
+export const CHART = {detail: {height: 96, inlineNotice: true}, home: {height: 108, inlineNotice: false}} as const
 
 // What both columns draw from: the history as a board over the range, the app's hue, and the scheme.
 export type Directory = {
@@ -93,7 +78,7 @@ export function historyStatus(screen: DeployScreen, directory: Directory) {
 }
 
 // Only the plot waits for history. A detail carries its own notice when the list is out of sight.
-function historyCells(
+export function historyCells(
 	screen: DeployScreen,
 	directory: Directory,
 	place: {readonly height: number; readonly inlineNotice: boolean},
@@ -154,7 +139,7 @@ function historyCells(
 }
 
 // What the moment under a finger read, else the latest: every number follows it.
-function momentAt(board: Board, slot: Option.Option<number>) {
+export function momentAt(board: Board, slot: Option.Option<number>) {
 	return pipe(
 		Option.flatMap(slot, found => indexOf(board, found)),
 		Option.getOrElse(() =>
@@ -162,118 +147,6 @@ function momentAt(board: Board, slot: Option.Option<number>) {
 		),
 		index => Option.flatten(Option.fromUndefinedOr(board.moments[index]))
 	)
-}
-
-// The home: what needs him, the range, the machine's CPU over it, then the machine and every service with its memory.
-export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, layout: {readonly beside: boolean}) {
-	const scheme = directory.scheme
-	const drawing = Option.map(directory.board, board => ({
-		...boardAxis(board, directory.range),
-		down: [],
-		up: cpuBarsOf(board, directory.hue)
-	}))
-	const needs = Array.filter(screen.list, app => app.item.health === 'error')
-	const sections = pipe(
-		screen.list,
-		Array.filter(app => app.item.health !== 'error'),
-		Array.groupBy(app => app.section)
-	)
-	return BoardState(h, {
-		key: 'board',
-		props: {
-			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-			span: directory.range
-		},
-		view: state => {
-			const moment = Option.flatMap(directory.board, board => momentAt(board, state.slot))
-			function appRow(app: DeployScreen['list'][number], options: {readonly valued: boolean}) {
-				// A job reads when it runs next, any other service what it held in the moment.
-				const reading = app.job ? app.next : usageAt(moment, app.item)
-				// Logs and Expose sit under a swipe on the row, so neither needs the detail first.
-				return swipeRow<never>(system, {
-					actions: app.swipe,
-					choose: screen.choose,
-					content: row<never>(system, {
-						color: pipe(
-							Match.value(app.item.health),
-							Match.when('error', Function.constant(palettes[scheme].error)),
-							Match.when('warning', Function.constant(palettes[scheme].warning)),
-							Match.orElse(Function.constant(undefined))
-						),
-						id: app.id,
-						mark: cover(scheme, app.item),
-						name: app.title,
-						// Why it needs a look, and since when, without opening it.
-						subtitle: app.reason,
-						value: options.valued ? reading : undefined
-					}),
-					id: app.id,
-					tint: palettes[scheme].accent.deploy
-				})
-			}
-			return list<never>(system, {
-				key: 'home',
-				rows: [
-					Array.isReadonlyArrayNonEmpty(needs) &&
-						section<never>(
-							system,
-							'answer',
-							'',
-							Array.map(needs, app => appRow(app, {valued: false}))
-						),
-					...historyCells(screen, directory, CHART.home, () =>
-						chartCell<never>(system, {
-							chart: Option.getOrUndefined(drawing),
-							height: CHART.home.height,
-							pick: state.pick,
-							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range, tint: directory.hue},
-							total: Option.some({
-								unit: `CPU · ${readingTime(moment)}`,
-
-								value: shown(
-									Option.flatMap(moment, found => found.cpu),
-									cpuLabel
-								)
-							})
-						})
-					),
-					...Option.toArray(
-						Option.map(screen.machine, machine =>
-							section<never>(
-								system,
-								'machine',
-								'',
-								row<never>(system, {
-									id: MACHINE,
-									mark: LogoTile<never>(system, {scheme, symbol: 'desktopcomputer', tint: palettes[scheme].secondary}),
-									name: machine.name,
-									subtitle: 'RAM',
-									value: shown(memoryAt(moment, Option.none()), used => usedLabel(used, machine.memoryTotal))
-								})
-							)
-						)
-					),
-					...Array.map(SECTIONS, title => {
-						const apps = sections[title] ?? []
-						return (
-							Array.isReadonlyArrayNonEmpty(apps) &&
-							section<never>(
-								system,
-								title,
-								title === 'Jobs' ? 'Jobs · Next run' : `${title} · CPU / RAM`,
-								Array.map(apps, app => appRow(app, {valued: true}))
-							)
-						)
-					})
-				],
-				// Beside the open detail, the service it shows is selected before any tap.
-				selection: {
-					id: shownItem<string>({beside: layout.beside, chosen: screen.selection.id, opensOn: screen.id}),
-					select: screen.chosen
-				}
-			})
-		}
-	})
 }
 
 // A detail's list under its memory chart, the machine's or one service's, where a finger across the bars names each moment. The list is there from the first frame: only the chart waits for the history, in a place kept for it.

@@ -1,6 +1,7 @@
 import {Array, Function, Option} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
+import type {ToolbarOptions} from '@deslop/components/model'
 import type {PhoneVocabulary} from '@deslop/components/native/app'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -9,6 +10,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {scopeApp} from '#app'
 import type {ScopeScreen} from '#app'
@@ -71,7 +73,23 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 										subtitle: listSubtitle(screen, filter.mode),
 										subtitled: filter.mode !== 'logs',
 										title: 'Scope',
-										toolbar: toolbarOf(screen),
+										// The range as a menu at the head of the toolbar, the chosen one checked, as the web's header holds it.
+										toolbar: {
+											...toolbarOf(screen),
+											actions: [
+												{
+													id: 'range',
+													label: `Range: ${screen.range}`,
+													menu: Array.map(TimeFrame.literals, range => ({
+														checked: range === screen.range,
+														id: `range:${range}`,
+														label: range
+													})),
+													symbol: 'clock'
+												},
+												...toolbarOf(screen).actions
+											]
+										} satisfies ToolbarOptions,
 										// The same list while a mode's first read lands, so the search keeps the keyboard and only the rows wait.
 										waiting: layout => home(h, screen, scheme, filter, layout)
 									},

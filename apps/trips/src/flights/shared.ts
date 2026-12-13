@@ -10,7 +10,6 @@ export function isBooked(traveller: Traveller) {
 	return traveller.status === 'confirmed'
 }
 
-// Every reservation on the flight was cancelled, or the provider says the service will not run; alerts, the island and the phone all read this one answer.
 export function cancelledOf(flight: Flight) {
 	if (Array.isReadonlyArrayNonEmpty(flight.travellers) && !Array.some(flight.travellers, isBooked)) return true
 	return Option.exists<FlightTracking>(flight.live, live => live.state === 'cancelled')

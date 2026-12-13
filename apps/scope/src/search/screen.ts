@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Schema, String} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
@@ -28,7 +28,11 @@ export const SearchDraft = Schema.Struct({mode: BrowserMode, value: Schema.Strin
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 const Message = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
+	// The search folded back into the header: its text cleared, back to the operations.
+	Closed: {},
 	Mode: {mode: BrowserMode},
+	// The header's search opened over the list.
+	Opened: {},
 	Read: {key: Schema.String, result: LogRead},
 	Resume: SearchDraft.fields
 })
@@ -41,7 +45,13 @@ function readKey(props: {readonly app: Option.Option<AppName>; readonly range: T
 export const SourceBrowser = Component.define({
 	message: Message,
 	// `answers` is the key of the read `result` holds, so a result of another text, app or range is never shown as this one's.
-	model: Schema.Struct({answers: Schema.String, mode: BrowserMode, result: LogRead, value: Schema.String}),
+	model: Schema.Struct({
+		answers: Schema.String,
+		mode: BrowserMode,
+		opened: Schema.Boolean,
+		result: LogRead,
+		value: Schema.String
+	}),
 	name: 'ScopeSourceBrowser',
 	props: Schema.Struct({
 		app: Schema.OptionFromUndefinedOr(AppName),
@@ -56,6 +66,7 @@ export const SourceBrowser = Component.define({
 		mode: $.props.metric
 			? ('metrics' as const)
 			: (Option.getOrUndefined($.props.draft)?.mode ?? ('operations' as const)),
+		opened: false,
 		result: AsyncResult.initial(),
 		value: Option.getOrUndefined($.props.draft)?.value ?? ''
 	}),
@@ -76,6 +87,19 @@ export const SourceBrowser = Component.define({
 					return undefined
 				})
 			),
+			// The web header's View menu: the item it names is the mode, `operations`, `metrics` or `logs`.
+			chooseView: p.part((el, event: string, idOf: (payload: unknown) => Option.Option<string>) =>
+				el.on(event, payload =>
+					Option.getOrUndefined(
+						pipe(
+							idOf(payload),
+							Option.filter(Schema.is(BrowserMode)),
+							Option.map(mode => Message.Mode({mode}))
+						)
+					)
+				)
+			),
+			close: p.part((el, event: string) => el.on(event, Message.Closed())),
 			failed: current && AsyncResult.isFailure(model.result),
 			input: p.part((el, event: string) =>
 				el.on(event, value => {
@@ -88,9 +112,12 @@ export const SourceBrowser = Component.define({
 			label: PLACEHOLDERS[model.mode],
 			loading: !current || AsyncResult.isInitial(model.result),
 			mode: model.mode,
+			open: p.part((el, event: string) => el.on(event, Message.Opened())),
 			rows: current
 				? Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>)
 				: Array.empty<SourceLog>(),
+			// The web draws the field while it is opened, holds text, or searches metrics or logs.
+			searching: model.opened || model.value !== '' || model.mode !== 'operations',
 			value: model.value
 		}
 	},
@@ -110,8 +137,10 @@ export const SourceBrowser = Component.define({
 	},
 	update: {
 		Changed: ($, input) => $.evolve({value: input.value}),
+		Closed: $ => $.evolve({mode: 'operations', opened: false, value: ''}),
 		// The text stays across a change of mode, as Mail keeps it across mailboxes.
 		Mode: ($, input) => $.evolve({mode: input.mode}),
+		Opened: $ => $.evolve({opened: true}),
 		Read: ($, input) => {
 			if ($.model.mode !== 'logs' || input.key !== readKey($.props, $.model.value)) return $.model
 			// A read asked again for the same text keeps its answer until the new one lands.

@@ -1,18 +1,37 @@
-import type {DateTime} from 'effect'
-import {Match, Array, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {
+	DateTime,
+	Duration,
+	Equal,
+	Match,
+	Array,
+	Function,
+	Number,
+	Option,
+	Order,
+	Record,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf, inZone} from '@deslop/components/format'
 import type {ToolbarMenuItemOptions} from '@deslop/components/model'
 
-import {DeployReadFailure} from '#reads'
+import {DeployReadFailure, Operation} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import {AppId, InventoryWatch, ItemId, LogLine} from './contract.ts'
-import type {InventoryItem, Process, Snapshot} from './contract.ts'
+import {AppId, InventoryItem, InventoryWatch, ItemId, LogLine} from './contract.ts'
+import type {Process, Snapshot} from './contract.ts'
 import {healthRank, itemOwner, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
+
+const RESTART_TEXT: Readonly<Record<string, string>> = {
+	'Restart completed': 'Restarted',
+	'Restart requested': 'Requested',
+	'Restarting…': 'Restarting'
+}
 
 const ROW_SOURCES: Readonly<Record<string, string>> = {
 	docker: 'Docker',
@@ -82,10 +101,74 @@ export function statusLine(row: Pick<Row, 'item'>, now: DateTime.Utc, restart: O
 
 export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
 
-// A row of the list: its section, when a job runs next, why it needs a look when it does, and what a swipe on it offers.
-export function listItem(row: Pick<Row, 'item'>, now: DateTime.Utc, swipe: readonly ToolbarMenuItemOptions[]) {
+export type Badge = typeof Badge.Type
+const Badge = Schema.Struct({
+	label: Schema.String,
+	symbol: Schema.Literals(['arrow.clockwise', 'exclamationmark.triangle', 'xmark.octagon']),
+	text: Schema.String,
+	tone: InventoryItem.members[0].fields.health
+})
+
+// What is known of a service's restarts: a Restart in flight or just landed, and the starts its journal recorded, read only for the service whose history is open.
+export type RestartStatus = {readonly request: Option.Option<string>; readonly restarts: readonly DateTime.Utc[]}
+
+// A Restart he sent comes first, then the hour's recorded starts, then why the row needs a look.
+export function badgeOf(item: InventoryItem, now: DateTime.Utc, restart: RestartStatus) {
+	const reason = item.health === 'quiet' ? undefined : reasonOf(item)
+	const request = Option.getOrUndefined(restart.request)
+	if (request !== undefined) {
+		return Option.some({
+			label: request,
+			symbol: 'arrow.clockwise',
+			text: RESTART_TEXT[request] ?? request,
+			tone: item.health
+		} satisfies Badge)
+	}
+	const recent = Array.filter(restart.restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
+	const last = Option.getOrUndefined(Array.last(recent))
+	if (last !== undefined) {
+		const time = inZone(last, 'minute')
+		return Option.some({
+			label: Array.join(
+				[
+					`${recent.length === 1 ? '1 restart' : `${recent.length} restarts`} in 1 h, last ${time}`,
+					...(reason === undefined ? [] : [reason])
+				],
+				' · '
+			),
+			symbol: 'arrow.clockwise',
+			text: `${recent.length} · ${time}`,
+			tone: item.health === 'quiet' && recent.length > 1 ? 'warning' : item.health
+		} satisfies Badge)
+	}
+	if (reason === undefined) return Option.none<Badge>()
+	if (item.health === 'error') {
+		const at = Option.flatMap(item.failure, stop => stop.at)
+		return Option.some({
+			label: Option.match(at, {onNone: () => reason, onSome: found => `${reason} · ${ageOf(found, now)}`}),
+			symbol: 'xmark.octagon',
+			text: Option.match(at, {onNone: Function.constant('Failed'), onSome: found => inZone(found, 'minute')}),
+			tone: item.health
+		} satisfies Badge)
+	}
+	return Option.some({
+		label: reason,
+		symbol: 'exclamationmark.triangle',
+		text: reason,
+		tone: item.health
+	} satisfies Badge)
+}
+
+// A row of the list: its section, when a job runs next, what its badge says, and what a swipe on it offers.
+export function listItem(
+	row: Pick<Row, 'item'>,
+	now: DateTime.Utc,
+	swipe: readonly ToolbarMenuItemOptions[],
+	restart: RestartStatus
+) {
 	const job = Option.contains(row.item.scheduled, true)
 	return {
+		badge: badgeOf(row.item, now, restart),
 		id: row.item.id,
 		item: row.item,
 		job,
@@ -210,4 +293,35 @@ export function symbolOf(name: string) {
 	if (Option.isSome(String.match(name, /minecraft/iu))) return 'cube.fill'
 	if (Option.isSome(String.match(name, /preview/iu))) return 'rectangle.on.rectangle'
 	return 'terminal'
+}
+
+// What is known of a service's restarts: one he sent, still running or just landed, and the starts recorded in the hour of the service whose history is open.
+export function restartStatus(
+	model: {
+		readonly admin: boolean
+		readonly appHistory: AsyncResult.AsyncResult<{readonly restarts: readonly DateTime.Utc[]}, unknown>
+		readonly effectiveApp: Option.Option<AppId>
+		readonly executing: Option.Option<Operation>
+		readonly requested: readonly {readonly id: ItemId; readonly text: string}[]
+	},
+	item: InventoryItem
+) {
+	const owner = ownerOf(item)
+	return {
+		request: Option.exists(
+			model.executing,
+			operation => Operation.isAnyOf(['Restart'])(operation) && Option.contains(owner, operation.id)
+		)
+			? Option.some('Restarting…')
+			: pipe(
+					model.requested,
+					Array.findFirst(ack => model.admin && ack.id === item.id),
+					Option.map(ack => ack.text)
+				),
+		restarts: pipe(
+			AsyncResult.value(model.appHistory),
+			Option.filter(() => Option.isSome(owner) && Equal.equals(model.effectiveApp, owner)),
+			Option.match({onNone: Array.empty<DateTime.Utc>, onSome: hour => hour.restarts})
+		)
+	} satisfies RestartStatus
 }

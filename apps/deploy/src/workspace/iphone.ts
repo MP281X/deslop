@@ -14,7 +14,8 @@ import type {DeployScreen} from '#app'
 
 import {detail} from '#app-detail/iphone.ts'
 import {dialogSheet, failureSheet} from '#exposures/iphone.ts'
-import {directoryOf, historyStatus, home} from '#machine/iphone.ts'
+import {home} from '#home/iphone.ts'
+import {directoryOf, historyStatus} from '#machine/iphone.ts'
 
 // The question a Restart waits on, as the system's alert: Cancel, then Restart.
 function restartQuestion(screen: DeployScreen) {

@@ -8,6 +8,9 @@ import {GatewayReadFailure} from '#reads'
 import {AiKeyEntry} from './contract.ts'
 import type {AiProvider} from './contract.ts'
 
+import {errorFlag} from '#gateway/shared.ts'
+import type {Flag} from '#gateway/shared.ts'
+
 const REFUSED_STATUSES = [401, 403]
 // Our own apps whose name is not its id's one plain word.
 const APP_NAMES: Readonly<Record<string, string>> = {opm: 'OPM'}
@@ -27,28 +30,31 @@ export const aiProxyMessages = {Keys: {result: KeysRead}}
 
 export type KeyRow = {
 	readonly addedAt: DateTime.Utc
+	// Why the key needs replacing, in a word beside its name.
+	readonly flag: Option.Option<Flag>
 	// The key as shown anywhere: its provider's prefix and last four characters.
 	readonly masked: string
 	readonly name: string
 	// Why the key needs replacing, said beside it.
 	readonly problem: Option.Option<string>
 	readonly provider: AiProvider
+	// Its last four characters, all a list row needs to tell it apart.
+	readonly tail: string
 }
 
 // Each person holds at most one key per provider.
 export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 	const byProvider = HashMap.fromIterable(
 		Array.map(keys, key => {
+			const refused = Option.filter(key.lastStatus, status => Array.contains(REFUSED_STATUSES, status))
 			const row = {
 				addedAt: key.addedAt,
+				flag: Option.map(refused, () => errorFlag('Rejected')),
 				masked: `${PROVIDERS[key.provider].prefix}…${key.last4}`,
 				name: PROVIDERS[key.provider].name,
-				problem: pipe(
-					key.lastStatus,
-					Option.filter(status => Array.contains(REFUSED_STATUSES, status)),
-					Option.map(status => `Key refused (${status})`)
-				),
-				provider: key.provider
+				problem: Option.map(refused, status => `Key refused (${status})`),
+				provider: key.provider,
+				tail: `…${key.last4}`
 			} satisfies KeyRow
 			return [key.provider, row] as const
 		})

@@ -19,6 +19,9 @@ import type {MetricsRead} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
 
+// Past this share of what there is, a meter turns amber.
+const NEARLY_FULL = 0.9
+
 export function machineHost(snapshot: Snapshot) {
 	return pipe(
 		snapshot.items,
@@ -27,9 +30,14 @@ export function machineHost(snapshot: Snapshot) {
 	)
 }
 
-// What is used of what there is, so the figure says what its number is.
+// What is used of what there is, so the figure says what its number is; a unit both share is said once.
 export function usedLabel(used: number, total: number) {
-	return total > 0 ? `${bytesLabel(used)} / ${bytesLabel(total)}` : bytesLabel(used)
+	if (total <= 0) return bytesLabel(used)
+	const part = bytesLabel(used)
+	const whole = bytesLabel(total)
+	return String.endsWith(part, String.slice(whole, -3))
+		? `${String.slice(part, 0, -3)} / ${whole}`
+		: `${part} / ${whole}`
 }
 
 export function machineDetail(snapshot: Snapshot, history: Option.Option<MachineHistory>) {
@@ -44,6 +52,8 @@ export function machineDetail(snapshot: Snapshot, history: Option.Option<Machine
 			cpuPercentOf
 		),
 		disk: total > 0 ? usedLabel(used, total) : '—',
+		diskTotal: total,
+		diskUsed: Option.liftPredicate(used, () => total > 0),
 		history,
 		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: sample => sample.memoryTotal}),
 		name: Option.match(machineHost(snapshot), {
@@ -197,11 +207,17 @@ export function readingTime(moment: Option.Option<Moment>) {
 	return shown(moment, value => inZone(value.time, 'second'))
 }
 
-export function usageAt(moment: Option.Option<Moment>, item: InventoryItem) {
+// A service's CPU and memory in a moment, each for its own column; a dash for what the moment didn't read.
+export function usageOf(moment: Option.Option<Moment>, item: InventoryItem) {
 	const app = Option.getOrUndefined(moment)?.apps[itemOwner(item)]
-	if (app === undefined) return '—'
+	if (app === undefined) return {cpu: '—', memory: '—'}
 	const cpu = Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))
-	return `${shown(cpu, cpuPercentOf)} · ${bytesLabel(app.memory)}`
+	return {cpu: shown(cpu, cpuPercentOf), memory: bytesLabel(app.memory)}
+}
+
+export function usageAt(moment: Option.Option<Moment>, item: InventoryItem) {
+	const usage = usageOf(moment, item)
+	return usage.cpu === '—' && usage.memory === '—' ? '—' : `${usage.cpu} · ${usage.memory}`
 }
 
 // The machine's memory, or one service's, over the range as bars drawn upward in one colour, for a chart that holds just that.
@@ -216,4 +232,33 @@ export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppI
 			onSome: memory => bars(at, [{color, value: memory}], peak * HEADROOM)
 		})
 	)
+}
+
+// RAM in the moment and the disks now, each as used of the whole and the share a meter fills.
+export type Meter = {
+	readonly fraction: number
+	readonly label: string
+	readonly value: string
+	readonly warning: boolean
+}
+
+function meterOf(label: string, used: Option.Option<number>, total: number) {
+	return pipe(
+		used,
+		Option.filter(() => total > 0),
+		Option.match({
+			onNone: () => ({fraction: 0, label, value: '—', warning: false}) satisfies Meter,
+			onSome: found => {
+				const fraction = Number.clamp(found / total, {maximum: 1, minimum: 0})
+				return {fraction, label, value: usedLabel(found, total), warning: fraction >= NEARLY_FULL} satisfies Meter
+			}
+		})
+	)
+}
+
+export function metersOf(machine: ReturnType<typeof machineDetail>, moment: Option.Option<Moment>) {
+	return [
+		meterOf('RAM', memoryAt(moment, Option.none()), machine.memoryTotal),
+		meterOf('Disk', machine.diskUsed, machine.diskTotal)
+	] as const
 }

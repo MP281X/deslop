@@ -8,7 +8,7 @@ import {actionLabel} from './status.ts'
 import {FONT, ICON_SIZE, Icon, webStyle} from './style.ts'
 
 import {checkedActions} from '#src/shared/model.ts'
-import type {ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
+import type {ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
 const control = {
@@ -117,4 +117,36 @@ export function Notice<M>(h: Html.H<M>, text: string) {
 				.style({...webStyle(workbenchStyles.line), margin: '0'})
 				.children(text)
 		)
+}
+
+// A narrow header keeps its first action and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
+export function narrowOverflow(actions: readonly ToolbarActionOptions[]) {
+	const kept = Option.getOrUndefined(
+		Array.findFirst(actions, action => !(action.menu !== undefined && action.symbol === 'ellipsis'))
+	)
+	const folded =
+		actions.length < 3 ? Array.empty<ToolbarActionOptions>() : Array.filter(actions, action => action !== kept)
+	return {
+		folded,
+		id: encodeURIComponent(
+			pipe(
+				folded,
+				Array.map(action => action.id),
+				Array.join('-')
+			)
+		),
+		items: Array.flatMap(folded, action =>
+			Array.map(
+				action.menu ?? [
+					{
+						href: action.href,
+						id: action.id,
+						label: action.label,
+						symbol: action.symbol
+					} satisfies ToolbarMenuItemOptions
+				],
+				item => ({...item, disabled: action.disabled === true || item.disabled === true})
+			)
+		)
+	}
 }

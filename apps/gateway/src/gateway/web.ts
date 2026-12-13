@@ -2,6 +2,7 @@ import {Array, Effect, Function, Option, Predicate, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
+import '@deslop/components/web/gateway.css'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'

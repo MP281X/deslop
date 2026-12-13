@@ -1,11 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, HashSet, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, HashMap, HashSet, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {InventoryItem, ItemId, Process, UnitId} from './contract.ts'
-import {absenceConfirmed, rowsOf} from './screen.ts'
+import {absenceConfirmed, badgeOf, rowsOf} from './screen.ts'
 import {logLines} from './shared.ts'
 
 import {actionsOf, appDetail, exposeRequest, freePorts, rowMenu, splitAction} from '#app-detail/screen.ts'
@@ -224,5 +224,35 @@ it('only confirms a missing or filtered row after its collector succeeds', () =>
 			AsyncResult.success({...snapshot, sources: [{error: Option.some('unreachable'), name: 'User services'}]}),
 			filtered.id
 		)
+	)
+})
+
+it('puts a Restart he sent before recorded starts, and recorded starts before why a service failed', () => {
+	const now = DateTime.makeUnsafe('2026-12-13T14:00:00Z')
+	const failed = InventoryItem.make({
+		...SERVICE,
+		failure: Option.some({at: Option.some(DateTime.subtract(now, {minutes: 5})), reason: 'exit 137'}),
+		health: 'error'
+	})
+	const starts = [
+		DateTime.subtract(now, {hours: 2}),
+		DateTime.subtract(now, {minutes: 40}),
+		DateTime.subtract(now, {minutes: 5})
+	]
+	const sent = badgeOf(failed, now, {request: Option.some('Restarting…'), restarts: starts})
+	assert.deepStrictEqual(
+		Option.map(sent, found => [found.text, found.tone]),
+		Option.some(['Restarting', 'error'])
+	)
+	const recorded = Option.getOrThrow(badgeOf(failed, now, {request: Option.none(), restarts: starts}))
+	assert.strictEqual(recorded.symbol, 'arrow.clockwise')
+	assert.isTrue(String.startsWith(recorded.text, '2 · '))
+	assert.isTrue(String.endsWith(recorded.label, 'exit 137'))
+	const reason = Option.getOrThrow(badgeOf(failed, now, {request: Option.none(), restarts: []}))
+	assert.strictEqual(reason.symbol, 'xmark.octagon')
+	assert.isTrue(Option.isNone(badgeOf(SERVICE, now, {request: Option.none(), restarts: []})))
+	assert.strictEqual(
+		Option.getOrThrow(badgeOf(SERVICE, now, {request: Option.none(), restarts: Array.take(starts, 2)})).tone,
+		'quiet'
 	)
 })

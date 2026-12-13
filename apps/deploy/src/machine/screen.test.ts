@@ -89,6 +89,6 @@ it('words CPU and used bytes as the board shows them', () => {
 	assert.strictEqual(cpuLabel(26.4), '26%')
 	assert.strictEqual(cpuLabel(0.14), '0.1%')
 	assert.strictEqual(cpuLabel(0.01), '0%')
-	assert.strictEqual(usedLabel(16 * GB, 64 * GB), '16 GB / 64 GB')
+	assert.strictEqual(usedLabel(16 * GB, 64 * GB), '16 / 64 GB')
 	assert.strictEqual(usedLabel(450e6, 0), '450 MB')
 })

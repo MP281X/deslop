@@ -1,35 +1,32 @@
-import {HashSet, Option, pipe} from 'effect'
+import {HashSet, Option} from 'effect'
 
 import {command} from '@deslop/components/native/commands'
 import {confirmFrom} from '@deslop/components/native/confirmation'
 import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
+import {Modifier} from '@deslop/components/native/modifiers'
 import type {chartCell} from '@deslop/components/native/pane'
 import {list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
-import {LogoTile} from '@deslop/components/native/tile'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 
 import {endId} from './screen.ts'
 import type {Ending} from './screen.ts'
-import {browserMarks, deviceSymbol} from './shared.ts'
+import {deviceSymbol} from './shared.ts'
 
 import {sessionName} from '#home/screen.ts'
 import type {BoardRow} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
-// A session's logo on the neutral tile: its browser mark with the device symbol at its corner, or the device symbol alone when the browser has no mark; this browser is in the app's colour.
-export function SessionTile(scheme: Scheme, session: BoardRow) {
-	const device = deviceSymbol(session.device)
-	return LogoTile<never>(system, {
-		scheme,
-		tint: session.current ? palettes[scheme].accent.auth : palettes[scheme].secondary,
-		...pipe(
-			session.browser,
-			Option.liftPredicate(name => name === 'Chrome' || name === 'Safari'),
-			Option.match({onNone: () => ({symbol: device}), onSome: name => ({badge: device, source: browserMarks[name]})})
-		)
-	})
+// A session's device as the system's glyph, in the secondary colour, in a column every row shares; its name says the same, so a screen reader skips it.
+export function SessionGlyph(session: BoardRow) {
+	return system
+		.Image<never>()
+		.prop('systemName', deviceSymbol(session.device))
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('body')}),
+			Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}}),
+			Modifier.cases.frame.make({width: Option.some(24)}),
+			Modifier.cases.accessibilityHidden.make({hidden: true})
+		])
 }
 
 // The one End of a session, asked from its row's swipe or from its page. Ending it is destructive, so it carries the system's trash.

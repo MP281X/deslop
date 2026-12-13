@@ -64,7 +64,9 @@ export const BookingDraft = Schema.Struct({
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	open: Schema.Boolean,
 	selection: Schema.OptionFromUndefinedOr(TicketSelection),
-	state: Schema.Literals(['ready', 'importing', 'refused', 'retry'])
+	state: Schema.Literals(['ready', 'importing', 'refused', 'retry']),
+	// The booking text typed in the iPhone's sheet; the page's form keeps its own.
+	text: Schema.String
 })
 
 export function importing(paste: BookingDraft) {
@@ -81,7 +83,8 @@ export const emptyBooking = {
 	error: Option.none(),
 	open: false,
 	selection: Option.none(),
-	state: 'ready'
+	state: 'ready',
+	text: ''
 } satisfies BookingDraft
 
 // An empty draft that still counts the imports before it.

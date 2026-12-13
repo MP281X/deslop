@@ -1,5 +1,6 @@
 import {Function, Option, pipe} from 'effect'
 
+import '@deslop/components/web/trips.css'
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'

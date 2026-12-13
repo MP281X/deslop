@@ -3,7 +3,7 @@ import {Array, Equal, Option, Schema, String, pipe, DateTime, Order} from 'effec
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {compactCountFormat} from '@deslop/components/format'
+import {countFormat, durationOf} from '@deslop/components/format'
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -197,7 +197,7 @@ export function problemDot(reason: string, options: {readonly failed: boolean}) 
 	return Option.none()
 }
 
-// One row per operation of the chosen app, with the id its selection carries and, on a failing one, the span its kept failure names.
+// One row per operation of the chosen app: its name, its app as metadata, its failed runs beside the name, then its runs and p95 in aligned columns. Why it failed is one level down, in its runs.
 export function operationRows(overview: Option.Option<ListOverview>, source: Option.Option<AppName>) {
 	return pipe(
 		overview,
@@ -205,23 +205,24 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 		Option.getOrElse(Array.empty),
 		Array.map(entry => {
 			const key = {app: entry.app.name, name: entry.operation.name, runtime: entry.operation.runtime}
+			const runs = countFormat.format(entry.operation.count)
+			const failures = countFormat.format(entry.operation.failures)
+			const p95 = durationOf(entry.operation.p95Ms)
+			const failed = entry.operation.failures > 0
 			return {
-				failed: entry.operation.failures > 0,
-				failures: `${compactCountFormat.format(entry.operation.failures)} of ${compactCountFormat.format(entry.operation.count)}`,
-				hint: pipe(
-					entry.operation.traces,
-					Array.findFirst(trace => Option.isSome(trace.failure)),
-					Option.flatMap(trace => trace.failure),
-					Option.map(error =>
-						Option.match(error.error, {
-							onNone: () => `Failed in ${error.span}`,
-							onSome: message => (error.span === key.name ? message : `${error.span} · ${message}`)
-						})
-					)
-				),
+				app: entry.app.name,
+				failed,
+				failures,
 				id: operationId(key),
 				key,
-				runs: compactCountFormat.format(entry.operation.count),
+				// What VoiceOver and a screen reader say for the row, every column named.
+				label: pipe(
+					[entry.operation.name, entry.app.name, failed ? `${failures} failed` : '', `${runs} runs`, `p95 ${p95}`],
+					Array.filter(String.isNonEmpty),
+					Array.join(', ')
+				),
+				p95,
+				runs,
 				title: entry.operation.name
 			}
 		})

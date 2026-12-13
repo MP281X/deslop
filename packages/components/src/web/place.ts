@@ -27,18 +27,6 @@ export function skeleton<M>(h: Html.H<M>) {
 		.children(bones(h, 'rows', 8))
 }
 
-// A chart's place while its first read is on the way: its total's line and the plot's height, so the rows under it never move when it lands.
-export function chartBones<M>(h: Html.H<M>, height: string) {
-	return h.div
-		.key('chart')
-		.class('split-chart')
-		.attr('aria-hidden', 'true')
-		.children(
-			h.div.key('total').class('split-chart-bone').attr('data-kind', 'total'),
-			h.div.key('plot').class('split-chart-bone').style({height})
-		)
-}
-
 // While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.
 export const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (node: unknown) =>
 	watch<boolean>(out => {

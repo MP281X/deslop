@@ -1,12 +1,13 @@
 import './split.css'
+import './workspace.css'
 
-import {Array, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, String} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
-import {Menu, readNotice} from './controls.ts'
+import {Menu, narrowOverflow, readNotice} from './controls.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
@@ -15,7 +16,7 @@ import {actionLabel} from './status.ts'
 import {FONT, ICON_SIZE, Icon} from './style.ts'
 
 import {checkedActions} from '#src/shared/model.ts'
-import type {Press, ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
+import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import type {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
 
@@ -100,6 +101,7 @@ export function splitPane<M>(
 ) {
 	return h.main
 		.class('split')
+		.attr('data-workspace', options.list.title)
 		.onMount(KeepPlace({}))
 		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
 		.style({fontFamily: FONT})
@@ -239,54 +241,29 @@ export function rowAction<M>(
 	).children(options.label)
 }
 
-// The range as one segmented control, in the header of the column whose chart it sets.
 export function rangeControl<M>(
 	h: Html.H<M>,
 	options: {readonly choose: ToolbarOptions['choose']; readonly ranges: readonly string[]; readonly selected: string}
 ) {
+	const id = 'workspace-range'
 	return h.div
 		.class('split-range')
-		.attrs({'aria-label': 'Range', role: 'group'})
 		.children(
-			Array.map(options.ranges, range =>
-				options
-					.choose(h.button.key(range).attr('type', 'button'), 'click', () => Option.some(range))
-					.attr('aria-pressed', range === options.selected ? 'true' : 'false')
-					.children(range)
-			)
+			h.button
+				.attrs({
+					'aria-controls': id,
+					'aria-label': `Time range, ${options.selected}`,
+					popovertarget: id,
+					type: 'button'
+				})
+				.children(options.selected, Icon(h, 'chevron.down', 12)),
+			Menu(h, {
+				choose: options.choose,
+				id,
+				items: Array.map(options.ranges, range => ({checked: range === options.selected, id: range, label: range})),
+				label: 'Time range'
+			}).attr('popover', 'auto')
 		)
-}
-
-// A narrow header keeps its first action and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
-function narrowOverflow(actions: readonly ToolbarActionOptions[]) {
-	const kept = Option.getOrUndefined(
-		Array.findFirst(actions, action => !(action.menu !== undefined && action.symbol === 'ellipsis'))
-	)
-	const folded =
-		actions.length < 3 ? Array.empty<ToolbarActionOptions>() : Array.filter(actions, action => action !== kept)
-	return {
-		folded,
-		id: encodeURIComponent(
-			pipe(
-				folded,
-				Array.map(action => action.id),
-				Array.join('-')
-			)
-		),
-		items: Array.flatMap(folded, action =>
-			Array.map(
-				action.menu ?? [
-					{
-						href: action.href,
-						id: action.id,
-						label: action.label,
-						symbol: action.symbol
-					} satisfies ToolbarMenuItemOptions
-				],
-				item => ({...item, disabled: action.disabled === true || item.disabled === true})
-			)
-		)
-	}
 }
 
 export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {

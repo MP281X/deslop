@@ -1,32 +1,22 @@
-import {Option, pipe} from 'effect'
+import {Option} from 'effect'
 
 import type {Press, ToolbarMenuItemOptions} from '@deslop/components/model'
 import type {WebHost} from '@deslop/components/web/page'
 import type {Sheet} from '@deslop/components/web/split'
-import {LogoTile} from '@deslop/components/web/tile'
 
 import {endId} from './screen.ts'
-import {browserMarks, deviceSymbol} from './shared.ts'
+import {deviceSymbol} from './shared.ts'
 
 import type {BoardRow} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
-const QUIET = 'var(--design-secondary)'
-
-// A session's logo on the neutral tile: its browser mark with the device symbol at its corner, or the device symbol alone when the browser has no mark; this browser is in the app's colour.
-export function SessionTile(h: WebHost, session: BoardRow) {
-	const device = deviceSymbol(session.device)
-	return LogoTile(h, {
-		tint: session.current ? 'var(--design-accent-auth)' : QUIET,
-		...pipe(
-			session.browser,
-			Option.liftPredicate(name => name === 'Chrome' || name === 'Safari'),
-			Option.match({onNone: () => ({symbol: device}), onSome: name => ({badge: device, source: browserMarks[name]})})
-		)
-	})
+// A session's device as the list draws it: the web has no iPad glyph, so an iPad shows the phone's.
+export function deviceGlyph(device: string) {
+	const symbol = deviceSymbol(device)
+	return symbol === 'ipad' ? ('iphone' as const) : symbol
 }
 
-// The one way to end another browser session: the detail's menu asks, the confirmation answers. Ending it is destructive, so it reads red.
+// The detail's way to end another browser session; its row in the list asks the same question. Ending it is destructive, so it reads red.
 export function endAction(session: BoardRow) {
 	return {
 		destructive: true,

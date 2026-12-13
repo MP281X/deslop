@@ -46,7 +46,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 							list: {content: () => home(h, screen), controls: [headerActions(h, toolbar)], read, title: 'OPM'},
 							notice: Option.getOrUndefined(Option.map(screen.saveAlert, issue => `${issue.title}. ${issue.cause}`)),
 							retry: screen.retry
-						})
+						}).attr('data-opm', '')
 					),
 				screen.reader !== undefined && ReaderPage(h, screen, screen.reader),
 				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))

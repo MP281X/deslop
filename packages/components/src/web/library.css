@@ -19,7 +19,7 @@
 [data-stash]:not([data-open]) > [data-pane='detail'] {
 	display: none;
 }
-@media (width >= 800px) {
+@media (width >= 800px), (width >= 640px) and (height >= 600px) {
 	[data-stash][data-open] {
 		grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
 	}

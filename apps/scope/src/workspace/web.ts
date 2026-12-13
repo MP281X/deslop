@@ -14,10 +14,10 @@ import {ScopeRoute} from '#reads'
 
 import {detail} from '#detail/web.ts'
 import {toolbarOf} from '#directory/screen.ts'
-import {home, searchField} from '#list/web.ts'
+import {home} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
 import {SourceBrowser} from '#search/screen.ts'
-import {reloadSearch, SaveSearch} from '#search/web.ts'
+import {reloadSearch, SaveSearch, searchButton, searchField, viewMenu} from '#search/web.ts'
 
 // The list's address: the operations of the chosen app, none opened.
 function listHref(screen: ScopeScreen) {
@@ -70,7 +70,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 								}),
 								detailKey: screen.selection.id,
 								list: {
-									content: () => [searchField(h, filter), home(h, screen, filter)],
+									content: () => [filter.searching && searchField(h, filter), home(h, screen, filter)],
 									controls: [
 										rangeControl(h, {
 											// The range is the toolbar's choice named `range:`.
@@ -81,13 +81,15 @@ export function ScopeWebApp(elements: WebVocabulary) {
 											ranges: TimeFrame.literals,
 											selected: screen.range
 										}),
+										!filter.searching && searchButton(h, filter),
+										viewMenu(h, filter),
 										headerActions(h, toolbarOf(screen))
 									],
 									// The log search draws its own state under the field, which stays while it reads.
 									read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 									title: 'Scope',
-									// The field and its modes stay while a mode's first read lands; only its rows wait.
-									waiting: () => [searchField(h, filter), home(h, screen, filter)]
+									// An opened field stays while a mode's first read lands; only its rows wait.
+									waiting: () => [filter.searching && searchField(h, filter), home(h, screen, filter)]
 								},
 								retry: screen.retry
 							}),

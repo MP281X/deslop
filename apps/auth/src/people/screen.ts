@@ -69,7 +69,7 @@ const SignInWay = Schema.Literals(['GitHub', 'Tailnet'])
 
 // A person's row, their picture (or initial where they have none) and whether they wait to join; their row answers their request, and their page gives each fact its own field.
 export type AuthRow = {
-	// Under a waiting person's name on the iPhone: their handle and how long ago they asked.
+	// Under a waiting person's name: their handle and how long ago they asked, such as `@noravance · 12m`.
 	asked: Option.Option<string>
 	facts: {role: Role; signIn: SignInWay; username: string}
 	item: RowData<UserId>
@@ -101,11 +101,6 @@ export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reade
 	})
 }
 
-// An age as a moment ago: “just now”, or “2h ago”.
-function agoOf(age: string) {
-	return age === 'now' ? 'just now' : `${age} ago`
-}
-
 function lineOf(parts: readonly unknown[]) {
 	return pipe(parts, Array.filter(String.isString), Array.join(' · '))
 }
@@ -123,7 +118,7 @@ function personRow(person: Account, membership: Option.Option<{readonly member: 
 	)
 	return {
 		asked: Option.liftPredicate(
-			lineOf([username, Option.getOrUndefined(Option.map(requested, age => `asked ${agoOf(age)}`))]),
+			lineOf([`@${person.name}`, Option.getOrUndefined(requested)]),
 			line => waiting && line !== ''
 		),
 		facts: {role: person.role, signIn, username: `@${person.name}`},
@@ -140,7 +135,17 @@ function personRow(person: Account, membership: Option.Option<{readonly member: 
 				? requested
 				: Option.flatMap(membership, listed => Option.map(listed.member.since, at => inZone(at, 'month')))
 		},
-		mark: {initial: String.toUpperCase(String.slice(person.name, 0, 1)), url: avatarOf(person.id)},
+		// Up to two initials, such as `NV` for Nora Vance, where they have no picture.
+		mark: {
+			initial: pipe(
+				String.split(String.trim(Option.getOrElse(person.fullName, () => person.name)), /\s+/u),
+				Array.filter(String.isNonEmpty),
+				Array.take(2),
+				Array.map(word => String.toUpperCase(String.slice(word, 0, 1))),
+				Array.join('')
+			),
+			url: avatarOf(person.id)
+		},
 		waiting
 	} satisfies AuthRow
 }

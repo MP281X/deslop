@@ -22,6 +22,7 @@ import {
 	listItem,
 	logsSheet,
 	ownerOf,
+	restartStatus,
 	rowsOf,
 	inventoryDialogs,
 	inventoryFields,
@@ -316,17 +317,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 						latest,
 						now,
 						processesCurrent: currentInventory(model.inventory, now, name => name === 'Processes'),
-						request: Option.exists(
-							model.executing,
-							operation =>
-								Operation.isAnyOf(['Restart'])(operation) && Option.contains(ownerOf(value.item), operation.id)
-						)
-							? Option.some('Restarting…')
-							: pipe(
-									model.requested,
-									Array.findFirst(ack => model.admin && ack.id === value.item.id),
-									Option.map(ack => ack.text)
-								)
+						request: restartStatus(model, value.item).request
 					},
 					model.appHistory
 				)
@@ -383,7 +374,9 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			onNone: Function.constant('—'),
 			onSome: found => inZone(found.time, 'second')
 		}),
-		list: Array.map(rows, entry => listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)))),
+		list: Array.map(rows, entry =>
+			listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)), restartStatus(model, entry.item))
+		),
 		listStatus,
 		load: loadAverages(history),
 		machine: Option.map(snapshot, value => machineDetail(value, history)),

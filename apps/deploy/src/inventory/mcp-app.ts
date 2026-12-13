@@ -143,7 +143,7 @@ export function healthView(
 		[...page.apps, ...jobs],
 		Array.flatMap(entry => {
 			const item = items[entry.id]
-			return item === undefined ? [] : [listItem({item}, snapshot.time, [])]
+			return item === undefined ? [] : [listItem({item}, snapshot.time, [], {request: Option.none(), restarts: []})]
 		}),
 		Array.groupBy(app => (app.item.health === 'error' ? 'Needs attention' : app.section))
 	)

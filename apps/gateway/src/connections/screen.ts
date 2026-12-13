@@ -8,8 +8,11 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {GatewayReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import {McpUsageWindow, ServerId, WatchedConnection, callable, failureMessage} from './contract.ts'
+import {FailureReason, McpUsageWindow, ServerId, WatchedConnection, callable, failureMessage} from './contract.ts'
 import type {ConnectionItem} from './contract.ts'
+
+import {errorFlag, quietFlag, warningFlag} from '#gateway/shared.ts'
+import type {Flag} from '#gateway/shared.ts'
 
 const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(WatchedConnection)})
 const McpUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: McpUsageWindow})
@@ -45,6 +48,8 @@ export type ServerRow = {
 	// The button a server that needs him answers with: Reconnect one that connected before, else Sign In; none in a saved view.
 	readonly action: Option.Option<ServerAction>
 	readonly addedAt: DateTime.Utc
+	// Why the server needs him, in a word or two beside its name.
+	readonly flag: Option.Option<Flag>
 	// What the server's page says under its name while it answers.
 	readonly host: string
 	readonly id: ServerId
@@ -83,14 +88,44 @@ export function serverRows(
 			})
 		),
 		Array.map(server => {
-			const problem = pipe(
-				notes,
-				Record.get(server.id),
-				Option.orElse(() => reasonOf(server))
-			)
+			const note = Record.get(notes, server.id)
+			const problem = Option.orElse(note, () => reasonOf(server))
 			return {
 				action: Option.map(problem, () => (callable(server) ? 'Reconnect' : 'Sign In')),
 				addedAt: server.addedAt,
+				flag: Option.match(note, {
+					onNone: () => {
+						if (server.status === 'Expired') return Option.some(warningFlag('Expired'))
+						if (server.status === 'Renewal unconfirmed') return Option.some(warningFlag('Unconfirmed'))
+						return pipe(
+							server.error,
+							// A failure in the words that fit beside a name.
+							Option.map(
+								FailureReason.match({
+									AuthorizationDeclined: () => errorFlag('Declined'),
+									AwaitingDiscovery: () => quietFlag('Checking tools…'),
+									HttpStatus: value => errorFlag(`HTTP ${value.code}`),
+									InvalidCallback: () => errorFlag('Sign-in mismatch'),
+									InvalidResponse: () => errorFlag('Invalid response'),
+									Refused: () => errorFlag('Refused'),
+									RenewalUnconfirmed: () => warningFlag('Unconfirmed'),
+									Timeout: () => errorFlag('Timed out'),
+									Unauthorized: () => errorFlag('Unauthorized'),
+									Unavailable: () => errorFlag('Unavailable'),
+									Unknown: () => errorFlag('Failed')
+								})
+							),
+							Option.orElse(() =>
+								pipe(
+									server.status,
+									Option.liftPredicate(status => status === 'Not connected'),
+									Option.map(() => warningFlag('Not connected'))
+								)
+							)
+						)
+					},
+					onSome: text => Option.some(text === 'Connecting…' ? quietFlag(text) : errorFlag(text))
+				}),
 				host: server.host,
 				id: server.id,
 				mark: markOf(Option.some(server)),

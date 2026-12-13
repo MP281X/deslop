@@ -1,34 +1,57 @@
-import {Array, DateTime, Function, HashMap, HashSet, Option, pipe} from 'effect'
+import {Array, DateTime, Function, HashMap, HashSet, Option, Schema, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
-import {boardingPost, changeWords, stationChange, troubleOf} from './shared.ts'
+import {bookedPlaces, boardingPost, changeWords, stationChange, troubleOf} from './shared.ts'
+import type {ProblemStatus} from './shared.ts'
 
 import {comingOf, journeyOf, pastOf} from '#connections/shared.ts'
-import type {Flight, FlightDocument, FlightList} from '#flights/contract.ts'
+import type {Flight, FlightDocument, FlightList, Mode} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
 	arrived,
 	cancelledOf,
 	daysBetween,
 	departureOf,
+	endsOf,
 	gateAt,
 	line,
-	routeOf,
+	postOf,
 	titleOf
 } from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
-import {delayOf} from '#journey/shared.ts'
+import {boardsAt, delayOf, legIndexOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
 export type Leg = ReturnType<typeof legOf>
+
+// A warning said where it applies, in the colour of how bad it is.
+export type LegNotice = {readonly status: ProblemStatus; readonly text: string}
+
+// Where the travellers sit: their seats, or a train's coach when the ticket prints no seat, which is never called a seat.
+export type PlaceKind = typeof PlaceKind.Type
+const PlaceKind = Schema.Literals(['coach', 'seat'])
+
+export type Places = {readonly kind: PlaceKind; readonly label: string; readonly value: string}
+
+export function placesOf(flight: Flight) {
+	const places = bookedPlaces(flight)
+	if (Array.isReadonlyArrayNonEmpty(places.seats)) {
+		return Option.some<Places>({kind: 'seat', label: places.seats.length > 1 ? 'Seats' : 'Seat', value: places.text})
+	}
+	return Option.liftPredicate<Places>(
+		{kind: 'coach', label: places.coaches.length > 1 ? 'Coaches' : 'Coach', value: Array.join(places.coaches, ' · ')},
+		() => Array.isReadonlyArrayNonEmpty(places.coaches)
+	)
+}
 
 function legOf(day: Journey, index: number, now: DateTime.Utc, ticket: Option.Option<FlightDocument['id']>) {
 	const flight = day[index] ?? Array.headNonEmpty(day)
 	const problem = troubleOf(flight, now)
 	const going = !arrived(flight, now)
 	const late = going && delayOf(flight) >= 5
-	const changed = going && Option.isSome(gateAt(flight, now).previous)
+	const gate = gateAt(flight, now)
+	const changed = going && Option.isSome(gate.previous)
 	const feeder = pipe(
 		day,
 		Array.get(index - 1),
@@ -41,33 +64,39 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, ticket: Option.Op
 		departureOf(flight),
 		flight.from.timeZone
 	)
-	const clock = clockIn(departureOf(flight), flight.from.timeZone)
+	const ends = endsOf(flight)
+	const status = pipe(
+		problem,
+		Option.map(issue => issue.status),
+		Option.orElse(() =>
+			Option.liftPredicate('warning' as const, () => late || changed || Option.exists(transfer, change => change.tight))
+		)
+	)
 	return {
-		id: flight.id,
-		name: routeOf(flight),
-		status: pipe(
-			problem,
-			Option.map(issue => issue.status),
-			Option.orElse(() =>
-				Option.liftPredicate(
-					'warning' as const,
-					() => late || changed || Option.exists(transfer, change => change.tight)
-				)
-			)
-		),
-		subtitle: line([
-			Option.some(`${clock}${overnight > 0 ? ` +${overnight}` : ''}–${arrivalClockOf(flight)}`),
+		arrives: arrivalClockOf(flight),
+		departs: `${clockIn(departureOf(flight), flight.from.timeZone)}${overnight > 0 ? ` +${overnight}` : ''}`,
+		// Under the route: its number and where it is boarded, once posted.
+		detail: line([
 			Option.some(titleOf(flight)),
-			Option.map(problem, issue => issue.reason),
 			Option.filter(boardingPost(flight, now), () => going && !cancelledOf(flight)),
-			Option.liftPredicate(`+${delayOf(flight)} min`, () => late),
 			Option.liftPredicate('Scheduled', () => flight.mode === 'bus' && !cancelledOf(flight))
 		]),
+		id: flight.id,
+		// What went wrong with the leg, else its delay, said beside it.
+		issue: Option.firstSomeOf([
+			Option.map(problem, issue => ({status: issue.status, text: issue.reason}) satisfies LegNotice),
+			Option.liftPredicate({status: 'warning', text: `+${delayOf(flight)} min`} satisfies LegNotice, () => late)
+		]),
+		mode: flight.mode,
+		name: `${ends.from} → ${ends.to}`,
+		status,
 		symbol: MODE_SYMBOLS[flight.mode],
 		ticket,
-		transfer: Option.map(transfer, change =>
-			line([Option.some(change.label), Option.flatMap(feeder, before => stationChange(before, flight))])
-		)
+		transfer: Option.map(transfer, change => ({
+			text: line([Option.some(change.label), Option.flatMap(feeder, before => stationChange(before, flight))]),
+			tight: change.tight
+		})),
+		travelled: !going
 	}
 }
 
@@ -82,6 +111,44 @@ function dayWords(flight: Flight, now: DateTime.Utc) {
 		timeZone: flight.from.timeZone,
 		weekday: 'short'
 	})
+}
+
+// The leg the day waits on, told large: its two ends with their times and any delay, then boarding, where it is boarded with the post it moved from, and where the travellers sit.
+export type Next = ReturnType<typeof nextOf>
+
+function nextOf(flight: Flight, now: DateTime.Utc) {
+	const ends = endsOf(flight)
+	const gate = gateAt(flight, now)
+	const going = !arrived(flight, now) && !cancelledOf(flight)
+	const minutes = delayOf(flight)
+	return {
+		arrives: arrivalClockOf(flight),
+		boarding: pipe(
+			flight.boardingAt,
+			Option.filter(() => going && flight.mode === 'flight'),
+			Option.map(() => clockIn(boardsAt(flight), flight.from.timeZone))
+		),
+		carrier: flight.airline,
+		delay: Option.liftPredicate(`+${minutes}m`, () => going && minutes >= 5),
+		departs: clockIn(departureOf(flight), flight.from.timeZone),
+		from: ends.from,
+		id: flight.id,
+		issue: Option.map(
+			troubleOf(flight, now),
+			issue => ({status: issue.status, text: issue.reason}) satisfies LegNotice
+		),
+		mode: flight.mode satisfies Mode,
+		number: titleOf(flight),
+		places: Option.filter(placesOf(flight), () => going),
+		post: pipe(
+			gate.current,
+			Option.filter(() => going),
+			Option.map(current => ({label: postOf(flight), value: current, was: gate.previous}))
+		),
+		symbol: MODE_SYMBOLS[flight.mode],
+		to: ends.to,
+		when: dayWords(flight, now)
+	}
 }
 
 export function positionOf(flight: Flight, flights: FlightList) {
@@ -114,17 +181,24 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, documents: rea
 			return {
 				key: first.id,
 				legs: Array.map(day, (flight, index) => legOf(day, index, now, HashMap.get(tickets, flight.id))),
-				title: day.length === 1 ? label : `${label} · ${day.length} legs`
+				title: label
 			}
 		}),
 		...(Array.isArrayNonEmpty(past)
 			? [{key: 'past', legs: Array.map(past, flight => legOf([flight], 0, now, Option.none())), title: 'Past'}]
 			: [])
 	]
+	// The first day's leg still to arrive, or the one that will not go.
+	const next = pipe(
+		Array.head(days),
+		Option.map(day => day[legIndexOf(day, now)] ?? Array.headNonEmpty(day)),
+		Option.map(flight => nextOf(flight, now))
+	)
 	return {
 		coming: coming.length,
 		count: HashSet.size(active) + past.length,
 		latest: Array.isArrayEmpty(coming) ? Array.findFirst(past, flight => !cancelledOf(flight)) : Option.none<Flight>(),
+		next,
 		sections
 	}
 }
