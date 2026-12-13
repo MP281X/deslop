@@ -1,10 +1,22 @@
-import {Array, Clock, Effect, Layer, MutableRef, Option} from 'effect'
+import {Array, Cause, Clock, Context, Effect, Layer, MutableRef, Option} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 
+import type {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RUNTIME_PATH} from '#shared/schema.ts'
-import {FirstValueSink, emitFirstValue, layerOtlp, makeClientTelemetry, readRuntimeConfig} from '#shared/telemetry.ts'
+import {FirstValueSink, emitFirstValue, makeClientTelemetry, readRuntimeConfig} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
+
+// The exporter is a chunk of its own that loads beside the runtime config, so the first paint never waits for it.
+export const ExporterChunk = Context.Reference<
+	Effect.Effect<{readonly layerOtlp: typeof layerOtlp; readonly otlpDrain: typeof otlpDrain}, Cause.UnknownError>
+>('@deslop/runtime/web/telemetry/ExporterChunk', {
+	defaultValue: () =>
+		Effect.tryPromise({
+			catch: cause => new Cause.UnknownError(cause, 'The telemetry exporter did not load'),
+			try: () => import('#shared/otlp.ts')
+		})
+})
 
 // Only exports fired while the tab is hidden use `keepalive`: browsers cap keepalive bodies at 64 KiB.
 const keepaliveWhenHidden = Layer.effect(
@@ -40,23 +52,30 @@ export function layerWebTelemetry(applicationName: string) {
 			const client = yield* makeClientTelemetry()
 			const pending = MutableRef.make(Option.some<readonly FirstValue[]>([]))
 
-			yield* readRuntimeConfig(RUNTIME_PATH).pipe(
-				Effect.tapError(error => Effect.logWarning('Telemetry is off: the runtime config did not load', error)),
-				Effect.option,
+			yield* Effect.all(
+				{
+					config: readRuntimeConfig(RUNTIME_PATH).pipe(
+						Effect.tapError(error => Effect.logWarning('Telemetry is off: the runtime config did not load', error)),
+						Effect.option
+					),
+					exporter: (yield* ExporterChunk).pipe(
+						Effect.tapError(error => Effect.logWarning('Telemetry is off', error)),
+						Effect.option
+					)
+				},
+				{concurrency: 'unbounded'}
+			).pipe(
 				Effect.flatMap(
-					Effect.fnUntraced(function* (result) {
-						const config = Option.getOrUndefined(result)
-						if (config === undefined) return
+					Effect.fnUntraced(function* (loaded) {
+						const config = Option.getOrUndefined(loaded.config)
+						const otlp = Option.getOrUndefined(loaded.exporter)
+						if (config === undefined || otlp === undefined) return
 						const url = Option.getOrUndefined(config.traces)
 						if (url === undefined) return
-						const exported = yield* layerOtlp(
-							`${applicationName}-client`,
-							url,
-							'web',
-							config.version,
-							Option.some(started)
-						).pipe(Layer.provide(keepaliveWhenHidden), Layer.buildWithScope(scope))
-						const active = Option.getOrUndefined(yield* client.connect(exported, pageLeave))
+						const exported = yield* otlp
+							.layerOtlp(`${applicationName}-client`, url, 'web', config.version, Option.some(started))
+							.pipe(Layer.provide(keepaliveWhenHidden), Layer.buildWithScope(scope))
+						const active = Option.getOrUndefined(yield* client.connect(exported, otlp.otlpDrain(exported), pageLeave))
 						if (active !== undefined) {
 							for (const value of Option.getOrElse(MutableRef.get(pending), Array.empty<FirstValue>)) {
 								emitFirstValue(active, value)

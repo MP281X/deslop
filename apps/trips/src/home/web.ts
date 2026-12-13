@@ -53,16 +53,20 @@ export function stateColor(status: Option.Option<ProblemStatus>) {
 }
 
 // A leg as a quiet row: where it goes, when it leaves and arrives with its number and the one fact worth a glance, and colour only when something is wrong with it. It leads to its flight, and is chosen where the route opened it, shown where it is only the default beside the list.
-function legRow(h: WebHost, screen: TripsScreen, leg: Leg) {
-	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
+function legRow(h: WebHost, leg: Leg, options: {screen?: TripsScreen}) {
+	const screen = options.screen
+	const mark: RowMark = screen !== undefined && Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
 	return row(h, {
-		active: Option.contains(screen.defaultId, leg.id) ? mark : undefined,
+		active: screen !== undefined && Option.contains(screen.defaultId, leg.id) ? mark : undefined,
 		color: stateColor(leg.status),
 		id: leg.id,
-		link: {
-			href: TripsRoute.print(flightRoute(leg.id)),
-			open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, leg.id)
-		},
+		link:
+			screen === undefined
+				? undefined
+				: {
+						href: TripsRoute.print(flightRoute(leg.id)),
+						open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, leg.id)
+					},
 		mark: tile(h, leg.symbol),
 		name: leg.name,
 		subtitle: leg.subtitle,
@@ -71,7 +75,7 @@ function legRow(h: WebHost, screen: TripsScreen, leg: Leg) {
 }
 
 // The trips list: each day's legs, then the past ones.
-export function directory(h: WebHost, screen: TripsScreen, flights: Itinerary) {
+export function directory(h: WebHost, flights: Itinerary, options: {screen?: TripsScreen} = {}) {
 	return list(h, {
 		key: 'home',
 		rows: Array.map(flights.sections, part =>
@@ -81,9 +85,16 @@ export function directory(h: WebHost, screen: TripsScreen, flights: Itinerary) {
 				part.title,
 				Array.flatMap(part.legs, leg => [
 					...Option.toArray(
-						Option.map(leg.transfer, text => row(h, {id: `transfer:${leg.id}`, name: text, wrap: true}))
+						Option.map(leg.transfer, text =>
+							h.div
+								.key(`transfer:${leg.id}`)
+								.class('split-caption')
+								.attr('role', 'listitem')
+								.style({padding: '3px 14px 3px 48px'})
+								.children(text)
+						)
 					),
-					legRow(h, screen, leg)
+					legRow(h, leg, options)
 				])
 			)
 		)

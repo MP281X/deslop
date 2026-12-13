@@ -29,10 +29,11 @@ export function appBuild(manifest: unknown, plugins: readonly PluginOption[] = [
 	const web = Schema.decodeUnknownSync(WebManifest)(manifest).config.web
 	return {
 		build: {
+			// Fetch only the symbol masks a page draws. The offline worker still keeps the complete set.
+			assetsInlineLimit: file => (String.includes(file, '/web/symbols/') ? false : undefined),
 			chunkSizeWarningLimit: 750,
 			modulePreload: {polyfill: false},
 			outDir: 'dist/client',
-			rolldownOptions: {output: {codeSplitting: {groups: [{name: 'effect', test: /node_modules[\\/]effect[\\/]/u}]}}},
 			target: 'esnext'
 		},
 		pack: {
@@ -47,7 +48,7 @@ export function appBuild(manifest: unknown, plugins: readonly PluginOption[] = [
 			entry: ['src/server.ts'],
 			format: 'esm',
 			// The icon a server serves at /icon, as its SVG markup.
-			loader: {'.svg': 'text'},
+			loader: {'.css': 'empty', '.svg': 'text'},
 			outDir: 'dist',
 			outputOptions: {entryFileNames: 'server.js'},
 			platform: 'node',

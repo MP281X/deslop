@@ -1,29 +1,58 @@
-import {Array, String} from 'effect'
+import {Array, Queue, Stream, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {watch} from './layout.ts'
 
-// Skeleton rows the height of a column's rows, under a section header, so content landing in their place moves neither the header nor the first rows.
-const BONES = [
-	{key: 'head', kind: 'head'},
-	...Array.makeBy(7, index => ({key: String.String(index), kind: 'row'}))
-] as const
+import {reportDetailPane} from '#src/shared/panes.ts'
 
-// A column's first read: skeleton rows a screen reader hears as Loading.
+// Rows standing where a read's rows will land, at their height. They invent no header, mark or value, and appear only after 300 ms, so an answer that lands sooner replaces nothing that was drawn.
+export function bones<M>(h: Html.H<M>, key: string, rows: number) {
+	return h.div
+		.key(key)
+		.class('split-bone-rows')
+		.attr('role', 'status')
+		.children(
+			h.span.key('label').class('split-hidden').children('Loading'),
+			Array.makeBy(rows, index => h.span.key(String.String(index)).class('split-bone').attr('aria-hidden', 'true'))
+		)
+}
+
+// A column with nothing of its own to show until its first read lands: bones alone, filling it.
 export function skeleton<M>(h: Html.H<M>) {
 	return h.div
 		.key('loading')
 		.class('split-bones')
-		.attr('role', 'status')
+		.children(bones(h, 'rows', 8))
+}
+
+// A chart's place while its first read is on the way: its total's line and the plot's height, so the rows under it never move when it lands.
+export function chartBones<M>(h: Html.H<M>, height: string) {
+	return h.div
+		.key('chart')
+		.class('split-chart')
+		.attr('aria-hidden', 'true')
 		.children(
-			h.span.key('label').class('split-hidden').children('Loading'),
-			Array.map(BONES, bone =>
-				h.span.key(bone.key).class('split-bone').attrs({'aria-hidden': 'true', 'data-kind': bone.kind})
-			)
+			h.div.key('total').class('split-chart-bone').attr('data-kind', 'total'),
+			h.div.key('plot').class('split-chart-bone').style({height})
 		)
 }
+
+// While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.
+export const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (node: unknown) =>
+	watch<boolean>(out => {
+		if (!(node instanceof HTMLElement)) throw new TypeError('The detail mount needs an HTML element')
+		const observer = new ResizeObserver(() => {
+			Queue.offerUnsafe(out, node.checkVisibility())
+		})
+		observer.observe(node)
+		return () => observer.disconnect()
+	}).pipe(
+		Stream.changes,
+		Stream.switchMap(drawn => (drawn ? reportDetailPane : Stream.empty))
+	)
+)
 
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
 export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: unknown) =>

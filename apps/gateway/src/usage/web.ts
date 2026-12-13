@@ -36,7 +36,7 @@ import type {Board} from './screen.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {keyTile, spendSections} from '#ai-proxy/web.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {serverDetail, serverTile} from '#connections/web.ts'
+import {serverDetail, serverRow} from '#connections/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
 const HUE = 'var(--design-accent-gateway)'
@@ -176,15 +176,7 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	)
 	const answer = [
 		...Array.map(needs, server =>
-			row(h, {
-				...opening(screen, shown, serverPane(server.id)),
-				action: reconnect(h, screen, server),
-				color: ERROR,
-				mark: serverTile(h, server),
-				name: server.name,
-				subtitle: Option.getOrUndefined(server.problem),
-				wrap: true
-			})
+			serverRow(h, server, {...opening(screen, shown, serverPane(server.id)), action: reconnect(h, screen, server)})
 		),
 		...Array.map(refused, key =>
 			row(h, {
@@ -237,18 +229,15 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 					'servers',
 					'Servers',
 					Array.map(calm, server =>
-						row(h, {
+						serverRow(h, server, {
 							...opening(screen, shown, serverPane(server.id)),
-							mark: serverTile(h, server),
-							name: server.name,
 							value: Option.match(called, {
 								onNone: Function.constant('—'),
 								onSome: found => {
 									const calls = callsOver(found.board, found.slots, server.id)
 									return `${countFormat.format(calls)} ${calls === 1 ? 'call' : 'calls'}`
 								}
-							}),
-							wrap: true
+							})
 						})
 					)
 				),

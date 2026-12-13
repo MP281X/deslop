@@ -1,70 +1,86 @@
-import {layerMcpApp, mcpAppDocument} from '@deslop/runtime/server/mcp-app'
+import {Array, Filter, Option} from 'effect'
+
+import {countOf} from '@deslop/components/format'
+import type {WebHost} from '@deslop/components/web/page'
+import {list, row, section} from '@deslop/components/web/split'
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
+
+import type {ServerRow} from './screen.ts'
+import {serverRow} from './web.ts'
 
 import {GATEWAY_PAGE_ID} from '#gateway/pages.ts'
 
+// A server's instructions open under its row and close again, each a fresh read of the list; the button waits while it reads.
 const SCRIPT = `
-const out = document.getElementById('out'), esc = app.esc
-let servers = [], open = new Map(), opens = 0
-const REASONS = {HttpStatus: e => 'It answered HTTP ' + e.code, Refused: () => 'The connection was refused', Timeout: () => 'It did not answer in time', Unauthorized: () => 'Authorization was refused', Unavailable: () => 'Connection unavailable', Unknown: () => 'It failed for an unknown reason'}
-const reason = error => (REASONS[error?._tag] ?? REASONS.Unknown)(error)
-const healthy = server => server.status === 'Connected' && !server.error
-const failed = message => { out.innerHTML = '<div class="note bad" role="alert">' + esc(message) + '</div>' }
-
-app.onResult(result => {
-  if (result?.isError) return failed(app.textOf(result) || 'The Gateway could not list its servers.')
-  if (!Array.isArray(result?.structuredContent?.servers)) return
-  servers = result.structuredContent.servers
-  // A one-server answer already carries that server's instructions.
-  open = new Map(servers.filter(s => s.instructions).map(s => [s.id, '<div>' + esc(s.instructions) + '</div>']))
-  draw()
-})
-
-function draw() {
-  const sorted = [...servers].sort((a, b) => Number(healthy(a)) - Number(healthy(b)) || a.id.localeCompare(b.id))
-  const issues = servers.filter(s => !healthy(s)).length
-  out.innerHTML = '<div class="x-head"><b>' + (issues ? issues + (issues === 1 ? ' connection issue' : ' connection issues') : 'All connected') + '</b><span>' + servers.length + ' servers · ' + servers.reduce((n, s) => n + s.tools, 0) + ' tools</span></div>'
-    + '<ul class="x-list">' + sorted.map(server => {
-      const detail = open.get(server.id), ok = healthy(server)
-      const sub = server.error ? reason(server.error) : server.status === 'Connected' ? server.tools + (server.tools === 1 ? ' tool' : ' tools') : server.status === 'Expired' ? 'Its sign-in expired; reconnect it in the Gateway' : 'Not connected; connect it in the Gateway'
-      return '<li><button class="x-row" data-id="' + esc(server.id) + '" aria-expanded="' + (detail !== undefined) + '"><span class="x-dot ' + (ok ? 'x-ok' : server.status === 'Connected' ? 'x-warn' : 'x-bad') + '" aria-hidden="true"></span><span class="x-main"><span>' + esc(server.id) + '</span><small class="' + (ok ? '' : 'x-bad') + '">' + esc(sub) + '</small></span><small>' + esc(server.status) + '</small></button>'
-        + (detail !== undefined ? '<div class="x-detail">' + detail + '</div>' : '') + '</li>'
-    }).join('') + '</ul>'
-}
-
-// A server's own instructions open in place; they come from that server, so they are shown as text only.
 out.addEventListener('click', async event => {
-  const button = event.target.closest('[data-id]')
-  if (!button) return
-  const id = button.dataset.id
-  if (open.has(id)) { open.delete(id); return draw() }
-  const loading = '<span class="x-dim" data-open="' + ++opens + '">Loading instructions…</span>'
-  open.set(id, loading)
-  draw()
-  try {
-    const found = (await app.latest(app.call('list_mcp_connections', {server: id}))).servers[0]
-    if (open.get(id) !== loading) return
-    open.set(id, found?.instructions ? '<div style="white-space:pre-wrap">' + esc(found.instructions) + '</div>' : '<span class="x-dim">No instructions</span>')
-  } catch (error) {
-    if (open.get(id) !== loading) return
-    open.set(id, '<span class="x-bad">' + esc(error.message) + '</span>')
-  }
-  draw()
+  const button = event.target.closest('[data-instructions]')
+  if (!button || button.disabled) return
+  button.disabled = true
+  await refresh(button.getAttribute('aria-expanded') === 'true' ? undefined : {open: button.dataset.instructions})
+  button.disabled = false
 })
-app.started.catch(error => failed('The host did not start the app: ' + error.message))
 `
+
+const STYLE = '[data-instructions-text] .split-name{white-space:pre-wrap}'
 
 export const CONNECTIONS: AppUri = `ui://${GATEWAY_PAGE_ID}/connections`
 
-// The page T3 shows beside list_mcp_connections: servers with a problem first, each with its reason, and its instructions on tap.
-export const connectionsResource = layerMcpApp({
-	document: mcpAppDocument({
-		body: '<div id="out" aria-live="polite"><div class="note">Loading connections…</div></div>',
-		script: SCRIPT,
-		style: '',
-		title: 'MCP connections',
-		tool: 'list_mcp_connections'
-	}),
+// What the page shows: the servers as the web app rows them, with the instructions of the one open.
+export type ConnectionsView = {
+	readonly servers: readonly {readonly instructions: Option.Option<string>; readonly row: ServerRow}[]
+	// Only one server was asked for, so its instructions are already open and nothing toggles.
+	readonly single: boolean
+}
+
+function rowsOf(h: WebHost, view: ConnectionsView, servers: ConnectionsView['servers']) {
+	return Array.flatMap(servers, server => {
+		const expanded = Option.isSome(server.instructions) ? 'true' : 'false'
+		const tools = countOf(server.row.names.length, 'tool', 'tools')
+		return [
+			serverRow(h, server.row, {
+				action:
+					!view.single &&
+					h.button
+						.class('split-button')
+						.attrs({'aria-expanded': expanded, 'data-instructions': server.row.id, type: 'button'})
+						.children('Instructions'),
+				id: server.row.id,
+				value: Option.isNone(server.row.problem) ? tools : undefined
+			}),
+			// A server's instructions come from that server, so they are drawn as text only.
+			...Option.toArray(
+				Option.map(server.instructions, text =>
+					row(h, {id: `instructions:${server.row.id}`, name: text, wrap: true}).attr('data-instructions-text', '')
+				)
+			)
+		]
+	})
+}
+
+// The servers as the Gateway lists them: those needing him first, each with why, then the rest with their tool counts.
+export function connectionsView(h: WebHost, view: ConnectionsView) {
+	const [calm, needs] = Array.partition(
+		view.servers,
+		Filter.fromPredicate(server => Option.isNone(server.row.problem))
+	)
+	return list(h, {
+		key: 'connections',
+		rows: Array.isReadonlyArrayEmpty(view.servers)
+			? h.p.class('split-caption').children('No servers')
+			: [
+					Array.isReadonlyArrayNonEmpty(needs) && section(h, 'answer', '', rowsOf(h, view, needs)),
+					Array.isReadonlyArrayNonEmpty(calm) && section(h, 'servers', 'Servers', rowsOf(h, view, calm))
+				]
+	})
+}
+
+// The page T3 shows beside list_mcp_connections: the Gateway's own server rows, servers with a problem first, and each one's instructions on tap.
+export const connectionsResource = layerMcpView({
 	name: 'MCP connections',
+	read: 'mcp_connection_rows',
+	script: SCRIPT,
+	style: STYLE,
+	tool: 'list_mcp_connections',
 	uri: CONNECTIONS
 })

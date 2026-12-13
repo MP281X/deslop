@@ -10,15 +10,6 @@ stack_top() {
   if [[ $newest != "$head" ]] || grep -qvx "$head" <<< "$tips"; then top=false; fi
 }
 
-# One name for CI and local downloads: the files a Simulator build reads, without tests and agent notes. The lockfile pins the native modules.
-simulator_artifact() {
-  local hash
-  hash=$(git ls-tree -r HEAD -- "apps/$1/src" "apps/$1/package.json" packages tools/build package.json pnpm-lock.yaml \
-    pnpm-workspace.yaml .github/iphone.sh .github/workflows/simulator.yaml \
-    | grep -Ev '\.test\.ts$|/(AGENTS|README)\.md$' | git hash-object --stdin) || return 1
-  echo "$1-simulator-$hash"
-}
-
 # From an app's folder: generate its Xcode project and install its pods, then name its workspace and scheme.
 prepare_iphone() {
   local workspaces
@@ -31,19 +22,25 @@ prepare_iphone() {
   scheme=$(basename "$workspace" .xcworkspace)
 }
 
-# A Simulator artifact holds the app. A TestFlight artifact is Apple's upload receipt.
+# From an app's folder after prepare_iphone: the Simulator app as the Mac builds it in full. Its definition is part of each app's native key.
+# Keep ad hoc signing for the embedded extensions and build only for the Apple silicon host.
+build_simulator_app() {
+  TIMEFORMAT='Xcode Simulator build: %3Rs'
+  time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$1" ARCHS=arm64 CODE_SIGN_IDENTITY=- "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" build
+  products="$1/Build/Products/Release-iphonesimulator"
+}
+
+# Apps without Apple's upload receipt, which is named by the app's fingerprint. Simulator builds are planned by .github/simulator.sh.
 missing_builds() {
   local apps app artifact fingerprint held
+  [[ $1 == testflight ]] || return 1
   apps=$(git ls-tree -d --name-only HEAD:apps)
   [[ -n $apps ]] || return 1
   for app in $apps; do
-    if [[ $1 == simulator ]]; then
-      artifact=$(simulator_artifact "$app")
-    else
-      fingerprint=$(<"apps/$app/.expo/iphone-fingerprint")
-      [[ $fingerprint =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid $app fingerprint" >&2; return 1; }
-      artifact="$app-testflight-$fingerprint"
-    fi
+    fingerprint=$(<"apps/$app/.expo/iphone-fingerprint")
+    [[ $fingerprint =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid $app fingerprint" >&2; return 1; }
+    artifact="$app-testflight-$fingerprint"
     held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not)] | length')
     [[ $held =~ ^[0-9]+$ ]] || return 1
     if [[ $held == 0 ]]; then

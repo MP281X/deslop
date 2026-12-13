@@ -42,12 +42,15 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// The chosen trace's waterfall, its spans reachable by the arrow keys.
-export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
+// The MCP view delegates presses to its host bridge and needs no live navigation mount.
+export function waterfall(
+	host: WebHost,
+	chart: Omit<Chart, 'width'>,
+	options: {apps: readonly string[]; screen?: ScopeScreen}
+) {
 	const unit = unitOf(chart.duration)
-	const apps = Array.map(screen.apps, app => app.name)
-	return host.div
-		.onMount(NavigateSpans({spans: chart.spans}))
+
+	return (options.screen === undefined ? host.div : host.div.onMount(NavigateSpans({spans: chart.spans})))
 		.class('design-time-waterfall')
 		.attrs({'aria-label': 'Spans', role: 'group'})
 		.children(
@@ -80,21 +83,25 @@ export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
 				return Option.match(row.span, {
 					onNone: () => host.div,
 					onSome: span =>
-						screen
-							.selectSpan(host.button, 'click', locatorOf(span))
-							.attrs({
-								'aria-current': active ? ('true' as const) : undefined,
-								'aria-label': spanLabel(span, value, error, side),
-								'data-span-key': row.id,
-								type: 'button'
-							})
+						(options.screen === undefined
+							? host.button.attr('aria-expanded', 'false')
+							: options.screen.selectSpan(host.button, 'click', locatorOf(span))
+						).attrs({
+							'aria-current': active ? ('true' as const) : undefined,
+							'aria-label': spanLabel(span, value, error, side),
+							'data-span-key': row.id,
+							type: 'button'
+						})
 				})
 					.key(row.id)
 					.class('design-time-row')
 					.style({
-						'--design-time-app': `light-dark(${appColor('light', row.app, apps)}, ${appColor('dark', row.app, apps)})`
+						'--design-time-app': `light-dark(${appColor('light', row.app, options.apps)}, ${appColor('dark', row.app, options.apps)})`
 					})
-					.attrs({'data-app': row.app, 'data-inspected': active && screen.inspecting ? '' : undefined})
+					.attrs({
+						'data-app': row.app,
+						'data-inspected': active && options.screen?.inspecting === true ? '' : undefined
+					})
 					.children(
 						host.span
 							.class('design-time-label')
@@ -118,4 +125,9 @@ export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
 					)
 			})
 		)
+}
+
+// The chosen trace's waterfall, its spans reachable by the arrow keys.
+export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
+	return waterfall(host, chart, {apps: Array.map(screen.apps, app => app.name), screen})
 }

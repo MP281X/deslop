@@ -45,6 +45,7 @@ import {AppRouter, OTLP_PATHS, httpMetrics, isStaticOrUpgrade} from '#server/rou
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
+import {layerOtlp} from '#shared/otlp.ts'
 import {RpcMetrics, RpcStream, layerRpcMetrics, layerRpcStream} from '#shared/rpc.ts'
 import type {Unsafe} from '#shared/rpc.ts'
 import {
@@ -57,7 +58,7 @@ import {
 	RuntimeConfig,
 	SIGN_OUT_PATH
 } from '#shared/schema.ts'
-import {layerOtlp, layerSqlDuration} from '#shared/telemetry.ts'
+import {layerSqlDuration} from '#shared/telemetry.ts'
 
 const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
 

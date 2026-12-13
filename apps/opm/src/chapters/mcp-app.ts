@@ -1,68 +1,84 @@
-import {layerMcpApp, mcpAppDocument} from '@deslop/runtime/server/mcp-app'
+import {Array, HashMap, String, pipe} from 'effect'
+import type {DateTime} from 'effect'
+
+import type {WebHost} from '@deslop/components/web/page'
+import {list, section} from '@deslop/components/web/split'
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
+import {SERIES_NAMES} from './contract.ts'
+import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
+
+import {indexLibrary, libraryRows, shelfOrder} from '#library/screen.ts'
+import type {ChapterRow} from '#library/screen.ts'
+import {chapterLine, markButton} from '#library/web.ts'
+
+// The page lists this many of each series' newest chapters.
+const RECENT = 12
+
+// A mark is the user's own tap; OPM saves it against the position it read, like the reader does, and the page then reads the chapters again.
 const SCRIPT = `
-const out = document.getElementById('out'), esc = app.esc
-let latest = [], recent, busy = new Set(), problem
-const STATE = {read: 'Read', reading: 'Reading', unread: 'Unread'}
-const failed = message => { out.innerHTML = '<div class="note bad" role="alert">' + esc(message) + '</div>' }
-const day = at => at ? new Date(at).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}) : ''
-const key = c => c.series + ':' + c.number
-
-app.onResult(result => {
-  if (result?.isError) return failed(app.textOf(result) || 'OPM could not read its chapters.')
-  if (!Array.isArray(result?.structuredContent?.series)) return
-  latest = result.structuredContent.series
-  recent = undefined; problem = undefined; busy.clear()
-  draw()
-  app.latest(app.call('recent_chapters', {})).then(value => { recent = value.chapters; draw() }).catch(error => { problem = error.message; draw() })
-})
-
-function row(c) {
-  const k = key(c), off = !recent || busy.has(k) ? ' disabled' : ''
-  return '<li><div class="x-row"><span class="x-dot ' + (c.reading === 'read' ? 'x-ok' : c.reading === 'reading' ? 'x-warn' : '') + '" aria-hidden="true"></span><span class="x-main"><span>' + esc(c.number) + ' · ' + esc(c.title) + '</span><small>' + STATE[c.reading] + (c.reading === 'reading' ? ' p. ' + (c.page + 1) + '/' + c.pages : '') + (c.posted ? ' · ' + day(c.posted) : '') + '</small></span>'
-    + '<button class="x-btn" data-key="' + esc(k) + '" data-read="' + (c.reading !== 'read') + '"' + off + ' aria-label="Mark ' + esc(c.title) + (c.reading === 'read' ? ' unread' : ' read') + '">' + (c.reading === 'read' ? 'Mark unread' : 'Mark read') + '</button></div></li>'
-}
-function draw() {
-  out.innerHTML = latest.map(s => {
-    const own = recent ? recent.filter(c => c.series === s.series) : s.latest ? [s.latest] : []
-    return '<div class="x-head"><b>' + esc(s.name) + '</b><span>' + (s.newer ? s.newer + ' new' : 'Nothing new') + '</span></div>'
-      + (own.length ? '<ul class="x-list">' + own.map(row).join('') + '</ul>' : '<div class="note">No chapters yet.</div>')
-  }).join('<div style="height:10px"></div>')
-    + (problem ? '<div class="note bad" role="alert">' + esc(problem) + '</div>' : !recent ? '<div class="note">Loading recent chapters…</div>' : '')
-}
-
-// A mark is the user's own tap; OPM saves it against the position it read, like the reader does.
 out.addEventListener('click', async event => {
-  const button = event.target.closest('[data-key]')
-  if (!button) return
-  const k = button.dataset.key, read = button.dataset.read === 'true'
-  const [series, number] = [k.slice(0, k.indexOf(':')), Number(k.slice(k.indexOf(':') + 1))]
-  if (busy.has(k)) return
-  busy.add(k); problem = undefined; draw()
-  try {
-    const updated = await app.latest(app.call('mark_chapter', {number, read, series}))
-    const swap = c => key(c) === k ? updated : c
-    if (recent) recent = recent.map(swap)
-    latest = latest.map(s => s.series !== series ? s : {...s, latest: s.latest && swap(s.latest), newer: updated.newer})
-  } catch (error) { problem = error.message }
-  busy.delete(k)
-  draw()
+  const button = event.target.closest('[data-series]')
+  if (!button || button.disabled) return
+  const {number, read, series} = button.dataset
+  await write(app.call('mark_chapter', {number: Number(number), read: read === 'true', series}), '[data-series="' + series + '"][data-number="' + number + '"]')
 })
-app.started.catch(error => failed('The host did not start the app: ' + error.message))
 `
 
 export const LATEST: AppUri = 'ui://opm/latest'
 
-// The page T3 shows beside latest_chapters: each series' recent chapters, marked read or unread with one tap.
-export const latestResource = layerMcpApp({
-	document: mcpAppDocument({
-		body: '<div id="out" aria-live="polite"><div class="note">Loading chapters…</div></div>',
-		script: SCRIPT,
-		style: '',
-		title: 'Latest chapters',
-		tool: 'latest_chapters'
-	}),
+function markOf(h: WebHost, chapter: ChapterRow) {
+	if (chapter.mark === undefined) return undefined
+	return markButton(h, chapter, chapter.mark)
+		.attrs({
+			'data-number': chapter.number,
+			'data-read': String.startsWith(chapter.mark.id, 'read:') ? 'true' : 'false',
+			'data-series': chapter.series
+		})
+		.children(chapter.mark.label)
+}
+
+// Each series' newest chapters as the web app's shelf lists them, new ones first, with no covers or links, since the page loads nothing remote.
+export function latestView(
+	h: WebHost,
+	catalogue: {
+		readonly entries: readonly ChapterEntry[]
+		readonly now: DateTime.Utc
+		readonly positions: HashMap.HashMap<ChapterKey, ProgressPoint>
+	}
+) {
+	const library = indexLibrary(catalogue.entries)
+	const selection = {canMark: true, places: HashMap.empty(), positions: catalogue.positions}
+	const shelves = {
+		manga: libraryRows(library, 'manga', catalogue.now, selection),
+		webcomic: libraryRows(library, 'webcomic', catalogue.now, selection)
+	}
+	const order = shelfOrder(shelves)
+	return list(h, {
+		key: 'latest',
+		rows: Array.isReadonlyArrayNonEmpty(order)
+			? Array.map(order, series =>
+					section(
+						h,
+						series,
+						SERIES_NAMES[series],
+						pipe(
+							shelves[series],
+							Array.take(RECENT),
+							Array.map(chapter => chapterLine(h, chapter, {action: markOf(h, chapter)}))
+						)
+					)
+				)
+			: h.p.class('split-caption').children('No chapters yet')
+	})
+}
+
+// The page T3 shows beside latest_chapters: the web app's chapter rows, marked read or unread with one tap.
+export const latestResource = layerMcpView({
 	name: 'Latest chapters',
+	read: 'recent_chapters',
+	script: SCRIPT,
+	tool: 'latest_chapters',
 	uri: LATEST
 })

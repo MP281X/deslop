@@ -8,7 +8,7 @@ Actions use their major tag, such as `actions/cache@v6`, never a commit; `setup-
 ## A new app
 
 1. Both workflows discover apps under `apps/` automatically.
-2. iPhone, by the user before the first upload: register the app and extension IDs with the capabilities their entitlements need. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
+2. iPhone, before the first upload, in the T3 Code browser after a literal `allow`: register the app and extension IDs with the capabilities their entitlements need. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
 3. First npm publish, from `apps/<name>`, packed as Release does:
 
 ```bash
@@ -42,17 +42,33 @@ Push a `testflight/<name>` branch to verify and upload changed iPhone builds bef
 - **Apple.** Sign and upload to TestFlight succeeded and the run holds the `<app>-testflight-<fingerprint>` receipt. Apple refuses a build number twice, so a run that ended after the upload without its receipt can't be retried: the next release uploads that fingerprint again, as it does once a receipt expires after 80 days. Uploaded is not processed: check the app's TestFlight tab.
 - **npm.** Each package that the Publish changed packages summary lists with a version answers it to `npm view @deslop/<name> version`; the public registry can take several minutes to serve a new version.
 - **Production.** Each app's update timer installed the release: its `/api/runtime` answers 200 with the new version.
+- **Follow-up.** Once authorized, finish in the T3 Code browser what the release needs: Apple Developer identifiers and capabilities, App Store Connect TestFlight groups, and Gateway connections for a new or moved MCP server.
+- **Audit.** List Apple Developer capabilities, profiles, identifiers and App Groups that no entitlement under `apps/` uses. Propose each removal separately with its target and impact; act only on its literal `allow`.
 
 Public TestFlight and App Store release are separate outward actions.
 
 ## Simulator builds
 
-`simulator.yaml` builds only a stack's top commit, never on `main` or a `testflight/*` branch, which Release builds: it skips a commit that another branch builds on or a newer push replaced (`.github/iphone.sh`), and a queued build whose commit was replaced that way stops when it starts. Its key covers what the build reads, so a change to tests, agent notes or the root `vite.config.ts` reuses the existing builds. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
+`simulator.yaml` builds only a stack's top commit, never on `main` or a `testflight/*` branch, which Release builds: it skips a commit that another branch builds on or a newer push replaced (`.github/iphone.sh`), and a queued build whose commit was replaced that way stops when it starts.
+
+Linux runs `deslop-iphone`, the export Release keys TestFlight with, and splits each app's key:
+
+- **Native.** The Expo fingerprint, the full build's shell functions, the generator and the `Release iphonesimulator arm64` recipe.
+- **JavaScript.** The Metro bundle and every asset, as Xcode's bundle phase writes them.
+
+An artifact `<app>-simulator-<native>-<javascript>` that already exists starts no Mac. When only the JavaScript changed, the Mac swaps into a base and re-signs:
+
+- **Base.** An `<app>-simulator-base-<native>` marker from this repository's workflow on a push.
+- **Swap.** The base's own Hermes compiler builds `main.jsbundle`. The bytecode version and arm64 are checked, `assets` is replaced whole, and the entitlements are kept.
+
+Otherwise the Mac builds in full. That build becomes a base only if the npm Hermes compiler reproduces Xcode's bytecode and Xcode's Metro files match the Linux key.
+
+From the commit's worktree, with nothing uncommitted under the app or `packages`, download its build:
 
 ```bash
 set -eo pipefail
-source .github/iphone.sh
-artifact=$(simulator_artifact stash)
+(cd apps/stash && vp exec deslop-iphone)
+artifact="stash-simulator-$(<apps/stash/.expo/iphone-native)-$(<apps/stash/.expo/iphone-javascript)"
 run=$(gh api "repos/MP281X/deslop/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | first // empty')
 test -n "$run"
 gh run download "$run" --name "$artifact" --dir /tmp/stash-sim
@@ -61,7 +77,20 @@ tar -xzf /tmp/stash-sim/simulator.tar.gz -C /tmp/stash-sim
 
 The other iPhone apps build the same way.
 
-For RPCs not yet in production, use a tailnet-only preview of the same commit with a scratch data copy. It admits the simulator as the local developer without sign-in. From `apps/<app>` in that worktree, run `vp exec deslop-iphone configure`, then `EXPO_PUBLIC_APP_URL=<origin> vp exec expo export:embed --platform ios --entry-file "$PWD/.expo/entry.ts" --dev false --bytecode --bundle-output /tmp/main.jsbundle`. Replace `main.jsbundle` in a copy of the downloaded `.app`. On the Mac, run `codesign --force --sign - <app>.app` before installing it on the simulator. Afterwards stop the preview and remove its exposure.
+### Local loop
+
+For uncommitted JavaScript or asset edits, run `.github/simulator.sh <app>` from the worktree, on the worker or the Mac:
+
+1. It exports the bundle and fetches the base for the app's native key once, checked against GitHub's digest.
+2. It copies the bundle to the Mac over one multiplexed SSH connection, `SIMULATOR_MAC`.
+3. It prints the path of a scratch app on the Mac, re-signed under `xyz.mp281x.scratch.*` ids without entitlements.
+
+Options:
+
+- **`--quick`** compiles with Hermes `-Og` instead of Release's `-O`.
+- **`--origin <url>`** points the bundle and `DeslopServer` at a tailnet-only preview with a scratch data copy. The preview admits the simulator as the local developer without sign-in. Afterwards, stop the preview and remove its exposure.
+
+A native edit has no base: push the branch for a full build. Install and launch the printed app with the device tools.
 
 ## Native tools
 

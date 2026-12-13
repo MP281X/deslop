@@ -7,7 +7,7 @@ import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {RangeOptions} from '@deslop/components/native/range'
-import {listMessage, searching} from '@deslop/components/native/states'
+import {listMessage, placeholderRows, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -153,6 +153,8 @@ function metricApps(screen: ScopeScreen) {
 
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart and labels.
 function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
+	// The first read holds placeholder rows in the same list as the search.
+	if (screen.metricsRead.loading) return [placeholderRows<never>(system, 'metrics', 8)]
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
 	const notice = screen.metricsNotice !== undefined && retryRow(scheme, screen.metricsNotice, screen.retry)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
@@ -219,6 +221,8 @@ function count(text: string) {
 
 // The operations of the chosen app named by the search, the failed ones first, then each app's others with their runs over the range as a sparkline and a count; `before` and `after` are the rows that stand over and under the chart.
 function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts, board: readonly Row[]) {
+	// The first read holds placeholder rows under the chart's held place, in the same list as the search.
+	if (screen.listRead.loading) return {after: [placeholderRows<never>(system, 'operations', 8)], before: []}
 	const palette = palettes[scheme]
 	const query = pipe(filter.value, String.trim, String.toLowerCase)
 	const apps = pipe(

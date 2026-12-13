@@ -32,7 +32,7 @@ const otherReleases = () => caches.keys().then(
 const cached = (release, path) => caches.match(path, {cacheName: release})
 self.addEventListener('install', event => {
 	event.waitUntil(caches.open(version).then(cache => cache.addAll(
-		Array.from(assets, path => new Request(path, {cache: 'reload', credentials: 'omit', redirect: 'error'}))
+		Array.from(assets, path => new Request(path, {cache: path.startsWith('/assets/') ? 'force-cache' : 'reload', credentials: 'omit', redirect: 'error'}))
 	)).then(() => self.skipWaiting()))
 })
 // A cache miss is the Cache API's own undefined; older releases are read only if the active one misses.

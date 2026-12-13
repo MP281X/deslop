@@ -16,7 +16,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {ageOf, durationOf} from '@deslop/components/format'
+import {ageOf, durationOf, shortHash} from '@deslop/components/format'
 import type {PaneRead} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
 
@@ -87,7 +87,7 @@ export function detailOf(options: {
 	const label = pipe(
 		active.summary,
 		Option.flatMap(summary => summary.label),
-		Option.getOrElse(() => String.slice(active.id, 0, 8))
+		Option.getOrElse(() => shortHash(active.id))
 	)
 	const start = Option.match(active.summary, {onNone: () => trace.start, onSome: summary => summary.start})
 

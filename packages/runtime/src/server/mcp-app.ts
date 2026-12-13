@@ -1,11 +1,16 @@
-import {Effect} from 'effect'
+import {Array, Effect, FileSystem, Function, Layer, Option, Path, Record, Schema, String, pipe} from 'effect'
 
 import {McpServer} from 'effect/ai'
+import type {View} from 'effect/ui'
+import {Html, HtmlServer} from 'effect/ui/html'
+
+import {designVariables, webPalettes} from '@deslop/components/styles'
+import type {WebHost} from '@deslop/components/web/page'
 
 // The page's half of the host bridge, as `app`: the theme and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as a gateway's `scope__`.
 const BRIDGE = `
 const app = (() => {
-  let next = 1, own, named, generation = 0
+  let next = 1, own, named, generation = 0, input = {}
   const pending = new Map(), listeners = []
   // The host may name the opening tool after initialize; a sibling call waits a moment for that name.
   const naming = new Promise(resolve => { named = resolve })
@@ -32,9 +37,13 @@ const app = (() => {
       pending.delete(data.id)
       return data.error ? call.reject(new Error(data.error.message)) : call.resolve(data.result)
     }
+    if (data.method === 'ui/notifications/tool-input') {
+      generation++
+      input = data.params?.arguments ?? {}
+    }
     if (data.method === 'ui/notifications/tool-result') {
       generation++
-      for (const listen of listeners) listen(data.params)
+      for (const listen of listeners) listen(data.params, input)
     }
     if (data.method === 'ui/notifications/host-context-changed') theme(data.params)
   })
@@ -60,39 +69,11 @@ const app = (() => {
       const at = generation
       return new Promise((resolve, reject) => promise.then(value => at === generation && resolve(value), error => at === generation && reject(error)))
     },
-    esc: text => String(text ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]),
     // The host opens a link the user tapped, since the sandboxed page cannot navigate.
     open: url => request('ui/open-link', {url}),
-    tell: text => request('ui/update-model-context', {content: [{type: 'text', text}]}),
-    say: text => request('ui/message', {role: 'user', content: [{type: 'text', text}]})
+    tell: text => request('ui/update-model-context', {content: [{type: 'text', text}]})
   }
 })()
-`
-
-// Flat canvas on the host's own colors and fonts, with 1px hairlines.
-const BASE_STYLE = `
-:root{color-scheme:light dark;--fg:var(--color-text-primary,CanvasText);--muted:var(--color-text-secondary,GrayText);--rule:var(--color-border-primary,color-mix(in oklch,CanvasText 14%,transparent));--bad:var(--color-border-danger,#e5484d);--mono:var(--font-mono,ui-monospace,monospace)}
-html,body{margin:0;background:transparent;color:var(--fg);font:13px/1.35 var(--font-sans,system-ui,sans-serif)}
-body{padding:2px 0 6px}
-.note{padding-top:8px;color:var(--muted);font-size:12px}
-.note.bad{color:var(--bad)}
-.x-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding-bottom:6px}
-.x-head b{font-size:14px;font-weight:600}.x-head span{color:var(--muted);font-size:12px}
-.x-list{margin:0;padding:0;list-style:none;border-top:1px solid var(--rule)}
-.x-list>li{border-bottom:1px solid color-mix(in oklch,var(--rule) 55%,transparent)}
-.x-row{display:flex;align-items:baseline;gap:8px;width:100%;min-height:32px;padding:6px 0;border:0;background:none;color:inherit;font:inherit;text-align:left}
-button.x-row{cursor:pointer}
-@media(hover:hover){button.x-row:hover{background:color-mix(in oklch,var(--fg) 4%,transparent)}}
-.x-row>.x-main{flex:1;min-width:0}.x-row>.x-main>*{display:block;overflow:hidden;text-overflow:ellipsis}
-.x-row small,.x-dim{color:var(--muted);font-size:12px}
-.x-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted);transform:translateY(-1px)}
-.x-bad{color:var(--bad)}.x-dot.x-bad{background:var(--bad)}.x-dot.x-ok{background:oklch(0.7 0.15 150)}.x-dot.x-warn{background:oklch(0.78 0.15 80)}
-.x-detail{padding:0 0 8px 16px;font-size:12px;overflow-wrap:anywhere}
-.x-btn{min-height:32px;padding:0 12px;border:1px solid var(--rule);border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer}
-.x-btn:disabled{opacity:.5;cursor:default}
-.x-tabs{display:flex;gap:4px;padding-bottom:6px}.x-tabs .x-btn[aria-pressed=true]{background:color-mix(in oklch,var(--fg) 10%,transparent)}
-:focus-visible{outline:2px solid var(--color-ring-primary,Highlight);outline-offset:1px}
-@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 `
 
 // An MCP App: a tool's result the host draws inline from a ui:// page, which reads its detail through app-only tools that never enter the model's context.
@@ -113,16 +94,117 @@ export function appOnly(uri: AppUri) {
 	return {ui: {resourceUri: uri, visibility: ['app']}}
 }
 
-export function layerMcpApp(options: {document: string; name: string; uri: AppUri}) {
-	return McpServer.resource({
-		content: Effect.succeed(options.document),
-		mimeType: MCP_APP_MIME,
-		name: options.name,
-		uri: options.uri
+export type McpFragment = typeof McpFragment.Type
+export const McpFragment = Schema.Struct({html: Schema.String})
+
+// Only app-only reads carry markup. Hydration state stays on the server.
+export function renderMcp(view: (h: WebHost) => View.Input<never>) {
+	const content = Html.component({message: Schema.Never, model: Schema.Null, name: 'McpView'}).make({
+		init: Function.constNull,
+		update: Function.constNull,
+		view: h => h.div.class('mcp-view').children(view(h))
 	})
+	return Effect.map(HtmlServer.renderToHtml(content, {}, {static: true}), rendered => ({html: rendered.html}))
 }
 
-// A whole page for layerMcpApp, opened by the public tool `tool`; `script` runs after `app` exists.
-export function mcpAppDocument(options: {body: string; script: string; style: string; title: string; tool: ToolName}) {
-	return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${options.title}</title><style>${BASE_STYLE}${options.style}</style></head><body>${options.body}<script>const TOOL = '${options.tool}'\n${BRIDGE}${options.script}</script></body></html>`
+const dark = Record.fromEntries(designVariables(webPalettes.dark))
+const palette = pipe(
+	designVariables(webPalettes.light),
+	Array.map(entry => `${entry[0]}:light-dark(${entry[1]},${dark[entry[0]]})`),
+	Array.join(';')
+)
+
+// The sandbox uses the built web styles with the host’s fonts.
+const stylesheet = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const assets = path.join(import.meta.dirname, 'client', 'assets')
+	return yield* pipe(
+		yield* fs.readDirectory(assets),
+		Array.filter(name => Option.isSome(String.match(name, /^index-.+\.css$/u))),
+		Effect.forEach(name => fs.readFileString(path.join(assets, name)), {concurrency: 1}),
+		Effect.map(Array.join('\n')),
+		Effect.map(String.replaceAll(/@font-face\s*\{[^}]*\}/gu, ''))
+	)
+})
+
+export function layerMcpView(options: {
+	name: string
+	read: ToolName
+	script?: string
+	style?: string
+	tool: ToolName
+	uri: AppUri
+}) {
+	return Layer.unwrap(
+		Effect.gen(function* () {
+			const css = yield* stylesheet
+			const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${options.name}</title>
+<style>
+${css}
+:root{color-scheme:light dark;${palette};--fg:var(--color-text-primary,var(--design-ink));--muted:var(--color-text-secondary,var(--design-secondary));--bad:var(--design-error);--rule:var(--design-rule);--mono:ui-monospace,monospace}
+html,body{margin:0;background:transparent;color:var(--fg);font:13px/1.45 var(--font-sans,system-ui,sans-serif);height:auto}
+#out.split{display:block;color:inherit;background:transparent;height:auto;overflow:visible;color-scheme:inherit;--lyra-canvas:transparent;--lyra-ink:var(--fg);--lyra-muted:var(--muted);--lyra-border:var(--rule);--lyra-sans:var(--font-sans,system-ui,sans-serif)}
+#problem{color:var(--bad);overflow-wrap:anywhere}
+#out[aria-busy=true]:empty::before{content:'Loading…';color:var(--muted)}
+${options.style ?? ''}
+</style></head>
+<body><div id="problem" role="alert"></div><main id="out" class="split" aria-busy="true"></main>
+<script>const TOOL = '${options.tool}'
+${BRIDGE}
+const out = document.getElementById('out'), problemBox = document.getElementById('problem')
+let original = {}, sequence = 0
+function failed(message) {
+  problemBox.textContent = message
+  out.setAttribute('aria-busy', 'false')
+}
+async function refresh(args = original) {
+  const request = ++sequence
+  out.setAttribute('aria-busy', 'true')
+  problemBox.textContent = ''
+  try {
+    const view = await app.latest(app.call('${options.read}', args))
+    if (request !== sequence) return
+    if (typeof view?.html !== 'string') throw new Error('The app returned an incomplete view.')
+    out.innerHTML = view.html
+    out.setAttribute('aria-busy', 'false')
+  } catch (error) {
+    if (request === sequence) {
+      out.replaceChildren()
+      failed(error.message)
+    }
+  }
+}
+async function write(promise, focus) {
+  out.inert = true
+  try {
+    await app.latest(promise)
+    await app.latest(refresh())
+  } catch (error) {
+    await app.latest(refresh())
+    failed(error.message)
+  } finally {
+    out.inert = false
+    if (document.activeElement === document.body) out.querySelector(focus)?.focus({preventScroll:true})
+  }
+}
+app.onResult((result, args) => {
+  sequence++
+  original = args
+  out.inert = false
+  out.replaceChildren()
+  if (result?.isError) return failed(app.textOf(result) || 'The request failed.')
+  refresh()
+})
+app.started.catch(error => failed(error.message))
+${options.script ?? ''}
+</script></body></html>`
+			return McpServer.resource({
+				content: Effect.succeed(document),
+				mimeType: MCP_APP_MIME,
+				name: options.name,
+				uri: options.uri
+			})
+		})
+	)
 }

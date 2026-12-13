@@ -30,6 +30,7 @@
 		"./web/menu": "./src/web/menu.ts",
 		"./web/mirror": "./src/web/mirror.ts",
 		"./web/page": "./src/web/page.ts",
+		"./web/place": "./src/web/place.ts",
 		"./web/split": "./src/web/split.ts",
 		"./web/status": "./src/web/status.ts",
 		"./web/tile": "./src/web/tile.ts",

@@ -4,7 +4,7 @@ import {Array, HashMap, Option} from 'effect'
 
 import {ChapterNumber, keyOf} from './contract.ts'
 import type {ChapterEntry, ProgressPoint, Series} from './contract.ts'
-import {chapterRows, latestOf, recentOf} from './mcp.ts'
+import {chapterRows, latestOf} from './mcp.ts'
 
 function entry(series: Series, number: number) {
 	return {
@@ -45,7 +45,7 @@ it('counts as new only the unread chapters after the newest one opened, manga fi
 		]
 	)
 	assert.deepStrictEqual(
-		Array.map(recentOf(rows), row => `${row.series}:${row.number}:${row.reading}`),
+		Array.map(rows, row => `${row.series}:${row.number}:${row.reading}`),
 		['manga:202:unread', 'manga:201:reading', 'manga:200:read', 'webcomic:151:unread', 'webcomic:150:unread']
 	)
 })

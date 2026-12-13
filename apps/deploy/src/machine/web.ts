@@ -31,7 +31,7 @@ import {
 	usageAt,
 	usedLabel
 } from './screen.ts'
-import type {Board, HistoryNotice} from './screen.ts'
+import type {Board, HistoryNotice, Moment} from './screen.ts'
 
 import type {AppId, ItemId} from '#inventory/contract.ts'
 import {SECTIONS, shown} from '#inventory/screen.ts'
@@ -106,7 +106,7 @@ function opening(screen: DeployScreen, id: ItemId) {
 }
 
 // The moment a tap chose, else the latest read: every number follows it.
-function momentOf(board: Board, picked: Picked) {
+export function momentOf(board: Board, picked: Picked) {
 	const index = Option.getOrElse(picked.at, () =>
 		pipe(board.moments, Array.findLastIndex(Option.isSome), Option.getOrElse(Function.constant(SLOTS - 1)))
 	)
@@ -138,9 +138,9 @@ function unitAt(unit: string, board: Board, screen: DeployScreen, picked: Picked
 }
 
 // Bars over a board's slots under round gridlines, time along the foot.
-function boardChart(
+export function boardChart(
 	board: Board,
-	screen: DeployScreen,
+	screen: Pick<DeployScreen, 'historyRange'>,
 	picked: Picked,
 	options: {
 		readonly format: (value: number) => string
@@ -155,7 +155,7 @@ function boardChart(
 		grid: options.format,
 		height: options.height,
 		label: `${options.label}, last ${screen.historyRange}`,
-		moment: {index, text: momentLabel(board, screen.historyRange, index)},
+		...(picked.watch !== undefined && {moment: {index, text: momentLabel(board, screen.historyRange, index)}}),
 		picked: Option.getOrUndefined(picked.at),
 		slots: board.moments.length,
 		ticks: ticksOf(board, screen.historyRange),
@@ -197,6 +197,29 @@ export function withChart(
 	})
 }
 
+// A job reads when it runs next, any other service what it held in the moment.
+export function workloadRow(
+	h: WebHost,
+	app: DeployScreen['list'][number],
+	options: {
+		readonly moment: Option.Option<Moment>
+		readonly open?: ReturnType<typeof opening>
+		readonly valued: boolean
+	}
+) {
+	const reading = app.job ? app.next : usageAt(options.moment, app.item)
+	return row(h, {
+		...options.open,
+		color: colorOf(app.item.health),
+		id: app.id,
+		mark: cover(h, app.item),
+		name: app.title,
+		subtitle: app.reason,
+		value: options.valued ? reading : undefined,
+		wrap: true
+	})
+}
+
 // The list: what needs him, the machine's CPU over the range, then the machine and every service with its memory.
 export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const needs = Array.filter(screen.list, app => app.item.health === 'error')
@@ -208,21 +231,10 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 	function rows(picked: Picked) {
 		const found = Option.map(directory.board, board => ({board, ...momentOf(board, picked)}))
 		function appRow(app: DeployScreen['list'][number], options: {readonly valued: boolean}) {
-			// A job reads when it runs next, any other service what it held in the moment.
-			const reading = app.job
-				? app.next
-				: usageAt(
-						Option.flatMap(found, entry => entry.moment),
-						app.item
-					)
-			return row(h, {
-				...opening(screen, app.id),
-				color: colorOf(app.item.health),
-				mark: cover(h, app.item),
-				name: app.title,
-				subtitle: app.reason,
-				value: options.valued ? reading : undefined,
-				wrap: true
+			return workloadRow(h, app, {
+				moment: Option.flatMap(found, entry => entry.moment),
+				open: opening(screen, app.id),
+				valued: options.valued
 			})
 		}
 		return [

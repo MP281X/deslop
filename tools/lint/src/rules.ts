@@ -14,6 +14,7 @@ import {noCollectingLoop} from '#lint/no-collecting-loop.ts'
 import {noDestructuredParameter} from '#lint/no-destructured-parameter.ts'
 import {noDisableComment} from '#lint/no-disable-comment.ts'
 import {noFloatingDerivedType} from '#lint/no-floating-derived-type.ts'
+import {noImportSideEffects} from '#lint/no-import-side-effects.ts'
 import {noMultilineComment} from '#lint/no-multiline-comment.ts'
 import {noNativeMethodCall} from '#lint/no-native-method-call.ts'
 import {noPassThroughName} from '#lint/no-pass-through-name.ts'
@@ -67,6 +68,7 @@ export const RULES = {
 	'no-destructured-parameter': noDestructuredParameter,
 	'no-disable-comment': noDisableComment,
 	'no-floating-derived-type': noFloatingDerivedType,
+	'no-import-side-effects': noImportSideEffects,
 	'no-multiline-comment': noMultilineComment,
 	'no-native-method-call': noNativeMethodCall,
 	'no-pass-through-name': noPassThroughName,

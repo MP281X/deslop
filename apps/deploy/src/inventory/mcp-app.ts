@@ -1,128 +1,287 @@
-import {layerMcpApp, mcpAppDocument} from '@deslop/runtime/server/mcp-app'
+import {Array, Option, Record, Result, String, pipe} from 'effect'
+import type {DateTime} from 'effect'
+
+import {AsyncResult} from 'effect/reactivity'
+import type {View} from 'effect/ui'
+
+import {bars} from '@deslop/components/board'
+import {kpiStrip} from '@deslop/components/web/hero'
+import type {WebHost} from '@deslop/components/web/page'
+import {chartCell, list, row, section} from '@deslop/components/web/split'
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
+import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
 
-const STYLE = `
-.hist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:4px 0 8px}
-.hist figure{margin:0}.hist figcaption{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
-.hist figcaption b{color:var(--fg);font-weight:600}
-.hist svg{display:block;width:100%;height:36px;overflow:visible}
-.hist polyline{fill:none;stroke:currentColor;stroke-width:1.5;vector-effect:non-scaling-stroke}
-.top{font:11.5px/1.5 var(--mono);color:var(--muted);padding-bottom:6px}
-h2{margin:8px 0 2px;font-size:12px;font-weight:600;color:var(--muted)}
-.tree{font:11.5px/1.5 var(--mono)}
-@media(max-width:420px){.hist{grid-template-columns:1fr}}
-`
+import type {ProcessSummary, Snapshot} from './contract.ts'
+import type {inventoryPage} from './page.ts'
+import {SECTIONS, listItem, shown} from './screen.ts'
 
-const SCRIPT = `
-const out = document.getElementById('out'), esc = app.esc
-let list, history, minutes = 60, requests = 0, open = new Map(), opens = 0
-const WINDOWS = [[60, '1 h'], [1440, '24 h'], [10080, '7 d']]
-const failed = message => { out.innerHTML = '<div class="note bad" role="alert">' + esc(message) + '</div>' }
-// Deploy names a failure only for an item that is not quiet, so it alone marks a row.
-const rank = item => item.failure ? 0 : 1
-const dot = item => '<span class="x-dot ' + (item.failure ? 'x-bad' : 'x-ok') + '" aria-hidden="true"></span>'
-
-app.onResult(result => {
-  if (result?.isError) return failed(app.textOf(result) || 'Deploy could not list the machine.')
-  if (!Array.isArray(result?.structuredContent?.apps)) return
-  list = result.structuredContent
-  open = new Map()
-  draw()
-  readHistory()
-})
-
-function readHistory() {
-  const request = ++requests
-  history = undefined
-  draw()
-  app.latest(app.call('read_resource_history', {minutes, series: true}))
-    .then(value => { if (request === requests) { history = value; draw() } })
-    .catch(error => { if (request === requests) { history = {failed: error.message}; draw() } })
-}
-
-function spark(values) {
-  const points = [], width = 100
-  values.forEach((value, i) => { if (value !== null && value !== undefined) points.push((i / Math.max(1, values.length - 1)) * width + ',' + (36 - (Math.min(100, value) / 100) * 34)) })
-  return '<svg viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><polyline points="' + points.join(' ') + '"/></svg>'
-}
-function chart(label, summary, values) {
-  const pct = value => value === undefined ? '–' : Math.round(value) + '%'
-  return '<figure aria-label="' + label + ' ' + pct(summary.last) + ', peak ' + pct(summary.max) + '"><figcaption><span>' + label + '</span><b>' + pct(summary.last) + '</b></figcaption>'
-    + spark(values ?? []) + '<figcaption><span>min ' + pct(summary.min) + '</span><span>max ' + pct(summary.max) + '</span></figcaption></figure>'
-}
-function historyHtml() {
-  const tabs = '<div class="x-tabs" role="group" aria-label="History window">' + WINDOWS.map(([value, label]) => '<button class="x-btn" data-window="' + value + '" aria-pressed="' + (value === minutes) + '">' + label + '</button>').join('') + '</div>'
-  if (!history) return tabs + '<div class="note" aria-live="polite">Loading history…</div>'
-  if (history.failed) return tabs + '<div class="note bad">' + esc(history.failed) + '</div>'
-  const s = history.series ?? {}
-  return tabs + (history.stale ? '<div class="note bad">Readings stopped; this history is stale.</div>' : '') + (history.error ? '<div class="note bad">' + esc(history.error) + '</div>' : '')
-    + '<div class="hist">' + chart('CPU', history.cpuPct, s.cpuPct) + chart('Memory', history.memoryPct, s.memoryPct) + chart('Disk', history.diskPct, s.diskPct) + '</div>'
-    + (history.apps.length ? '<div class="top">' + history.apps.slice(0, 6).map(a => esc(a.name) + ' ' + a.mib + ' MiB' + (a.cpu === undefined ? '' : ' ' + Math.round(a.cpu) + '%')).join(' · ') + '</div>' : '')
-}
-function tree(nodes, depth = 0) {
-  return (nodes ?? []).map(n => '<div style="padding-left:' + depth * 10 + 'px">' + esc(n.name) + ' <span class="x-dim">' + n.mib + ' MiB' + (n.cpu === undefined ? '' : ' · ' + Math.round(n.cpu) + '%') + '</span></div>' + tree(n.children, depth + 1)).join('')
-}
-function row(kind, item, sub) {
-  const key = kind + ':' + item.id, detail = open.get(key)
-  return '<li><button class="x-row" data-key="' + esc(key) + '" aria-expanded="' + (detail !== undefined) + '">' + dot(item)
-    + '<span class="x-main"><span>' + esc(item.name) + '</span><small>' + esc(sub) + '</small></span></button>'
-    + (detail !== undefined ? '<div class="x-detail">' + detail + '</div>' : '') + '</li>'
-}
-function since(item) { return item.since ? ' · since ' + new Date(item.since).toLocaleString(undefined, {dateStyle: 'short', timeStyle: 'short'}) : '' }
-function draw() {
-  if (!list) return
-  const apps = [...list.apps].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-  const jobs = [...(list.jobs ?? [])].sort((a, b) => rank(a) - rank(b))
-  const bad = apps.filter(a => a.failure).length + jobs.filter(j => j.failure).length + (list.exposures ?? []).filter(e => e.failure).length
-  out.innerHTML = '<div class="x-head"><b>' + (bad ? bad + ' failing' : 'All healthy') + '</b><span>' + apps.length + ' apps · ' + jobs.length + ' jobs · ' + (list.exposures ?? []).length + ' exposures</span></div>'
-    + historyHtml()
-    + (list.errors ?? []).map(e => '<div class="note bad">' + esc(e) + '</div>').join('')
-    + '<h2>Apps</h2><ul class="x-list">' + apps.map(a => row('app', a, a.failure ?? (a.state + (a.ports?.length ? ' · :' + a.ports.join(' :') : '') + since(a)))).join('') + '</ul>'
-    + (jobs.length ? '<h2>Jobs</h2><ul class="x-list">' + jobs.map(j => row('job', j, j.failure ?? ((j.running ? 'running' : 'idle') + (j.next ? ' · next ' + new Date(j.next).toLocaleString(undefined, {dateStyle: 'short', timeStyle: 'short'}) : '')))).join('') + '</ul>' : '')
-    + (list.exposures?.length ? '<h2>HTTPS</h2><ul class="x-list">' + list.exposures.map(e => row('exposure', e, e.failure ?? (e.access + (e.port ? ' → :' + e.port : '')))).join('') + '</ul>' : '')
-    + (list.nextCursor ? '<div class="note">More rows on the next page; ask the agent to continue.</div>' : '')
-}
-
-out.addEventListener('click', async event => {
-  const windowButton = event.target.closest('[data-window]')
-  if (windowButton) { minutes = Number(windowButton.dataset.window); return readHistory() }
-  const button = event.target.closest('[data-key]')
-  if (!button) return
-  const key = button.dataset.key
-  if (open.has(key)) { open.delete(key); return draw() }
-  const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
-  const item = [...list.apps, ...(list.jobs ?? []), ...(list.exposures ?? [])].find(i => String(i.id) === id)
-  const facts = [item.failure && '<div class="x-bad">' + esc(item.failure) + '</div>', item.url && '<div>' + esc(item.url) + '</div>'].filter(Boolean).join('')
-  if (kind !== 'app') { open.set(key, facts || '<span class="x-dim">Nothing more to show</span>'); return draw() }
-  if (item.processes) { open.set(key, facts + '<div class="tree">' + tree(item.processes) + '</div>'); return draw() }
-  const loading = facts + '<span class="x-dim" data-open="' + ++opens + '">Loading processes…</span>'
-  open.set(key, loading)
-  draw()
-  try {
-    const focused = await app.latest(app.call('list_apps', {app: item.name, limit: 5, processLimit: 30}))
-    if (open.get(key) !== loading) return
-    const found = focused.apps.find(a => a.id === item.id)
-    open.set(key, facts + (found?.processes?.length ? '<div class="tree">' + tree(found.processes) + '</div>' : '<span class="x-dim">No processes</span>'))
-  } catch (error) {
-    if (open.get(key) !== loading) return
-    open.set(key, facts + '<span class="x-bad">' + esc(error.message) + '</span>')
-  }
-  draw()
-})
-app.started.catch(error => failed('The host did not start the app: ' + error.message))
-`
+import type {DeployError} from '#machine/contract.ts'
+import {boardOfHistory, cpuLabel, historyNotice} from '#machine/screen.ts'
+import type {Moment} from '#machine/screen.ts'
+import {HUE, boardChart, momentOf, workloadRow} from '#machine/web.ts'
+import type {MetricSeries} from '#metrics/contract.ts'
+import {metricSummary, resourceHistory} from '#metrics/handlers.ts'
+import type {HistoryRead} from '#metrics/handlers.ts'
+import {cpuPercentOf} from '#metrics/screen.ts'
 
 export const HEALTH: AppUri = 'ui://deploy/health'
 
-// The page T3 shows beside list_apps: what is failing first, the machine's recent CPU, memory and disk, and an app's processes on tap, read by the page so they never enter the model's context.
-export const healthResource = layerMcpApp({
-	document: mcpAppDocument({
-		body: '<div id="out" aria-live="polite"><div class="note">Loading the machine…</div></div>',
-		script: SCRIPT,
-		style: STYLE,
-		title: 'Deploy health',
-		tool: 'list_apps'
-	}),
+const latest = {at: Option.none<number>(), watch: undefined}
+
+// The same bars, scale and ticks as the machine, without the live screen's slider.
+function chart(h: WebHost, history: HistoryRead, range: TimeFrame, label: string, series: MetricSeries) {
+	const board = boardOfHistory(history, range)
+	const summary = metricSummary(series)
+	const bounds =
+		summary.samples === 0 ? 'No samples' : `min ${shown(summary.min, cpuLabel)} · max ${shown(summary.max, cpuLabel)}`
+
+	return h.div
+		.key(label)
+		.children(
+			chartCell(h, {
+				chart: boardChart(board, {historyRange: range}, latest, {
+					format: cpuLabel,
+					height: '112px',
+					label,
+					up: Array.flatMap(series, (value, at) =>
+						Option.match(value, {onNone: Array.empty, onSome: pct => bars(at, [{color: HUE, value: pct}], 100)})
+					)
+				}),
+				total: Option.some({unit: `${label} · ${bounds}`, value: shown(summary.last, cpuLabel)})
+			})
+		)
+}
+
+// Keep the page's ancestor paths but never put a PID in markup.
+function processes(h: WebHost, nodes: readonly ProcessSummary[]): View.Input<never> {
+	return Array.map(nodes, (node, index) =>
+		h.div
+			.key(`${index}`)
+			.children(
+				row(h, {
+					id: 'process',
+					name: node.name,
+					subtitle: Option.getOrUndefined(node.detail),
+					value: `${shown(node.cpu, cpuPercentOf)} · ${node.mib} MiB`,
+					wrap: true
+				}),
+				Option.getOrUndefined(
+					Option.map(node.children, children =>
+						h.div.style({paddingInlineStart: '12px'}).children(processes(h, children))
+					)
+				)
+			)
+	)
+}
+
+function workload(
+	h: WebHost,
+	app: ReturnType<typeof listItem>,
+	moment: Option.Option<Moment>,
+	entry: Option.Option<ReturnType<typeof inventoryPage>['apps'][number]>
+) {
+	const job = app.item.running ? 'Running' : 'Idle'
+	const status = app.job ? job : String.capitalize(app.item.state)
+	return h.details
+		.key(app.id)
+		.attr('data-item', app.id)
+		.children(
+			h.summary.children(workloadRow(h, app, {moment, valued: true})),
+			row(h, {id: 'state', name: status, value: app.item.name, wrap: true}),
+			Option.getOrUndefined(
+				Option.map(entry, service =>
+					h.div.children(
+						Option.getOrUndefined(
+							Option.map(service.ports, ports =>
+								row(h, {
+									id: 'ports',
+									name: 'Ports',
+									value: pipe(ports, Array.map(String.String), Array.join(', ')),
+									wrap: true
+								})
+							)
+						),
+						Option.getOrUndefined(
+							Option.map(service.url, url => row(h, {id: 'url', name: 'HTTPS', value: url, wrap: true}))
+						),
+						Option.match(service.processes, {
+							onNone: () => row(h, {id: 'empty', name: 'No processes'}),
+							onSome: nodes => section(h, 'processes', 'Processes · CPU / RAM', processes(h, nodes))
+						}),
+						Option.getOrUndefined(
+							Option.map(service.processesOmitted, count =>
+								row(h, {id: 'omitted', name: `${count} processes outside this page`})
+							)
+						)
+					)
+				)
+			)
+		)
+}
+
+export function healthView(
+	h: WebHost,
+	snapshot: Snapshot,
+	page: ReturnType<typeof inventoryPage>,
+	history: Result.Result<HistoryRead, DeployError>,
+	range: TimeFrame,
+	now: DateTime.Utc
+) {
+	const jobs = Option.getOrElse(page.jobs, Array.empty)
+	const sites = Option.getOrElse(page.exposures, Array.empty)
+	const all = [...page.apps, ...jobs, ...sites]
+	const failures = Array.countBy(all, item => Option.isSome(item.failure))
+	const moment = pipe(
+		history,
+		Result.getSuccess,
+		Option.flatMap(value => momentOf(boardOfHistory(value, range), latest).moment)
+	)
+	const items = Record.fromIterableBy(snapshot.items, item => item.id)
+	const services = Record.fromIterableBy(page.apps, item => item.id)
+	const groups = pipe(
+		[...page.apps, ...jobs],
+		Array.flatMap(entry => {
+			const item = items[entry.id]
+			return item === undefined ? [] : [listItem({item}, snapshot.time, [])]
+		}),
+		Array.groupBy(app => (app.item.health === 'error' ? 'Needs attention' : app.section))
+	)
+
+	return list(h, {
+		key: 'health',
+		rows: [
+			kpiStrip(h, 'inventory', [
+				{color: failures > 0 ? 'var(--design-error)' : undefined, label: 'Failing', value: `${failures}`},
+				{label: 'Apps', value: `${page.apps.length}`},
+				{label: 'Jobs', value: `${jobs.length}`},
+				{label: 'HTTPS', value: `${sites.length}`}
+			]),
+			...pipe(
+				page.errors,
+				Option.getOrElse(Array.empty),
+				Array.map(message => row(h, {color: 'var(--design-error)', id: message, name: message, wrap: true}))
+			),
+			h.header.class('split-head').children(
+				h.div
+					.class('split-range')
+					.attrs({'aria-label': 'Range', role: 'group'})
+					.children(
+						Array.map(TimeFrame.literals, frame =>
+							h.button
+								.key(frame)
+								.attrs({'aria-pressed': frame === range ? 'true' : 'false', 'data-range': frame, type: 'button'})
+								.children(frame)
+						)
+					)
+			),
+			...Result.match(history, {
+				onFailure: error => [row(h, {color: 'var(--design-error)', id: 'history', name: error.message, wrap: true})],
+				onSuccess: value => {
+					const historyPage = resourceHistory({history: value, snapshot}, TIME_FRAME_DURATIONS[range])
+					return [
+						...Option.toArray(
+							Option.map(historyNotice(AsyncResult.success(value), now), notice =>
+								row(h, {
+									color: Option.isSome(value.error) ? 'var(--design-error)' : 'var(--design-warning)',
+									id: 'history',
+									name: notice.line,
+									wrap: true
+								})
+							)
+						),
+						chart(h, value, range, 'CPU', historyPage.cpuPct),
+						chart(h, value, range, 'Memory', historyPage.memoryPct),
+						chart(h, value, range, 'Disk', historyPage.diskPct),
+						Array.isReadonlyArrayNonEmpty(historyPage.apps) &&
+							h.details.attr('data-item', 'memory').children(
+								h.summary.children(row(h, {id: 'top', name: 'Highest memory use'})),
+								pipe(
+									historyPage.apps,
+									Array.take(6),
+									Array.map((app, index) =>
+										row(h, {
+											id: `usage:${index}`,
+											name: app.name,
+											value: `${shown(app.cpu, cpuPercentOf)} · ${app.mib} MiB`,
+											wrap: true
+										})
+									)
+								)
+							)
+					]
+				}
+			}),
+			...Array.map(['Needs attention', ...SECTIONS], title => {
+				const group = groups[title] ?? []
+				return (
+					Array.isReadonlyArrayNonEmpty(group) &&
+					section(
+						h,
+						title,
+						title,
+						Array.map(group, app => workload(h, app, moment, Record.get(services, app.id)))
+					)
+				)
+			}),
+			Array.isReadonlyArrayNonEmpty(sites) &&
+				section(
+					h,
+					'https',
+					'HTTPS',
+					Array.map(sites, site =>
+						h.details
+							.key(site.id)
+							.attr('data-item', site.id)
+							.children(
+								h.summary.children(
+									row(h, {
+										color: Option.isSome(site.failure) ? 'var(--design-error)' : undefined,
+										id: site.id,
+										name: site.name,
+										subtitle: Option.getOrUndefined(site.failure),
+										value: Option.match(site.port, {
+											onNone: () => site.access,
+											onSome: port => `${site.access} → :${port}`
+										}),
+										wrap: true
+									})
+								),
+								row(h, {id: 'url', name: site.url, wrap: true})
+							)
+					)
+				),
+			Array.isReadonlyArrayEmpty(all) && row(h, {id: 'empty', name: 'No matching items'}),
+			Option.isSome(page.nextCursor) && row(h, {id: 'more', name: 'More rows on the next page'})
+		]
+	})
+}
+
+export const healthResource = layerMcpView({
 	name: 'Deploy health',
+	read: 'deploy_health',
+	script: `
+let change = 0
+out.addEventListener('click', async event => {
+  const button = event.target.closest('[data-range]')
+  if (!button) return
+  const request = ++change, previous = out.querySelectorAll('details')
+  await refresh({...original, range: button.dataset.range})
+  if (change !== request) return
+  if (document.activeElement === document.body) out.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
+  const opened = new Set([...previous].filter(item => item.open).map(item => item.dataset.item))
+  for (const item of out.querySelectorAll('details')) if (opened.has(item.dataset.item)) item.open = true
+})
+`,
+	style: `
+#out summary{display:flex;align-items:center;cursor:pointer}
+#out summary::-webkit-details-marker{display:none}
+#out summary::before{content:'▸';color:var(--muted)}
+#out details[open]>summary::before{content:'▾'}
+#out summary>.split-row{flex:1;min-width:0}
+#out .split-range [aria-pressed=true]{color:var(--design-canvas)}
+#out[aria-busy=true] .split-chart{opacity:.5}
+`,
+	tool: 'list_apps',
 	uri: HEALTH
 })

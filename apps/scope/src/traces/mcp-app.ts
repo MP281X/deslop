@@ -1,28 +1,34 @@
-import {Array, DateTime, Duration, Effect, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appOnly, appView, layerMcpApp} from '@deslop/runtime/server/mcp-app'
+import {durationOf, inZone, shortHash} from '@deslop/components/format'
+import {kpiStrip} from '@deslop/components/web/hero'
+import type {WebHost} from '@deslop/components/web/page'
+import {list, row, section} from '@deslop/components/web/split'
+import {McpFragment, appOnly, appView, layerMcpView, renderMcp} from '@deslop/runtime/server/mcp-app'
 
-import {WATERFALL_HTML} from './waterfall-html.ts'
+import {milliseconds} from './screen.ts'
+import {waterfall} from './web.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog} from '#search/results.ts'
 import {
 	AppName,
-	Side,
+	SpanLocator,
 	SpanId,
 	TelemetryError,
 	TraceId,
 	appName,
 	locatorOf,
-	sideOf,
 	spanKey
 } from '#telemetry/contract.ts'
-import type {DiagnosticLog, TraceSpan, TraceTree, SpanLocator} from '#telemetry/contract.ts'
+import type {DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import {spanDetail} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosis} from '#telemetry/shared.ts'
 
+const LOG_COLORS: Readonly<Record<string, string>> = {error: 'var(--design-error)', warn: 'var(--design-warning)'}
 const WATERFALL = 'ui://scope/trace-waterfall'
 // The failing span's own lines the model reads; the page shows every span's.
 const FAILURE_LOGS = 10
@@ -49,26 +55,6 @@ const TraceVerdict = Schema.Struct({
 	spans: Schema.Int
 })
 
-type Waterfall = typeof Waterfall.Type
-const Waterfall = Schema.Struct({
-	id: TraceId,
-	ms: Schema.Finite,
-	spans: Schema.Array(
-		Schema.Struct({
-			app: AppName,
-			at: Schema.Finite,
-			depth: Schema.Int,
-			error: Schema.OptionFromOptionalKey(Schema.String),
-			failed: Schema.Boolean,
-			ms: Schema.Finite,
-			name: Schema.String,
-			side: Schema.OptionFromOptionalKey(Side),
-			spanId: SpanId
-		})
-	),
-	start: Schema.String
-})
-
 export const traceAppTools = Toolkit.make(
 	Tool.make('show_trace', {
 		description:
@@ -84,7 +70,16 @@ export const traceAppTools = Toolkit.make(
 		description: 'Every span of a trace, for the waterfall page.',
 		failure: TelemetryError,
 		parameters: TraceInput,
-		success: Waterfall
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(WATERFALL)),
+	Tool.make('trace_span_view', {
+		description: 'Inspect one span in the waterfall.',
+		failure: TelemetryError,
+		parameters: Schema.Struct({...TraceInput.fields, span: SpanLocator}),
+		success: McpFragment
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
@@ -140,23 +135,103 @@ export function verdictOf(tree: TraceTree, failureLogs: readonly DiagnosticLog[]
 	} satisfies TraceVerdict
 }
 
-export function waterfallOf(tree: TraceTree) {
-	return {
-		id: tree.id,
-		ms: rounded(tree.durationMs),
-		spans: Array.map(tree.spans, span => ({
-			app: appName(span.service),
-			at: rounded(span.offsetMs),
-			depth: span.depth,
-			error: Option.filter(diagnosis(span), () => span.status === 'failed'),
-			failed: span.status === 'failed',
-			ms: rounded(span.durationMs),
-			name: span.name,
-			side: sideOf(span.service, span.runtime),
-			spanId: span.spanId
-		})),
-		start: DateTime.formatIso(tree.start)
-	} satisfies Waterfall
+function traceView(h: WebHost, tree: TraceTree) {
+	const failed = Option.flatMap(tree.failure, failure =>
+		Array.findFirst(tree.spans, span => spanKey(span) === spanKey(failure))
+	)
+	const apps = Array.dedupe(Array.map(tree.spans, span => appName(span.service)))
+	return list(h, {
+		key: tree.id,
+		rows: [
+			kpiStrip(h, 'kpis', [
+				{label: 'Spans', value: `${tree.spans.length}`},
+				{
+					label: 'Duration',
+					value:
+						Duration.toMillis(tree.durationMs) < 1
+							? `${milliseconds(Duration.toMillis(tree.durationMs))} ms`
+							: durationOf(tree.durationMs)
+				},
+				{label: 'Trace', value: shortHash(tree.id)}
+			]),
+			Option.getOrUndefined(
+				Option.map(failed, span =>
+					row(h, {
+						color: 'var(--design-error)',
+						id: 'failure',
+						name: `Failed in ${span.name} · ${appName(span.service)}`,
+						wrap: true
+					})
+				)
+			),
+			section(
+				h,
+				'waterfall',
+				'',
+				Array.isReadonlyArrayEmpty(tree.spans)
+					? row(h, {id: 'empty', name: 'No spans recorded'})
+					: waterfall(h, {active: Option.none(), duration: tree.durationMs, spans: tree.spans}, {apps}).attr(
+							'data-trace',
+							tree.id
+						)
+			)
+		]
+	})
+}
+
+function spanView(
+	h: WebHost,
+	span: TraceSpan,
+	detail: {attributes: ToolAttributes; logs: readonly CompactLog[]; more: boolean}
+) {
+	const diagnostic = spanDetail(span, detail.attributes)
+	return list(h, {
+		key: spanKey(span),
+		rows: [
+			row(h, {
+				action: h.button
+					.class('split-button')
+					.attrs({'data-share': spanKey(span), type: 'button'})
+					.children('Share span ID with agent'),
+				id: 'selected',
+				name: diagnostic.title,
+				subtitle: `${appName(span.service)} · +${milliseconds(Duration.toMillis(span.offsetMs))} ms`,
+				wrap: true
+			}),
+			...Option.toArray(
+				pipe(
+					diagnostic.failure,
+					Option.filter(failure => span.status !== 'failed' || !Option.contains(diagnosis(span), failure.message)),
+					Option.map(failure =>
+						row(h, {
+							color: 'var(--design-error)',
+							id: 'error',
+							name: failure.title,
+							subtitle: failure.message,
+							wrap: true
+						})
+					)
+				)
+			),
+			...Array.map(diagnostic.fields, field =>
+				row(h, {full: field.full, id: field.id, mono: true, name: field.label, value: field.value, wrap: true})
+			),
+			...Array.map(detail.logs, (log, i) =>
+				row(h, {
+					color: LOG_COLORS[log.level],
+					id: `log:${i}`,
+					mono: true,
+					name: log.message,
+					value: `${log.level} · ${inZone(log.at, 'second')}`,
+					wrap: true
+				})
+			),
+			detail.more && row(h, {id: 'more', name: `Showing the first ${detail.logs.length} log lines`}),
+			Array.isReadonlyArrayEmpty(diagnostic.fields) &&
+				Array.isReadonlyArrayEmpty(detail.logs) &&
+				row(h, {id: 'empty', name: 'No attributes or logs'})
+		]
+	})
 }
 
 export const traceAppHandlers = traceAppTools.toLayer(
@@ -165,6 +240,38 @@ export const traceAppHandlers = traceAppTools.toLayer(
 		function logsOf(ids: readonly TraceId[], span: SpanLocator, limit: number) {
 			return telemetry.readLogs(ids, Option.some(span), Option.none(), limit, {orphans: false})
 		}
+		const readSpan = Effect.fnUntraced(function* (input: TraceInput & {spanId: SpanId; traceId?: TraceId}) {
+			const read = yield* telemetry.readTimeline(input.id)
+			const found = Array.findFirst(
+				read.tree.spans,
+				span => span.spanId === input.spanId && (input.traceId === undefined || input.traceId === span.traceId)
+			)
+			if (Option.isNone(found)) {
+				return yield* TelemetryError.make({
+					cause: Option.none(),
+					message: `Trace ${input.id} has no span ${input.spanId}; take one from show_trace.`
+				})
+			}
+			const span = locatorOf(found.value)
+			const kept = yield* telemetry.readAttributes(read.ids, span)
+			// The timeline still listed it, so a missing row means retention removed it in between.
+			if (Option.isNone(kept)) {
+				return yield* TelemetryError.make({
+					cause: Option.none(),
+					message: `Span ${input.spanId} is no longer kept; show_trace the trace again.`
+				})
+			}
+			const page = yield* logsOf(read.ids, span, SPAN_LOGS)
+			return {
+				attributes: Option.getOrElse(
+					attributesFlat(kept.value.attributes, kept.value.name, {failedSpan: kept.value.failed}),
+					() => ({})
+				),
+				logs: Array.map(page.logs, compactLog),
+				more: Option.isSome(page.next),
+				selected: found.value
+			}
+		}, asTelemetryError)
 		return traceAppTools.of({
 			show_trace: Effect.fnUntraced(function* (input) {
 				const read = yield* telemetry.readTimeline(input.id)
@@ -175,38 +282,59 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				return verdictOf(read.tree, logs)
 			}, asTelemetryError),
 			trace_span: Effect.fnUntraced(function* (input) {
-				const read = yield* telemetry.readTimeline(input.id)
-				const found = Array.findFirst(read.tree.spans, span => span.spanId === input.spanId)
-				if (Option.isNone(found)) {
-					return yield* TelemetryError.make({
-						cause: Option.none(),
-						message: `Trace ${input.id} has no span ${input.spanId}; take one from show_trace.`
-					})
-				}
-				const span = locatorOf(found.value)
-				const row = yield* telemetry.readAttributes(read.ids, span)
-				// The timeline still listed it, so a missing row means retention removed it in between.
-				if (Option.isNone(row)) {
-					return yield* TelemetryError.make({
-						cause: Option.none(),
-						message: `Span ${input.spanId} is no longer kept; show_trace the trace again.`
-					})
-				}
-				const page = yield* logsOf(read.ids, span, SPAN_LOGS)
-				return {
-					attributes: Option.getOrElse(
-						attributesFlat(row.value.attributes, row.value.name, {failedSpan: row.value.failed}),
-						() => ({})
-					),
-					logs: Array.map(page.logs, compactLog),
-					more: Option.isSome(page.next)
-				}
-			}, asTelemetryError),
+				return Struct.omit(yield* readSpan(input), ['selected'])
+			}),
+			trace_span_view: Effect.fnUntraced(function* (input) {
+				const detail = yield* readSpan({id: input.id, ...input.span})
+				return yield* renderMcp(h => spanView(h, detail.selected, detail))
+			}),
 			trace_waterfall: Effect.fnUntraced(function* (input: TraceInput) {
-				return waterfallOf((yield* telemetry.readTimeline(input.id)).tree)
+				const read = yield* telemetry.readTimeline(input.id)
+				return yield* renderMcp(h => traceView(h, read.tree))
 			}, asTelemetryError)
 		})
 	})
 )
 
-export const traceAppResource = layerMcpApp({document: WATERFALL_HTML, name: 'Trace waterfall', uri: WATERFALL})
+export const traceAppResource = layerMcpView({
+	name: 'Trace waterfall',
+	read: 'trace_waterfall',
+	script: `
+out.addEventListener('click', async event => {
+  const share = event.target.closest('[data-share]')
+  if (share) {
+    const [traceId, spanId] = share.dataset.share.split(':')
+    share.disabled = true
+    try {
+      await app.latest(app.tell('Trace ' + traceId + ', span ' + spanId))
+      share.textContent = 'Span ID shared'
+    } catch {
+      share.disabled = false
+      share.textContent = 'Couldn’t share span ID. Retry'
+    }
+    return
+  }
+  const button = event.target.closest('[data-span-key]')
+  if (!button) return
+  const opening = button.getAttribute('aria-expanded') !== 'true'
+  button.setAttribute('aria-expanded', String(opening))
+  button.toggleAttribute('data-inspected', opening)
+  if (!opening) return button.nextElementSibling.remove()
+  const pane = document.createElement('div')
+  pane.setAttribute('aria-live', 'polite')
+  pane.textContent = 'Loading…'
+  button.after(pane)
+  const [traceId, spanId] = button.dataset.spanKey.split(':')
+  const id = button.closest('[data-trace]').dataset.trace
+  try {
+    const detail = await app.latest(app.call('trace_span_view', {id, span: {traceId, spanId}}))
+    if (typeof detail?.html !== 'string') throw new Error('The span could not be read.')
+    if (pane.isConnected) pane.innerHTML = detail.html
+  } catch (error) {
+    if (pane.isConnected) pane.textContent = error.message
+  }
+})
+`,
+	tool: 'show_trace',
+	uri: WATERFALL
+})

@@ -1,5 +1,7 @@
 import {Array, HashSet, Option, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
+
 import type {PaneRead} from '@deslop/components/panes'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -17,29 +19,42 @@ import {SERIES_NAMES} from '#chapters/contract.ts'
 const HUE = 'var(--design-accent-opm)'
 const QUIET = 'var(--design-secondary)'
 
+// A chapter's Read or Unread button before it is bound, named with its series and chapter.
+export function markButton(h: WebHost, chapter: ChapterRow, mark: NonNullable<ChapterRow['mark']>) {
+	return h.button
+		.class('split-button')
+		.attrs({'aria-label': `Mark ${SERIES_NAMES[chapter.series]} ${chapter.data.title} ${mark.label}`, type: 'button'})
+}
+
+// A chapter's row: its title and day, how far reading went or that it is new in the app's hue, and quiet once read. Where it leads, its cover and its button, the web app and the MCP view each give it.
+export function chapterLine(
+	h: WebHost,
+	chapter: ChapterRow,
+	place: {
+		readonly action?: View.Input<never>
+		readonly link?: Parameters<typeof row<never>>[1]['link']
+		readonly mark?: View.Input<never>
+	}
+) {
+	const quiet = chapter.muted ? QUIET : undefined
+	return row(h, {
+		...place,
+		color: chapter.fresh ? HUE : quiet,
+		id: chapter.data.id,
+		name: chapter.data.title,
+		subtitle: chapter.date,
+		value: chapter.progress?.text ?? (chapter.fresh ? 'New' : '')
+	})
+}
+
 function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options: {cover: boolean}) {
 	const mark = chapter.mark
 	const cover: ChapterRow['cover'] = chapter.cover
-	const symbol = chapter.fresh ? 'New' : ''
-	const quiet = chapter.muted ? QUIET : undefined
-	return row(h, {
+	return chapterLine(h, chapter, {
 		action:
 			mark === undefined
 				? undefined
-				: screen
-						.choose(
-							h.button
-								.class('split-button')
-								.attrs({
-									'aria-label': `Mark ${SERIES_NAMES[chapter.series]} ${chapter.data.title} ${mark.label}`,
-									type: 'button'
-								}),
-							'click',
-							() => Option.some(mark.id)
-						)
-						.children(mark.label),
-		color: chapter.fresh ? HUE : quiet,
-		id: chapter.data.id,
+				: screen.choose(markButton(h, chapter, mark), 'click', () => Option.some(mark.id)).children(mark.label),
 		link: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(screen.href(chapter.data.id)), href => ({
 				href,
@@ -54,10 +69,7 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options:
 						chapter.data.id,
 						cover
 					)
-				: undefined,
-		name: chapter.data.title,
-		subtitle: chapter.date,
-		value: chapter.progress?.text ?? symbol
+				: undefined
 	})
 }
 

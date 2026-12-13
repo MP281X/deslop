@@ -1,9 +1,9 @@
-import {Array, DateTime, Effect, Option, Record, Schema, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, Schema, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {clockIn} from '@deslop/components/format'
-import {appOnly, appView} from '@deslop/runtime/server/mcp-app'
+import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {FlightsError, Mode, ImportError, ImportId, TicketSource} from './contract.ts'
@@ -11,30 +11,26 @@ import type {FlightList} from './contract.ts'
 import {BookingSource} from './import.ts'
 import {ITINERARY} from './mcp-app.ts'
 import {Flights} from './server.ts'
-import {arrivalClockOf, arrived, cancelledOf, departureOf, gateAt, postOf, routeOf, titleOf} from './shared.ts'
+import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {changeWords, departureTimes, troubleOf} from '#itinerary/shared.ts'
+import {directory} from '#home/web.ts'
+import {itinerary} from '#itinerary/screen.ts'
+import {changeWords, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
 
 // The model reads at most this many changed legs; the page lists every coming one.
 const CHANGES = 8
 
-type Status = typeof Status.Type
-const Status = Schema.Literals(['ok', 'warning', 'error'])
-
-// A leg as the page draws it: where, when and what changed, never who travels, their seats, codes, tickets or documents.
-export type Leg = typeof Leg.Type
+// Only the fields the compact model summary can name.
+type Leg = typeof Leg.Type
 const Leg = Schema.Struct({
-	arrives: Schema.String,
 	changes: Schema.Array(Schema.String),
 	date: Schema.String,
 	departs: Schema.String,
 	mode: Mode,
-	number: Schema.String,
-	route: Schema.String,
-	status: Status,
-	was: Schema.OptionFromOptionalKey(Schema.String)
+
+	route: Schema.String
 })
 
 type Change = typeof Change.Type
@@ -81,7 +77,7 @@ export const itineraryTools = Toolkit.make(
 		description: 'Every coming leg by day, for the itinerary page.',
 		failure: FlightsError,
 		parameters: Tool.EmptyParams,
-		success: Schema.Struct({days: Schema.Array(Schema.Struct({legs: Schema.Array(Leg), title: Schema.String}))})
+		success: McpFragment
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
@@ -95,25 +91,22 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 		const gate = gateAt(flight, now)
 		const delay = delayOf(flight)
 		const landing = landingDelayOf(flight)
-		const trouble = troubleOf(flight, now)
-		const changes = Array.getSomes([
-			Option.map(trouble, problem => problem.reason),
-			Option.liftPredicate(`Leaves ${delay} min late`, () => going && !cancelledOf(flight) && delay >= 5),
-			Option.liftPredicate(`Leaves ${-delay} min early`, () => going && delay <= -5),
-			Option.liftPredicate(`Arrives ${landing} min late`, () => !cancelledOf(flight) && landing >= 15 && delay < 5),
-			Option.flatMap(gate.previous, previous =>
-				Option.map(gate.current, current => `${postOf(flight)} moved from ${previous} to ${current}`)
-			),
-			pipe(
-				feederOf(flight, flights),
-				Option.map(feeder => changeWords(feeder, flight)),
-				Option.filter(words => words.tight),
-				Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
-			)
-		])
 		return {
-			arrives: arrivalClockOf(flight),
-			changes,
+			changes: Array.getSomes([
+				Option.map(troubleOf(flight, now), problem => problem.reason),
+				Option.liftPredicate(`Leaves ${delay} min late`, () => going && !cancelledOf(flight) && delay >= 5),
+				Option.liftPredicate(`Leaves ${-delay} min early`, () => going && delay <= -5),
+				Option.liftPredicate(`Arrives ${landing} min late`, () => !cancelledOf(flight) && landing >= 15 && delay < 5),
+				Option.flatMap(gate.previous, previous =>
+					Option.map(gate.current, current => `${postOf(flight)} moved from ${previous} to ${current}`)
+				),
+				pipe(
+					feederOf(flight, flights),
+					Option.map(feeder => changeWords(feeder, flight)),
+					Option.filter(words => words.tight),
+					Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
+				)
+			]),
 			date: DateTime.format(departureOf(flight), {
 				day: 'numeric',
 				locale: 'en-GB',
@@ -123,13 +116,7 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 			}),
 			departs: clockIn(departureOf(flight), flight.from.timeZone),
 			mode: flight.mode,
-			number: titleOf(flight),
-			route: routeOf(flight),
-			status: Option.match(trouble, {
-				onNone: () => (Array.isReadonlyArrayNonEmpty(changes) ? ('warning' as const) : ('ok' as const)),
-				onSome: problem => problem.status
-			}),
-			was: departureTimes(flight).was
+			route: routeOf(flight)
 		} satisfies Leg
 	})
 }
@@ -173,17 +160,13 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 					updated: booking.receipt.updated.count
 				}
 			}),
-			itinerary_legs: () =>
-				flights.list.pipe(
-					Effect.zipWith(DateTime.now, legsOf),
-					Effect.map(found => ({
-						days: pipe(
-							Array.groupBy(found, leg => leg.date),
-							Record.toEntries,
-							Array.map(day => ({legs: day[1], title: day[0]}))
-						)
-					}))
-				),
+			itinerary_legs: Effect.fnUntraced(function* () {
+				const board = itinerary(yield* flights.list, yield* DateTime.now, [])
+				const sections = Array.filter(board.sections, part => part.key !== 'past')
+				return yield* renderMcp(h =>
+					Array.isReadonlyArrayEmpty(sections) ? h.p.children('Nothing ahead') : directory(h, {...board, sections})
+				)
+			}),
 			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf))
 		})
 	})

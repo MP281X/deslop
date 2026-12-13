@@ -6,7 +6,7 @@ import {Command, Component, Head, Mount} from 'effect/ui'
 
 import '@deslop/components/web/fonts.css'
 import {mountWeb} from '@deslop/components/web/page'
-import {enableOfflineShell} from '@deslop/runtime/web/client'
+import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 
 import {PortfolioRoute} from '#app'
 
@@ -116,6 +116,8 @@ Effect.gen(function* () {
 			)
 		)
 	}
+	// Only the presence client sends telemetry: the printable CV stays without it.
+	yield* Effect.sync(() => addPageTelemetry('@deslop/portfolio'))
 	return yield* Effect.flatMap(
 		Effect.promise(() => import('#presence/view.ts')),
 		view =>

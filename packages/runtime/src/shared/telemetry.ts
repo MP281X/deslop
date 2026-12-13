@@ -1,7 +1,5 @@
 import {
 	Array,
-	Cause,
-	Clock,
 	Context,
 	Duration,
 	Effect,
@@ -16,7 +14,6 @@ import {
 } from 'effect'
 
 import {HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
-import {Otlp, OtlpExporter} from 'effect/observability'
 
 import {fetchDecoded} from '#shared/fetch.ts'
 import {sqlDuration} from '#shared/metrics.ts'
@@ -72,39 +69,6 @@ export const layerTelemetryRedaction = Layer.effectContext(
 		)
 	})
 )
-
-// Scope's receiver is public, so exporters send no credentials; a release names its version, so Scope can drop what older ones sent.
-export function layerOtlp(
-	serviceName: string,
-	url: string,
-	runtime: Runtime,
-	version: string,
-	started: Option.Option<bigint>
-) {
-	return Layer.unwrap(
-		Effect.gen(function* () {
-			const start = `${yield* Option.match(started, {onNone: () => Clock.currentTimeNanos, onSome: Effect.succeed})}`
-			const resource = {
-				attributes: {'scope.run.started_unix_nano': start, 'scope.runtime': runtime, 'service.instance.id': start},
-				serviceName,
-				// A local build or Simulator run is 0.1.0, unreleased: without a version, Scope never takes it for an old release.
-				serviceVersion: Option.getOrUndefined(Option.liftPredicate(version, current => current !== '0.1.0'))
-			}
-			return Otlp.layerJson({
-				baseUrl: url,
-				metricsExportInterval: Duration.seconds(30),
-				metricsTemporality: 'delta',
-				resource
-			})
-		})
-	).pipe(
-		Layer.catchCause(cause => {
-			if (Cause.hasInterrupts(cause)) return Layer.effectDiscard(Effect.interrupt)
-			return Layer.effectDiscard(Effect.logWarning('Telemetry is unavailable'))
-		}),
-		Layer.provideMerge(layerTelemetryRedaction)
-	)
-}
 
 class SqlSpan implements Tracer.Span {
 	readonly _tag = 'Span' as const
@@ -204,6 +168,7 @@ export const makeClientTelemetry = Effect.fn('Telemetry.makeClientTelemetry')(fu
 	return {
 		connect: Effect.fnUntraced(function* (
 			exported: Context.Context<never>,
+			drain: Option.Option<Effect.Effect<void>>,
 			onLeave: Option.Option<(flush: () => void) => () => void>
 		) {
 			const tracer = Option.fromUndefinedOr(Context.getOrUndefined(exported, Tracer.Tracer))
@@ -215,9 +180,9 @@ export const makeClientTelemetry = Effect.fn('Telemetry.makeClientTelemetry')(fu
 					logger => !localLoggers.has(logger)
 				)
 			)
-			const flusher = Context.getOrUndefined(exported, OtlpExporter.Flusher)
+			const flush = Option.getOrUndefined(drain)
 			const subscribe = Option.getOrUndefined(onLeave)
-			if (flusher !== undefined && subscribe !== undefined) yield* flushOnLeave(subscribe, flusher.flush)
+			if (flush !== undefined && subscribe !== undefined) yield* flushOnLeave(subscribe, flush)
 			return tracer
 		}),
 		layer: Layer.mergeAll(

@@ -2,15 +2,12 @@ import {Array, DateTime, Effect, Function, HashMap, Option, Order, Predicate, Sc
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appOnly, appView} from '@deslop/runtime/server/mcp-app'
+import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 
 import {ChapterNumber, ChaptersError, ReadingError, SERIES_NAMES, Series, byChapterNumber, keyOf} from './contract.ts'
 import type {ChapterEntry, ChapterKey, ProgressPoint, ProgressVersion} from './contract.ts'
-import {LATEST} from './mcp-app.ts'
+import {LATEST, latestView} from './mcp-app.ts'
 import {Chapters} from './server.ts'
-
-// The page lists this many of each series' newest chapters.
-const RECENT = 12
 
 type Reading = typeof Reading.Type
 const Reading = Schema.Literals(['unread', 'reading', 'read'])
@@ -49,10 +46,10 @@ export const latestTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(LATEST)),
 	Tool.make('recent_chapters', {
-		description: `Each series’ ${RECENT} newest chapters with their reading state, for the latest chapters page.`,
+		description: 'Each series’ newest chapters with their reading state, for the latest chapters page.',
 		failure: ChaptersError,
 		parameters: Tool.EmptyParams,
-		success: Schema.Struct({chapters: Schema.Array(ChapterRow)})
+		success: McpFragment
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
@@ -115,11 +112,6 @@ export function latestOf(rows: readonly ChapterRow[]) {
 	})
 }
 
-export function recentOf(rows: readonly ChapterRow[]) {
-	const bySeries = Array.groupBy(rows, row => row.series)
-	return Array.flatMap(Series.literals, series => Array.take(bySeries[series] ?? Array.empty<ChapterRow>(), RECENT))
-}
-
 export const latestToolHandlers = latestTools.toLayer(
 	Effect.gen(function* () {
 		const chapters = yield* Chapters
@@ -128,13 +120,10 @@ export const latestToolHandlers = latestTools.toLayer(
 			Effect.gen(function* () {
 				const catalogue = yield* Effect.flatMap(Stream.runHead(chapters.events), Effect.fromOption)
 				const progress = yield* Effect.flatMap(Stream.runHead(chapters.progress), Effect.fromOption)
-				return {
-					progress,
-					rows: chapterRows(
-						catalogue.upserted,
-						HashMap.fromIterable(Array.map(progress.upserted, point => [keyOf(point.position), point] as const))
-					)
-				}
+				const positions = HashMap.fromIterable(
+					Array.map(progress.upserted, point => [keyOf(point.position), point] as const)
+				)
+				return {entries: catalogue.upserted, positions, progress, rows: chapterRows(catalogue.upserted, positions)}
 			}),
 			'NoSuchElementError',
 			cause => Effect.fail(ChaptersError.make({cause: Option.some(cause), message: 'The chapters could not be read.'}))
@@ -182,7 +171,13 @@ export const latestToolHandlers = latestTools.toLayer(
 					})
 				)
 			}),
-			recent_chapters: () => Effect.map(snapshot, read => ({chapters: recentOf(read.rows)}))
+			// The page's rows in the web app's order, newest first, as its reducer keeps the catalogue.
+			recent_chapters: Effect.fnUntraced(function* () {
+				const read = yield* snapshot
+				const now = yield* DateTime.now
+				const entries = Array.sort(read.entries, Order.flip(byChapterNumber))
+				return yield* renderMcp(h => latestView(h, {entries, now, positions: read.positions}))
+			})
 		})
 	})
 )

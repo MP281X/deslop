@@ -68,7 +68,7 @@ export function reasonOf(item: InventoryItem) {
 	return Option.match(item.failure, {onNone: () => item.detail, onSome: stop => stop.reason})
 }
 
-export function statusLine(row: Row, now: DateTime.Utc, restart: Option.Option<string>) {
+export function statusLine(row: Pick<Row, 'item'>, now: DateTime.Utc, restart: Option.Option<string>) {
 	if (row.item.health !== 'quiet') {
 		return pipe(
 			row.item.failure,
@@ -83,7 +83,7 @@ export function statusLine(row: Row, now: DateTime.Utc, restart: Option.Option<s
 export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
 
 // A row of the list: its section, when a job runs next, why it needs a look when it does, and what a swipe on it offers.
-export function listItem(row: Row, now: DateTime.Utc, swipe: readonly ToolbarMenuItemOptions[]) {
+export function listItem(row: Pick<Row, 'item'>, now: DateTime.Utc, swipe: readonly ToolbarMenuItemOptions[]) {
 	const job = Option.contains(row.item.scheduled, true)
 	return {
 		id: row.item.id,

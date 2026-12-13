@@ -65,7 +65,7 @@ function Heading<M>(h: WebHost<M>, title: string, details: string) {
 		.children(title, ' ', h.span.class('text-muted-foreground ml-1 font-normal').children(details))
 }
 
-export function ReadingSections<M>(h: WebHost<M>) {
+export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly SectionName[]} = {}) {
 	const sections = {
 		contact: () =>
 			Section(
@@ -165,7 +165,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 					'flex w-full max-w-3xl flex-col gap-3 px-4 py-6 sm:px-6',
 					h.h1
 						.class('text-foreground text-4xl font-semibold tracking-tight sm:text-5xl')
-						.children(ProfileScreen.name, ReadStatus(h, {})),
+						.children(ProfileScreen.name, options.sections === undefined && ReadStatus(h, {})),
 					h.p.class('text-primary text-sm').children(ProfileScreen.profile.title),
 					h.p.class('text-foreground/90 text-base').children(ProfileScreen.summary),
 					h.p.class('text-muted-foreground text-xs').children(ProfileScreen.profile.location)
@@ -225,5 +225,5 @@ export function ReadingSections<M>(h: WebHost<M>) {
 	} satisfies Record<SectionName, () => View.Input<M>>
 	return h.div
 		.class('portfolio-column relative z-10')
-		.children(Array.map(SectionName.literals, name => sections[name]()))
+		.children(Array.map(options.sections ?? SectionName.literals, name => sections[name]()))
 }

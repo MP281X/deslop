@@ -1175,6 +1175,45 @@ export class Admit`
 			])
 		})
 	)
+	testApi.effect(
+		'keeps initialization in entry points while imports can describe work for later',
+		Effect.fnUntraced(function* () {
+			const start = 'declare function start(): void\nstart()'
+			const inputs = {
+				'apps/notes/src/iphone/main.ts': start,
+				'apps/notes/src/notes/server.test.ts': start,
+				'apps/notes/src/notes/server.ts': `declare function start(): void
+if (typeof document !== 'undefined') start() // reported
+export function launch() { start() }`,
+				'apps/notes/src/server.ts': start,
+				'apps/notes/src/web/main.ts': start,
+				'packages/runtime/src/web/main.ts': `declare const state: {active: boolean}
+state.active = true // reported
+export const timer = setInterval(() => { state.active = false }, 1000) // reported
+export class Channels {
+	readonly local = new BroadcastChannel('local')
+	static readonly shared = new BroadcastChannel('shared') // reported
+}
+declare function fetch(): string
+export const label = fetch()`,
+				'tools/build/src/web.ts': start,
+				'tools/create/app/template/src/items/web.ts': `${start} // reported`,
+				'tools/create/app/template/src/web/main.ts': start,
+				'tools/create/package/template/src/shared/schema.ts': `${start} // reported`,
+				'tools/create/src/dispatch.ts': `${start} // reported`
+			}
+			const result = yield* lintSource(inputs)
+			const names = Record.keys(inputs)
+			const findings = Array.filter(
+				result.stdout.diagnostics,
+				diagnostic => diagnostic.code === '@deslop/lint(no-import-side-effects)'
+			)
+			assert.deepStrictEqual(
+				Array.sort(locations(names, findings), String.Order),
+				Array.sort(markedLocations(names, result.sources), String.Order)
+			)
+		})
+	)
 	// The repository's own selectors in vite.config.ts, beside the forms each one spares; an override's file glob never matches a fixture outside the repository.
 	testApi.effect(
 		'reports the repository selectors and spares their neighbours',

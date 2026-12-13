@@ -1,102 +1,225 @@
-import {layerMcpApp, mcpAppDocument} from '@deslop/runtime/server/mcp-app'
+import {Array, Function, Option, Order, Record, String, pipe} from 'effect'
+
+import {countOf} from '@deslop/components/format'
+import type {WebHost} from '@deslop/components/web/page'
+import {list, row, section} from '@deslop/components/web/split'
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
-const STYLE = `
-.doc{font-size:13px;line-height:1.5;max-height:60vh;overflow:auto;padding-right:4px}
-.doc h3{margin:10px 0 4px;font-size:13px}.doc p{margin:0 0 8px;white-space:pre-wrap}
-.tags{display:flex;flex-wrap:wrap;gap:4px;padding-top:2px}
-.tag{padding:0 6px;border:1px solid var(--rule);border-radius:10px;background:none;color:var(--muted);font:11.5px/18px var(--font-sans,system-ui);cursor:pointer}
-.more{display:flex;gap:8px;padding:8px 0}
+import type {NoteId, NoteItem, TagName} from './contract.ts'
+
+import type {noteRow} from '#home/screen.ts'
+import {tagRowId} from '#home/screen.ts'
+import {noteLine} from '#rules/web.ts'
+
+const QUIET = 'var(--design-secondary)'
+const ERROR = 'var(--design-error)'
+
+// A tag shows its notes in place of the page; More notes and Read on add their rows under the last; Read opens a note under its row and closes it again. Each button waits while it reads, and a read that lands after the page moved on is dropped.
+const SCRIPT = `
+// A read's rows, out of the view's own wrapper, to stand in the list.
+const rows = html => {
+  const parsed = document.createElement('template')
+  parsed.innerHTML = html
+  return [...(parsed.content.querySelector('.mcp-view') ?? parsed.content).childNodes]
+}
+const busy = async (button, work) => {
+  button.disabled = true
+  try { await work() } catch (error) { if (button.isConnected) failed(error.message) } finally { button.disabled = false }
+}
+out.addEventListener('click', event => {
+  const button = event.target.closest('button')
+  if (!button || button.disabled) return
+  const {more, next, note, query, read} = button.dataset
+  const item = button.closest('[role=listitem]')
+  if (query !== undefined) return busy(button, () => refresh({query}))
+  if (more !== undefined) return busy(button, async () => {
+    const page = await app.latest(app.call('notes_rows', JSON.parse(more)))
+    if (item.isConnected) item.replaceWith(...rows(page.html))
+  })
+  if (next !== undefined) return busy(button, async () => {
+    const text = await app.latest(app.call('note_text', {id: note, offset: Number(next)}))
+    if (!item.isConnected) return
+    item.after(...rows(text.html))
+    button.remove()
+  })
+  if (read === undefined) return
+  if (button.getAttribute('aria-expanded') === 'true') {
+    for (const shown of out.querySelectorAll('[data-doc="' + CSS.escape(read) + '"]')) shown.remove()
+    return button.setAttribute('aria-expanded', 'false')
+  }
+  busy(button, async () => {
+    const text = await app.latest(app.call('note_text', {id: read}))
+    if (!item.isConnected) return
+    item.after(...rows(text.html))
+    button.setAttribute('aria-expanded', 'true')
+  })
+})
 `
 
-const SCRIPT = `
-const out = document.getElementById('out'), esc = app.esc
-let query, notes = [], total = 0, cursor, open = new Map(), opens = 0, loadingMore = false, problem
-const failed = message => { out.innerHTML = '<div class="note bad" role="alert">' + esc(message) + '</div>' }
-
-app.onResult(result => {
-  if (result?.isError) return failed(app.textOf(result) || 'Stash could not search its notes.')
-  const page = result?.structuredContent
-  if (!Array.isArray(page?.notes)) return
-  query = undefined
-  show(page)
-})
-function show(page) {
-  notes = page.notes; total = page.total; cursor = page.nextCursor; open = new Map(); problem = undefined
-  draw()
-}
-
-// Saved posts are untrusted: their Markdown is drawn as text, with headings and pictures named but no links or markup of their own.
-function documentHtml(markdown) {
-  return markdown.split(/\\n{2,}/).map(block => {
-    const heading = block.match(/^#{1,6}\\s+(.*)$/s)
-    if (heading) return '<h3>' + esc(heading[1]) + '</h3>'
-    return '<p>' + esc(block.replace(/!\\[[^\\]]*\\]\\([^)]*\\)/g, '[picture]').replace(/\\[([^\\]]+)\\]\\([^)]*\\)/g, '$1')) + '</p>'
-  }).join('')
-}
-function draw() {
-  out.innerHTML = '<div class="x-head"><b>' + total + (total === 1 ? ' note' : ' notes') + '</b>' + (query ? '<span>' + esc(query) + '</span>' : '') + '</div>'
-    + (problem ? '<div class="note bad" role="alert">' + esc(problem) + '</div>' : '')
-    + (notes.length ? '<ul class="x-list">' + notes.map(note => {
-      const detail = open.get(note.id)
-      return '<li><button class="x-row" data-id="' + esc(note.id) + '" aria-expanded="' + (detail !== undefined) + '"><span class="x-main"><span>' + esc(note.title) + '</span><small>' + esc(note.saved) + (note.status === 'ready' ? '' : ' · ' + esc(note.status)) + ' · ' + esc(note.summary) + '</small></span></button>'
-        + (note.tags.length ? '<div class="tags">' + note.tags.map(tag => '<button class="tag" data-tag="' + esc(tag) + '">#' + esc(tag) + '</button>').join('') + '</div>' : '')
-        + (detail !== undefined ? '<div class="x-detail">' + detail.html + '</div>' : '') + '</li>'
-    }).join('') + '</ul>' : '<div class="note">No notes match.</div>')
-    + (cursor ? '<div class="more"><button class="x-btn" data-more' + (loadingMore ? ' disabled' : '') + '>' + (loadingMore ? 'Loading…' : 'More notes') + '</button></div>' : '')
-}
-
-async function readNote(id, offset) {
-  const before = open.get(id)
-  const marker = {html: (before?.body ?? '') + '<div class="x-dim" data-open="' + ++opens + '">Loading…</div>', body: before?.body ?? ''}
-  open.set(id, marker)
-  draw()
-  try {
-    const read = await app.latest(app.call('read_note', {id, limit: 12000, offset}))
-    if (open.get(id) !== marker) return
-    const body = marker.body + documentHtml(read.markdown)
-    open.set(id, {body, html: '<div class="doc">' + body + '</div>' + (read.nextOffset ? '<div class="more"><button class="x-btn" data-next="' + read.nextOffset + '" data-note="' + esc(id) + '">Read on</button></div>' : '')})
-  } catch (error) {
-    if (open.get(id) !== marker) return
-    open.set(id, {body: marker.body, html: marker.body + '<span class="x-bad">' + esc(error.message) + '</span>'})
-  }
-  draw()
-}
-
-out.addEventListener('click', async event => {
-  const next = event.target.closest('[data-next]')
-  if (next) return readNote(next.dataset.note, Number(next.dataset.next))
-  const tag = event.target.closest('[data-tag]')
-  if (tag || event.target.closest('[data-more]')) {
-    const asked = tag ? '#' + tag.dataset.tag : query
-    loadingMore = !tag
-    draw()
-    try {
-      const page = await app.latest(app.call('search_notes', tag ? {query: asked} : {cursor, ...(query ? {query} : {})}))
-      if (tag) { query = asked; show(page) } else { notes = [...notes, ...page.notes]; cursor = page.nextCursor; total = page.total }
-    } catch (error) { problem = error.message }
-    loadingMore = false
-    return draw()
-  }
-  const row = event.target.closest('[data-id]')
-  if (!row) return
-  if (open.has(row.dataset.id)) { open.delete(row.dataset.id); return draw() }
-  readNote(row.dataset.id, 0)
-})
-app.started.catch(error => failed('The host did not start the app: ' + error.message))
+const STYLE = `
+[data-doc]{display:block}
+.stash-doc{max-height:60vh;overflow:auto;line-height:1.5;overflow-wrap:anywhere}
+.stash-doc h3{margin:10px 0 4px;font-size:13px}
+.stash-doc p{margin:0 0 8px;white-space:pre-wrap}
 `
 
 export const NOTES: AppUri = 'ui://stash/notes'
 
-// The page T3 shows beside search_notes: the matching notes, each read in place, and a tag's notes on tap, without the model reading them.
-export const notesResource = layerMcpApp({
-	document: mcpAppDocument({
-		body: '<div id="out" aria-live="polite"><div class="note">Loading notes…</div></div>',
-		script: SCRIPT,
-		style: STYLE,
-		title: 'Stash notes',
-		tool: 'search_notes'
-	}),
+// How much of a note one Read or Read on shows.
+export const NOTE_TEXT = 12_000
+
+export type ReadingBlock = {readonly heading: boolean; readonly text: string}
+
+// Saved posts are untrusted: their Markdown is read as text, headings kept and pictures named, with no links or markup of their own.
+export function readingBlocks(markdown: string): readonly ReadingBlock[] {
+	return pipe(
+		String.split(markdown, /\n{2,}/u),
+		Array.map(String.trim),
+		Array.filter(String.isNonEmpty),
+		Array.map(block =>
+			pipe(
+				block,
+				String.match(/^#{1,6}\s+(?<title>.*)$/su),
+				Option.match({
+					onNone: () => ({
+						heading: false,
+						text: pipe(
+							block,
+							String.replaceAll(/!\[[^\]]*\]\([^)]*\)/gu, '[picture]'),
+							String.replaceAll(/\[(?<label>[^\]]+)\]\([^)]*\)/gu, '$<label>')
+						)
+					}),
+					onSome: found => ({heading: true, text: found.groups?.['title'] ?? ''})
+				})
+			)
+		)
+	)
+}
+
+export type NotesPage = {
+	// The arguments that read the next page's rows, when there is one.
+	readonly more: Option.Option<string>
+	readonly notes: readonly {
+		readonly row: ReturnType<typeof noteRow>
+		readonly status: NoteItem['status']
+		readonly tags: NoteItem['tags']
+	}[]
+	readonly query: string
+	readonly total: number
+}
+
+// How a note still being read, or whose read failed, is marked beside its title.
+const STATES = {failed: {color: ERROR, value: 'Failed'}, organizing: {color: QUIET, value: 'Reading'}, ready: {}}
+
+// A note's row as the web lists it, without its picture, since the page loads nothing from Stash or elsewhere, and opening its text in place rather than its post. A next page's rows alone take the place of the More notes row.
+export function noteRows(h: WebHost, page: NotesPage) {
+	return [
+		...Array.map(page.notes, note =>
+			noteLine(
+				h,
+				{...note.row, picture: Option.none()},
+				{
+					action: h.button
+						.class('split-button')
+						.attrs({'aria-expanded': 'false', 'data-read': note.row.id, type: 'button'})
+						.children('Read'),
+					...STATES[note.status],
+					id: `note:${note.row.id}`
+				}
+			)
+		),
+		...Option.toArray(
+			Option.map(page.more, more =>
+				h.div
+					.key(`more:${more}`)
+					.class('split-row')
+					.attr('role', 'listitem')
+					.children(h.button.class('split-button').attrs({'data-more': more, type: 'button'}).children('More notes'))
+			)
+		)
+	]
+}
+
+// The page beside search_notes: how many match, the tags they carry, busiest first, each showing its own notes, then the notes as the web lists them.
+export function notesView(h: WebHost, page: NotesPage) {
+	const query = String.trim(page.query)
+	const tags = pipe(
+		page.notes,
+		Array.flatMap(note => note.tags),
+		// The tag asked for is not offered again.
+		Array.filter(tag => `#${tag}` !== query),
+		Array.groupBy(Function.identity),
+		Record.values,
+		Array.sort(Order.flip(Order.mapInput(Order.Number, (found: readonly TagName[]) => found.length))),
+		Array.map(found =>
+			row(h, {
+				action: h.button
+					.class('split-button')
+					.attrs({'data-query': `#${found[0]}`, type: 'button'})
+					.children('Show'),
+				id: tagRowId(found[0]),
+				name: found[0],
+				value: countOf(found.length, 'note', 'notes')
+			})
+		)
+	)
+	const empty = query === '' ? 'No notes yet' : `No results for “${query}”`
+	const total = countOf(page.total, 'note', 'notes')
+	const heading = query === '' ? total : `${total} · ${query}`
+	return list(h, {
+		key: `notes:${query}`,
+		rows: Array.isReadonlyArrayEmpty(page.notes)
+			? h.p.class('split-caption').children(empty)
+			: [
+					h.p.key('total').class('split-caption').children(heading),
+					Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', 'Tags', tags),
+					section(h, 'notes', 'Notes', noteRows(h, page))
+				]
+	})
+}
+
+// A piece of a note's text under its row, with Read on while more is left.
+export function noteTextView(
+	h: WebHost,
+	note: {
+		readonly blocks: readonly ReadingBlock[]
+		readonly id: NoteId
+		readonly next: Option.Option<number>
+		readonly offset: number
+	}
+) {
+	return h.div
+		.key(`doc:${note.id}:${note.offset}`)
+		.class('split-row')
+		.attrs({'data-doc': note.id, role: 'listitem'})
+		.children(
+			h.div
+				.class('stash-doc')
+				.children(
+					Array.isReadonlyArrayEmpty(note.blocks)
+						? h.p.children('Nothing saved yet')
+						: Array.map(note.blocks, (block, index) =>
+								block.heading ? h.h3.key(`${index}`).children(block.text) : h.p.key(`${index}`).children(block.text)
+							)
+				),
+			...Option.toArray(
+				Option.map(note.next, next =>
+					h.button
+						.class('split-button')
+						.attrs({'data-next': `${next}`, 'data-note': note.id, type: 'button'})
+						.children('Read on')
+				)
+			)
+		)
+}
+
+// The page T3 shows beside search_notes: the web app's note rows, each read in place, and a tag's notes on tap, without the model reading them.
+export const notesResource = layerMcpView({
 	name: 'Stash notes',
+	read: 'notes_rows',
+	script: SCRIPT,
+	style: STYLE,
+	tool: 'search_notes',
 	uri: NOTES
 })
