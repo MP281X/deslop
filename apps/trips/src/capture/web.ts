@@ -138,8 +138,8 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 					})
 			),
 		dismiss: screen.cancel,
-		dismissible: !screen.pending,
 		label: 'Add booking',
-		open: screen.pasteOpen
+		open: screen.pasteOpen,
+		pending: screen.pending
 	} satisfies Sheet<never>
 }

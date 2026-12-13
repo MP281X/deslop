@@ -7,9 +7,9 @@ import {chartCell, fact, list, row, rowAction, section} from '@deslop/components
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {loadingSection, unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 
@@ -29,12 +29,16 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 }
 
 // The entries read so far, oldest first, in the one log row; the last row holds the place of the next page and reads it once it comes on screen, or says the page failed, with Retry.
-function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
+function logs(screen: ScopeScreen, theme: Theme, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
 	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.failed) return []
 	return [
 		section<never>(system, `logs:${scope}`, title, [
 			...Array.map(page.entries, log =>
-				fact<never>(system, logRow(scheme, {id: log.id, level: log.level, message: log.text, time: log.time}))
+				fact<never>(
+					system,
+					theme,
+					logRow(theme.scheme, {id: log.id, level: log.level, message: log.text, time: log.time})
+				)
 			),
 			page.more &&
 				screen.logPage(
@@ -51,11 +55,13 @@ function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: strin
 					scope
 				),
 			page.failed &&
-				row<never>(system, {
-					action: rowAction<never>(system, {disabled: false, hue: palettes[scheme].accent.scope, label: 'Retry'}, el =>
-						screen.retry(el, 'buttonPress')
+				row<never>(system, theme, {
+					action: rowAction<never>(
+						system,
+						{disabled: false, hue: palettes[theme.scheme].accent.scope, label: 'Retry'},
+						el => screen.retry(el, 'buttonPress')
 					),
-					color: palettes[scheme].error,
+					color: palettes[theme.scheme].error,
 					id: `failed:${page.pages}`,
 					name: 'Couldn’t load logs'
 				})
@@ -64,15 +70,15 @@ function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: strin
 }
 
 // The runs of the operation, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
-function runs(screen: ScopeScreen, scheme: Scheme) {
+function runs(screen: ScopeScreen, theme: Theme) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
-	const palette = palettes[scheme]
+	const palette = palettes[theme.scheme]
 	return section<never>(
 		system,
 		'runs',
 		'Runs · slowest first',
 		Array.map(screen.runs, item =>
-			row<never>(system, {
+			row<never>(system, theme, {
 				color: Option.isSome(item.problem) ? palette.error : undefined,
 				id: item.id,
 				name: item.title,
@@ -84,7 +90,7 @@ function runs(screen: ScopeScreen, scheme: Scheme) {
 }
 
 // A tap on an attribute or log leaves the run and span selected.
-function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
+function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 	return [
 		...Option.toArray(
 			pipe(
@@ -96,7 +102,7 @@ function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 						'span',
 						found.title,
 						Array.map(found.fields, field =>
-							fact<never>(system, {
+							fact<never>(system, theme, {
 								action: Option.match(Option.fromUndefinedOr(field.url), {
 									onNone: Function.constUndefined,
 									onSome: url =>
@@ -130,13 +136,13 @@ function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 					])
 				]
 			: []),
-		...logs(screen, scheme, 'span', 'Logs', ready.spanLogs),
-		...logs(screen, scheme, 'trace', 'Trace logs', ready.logs)
+		...logs(screen, theme, 'span', 'Logs', ready.spanLogs),
+		...logs(screen, theme, 'trace', 'Trace logs', ready.logs)
 	]
 }
 
 // Keep the diagnostic ahead of the chart and the list of runs. Until the chosen run's trace is read, its chart and runs stay drawn from the operation, and only its spans wait.
-function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Option.Option<Ready>) {
+function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Option<Ready>) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const apps = pipe(
 		screen.apps,
@@ -144,8 +150,8 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Option.O
 		Array.sort(Order.String)
 	)
 	const notices = [
-		screen.copyFailed && retryRow(scheme, 'Couldn’t copy trace link', screen.copyTrace),
-		screen.detailNotice !== undefined && retryRow(scheme, screen.detailNotice, screen.retry),
+		screen.copyFailed && retryRow(theme, 'Couldn’t copy trace link', screen.copyTrace),
+		screen.detailNotice !== undefined && retryRow(theme, screen.detailNotice, screen.retry),
 		...Option.toArray(
 			pipe(
 				ready,
@@ -167,7 +173,7 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Option.O
 										.prop('text', error.title)
 										.prop('modifiers', [
 											Modifier.cases.font.make({textStyle: Option.some('headline')}),
-											Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})
+											Modifier.cases.foregroundStyle.make({style: palettes[theme.scheme].error})
 										]),
 									system
 										.Text<never>()
@@ -185,10 +191,10 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Option.O
 			onNone: () => loadingSection<never>(system, 'waterfall'),
 			onSome: found =>
 				Array.isReadonlyArrayNonEmpty(found.chart.spans) &&
-				section<never>(system, 'waterfall', 'Spans', spanRows(screen, found.chart, {apps, scheme}))
+				section<never>(system, 'waterfall', 'Spans', spanRows(screen, found.chart, {apps, scheme: theme.scheme}))
 		}),
-		runs(screen, scheme),
-		...Option.match(ready, {onNone: Array.empty, onSome: found => span(screen, scheme, found)})
+		runs(screen, theme),
+		...Option.match(ready, {onNone: Array.empty, onSome: found => span(screen, theme, found)})
 	] as const
 	const options = {
 		key: `operation:${heading?.name ?? Option.match(ready, {onNone: Function.constant(''), onSome: found => found.title})}`,
@@ -202,7 +208,7 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Option.O
 	}
 	if (heading === undefined) return list<never>(system, {...options, rows: [...notices, ...rows]})
 	// Only the figure follows a scrub. The waterfall, logs and chart geometry stay put.
-	const drawn = Option.map(Option.fromUndefinedOr(screen.activity), activity => boardOfActivity(activity, scheme))
+	const drawn = Option.map(Option.fromUndefinedOr(screen.activity), activity => boardOfActivity(activity, theme.scheme))
 	const index = Option.flatMap(drawn, found =>
 		Array.findFirstIndex(
 			found.board.rows,
@@ -235,8 +241,8 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Option.O
 				),
 				Option.getOrElse(() => ({failures: heading.failures, runs: heading.runs}))
 			)
-			const cell = chartCell<never>(system, {
-				...runFigure(scheme, moment),
+			const cell = chartCell<never>(system, theme, {
+				...runFigure(theme.scheme, moment),
 				chart: held ? {...chart, readouts: []} : chart,
 				held,
 				pick: state.pick
@@ -247,12 +253,12 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Option.O
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): ColumnOptions<never> {
+export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
 		return {
-			content: () => body(h, screen, scheme, Option.some(found)),
+			content: () => body(h, screen, theme, Option.some(found)),
 			read: screen.detailRead,
 			subtitle: heading === undefined ? found.line : operationLine(heading),
 			title: heading?.name ?? found.title,
@@ -268,7 +274,7 @@ export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): Colum
 			read: screen.detailRead,
 			subtitle: heading === undefined ? undefined : operationLine(heading),
 			title: heading?.name ?? '',
-			waiting: heading === undefined ? undefined : () => body(h, screen, scheme, Option.none())
+			waiting: heading === undefined ? undefined : () => body(h, screen, theme, Option.none())
 		}
 	}
 	if (heading !== undefined) {

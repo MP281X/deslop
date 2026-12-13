@@ -2,7 +2,8 @@ import {Array, Filter, Option} from 'effect'
 
 import {countOf} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
-import {list, row, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {list, section} from '@deslop/components/web/split'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
@@ -39,17 +40,16 @@ function rowsOf(h: WebHost, view: ConnectionsView, servers: ConnectionsView['ser
 			serverRow(h, server.row, {
 				action:
 					!view.single &&
-					h.button
-						.class('split-button')
-						.attrs({'aria-expanded': expanded, 'data-instructions': server.row.id, type: 'button'})
-						.children('Instructions'),
+					Row.Action(h).attrs({'aria-expanded': expanded, 'data-instructions': server.row.id}).children('Instructions'),
 				id: server.row.id,
 				value: Option.isNone(server.row.problem) ? tools : undefined
 			}),
 			// A server's instructions come from that server, so they are drawn as text only.
 			...Option.toArray(
 				Option.map(server.instructions, text =>
-					row(h, {id: `instructions:${server.row.id}`, name: text, wrap: true}).attr('data-instructions-text', '')
+					Row.Root(h, {key: `instructions:${server.row.id}`})
+						.attr('data-instructions-text', '')
+						.children(Row.Content(h).children(Row.Title(h, {text, wrap: true})))
 				)
 			)
 		]
@@ -78,7 +78,6 @@ export const connectionsResource = layerMcpView({
 	name: 'MCP connections',
 	read: 'mcp_connection_rows',
 	script: SCRIPT,
-	style: '[data-instructions-text] .split-name{white-space:pre-wrap}',
 	tool: 'list_mcp_connections',
 	uri: CONNECTIONS
 })

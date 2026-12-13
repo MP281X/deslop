@@ -1,6 +1,7 @@
 import {Option} from 'effect'
 
-import type {Press, ToolbarMenuItemOptions} from '@deslop/components/model'
+import {Control} from '@deslop/components/model'
+import type {Press} from '@deslop/components/model'
 import type {WebHost} from '@deslop/components/web/page'
 import type {Sheet} from '@deslop/components/web/split'
 
@@ -11,12 +12,12 @@ import type {ListedScreen} from '#identity/screen.ts'
 
 // The detail's way to end another browser session; its row in the list asks the same question. Ending it is destructive, so it reads red.
 export function endAction(session: BoardRow) {
-	return {
+	return Control.cases.Command.make({
 		destructive: true,
 		id: endId('page', session.id),
 		label: 'End session',
-		symbol: 'trash'
-	} satisfies ToolbarMenuItemOptions
+		symbol: Option.some('trash')
+	})
 }
 
 // The question before a browser session ends; it stays drawn while closed.
@@ -36,8 +37,8 @@ export function EndingSheet(h: WebHost, screen: ListedScreen) {
 			Option.map(screen.ending, asked => h.p.class('split-caption').children(asked.description))
 		),
 		dismiss: screen.endingCancel,
-		dismissible: true,
 		label: 'End session?',
-		open: Option.isSome(screen.ending)
+		open: Option.isSome(screen.ending),
+		pending: false
 	} satisfies Sheet<never>
 }

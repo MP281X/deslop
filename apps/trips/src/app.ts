@@ -4,8 +4,9 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
-import {chooseRow, chooseToolbar} from '@deslop/components/model'
-import type {ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
+import {Control, chooseRow, chooseToolbar} from '@deslop/components/model'
+import type {ToolbarOptions} from '@deslop/components/model'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -106,7 +107,7 @@ const Screen = definition.make({
 			Option.map(found => {
 				const href = mapsLink(found.from, 'directions')
 				return toolbarButton(
-					{href, id: 'directions', label: 'Directions', symbol: 'location'},
+					Control.cases.Link.make({href, id: 'directions', label: 'Directions', symbol: Option.some('location')}),
 					Message.OpenUrl({url: href})
 				)
 			}),
@@ -115,16 +116,27 @@ const Screen = definition.make({
 
 		// Add opens the booking sheet from a full list too; the iPhone's sheet adds what was typed in it.
 		const add = toolbarButton(
-			{
+			Control.cases.Command.make({
 				disabled: pending || read.local || !loaded,
 				id: 'add',
 				label: 'Add booking',
-				placement: 'primaryAction',
-				symbol: 'plus'
-			},
+				primary: true,
+				symbol: Option.some('plus')
+			}),
 			Message.PasteVisibility({open: true})
 		)
 		const typedText = String.trim(model.paste.text)
+		const failure = pipe(
+			read.problem,
+			Option.filter(problem => !isDeniedCause(problem)),
+			Option.map(() => {
+				if (model.copyReady && Option.isNone(model.copy) && !model.reachable) {
+					return 'No saved board on this device'
+				}
+				return 'Couldn’t load Trips'
+			})
+		)
+		const loading = Option.isNone(read.problem) && Option.isNone(flights) && !notFound
 		const presses = [
 			...Array.flatMap(detailToolbar, item => item.messages),
 			...add.messages,
@@ -181,22 +193,17 @@ const Screen = definition.make({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
 			error: model.paste.open ? model.paste.error : model.error,
-			failure: pipe(
-				read.problem,
-				Option.filter(problem => !isDeniedCause(problem)),
-				Option.map(() => {
-					if (model.copyReady && Option.isNone(model.copy) && !model.reachable) {
-						return 'No saved board on this device'
-					}
-					return 'Couldn’t load Trips'
-				})
-			),
 			itinerary: listed,
 			// A leg row's swipe or long press: its ticket, else the question before it is deleted.
 			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(event, payload => Option.match(idOf(payload), {onNone: Function.constUndefined, onSome: legChoice}))
 			),
-			loading: Option.isNone(read.problem) && Option.isNone(flights) && !notFound,
+			// Waiting for the board, or the board failed with nothing saved to show; a refusal is the shell's.
+			listRead: Option.match(failure, {
+				onNone: () => (loading ? LOADING : READY),
+				onSome: message => PaneRead.Failed({message, retry: true})
+			}),
+			loading,
 			local: read.local,
 			missing,
 			openDocument: p.part((el, event: string, docId: DocumentId) => el.on(event, Message.OpenDocument({id: docId}))),
@@ -252,7 +259,7 @@ const Screen = definition.make({
 			submitDisabled: pending,
 			// Bookings arrive by share, paste or drop, and by Add, which opens the sheet that takes a file or text.
 			toolbar: {
-				actions: [add.action] satisfies ToolbarActionOptions[],
+				actions: [add.action],
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(event, payload => {
 						const actionId = idOf(payload)
@@ -356,12 +363,12 @@ export function TripsApp<V extends View.Elements, R>(
 			toolbar: {
 				actions: screen.canSignOut
 					? [
-							{
+							Control.cases.Command.make({
 								disabled: screen.pending || accountSignOut.pending,
 								id: 'sign-out',
 								label: 'Sign out',
-								symbol: 'rectangle.portrait.and.arrow.right'
-							},
+								symbol: Option.some('rectangle.portrait.and.arrow.right')
+							}),
 							...toolbar.actions
 						]
 					: toolbar.actions,

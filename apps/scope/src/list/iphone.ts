@@ -8,8 +8,8 @@ import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
 import {listMessage, loadingSection, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
-import {largeText} from '@deslop/components/native/theme'
-import {shownItem} from '@deslop/components/panes'
+import type {Theme} from '@deslop/components/native/theme'
+import {PaneRead, shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -44,16 +44,18 @@ const COLUMN_GAP = 8
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
 
-export function retryRow(scheme: Scheme, message: string, press: Press) {
+export function retryRow(theme: Theme, message: string, press: Press) {
 	return section<never>(
 		system,
 		message,
 		'',
-		row<never>(system, {
-			action: rowAction<never>(system, {disabled: false, hue: palettes[scheme].accent.scope, label: 'Retry'}, el =>
-				press(el, 'buttonPress')
+		row<never>(system, theme, {
+			action: rowAction<never>(
+				system,
+				{disabled: false, hue: palettes[theme.scheme].accent.scope, label: 'Retry'},
+				el => press(el, 'buttonPress')
 			),
-			color: palettes[scheme].error,
+			color: palettes[theme.scheme].error,
 			id: message,
 			name: message,
 			wrap: true
@@ -87,7 +89,7 @@ export function logRow(
 }
 
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row. Only an answer to this text, app and range is listed.
-function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
+function logResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	const query = String.trim(filter.value)
 	if (String.isEmpty(query)) {
 		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: 'Enter text to search logs'})]
@@ -103,7 +105,7 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 	}
 	// Until the answer lands the list says it is searching, so waiting never reads as no results.
 	if (filter.loading) {
-		return [searching<never>(system, 'Searching Logs')]
+		return [searching<never>(system, theme, 'Searching Logs')]
 	}
 	if (Array.isReadonlyArrayEmpty(filter.rows)) {
 		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: `No Results for “${query}”`})]
@@ -114,16 +116,16 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 			'logs',
 			'',
 			Array.map(filter.rows, log => {
-				const options = logRow(scheme, {
+				const options = logRow(theme.scheme, {
 					id: `log:${log.id}`,
 					level: log.level,
 					message: log.message,
 					time: inZone(log.time, 'second')
 				})
 				return Option.match(log.trace, {
-					onNone: () => row<never>(system, options),
+					onNone: () => row<never>(system, theme, options),
 					onSome: trace =>
-						linkRow<never>(system, {...options, opens: 'inside'}, el =>
+						linkRow<never>(system, theme, {...options, opens: 'inside'}, el =>
 							screen.logTarget(el, 'buttonPress', trace, log.span)
 						)
 				})
@@ -133,11 +135,11 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 }
 
 // A metric's row, which the list's selection opens: its app's mark, its name, red while an outcome fails, its kind under it, and its figure.
-function metricRow(scheme: Scheme, metric: MetricRow, apps: readonly string[]) {
-	return row<never>(system, {
-		color: metric.failing ? palettes[scheme].error : undefined,
+function metricRow(theme: Theme, metric: MetricRow, apps: readonly string[]) {
+	return row<never>(system, theme, {
+		color: metric.failing ? palettes[theme.scheme].error : undefined,
 		id: metric.id,
-		mark: appTile(system, scheme, metric.app, apps),
+		mark: appTile(system, theme.scheme, metric.app, apps),
 		name: metric.failing ? `Failed · ${metric.name}` : metric.name,
 		subtitle: metric.kind,
 		value: metric.value
@@ -155,11 +157,11 @@ function metricApps(screen: ScopeScreen) {
 }
 
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart and labels.
-function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
+function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	// Keep search attached while the first read is pending.
-	if (screen.metricsRead.loading) return [loadingSection<never>(system, 'metrics')]
+	if (PaneRead.is('Loading')(screen.metricsRead)) return [loadingSection<never>(system, 'metrics')]
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
-	const notice = screen.metricsNotice !== undefined && retryRow(scheme, screen.metricsNotice, screen.retry)
+	const notice = screen.metricsNotice !== undefined && retryRow(theme, screen.metricsNotice, screen.retry)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		if (notice !== false) return [notice]
 		return String.isEmpty(String.trim(filter.value))
@@ -183,7 +185,7 @@ function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 					system,
 					`metric:${group[0]}`,
 					String.capitalize(group[0]),
-					Array.map(group[1], metric => metricRow(scheme, metric, apps))
+					Array.map(group[1], metric => metricRow(theme, metric, apps))
 				)
 			)
 		)
@@ -205,12 +207,12 @@ function column(text: string, width: number, options: {readonly header: boolean}
 }
 
 // The table's head: Operations, then the Runs and p95 columns over their figures. It carries no tag, so it never selects; at accessibility sizes each row names its own figures instead.
-function operationsHead() {
+function operationsHead(theme: Theme) {
 	const title = system
 		.Text<never>()
 		.prop('text', 'Operations')
 		.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('headline')})])
-	if (largeText()) return title.key('head')
+	if (theme.large) return title.key('head')
 	return system
 		.Stack<never>()
 		.key('head')
@@ -228,15 +230,14 @@ function operationsHead() {
 }
 
 // One operation, which the list's selection opens: its app's mark, its name with its app and failed runs below, then its runs and p95 in the shared columns. VoiceOver reads every column by name. At accessibility sizes the figures go on their own line under the app.
-function operationRow(scheme: Scheme, operation: ScopeScreen['operations'][number], apps: readonly string[]) {
-	const accessible = largeText()
-	const mark = appTile(system, scheme, operation.key.app, apps)
+function operationRow(theme: Theme, operation: ScopeScreen['operations'][number], apps: readonly string[]) {
+	const mark = appTile(system, theme.scheme, operation.key.app, apps)
 	const name = system
 		.Text<never>()
 		.prop('text', operation.title)
 		.prop('modifiers', [
 			Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
-			...(accessible ? [] : [Modifier.cases.lineLimit.make({limit: 2})])
+			...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 2})])
 		])
 	const app = system
 		.Stack<never>()
@@ -246,7 +247,7 @@ function operationRow(scheme: Scheme, operation: ScopeScreen['operations'][numbe
 				.Text<never>()
 				.prop('text', operation.app)
 				.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY]),
-			operation.failed && failedBadge(system, scheme, operation.failures)
+			operation.failed && failedBadge(system, theme.scheme, operation.failures)
 		)
 	const modifiers = [
 		Modifier.cases.tag.make({tag: operation.id}),
@@ -254,7 +255,7 @@ function operationRow(scheme: Scheme, operation: ScopeScreen['operations'][numbe
 		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 		Modifier.cases.accessibilityLabel.make({label: operation.label})
 	]
-	if (accessible) {
+	if (theme.large) {
 		return system
 			.Column<never>()
 			.key(operation.id)
@@ -291,9 +292,9 @@ function operationRow(scheme: Scheme, operation: ScopeScreen['operations'][numbe
 }
 
 // Every operation of the chosen app named by the search in one section, failing first, under the head of its columns; `before` and `after` are the rows that stand over and under the chart.
-function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
+function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	// Keep search and the chart in place through the first read.
-	if (screen.listRead.loading) return {after: [loadingSection<never>(system, 'operations')], before: []}
+	if (PaneRead.is('Loading')(screen.listRead)) return {after: [loadingSection<never>(system, 'operations')], before: []}
 	const query = pipe(filter.value, String.trim, String.toLowerCase)
 	const operations = Array.filter(screen.operations, operation =>
 		String.includes(String.toLowerCase(`${operation.app} ${operation.title}`), query)
@@ -310,8 +311,8 @@ function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 		after: [
 			Array.isReadonlyArrayNonEmpty(operations) &&
 				section<never>(system, 'operations', '', [
-					operationsHead(),
-					...Array.map(operations, operation => operationRow(scheme, operation, apps))
+					operationsHead(theme),
+					...Array.map(operations, operation => operationRow(theme, operation, apps))
 				]),
 			notice === undefined &&
 				Array.isReadonlyArrayEmpty(operations) &&
@@ -320,7 +321,7 @@ function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 					title: searched ? `No Results for “${String.trim(filter.value)}”` : 'No runs in this range'
 				})
 		],
-		before: notice === undefined ? [] : [retryRow(scheme, notice, screen.retry)]
+		before: notice === undefined ? [] : [retryRow(theme, notice, screen.retry)]
 	}
 }
 
@@ -328,7 +329,7 @@ function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 export function home(
 	h: PhoneHost,
 	screen: ScopeScreen,
-	scheme: Scheme,
+	theme: Theme,
 	filter: BrowserParts,
 	layout: {readonly beside: boolean}
 ) {
@@ -336,14 +337,14 @@ export function home(
 		Option.fromUndefinedOr(screen.activity),
 		Option.filter(() => filter.mode === 'operations'),
 		Option.map(activity => {
-			const drawing = boardOfActivity(activity, scheme)
+			const drawing = boardOfActivity(activity, theme.scheme)
 			return {board: drawing.board, chart: {...boardAxis(drawing.board, screen.activityRange), ...drawing.bars.total}}
 		})
 	)
 	const searched = String.isNonEmpty(String.trim(filter.value))
-	const operations = filter.mode === 'operations' ? Option.some(operationRows(screen, scheme, filter)) : Option.none()
-	const logs = filter.mode === 'logs' ? logResults(screen, scheme, filter) : []
-	const metrics = filter.mode === 'metrics' ? metricResults(screen, scheme, filter) : []
+	const operations = filter.mode === 'operations' ? Option.some(operationRows(screen, theme, filter)) : Option.none()
+	const logs = filter.mode === 'logs' ? logResults(screen, theme, filter) : []
+	const metrics = filter.mode === 'metrics' ? metricResults(screen, theme, filter) : []
 	// One board state in every mode and read, so the list is the same element when the runs arrive and its search keeps the keyboard.
 	return BoardState(h, {
 		key: 'board',
@@ -356,12 +357,12 @@ export function home(
 				key: 'home',
 				rows: Option.match(operations, {
 					onNone: () => [
-						homeChart(system, screen, scheme, {drawn, shown: false, state}),
+						homeChart(system, screen, theme, {drawn, shown: false, state}),
 						...(filter.mode === 'logs' ? logs : metrics)
 					],
 					onSome: found => [
 						...found.before,
-						homeChart(system, screen, scheme, {drawn, shown: !searched, state}),
+						homeChart(system, screen, theme, {drawn, shown: !searched, state}),
 						...found.after
 					]
 				}),

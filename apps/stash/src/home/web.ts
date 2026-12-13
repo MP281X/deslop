@@ -1,20 +1,23 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
+import {Mount} from 'effect/ui'
+
 import {countFormat} from '@deslop/components/format'
-import '@deslop/components/web/library.css'
 import {shellProblem} from '@deslop/components/shell'
-import {colors} from '@deslop/components/styles'
+import '@deslop/components/web/library.css'
 import {Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {WatchLayout} from '@deslop/components/web/layout'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, list, row, rowAction, section, sheet, splitPane} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {headerActions, list, section, sheet, splitPane} from '@deslop/components/web/split'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {tagRowId} from './screen.ts'
+import {Message, tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import type {libraryRow} from '#notes/screen.ts'
@@ -25,15 +28,17 @@ import {article, entry} from '#saved/web.ts'
 
 const components = webComponents<never>()
 
-// Where a tag's row leads, and whether it is the page the detail shows.
-function opening(screen: StashScreen, tag: TagName) {
-	return {
-		active: Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === tag),
-		link: {
-			href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
-			open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
-		}
-	}
+// A tag's row, which opens its page beside the list and stands out while the detail shows it.
+function tagRow(h: WebHost, screen: StashScreen, tag: TagName, value: string) {
+	return Row.Root(h, {key: tagRowId(tag)}).children(
+		Row.Content(h, {
+			current: Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === tag),
+			target: {
+				href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
+				open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
+			}
+		}).children(Row.Title(h, {text: tag}), value !== '' && Row.Value(h, {text: value}))
+	)
 }
 
 function entries(h: WebHost, screen: StashScreen, notes: readonly ReturnType<typeof libraryRow>[]) {
@@ -42,9 +47,7 @@ function entries(h: WebHost, screen: StashScreen, notes: readonly ReturnType<typ
 
 // A search shows the tags it names, then the notes it finds, in place of the home.
 function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<StashScreen['home']['results']>) {
-	const tags = Array.map(results.tags, match =>
-		row(h, {...opening(screen, match.tag), id: tagRowId(match.tag), name: match.tag, value: match.line})
-	)
+	const tags = Array.map(results.tags, match => tagRow(h, screen, match.tag, match.line))
 	const notes = entries(h, screen, results.rows)
 	return list(h, {
 		key: 'found',
@@ -55,13 +58,13 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 					h,
 					'search-failed',
 					'',
-					row(h, {
-						action: rowAction(h, {disabled: false, hue: colors.accent.stash, label: 'Retry'}, screen.retry),
-						color: colors.error,
-						id: 'search-failed',
-						mark: h.span.class('stash-failed').children(Icon(h, 'exclamationmark.circle', 14)),
-						name: 'Couldn’t search notes'
-					})
+					Row.Root(h, {key: 'search-failed'}).children(
+						Row.Content(h).children(
+							h.span.class('stash-failed').children(Icon(h, 'exclamationmark.circle', 14)),
+							Row.Title(h, {text: 'Couldn’t search notes', tone: 'error'})
+						),
+						screen.retry(Row.Action(h, {prominent: 'stash'}), 'click').children('Retry')
+					)
 				).attr('role', 'status'),
 			Array.isReadonlyArrayNonEmpty(notes) && section(h, 'notes', 'Notes', notes),
 			!results.failed &&
@@ -72,7 +75,7 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 					.attr('role', 'status')
 					.children(results.loading ? 'Searching notes…' : `No results for “${String.trim(screen.searchText)}”`)
 		]
-	})
+	}).class('stash-results')
 }
 
 // A tag's rules sit beside the list of saves, so the home and a tag's page are one screen.
@@ -81,14 +84,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
 			// Every tag with all its notes, the busiest first, as the iPhone and a tag's page count them.
-			const tags = Array.map(screen.home.tags, tag =>
-				row(h, {
-					...opening(screen, tag.name),
-					id: tagRowId(tag.name),
-					name: tag.name,
-					value: countFormat.format(tag.count)
-				})
-			)
+			const tags = Array.map(screen.home.tags, tag => tagRow(h, screen, tag.name, countFormat.format(tag.count)))
 			return h.div.children(
 				splitPane(h, {
 					back: Option.map(screen.selection.id, () => ({
@@ -102,15 +98,13 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							empty && h.p.class('stash-empty').children('Paste a link or drop a photo to save it.'),
 							...Option.toArray(
 								Option.map(screen.actionProblem, problem =>
-									row(h, {
-										action: screen
-											.dismissProblem(h.button.class('split-button').attr('type', 'button'), 'click')
-											.children('Dismiss'),
-										color: colors.error,
-										id: 'problem',
-										name: problem,
-										wrap: true
-									}).attr('role', 'alert')
+									Row.Root(h, {key: 'problem'})
+										.class('stash-problem')
+										.attr('role', 'alert')
+										.children(
+											Row.Content(h).children(Row.Title(h, {text: problem, tone: 'error', wrap: true})),
+											screen.dismissProblem(Row.Action(h), 'click').children('Dismiss')
+										)
 								)
 							),
 							Option.match(screen.home.results, {
@@ -150,7 +144,13 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 						controls: [
 							!empty &&
 								screen
-									.searchInput(h.input.class('stash-search'), 'input')
+									.searchInput(
+										screen.searchField(
+											h.input.class('stash-search'),
+											Mount.map(WatchLayout({}), bounds => Message.SearchVisible({visible: bounds.width > 0}))
+										),
+										'input'
+									)
 									.attrs({
 										'aria-label': 'Search saves',
 										autocapitalize: 'none',
@@ -200,9 +200,9 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 								h.p.children('This permanently deletes the original from Stash.')
 							],
 							dismiss: screen.dismissDelete,
-							dismissible: true,
 							label: `Delete ${note.title}?`,
-							open: true
+							open: true,
+							pending: false
 						}).class('stash-delete')
 					)
 				),

@@ -4,15 +4,16 @@ import {momentLabel} from '@deslop/components/board'
 import '@deslop/components/web/scope.css'
 import {compactCountFormat, countFormat, inZone} from '@deslop/components/format'
 import type {Press, SymbolName} from '@deslop/components/model'
+import {PaneRead} from '@deslop/components/panes'
 import {drawsChart} from '@deslop/components/slots'
-import {colors} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {MirrorChart} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
-import {list, row, rowAction, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {list, section} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'
 
@@ -33,20 +34,17 @@ const LEVELS = {
 } as const satisfies Record<LogLevel, SymbolName>
 
 // The summary chart's plot height, which its place holds while the runs are read.
-const CHART_HEIGHT = '44px'
+const CHART_HEIGHT = '52px'
 
 export function retryRow(h: WebHost, message: string, press: Press) {
 	return section(
 		h,
 		message,
 		'',
-		row(h, {
-			action: rowAction(h, {disabled: false, hue: colors.accent.scope, label: 'Retry'}, press),
-			color: colors.error,
-			id: message,
-			name: message,
-			wrap: true
-		})
+		Row.Root(h, {key: message}).children(
+			Row.Content(h).children(Row.Title(h, {text: message, tone: 'error', wrap: true})),
+			press(Row.Action(h, {prominent: 'scope'}), 'click').children('Retry')
+		)
 	)
 }
 
@@ -76,20 +74,20 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			'logs',
 			'',
 			Array.map(filter.rows, log =>
-				row(h, {
-					color: log.level === 'error' ? colors.error : undefined,
-					id: `log:${log.id}`,
-					link: Option.getOrUndefined(
-						Option.map(log.trace, trace => ({
-							href: screen.links.log(trace, log.span),
-							open: (link: ReturnType<typeof RowLink<never>>) => screen.logTarget(link, ROW_OPEN, trace, log.span)
-						}))
-					),
-					mark: levelMark(h, log.level),
-					name: log.message,
-					value: inZone(log.time, 'second'),
-					wrap: true
-				})
+				Row.Root(h, {key: `log:${log.id}`}).children(
+					Row.Content(h, {
+						target: Option.getOrUndefined(
+							Option.map(log.trace, trace => ({
+								href: screen.links.log(trace, log.span),
+								open: (link: ReturnType<typeof RowLink<never>>) => screen.logTarget(link, ROW_OPEN, trace, log.span)
+							}))
+						)
+					}).children(
+						levelMark(h, log.level),
+						Row.Title(h, {text: log.message, tone: log.level === 'error' ? 'error' : undefined, wrap: true}),
+						Row.Value(h, {text: inZone(log.time, 'second'), wrap: true})
+					)
+				)
 			)
 		)
 	]
@@ -97,7 +95,7 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart, facts and labels.
 function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
-	if (screen.metricsRead.loading) return list(h, {key: 'home', rows: bones(h, 'metrics', 8)})
+	if (PaneRead.is('Loading')(screen.metricsRead)) return list(h, {key: 'home', rows: bones(h, 'metrics', 8)})
 	const notice = screen.metricsNotice !== undefined && retryRow(h, screen.metricsNotice, screen.retry)
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
@@ -122,21 +120,27 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 						h,
 						`metric:${group[0]}`,
 						String.capitalize(group[0]),
-						Array.map(group[1], metric =>
-							row(h, {
-								color: metric.failing ? colors.error : undefined,
-								id: `metric:${metric.app}:${metric.name}`,
-								link: {
-									href: screen.links.metric(metric),
-									open: (link: ReturnType<typeof RowLink<never>>) =>
-										screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
-								},
-								mark: appTile(h, metric.app, apps),
-								name: metric.failing ? `Failed · ${metric.name}` : metric.name,
-								subtitle: metric.series > 1 ? `${metric.series} label sets` : undefined,
-								value: metric.value
+						Array.map(group[1], metric => {
+							const title = Row.Title(h, {
+								text: metric.failing ? `⚠ ${metric.name}` : metric.name,
+								tone: metric.failing ? 'error' : undefined
 							})
-						)
+							return Row.Root(h, {key: `metric:${metric.app}:${metric.name}`}).children(
+								Row.Content(h, {
+									target: {
+										href: screen.links.metric(metric),
+										open: (link: ReturnType<typeof RowLink<never>>) =>
+											screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
+									}
+								}).children(
+									appTile(h, metric.app, apps),
+									metric.series > 1
+										? Row.Labels(h).children(title, Row.Line(h).children(`${metric.series} label sets`))
+										: title,
+									metric.value !== '' && Row.Value(h, {text: metric.value})
+								)
+							)
+						})
 					)
 				)
 			)
@@ -247,7 +251,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	function rows(figures: Option.Option<Parameters<typeof summary>[1]>) {
 		const figure = String.isEmpty(query) && Option.getOrUndefined(Option.map(figures, found => summary(h, found)))
 		// The operations' first read: the figure, or its place, over bones where the operations will be.
-		if (screen.listRead.loading) return [figure, bones(h, 'operations', 8)]
+		if (PaneRead.is('Loading')(screen.listRead)) return [figure, bones(h, 'operations', 8)]
 		const notice = screen.overviewNotice ?? (String.isEmpty(query) ? screen.activityNotice : undefined)
 		return [
 			notice !== undefined && retryRow(h, notice, screen.retry),
@@ -291,7 +295,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 					key: 'home',
 					rows: rows(
 						Option.some({
-							chart: Option.some({...Struct.omit(chart, ['grid']), ticks: []}),
+							chart: Option.some({...Struct.omit(chart, ['grid']), summary: true, ticks: []}),
 							failed: screen.activityUnread ? 0 : moment.failures,
 							runs: screen.activityUnread ? '—' : countFormat.format(moment.runs),
 							unit: Option.match(picked.at, {

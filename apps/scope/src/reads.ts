@@ -18,7 +18,7 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Route} from 'effect/ui'
 
-import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, needsSignInCause, liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView, isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
@@ -50,19 +50,13 @@ export const ScopeReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
-// Only a live, successful read can establish that a list is empty.
+// Only a live, successful read can establish that a list is empty. A sign-in on its way or a refusal is no failure Retry answers.
 export function paneRead(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
 	const failure = blockingFailure(read)
-	if (Option.exists(failure, needsSignInCause)) {
-		return {loading: false, problem: Option.some('Signing in…'), retry: false} satisfies PaneRead
-	}
-	if (Option.exists(failure, isDeniedCause)) {
-		return {loading: false, problem: Option.some('Access denied'), retry: false} satisfies PaneRead
-	}
-	if (Option.isSome(failure)) {
-		return {loading: false, problem: Option.some(`Couldn’t Load ${noun}`), retry: true} satisfies PaneRead
-	}
-	return {loading: AsyncResult.isInitial(read), problem: Option.none<string>(), retry: false} satisfies PaneRead
+	if (Option.exists(failure, needsSignInCause)) return PaneRead.Failed({message: 'Signing in…', retry: false})
+	if (Option.exists(failure, isDeniedCause)) return PaneRead.Failed({message: 'Access denied', retry: false})
+	if (Option.isSome(failure)) return PaneRead.Failed({message: `Couldn’t Load ${noun}`, retry: true})
+	return AsyncResult.isInitial(read) ? LOADING : READY
 }
 
 export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {

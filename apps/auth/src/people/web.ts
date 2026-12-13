@@ -2,9 +2,9 @@ import {Array, Filter, Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {colors} from '@deslop/components/styles'
 import type {WebHost} from '@deslop/components/web/page'
-import {avatar, row, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {section} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 
 import {waitingLine} from './screen.ts'
@@ -12,33 +12,23 @@ import type {AuthRow} from './screen.ts'
 
 import type {DirectoryScreen} from '#identity/screen.ts'
 
-// A person's row: their picture and name, and for someone waiting that they ask to join and for how long, in the warning colour. Where it leads and what it does, the web app and the MCP view each give it.
-export function personRow(
-	h: WebHost,
-	person: AuthRow,
-	place: {
-		readonly action?: View.Input<never>
-		readonly active?: boolean | undefined
-		readonly id: string
-		readonly link?: Parameters<typeof row<never>>[1]['link']
-	}
-) {
-	return row(h, {
-		...place,
-		color: person.waiting ? colors.warning : undefined,
-		mark: avatar(h, person.mark),
-		name: person.item.title,
-		subtitle: waitingLine(person),
-		value: person.waiting ? Option.getOrUndefined(person.item.trailing) : undefined
-	})
+// A person's row: their picture and name, and for someone waiting that they ask to join and for how long, in the warning colour. What it does, the MCP view gives it.
+export function personRow(h: WebHost, person: AuthRow, action: View.Input<never>) {
+	const title = Row.Title(h, {text: person.item.title, tone: person.waiting ? 'warning' : undefined})
+	const line = waitingLine(person)
+	const value = person.waiting ? Option.getOrUndefined(person.item.trailing) : undefined
+	return Row.Root(h, {key: person.item.id}).children(
+		Row.Content(h).children(
+			Row.Avatar(h, person.mark),
+			line === undefined || line === '' ? title : Row.Labels(h).children(title, Row.Line(h).children(line)),
+			value !== undefined && value !== '' && Row.Value(h, {text: value})
+		),
+		action
+	)
 }
 
 // Who waits for an answer, untitled and first, and everyone else under People; either is false when nobody is in it.
-export function peopleSections(
-	h: WebHost,
-	people: readonly AuthRow[],
-	draw: (person: AuthRow) => ReturnType<typeof row<never>>
-) {
+export function peopleSections(h: WebHost, people: readonly AuthRow[], draw: (person: AuthRow) => View.Content<never>) {
 	const [members, waiting] = Array.partition(
 		people,
 		Filter.fromPredicate((person: AuthRow) => !person.waiting)
@@ -55,11 +45,12 @@ export function personPage(h: WebHost, person: AuthRow) {
 		h,
 		'person',
 		'',
-		row(h, {
-			id: 'since',
-			name: person.waiting ? 'Requested' : 'Joined',
-			value: Option.getOrElse(person.item.trailing, Function.constant('—'))
-		})
+		Row.Root(h, {key: 'since'}).children(
+			Row.Content(h).children(
+				Row.Title(h, {text: person.waiting ? 'Requested' : 'Joined'}),
+				Row.Value(h, {text: Option.getOrElse(person.item.trailing, Function.constant('—'))})
+			)
+		)
 	)
 }
 
@@ -78,9 +69,9 @@ export function DenySheet(h: WebHost, screen: DirectoryScreen) {
 					],
 					body: h.p.class('split-caption').children('Their request for access is declined.'),
 					dismiss: deny.cancel,
-					dismissible: true,
 					label: prompt.label,
-					open: true
+					open: true,
+					pending: false
 				}) satisfies Sheet<never>
 		)
 	)

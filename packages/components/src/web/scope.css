@@ -151,20 +151,10 @@
 	color: var(--gold);
 }
 
-/* The waterfall in a detail section takes the rows' inset, so its spans, errors and figures line up with the runs at every width. */
-[data-workspace='scope'] .split-section :is(.design-time-row, .design-time-scale, .design-time-heading) {
-	box-sizing: border-box;
-	padding-inline: 14px 10px;
+.scope-chart-bone {
+	height: 52px;
 }
 
-/* A request path can be wider than the space beside the trace. */
-[data-workspace='scope'] [data-pane='detail'] .split-head > h1 {
-	line-break: anywhere;
-}
-[data-workspace='scope'] .design-time-label > span {
-	overflow-wrap: anywhere;
-	white-space: normal;
-}
-.scope-chart-bone {
-	height: 44px;
+[data-workspace='scope'] [data-pane='detail'] {
+	--title-break: anywhere;
 }

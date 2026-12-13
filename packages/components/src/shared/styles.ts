@@ -4,7 +4,7 @@ export type Scheme = typeof Scheme.Type
 export const Scheme = Schema.Literals(['light', 'dark'])
 
 export type Hue = typeof Hue.Type
-const Hue = Schema.Literals(['auth', 'deploy', 'gateway', 'opm', 'scope', 'stash', 'trips'])
+export const Hue = Schema.Literals(['auth', 'deploy', 'gateway', 'opm', 'scope', 'stash', 'trips'])
 
 type Tone = typeof Tone.Type
 const Tone = Schema.Literals(['warning', 'error'])

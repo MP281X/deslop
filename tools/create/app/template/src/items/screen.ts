@@ -3,8 +3,9 @@ import {Array, Cause, Option, Schema, String, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
+import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import type {ReadState} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
@@ -53,15 +54,14 @@ export type ListProblem = Option.Option<{readonly state: ReadState; readonly tex
 
 // What the list and detail panes show while the read loads or fails; a failed refresh keeps the items shown, under its stale line.
 export function paneRead(screen: {readonly listProblem: ListProblem; readonly loading: boolean}) {
-	return {
-		loading: screen.loading,
-		problem: pipe(
-			screen.listProblem,
-			Option.filter(problem => problem.state === 'failed'),
-			Option.map(problem => problem.text)
-		),
-		retry: true
-	} satisfies PaneRead
+	return pipe(
+		screen.listProblem,
+		Option.filter(problem => problem.state === 'failed'),
+		Option.match({
+			onNone: () => (screen.loading ? LOADING : READY),
+			onSome: problem => PaneRead.Failed({message: problem.text, retry: true})
+		})
+	)
 }
 
 // The key of the line a failed refresh puts above the list, beside Retry. No item has its id.
@@ -83,7 +83,7 @@ export function shownDetail(
 	screen: {readonly detail: Option.Option<Item>; readonly missing: boolean},
 	read: PaneRead
 ): Shown {
-	if (read.loading || Option.isSome(read.problem)) return Shown.cases.Read.make({})
+	if (!PaneRead.is('Ready')(read)) return Shown.cases.Read.make({})
 	return Option.match(screen.detail, {
 		onNone: () => (screen.missing ? Shown.cases.Missing.make({}) : Shown.cases.Nothing.make({})),
 		onSome: item => Shown.cases.Item.make({item})
@@ -96,7 +96,15 @@ export const SUBMIT = 'submit'
 
 export function addToolbar(screen: {readonly canAdd: boolean; readonly choose: ToolbarOptions['choose']}) {
 	return {
-		actions: [{disabled: !screen.canAdd, id: ADD, label: 'Add item', placement: 'primaryAction', symbol: 'plus'}],
+		actions: [
+			Control.cases.Command.make({
+				disabled: !screen.canAdd,
+				id: ADD,
+				label: 'Add item',
+				primary: true,
+				symbol: Option.some('plus')
+			})
+		],
 		choose: screen.choose
 	} satisfies ToolbarOptions
 }

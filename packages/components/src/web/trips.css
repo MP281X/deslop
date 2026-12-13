@@ -202,12 +202,12 @@
 .trips-actions:empty {
 	display: none;
 }
-.trips-actions .split-button {
+.trips-actions .trips-action {
 	min-height: 44px;
 	font-size: 15px;
 	padding-inline: 16px;
 }
-.trips-actions button.split-button {
+.trips-actions button.trips-action {
 	background: var(--accent);
 	color: var(--lyra-canvas);
 	border-color: transparent;

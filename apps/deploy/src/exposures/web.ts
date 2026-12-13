@@ -127,9 +127,9 @@ function restartSheet(h: WebHost, screen: DeployScreen) {
 		),
 		body: h.p.class('split-caption').children('It stops, then starts again.'),
 		dismiss: screen.restartCancel,
-		dismissible: true,
 		label: `Restart ${asked.name}?`,
-		open: true
+		open: true,
+		pending: false
 	})
 }
 
@@ -144,9 +144,9 @@ export function dialogSheet(h: WebHost, screen: DeployScreen) {
 			actions: undefined,
 			body: h.p.attr('role', 'alert').children(failed.cause),
 			dismiss: screen.dismissFailure,
-			dismissible: true,
 			label: failed.title,
-			open: true
+			open: true,
+			pending: false
 		})
 	}
 	if (screen.dialog === undefined) return undefined
@@ -154,8 +154,8 @@ export function dialogSheet(h: WebHost, screen: DeployScreen) {
 		actions: exposeActions(h, screen, screen.dialog),
 		body: body(h, screen, screen.dialog),
 		dismiss: screen.dismiss,
-		dismissible: !screen.dialog.pending,
 		label: screen.dialog.label,
-		open: screen.dialog.open
+		open: screen.dialog.open,
+		pending: screen.dialog.pending
 	})
 }

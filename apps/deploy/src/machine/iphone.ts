@@ -7,9 +7,9 @@ import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {READY} from '@deslop/components/panes'
+import type {Theme} from '@deslop/components/native/theme'
+import {PaneRead, READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 
@@ -25,26 +25,26 @@ export type Directory = {
 	readonly board: Option.Option<Board>
 	readonly hue: string
 	readonly range: DeployScreen['historyRange']
-	readonly scheme: Scheme
+	readonly theme: Theme
 }
 
-export function directoryOf(screen: DeployScreen, scheme: Scheme) {
+export function directoryOf(screen: DeployScreen, theme: Theme) {
 	return {
 		board: pipe(
 			screen.machine,
 			Option.flatMap(machine => machine.history),
 			Option.map(history => boardOfHistory(history, screen.historyRange))
 		),
-		hue: palettes[scheme].accent.deploy,
+		hue: palettes[theme.scheme].accent.deploy,
 		range: screen.historyRange,
-		scheme
+		theme
 	} satisfies Directory
 }
 
 // A history problem: red with Retry when asking again can help, else amber.
 function noticeRow(screen: DeployScreen, directory: Directory, id: string, notice: HistoryNotice) {
-	const palette = palettes[directory.scheme]
-	return row<never>(system, {
+	const palette = palettes[directory.theme.scheme]
+	return row<never>(system, directory.theme, {
 		action: notice.retry
 			? rowAction<never>(system, {disabled: false, hue: directory.hue, label: 'Retry'}, el =>
 					screen.retry(el, 'buttonPress')
@@ -91,13 +91,13 @@ export function historyCells(
 				)
 		]
 	}
-	if (screen.historyFailed) {
+	if (PaneRead.is('Failed')(screen.historyRead)) {
 		return [
 			section<never>(
 				system,
 				'history',
 				'',
-				noticeRow(screen, directory, 'history', {line: 'Couldn’t load history', retry: true})
+				noticeRow(screen, directory, 'history', {line: screen.historyRead.message, retry: screen.historyRead.retry})
 			)
 		]
 	}
@@ -142,7 +142,7 @@ export function withChart(
 		view: state =>
 			rows(
 				historyCells(screen, directory, {inlineNotice: true}, () =>
-					chartCell<never>(system, {
+					chartCell<never>(system, directory.theme, {
 						chart: Option.getOrUndefined(drawing),
 						figures: options.figures,
 						pick: state.pick,
@@ -180,10 +180,10 @@ export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Direc
 								rows: [
 									...chart,
 									section<never>(system, 'resources', '', [
-										row<never>(system, {id: 'disk', name: 'Disk', value: machine.disk}),
+										row<never>(system, directory.theme, {id: 'disk', name: 'Disk', value: machine.disk}),
 										...Option.toArray(
 											Option.map(screen.load, value =>
-												row<never>(system, {id: 'load', name: 'Load · 1 / 5 / 15 min', value})
+												row<never>(system, directory.theme, {id: 'load', name: 'Load · 1 / 5 / 15 min', value})
 											)
 										)
 									])

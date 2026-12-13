@@ -4,7 +4,8 @@ import type {DateTime} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf, inZone} from '@deslop/components/format'
-import type {SymbolName, ToolbarMenuItemOptions} from '@deslop/components/model'
+import {Control} from '@deslop/components/model'
+import type {CommandControl} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -162,8 +163,6 @@ export function waitingLine(person: AuthRow) {
 	return Option.getOrUndefined(Option.map(person.item.problem, found => found.reason))
 }
 
-export type AdmissionItem = ToolbarMenuItemOptions & {symbol: SymbolName}
-
 // The sheet that asks before a waiting person is denied, for as long as they are still waiting.
 export function denialOf(people: PeopleRead, target: Option.Option<AdmissionTarget>) {
 	return Option.flatMap(target, asked =>
@@ -196,18 +195,22 @@ export function answersTo(people: PeopleRead, id: UserId, admission: Option.Opti
 		readValue(people),
 		Option.flatMap(rows => Array.findFirst(rows, person => person.id === id && person.role === 'Waiting')),
 		Option.match({
-			onNone: Array.empty<AdmissionItem>,
-			onSome: person =>
-				[
-					{
-						destructive: true,
-						disabled: pending,
-						id: answerId('deny', person.id),
-						label: `Deny @${person.name}`,
-						symbol: 'xmark'
-					},
-					{disabled: pending, id: answerId('approve', person.id), label: `Approve @${person.name}`, symbol: 'checkmark'}
-				] satisfies readonly AdmissionItem[]
+			onNone: Array.empty<CommandControl>,
+			onSome: person => [
+				Control.cases.Command.make({
+					destructive: true,
+					disabled: pending,
+					id: answerId('deny', person.id),
+					label: `Deny @${person.name}`,
+					symbol: Option.some('xmark')
+				}),
+				Control.cases.Command.make({
+					disabled: pending,
+					id: answerId('approve', person.id),
+					label: `Approve @${person.name}`,
+					symbol: Option.some('checkmark')
+				})
+			]
 		})
 	)
 }

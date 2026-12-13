@@ -5,7 +5,6 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
@@ -18,16 +17,16 @@ import {detail} from '#rules/iphone.ts'
 import {saved} from '#saved/iphone.ts'
 
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
-	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>(scheme)
+	return NativeTheme(h, theme => {
+		const ui = nativeComponents<never>(theme.scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () =>
 			h.view
-				.style(frame(scheme))
+				.style(frame(theme.scheme))
 				.children(
 					splitPane<never>(h, system, {
-						detail: screen.articleOpen ? article(screen, scheme) : detail(screen, scheme),
+						detail: screen.articleOpen ? article(screen, theme) : detail(screen, theme),
 						list: {
-							content: layout => saved(h, screen, scheme, layout),
+							content: layout => saved(h, screen, theme, layout),
 							noun: 'Notes',
 							read: screen.notesRead,
 							subtitle: screen.saved,
@@ -38,11 +37,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 							overlay(h, system, {
 								sheet: Option.getOrUndefined(
 									Option.map(screen.actionProblem, cause =>
-										failureAlert<Leaf<never>>({
-											cause,
-											dismiss: screen.dismissProblem,
-											title: 'Couldn’t Complete the Action'
-										})
+										failureAlert({cause, dismiss: screen.dismissProblem, title: 'Couldn’t Complete the Action'})
 									)
 								)
 							}) ?? accountAlert<never>(system, screen.accountSignOut),

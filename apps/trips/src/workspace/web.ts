@@ -1,7 +1,6 @@
 import {Function, Option, pipe} from 'effect'
 
 import '@deslop/components/web/trips.css'
-import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
@@ -39,21 +38,17 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
-			// Waiting for the board, or the board failed with nothing saved to show; nothing booked yet lists the way to add the first.
+			// Nothing booked yet lists the way to add the first.
 			const empty = Option.exists(screen.itinerary, flights => flights.count === 0)
-			const read = Option.match(screen.failure, {
-				onNone: () => ({...READY, loading: screen.loading}),
-				onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
-			})
 			// What is asked of him over the legs: the delete question, the time to an airport, a failure, else the booking sheet.
 			function failureSheet(text: string, dismiss: Sheet<never>['dismiss']) {
 				return {
 					actions: [],
 					body: [h.p.children(text)],
 					dismiss,
-					dismissible: true,
 					label: 'Couldn’t complete the action',
-					open: true
+					open: true,
+					pending: false
 				} satisfies Sheet<never>
 			}
 			const asked = Option.match(screen.dialog, {
@@ -84,9 +79,9 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								],
 								body: [],
 								dismiss: screen.dismiss,
-								dismissible: !dialog.pending,
 								label: `Delete ${dialog.name}?`,
-								open: true
+								open: true,
+								pending: dialog.pending
 							}) satisfies Sheet<never>,
 						Failure: dialog => failureSheet(dialog.text, screen.dismiss)
 					})
@@ -107,7 +102,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								onSome: flights => (empty ? firstBooking(h, screen) : directory(h, flights, {screen}))
 							}),
 						controls: headerActions(h, screen.toolbar),
-						read,
+						read: screen.listRead,
 						title: 'Trips'
 					},
 					notice: notCurrent(screen),

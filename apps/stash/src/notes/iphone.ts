@@ -2,6 +2,7 @@ import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
+import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -9,7 +10,7 @@ import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
-import {largeText} from '@deslop/components/native/theme'
+import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -99,32 +100,38 @@ function noteMark(
 	})
 }
 
-function byline(scheme: Scheme, note: ReturnType<typeof noteRow>) {
+function byline(theme: Theme, note: ReturnType<typeof noteRow>) {
 	const author = Option.getOrElse(note.author, () => note.line)
 	return system
 		.Stack<never>()
 		.prop('spacing', 6)
 		.children(
-			sourceIcon(scheme, note),
+			sourceIcon(theme.scheme, note),
 			text(author, [
 				Modifier.cases.font.make({textStyle: Option.some('footnote')}),
 				SECONDARY,
 				Modifier.cases.accessibilityLabel.make({label: `${note.mark.label}, ${author}`}),
-				...(largeText() ? [] : [Modifier.cases.lineLimit.make({limit: 1})])
+				...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 1})])
 			])
 		)
+}
+
+// Delete, red with the system's trash, under a row's swipe and long press.
+function deleteControl(id: string) {
+	return Control.cases.Command.make({destructive: true, id, label: 'Delete', symbol: Option.some('trash')})
 }
 
 // A note's row: the whole row opens its post when it has one, its ↗ trailing.
 function opening(
 	screen: StashScreen,
+	theme: Theme,
 	note: ReturnType<typeof noteRow>,
-	options: Omit<Parameters<typeof row<never>>[1], 'action'>
+	options: Omit<Parameters<typeof row<never>>[2], 'action'>
 ) {
 	return Option.match(note.link, {
-		onNone: () => row<never>(system, options),
+		onNone: () => row<never>(system, theme, options),
 		onSome: () =>
-			linkRow<never>(system, {...options, opens: 'outside'}, el =>
+			linkRow<never>(system, theme, {...options, opens: 'outside'}, el =>
 				screen.openNote(
 					el.prop('modifiers', [
 						Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
@@ -141,12 +148,12 @@ function opening(
 }
 
 // A saved note: the whole row opens its original post, its age under its title; a swipe or a long press deletes it, and the row waits in place until it goes.
-export function noteLink(screen: StashScreen, note: ReturnType<typeof noteRow>, key: string) {
+export function noteLink(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>, key: string) {
 	const pending = Array.contains(screen.waiting, note.id)
 	return swipeRow<never>(system, {
-		actions: [{destructive: true, id: `remove:${note.id}`, label: 'Delete', symbol: 'trash'}],
+		actions: [deleteControl(`remove:${note.id}`)],
 		choose: screen.rowChoice,
-		content: opening(screen, note, {
+		content: opening(screen, theme, note, {
 			id: key,
 			mark: noteMark(screen, note, {side: 40}),
 			name: note.title,
@@ -159,13 +166,15 @@ export function noteLink(screen: StashScreen, note: ReturnType<typeof noteRow>, 
 }
 
 // When Retry is unavailable a full swipe reaches Delete first, so it must ask before removing the save.
-export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof failedNote>) {
+export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof failedNote>) {
 	const key = `failed:${note.id}`
 	const pending = Array.contains(screen.waiting, note.id)
 	return swipeRow<never>(system, {
 		actions: [
-			...(note.canRetry ? [{id: `retry:${note.id}`, label: 'Retry', symbol: 'arrow.clockwise' as const}] : []),
-			{destructive: true, id: `ask:${note.id}`, label: 'Delete', symbol: 'trash'}
+			...(note.canRetry
+				? [Control.cases.Command.make({id: `retry:${note.id}`, label: 'Retry', symbol: Option.some('arrow.clockwise')})]
+				: []),
+			deleteControl(`ask:${note.id}`)
 		],
 		choose: screen.rowChoice,
 		confirmation: {
@@ -175,8 +184,8 @@ export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<
 			dismiss: screen.dismissDelete,
 			title: `Delete ${note.title}?`
 		},
-		content: opening(screen, note, {
-			color: palettes[scheme].error,
+		content: opening(screen, theme, note, {
+			color: palettes[theme.scheme].error,
 			id: key,
 			mark: noteMark(screen, note, {side: 40}),
 			name: note.title,
@@ -185,15 +194,15 @@ export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<
 		}),
 		id: key,
 		pending,
-		tint: palettes[scheme].accent.stash
+		tint: palettes[theme.scheme].accent.stash
 	})
 }
 
 // A note still being read: its title quiet, its author under it, and the system's spinner where its ↗ will be.
-export function readingRow(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>) {
-	return row<never>(system, {
+export function readingRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>) {
+	return row<never>(system, theme, {
 		action: system.Progress<never>().key('reading'),
-		color: palettes[scheme].secondary,
+		color: palettes[theme.scheme].secondary,
 		id: `reading:${note.id}`,
 		mark: noteMark(screen, note, {side: 40}),
 		name: note.title,
@@ -202,25 +211,25 @@ export function readingRow(screen: StashScreen, scheme: Scheme, note: ReturnType
 }
 
 // A share Stash has not taken: its title in red, that it is sent again by itself, and Delete under a swipe or a long press. One whose first upload is under way is quiet with a spinner, and has no Delete, since iOS may still deliver it.
-export function unsentRow(screen: StashScreen, scheme: Scheme, share: ReturnType<typeof shareRow>) {
+export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<typeof shareRow>) {
 	const key = `share:${share.id}`
 	if (share.sending) {
-		return row<never>(system, {
+		return row<never>(system, theme, {
 			action: system.Progress<never>().key('sending'),
-			color: palettes[scheme].secondary,
+			color: palettes[theme.scheme].secondary,
 			id: key,
-			mark: sourceIcon(scheme, share),
+			mark: sourceIcon(theme.scheme, share),
 			name: share.title,
 			subtitle: share.line
 		})
 	}
 	return swipeRow<never>(system, {
-		actions: [{destructive: true, id: `discard:${share.id}`, label: 'Delete', symbol: 'trash'}],
+		actions: [deleteControl(`discard:${share.id}`)],
 		choose: screen.rowChoice,
-		content: row<never>(system, {
-			color: palettes[scheme].error,
+		content: row<never>(system, theme, {
+			color: palettes[theme.scheme].error,
 			id: key,
-			mark: sourceIcon(scheme, share),
+			mark: sourceIcon(theme.scheme, share),
 			name: share.title,
 			subtitle: share.line
 		}),
@@ -230,12 +239,11 @@ export function unsentRow(screen: StashScreen, scheme: Scheme, share: ReturnType
 
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 // A save as the reader lists it: its source over its title, the organizer's summary under them and its picture trailing. The row selects the save, so beside the list its article opens in the detail and folded it is pushed; a swipe or a long press deletes it, and it waits in place until it goes.
-export function saveRow(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>) {
+export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>) {
 	const key = `save:${note.id}`
 	const pending = Array.contains(screen.waiting, note.id)
-	const accessible = largeText()
 	function lines(limit: number) {
-		return accessible ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit})]
+		return theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit})]
 	}
 	const words = system
 		.Column<never>()
@@ -243,7 +251,7 @@ export function saveRow(screen: StashScreen, scheme: Scheme, note: ReturnType<ty
 		.prop('spacing', 4)
 		.prop('modifiers', [LEADING])
 		.children(
-			byline(scheme, note),
+			byline(theme, note),
 			text(note.title, [Modifier.cases.font.make({textStyle: Option.some('headline')}), ...lines(3)]),
 			note.title !== note.description &&
 				String.isNonEmpty(String.trim(note.description)) &&
@@ -264,7 +272,7 @@ export function saveRow(screen: StashScreen, scheme: Scheme, note: ReturnType<ty
 			: Array.empty<Modifier>())
 	]
 	// At accessibility sizes the picture moves above the words, so the text keeps the full width.
-	const content = accessible
+	const content = theme.large
 		? system
 				.Column<never>()
 				.key(key)
@@ -280,7 +288,7 @@ export function saveRow(screen: StashScreen, scheme: Scheme, note: ReturnType<ty
 				.prop('modifiers', modifiers)
 				.children(words, art, pending && system.Progress<never>().key('pending'))
 	return swipeRow<never>(system, {
-		actions: [{destructive: true, id: `ask:${note.id}`, label: 'Delete', symbol: 'trash'}],
+		actions: [deleteControl(`ask:${note.id}`)],
 		choose: screen.rowChoice,
 		confirmation: {
 			action: 'Delete',
@@ -296,7 +304,7 @@ export function saveRow(screen: StashScreen, scheme: Scheme, note: ReturnType<ty
 }
 
 // A saved article read whole: its picture, where it is from, its title, what Stash kept of it and its tags, then the original post, which opens outside the app.
-export function article(screen: StashScreen, scheme: Scheme): ColumnOptions<never> {
+export function article(screen: StashScreen, theme: Theme): ColumnOptions<never> {
 	return Option.match(screen.article, {
 		onNone: () => ({
 			content: () =>
@@ -324,7 +332,7 @@ export function article(screen: StashScreen, scheme: Scheme): ColumnOptions<neve
 				.prop('modifiers', [LEADING, NO_SEPARATOR])
 				.children(
 					Option.isSome(note.picture) && noteMark(screen, note, {reader: true, side: 72}),
-					byline(scheme, note),
+					byline(theme, note),
 					text(note.title, [Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})]),
 					...(found.summaryOnly ? [text('Offline · Summary', [SECONDARY])] : [])
 				)
@@ -351,7 +359,7 @@ export function article(screen: StashScreen, scheme: Scheme): ColumnOptions<neve
 							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
 							SEPARATOR_LEADING
 						])
-						.children(row<never>(system, {id: `tag:${tag}`, name: tag})),
+						.children(row<never>(system, theme, {id: `tag:${tag}`, name: tag})),
 					'buttonPress',
 					tag
 				)
@@ -368,7 +376,11 @@ export function article(screen: StashScreen, scheme: Scheme): ColumnOptions<neve
 									system,
 									'original',
 									'',
-									opening(screen, note, {id: 'original', mark: sourceIcon(scheme, note), name: 'Open Original'})
+									opening(screen, theme, note, {
+										id: 'original',
+										mark: sourceIcon(theme.scheme, note),
+										name: 'Open Original'
+									})
 								)
 						]
 					}),

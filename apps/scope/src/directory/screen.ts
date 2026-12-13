@@ -1,5 +1,6 @@
 import {Array, Option, String, pipe} from 'effect'
 
+import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 
 import type {ScopeScreen} from '#app'
@@ -18,15 +19,21 @@ export function toolbarOf(screen: ScopeScreen) {
 	return {
 		...screen.toolbar,
 		actions: [
-			{
+			Control.cases.Menu.make({
 				id: 'apps',
-				label: 'Apps',
-				menu: [
-					{checked: Option.isNone(screen.directorySource), id: 'all-apps', label: 'All apps'},
-					...Array.map(screen.apps, app => ({checked: app.active, id: app.id, label: app.name}))
+				items: [
+					Control.cases.Choice.make({
+						checked: Option.isNone(screen.directorySource),
+						id: 'all-apps',
+						label: 'All apps'
+					}),
+					...Array.map(screen.apps, app =>
+						Control.cases.Choice.make({checked: app.active, id: app.id, label: app.name})
+					)
 				],
-				symbol: 'line.3.horizontal.decrease'
-			},
+				label: 'Apps',
+				symbol: Option.some('line.3.horizontal.decrease')
+			}),
 			...screen.toolbar.actions
 		]
 	} satisfies ToolbarOptions

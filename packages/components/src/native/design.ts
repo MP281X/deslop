@@ -3,7 +3,7 @@ import 'react-native/Libraries/Core/setUpTimers'
 
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {systemFailure} from './confirmation.ts'
 import {systemSheet} from './navigation.ts'
@@ -11,31 +11,23 @@ import {hosted, isSwiftUI, system} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
-import type {SheetOptions} from '#src/shared/model.ts'
+import type {FailureAlertOptions, SheetOptions} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
 // What an open sheet or failure presents over a screen.
-export function overlay<M, R>(
+export function overlay<M, R = never>(
 	h: Native.H<M>,
 	ui: SwiftUI,
-	options: {readonly sheet?: SheetOptions<Native.NoTextInput<M, R>> | undefined}
+	options: {readonly sheet?: FailureAlertOptions | SheetOptions<Native.NoTextInput<M, R>> | undefined}
 ) {
-	if (options.sheet?.open !== true) return undefined
-	if (options.sheet.failure !== undefined) {
-		return options.sheet.pending === true
-			? undefined
-			: systemFailure<M>(ui, options.sheet.label, options.sheet.dismiss, options.sheet.failure)
+	if (options.sheet === undefined) return undefined
+	if (!Predicate.hasProperty(options.sheet, 'kind')) {
+		return systemFailure<M>(ui, options.sheet.label, options.sheet.dismiss, options.sheet.failure)
 	}
 	return systemSheet<M, R>(
 		ui,
 		options.sheet,
-		Array.map(
-			[
-				...paneChildren(Option.some(options.sheet.body)),
-				...paneChildren(Option.fromUndefinedOr(options.sheet.actions))
-			],
-			child => hosted(h, ui, child)
-		)
+		Array.map(paneChildren(Option.some(options.sheet.body)), child => hosted(h, ui, child))
 	)
 }
 

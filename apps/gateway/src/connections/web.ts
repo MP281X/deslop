@@ -2,9 +2,10 @@ import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {colors} from '@deslop/components/styles'
 import type {WebHost} from '@deslop/components/web/page'
-import {row, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import type {Target} from '@deslop/components/web/row'
+import {section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ServerRow} from './screen.ts'
@@ -15,20 +16,26 @@ export function serverRow(
 	server: ServerRow,
 	options: {
 		readonly action?: View.Input<never>
-		readonly active?: boolean | undefined
 		readonly id: string
-		readonly link?: Parameters<typeof row<never>>[1]['link']
+		readonly target?: Target<never> | undefined
 		readonly value?: string | undefined
 	}
 ) {
-	return row(h, {
-		...options,
-		color: Option.isSome(server.problem) ? colors.error : undefined,
-		mark: LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'}),
-		name: server.name,
-		subtitle: Option.getOrUndefined(server.problem),
-		wrap: true
-	})
+	return Row.Root(h, {key: options.id}).children(
+		Row.Content(h, {target: options.target}).children(
+			LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'}),
+			Option.match(server.problem, {
+				onNone: () => Row.Title(h, {text: server.name, wrap: true}),
+				onSome: problem =>
+					Row.Labels(h).children(
+						Row.Title(h, {text: server.name, tone: 'error', wrap: true}),
+						Row.Line(h, {wrap: true}).children(problem)
+					)
+			}),
+			options.value !== undefined && options.value !== '' && Row.Value(h, {text: options.value, wrap: true})
+		),
+		options.action
+	)
 }
 
 // A server's page under its chart: each tool it lists, by the name its discovery gave.
@@ -39,7 +46,15 @@ export function serverDetail(h: WebHost, names: readonly string[]) {
 				h,
 				'tools',
 				'Tools',
-				Array.map(names, name => row(h, {id: `tool:${name}`, mono: true, name, wrap: true}))
+				Array.map(names, name =>
+					Row.Root(h, {code: true, key: `tool:${name}`})
+						.class('gateway-line')
+						.children(
+							Row.Content(h)
+								.class('gateway-line-content')
+								.children(Row.Title(h, {text: name, wrap: true}).class('gateway-line-title gateway-line-code'))
+						)
+				)
 			)
 	]
 }

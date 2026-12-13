@@ -1,22 +1,13 @@
 import {Array, Function, Option} from 'effect'
 
-import {READY} from '@deslop/components/panes'
+import {PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
-import {colors} from '@deslop/components/styles'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {
-	PrimaryButton,
-	headerActions,
-	list,
-	row,
-	rowAction,
-	section,
-	sheet,
-	splitPane
-} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {PrimaryButton, headerActions, list, section, sheet, splitPane} from '@deslop/components/web/split'
 import type {ColumnOptions, Sheet} from '@deslop/components/web/split'
 
 import type {ItemsScreen} from '#app'
@@ -29,26 +20,29 @@ const ADD_FORM = 'add-item'
 
 export function itemRow(h: WebHost, item: Item, options: {screen?: ItemsScreen} = {}) {
 	const screen = options.screen
-	return row(h, {
-		active: screen !== undefined && Option.contains(screen.selection.id, item.id),
-		id: item.id,
-		link:
-			screen === undefined
-				? undefined
-				: {
-						href: AppRoute.print(AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})),
-						open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, item.id)
-					},
-		name: item.title,
-		subtitle: item.line
-	})
+	return Row.Root(h, {key: item.id}).children(
+		Row.Content(h, {
+			current: screen !== undefined && Option.contains(screen.selection.id, item.id),
+			target:
+				screen === undefined
+					? undefined
+					: {
+							href: AppRoute.print(AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})),
+							open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, item.id)
+						}
+		}).children(
+			item.line === ''
+				? Row.Title(h, {text: item.title})
+				: Row.Labels(h).children(Row.Title(h, {text: item.title}), Row.Line(h).children(item.line))
+		)
+	)
 }
 
 // A detail with nothing to show says why in its place.
 function unavailable(line: string) {
 	return {
 		content: Function.constUndefined,
-		read: {...READY, problem: Option.some(line)},
+		read: PaneRead.Failed({message: line, retry: false}),
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -72,7 +66,14 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								content: () =>
 									list(h, {
 										key: `item:${found.item.id}`,
-										rows: section(h, 'body', '', row(h, {id: 'body', name: found.item.body, wrap: true}))
+										rows: section(
+											h,
+											'body',
+											'',
+											Row.Root(h, {key: 'body'}).children(
+												Row.Content(h).children(Row.Title(h, {text: found.item.body, wrap: true}))
+											)
+										)
 									}),
 								read: READY,
 								subtitle: found.item.line,
@@ -90,16 +91,10 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								rows: section(h, 'items', '', [
 									...Option.toArray(
 										Option.map(stale, text =>
-											row(h, {
-												action: rowAction(
-													h,
-													{disabled: false, hue: colors.accent.deploy, label: 'Retry'},
-													screen.retry
-												),
-												id: STALE,
-												name: text,
-												wrap: true
-											})
+											Row.Root(h, {key: STALE}).children(
+												Row.Content(h).children(Row.Title(h, {text, wrap: true})),
+												screen.retry(Row.Action(h, {prominent: 'deploy'}), 'click').children('Retry')
+											)
 										)
 									),
 									...Array.map(screen.list, item => itemRow(h, item, {screen}))
@@ -108,11 +103,8 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 						controls: headerActions(h, addToolbar(screen)),
 						// With nothing to list, and no stale line to show, the list says so in its place.
 						read:
-							Array.isReadonlyArrayEmpty(screen.list) &&
-							Option.isNone(stale) &&
-							!read.loading &&
-							Option.isNone(read.problem)
-								? {...READY, problem: Option.some('No items')}
+							Array.isReadonlyArrayEmpty(screen.list) && Option.isNone(stale) && PaneRead.is('Ready')(read)
+								? PaneRead.Failed({message: 'No items', retry: false})
 								: read,
 						title: 'Items'
 					},
@@ -128,9 +120,9 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								actions: [],
 								body: [],
 								dismiss: screen.cancelAdd,
-								dismissible: true,
 								label: 'Add item',
-								open: false
+								open: false,
+								pending: false
 							}) satisfies Sheet<never>,
 						onSome: draft =>
 							({
@@ -159,9 +151,9 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 										)
 								],
 								dismiss: screen.cancelAdd,
-								dismissible: !draft.pending,
 								label: 'Add item',
-								open: true
+								open: true,
+								pending: draft.pending
 							}) satisfies Sheet<never>
 					})
 				),

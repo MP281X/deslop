@@ -6,10 +6,11 @@ import {BoardState} from '@deslop/components/native/mirror'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {palettes} from '@deslop/components/styles'
 
 import type {GatewayScreen} from '#app'
 
@@ -47,7 +48,7 @@ export function serverFix(screen: GatewayScreen, hue: string, server: ServerRow)
 export function serverColumn(
 	h: PhoneHost,
 	screen: GatewayScreen,
-	scheme: Scheme,
+	theme: Theme,
 	directory: Directory,
 	server: ServerRow
 ) {
@@ -70,9 +71,9 @@ export function serverColumn(
 										system,
 										'attention',
 										'',
-										row<never>(system, {
+										row<never>(system, theme, {
 											...serverFix(screen, directory.hue, server),
-											color: palettes[scheme].error,
+											color: palettes[theme.scheme].error,
 											id: 'attention',
 											name: problem,
 											wrap: true
@@ -80,7 +81,7 @@ export function serverColumn(
 									)
 								)
 							),
-							...usageCell(screen, scheme, {
+							...usageCell(screen, theme, {
 								drawn: Option.map(called, found => ({
 									axis: found.drawing.axis,
 									figure: {
@@ -102,7 +103,7 @@ export function serverColumn(
 									'tools',
 									'Tools',
 									Array.map(server.names, name =>
-										row<never>(system, {id: `tool:${name}`, mono: true, name, wrap: true})
+										row<never>(system, theme, {id: `tool:${name}`, mono: true, name, wrap: true})
 									)
 								)
 						]

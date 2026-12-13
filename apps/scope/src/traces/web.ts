@@ -51,6 +51,7 @@ export function waterfall(
 
 	return (options.screen === undefined ? host.div : host.div.onMount(NavigateSpans({spans: chart.spans})))
 		.class('design-time-waterfall')
+		.attr('data-inset', options.screen === undefined ? undefined : '')
 		.attrs({'aria-label': 'Spans', role: 'group'})
 		.children(
 			Array.map(timelineOf(chart.spans, chart.duration), row => {

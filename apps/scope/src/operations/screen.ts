@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
 import {countFormat, durationOf} from '@deslop/components/format'
-import type {ToolbarActionOptions} from '@deslop/components/model'
+import {Control} from '@deslop/components/model'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -251,12 +251,12 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 	)
 }
 
-export const COPY_MENU = {
+export const COPY_MENU = Control.cases.Menu.make({
 	id: 'trace-menu',
+	items: [Control.cases.Command.make({id: 'copy-trace', label: 'Copy trace link'})],
 	label: 'Trace options',
-	menu: [{id: 'copy-trace', label: 'Copy trace link'}],
-	symbol: 'ellipsis'
-} satisfies ToolbarActionOptions
+	symbol: Option.some('ellipsis')
+})
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 const ActivityRead = AsyncResult.Schema({error: ScopeReadFailure, success: Activity})

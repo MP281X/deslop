@@ -51,7 +51,7 @@ function addField(h: WebHost, screen: GatewayScreen) {
 			return Option.liftPredicate(payload.fields.entry, Predicate.isString)
 		})
 		.attr('id', ADD)
-		.class('split-add')
+		.class('split-add gateway-add')
 		.children(
 			screen.directory
 				.edit(h.input, 'input', inputValue)
@@ -136,9 +136,9 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 								.children('Cancel'),
 							body: addField(h, screen),
 							dismiss: screen.directory.dismissSheet,
-							dismissible: !screen.busy,
 							label: Predicate.isTagged(entry, 'Replace') ? `Replace ${PROVIDERS[entry.provider].name} key` : ADD_LABEL,
-							open: true
+							open: true,
+							pending: screen.busy
 						})
 					)
 				),

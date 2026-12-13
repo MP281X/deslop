@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Schema, pipe} from 'effect'
 
 // oxlint-disable-next-line eslint/no-restricted-imports -- Expo UI ships the SF Symbol names, which the web and iPhone share
 import type {ImageProps} from '@expo/ui/swift-ui'
@@ -24,22 +24,37 @@ export type ButtonOptions = {
 	press: Press
 }
 
+// A key a constructor may leave out, absent unless given.
+function optional<S extends Schema.Top>(schema: S) {
+	return Schema.OptionFromOptionalKey(schema).pipe(Schema.withConstructorDefault(Effect.succeedNone))
+}
+
+// A flag a constructor may leave out, off unless given.
+const Flag = Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false)))
+
+const Toolbar = Schema.declare(
+	(input): input is ToolbarOptions => Predicate.hasProperty(input, 'actions') && Predicate.hasProperty(input, 'choose')
+)
+
+// What a sheet is for; build one with `SheetKind.cases.<tag>.make`.
+export type SheetKind = typeof SheetKind.Type
+export const SheetKind = Schema.TaggedUnion({
+	// As tall as what it shows, with nothing to submit. One that grows at its end, such as logs, opens at its `anchor` and follows what arrives; `large` lets it expand to full height.
+	Content: {anchor: optional(Schema.Literal('bottom')), large: Flag},
+	// A form in the system's medium and large heights: its ✓ in the bar submits and, while `pending`, waits there as a spinner, while ✕ and the swipe still close the sheet.
+	Form: {pending: Schema.Boolean, toolbar: Toolbar}
+})
+
 export type SheetOptions<Content> = {
-	actions?: Content | PaneContent<PaneLeaf<Content>>
-	// A sheet that grows at its end, such as logs, opens at its bottom and follows what arrives.
-	anchor?: 'bottom' | undefined
 	body: Content | PaneContent<PaneLeaf<Content>>
 	dismiss: Selection['back']
-	// A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
-	failure?: FailureOptions | undefined
+	kind: SheetKind
 	label: string
-	// Use stable medium and large heights for a stream such as logs.
-	large?: boolean | undefined
 	open: boolean
-	// A submit in flight: its ✓ waits as a spinner, while ✕ and the swipe still close the sheet.
-	pending?: boolean | undefined
-	toolbar?: ToolbarOptions | undefined
 }
+
+// A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
+export type FailureAlertOptions = {dismiss: Selection['back']; failure: FailureOptions; label: string}
 
 // Why an action failed, in one line, and the way to ask again when asking can help.
 export type FailureOptions = {cause: string; retry?: Press | undefined}
@@ -110,41 +125,57 @@ const SymbolName = Schema.Literals([
 	'xmark'
 ])
 
-export type ToolbarMenuItemOptions = {
-	checked?: boolean | undefined
-	destructive?: boolean | undefined
-	disabled?: boolean | undefined
-	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
-	href?: string | undefined
-	id: string
-	label: string
-	symbol?: SymbolName | undefined
+const ControlFields = {
+	disabled: Flag,
+	// oxlint-disable-next-line @deslop/lint/typed-id -- each screen names its own commands, and its `choose` decodes the id it receives into its own schema.
+	id: Schema.NonEmptyString,
+	// What the iPhone shows and VoiceOver reads.
+	label: Schema.String,
+	// The iPhone's symbol, where SF Symbols has a closer one than the web's set.
+	nativeSymbol: optional(Schema.declare((input): input is SFSymbol => Predicate.isString(input))),
+	symbol: optional(SymbolName),
+	// What the web shows instead, where its header names the control otherwise, such as More for an app's account menu.
+	webLabel: optional(Schema.String)
 }
 
-export type ToolbarActionOptions = {
-	disabled?: boolean | undefined
-	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
-	href?: string | undefined
-	id: string
-	label: string
-	menu?: readonly ToolbarMenuItemOptions[] | undefined
-	nativeSymbol?: SFSymbol | undefined
-	placement?: 'primaryAction' | undefined
-	symbol?: SymbolName | undefined
-}
+// A toolbar's own control may lead it: the iPhone places it as the primary action, and the web shows its label beside its symbol.
+const Lead = {primary: Flag}
+
+// One of a menu's exclusive choices, the chosen one checked.
+const Choice = Schema.TaggedStruct('Choice', {...ControlFields, checked: Schema.Boolean})
+
+// A press the screen answers through its toolbar's `choose`; a destructive one is drawn in the error colour, for what can't be undone.
+export type CommandControl = typeof CommandControl.Type
+const CommandControl = Schema.TaggedStruct('Command', {...ControlFields, ...Lead, destructive: Flag})
+
+// A place the web opens in a new tab, drawn as a link so the browser can copy it. The iPhone sends its id through `choose`, and the screen opens it.
+const Link = Schema.TaggedStruct('Link', {...ControlFields, ...Lead, href: Schema.String})
+
+export type MenuItem = typeof MenuItem.Type
+const MenuItem = Schema.Union([Choice, CommandControl, Link])
+
+const Menu = Schema.TaggedStruct('Menu', {...ControlFields, ...Lead, items: Schema.Array(MenuItem)})
+
+// What a toolbar, a menu or a swiped row offers; build one with `Control.cases.<tag>.make`.
+export type Control = typeof Control.Type
+export const Control = Schema.Union([Choice, CommandControl, Link, Menu]).pipe(Schema.toTaggedUnion('_tag'))
+
+// What a toolbar holds itself: a command, a link or a menu of the others.
+export type ToolbarAction = typeof ToolbarAction.Type
+const ToolbarAction = Schema.Union([CommandControl, Link, Menu])
 
 export type ToolbarOptions = {
-	actions: readonly ToolbarActionOptions[]
+	actions: readonly ToolbarAction[]
 	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
 }
 
 // Narrow toolbars fold menus together. Both platforms must dispatch every command to exactly one owner.
 const CommandIds = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
-export function checkedActions<A extends ToolbarActionOptions>(actions: readonly A[]) {
+export function checkedActions<A extends Control>(actions: readonly A[]) {
 	CommandIds.make(Array.map(actions, item => item.id))
 	CommandIds.make(
 		Array.flatMap(actions, action =>
-			action.menu === undefined ? [action.id] : Array.map(action.menu, item => item.id)
+			Control.isAnyOf(['Menu'])(action) ? Array.map(action.items, item => item.id) : [action.id]
 		)
 	)
 	return actions
@@ -161,17 +192,25 @@ export function accountMenu(options: {
 	readonly pending: boolean
 }) {
 	return Option.match(options.account, {
-		onNone: Array.empty<ToolbarActionOptions>,
+		onNone: Array.empty<ToolbarAction>,
 		onSome: signedIn => [
-			{
+			Control.cases.Menu.make({
 				id: 'options',
-				label: `${options.app} controls`,
-				menu: [
-					...(Predicate.isString(signedIn) ? [{disabled: true, id: 'account', label: `@${signedIn}`}] : []),
-					{disabled: options.pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}
+				items: [
+					...(Predicate.isString(signedIn)
+						? [Control.cases.Command.make({disabled: true, id: 'account', label: `@${signedIn}`})]
+						: []),
+					Control.cases.Command.make({
+						disabled: options.pending,
+						id: 'sign-out',
+						label: 'Sign out',
+						symbol: Option.some('rectangle.portrait.and.arrow.right')
+					})
 				],
-				symbol: 'ellipsis'
-			} satisfies ToolbarActionOptions
+				label: `${options.app} controls`,
+				symbol: Option.some('ellipsis'),
+				webLabel: Option.some('More')
+			})
 		]
 	})
 }

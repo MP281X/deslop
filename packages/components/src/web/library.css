@@ -5,7 +5,7 @@
 }
 
 /* Search results and alerts keep the library's reading width. */
-[data-stash] [data-pane='list'] .split-content > :is(.split-list, .split-row) {
+[data-stash] :is(.stash-results, .stash-problem) {
 	margin-inline: auto;
 	max-width: var(--stash-measure);
 }
@@ -206,7 +206,7 @@
 	aspect-ratio: 1;
 	pointer-events: none;
 }
-.stash-image > .design-tile {
+.stash-image > [data-artwork] {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -228,9 +228,8 @@
 	width: clamp(88px, 22cqw, 168px);
 }
 
-:is(.stash-reader, .stash-entry) .stash-image > .design-tile > :is(img, svg) {
-	width: 28px;
-	height: 28px;
+:is(.stash-reader, .stash-entry) .stash-image {
+	--tile-icon-size: 28px;
 }
 .stash-citation {
 	color: var(--lyra-muted);

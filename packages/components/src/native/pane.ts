@@ -14,7 +14,7 @@ import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
 import type {RowAlignment, SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
-import {largeText} from './theme.ts'
+import type {Theme} from './theme.ts'
 
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {drawsChart} from '#src/shared/slots.ts'
@@ -51,8 +51,15 @@ export type SectionElement<M> = Native.Element<
 >
 
 // A numeric column moves below the label when rows stack at accessibility sizes.
-export function countedSection<M>(ui: SwiftUI, key: string, title: string, unit: string, rows: Content<M>) {
-	const header = largeText()
+export function countedSection<M>(
+	ui: SwiftUI,
+	theme: Theme,
+	key: string,
+	title: string,
+	unit: string,
+	rows: Content<M>
+) {
+	const header = theme.large
 		? ui.Column<M>().prop('alignment', 'leading')
 		: ui.Stack<M>().prop('alignment', 'firstTextBaseline')
 	return ui
@@ -65,7 +72,7 @@ export function countedSection<M>(ui: SwiftUI, key: string, title: string, unit:
 				.children(
 					header.children(
 						ui.Text<M>().prop('text', title),
-						!largeText() && ui.Spacer<M>(),
+						!theme.large && ui.Spacer<M>(),
 						ui
 							.Text<M>()
 							.prop('text', unit)
@@ -85,7 +92,7 @@ export function section<M>(ui: SwiftUI, key: string, title: string, rows: Conten
 		.children(ui.Slot<M>().prop('name', 'content').children(rows))
 }
 
-function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[1], lines: readonly Modifier[]) {
+function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: readonly Modifier[]) {
 	const quiet =
 		options.subtitleColor === undefined
 			? SECONDARY
@@ -120,6 +127,7 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[1], lines: r
 // A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles get two lines except at accessibility sizes; `wrap` keeps a whole sentence. Every row's divider starts at the row content's leading edge, as in Settings.
 export function row<M>(
 	ui: SwiftUI,
+	theme: Theme,
 	options: {
 		readonly action?: Leaf<M> | undefined
 		readonly color?: string | undefined
@@ -139,8 +147,7 @@ export function row<M>(
 	}
 ) {
 	// At accessibility sizes two lines can cut off even the first word. Stack the mark and action so text can take the full width.
-	const accessible = largeText()
-	const lines = accessible ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})]
+	const lines = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})]
 	const pending = options.pending === true
 	const value =
 		pending || options.value === undefined || options.value === ''
@@ -160,7 +167,7 @@ export function row<M>(
 			: Array.empty<Modifier>())
 	]
 	const text = rowText<M>(ui, options, lines)
-	if (accessible) {
+	if (theme.large) {
 		return ui
 			.Column<M>()
 			.key(options.id)
@@ -193,8 +200,8 @@ export function row<M>(
 }
 
 // A row that says something and opens nothing, such as a span's attribute or a log line: it carries no selection tag, so a tap in a list that selects leaves the selection where it was.
-export function fact<M>(ui: SwiftUI, options: Omit<Parameters<typeof row<M>>[1], 'pending'>) {
-	return row<M>(ui, options).prop('modifiers', [
+export function fact<M>(ui: SwiftUI, theme: Theme, options: Omit<Parameters<typeof row<M>>[2], 'pending'>) {
+	return row<M>(ui, theme, options).prop('modifiers', [
 		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 	])
 }
@@ -223,7 +230,8 @@ export function rowAction<M>(
 // A row that opens something on a tap, such as a service's address: the whole row is the system's button, its name in the label colour, the host or what the link reaches under it, and its trailing mark.
 export function linkRow<M>(
 	ui: SwiftUI,
-	options: Omit<Parameters<typeof row<M>>[1], 'action'> & {readonly opens: Opens},
+	theme: Theme,
+	options: Omit<Parameters<typeof row<M>>[2], 'action'> & {readonly opens: Opens},
 	open: (el: ButtonElement<M>) => Leaf<M>
 ) {
 	return open(
@@ -236,7 +244,7 @@ export function linkRow<M>(
 			])
 			// The row opens, never selects: it carries no selection tag.
 			.children(
-				row(ui, {
+				row(ui, theme, {
 					...options,
 					action: ui
 						.Image<M>()
@@ -254,6 +262,7 @@ export function linkRow<M>(
 // The one chart over the range, under its figure when it has one: the total large, such as `7.1M tokens`, a line under it when the chart has one more fact, and the range as a small glass pull-down at the row's trailing edge, in the chart's own column. With `figures`, the header is columns, each number over its label, the total's first with its unit as its label, such as Memory · Disk · Load. Upward bars carry the app's tint and downward bars the error colour; only a range selector without a time axis omits the plot.
 export function chartCell<M>(
 	ui: SwiftUI,
+	theme: Theme,
 	options: {
 		// Omit the plot while waiting for the first sample. Reserve its real height without inventing bars.
 		readonly chart?: MirrorOptions | undefined
@@ -269,7 +278,7 @@ export function chartCell<M>(
 	}
 ): NotDrawn | SectionElement<M> {
 	const drawn = options.chart === undefined || drawsChart(options.chart)
-	const accessible = largeText()
+	const accessible = theme.large
 	if (!drawn && Option.isNone(options.total) && options.range === undefined) return false
 	const held = options.chart === undefined || options.held === true
 	function headerRow(alignment: RowAlignment) {

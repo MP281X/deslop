@@ -1,5 +1,5 @@
 /* OPM's cover-first shelves: each series under its name with a chevron to all of it, its newest chapters as covers with number, name, day or page reached, and one status glyph. A series' own list stays compact rows. */
-[data-opm] .split-list {
+[data-opm] .opm-catalogue {
 	font-variant-numeric: tabular-nums;
 }
 [data-opm] .opm-shelf + .opm-shelf {
@@ -8,7 +8,7 @@
 }
 /* A wide list sets the series side by side. */
 @container (width >= 960px) {
-	[data-opm] [data-pane='list'] .split-list {
+	[data-opm] [data-pane='list'] .opm-catalogue {
 		column-gap: 40px;
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -65,7 +65,7 @@
 	grid-template-columns: repeat(3, minmax(0, 176px));
 	padding-block: 4px 16px;
 }
-[data-opm] .opm-covers > .split-row {
+[data-opm] .opm-covers > .opm-chapter {
 	align-items: stretch;
 	border: 0;
 	display: block;
@@ -73,7 +73,7 @@
 	padding: 0;
 	position: relative;
 }
-[data-opm] .opm-covers .split-row-label {
+[data-opm] .opm-covers .opm-chapter-link {
 	align-items: baseline;
 	color: var(--lyra-ink);
 	display: grid;
@@ -82,7 +82,7 @@
 	padding: 0 0 4px;
 	text-decoration: none;
 }
-[data-opm] .opm-covers .split-cover {
+[data-opm] .opm-covers .opm-cover {
 	aspect-ratio: 2 / 3;
 	background: var(--lyra-surface);
 	border: 1px solid var(--lyra-border);
@@ -98,7 +98,7 @@
 	color: var(--lyra-muted);
 	font: 500 16px/1.3 var(--font-sans);
 }
-[data-opm] .opm-covers .split-name {
+[data-opm] .opm-covers .opm-chapter-title {
 	color: var(--lyra-ink);
 	display: -webkit-box;
 	font: 570 16px/1.3 var(--font-sans);
@@ -109,27 +109,27 @@
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
 }
-[data-opm] .opm-covers .opm-number + .split-name {
+[data-opm] .opm-covers .opm-number + .opm-chapter-title {
 	grid-column: 2;
 }
-[data-opm] .opm-covers .split-value {
+[data-opm] .opm-covers .opm-chapter-value {
 	color: var(--lyra-muted);
 	font: 450 13px/1.3 var(--font-sans);
 	grid-column: 1 / -1;
 }
 @media (hover: hover) {
-	[data-opm] .opm-covers .split-row-label:hover {
+	[data-opm] .opm-covers .opm-chapter-link:hover {
 		background: none;
 	}
-	[data-opm] .opm-covers .split-row-label:hover .split-cover {
+	[data-opm] .opm-covers .opm-chapter-link:hover .opm-cover {
 		border-color: var(--lyra-ink);
 	}
-	[data-opm] .opm-covers .split-row-label:hover .split-name {
+	[data-opm] .opm-covers .opm-chapter-link:hover .opm-chapter-title {
 		text-decoration: underline;
 		text-underline-offset: 3px;
 	}
 }
-[data-opm] .opm-covers .split-row-label:focus-visible {
+[data-opm] .opm-covers .opm-chapter-link:focus-visible {
 	outline: 2px solid var(--accent, var(--lyra-ink));
 	outline-offset: 2px;
 }
@@ -185,7 +185,7 @@
 }
 
 /* A chapter row in a series' list. */
-[data-opm] [data-pane='detail'] .split-row {
+[data-opm] [data-pane='detail'] .opm-chapter {
 	border: 0;
 	font: 470 16px/1.26 var(--font-sans);
 	gap: 0;
@@ -193,7 +193,7 @@
 	min-height: 51px;
 	padding: 0 18px;
 }
-[data-opm] [data-pane='detail'] .split-row-label {
+[data-opm] [data-pane='detail'] .opm-chapter-link {
 	gap: 9px;
 	padding: 4px 0;
 }
@@ -202,28 +202,28 @@
 	flex: none;
 	min-width: 2.2em;
 }
-[data-opm] [data-pane='detail'] .split-name {
+[data-opm] [data-pane='detail'] .opm-chapter-title {
 	overflow-wrap: anywhere;
 	white-space: normal;
 	color: var(--lyra-ink);
 	font-weight: 570;
 }
-[data-opm] [data-pane='detail'] .split-value {
+[data-opm] [data-pane='detail'] .opm-chapter-value {
 	color: var(--lyra-muted);
 	flex: none;
 	font: 450 13px/1.3 var(--font-sans);
 }
 
 /* Part read: the page reached in gold. Read: the chapter recedes. */
-[data-opm] .split-row:has([data-state='reading']) .split-value {
+[data-opm] .opm-chapter:has([data-state='reading']) .opm-chapter-value {
 	color: var(--gold);
 	font-weight: 560;
 }
-[data-opm] .split-row:has([data-state='read']) :is(.split-name, .opm-number) {
+[data-opm] .opm-chapter:has([data-state='read']) :is(.opm-chapter-title, .opm-number) {
 	color: var(--lyra-muted);
 	font-weight: 470;
 }
-[data-opm] .split-row:has([data-state='read']) .split-cover {
+[data-opm] .opm-chapter:has([data-state='read']) .opm-cover {
 	opacity: 0.55;
 }
 

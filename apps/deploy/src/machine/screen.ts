@@ -4,8 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, SLOTS, bars} from '@deslop/components/board'
 import {inZone} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
-import type {PaneRead} from '@deslop/components/panes'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -143,6 +142,9 @@ export type HistoryNotice = {readonly line: string; readonly retry: boolean}
 
 // What the machine's history says of itself beside its board: a refresh that failed, readings the server couldn't take, or none taken lately.
 export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
+	if (AsyncResult.isFailure(metrics) && isDeniedCause(metrics.cause)) {
+		return Option.some({line: 'History access denied', retry: false})
+	}
 	if (AsyncResult.isFailure(metrics) && Option.isNone(AsyncResult.value(metrics))) {
 		return Option.some({line: 'Couldn’t load history', retry: true})
 	}
@@ -155,19 +157,6 @@ export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
 		}
 		return Option.none()
 	})
-}
-
-// A page drawn from the history: its progress until the board arrives, or why it never did.
-export function historyRead(
-	history: {readonly historyFailed: boolean; readonly historyLoading: boolean},
-	board: Option.Option<Board>
-) {
-	if (Option.isSome(board)) return READY
-	return {
-		loading: history.historyLoading,
-		problem: history.historyFailed ? Option.some('Couldn’t load history') : Option.none(),
-		retry: true
-	} satisfies PaneRead
 }
 
 // The index of a slot number; a slot that has left the window has none.

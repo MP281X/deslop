@@ -3,7 +3,8 @@ import {Array, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'e
 import {AsyncResult} from 'effect/reactivity'
 
 import {inZone, durationOf} from '@deslop/components/format'
-import type {ToolbarActionOptions, ToolbarMenuItemOptions} from '@deslop/components/model'
+import {Control} from '@deslop/components/model'
+import type {CommandControl, ToolbarAction} from '@deslop/components/model'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
@@ -79,11 +80,11 @@ export function splitAction(id: string) {
 }
 
 export type RowMenu = {
-	readonly lead: readonly ToolbarActionOptions[]
+	readonly lead: readonly CommandControl[]
 	// What the detail's ⋯ holds after Restart: Expose, for each port nobody can reach yet.
-	readonly rest: readonly ToolbarMenuItemOptions[]
+	readonly rest: readonly CommandControl[]
 	// The detail's icon buttons: Restart, which only the detail offers, and Logs.
-	readonly restart: readonly ToolbarActionOptions[]
+	readonly restart: readonly CommandControl[]
 }
 
 export function freePorts(rows: readonly Row[]) {
@@ -121,45 +122,47 @@ export function rowMenu(
 	const targets = targetsOf(ports)
 	const several = targets.length > 1
 	// Only listeners nobody has published yet can be exposed: an exposed port changes only by removing its exposure first. The sheet asks who can reach it, so the menu names the port alone, and only when there are several.
-	const rest: readonly ToolbarMenuItemOptions[] = Array.map(
-		targets,
-		port =>
-			({
-				disabled: state.pending,
-				id: actionId(exposeActionName(port.target.id), row.item.id),
-				label: several ? `Expose Port ${port.label}` : 'Expose',
-				symbol: 'link'
-			}) satisfies ToolbarMenuItemOptions
+	const rest = Array.map(targets, port =>
+		Control.cases.Command.make({
+			disabled: state.pending,
+			id: actionId(exposeActionName(port.target.id), row.item.id),
+			label: several ? `Expose Port ${port.label}` : 'Expose',
+			symbol: Option.some('link')
+		})
 	)
-	const restart: readonly ToolbarActionOptions[] = owned
-		? [{disabled: state.pending, id: actionId('restart', row.item.id), label: 'Restart', symbol: 'arrow.clockwise'}]
-		: Array.empty<ToolbarActionOptions>()
-	const lead: readonly ToolbarActionOptions[] = owned
-		? [{disabled: false, id: actionId('logs', row.item.id), label: 'Logs', symbol: 'doc.text'}]
-		: Array.empty<ToolbarActionOptions>()
+	const restart = owned
+		? [
+				Control.cases.Command.make({
+					disabled: state.pending,
+					id: actionId('restart', row.item.id),
+					label: 'Restart',
+					symbol: Option.some('arrow.clockwise')
+				})
+			]
+		: Array.empty<CommandControl>()
+	const lead = owned
+		? [Control.cases.Command.make({id: actionId('logs', row.item.id), label: 'Logs', symbol: Option.some('doc.text')})]
+		: Array.empty<CommandControl>()
 	if (!owned && Array.isReadonlyArrayEmpty(rest)) return Option.none<RowMenu>()
 	return Option.some({lead, rest, restart} satisfies RowMenu)
 }
 
 // The detail's toolbar: everything a service can do in one menu, and its logs beside it. Restart is named, with the system's own glyph, because its round arrow also means refresh.
-export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarActionOptions[] {
+export function actionsOf(menu: Option.Option<RowMenu>) {
 	return Option.match(menu, {
-		onNone: Array.empty<ToolbarActionOptions>,
+		onNone: Array.empty<ToolbarAction>,
 		onSome: found => {
-			const items: readonly ToolbarMenuItemOptions[] = [...found.restart, ...found.rest]
+			const items = [...found.restart, ...found.rest]
 			return Array.isReadonlyArrayEmpty(items)
-				? [...found.lead]
-				: [{id: 'more', label: 'More', menu: items, symbol: 'ellipsis'} as const, ...found.lead]
+				? found.lead
+				: [Control.cases.Menu.make({id: 'more', items, label: 'More', symbol: Option.some('ellipsis')}), ...found.lead]
 		}
 	})
 }
 
 // What a swipe on a list row offers: Logs, which a full swipe opens, then Expose. Restart stays in the detail.
-export function swipeOf(menu: Option.Option<RowMenu>): readonly ToolbarMenuItemOptions[] {
-	return Option.match(menu, {
-		onNone: Array.empty<ToolbarMenuItemOptions>,
-		onSome: found => [...found.lead, ...found.rest]
-	})
+export function swipeOf(menu: Option.Option<RowMenu>) {
+	return Option.match(menu, {onNone: Array.empty<CommandControl>, onSome: found => [...found.lead, ...found.rest]})
 }
 
 type Fact = {

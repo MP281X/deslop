@@ -4,8 +4,10 @@ import type {View} from 'effect/ui'
 
 import type {Press, SymbolName} from '@deslop/components/model'
 import {Icon} from '@deslop/components/web'
-import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
+import {ROW_OPEN} from '@deslop/components/web/menu'
+import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
+import {Row} from '@deslop/components/web/row'
 
 import type {GatewayScreen} from '#app'
 
@@ -33,8 +35,9 @@ export function counted(h: WebHost, key: string, title: string, unit: string, ro
 	return h.div
 		.key(key)
 		.class('split-section gateway-section')
+		.attr('data-slot', 'section')
 		.children(
-			h.h2.children(title, h.small.attr('aria-hidden', 'true').children(unit)),
+			h.h2.attr('data-slot', 'heading').children(title, h.small.attr('aria-hidden', 'true').children(unit)),
 			h.div.attrs({'aria-label': title, role: 'list'}).children(rows)
 		)
 }
@@ -42,7 +45,7 @@ export function counted(h: WebHost, key: string, title: string, unit: string, ro
 // A key's mark where no provider logo is bundled: the lock on the same neutral tile a server's logo sits on.
 export function keyMark(h: WebHost) {
 	return h.span
-		.class('design-tile')
+		.class('design-tile gateway-mark')
 		.attr('aria-hidden', 'true')
 
 		.children(Icon(h, 'lock', 16))
@@ -64,14 +67,13 @@ export function compactRow(
 	}
 ) {
 	const id = paneId(pane)
-	const active = Option.exists(screen.directory.pane, found => paneId(found) === id)
 	const aside = Option.match(options.flag, {
 		onNone: () => Option.map(options.note, note => h.span.class('gateway-tail').children(note)),
 		onSome: flag =>
 			Option.some(
-				h.span
+				Row.Status(h, {tone: flag.tone === 'quiet' ? 'secondary' : flag.tone})
 					.class('gateway-flag')
-					.attrs({'data-tone': flag.tone, title: Option.getOrUndefined(options.problem)})
+					.attr('title', Option.getOrUndefined(options.problem))
 					.children(
 						Option.getOrUndefined(Option.map(flag.symbol, symbol => Icon(h, symbol, 16))),
 						flag.label,
@@ -82,17 +84,20 @@ export function compactRow(
 					)
 			)
 	})
-	return h.div
-		.key(id)
-		.class('split-row gateway-row')
-		.attrs({'data-active': active ? '' : undefined, role: 'listitem'})
+	return Row.Root(h, {key: id})
+		.class('gateway-row')
 		.children(
-			screen.directory
-				.open(RowLink(h, Option.some(screen.directory.href(pane))).class('split-row-label'), ROW_OPEN, pane)
-				.attr('aria-current', active ? 'true' : undefined)
+			Row.Content(h, {
+				current: Option.exists(screen.directory.pane, found => paneId(found) === id),
+				target: {
+					href: screen.directory.href(pane),
+					open: (link: ReturnType<typeof RowLink<never>>) => screen.directory.open(link, ROW_OPEN, pane)
+				}
+			})
+				.class('gateway-row-content')
 				.children(
 					options.mark,
-					h.span.class('split-name').children(options.name),
+					Row.Title(h, {text: options.name}).class('gateway-row-title'),
 					Option.getOrUndefined(aside),
 					Option.isNone(options.action) && h.span.class('gateway-value').children(options.value)
 				),

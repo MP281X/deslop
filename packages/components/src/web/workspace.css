@@ -111,17 +111,6 @@
 	font-size: 13px;
 	letter-spacing: -0.01em;
 }
-.summary-plot .split-chart {
-	padding: 0;
-	border: 0;
-}
-.summary-plot .design-mirror {
-	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: 52px;
-}
-.summary-plot :is(.design-mirror-grid, .design-mirror-ticks) {
-	display: none;
-}
 .split-action-label {
 	display: none;
 }

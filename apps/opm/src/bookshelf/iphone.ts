@@ -7,11 +7,10 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
-import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 
 import type {OpmScreen} from '#app'
@@ -23,15 +22,12 @@ import {Reader} from '#reader/iphone.ts'
 
 // OPM's one screen: the series beside the chapters of the one chosen, and a chapter pushed over them, where the edge swipe goes back.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
-	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, scheme => {
-		const ui = nativeComponents<never>(scheme)
+	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, theme => {
+		const ui = nativeComponents<never>(theme.scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			// Until the chapters are read there is nothing to list.
-			const read: PaneRead = {
-				loading: screen.waiting,
-				problem: screen.failed ? Option.some('Couldn’t Load Chapters') : Option.none(),
-				retry: true
-			}
+			const waited = screen.waiting ? LOADING : READY
+			const read = screen.failed ? PaneRead.Failed({message: 'Couldn’t Load Chapters', retry: true}) : waited
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const view = page === undefined ? h.view : screen.readerLayout(h.view, 'layout')
@@ -40,13 +36,13 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				// A turn whose place could not be saved is the system's alert, once per failed write.
 				overlay(h, system, {
 					sheet: Option.getOrUndefined(
-						Option.map(screen.saveAlert, issue => failureAlert<Leaf<never>>({...issue, dismiss: screen.saveSeen}))
+						Option.map(screen.saveAlert, issue => failureAlert({...issue, dismiss: screen.saveSeen}))
 					)
 				}) ?? accountAlert<never>(system, screen.accountSignOut)
 			const pane = splitPane<never>(h, system, {
-				detail: detail(screen, scheme, read),
+				detail: detail(screen, theme, read),
 				list: {
-					content: layout => home(screen, scheme, layout),
+					content: layout => home(screen, theme, layout),
 					read,
 					title: 'OPM',
 					toolbar: {actions: toolbarOf(screen), choose: screen.choose}
@@ -84,7 +80,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 								),
 								presentation
 							)
-			return sized.style(frame(scheme)).children(stack)
+			return sized.style(frame(theme.scheme)).children(stack)
 		})
 	})
 }

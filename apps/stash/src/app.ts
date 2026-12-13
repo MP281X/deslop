@@ -2,8 +2,9 @@ import {Array, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
-import type {View} from 'effect/ui'
+import type {Mount, View} from 'effect/ui'
 
+import {pageKeys} from '@deslop/components/keys'
 import {accountMenu, chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
@@ -32,6 +33,7 @@ import {
 import {
 	Message,
 	Model,
+	SearchField,
 	availablePicture,
 	begin,
 	changeSearch,
@@ -55,18 +57,7 @@ import {RowChoice, admittedToStash, daysOf, libraryRow, rowMessage} from '#notes
 import {captureId, openTarget} from '#notes/shared.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
 import {ruleSections} from '#rules/screen.ts'
-import {
-	LOADING,
-	back,
-	feedPending,
-	isDetail,
-	openArticle,
-	reading,
-	selected,
-	settled,
-	showing,
-	shownTag
-} from '#saved/screen.ts'
+import {back, isDetail, openArticle, reading, selected, settled, showing, shownRead, shownTag} from '#saved/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
 
@@ -170,6 +161,9 @@ const Screen = Component.define({
 			routeMissing: notFound,
 			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
 			saved: Option.getOrUndefined(savedNotice(model.notes)),
+			searchField: p.part((el, layout: Mount.Issued<Message, never, unknown, never>) =>
+				el.ref(SearchField.ref).onMount(layout)
+			),
 			searchInput: p.part((el, event: string) =>
 				el.on(event, payload => {
 					if (Schema.is(Schema.Struct({value: Schema.String}))(payload)) {
@@ -189,7 +183,7 @@ const Screen = Component.define({
 				open: isDetail(model.route),
 				select: id => Option.getOrElse(selected(id), Message.Back)
 			}),
-			shownRead: feedPending(model) && Option.isNone(paneOf(model.notes).problem) ? LOADING : paneOf(model.notes),
+			shownRead: shownRead(model),
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toolbarChoose: p.part(chooseToolbar(TimeFrame, Message.Choose)),
@@ -203,7 +197,14 @@ const Screen = Component.define({
 		const admitted = admittedToStash($.model.account)
 		const query = String.trim($.model.search.text)
 		const tag = shownTag($.model)
+		// The web draws the search over saved notes or a search in progress, and Back while a tag or save is open.
+		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes)) || String.isNonEmpty(query)
+
 		return [
+			pageKeys<Message>({
+				'/': searchable && $.model.searchVisible ? Option.some(Message.PressedSearch()) : Option.none(),
+				Escape: isDetail($.model.route) ? Option.some(Message.Back()) : Option.none()
+			}),
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
@@ -332,6 +333,7 @@ const Screen = Component.define({
 				onNone: () => $.evolve({problem: input.problem}),
 				onSome: pasted => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: pasted}))
 			}),
+		PressedSearch: $ => $.run(SearchField.focus),
 		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
 		Route: ($, input) => {
 			const next = $.set(
@@ -351,6 +353,8 @@ const Screen = Component.define({
 			return $.evolve({search: {...$.model.search, result: input.result}})
 		},
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
+		SearchVisible: ($, input) =>
+			input.visible === $.model.searchVisible ? $.model : $.evolve({searchVisible: input.visible}),
 		Settled: settled,
 		Tags: ($, input) => $.evolve({tags: input.result}),
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),

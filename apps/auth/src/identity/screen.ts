@@ -4,7 +4,8 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Subscription, UiSchema} from 'effect/ui'
 
 import type {MessageOptions} from '@deslop/components/components'
-import type {Press, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
+import {Control} from '@deslop/components/model'
+import type {Press, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -21,11 +22,11 @@ import type {Answer, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import type {SessionsRead} from '#sessions/screen.ts'
 
-const SIGN_OUT_ACTION = {
+const SIGN_OUT_ACTION = Control.cases.Command.make({
 	id: 'sign-out',
 	label: 'Sign out',
-	symbol: 'rectangle.portrait.and.arrow.right'
-} satisfies ToolbarActionOptions
+	symbol: Option.some('rectangle.portrait.and.arrow.right')
+})
 
 const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Option(SignedAccount)})
 export type AccountRead = typeof AccountRead.Type
@@ -173,7 +174,7 @@ export function withSignOut(screen: ShellScreen) {
 	if (screen.kind === 'not-found') return screen
 	const signOut = screen.accountSignOut
 	const baseToolbar = screen.toolbar
-	function actions(items: readonly ToolbarActionOptions[]) {
+	function actions(items: readonly ToolbarAction[]) {
 		return Array.map(items, item => {
 			if (item.id === 'sign-out') return {...item, disabled: signOut.pending}
 			return item

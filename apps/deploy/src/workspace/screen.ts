@@ -5,8 +5,8 @@ import {Command, UiSchema} from 'effect/ui'
 
 import {inZone} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
-import {READY} from '@deslop/components/panes'
-import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {WriteError} from '@deslop/runtime/client/protocol'
 import {readState} from '@deslop/runtime/client/shell'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -287,8 +287,10 @@ export function canRetry(model: Model, failed: Failed, now: DateTime.Utc) {
 }
 
 export function screenOf(model: Model, now: DateTime.Utc) {
-	const snapshot = AsyncResult.value(model.inventory)
-	const read = AsyncResult.value(model.metrics)
+	const denied = Option.exists(blockingFailure(model.inventory), isDeniedCause)
+	const snapshot = denied ? Option.none() : AsyncResult.value(model.inventory)
+	const failure = blockingFailure(model.metrics)
+	const read = Option.isSome(failure) ? Option.none() : AsyncResult.value(model.metrics)
 	// While a range just chosen loads, the history of the range left stays on the board.
 	const held = AsyncResult.isInitial(model.metrics) ? model.held : Option.none()
 	const history = Option.orElse(read, () => Option.map(held, found => found.history))
@@ -308,10 +310,9 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			Option.match({onNone: Function.constant(''), onSome: found => workloadName(found.item)})
 		)
 	}))
-	const inventoryState = readState([model.inventory])
 	// Only an admin on a live inventory acts on a service; a saved view or one kept through an outage offers nothing, and its rows stay.
 	const menuState = {admin: canManage(model, now), pending: Option.isSome(model.executing)}
-	const listStatus = inventoryStatus(model.inventory, now)
+	const listStatus = denied ? Option.some('Inventory access denied') : inventoryStatus(model.inventory, now)
 	return {
 		actions: actionsOf(Option.flatMap(row, entry => rowMenu(menuState, entry, free))),
 		detail: Option.getOrUndefined(
@@ -359,24 +360,32 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 					)
 			})
 		})),
-		// The history failed with nothing kept to draw.
-		historyFailed: Option.contains(readState([model.metrics]), 'failed'),
-		historyLoading: AsyncResult.isInitial(model.metrics),
 		historyNotice: Option.match(held, {
 			onNone: () => historyNotice(model.metrics, now),
 			onSome: previous => Option.some({line: `Loading ${range} · showing ${previous.range}`, retry: false})
 		}),
 		historyRange: Option.isNone(read) ? Option.match(held, {onNone: () => range, onSome: found => found.range}) : range,
+		// The history failed with nothing kept to draw.
+		historyRead: Option.match(failure, {
+			onNone: () => (AsyncResult.isInitial(model.metrics) && Option.isNone(held) ? LOADING : READY),
+			onSome: cause =>
+				isDeniedCause(cause)
+					? PaneRead.Failed({message: 'History access denied', retry: false})
+					: PaneRead.Failed({message: 'Couldn’t load history', retry: true})
+		}),
 		// The link a row opens: the route Select goes to.
 		href: (target: ItemId) =>
 			Option.getOrUndefined(
 				Option.map(home, route => DeployRoute.Home.href({search: selectRoute(route, target, rows).search}))
 			),
 		id,
-		// Until the inventory is read there is nothing to show: its progress, or why it failed.
+		// Until the inventory is read there is nothing to show: its progress, or why it failed. Without a snapshot, only a failure has a status.
 		inventoryRead: Option.isSome(snapshot)
 			? READY
-			: ({loading: !Option.contains(inventoryState, 'failed'), problem: listStatus, retry: true} satisfies PaneRead),
+			: Option.match(listStatus, {
+					onNone: () => LOADING,
+					onSome: message => PaneRead.Failed({message, retry: !denied})
+				}),
 		inventoryTime: Option.match(snapshot, {
 			onNone: Function.constant('—'),
 			onSome: found => inZone(found.time, 'second')

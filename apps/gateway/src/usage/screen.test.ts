@@ -4,10 +4,22 @@ import {Array, Cause, DateTime, Duration, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {boardOf, indexOf, readPane, spanOf, spendLabel, spendParts, tokensLabel, totalOver} from './screen.ts'
+import {
+	boardOf,
+	indexOf,
+	lookupRead,
+	problemOf,
+	readPane,
+	spanOf,
+	spendLabel,
+	spendParts,
+	tokensLabel,
+	totalOver
+} from './screen.ts'
 
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -24,26 +36,26 @@ const usage = AsyncResult.success(3)
 it('a chart outage or refusal never withholds an authorized directory', () => {
 	assert.deepEqual(readPane(inventory, 'MCP servers').value, Option.some(['server']))
 	assert.deepEqual(readPane(AsyncResult.failure(outage), 'MCP usage'), {
-		loading: false,
-		problem: Option.some('Couldn’t load MCP usage'),
-		retry: true,
+		read: PaneRead.Failed({message: 'Couldn’t load MCP usage', retry: true}),
+		stale: Option.none(),
 		value: Option.none()
 	})
 	assert.deepEqual(readPane(AsyncResult.failureWithPrevious(refusal, {previous: Option.some(usage)}), 'MCP usage'), {
-		loading: false,
-		problem: Option.some('Access denied · MCP usage'),
-		retry: false,
+		read: PaneRead.Failed({message: 'Access denied · MCP usage', retry: false}),
+		stale: Option.none(),
 		value: Option.none()
 	})
 })
 
 it('only the affected pane retains its stale sample, with Retry', () => {
-	assert.deepEqual(readPane(AsyncResult.failureWithPrevious(outage, {previous: Option.some(usage)}), 'AI spend'), {
-		loading: false,
-		problem: Option.some('Couldn’t refresh AI spend'),
-		retry: true,
-		value: Option.some(3)
-	})
+	const stale = readPane(AsyncResult.failureWithPrevious(outage, {previous: Option.some(usage)}), 'AI spend')
+	assert.deepEqual(stale, {read: READY, stale: Option.some('Couldn’t refresh AI spend'), value: Option.some(3)})
+	assert.deepEqual(problemOf(stale), Option.some({retry: true, text: 'Couldn’t refresh AI spend'}))
+	assert.deepEqual(
+		lookupRead([readPane(usage, 'AI spend'), stale]),
+		Option.some(PaneRead.Failed({message: 'Couldn’t refresh AI spend', retry: true}))
+	)
+	assert.deepEqual(lookupRead([readPane(AsyncResult.initial(), 'AI keys')]), Option.some(LOADING))
 })
 
 const dayEnd = DateTime.makeUnsafe('2026-12-04T12:00:00Z')

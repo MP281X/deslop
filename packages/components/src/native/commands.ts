@@ -9,8 +9,8 @@ import type {Leaf} from './pane.ts'
 import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
-import {checkedActions} from '#src/shared/model.ts'
-import type {ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
+import {Control, checkedActions} from '#src/shared/model.ts'
+import type {CommandControl, MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
 const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
 
@@ -22,55 +22,63 @@ export function iconModifiers(label: string) {
 	]
 }
 
+// The SF Symbol the iPhone draws: the control's own, else the one the web shares.
+export function symbolOf(item: MenuItem | ToolbarAction) {
+	return Option.getOrUndefined(Option.orElse(item.nativeSymbol, () => item.symbol))
+}
+
 // A swiped action's fill: red for what can't be undone, the app's tint for any other, as Mail fills its own.
-function swipeTint(item: ToolbarMenuItemOptions, tint: Option.Option<string>) {
-	if (item.destructive === true) return Option.some(Modifier.cases.tint.make({tint: PlatformColor('systemRed')}))
+function swipeTint(item: {readonly destructive: boolean}, tint: Option.Option<string>) {
+	if (item.destructive) return Option.some(Modifier.cases.tint.make({tint: PlatformColor('systemRed')}))
 	return Option.map(tint, found => Modifier.cases.tint.make({tint: found}))
 }
 
 export function command<M>(
 	ui: SwiftUI,
-	item: ToolbarMenuItemOptions & {nativeSymbol?: ToolbarActionOptions['nativeSymbol']},
+	item: MenuItem,
 	choose: ToolbarOptions['choose'],
 	look: {icon?: boolean; neutral?: boolean; swiped?: {readonly tint: Option.Option<string>}} = {}
 ) {
 	const neutral = look.neutral === true ? [neutralTint] : Array.empty<Modifier>()
-	if (item.checked !== undefined) {
+	if (Control.isAnyOf(['Choice'])(item)) {
 		return choose(
 			// A menu's choice as the system draws it: every label in one column, the system's check beside the chosen one.
 			ui
 				.Toggle<M>()
 				.key(item.id)
 				.prop('label', item.label)
-				.prop('systemImage', item.nativeSymbol ?? item.symbol)
+				.prop('systemImage', symbolOf(item))
 				.prop('isOn', item.checked)
-				.prop('modifiers', [Modifier.cases.disabled.make({disabled: item.disabled === true})]),
+				.prop('modifiers', [Modifier.cases.disabled.make({disabled: item.disabled})]),
 			'isOnChange',
-			() => (item.disabled === true ? Option.none() : Option.some(item.id))
+			() => (item.disabled ? Option.none() : Option.some(item.id))
 		)
 	}
+	const destructive = Control.isAnyOf(['Command'])(item) && item.destructive
 	return choose(
 		ui
 			.Button<M>()
 			.key(item.id)
 			.prop('label', item.label)
-			.prop('systemImage', item.nativeSymbol ?? item.symbol)
+			.prop('systemImage', symbolOf(item))
 			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
-			.prop('buttonRole', item.destructive === true && look.swiped === undefined ? 'destructive' : undefined)
+			.prop('buttonRole', destructive && look.swiped === undefined ? 'destructive' : undefined)
 			.prop('modifiers', [
 				...(look.icon === true ? iconModifiers(item.label) : Array.empty()),
-				...(item.destructive === true && look.swiped === undefined
+				...(destructive && look.swiped === undefined
 					? [
 							Modifier.cases.foregroundStyle.make({style: PlatformColor('systemRed')}),
 							Modifier.cases.tint.make({tint: PlatformColor('systemRed')})
 						]
 					: neutral),
-				...Option.toArray(Option.flatMap(Option.fromUndefinedOr(look.swiped), swiped => swipeTint(item, swiped.tint))),
-				Modifier.cases.disabled.make({disabled: item.disabled === true})
+				...Option.toArray(
+					Option.flatMap(Option.fromUndefinedOr(look.swiped), swiped => swipeTint({destructive}, swiped.tint))
+				),
+				Modifier.cases.disabled.make({disabled: item.disabled})
 			]),
 		'buttonPress',
 		payload => {
-			if (Schema.is(ButtonPress)(payload) && item.disabled !== true) return Option.some(item.id)
+			if (Schema.is(ButtonPress)(payload) && !item.disabled) return Option.some(item.id)
 			return Option.none()
 		}
 	)
@@ -80,7 +88,7 @@ export function command<M>(
 export function swipeRow<M>(
 	ui: SwiftUI,
 	options: {
-		readonly actions: readonly ToolbarMenuItemOptions[]
+		readonly actions: readonly CommandControl[]
 		readonly choose: ToolbarOptions['choose']
 		// The question a destructive action asks, grown out of this row when it asks.
 		readonly confirmation?: AnchoredConfirmation | undefined

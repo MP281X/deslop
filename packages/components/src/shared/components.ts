@@ -1,6 +1,7 @@
 import {Schema} from 'effect'
 
-import type {ButtonOptions, PaneLeaf, Press, SheetOptions, ToolbarMenuItemOptions} from '#src/shared/model.ts'
+import {Control} from '#src/shared/model.ts'
+import type {ButtonOptions, FailureAlertOptions, PaneLeaf, Press} from '#src/shared/model.ts'
 
 // What a whole-screen message is about, which picks its symbol: a sign-in to make, a wait on someone else, a refusal, a link that leads nowhere, a failure, or work under way.
 export type MessageKind = typeof MessageKind.Type
@@ -18,21 +19,14 @@ export type Components<H, C, S> = {
 }
 
 export function deleteItem(id: string, options: {disabled: boolean}) {
-	return {destructive: true, disabled: options.disabled, id, label: 'Delete'} satisfies ToolbarMenuItemOptions
+	return Control.cases.Command.make({destructive: true, disabled: options.disabled, id, label: 'Delete'})
 }
 
 // A failed action as the iPhone's system alert: `title` names what failed, such as “Couldn’t Delete FR 206”, the cause sits under it, OK closes it and Retry, when given, asks again.
-export function failureAlert<C>(options: {
-	cause: string
-	dismiss: Press
-	retry?: Press | undefined
-	title: string
-}): SheetOptions<C> {
+export function failureAlert(options: {cause: string; dismiss: Press; retry?: Press | undefined; title: string}) {
 	return {
-		body: [],
 		dismiss: options.dismiss,
 		failure: {cause: options.cause, retry: options.retry},
-		label: options.title,
-		open: true
-	}
+		label: options.title
+	} satisfies FailureAlertOptions
 }

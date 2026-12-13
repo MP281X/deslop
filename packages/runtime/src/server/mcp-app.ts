@@ -147,7 +147,6 @@ html,body{margin:0;background:transparent;color:var(--fg);font:13px/1.45 var(--f
 #out summary::-webkit-details-marker{display:none}
 #out summary::before{content:'▸';color:var(--muted)}
 #out details[open]>summary::before{content:'▾'}
-#out summary>.split-row{flex:1;min-width:0}
 #problem{color:var(--bad);overflow-wrap:anywhere}
 #out[aria-busy=true]:empty::before{content:'Loading…';color:var(--muted)}
 ${options.style ?? ''}

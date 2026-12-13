@@ -17,7 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf, durationOf, shortHash} from '@deslop/components/format'
-import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
 
 import type {ScopeReadFailure} from '#reads'
@@ -129,19 +129,12 @@ export function detailReadOf(
 	overview: {listRead: PaneRead; opened: boolean; stale: boolean}
 ) {
 	if (detail.state === 'unavailable') {
-		if (overview.stale) {
-			return {loading: false, problem: Option.some('Connect to Load Traces'), retry: overview.opened} satisfies PaneRead
-		}
-		if (overview.opened) return overview.listRead
-		return {loading: false, problem: Option.none<string>(), retry: false} satisfies PaneRead
+		if (overview.stale) return PaneRead.Failed({message: 'Connect to Load Traces', retry: overview.opened})
+		return overview.opened ? overview.listRead : READY
 	}
-	if (detail.state === 'loading') {
-		return {loading: true, problem: Option.none<string>(), retry: false} satisfies PaneRead
-	}
-	if (detail.state === 'problem') {
-		return {loading: false, problem: Option.some('Couldn’t Load This Trace'), retry: true} satisfies PaneRead
-	}
-	return {loading: false, problem: Option.none<string>(), retry: false} satisfies PaneRead
+	if (detail.state === 'loading') return LOADING
+	if (detail.state === 'problem') return PaneRead.Failed({message: 'Couldn’t Load This Trace', retry: true})
+	return READY
 }
 
 export function inlineError(span: Option.Option<TraceSpan>) {

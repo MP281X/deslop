@@ -8,13 +8,13 @@ import {countedSection, list, row, rowAction, section} from '@deslop/components/
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {loadingView, unavailable, unavailableView} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
-import {READY, shownItem} from '@deslop/components/panes'
-import type {PaneRead} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/styles'
+import type {Theme} from '@deslop/components/native/theme'
+import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
 
 import type {GatewayScreen} from '#app'
 
-import {callsOver, keyOver, lookupRead, spendLabel, spendParts, totalOver} from './screen.ts'
+import {callsOver, keyOver, lookupRead, problemOf, spendLabel, spendParts, totalOver} from './screen.ts'
+import type {ListRead} from './screen.ts'
 
 import {keyColumn, keyTile, spendSections} from '#ai-proxy/iphone.ts'
 import {serverColumn, serverFix, serverTile} from '#connections/iphone.ts'
@@ -23,11 +23,16 @@ import {RESERVED_SPEND, compactRow, spanned, spendFigure, usageCell} from '#figu
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
+// Whether the keys or the servers wait on their first read.
+function loading(screen: GatewayScreen) {
+	return Array.some([screen.keys.read, screen.servers.read], PaneRead.is('Loading'))
+}
+
 // The home: a list read that failed, what AI cost over the range with the range in its header and its bars across the row under it, every key and server on one line with its mark and number or, where it needs him, a word why and the action that answers it, then the same spend by app and by model.
 export function home(
 	h: PhoneHost,
 	screen: GatewayScreen,
-	scheme: Scheme,
+	theme: Theme,
 	directory: Directory,
 	layout: {readonly beside: boolean}
 ) {
@@ -37,13 +42,10 @@ export function home(
 		!Option.exists(screen.aiUsage.value, usage => Array.isReadonlyArrayNonEmpty(usage.report.series))
 	) {
 		// One list answered empty while the other is still read, or failed: nothing is known to be missing yet.
-		if (screen.keys.loading || screen.servers.loading) return loadingView<never>(system)
+		if (loading(screen)) return loadingView<never>(system)
 		return pipe(
-			Array.map([screen.servers, screen.keys], read =>
-				Option.map(read.problem, problem => ({problem, retry: read.retry}))
-			),
-			Array.getSomes,
-			Array.head,
+			[screen.servers, screen.keys],
+			Array.findFirst(problemOf),
 			Option.match({
 				// Nothing saved yet: the list says so and offers the one thing to do.
 				onNone: () =>
@@ -66,23 +68,23 @@ export function home(
 					unavailable<never>(system, {
 						retry: failed.retry ? screen.retry : undefined,
 						symbol: 'exclamationmark.triangle',
-						title: failed.problem
+						title: failed.text
 					})
 			})
 		)
 	}
 	// A list read that failed, with Retry where asking again can help. The spend's own failure stays with its figure.
 	const failures = Array.getSomes(
-		Array.map([screen.servers, screen.keys, screen.mcpUsage], (read: PaneRead) =>
-			Option.map(read.problem, problem =>
-				row<never>(system, {
-					action: read.retry
+		Array.map([screen.servers, screen.keys, screen.mcpUsage], (read: ListRead<unknown>) =>
+			Option.map(problemOf(read), problem =>
+				row<never>(system, theme, {
+					action: problem.retry
 						? rowAction<never>(system, {disabled: false, hue: directory.hue, label: 'Retry'}, el =>
 								screen.retry(el, 'buttonPress')
 							)
 						: undefined,
-					id: problem,
-					name: problem,
+					id: problem.text,
+					name: problem.text,
 					wrap: true
 				})
 			)
@@ -104,7 +106,7 @@ export function home(
 				key: 'home',
 				rows: [
 					...(Array.isReadonlyArrayNonEmpty(failures) ? [section<never>(system, 'failures', '', failures)] : []),
-					...usageCell(screen, scheme, {
+					...usageCell(screen, theme, {
 						drawn: Option.map(spent, found => ({
 							axis: found.drawing.axis,
 							figure: spendFigure(totalOver(found.board, found.slots)),
@@ -120,11 +122,12 @@ export function home(
 					Array.isReadonlyArrayNonEmpty(directory.keys) &&
 						countedSection<never>(
 							system,
+							theme,
 							'keys',
 							'Keys',
 							'Spend',
 							Array.map(directory.keys, key =>
-								compactRow(scheme, {
+								compactRow(theme, {
 									action: Option.map(key.problem, () =>
 										rowAction<never>(system, {disabled: screen.busy, hue: directory.hue, label: 'Replace'}, el =>
 											screen.replace(el, 'buttonPress', key.provider)
@@ -132,7 +135,7 @@ export function home(
 									),
 									flag: key.flag,
 									id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
-									mark: keyTile(scheme, key.provider),
+									mark: keyTile(theme.scheme, key.provider),
 									name: key.name,
 									note: Option.some(key.tail),
 									pending: false,
@@ -147,15 +150,16 @@ export function home(
 					Array.isReadonlyArrayNonEmpty(directory.servers) &&
 						countedSection<never>(
 							system,
+							theme,
 							'servers',
 							'Servers',
 							'Calls',
 							Array.map(directory.servers, server =>
-								compactRow(scheme, {
+								compactRow(theme, {
 									action: Option.fromUndefinedOr(serverFix(screen, directory.hue, server).action),
 									flag: server.flag,
 									id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
-									mark: serverTile(scheme, server),
+									mark: serverTile(theme.scheme, server),
 									name: server.name,
 									note: Option.none(),
 									pending: Option.contains(screen.connecting, server.id),
@@ -171,7 +175,7 @@ export function home(
 					...Option.match(spent, {
 						onNone: Array.empty,
 						onSome: found =>
-							spendSections(scheme, spendParts(screen.aiUsage.value, found.board, found.slots, Option.none()))
+							spendSections(theme, spendParts(screen.aiUsage.value, found.board, found.slots, Option.none()))
 					})
 				],
 				// Beside the open detail, the key or server it shows is selected before any tap.
@@ -189,7 +193,7 @@ export function home(
 }
 
 // A chosen key or server its list no longer holds: Not Found once that list answered; until then it waits, and a failed one says so with Retry.
-function missing(lists: readonly PaneRead[]) {
+function missing(lists: readonly ListRead<unknown>[]) {
 	return Option.match(lookupRead(lists), {
 		onNone: () =>
 			({
@@ -207,12 +211,12 @@ function missing(lists: readonly PaneRead[]) {
 }
 
 // The detail beside or over the list: the chosen key or server, else the one saved last; its chart is the home's, cut to it. With nothing saved the list alone says so.
-export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, directory: Directory) {
+export function detail(h: PhoneHost, screen: GatewayScreen, theme: Theme, directory: Directory) {
 	return Option.match(shownPane(screen.directory.pane, directory), {
 		onNone: () =>
 			({
 				content: Function.constUndefined,
-				read: {...READY, loading: screen.keys.loading || screen.servers.loading},
+				read: loading(screen) ? LOADING : READY,
 				title: ''
 			}) satisfies ColumnOptions<never>,
 		onSome: pane =>
@@ -223,7 +227,7 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 						Array.findFirst(found => found.provider === key.provider),
 						Option.match({
 							onNone: () => missing([screen.keys]),
-							onSome: found => keyColumn(h, screen, scheme, directory, found)
+							onSome: found => keyColumn(h, screen, theme, directory, found)
 						})
 					),
 				Server: server =>
@@ -232,7 +236,7 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 						Array.findFirst(found => found.id === server.id),
 						Option.match({
 							onNone: () => missing([screen.servers]),
-							onSome: found => serverColumn(h, screen, scheme, directory, found)
+							onSome: found => serverColumn(h, screen, theme, directory, found)
 						})
 					)
 			})

@@ -66,7 +66,7 @@ export function latestView(
 						pipe(
 							shelves[series],
 							Array.take(RECENT),
-							Array.map(chapter => chapterLine(h, chapter, {action: markOf(h, chapter)}))
+							Array.map(chapter => chapterLine(h, chapter, markOf(h, chapter)))
 						)
 					)
 				)

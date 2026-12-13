@@ -1,24 +1,13 @@
-import {Function, Schema, Stream, String} from 'effect'
+import {Schema} from 'effect'
 
-import {Subscription} from 'effect/ui'
-import {Html} from 'effect/ui/html'
+import {Html, HtmlSubscription} from 'effect/ui/html'
 
 import {webPalettes} from '#src/shared/styles.ts'
-
-export function actionLabel(label: string) {
-	// Every app's account menu, `<App> controls`, reads as More.
-	if (String.endsWith(label, ' controls')) return 'More'
-	if (label === 'Close') return 'Done'
-	return label
-}
 
 // Offline, which no Retry answers; a stale read says so in its pane's notice, with Retry.
 export const ReadStatus = Html.component({message: Schema.Boolean, model: Schema.Boolean, name: 'ReadStatus'}).make({
 	init: () => navigator.onLine,
-	subscriptions: () => [
-		Subscription.make('online', Stream.map(Stream.fromEventListener(window, 'online'), Function.constTrue)),
-		Subscription.make('offline', Stream.map(Stream.fromEventListener(window, 'offline'), Function.constFalse))
-	],
+	subscriptions: () => [HtmlSubscription.onConnectivity((online: boolean) => online)],
 	update: ($, online) => $.set(online),
 	view: (h, online) =>
 		h.span

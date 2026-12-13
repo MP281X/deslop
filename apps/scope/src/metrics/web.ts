@@ -8,7 +8,8 @@ import type {Press} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
-import {chartCell, list, row, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {chartCell, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -52,7 +53,12 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 								'facts',
 								'',
 								Array.map(metricFacts(detail), fact =>
-									row(h, {id: `fact:${fact.label}`, name: fact.label, value: fact.value})
+									Row.Root(h, {key: `fact:${fact.label}`}).children(
+										Row.Content(h).children(
+											Row.Title(h, {text: fact.label}),
+											fact.value !== '' && Row.Value(h, {text: fact.value})
+										)
+									)
 								)
 							),
 							...Array.map(detail.labels, label =>
@@ -60,16 +66,25 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 									h,
 									`label:${label.key}`,
 									label.key,
-									Array.map(label.values, entry =>
-										row(h, {
-											color: entry.failing ? colors.error : undefined,
-											fullName: entry.value,
-											id: `label:${label.key}:${entry.value}`,
-											name: entry.failing ? `Failed · ${shortHash(entry.value)}` : shortHash(entry.value),
-											subtitle: entry.count > 0 ? countPart(entry.count, 'observation', 'observations') : undefined,
-											value: figureText(entry.figure, detail.unit)
+									Array.map(label.values, entry => {
+										const title = Row.Title(h, {
+											full: entry.value,
+											text: entry.failing ? `⚠ ${shortHash(entry.value)}` : shortHash(entry.value),
+											tone: entry.failing ? 'error' : undefined
 										})
-									)
+										const figure = figureText(entry.figure, detail.unit)
+										return Row.Root(h, {key: `label:${label.key}:${entry.value}`}).children(
+											Row.Content(h).children(
+												entry.count > 0
+													? Row.Labels(h).children(
+															title,
+															Row.Line(h).children(countPart(entry.count, 'observation', 'observations'))
+														)
+													: title,
+												figure !== '' && Row.Value(h, {text: figure})
+											)
+										)
+									})
 								)
 							)
 						]

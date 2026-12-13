@@ -71,17 +71,21 @@ function nextActions(h: WebHost, screen: TripsScreen, next: Next) {
 			next.tickets.length === 1 &&
 			ticket !== undefined &&
 			screen
-				.openDocument(h.button.class('split-button').attr('type', 'button').disabled(screen.pending), 'click', ticket)
+				.openDocument(
+					h.button.class('split-button trips-action').attr('type', 'button').disabled(screen.pending),
+					'click',
+					ticket
+				)
 				.children(Icon(h, 'ticket', 18), 'Open ticket'),
 		!screen.local &&
 			next.tickets.length > 1 &&
 			legLink(h, Option.some(screen), next.id)
-				.class('split-button')
+				.class('split-button trips-action')
 				.children(Icon(h, 'ticket', 18), 'View tickets'),
 		Option.getOrUndefined(
 			Option.map(next.directions, href =>
 				h.a
-					.class('split-button')
+					.class('split-button trips-action')
 					.attrs({href, rel: 'noreferrer', target: '_blank'})
 					.children(Icon(h, 'location', 16), 'Directions')
 			)

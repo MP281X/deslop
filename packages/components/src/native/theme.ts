@@ -14,19 +14,22 @@ export function frame(scheme: Scheme) {
 	return {backgroundColor: palettes[scheme].canvas, flex: 1, minHeight: 0} as const satisfies Native.ViewStyle
 }
 
-export function largeText(scale = PixelRatio.getFontScale()) {
+// Accessibility text sizes, where rows stack and lines stop clamping.
+function largeText(scale: number) {
 	return scale >= 1.5
 }
 
+// What every native renderer draws from: the colour scheme and whether text is at an accessibility size, both following the system.
+export type Theme = typeof Theme.Type
+const Theme = Schema.Struct({large: Schema.Boolean, scheme: Scheme})
+
 const ThemeMessage = UiSchema.TaggedEnum({Changed: {scheme: Scheme}, Resized: {large: Schema.Boolean}})
-const Theme = Component.define({
-	message: ThemeMessage,
-	model: Schema.Struct({large: Schema.Boolean, scheme: Scheme}),
-	name: 'NativeTheme',
-	restore: false
-}).make({
+const Themed = Component.define({message: ThemeMessage, model: Theme, name: 'NativeTheme', restore: false}).make({
 	// The first render reads the system synchronously; the subscriptions follow it from there.
-	init: () => ({large: largeText(), scheme: SystemAppearance.getColorScheme() === 'dark' ? 'dark' : 'light'}),
+	init: () => ({
+		large: largeText(PixelRatio.getFontScale()),
+		scheme: SystemAppearance.getColorScheme() === 'dark' ? 'dark' : 'light'
+	}),
 	parts: (_p, model) => model,
 	subscriptions: () => [
 		Appearance.onChange(scheme => ThemeMessage.Changed({scheme})),
@@ -38,6 +41,6 @@ const Theme = Component.define({
 	}
 })
 
-export function NativeTheme<M, R>(h: Native.H<M>, draw: (scheme: Scheme) => View.Content<M, R>) {
-	return Theme(h, {key: 'native-theme', view: theme => draw(theme.scheme)})
+export function NativeTheme<M, R>(h: Native.H<M>, draw: (theme: Theme) => View.Content<M, R>) {
+	return Themed(h, {key: 'native-theme', view: draw})
 }

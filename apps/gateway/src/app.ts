@@ -6,7 +6,7 @@ import type {View, Component} from 'effect/ui'
 
 import {accountMenu, chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {READY} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
@@ -127,9 +127,9 @@ const Screen = definition.make({
 					read: listed
 						? READY
 						: pipe(
-								[keys, servers],
-								Array.findFirst(read => Option.isSome(read.problem)),
-								Option.getOrElse(() => ({...READY, loading: true}))
+								[keys.read, servers.read],
+								Array.findFirst(PaneRead.is('Failed')),
+								Option.getOrElse(() => LOADING)
 							)
 				},
 				open: p.part((el, event: string, item: DirectoryPane) => el.on(event, Message.DirectoryOpened({pane: item}))),

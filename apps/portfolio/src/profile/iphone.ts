@@ -6,7 +6,6 @@ import {overlay} from '@deslop/components/native'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {glassAction} from '@deslop/components/native/hero'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
-import type {Leaf} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {splitPane} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
@@ -57,7 +56,7 @@ const SECTIONS = Record.toEntries(Array.groupBy(ProfileScreen.items, entry => en
 
 // Portfolio's one screen: the person, jobs, projects and skill areas in a list, each by its name, its role and, where it has one, its period, beside the one chosen, the person until another is. A detail names itself in its content, so its bar carries no title.
 export function Directory(h: PhoneHost, screen: PortfolioScreen) {
-	return NativeTheme(h, scheme => {
+	return NativeTheme(h, theme => {
 		const detail = pipe(
 			screen.picked,
 			Option.filter(id => id !== PROFILE),
@@ -78,7 +77,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 												glassAction<never>(
 													system,
 													{
-														hue: ACCENTS[scheme],
+														hue: ACCENTS[theme.scheme],
 														key: `hero:${contact.label}`,
 														label: contact.label,
 														symbol: SYMBOLS[contact.icon]
@@ -92,7 +91,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 										name: ProfileScreen.name
 									}),
 									section<never>(system, 'about', '', [
-										row<never>(system, {id: 'summary', name: ProfileScreen.summary, wrap: true})
+										row<never>(system, theme, {id: 'summary', name: ProfileScreen.summary, wrap: true})
 									]),
 									// Every contact with its address in view, the whole row opening it; the glass buttons above are the quick way.
 									section<never>(
@@ -102,12 +101,13 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 										Array.map(CONTACTS, contact =>
 											linkRow<never>(
 												system,
+												theme,
 												{
 													id: contact.label,
 													mark: LogoTile<never>(system, {
-														scheme,
+														scheme: theme.scheme,
 														symbol: SYMBOLS[contact.icon],
-														tint: palettes[scheme].secondary
+														tint: palettes[theme.scheme].secondary
 													}),
 													name: contact.label,
 													opens: 'outside',
@@ -123,7 +123,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 										'education',
 										'Education',
 										Array.map(ProfileScreen.education, study =>
-											row<never>(system, {
+											row<never>(system, theme, {
 												id: study.title,
 												name: study.title,
 												subtitle: Array.join(study.details, ' · '),
@@ -136,7 +136,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 										'languages',
 										'Languages',
 										Array.map(ProfileScreen.languages, entry =>
-											row<never>(system, {id: entry.language, name: entry.language, value: entry.level})
+											row<never>(system, theme, {id: entry.language, name: entry.language, value: entry.level})
 										)
 									)
 								]
@@ -160,12 +160,13 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 												section<never>(system, 'link', '', [
 													linkRow<never>(
 														system,
+														theme,
 														{
 															id: 'link',
 															mark: LogoTile<never>(system, {
-																scheme,
+																scheme: theme.scheme,
 																symbol: SYMBOLS.github,
-																tint: palettes[scheme].secondary
+																tint: palettes[theme.scheme].secondary
 															}),
 															name: link.label,
 															opens: 'outside',
@@ -184,7 +185,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 				})
 			})
 		)
-		return h.view.style(frame(scheme)).children(
+		return h.view.style(frame(theme.scheme)).children(
 			splitPane<never>(h, system, {
 				detail,
 				list: {
@@ -192,14 +193,14 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 						list<never>(system, {
 							key: 'home',
 							rows: [
-								section<never>(system, 'profile', '', [profileRow(scheme)]),
+								section<never>(system, 'profile', '', [profileRow(theme.scheme)]),
 								...Array.map(SECTIONS, group =>
 									section<never>(
 										system,
 										group[0],
 										group[0],
 										Array.map(group[1], entry =>
-											row<never>(system, {
+											row<never>(system, theme, {
 												id: entry.id,
 												name: entry.name,
 												subtitle: Option.getOrUndefined(entry.caption),
@@ -222,7 +223,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 				presentation: overlay(h, system, {
 					sheet: Option.getOrUndefined(
 						Option.map(screen.openProblem, problem =>
-							failureAlert<Leaf<never>>({
+							failureAlert({
 								cause: problem.cause,
 								dismiss: screen.dismissProblem,
 								retry: screen.retryOpen,

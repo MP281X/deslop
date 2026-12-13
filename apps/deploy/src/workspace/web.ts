@@ -1,6 +1,7 @@
 import {Function, Option} from 'effect'
 
 import '@deslop/components/web/deploy.css'
+import {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
@@ -38,7 +39,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						read: screen.inventoryRead,
 						title: 'Deploy'
 					},
-					notice: Option.isSome(screen.inventoryRead.problem) ? undefined : Option.getOrUndefined(screen.listStatus),
+					notice: PaneRead.is('Failed')(screen.inventoryRead) ? undefined : Option.getOrUndefined(screen.listStatus),
 					retry: screen.retry,
 					workspace: 'deploy'
 				}),

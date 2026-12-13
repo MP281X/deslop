@@ -4,8 +4,7 @@ import type {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
 import {ageOf, countFormat} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
-import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
@@ -196,8 +195,8 @@ function readOf(reads: readonly ReturnType<typeof readState>[]) {
 	const missing = Array.filter(reads, read => read.missing)
 	if (Array.isReadonlyArrayEmpty(missing)) return READY
 	return Option.match(Array.head(Array.flatMap(missing, read => read.notices)), {
-		onNone: () => ({...READY, loading: true}),
-		onSome: found => ({loading: false, problem: Option.some(found.text), retry: found.retry}) satisfies PaneRead
+		onNone: () => LOADING,
+		onSome: found => PaneRead.Failed({message: found.text, retry: found.retry})
 	})
 }
 
@@ -244,7 +243,7 @@ export function itemRead(screen: ListedScreen, pane: Pane): PaneRead {
 	return pipe(
 		screen.failure,
 		Option.filter(found => found.id === paneId(pane)),
-		Option.match({onNone: () => READY, onSome: found => ({...READY, problem: Option.some(found.text)})})
+		Option.match({onNone: () => READY, onSome: found => PaneRead.Failed({message: found.text, retry: false})})
 	)
 }
 

@@ -1,6 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
-import {READY} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
@@ -15,10 +15,10 @@ import {ReaderPage} from '#reader/web.ts'
 
 // What the chapters' read stands at: waiting, failed, empty or ready.
 function chaptersRead(screen: OpmScreen) {
-	if (screen.failed) return {loading: false, problem: Option.some('Couldn’t load chapters'), retry: true}
-	if (screen.waiting) return {...READY, loading: true}
+	if (screen.failed) return PaneRead.Failed({message: 'Couldn’t load chapters', retry: true})
+	if (screen.waiting) return LOADING
 	if (Array.isReadonlyArrayEmpty(screen.shelves.manga) && Array.isReadonlyArrayEmpty(screen.shelves.webcomic)) {
-		return {loading: false, problem: Option.some('No chapters'), retry: false}
+		return PaneRead.Failed({message: 'No chapters', retry: false})
 	}
 	return READY
 }

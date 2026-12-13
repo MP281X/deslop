@@ -11,8 +11,8 @@ import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
-import {checkedActions} from '#src/shared/model.ts'
-import type {SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
+import {Control, SheetKind, checkedActions} from '#src/shared/model.ts'
+import type {SheetOptions, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
 const SIGN_OUT = 'sign-out'
 
@@ -49,7 +49,7 @@ export function signOutOf(toolbar: Option.Option<ToolbarOptions>) {
 	return Option.flatMap(toolbar, found =>
 		pipe(
 			found.actions,
-			Array.flatMap(action => (action.id === SIGN_OUT ? [action] : (action.menu ?? []))),
+			Array.flatMap(action => (Control.isAnyOf(['Menu'])(action) ? action.items : [action])),
 			Array.findFirst(item => item.id === SIGN_OUT),
 			Option.map(item => ({choose: found.choose, item}))
 		)
@@ -63,11 +63,11 @@ export function withoutAccount(toolbar: Option.Option<ToolbarOptions>) {
 			({
 				...found,
 				actions: Array.flatMap(found.actions, action => {
-					if (action.id === SIGN_OUT) return []
-					if (action.menu === undefined) return [action]
-					const menu = Array.filter(action.menu, item => item.id !== SIGN_OUT && item.id !== 'account')
-					if (Array.isReadonlyArrayEmpty(menu)) return []
-					return [{...action, menu}]
+					if (action.id === SIGN_OUT) return Array.empty<ToolbarAction>()
+					if (!Control.isAnyOf(['Menu'])(action)) return Array.of<ToolbarAction>(action)
+					const items = Array.filter(action.items, item => item.id !== SIGN_OUT && item.id !== 'account')
+					if (Array.isReadonlyArrayEmpty(items)) return Array.empty<ToolbarAction>()
+					return Array.of<ToolbarAction>({...action, items})
 				})
 			}) satisfies ToolbarOptions
 	)
@@ -143,14 +143,18 @@ export function systemSheet<M, R = never>(
 			Modifier.cases.navigationBarTitleDisplayMode.make({displayMode: 'inline'}),
 			Modifier.cases.navigationTitle.make({title: sheet.label}),
 			Modifier.cases.keyboardDismiss.make({}),
-			// Keep stable detents for streams and for forms whose keyboard insets change during a fold.
-			sheet.toolbar === undefined && sheet.large !== true
-				? Modifier.cases.fittedSheet.make({})
-				: Modifier.cases.presentationDetents.make({detents: ['medium', 'large']}),
-			...(sheet.anchor === undefined ? [] : [Modifier.cases.defaultScrollAnchor.make({anchor: sheet.anchor})])
+			// Measuring a form's keyboard insets to set its own height can trap SwiftUI in layout during a fold.
+			...SheetKind.match(sheet.kind, {
+				Content: fitted => [
+					fitted.large
+						? Modifier.cases.presentationDetents.make({detents: ['medium', 'large']})
+						: Modifier.cases.fittedSheet.make({}),
+					...Option.toArray(Option.map(fitted.anchor, anchor => Modifier.cases.defaultScrollAnchor.make({anchor})))
+				],
+				Form: () => [Modifier.cases.presentationDetents.make({detents: ['medium', 'large']})]
+			})
 		])
 		.children(content)
-	const toolbar = Option.fromUndefinedOr(sheet.toolbar)
 	const dismissButton = sheet.dismiss(
 		ui
 			.Button<M>()
@@ -175,19 +179,19 @@ export function systemSheet<M, R = never>(
 							.prop('name', 'item')
 							.prop('extraProps', {placement: 'cancellationAction'})
 							.children(dismissButton),
-						...Option.match(toolbar, {
-							onNone: Array.empty,
-							onSome: found =>
-								Array.map(checkedActions(found.actions), action =>
+						...SheetKind.match(sheet.kind, {
+							Content: () => [],
+							Form: form =>
+								Array.map(checkedActions(form.toolbar.actions), action =>
 									ui
 										.Slot<M>()
 										.key(`action:${action.id}`)
 										.prop('name', 'item')
 										.prop('extraProps', {placement: 'confirmationAction'})
 										.children(
-											sheet.pending === true
+											form.pending
 												? ui.Progress<M>().key(`action:${action.id}`)
-												: toolbarControl<M>(ui, action, found.choose, {neutral: true})
+												: toolbarControl<M>(ui, action, form.toolbar.choose, {neutral: true})
 										)
 								)
 						})

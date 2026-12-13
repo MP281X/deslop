@@ -5,7 +5,6 @@ import type {Html} from 'effect/ui/html'
 
 import {ControlButton, Notice} from './controls.ts'
 import {Layout} from './pane.ts'
-import {actionLabel} from './status.ts'
 
 import type {Components} from '#src/shared/components.ts'
 import type {PaneLeaf} from '#src/shared/model.ts'
@@ -17,7 +16,7 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 		button: (h, options) =>
 			options
 				.press(ControlButton(h, {destructive: options.destructive, disabled: options.disabled}), 'click')
-				.children(actionLabel(options.label)),
+				.children(options.label),
 		layout: (h, options) => Layout(h, {content: options.content, title: document.title}),
 		// A message with nothing to press is one the screen waits on, such as a sign-in; failed and empty states sit centred in their pane.
 		message: (h, options, actions) =>

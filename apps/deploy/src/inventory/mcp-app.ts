@@ -8,7 +8,8 @@ import {bars} from '@deslop/components/board'
 import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
-import {chartCell, list, row, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {chartCell, list, section} from '@deslop/components/web/split'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
@@ -63,13 +64,19 @@ function processes(h: WebHost, nodes: readonly ProcessSummary[]): View.Input<nev
 		h.div
 			.key(`${index}`)
 			.children(
-				row(h, {
-					id: 'process',
-					name: node.name,
-					subtitle: Option.getOrUndefined(node.detail),
-					value: `${shown(node.cpu, cpuPercentOf)} · ${node.mib} MiB`,
-					wrap: true
-				}),
+				Row.Root(h, {key: 'process'}).children(
+					Row.Content(h).children(
+						Option.match(node.detail, {
+							onNone: () => Row.Title(h, {text: node.name, wrap: true}),
+							onSome: detail =>
+								Row.Labels(h).children(
+									Row.Title(h, {text: node.name, wrap: true}),
+									Row.Line(h, {wrap: true}).children(detail)
+								)
+						}),
+						Row.Value(h, {text: `${shown(node.cpu, cpuPercentOf)} · ${node.mib} MiB`, wrap: true})
+					)
+				),
 				Option.getOrUndefined(
 					Option.map(node.children, children => h.div.class('deploy-processes').children(processes(h, children)))
 				)
@@ -90,30 +97,45 @@ function workload(
 		.attr('data-item', app.id)
 		.children(
 			h.summary.children(workloadRow(h, app, {moment, valued: true})),
-			row(h, {id: 'state', name: status, value: app.item.name, wrap: true}),
+			Row.Root(h, {key: 'state'}).children(
+				Row.Content(h).children(
+					Row.Title(h, {text: status, wrap: true}),
+					Row.Value(h, {text: app.item.name, wrap: true})
+				)
+			),
 			Option.getOrUndefined(
 				Option.map(entry, service =>
 					h.div.children(
 						Option.getOrUndefined(
 							Option.map(service.ports, ports =>
-								row(h, {
-									id: 'ports',
-									name: 'Ports',
-									value: pipe(ports, Array.map(String.String), Array.join(', ')),
-									wrap: true
-								})
+								Row.Root(h, {key: 'ports'}).children(
+									Row.Content(h).children(
+										Row.Title(h, {text: 'Ports', wrap: true}),
+										Row.Value(h, {text: pipe(ports, Array.map(String.String), Array.join(', ')), wrap: true})
+									)
+								)
 							)
 						),
 						Option.getOrUndefined(
-							Option.map(service.url, url => row(h, {id: 'url', name: 'HTTPS', value: url, wrap: true}))
+							Option.map(service.url, url =>
+								Row.Root(h, {key: 'url'}).children(
+									Row.Content(h).children(
+										Row.Title(h, {text: 'HTTPS', wrap: true}),
+										Row.Value(h, {text: url, wrap: true})
+									)
+								)
+							)
 						),
 						Option.match(service.processes, {
-							onNone: () => row(h, {id: 'empty', name: 'No processes'}),
+							onNone: () =>
+								Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No processes'}))),
 							onSome: nodes => section(h, 'processes', 'Processes · CPU / RAM', processes(h, nodes))
 						}),
 						Option.getOrUndefined(
 							Option.map(service.processesOmitted, count =>
-								row(h, {id: 'omitted', name: `${count} processes outside this page`})
+								Row.Root(h, {key: 'omitted'}).children(
+									Row.Content(h).children(Row.Title(h, {text: `${count} processes outside this page`}))
+								)
 							)
 						)
 					)
@@ -162,7 +184,11 @@ export function healthView(
 			...pipe(
 				page.errors,
 				Option.getOrElse(Array.empty),
-				Array.map(message => row(h, {color: colors.error, id: message, name: message, wrap: true}))
+				Array.map(message =>
+					Row.Root(h, {key: message}).children(
+						Row.Content(h).children(Row.Title(h, {text: message, tone: 'error', wrap: true}))
+					)
+				)
 			),
 			h.header.class('split-head').children(
 				h.div
@@ -178,18 +204,25 @@ export function healthView(
 					)
 			),
 			...Result.match(history, {
-				onFailure: error => [row(h, {color: colors.error, id: 'history', name: error.message, wrap: true})],
+				onFailure: error => [
+					Row.Root(h, {key: 'history'}).children(
+						Row.Content(h).children(Row.Title(h, {text: error.message, tone: 'error', wrap: true}))
+					)
+				],
 				onSuccess: value => {
 					const historyPage = resourceHistory({history: value, snapshot}, TIME_FRAME_DURATIONS[range])
 					return [
 						...Option.toArray(
 							Option.map(historyNotice(AsyncResult.success(value), now), notice =>
-								row(h, {
-									color: Option.isSome(value.error) ? colors.error : colors.warning,
-									id: 'history',
-									name: notice.line,
-									wrap: true
-								})
+								Row.Root(h, {key: 'history'}).children(
+									Row.Content(h).children(
+										Row.Title(h, {
+											text: notice.line,
+											tone: Option.isSome(value.error) ? 'error' : 'warning',
+											wrap: true
+										})
+									)
+								)
 							)
 						),
 						chart(h, value, range, 'CPU', historyPage.cpuPct),
@@ -197,17 +230,21 @@ export function healthView(
 						chart(h, value, range, 'Disk', historyPage.diskPct),
 						Array.isReadonlyArrayNonEmpty(historyPage.apps) &&
 							h.details.attr('data-item', 'memory').children(
-								h.summary.children(row(h, {id: 'top', name: 'Highest memory use'})),
+								h.summary.children(
+									Row.Root(h, {key: 'top'}).children(
+										Row.Content(h).children(Row.Title(h, {text: 'Highest memory use'}))
+									)
+								),
 								pipe(
 									historyPage.apps,
 									Array.take(6),
 									Array.map((app, index) =>
-										row(h, {
-											id: `usage:${index}`,
-											name: app.name,
-											value: `${shown(app.cpu, cpuPercentOf)} · ${app.mib} MiB`,
-											wrap: true
-										})
+										Row.Root(h, {key: `usage:${index}`}).children(
+											Row.Content(h).children(
+												Row.Title(h, {text: app.name, wrap: true}),
+												Row.Value(h, {text: `${shown(app.cpu, cpuPercentOf)} · ${app.mib} MiB`, wrap: true})
+											)
+										)
 									)
 								)
 							)
@@ -237,24 +274,34 @@ export function healthView(
 							.attr('data-item', site.id)
 							.children(
 								h.summary.children(
-									row(h, {
-										color: Option.isSome(site.failure) ? colors.error : undefined,
-										id: site.id,
-										name: site.name,
-										subtitle: Option.getOrUndefined(site.failure),
-										value: Option.match(site.port, {
-											onNone: () => site.access,
-											onSome: port => `${site.access} → :${port}`
-										}),
-										wrap: true
-									})
+									Row.Root(h, {key: site.id}).children(
+										Row.Content(h).children(
+											Option.match(site.failure, {
+												onNone: () => Row.Title(h, {text: site.name, wrap: true}),
+												onSome: failure =>
+													Row.Labels(h).children(
+														Row.Title(h, {text: site.name, tone: 'error', wrap: true}),
+														Row.Line(h, {wrap: true}).children(failure)
+													)
+											}),
+											Row.Value(h, {
+												text: Option.match(site.port, {
+													onNone: () => site.access,
+													onSome: port => `${site.access} → :${port}`
+												}),
+												wrap: true
+											})
+										)
+									)
 								),
-								row(h, {id: 'url', name: site.url, wrap: true})
+								Row.Root(h, {key: 'url'}).children(Row.Content(h).children(Row.Title(h, {text: site.url, wrap: true})))
 							)
 					)
 				),
-			Array.isReadonlyArrayEmpty(all) && row(h, {id: 'empty', name: 'No matching items'}),
-			Option.isSome(page.nextCursor) && row(h, {id: 'more', name: 'More rows on the next page'})
+			Array.isReadonlyArrayEmpty(all) &&
+				Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No matching items'}))),
+			Option.isSome(page.nextCursor) &&
+				Row.Root(h, {key: 'more'}).children(Row.Content(h).children(Row.Title(h, {text: 'More rows on the next page'})))
 		]
 	})
 }

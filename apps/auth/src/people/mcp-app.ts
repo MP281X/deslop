@@ -63,11 +63,7 @@ function answers(h: WebHost, person: AuthRow) {
 // The people as the web app lists them, waiting first, with no pictures, since the page loads nothing remote, and no links out of it.
 export function peopleView(h: WebHost, people: readonly AuthRow[]) {
 	const sections = peopleSections(h, people, person =>
-		personRow(
-			h,
-			{...person, mark: {...person.mark, url: Option.none()}},
-			{action: answers(h, person), id: person.item.id}
-		)
+		personRow(h, {...person, mark: {...person.mark, url: Option.none()}}, answers(h, person))
 	)
 	return list(h, {
 		key: 'people',

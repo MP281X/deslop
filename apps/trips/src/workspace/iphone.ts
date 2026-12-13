@@ -10,7 +10,6 @@ import {splitPane} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
-import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 
 import type {TripsScreen} from '#app'
@@ -20,38 +19,36 @@ import {Dialog} from './screen.ts'
 import {bookingSheet, shareStatus} from '#capture/iphone.ts'
 import {notCurrent} from '#flights/screen.ts'
 import {home} from '#home/iphone.ts'
-import type {PhoneLeaf} from '#itinerary/iphone.ts'
 import {detail} from '#pass/iphone.ts'
 
 // Trips' one screen: the legs beside the one open, the share queue's status under them, and over them a failure when one asks to be read.
 export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
-	return NativeTheme(host, scheme => {
-		const ui = nativeComponents<never>(scheme)
+	return NativeTheme(host, theme => {
+		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(host, ui, screen), {
 			onNone: () => {
 				const sheet = Option.match(screen.dialog, {
 					// Add's sheet keeps its own failure under its text.
 					onNone: () =>
 						screen.pasteOpen
-							? bookingSheet(host, screen, scheme)
+							? bookingSheet(host, screen, theme.scheme)
 							: Option.getOrUndefined(
 									Option.map(screen.error, cause =>
-										failureAlert<PhoneLeaf>({cause, dismiss: screen.reload, title: 'Couldn’t Complete the Action'})
+										failureAlert({cause, dismiss: screen.reload, title: 'Couldn’t Complete the Action'})
 									)
 								),
 					onSome: active =>
 						Dialog.match(active, {
 							// The delete asks from the leg's own row, then waits there until it goes.
 							Delete: Function.constUndefined,
-							Failure: dialog =>
-								failureAlert<PhoneLeaf>({cause: dialog.text, dismiss: screen.dismiss, title: dialog.title})
+							Failure: dialog => failureAlert({cause: dialog.text, dismiss: screen.dismiss, title: dialog.title})
 						})
 				})
-				return host.view.style(frame(scheme)).children(
+				return host.view.style(frame(theme.scheme)).children(
 					splitPane<never>(host, system, {
-						detail: detail(screen, scheme),
+						detail: detail(screen, theme),
 						list: {
-							bottom: shareStatus(screen, scheme),
+							bottom: shareStatus(screen, theme.scheme),
 							content: layout =>
 								pipe(
 									screen.itinerary,
@@ -63,16 +60,10 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 												symbol: 'suitcase',
 												title: 'No Trips'
 											}),
-										onSome: flights => home(screen, scheme, flights, layout)
+										onSome: flights => home(screen, theme, flights, layout)
 									})
 								),
-							// Waiting for the board, or the board failed with nothing saved to show.
-							read: screen.loading
-								? {...READY, loading: true}
-								: Option.match(screen.failure, {
-										onNone: Function.constant(READY),
-										onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
-									}),
+							read: screen.listRead,
 							// The legs still to come; a saved board, or one kept through an outage, says it is not current instead.
 							subtitle:
 								notCurrent(screen) ??

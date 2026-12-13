@@ -4,8 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import type {Component} from 'effect/ui'
 import {Command, Router} from 'effect/ui'
 
-import {READY} from '@deslop/components/panes'
-import type {PaneRead} from '@deslop/components/panes'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {Action, StashRoute, articleOf, homeOf, tagOf} from '#reads'
@@ -27,8 +26,7 @@ export function reading(model: Model, now: DateTime.Utc) {
 	const item = Array.findFirst(valueOf(model.notes), note => Option.contains(id, note.id))
 	const read = paneOf(model.notes)
 	const loaded = Option.match(item, {
-		onNone: () =>
-			read.loading || Option.isSome(read.problem) ? read : {...READY, problem: Option.some('Save unavailable')},
+		onNone: () => (PaneRead.is('Ready')(read) ? PaneRead.Failed({message: 'Save unavailable', retry: false}) : read),
 		onSome: () => (isSavedRead(model.notes) ? READY : paneOf(model.article))
 	})
 	return {
@@ -46,11 +44,15 @@ export function reading(model: Model, now: DateTime.Utc) {
 }
 export const isDetail = StashRoute.isAnyOf(['Tag', 'Article'])
 
-export const LOADING: PaneRead = {...READY, loading: true}
-
 // Until the feed first answers, the detail has no tag of its own yet: it waits, rather than open on the newest note's tag and leave it when the feed lands.
-export function feedPending(model: Model) {
+function feedPending(model: Model) {
 	return Option.isNone(tagOf(model.route)) && AsyncResult.isInitial(model.feed) && !isSavedRead(model.notes)
+}
+
+// The detail's read: the notes', still loading while the feed it opens on is pending, unless the notes already failed.
+export function shownRead(model: Model) {
+	const notes = paneOf(model.notes)
+	return feedPending(model) && !PaneRead.is('Failed')(notes) ? LOADING : notes
 }
 
 // The tag whose page the detail pane shows: the one chosen, else the one the feed changed last, else the newest note's, so the open Duo's second screen is never empty.

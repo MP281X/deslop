@@ -39,7 +39,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 			...accessProblem(screen),
 			signOut: Option.getOrUndefined(
 				Option.map(signOut, action => ({
-					pending: action.disabled === true,
+					pending: action.disabled,
 					press: (el, event) => screen.toolbar.choose(el, event, () => Option.some(action.id))
 				}))
 			)

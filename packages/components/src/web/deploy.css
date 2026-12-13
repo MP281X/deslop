@@ -32,7 +32,7 @@
 		grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
 		align-items: end;
 	}
-	.deploy-totals .deploy-meters > .split-row-label {
+	.deploy-totals .deploy-meters-content {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 12px clamp(12px, 3cqw, 24px);
 	}
@@ -72,31 +72,19 @@
 	line-height: 1;
 	overflow-wrap: anywhere;
 }
-.deploy-cpu .split-chart {
-	padding: 0;
-	border: 0;
-}
-.deploy-cpu .design-mirror {
-	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: 52px;
-}
-.deploy-cpu :is(.design-mirror-grid, .design-mirror-ticks) {
-	display: none;
-}
-
 /* RAM and disk, each its figure over a ticked meter; the pair opens the machine. */
-.split-row.deploy-meters {
+.deploy-meters {
 	border: 0;
 	padding: 0;
 }
-.deploy-meters > .split-row-label {
+.deploy-meters-content {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5em), 1fr));
 	gap: 12px 24px;
 	padding: 10px var(--gutter) 8px;
 }
 @container deploy (width < 560px) {
-	.split-row.deploy-meters {
+	.deploy-meters {
 		margin-inline: calc(-1 * var(--gutter));
 	}
 }
@@ -148,7 +136,7 @@
 	margin-top: 14px;
 }
 .deploy-head,
-.deploy-row > .split-row-label {
+.deploy-row-content {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram);
 	align-items: center;
@@ -189,7 +177,7 @@
 
 @container deploy (width >= 560px) {
 	.deploy-head,
-	.deploy-row > .split-row-label {
+	.deploy-row-content {
 		grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram) 12px;
 	}
 	.deploy-head > [data-state] {
@@ -214,7 +202,7 @@
 }
 
 @container deploy (width >= 860px) {
-	.deploy-table[data-trend] :is(.deploy-head, .deploy-row > .split-row-label) {
+	.deploy-table[data-trend] :is(.deploy-head, .deploy-row-content) {
 		grid-template-columns:
 			minmax(0, 1.3fr) minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram)
 			var(--deploy-trend) 12px;
@@ -227,20 +215,20 @@
 	}
 }
 
-.split-row.deploy-row {
+.deploy-row {
 	position: relative;
 	border: 0;
 	margin-inline: calc(-1 * var(--gutter));
 	padding: 0;
 }
-.split-row.deploy-row + .split-row.deploy-row::before {
+.deploy-row + .deploy-row::before {
 	content: '';
 	position: absolute;
 	inset: 0 var(--gutter) auto;
 	height: 1px;
 	background: var(--lyra-border);
 }
-.deploy-row > .split-row-label {
+.deploy-row-content {
 	min-height: 48px;
 	padding: 7px var(--gutter);
 	box-sizing: border-box;
@@ -251,7 +239,7 @@
 	gap: 12px;
 	min-width: 0;
 }
-.deploy-name > .split-name {
+.deploy-name-title {
 	flex: 0 1 auto;
 	color: var(--lyra-ink);
 	font-weight: 560;
@@ -294,12 +282,6 @@
 	overflow-wrap: anywhere;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-.deploy-badge[data-tone='error'] {
-	color: var(--hot);
-}
-.deploy-badge[data-tone='warning'] {
-	color: var(--gold);
 }
 
 /* One service's memory over the range, a bar per slot like the CPU chart; the slot a tap chose stays full. */
