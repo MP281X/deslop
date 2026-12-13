@@ -203,6 +203,8 @@
 	min-width: 2.2em;
 }
 [data-opm] [data-pane='detail'] .split-name {
+	overflow-wrap: anywhere;
+	white-space: normal;
 	color: var(--lyra-ink);
 	font-weight: 570;
 }

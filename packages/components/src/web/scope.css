@@ -156,3 +156,12 @@
 	box-sizing: border-box;
 	padding-inline: 14px 10px;
 }
+
+/* A request path can be wider than the space beside the trace. */
+[data-workspace='Scope'] [data-pane='detail'] .split-head > h1 {
+	line-break: anywhere;
+}
+[data-workspace='Scope'] .design-time-label > span {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
