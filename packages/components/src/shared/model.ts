@@ -33,7 +33,7 @@ export type SheetOptions<Content> = {
 	// A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
 	failure?: FailureOptions | undefined
 	label: string
-	// A sheet that reads long, such as logs, may also be dragged to the full height; every other sheet is as tall as its content.
+	// Let a content-sized sheet such as logs expand to full height. Forms use the system heights.
 	large?: boolean | undefined
 	open: boolean
 	// A submit in flight: its ✓ waits as a spinner, while ✕ and the swipe still close the sheet.

@@ -221,7 +221,7 @@ simulator_loop() {
       touch "$scratch/base/ready"
       test -f "$base/ready" || mv "$scratch/base" "$base"
     fi
-    rsync -a "$embed/" "$scratch/embed/"
+    ditto "$embed" "$scratch/embed"
     simulator_remote_swap "$app" "$native" "$optimize" "$origin" "${scratch##*/}"
     echo "$scratch/$app-scratch.app"
     return
@@ -233,11 +233,11 @@ simulator_loop() {
   if [[ $have != ready ]]; then
     work=$(mktemp -d)
     fetch_base "$app" "$native" "$work/base"
-    rsync -a -e "ssh ${control[*]}" "$work/base/" "$SIMULATOR_MAC:$scratch/base/"
+    tar -C "$work" -czf - base | ssh "${control[@]}" "$SIMULATOR_MAC" "tar -C $scratch -xzf -"
     rm -rf "$work"
     ssh "${control[@]}" "$SIMULATOR_MAC" "touch $scratch/base/ready && (test -f $base/ready || mv $scratch/base $base)"
   fi
-  rsync -az -e "ssh ${control[*]}" "$embed/" "$SIMULATOR_MAC:$scratch/embed/"
+  tar -C "$embed" -czf - . | ssh "${control[@]}" "$SIMULATOR_MAC" "mkdir $scratch/embed && tar -C $scratch/embed -xzf -"
   ssh "${control[@]}" "$SIMULATOR_MAC" "bash -s -- swap $(printf '%q ' "$app" "$native" "$optimize" "$origin" "${scratch##*/}")" < "$root/.github/simulator.sh"
   echo "$SIMULATOR_MAC:$scratch/$app-scratch.app"
 }
