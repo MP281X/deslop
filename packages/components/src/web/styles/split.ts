@@ -74,7 +74,7 @@ export const splitState = {
 	textAlign: 'center'
 } satisfies Html.Style
 
-export const splitList = {display: 'flex', paddingBlockEnd: '20px'} satisfies Html.Style
+export const splitList = {paddingBlockEnd: '20px'} satisfies Html.Style
 
 export const splitKpis = {
 	...grid,
