@@ -213,3 +213,16 @@ it.effect(
 		)
 	})
 )
+
+it('keeps the import receipt through a timeout until the booking text changes', () => {
+	const text = 'FR 1234 BGY-STN'
+	const picked = new PickedBooking(Effect.succeed(TicketSource.cases.text.make({text})), Option.some(text))
+	const paste = {...emptyBooking, error: Option.some('Timed out'), open: true, selection: Option.some(picked)}
+	function submit(value: string) {
+		return Option.getOrThrow(
+			startBooking(paste, {dropped: false, input: Option.some(ImportIntent.cases.Text.make({text: value}))})
+		)
+	}
+	assert.deepStrictEqual(submit(` ${text} `).intent, Option.some(bookingFile(Option.some(picked))))
+	assert.isTrue(Option.isNone(submit('FR 1235 STN-BGY').draft.selection))
+})

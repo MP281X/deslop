@@ -1,5 +1,6 @@
 import {Function, Option, pipe} from 'effect'
 
+import '@deslop/components/web/trips.css'
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
@@ -83,7 +84,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								],
 								body: [],
 								dismiss: screen.dismiss,
-								dismissible: false,
+								dismissible: !dialog.pending,
 								label: `Delete ${dialog.name}?`,
 								open: true
 							}) satisfies Sheet<never>,

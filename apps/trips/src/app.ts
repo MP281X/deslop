@@ -16,7 +16,7 @@ import {TripsReads, activated, bookingDrops, keepBoard, pasted, registering, reo
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
-import {Message, NO_WRITES, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
+import {Message, NO_WRITES, SUBMIT_TYPED, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
@@ -113,7 +113,33 @@ const Screen = definition.make({
 			Option.toArray
 		)
 
-		const presses = Array.flatMap(detailToolbar, item => item.messages)
+		// Add opens the booking sheet from a full list too; the iPhone's sheet adds what was typed in it.
+		const add = toolbarButton(
+			{
+				disabled: pending || read.local || !loaded,
+				id: 'add',
+				label: 'Add booking',
+				placement: 'primaryAction',
+				symbol: 'plus'
+			},
+			Message.PasteVisibility({open: true})
+		)
+		const typedText = String.trim(model.paste.text)
+		const presses = [
+			...Array.flatMap(detailToolbar, item => item.messages),
+			...add.messages,
+			{
+				id: SUBMIT_TYPED,
+				onPress: Message.Import({
+					dropped: false,
+					input: pipe(
+						typedText,
+						Option.liftPredicate(String.isNonEmpty),
+						Option.map(text => ImportIntent.cases.Text.make({text}))
+					)
+				})
+			}
+		]
 
 		return {
 			// The first booking's way in from the empty list: the sheet with its picker and text field.
@@ -224,9 +250,9 @@ const Screen = definition.make({
 				)
 			),
 			submitDisabled: pending,
-			// Bookings arrive by share, paste or drop, and the first from the empty list, so the toolbar has no button of its own.
+			// Bookings arrive by share, paste or drop, and by Add, which opens the sheet that takes a file or text.
 			toolbar: {
-				actions: Array.empty<ToolbarActionOptions>(),
+				actions: [add.action] satisfies ToolbarActionOptions[],
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(event, payload => {
 						const actionId = idOf(payload)
@@ -238,6 +264,13 @@ const Screen = definition.make({
 					})
 				)
 			},
+			// The iPhone sheet's text as typed, and each edit of it.
+			typeBooking: p.part((el, event: string, text: (payload: unknown) => Option.Option<string>) =>
+				el.on(event, payload =>
+					Option.getOrUndefined(Option.map(text(payload), found => Message.TypedBooking({text: found})))
+				)
+			),
+			typed: model.paste.text,
 			writes: model.writes
 		}
 	},

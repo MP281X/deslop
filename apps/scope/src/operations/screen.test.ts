@@ -2,10 +2,11 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Duration, Option} from 'effect'
 
-import {ScopeRoute} from '#reads'
+import {ScopeRoute, viewOf, viewSearch} from '#reads'
 
-import {appChoices, directorySource, operationRows, select, selectionOf, sourceSearch} from './screen.ts'
+import {appChoices, directorySource, operationRows, parentSearch, select, selectionOf, sourceSearch} from './screen.ts'
 
+import {metricSearch} from '#metrics/screen.ts'
 import {AppName} from '#telemetry/contract.ts'
 
 const source = AppName.make('stash')
@@ -88,4 +89,28 @@ it('keeps All independent of the selected operation source and still filters one
 	)
 	assert.deepStrictEqual(restricted.range, search.range)
 	assert.deepStrictEqual(directorySource(sourceSearch(restricted, Option.none())), Option.none())
+})
+
+function print(search: ScopeRoute['search']) {
+	return ScopeRoute.print(ScopeRoute.Home({search}))
+}
+
+it('puts the list’s view in the URL and returns to it from a metric or a log’s trace, never with the log text', () => {
+	const listed = Option.getOrThrow(ScopeRoute.parse('/?all=1&pane=Operations&range=1h')).search
+	const metrics = viewSearch(listed, 'metrics')
+	assert.strictEqual(print(metrics), '/?all=1&range=1h&view=metrics')
+	const metric = metricSearch(metrics, {app: source, name: 'rpc.requests'})
+	assert.strictEqual(viewOf(metric), 'metrics')
+	assert.strictEqual(print(parentSearch(metric, {dismissed: false})), '/?all=1&range=1h&source=stash&view=metrics')
+	assert.strictEqual(print(sourceSearch(metrics, Option.some(other))), '/?range=1h&source=stash-mirror&view=metrics')
+	assert.strictEqual(
+		print(viewSearch(metric, 'operations')),
+		print({...metric, metric: Option.none(), view: Option.none()})
+	)
+	const logs = viewSearch(listed, 'logs')
+	assert.strictEqual(print(logs), '/?all=1&range=1h&view=logs')
+	// A metric a link opened without a view still lists the metrics, and Back lands on them.
+	const linked = Option.getOrThrow(ScopeRoute.parse('/?source=stash&metric=rpc.requests')).search
+	assert.strictEqual(viewOf(linked), 'metrics')
+	assert.strictEqual(print(parentSearch(linked, {dismissed: true})), '/?source=stash&view=metrics')
 })

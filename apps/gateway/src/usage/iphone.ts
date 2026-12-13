@@ -1,4 +1,4 @@
-import {Array, Filter, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -10,21 +10,20 @@ import {loadingView, unavailable, unavailableView} from '@deslop/components/nati
 import {system} from '@deslop/components/native/swift-ui'
 import {READY, shownItem} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {GatewayScreen} from '#app'
 
 import {callsOver, keyOver, lookupRead, spendLabel, spendParts, totalOver} from './screen.ts'
 
-import {keyColumn, keyTile, spendSections} from '#ai-proxy/iphone.ts'
-import {serverColumn, serverFix, serverTile} from '#connections/iphone.ts'
+import {keyColumn, spendSections} from '#ai-proxy/iphone.ts'
+import {serverColumn, serverFix} from '#connections/iphone.ts'
 import {ADD_ITEMS} from '#entry/screen.ts'
-import {HOME_CHART, RESERVED_SPEND, spanned, spendFigure, usageCell} from '#figure/iphone.ts'
+import {compactRow, countedSection, spanned, spendFigure, summaryCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
-// The home: what needs him and why, what AI cost over the range and its chart, every other key and server with its one number, then the same spend by app and by model.
+// The home: a list read that failed, what AI cost over the range beside its bars, every key and server on one line with its number or, where it needs him, a word why and the action that answers it, then the same spend by app and by model.
 export function home(
 	h: PhoneHost,
 	screen: GatewayScreen,
@@ -72,64 +71,23 @@ export function home(
 			})
 		)
 	}
-	const [calm, needs] = Array.partition(
-		directory.servers,
-		Filter.fromPredicate(server => Option.isNone(server.problem))
-	)
-	const [keys, refused] = Array.partition(
-		directory.keys,
-		Filter.fromPredicate(key => Option.isNone(key.problem))
-	)
-	// What needs him, first: each server and each key with why in the error colour and the one action that answers it.
-	const answer = [
-		...Array.getSomes(
-			Array.map(
-				[
-					screen.servers,
-					screen.keys,
-					screen.mcpUsage,
-					...(Option.isSome(screen.aiUsage.value) ? [screen.aiUsage] : [])
-				],
-				(read: PaneRead) =>
-					Option.map(read.problem, problem =>
-						row<never>(system, {
-							action: read.retry
-								? rowAction<never>(system, {disabled: false, hue: directory.hue, label: 'Retry'}, el =>
-										screen.retry(el, 'buttonPress')
-									)
-								: undefined,
-							id: problem,
-							name: problem,
-							wrap: true
-						})
-					)
+	// A list read that failed, with Retry where asking again can help. The spend's own failure stays with its figure.
+	const failures = Array.getSomes(
+		Array.map([screen.servers, screen.keys, screen.mcpUsage], (read: PaneRead) =>
+			Option.map(read.problem, problem =>
+				row<never>(system, {
+					action: read.retry
+						? rowAction<never>(system, {disabled: false, hue: directory.hue, label: 'Retry'}, el =>
+								screen.retry(el, 'buttonPress')
+							)
+						: undefined,
+					id: problem,
+					name: problem,
+					wrap: true
+				})
 			)
-		),
-		...Array.map(needs, server =>
-			row<never>(system, {
-				...serverFix(screen, directory.hue, server),
-				id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
-				mark: serverTile(scheme, server),
-				name: server.name,
-				subtitle: Option.getOrUndefined(server.problem),
-				subtitleColor: palettes[scheme].error,
-				wrap: true
-			})
-		),
-		...Array.map(refused, key =>
-			row<never>(system, {
-				action: rowAction<never>(system, {disabled: screen.busy, hue: directory.hue, label: 'Replace'}, el =>
-					screen.replace(el, 'buttonPress', key.provider)
-				),
-				id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
-				mark: keyTile(scheme, key.provider),
-				name: key.name,
-				subtitle: Option.getOrUndefined(key.problem),
-				subtitleColor: palettes[scheme].error,
-				wrap: true
-			})
 		)
-	]
+	)
 	return BoardState(h, {
 		key: 'board',
 		props: {
@@ -145,30 +103,35 @@ export function home(
 			return list<never>(system, {
 				key: 'home',
 				rows: [
-					Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
-					usageCell(screen, scheme, {
+					Array.isReadonlyArrayNonEmpty(failures) && section<never>(system, 'failures', '', failures),
+					summaryCell(screen, scheme, {
 						drawn: Option.map(spent, found => ({
 							axis: found.drawing.axis,
 							figure: spendFigure(totalOver(found.board, found.slots)),
 							up: found.drawing.bars.up
 						})),
-						failed: 'Couldn’t Load Spend',
-						height: HOME_CHART,
 						pick: state.pick,
 						ranged: !layout.beside,
-						read: screen.aiUsage,
-						reserved: RESERVED_SPEND
+						read: screen.aiUsage
 					}),
-					Array.isReadonlyArrayNonEmpty(keys) &&
-						section<never>(
-							system,
+					Array.isReadonlyArrayNonEmpty(directory.keys) &&
+						countedSection(
 							'keys',
 							'Keys',
-							Array.map(keys, key =>
-								row<never>(system, {
+							'Spend',
+							Array.map(directory.keys, key =>
+								compactRow(scheme, {
+									action: Option.map(key.problem, () =>
+										rowAction<never>(system, {disabled: screen.busy, hue: directory.hue, label: 'Replace'}, el =>
+											screen.replace(el, 'buttonPress', key.provider)
+										)
+									),
+									flag: key.flag,
 									id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
-									mark: keyTile(scheme, key.provider),
 									name: key.name,
+									note: Option.some(key.tail),
+									pending: false,
+									problem: key.problem,
 									value: Option.match(spent, {
 										onNone: Function.constant('—'),
 										onSome: found => spendLabel(keyOver(found.board, found.slots, key.provider))
@@ -176,22 +139,23 @@ export function home(
 								})
 							)
 						),
-					Array.isReadonlyArrayNonEmpty(calm) &&
-						section<never>(
-							system,
+					Array.isReadonlyArrayNonEmpty(directory.servers) &&
+						countedSection(
 							'servers',
 							'Servers',
-							Array.map(calm, server =>
-								row<never>(system, {
+							'Calls',
+							Array.map(directory.servers, server =>
+								compactRow(scheme, {
+									action: Option.fromUndefinedOr(serverFix(screen, directory.hue, server).action),
+									flag: server.flag,
 									id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
-									mark: serverTile(scheme, server),
 									name: server.name,
+									note: Option.none(),
+									pending: Option.contains(screen.connecting, server.id),
+									problem: server.problem,
 									value: Option.match(called, {
 										onNone: Function.constant('—'),
-										onSome: found => {
-											const calls = callsOver(found.board, found.slots, server.id)
-											return `${countFormat.format(calls)} ${calls === 1 ? 'call' : 'calls'}`
-										}
+										onSome: found => countFormat.format(callsOver(found.board, found.slots, server.id))
 									})
 								})
 							)

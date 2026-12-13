@@ -1,0 +1,149 @@
+/* Deploy's list: the machine's CPU, RAM and disks, then every service with its CPU and RAM in aligned columns. */
+[data-workspace='Deploy'] {
+	--deploy-cpu: 3.6em;
+	--deploy-ram: 4.9em;
+}
+
+.deploy-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* RAM and disk side by side, each its figure over a thin meter; the pair opens the machine. */
+.split-row.deploy-meters {
+	border: 0;
+	margin-inline: calc(-1 * var(--gutter));
+	padding: 0;
+}
+.deploy-meters > .split-row-label {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5em), 1fr));
+	gap: 10px 22px;
+	padding: 6px var(--gutter) 14px;
+}
+.deploy-meter {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: baseline;
+	gap: 6px 8px;
+	color: var(--ash);
+	font-size: 12px;
+	letter-spacing: -0.01em;
+}
+.deploy-meter > strong {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 4px;
+	color: var(--ink);
+	font-weight: 490;
+	text-align: end;
+	overflow-wrap: anywhere;
+}
+.deploy-meter > i {
+	grid-column: 1 / -1;
+	height: 4px;
+	background: linear-gradient(
+		90deg,
+		var(--accent) var(--fill),
+		color-mix(in srgb, var(--line) 80%, transparent) var(--fill)
+	);
+}
+.deploy-meter[data-tone='warning'] > strong {
+	color: var(--gold);
+	font-weight: 590;
+}
+.deploy-meter[data-tone='warning'] > i {
+	background: linear-gradient(
+		90deg,
+		var(--gold) var(--fill),
+		color-mix(in srgb, var(--line) 80%, transparent) var(--fill)
+	);
+}
+
+/* A section's title over its column names, then one row per service, the numbers right-aligned under them. */
+.deploy-table + .deploy-table {
+	margin-top: 10px;
+}
+.deploy-head,
+.deploy-row > .split-row-label {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram);
+	align-items: center;
+	gap: 0 10px;
+}
+.deploy-head {
+	align-items: baseline;
+	min-height: 34px;
+	color: var(--ash);
+	font-size: 13px;
+	font-weight: 440;
+	text-align: end;
+}
+.deploy-head > h2 {
+	margin: 0;
+	color: var(--ink);
+	font-size: 18px;
+	font-weight: 635;
+	letter-spacing: -0.045em;
+	text-align: start;
+}
+:is(.deploy-head, .deploy-row) [data-wide] {
+	grid-column: 2 / -1;
+}
+.split-row.deploy-row {
+	border: 0;
+	margin-inline: calc(-1 * var(--gutter));
+	padding: 0;
+}
+.deploy-row > .split-row-label {
+	min-height: 44px;
+	padding: 5px var(--gutter);
+	box-sizing: border-box;
+}
+.deploy-name {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 12px;
+	min-width: 0;
+}
+.deploy-name > .split-name {
+	flex: 0 1 auto;
+	font-weight: 560;
+}
+.deploy-value {
+	font-size: 15px;
+	letter-spacing: -0.02em;
+	text-align: end;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+/* What a row says beside its name, in the colour of its state: a restart, a failure or a warning. */
+.deploy-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	max-width: 100%;
+	color: var(--ash);
+	font-size: 14px;
+	font-weight: 590;
+	letter-spacing: -0.01em;
+}
+.deploy-badge > span[aria-hidden] {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.deploy-badge[data-tone='error'] {
+	color: var(--hot);
+}
+.deploy-badge[data-tone='warning'] {
+	color: var(--gold);
+}

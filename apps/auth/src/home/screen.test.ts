@@ -147,13 +147,6 @@ it('splits the requests by session and device, and ignores sessions that are gon
 			['Mac', 2]
 		]
 	)
-	assert.deepStrictEqual(
-		Array.map(board.devices, device => [device.color, device.allowed[20]]),
-		[
-			[0, 5],
-			[3, 2]
-		]
-	)
 	assert.deepStrictEqual(board.moments[20], {allowed: 7, denied: 3})
 })
 

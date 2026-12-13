@@ -295,7 +295,13 @@ export function boardingPass(
 		// What the flight is doing now, with any delay beside it: the pass's headline.
 		status: pipe(
 			problem,
-			Option.map(trouble => ({problem: trouble.status, text: trouble.reason})),
+			Option.map(trouble => ({
+				problem: trouble.status,
+				text:
+					trouble.status === 'warning' && delayOf(flight) >= 5
+						? `${trouble.reason} · +${delayOf(flight)}m`
+						: trouble.reason
+			})),
 			Option.orElse(() => Option.some(statusOf(flight, now)))
 		),
 		// A train's calls between its stations once the operator reports them.

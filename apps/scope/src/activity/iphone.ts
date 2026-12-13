@@ -2,26 +2,27 @@ import {Array, Number, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {compactCountFormat} from '@deslop/components/format'
+import {compactCountFormat, countFormat} from '@deslop/components/format'
+import {figureValue} from '@deslop/components/native/figures'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {chartCell} from '@deslop/components/native/pane'
-import type {RangeOptions} from '@deslop/components/native/range'
+import {MirrorChart} from '@deslop/components/native/mirror'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {section} from '@deslop/components/native/pane'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
+import {largeText} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
+import {drawsChart} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 
 import {appColor, indexOf, runsUnit} from './screen.ts'
-import type {Board, Row} from './screen.ts'
+import type {Board} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
-// The sparkline's geometry: the range's 60 slots summed into 12 bars, runs rising from a centre line and failures hanging under it.
-const SPARK = {bar: 3, buckets: 12, down: 5, gap: 1, up: 12} as const
-const SPARK_WIDTH = SPARK.buckets * SPARK.bar + (SPARK.buckets - 1) * SPARK.gap
-const SPARK_HEIGHT = SPARK.up + SPARK.gap + SPARK.down
+// The summary chart's height beside the figure.
+const SUMMARY_HEIGHT = 44
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
 export function appTile(system: SwiftUI, scheme: Scheme, app: string, apps: readonly string[]) {
@@ -30,90 +31,6 @@ export function appTile(system: SwiftUI, scheme: Scheme, app: string, apps: read
 		scheme,
 		symbol: 'terminal',
 		tint: appColor(scheme, app, apps)
-	})
-}
-
-function sparkBar(system: SwiftUI, height: number, color: string) {
-	return system
-		.Spacer<never>()
-		.prop('modifiers', [
-			Modifier.cases.frame.make({height: Option.some(height), width: Option.some(SPARK.bar)}),
-			Modifier.cases.background.make({
-				cornerRadius: Option.some(1),
-				shape: Option.some('roundedRectangle'),
-				style: color
-			})
-		])
-}
-
-// An operation's runs and failures over the range as a small mirror beside its count, each half on the operation's own scale; an operation the board doesn't hold keeps the place empty, so every count stands in one column.
-export function sparkline(system: SwiftUI, scheme: Scheme, row: Option.Option<Row>) {
-	const frame = [
-		Modifier.cases.frame.make({height: Option.some(SPARK_HEIGHT), width: Option.some(SPARK_WIDTH)}),
-		Modifier.cases.accessibilityHidden.make({hidden: true})
-	]
-	return Option.match(row, {
-		onNone: () => system.Spacer<never>().prop('modifiers', frame),
-		onSome: found => {
-			// The slots summed into the bars, each half on its own scale.
-			const size = found.slots.length / SPARK.buckets
-			const buckets = Array.makeBy(SPARK.buckets, index => {
-				const slots = pipe(found.slots, Array.drop(index * size), Array.take(size))
-				return {
-					failures: Number.sumAll(Array.map(slots, slot => slot.failures)),
-					runs: Number.sumAll(Array.map(slots, slot => slot.runs))
-				}
-			})
-			const peak = {
-				failures: pipe(
-					buckets,
-					Array.map(bucket => bucket.failures),
-					Array.reduce(1, Number.max)
-				),
-				runs: pipe(
-					buckets,
-					Array.map(bucket => bucket.runs),
-					Array.reduce(1, Number.max)
-				)
-			}
-			const bars = Array.map(buckets, bucket => ({
-				down: bucket.failures > 0 ? Number.max(1, Number.round((bucket.failures / peak.failures) * SPARK.down, 0)) : 0,
-				up: bucket.runs > 0 ? Number.max(1, Number.round((bucket.runs / peak.runs) * SPARK.up, 0)) : 0
-			}))
-			return system
-				.Stack<never>()
-				.prop('spacing', SPARK.gap)
-				.prop('modifiers', frame)
-				.children(
-					Array.map(bars, (bucket, index) =>
-						system
-							.Column<never>()
-							.key(`${index}`)
-							.prop('spacing', SPARK.gap)
-							.prop('modifiers', [
-								Modifier.cases.frame.make({height: Option.some(SPARK_HEIGHT), width: Option.some(SPARK.bar)})
-							])
-							.children(
-								system
-									.Column<never>()
-									.prop('spacing', 0)
-									.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(SPARK.up)})])
-									.children(
-										system.Spacer<never>().prop('minLength', 0),
-										bucket.up > 0 && sparkBar(system, bucket.up, palettes[scheme].accent.scope)
-									),
-								system
-									.Column<never>()
-									.prop('spacing', 0)
-									.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(SPARK.down)})])
-									.children(
-										bucket.down > 0 && sparkBar(system, bucket.down, palettes[scheme].error),
-										system.Spacer<never>().prop('minLength', 0)
-									)
-							)
-					)
-				)
-		}
 	})
 }
 
@@ -128,36 +45,38 @@ export function runFigure(scheme: Scheme, moment: {readonly failures: number; re
 	}
 }
 
-// The home's one chart over the range, with its figure and the range's pull-down. While the runs are read its place is held: a redacted figure and the height the chart will take, so the rows under it never move when it arrives, and nothing in it is a reading. A first read that failed keeps only the pull-down, so another range can be asked for.
-export function homeChart(
+// Failed runs beside what failed: the octagon and the count in the error colour, said as `3 failed` to VoiceOver.
+export function failedBadge(system: SwiftUI, scheme: Scheme, count: string) {
+	return system
+		.Stack<never>()
+		.key('failed')
+		.prop('spacing', 3)
+		.prop('modifiers', [
+			Modifier.cases.foregroundStyle.make({style: palettes[scheme].error}),
+			Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
+			Modifier.cases.monospacedDigit.make({}),
+			Modifier.cases.fixedSize.make({horizontal: true}),
+			Modifier.cases.accessibilityLabel.make({label: `${count} failed`})
+		])
+		.children(system.Image<never>().prop('systemName', 'xmark.octagon'), system.Text<never>().prop('text', count))
+}
+
+// The home's summary: the range's runs large at left, the failed runs beside their unit, and the chart of runs over the range at right; at accessibility sizes the chart goes under the figure. While the runs are read the figure is a placeholder and the chart's place is held, so the rows under it never move; a first read that failed keeps only the figure's place.
+export function homeSummary(
 	system: SwiftUI,
 	screen: ScopeScreen,
 	scheme: Scheme,
 	options: {
 		readonly drawn: Option.Option<{readonly board: Board; readonly chart: MirrorOptions}>
-		readonly range: RangeOptions
 		readonly state: {readonly pick: View.Part<string, []>; readonly slot: Option.Option<number>}
 	}
 ) {
-	return Option.match(options.drawn, {
-		onNone: () =>
-			screen.activityFailed
-				? chartCell<never>(system, {
-						chart: {down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []},
-						pick: options.state.pick,
-						range: options.range,
-						total: Option.none()
-					})
-				: chartCell<never>(system, {
-						detail: {color: palettes[scheme].secondary, text: '0 failed'},
-						pick: options.state.pick,
-						range: options.range,
-						total: Option.some({unit: 'runs', value: '0000'})
-					}),
-		onSome: drawn => {
-			// The moment a finger is on, else the whole range; a held chart is a picture of the range left at full strength, its figure a placeholder until the range chosen answers.
-			const held = screen.activityUnread
-			const moment = pipe(
+	// The moment a finger is on, else the whole range; a held chart is the range left at full strength, its figure a placeholder until the range chosen answers.
+	const held = screen.activityUnread || Option.isNone(options.drawn)
+	const moment = Option.match(options.drawn, {
+		onNone: () => ({failures: 0, runs: 0}),
+		onSome: drawn =>
+			pipe(
 				Option.filter(options.state.slot, () => !held),
 				Option.flatMap(slot => indexOf(drawn.board, slot)),
 				Option.match({
@@ -168,13 +87,49 @@ export function homeChart(
 					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
 				})
 			)
-			return chartCell<never>(system, {
-				...runFigure(scheme, moment),
-				chart: held ? {...drawn.chart, readouts: []} : drawn.chart,
-				held,
-				pick: options.state.pick,
-				range: options.range
-			})
-		}
 	})
+	const figure = system
+		.Column<never>()
+		.key('figure')
+		.prop('alignment', 'leading')
+		.prop('spacing', 2)
+		.children(
+			figureValue<never>(system, held ? '0000' : countFormat.format(moment.runs), {held}),
+			system
+				.Stack<never>()
+				.prop('spacing', 6)
+				.children(
+					system
+						.Text<never>()
+						.prop('text', runsUnit(moment.runs))
+						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
+					!held && moment.failures > 0 && failedBadge(system, scheme, countFormat.format(moment.failures))
+				)
+		)
+	const chart = pipe(
+		options.drawn,
+		Option.filter(() => !screen.activityFailed),
+		Option.map(drawn => ({...drawn.chart, label: 'Runs', ticks: [], ...(held && {readouts: []})})),
+		Option.filter(drawsChart)
+	)
+	const plot = system
+		.Column<never>()
+		.key('plot')
+		.prop('modifiers', [
+			Modifier.cases.frame.make({height: Option.some(SUMMARY_HEIGHT), maxWidth: Option.some(Infinity)})
+		])
+		.children(
+			Option.match(chart, {
+				onNone: () => system.Spacer<never>(),
+				onSome: found => options.state.pick(MirrorChart<never>(found))
+			})
+		)
+	return section<never>(
+		system,
+		'chart',
+		'',
+		largeText()
+			? system.Column<never>().key('summary').prop('alignment', 'leading').prop('spacing', 12).children(figure, plot)
+			: system.Stack<never>().key('summary').prop('spacing', 20).children(figure, plot)
+	)
 }

@@ -1,0 +1,264 @@
+/* Trips' list: the next leg large, the change before each leg, then one line per leg. The page sets the tokens and the list's inline padding. */
+.trips-board {
+	color: var(--ink);
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.02em;
+	line-height: 1.26;
+	padding-block-end: 18px;
+}
+.trips-board a {
+	color: inherit;
+	text-decoration: none;
+}
+.trips-board a:focus-visible {
+	outline: 1px solid var(--ink);
+	outline-offset: 2px;
+}
+.trips-hidden {
+	clip-path: inset(50%);
+	height: 1px;
+	overflow: hidden;
+	position: absolute;
+	white-space: nowrap;
+	width: 1px;
+}
+.trips-alert {
+	align-items: center;
+	color: var(--hot);
+	display: inline-flex;
+	font-size: 0.875rem;
+	font-weight: 590;
+	gap: 4px;
+	letter-spacing: -0.01em;
+	vertical-align: middle;
+	white-space: nowrap;
+}
+.trips-alert[data-tone='warning'] {
+	color: var(--gold);
+}
+
+/* A later day's caption, ruled off from the day above. */
+.trips-day > h2 {
+	border-top: 1px solid var(--line);
+	color: var(--ash);
+	font-size: 0.875rem;
+	font-weight: 500;
+	letter-spacing: -0.01em;
+	margin: 6px 0 0;
+	padding: 14px 0 4px;
+}
+.trips-day:first-child > h2 {
+	border-top: 0;
+	margin-top: 0;
+}
+
+/* The next leg. */
+.trips-next {
+	border-radius: 8px;
+	display: block;
+	padding: 12px 0 4px;
+}
+.trips-next[data-active] {
+	box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent);
+	background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.trips-by {
+	align-items: baseline;
+	color: var(--ash);
+	display: flex;
+	font-size: 0.875rem;
+	gap: 8px;
+	margin: 0 0 8px;
+}
+.trips-by > b {
+	color: var(--ink);
+	font-weight: 640;
+	margin-inline-start: auto;
+}
+.trips-route {
+	align-items: start;
+	display: grid;
+	gap: 8px;
+	grid-template-columns: minmax(0, 1fr) minmax(48px, 30%) minmax(0, 1fr);
+}
+.trips-end {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+.trips-end:last-child {
+	align-items: end;
+	text-align: end;
+}
+.trips-end > strong {
+	font-size: clamp(2.25rem, 12cqw, 3.4rem);
+	font-weight: 660;
+	letter-spacing: -0.075em;
+	line-height: 1;
+	overflow-wrap: anywhere;
+}
+.trips-time {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 1.1875rem;
+	font-weight: 520;
+	gap: 4px 8px;
+}
+.trips-track {
+	align-items: center;
+	color: var(--accent);
+	display: flex;
+	gap: 6px;
+	height: clamp(2.25rem, 12cqw, 3.4rem);
+}
+.trips-track::before,
+.trips-track::after {
+	background: color-mix(in srgb, var(--accent) 40%, var(--line));
+	content: '';
+	flex: 1;
+	height: 1px;
+}
+.trips-issue {
+	margin: 10px 0 0;
+}
+
+/* Boarding, where it is boarded and where the travellers sit, on one strip. */
+.trips-facts {
+	align-items: center;
+	background: color-mix(in srgb, var(--ink) 7%, var(--paper));
+	border-radius: 6px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	justify-content: space-between;
+	margin: 16px 0 0;
+	padding: 12px;
+}
+.trips-fact {
+	align-items: center;
+	display: flex;
+	gap: 6px;
+}
+.trips-fact > dt {
+	align-items: center;
+	color: var(--ash);
+	display: flex;
+	gap: 4px;
+}
+.trips-fact-label {
+	font-size: 0.75rem;
+}
+.trips-fact > dd {
+	font-size: 1rem;
+	font-weight: 590;
+	margin: 0;
+	white-space: nowrap;
+}
+.trips-fact s {
+	color: var(--ash);
+	font-size: 0.8125rem;
+	font-weight: 450;
+	margin-inline-end: 4px;
+}
+.trips-fact[data-changed] > :is(dt, dd) {
+	color: var(--gold);
+}
+
+/* The change before a leg, ruled out to the edge. */
+.trips-transfer {
+	align-items: center;
+	color: var(--ash);
+	display: flex;
+	font-size: 0.8125rem;
+	font-weight: 590;
+	gap: 7px;
+	margin: 14px 0 0;
+}
+.trips-transfer[data-tight] {
+	color: var(--gold);
+}
+.trips-transfer::after {
+	background: var(--line);
+	content: '';
+	flex: 1;
+	height: 1px;
+}
+
+/* A leg in one line. */
+.trips-leg {
+	align-items: center;
+	border-radius: 6px;
+	display: grid;
+	gap: 10px;
+	grid-template-columns: 3.1em 22px minmax(0, 1fr) auto;
+	min-height: 66px;
+	padding-block: 8px;
+}
+.trips-leg[data-active] {
+	background: color-mix(in srgb, var(--accent) 10%, transparent);
+	box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.trips-leg[data-travelled] {
+	opacity: 0.6;
+}
+@media (hover: hover) {
+	.trips-board a:not([data-active]):hover {
+		background: color-mix(in srgb, var(--ink) 5%, transparent);
+		box-shadow: 0 0 0 6px color-mix(in srgb, var(--ink) 5%, transparent);
+	}
+}
+.trips-clock {
+	font-weight: 560;
+	white-space: nowrap;
+}
+.trips-clock:last-child {
+	text-align: end;
+}
+.trips-mode {
+	color: var(--ash);
+	display: flex;
+}
+.trips-leg[data-status='warning'] .trips-mode {
+	color: var(--gold);
+}
+.trips-leg[data-status='error'] :is(.trips-mode, .trips-name) {
+	color: var(--hot);
+}
+.trips-what {
+	align-items: start;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.trips-name {
+	font-weight: 560;
+}
+.trips-detail {
+	color: var(--ash);
+	font-size: 0.8125rem;
+	font-weight: 450;
+	letter-spacing: -0.01em;
+}
+
+/* At the largest text the line stacks, so nothing is cut. */
+@media (width < 340px) {
+	.trips-leg {
+		grid-template-columns: 22px minmax(0, 1fr);
+	}
+	.trips-leg > .trips-clock:first-child {
+		grid-column: 1 / -1;
+	}
+	.trips-leg > .trips-clock:last-child {
+		grid-column: 2;
+		text-align: start;
+	}
+	.trips-route {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	}
+	.trips-track {
+		display: none;
+	}
+}

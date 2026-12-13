@@ -1,4 +1,4 @@
-import {Array, HashSet, Number, Option, String, pipe} from 'effect'
+import {Array, HashSet, Option, String, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
@@ -23,7 +23,7 @@ import {SERIES_NAMES} from '#chapters/contract.ts'
 const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
 // A cover's size in a series row and in a chapter row.
-const CHAPTER_COVER = {height: 48, width: 34}
+const CHAPTER_COVER = {height: 42, width: 30}
 
 // A read chapter recedes: its cover dims and its title turns secondary.
 const RECEDED = Modifier.cases.opacity.make({value: 0.45})
@@ -64,40 +64,66 @@ function coverMark(
 	)
 }
 
-// The chapter's place as one smooth ring, drawn by OPM's own SwiftUI view at the size of a row's mark.
-const ring = packageView<{label: string; size: number; tint: string; value: number}>('ChapterRingView', {}, 'OpmReader')
+// The chapter's status in one glyph, drawn by OPM's own SwiftUI view at the size of a row's mark.
+const ring = packageView<{label: string; size: number; state: ChapterRow['state']; tint: string; value: number}>(
+	'ChapterRingView',
+	{},
+	'OpmReader'
+)
 
-// The ring fills as pages are read and stands whole once the chapter is read, quiet then.
-function chapterRing(scheme: Scheme, chapter: ChapterRow) {
-	const percent = Number.round(chapter.ratio * 100, 0)
-	const filling = chapter.ratio >= 1 ? 'Read' : `${percent}% read`
-	const unread = chapter.fresh ? 'New' : 'Unread'
-	const label = chapter.ratio > 0 ? filling : unread
-	const hue = chapter.muted ? palettes[scheme].secondary : palettes[scheme].accent.opm
-	return ring<never>().key('ring').prop('value', chapter.ratio).prop('tint', hue).prop('size', 24).prop('label', label)
+// The row's trailing day, or the page reached in gold, beside its status.
+function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
+	const palette = palettes[scheme]
+	const reading = chapter.state === 'reading'
+	const text = chapter.progress?.text ?? chapter.date
+	return system
+		.Stack<never>()
+		.prop('spacing', 10)
+		.children(
+			String.isNonEmpty(text) &&
+				system
+					.Text<never>()
+					.prop('text', text)
+					.prop('modifiers', [
+						Modifier.cases.font.make({
+							textStyle: Option.some('subheadline'),
+							weight: Option.some(reading ? 'semibold' : 'regular')
+						}),
+						Modifier.cases.monospacedDigit.make({}),
+						Modifier.cases.foregroundStyle.make({style: reading ? palette.accent.opm : palette.secondary}),
+						Modifier.cases.lineLimit.make({limit: 1}),
+						...(reading ? [Modifier.cases.accessibilityLabel.make({label: chapter.progress?.line ?? text})] : [])
+					]),
+			// The ring fills as pages are read; a new chapter is a gold dot, an unopened one an empty ring, a read one a check.
+			ring<never>()
+				.key('ring')
+				.prop('value', chapter.ratio)
+				.prop('state', chapter.state)
+				.prop('tint', palette.accent.opm)
+				.prop('size', 18)
+				.prop('label', chapter.status)
+		)
 }
 
-// A chapter: its cover, number, release date and the page you're on, and a ring of how far in you are; a read chapter recedes. A swipe or a long press marks it read or unread.
+// A chapter: its cover, number and name, its day or the page reached in gold, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
 function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow, options: {cover: boolean}) {
 	const palette = palettes[scheme]
-	const quiet = chapter.muted ? palette.secondary : undefined
 	return swipeRow(system, {
 		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
 		choose: screen.choose,
 		content: row<never>(system, {
-			action: chapterRing(scheme, chapter),
-			color: chapter.fresh ? palette.accent.opm : quiet,
+			action: chapterEnd(scheme, chapter),
+			color: chapter.muted ? palette.secondary : undefined,
 			id: chapter.data.id,
 			mark: options.cover ? coverMark(screen, scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}) : undefined,
-			name: chapter.fresh ? `${chapter.data.title} · New` : chapter.data.title,
-			subtitle: pipe([chapter.date, chapter.progress?.line ?? ''], Array.filter(String.isNonEmpty), Array.join(' · '))
+			name: chapter.display
 		}),
 		id: chapter.data.id,
 		tint: palette.accent.opm
 	})
 }
 
-// A chapter opens directly. The last row of each section opens the full series.
+// Each series under its name, which opens all of it, and its newest three chapters, which open directly.
 export function home(screen: OpmScreen, scheme: Scheme, layout: {readonly beside: boolean}) {
 	const order = shelfOrder(screen.shelves)
 	if (Array.isReadonlyArrayEmpty(order)) {
@@ -107,13 +133,42 @@ export function home(screen: OpmScreen, scheme: Scheme, layout: {readonly beside
 		key: 'home',
 		rows: Array.map(order, series => {
 			const chapters = screen.shelves[series]
-			return section<never>(system, series, SERIES_NAMES[series], [
+			return section<never>(system, series, '', [
+				// The series' name with a gold chevron: choosing it opens every chapter of the series.
+				system
+					.Stack<never>()
+					.key(series)
+					.prop('spacing', 8)
+					.prop('modifiers', [
+						Modifier.cases.tag.make({tag: series}),
+						Modifier.cases.contentShape.make({shape: 'rectangle'}),
+						Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+					])
+					.children(
+						system
+							.Text<never>()
+							.prop('text', SERIES_NAMES[series])
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('semibold')}),
+								Modifier.cases.accessibilityLabel.make({
+									label: `All ${chapters.length} ${SERIES_NAMES[series]} chapters`
+								})
+							]),
+						system.Spacer<never>().prop('minLength', 0),
+						system
+							.Image<never>()
+							.prop('systemName', 'chevron.right')
+							.prop('color', palettes[scheme].accent.opm)
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
+								HIDDEN
+							])
+					),
 				...pipe(
 					chapters,
-					Array.take(2),
+					Array.take(3),
 					Array.map(chapter => chapterRow(screen, scheme, chapter, {cover: true}))
-				),
-				row<never>(system, {id: series, name: `All ${SERIES_NAMES[series]}`, value: `${chapters.length}`})
+				)
 			])
 		}),
 		selection: {

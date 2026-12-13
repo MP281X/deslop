@@ -1,4 +1,3 @@
-/* Pure shadcn Lyra on the web: sharp 0px geometry, 1px structural hairlines, Geist Mono metadata, flat canvas. */
 @layer palette, roles, material;
 
 @layer palette {
@@ -41,9 +40,9 @@
 	overflow: hidden;
 }
 
-@media (width >= 800px) {
+@media (width >= 800px), (width >= 640px) and (height >= 600px) {
 	.split {
-		grid-template-columns: clamp(320px, 28vw, 400px) minmax(0, 1fr);
+		grid-template-columns: clamp(min(50vw, 366px), 31vw, 490px) minmax(0, 1fr);
 	}
 
 	.split > [data-pane='list'] {
@@ -56,7 +55,7 @@
 }
 
 /* Narrow, one column shows: the list, or the chosen item's detail. */
-@media (width < 800px) {
+@media (width < 640px), (width < 800px) and (height < 600px) {
 	.split[data-open] > [data-pane='list'],
 	.split:not([data-open]) > [data-pane='detail'] {
 		display: none;
@@ -139,7 +138,7 @@
 	}
 }
 
-@media (width >= 800px) {
+@media (width >= 800px), (width >= 640px) and (height >= 600px) {
 	.split-head > .split-back {
 		display: none;
 	}
@@ -193,47 +192,6 @@
 .split-head .design-toolbar .design-control:active:not(:disabled) {
 	filter: none;
 	translate: 0 1px;
-}
-
-.split-range {
-	border: 1px solid var(--lyra-border);
-	border-radius: 0;
-	display: inline-flex;
-	padding: 0;
-}
-
-.split-range > button {
-	background: none;
-	border: 0;
-	border-radius: 0;
-	color: var(--lyra-muted);
-	cursor: pointer;
-	font-family: var(--lyra-mono);
-	font-size: 11px;
-	font-variant-numeric: tabular-nums;
-	font-weight: 500;
-	height: 26px;
-	padding-inline: 8px;
-	transition:
-		background-color 100ms ease,
-		color 100ms ease;
-}
-
-.split-range > button + button {
-	border-inline-start: 1px solid var(--lyra-border);
-}
-
-@media (hover: hover) {
-	.split-range > button:hover:not([aria-pressed='true']) {
-		background: var(--split-hover);
-		color: var(--lyra-ink);
-	}
-}
-
-.split-range > button[aria-pressed='true'] {
-	background: var(--lyra-ink);
-	color: var(--lyra-canvas);
-	font-weight: 600;
 }
 
 .split-button {
@@ -329,18 +287,6 @@
 
 .split-bone:nth-child(odd)::before {
 	width: 44%;
-}
-
-/* A chart's place while its first read is on the way: the plot's own height under its total's line. */
-.split-chart-bone {
-	animation: 1ms linear 300ms backwards split-wait;
-	background: var(--split-hover);
-}
-
-.split-chart-bone[data-kind='total'] {
-	height: 19px;
-	margin-block-end: 10px;
-	width: 30%;
 }
 
 /* Read by a screen reader, never drawn. */
@@ -617,7 +563,7 @@
 	background: var(--split-selected);
 }
 
-@media (width >= 800px) {
+@media (width >= 800px), (width >= 640px) and (height >= 600px) {
 	.split-row[data-active='shown'] {
 		background: var(--split-selected);
 	}
@@ -784,6 +730,11 @@
 	flex-wrap: wrap;
 	gap: 6px;
 	padding: 10px 14px;
+}
+
+.split-sheet .split-add {
+	padding: 0;
+	border: 0;
 }
 
 .split-add > input {
@@ -1044,6 +995,9 @@
 }
 
 .split-reader > .split-head > .split-back {
+	box-sizing: border-box;
+	height: 44px;
+	width: 44px;
 	display: inline-flex;
 	flex: none;
 }
@@ -1191,14 +1145,12 @@
 @media (pointer: coarse) {
 	.split-back,
 	.split-button,
-	.split-range > button,
 	.split-head .design-toolbar .design-control {
 		position: relative;
 	}
 
 	.split-back::after,
 	.split-button::after,
-	.split-range > button::after,
 	.split-head .design-toolbar .design-control::after {
 		content: '';
 		inset: -8px 0;

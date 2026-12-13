@@ -5,11 +5,13 @@ import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
 import {TestClock} from 'effect/testing'
 
 import {keptTickets} from './contract.ts'
-import {itinerary} from './screen.ts'
+import {itinerary, placesOf} from './screen.ts'
 
 import {reduceDocuments} from '#board/shared.ts'
-import {DocumentId, FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
+import {DocumentId, FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {boardingPass} from '#pass/screen.ts'
+
+const BOARDING = {boardingPass: false, status: 'confirmed'} as const
 
 function at(time: string) {
 	return DateTime.makeUnsafe(`2026-11-23T${time}:00Z`)
@@ -165,7 +167,51 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 	assert.strictEqual(list.sections.length, 1)
 	assert.strictEqual(list.sections[0]?.legs.length, 2)
 	assert.deepStrictEqual(list.sections[0]?.legs[0]?.ticket, Option.some(latest.id))
-	assert.deepStrictEqual(list.sections[0]?.legs[1]?.transfer, Option.some('55 min to change · Stansted → Victoria'))
+	assert.deepStrictEqual(
+		list.sections[0]?.legs[1]?.transfer,
+		Option.some({text: '55 min to change · Stansted → Victoria', tight: false})
+	)
 	assert.isTrue(Option.isSome(boardingPass(inbound, all, at('23:40')).transfer))
 	assert.isTrue(Option.isNone(boardingPass(inbound, all, at('17:00')).transfer))
+})
+
+// A train booked for the travellers, each with what their ticket prints.
+function train(travellers: readonly (typeof Traveller.Encoded)[]) {
+	return Flight.make({
+		...BOOKED,
+		live: Option.none(),
+		mode: 'train',
+		travellers: Array.map(travellers, found => Schema.decodeSync(Traveller)(found))
+	})
+}
+
+it('calls a train coach printed without a seat a coach, never a seat, and keeps a coach beside its seats', () => {
+	assert.deepStrictEqual(
+		placesOf(
+			train([
+				{...BOARDING, coach: '7'},
+				{...BOARDING, coach: '7'}
+			])
+		),
+		Option.some({kind: 'coach', label: 'Coach', value: '7'})
+	)
+	assert.deepStrictEqual(
+		placesOf(
+			train([
+				{...BOARDING, seat: '7 9A'},
+				{...BOARDING, seat: '7 9B'}
+			])
+		),
+		Option.some({kind: 'seat', label: 'Seats', value: 'Coach 7 · 9A · 9B'})
+	)
+	assert.deepStrictEqual(
+		placesOf(
+			train([
+				{...BOARDING, coach: '7', seat: '9A'},
+				{...BOARDING, coach: '8', seat: '9A'}
+			])
+		),
+		Option.some({kind: 'seat', label: 'Seats', value: 'Coach 7 · 9A / Coach 8 · 9A'})
+	)
+	assert.deepStrictEqual(placesOf(train([])), Option.none())
 })

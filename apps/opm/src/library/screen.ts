@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Effect, Array, Function, HashMap, Number, Option, Order, Schema, SchemaGetter, pipe} from 'effect'
+import {Effect, Array, Function, HashMap, Number, Option, Order, Schema, SchemaGetter, String, pipe} from 'effect'
 
 import {Route} from 'effect/ui'
 
@@ -56,6 +56,13 @@ export function indexLibrary(entries: readonly ChapterEntry[]): Library {
 	}
 }
 
+// One status for a row's mark: new, not started, part read or read.
+function stateOf(options: {readonly done: boolean; readonly fresh: boolean; readonly reading: boolean}) {
+	if (options.done) return 'read' as const
+	if (options.reading) return 'reading' as const
+	return options.fresh ? ('new' as const) : ('unread' as const)
+}
+
 function rowOf(
 	entry: ChapterEntry,
 	now: DateTime.Utc,
@@ -69,9 +76,9 @@ function rowOf(
 		Option.map(position => {
 			const page = Number.min(position.page + 1, entry.pageCount)
 			return {
-				line: `p. ${page} of ${entry.pageCount}`,
+				line: `Page ${page} of ${entry.pageCount}`,
 				ratio: page / entry.pageCount,
-				text: `${page}/${entry.pageCount}`
+				text: `${page} / ${entry.pageCount}`
 			}
 		}),
 		Option.getOrUndefined
@@ -83,19 +90,34 @@ function rowOf(
 	const toggle = done
 		? ({id: `unread:${keyOf(entry)}`, label: 'Unread', symbol: 'xmark'} satisfies ToolbarMenuItemOptions)
 		: ({id: `read:${keyOf(entry)}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItemOptions)
+	const title = `Chapter ${entry.number}`
+	const name = String.trim(entry.title)
+	const named = String.isNonEmpty(name) && name !== title
+	const state = stateOf({done, fresh: options.fresh, reading: progress !== undefined})
 	return {
 		cover: Option.getOrUndefined(entry.cover),
-		data: {id: keyOf(entry), title: `Chapter ${entry.number}`},
+		data: {id: keyOf(entry), title},
 		date,
+		display: named ? `${entry.number}  ${name}` : title,
 		// A chapter newer than any opened and not opened itself.
 		fresh: options.fresh,
 		mark: options.mark === undefined ? undefined : {...toggle, disabled: options.mark === 'saving'},
 		muted: done,
+		// The chapter's own name, or its number alone where the source gives none.
+		name: named ? name : title,
 		number: `${entry.number}`,
 		progress,
 		// How far into the chapter the saved page is: none before it was opened, all of it once read.
 		ratio: done ? 1 : (progress?.ratio ?? 0),
-		series: entry.series
+		series: entry.series,
+		state,
+		// What the status glyph says to a screen reader.
+		status: {
+			new: 'New',
+			read: 'Read',
+			reading: `${Number.round((progress?.ratio ?? 0) * 100, 0)}% read`,
+			unread: 'Unread'
+		}[state]
 	}
 }
 
@@ -115,16 +137,18 @@ export function shelfOrder(shelves: Record<Series, readonly ChapterRow[]>): read
 export type Selection = {readonly canMark: boolean; readonly places: Places; readonly positions: Progress['positions']}
 function positionOf(chapter: ChapterEntry, state: Selection) {
 	const key = keyOf(chapter)
-	return shownReading(HashMap.get(state.places, key), readingAt(state.positions, key))
+	// The reader moves immediately. The shelf reports a finish only once acknowledged.
+	const committed = pipe(
+		state.places,
+		HashMap.get(key),
+		Option.filter(place => PlaceState.isAnyOf(['Saved'])(place.state))
+	)
+	return shownReading(committed, readingAt(state.positions, key))
 }
 
 function markState(chapter: ChapterEntry, state: Selection) {
 	if (!state.canMark || chapter.pageCount === 0) return undefined
-	return pipe(
-		state.places,
-		HashMap.get(keyOf(chapter)),
-		Option.exists(place => ReadingIntent.isAnyOf(['Mark'])(place.intent) && isPending(place))
-	)
+	return pipe(state.places, HashMap.get(keyOf(chapter)), Option.exists(isPending))
 		? ('saving' as const)
 		: ('ready' as const)
 }

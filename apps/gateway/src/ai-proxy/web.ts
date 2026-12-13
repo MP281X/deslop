@@ -4,22 +4,11 @@ import type {WebHost} from '@deslop/components/web/page'
 import {row, section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
-import anthropic from './anthropic.svg'
-import type {AiProvider} from './contract.ts'
-import openai from './openai.svg'
-import opencode from './opencode.svg'
 import {appName} from './screen.ts'
 
 import {markOf} from '#connections/screen.ts'
 import {spendLabel} from '#usage/screen.ts'
 import type {Part} from '#usage/screen.ts'
-
-const LOGOS = {anthropic, openai, opencode}
-
-// A provider's logo on the neutral tile.
-export function keyTile(h: WebHost, provider: AiProvider) {
-	return LogoTile(h, {source: LOGOS[provider], tint: 'currentColor'})
-}
 
 // The same selected interval drives the chart, totals and breakdown.
 export function spendSections(h: WebHost, parts: {readonly apps: readonly Part[]; readonly models: readonly Part[]}) {

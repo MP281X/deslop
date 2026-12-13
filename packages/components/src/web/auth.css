@@ -1,0 +1,204 @@
+/* Auth's list: the request to answer, then sessions and people as plain rows under bold group headings. */
+[data-workspace='Auth'] [data-pane='list'] {
+	.split-section + .split-section {
+		border-block-start: 1px solid var(--line);
+		margin-block-start: 7px;
+	}
+
+	.auth-group > h2 {
+		align-items: baseline;
+		border: 0;
+		color: var(--ash);
+		display: flex;
+		font: 460 13px/1.2 var(--lyra-sans);
+		gap: 12px;
+		justify-content: space-between;
+		letter-spacing: normal;
+		min-height: 44px;
+		align-content: center;
+		flex-wrap: wrap;
+		padding: 12px 0 4px;
+		text-transform: none;
+	}
+
+	.auth-group > h2 > :first-child {
+		color: var(--ink);
+		font-size: 18px;
+		font-weight: 610;
+		letter-spacing: -0.045em;
+	}
+
+	.split-row {
+		border: 0;
+		gap: 8px;
+		min-height: 44px;
+		padding: 0;
+	}
+
+	.split-row-label {
+		gap: 10px;
+		padding: 0;
+	}
+
+	.split-name {
+		font-weight: 560;
+	}
+
+	.split-row-line {
+		color: var(--ash);
+		font-size: 13px;
+		font-weight: 450;
+		letter-spacing: -0.01em;
+	}
+
+	.split-value {
+		color: var(--ink);
+		font: 470 15px/1.2 var(--lyra-sans);
+		font-variant-numeric: tabular-nums;
+		letter-spacing: -0.02em;
+		margin-inline-start: auto;
+		text-align: end;
+	}
+
+	/* The request: a large face and name, and Deny and Approve as round buttons. */
+	.auth-request {
+		gap: 10px;
+		margin-block-end: 4px;
+		min-height: 80px;
+	}
+
+	.auth-request .split-avatar {
+		background: color-mix(in srgb, var(--accent) 22%, var(--paper));
+		border: 0;
+		color: var(--accent);
+		font: 575 15px/1 var(--lyra-sans);
+		height: 42px;
+		letter-spacing: -0.02em;
+		width: 42px;
+	}
+
+	.auth-request .split-name {
+		font-size: 19px;
+		letter-spacing: -0.04em;
+	}
+
+	.auth-answers {
+		display: flex;
+		flex: none;
+		gap: 5px;
+	}
+
+	.auth-answer {
+		align-items: center;
+		background: color-mix(in srgb, var(--hot) 16%, var(--paper));
+		border: 0;
+		border-radius: 50%;
+		color: var(--hot);
+		cursor: pointer;
+		display: inline-flex;
+		height: 44px;
+		justify-content: center;
+		padding: 0;
+		width: 44px;
+	}
+
+	.auth-answer[data-answer='approve'] {
+		background: var(--accent);
+		color: var(--paper);
+	}
+
+	.auth-answer:disabled {
+		cursor: default;
+		opacity: 0.45;
+	}
+
+	/* A session: its device glyph, its name over where it is from, the refused requests, its count and the live dot or End. */
+	.auth-session {
+		min-height: 58px;
+	}
+
+	.auth-glyph {
+		color: var(--ash);
+		display: inline-flex;
+		flex: none;
+		justify-content: center;
+		width: 24px;
+	}
+
+	.auth-session .split-labels {
+		gap: 3px;
+	}
+
+	.auth-denied {
+		align-items: center;
+		color: var(--hot);
+		display: inline-flex;
+		flex: none;
+		font-size: 14px;
+		font-weight: 590;
+		gap: 4px;
+		letter-spacing: -0.01em;
+		white-space: nowrap;
+	}
+
+	.auth-session .split-value {
+		min-width: 38px;
+	}
+
+	.auth-live,
+	.auth-end {
+		display: inline-flex;
+		flex: none;
+		justify-content: center;
+		width: 44px;
+		margin-inline-end: -8px;
+	}
+
+	.auth-live::before {
+		background: light-dark(#1f8a5b, #89dab5);
+		border-radius: 50%;
+		content: '';
+		height: 7px;
+		width: 7px;
+	}
+
+	.auth-end {
+		align-items: center;
+		background: none;
+		border: 0;
+		border-radius: 8px;
+		color: var(--ink);
+		cursor: pointer;
+		height: 44px;
+		padding: 0;
+	}
+
+	.auth-end:disabled {
+		cursor: default;
+		opacity: 0.45;
+	}
+
+	.split-row[aria-busy='true'] > .split-row-label {
+		opacity: 0.45;
+	}
+
+	@media (hover: hover) {
+		.auth-answer:hover:not(:disabled) {
+			filter: brightness(1.12);
+		}
+
+		.auth-end:hover:not(:disabled) {
+			background: var(--split-hover);
+		}
+	}
+}
+
+/* Said to a screen reader, never drawn. */
+.auth-hidden {
+	clip-path: inset(50%);
+	height: 1px;
+	overflow: hidden;
+	position: absolute;
+	white-space: nowrap;
+	width: 1px;
+}

@@ -6,7 +6,6 @@ import {BoardState} from '@deslop/components/native/mirror'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -18,16 +17,6 @@ import type {ServerRow} from './screen.ts'
 import {PAGE_CHART, spanned, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {callsOver} from '#usage/screen.ts'
-
-// A server's logo, or a link symbol for one nobody has a logo for.
-export function serverTile(scheme: Scheme, server: ServerRow) {
-	return LogoTile<never>(system, {
-		...Option.getOrUndefined(server.mark),
-		scheme,
-		symbol: 'link',
-		tint: palettes[scheme].secondary
-	})
-}
 
 // What a server that needs him offers, on its row and on its page: its one action in the app's hue, and whether the connect it started is on its way, when a spinner takes the action's place and every other row stays usable.
 export function serverFix(screen: GatewayScreen, hue: string, server: ServerRow) {

@@ -193,7 +193,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 				(row.active === 'active' && row.sub === 'running'),
 			scheduled: pipe(listed.scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
 			scope: Option.some(scope),
-			state: row.active === 'active' ? row.sub : `${row.active} · ${row.sub}`,
+			state: row.active === 'active' || row.active === row.sub ? row.sub : `${row.active} · ${row.sub}`,
 			url: Option.none()
 		})
 	)

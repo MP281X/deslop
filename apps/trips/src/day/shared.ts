@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Equal, Function, Option, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -13,12 +13,10 @@ import {
 	departureOf,
 	endsOf,
 	gateAt,
-	isBooked,
-	placeOf,
 	postOf,
 	titleOf
 } from '#flights/shared.ts'
-import {boardingPost, stationChange} from '#itinerary/shared.ts'
+import {bookedPlaces, boardingPost, stationChange} from '#itinerary/shared.ts'
 import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf, spanLabel} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
@@ -57,25 +55,8 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		const next = Array.get(journey, index + 1)
 		const train = flight.mode === 'train'
 		const title = titleOf(flight)
-		// The places still booked, a train's coaches told apart from its seats: "7 9A" and "7 9B" are coach 7, seats 9A and 9B, and a coach printed alone is never a seat.
-		const places = pipe(
-			flight.travellers,
-			Array.filter(isBooked),
-			Array.map(traveller => placeOf(traveller, flight.mode)),
-			Array.dedupeWith((left, right) => Equal.equals(left.coach, right.coach) && Equal.equals(left.seat, right.seat))
-		)
-		const seating = {
-			coaches: pipe(
-				places,
-				Array.flatMap(place => Option.toArray(place.coach)),
-				Array.dedupe
-			),
-			seats: Array.flatMap(places, place => Option.toArray(place.seat))
-		}
-		const seats = Array.join(seating.seats, ' ')
-		const coach = Option.liftPredicate(`Coach ${Array.join(seating.coaches, ', ')}`, () =>
-			Array.isReadonlyArrayNonEmpty(seating.coaches)
-		)
+		const seating = bookedPlaces(flight)
+
 		const posts = postOf(flight)
 		const gate = gateAt(flight, now)
 		const where = Option.map(gate.current, found => `${posts} ${found}`)
@@ -102,8 +83,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		}
 		const departs = departureOf(flight)
 		const arrives = arrivalOf(flight)
-		const seated = train ? joined([Option.getOrElse(coach, Function.constant('')), seats]) : seats
-		const placed = joined([Option.getOrElse(where, Function.constant('')), seated])
+		const placed = joined([Option.getOrElse(where, Function.constant('')), seating.text])
 		const connection = Option.match(next, {
 			onNone: Function.constant(''),
 			onSome: found => {
@@ -151,7 +131,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		const arrival = {
 			at: arrives,
 			compact: Option.none(),
-			detail: seated,
+			detail: seating.text,
 			detailWarn: false,
 			glyph: MODE_GLYPHS[flight.mode],
 			leg: index,
@@ -165,7 +145,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		const boarding = {
 			...departure,
 			at: boardsAt(flight),
-			detail: joined([Option.getOrElse(where, () => `${posts} —`), seats]),
+			detail: joined([Option.getOrElse(where, () => `${posts} —`), seating.text]),
 			glyph: 'door.left.hand.open',
 			verb: 'Boarding in'
 		} satisfies DayStep

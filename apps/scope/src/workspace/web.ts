@@ -9,34 +9,15 @@ import {headerActions, rangeControl, splitPane} from '@deslop/components/web/spl
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {scopeApp} from '#app'
-import type {ScopeScreen} from '#app'
 import {ScopeRoute} from '#reads'
 
 import {detail} from '#detail/web.ts'
 import {toolbarOf} from '#directory/screen.ts'
-import {home, searchField} from '#list/web.ts'
+import {home} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
+import {parentSearch} from '#operations/screen.ts'
 import {SourceBrowser} from '#search/screen.ts'
-import {reloadSearch, SaveSearch} from '#search/web.ts'
-
-// The list's address: the operations of the chosen app, none opened.
-function listHref(screen: ScopeScreen) {
-	return ScopeRoute.print(
-		ScopeRoute.Home({
-			search: {
-				all: Option.isNone(screen.directorySource) ? Option.some('1' as const) : Option.none(),
-				metric: Option.none(),
-				operation: Option.none(),
-				pane: Option.some('Operations' as const),
-				range: Option.some(screen.range),
-				side: Option.none(),
-				source: screen.directorySource,
-				span: Option.none(),
-				trace: Option.none()
-			}
-		})
-	)
-}
+import {reloadSearch, SaveSearch, searchButton, searchField, viewMenu} from '#search/web.ts'
 
 const ui = webComponents<never>()
 
@@ -52,16 +33,22 @@ export function ScopeWebApp(elements: WebVocabulary) {
 					previous,
 					saved => screen.accountGeneration === 0 && Option.contains(screen.searchOwner, saved.owner)
 				),
-				metric: Option.isSome(screen.metric),
-				range: screen.range
+				range: screen.range,
+				route: screen.route
 			},
 			view: filter =>
 				Option.match(shellProblem(h, ui, screen), {
 					onNone: () =>
-						h.div.onMount(SaveSearch({mode: filter.mode, owner: screen.searchOwner, value: filter.value})).children(
+						h.div.onMount(SaveSearch({owner: screen.searchOwner, value: filter.value})).children(
 							splitPane(h, {
 								back: Option.liftPredicate(
-									{href: listHref(screen), press: screen.selection.back},
+									{
+										// The list's address: the operations, metrics or logs it was opened from.
+										href: ScopeRoute.print(
+											ScopeRoute.Home({search: parentSearch(screen.route.search, {dismissed: true})})
+										),
+										press: screen.selection.back
+									},
 									() => screen.depth > 0
 								),
 								detail: Option.match(screen.metric, {
@@ -70,7 +57,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 								}),
 								detailKey: screen.selection.id,
 								list: {
-									content: () => [searchField(h, filter), home(h, screen, filter)],
+									content: () => [filter.searching && searchField(h, filter), home(h, screen, filter)],
 									controls: [
 										rangeControl(h, {
 											// The range is the toolbar's choice named `range:`.
@@ -81,13 +68,15 @@ export function ScopeWebApp(elements: WebVocabulary) {
 											ranges: TimeFrame.literals,
 											selected: screen.range
 										}),
+										!filter.searching && searchButton(h, filter),
+										viewMenu(h, filter),
 										headerActions(h, toolbarOf(screen))
 									],
 									// The log search draws its own state under the field, which stays while it reads.
 									read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 									title: 'Scope',
-									// The field and its modes stay while a mode's first read lands; only its rows wait.
-									waiting: () => [searchField(h, filter), home(h, screen, filter)]
+									// An opened field stays while a mode's first read lands; only its rows wait.
+									waiting: () => [filter.searching && searchField(h, filter), home(h, screen, filter)]
 								},
 								retry: screen.retry
 							}),

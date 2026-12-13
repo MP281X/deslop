@@ -29,6 +29,7 @@
 		"#app-detail/*": "./src/app-detail/*",
 		"#contracts": "./src/contracts.ts",
 		"#exposures/*": "./src/exposures/*",
+		"#home/*": "./src/home/*",
 		"#inventory/*": "./src/inventory/*",
 		"#machine/*": "./src/machine/*",
 		"#metrics/*": "./src/metrics/*",

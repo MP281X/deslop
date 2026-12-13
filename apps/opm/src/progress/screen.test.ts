@@ -9,7 +9,7 @@ import {progressWrites} from './screen.ts'
 import {ChapterNumber, ReadingError, ReadingIntent, ReadingWrite, keyOf} from '#chapters/contract.ts'
 import {PlaceState, pendingPlaces} from '#chapters/shared.ts'
 import type {PlannedSave, Places, Progress} from '#chapters/shared.ts'
-import {indexLibrary, libraryRows} from '#library/screen.ts'
+import {indexLibrary, libraryRows, markTurn} from '#library/screen.ts'
 
 const chapter = {number: ChapterNumber.make(240), series: 'manga'} as const
 const key = keyOf(chapter)
@@ -120,14 +120,17 @@ it.layer(AtomRegistry.layer)(test => {
 					state: PlaceState.cases.Saving.make({})
 				}
 			])
-			assert.isTrue(row(saving).muted)
+			assert.isFalse(row(saving).muted)
+			assert.isTrue(row(saving).mark?.disabled)
+			assert.isUndefined(markTurn(library, saving, progress, {done: true, key}))
+			assert.isUndefined(markTurn(library, saving, progress, {done: false, key}))
 
 			yield* save(last)
 			assert.strictEqual(MutableRef.get(sent), 1)
 			const failed = registry.get(placesAtom)
 			assert.deepStrictEqual(stateOf(registry, placesAtom), Option.some('Failed'))
 			assert.isFalse(row(failed).muted)
-			assert.deepStrictEqual(row(failed).progress?.text, '9/10')
+			assert.deepStrictEqual(row(failed).progress?.text, '9 / 10')
 
 			// A restarted server keeps the unsent intent and its problem, never sends it again by itself.
 			const restarted = {...progress, epoch: 'b', version: 0}

@@ -6,6 +6,7 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import type {TextStyle} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
+import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
 
@@ -16,8 +17,6 @@ import {DENIED_COLOR, Pane, paneId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 const PORTRAITS = {dark: '#2c2c2e', light: '#e5e5ea'}
-// Apple's system green, by its index among the system colours.
-const APPROVED_COLOR = 7
 const CLEAR = '#00000000'
 // A portrait's size and its initial's text style: small beside a row's name, large heading the person's page.
 type Face = {readonly initial: TextStyle; readonly size: number}
@@ -47,7 +46,7 @@ function portrait(scheme: Scheme, person: AuthRow, face: Face) {
 		)
 }
 
-// One answer as a round glass button on the waiting person's row: the system's mark in the answer's colour.
+// One answer as a round glass button on the waiting person's row: the system's mark in the answer's colour, Approve filled as the one to take.
 function answerButton(
 	screen: ListedScreen,
 	options: {
@@ -55,6 +54,7 @@ function answerButton(
 		readonly disabled: boolean
 		readonly id: ReturnType<typeof answerId>
 		readonly label: string
+		readonly prominent: boolean
 		readonly symbol: SFSymbol
 	}
 ) {
@@ -68,8 +68,9 @@ function answerButton(
 				Modifier.cases.labelStyle.make({style: 'iconOnly'}),
 				Modifier.cases.accessibilityLabel.make({label: options.label}),
 				Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-				Modifier.cases.buttonStyle.make({style: 'glass'}),
+				Modifier.cases.buttonStyle.make({style: options.prominent ? 'glassProminent' : 'glass'}),
 				Modifier.cases.buttonBorderShape.make({shape: 'circle'}),
+				Modifier.cases.controlSize.make({size: 'large'}),
 				Modifier.cases.tint.make({tint: options.color}),
 				Modifier.cases.disabled.make({disabled: options.disabled})
 			]),
@@ -78,7 +79,7 @@ function answerButton(
 	)
 }
 
-// A person's row in the list: their name over their handle, how they sign in and whether they are an admin. Someone waiting says how long ago they asked and carries Deny and Approve, so answering takes one tap from the list: Deny asks first, from its own button, and while the answer is on its way the row waits in place.
+// A person waiting to join, first in the list: their face and name over their handle and how long ago they asked, and Deny and Approve, so answering takes one tap from the list: Deny asks first, from its own button, and while the answer is on its way the row waits in place.
 export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRow) {
 	const disabled = Option.isSome(screen.answering)
 	return row<never>(system, {
@@ -99,6 +100,7 @@ export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRo
 											disabled,
 											id: answerId('deny', person.item.id),
 											label: `Deny ${person.item.title}`,
+											prominent: false,
 											symbol: 'xmark'
 										}),
 										{
@@ -110,10 +112,11 @@ export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRo
 										}
 									),
 									answerButton(screen, {
-										color: systemColor(scheme, APPROVED_COLOR),
+										color: palettes[scheme].accent.auth,
 										disabled,
 										id: answerId('approve', person.item.id),
 										label: `Approve ${person.item.title}`,
+										prominent: true,
 										symbol: 'checkmark'
 									})
 								)
@@ -122,10 +125,19 @@ export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRo
 					)
 				: undefined,
 		id: paneId(Pane.cases.Person.make({id: person.item.id})),
-		mark: portrait(scheme, person, {initial: 'footnote', size: 30}),
+		mark: portrait(scheme, person, {initial: 'subheadline', size: 40}),
 		name: person.item.title,
 		pending: Option.contains(screen.answering, person.item.id),
 		subtitle: Option.getOrElse(person.asked, () => person.item.line)
+	})
+}
+
+// A member's row in the list: their name, and the day they joined.
+export function memberEntry(person: AuthRow) {
+	return row<never>(system, {
+		id: paneId(Pane.cases.Person.make({id: person.item.id})),
+		name: person.item.title,
+		value: Option.getOrUndefined(person.item.trailing)
 	})
 }
 

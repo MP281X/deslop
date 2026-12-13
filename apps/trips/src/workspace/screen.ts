@@ -123,7 +123,8 @@ export const Message = UiSchema.TaggedEnum({
 	RetryShare: {id: ShareId},
 	Route: {route: TripsRoute},
 	Select: {id: FlightId},
-	Shares: {settled: SettledShares}
+	Shares: {settled: SettledShares},
+	TypedBooking: {text: Schema.String}
 })
 
 export type Message = typeof Message.Type
@@ -355,8 +356,16 @@ export const update = {
 			return $.evolve({shares: message.settled.queued, writes: written($.model.writes, 'error')})
 		}
 		return $.evolve({shares: message.settled.queued})
+	},
+	// The sheet's text is kept while the booking it names is read, so a failure leaves it to correct.
+	TypedBooking: ($, message) => {
+		if (!$.model.paste.open || importing($.model.paste)) return $.model
+		return $.evolve({paste: {...$.model.paste, text: message.text}})
 	}
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
+
+// The iPhone sheet's ✓, which adds the booking text typed in it.
+export const SUBMIT_TYPED = 'submit-booking'
 
 type ToolbarItem<M> = {action: ToolbarActionOptions; messages: readonly {id: string; onPress: M}[]}
 

@@ -274,8 +274,9 @@ export function barsOf(board: Board, color: string) {
 
 export function spendLabel(use: KeyUse) {
 	if (use.missing > 0 && use.cost === 0) return '~Unknown'
-	if (use.costUncertain) return `~${usdOf(use.cost)}`
-	return usdOf(use.cost)
+	// Grouping the same calls by slot or by app introduces sub-nanodollar roundoff at half cents.
+	const amount = usdOf(use.cost < 0.01 ? use.cost : pipe(use.cost, Number.round(10), Number.round(2)))
+	return use.costUncertain ? `~${amount}` : amount
 }
 
 // A token count, compacted; `~` marks one that leaves out calls whose count nobody reported.

@@ -211,14 +211,14 @@ export function chartBars(detail: MetricDetail, color: string) {
 export function metricSearch(search: Search, metric: {readonly app: AppName; readonly name: string}): Search {
 	return {
 		...search,
-		all: Option.none(),
 		metric: Option.some(metric.name),
 		operation: Option.none(),
 		pane: Option.none(),
 		side: Option.none(),
 		source: Option.some(metric.app),
 		span: Option.none(),
-		trace: Option.none()
+		trace: Option.none(),
+		view: Option.some('metrics')
 	}
 }
 

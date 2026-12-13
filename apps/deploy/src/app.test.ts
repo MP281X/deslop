@@ -187,7 +187,7 @@ it('says a kept or saved inventory is not current, and nothing of a live one', (
 	const outage = AsyncResult.failure(Cause.fail(DeployError.make({cause: Option.none(), message: 'Unavailable'})), {
 		previousSuccess: Option.some(result)
 	})
-	assert.deepStrictEqual(inventoryStatus(result, now), Option.none())
+	assert.deepStrictEqual(inventoryStatus(AsyncResult.waiting(result), now), Option.none())
 	assert.deepStrictEqual(inventoryStatus(outage, now), Option.some('Couldn’t refresh apps'))
 	assert.strictEqual(rowsOf(outage).length, 1)
 })

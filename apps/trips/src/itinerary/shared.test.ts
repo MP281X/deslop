@@ -244,22 +244,24 @@ it('says a cancelled onward leg on the connection instead of the change to it', 
 	)
 })
 
-// Each row as the list draws it under its day: its subtitle, and how many legs are still to come.
+// Each row as the list draws it under its day: its times and the line under its route, and how many legs are still to come.
 function rows(now: DateTime.Utc) {
 	const list = itinerary([FIRST_AT_GATE, SECOND], now, [])
 	return {
 		coming: list.coming,
-		rows: Array.flatMap(list.sections, section => Array.map(section.legs, leg => `${section.title}: ${leg.subtitle}`))
+		rows: Array.flatMap(list.sections, section =>
+			Array.map(section.legs, leg => `${section.title}: ${leg.departs}–${leg.arrives} · ${leg.detail}`)
+		)
 	}
 }
 
 it('gives each row its local times, number and, until it arrives, its gate, and counts only the legs to come', () => {
 	assert.deepStrictEqual(rows(at('07:00')), {
 		coming: 2,
-		rows: ['Today · 2 legs: 10:00–11:00 · FR 1234 · Gate E38', 'Today · 2 legs: 18:00–20:00 · FR 206']
+		rows: ['Today: 10:00–11:00 · FR 1234 · Gate E38', 'Today: 18:00–20:00 · FR 206']
 	})
 	assert.deepStrictEqual(rows(at('12:30')), {
 		coming: 1,
-		rows: ['Today · 2 legs: 10:00–11:00 · FR 1234', 'Today · 2 legs: 18:00–20:00 · FR 206']
+		rows: ['Today: 10:00–11:00 · FR 1234', 'Today: 18:00–20:00 · FR 206']
 	})
 })

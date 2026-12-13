@@ -17,7 +17,7 @@ import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
-import {shareStatus} from '#capture/iphone.ts'
+import {bookingSheet, shareStatus} from '#capture/iphone.ts'
 import {notCurrent} from '#flights/screen.ts'
 import {home} from '#home/iphone.ts'
 import type {PhoneLeaf} from '#itinerary/iphone.ts'
@@ -30,12 +30,15 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 		return Option.match(shellProblem(host, ui, screen), {
 			onNone: () => {
 				const sheet = Option.match(screen.dialog, {
+					// Add's sheet keeps its own failure under its text.
 					onNone: () =>
-						Option.getOrUndefined(
-							Option.map(screen.error, cause =>
-								failureAlert<PhoneLeaf>({cause, dismiss: screen.reload, title: 'Couldn’t Complete the Action'})
-							)
-						),
+						screen.pasteOpen
+							? bookingSheet(host, screen, scheme)
+							: Option.getOrUndefined(
+									Option.map(screen.error, cause =>
+										failureAlert<PhoneLeaf>({cause, dismiss: screen.reload, title: 'Couldn’t Complete the Action'})
+									)
+								),
 					onSome: active =>
 						Dialog.match(active, {
 							// The delete asks from the leg's own row, then waits there until it goes.

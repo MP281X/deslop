@@ -1,19 +1,21 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Filter, Function, HashSet, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import '@deslop/components/web/auth.css'
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {compactCountFormat, countFormat} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {systemColor} from '@deslop/components/system-colors'
+import {Icon} from '@deslop/components/web'
 import {kpiStrip} from '@deslop/components/web/hero'
-import {ROW_OPEN} from '@deslop/components/web/menu'
-import type {RowLink} from '@deslop/components/web/menu'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {chartCell, headerActions, list, row, section} from '@deslop/components/web/split'
+import {avatar, chartCell, headerActions, list, row} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 
 import {AuthRoute} from '#reads'
@@ -23,11 +25,11 @@ import {
 	NO_SESSIONS,
 	Pane,
 	countOver,
+	deniedLabel,
 	detailRead,
 	indexOf,
 	itemRead,
 	paneId,
-	requestBars,
 	sessionBars,
 	sessionLine,
 	sessionName,
@@ -37,11 +39,18 @@ import {
 import type {Board, BoardRow, Count} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
-import type {AuthRow} from '#people/screen.ts'
-import {personPage, personRow, peopleSections} from '#people/web.ts'
-import {SessionTile, endAction} from '#sessions/web.ts'
+import {answerId} from '#people/screen.ts'
+import type {AnswerName, AuthRow} from '#people/screen.ts'
+import {personPage} from '#people/web.ts'
+import {endId} from '#sessions/screen.ts'
+import {deviceGlyph, endAction} from '#sessions/web.ts'
 
 const ERROR = 'var(--design-error)'
+// A waiting person's answers on their row, Deny first so Approve sits under the thumb.
+const ANSWERS = [
+	{label: 'Deny', name: 'deny', symbol: 'xmark'},
+	{label: 'Approve', name: 'approve', symbol: 'checkmark'}
+] as const satisfies readonly {readonly label: string; readonly name: AnswerName; readonly symbol: SymbolName}[]
 
 // What both columns draw from: the board of the viewer's own sessions over the range, and the other people.
 export type Directory = {readonly board: Option.Option<Board>; readonly people: readonly AuthRow[]}
@@ -79,22 +88,6 @@ function opening(screen: ListedScreen, pane: Pane) {
 	}
 }
 
-// The board's slot a tap chose, kept by the chart's state, around a column's content.
-function picking(
-	h: WebHost,
-	key: string,
-	screen: ListedScreen,
-	board: Board,
-	view: (picked: Picked) => View.Content<never>
-) {
-	return BoardState(h, {
-		key,
-		props: {first: board.first, range: screen.home.range},
-		view: state =>
-			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)), watch: state.watch})
-	})
-}
-
 // Bars over the board's slots under round gridlines, time along the foot; a tap or the arrow keys choose a slot, and a second tap on it the whole range again.
 function boardChart(
 	board: Board,
@@ -127,74 +120,166 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
-// A session's row: its name, and how many requests it sent over what is on the chart; refused ones colour the name.
-function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, span: readonly number[]) {
-	const sent = countOver(session.counts, span)
-	return row(h, {
-		...opening(screen, Pane.cases.Session.make({id: session.id})),
-		color: sent.denied > 0 ? ERROR : undefined,
-		mark: SessionTile(h, session),
-		name: sessionName(session),
-		subtitle: Option.getOrUndefined(sessionLine(session, sent)),
-		value: countFormat.format(totalOf(sent))
-	})
+// A group's heading: its name, and what its rows' trailing column holds.
+function group(h: WebHost, key: string, title: string, column: string, rows: View.Input<never>) {
+	return h.div
+		.key(key)
+		.class('split-section auth-group')
+		.children(
+			h.h2.children(h.span.children(title), h.span.class('auth-column').children(column)),
+			h.div.attr('role', 'list').children(rows)
+		)
 }
 
-// The list: who is waiting for an answer, the chart of requests over the range, then every browser session and every other person.
-export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
-	const people = peopleSections(h, directory.people, person =>
-		personRow(h, person, opening(screen, Pane.cases.Person.make({id: person.item.id})))
-	)
-	const drawing = Option.map(directory.board, board => ({
-		bars: requestBars(
-			board,
-			at => Array.map(board.devices, device => ({color: colorOf(device.color), value: device.allowed[at] ?? 0})),
-			colorOf(DENIED_COLOR)
-		),
-		board
-	}))
-	function rows(picked: Picked) {
-		const span = Option.map(drawing, found => ({...found, slots: spanOf(found.board, picked.at)}))
-		return [
-			people.waiting,
-			...Option.toArray(
-				Option.map(span, found =>
-					chartCell(h, {
-						chart: boardChart(found.board, screen, picked, {
-							...found.bars,
-							counts: found.board.moments,
-							height: '140px',
-							label: 'Requests'
-						}),
-						total: Option.some({
-							unit: Option.match(picked.at, {
-								onNone: Function.constant('requests'),
-								onSome: at => `requests at ${momentLabel(found.board, screen.home.range, at)}`
-							}),
-							value: compactCountFormat.format(totalOf(countOver(found.board.moments, found.slots)))
-						})
-					})
-				)
+// A person waiting to join, first: their face and name over their handle and how long ago they asked, and Deny and Approve beside them. Deny asks first; while an answer is on its way the row waits in place.
+function requestRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
+	const place = opening(screen, Pane.cases.Person.make({id: person.item.id}))
+	const pending = Option.contains(screen.answering, person.item.id)
+	const disabled = Option.isSome(screen.answering)
+	return h.div
+		.key(place.id)
+		.class('split-row auth-request')
+		.attrs({'aria-busy': pending ? 'true' : undefined, 'data-active': place.active, role: 'listitem'})
+		.children(
+			place.link.open(
+				RowLink(h, Option.some(place.link.href))
+					.class('split-row-label')
+					.attr('aria-current', place.active === 'chosen' ? 'true' : undefined)
+					.children(
+						avatar(h, person.mark),
+						h.span
+							.class('split-labels')
+							.children(
+								h.span.class('split-name').children(person.item.title),
+								Option.getOrUndefined(Option.map(person.asked, line => h.span.class('split-row-line').children(line)))
+							)
+					)
 			),
+			screen.kind === 'directory' &&
+				Option.isSome(screen.deny) &&
+				h.div
+					.class('auth-answers')
+					.attrs({'aria-label': 'Answer', role: 'group'})
+					.children(
+						Array.map(ANSWERS, answer =>
+							screen.toolbar
+								.choose(
+									h.button
+										.key(answer.name)
+										.class('auth-answer')
+										.attrs({
+											'aria-label': `${answer.label} ${person.item.title}`,
+											'data-answer': answer.name,
+											title: answer.label,
+											type: 'button'
+										})
+										.disabled(disabled),
+									'click',
+									() => (disabled ? Option.none() : Option.some(answerId(answer.name, person.item.id)))
+								)
+								.children(Icon(h, answer.symbol, 18))
+						)
+					)
+		)
+}
+
+// A session's row: its device, its browser and device over where it is from, the refused among its requests, and how many it sent over the range. This browser is marked live; any other ends from its row, after the same question as its page.
+function sessionRow(h: WebHost, screen: ListedScreen, board: Board, session: BoardRow) {
+	const sent = countOver(session.counts, spanOf(board, Option.none()))
+	const place = opening(screen, Pane.cases.Session.make({id: session.id}))
+	const pending = HashSet.has(screen.endPending, session.id)
+	const name = sessionName(session)
+	return h.div
+		.key(place.id)
+		.class('split-row auth-session')
+		.attrs({'aria-busy': pending ? 'true' : undefined, 'data-active': place.active, role: 'listitem'})
+		.children(
+			place.link.open(
+				RowLink(h, Option.some(place.link.href))
+					.class('split-row-label')
+					.attr('aria-current', place.active === 'chosen' ? 'true' : undefined)
+					.children(
+						h.span.class('auth-glyph').children(Icon(h, deviceGlyph(session.device), 18)),
+						h.span
+							.class('split-labels')
+							.children(
+								h.span.class('split-name').attr('title', name).children(name),
+								h.span.class('split-row-line').children(sessionLine(session))
+							),
+						sent.denied > 0 &&
+							h.span
+								.class('auth-denied')
+								.children(
+									Icon(h, 'xmark.octagon', 14),
+									h.span.attr('aria-hidden', 'true').children(countFormat.format(sent.denied)),
+									h.span.class('auth-hidden').children(deniedLabel(sent))
+								),
+						h.span.class('split-value').children(countFormat.format(totalOf(sent)))
+					)
+			),
+			session.current
+				? h.span.class('auth-live').attrs({'aria-label': 'This browser', role: 'img', title: 'This browser'})
+				: screen
+						.chooseSession(
+							h.button
+								.class('auth-end')
+								.attrs({'aria-label': `End ${name}`, title: 'End session', type: 'button'})
+								.disabled(pending),
+							'click',
+							() => (pending ? Option.none() : Option.some(endId('list', session.id)))
+						)
+						.children(Icon(h, 'rectangle.portrait.and.arrow.right', 18))
+		)
+}
+
+// The list: who is waiting for an answer, then every browser session with what it sent over the range, then every other person with when they joined.
+export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
+	const [members, waiting] = Array.partition(
+		directory.people,
+		Filter.fromPredicate((person: AuthRow) => !person.waiting)
+	)
+	return list(h, {
+		key: 'home',
+		rows: [
+			Array.isReadonlyArrayNonEmpty(waiting) &&
+				h.div
+					.key('answer')
+					.class('split-section auth-group')
+					.children(
+						h.div
+							.attrs({'aria-label': 'Requests', role: 'list'})
+							.children(Array.map(waiting, person => requestRow(h, screen, person)))
+					),
 			// An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
 			...Option.toArray(
-				Option.map(span, found =>
-					section(
+				Option.map(directory.board, board =>
+					group(
 						h,
 						'sessions',
 						'Sessions',
-						Array.isReadonlyArrayNonEmpty(found.board.rows)
-							? Array.map(found.board.rows, session => sessionRow(h, screen, session, found.slots))
+						'Requests',
+						Array.isReadonlyArrayNonEmpty(board.rows)
+							? Array.map(board.rows, session => sessionRow(h, screen, board, session))
 							: row(h, {id: 'no-sessions', name: NO_SESSIONS.title, subtitle: NO_SESSIONS.cause, wrap: true})
 					)
 				)
 			),
-			people.members
+			Array.isReadonlyArrayNonEmpty(members) &&
+				group(
+					h,
+					'people',
+					'People',
+					'Joined',
+					// A member's row: their name, and the day they joined.
+					Array.map(members, person =>
+						row(h, {
+							...opening(screen, Pane.cases.Person.make({id: person.item.id})),
+							name: person.item.title,
+							value: Option.getOrUndefined(person.item.trailing)
+						})
+					)
+				)
 		]
-	}
-	return Option.match(directory.board, {
-		onNone: () => list(h, {key: 'home', rows: rows({at: Option.none(), watch: undefined})}),
-		onSome: board => picking(h, 'home', screen, board, picked => list(h, {key: 'home', rows: rows(picked)}))
 	})
 }
 
@@ -211,33 +296,42 @@ function unavailable(line: string) {
 function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Board, session: BoardRow) {
 	const bars = sessionBars(board, session, colorOf(session.color), colorOf(DENIED_COLOR))
 	return {
+		// The board's slot a tap chose, kept by the chart's state.
 		content: () =>
-			picking(h, `detail:${session.id}`, screen, board, picked => {
-				const sent = countOver(session.counts, spanOf(board, picked.at))
-				return list(h, {
-					columns: true,
-					key: `session:${session.id}`,
-					rows: [
-						kpiStrip(h, 'kpis', [
-							{label: 'Requests', value: compactCountFormat.format(totalOf(sent))},
-							{
-								color: sent.denied > 0 ? ERROR : undefined,
-								label: 'Denied',
-								value: compactCountFormat.format(sent.denied)
-							},
-							{label: 'Last active', value: Option.getOrElse(session.seen, Function.constant('—'))}
-						]),
-						chartCell(h, {
-							chart: boardChart(board, screen, picked, {
-								...bars,
-								counts: session.counts,
-								height: 'clamp(160px, 28dvh, 320px)',
-								label: `${sessionName(session)} requests`
-							}),
-							total: Option.none()
-						})
-					]
-				})
+			BoardState(h, {
+				key: `detail:${session.id}`,
+				props: {first: board.first, range: screen.home.range},
+				view: state => {
+					const picked: Picked = {
+						at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)),
+						watch: state.watch
+					}
+					const sent = countOver(session.counts, spanOf(board, picked.at))
+					return list(h, {
+						columns: true,
+						key: `session:${session.id}`,
+						rows: [
+							kpiStrip(h, 'kpis', [
+								{label: 'Requests', value: compactCountFormat.format(totalOf(sent))},
+								{
+									color: sent.denied > 0 ? ERROR : undefined,
+									label: 'Denied',
+									value: compactCountFormat.format(sent.denied)
+								},
+								{label: 'Last active', value: Option.getOrElse(session.seen, Function.constant('—'))}
+							]),
+							chartCell(h, {
+								chart: boardChart(board, screen, picked, {
+									...bars,
+									counts: session.counts,
+									height: 'clamp(160px, 28dvh, 320px)',
+									label: `${sessionName(session)} requests`
+								}),
+								total: Option.none()
+							})
+						]
+					})
+				}
 			}),
 		controls: session.current
 			? undefined

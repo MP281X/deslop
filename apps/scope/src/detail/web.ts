@@ -73,7 +73,7 @@ function runs(h: WebHost, screen: ScopeScreen) {
 	return section(
 		h,
 		'runs',
-		'Runs',
+		'Runs · slowest first',
 		Array.map(screen.runs, item =>
 			row(h, {
 				active: item.id === screen.activeTrace ? 'chosen' : undefined,

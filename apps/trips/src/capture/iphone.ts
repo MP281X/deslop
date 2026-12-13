@@ -1,11 +1,18 @@
-import {Option} from 'effect'
+import {Option, Predicate, String} from 'effect'
 
+import type {SheetOptions} from '@deslop/components/model'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
+import type {Content} from '@deslop/components/native/pane'
+import {systemText} from '@deslop/components/native/recycled'
 import {system} from '@deslop/components/native/swift-ui'
+import {formField} from '@deslop/components/native/writing-field'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
+
+import {SUBMIT_TYPED} from '#workspace/screen.ts'
 
 const LINE = [Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')})]
 
@@ -66,4 +73,60 @@ export function shareStatus(screen: TripsScreen, scheme: Scheme) {
 							)
 				)
 	})
+}
+
+function typedText(payload: unknown) {
+	if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) return Option.some(payload.value)
+	return Option.none<string>()
+}
+
+// Add's sheet: booking text typed or pasted, added by its ✓; a file comes from the share sheet. A failure stays in the sheet under the text, which is kept to correct.
+export function bookingSheet(h: PhoneHost, screen: TripsScreen, scheme: Scheme) {
+	return {
+		body: system.Group<never>().children(
+			formField(h, system, {
+				autoFocus: true,
+				disabled: screen.pending,
+				input: (el, event) => screen.typeBooking(el, event, typedText),
+				key: 'booking-text',
+				label: 'Booking text',
+				placeholder: 'ZA 1471 VCE–FCO 20 Dec 09:15',
+				title: 'Paste booking text, or share an email, PDF or Wallet pass to Trips.',
+				value: screen.typed
+			}),
+			Option.getOrUndefined(
+				Option.map(screen.error, text =>
+					system
+						.Section<never>()
+						.key('error')
+						.children(
+							system
+								.Slot<never>()
+								.prop('name', 'content')
+								.children(
+									systemText<never>(system, text, 'footnote').prop('modifiers', [
+										Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+										Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})
+									])
+								)
+						)
+				)
+			)
+		),
+		dismiss: screen.cancel,
+		label: 'Add Booking',
+		open: screen.pasteOpen,
+		pending: screen.pending,
+		toolbar: {
+			actions: [
+				{
+					disabled: screen.pending || String.trim(screen.typed) === '',
+					id: SUBMIT_TYPED,
+					label: 'Add',
+					symbol: 'checkmark'
+				}
+			],
+			choose: screen.toolbar.choose
+		}
+	} satisfies SheetOptions<Content<never>>
 }

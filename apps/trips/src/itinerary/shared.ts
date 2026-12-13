@@ -1,9 +1,19 @@
-import {DateTime, Duration, Number, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Number, Option, Schema, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
 import type {Flight} from '#flights/contract.ts'
-import {arrived, cancelledOf, departureOf, gateAt, samePlace, postOf, labelled} from '#flights/shared.ts'
+import {
+	arrived,
+	cancelledOf,
+	departureOf,
+	gateAt,
+	samePlace,
+	postOf,
+	labelled,
+	placeOf,
+	isBooked
+} from '#flights/shared.ts'
 import {changeOf, spanLabel} from '#journey/shared.ts'
 
 export type ProblemStatus = typeof ProblemStatus.Type
@@ -70,4 +80,42 @@ export function boardingPost(flight: Flight, now: DateTime.Utc) {
 		onNone: () => labelled(postOf(flight), gate.current),
 		onSome: old => Option.map(gate.current, current => `${postOf(flight)} ${old} → ${current}`)
 	})
+}
+
+// A seat is only unique within its coach. Never infer a coach for a seat printed without one.
+export function bookedPlaces(flight: Flight) {
+	const places = pipe(
+		flight.travellers,
+		Array.filter(isBooked),
+		Array.map(t => placeOf(t, flight.mode))
+	)
+	const groups = pipe(
+		places,
+		Array.map(p => p.coach),
+		Array.dedupe,
+		Array.map(coach => ({
+			coach,
+			seats: pipe(
+				places,
+				Array.filter(p => Equal.equals(p.coach, coach)),
+				Array.flatMap(p => Option.toArray(p.seat)),
+				Array.dedupe
+			)
+		}))
+	)
+
+	return {
+		coaches: Array.flatMap(groups, g => Option.toArray(g.coach)),
+		seats: Array.flatMap(groups, g => g.seats),
+		text: pipe(
+			groups,
+			Array.filter(g => Option.isSome(g.coach) || Array.isReadonlyArrayNonEmpty(g.seats)),
+			Array.map(g => {
+				const label = Option.map(g.coach, coach => `Coach ${coach}`)
+				const separator = Option.isSome(g.coach) ? ' · ' : ' · '
+				return Array.join([...Option.toArray(label), ...g.seats], separator)
+			}),
+			Array.join(' / ')
+		)
+	}
 }
