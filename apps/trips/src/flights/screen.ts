@@ -57,8 +57,10 @@ export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
 export type TicketSelection = typeof TicketSelection.Type
 export const TicketSelection = Schema.instanceOf(PickedBooking)
 
+// `attempt` counts the imports the draft started and never goes back, so a reply names the one it answers.
 export type BookingDraft = typeof BookingDraft.Type
 export const BookingDraft = Schema.Struct({
+	attempt: Schema.Int,
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	open: Schema.Boolean,
 	selection: Schema.OptionFromUndefinedOr(TicketSelection),
@@ -69,12 +71,23 @@ export function importing(paste: BookingDraft) {
 	return paste.state === 'importing' || paste.state === 'refused'
 }
 
+// Whether a reply is to the import the draft waits on, never one a reset or a later import left behind.
+export function awaits(paste: BookingDraft, attempt: number) {
+	return importing(paste) && paste.attempt === attempt
+}
+
 export const emptyBooking = {
+	attempt: 0,
 	error: Option.none(),
 	open: false,
 	selection: Option.none(),
 	state: 'ready'
 } satisfies BookingDraft
+
+// An empty draft that still counts the imports before it.
+export function clearedBooking(paste: BookingDraft, options: {readonly open: boolean}) {
+	return {...emptyBooking, attempt: paste.attempt, open: options.open} satisfies BookingDraft
+}
 
 export type ImportIntent = typeof ImportIntent.Type
 export const ImportIntent = Schema.TaggedUnion({
@@ -120,7 +133,14 @@ export function startBooking(paste: BookingDraft, request: BookingCapture) {
 		})
 	})
 	return Option.some<BookingStart>({
-		draft: {...paste, error: Option.none(), open: true, selection: replaced, state: 'importing'},
+		draft: {
+			...paste,
+			attempt: paste.attempt + 1,
+			error: Option.none(),
+			open: true,
+			selection: replaced,
+			state: 'importing'
+		},
 		intent: Option.orElse(request.input, () =>
 			Option.map(paste.selection, selection => bookingFile(Option.some(selection)))
 		)

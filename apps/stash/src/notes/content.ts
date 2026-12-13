@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, Number, Option, Redacted, Result, String, pipe} from 'effect'
+import {Array, Effect, Number, Option, Redacted, Result, String, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
@@ -6,7 +6,7 @@ import {isPublicIp} from '@deslop/runtime/shared/net'
 
 import {NotesError} from './contract.ts'
 import type {Picture} from './contract.ts'
-import {URL_PATTERN, isYouTube, sourceOf} from './shared.ts'
+import {URL_PATTERN, isYouTube, plainText, sourceOf} from './shared.ts'
 
 export function hasVideo(url: string) {
 	const link = new URL(url)
@@ -14,40 +14,8 @@ export function hasVideo(url: string) {
 	return sourceOf(url) === 'X' || isYouTube(url)
 }
 
-export function plainText(text: string) {
-	return pipe(text, String.replaceAll(/\s+/gu, ' '), String.trim)
-}
-
 export function commentOf(text: string) {
 	return pipe(text, String.replaceAll(new RegExp(URL_PATTERN.source, 'giu'), ''), plainText)
-}
-
-// The text search indexes and reads, so both sides spell a word alike: compatibility and decomposed forms folded, a language name such as c++ or c# one word of its own, and each character of Chinese and Japanese, written without spaces, a word, so a phrase of them matches inside a longer run.
-export function searchable(text: string) {
-	return pipe(
-		text,
-		String.normalize('NFKC'),
-		String.replaceAll(/(?<letter>\p{L})\+\+(?![\p{L}\p{N}+])/gu, '$<letter>plusplus'),
-		String.replaceAll(/(?<letter>\p{L})#(?![\p{L}\p{N}#])/gu, '$<letter>sharp'),
-		String.replaceAll(/(?<glyph>[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])/gu, ' $<glyph> '),
-		plainText
-	)
-}
-
-// A query's lowercase words: a `#word` names a tag every result carries, any other word is text every result contains; a word search cannot index, such as lone punctuation, asks for nothing.
-export function queryWords(query: string) {
-	const [tags, terms] = Array.partition(
-		pipe(query, String.toLowerCase, String.split(/\s+/u), Array.filter(String.isNonEmpty)),
-		Filter.fromPredicate(String.startsWith('#'))
-	)
-	return {
-		tags: pipe(tags, Array.map(String.slice(1)), Array.filter(String.isNonEmpty)),
-		terms: pipe(
-			terms,
-			Array.map(searchable),
-			Array.filter(term => Option.isSome(String.match(term, /[\p{L}\p{N}]/u)))
-		)
-	}
 }
 
 // The post's document, its transcript included, cut to about 100,000 tokens, so with the pictures, the prompt and 32,000 output tokens one request stays inside the model's window. A token is about four ASCII characters or one other.
@@ -146,7 +114,7 @@ export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
 		return yield* NotesError.make({
 			cause: Option.none(),
 			message: 'Only public web links can be read.',
-			reason: Option.none()
+			reason: Option.some('Invalid')
 		})
 	}
 	const addresses = yield* Effect.mapError((yield* Dns.Dns).lookup(url.hostname, {family: 'IPv4'}), cause =>
@@ -156,7 +124,7 @@ export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
 		return yield* NotesError.make({
 			cause: Option.none(),
 			message: 'The link points to a private network.',
-			reason: Option.none()
+			reason: Option.some('Invalid')
 		})
 	}
 	return {address: Array.headNonEmpty(addresses), url, [Checked]: true} satisfies PublicUrl

@@ -40,6 +40,16 @@ const Refusal = Schema.Struct({reason: Schema.String})
 
 type Target = {bundle: string; token: Redacted.Redacted<ApnsToken>}
 type Payload = {aps: Record<string, unknown>; [key: string]: unknown}
+type Alert = string | {body: string; title: string}
+type BroadcastEvent = typeof BroadcastEvent.Type
+const BroadcastEvent = Schema.Literals(['update', 'end'])
+type AlertOptions = {alert: Alert; event?: never; [key: string]: unknown}
+type AlertPayload = {aps: AlertOptions; [key: string]: unknown}
+type ActivityState = {'content-state': Record<string, unknown>; timestamp: number; [key: string]: unknown}
+
+type ActivityStart = {
+	aps: ActivityState & {alert: Alert; attributes: Record<string, unknown>; 'attributes-type': string; event: 'start'}
+}
 
 // A bundle ending in `.dev` is a Simulator build: its tokens are Apple's sandbox ones, registered by the app under its own bundle id, which every topic and path names.
 function hostsOf(bundle: string) {
@@ -264,21 +274,21 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			)
 		}
 		const sendToDevice = Effect.fn('Apns.sendToDevice')(
-			(target: Target, type: ApnsPushType, body: Payload, priority: ApnsPriority, collapseId: Option.Option<string>) =>
+			(target: Target, type: 'alert', body: AlertPayload, priority: ApnsPriority, collapseId: Option.Option<string>) =>
 				Effect.flatMap(deviceRequest(target, type, body, priority, collapseId), request =>
 					send(request, deviceUrl(target), pushId(request))
 				),
 			withSignature
 		)
 		// Attributes identify the booking, while the leg distinguishes its departure and arrival activities.
-		const startKey = Effect.fnUntraced(function* (target: Target, leg: string, body: Payload) {
+		const startKey = Effect.fnUntraced(function* (target: Target, leg: string, body: ActivityStart) {
 			const attributes = yield* pipe(
-				Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(body.aps['attributes']),
+				Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(body.aps.attributes),
 				asApnsError('The activity attributes could not be written.')
 			)
 			return `start ${target.bundle} ${Redacted.value(target.token)} ${attributes} ${leg}`
 		})
-		function startRequest(target: Target, body: Payload, channel: string) {
+		function startRequest(target: Target, body: ActivityStart, channel: string) {
 			return deviceRequest(
 				target,
 				'liveactivity',
@@ -288,7 +298,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 						...Struct.omit(body.aps, ['relevance-score', 'timestamp']),
 						'input-push-channel': channel,
 						'relevance-score': body.aps['relevance-score'],
-						timestamp: body.aps['timestamp']
+						timestamp: body.aps.timestamp
 					}
 				},
 				10,
@@ -299,7 +309,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			broadcast: Effect.fn('Apns.broadcast')(function* (
 				bundle: string,
 				channel: string,
-				aps: Record<string, unknown>,
+				aps: ActivityState & {event: BroadcastEvent},
 				priority: ApnsPriority,
 				now: DateTime.Utc
 			) {
@@ -326,7 +336,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				target: Target,
 				leg: string,
 				channel: string,
-				body: Payload
+				body: ActivityStart
 			) {
 				return yield* send(
 					yield* startRequest(target, body, channel),
@@ -335,7 +345,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				)
 			}, withSignature),
 			// The answer a start gets without asking Apple: too large, for which no channel is created, or the retry it, or its device's rate limit, was given a moment ago.
-			startHeld: Effect.fn('Apns.startHeld')(function* (target: Target, leg: string, body: Payload) {
+			startHeld: Effect.fn('Apns.startHeld')(function* (target: Target, leg: string, body: ActivityStart) {
 				// Without its channel id, which is all a start has before its channel exists.
 				const tooLarge = yield* oversized(yield* startRequest(target, body, ''))
 				if (Option.isSome(tooLarge)) return tooLarge

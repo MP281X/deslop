@@ -9,12 +9,14 @@ import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {FlightsError, ImportId, StoredImport} from './contract.ts'
 import type {BookingImport} from './contract.ts'
+import {importOutage} from './import.ts'
 
 export type ImportIdentity = {bytes: Uint8Array; id: ImportId; type: string}
 
+// Storage that failed says nothing about the ticket, so the same share is worth sending again; an id that names another ticket is refused for good.
 function storageError(cause: SqlError.SqlError | Schema.SchemaError | FlightsError) {
 	if (Schema.is(FlightsError)(cause)) return cause
-	return FlightsError.make({cause: Option.some(Redacted.make(cause)), message: 'The booking could not be saved.'})
+	return importOutage('The booking could not be saved.', Redacted.make(cause))
 }
 
 export const importReceipts = Effect.gen(function* () {

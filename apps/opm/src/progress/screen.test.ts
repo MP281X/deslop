@@ -1,15 +1,15 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, Function, HashMap, MutableRef, Option} from 'effect'
+import {Array, DateTime, Deferred, Effect, Fiber, Function, HashMap, MutableRef, Option, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
 import {progressWrites} from './screen.ts'
 
-import {ChapterNumber, ReadingWrite, keyOf} from '#chapters/contract.ts'
-import type {ReadingTurn} from '#chapters/contract.ts'
-import {pendingPlaces} from '#chapters/shared.ts'
-import type {Places, Progress} from '#chapters/shared.ts'
+import {ChapterNumber, ReadingError, ReadingIntent, ReadingWrite, keyOf} from '#chapters/contract.ts'
+import {PlaceState, pendingPlaces} from '#chapters/shared.ts'
+import type {PlannedSave, Places, Progress} from '#chapters/shared.ts'
+import {indexLibrary, libraryRows} from '#library/screen.ts'
 
 const chapter = {number: ChapterNumber.make(240), series: 'manga'} as const
 const key = keyOf(chapter)
@@ -17,8 +17,16 @@ function request(page: number, version: number) {
 	return {
 		generation: 0,
 		readerVisit: 1,
-		updates: [{base: {epoch: 'a', version}, mark: Option.none(), position: {...chapter, done: false, page}}]
-	} satisfies {generation: number; readerVisit: number; updates: ReadingTurn[]}
+		updates: [{base: {epoch: 'a', version}, intent: ReadingIntent.cases.Turn.make({chapter, page}), pages: 10}]
+	} satisfies {generation: number; readerVisit: number; updates: PlannedSave[]}
+}
+
+function stateOf(registry: AtomRegistry.AtomRegistry, placesAtom: Atom.Atom<Places>) {
+	return pipe(
+		registry.get(placesAtom),
+		HashMap.get(key),
+		Option.map(place => place.state._tag)
+	)
 }
 
 it.layer(AtomRegistry.layer)(test => {
@@ -37,7 +45,7 @@ it.layer(AtomRegistry.layer)(test => {
 				placesAtom,
 				progressAtom,
 				Effect.fnUntraced(function* (update) {
-					const page: number = update.position.page
+					const page = ReadingIntent.isAnyOf(['Turn'])(update.intent) ? update.intent.page : 0
 					MutableRef.update(bases, Array.append(update.base.version))
 					if (page <= 2) {
 						yield* Deferred.succeed(Option.getOrThrow(Array.get(started, page - 1)), undefined)
@@ -52,17 +60,85 @@ it.layer(AtomRegistry.layer)(test => {
 			yield* Deferred.succeed(Option.getOrThrow(Array.head(releases)), undefined)
 			yield* Deferred.await(Option.getOrThrow(Array.last(started)))
 			const third = yield* Effect.forkChild(save(request(3, 1)), {startImmediately: true})
-			const position = {...chapter, done: false, page: 2}
-			const visible = pendingPlaces(
-				registry.get(placesAtom),
-				Option.some({epoch: 'a', positions: HashMap.make([key, {position, version: 2}]), version: 2})
-			)
-			assert.strictEqual(Option.getOrThrow(HashMap.get(visible, key)).position.page, 3)
+			const intent = pipe(
+				pendingPlaces(
+					registry.get(placesAtom),
+					Option.some({
+						epoch: 'a',
+						positions: HashMap.make([key, {key, reading: Option.some({done: false, page: 2}), version: 2}]),
+						version: 2
+					})
+				),
+				HashMap.get(key),
+				Option.getOrThrow
+			).intent
+			assert.isTrue(ReadingIntent.isAnyOf(['Turn'])(intent) && intent.page === 3)
 			yield* Deferred.succeed(Option.getOrThrow(Array.last(releases)), undefined)
 			yield* Fiber.joinAll([first, second, third])
 			yield* save(request(8, 7))
 			assert.deepStrictEqual(MutableRef.get(bases), [0, 1, 2, 7])
-			assert.isFalse(Option.getOrThrow(HashMap.get(registry.get(placesAtom), key)).saving)
+			assert.deepStrictEqual(stateOf(registry, placesAtom), Option.some('Saved'))
+		})
+	)
+
+	test.effect(
+		'sends a failed last page once and leaves the chapter as committed once the reader goes back',
+		Effect.fnUntraced(function* () {
+			const registry = yield* AtomRegistry.AtomRegistry
+			const placesAtom = Atom.keepAlive(Atom.make<Places>(HashMap.empty()))
+			const progress = {
+				epoch: 'a',
+				positions: HashMap.make([key, {key, reading: Option.some({done: false, page: 8}), version: 3}]),
+				version: 3
+			} satisfies Progress
+			const progressAtom = Atom.keepAlive(Atom.make(AsyncResult.success(progress)))
+			const sent = MutableRef.make(0)
+			const save = progressWrites(
+				registry,
+				{active: Function.constTrue, recheck: Function.constVoid},
+				placesAtom,
+				progressAtom,
+				() => {
+					MutableRef.increment(sent)
+					return Effect.fail(ReadingError.make({cause: Option.none(), message: 'Offline'}))
+				}
+			)
+			const library = indexLibrary([
+				{...chapter, cover: Option.none(), pageCount: 10, postedAt: Option.none(), title: ''}
+			])
+			function row(places: Places) {
+				const selection = {canMark: true, places, positions: progress.positions}
+				return Option.getOrThrow(Array.head(libraryRows(library, 'manga', DateTime.makeUnsafe(0), selection)))
+			}
+			const last = request(9, 3)
+			const saving = HashMap.make([
+				key,
+				{
+					...Option.getOrThrow(Array.head(last.updates)),
+					readerVisit: 1,
+					sequence: 1,
+					state: PlaceState.cases.Saving.make({})
+				}
+			])
+			assert.isTrue(row(saving).muted)
+
+			yield* save(last)
+			assert.strictEqual(MutableRef.get(sent), 1)
+			const failed = registry.get(placesAtom)
+			assert.deepStrictEqual(stateOf(registry, placesAtom), Option.some('Failed'))
+			assert.isFalse(row(failed).muted)
+			assert.deepStrictEqual(row(failed).progress?.text, '9/10')
+
+			// A restarted server keeps the unsent intent and its problem, never sends it again by itself.
+			const restarted = {...progress, epoch: 'b', version: 0}
+			assert.strictEqual(HashMap.size(pendingPlaces(failed, Option.some(restarted))), 1)
+			assert.strictEqual(MutableRef.get(sent), 1)
+			// Once the committed place agrees, the failure has nothing left to say.
+			const landed = {
+				...restarted,
+				positions: HashMap.make([key, {key, reading: Option.some({done: true, page: 9}), version: 1}])
+			}
+			assert.isTrue(HashMap.isEmpty(pendingPlaces(failed, Option.some(landed))))
 		})
 	)
 })

@@ -168,7 +168,9 @@ const sceneAtom = Atom.keepAlive(
 					get,
 					Stream.map(
 						withMoves(
-							Stream.suspend(() => call('presence.join', {...identity, color: get.once(ownColorAtom)})),
+							Stream.suspend(() =>
+								call('presence.join', {...identity, at: get.once(ownCursorAtom), color: get.once(ownColorAtom)})
+							),
 							cursor => call('presence.move', cursor)
 						),
 						scene => {

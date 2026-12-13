@@ -144,7 +144,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const startOn = Effect.fnUntraced(function* (
 			target: Device,
 			showing: Showing,
-			body: {aps: Record.ReadonlyRecord<string, unknown>},
+			body: Parameters<Apns['Service']['startActivity']>[3],
 			riding: readonly Riding[]
 		) {
 			const channel = ChannelId.make(yield* apns.createChannel(target.bundle))
@@ -205,7 +205,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					message: 'Apple has not confirmed deleting the channel of an earlier start.'
 				})
 			}
-			const body = {
+			const body: Parameters<Apns['Service']['startActivity']>[3] = {
 				aps: {
 					alert: alertText(
 						Option.match(Array.head(riding), {
@@ -242,7 +242,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			if (state.props === shown && Array.isReadonlyArrayEmpty(riding)) return
 			const props = {
 				'content-state': state,
-				event: 'update',
+				event: 'update' as const,
 				...freshness(showing.props),
 				...Array.match(riding, {
 					onEmpty: () => ({}),

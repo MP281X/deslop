@@ -11,7 +11,7 @@ import {chartCell, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {chartBars, metricFacts, metricHeadline, metricKpis, metricValue} from './screen.ts'
+import {chartBars, metricFacts, metricHeadline, metricKpis, figureText} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 import {retryRow} from '#list/web.ts'
@@ -69,7 +69,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 											id: `label:${label.key}:${entry.value}`,
 											name: entry.failing ? `⚠ ${shortHash(entry.value)}` : shortHash(entry.value),
 											subtitle: entry.count > 0 ? countPart(entry.count, 'observation', 'observations') : undefined,
-											value: metricValue(entry.figure, detail.unit)
+											value: figureText(entry.figure, detail.unit)
 										})
 									)
 								)

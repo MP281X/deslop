@@ -6,26 +6,16 @@ import {SavedFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
 import {printed, ticketOf, nameOf, newer, leaversOf, seatTicket} from './seating.ts'
 import type {Leaver} from './seating.ts'
-import {HOUR, cityOf, isBooked, localDate, samePlace} from './shared.ts'
+import {HOUR, cityOf, isBooked, localDate, printedOn, samePlace, wallTime} from './shared.ts'
 
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
 
-// A time with an offset or Z stands for itself; a wall time the place never shows, such as 30 February or 02:30 as summer time begins, reads as nothing rather than as another moment.
+// A time with an offset or Z stands for itself, read on the printed clock; a wall time reads in the place's zone only when it names exactly one instant there.
 export function instantOf(time: LocalTime, timeZone: Option.Option<string>) {
+	if (Option.isNone(String.match(time, OFFSET))) return Option.flatMap(timeZone, zone => wallTime(time, zone))
 	return pipe(
-		Option.isSome(String.match(time, OFFSET))
-			? DateTime.makeZonedFromString(String.replace(time, /Z$/u, '+00:00'))
-			: Option.flatMap(timeZone, zone => DateTime.makeZoned(time, {adjustForTimeZone: true, timeZone: zone})),
-		Option.filter(at => {
-			const parts = DateTime.toParts(at)
-			return (
-				`${parts.year}${pipe(
-					[parts.month, parts.day, parts.hour, parts.minute],
-					Array.map(part => String.padStart(`${part}`, 2, '0')),
-					Array.join('')
-				)}` === pipe(time, String.slice(0, 16), String.replaceAll(/\D/gu, ''))
-			)
-		}),
+		DateTime.makeZonedFromString(String.replace(time, /Z$/u, '+00:00')),
+		Option.filter(at => printedOn(time, at)),
 		Option.map(DateTime.toUtc)
 	)
 }
@@ -220,6 +210,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 						...traveller,
 						boardingGroup: Option.none(),
 						boardingPass: false,
+						coach: Option.none(),
 						seat: Option.none(),
 						seatOnPass: Option.none()
 					}))

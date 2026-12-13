@@ -69,7 +69,7 @@ it('keeps another share’s comment as written, once, while a retried capture st
 })
 
 it('starts a failed note over for whoever asked and publishes the note read whole', () => {
-	const failed = changeNote(NOTE, NoteChange.cases.fail.make({issue: 'Offline'}))
+	const failed = changeNote(NOTE, NoteChange.cases.fail.make({failure: 'Transient', issue: 'Offline'}))
 	if (!NoteChangeResult.isAnyOf(['Changed'])(failed)) return assert.fail('Expected a failed note')
 	const other = UserId.make('github:2')
 	const retried = changeNote(

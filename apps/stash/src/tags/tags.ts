@@ -1,8 +1,8 @@
 import {Array, HashSet, Option, Record, Result, Schema, String, Struct, pipe} from 'effect'
 
-import {plainText} from '#notes/content.ts'
 import {Organization, TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {NoteId, TagName} from '#notes/contract.ts'
+import {plainText} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
 
 // Keep Unicode words distinct. Strip an English-looking plural only from a plain ASCII word.

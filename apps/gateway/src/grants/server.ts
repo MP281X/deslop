@@ -29,7 +29,7 @@ import type {Destination} from './flow.ts'
 import {currentMetadata, registration, startFlow} from './provider.ts'
 import {makeTokens} from './tokens.ts'
 
-import type {ConnectionGeneration, ConnectionState, ServerId, ServerIdentity} from '#connections/contract.ts'
+import type {ConnectionGeneration, ConnectionState, ServerId, ServerIdentity, ServerUrl} from '#connections/contract.ts'
 import {FailureReason, failureMessage} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
 import type {ConnectionFailure} from '#connections/failure.ts'
@@ -42,7 +42,7 @@ export type CallbackFlow = {client: OAuthClient; id: ServerId; metadata: ServerM
 type Pending = CallbackFlow &
 	Destination & {
 		generation: ConnectionGeneration
-		issuer: string
+		issuer: ServerUrl
 		scope: string
 		userId: UserId
 		verifier: Redacted.Redacted
@@ -330,10 +330,15 @@ export class Grants extends Context.Service<
 											redirect_uri: redirectOf(flow.client, connection.id)
 										}
 									)
-									// A refresh already in flight cannot land after these new tokens.
+									// No renewal starts while these tokens land, and one already in flight finds its claim replaced and leaves them.
 									return yield* tokens.lock(
 										connection.id,
-										commit(connections.authorize(connection.generation, renewed, {awaitingDiscovery: true}))
+										commit(
+											connections.connect(
+												{generation: connection.generation, id: connection.id, issuer: flow.issuer, scope: flow.scope},
+												renewed
+											)
+										)
 									)
 								})
 							),

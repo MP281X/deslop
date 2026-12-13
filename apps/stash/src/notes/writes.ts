@@ -139,6 +139,13 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		Request: Schema.NonEmptyArray(NoteTag.insert),
 		execute: rows => sql`INSERT INTO ${sql(NoteTag.table)} ${sql.insert(rows)}`
 	})
+	// Pages take the lessons read after their last write. A read stamped inside its own transaction, later than every read already stored, cannot land behind a page that has moved on.
+	const latestRead = SqlSchema.findOne({
+		Request: Schema.Void,
+		Result: Schema.Struct({readAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
+		execute: () =>
+			sql`SELECT max(stamp) AS readAt FROM (SELECT max(readAt) AS stamp FROM notes UNION ALL SELECT max(writtenAt) FROM tags)`
+	})
 	const deleteNoteTags = SqlSchema.void({
 		Request: NoteId,
 		execute: id => sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${id}`
@@ -163,14 +170,17 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			return
 		}
 		if (Predicate.isTagged(update, 'retry')) {
-			yield* sql`UPDATE notes SET status = 'organizing', issue = NULL, requester = ${update.requester},
+			yield* sql`UPDATE notes SET status = 'organizing', issue = NULL, failure = NULL, requester = ${update.requester},
 				retries = 0, retryAt = NULL WHERE id = ${before.id}`
 			return
 		}
 		const now = DateTime.toEpochMillis(yield* DateTime.now)
 		const issue = yield* asNotesError(Effect.fromOption(note.issue))
-		yield* sql`UPDATE notes SET status = 'failed', issue = ${issue},
-			retryAt = CASE WHEN retries < 3 THEN ${now} + 600000 * (1 << retries) END WHERE id = ${before.id}`
+		const failure = yield* asNotesError(Effect.fromOption(note.failure))
+		// A permanent failure is classified before it is scheduled, so it never waits for a read that cannot succeed.
+		yield* sql`UPDATE notes SET status = 'failed', issue = ${issue}, failure = ${failure},
+			retryAt = CASE WHEN retries < 3 AND ${failure} != 'Permanent' THEN ${now} + 600000 * (1 << retries) END
+			WHERE id = ${before.id}`
 	})
 
 	// Store a transition against the note the caller reread inside its write transaction, so an intervening change survives and a note removed meanwhile stays removed.
@@ -246,7 +256,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			document: string
 			organization: Organization
 			pictures: Option.Option<Staged>
-			readAt: DateTime.Utc
 			version: number
 		}
 	) {
@@ -255,13 +264,19 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		if (note === undefined || note.status === 'failed' || !(yield* current(id, input.version))) {
 			return Option.map(input.pictures, Struct.get('folder'))
 		}
+		const latest = (yield* asNotesError(latestRead())).readAt
+		const now = yield* DateTime.now
+		const readAt = Option.match(latest, {
+			onNone: () => now,
+			onSome: last => DateTime.max(now, DateTime.add(last, {milliseconds: 1}))
+		})
 		const found = reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name')))
 		yield* deleteNoteTags(id)
 		yield* Array.match(found.tags, {
 			onEmpty: () => Effect.void,
 			onNonEmpty: tags =>
 				Effect.andThen(
-					defineTags({createdAt: input.readAt, tags}),
+					defineTags({createdAt: readAt, tags}),
 					insertNoteTags(Array.map(tags, (entry, position) => ({noteId: id, position, tag: entry.name})))
 				)
 		})
@@ -274,7 +289,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				author: input.author,
 				document: input.document,
 				lessons: input.organization.lessons,
-				readAt: input.readAt,
+				readAt,
 				summary: input.organization.summary,
 				title: input.organization.title
 			})
@@ -331,7 +346,8 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			} else {
 				if (!(yield* current(id, version.value))) return false
 				yield* Reactivity.mutation(
-					sql`UPDATE notes SET status = 'organizing', issue = NULL, retries = retries + 1, retryAt = NULL WHERE id = ${id}`,
+					sql`UPDATE notes SET status = 'organizing', issue = NULL, failure = NULL, retries = retries + 1, retryAt = NULL
+						WHERE id = ${id}`,
 					detailKeys(id)
 				)
 			}

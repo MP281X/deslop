@@ -15,9 +15,15 @@ export const createApp = Effect.fn('Create.createApp')(function* (input: {readon
 	const path = yield* Path.Path
 	const repository = path.resolve(import.meta.dirname, '../../..')
 	// Each app listens on its own default port, so any two run side by side: the next after the highest taken.
-	const ports = Array.map(yield* Effect.mapError(appManifests(repository), userError), entry => entry.port)
-	const port = yield* Effect.mapError(Schema.decodeEffect(Port)(Array.max([5100, ...ports], Number.Order) + 1), cause =>
-		CliError.UserError.make({cause, userMessage: 'No default port is left above the highest an app takes.'})
+	const next =
+		Array.max(
+			[5100, ...Array.map(yield* Effect.mapError(appManifests(repository), userError), entry => entry.port)],
+			Number.Order
+		) + 1
+	// Ports 20000 through 29999 belong to scratch previews.
+	const port = yield* Effect.mapError(
+		Schema.decodeEffect(Port)(next >= 20_000 && next < 30_000 ? 30_000 : next),
+		cause => CliError.UserError.make({cause, userMessage: 'No default port is left above the highest an app takes.'})
 	)
 	const app = path.join(repository, 'apps', input.name)
 	yield* copyTemplate({

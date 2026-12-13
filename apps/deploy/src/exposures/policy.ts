@@ -2,8 +2,8 @@ import {Array, Effect, Function, Option, Record, Schema, String, pipe} from 'eff
 
 import {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
-import {ExposeInput} from './contract.ts'
-import type {Exposure, ReachInput} from './contract.ts'
+import {ExposeInput, Exposure} from './contract.ts'
+import type {ReachInput} from './contract.ts'
 
 import {ExposureName, PortOwner} from '#inventory/contract.ts'
 import type {Serve} from '#proxies/contract.ts'
@@ -33,6 +33,17 @@ export function publicHost(runtime: RuntimeConfig) {
 		Option.flatMap(String.match(/^https:\/\/auth\.(?<domain>[^/]+)\/?$/u)),
 		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['domain'])),
 		Option.map(domain => `${runtime.name}.${domain}`)
+	)
+}
+
+// The saved hostname pattern admits any label length, while DNS carries at most 63 characters per label.
+export function publishable(fields: Parameters<typeof Exposure.makeOption>[0]) {
+	return Option.filter(Exposure.makeOption(fields), exposure =>
+		pipe(
+			exposure.hostname,
+			String.split('.'),
+			Array.every(label => label.length <= 63)
+		)
 	)
 }
 

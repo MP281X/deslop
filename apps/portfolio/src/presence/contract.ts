@@ -35,11 +35,15 @@ export const Visitors = Schema.Array(Visitor)
 export type Scene = typeof Scene.Type
 export const Scene = Schema.Struct({bots: Visitors, own: VisitorId, visitors: Visitors})
 
-export type JoinVisitor = typeof JoinVisitor.Type
-const JoinVisitor = Schema.Struct({...Struct.pick(Visitor.fields, ['color', 'name']), key: GuestKey})
 export type MoveVisitor = typeof MoveVisitor.Type
 export const MoveVisitor = Schema.Struct(Struct.pick(Visitor.fields, ['x', 'y']))
 
+export type JoinVisitor = typeof JoinVisitor.Type
+const JoinVisitor = Schema.Struct({
+	...Struct.pick(Visitor.fields, ['color', 'name']),
+	at: Schema.OptionFromOptionalKey(MoveVisitor),
+	key: GuestKey
+})
 // Visitors are guests, so the room needs no sign-in; a guest key, not the caller, decides whose cursor a socket moves.
 export const PresenceRpcs = RpcGroup.make(
 	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}),

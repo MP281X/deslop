@@ -15,8 +15,9 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OpmReads, watchManifest} from '#reads'
 
-import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
+import {ChapterKey, ReadingIntent, Series, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
+import {problemOf} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {MarkChoice, OpmRoute, libraryOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
@@ -173,7 +174,7 @@ export function chapterParts(
 	const issue = pipe(
 		HashMap.values(model.places),
 		Array.fromIterable,
-		Array.filter(place => place.sequence > model.seenSave && Option.isSome(place.problem)),
+		Array.filter(place => place.sequence > model.seenSave && Option.isSome(problemOf(place))),
 		Array.match({
 			onEmpty: Option.none,
 			onNonEmpty: places =>
@@ -259,15 +260,14 @@ export function chapterParts(
 		renderer: model.renderer,
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
-		saveAlert: Option.map(issue, place => {
-			const label = place.position.done ? 'Read' : 'Unread'
-			return {
-				cause: Option.getOrElse(place.problem, Function.constant('Try again.')),
-				title: Option.contains(place.mark, true)
-					? `Couldn’t Mark Chapter ${place.position.number} ${label}`
-					: `Couldn’t Save Chapter ${place.position.number}`
-			}
-		}),
+		saveAlert: Option.map(issue, place => ({
+			cause: Option.getOrElse(problemOf(place), Function.constant('Try again.')),
+			title: ReadingIntent.match(place.intent, {
+				Finish: finish => `Couldn’t Save Chapter ${finish.chapter.number}`,
+				Mark: mark => `Couldn’t Mark Chapter ${mark.chapter.number} ${mark.read ? 'Read' : 'Unread'}`,
+				Turn: turn => `Couldn’t Save Chapter ${turn.chapter.number}`
+			})
+		})),
 		saveSeen: p.part((el, event: string) =>
 			el.on(
 				event,

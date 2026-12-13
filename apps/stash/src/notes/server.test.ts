@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct} from 'effect'
+import {Array, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -44,7 +44,6 @@ const readWith = Effect.fnUntraced(function* (notes: Notes['Service'], pictures:
 		document: 'A post',
 		organization: {definitions: [], lessons: [], summary: 'Summary', tags: [TagName.make(tag)], title: 'Title'},
 		pictures: Array.map(pictures, bytes => ({bytes, type: 'image/png' as const})),
-		readAt: yield* DateTime.now,
 		version: yield* notes.revision(FIRST)
 	})
 })
@@ -119,7 +118,7 @@ it.layer(notesLayer)(test =>
 			yield* notes.capture(USER, {id: SECOND, text: 'https://example.com/waiting'})
 			yield* notes.persist(
 				FIRST,
-				NoteChange.cases.fail.make({issue: 'The post is gone.'}),
+				NoteChange.cases.fail.make({failure: 'Transient', issue: 'The post is gone.'}),
 				yield* notes.revision(FIRST)
 			)
 			assert.deepStrictEqual(yield* notes.capture(other, {id: THIRD, text: 'https://example.com/gone'}), {
@@ -184,10 +183,9 @@ it.layer(notesLayer)(test =>
 				document: 'Stale',
 				organization: {definitions: [], lessons: [], summary: '', tags: [TagName.make('interface')], title: 'Old'},
 				pictures: [{bytes: new Uint8Array([8]), type: 'image/png'}],
-				readAt: yield* DateTime.now,
 				version
 			})
-			yield* notes.persist(FIRST, NoteChange.cases.fail.make({issue: 'Stale'}), version)
+			yield* notes.persist(FIRST, NoteChange.cases.fail.make({failure: 'Transient', issue: 'Stale'}), version)
 			const pending = yield* notes.get(FIRST)
 			assert.deepStrictEqual(
 				[pending.status, pending.document, pending.coverRevision],
@@ -306,6 +304,68 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual(yield* notes.capture(USER, {id: THIRD, text: 'Plain words'}), {changed: true, id: THIRD})
 			assert.isTrue((yield* upload(fresh(3))).inserted)
 			assert.strictEqual((yield* found('')).length, 2)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'lists every note for no query, and none for a query of words search cannot use, as the web does',
+		Effect.fnUntraced(function* () {
+			yield* (yield* Notes).capture(USER, {id: FIRST, text: 'A note - with dashes'})
+			assert.deepStrictEqual(yield* found(''), [FIRST])
+			for (const query of ['-', '#', '— !']) assert.deepStrictEqual(yield* found(query), [])
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'stamps each read after every read already stored, so a page never passes over a late commit',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(USER, {id: FIRST, text: 'First'})
+			yield* notes.capture(USER, {id: SECOND, text: 'Second'})
+			for (const id of [FIRST, SECOND]) {
+				yield* notes.read(id, {
+					author: Option.none(),
+					document: 'A post',
+					organization: {definitions: [], lessons: [], summary: '', tags: [TagName.make('interface')], title: 'A'},
+					pictures: [],
+					version: yield* notes.revision(id)
+				})
+			}
+			const first = yield* notes.get(FIRST)
+			const second = yield* notes.get(SECOND)
+			assert.isTrue(Option.isSome(first.readAt) && Option.isSome(second.readAt))
+			assert.isTrue(
+				Option.getOrThrow(second.readAt).epochMilliseconds > Option.getOrThrow(first.readAt).epochMilliseconds
+			)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'schedules another read for a passing failure and none for a permanent one',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/huge'})
+			yield* notes.capture(USER, {id: SECOND, text: 'https://example.com/offline'})
+			yield* notes.persist(
+				FIRST,
+				NoteChange.cases.fail.make({failure: 'Permanent', issue: 'Too large'}),
+				yield* notes.revision(FIRST)
+			)
+			yield* notes.persist(
+				SECOND,
+				NoteChange.cases.fail.make({failure: 'Transient', issue: 'Offline'}),
+				yield* notes.revision(SECOND)
+			)
+			const permanent = yield* notes.get(FIRST)
+			const passing = yield* notes.get(SECOND)
+			assert.deepStrictEqual([permanent.failure, Option.isNone(permanent.retryAt)], [Option.some('Permanent'), true])
+			assert.deepStrictEqual([passing.failure, Option.isSome(passing.retryAt)], [Option.some('Transient'), true])
 		})
 	)
 )

@@ -16,6 +16,10 @@ function detailIn(series: ReturnType<typeof seriesOf>, window = WINDOW) {
 	return Option.getOrThrow(detailOf(series, query, window, Option.none()))
 }
 
+function exact(value: number) {
+	return Option.some({atLeast: false, value})
+}
+
 function gauge(metric: number, time: number, value: number) {
 	return {
 		attributes: {method: 'read'},
@@ -43,9 +47,12 @@ function gauge(metric: number, time: number, value: number) {
 it('uses the newest gauge per label and only fills slots with a reading', () => {
 	const series = seriesOf([gauge(1, 21, 1), gauge(2, 0, 99), gauge(2, 1, 4), gauge(2, 5, 6), gauge(2, 20, 7)], 0)
 	const detail = detailIn(series)
-	assert.deepStrictEqual([detail.count, detail.min, detail.max, detail.latest], [4, 1, 7, 1])
-	assert.strictEqual(listOf(series).metrics[0]?.value, 1)
-	assert.strictEqual(detail.labels[0]?.values[0]?.figure, 1)
+	assert.deepStrictEqual(
+		[detail.count, detail.min, detail.max, detail.latest],
+		[4, ...Array.map([1, 7, 1], Option.some)]
+	)
+	assert.deepStrictEqual(listOf(series).metrics[0]?.value, exact(1))
+	assert.deepStrictEqual(detail.labels[0]?.values[0]?.figure, exact(1))
 	assert.deepStrictEqual(
 		pipe(
 			detail.points,
@@ -67,8 +74,10 @@ it('subtracts the baseline, skips repeats and counts a reset once in its own slo
 	}))
 	const series = seriesOf(rows, 0)
 	const detail = detailIn(series)
-	assert.deepStrictEqual([detail.count, detail.total, detail.p50, detail.p95], [6, 24, 5, 5])
-	assert.strictEqual(listOf(series).metrics[0]?.value, 5)
+	assert.deepStrictEqual([detail.count, detail.total, detail.p50, detail.p95], [6, Option.some(24), exact(5), exact(5)])
+	// The sender reported no extremes, and the buckets leave them open.
+	assert.deepStrictEqual([detail.min, detail.max], [Option.none(), Option.none()])
+	assert.deepStrictEqual(listOf(series).metrics[0]?.value, exact(5))
 	assert.strictEqual(detail.labels[0]?.values[0]?.count, 6)
 	assert.deepStrictEqual(
 		pipe(
@@ -84,8 +93,8 @@ it('does not add retired labels from an older process to the latest gauge', () =
 	const old = {...gauge(1, 1, 50), attributes: {method: 'removed'}}
 	const series = seriesOf([old, gauge(2, 11, 3)], 0)
 	const detail = detailIn(series)
-	assert.strictEqual(detail.latest, 3)
-	assert.strictEqual(listOf(series).metrics[0]?.value, 3)
+	assert.deepStrictEqual(detail.latest, Option.some(3))
+	assert.deepStrictEqual(listOf(series).metrics[0]?.value, exact(3))
 	assert.deepStrictEqual(
 		pipe(
 			detail.points,
@@ -104,7 +113,10 @@ it('reads one interval for the list and the detail, its partial leading slot inc
 	const series = seriesOf([gauge(1, now - day + 60_000, 42)], window.cutoff)
 	const detail = detailIn(series, window)
 	assert.deepStrictEqual([window.slots, window.first * window.slot <= window.cutoff], [61, true])
-	assert.deepStrictEqual([listOf(series).metrics[0]?.value, detail.count, detail.latest], [42, 1, 42])
+	assert.deepStrictEqual(
+		[listOf(series).metrics[0]?.value, detail.count, detail.latest],
+		[exact(42), 1, Option.some(42)]
+	)
 	assert.deepStrictEqual([detail.points[0]?.value, detail.points.length], [42, 61])
 	// The chart's last slot is the current one.
 	assert.strictEqual(window.first + window.slots - 1, Math.floor(now / window.slot))
@@ -121,7 +133,7 @@ it('keeps the stored kind for a range without points, and invents none', () => {
 
 it('leaves a gap for a gauge point stored without a value', () => {
 	const detail = detailIn(seriesOf([gauge(1, 5, 3), {...gauge(1, 15, 0), value: Option.none()}], 0))
-	assert.deepStrictEqual([detail.count, detail.latest, detail.points[1]?.value], [1, 3, 0])
+	assert.deepStrictEqual([detail.count, detail.latest, detail.points[1]?.value], [1, Option.some(3), 0])
 })
 
 it('classifies HTTP statuses by class, as text or number', () => {
@@ -166,12 +178,36 @@ it('reads one kind per metric: an identified definition, else the newest, whiche
 	]) {
 		assert.deepStrictEqual(
 			Array.map(listOf(seriesOf(rows, 0)).metrics, metric => [metric.kind, metric.value]),
-			[['gauge', 5]]
+			[['gauge', exact(5)]]
 		)
 	}
 	const older = {...identified, identified: false}
 	assert.deepStrictEqual(
 		Array.map(listOf(seriesOf([older, anonymous], 0)).metrics, metric => metric.kind),
 		['counter']
+	)
+})
+
+it('reads a histogram p95 past the last bound as a floor, and a gauge without a current reading as unknown', () => {
+	const latency = {
+		...gauge(1, 5, 0),
+		bounds: [10, 100],
+		buckets: [1, 0, 3],
+		count: Option.some(4),
+		kind: 2 as const,
+		sum: Option.some(2403),
+		temporality: 1 as const,
+		value: Option.none()
+	}
+	const series = seriesOf([latency], 0)
+	const detail = detailIn(series)
+	const floor = Option.some({atLeast: true, value: 100})
+	assert.deepStrictEqual([listOf(series).metrics[0]?.value, detail.p95, detail.max], [floor, floor, Option.none()])
+	// The chart draws the floor.
+	assert.strictEqual(detail.points[0]?.value, 100)
+	const silent = seriesOf([gauge(1, -5, 4)], 0)
+	assert.deepStrictEqual(
+		[listOf(silent).metrics[0]?.value, detailIn(silent).latest, detailIn(silent).max],
+		[Option.none(), Option.none(), Option.none()]
 	)
 })

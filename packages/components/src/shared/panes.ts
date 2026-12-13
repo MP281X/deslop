@@ -1,4 +1,4 @@
-import {Context, Effect, Option, Stream, SubscriptionRef} from 'effect'
+import {Context, Effect, Number, Option, Stream, SubscriptionRef} from 'effect'
 
 // How a pane's read stands, on the web and the iPhone alike: waiting for its first answer, failed with nothing to show, or ready.
 export type PaneRead = {
@@ -19,7 +19,7 @@ export function shownItem<Id>(options: {
 	return Option.orElse(options.chosen, () => Option.filter(options.opensOn, () => options.beside))
 }
 
-export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.SubscriptionRef<boolean>>()(
+export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.SubscriptionRef<number>>()(
 	'@deslop/components/shared/panes/DetailPane'
 ) {}
 
@@ -33,7 +33,9 @@ export const reportDetailPane = Stream.unwrap(
 				Stream.scoped(
 					Stream.fromEffectDrain(
 						Effect.andThen(
-							Effect.acquireRelease(SubscriptionRef.set(pane, true), () => SubscriptionRef.set(pane, false)),
+							Effect.acquireRelease(SubscriptionRef.update(pane, Number.increment), () =>
+								SubscriptionRef.update(pane, Number.decrement)
+							),
 							Effect.never
 						)
 					)

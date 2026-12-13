@@ -1,14 +1,14 @@
-import {Array, Context, Effect, HashSet, Layer, Option, Stream, pipe} from 'effect'
+import {Array, Context, Effect, HashSet, Layer, Option, Stream, String, pipe} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
 import type {Query} from './queries.ts'
 import {listingQueries} from './queries.ts'
 
-import {queryWords} from '#notes/content.ts'
 import {NotesCursor} from '#notes/contract.ts'
 import type {NotesEvent, NoteId} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
+import {queryWords} from '#notes/shared.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
 
 function cut(version: Option.Option<number>, ...events: NotesEvent[]) {
@@ -67,11 +67,15 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				limit: number
 				query: string
 			}) {
-				const words = queryWords(input.query)
+				// A blank query lists every note; any other is read as the web's search reads it.
+				const words = pipe(String.trim(input.query), Option.liftPredicate(String.isNonEmpty), Option.map(queryWords))
 				// The page and its total come from one short read, so a deletion between them cannot disagree.
 				const [found, total] = yield* pipe(
 					Effect.all(
-						[queries.pageItems({...words, cursor: input.cursor, limit: input.limit + 1}), queries.countMatching(words)],
+						[
+							queries.pageItems({cursor: input.cursor, limit: input.limit + 1, query: words}),
+							queries.countMatching(words)
+						],
 						{concurrency: 1}
 					),
 					sql.withTransaction,

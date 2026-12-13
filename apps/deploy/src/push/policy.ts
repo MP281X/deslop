@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Filter, HashSet, Number, Option, Record, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Filter, Function, HashSet, Number, Option, Record, String, pipe} from 'effect'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
@@ -111,6 +111,21 @@ export function observations(
 			? {...reading, since: before.since}
 			: reading
 	})
+}
+
+// A requested stop or reset never sends a recovery, so a complete read of it closes the alert silently and rearms it.
+export function settled(snapshot: Snapshot, open: readonly string[]) {
+	return Array.filter(open, key =>
+		pipe(
+			Array.findFirst(['user', 'system'] as const, scope => String.startsWith(key, `${scope}:`)),
+			Option.map(scope => (scope === 'system' ? 'System services' : 'User services')),
+			Option.filter(name => Array.some(snapshot.sources, row => row.name === name && Option.isNone(row.error))),
+			Option.map(() => Array.findFirst(snapshot.items, item => item.kind === 'service' && item.id === key)),
+			Option.exists(
+				Option.match({onNone: Function.constTrue, onSome: item => !item.running && item.health !== 'error'})
+			)
+		)
+	)
 }
 
 // Only a device that received the opening alert can receive a quiet recovery.

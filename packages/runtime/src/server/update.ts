@@ -12,6 +12,7 @@ import {
 	Function,
 	Match,
 	Option,
+	Order,
 	Path,
 	Schedule,
 	Schema,
@@ -30,6 +31,15 @@ import {AppVersion, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
 // The file the unit starts, inside a release.
 const ENTRYPOINT = 'dist/server.js'
+
+// Compare the numeric components of stable versions, including when a registry mirror lags.
+const releaseOrder = Order.mapInput(Order.Array(Order.BigInt), (version: AppVersion) =>
+	pipe(
+		version,
+		String.split('.'),
+		Array.map(part => BigInt(part))
+	)
+)
 
 const serviceDirectory = Effect.fnUntraced(function* (name: string) {
 	return (yield* Path.Path).join(yield* Config.String('HOME'), '.deslop', name)
@@ -284,6 +294,9 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 			),
 		'15 seconds'
 	)).version
+	if (Order.isLessThan(releaseOrder)(latest, running)) {
+		return `${name} ${running} stays because the registry offers an older release ${latest}\n`
+	}
 	if (latest === running) {
 		return restarted ? `${name} ${running} was not serving; it is serving now\n` : `${name} ${running} is current\n`
 	}

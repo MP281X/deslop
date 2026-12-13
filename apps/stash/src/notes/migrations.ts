@@ -5,9 +5,9 @@ import type {Digest} from 'effect/crypto'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
 
-import {searchable} from './content.ts'
 import {tagSymbolOf} from './contract.ts'
 import {keptIdentities} from './identity.ts'
+import {searchable} from './shared.ts'
 
 const NOTE_UPDATE = {event: 'UPDATE', note: 'new.id', table: 'notes', trigger: 'notes_update'}
 
@@ -70,6 +70,14 @@ const FOLDED = {
 	'web-design': 'interface',
 	'workflow-automation': 'ai-coding'
 }
+
+const PERMANENT_ISSUES = [
+	'The link is not a web address.',
+	'The link points to a private network.',
+	'Only public web links can be read.',
+	'The source is too large to read.'
+]
+const UNAVAILABLE_ISSUES = ['Start the app with --domain', 'AI processing is unavailable.']
 
 // The search row of each note the condition selects, from its texts and tags as `searchable` spells them, so the index and a query fold text alike.
 export const indexNotes = Effect.fn('Notes.indexNotes')(function* (
@@ -371,7 +379,21 @@ export function migrations(files: Context.Context<NoteFiles>) {
 					yield* sql`CREATE UNIQUE INDEX notes_by_identity ON notes (identity)`
 				}),
 				files
-			)
+			),
+			// A failed read keeps how its failure was classified, so Retry and the schedule stop guessing from its issue. The issues earlier releases wrote for reads that cannot succeed again and for an AI not set up are matched once here; classifying them is not a change to the note.
+			'0016_failure_kinds': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE notes ADD COLUMN failure TEXT`
+				yield* sql`DROP TRIGGER notes_update`
+				yield* sql`UPDATE notes SET
+					failure = CASE
+						WHEN issue IN ${sql.in(PERMANENT_ISSUES)} THEN 'Permanent'
+						WHEN issue IN ${sql.in(UNAVAILABLE_ISSUES)} THEN 'Unavailable'
+						ELSE 'Transient' END,
+					retryAt = CASE WHEN issue IN ${sql.in(PERMANENT_ISSUES)} THEN NULL ELSE retryAt END
+					WHERE status = 'failed'`
+				yield* recordChange(sql, NOTE_UPDATE)
+			})
 		}),
 		table: 'notes_migrations'
 	})

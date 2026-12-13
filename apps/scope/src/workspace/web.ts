@@ -68,6 +68,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									onNone: () => detail(h, screen),
 									onSome: metric => metricDetail(h, metric, screen.range, screen.retry)
 								}),
+								detailKey: screen.selection.id,
 								list: {
 									content: () => [searchField(h, filter), home(h, screen, filter)],
 									controls: [

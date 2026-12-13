@@ -49,6 +49,7 @@ const CANCELLED = [
 	{
 		boardingGroup: Option.none(),
 		boardingPass: false,
+		coach: Option.none(),
 		confirmation: Option.some('ABC123'),
 		name: Option.none(),
 		seat: Option.none(),
@@ -436,6 +437,7 @@ const RYANAIR = Struct.pick(
 			{
 				boardingGroup: Option.none(),
 				boardingPass: false,
+				coach: Option.none(),
 				confirmation: Option.some('ABC123'),
 				name: Option.some('Matteo Rossi'),
 				seat: Option.some('14C'),
@@ -445,6 +447,7 @@ const RYANAIR = Struct.pick(
 			{
 				boardingGroup: Option.none(),
 				boardingPass: false,
+				coach: Option.none(),
 				confirmation: Option.some('ABC123'),
 				name: Option.some('Anna Bianchi'),
 				seat: Option.none(),
@@ -593,6 +596,7 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 		travellers: Array.map(RYANAIR.travellers, traveller => ({
 			...traveller,
 			boardingPass: true,
+			coach: Option.none(),
 			seat: Option.some('14C')
 		}))
 	})

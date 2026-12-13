@@ -95,3 +95,23 @@ it('normalizes a whole Roman numeral and retains platform suffix changes', () =>
 	assert.deepStrictEqual(previous('IV', '4'), Option.some(Option.none()))
 	assert.deepStrictEqual(previous('1A', '1'), Option.some(Option.some('1A')))
 })
+
+it('takes no Italo call at a clock Rome shows twice on the booked day', () => {
+	// The night summer time ends in Rome, 25 Oct 2026: 02:30 comes once at 00:30Z and again at 01:30Z.
+	const arrives = DateTime.toEpochMillis(DateTime.makeUnsafe('2026-10-25T02:10:00Z'))
+	function boardingPlatform(departs: string, booked: string) {
+		const answer = Schema.decodeSync(Schema.fromJsonString(Italo))(
+			`{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"3","ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":null,"EstimatedDepartureTime":"${departs}","LocationDescription":"Milano Centrale"},"StazioniFerme":[],"StazioniNonFerme":[{"ActualArrivalPlatform":null,"ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":"03:10","EstimatedDepartureTime":null,"LocationDescription":"Roma Termini"}]}}`
+		)
+		const leg = train('Italo', 'Milano Centrale', DateTime.toEpochMillis(DateTime.makeUnsafe(booked)), arrives)
+		return Option.flatMap(
+			italoTracking(answer, leg, DateTime.makeUnsafe('2026-10-24T22:00:00Z')),
+			found => found.departureGate
+		)
+	}
+	// 01:50 is shown once, so the boarding call is found.
+	assert.deepStrictEqual(boardingPlatform('01:50', '2026-10-24T23:50:00Z'), Option.some('3'))
+	// 02:30 is shown twice, so it is taken for neither moment.
+	assert.deepStrictEqual(boardingPlatform('02:30', '2026-10-25T00:30:00Z'), Option.none())
+	assert.deepStrictEqual(boardingPlatform('02:30', '2026-10-25T01:30:00Z'), Option.none())
+})

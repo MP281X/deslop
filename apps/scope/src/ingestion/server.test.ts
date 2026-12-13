@@ -664,7 +664,11 @@ it.layer(metricLayer)(test =>
 									metrics: [
 										{
 											name: 'first.identified',
-											sum: {dataPoints: [{asInt: '5', timeUnixNano: '1000000'}], isMonotonic: true}
+											sum: {
+												aggregationTemporality: 2,
+												dataPoints: [{asInt: '5', timeUnixNano: '1000000'}],
+												isMonotonic: true
+											}
 										}
 									]
 								}

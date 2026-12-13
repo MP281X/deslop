@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Layer, Number, Option, Redacted, Ref, String} from 'effect'
+import {Array, Deferred, Effect, Fiber, Layer, Number, Option, Redacted, Ref, String} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -22,6 +22,38 @@ const SPEND = {audience: {owner}, body: 'Check spending.', keys: ['spend'], titl
 const database = Layer.provideMerge(notificationMigrations, layerMemoryStore)
 
 it.layer(database)(test => {
+	test.effect(
+		'records an accepted push across a session change on the same phone',
+		Effect.fnUntraced(function* () {
+			const sending = yield* Deferred.make<void>()
+			const sent = yield* Deferred.make<void>()
+			const apns = Layer.mock(Apns, {
+				enabled: true,
+				sendToDevice: Effect.fnUntraced(function* () {
+					yield* Deferred.succeed(sending, undefined)
+					yield* Deferred.await(sent)
+					return apnsAnswer({channel: Option.none(), reason: Option.none(), status: 200})
+				})
+			})
+			const store = yield* Effect.provideContext(notificationStore, yield* Layer.build(apns))
+			yield* store.register({owner, session, token})
+			const [phone] = yield* store.targets()
+			if (phone === undefined) return assert.fail('Expected a phone')
+			const delivery = yield* Effect.forkScoped(store.deliver(phone, [SPEND], 'member', OPTIONS))
+			yield* Deferred.await(sending)
+			const next = Option.some(SessionId.make('next'))
+			yield* store.register({owner, session: next, token})
+			yield* Deferred.succeed(sent, undefined)
+			yield* Fiber.join(delivery)
+			const [updated] = yield* store.targets()
+			if (updated === undefined) return assert.fail('Expected a phone')
+			assert.deepStrictEqual(updated.session, next)
+			assert.deepStrictEqual(updated.delivered, ['spend'])
+			assert.isTrue(Option.isSome(updated.sentAt))
+			yield* store.deliver(updated, [], 'denied', OPTIONS)
+		})
+	)
+
 	test.effect(
 		'only the accepting phone records a receipt and recovery rearms a later incident',
 		Effect.fnUntraced(function* () {

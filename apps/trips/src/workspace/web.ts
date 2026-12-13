@@ -98,6 +98,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						press: screen.selection.back
 					})),
 					detail: detail(h, screen),
+					detailKey: screen.selection.id,
 					list: {
 						content: () =>
 							Option.match(screen.itinerary, {

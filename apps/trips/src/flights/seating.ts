@@ -84,16 +84,18 @@ function passSeatOf(traveller: SavedTraveller) {
 	return Option.filter(traveller.seat, () => Option.isSome(traveller.seatOnPass))
 }
 
-// Keep the newest seat printed on a pass, otherwise the newest seat the booking supplied.
+// Keep the newest seat printed on a pass, otherwise the newest seat the booking supplied; a ticket that prints a coach moves the traveller to it with whatever seat it prints there, none included, so no seat outlives its coach.
 function updated(held: SavedTraveller, incoming: SavedTraveller) {
 	const passSeat = newer(passSeatOf(held), passSeatOf(incoming))
+	const moved = Option.isSome(incoming.coach)
 	return {
 		boardingGroup: newer(held.boardingGroup, incoming.boardingGroup),
 		boardingPass: held.boardingPass || incoming.boardingPass,
+		coach: newer(held.coach, incoming.coach),
 		confirmation: newer(held.confirmation, incoming.confirmation),
 		name: newer(held.name, incoming.name),
-		seat: Option.orElse(passSeat, () => newer(held.seat, incoming.seat)),
-		seatOnPass: Option.as(passSeat, true as const),
+		seat: moved ? incoming.seat : Option.orElse(passSeat, () => newer(held.seat, incoming.seat)),
+		seatOnPass: moved ? Option.none() : Option.as(passSeat, true as const),
 		status: incoming.status,
 		ticket: newer(held.ticket, incoming.ticket)
 	} satisfies SavedTraveller
@@ -101,9 +103,9 @@ function updated(held: SavedTraveller, incoming: SavedTraveller) {
 
 export type Seating = {readonly matchedCancellations: number; readonly travellers: readonly SavedTraveller[]}
 
-// A traveller the ticket names nobody for, who speaks for their whole reservation.
+// A traveller the ticket names nobody for and places nowhere, who speaks for their whole reservation.
 function wholeBooking(traveller: Traveller) {
-	return Option.isNone(traveller.name) && Option.isNone(traveller.seat)
+	return Option.isNone(traveller.name) && Option.isNone(traveller.seat) && Option.isNone(traveller.coach)
 }
 
 // A traveller the flight does not hold joins it while their reservation stands; a cancellation of someone it never held changes nothing.

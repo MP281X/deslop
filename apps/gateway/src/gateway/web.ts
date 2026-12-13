@@ -106,6 +106,7 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 						press: screen.directory.selection.back
 					})),
 					detail: detail(h, screen, directory),
+					detailKey: screen.directory.selection.id,
 					list: {
 						content: () => [
 							home(h, screen, directory),

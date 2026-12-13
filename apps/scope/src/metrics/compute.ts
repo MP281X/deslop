@@ -1,6 +1,13 @@
-import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
-import type {MetricDetail, MetricKindNumber, MetricList, MetricSummary, MetricTemporality} from './contract.ts'
+import type {
+	MetricDetail,
+	MetricFigure,
+	MetricKindNumber,
+	MetricList,
+	MetricSummary,
+	MetricTemporality
+} from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
 import {appName, type AppName, Attributes, Runtime, ServiceName} from '#telemetry/contract.ts'
@@ -83,26 +90,29 @@ function kindName(kind: MetricKindNumber) {
 // Compute changes once per series, before grouping by outcome, method or any other label.
 function prepare(rows: Array.NonEmptyReadonlyArray<MetricRow>, cutoff: number, current: number) {
 	const first = rows[0]
-	// A sum or gauge point stored without a value is no reading of zero.
-	const points = Array.map(first.kind === 2 ? rows : Array.filter(rows, row => Option.isSome(row.value)), row => ({
-		bounds: row.bounds,
-		buckets: row.buckets,
+	// A point stored without a value is no reading of zero, and a histogram's missing extremes and sum stay unknown.
+	const numbers = Array.flatMap(rows, row =>
+		Option.toArray(Option.map(row.value, value => ({time: DateTime.toEpochMillis(row.time), value})))
+	)
+	const snapshots = Array.map(first.kind === 2 ? rows : [], row => ({
+		...Struct.pick(row, ['bounds', 'buckets', 'max', 'min', 'sum']),
 		count: Option.getOrElse(row.count, () => Number.sumAll(row.buckets)),
-		max: Option.getOrElse(row.max, Function.constant(0)),
-		min: Option.getOrElse(row.min, Function.constant(0)),
-		sum: Option.getOrElse(row.sum, Function.constant(0)),
-		time: DateTime.toEpochMillis(row.time),
-		value: Option.getOrElse(row.value, Function.constant(0))
+		time: DateTime.toEpochMillis(row.time)
 	}))
-	const deltas = first.kind === 2 ? histogramDeltas(points, cutoff, first.temporality) : []
+	const deltas = histogramDeltas(snapshots, cutoff, first.temporality)
 	const distribution = histogram()
 	for (const delta of deltas) distribution.add(delta)
-	const steps = first.kind === 0 ? counterSteps(points, cutoff, first.temporality) : []
-	const samples = first.kind === 1 ? Array.filter(points, point => point.time > cutoff) : []
-	const gauge = Array.lastNonEmpty(rows).resource === current ? (samples[samples.length - 1]?.value ?? 0) : 0
+	const steps =
+		first.kind === 0 ? counterSteps(numbers, cutoff, {monotonic: first.monotonic, temporality: first.temporality}) : []
+	const samples = first.kind === 1 ? Array.filter(numbers, point => point.time > cutoff) : []
+	// Only the latest sender's last reading in the range is a gauge's current level.
+	const gauge =
+		Array.lastNonEmpty(rows).resource === current
+			? Option.map(Array.last(samples), sample => sample.value)
+			: Option.none<number>()
 	const labelled = Array.some(FAILURE_KEYS, key => Option.exists(failureOf(first.attributes[key]), Function.identity))
 	// A failure label counts only while the range saw new failures: a counter's rise, a histogram's observations, a gauge's non-zero level.
-	const active = first.kind === 1 ? gauge !== 0 : Array.isReadonlyArrayNonEmpty(deltas)
+	const active = first.kind === 1 ? Option.exists(gauge, value => value !== 0) : Array.isReadonlyArrayNonEmpty(deltas)
 	const failing = labelled && (first.kind === 0 ? Array.some(steps, step => step.value > 0) : active)
 	return {
 		attributes: first.attributes,
@@ -111,7 +121,8 @@ function prepare(rows: Array.NonEmptyReadonlyArray<MetricRow>, cutoff: number, c
 		distribution,
 		failing,
 		kind: first.kind,
-		latest: first.kind === 1 ? gauge : (points[points.length - 1]?.value ?? 0),
+		// A counter's latest value is its newest point; a histogram has none.
+		latest: first.kind === 1 ? gauge : Option.map(Array.last(numbers), point => point.value),
 		monotonic: first.monotonic,
 		name: first.name,
 		samples,
@@ -120,6 +131,15 @@ function prepare(rows: Array.NonEmptyReadonlyArray<MetricRow>, cutoff: number, c
 		total: Number.sumAll(Array.map(steps, step => step.value)),
 		unit: first.unit
 	}
+}
+
+// What a set of series' latest values add up to; none when none of them has one.
+function sumOfLatest(series: readonly ReturnType<typeof prepare>[]) {
+	return pipe(
+		Array.getSomes(Array.map(series, item => item.latest)),
+		Array.match({onEmpty: Option.none, onNonEmpty: Option.some}),
+		Option.map(Number.sumAll)
+	)
 }
 
 // Keep historical gauge slots, but only the latest sender contributes to the current level.
@@ -176,7 +196,7 @@ export function seriesOf(rows: readonly MetricRow[], cutoff: number) {
 	)
 }
 
-type Figure = {readonly count: number; readonly failing: boolean; readonly value: number}
+type Figure = {readonly count: number; readonly failing: boolean; readonly value: Option.Option<MetricFigure>}
 
 // The one figure a kind stands for: a counter's delta, a gauge's latest value or a histogram's p95, over any set of series.
 function figureOf(kind: MetricKindNumber, series: readonly ReturnType<typeof prepare>[]) {
@@ -188,7 +208,10 @@ function figureOf(kind: MetricKindNumber, series: readonly ReturnType<typeof pre
 	return {
 		count: Number.sumAll(Array.map(series, item => item.count)),
 		failing,
-		value: Number.sumAll(Array.map(series, item => (kind === 0 ? item.total : item.latest)))
+		value:
+			kind === 0
+				? Option.some({atLeast: false, value: Number.sumAll(Array.map(series, item => item.total))})
+				: Option.map(sumOfLatest(series), value => ({atLeast: false, value}))
 	} satisfies Figure
 }
 
@@ -215,7 +238,13 @@ function chartOf(series: readonly ReturnType<typeof prepare>[], window: MetricWi
 	}
 	return Array.map(slots, (target, index) => ({
 		at: window.first + index,
-		value: target.distribution.totals.count > 0 ? histogramFigures(target.distribution).p95 : target.value
+		value:
+			target.distribution.totals.count > 0
+				? Option.match(histogramFigures(target.distribution).p95, {
+						onNone: Function.constant(0),
+						onSome: figure => figure.value
+					})
+				: target.value
 	}))
 }
 
@@ -259,7 +288,7 @@ export function listOf(series: readonly ReturnType<typeof prepare>[]): MetricLis
 	}
 }
 
-type LabelFigure = {readonly failing: boolean; readonly figure: number}
+type LabelFigure = {readonly failing: boolean; readonly figure: Option.Option<MetricFigure>}
 
 // What a stored series says a metric is, for a range in which it reported nothing.
 export type MetricDefinition = {readonly kind: MetricKindNumber; readonly monotonic: boolean; readonly unit: string}
@@ -279,29 +308,33 @@ export function detailOf(
 			first: window.first,
 			kind: kindName(defined.kind),
 			labels: [],
-			latest: 0,
-			max: 0,
-			min: 0,
+			latest: Option.none(),
+			max: Option.none(),
+			min: Option.none(),
 			monotonic: defined.monotonic,
 			name: query.name,
-			p50: 0,
-			p95: 0,
+			p50: Option.none(),
+			p95: Option.none(),
 			points: Array.makeBy(window.slots, index => ({at: window.first + index, value: 0})),
 			slot: window.slot,
-			total: 0,
+			total: defined.kind === 0 ? Option.some(0) : Option.none(),
 			unit: defined.unit
 		}))
 	}
 	const kind = initial.kind
-	const latest = Number.sumAll(Array.map(series, item => item.latest))
-	const samples = Array.flatMap(series, item => item.samples)
+	const latest = sumOfLatest(series)
+	const readings = pipe(
+		series,
+		Array.flatMap(item => Array.map(item.samples, sample => sample.value)),
+		Array.match({onEmpty: Option.none, onNonEmpty: Option.some})
+	)
+	const total = kind === 1 ? latest : Option.some(Number.sumAll(Array.map(series, item => item.total)))
 	const state = mergeHistograms(Array.map(series, item => item.distribution))
-	const total = kind === 1 ? latest : Number.sumAll(Array.map(series, item => item.total))
 	const figures =
 		kind === 2
 			? {
 					count: state.count,
-					latest: state.max,
+					latest: Option.none(),
 					max: state.max,
 					min: state.min,
 					p50: state.p50,
@@ -311,10 +344,10 @@ export function detailOf(
 			: {
 					count: Number.sumAll(Array.map(series, item => item.count)),
 					latest,
-					max: Array.reduce(samples, samples[0]?.value ?? 0, (max, point) => Number.max(max, point.value)),
-					min: Array.reduce(samples, samples[0]?.value ?? 0, (min, point) => Number.min(min, point.value)),
-					p50: 0,
-					p95: 0,
+					max: Option.map(readings, Array.max(Number.Order)),
+					min: Option.map(readings, Array.min(Number.Order)),
+					p50: Option.none(),
+					p95: Option.none(),
 					total
 				}
 	const labelKeys = Array.sort(Array.dedupe(Array.flatMap(series, item => Record.keys(item.attributes))), Order.String)
@@ -341,7 +374,12 @@ export function detailOf(
 					pipe(
 						Order.flip(Order.Boolean),
 						Order.mapInput((found: LabelFigure) => found.failing),
-						Order.combine(Order.mapInput(Order.flip(Order.Number), (found: LabelFigure) => found.figure))
+						// Unknown figures go last.
+						Order.combine(
+							Order.mapInput(Order.flip(Order.Number), (found: LabelFigure) =>
+								Option.match(found.figure, {onNone: () => -Infinity, onSome: figure => figure.value})
+							)
+						)
 					)
 				)
 			)

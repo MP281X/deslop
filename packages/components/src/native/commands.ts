@@ -9,6 +9,7 @@ import type {Leaf} from './pane.ts'
 import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
+import {checkedActions} from '#src/shared/model.ts'
 import type {ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 type ButtonPress = typeof ButtonPress.Type
@@ -85,7 +86,7 @@ export function swipeRow<M>(
 		readonly tint?: string | undefined
 	}
 ) {
-	if (Array.isReadonlyArrayEmpty(options.actions)) return options.content
+	if (Array.isReadonlyArrayEmpty(checkedActions(options.actions))) return options.content
 	const items =
 		options.pending === true ? Array.map(options.actions, item => ({...item, disabled: true})) : options.actions
 	return ui

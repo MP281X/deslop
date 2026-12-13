@@ -14,7 +14,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {Action, Refused, StashRoute, articleOf, problemText} from '#reads'
 
 import {NoteId, NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
-import {CaptureOffer, Clipboard, captureTarget, coverPath, openTarget} from '#notes/shared.ts'
+import {CaptureOffer, Clipboard, captureTarget, coverPath, openTarget, queryWords} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
 
 type ReadFailure = typeof ReadFailure.Type
@@ -267,7 +267,11 @@ export function shareRow(share: Refused) {
 // The tags a search names, whose pages lead its results: `#engineering` and `engineering` both find engineering's page, and `c++` finds c++, the tag spelled as typed first, then the busiest.
 export function tagMatches(notes: readonly NoteItem[], query: string) {
 	const spelled = tagLabel(query)
-	if (String.isEmpty(spelled)) return []
+	// Lone punctuation such as `-` finds no tag, as it finds no note.
+	const words = queryWords(query)
+	if (String.isEmpty(spelled) || (Array.isReadonlyArrayEmpty(words.tags) && Array.isReadonlyArrayEmpty(words.terms))) {
+		return []
+	}
 	return pipe(
 		notes,
 		Array.flatMap(note => note.tags),

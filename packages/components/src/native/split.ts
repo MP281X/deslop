@@ -12,6 +12,7 @@ import {packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
+import {checkedActions} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import type {PaneRead} from '#src/shared/panes.ts'
 
@@ -123,10 +124,10 @@ function column<M>(
 				...Array.flatMap(
 					Array.getSomes([
 						Option.map(extra, found => ({found, prefix: 'list:'})),
-						Option.map(toolbar, found => ({found, prefix: ''}))
+						Option.map(toolbar, found => ({found, prefix: 'main:'}))
 					]),
 					group =>
-						Array.map(group.found.actions, action =>
+						Array.map(checkedActions(group.found.actions), action =>
 							ui
 								.Slot<M>()
 								.key(`${group.prefix}${action.id}`)

@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Deferred, Effect, Fiber, FileSystem, Layer, Option, Stream, String, Struct, pipe} from 'effect'
+import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -40,7 +40,6 @@ const file = Effect.fnUntraced(function* (number: number, tag: string) {
 		document: 'Article',
 		organization: {definitions: [], lessons: [], summary: '', tags: [TagName.make(tag)], title: 'Article'},
 		pictures: [],
-		readAt: yield* DateTime.now,
 		version: yield* notes.revision(id)
 	})
 })

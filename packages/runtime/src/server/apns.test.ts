@@ -178,7 +178,16 @@ it.layer(signing)(test => {
 					yield* alert(TARGET, 'first'),
 					yield* alert(TARGET, String.repeat('a', 5000)),
 					Option.map(
-						yield* stub.apns.startHeld(TARGET, 'departure', {aps: {alert: 'small', attributes: {url: 'day'}}}),
+						yield* stub.apns.startHeld(TARGET, 'departure', {
+							aps: {
+								alert: 'small',
+								attributes: {url: 'day'},
+								'attributes-type': 'Trip',
+								'content-state': {},
+								event: 'start',
+								timestamp: 1
+							}
+						}),
 						Struct.get('_tag')
 					)
 				],

@@ -21,26 +21,28 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`
 
-	// Every #tag is one of the note's tags, and every other word is in its texts or tags.
-	function matching(query: {readonly tags: readonly string[]; readonly terms: readonly string[]}) {
-		return sql.and([
-			...Array.map(query.tags, name => sql`EXISTS (SELECT 1 FROM note_tags WHERE noteId = notes.id AND tag = ${name})`),
-			...Array.map(
-				query.terms,
-				term => sql`notes.rowid IN (
-					SELECT rowid FROM note_search WHERE note_search MATCH ${`"${String.replaceAll(term, '"', '""')}"*`}
-				)`
-			)
-		])
-	}
-
+	// No query is every note.
 	const Search = Schema.Option(Query)
 
+	// Every #tag is one of the note's tags, and every other word is in its texts or tags. A query with no word search can use matches nothing, for agents and people alike.
 	function searchCondition(query: Option.Option<Query>) {
 		return Option.match(query, {
 			onNone: () => sql`1`,
-			onSome: found =>
-				Array.isReadonlyArrayEmpty(found.tags) && Array.isReadonlyArrayEmpty(found.terms) ? sql`0` : matching(found)
+			onSome: found => {
+				if (Array.isReadonlyArrayEmpty(found.tags) && Array.isReadonlyArrayEmpty(found.terms)) return sql`0`
+				return sql.and([
+					...Array.map(
+						found.tags,
+						name => sql`EXISTS (SELECT 1 FROM note_tags WHERE noteId = notes.id AND tag = ${name})`
+					),
+					...Array.map(
+						found.terms,
+						term => sql`notes.rowid IN (
+							SELECT rowid FROM note_search WHERE note_search MATCH ${`"${String.replaceAll(term, '"', '""')}"*`}
+						)`
+					)
+				])
+			}
 		})
 	}
 
@@ -71,12 +73,12 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 	})
 	// A page of matching notes, newest first, after the cursor's note.
 	const pageItems = SqlSchema.findAll({
-		Request: Schema.Struct({...Query.fields, cursor: Schema.Option(NotesCursor), limit: Schema.Int}),
+		Request: Schema.Struct({cursor: Schema.Option(NotesCursor), limit: Schema.Int, query: Search}),
 		Result: NoteItem,
 		execute: request => sql`
 				SELECT ${itemColumns} FROM notes
 				WHERE ${sql.and([
-					matching(request),
+					searchCondition(request.query),
 					...Array.map(
 						Option.toArray(request.cursor),
 						// One row-value bound lets SQLite seek the index instead of scanning the newer notes again.
@@ -91,9 +93,9 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 	return {
 		changedItems,
 		countMatching: SqlSchema.findOne({
-			Request: Query,
+			Request: Search,
 			Result: Schema.Struct({count: Schema.Int}),
-			execute: query => sql`SELECT count(*) AS count FROM notes WHERE ${matching(query)}`
+			execute: query => sql`SELECT count(*) AS count FROM notes WHERE ${searchCondition(query)}`
 		}),
 		latestVersion,
 		listChanges,

@@ -26,6 +26,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						press: screen.selection.back
 					})),
 					detail: detail(h, screen, directory),
+					detailKey: screen.selection.id,
 					list: {
 						content: () => home(h, screen, directory),
 						controls: [

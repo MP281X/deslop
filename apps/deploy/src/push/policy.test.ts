@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Option} from 'effect'
 
 import type {Observation} from './policy.ts'
-import {persistentStops, observations, changes, notification} from './policy.ts'
+import {persistentStops, observations, changes, notification, settled} from './policy.ts'
 
 import {InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 
@@ -107,4 +107,38 @@ it('requires two minutes of confirmed running service before closing a delivered
 	if (!Array.isArrayNonEmpty(events)) return assert.fail('Missing recovery')
 	assert.strictEqual(notification(events).aps.alert.title, 'Recovered')
 	assert.isUndefined(notification(events).aps.sound)
+})
+
+function read(items: readonly InventoryItem[], userError: Option.Option<string>) {
+	return {
+		items,
+		sources: [
+			{error: userError, name: 'User services'},
+			{error: Option.some('timed out'), name: 'System services'}
+		],
+		time: DateTime.makeUnsafe(0)
+	}
+}
+
+it('silently closes an alert for a requested stop or an unloaded service, and keeps it while the read is unknown', () => {
+	const stopped = {...service, failure: Option.none(), health: 'quiet' as const, state: 'inactive · dead'}
+	const open = [service.id, ItemId.make('system:nginx.service'), 'resource:CPU']
+	assert.deepStrictEqual(settled(read([stopped], Option.none()), open), [service.id])
+	assert.deepStrictEqual(settled(read([], Option.none()), open), [service.id])
+	assert.deepStrictEqual(settled(read([service], Option.none()), open), [])
+	assert.deepStrictEqual(settled(read([{...stopped, running: true}], Option.none()), open), [])
+	assert.deepStrictEqual(settled(read([stopped], Option.some('unavailable')), open), [])
+	assert.deepStrictEqual(settled({...read([stopped], Option.none()), sources: []}, open), [])
+	// The closed alert rearms: the next sustained crash reaches the device again instead of joining the old incident.
+	const crash = observations(
+		[],
+		{...read([service], Option.none()), time: DateTime.makeUnsafe(300_000)},
+		{disks: [], point: Option.none()}
+	)
+	assert.isEmpty(changes(crash, open))
+	const rearmed = Array.difference(open, settled(read([stopped], Option.none()), open))
+	assert.deepStrictEqual(
+		Array.map(changes(crash, rearmed), event => event.key),
+		[service.id]
+	)
 })

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, HashMap, Option} from 'effect'
+import {Array, HashMap, Option, pipe} from 'effect'
 
 import {ChapterNumber, keyOf} from './contract.ts'
 import type {ChapterEntry, ProgressPoint, Series} from './contract.ts'
@@ -18,7 +18,11 @@ function entry(series: Series, number: number) {
 }
 
 function point(series: Series, number: number, at: {done: boolean; page: number}) {
-	return {position: {...at, number: ChapterNumber.make(number), series}, version: 1} satisfies ProgressPoint
+	return {
+		key: keyOf({number: ChapterNumber.make(number), series}),
+		reading: Option.some(at),
+		version: 1
+	} satisfies ProgressPoint
 }
 
 const entries = [
@@ -31,17 +35,17 @@ const entries = [
 const positions = HashMap.fromIterable(
 	Array.map(
 		[point('manga', 200, {done: true, page: 19}), point('manga', 201, {done: false, page: 4})],
-		found => [keyOf(found.position), found] as const
+		found => [found.key, found] as const
 	)
 )
 
-it('counts as new only the unread chapters after the newest one opened, manga first', () => {
+it('counts as new only the unread chapters after the newest one opened, none before one is, manga first', () => {
 	const rows = chapterRows(entries, positions)
 	assert.deepStrictEqual(
 		Array.map(latestOf(rows), series => [series.series, Option.map(series.latest, row => row.number), series.newer]),
 		[
 			['manga', Option.some(ChapterNumber.make(202)), 1],
-			['webcomic', Option.some(ChapterNumber.make(151)), 2]
+			['webcomic', Option.some(ChapterNumber.make(151)), 0]
 		]
 	)
 	assert.deepStrictEqual(
@@ -62,5 +66,25 @@ it('gives a chapter its reading state and page count, without its page or cover 
 			series: 'manga' as const,
 			title: 'Chapter 202'
 		})
+	)
+})
+
+it('treats a chapter opened at its first page as reading, as the shelf does', () => {
+	const opened = HashMap.make([
+		keyOf({number: ChapterNumber.make(150), series: 'webcomic'}),
+		point('webcomic', 150, {done: false, page: 0})
+	])
+	const rows = chapterRows(entries, opened)
+	assert.deepStrictEqual(
+		pipe(
+			rows,
+			Array.filter(row => row.series === 'webcomic'),
+			Array.map(row => row.reading)
+		),
+		['unread', 'reading']
+	)
+	assert.deepStrictEqual(
+		Array.map(latestOf(rows), series => series.newer),
+		[0, 1]
 	)
 })

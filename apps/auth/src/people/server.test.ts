@@ -49,7 +49,7 @@ function layer(forgotten = MutableRef.make(Array.empty<UserId>())) {
 
 it.layer(layer())(test =>
 	test.effect(
-		'browser accounts wait; admission persists across sign-in; admins are admitted; a declined browser account goes',
+		'browser accounts wait; admission persists across sign-in; admins are let in without a stored answer; a declined browser account goes',
 		Effect.fnUntraced(function* () {
 			const people = yield* People
 			const user = {id: UserId.make('github:2'), name: 'person'}
@@ -60,7 +60,8 @@ it.layer(layer())(test =>
 				(yield* people.register({...user, name: 'renamed'}, Option.none(), false)).status,
 				Option.some('Allowed')
 			)
-			assert.deepStrictEqual((yield* people.register(admin, Option.none(), false)).status, Option.some('Allowed'))
+			const signedIn = yield* people.register(admin, Option.none(), false)
+			assert.deepStrictEqual([signedIn.status, signedIn.requestedAt], [Option.none(), Option.none()])
 			const declined = {id: UserId.make('github:4'), name: 'declined'}
 			yield* people.register(declined, Option.none(), false)
 			yield* people.admit({allow: false, id: declined.id}, admin)
@@ -112,7 +113,7 @@ it.layer(layer(forgotten))(test =>
 			const declined = yield* Effect.fromOption(yield* people.find(user.id))
 			assert.deepStrictEqual([declined.status, declined.tailnet], [Option.none(), true])
 			assert.deepStrictEqual((yield* people.register(user, Option.none(), true)).status, Option.none())
-			assert.deepStrictEqual((yield* people.register(admin, Option.none(), true)).status, Option.some('Allowed'))
+			assert.deepStrictEqual((yield* people.register(admin, Option.none(), true)).status, Option.none())
 			assert.deepStrictEqual(
 				(yield* people.register(user, Option.none(), false)).requestedAt,
 				Option.some(yield* DateTime.now)
@@ -200,6 +201,23 @@ it.layer(layer())(test =>
 				Option.map(yield* people.bound(tailnetId), member => member.id),
 				Option.some(other.id)
 			)
+		})
+	)
+)
+
+it.layer(layer())(test =>
+	test.effect(
+		'an approval given before someone became an admin is kept; an admin’s earlier request is withdrawn',
+		Effect.fnUntraced(function* () {
+			const people = yield* People
+			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+			const approved = {id: UserId.make('github:5'), name: 'approved'}
+			yield* people.register(approved, Option.none(), false)
+			yield* people.admit({allow: true, id: approved.id}, admin)
+			// The same person signing in again keeps the answer an admin gave, whatever GITHUB_ADMINS says.
+			assert.deepStrictEqual((yield* people.register(approved, Option.none(), false)).status, Option.some('Allowed'))
+			assert.deepStrictEqual((yield* people.register(approved, Option.none(), true)).status, Option.some('Allowed'))
+			assert.deepStrictEqual((yield* people.register(admin, Option.none(), false)).status, Option.none())
 		})
 	)
 )

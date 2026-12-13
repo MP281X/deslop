@@ -42,7 +42,11 @@ function readText(bytes: number) {
 			),
 			Stream.limitBytes(ByteSize.bytes(bytes), () =>
 				Stream.fail(
-					NotesError.make({cause: Option.none(), message: 'The source is too large to read.', reason: Option.none()})
+					NotesError.make({
+						cause: Option.none(),
+						message: 'The source is too large to read.',
+						reason: Option.some('TooLarge')
+					})
 				)
 			),
 			Stream.decodeText,

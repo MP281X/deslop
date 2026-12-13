@@ -17,7 +17,7 @@ function summary(app: string, name: string, state: {readonly failing: boolean}) 
 		name,
 		series: 1,
 		unit: '',
-		value: 1
+		value: Option.some({atLeast: false, value: 1})
 	}
 }
 

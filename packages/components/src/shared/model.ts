@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Option, Predicate, Schema, pipe} from 'effect'
 
 // oxlint-disable-next-line eslint/no-restricted-imports -- Expo UI ships the SF Symbol names, which the web and iPhone share
 import type {ImageProps} from '@expo/ui/swift-ui'
@@ -113,6 +113,19 @@ export type ToolbarOptions = {
 	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
 }
 
+type CommandIds = typeof CommandIds.Type
+// Narrow toolbars fold menus together. Both platforms must dispatch every command to exactly one owner.
+const CommandIds = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
+export function checkedActions<A extends ToolbarActionOptions>(actions: readonly A[]) {
+	CommandIds.make(Array.map(actions, item => item.id))
+	CommandIds.make(
+		Array.flatMap(actions, action =>
+			action.menu === undefined ? [action.id] : Array.map(action.menu, item => item.id)
+		)
+	)
+	return actions
+}
+
 // Who may sign out: the GitHub name signed in, or `true` for a saved session whose name is not read yet.
 export type SignOutAccount = typeof SignOutAccount.Type
 export const SignOutAccount = Schema.Union([Schema.String, Schema.Literal(true)])
@@ -170,18 +183,16 @@ export function chooseToolbar<M, Id>(
 }
 
 type ListSelection = typeof ListSelection.Type
-const ListSelection = Schema.Struct({selection: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))})
+const ListSelection = Schema.Struct({
+	selection: Schema.Union([Schema.Tuple([]), Schema.Tuple([Schema.NonEmptyString])])
+})
 
 // A native list's selection as the screen's message: a tap on a row sends what `open` makes of its id, and Back, or a second tap that leaves none, sends `back`.
 export function chooseRow<M>(choice: {readonly back?: M; readonly open: (id: string) => Option.Option<M>}) {
 	return (el: View.ContainerBuilder<M>, event: string) =>
 		el.on(event, payload => {
 			if (!Schema.is(ListSelection)(payload)) return undefined
-			const id = pipe(
-				Array.head(payload.selection),
-				Option.filter(Predicate.isString),
-				Option.getOrElse(Function.constant(''))
-			)
-			return id === '' ? choice.back : Option.getOrUndefined(choice.open(id))
+			if (Array.isReadonlyArrayEmpty(payload.selection)) return choice.back
+			return Option.getOrUndefined(choice.open(payload.selection[0]))
 		})
 }

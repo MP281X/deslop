@@ -32,22 +32,12 @@ export function rowMessage(choice: RowChoice) {
 	return Message.Run({action: kind === 'retry' ? Action.cases.Retry.make({id}) : Action.cases.Remove.make({id})})
 }
 
-// A failed read follows a successful save. Older notes can still carry the server's setup instruction.
+// A failed read follows a successful save. The server classified the failure, so Retry follows that, not the issue's words.
 export function failedNote(note: NoteItem, now: DateTime.Utc) {
 	const row = noteRow(note, now)
+	const unavailable = Option.contains(note.failure, 'Unavailable')
 	const issue = Option.getOrElse(note.issue, Function.constant('Stash couldn’t organize it.'))
-	const unavailable = issue === 'Start the app with --domain' || issue === 'AI processing is unavailable.'
-	const permanent = Array.contains(
-		[
-			'The link is not a web address.',
-			'The link points to a private network.',
-			'Only public web links can be read.',
-			'The source is too large to read.'
-		],
-		issue
-	)
-	const reason = unavailable ? 'AI unavailable' : issue
-	return {...row, canRetry: !permanent, line: reason}
+	return {...row, canRetry: !Option.contains(note.failure, 'Permanent'), line: unavailable ? 'AI unavailable' : issue}
 }
 
 // A save stays on its own date as it moves from reading to ready or needs attention.

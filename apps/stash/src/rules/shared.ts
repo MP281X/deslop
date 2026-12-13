@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, Option, Record, String, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Record, Result, String, pipe} from 'effect'
 
 import type {Rule, RuleChangeKind} from '#notes/contract.ts'
 
@@ -9,11 +9,16 @@ export const SPLIT_ABOVE = 60
 export const FOLD_UNDER = 5
 export const FOLD_GRACE_DAYS = 14
 
-// What a new revision of a page did to its rules: a rule whose words are new was added, one gone was removed, and an added and a removed one under the same heading are one rule changed.
+// What a new revision of a page did to its rules: a rule whose words are new was added, one gone was removed, an added and a removed one under the same heading are one rule changed, and the same words under another heading are that rule changed. Only citations differing changes no rule.
 export function ruleChanges(before: readonly Rule[], after: readonly Rule[]) {
 	const old = HashSet.fromIterable(Array.map(before, rule => rule.rule))
+	const placed = HashSet.fromIterable(Array.map(before, rule => `${rule.heading}\u0000${rule.rule}`))
 	const kept = HashSet.fromIterable(Array.map(after, rule => rule.rule))
 	const added = Array.filter(after, rule => !HashSet.has(old, rule.rule))
+	const moved = Array.filter(
+		after,
+		rule => HashSet.has(old, rule.rule) && !HashSet.has(placed, `${rule.heading}\u0000${rule.rule}`)
+	)
 	const removed = Array.filter(before, rule => !HashSet.has(kept, rule.rule))
 	const removedHeadings = HashSet.fromIterable(Array.map(removed, rule => rule.heading))
 	const changedHeadings = pipe(
@@ -28,12 +33,24 @@ export function ruleChanges(before: readonly Rule[], after: readonly Rule[]) {
 			kind: HashSet.has(changedHeadings, rule.heading) ? KINDS.changed : KINDS.added,
 			rule: rule.rule
 		})),
+		...Array.map(moved, rule => ({heading: rule.heading, kind: KINDS.changed, rule: rule.rule})),
 		...pipe(
 			removed,
 			Array.filter(rule => !HashSet.has(changedHeadings, rule.heading)),
 			Array.map(rule => ({heading: rule.heading, kind: KINDS.removed, rule: rule.rule}))
 		)
 	]
+}
+
+// The rules citing only the notes that still exist, in their order; a rule left citing none is dropped.
+export function citingLive(rules: readonly Rule[], live: HashSet.HashSet<string>) {
+	return Array.filterMap(rules, rule =>
+		pipe(
+			rule.notes,
+			Array.filter(id => HashSet.has(live, id)),
+			Array.match({onEmpty: () => Result.failVoid, onNonEmpty: notes => Result.succeed({...rule, notes})})
+		)
+	)
 }
 
 // A page as an agent reads it: its rules by heading, each citing the notes it came from.

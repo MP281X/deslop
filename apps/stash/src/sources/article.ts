@@ -3,9 +3,8 @@ import {Array, DateTime, Function, Match, Number, Option, Order, Predicate, Resu
 import {load} from 'cheerio'
 import type {CheerioAPI} from 'cheerio'
 
-import {plainText} from '#notes/content.ts'
 import {Extraction} from '#notes/contract.ts'
-import {canonical} from '#notes/shared.ts'
+import {canonical, plainText} from '#notes/shared.ts'
 
 const BLOCK_TAGS = [
 	'article',

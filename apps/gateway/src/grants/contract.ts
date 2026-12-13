@@ -90,10 +90,27 @@ export class ConnectionGrant extends Model.Class<ConnectionGrant>('ConnectionGra
 	static readonly table = 'connection_grants'
 }
 
+// Tokens a provider just issued, before they are saved for a server.
+export type IssuedGrant = typeof IssuedGrant.Type
+export const IssuedGrant = Schema.Struct(Struct.omit(ConnectionGrant.insert.fields, ['renewalPending', 'serverId']))
+// The server a sign-in earned its grant for, as that sign-in read it: the grant lands only while the server is still this one.
+export type GrantOwner = typeof GrantOwner.Type
+export const GrantOwner = Schema.Struct({
+	...Struct.pick(Connection.fields, ['generation', 'id']),
+	issuer: ServerUrl,
+	scope: Schema.String
+})
 export type ConnectionAddress = typeof ConnectionAddress.Type
 export const ConnectionAddress = Schema.Struct(Struct.pick(Connection.fields, ['generation', 'id', 'url']))
 export type ConnectionIssuer = typeof ConnectionIssuer.Type
 export const ConnectionIssuer = Schema.Struct(Struct.pick(ConnectionGrant.fields, ['clientId', 'tokenEndpoint']))
+// The grant a renewal claimed: its answer, success or refusal, lands only while that claim still stands.
+export type ClaimedGrant = typeof ClaimedGrant.Type
+export const ClaimedGrant = Schema.Struct({
+	...ConnectionIssuer.fields,
+	accessToken: Token.fields.access_token,
+	serverId: ServerId
+})
 
 export type Callback = typeof Callback.Type
 export const Callback = Schema.Struct({

@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Equal, Option, Schema, Stream, Struct} from 'effect'
+import {Array, DateTime, Effect, Equal, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
@@ -21,12 +21,33 @@ import type {ServerId} from './contract.ts'
 import {asStorageAuthError} from './failure.ts'
 
 import {ConnectionGrant} from '#grants/contract.ts'
+import type {GrantOwner, IssuedGrant} from '#grants/contract.ts'
 import {UsageRange} from '#usage/contract.ts'
 import {shareUsageWindows, usageWindow} from '#usage/window.ts'
 
 // The server's columns an update writes, to change only some of them.
 function editable(connection: Connection) {
 	return Struct.pick(connection, Struct.keys(Connection.update.fields))
+}
+
+// What a report may change: a server's identity, address and sign-in are fixed for its generation.
+export type ConnectionReport = typeof ConnectionReport.Type
+const ConnectionReport = Schema.Struct(
+	pipe(
+		Connection.update.fields,
+		Struct.pick(['error', 'icons', 'instructions', 'tools']),
+		Struct.map(Schema.optionalKey)
+	)
+)
+
+// Whether the server is still the one a sign-in began with: same generation, still signed in to by OAuth at the same issuer and scope.
+function ownedBy(found: Connection, owner: GrantOwner) {
+	return (
+		found.generation === owner.generation &&
+		found.mode === 'oauth' &&
+		Option.contains(found.issuer, owner.issuer) &&
+		Option.contains(found.scope, owner.scope)
+	)
 }
 
 export const removedServer = AuthError.make({
@@ -130,42 +151,12 @@ export const connectionStorage = Effect.gen(function* () {
 	})
 
 	return {
-		authorize: Effect.fnUntraced(
-			function* (
-				generation: ConnectionGeneration,
-				grant: typeof ConnectionGrant.insert.Type,
-				options: {awaitingDiscovery: boolean}
-			) {
-				if (options.awaitingDiscovery) {
-					const found = Option.getOrUndefined(yield* Effect.catchNoSuchElement(connections.findById(grant.serverId)))
-					if (found === undefined || found.generation !== generation) return yield* removedServer
-					if (Option.isNone(found.error)) {
-						yield* connections.updateVoid({
-							...editable(found),
-							error: Option.some(FailureReason.cases.AwaitingDiscovery.make({}))
-						})
-					}
-				} else if (
-					!Option.exists(
-						yield* findTarget({id: grant.serverId, now: yield* DateTime.now}),
-						target => target.generation === generation
-					)
-				) {
-					return yield* removedServer
-				}
-				yield* saveGrant(grant)
-			},
-			Reactivity.mutation(['connections']),
-			sql.withTransaction,
-			withReactivity,
-			asStorageAuthError
-		),
 		// The server is read again inside the write, so one removed or replaced meanwhile is left alone.
 		change: Effect.fnUntraced(
 			function* (
 				id: ServerId,
 				generation: ConnectionGeneration,
-				patch: (connection: Connection) => Partial<typeof Connection.update.Type>,
+				patch: (connection: Connection) => ConnectionReport,
 				names: Option.Option<readonly string[]> = Option.none()
 			) {
 				const found = Option.getOrUndefined(yield* findState({id, now: yield* DateTime.now}))
@@ -184,6 +175,24 @@ export const connectionStorage = Effect.gen(function* () {
 				}
 				yield* sql.afterCommit(reactivity.invalidate(['connections']))
 			},
+			sql.withTransaction,
+			withReactivity,
+			asStorageAuthError
+		),
+		// A sign-in's tokens replace the server's grant only while the server is still the one that sign-in began with; only discovery clears the failure it shows meanwhile.
+		connect: Effect.fnUntraced(
+			function* (owner: GrantOwner, grant: IssuedGrant) {
+				const found = Option.getOrUndefined(yield* Effect.catchNoSuchElement(connections.findById(owner.id)))
+				if (found === undefined || !ownedBy(found, owner)) return yield* removedServer
+				if (Option.isNone(found.error)) {
+					yield* connections.updateVoid({
+						...editable(found),
+						error: Option.some(FailureReason.cases.AwaitingDiscovery.make({}))
+					})
+				}
+				yield* saveGrant({...grant, renewalPending: false, serverId: owner.id})
+			},
+			Reactivity.mutation(['connections']),
 			sql.withTransaction,
 			withReactivity,
 			asStorageAuthError

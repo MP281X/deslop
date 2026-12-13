@@ -365,6 +365,19 @@ it.layer(
 			assert.deepStrictEqual(yield* check, ['denied', 'member', 'denied'])
 			yield* people.remove(ID, admin)
 			assert.deepStrictEqual(yield* check, ['denied', 'denied', 'denied'])
+			// An admin's own session is an admin's without any stored answer, as Identity sees it.
+			const signedIn = yield* people.register(admin, Option.none(), false)
+			assert.isTrue(Option.isNone(signedIn.status))
+			yield* sessions.create(admin.id, Option.none(), 'Phone')
+			const [own] = yield* sessions.list(admin.id)
+			if (own === undefined) return assert.fail('Expected an admin session')
+			assert.deepStrictEqual(
+				yield* recipientRoles(yield* machine, [
+					{owner: admin.id, session: Option.some(own.id)},
+					{owner: admin.id, session: Option.none()}
+				]),
+				['admin', 'denied']
+			)
 		})
 	)
 )

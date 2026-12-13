@@ -1,7 +1,7 @@
 import type {Duration} from 'effect'
 import {Array, DateTime, Function, Number, Option, Record, Schema, pipe} from 'effect'
 
-import type {ExportedMetric, MetricDataPoint, MetricsRequest} from './contract.ts'
+import type {Attribute, ExportedMetric, MetricsRequest, SetNano} from './contract.ts'
 import {attributesOf, instantOf, readRecords, senderOf, shifted, skewOf} from './otlp.ts'
 
 import type {MetricKind, MetricTemporality} from '#metrics/contract.ts'
@@ -42,22 +42,6 @@ type ParsedMetricPointEncoded = {
 	readonly value: number | null
 }
 
-type MetricGroup = {
-	readonly malformed: number
-	readonly records: readonly ExportedMetric[]
-	readonly sender: ReturnType<typeof senderOf>
-	readonly skew: Duration.Duration
-}
-
-// A metric's own data points, whichever of the three shapes carries them.
-function dataPointsOf(metric: ExportedMetric) {
-	return Option.firstSomeOf([
-		Option.flatMap(metric.sum, shape => shape.dataPoints),
-		Option.flatMap(metric.gauge, shape => shape.dataPoints),
-		Option.flatMap(metric.histogram, shape => shape.dataPoints)
-	])
-}
-
 // The series number of a kind, as the stored rows keep it.
 function kindNumber(kind: MetricKind) {
 	if (kind === 'counter') return 0
@@ -65,65 +49,90 @@ function kindNumber(kind: MetricKind) {
 	return 2
 }
 
-// What a metric's own data points carry differs by kind: a sum or gauge reports a value, a histogram its buckets. A point without a time, or a sum or gauge without a value, is rejected.
-function parsedPointOf(point: MetricDataPoint, skew: Duration.Duration, options: {readonly histogram: boolean}) {
-	if (options.histogram) {
-		return Option.map(point.timeUnixNano, time => ({
-			bounds: Option.getOrElse(point.explicitBounds, Function.constant(Array.empty<number>())),
-			buckets: Option.getOrElse(point.bucketCounts, Function.constant(Array.empty<number>())),
-			count: Option.orElse(point.count, Function.constant(Option.map(point.bucketCounts, Number.sumAll))),
-			max: point.max,
-			min: point.min,
-			sum: point.sum,
-			time: DateTime.toEpochMillis(instantOf(shifted(time, skew))),
-			value: Option.none<number>()
-		}))
-	}
-	// A sum or gauge point without a value says nothing, and storing it would read as zero.
-	const value = Option.orElse(point.asDouble, Function.constant(point.asInt))
-	if (Option.isNone(value)) return Option.none()
+// One point with the figures its kind reports, at its time moved back by its group's skew; decoding guarantees the time.
+function pointOf(
+	point: {readonly attributes: Option.Option<readonly Attribute[]>; readonly timeUnixNano: SetNano},
+	skew: Duration.Duration,
+	figures: Omit<ParsedMetricPoint, 'time'>
+) {
 	return Option.map(point.timeUnixNano, time => ({
-		bounds: Array.empty<number>(),
-		buckets: Array.empty<number>(),
-		count: Option.none<number>(),
-		max: Option.none<number>(),
-		min: Option.none<number>(),
-		sum: Option.none<number>(),
-		time: DateTime.toEpochMillis(instantOf(shifted(time, skew))),
-		value
+		attributes: attributesOf(Option.getOrElse(point.attributes, Array.empty)),
+		parsed: {...figures, time: DateTime.toEpochMillis(instantOf(shifted(time, skew)))} satisfies ParsedMetricPoint
 	}))
 }
 
-// One metric's series: its data points grouped by label set, since a series is its sender, name and one set of labels. Points that failed to decode or carry no time or value are counted as rejected; their siblings stay.
+const NO_FIGURES = {
+	bounds: [],
+	buckets: [],
+	count: Option.none(),
+	max: Option.none(),
+	min: Option.none(),
+	sum: Option.none(),
+	value: Option.none()
+} satisfies Omit<ParsedMetricPoint, 'time'>
+
+type MetricGroup = {
+	readonly malformed: number
+	readonly records: readonly ExportedMetric[]
+	readonly sender: ReturnType<typeof senderOf>
+	readonly skew: Duration.Duration
+}
+
+// One metric's series: its data points under its one kind, which decoding guarantees, grouped by label set, since a series is its sender, name and one set of labels. A sum or gauge point keeps its one value; a histogram point what it reported, an extreme or sum it left out staying absent rather than zero. Points that failed to decode are counted as rejected; their siblings stay.
 function parsedOf(metric: ExportedMetric, group: MetricGroup) {
-	const dataPoints = Option.getOrElse(dataPointsOf(metric), Array.empty)
-	const kind = Option.match(metric.sum, {
-		onNone: () =>
-			Option.match(metric.gauge, {
-				onNone: Function.constant('histogram' as const),
-				onSome: Function.constant('gauge' as const)
-			}),
-		onSome: Function.constant('counter' as const)
-	})
-	const temporality: MetricTemporality = Option.contains(
+	const shape = Option.getOrElse(
 		Option.firstSomeOf([
-			Option.flatMap(metric.sum, sum => sum.aggregationTemporality),
-			Option.flatMap(metric.histogram, histogram => histogram.aggregationTemporality)
-		]),
-		1
-	)
-		? 1
-		: 2
-	const read = Array.flatMap(Array.getSomes(dataPoints), point =>
-		Option.toArray(
-			Option.map(parsedPointOf(point, group.skew, {histogram: kind === 'histogram'}), parsed => ({
-				attributes: attributesOf(Option.getOrElse(point.attributes, Array.empty)),
-				parsed
+			Option.map(metric.sum, sum => ({
+				kind: 'counter' as const,
+				monotonic: sum.isMonotonic,
+				temporality: sum.aggregationTemporality
+			})),
+			Option.map(metric.histogram, histogram => ({
+				kind: 'histogram' as const,
+				monotonic: false,
+				temporality: histogram.aggregationTemporality
 			}))
-		)
+		]),
+		() => ({kind: 'gauge' as const, monotonic: false, temporality: 2 as const})
 	)
+	const candidates =
+		shape.kind === 'histogram'
+			? pipe(
+					metric.histogram,
+					Option.flatMap(histogram => histogram.dataPoints),
+					Option.getOrElse(Array.empty),
+					Array.map(
+						Option.flatMap(point =>
+							pointOf(point, group.skew, {
+								...NO_FIGURES,
+								bounds: point.explicitBounds,
+								buckets: point.bucketCounts,
+								count: Option.some(point.count),
+								max: point.max,
+								min: point.min,
+								sum: point.sum
+							})
+						)
+					)
+				)
+			: pipe(
+					Option.firstSomeOf([
+						Option.flatMap(metric.sum, sum => sum.dataPoints),
+						Option.flatMap(metric.gauge, gauge => gauge.dataPoints)
+					]),
+					Option.getOrElse(Array.empty),
+					Array.map(
+						Option.flatMap(point =>
+							pointOf(point, group.skew, {
+								...NO_FIGURES,
+								value: Option.orElse(point.asDouble, Function.constant(point.asInt))
+							})
+						)
+					)
+				)
+	const read = Array.getSomes(candidates)
 	return {
-		malformed: dataPoints.length - read.length,
+		malformed: candidates.length - read.length,
 		metrics: pipe(
 			read,
 			Array.groupBy(point => Schema.encodeSync(Schema.fromJsonString(Attributes))(point.attributes)),
@@ -132,15 +141,12 @@ function parsedOf(metric: ExportedMetric, group: MetricGroup) {
 				points =>
 					({
 						attributes: points[0].attributes,
-						kind,
-						monotonic: Option.match(metric.sum, {
-							onNone: Function.constFalse,
-							onSome: sum => Option.getOrElse(sum.isMonotonic, Function.constTrue)
-						}),
+						kind: shape.kind,
+						monotonic: shape.monotonic,
 						name: metric.name,
 						points: Array.map(points, point => point.parsed),
 						sender: group.sender,
-						temporality,
+						temporality: shape.temporality,
 						unit: Option.getOrElse(metric.unit, Function.constant(''))
 					}) satisfies ParsedMetric
 			)
@@ -167,7 +173,23 @@ export function metricsOf(payload: MetricsRequest, receivedAt: DateTime.Utc) {
 			skew: skewOf(
 				Array.flatMap(group.records, metric =>
 					pipe(
-						Option.getOrElse(dataPointsOf(metric), Array.empty),
+						[
+							...pipe(
+								metric.sum,
+								Option.flatMap(shape => shape.dataPoints),
+								Option.getOrElse(Array.empty)
+							),
+							...pipe(
+								metric.gauge,
+								Option.flatMap(shape => shape.dataPoints),
+								Option.getOrElse(Array.empty)
+							),
+							...pipe(
+								metric.histogram,
+								Option.flatMap(shape => shape.dataPoints),
+								Option.getOrElse(Array.empty)
+							)
+						],
 						Array.getSomes,
 						Array.flatMap(point => Option.toArray(point.timeUnixNano))
 					)

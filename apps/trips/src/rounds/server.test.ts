@@ -66,6 +66,7 @@ function flightAt(now: DateTime.Utc, id: FlightId, seat: Option.Option<string>) 
 			{
 				boardingGroup: Option.none(),
 				boardingPass: false,
+				coach: Option.none(),
 				confirmation: Option.none(),
 				name: Option.none(),
 				seat,
@@ -160,7 +161,7 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 		created,
 		layer: Layer.mock(Apns, {
 			broadcast: (_bundle, _channel, aps) => {
-				if (aps['event'] !== 'update') return Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
+				if (aps.event !== 'update') return Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 				return Effect.gen(function* () {
 					MutableRef.incrementAndGet(attempts)
 					yield* Deferred.succeed(updated, undefined)
@@ -204,7 +205,7 @@ const telling = Effect.sync(() => {
 			enabled: true,
 			sendToDevice: (target, _type, body) =>
 				Effect.sync(() => {
-					Option.map(Schema.decodeUnknownOption(Titled)(body.aps['alert']), alert =>
+					Option.map(Schema.decodeUnknownOption(Titled)(body.aps.alert), alert =>
 						MutableRef.update(sent, Array.append([Redacted.value(target.token), alert.title] as const))
 					)
 					return accepted
