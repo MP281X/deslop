@@ -46,6 +46,12 @@ import {
 	waitingNotes,
 	writing
 } from '#home/screen.ts'
+import {NoteId} from '#notes/contract.ts'
+import type {TagName} from '#notes/contract.ts'
+import {RowChoice, admittedToStash, daysOf, libraryRow, rowMessage} from '#notes/screen.ts'
+import {captureId, openTarget} from '#notes/shared.ts'
+import type {CaptureOffer} from '#notes/shared.ts'
+import {ruleSections} from '#rules/screen.ts'
 import {
 	LOADING,
 	back,
@@ -57,13 +63,7 @@ import {
 	settled,
 	showing,
 	shownTag
-} from '#home/selection.ts'
-import {NoteId} from '#notes/contract.ts'
-import type {TagName} from '#notes/contract.ts'
-import {RowChoice, admittedToStash, daysOf, libraryRow, rowMessage} from '#notes/screen.ts'
-import {captureId, openTarget} from '#notes/shared.ts'
-import type {CaptureOffer} from '#notes/shared.ts'
-import {ruleSections} from '#rules/screen.ts'
+} from '#saved/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
 

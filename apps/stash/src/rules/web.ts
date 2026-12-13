@@ -32,24 +32,6 @@ function fallbackMark(h: WebHost, note: ReturnType<typeof noteRow>) {
 	})
 }
 
-// A note's mark: its picture over what it is, so a picture that can't load, offline among them, leaves the fallback showing rather than a broken image.
-export function noteMark(h: WebHost, note: ReturnType<typeof noteRow>) {
-	return Option.match(note.picture, {
-		onNone: () => fallbackMark(h, note),
-		onSome: src =>
-			h.span
-				.attr('aria-hidden', 'true')
-				.style({display: 'grid', flex: 'none'})
-				.children(
-					h.span.style({display: 'flex', gridArea: '1 / 1'}).children(fallbackMark(h, note)),
-					h.img
-						.class('split-thumb')
-						.style({gridArea: '1 / 1', zIndex: '1'})
-						.attrs({alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src})
-				)
-	})
-}
-
 // A note as a row, on the web and beside search_notes alike: its mark, title, and one-line description.
 export function noteLine(
 	h: WebHost,
@@ -64,25 +46,23 @@ export function noteLine(
 ) {
 	return row(h, {
 		...options,
-		mark: noteMark(h, note),
+		mark: Option.match(note.picture, {
+			onNone: () => fallbackMark(h, note),
+			onSome: src =>
+				h.span
+					.attr('aria-hidden', 'true')
+					.style({display: 'grid', flex: 'none'})
+					.children(
+						h.span.style({display: 'flex', gridArea: '1 / 1'}).children(fallbackMark(h, note)),
+						h.img
+							.class('split-thumb')
+							.style({gridArea: '1 / 1', zIndex: '1'})
+							.attrs({alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src})
+					)
+		}),
 		name: note.title,
 		subtitle: note.description === '' ? undefined : note.description
 	})
-}
-
-// Each note's row opening its original post in a new tab.
-export function noteRows(h: WebHost, screen: StashScreen, key: string, notes: readonly ReturnType<typeof noteRow>[]) {
-	return Array.map(notes, note =>
-		noteLine(h, note, {
-			id: `${key}:${note.id}`,
-			link: Option.getOrUndefined(
-				Option.map(note.link, href => ({
-					href,
-					open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
-				}))
-			)
-		})
-	)
 }
 
 // The detail's one centred line, said only once the notes are read; until then it waits, or says their read failed with Retry.
@@ -161,7 +141,22 @@ export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 							rules(h, screen, {key: 'changed', title: 'Changed'}, found.changed),
 							rules(h, screen, {key: 'rest', title: 'Rules'}, found.rest),
 							Array.isReadonlyArrayNonEmpty(found.notes) &&
-								section(h, 'notes', 'Notes', noteRows(h, screen, 'note', found.notes))
+								section(
+									h,
+									'notes',
+									'Notes',
+									Array.map(found.notes, note =>
+										noteLine(h, note, {
+											id: `note:${note.id}`,
+											link: Option.getOrUndefined(
+												Option.map(note.link, href => ({
+													href,
+													open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
+												}))
+											)
+										})
+									)
+								)
 						]
 					}),
 				read: screen.pageRead,

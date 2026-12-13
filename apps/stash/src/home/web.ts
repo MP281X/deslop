@@ -1,7 +1,6 @@
-import './library.css'
-
 import {Array, Function, Option, String, pipe} from 'effect'
 
+import '@deslop/components/web/library.css'
 import {countFormat} from '@deslop/components/format'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {Icon} from '@deslop/components/web'
@@ -15,13 +14,13 @@ import type {RowMark} from '@deslop/components/web/split'
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {article, entry} from './library.ts'
 import {tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
 import {detail} from '#rules/web.ts'
+import {article, entry} from '#saved/web.ts'
 
 const HUE = 'var(--design-accent-stash)'
 const ERROR = 'var(--design-error)'

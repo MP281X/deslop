@@ -289,16 +289,6 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 	)
 }
 
-// Notes whose read failed.
-export function failedOf(notes: readonly NoteItem[]) {
-	return Array.filter(notes, note => note.status === 'failed')
-}
-
-// Notes still being read and tagged.
-export function organizingOf(notes: readonly NoteItem[]) {
-	return Array.filter(notes, note => note.status === 'organizing')
-}
-
 // How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. A refusal is the shell's, and an outage after a first answer leaves the last one on screen.
 export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return Option.match(blockingFailure(read), {
@@ -334,8 +324,8 @@ export function shownPictures(model: Model, tag: Option.Option<TagName>) {
 	const notes = valueOf(model.notes)
 	return pipe(
 		[
-			...failedOf(notes),
-			...organizingOf(notes),
+			...Array.filter(notes, note => note.status === 'failed'),
+			...Array.filter(notes, note => note.status === 'organizing'),
 			...pipe(
 				notes,
 				Array.filter(note => note.status === 'ready'),

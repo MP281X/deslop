@@ -10,9 +10,8 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {Action, StashRoute, articleOf, homeOf, tagOf} from '#reads'
 
-import {Message, paneOf, settle, tagOfRowId, valueOf} from './screen.ts'
-import type {Model} from './screen.ts'
-
+import {Message, paneOf, settle, tagOfRowId, valueOf} from '#home/screen.ts'
+import type {Model} from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {libraryRow} from '#notes/screen.ts'
@@ -85,9 +84,7 @@ export function showing(model: Model, next: Model) {
 	return {...next, page: AsyncResult.initial()} satisfies Model
 }
 
-type Step = Component.Step<Model, Message, never>
-
-export function openArticle($: Step, id: NoteId) {
+export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {
 	if (Option.contains(articleOf($.model.route), id)) return $.model
 	const route = StashRoute.Article({params: {id}})
 	return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
@@ -95,13 +92,13 @@ export function openArticle($: Step, id: NoteId) {
 	)
 }
 
-export function back($: Step) {
+export function back($: Component.Step<Model, Message, never>) {
 	return $.evolve({hasListBehind: false}).run(
 		$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
 	)
 }
 
-export function settled($: Step, input: Extract<Message, {_tag: 'Settled'}>) {
+export function settled($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'Settled'}>) {
 	const next = $.set(settle($.model, input.action, input.problem))
 	if (
 		Action.isAnyOf(['Remove'])(input.action) &&

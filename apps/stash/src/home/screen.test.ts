@@ -10,10 +10,10 @@ import {Action, StashRoute} from '#reads'
 
 import {begin, initialModel, landed, settle, waitingNotes, writing} from './screen.ts'
 import type {Model} from './screen.ts'
-import {reading, showing} from './selection.ts'
 
 import {NoteId, NoteItem} from '#notes/contract.ts'
 import {failedNote} from '#notes/screen.ts'
+import {reading, showing} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
 

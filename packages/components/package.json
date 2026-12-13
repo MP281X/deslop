@@ -27,6 +27,7 @@
 		"./web/drop": "./src/web/drop.ts",
 		"./web/hero": "./src/web/hero.ts",
 		"./web/layout": "./src/web/layout.ts",
+		"./web/library.css": "./src/web/library.css",
 		"./web/menu": "./src/web/menu.ts",
 		"./web/mirror": "./src/web/mirror.ts",
 		"./web/page": "./src/web/page.ts",
