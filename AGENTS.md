@@ -10,6 +10,8 @@ One developer, one user. Break routes, RPCs, keys and stored shapes rather than 
 
 ## Proof
 
+Use the worktree’s [compact Duo renderer](agents/skills/visuals/references/duo.md) for visual proposals and proof. Show the result first and Before last. Prefer aligned stills and mark exact targets.
+
 - **Tests.** Our own logic only, with Effect layer stand-ins. No UI, request or regression tests.
 - **Contracts.** Serve changed RPCs and MCP tools on scratch data with `node apps/<app>/dist/server.js` after `vp run build`.
 - **Web.** 3440×1440, 1512×982 and Duo folded (466×678, Safari width 382) and open (669×951).
