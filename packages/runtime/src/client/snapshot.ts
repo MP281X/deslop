@@ -183,7 +183,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	select: (
 		read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => Option.Option<B>,
 		route: R
-	) => Option.Option<A>,
+	) => Option.Option<NoInfer<A>>,
 	options: {readonly admin?: true} = {}
 ) {
 	const router = yield* Router.Router

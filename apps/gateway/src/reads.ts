@@ -119,7 +119,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			const items = read(servers)
 			const ai = read(aiUsageAtoms(period))
 			const mcp = read(mcpUsageAtoms(period))
-			return Option.map(items, found => ({ai, mcp, period, servers: found}))
+			return Option.map(items, found => SavedGateway.make({ai, mcp, period, servers: found}))
 		},
 		{admin: true}
 	)
