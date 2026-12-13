@@ -13,7 +13,7 @@ import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {DetailDrawn, KeepPlace, skeleton} from './place.ts'
 import {actionLabel} from './status.ts'
-import {FONT, ICON_SIZE, Icon} from './style.ts'
+import {ICON_SIZE, Icon} from './style.ts'
 
 import {checkedActions} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
@@ -104,7 +104,6 @@ export function splitPane<M>(
 		.attr('data-workspace', options.list.title)
 		.onMount(KeepPlace({}))
 		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
-		.style({fontFamily: FONT})
 		.children(
 			options.notice !== undefined && readNotice(h, options.notice),
 			column(h, options.list, {back: Option.none(), contentKey: 'content', name: 'list', retry: options.retry}),
@@ -347,7 +346,6 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>) {
 	return (options.dismissible ? options.dismiss(dialog, 'cancel') : dialog)
 		.class('split-sheet')
 		.attr('aria-label', options.label)
-		.style({fontFamily: FONT})
 		.children(h.h2.children(options.label), options.body, h.div.class('split-sheet-actions').children(options.actions))
 }
 

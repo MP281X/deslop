@@ -101,10 +101,7 @@
 	outline-offset: 2px;
 }
 .design-logs {
-	font:
-		12px / 1.4 'SF Mono',
-		'Geist Mono Variable',
-		monospace;
+	font: 12px / 1.4 var(--font-mono);
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }

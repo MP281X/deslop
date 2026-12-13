@@ -1,7 +1,5 @@
 import {Array, Effect, MutableRef, Option, Queue, Stream, String, pipe} from 'effect'
 
-import {FONT} from './style.ts'
-
 import {colors} from '#src/shared/styles.ts'
 
 const URI = 'text/uri-list'
@@ -50,7 +48,7 @@ export function dropTarget(label: string, accent: string, options: {available: b
 			target.popover = 'manual'
 			target.setAttribute('role', 'status')
 			target.style.cssText = `background-color:${colors.glass};border:2px dashed ${accent};border-radius:24px;
-			box-sizing:border-box;color:${colors.ink};font:600 17px/1.35 ${FONT};height:auto;
+			box-sizing:border-box;color:${colors.ink};font:600 17px/1.35 var(--font-sans);height:auto;
 			inset:12px;margin:0;padding:24px;place-items:center;pointer-events:none;text-align:center;width:auto`
 			target.textContent = label
 			document.body.append(target)

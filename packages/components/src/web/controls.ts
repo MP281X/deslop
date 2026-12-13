@@ -5,7 +5,7 @@ import {Button} from 'effect/ui/kit'
 
 import {NavigateMenu} from './focus.ts'
 import {actionLabel} from './status.ts'
-import {FONT, ICON_SIZE, Icon, webStyle} from './style.ts'
+import {ICON_SIZE, Icon, webStyle} from './style.ts'
 
 import {checkedActions} from '#src/shared/model.ts'
 import type {ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
@@ -16,7 +16,7 @@ const control = {
 	border: '0',
 	color: colors.ink,
 	cursor: 'pointer',
-	fontFamily: FONT
+	fontFamily: 'var(--font-sans)'
 }
 
 // The popover under a menu; its items are each its symbol and label, destructive ones in red after a separator.

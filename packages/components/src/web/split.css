@@ -13,8 +13,6 @@
 		--lyra-border-subtle: light-dark(#f0f0f2, #1c1c20);
 		--lyra-ink: var(--design-ink);
 		--lyra-muted: var(--design-secondary);
-		--lyra-mono: 'Geist Mono Variable', 'SF Mono', ui-monospace, monospace;
-		--lyra-sans: 'Geist Variable', -apple-system, system-ui, sans-serif;
 	}
 }
 
@@ -31,7 +29,7 @@
 	background: var(--lyra-canvas);
 	color: var(--lyra-ink);
 	display: grid;
-	font-family: var(--lyra-sans);
+	font-family: var(--font-sans);
 	font-size: 13px;
 	grid-template-columns: minmax(0, 1fr);
 	/* The root pads the viewport by its safe areas. */
@@ -98,7 +96,7 @@
 
 .split-head > h1 {
 	flex: 0 1 auto;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 12px;
 	font-weight: 600;
 	letter-spacing: 0.02em;
@@ -112,7 +110,7 @@
 .split-subtitle {
 	color: var(--lyra-muted);
 	flex: 1 1 0;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 11.5px;
 	min-width: 0;
 	overflow: hidden;
@@ -165,7 +163,7 @@
 	box-sizing: border-box;
 	color: var(--lyra-ink);
 	display: inline-flex;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 11.5px;
 	height: 28px;
 	justify-content: center;
@@ -204,7 +202,7 @@
 	cursor: pointer;
 	display: inline-flex;
 	flex: none;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 11.5px;
 	font-weight: 500;
 	gap: 6px;
@@ -305,7 +303,7 @@
 	display: flex;
 	flex: 1;
 	flex-direction: column;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 12px;
 	gap: 12px;
 	justify-content: center;
@@ -366,7 +364,7 @@
 
 .split-kpi > small {
 	color: var(--lyra-muted);
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 10px;
 	font-weight: 600;
 	letter-spacing: 0.06em;
@@ -378,7 +376,7 @@
 }
 
 .split-kpi > strong {
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 14px;
 	font-variant-numeric: tabular-nums;
 	font-weight: 600;
@@ -396,7 +394,7 @@
 	color: var(--badge-tone, var(--lyra-muted));
 	display: inline-flex;
 	flex: none;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 10px;
 	font-weight: 600;
 	letter-spacing: 0.05em;
@@ -423,7 +421,7 @@
 
 .split-pass-carrier {
 	color: var(--lyra-muted);
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 11px;
 	font-weight: 600;
 	letter-spacing: 0.05em;
@@ -451,7 +449,7 @@
 }
 
 .split-pass-code {
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 24px;
 	font-weight: 700;
 	letter-spacing: -0.03em;
@@ -474,7 +472,7 @@
 }
 
 .split-pass-time {
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
 	font-weight: 500;
@@ -534,7 +532,7 @@
 .split-section > h2 {
 	border-block-end: 1px solid var(--lyra-border-subtle);
 	color: var(--lyra-muted);
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 10.5px;
 	font-weight: 600;
 	letter-spacing: 0.06em;
@@ -645,7 +643,7 @@
 .split-value {
 	color: var(--lyra-muted);
 	flex: 0 1 auto;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
 	min-width: 0;
@@ -656,7 +654,7 @@
 }
 
 .split-row[data-mono] :is(.split-name, .split-value) {
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 12px;
 }
 
@@ -706,7 +704,7 @@
 	align-items: baseline;
 	display: flex;
 	flex-wrap: wrap;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-variant-numeric: tabular-nums;
 	gap: 6px;
 	margin: 0 0 10px;
@@ -743,7 +741,7 @@
 	border-radius: 0;
 	color: var(--lyra-ink);
 	flex: 1;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 12px;
 	height: 28px;
 	min-width: 0;
@@ -759,7 +757,7 @@
 .split-add > p {
 	color: var(--design-error);
 	flex-basis: 100%;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 11.5px;
 	margin: 0;
 }
@@ -773,7 +771,7 @@
 	box-sizing: border-box;
 	color: var(--lyra-ink);
 	flex-direction: column;
-	font-family: var(--lyra-sans);
+	font-family: var(--font-sans);
 	font-size: 13px;
 	gap: 12px;
 	line-height: 19px;
@@ -792,7 +790,7 @@
 }
 
 .split-sheet h2 {
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 12.5px;
 	font-weight: 600;
 	letter-spacing: 0.02em;
@@ -817,7 +815,7 @@
 }
 
 .split-sheet legend {
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 11px;
 	margin-block-end: 4px;
 	padding: 0;
@@ -826,7 +824,7 @@
 .split-sheet pre {
 	background: var(--lyra-surface);
 	border: 1px solid var(--lyra-border);
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 11.5px;
 	line-height: 16px;
 	margin: 0;
@@ -873,7 +871,7 @@
 	border: 1px solid var(--design-outline);
 	border-radius: 0;
 	color: var(--lyra-ink);
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 12px;
 	height: 28px;
 	padding-inline: 8px;
@@ -925,7 +923,7 @@
 	border-radius: 50%;
 	display: flex;
 	flex: none;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 10px;
 	font-weight: 700;
 	height: 20px;
@@ -986,7 +984,7 @@
 	color: var(--lyra-ink);
 	display: flex;
 	flex-direction: column;
-	font-family: var(--lyra-sans);
+	font-family: var(--font-sans);
 	font-size: 13px;
 	/* The root pads the viewport by its safe areas. */
 	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
@@ -1005,7 +1003,7 @@
 .split-reader-line {
 	color: var(--lyra-muted);
 	flex: 1 1 0;
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
 	min-width: 0;
@@ -1035,7 +1033,7 @@
 
 .split-page-status {
 	color: var(--lyra-muted);
-	font-family: var(--lyra-mono);
+	font-family: var(--font-mono);
 	margin: 0;
 	text-align: center;
 }

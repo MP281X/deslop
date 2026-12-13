@@ -39,11 +39,14 @@ export function appBuild(manifest: unknown, plugins: readonly PluginOption[] = [
 		pack: {
 			banner: `#!/usr/bin/env -S node --max-old-space-size=${Option.getOrElse(web.heap, Function.constant(512))} --report-on-fatalerror`,
 			clean: false,
-			copy: pipe(
-				web.tools,
-				Option.getOrElse(Array.empty),
-				Array.map(from => ({from, to: 'bin'}))
-			),
+			copy: [
+				{from: '../../packages/components/src/web/fonts/OFL.txt', to: 'dist/client'},
+				...pipe(
+					web.tools,
+					Option.getOrElse(Array.empty),
+					Array.map(from => ({from, to: 'bin'}))
+				)
+			],
 			deps: {alwaysBundle: [/./u], onlyBundle: false},
 			entry: ['src/server.ts'],
 			format: 'esm',
