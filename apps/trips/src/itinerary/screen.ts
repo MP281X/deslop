@@ -11,11 +11,14 @@ import {
 	arrivalClockOf,
 	arrived,
 	cancelledOf,
+	cityOf,
 	daysBetween,
 	departureOf,
 	endsOf,
 	gateAt,
+	isBooked,
 	line,
+	mapsLink,
 	postOf,
 	titleOf
 } from '#flights/shared.ts'
@@ -115,7 +118,8 @@ function dayWords(flight: Flight, now: DateTime.Utc) {
 // The leg the day waits on, told large: its two ends with their times and any delay, then boarding, where it is boarded with the post it moved from, and where the travellers sit.
 export type Next = ReturnType<typeof nextOf>
 
-function nextOf(flight: Flight, now: DateTime.Utc) {
+function nextOf(flight: Flight, now: DateTime.Utc, documents: readonly FlightDocument[]) {
+	const tickets = Array.filter(documents, doc => doc.flightId === flight.id)
 	const ends = endsOf(flight)
 	const gate = gateAt(flight, now)
 	const going = !arrived(flight, now) && !cancelledOf(flight)
@@ -130,7 +134,11 @@ function nextOf(flight: Flight, now: DateTime.Utc) {
 		carrier: flight.airline,
 		delay: Option.liftPredicate(`+${minutes}m`, () => going && minutes >= 5),
 		departs: clockIn(departureOf(flight), flight.from.timeZone),
+		directions: Option.liftPredicate(mapsLink(flight.from, 'directions'), () =>
+			Array.some(flight.travellers, isBooked)
+		),
 		from: ends.from,
+		fromCity: flight.mode === 'flight' ? cityOf(flight.from) : flight.from.name,
 		id: flight.id,
 		issue: Option.map(
 			troubleOf(flight, now),
@@ -145,7 +153,9 @@ function nextOf(flight: Flight, now: DateTime.Utc) {
 			Option.map(current => ({label: postOf(flight), value: current, was: gate.previous}))
 		),
 		symbol: MODE_SYMBOLS[flight.mode],
+		tickets: Array.map(tickets, doc => doc.id),
 		to: ends.to,
+		toCity: flight.mode === 'flight' ? cityOf(flight.to) : flight.to.name,
 		when: dayWords(flight, now)
 	}
 }
@@ -191,7 +201,7 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, documents: rea
 	const next = pipe(
 		Array.head(days),
 		Option.map(day => day[legIndexOf(day, now)] ?? Array.headNonEmpty(day)),
-		Option.map(flight => nextOf(flight, now))
+		Option.map(flight => nextOf(flight, now, documents))
 	)
 	return {
 		coming: coming.length,

@@ -1,7 +1,7 @@
 import './split.css'
 import './workspace.css'
 
-import {Array, Function, Option, Schema, String} from 'effect'
+import {Array, Function, Option, String} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -19,9 +19,6 @@ import {checkedActions} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import type {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
-
-export type RowMark = typeof RowMark.Type
-const RowMark = Schema.Literals(['chosen', 'shown'])
 
 export type ColumnOptions<M> = {
 	readonly content: () => View.Input<M>
@@ -89,7 +86,7 @@ function column<M>(
 export function splitPane<M>(
 	h: Html.H<M>,
 	options: {
-		// Where Back leads while an item is chosen; none leaves the list in front on a narrow screen.
+		// Where Back leads while an item is chosen; none shows the overview alone.
 		readonly back: Option.Option<Back>
 		readonly detail: ColumnOptions<M>
 		// A fold retains the element and scroll offset. A different selection starts at the top.
@@ -149,7 +146,7 @@ export function row<M>(
 	h: Html.H<M>,
 	options: {
 		readonly action?: View.Input<M>
-		readonly active?: RowMark | undefined
+		readonly active?: boolean | undefined
 		readonly color?: string | undefined
 		// Keep the full identifier available to hover, selection and copy.
 		readonly full?: string | undefined
@@ -190,7 +187,7 @@ export function row<M>(
 		.key(options.id)
 		.class('split-row')
 		.attrs({
-			'data-active': options.active,
+			'data-active': options.active === true ? '' : undefined,
 			'data-mono': options.mono === true ? '' : undefined,
 			'data-wrap': options.wrap === true ? '' : undefined,
 			role: 'listitem'
@@ -202,7 +199,7 @@ export function row<M>(
 					link.open(
 						RowLink(h, Option.some(link.href))
 							.class('split-row-label')
-							.attr('aria-current', options.active === 'chosen' ? 'true' : undefined)
+							.attr('aria-current', options.active === true ? 'true' : undefined)
 							.children(options.mark, label, value)
 					)
 			}),
@@ -255,7 +252,7 @@ export function rangeControl<M>(
 					popovertarget: id,
 					type: 'button'
 				})
-				.children(options.selected, Icon(h, 'chevron.down', 12)),
+				.children(Icon(h, 'clock', 15), options.selected, Icon(h, 'chevron.down', 11)),
 			Menu(h, {
 				choose: options.choose,
 				id,
@@ -271,14 +268,21 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	const narrowId = `design-menu-split-${narrow.id}`
 	return h.div
 		.class('design-toolbar')
-		.attrs({'aria-label': 'Actions', role: 'group'})
+		.attrs({
+			'aria-label': toolbar.actions.length > 1 ? 'Actions' : undefined,
+			role: toolbar.actions.length > 1 ? 'group' : undefined
+		})
 		.children(
 			Array.map(toolbar.actions, action => {
 				const past = Array.contains(narrow.folded, action) && 'design-toolbar-past'
 				const symbol = Option.fromUndefinedOr(action.symbol)
 				const content = Option.match(symbol, {
 					onNone: () => actionLabel(action.label),
-					onSome: name => Icon(h, name, ICON_SIZE)
+					onSome: name => [
+						Icon(h, name, ICON_SIZE),
+						action.placement === 'primaryAction' &&
+							h.span.class('split-action-label').children(actionLabel(action.label))
+					]
 				})
 				if (action.href !== undefined && action.menu === undefined && action.disabled !== true) {
 					return h.a
@@ -353,6 +357,7 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>) {
 export function chartCell<M>(
 	h: Html.H<M>,
 	options: {
+		readonly caption?: string
 		readonly chart: MirrorOptions
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
@@ -368,6 +373,7 @@ export function chartCell<M>(
 					h.p.class('split-total').children(h.b.children(total.value), ' ', h.span.children(total.unit))
 				)
 			),
-			drawn && MirrorChart(h, options.chart)
+			drawn && MirrorChart(h, options.chart),
+			drawn && options.caption !== undefined && h.small.class('split-chart-caption').children(options.caption)
 		)
 }

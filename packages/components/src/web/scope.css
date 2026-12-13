@@ -1,4 +1,4 @@
-/* Scope's compact list: the runs beside their chart, then one table of operations with aligned Runs and p95 columns. */
+/* Scope's dashboard: the runs beside their chart, then one table of operations with a logo column and aligned Runs and p95 columns, and log entries behind their level's mark. */
 
 .scope-hidden {
 	clip-path: inset(50%);
@@ -14,11 +14,10 @@
 	align-items: center;
 	color: var(--hot);
 	display: inline-flex;
-	font-size: 0.875rem;
+	font-size: 13px;
 	font-variant-numeric: tabular-nums;
-	font-weight: 590;
+	font-weight: 560;
 	gap: 4px;
-	letter-spacing: -0.01em;
 	vertical-align: middle;
 	white-space: nowrap;
 }
@@ -29,7 +28,7 @@
 
 /* The search opened from the header, over the list. */
 .scope-search {
-	color: var(--ash);
+	color: var(--lyra-muted);
 	flex-wrap: nowrap;
 	gap: 8px;
 }
@@ -40,13 +39,13 @@
 	height: 36px;
 }
 
-/* One grid for the head and every row, so the Runs and p95 columns align at any type size. */
+/* One grid for the head and every row, so the logos, names, Runs and p95 columns align at any type size. */
 .scope-ops {
-	column-gap: 16px;
+	column-gap: clamp(6px, 2cqw, 12px);
 	display: grid;
 	font-variant-numeric: tabular-nums;
-	grid-template-columns: minmax(0, 1fr) max-content max-content;
-	margin-block-start: 8px;
+	grid-template-columns: 28px minmax(0, 1fr) minmax(min(12cqw, 64px), max-content) minmax(min(17cqw, 72px), max-content);
+	margin-block-start: 12px;
 }
 
 .scope-ops-head,
@@ -60,18 +59,18 @@
 
 .scope-ops-head {
 	align-items: baseline;
-	color: var(--ash);
-	font-size: 0.8125rem;
-	font-weight: 440;
-	min-height: 34px;
+	color: var(--lyra-muted);
+	font: 450 13px/1.2 var(--font-sans);
+	min-height: 44px;
+	padding-block: 12px 4px;
 	text-align: end;
 }
 
 .scope-ops-head > h2 {
-	color: var(--ink);
-	font-size: 1.125rem;
-	font-weight: 635;
-	letter-spacing: -0.045em;
+	color: var(--lyra-ink);
+	font: 600 18px/1.2 var(--font-sans);
+	grid-column: span 2;
+	letter-spacing: -0.02em;
 	margin: 0;
 	text-align: start;
 }
@@ -79,7 +78,7 @@
 .scope-op-link {
 	align-items: center;
 	color: inherit;
-	min-height: 51px;
+	min-height: 52px;
 	padding-block: 6px;
 	text-decoration: none;
 }
@@ -90,43 +89,36 @@
 	min-width: 0;
 }
 
-.scope-op-name > span {
+.scope-op-name > small {
 	align-items: center;
 	display: flex;
 	flex-wrap: wrap;
-	gap: 4px 10px;
+	gap: 4px 8px;
+	color: var(--lyra-muted);
+	font: 400 13px/1.3 var(--font-sans);
 	min-width: 0;
 }
 
 .scope-op-name code {
-	font: 500 0.9375rem / 1.3 var(--font-mono);
+	font: 500 15px / 1.3 var(--font-mono, ui-monospace, monospace);
 	overflow-wrap: anywhere;
 }
 
-.scope-op-name > small {
-	color: var(--ash);
-	font-size: 0.75rem;
-	font-weight: 450;
-	letter-spacing: -0.01em;
-}
-
 .scope-num {
-	font-size: 0.9375rem;
-	font-weight: 470;
-	letter-spacing: -0.02em;
+	font: 450 15px/1.2 var(--font-sans);
 	text-align: end;
 	white-space: nowrap;
 }
 
 .scope-op[data-active] > .scope-op-link {
-	background: var(--split-selected, color-mix(in oklch, var(--ink) 9%, transparent));
+	background: var(--split-selected, color-mix(in oklch, var(--lyra-ink) 9%, transparent));
 	margin-inline: -18px;
 	padding-inline: 18px;
 }
 
 @media (hover: hover) {
 	.scope-op:not([data-active]) > .scope-op-link:hover {
-		background: var(--split-hover, color-mix(in oklch, var(--ink) 5%, transparent));
+		background: var(--split-hover, color-mix(in oklch, var(--lyra-ink) 5%, transparent));
 		margin-inline: -18px;
 		padding-inline: 18px;
 	}
@@ -141,8 +133,35 @@
 	color: var(--accent);
 }
 
+/* A log entry's level: its mark in a 24 px column, red for an error, amber for a warning, quiet otherwise. */
+.scope-level {
+	align-items: center;
+	color: var(--lyra-muted);
+	display: inline-flex;
+	flex: none;
+	justify-content: center;
+	width: 24px;
+}
+
+.scope-level[data-level='error'] {
+	color: var(--hot);
+}
+
+.scope-level[data-level='warn'] {
+	color: var(--gold);
+}
+
 /* The waterfall in a detail section takes the rows' inset, so its spans, errors and figures line up with the runs at every width. */
 [data-workspace='Scope'] .split-section :is(.design-time-row, .design-time-scale, .design-time-heading) {
 	box-sizing: border-box;
 	padding-inline: 14px 10px;
+}
+
+/* A request path can be wider than the space beside the trace. */
+[data-workspace='Scope'] [data-pane='detail'] .split-head > h1 {
+	line-break: anywhere;
+}
+[data-workspace='Scope'] .design-time-label > span {
+	overflow-wrap: anywhere;
+	white-space: normal;
 }

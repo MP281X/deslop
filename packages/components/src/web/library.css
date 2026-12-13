@@ -1,87 +1,43 @@
-/* A reading column at rest, with a second column only when a save or a topic is open. */
-.split[data-stash] {
-	--paper: light-dark(#fafaf8, #151515);
-	--line: light-dark(#d8d8d3, #383836);
-	--ash: light-dark(#666660, #afaea9);
-	--accent: light-dark(#bd3216, #ff876c);
-	--gutter: clamp(14px, 3.2vw, 26px);
-	background: var(--paper);
+/* Stash reads like a dated magazine on the shared Lyra shell: saves in one reading column grouped by day, topics in a rail beside them when the list is wide enough, and the open save as a long-form article. */
+[data-stash] {
+	--stash-measure: 680px;
+	--stash-rail: 248px;
+}
+
+/* Search results and alerts keep the library's reading width. */
+[data-stash] [data-pane='list'] .split-content > :is(.split-list, .split-row) {
 	margin-inline: auto;
-	max-width: 1540px;
+	max-width: var(--stash-measure);
 }
-[data-stash] .split-column {
-	background: var(--paper);
-	container-type: inline-size;
-}
-[data-stash]:not([data-open]) {
-	grid-template-columns: minmax(0, 1fr);
-}
-[data-stash]:not([data-open]) > [data-pane='detail'] {
-	display: none;
-}
-@media (width >= 800px), (width >= 640px) and (height >= 600px) {
-	[data-stash][data-open] {
-		grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
-	}
-}
-[data-stash] .split-head {
-	box-sizing: border-box;
-	background: var(--paper);
-	border-bottom: 0;
-	height: clamp(62px, 11cqw, 78px);
-	margin-inline: auto;
-	max-width: 792px;
-	padding-inline: var(--gutter);
-	width: 100%;
-}
-[data-stash] .split-head > .split-back {
-	display: inline-flex;
-	height: 44px;
-	width: 40px;
-}
-[data-stash] [data-pane='list'] .split-head > h1 {
-	align-items: center;
-	display: flex;
-	font: 720 clamp(23px, 4.1cqw, 31px)/1.2 var(--font-sans);
-	gap: 0.3em;
-	letter-spacing: -0.07em;
-}
-[data-stash] [data-pane='list'] h1::before {
-	background: currentColor;
-	box-shadow:
-		0 0.32em currentColor,
-		0.19em 0.58em #fa4923;
-	content: '';
-	flex: none;
-	height: 0.23em;
-	margin: 0.05em 0.19em 0.6em 0;
-	transform: skewY(-16deg);
-	width: 0.7em;
-}
-[data-stash] .split-head .split-controls {
-	gap: 0;
-}
+
+/* The header's own search field and photo picker; the shell draws the title, icon and toolbar. */
 .stash-search {
-	background: transparent;
-	border: 0;
-	border-radius: 0;
-	color: inherit;
+	background: var(--lyra-surface);
+	border: 1px solid var(--lyra-border);
+	border-radius: 8px;
+	box-sizing: border-box;
+	color: var(--lyra-ink);
 	cursor: text;
-	font: 440 16px/1.35 var(--font-sans);
-	height: 44px;
-	max-width: 27cqw;
-	padding-inline: 5px;
-	width: 170px;
+	font: 450 16px/1.25 var(--font-sans);
+	height: 36px;
+	max-width: 32cqw;
+	padding-inline: 10px;
+	width: 220px;
 }
 .stash-search::placeholder {
-	color: var(--ash);
+	color: var(--lyra-muted);
 }
-.stash-search:focus {
-	box-shadow: inset 0 -1px currentColor;
-	outline: none;
+.stash-search:focus-visible {
+	border-color: var(--accent, var(--lyra-ink));
+	outline: 1px solid var(--accent, var(--lyra-ink));
+	outline-offset: -2px;
 }
 .stash-photo {
+	align-items: center;
+	border-radius: 8px;
+	color: var(--lyra-ink);
 	cursor: pointer;
+	display: inline-flex;
 	height: 44px;
 	justify-content: center;
 	width: 44px;
@@ -89,92 +45,151 @@
 .stash-photo input {
 	height: 100%;
 }
-.stash-library,
-.stash-reader,
-.stash-empty,
-[data-stash] [data-pane='list'] .split-content > .split-list {
-	box-sizing: border-box;
-	font-family: var(--font-sans);
-	margin-inline: auto;
-	max-width: 792px;
-	padding: 0 var(--gutter) 32px;
+.stash-photo:has(input:disabled) {
+	cursor: default;
+	opacity: 0.45;
 }
-.stash-day + .stash-day {
-	border-top: 1px solid var(--line);
+@media (hover: hover) {
+	.stash-photo:not(:has(input:disabled)):hover {
+		background: var(--split-hover);
+	}
 }
-.stash-day {
+.stash-photo:has(input:focus-visible) {
+	outline: 2px solid var(--accent, var(--lyra-ink));
+	outline-offset: -2px;
+}
+
+/* The library: a reading column of days, and the topics beside it once the list has room. */
+.stash-library {
+	column-gap: 48px;
 	display: grid;
-	grid-template-columns: minmax(58px, 9%) minmax(0, 1fr);
+	font-family: var(--font-sans);
+	grid-template-columns: minmax(0, var(--stash-measure));
+	justify-content: center;
+	padding-bottom: 32px;
+}
+@container (width >= 980px) {
+	.stash-library {
+		grid-template-columns: minmax(0, var(--stash-measure)) var(--stash-rail);
+	}
+	.stash-topics {
+		align-self: start;
+		border-inline-start: 1px solid var(--lyra-border);
+		padding-inline-start: 20px;
+		position: sticky;
+		top: 0;
+	}
+}
+.stash-empty {
+	color: var(--lyra-muted);
+	font: 450 16px/1.4 var(--font-sans);
+	margin: 32px auto;
+	max-width: var(--stash-measure);
+	text-align: center;
+}
+
+/* A day: its date as a dateline in the margin, then its saves. */
+.stash-day {
+	border-top: 1px solid var(--lyra-border);
+	display: grid;
+	grid-template-columns: 64px minmax(0, 1fr);
+}
+.stash-day:first-child {
+	border-top: 0;
 }
 .stash-day > h2 {
 	align-items: flex-start;
-	color: var(--ash);
+	color: var(--lyra-muted);
 	display: flex;
 	flex-direction: column;
-	font: 500 12px/1.15 var(--font-mono);
-	gap: 3px;
+	font: 500 13px/1.2 var(--font-sans);
+	gap: 2px;
+	letter-spacing: 0.02em;
 	margin: 0;
-	padding-top: 22px;
+	padding-top: 20px;
 	text-transform: uppercase;
 }
 .stash-day > h2 span:first-child {
 	color: var(--lyra-ink);
-	font: 500 29px/1 var(--font-sans);
+	font: 620 18px/1.1 var(--font-sans);
 	font-variant-numeric: tabular-nums;
-	letter-spacing: -0.065em;
+	letter-spacing: -0.03em;
+	text-transform: none;
 }
+
+/* A save: byline, headline, standfirst and its picture to the right. */
 .stash-entry {
 	align-items: start;
-	column-gap: 3cqw;
+	border-top: 1px solid var(--lyra-border-subtle, var(--lyra-border));
+	column-gap: 20px;
+	contain-intrinsic-block-size: auto 120px;
 	content-visibility: auto;
-	contain-intrinsic-block-size: auto 125px;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	overflow-wrap: anywhere;
-	padding: clamp(16px, 3cqw, 23px) 0;
+	padding: 18px 0;
 	position: relative;
 }
+.stash-day [role='list'] > .stash-entry:first-child {
+	border-top: 0;
+}
 .stash-source {
-	color: var(--ash);
-	display: inline-flex;
 	align-items: center;
+	color: var(--lyra-muted);
+	display: inline-flex;
 	gap: 6px;
-	font: 450 12px/1.35 var(--font-mono);
-	letter-spacing: -0.035em;
-	margin-bottom: 7px;
+	font: 450 13px/1.35 var(--font-sans);
+	margin-bottom: 6px;
 	position: relative;
 	text-decoration: none;
 	z-index: 1;
 }
 .stash-title {
-	color: inherit;
+	color: var(--lyra-ink);
 	display: block;
-	font: 635 clamp(18px, 3.2cqw, 24px)/1.15 var(--font-sans);
-	letter-spacing: -0.045em;
+	font: 620 18px/1.3 var(--font-sans);
+	letter-spacing: -0.02em;
 	text-decoration: none;
 	text-wrap: pretty;
 }
+/* The headline's link covers the whole save, under the byline and Retry. */
 .stash-title::after {
 	content: '';
 	inset: 0;
 	position: absolute;
 }
-.stash-title[aria-current],
-a.stash-source:hover,
-.stash-photo:hover {
-	color: var(--accent);
+.stash-title[aria-current] {
+	color: var(--accent, var(--lyra-ink));
 }
-.stash-title:hover,
-a.stash-source:hover {
-	text-decoration: underline;
-	text-underline-offset: 3px;
+.stash-title[aria-current]::before {
+	background: var(--accent, var(--lyra-ink));
+	content: '';
+	inset: 18px auto 18px -12px;
+	position: absolute;
+	width: 2px;
+}
+.stash-title:focus-visible {
+	outline: none;
+}
+.stash-title:focus-visible::after {
+	outline: 2px solid var(--accent, var(--lyra-ink));
+	outline-offset: 2px;
+}
+@media (hover: hover) {
+	.stash-entry:hover .stash-title,
+	a.stash-source:hover {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	a.stash-source:hover {
+		color: var(--accent, var(--lyra-ink));
+	}
 }
 .stash-copy p {
-	color: light-dark(#50504c, #bdbdb7);
+	color: var(--lyra-muted);
 	display: -webkit-box;
-	font: 410 clamp(14px, 2.25cqw, 16px)/1.43 var(--font-sans);
-	letter-spacing: -0.013em;
-	margin: 7px 0 0;
+	font: 420 16px/1.45 var(--font-sans);
+	margin: 6px 0 0;
 	overflow: hidden;
 	text-wrap: pretty;
 	-webkit-box-orient: vertical;
@@ -206,14 +221,19 @@ a.stash-source:hover {
 	object-fit: cover;
 }
 .stash-entry .stash-image {
-	width: clamp(72px, 16cqw, 120px);
+	aspect-ratio: 4 / 3;
+	background: var(--lyra-surface);
+	border: 1px solid var(--lyra-border);
+	box-sizing: border-box;
+	width: clamp(88px, 22cqw, 168px);
 }
+
 :is(.stash-reader, .stash-entry) .stash-image > .design-tile > :is(img, svg) {
 	width: 28px;
 	height: 28px;
 }
 .stash-citation {
-	color: var(--ash);
+	color: var(--lyra-muted);
 	display: flex;
 	gap: 8px;
 	align-items: center;
@@ -231,59 +251,25 @@ a.stash-citation:is(:hover, :focus-visible) {
 	text-decoration: underline;
 	text-underline-offset: 3px;
 }
-.stash-reader {
-	overflow-wrap: anywhere;
-	padding-top: 26px;
-}
-.stash-reader h2 {
-	font: 650 clamp(25px, 4.6cqw, 36px)/1.1 var(--font-sans);
-	letter-spacing: -0.05em;
-	margin: 5px 0 18px;
-}
-.stash-reader .stash-image {
-	margin: 0 auto 20px;
-	width: 100%;
-	aspect-ratio: 2.2;
-	max-height: min(32dvh, 310px);
-}
-.stash-reader .stash-image > img {
-	object-fit: contain;
-	background: var(--paper);
-}
-.stash-reader p {
-	font: 410 clamp(16px, 2.55cqw, 19px)/1.52 var(--font-sans);
-	letter-spacing: -0.012em;
-	margin: 0 0 1em;
-	white-space: pre-wrap;
-}
-.stash-tags {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 1em;
-}
-.stash-tags a {
-	color: var(--ash);
-	font: 500 13px/2 var(--font-mono);
-}
-@container (width <= 500px) {
+
+/* Narrow lists: the date runs inline above its saves, and the picture sits beside the headline. */
+@container (width <= 520px) {
 	.stash-day {
 		display: block;
 	}
 	.stash-day > h2 {
 		align-items: baseline;
 		flex-direction: row;
-		font-size: 11px;
-		gap: 5px;
-		padding-top: 12px;
+		gap: 6px;
+		padding-top: 14px;
 	}
 	.stash-day > h2 span:first-child {
-		color: inherit;
 		font: inherit;
 		letter-spacing: inherit;
 	}
 	.stash-entry {
-		column-gap: 13px;
-		padding: 14px 0 17px;
+		column-gap: 12px;
+		padding: 14px 0 16px;
 	}
 	.stash-copy {
 		display: contents;
@@ -294,64 +280,138 @@ a.stash-citation:is(:hover, :focus-visible) {
 	.stash-entry .stash-image {
 		grid-column: 2;
 		grid-row: 1;
-		width: 22cqw;
+		width: 24cqw;
 	}
-	.stash-copy p {
-		grid-column: 1/-1;
+	.stash-copy p,
+	.stash-entry .stash-progress {
+		grid-column: 1 / -1;
+	}
+	.stash-title[aria-current]::before {
+		inset: 14px auto 16px -8px;
 	}
 }
 
+/* A save still being read, or one whose read failed, with Retry. */
 .stash-progress {
-	position: relative;
-	display: flex;
 	align-items: center;
+	color: var(--gold);
+	display: flex;
+	font: 500 13px/1.3 var(--font-sans);
 	gap: 6px;
-	grid-column: 1/-1;
-	color: light-dark(#994000, #ffb060);
-	font-size: 14px;
 	min-height: 44px;
+	position: relative;
+	z-index: 1;
 }
 .stash-progress > svg {
 	flex: none;
 }
 .stash-progress button {
 	background: none;
-	color: var(--lyra-ink);
-	font: inherit;
-	font-weight: 580;
 	border: 0;
-	padding: 0 10px;
-	min-height: 44px;
+	color: var(--lyra-ink);
 	cursor: pointer;
+	font: inherit;
+	font-weight: 600;
+	min-height: 44px;
+	padding: 0 10px;
 }
-.stash-progress button:hover {
-	text-decoration: underline;
-}
-[data-stash] [data-pane='detail'] .split-controls {
-	margin-left: auto;
-}
-.stash-kept {
-	display: flex;
-	gap: 5px;
-	align-items: center;
-	color: light-dark(#167146, #74d8a1);
-	font-size: 14px;
-	margin-bottom: 15px;
+@media (hover: hover) {
+	.stash-progress button:hover {
+		text-decoration: underline;
+	}
 }
 
+/* The open save as an article at reading width. */
+.stash-reader {
+	box-sizing: border-box;
+	font-family: var(--font-sans);
+	margin-inline: auto;
+	max-width: var(--stash-measure);
+	overflow-wrap: anywhere;
+	padding: 24px clamp(14px, 4cqw, 32px) 40px;
+}
+.stash-reader h2 {
+	font: 650 24px/1.2 var(--font-sans);
+	letter-spacing: -0.03em;
+	margin: 4px 0 20px;
+	text-wrap: balance;
+}
+.stash-reader .stash-image {
+	background: var(--lyra-surface);
+	border: 1px solid var(--lyra-border);
+	box-sizing: border-box;
+	display: block;
+	margin: 0 auto 24px;
+	max-height: min(48dvh, 440px);
+	width: 100%;
+	aspect-ratio: 2.2;
+}
+.stash-reader .stash-image > img {
+	background: var(--lyra-surface);
+	object-fit: contain;
+}
+.stash-reader p {
+	font: 420 18px/1.6 var(--font-sans);
+	margin: 0 0 1em;
+	text-wrap: pretty;
+	white-space: pre-wrap;
+}
+.stash-reader > .stash-source:not(a) {
+	margin-bottom: 16px;
+}
+.stash-tags {
+	border-top: 1px solid var(--lyra-border);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 28px;
+	padding-top: 16px;
+}
+.stash-tags a {
+	align-items: center;
+	border: 1px solid var(--lyra-border);
+	color: var(--lyra-ink);
+	display: inline-flex;
+	font: 500 13px/1 var(--font-sans);
+	min-height: 32px;
+	padding-inline: 10px;
+	text-decoration: none;
+}
+@media (hover: hover) {
+	.stash-tags a:hover {
+		background: var(--split-hover);
+		border-color: var(--accent, var(--lyra-ink));
+	}
+}
+.stash-tags a:focus-visible {
+	outline: 2px solid var(--accent, var(--lyra-ink));
+	outline-offset: -2px;
+}
+.stash-kept {
+	align-items: center;
+	color: var(--accent, var(--lyra-ink));
+	display: flex;
+	font: 500 13px/1.3 var(--font-sans);
+	gap: 6px;
+	margin-bottom: 16px;
+}
 .stash-remove {
-	display: grid;
-	place-items: center;
 	background: none;
 	border: 0;
-	color: var(--ash);
-	width: 44px;
-	height: 44px;
+	color: var(--lyra-muted);
 	cursor: pointer;
+	display: grid;
+	height: 44px;
+	place-items: center;
+	width: 44px;
 }
-.stash-remove:hover {
-	color: var(--design-error);
+@media (hover: hover) {
+	.stash-remove:hover:not(:disabled) {
+		background: var(--split-hover);
+		color: var(--hot);
+	}
 }
-.stash-title:focus-visible {
-	text-decoration: underline;
+.stash-remove:disabled {
+	cursor: default;
+	opacity: 0.45;
 }

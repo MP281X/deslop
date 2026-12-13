@@ -8,7 +8,7 @@ import type {StashScreen} from '#app'
 import type {noteRow} from '#home/screen.ts'
 
 export function sourceIcon(h: WebHost, note: ReturnType<typeof noteRow>) {
-	return LogoTile(h, {...note.mark, tint: 'var(--design-secondary)'})
+	return LogoTile(h, {...note.mark, symbol: note.mark.symbol ?? 'link', tint: 'var(--design-secondary)'})
 }
 
 export function image(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>, alt = '') {

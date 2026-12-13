@@ -16,7 +16,7 @@ import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {avatar, chartCell, headerActions, list, row} from '@deslop/components/web/split'
-import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
+import type {ColumnOptions} from '@deslop/components/web/split'
 
 import {AuthRoute} from '#reads'
 
@@ -43,7 +43,8 @@ import {answerId} from '#people/screen.ts'
 import type {AnswerName, AuthRow} from '#people/screen.ts'
 import {personPage} from '#people/web.ts'
 import {endId} from '#sessions/screen.ts'
-import {deviceGlyph, endAction} from '#sessions/web.ts'
+import {deviceSymbol} from '#sessions/shared.ts'
+import {endAction} from '#sessions/web.ts'
 
 const ERROR = 'var(--design-error)'
 // A waiting person's answers on their row, Deny first so Approve sits under the thumb.
@@ -69,9 +70,8 @@ export function listHref(screen: ListedScreen) {
 // Where a person's or session's row leads, and whether it is the one the detail shows.
 function opening(screen: ListedScreen, pane: Pane) {
 	const id = paneId(pane)
-	const mark: RowMark = Option.isSome(screen.directory.selected) ? 'chosen' : 'shown'
 	return {
-		active: Option.exists(screen.shown, found => paneId(found) === id) ? mark : undefined,
+		active: Option.isSome(screen.directory.selected) && Option.exists(screen.shown, found => paneId(found) === id),
 		id,
 		link: {
 			href: AuthRoute.Home.href({
@@ -139,12 +139,12 @@ function requestRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
 	return h.div
 		.key(place.id)
 		.class('split-row auth-request')
-		.attrs({'aria-busy': pending ? 'true' : undefined, 'data-active': place.active, role: 'listitem'})
+		.attrs({'aria-busy': pending ? 'true' : undefined, 'data-active': place.active ? '' : undefined, role: 'listitem'})
 		.children(
 			place.link.open(
 				RowLink(h, Option.some(place.link.href))
 					.class('split-row-label')
-					.attr('aria-current', place.active === 'chosen' ? 'true' : undefined)
+					.attr('aria-current', place.active ? 'true' : undefined)
 					.children(
 						avatar(h, person.mark),
 						h.span
@@ -183,7 +183,7 @@ function requestRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
 		)
 }
 
-// A session's row: its device, its browser and device over where it is from, the refused among its requests, and how many it sent over the range. This browser is marked live; any other ends from its row, after the same question as its page.
+// A session's row: its device, its browser and device over where it is from, the refused among its requests, and how many it sent over the range. This browser is marked live; any other ends from its row by the red trash, after the same question as its page.
 function sessionRow(h: WebHost, screen: ListedScreen, board: Board, session: BoardRow) {
 	const sent = countOver(session.counts, spanOf(board, Option.none()))
 	const place = opening(screen, Pane.cases.Session.make({id: session.id}))
@@ -192,14 +192,14 @@ function sessionRow(h: WebHost, screen: ListedScreen, board: Board, session: Boa
 	return h.div
 		.key(place.id)
 		.class('split-row auth-session')
-		.attrs({'aria-busy': pending ? 'true' : undefined, 'data-active': place.active, role: 'listitem'})
+		.attrs({'aria-busy': pending ? 'true' : undefined, 'data-active': place.active ? '' : undefined, role: 'listitem'})
 		.children(
 			place.link.open(
 				RowLink(h, Option.some(place.link.href))
 					.class('split-row-label')
-					.attr('aria-current', place.active === 'chosen' ? 'true' : undefined)
+					.attr('aria-current', place.active ? 'true' : undefined)
 					.children(
-						h.span.class('auth-glyph').children(Icon(h, deviceGlyph(session.device), 18)),
+						h.span.class('auth-glyph').children(Icon(h, deviceSymbol(session.device), 18)),
 						h.span
 							.class('split-labels')
 							.children(
@@ -228,7 +228,7 @@ function sessionRow(h: WebHost, screen: ListedScreen, board: Board, session: Boa
 							'click',
 							() => (pending ? Option.none() : Option.some(endId('list', session.id)))
 						)
-						.children(Icon(h, 'rectangle.portrait.and.arrow.right', 18))
+						.children(Icon(h, 'trash', 18))
 		)
 }
 
@@ -246,6 +246,7 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 					.key('answer')
 					.class('split-section auth-group')
 					.children(
+						h.h2.children(h.span.children('Access requests')),
 						h.div
 							.attrs({'aria-label': 'Requests', role: 'list'})
 							.children(Array.map(waiting, person => requestRow(h, screen, person)))
@@ -270,10 +271,11 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 					'people',
 					'People',
 					'Joined',
-					// A member's row: their name, and the day they joined.
+					// A member's row: their face and name, and the day they joined.
 					Array.map(members, person =>
 						row(h, {
 							...opening(screen, Pane.cases.Person.make({id: person.item.id})),
+							mark: avatar(h, person.mark),
 							name: person.item.title,
 							value: Option.getOrUndefined(person.item.trailing)
 						})

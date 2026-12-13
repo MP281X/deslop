@@ -9,7 +9,6 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, list, row, rowAction, section, sheet, splitPane} from '@deslop/components/web/split'
-import type {RowMark} from '@deslop/components/web/split'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
@@ -30,10 +29,8 @@ const components = webComponents<never>()
 
 // Where a tag's row leads, and whether it is the page the detail shows.
 function opening(screen: StashScreen, tag: TagName) {
-	const mark: RowMark = 'chosen'
 	return {
-		active:
-			Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === tag) ? mark : undefined,
+		active: Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === tag),
 		link: {
 			href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
 			open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
@@ -120,23 +117,34 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							),
 							Option.match(screen.home.results, {
 								onNone: () =>
+									// The days in one reading column, and the topics in a rail beside them once the list is wide.
 									h.div.class('stash-library').children(
-										Array.map(screen.home.days, day =>
-											h.section
-												.key(day.key)
-												.class('stash-day')
-												.children(
-													h.h2.children(
-														pipe(
-															day.label,
-															String.split(' '),
-															Array.map(part => h.span.children(part))
+										h.div
+											.key('days')
+											.class('stash-days')
+											.children(
+												Array.map(screen.home.days, day =>
+													h.section
+														.key(day.key)
+														.class('stash-day')
+														.children(
+															h.h2.children(
+																pipe(
+																	day.label,
+																	String.split(' '),
+																	Array.map(part => h.span.children(part))
+																)
+															),
+															h.div.attr('role', 'list').children(entries(h, screen, day.rows))
 														)
-													),
-													h.div.attr('role', 'list').children(entries(h, screen, day.rows))
 												)
-										),
-										Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', 'Tags', tags)
+											),
+										Array.isReadonlyArrayNonEmpty(tags) &&
+											h.aside
+												.key('topics')
+												.class('stash-topics')
+												.attr('aria-label', 'Tags')
+												.children(section(h, 'tags', 'Tags', tags))
 									),
 								onSome: results => found(h, screen, results)
 							})

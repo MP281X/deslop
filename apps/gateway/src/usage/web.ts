@@ -13,6 +13,7 @@ import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {GatewayScreen} from '#app'
 
@@ -35,7 +36,7 @@ import type {KeyRow} from '#ai-proxy/screen.ts'
 import {spendSections} from '#ai-proxy/web.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {serverDetail} from '#connections/web.ts'
-import {compactRow, counted, inlineAction} from '#figure/web.ts'
+import {compactRow, counted, inlineAction, keyMark} from '#figure/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
 const HUE = 'var(--design-accent-gateway)'
@@ -130,7 +131,7 @@ function retryRows(h: WebHost, screen: GatewayScreen, reads: readonly PaneRead[]
 function reconnect(h: WebHost, screen: GatewayScreen, server: ServerRow) {
 	return Option.getOrUndefined(
 		Option.map(server.action, label =>
-			inlineAction(h, {disabled: screen.busy, label, symbol: 'arrow.clockwise'}, (el, event) =>
+			inlineAction(h, {disabled: screen.busy, label, name: server.name, symbol: 'arrow.clockwise'}, (el, event) =>
 				screen.connect(el, event, server.id)
 			)
 		)
@@ -138,14 +139,13 @@ function reconnect(h: WebHost, screen: GatewayScreen, server: ServerRow) {
 }
 
 function replaceKey(h: WebHost, screen: GatewayScreen, key: KeyRow) {
-	return inlineAction(h, {disabled: screen.busy, label: 'Replace', symbol: 'lock'}, (el, event) =>
+	return inlineAction(h, {disabled: screen.busy, label: 'Replace', name: key.name, symbol: 'lock'}, (el, event) =>
 		screen.replace(el, event, key.provider)
 	)
 }
 
 // The home: a list read that failed, the spend beside its bars, every key and server on one line with its number or, where it needs him, a word why and the action that answers it, then the same spend by app and by model.
 export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
-	const shown = shownPane(screen.directory.pane, directory)
 	function rows(picked: Picked) {
 		const span = Option.map(directory.board, board => ({board, slots: spanOf(board, picked.at)}))
 		// Each figure is drawn only from its own read: an AI read that failed leaves the keys at —, not at nothing spent.
@@ -175,9 +175,10 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 					'Keys',
 					'Spend',
 					Array.map(directory.keys, key =>
-						compactRow(h, screen, shown, DirectoryPane.cases.Key.make({provider: key.provider}), {
+						compactRow(h, screen, DirectoryPane.cases.Key.make({provider: key.provider}), {
 							action: Option.map(key.problem, () => replaceKey(h, screen, key)),
 							flag: key.flag,
+							mark: keyMark(h),
 							name: key.name,
 							note: Option.some(key.tail),
 							problem: key.problem,
@@ -195,9 +196,10 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 					'Servers',
 					'Calls',
 					Array.map(directory.servers, server =>
-						compactRow(h, screen, shown, DirectoryPane.cases.Server.make({id: server.id}), {
+						compactRow(h, screen, DirectoryPane.cases.Server.make({id: server.id}), {
 							action: Option.fromUndefinedOr(reconnect(h, screen, server)),
 							flag: server.flag,
+							mark: LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'}),
 							name: server.name,
 							note: Option.none(),
 							problem: server.problem,

@@ -3,7 +3,7 @@ import {Array, Number, Option, Order, Record, String, Struct, pipe} from 'effect
 import '@deslop/components/web/scope.css'
 import {momentLabel} from '@deslop/components/board'
 import {compactCountFormat, countFormat, inZone} from '@deslop/components/format'
-import type {Press} from '@deslop/components/model'
+import type {Press, SymbolName} from '@deslop/components/model'
 import {drawsChart} from '@deslop/components/slots'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
@@ -12,7 +12,6 @@ import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
 import {list, row, rowAction, section} from '@deslop/components/web/split'
-import type {RowMark} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'
 
@@ -21,9 +20,19 @@ import {appTile, boardChart, picking} from '#activity/web.ts'
 import type {Picked} from '#activity/web.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
+import type {LogLevel} from '#telemetry/contract.ts'
 
 const ERROR = 'var(--design-error)'
 const HUE = 'var(--design-accent-scope)'
+
+// Each level's mark, the same as the iPhone's.
+const LEVELS = {
+	debug: 'ant',
+	error: 'xmark.octagon',
+	info: 'info.circle',
+	trace: 'point.topleft.down.to.point.bottomright.curvepath',
+	warn: 'exclamationmark.triangle'
+} as const satisfies Record<LogLevel, SymbolName>
 
 // The summary chart's plot height, which its place holds while the runs are read.
 const CHART_HEIGHT = '44px'
@@ -41,6 +50,14 @@ export function retryRow(h: WebHost, message: string, press: Press) {
 			wrap: true
 		})
 	)
+}
+
+// A log entry's level as its mark in a 24 px column: red for an error, amber for a warning, quiet otherwise, and named for a screen reader.
+export function levelMark(h: WebHost, level: LogLevel) {
+	return h.span
+		.class('scope-level')
+		.attrs({'aria-label': String.capitalize(level), 'data-level': level, role: 'img', title: String.capitalize(level)})
+		.children(Icon(h, LEVELS[level], 18))
 }
 
 // One line in the middle of the list, for a search in progress or one that found nothing.
@@ -70,6 +87,7 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 							open: (link: ReturnType<typeof RowLink<never>>) => screen.logTarget(link, ROW_OPEN, trace, log.span)
 						}))
 					),
+					mark: levelMark(h, log.level),
 					name: log.message,
 					value: inZone(log.time, 'second'),
 					wrap: true
@@ -161,59 +179,6 @@ function summary(
 		)
 }
 
-// Every operation in one table, failing first: its name with its failed runs beside it, its app under it, then its runs and p95 in aligned columns. A row opens the runs, where the cause is.
-function operationTable(h: WebHost, screen: ScopeScreen, operations: ScopeScreen['operations']) {
-	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
-	return h.section
-		.key('operations')
-		.class('scope-ops')
-		.attr('aria-labelledby', 'scope-ops-title')
-		.children(
-			h.div
-				.class('scope-ops-head')
-				.children(
-					h.h2.attr('id', 'scope-ops-title').children('Operations'),
-					h.span.attr('aria-hidden', 'true').children('Runs'),
-					h.span.attr('aria-hidden', 'true').children('p95')
-				),
-			h.div
-				.class('scope-ops-rows')
-				.attr('role', 'list')
-				.children(
-					Array.map(operations, operation => {
-						const active = screen.defaultId === operation.id ? mark : undefined
-						return h.div
-							.key(operation.id)
-							.class('scope-op')
-							.attrs({'data-active': active, role: 'listitem'})
-							.children(
-								screen
-									.openOperation(
-										RowLink(h, Option.some(screen.links.operation(operation.key)))
-											.class('scope-op-link')
-											.attrs({'aria-current': active === 'chosen' ? 'true' : undefined, 'aria-label': operation.label}),
-										ROW_OPEN,
-										operation.key
-									)
-									.children(
-										h.span
-											.class('scope-op-name')
-											.children(
-												h.span.children(
-													h.code.children(operation.title),
-													operation.failed && failedMark(h, operation.failures)
-												),
-												h.small.children(operation.app)
-											),
-										h.span.class('scope-num').children(operation.runs),
-										h.span.class('scope-num').children(operation.p95)
-									)
-							)
-					})
-				)
-		)
-}
-
 // The list: the range's runs beside their chart, then every operation in one table, failing first. The search finds operations by name or app, metrics by name, or log entries by their text.
 export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.mode === 'logs') return list(h, {key: 'home', rows: logResults(h, screen, filter)})
@@ -222,6 +187,65 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const operations = Array.filter(screen.operations, operation =>
 		String.includes(String.toLowerCase(`${operation.app} ${operation.title}`), query)
 	)
+	const selected = Option.isSome(screen.selection.id)
+	const apps = pipe(
+		screen.operations,
+		Array.map(operation => operation.app),
+		Array.dedupe,
+		Array.sort(Order.String)
+	)
+	const table =
+		Array.isReadonlyArrayNonEmpty(operations) &&
+		h.section
+			.key('operations')
+			.class('scope-ops')
+			.attr('aria-labelledby', 'scope-ops-title')
+			.children(
+				h.div
+					.class('scope-ops-head')
+					.children(
+						h.h2.attr('id', 'scope-ops-title').children('Operations'),
+						h.span.attr('aria-hidden', 'true').children('Runs'),
+						h.span.attr('aria-hidden', 'true').children('p95')
+					),
+				h.div
+					.class('scope-ops-rows')
+					.attr('role', 'list')
+					.children(
+						Array.map(operations, operation => {
+							const active = selected && screen.defaultId === operation.id
+							return h.div
+								.key(operation.id)
+								.class('scope-op')
+								.attrs({'data-active': active ? '' : undefined, role: 'listitem'})
+								.children(
+									screen
+										.openOperation(
+											RowLink(h, Option.some(screen.links.operation(operation.key)))
+												.class('scope-op-link')
+												.attrs({'aria-current': active ? 'true' : undefined, 'aria-label': operation.label}),
+											ROW_OPEN,
+											operation.key
+										)
+										.children(
+											appTile(h, operation.app, apps),
+											h.span.class('scope-op-name').children(
+												h.code.children(
+													pipe(
+														operation.title,
+														String.split('/'),
+														Array.flatMap((part, index) => (index === 0 ? [part] : [h.wbr, '/', part]))
+													)
+												),
+												h.small.children(operation.app, operation.failed && failedMark(h, operation.failures))
+											),
+											h.span.class('scope-num').children(operation.runs),
+											h.span.class('scope-num').children(operation.p95)
+										)
+								)
+						})
+					)
+			)
 	function rows(figures: Option.Option<Parameters<typeof summary>[1]>) {
 		const figure = String.isEmpty(query) && Option.getOrUndefined(Option.map(figures, found => summary(h, found)))
 		// The operations' first read: the figure, or its place, over bones where the operations will be.
@@ -231,7 +255,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			notice !== undefined && retryRow(h, notice, screen.retry),
 			// A search lists only the operations it finds, without the figure.
 			figure,
-			Array.isReadonlyArrayNonEmpty(operations) && operationTable(h, screen, operations),
+			table,
 			notice === undefined &&
 				Array.isReadonlyArrayEmpty(operations) &&
 				none(h, String.isEmpty(query) ? 'No runs in this range' : 'No matching operations')
