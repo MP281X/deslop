@@ -111,7 +111,8 @@ stage_simulator_app() {
   rm -rf "$RUNNER_TEMP/${app}dev.app"
   mv "${apps[0]}" "$RUNNER_TEMP/${app}dev.app"
   TIMEFORMAT='Pack Simulator app: %3Rs'
-  time tar -czf "$artifact/simulator.tar.gz" -C "$RUNNER_TEMP" "${app}dev.app"
+  time tar -czf "$RUNNER_TEMP/$app.tar.gz" -C "$RUNNER_TEMP" "${app}dev.app" || return 1
+  mv "$RUNNER_TEMP/$app.tar.gz" "$artifact/simulator.tar.gz"
   rm -rf "$RUNNER_TEMP/derived-$app" "$RUNNER_TEMP/${app}dev.app"
 }
 

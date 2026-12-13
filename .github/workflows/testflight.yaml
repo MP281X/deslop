@@ -95,7 +95,8 @@ jobs:
       - uses: actions/download-artifact@v7
         timeout-minutes: 3
         with:
-          name: testflight-receipts-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.testflight.outputs.receipts }}
+          merge-multiple: true
           path: ${{ runner.temp }}/receipts
       - name: Find this app's receipt
         id: find

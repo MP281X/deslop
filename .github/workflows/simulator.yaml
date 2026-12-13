@@ -69,6 +69,8 @@ jobs:
     concurrency:
       group: simulator-mac
       queue: max
+    outputs:
+      staged: ${{ steps.stage.outputs.artifact-id || steps.retry.outputs.artifact-id }}
     runs-on: xcode-27
     # Each app's build is bounded by tools/build/src/mac-batch.ts; this bounds the batch.
     timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
@@ -110,6 +112,7 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
       - name: Stage the builds again
+        id: retry
         if: always() && steps.stage.outcome == 'failure'
         timeout-minutes: 5
         uses: actions/upload-artifact@v7
@@ -124,7 +127,7 @@ jobs:
   publish:
     name: Publish ${{ matrix.app }}
     needs: [plan, simulator]
-    if: always() && needs.plan.outputs.builds != '[]' && needs.simulator.result != 'skipped'
+    if: always() && needs.simulator.outputs.staged != ''
     strategy:
       fail-fast: false
       matrix:
@@ -133,11 +136,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v7
-        id: staged
-        continue-on-error: true
         timeout-minutes: 5
         with:
-          name: simulator-builds-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.simulator.outputs.staged }}
+          merge-multiple: true
           path: ${{ runner.temp }}/builds
       - name: Find this app's build
         id: find
