@@ -5,7 +5,8 @@ import {Array, DateTime, HashMap, HashSet, Option, Schema, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {InventoryItem, ItemId, Process, UnitId} from './contract.ts'
-import {absenceConfirmed, logLines, rowsOf} from './screen.ts'
+import {absenceConfirmed, rowsOf} from './screen.ts'
+import {logLines} from './shared.ts'
 
 import {actionsOf, appDetail, exposeRequest, freePorts, rowMenu, splitAction} from '#app-detail/screen.ts'
 import {reachKinds} from '#exposures/screen.ts'
@@ -114,6 +115,7 @@ it('shows one port, which its row exposes for an admin, and reaches its proxyabl
 					free,
 					latest: Option.none(),
 					now: DateTime.makeUnsafe(0),
+					processesCurrent: true,
 					request: Option.none()
 				},
 				AsyncResult.initial()
@@ -196,15 +198,15 @@ it('lists problems first, then by name, whatever memory each holds', () => {
 })
 
 it('keeps a log line’s id as newer lines arrive and older ones leave', () => {
-	const before = logLines('boot\nready\nready')
-	const after = logLines('ready\nready\nserved')
-	const kept = HashSet.fromIterable(Array.map(before, line => line.id))
+	const before = logLines([], {lines: ['boot', 'ready', 'ready'], revision: 0})
+	const after = Array.drop(logLines(before, {lines: ['served'], revision: 1}), 1)
+	const kept = HashSet.fromIterable(Array.map(before, line => line.key))
 	assert.strictEqual(HashSet.size(kept), 3)
 	assert.deepStrictEqual(
-		Array.map(after, line => HashSet.has(kept, line.id)),
+		Array.map(after, line => HashSet.has(kept, line.key)),
 		[true, true, false]
 	)
-	assert.isEmpty(logLines(' \n'))
+	assert.isEmpty(logLines(after, {lines: [], revision: 0}))
 })
 
 it('only confirms a missing or filtered row after its collector succeeds', () => {

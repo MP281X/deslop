@@ -50,7 +50,7 @@ function readText(bytes: number) {
 		)
 }
 
-export function imageBytes(response: HttpClientResponse.HttpClientResponse) {
+export function imageBytes(response: HttpClientResponse.HttpClientResponse, remaining: number) {
 	return response.stream.pipe(
 		Stream.mapError(cause =>
 			NotesError.make({
@@ -59,8 +59,8 @@ export function imageBytes(response: HttpClientResponse.HttpClientResponse) {
 				reason: Option.none()
 			})
 		),
-		// Pictures are kept at full size; only one larger than any photo is refused.
-		Stream.limitBytes(ByteSize.mebibytes(40), () =>
+		// Stop buffering as soon as the document budget is exhausted.
+		Stream.limitBytes(ByteSize.bytes(remaining), () =>
 			Stream.fail(NotesError.make({cause: Option.none(), message: 'The picture is too large.', reason: Option.none()}))
 		),
 		Stream.mkUint8Array

@@ -22,7 +22,7 @@ import {ChapterKey, ChapterNumber, CubariSeries, Post, keyOf} from './contract.t
 import type {ChapterIdentity, ChapterState, Series} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 
-import {missingRanges, revisionCandidates} from '#chapters/sources.ts'
+import {missingRanges, revisionCandidates, pagesFromReader} from '#chapters/sources.ts'
 
 const MANGA = 'https://mangaberri.com/title/one-punch-man'
 const WEBCOMIC = 'https://opmwc.anwinsharon.com/'
@@ -341,6 +341,7 @@ it.effect(
 							'249': {groups: {English: ['https://[::1]/private.png']}},
 							'250': {groups: {English: ['https://printer.local/page.png']}},
 							'251': {groups: {English: ['https://cdn.localhost/page.png']}},
+							'252': {groups: {Raw: ['https://example.com/raw.png']}},
 							Infinity: {groups: english},
 							NaN: {groups: english}
 						}
@@ -429,5 +430,51 @@ it.effect(
 			}),
 			['manga:244', 'manga:245']
 		)
+	})
+)
+
+it('keeps scan order across markup changes and split reader payloads and rejects incomplete chapters', () => {
+	const manga = pagesFromReader('manga')
+	const first = '<img data-page-image src="/a.png?x=1&amp;y=2" loading="eager">'
+	assert.deepStrictEqual(
+		manga(`${first}<img data-page-image="" src="https://example.com/b.png">`),
+		Option.some(['https://mangaberri.com/a.png?x=1&y=2', 'https://example.com/b.png'])
+	)
+	assert.deepStrictEqual(manga(`${first}<img data-page-image>`), Option.none())
+	const webcomic = pagesFromReader('webcomic')
+	assert.deepStrictEqual(
+		webcomic(`<script>self.__next_f.push([1,"{\\"urls\\":[\\"https://example.com/a.png\\","])</script>
+        <script nonce="xyz">self.__next_f.push([1,"\\"https://example.com/b.png\\"]}"])</script>`),
+		Option.some(['https://example.com/a.png', 'https://example.com/b.png'])
+	)
+})
+
+it.effect(
+	'repairs from the index if the original reader still lists a missing interior page',
+	Effect.fnUntraced(function* () {
+		const gone = 'https://example.com/gone.png'
+		const healthy = 'https://example.com/ok.png'
+		const replacement = 'https://example.com/new.png'
+		const current = {...chapter('manga', 213), source: PAGES}
+		const fixture = providers({
+			[MANGA]: () => response(release(213)),
+			[MANGA_INDEX]: () => response(encodeIndex({chapters: {'213': {groups: {English: [healthy, replacement]}}}})),
+			[PAGES]: () => response(`<img data-page-image src="${healthy}"><img data-page-image src="${gone}">`),
+			[gone]: () => response('', 410),
+			[healthy]: () => response('ok')
+		})
+		const found = yield* fixture.round(
+			[current],
+			[
+				[current, gone],
+				[current, healthy]
+			]
+		)
+		assert.strictEqual(fixture.callsTo(PAGES), 1)
+		assert.deepStrictEqual(
+			Array.map(found.revisions, revision => revision.pages),
+			[[healthy, replacement]]
+		)
+		assert.isEmpty(found.backfilled)
 	})
 )

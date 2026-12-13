@@ -135,9 +135,9 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 	...ChapterIdentity.fields,
 	pages: Model.JsonFromString(Schema.Array(Schema.String)),
 	postedAt: Model.FieldOption(DateTimeUtcFromFiniteMillis),
-	// When the revision that supplied the current pages was posted; only a later revision replaces them.
+	// Publication date of the source used for the last repair.
 	revisedAt: Model.FieldOption(DateTimeUtcFromFiniteMillis),
-	// The reader link the pages came from, so a revision that links it again is not read.
+	// A repair prefers another reader before rechecking this one.
 	source: Schema.String,
 	title: Schema.String
 }) {
@@ -175,6 +175,6 @@ export const Post = Schema.Struct({
 	series: Series
 })
 
-// A reader link that answered 404 for its chapter, and when; skipped for a while as long as the discovery posts still reference it.
+// A reader link that answered 404 or 410 for its chapter, and when; skipped for a while as long as the discovery posts still reference it.
 export type DeadLink = typeof DeadLink.Type
 export const DeadLink = Schema.Struct({at: Schema.DateTimeUtc, key: ChapterKey, link: Schema.String})

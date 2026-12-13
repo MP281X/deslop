@@ -58,7 +58,7 @@ const RECENT = 5
 type Waiting = typeof Waiting.Type
 const Waiting = Schema.Struct({before: Schema.Option(NoteItem.json), id: NoteId, settled: Schema.Boolean})
 
-// What the screen keeps: the reads, the search typed, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
+// What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
@@ -69,8 +69,11 @@ export const Model = Schema.Struct({
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
 	route: StashRoute,
+	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
 	tags: ReadTags,
+	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
+	thumbnails: Schema.Record(Schema.String, Schema.String),
 	waiting: Schema.Array(Waiting),
 	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
 })
@@ -90,10 +93,12 @@ export const Message = UiSchema.TaggedEnum({
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	Route: {route: StashRoute},
 	Run: {action: Action},
+	SavedSignOut: {value: Schema.Boolean},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
 	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String)},
 	Tags: {result: Model.fields.tags},
+	Thumbnail: {file: Schema.String, key: Schema.String},
 	Wake: {}
 })
 
@@ -107,8 +112,10 @@ export function initialModel(route: StashRoute): Model {
 		problem: Option.none(),
 		refused: [],
 		route,
+		savedSignOut: false,
 		search: {result: AsyncResult.initial(), revision: 0, text: ''},
 		tags: AsyncResult.initial(),
+		thumbnails: {},
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
 	}
@@ -240,7 +247,12 @@ export function chartOf(notes: readonly NoteItem[], range: TimeFrame, now: DateT
 	}
 }
 
-// A note as a row: its picture, title, the one-line description the organizer wrote for it, and where it is from and how long ago it was saved, as `youtube.com · 2d`; it opens the original post.
+// The URL includes the picture revision. The device requests just its path and keeps the file by revision.
+function pictureOf(note: NoteItem) {
+	return Option.orElse(note.picture, () => Option.fromUndefinedOr(coverPath(note)))
+}
+
+// A note as a row: its picture, title, the one-line description the organizer wrote for it, and where it is from and how long ago it was saved, as `youtube.com · 2d`; it opens the original post. Without a picture it is marked by what it is: a photo, a note without a link, or its site's initial, never an icon fetched from elsewhere.
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const link = openTarget(note)
 	// The site a link is on, as people say it: `youtube.com`, never `www.youtube.com`.
@@ -249,13 +261,18 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 			String.replace(url.hostname, /^www\./u, '')
 		)
 	)
+	const picture = pictureOf(note)
+	const linked = Option.isSome(link) ? ('link' as const) : ('doc.text' as const)
 	return {
 		description: note.summary,
+		fallback: Option.isSome(note.file)
+			? {initial: Option.none<string>(), symbol: 'photo' as const}
+			: {initial: pipe(host, Option.flatMap(String.charAt(0)), Option.map(String.toUpperCase)), symbol: linked},
 		host,
 		id: note.id,
 		line: Array.join([...Option.toArray(host), ageOf(note.createdAt, now)], ' · '),
 		link,
-		picture: Option.orElse(note.picture, () => Option.fromUndefinedOr(coverPath(note))),
+		picture,
 		// A note read before it has a title shows its link.
 		title: String.isEmpty(note.title) ? Option.getOrElse(link, Function.constant(note.title)) : note.title
 	}
@@ -270,11 +287,13 @@ export function recentOf(notes: readonly NoteItem[]) {
 	)
 }
 
-// A share Stash has not taken, named by the link it holds without its scheme, else by what was shared, over why Stash refused it for good or that it is being sent again.
+// A share Stash has not taken, named by the link it holds without its scheme, else by what was shared, over why Stash refused it for good, that it is being sent again, or that its first upload is still under way.
 export function shareRow(share: Refused) {
+	const sending = Option.isSome(share.sending)
 	return {
 		id: share.id,
-		line: Option.getOrElse(share.refusal, Function.constant('Not sent · retrying')),
+		line: sending ? 'Sending' : Option.getOrElse(share.refusal, Function.constant('Not sent · retrying')),
+		sending,
 		title: pipe(
 			Option.fromUndefinedOr(captureTarget(share.text)),
 			Option.map(String.replace(/^https?:\/\/(?:www\.)?/iu, '')),
@@ -345,5 +364,25 @@ export function tagOfRowId(id: string) {
 		Option.liftPredicate(id, String.startsWith('tag:')),
 		Option.map(String.slice('tag:'.length)),
 		Option.filter(Schema.is(TagName))
+	)
+}
+
+// The pictures of the rows on screen, which a device that keeps them fetches first: what needs a look, the saves being read, the newest, the search's results and the shown tag's notes; and the key they are asked for again by when they change.
+export function shownPictures(model: Model, tag: Option.Option<TagName>) {
+	const notes = valueOf(model.notes)
+	return pipe(
+		[
+			...failedOf(notes),
+			...organizingOf(notes),
+			...recentOf(notes),
+			...(String.isNonEmpty(String.trim(model.search.text)) ? valueOf(model.search.result) : []),
+			...Option.match(tag, {
+				onNone: Array.empty<NoteItem>,
+				onSome: shown => Array.filter(notes, note => Array.contains(note.tags, shown))
+			})
+		],
+		Array.filterMap(note => Result.fromOption(pictureOf(note), Function.constVoid)),
+		Array.dedupe,
+		shown => ({key: Array.join(shown, '\n'), shown})
 	)
 }

@@ -149,19 +149,34 @@ const makeReads = Effect.fnUntraced(function* () {
 			saved => savedManifest(saved, key)
 		)
 	})
-	const chaptersViewAtom = snapshot.withCopy(chaptersAtom, saved => saved.catalogue)
-	const progressView = snapshot.withCopy(progressAtom, saved => saved.progress)
+	const chaptersViewAtom = snapshot.withCopy(chaptersAtom, saved => saved.catalogue, {immediate: true})
+	const progressView = snapshot.withCopy(progressAtom, saved => saved.progress, {immediate: true})
 	const progressViewAtom = Atom.make(get => {
 		const progress = get(progressView)
 		return {places: pendingPlaces(get(placesAtom), AsyncResult.value(progress)), progress}
 	})
 
-	const writesAtom = progressWrites(
-		snapshot,
+	const owner = yield* AtomRegistry.AtomRegistry
+	const save = progressWrites(
+		owner,
+		{
+			active: generation =>
+				generation === owner.get(snapshot.shell.credentials) &&
+				!owner.get(snapshot.shell.blocked) &&
+				Option.isSome(AsyncResult.value(owner.get(snapshot.shell.account))),
+			recheck: snapshot.shell.recheck
+		},
 		placesAtom,
 		progressAtom,
-		Effect.fnUntraced(function* (get, update) {
-			const context = yield* get.result(Client.runtime)
+		Effect.fnUntraced(function* (update, active) {
+			const context = yield* AtomRegistry.getResult(owner, Client.runtime)
+			if (!active()) {
+				return yield* AuthError.make({
+					cause: Option.none(),
+					message: 'The account changed',
+					reason: AuthReason.cases.Refused.make({})
+				})
+			}
 			return yield* Client.pipe(
 				Effect.flatMap(call => call('chapters.write', update)),
 				Effect.provideContext(context)
@@ -177,7 +192,6 @@ const makeReads = Effect.fnUntraced(function* () {
 		account: snapshot.shell.account,
 		chaptersAtom: chaptersViewAtom,
 		credentials: snapshot.shell.credentials,
-		isSignedIn,
 		liveChaptersAtom: chaptersAtom,
 		manifestAtom: (chapter: ChapterIdentity) => manifestAtoms(ChapterIdentity.make(chapter)),
 		native: snapshot.device !== undefined,
@@ -195,7 +209,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				})
 			}
 			yield* Client.pipe(
-				Effect.flatMap(call => call('push.register', {bundle, kind: 'start', token: Redacted.make(token)})),
+				Effect.flatMap(call => call('push.register', {bundle, kind: 'alert', token: Redacted.make(token)})),
 				Effect.provideContext(context),
 				Effect.tapError(error => {
 					if (Predicate.isTagged(error, 'AuthError') && isDenied(error) && isSignedIn(registry, generation)) {
@@ -205,7 +219,6 @@ const makeReads = Effect.fnUntraced(function* () {
 				})
 			)
 		}),
-		reopen: snapshot.reopen,
 		repair: Effect.fnUntraced(function* (chapter: ChapterIdentity, src: string) {
 			const registry = yield* AtomRegistry.AtomRegistry
 			yield* Effect.ignore(
@@ -216,16 +229,18 @@ const makeReads = Effect.fnUntraced(function* () {
 				{log: 'Warn', message: 'The dead page report was not sent'}
 			)
 		}),
-		resumes: snapshot.resumes.bind(snapshot),
-		signedInAtom,
-		writesAtom
+		save,
+		signedInAtom
 	}
 })
 
-// The push-to-start tokens an iPhone reports once Live Activities allow them; the web has none.
+// Only the iPhone provides notification taps and APNs device tokens.
 export class ChapterTokens extends Context.Service<
 	ChapterTokens,
-	Stream.Stream<{readonly bundle: ChapterBundle; readonly value: unknown}>
+	{
+		readonly taps: Stream.Stream<ChapterIdentity>
+		readonly tokens: Stream.Stream<{readonly bundle: ChapterBundle; readonly value: unknown}>
+	}
 >()('@deslop/opm/reads/ChapterTokens') {}
 
 export class OpmReads extends Context.Service<OpmReads, Effect.Success<ReturnType<typeof makeReads>>>()(
@@ -249,20 +264,9 @@ export function watchManifest<M>(
 
 // Saves where a page turn left a reader, in order, and keeps the places a dropped connection could not save.
 export class Save extends Command.Service<Save>()('Opm/Save', {
-	args: {
-		generation: Schema.Natural,
-		readerVisit: Schema.Natural,
-		resume: Schema.OptionFromOptionalKey(ChapterIdentity),
-		updates: Schema.Array(ReadingTurn)
-	}
+	args: {generation: Schema.Natural, readerVisit: Schema.Natural, updates: Schema.Array(ReadingTurn)}
 }) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* OpmReads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return request => Effect.sync(() => registry.set(reads.writesAtom, request))
-		})
-	)
+	static readonly layer = this.toLayer(OpmReads.useSync(reads => reads.save))
 }
 
 // A cover that failed names its chapter for the next round to read from a live source.
@@ -278,12 +282,8 @@ export class RepairChapter extends Command.Service<RepairChapter>()('Opm/RepairC
 	)
 }
 
-export function saveProgress(
-	model: {generation: number; readerVisit: number},
-	updates: readonly ReadingTurn[],
-	resume: Option.Option<ChapterIdentity>
-) {
-	return Command.asNoop(Save.make({generation: model.generation, readerVisit: model.readerVisit, resume, updates}))
+export function saveProgress(model: {generation: number; readerVisit: number}, updates: readonly ReadingTurn[]) {
+	return Command.asNoop(Save.make({generation: model.generation, readerVisit: model.readerVisit, updates}))
 }
 
 // OPM's own part of what a host mounts on: its reads, and the commands that run on them.

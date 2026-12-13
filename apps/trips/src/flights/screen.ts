@@ -1,17 +1,20 @@
 import {Cause, Option, Schema, Stream, pipe} from 'effect'
 import type {Effect} from 'effect'
 
+import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
 
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
+import {ImportId} from './contract.ts'
 import type {FlightsError, ReadBoard, TicketSource} from './contract.ts'
 
 import type {LocalBoard} from '#itinerary/contract.ts'
 
 // Hold the host's read of the picked original, not another stored copy.
 export class PickedBooking {
+	readonly id = ImportId.make(SecureRandom.uuidV4Unsafe())
 	readonly read: Effect.Effect<TicketSource, FlightsError>
 	constructor(read: Effect.Effect<TicketSource, FlightsError>) {
 		this.read = read
@@ -92,7 +95,7 @@ export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, co
 // What a title says when its board isn't current: a saved copy, or the live one kept through an outage; nothing when it is.
 export function notCurrent(screen: {readonly local: boolean; readonly stale: boolean}) {
 	if (screen.local) return SAVED_VIEW
-	if (screen.stale) return 'Couldn’t refresh flights'
+	if (screen.stale) return 'Couldn’t refresh Trips'
 	return undefined
 }
 

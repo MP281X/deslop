@@ -169,6 +169,10 @@ it.effect(
 		assert.isTrue(yield* service.gateway.connected(owner, headers, Option.none()))
 		assert.isTrue(yield* service.gateway.connected(other, headers, Option.none()))
 		assert.deepStrictEqual(yield* Ref.get(service.reads), [owner.url, other.url])
+		assert.deepStrictEqual(yield* Ref.get(service.reports), [
+			Discovery.cases.Discovered.make({icons: [], instructions: Option.none(), tools: ['b__run']}),
+			Discovery.cases.Discovered.make({icons: [], instructions: Option.none(), tools: []})
+		])
 		assert.deepStrictEqual(
 			Array.map(service.registry.tools, entry => entry.tool.name),
 			['a__b__run']

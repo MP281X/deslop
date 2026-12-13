@@ -1,4 +1,4 @@
-import {Effect, Filter, Function, Option, Schema, Semaphore, Stream} from 'effect'
+import {Effect, Filter, Function, Option, Schema, Stream} from 'effect'
 
 import {Subscription} from 'effect/ui'
 
@@ -10,6 +10,7 @@ import type {SettledShares, ShareId} from '#flights/screen.ts'
 
 export type ActivityModule = {
 	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
+	checkDistance: (latitude: number, longitude: number, name: string) => PromiseLike<void>
 	device: () => PromiseLike<unknown>
 	// Lets a queued share go.
 	dropShare: (id: ShareId) => PromiseLike<void>
@@ -31,9 +32,6 @@ export function decodeReply<S extends Schema.ConstraintDecoder<unknown>>(schema:
 			FlightsError.make({cause: Option.some(cause), message})
 		)
 }
-
-// The travel question and notification consent never present over each other.
-export const modal = Semaphore.makeUnsafe(1)
 
 // One look at the queue; a look that fails is logged and the last one stands.
 const settled = Effect.fnUntraced(function* (settle: Effect.Effect<SettledShares, FlightsError>) {

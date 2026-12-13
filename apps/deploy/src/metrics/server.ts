@@ -34,7 +34,16 @@ import type {SqlError} from 'effect/sql'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {HistoryQuery, ProcessSample} from './contract.ts'
-import type {AppSample, Disk, HistoryMinutes, MachineHistory, MetricSource, Sample, Counters} from './contract.ts'
+import type {
+	AppSample,
+	Disk,
+	HistoryMinutes,
+	MachineHistory,
+	MetricSource,
+	Sample,
+	Counters,
+	Point
+} from './contract.ts'
 import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
 import {flushes} from './instruments.ts'
 import {watchJournal} from './journal.ts'
@@ -105,6 +114,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					PubSub.publish(processChanges, {error: Option.some(error.message), rows: []})
 				)
 		)
+		const recent = yield* Ref.make(Option.none<Point>())
 		const lastCounters = yield* Ref.make(Option.none<Counters>())
 		// Keep the raw reading apart from range buckets, whose latest point is an average.
 		const latest = yield* Ref.make<{disks: readonly Disk[]; latestCpu: Option.Option<number>; load: readonly number[]}>(
@@ -130,6 +140,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			const inBucket = Filter.fromPredicate((row: Sample) => sameBucket(row, time))
 			const measurement = yield* sampler.measure(time, yield* Ref.get(sampler.storage), yield* Ref.get(lastCounters))
 			yield* Ref.set(lastCounters, Option.some(measurement.current))
+			yield* Ref.set(recent, Option.some(measurement.value.point))
 			yield* Ref.modify(pending, rows => {
 				const [current, completed] = Array.partition(rows, inBucket)
 				const changed = Array.map(rollup(measurement.value.point, current), Struct.evolve({apps: sortApps}))
@@ -149,7 +160,9 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			yield* report('sample', Option.none())
 		}).pipe(
 			Effect.tapError(cause => Effect.logWarning('Metrics could not be sampled', cause)),
-			Effect.catch(error => report('sample', Option.some(error.message)))
+			Effect.catch(error =>
+				pipe(recent, Ref.set(Option.none()), Effect.andThen(report('sample', Option.some(error.message))))
+			)
 		)
 		// A save that keeps failing holds no bucket its range has already dropped, so the backlog stays bounded.
 		const flush = pipe(
@@ -324,6 +337,18 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					...current.status,
 					samples: historySamples(current.rows),
 					slots: alignedSamples(current.rows, query.minutes, current.status.time)
+				}
+			}),
+			recent: Effect.gen(function* () {
+				const now = yield* DateTime.now
+				return {
+					disks: yield* HashMap.has(yield* Ref.get(problems), 'disks') ? Effect.succeed([]) : Ref.get(sampler.storage),
+					point: Option.filter(
+						yield* Ref.get(recent),
+						sample =>
+							DateTime.isLessThanOrEqualTo(sample.time, now) &&
+							DateTime.isGreaterThan(sample.time, DateTime.subtract(now, {seconds: 5}))
+					)
 				}
 			}),
 			watch: (query: HistoryQuery) =>

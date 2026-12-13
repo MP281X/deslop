@@ -35,7 +35,7 @@ export const makeProviderRead = Effect.gen(function* () {
 	}
 	// Each try's deadline covers its body and releases it; rate limits and body timeouts use the same retry budget.
 	return {
-		// A saved first page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
+		// A saved page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
 		probe: Effect.fnUntraced(function* (url: string) {
 			return yield* Effect.withSpan(
 				withOutcome(

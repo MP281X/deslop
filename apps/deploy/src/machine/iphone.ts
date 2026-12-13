@@ -17,17 +17,27 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, boardOfHistory, cpuBarsOf, cpuLabel, indexOf, memoryAt, memoryBarsOf, usedLabel} from './screen.ts'
+import {
+	MACHINE,
+	boardOfHistory,
+	cpuBarsOf,
+	cpuLabel,
+	indexOf,
+	memoryAt,
+	memoryBarsOf,
+	readingTime,
+	usageAt,
+	usedLabel
+} from './screen.ts'
 import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 import {cover} from '#inventory/iphone.ts'
 import {SECTIONS, shown} from '#inventory/screen.ts'
-import {itemOwner} from '#inventory/shared.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
 // The chart's height on the home, and under a detail's title.
-const CHART = {detail: {height: 110, inlineNotice: true}, home: {height: 150, inlineNotice: false}} as const
+const CHART = {detail: {height: 96, inlineNotice: true}, home: {height: 108, inlineNotice: false}} as const
 
 // What both columns draw from: the history as a board over the range, the app's hue, and the scheme.
 export type Directory = {
@@ -178,7 +188,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 			const moment = Option.flatMap(directory.board, board => momentAt(board, state.slot))
 			function appRow(app: DeployScreen['list'][number], options: {readonly valued: boolean}) {
 				// A job reads when it runs next, any other service what it held in the moment.
-				const reading = app.job ? app.next : shown(memoryAt(moment, Option.some(itemOwner(app.item))), bytesLabel)
+				const reading = app.job ? app.next : usageAt(moment, app.item)
 				// Logs and Expose sit under a swipe on the row, so neither needs the detail first.
 				return swipeRow<never>(system, {
 					actions: app.swipe,
@@ -214,10 +224,12 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 					...historyCells(screen, directory, CHART.home, () =>
 						chartCell<never>(system, {
 							chart: Option.getOrUndefined(drawing),
+							height: CHART.home.height,
 							pick: state.pick,
 							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range, tint: directory.hue},
 							total: Option.some({
-								unit: 'CPU',
+								unit: `CPU · ${readingTime(moment)}`,
+
 								value: shown(
 									Option.flatMap(moment, found => found.cpu),
 									cpuLabel
@@ -235,6 +247,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 									id: MACHINE,
 									mark: LogoTile<never>(system, {scheme, symbol: 'desktopcomputer', tint: palettes[scheme].secondary}),
 									name: machine.name,
+									subtitle: 'RAM',
 									value: shown(memoryAt(moment, Option.none()), used => usedLabel(used, machine.memoryTotal))
 								})
 							)
@@ -247,7 +260,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 							section<never>(
 								system,
 								title,
-								title,
+								title === 'Jobs' ? 'Jobs · Next run' : `${title} · CPU / RAM`,
 								Array.map(apps, app => appRow(app, {valued: true}))
 							)
 						)
@@ -296,7 +309,7 @@ export function withChart(
 						height: CHART.detail.height,
 						pick: state.pick,
 						total: Option.some({
-							unit: 'Memory',
+							unit: `RAM · ${readingTime(momentAt(board, state.slot))}`,
 							value: shown(memoryAt(momentAt(board, state.slot), options.id), bytesLabel)
 						})
 					})
@@ -316,15 +329,22 @@ export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Direc
 						h,
 						screen,
 						directory,
-						{
-							figures: [
-								{label: 'Disk', value: machine.disk},
-								...Option.toArray(Option.map(screen.load, value => ({label: 'Load', value})))
-							],
-							id: Option.none(),
-							key: `detail:${MACHINE}`
-						},
-						chart => list<never>(system, {key: MACHINE, rows: chart})
+						{figures: [{label: 'CPU', value: machine.cpu}], id: Option.none(), key: `detail:${MACHINE}`},
+						chart =>
+							list<never>(system, {
+								key: MACHINE,
+								rows: [
+									...chart,
+									section<never>(system, 'resources', '', [
+										row<never>(system, {id: 'disk', name: 'Disk', value: machine.disk}),
+										...Option.toArray(
+											Option.map(screen.load, value =>
+												row<never>(system, {id: 'load', name: 'Load · 1 / 5 / 15 min', value})
+											)
+										)
+									])
+								]
+							})
 					),
 				read: READY,
 				title: machine.name

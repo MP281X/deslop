@@ -10,6 +10,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
+import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
@@ -22,9 +23,10 @@ import type {ruleSections} from '#rules/screen.ts'
 
 const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 
-// A rule as one uniform row: its heading, what it says, and a quiet source line; tapping opens its primary cited note.
+// A rule as one uniform row: its heading, what it says, and under it each note it cites as its own link.
 function rules(
 	screen: StashScreen,
+	scheme: Scheme,
 	place: {readonly key: string; readonly title: string},
 	lines: ReturnType<typeof ruleSections>['added']
 ) {
@@ -34,20 +36,15 @@ function rules(
 			system,
 			place.key,
 			place.title,
-			Array.map(lines, line => {
-				const source = Array.head(line.cited)
-				const citedLine = pipe(
-					line.cited,
-					Array.map(note => note.title),
-					Array.join(' · ')
-				)
-				const body = system
+			Array.map(lines, line =>
+				system
 					.Column<never>()
+					.key(`${place.key}:${line.key}`)
 					.prop('alignment', 'leading')
 					.prop('spacing', 3)
 					.prop('modifiers', [
 						Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-						Modifier.cases.contentShape.make({shape: 'rectangle'})
+						SEPARATOR_LEADING
 					])
 					.children(
 						text(line.title, [
@@ -55,34 +52,35 @@ function rules(
 							Modifier.cases.lineLimit.make({limit: 1})
 						]),
 						text(line.rule, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
-						citedLine !== '' &&
-							system
-								.Text<never>()
-								.prop('text', citedLine)
-								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('caption')}),
-									SECONDARY,
-									Modifier.cases.lineLimit.make({limit: 1})
-								])
+						// Each cited note is its own plain button, which in a list row takes only its own taps, opening the original post; one without a link is its quiet title.
+						...Array.map(line.cited, note => {
+							const label = text(note.title, [
+								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+								Modifier.cases.lineLimit.make({limit: 1})
+							])
+							return Option.match(note.link, {
+								onNone: () => system.Group<never>().key(note.id).prop('modifiers', [SECONDARY]).children(label),
+								onSome: () =>
+									screen.openNote(
+										system
+											.Button<never>()
+											.key(note.id)
+											.prop('modifiers', [
+												Modifier.cases.buttonStyle.make({style: 'plain'}),
+												Modifier.cases.foregroundStyle.make({style: palettes[scheme].accent.stash}),
+												Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+												Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)}),
+												Modifier.cases.contentShape.make({shape: 'rectangle'}),
+												Modifier.cases.accessibilityLabel.make({label: `Open ${note.title}`})
+											])
+											.children(label),
+										'buttonPress',
+										note.id
+									)
+							})
+						})
 					)
-				return Option.match(source, {
-					onNone: () =>
-						system.Group<never>().key(`${place.key}:${line.key}`).prop('modifiers', [SEPARATOR_LEADING]).children(body),
-					onSome: primary =>
-						screen.openNote(
-							system
-								.Button<never>()
-								.key(`${place.key}:${line.key}`)
-								.prop('modifiers', [
-									Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-									SEPARATOR_LEADING
-								])
-								.children(body),
-							'buttonPress',
-							primary.id
-						)
-				})
-			})
+			)
 		)
 	)
 }
@@ -121,9 +119,9 @@ export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never
 					list<never>(system, {
 						key: `rules:${tag}`,
 						rows: [
-							rules(screen, {key: 'added', title: 'Added'}, found.added),
-							rules(screen, {key: 'changed', title: 'Changed'}, found.changed),
-							rules(screen, {key: 'rest', title: 'Rules'}, found.rest),
+							rules(screen, scheme, {key: 'added', title: 'Added'}, found.added),
+							rules(screen, scheme, {key: 'changed', title: 'Changed'}, found.changed),
+							rules(screen, scheme, {key: 'rest', title: 'Rules'}, found.rest),
 							Array.isReadonlyArrayNonEmpty(found.notes) &&
 								section<never>(
 									system,

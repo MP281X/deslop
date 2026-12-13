@@ -32,6 +32,8 @@ import {UserId} from '@deslop/runtime/shared/auth'
 import {
 	Flight,
 	FlightTracking,
+	FlightExtraction,
+	ImportId,
 	FlightsError,
 	ImportError,
 	Place,
@@ -115,7 +117,7 @@ const flightsLayer = Flights.layer.pipe(
 			read: () =>
 				Effect.map(
 					Effect.suspend(() => MutableRef.get(next)),
-					flights => ({codeOnly: false, flights, trains: []})
+					flights => ({buses: [], codeOnly: false, flights, trains: []})
 				)
 		})
 	),
@@ -124,6 +126,7 @@ const flightsLayer = Flights.layer.pipe(
 			airport: Effect.fnUntraced(function* (code: string) {
 				if (code === 'SLOW') return yield* Effect.never
 				return Place.make({
+					bay: Option.none(),
 					city: Option.none(),
 					code: Option.some(PlaceCode.make(code)),
 					latitude: Option.none(),
@@ -708,3 +711,63 @@ it.layer(flightsLayer)(test =>
 		})
 	)
 )
+
+it.layer(flightsLayer)(test => {
+	test.effect(
+		'replays a committed overnight FlixBus import only for the same UUID, owner and bytes',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const extraction = yield* Schema.decodeEffect(FlightExtraction)({
+				buses: [
+					{
+						arrival: '2026-11-24T05:30',
+						confirmation: 'BUS123',
+						departure: '2026-11-23T23:15',
+						from: {bay: 'B5', city: 'Milano', name: 'Lampugnano', timeZone: 'Europe/Rome'},
+						line: 'N542',
+						status: 'confirmed',
+						to: {city: 'Roma', name: 'Tiburtina', timeZone: 'Europe/Rome'},
+						travellers: [{name: 'Ada Lane', seat: '7C'}]
+					}
+				],
+				codeOnly: false,
+				flights: [],
+				trains: []
+			})
+			const identity = {
+				bytes: new TextEncoder().encode('ticket'),
+				id: ImportId.make('973ef030-7dfb-4ce8-92bf-63dba46b0980'),
+				type: 'text/plain'
+			}
+			const saved = yield* flights.save(
+				USER,
+				Effect.succeed(BookingSource.cases.typed.make({extraction})),
+				'share',
+				Option.some(identity)
+			)
+			const replay = yield* flights.save(USER, Effect.die('duplicate extraction'), 'share', Option.some(identity))
+			assert.deepStrictEqual(replay.receipt, saved.receipt)
+			assert.deepStrictEqual(replay.cut, saved.cut)
+			assert.deepStrictEqual(replay.upserted, [])
+			const [leg] = yield* flights.list
+			if (leg === undefined) return assert.fail('Missing overnight bus')
+			assert.deepStrictEqual(
+				[leg.mode, leg.from.bay, leg.number, DateTime.formatIso(leg.arrives), leg.live],
+				['bus', Option.some('B5'), 'N542', '2026-11-24T04:30:00.000Z', Option.none()]
+			)
+			const clash = yield* Effect.flip(
+				flights.save(
+					USER,
+					Effect.die('must refuse'),
+					'share',
+					Option.some({...identity, bytes: new TextEncoder().encode('other')})
+				)
+			)
+			assert.isTrue(Schema.is(FlightsError)(clash))
+			const wrongOwner = yield* Effect.flip(
+				flights.save(UserId.make('github:2'), Effect.die('must refuse'), 'share', Option.some(identity))
+			)
+			assert.isTrue(Schema.is(FlightsError)(wrongOwner))
+		})
+	)
+})

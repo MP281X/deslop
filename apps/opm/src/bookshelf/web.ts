@@ -31,17 +31,23 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 			const read = chaptersRead(screen)
 			const toolbar = {actions: toolbarOf(screen), choose: screen.choose}
 			return h.div.children(
-				screen.reader === undefined
-					? splitPane(h, {
+				// Keep the chapter list mounted so Back restores its scroll position.
+				h.div
+					.key('library')
+					.attr('hidden', screen.reader === undefined ? undefined : '')
+					.children(
+						splitPane(h, {
 							back: Option.map(screen.directory.selection, () => ({
 								href: OpmRoute.print(OpmRoute.Library({params: {}, search: {}})),
 								press: (el, event) => screen.choose(el, event, () => Option.some(LEAVE_SERIES))
 							})),
 							detail: detail(h, screen, read),
 							list: {content: () => home(h, screen), controls: [headerActions(h, toolbar)], read, title: 'OPM'},
+							notice: Option.getOrUndefined(Option.map(screen.saveAlert, issue => `${issue.title}. ${issue.cause}`)),
 							retry: screen.retry
 						})
-					: ReaderPage(h, screen, screen.reader),
+					),
+				screen.reader !== undefined && ReaderPage(h, screen, screen.reader),
 				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
 			)
 		},

@@ -17,11 +17,11 @@ import type {GatewayScreen} from '#app'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {barsOf, indexOf, spanOf, spendLabel, tokensLabel} from '#usage/screen.ts'
+import {barsOf, indexOf, spanOf, spendDetail, spendLabel} from '#usage/screen.ts'
 import type {Board, KeyUse} from '#usage/screen.ts'
 
 // The home's chart is the screen's main one; a page's chart sits over its rows.
-export const HOME_CHART = 150
+export const HOME_CHART = 110
 export const PAGE_CHART = 110
 // A spend as long as the one that lands, which the redaction draws as grey bars while it loads.
 export const RESERVED_SPEND = {detail: Option.some('0.0M tokens'), unit: '', value: '$00.00'}
@@ -59,7 +59,7 @@ export function spanned(directory: Directory, slot: Option.Option<number>) {
 
 // What was spent, with the tokens it bought under it.
 export function spendFigure(use: KeyUse) {
-	return {detail: Option.some(`${tokensLabel(use)} tokens`), unit: '', value: spendLabel(use)} satisfies Figure
+	return {detail: Option.some(spendDetail(use)), unit: '', value: spendLabel(use)} satisfies Figure
 }
 
 // One usage read's figure and chart, in the place they keep through every state: redacted while its first read loads, the failure with Retry when it failed with nothing held, else drawn, with a failed refresh said under the figure it left stale.

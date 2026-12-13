@@ -33,6 +33,7 @@ registerPhone(
 				layerIPhoneShell({
 					keepView: true,
 					name: 'auth',
+					notifications: true,
 					replace: person => isHome(person) && Option.isSome(person.search.person),
 					route: AuthRoute
 				})

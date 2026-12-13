@@ -3,7 +3,7 @@ import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema
 import {Component, Mount} from 'effect/ui'
 
 import {Icon} from '@deslop/components/web'
-import {WatchLayout} from '@deslop/components/web/layout'
+import {WatchLayout, watch} from '@deslop/components/web/layout'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
@@ -12,7 +12,7 @@ import type {OpmScreen} from '#app'
 
 import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {OpmRoute} from '#library/screen.ts'
-import {imaged, readerSized, turned} from '#navigation/screen.ts'
+import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame} from '#reader/screen.ts'
 
 type ImageEvent = typeof ImageEvent.Type
@@ -56,54 +56,73 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) 
 	)
 )
 
-const nextFrame = Effect.callback<void>(resume => {
-	const frame = requestAnimationFrame(() => resume(Effect.void))
-	return Effect.sync(() => cancelAnimationFrame(frame))
-})
+// Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
+function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
+	const parent = node.parentElement
+	if (parent === null) return Stream.empty
+	function keydown(event: KeyboardEvent) {
+		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+		event.preventDefault()
+		const next = event.key === 'ArrowLeft' ? slot.nextElementSibling : slot.previousElementSibling
+		next?.scrollIntoView({
+			behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+			block: 'nearest',
+			inline: 'start'
+		})
+	}
+	return watch<never>(() => {
+		parent.addEventListener('keydown', keydown)
+		const frame = requestAnimationFrame(() => {
+			if (options.place && Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1) {
+				slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
+			}
+		})
+		return () => {
+			cancelAnimationFrame(frame)
+			parent.removeEventListener('keydown', keydown)
+		}
+	})
+}
 
-// The browser scrolls and snaps the strip; the slot it rests on is the turn. A turn made by a key scrolls the strip to its slot, and a reflow of the turns puts it back on the turn shown, never on the slot the old scroll offset names.
+function settledPage(node: HTMLElement) {
+	return Stream.filterMap(
+		Predicate.hasProperty(node, 'onscrollend')
+			? Stream.fromEventListener(node, 'scrollend')
+			: Stream.debounce(Stream.fromEventListener(node, 'scroll', {passive: true}), '120 millis'),
+		Filter.fromPredicateOption(() => {
+			const frame = node.getBoundingClientRect()
+			if (frame.width <= 0) return Option.none()
+			const slot = node.children.item(Number.round(Math.abs(node.scrollLeft) / frame.width, 0))
+			if (slot === null || Math.abs(slot.getBoundingClientRect().left - frame.left) > 1) return Option.none()
+			return Option.filter(Number.parse(slot.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
+		})
+	)
+}
+
 const Pager = Mount.makeStream(
 	'Opm/Pager',
-	{args: {placed: Schema.Natural, selection: Schema.String}},
-	(node: unknown, _initial, changes) =>
-		Stream.switchMap(changes, state => {
-			if (!(node instanceof HTMLElement)) return Stream.empty
-			return Stream.concat(
-				Stream.drain(
-					Stream.fromEffect(
-						Effect.andThen(
-							nextFrame,
-							Effect.sync(() => {
-								const slot = node.querySelector(`[data-turn="${CSS.escape(state.selection)}"]`)
-								if (slot === null) return
-								// Only a turn next to the slot in view glides; a reflow or a jump lands at once.
-								const near =
-									Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) <=
-									node.clientWidth * 1.01
-								slot.scrollIntoView({
-									behavior: near && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant',
-									block: 'nearest',
-									inline: 'start'
-								})
-							})
-						)
-					)
-				),
-				Stream.fromEventListener(node, 'scroll', {passive: true}).pipe(
-					Stream.debounce('120 millis'),
-					// The slots are as wide as the strip, so the scroll position says which one rests in view.
-					Stream.map(() =>
-						Option.fromNullishOr(node.children.item(Number.round(Math.abs(node.scrollLeft) / node.clientWidth, 0)))
-					),
-					Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-					Stream.filterMap(
-						Filter.fromPredicateOption(slot =>
-							Option.filter(Number.parse(slot.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
-						)
+	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}},
+	(node: unknown, initial, changes) =>
+		changes.pipe(
+			Stream.mapAccum(Function.constant(-1), (previous, state) => [
+				state.placed,
+				[{place: previous !== state.placed, state}]
+			]),
+			Stream.switchMap(change => {
+				const state = change.state
+				if (!(node instanceof HTMLElement) || state.renderer !== initial.renderer) return Stream.empty
+				const slot = node.querySelector(`[data-turn="${CSS.escape(state.selection)}"]`)
+				if (slot === null) return Stream.empty
+				return Stream.merge(
+					navigation(node, slot, {place: change.place}),
+					settledPage(node).pipe(
+						Stream.filter(page => `${page}` !== state.selection),
+						Stream.map(page => ({from: state.selection, page, placed: state.placed, renderer: state.renderer}))
 					)
 				)
-			)
-		})
+			})
+		)
 )
 
 // The reader takes focus as it opens, so the arrow keys turn pages without a click; a field being typed in keeps it.
@@ -117,6 +136,7 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 
 // A turn's pages laid out as a spread, or alone.
 function paper<M>(h: WebHost<M>, screen: OpmScreen, pages: readonly {aspect: number}[]) {
+	if (pages.length === 1) return h.div.class('split-paper')
 	return h.div.class('split-paper').style({
 		'--spread-columns': Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(spreadFrame(pages, screen.readerSize)), found => {
@@ -131,15 +151,7 @@ function paper<M>(h: WebHost<M>, screen: OpmScreen, pages: readonly {aspect: num
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and by the arrow keys.
 function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
-		.watch(
-			screen.choose(h.div, 'keydown', event => {
-				if (!Predicate.hasProperty(event, 'key')) return Option.none()
-				if (event.key === 'ArrowLeft') return Option.some('next-page')
-				if (event.key === 'ArrowRight') return Option.some('previous-page')
-				return Option.none()
-			}),
-			Mount.map(WatchLayout({}), readerSized)
-		)
+		.watch(h.div, Mount.map(WatchLayout({}), readerSized))
 		.onMount(ReaderFocus({}))
 		.key(reader.id)
 		.class('split-page')
@@ -156,7 +168,14 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							)),
 			reader.ready &&
 				screen
-					.watch(h.div, Mount.map(Pager({placed: reader.placed, selection: reader.selection}), turned))
+					.watch(
+						h.div,
+						Mount.map(
+							Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
+							Message.Turned
+						)
+					)
+					.key(`strip:${screen.renderer}`)
 					.class('split-strip')
 					.attr('aria-label', 'Pages')
 					.children(
@@ -165,22 +184,6 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 								.key(turn.key)
 								.attrs({'data-turn': turn.key})
 								.children(
-									// While any page of the turn decodes, the last spread drawn whole stays, and the new pages wait unseen behind it.
-									Array.isReadonlyArrayNonEmpty(turn.held) &&
-										paper(h, screen, turn.held)
-											.key('held')
-											.attr('aria-hidden', 'true')
-											.children(
-												Array.map(turn.held, page =>
-													h.div
-														.key(`${page.index}`)
-														.class('split-leaf')
-														.attr('data-side', page.side)
-														.children(
-															h.img.attrs({alt: '', draggable: 'false', referrerpolicy: 'no-referrer', src: page.src})
-														)
-												)
-											),
 									Array.isReadonlyArrayNonEmpty(turn.pages) &&
 										paper(h, screen, turn.pages)
 											.key('paper')
@@ -189,19 +192,20 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 													h.div
 														.key(`${page.index}`)
 														.class('split-leaf')
-														.attr('hidden', Array.isReadonlyArrayNonEmpty(turn.held) ? '' : undefined)
 														.attr('data-side', page.side)
 														.children(
 															page.failed
-																? h.p.class('split-page-status').children(`Page ${page.index + 1} unavailable`)
+																? h.p.class('split-page-status').children(`Page ${page.page + 1} unavailable`)
 																: screen
 																		.watch(
 																			h.img,
-																			Mount.map(PageShape({}), aspect => imaged(page.index, page.src, aspect))
+																			Mount.map(PageShape({}), aspect =>
+																				imaged(page.index, page.src, aspect, screen.renderer)
+																			)
 																		)
 																		.key(page.src)
 																		.attrs({
-																			alt: `Page ${page.index + 1}`,
+																			alt: `Page ${page.page + 1}`,
 																			draggable: 'false',
 																			referrerpolicy: 'no-referrer',
 																			src: page.src
@@ -226,30 +230,14 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 
 // The reader fills the screen: Back, the chapter and where you are in it over the pages.
 export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const place = pipe(
-		Option.fromUndefinedOr(screen.reading),
-		Option.flatMap(found =>
-			pipe(
-				Option.fromUndefinedOr(found.page),
-				Option.filter(page => page > 0),
-				Option.map(page => `${page} of ${found.count}`)
-			)
-		),
-		Option.getOrElse(Function.constant(''))
-	)
+	const place = screen.reading === undefined ? '' : `${screen.reading.page} of ${screen.reading.count}`
 	const line =
 		screen.saveProblem ??
 		pipe([screen.offline ? SAVED_VIEW : '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
 	return h.main.class('split-reader').children(
 		h.header.class('split-head').children(
 			screen.selection
-				.back(
-					RowLink(
-						h,
-						Option.some(OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(screen.series)}})))
-					),
-					ROW_OPEN
-				)
+				.back(RowLink(h, Option.some(OpmRoute.print(OpmRoute.Library({params: {}, search: {}})))), ROW_OPEN)
 				.class('split-back')
 				.attr('aria-label', 'Back')
 				.children(Icon(h, 'chevron.left', 16)),

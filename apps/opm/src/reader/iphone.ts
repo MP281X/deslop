@@ -2,14 +2,13 @@ import {Array, Function, Option} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
-import {system} from '@deslop/components/native/swift-ui'
+import {packageView, system} from '@deslop/components/native/swift-ui'
 
 import type {OpmScreen} from '#app'
 
 import {spreadFrame} from './screen.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
-const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
 type Turn = OpmScreen['turns'][number]
 type Pages = Turn['pages']
@@ -35,8 +34,7 @@ function failure(screen: OpmScreen, title: string) {
 }
 
 // One slot of the pager: a page, or the two of a spread.
-function turnView(screen: OpmScreen, turn: Turn, slot: {readonly at: number; readonly shown: boolean}) {
-	const whole = Array.every(turn.pages, page => page.nativeLoaded)
+function turnView(screen: OpmScreen, turn: Turn) {
 	return system
 		.Overlay<never>()
 		.prop('modifiers', [
@@ -48,23 +46,15 @@ function turnView(screen: OpmScreen, turn: Turn, slot: {readonly at: number; rea
 				: FILL
 		])
 		.children(
-			// While any page of the turn decodes, the last spread drawn whole stays, and the new pages wait unseen behind it; a hidden page still loads.
-			Array.map(turn.held, page =>
-				Option.match(page.file, {
-					onNone: Function.constUndefined,
-					onSome: file =>
-						system.sourceImage<never>(file, [...placed(screen, turn.held, page.side), HIDDEN]).key(`held:${page.index}`)
-				})
-			),
 			Array.map(turn.pages, page => {
 				const key = `${screen.renderer}:${page.index}:${page.src}`
 				const place = placed(screen, turn.pages, page.side)
-				// A page that failed waits in its place while its download asks again by itself; only offline, with no copy on the phone, does it say why.
+				// Download retries keep their slot while the other pages remain readable.
 				if (page.failed || page.downloadFailed) {
 					return (
 						page.offline
 							? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This Page Needs the Network'})
-							: system.Progress<never>()
+							: unavailable<never>(system, {symbol: 'arrow.clockwise', title: `Retrying Page ${page.page + 1}`})
 					)
 						.prop('modifiers', [...place, Modifier.cases.accessibilityLabel.make({label: `Page ${page.page + 1}`})])
 						.key(key)
@@ -78,7 +68,6 @@ function turnView(screen: OpmScreen, turn: Turn, slot: {readonly at: number; rea
 								screen.shape(
 									system.sourceImage<never>(file, [
 										...place,
-										Modifier.cases.opacity.make({value: Array.isReadonlyArrayNonEmpty(turn.held) ? 0 : 1}),
 										Modifier.cases.accessibilityHidden.make({hidden: !page.visible}),
 										Modifier.cases.accessibilityLabel.make({label: `Page ${page.page + 1}`})
 									]),
@@ -92,78 +81,47 @@ function turnView(screen: OpmScreen, turn: Turn, slot: {readonly at: number; rea
 					}
 				})
 			}),
-			Array.some(turn.pages, page => !page.nativeLoaded && page.visible && !page.failed && !page.downloadFailed) &&
-				Array.isReadonlyArrayEmpty(turn.held) &&
-				waiting('Loading page').key('progress'),
-			// The turns on either side of the one shown, drawn unseen under it once it is whole, so their pictures are already decoded at their size when the finger brings them in.
-			slot.shown &&
-				whole &&
-				Array.flatMap([slot.at + 1, slot.at - 1], index =>
-					Array.flatMap(screen.turns[index]?.pages ?? [], page =>
-						Option.toArray(
-							Option.map(page.file, file =>
-								system
-									.sourceImage<never>(file, [
-										...placed(screen, screen.turns[index]?.pages ?? [], page.side),
-										Modifier.cases.opacity.make({value: 0}),
-										HIDDEN
-									])
-									.key(`warm:${screen.renderer}:${page.index}`)
-							)
-						)
-					)
-				)
+			Array.some(turn.pages, page => !page.loaded && !page.failed && !page.downloadFailed) &&
+				waiting('Loading page').key('progress')
 		)
 }
 
-// The chapter's pages turned right to left by the system's own paging: the page follows the finger and settles or springs back.
+const pagerView = packageView<{
+	keys: readonly string[]
+	mounted: readonly string[]
+	placed: number
+	renderer: number
+	selection: string
+}>('ChapterPagerView', {topSettled: (node, payload: unknown, host) => host.fire(node, 'settled', payload)}, 'OpmReader')
+
+// Only nearby turns cross the bridge.
 function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
+	const turns = Array.filter(screen.turns, turn => Array.isReadonlyArrayNonEmpty(turn.pages))
+	const edge: OpmScreen['edge'] = screen.edge
+	const tail = Array.fromNullishOr(edge?.key)
 	return screen
 		.turned(
-			system
-				.Tabs<never>()
-				.key(`pager:${reader.placed}`)
+			pagerView<never>()
+				.key(`pager:${screen.renderer}`)
+				.prop('renderer', screen.renderer)
 				.prop('selection', reader.selection)
-				.prop('modifiers', [
-					Modifier.cases.tabViewStyle.make({indexDisplayMode: 'never', type: 'page'}),
-					Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')}),
-					Modifier.cases.pagesIgnoreSafeArea.make({})
-				]),
-			'selectionChange'
+				.prop('placed', reader.placed)
+				.prop('keys', [...Array.map(screen.turns, turn => turn.key), ...tail])
+				.prop('mounted', [...Array.map(turns, turn => turn.key), ...tail])
+				.prop('modifiers', [FILL, Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')})]),
+			'settled'
 		)
 		.children(
-			// The pages read right to left: until the next chapter's pages arrive, its place lies at the left end, named, with the same Retry as the chapter's own when it failed.
-			screen.edge !== undefined &&
+			Array.map(turns, turn => turnView(screen, turn).key(turn.key)),
+			edge !== undefined &&
 				system
-					.Tab<never>()
-					.key(screen.edge.key)
-					.prop('value', screen.edge.key)
+					.Group<never>()
+					.key('edge')
 					.children(
-						screen.edge.failed
-							? failure(screen, `Couldn’t Load Chapter ${screen.edge.number}`)
-							: system
-									.Column<never>()
-									.prop('spacing', 12)
-									.prop('modifiers', [FILL])
-									.children(
-										system.Progress<never>(),
-										system
-											.Text<never>()
-											.prop('text', `Chapter ${screen.edge.number}`)
-											.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('headline')})])
-									)
-					),
-			// A slot for each turn, with only the turns near the shown one holding art.
-			Array.map(Array.reverse(Array.map(screen.turns, (turn, at) => ({at, turn}))), slot =>
-				system
-					.Tab<never>()
-					.key(slot.turn.key)
-					.prop('value', slot.turn.key)
-					.children(
-						Array.isReadonlyArrayNonEmpty(slot.turn.pages) &&
-							turnView(screen, slot.turn, {at: slot.at, shown: slot.turn.key === reader.selection})
+						edge.failed
+							? failure(screen, `Couldn’t Load Chapter ${edge.number}`)
+							: waiting(`Loading chapter ${edge.number}`)
 					)
-			)
 		)
 }
 

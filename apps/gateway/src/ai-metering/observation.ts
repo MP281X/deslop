@@ -16,8 +16,8 @@ const KEY_PAYERS: Record<AiProvider, Option.Option<SpendSource>> = {
 	openai: Option.some('openai'),
 	opencode: Option.none()
 }
-// What a response's chunks add up to: `write` reads each as it passes, `save` stores the figure once the body ends.
-export function observation<E>(
+// Commit the receipt as soon as the payer is known, even if nobody ever pulls the body.
+export const observation = Effect.fn('Observation.observation')(function* <E>(
 	provider: AiProvider,
 	request: {app: Option.Option<AiApp>; at: DateTime.Utc; model: Option.Option<AiModelId>},
 	response: {accepted: boolean; sse: boolean},
@@ -42,6 +42,15 @@ export function observation<E>(
 		finalUsage: false,
 		pending: ''
 	}
+	const persist = Effect.fnUntraced(function* (options: {final: boolean}) {
+		const payer = provider === 'opencode' ? state.current.spendSource : KEY_PAYERS[provider]
+		if (Option.isNone(payer) || (provider !== 'opencode' && !response.accepted)) return
+		yield* Effect.ignore(save(state.current, payer.value, options.final), {
+			log: 'Warn',
+			message: 'AI usage could not be saved'
+		})
+	}, Effect.uninterruptible)
+	yield* persist({final: false})
 	const updateUsage = Effect.fnUntraced(function* (text: string) {
 		// The event's text is the model's output, so the warning carries none of it.
 		const read = yield* Effect.catch(Effect.fromResult(readUsage(text, state.current, provider)), () =>
@@ -50,8 +59,11 @@ export function observation<E>(
 				finalUsage: false
 			})
 		)
+		const confirmed =
+			provider === 'opencode' && Option.isNone(state.current.spendSource) && Option.isSome(read.entry.spendSource)
 		state.current = read.entry
 		state.finalUsage ||= read.finalUsage
+		if (confirmed && response.sse) yield* persist({final: false})
 	})
 	const decoder = new TextDecoder()
 	const events = MutableList.make<string>()
@@ -74,13 +86,7 @@ export function observation<E>(
 				} else {
 					yield* updateUsage(state.pending + decoder.decode())
 				}
-				// A stream that failed, broke off or ended on an in-band error keeps what it read as an incomplete figure.
-				if (!state.finalUsage) {
-					state.current = {...state.current, costSource: 'unknown'}
-				}
-				if (Option.isSome(state.current.spendSource)) {
-					yield* save(state.current, state.current.spendSource.value, state.finalUsage)
-				}
+				yield* persist({final: state.finalUsage})
 			}),
 			error => Effect.logWarning('AI usage could not be saved', error)
 		),
@@ -94,4 +100,4 @@ export function observation<E>(
 				() => Effect.logWarning('AI usage response could not be read')
 			)
 	}
-}
+})

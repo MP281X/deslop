@@ -43,7 +43,7 @@ export const adminIds = Effect.gen(function* () {
 export type Entry = typeof Entry.Type
 const Entry = Schema.Literals(['browser', 'tailnet'])
 
-function isAdmin(admins: readonly GitHubId[], id: UserId) {
+export function isAdmin(admins: readonly GitHubId[], id: UserId) {
 	return Array.some(admins, admin => `github:${admin}` === id)
 }
 

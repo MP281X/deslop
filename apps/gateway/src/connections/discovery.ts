@@ -29,8 +29,8 @@ export const makeDiscovery = Effect.gen(function* () {
 		const found = yield* upstreams.use(
 			Effect.succeed({headers: access, url: initial.url}),
 			Effect.fnUntraced(function* (client) {
-				const tools = yield* client.listTools()
-				return {info: client.serverInfo, instructions: client.instructions, tools}
+				yield* client.listTools()
+				return {info: client.serverInfo, instructions: client.instructions}
 			}),
 			Option.none()
 		)
@@ -48,7 +48,8 @@ export const makeDiscovery = Effect.gen(function* () {
 				Option.getOrElse(() => initial.name)
 			),
 			scope: Option.none(),
-			tools: Array.length(found.tools)
+			// Registration filters collisions before it publishes a count and names.
+			tools: 0
 		} satisfies Omit<typeof Connection.insert.Type, 'addedAt'>
 	})
 	return Effect.fnUntraced(function* (initial: ConnectionTarget, headers: Headers.Headers, parent: string) {

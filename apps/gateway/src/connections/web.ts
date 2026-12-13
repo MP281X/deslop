@@ -19,7 +19,7 @@ export function serverDetail(h: WebHost, names: readonly string[]) {
 				h,
 				'tools',
 				'Tools',
-				Array.map(names, name => row(h, {id: `tool:${name}`, mono: true, name}))
+				Array.map(names, name => row(h, {id: `tool:${name}`, mono: true, name, wrap: true}))
 			)
 	]
 }

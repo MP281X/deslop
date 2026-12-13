@@ -6,6 +6,7 @@ import {
 	Equal,
 	Function,
 	HashMap,
+	Iterable,
 	Option,
 	PubSub,
 	RcMap,
@@ -99,8 +100,17 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 							Option.getOrElse(Array.empty<ProcessSample>),
 							Array.filter(row => row.app === id)
 						)
-						const rows = HashMap.filter(rowsOf(next.rows, incoming), (_row, key) => key > DateTime.toEpochMillis(after))
-						const visible = HashMap.filter(rows, (_row, key) => key <= DateTime.toEpochMillis(time))
+						const oldest = DateTime.toEpochMillis(after)
+						const newest = DateTime.toEpochMillis(time)
+						// Only expired keys change on an idle tick. A clock reversal already reloaded the range.
+						const updated = rowsOf(next.rows, incoming)
+						const rows = HashMap.removeMany(
+							updated,
+							Iterable.filter(HashMap.keys(updated), key => key <= oldest)
+						)
+						const visible = Iterable.some(HashMap.keys(rows), key => key > newest)
+							? HashMap.filter(rows, (_row, key) => key <= newest)
+							: rows
 						const sampleError = pipe(
 							update,
 							Option.map(value => value.error),
@@ -119,7 +129,13 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 				const empty: AppState = {
 					ready: false,
 					rows: HashMap.empty(),
-					status: {processError: Option.none(), restartError: Option.none(), restarts: [], time: DateTime.makeUnsafe(0)}
+					status: {
+						processError: Option.none(),
+						restartError: Option.none(),
+						restartPending: true,
+						restarts: [],
+						time: DateTime.makeUnsafe(0)
+					}
 				}
 
 				return Stream.share(
@@ -134,6 +150,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 								status: {
 									...previous.status,
 									restartError: Option.map(Result.getFailure(restart.result), error => error.message),
+									restartPending: false,
 									restarts: Result.getOrElse(restart.result, () => previous.status.restarts),
 									time: DateTime.max(previous.status.time, restart.time)
 								}

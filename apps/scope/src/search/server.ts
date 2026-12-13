@@ -58,10 +58,8 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					onNone: () => sql`1=1`,
 					onSome: cursor =>
 						query.slowest
-							? sql`(traces.duration < ${cursor.duration}
-								OR (traces.duration = ${cursor.duration} AND traces.traceId < unhex(${cursor.id})))`
-							: sql`(traces.start < ${cursor.start}
-								OR (traces.start = ${cursor.start} AND traces.traceId < unhex(${cursor.id})))`
+							? sql`(traces.duration, traces.traceId) < (${cursor.duration}, unhex(${cursor.id}))`
+							: sql`(traces.start, traces.traceId) < (${cursor.start}, unhex(${cursor.id}))`
 				})
 				return sql`
 					SELECT
@@ -88,7 +86,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 								text => sql`traces.id IN (
 							SELECT spans.trace FROM span_search JOIN spans ON spans.id = span_search.rowid
 							WHERE span_search MATCH ${phrase(text)}
-							UNION
+							UNION ALL
 							SELECT logs.trace FROM log_search JOIN logs ON logs.id = log_search.rowid
 							WHERE log_search MATCH ${phrase(text)}
 						)`

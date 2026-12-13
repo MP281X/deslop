@@ -46,7 +46,7 @@ function differ(left: Option.Option<string>, right: Option.Option<string>) {
 	return Option.exists(left, one => Option.exists(right, other => other !== one))
 }
 
-export function agree(left: Option.Option<string>, right: Option.Option<string>) {
+function agree(left: Option.Option<string>, right: Option.Option<string>) {
 	return Option.isSome(left) && Equal.equals(left, right)
 }
 
@@ -182,7 +182,8 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 			const candidates = Array.filter(
 				held,
 				match =>
-					match.evidence.ticket ||
+					(match.evidence.ticket &&
+						(isBooked(incoming) || !differ(printed(match.traveller.confirmation), printed(incoming.confirmation)))) ||
 					((match.evidence.code || match.evidence.name) &&
 						!differ(printed(match.traveller.confirmation), printed(incoming.confirmation)) &&
 						!differ(ticketOf(match.traveller), ticketOf(incoming)) &&

@@ -7,6 +7,7 @@ import {TestClock} from 'effect/testing'
 import {keptTickets} from './contract.ts'
 import {itinerary} from './screen.ts'
 
+import {reduceDocuments} from '#board/shared.ts'
 import {DocumentId, FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
 import {boardingPass} from '#pass/screen.ts'
 
@@ -71,7 +72,7 @@ function leg(id: FlightId, arrives: DateTime.Utc) {
 }
 
 function ticket(flightId: FlightId, id: string) {
-	return {flightId, id: DocumentId.make(id), mime: 'application/pdf' as const}
+	return {addedAt: at('08:00'), flightId, id: DocumentId.make(id), mime: 'application/pdf' as const}
 }
 
 it.effect(
@@ -125,4 +126,46 @@ it('keeps a cancelled leg under its own day, named in its colour', () => {
 			{legs: [{id: cancelled, status: Option.some('error')}], title: 'Tomorrow'}
 		]
 	)
+})
+
+it('keeps an overnight bus transfer on the same day and selects tickets in date order', () => {
+	const inbound = Flight.make({
+		...BOOKED,
+		arrives: at('23:30'),
+		departs: at('21:00'),
+		live: Option.none(),
+		to: Schema.decodeSync(Place)({
+			city: 'London',
+			code: 'STN',
+			latitude: 51.88,
+			longitude: 0.23,
+			name: 'Stansted',
+			timeZone: 'Europe/London'
+		})
+	})
+	const coach = Flight.make({
+		...BOOKED,
+		airline: 'FlixBus',
+		airlineCode: 'FlixBus',
+		arrives: DateTime.addDuration(at('01:55'), Duration.days(1)),
+		boardingAt: Option.none(),
+		departs: DateTime.addDuration(at('00:25'), Duration.days(1)),
+		from: Schema.decodeSync(Place)({bay: 'B5', city: 'London', name: 'Victoria', timeZone: 'Europe/London'}),
+		id: FlightId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		live: Option.none(),
+		mode: 'bus',
+		number: 'N542',
+		to: Schema.decodeSync(Place)({city: 'Oxford', name: 'Gloucester Green', timeZone: 'Europe/London'})
+	})
+	const old = ticket(inbound.id, 'aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+	const latest = {...ticket(inbound.id, 'bbbbbbbb-0d0a-4a5e-9d8f-5b2a1c3d4e5f'), addedAt: at('10:30')}
+	const documents = reduceDocuments([], {removed: [], reset: true, upserted: [old, latest]})
+	const all = [inbound, coach]
+	const list = itinerary(all, at('23:40'), documents)
+	assert.strictEqual(list.sections.length, 1)
+	assert.strictEqual(list.sections[0]?.legs.length, 2)
+	assert.deepStrictEqual(list.sections[0]?.legs[0]?.ticket, Option.some(latest.id))
+	assert.deepStrictEqual(list.sections[0]?.legs[1]?.transfer, Option.some('55 min to change · Stansted → Victoria'))
+	assert.isTrue(Option.isSome(boardingPass(inbound, all, at('23:40')).transfer))
+	assert.isTrue(Option.isNone(boardingPass(inbound, all, at('17:00')).transfer))
 })

@@ -183,8 +183,8 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 type Titled = typeof Titled.Type
 const Titled = Schema.Struct({title: Schema.String})
 
-// Apple accepts everything but a notification to a token in `dead`, which it answers is unregistered; the alert title of each activity update, and the token and title of each notification, are kept for the test to read.
-function telling(dead: readonly string[] = []) {
+// Keep the Activity update titles and every direct push separate so a duplicate delivery is visible.
+const telling = Effect.sync(() => {
 	const told = MutableRef.make(Array.empty<string>())
 	const sent = MutableRef.make(Array.empty<readonly [string, string]>())
 	const created = MutableRef.make(0)
@@ -207,8 +207,7 @@ function telling(dead: readonly string[] = []) {
 					Option.map(Schema.decodeUnknownOption(Titled)(body.aps['alert']), alert =>
 						MutableRef.update(sent, Array.append([Redacted.value(target.token), alert.title] as const))
 					)
-					if (!Array.contains(dead, Redacted.value(target.token))) return accepted
-					return ApnsAnswer.cases.DeadToken.make({...ANSWER, reason: Option.some('Unregistered'), status: 410})
+					return accepted
 				}),
 			startActivity: () => Effect.succeed(accepted),
 			startHeld: () => Effect.succeedNone
@@ -216,7 +215,7 @@ function telling(dead: readonly string[] = []) {
 		sent,
 		told
 	}
-}
+})
 
 const open = Effect.tap(Deferred.make<void>(), gate => Deferred.succeed(gate, undefined))
 
@@ -368,46 +367,10 @@ it.layer(
 	)
 
 	test.effect(
-		'a gate posted while no phone is registered reaches the first phone registered after it',
+		'a gate change rides the Live Activity once, without a separate notification on either phone',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const standIn = telling()
-			const phone = {...STARTER, kind: 'alert' as const, phone: PhoneId.make('phone-b')}
-			// The round sees the gate with no phone to tell.
-			yield* serve(folder, standIn.layer, gated, Effect.void)
-			assert.deepStrictEqual(MutableRef.get(standIn.sent), [])
-			// Notifications turned on later, the round after the registration tells what is still owed.
-			yield* serve(folder, standIn.layer, gated, register(phone))
-			assert.deepStrictEqual(MutableRef.get(standIn.sent), [[Redacted.value(phone.token), 'BA 553 · Gate B12']])
-		})
-	)
-
-	test.effect(
-		'a gate a dead token never took reaches the next phone registered',
-		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const dead = {
-				...STARTER,
-				kind: 'alert' as const,
-				phone: PhoneId.make('phone-c'),
-				token: Redacted.make(ApnsToken.make(String.repeat('d', 64)))
-			}
-			const phone = {...STARTER, kind: 'alert' as const, phone: PhoneId.make('phone-b')}
-			const standIn = telling([Redacted.value(dead.token)])
-			yield* serve(folder, standIn.layer, gated, register(dead))
-			yield* serve(folder, standIn.layer, gated, register(phone))
-			assert.deepStrictEqual(MutableRef.get(standIn.sent), [
-				[Redacted.value(dead.token), 'BA 553 · Gate B12'],
-				[Redacted.value(phone.token), 'BA 553 · Gate B12']
-			])
-		})
-	)
-
-	test.effect(
-		'a gate a running Live Activity tells reaches the other iPhone as a notification, and only the other',
-		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const standIn = telling()
+			const standIn = yield* telling
 			const mine = {...STARTER, kind: 'alert' as const, token: Redacted.make(ApnsToken.make(String.repeat('d', 64)))}
 			const other = {
 				...STARTER,
@@ -428,7 +391,7 @@ it.layer(
 					MutableRef.get(standIn.told),
 					Array.filter(MutableRef.get(standIn.sent), pair => String.includes(pair[1], 'Gate'))
 				],
-				[['BA 553 · Gate B12'], [[Redacted.value(other.token), 'BA 553 · Gate B12']]]
+				[['BA 553 · Gate B12'], []]
 			)
 		})
 	)

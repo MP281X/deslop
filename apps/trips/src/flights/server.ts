@@ -11,7 +11,6 @@ import {
 	MutableRef,
 	Option,
 	Record,
-	Redacted,
 	Result,
 	Schedule,
 	Schema,
@@ -22,7 +21,7 @@ import {
 	pipe
 } from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
+import {Digest, SecureRandom} from 'effect/crypto'
 import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
@@ -36,7 +35,6 @@ import {boardEvents} from './board.ts'
 import {mergeBooking} from './bookings.ts'
 import {
 	type DocumentId,
-	Airport,
 	type Board,
 	type BoardCut,
 	type BookingImport,
@@ -53,10 +51,22 @@ import {Extractor} from './extractor.ts'
 import {prepare} from './import.ts'
 import type {BookingSource, TicketAttachment} from './import.ts'
 import {migrations} from './migrations.ts'
+import {importReceipts, type ImportIdentity} from './receipts.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
 import {byDeparture} from './shared.ts'
 
 import {trackingIdentity} from '#tracking/status.ts'
+
+type Airport = typeof Airport.Type
+const Airport = Schema.Struct({
+	city: Schema.String,
+	iata: PlaceCode,
+	icao: Schema.String,
+	lat: Schema.Finite,
+	lon: Schema.Finite,
+	name: Schema.String,
+	tz: Schema.String
+})
 
 export class Places extends Context.Service<
 	Places,
@@ -111,6 +121,7 @@ export class Places extends Context.Service<
 						Effect.mapError(() => FlightsError.make({cause: Option.none(), message: `Unknown airport code ${code}.`}))
 					)
 					return {
+						bay: Option.none(),
 						city: Option.some(airport.city),
 						code: Option.some(airport.iata),
 						latitude: Option.some(airport.lat),
@@ -142,6 +153,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const places = yield* Places
 		const extractor = yield* Extractor
 		const random = yield* SecureRandom.SecureRandom
+		const receipts = yield* importReceipts
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
 		const reactivity = yield* Reactivity.Reactivity
 		const epoch = yield* random.uuidV4()
@@ -258,16 +270,17 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					unmatchedCancellations: merged.unmatchedCancellations,
 					updated: {count: updated.length, ids: Array.map(updated, flight => flight.id)}
 				},
+				replayed: false,
 				upserted: changed
 			} satisfies BookingImport
 		})
 
-		const saveBooking = Effect.fnUntraced(function* <E, R>(
+		const prepareBooking = Effect.fnUntraced(function* <E, R>(
 			userId: UserId,
 			source: Effect.Effect<BookingSource, E, R>,
 			channel: ImportChannel
 		) {
-			const prepared = yield* prepare(source, booking => extractor.read(userId, booking), places.airport).pipe(
+			return yield* prepare(source, booking => extractor.read(userId, booking), places.airport).pipe(
 				Effect.provideService(SecureRandom.SecureRandom, random),
 				Effect.timeoutOrElse({
 					duration: channel === 'share' ? '210 seconds' : '45 seconds',
@@ -279,9 +292,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 							reason: 'preparation-timeout'
 						})
 				})
-			)
-			return yield* Effect.mapError(sql.withTransaction(merge(prepared.flights, prepared.attachment)), cause =>
-				FlightsError.make({cause: Option.some(Redacted.make(cause)), message: 'The booking could not be saved.'})
 			)
 		})
 		return {
@@ -341,10 +351,14 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			save: Effect.fn('Flights.save')(function* <E, R>(
 				userId: UserId,
 				source: Effect.Effect<BookingSource, E, R>,
-				channel: ImportChannel
+				channel: ImportChannel,
+				identity: Option.Option<ImportIdentity> = Option.none()
 			) {
 				yield* Effect.annotateCurrentSpan({channel, userId})
-				return yield* withOutcome(saveBooking(userId, source, channel))
+				const prepareTicket = prepareBooking(userId, source, channel)
+				return yield* withOutcome(
+					receipts(identity, userId, prepareTicket, ticket => merge(ticket.flights, ticket.attachment))
+				)
 			}),
 			watch: Function.identity<Stream.Stream<Board, FlightsError>>(watch)
 		}
@@ -355,5 +369,5 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'bookings_migrations'})
 	)
 
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), [this.migrations, Digest.layerWebCrypto])
 }

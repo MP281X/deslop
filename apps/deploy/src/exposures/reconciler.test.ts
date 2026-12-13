@@ -39,7 +39,7 @@ it.effect(
 )
 
 it.effect(
-	'an unfinished pass runs again on its own, and a finished one does not',
+	'an unfinished pass retries promptly, then a settled pass checks for drift',
 	Effect.fnUntraced(function* () {
 		const passes = yield* Ref.make(0)
 		const reconciler = yield* makeReconciler(
@@ -50,8 +50,10 @@ it.effect(
 		assert.strictEqual(yield* reconciler.request, 1)
 		yield* TestClock.adjust('5 seconds')
 		assert.strictEqual(yield* Ref.get(passes), 2)
-		yield* TestClock.adjust('10 minutes')
+		yield* TestClock.adjust('29 seconds')
 		assert.strictEqual(yield* Ref.get(passes), 2)
+		yield* TestClock.adjust('1 second')
+		assert.strictEqual(yield* Ref.get(passes), 3)
 	}, Effect.scoped)
 )
 
@@ -75,7 +77,7 @@ it.effect(
 		assert.strictEqual(yield* Ref.get(passes), 2)
 		yield* TestClock.adjust('5 seconds')
 		assert.strictEqual(yield* Ref.get(passes), 3)
-		yield* TestClock.adjust('10 minutes')
+		yield* TestClock.adjust('29 seconds')
 		assert.strictEqual(yield* Ref.get(passes), 3)
 	}, Effect.scoped)
 )

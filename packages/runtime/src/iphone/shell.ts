@@ -4,7 +4,7 @@ import 'react-native/Libraries/Core/setUpXHR'
 import {Effect, Layer, Option, Schema, Stream, String} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
-import {AsyncResult} from 'effect/reactivity'
+import {AsyncResult, Atom} from 'effect/reactivity'
 import type {Router} from 'effect/ui'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
@@ -24,6 +24,7 @@ import {layerSocketProtocol} from '#client/protocol.ts'
 import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
+import {registerNotifications} from '#iphone/notifications.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
@@ -58,6 +59,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly link?: (url: string) => Option.Option<IPhoneLink>
 	readonly linkScheme?: string
 	readonly name: string
+	readonly notifications?: true
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
 	readonly snapshots?: SnapshotStorage
@@ -104,6 +106,25 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 					),
 					subscription => Effect.sync(() => subscription.remove())
 				)
+				if (options.notifications === true) {
+					yield* Atom.toStream(
+						Atom.readable(get =>
+							Option.liftPredicate(
+								get(account.credentials),
+								() => !get(account.blocked) && AsyncResult.isSuccess(get(account.account))
+							)
+						)
+					).pipe(
+						Stream.changes,
+						Stream.switchMap(value =>
+							Option.isSome(value)
+								? Stream.fromEffect(registerNotifications(origins.appOrigin, {headers: session.sessionHeaders}))
+								: Stream.empty
+						),
+						Stream.runDrain,
+						Effect.forkScoped
+					)
+				}
 				// The sidebar's profile shows whoever the shell has admitted.
 				yield* observe(account.account, result => {
 					if (!AsyncResult.isSuccess(result)) return profileRegistry.set(profileAtom, Option.none())

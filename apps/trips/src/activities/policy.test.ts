@@ -1,8 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'effect'
 
+import {ActivityPropsJson} from './contract.ts'
 import {activeWindow} from './policy.ts'
+import {projection, alertText} from './projection.ts'
 
 import {flightIndex} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
@@ -211,4 +213,67 @@ it('trusts FlightAware over the clock: flying past its estimate, and on the grou
 			['1234', 'airborne']
 		]
 	)
+})
+
+it('covers every minute of a 28 hour day through repeated ActivityKit handovers', () => {
+	const long = Array.make(Flight.make({...FIRST, arrives: DateTime.addDuration(at('09:30'), Duration.hours(25))}))
+	assert.isTrue(
+		Array.every(Array.range(0, 28 * 60 + 14), minute => {
+			const now = DateTime.addDuration(at('06:30'), Duration.minutes(minute))
+			return Option.exists(activeWindow(long, now), window =>
+				pipe(window.start, DateTime.distance(window.end), Duration.isLessThanOrEqualTo(Duration.hours(7.5)))
+			)
+		})
+	)
+})
+
+it('projects an escaped multi-leg ticket within APNs limits while retaining leg position', () => {
+	const text = pipe('🚌"\\', Array.replicate(110), Array.join(''))
+	const journey = Array.make(
+		Flight.make(FIRST),
+		...Array.map(Array.range(1, 8), hour =>
+			Flight.make({
+				...SECOND,
+				airlineCode: text,
+				arrives: DateTime.addDuration(at('11:40'), Duration.hours(hour)),
+				departs: DateTime.addDuration(at('11:00'), Duration.hours(hour)),
+				mode: 'bus',
+				number: text
+			})
+		)
+	)
+	const now = at('16:10')
+	const props = projection(journey, stepOf(journey, now), now)
+	assert.deepStrictEqual(
+		Option.flatMap(Array.head(props.legs), leg => leg.position),
+		Option.some('6/9')
+	)
+	const channel = pipe('x', Array.replicate(128), Array.join(''))
+	const body = {
+		aps: {
+			alert: alertText({body: text, title: text}),
+			attributes: {startedAt: DateTime.toEpochMillis(now), url: `trips://day/${FIRST.id}`},
+			'attributes-type': 'LiveActivityAttributes',
+			'content-state': {channel, name: 'JourneyActivity', props: Schema.encodeSync(ActivityPropsJson)(props)},
+			event: 'start',
+			'input-push-channel': channel,
+			'relevance-score': 100,
+			'stale-date': DateTime.toEpochSeconds(now),
+			timestamp: DateTime.toEpochSeconds(now)
+		}
+	}
+	assert.isAtMost(new TextEncoder().encode(Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(body)).length, 4096)
+})
+
+it('puts a changed platform in compact view and carries the next scheduled bus without a live arrival claim', () => {
+	const now = at('09:20')
+	const journey = Array.make(
+		Flight.make({...FIRST, live: fresh(now, {departureGate: '9', previousGate: '1A'}), mode: 'train'}),
+		Flight.make({...SECOND, airline: 'FlixBus', airlineCode: 'FlixBus', mode: 'bus', number: 'N34'})
+	)
+	const props = projection(journey, stepOf(journey, now), now)
+	assert.deepStrictEqual(props.steps[0]?.compact, Option.some('P9'))
+	assert.strictEqual(props.steps[0]?.next, 'FlixBus N34 13:40 · 2h 05m')
+	assert.deepStrictEqual(props.legs[1]?.status, Option.some('Scheduled'))
+	assert.strictEqual(props.done.verb, 'Scheduled arrival')
 })

@@ -19,7 +19,7 @@ import {SqlClient} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {activeWindow, expiredActivities} from '#activities/policy.ts'
+import {activeWindow, expiredActivities, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
 import type {RoundState} from '#activities/server.ts'
 import {flightIndex} from '#connections/shared.ts'
@@ -58,37 +58,31 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 							latest.flights,
 							flight => [flight.id, alertsOf(flight, now, latest)] as const
 						)
+						// When windows overlap, keep a single journey on the Island. A finished window cannot suppress another start.
 						const journeys = flightIndex(latest.flights).journeys
-						// The activities go first, so a change one tells itself is no notification as well.
-						yield* Effect.forEach(
+						const active = pipe(
 							journeys,
+							Array.findFirst(journey => {
+								const window = Option.getOrUndefined(activeWindow(journey, now))
+								return (
+									window !== undefined &&
+									Array.isReadonlyArrayNonEmpty(showPlan(state.devices, state.activities, journey, window))
+								)
+							}),
+							Option.toArray
+						)
+						yield* Effect.forEach(
+							expiredActivities(state.activities, active, now),
+							activity => activities.finish(activity, now),
+							{concurrency: 1, discard: true}
+						)
+						yield* Effect.forEach(
+							active,
 							journey =>
-								pipe(
-									activeWindow(journey, now),
-									Option.match({
-										onNone: () => Effect.void,
-										onSome: window => activities.show(journey, window, now, state, {alerts})
-									}),
-									Effect.ignore({
-										log: 'Warn',
-										message: `The Live Activity of ${Array.headNonEmpty(journey).id} was not updated`
-									})
-								),
-							{concurrency: 1, discard: true}
-						)
-						yield* Effect.forEach(
-							latest.flights,
-							flight =>
-								Effect.ignore(push.announce(flight.id, now, alerts[flight.id] ?? []), {
-									log: 'Warn',
-									message: `The alerts of ${flight.id} were not sent`
+								Option.match(activeWindow(journey, now), {
+									onNone: () => Effect.void,
+									onSome: window => activities.show(journey, window, now, state, {alerts})
 								}),
-							{concurrency: 1, discard: true}
-						)
-						yield* Effect.forEach(
-							expiredActivities(state.activities, journeys, now),
-							activity =>
-								Effect.ignore(activities.finish(activity, now), {log: 'Warn', message: 'An activity was not ended'}),
 							{concurrency: 1, discard: true}
 						)
 						// Nothing reads an activity two days after it ended, or the alerts of a flight that left.

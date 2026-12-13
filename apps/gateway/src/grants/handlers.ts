@@ -34,7 +34,11 @@ function returning<E extends ConnectionFailure, R>(step: Effect.Effect<HttpServe
 			if (Schema.is(AuthError)(error) && !Predicate.isTagged(error.reason, 'Failed')) {
 				return Effect.succeed(HttpServerResponse.text(error.message, failureOptions(error)))
 			}
-			return Effect.succeed(HttpServerResponse.redirect('/'))
+			return Effect.succeed(
+				HttpServerResponse.text('This sign-in expired or could not be verified. Return to Gateway and sign in again.', {
+					status: 400
+				})
+			)
 		}),
 		Effect.map(HttpServerResponse.setHeader('cache-control', 'no-store'))
 	)

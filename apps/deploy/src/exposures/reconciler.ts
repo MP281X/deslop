@@ -1,54 +1,46 @@
-import {Deferred, Duration, Effect, Exit, Number, Option, Queue, Ref, pipe} from 'effect'
+import {Deferred, Duration, Effect, Exit, Number, Option, Ref} from 'effect'
 import type {Equivalence} from 'effect'
 
-// One pass at a time over saved state: every request made during a pass shares exactly one more, and an unfinished pass runs again after a pause that doubles from five seconds to ten minutes while it leaves the same things unfinished; a different outcome starts again at five seconds.
+// Swap before reading saved rows so requests made during a pass share the next one.
 export const makeReconciler = Effect.fn('Reconciler.makeReconciler')(function* <A, E>(
 	pass: Effect.Effect<A, E>,
 	finished: (outcome: A) => boolean,
 	unchanged: Equivalence.Equivalence<A>
 ) {
-	const wake = yield* Queue.sliding<void>(1)
-	const waiting = yield* Ref.make(Option.none<Deferred.Deferred<A, E>>())
-	const retry = yield* Ref.make(Option.none<{readonly failed: number; readonly outcome: Option.Option<A>}>())
+	const pending = Effect.gen(function* () {
+		return {answer: yield* Deferred.make<A, E>(), wake: yield* Deferred.make<void>()}
+	})
+	const waiting = yield* Ref.make(yield* pending)
+	const interval = Duration.seconds(30)
+	const retry = yield* Ref.make(Option.none<{readonly outcome: Option.Option<A>; readonly seconds: number}>())
 	yield* Effect.gen(function* () {
-		yield* Option.match(yield* Ref.get(retry), {
-			onNone: () => Queue.take(wake),
-			onSome: state =>
-				Effect.raceFirst(
-					Queue.take(wake),
-					Effect.sleep(pipe(Duration.seconds(5), Duration.times(2 ** state.failed), Duration.min(Duration.minutes(10))))
-				)
-		})
-		const served = yield* Ref.getAndSet(waiting, Option.none())
+		const next = yield* Ref.get(waiting)
+		const last = Option.getOrUndefined(yield* Ref.get(retry))
+		yield* Effect.timeoutOption(
+			Deferred.await(next.wake),
+			last === undefined ? interval : Duration.seconds(last.seconds)
+		)
+		yield* Ref.set(waiting, yield* pending)
 		const exit = yield* Effect.exit(pass)
-		yield* Effect.forEach(Option.toArray(served), deferred => Deferred.done(deferred, exit), {
-			concurrency: 1,
-			discard: true
-		})
-		yield* Ref.update(retry, state => {
-			if (Exit.isSuccess(exit) && finished(exit.value)) return Option.none()
-			const last = Option.getOrUndefined(state)
-			const before = last?.outcome ?? Option.none<A>()
-			const outcome = Exit.match(exit, {onFailure: () => before, onSuccess: Option.some})
-			// A failed pass and one that left the same things unfinished wait longer; anything new is tried again soon.
-			if (last !== undefined && Option.makeEquivalence(unchanged)(before, outcome)) {
-				return Option.some({failed: Number.min(last.failed + 1, 7), outcome})
-			}
-			return Option.some({failed: 0, outcome})
-		})
+		yield* Deferred.done(next.answer, exit)
+		if (Exit.isSuccess(exit) && finished(exit.value)) return yield* Ref.set(retry, Option.none())
+		const outcome = Exit.match(exit, {onFailure: Option.none<A>, onSuccess: Option.some})
+		yield* Ref.set(
+			retry,
+			Option.some({
+				outcome,
+				seconds:
+					last !== undefined && Option.makeEquivalence(unchanged)(last.outcome, outcome)
+						? Number.min(last.seconds * 2, Duration.toSeconds(interval))
+						: 5
+			})
+		)
 	}).pipe(Effect.forever, Effect.forkScoped)
 	return {
-		// Asks for a pass and answers with the first one that starts after the request.
 		request: Effect.gen(function* () {
-			const fresh = yield* Deferred.make<A, E>()
-			const deferred = yield* Ref.modify(waiting, current =>
-				Option.match(current, {
-					onNone: () => [fresh, Option.some(fresh)] as const,
-					onSome: pending => [pending, current] as const
-				})
-			)
-			yield* Queue.offer(wake, undefined)
-			return yield* Deferred.await(deferred)
+			const next = yield* Ref.get(waiting)
+			yield* Deferred.succeed(next.wake, undefined)
+			return yield* Deferred.await(next.answer)
 		})
 	}
 })

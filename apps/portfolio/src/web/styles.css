@@ -53,6 +53,12 @@
 	* {
 		outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
 	}
+
+	/* A keyboard's focus is always plain to see: links and buttons get a solid ring in the accent, clear of their text. */
+	:is(a, button):focus-visible {
+		outline: 2px solid var(--primary);
+		outline-offset: 2px;
+	}
 }
 
 .portfolio-shell:not(:empty) {
@@ -128,7 +134,8 @@
 
 	.portfolio-button:focus-visible {
 		border-color: var(--ring);
-		outline: 1px solid color-mix(in oklab, var(--ring) 50%, transparent);
+		outline: 2px solid var(--primary);
+		outline-offset: 2px;
 	}
 
 	.cv-print:hover {

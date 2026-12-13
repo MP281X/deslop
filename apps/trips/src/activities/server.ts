@@ -1,19 +1,5 @@
 import type {Record} from 'effect'
-import {
-	Array,
-	Context,
-	DateTime,
-	Duration,
-	Effect,
-	HashSet,
-	Layer,
-	Option,
-	Ref,
-	Result,
-	Schema,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Context, DateTime, Effect, HashSet, Layer, Option, Ref, Result, Schema, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
@@ -23,18 +9,17 @@ import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 import type {Delivered} from '@deslop/runtime/shared/apns'
 
 import {refreshActiveActivities} from './active.ts'
-import {ACTIVITY_NAME, Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
-import type {Leg} from './contract.ts'
-import {ACTIVITY_CATEGORIES, activityPhones, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
+import {ACTIVITY_NAME, Activity, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
+import type {Leg, ActivityProps} from './contract.ts'
+import {ACTIVITY_CATEGORIES, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
 import type {Span} from './policy.ts'
+import {alertText, projection} from './projection.ts'
 import {UNSTARTED, retirements} from './retirements.ts'
 import {contentState, dayUrl, runningOn} from './running.ts'
 import {startAnswers} from './start.ts'
 
-import {dayDoneOf, dayLegsOf, dayLineOf, dayStepsOf} from '#day/shared.ts'
 import type {Flight, FlightId} from '#flights/contract.ts'
-import {line} from '#flights/shared.ts'
-import {delayOf, stepOf} from '#journey/shared.ts'
+import {stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {Device, PhoneId, PushBundle} from '#push/contract.ts'
 import {PushError} from '#push/contract.ts'
@@ -47,6 +32,22 @@ type Showing = {flight: Flight; journey: Journey; leg: Leg; now: DateTime.Utc; p
 // A change the activity tells as its own alert, with the flight it is about.
 type Riding = {alert: Alert; flightId: FlightId}
 export type RoundState = {activities: readonly Activity[]; devices: readonly Device[]}
+
+function freshness(props: ActivityProps) {
+	return Option.match(props.freshUntil, {
+		onNone: () => ({}),
+		onSome: until => ({'stale-date': DateTime.toEpochSeconds(until)})
+	})
+}
+
+function receiptsOf(riding: readonly Riding[], now: DateTime.Utc) {
+	return Array.map(riding, item => ({
+		category: item.alert.category,
+		flightId: item.flightId,
+		sentAt: now,
+		value: item.alert.value
+	}))
+}
 
 // The Live Activity of each day: started on the iPhone that registered last, updated through its broadcast channel, ended and its channel deleted once its window passed.
 export class Activities extends Context.Service<Activities>()('@deslop/trips/activities/server/Activities', {
@@ -143,7 +144,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const startOn = Effect.fnUntraced(function* (
 			target: Device,
 			showing: Showing,
-			body: {aps: Record.ReadonlyRecord<string, unknown>}
+			body: {aps: Record.ReadonlyRecord<string, unknown>},
+			riding: readonly Riding[]
 		) {
 			const channel = ChannelId.make(yield* apns.createChannel(target.bundle))
 			yield* Effect.acquireUseRelease(
@@ -153,7 +155,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						channels.recordRetirement({bundle: target.bundle, channel, props: Option.none(), retiredAt: UNSTARTED})
 					)
 					const started = {aps: {...body.aps, 'content-state': yield* contentState(channel, showing.props)}}
-					yield* starts.settle(yield* apns.startActivity(target, showing.leg, channel, started), target)
+					const proof = yield* apns.startActivity(target, showing.leg, channel, started)
+					yield* starts.settle(proof, target)
+					if (!ApnsAnswer.isAnyOf(['Accepted'])(proof)) return
 					const row = {
 						abandonedUpdate: Option.none(),
 						bundle: target.bundle,
@@ -182,6 +186,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 								})
 							),
 							Effect.andThen(startActivity(row)),
+							Effect.andThen(push.record(target, receiptsOf(riding, showing.now), proof)),
 							Effect.andThen(refreshActiveActivities(sql)),
 							sql.withTransaction,
 							asPushSaveError
@@ -192,7 +197,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		})
 
 		// A start waits while Apple has not confirmed deleting an earlier channel of its app that never started, so an outage makes no more channels; an ended activity's channel awaiting its delete does not hold one.
-		const launch = Effect.fnUntraced(function* (target: Device, showing: Showing) {
+		const launch = Effect.fnUntraced(function* (target: Device, showing: Showing, riding: readonly Riding[]) {
 			if (yield* starts.isHeld(target)) return
 			if (Option.isSome(yield* asPushReadError(channels.findUnstarted(target.bundle)))) {
 				return yield* PushError.make({
@@ -202,29 +207,33 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			}
 			const body = {
 				aps: {
-					alert: startAlert(showing.flight, showing.now),
+					alert: alertText(
+						Option.match(Array.head(riding), {
+							onNone: () => startAlert(showing.flight, showing.now),
+							onSome: item => item.alert
+						})
+					),
 					// The day's link: the phone opens the flight the day is at when it is tapped, since an activity's attributes never change.
-					attributes: {url: dayUrl(target.bundle, Array.headNonEmpty(showing.journey).id)},
+					attributes: {
+						startedAt: DateTime.toEpochMillis(showing.now),
+						url: dayUrl(target.bundle, Array.headNonEmpty(showing.journey).id)
+					},
 					'attributes-type': 'LiveActivityAttributes',
 					'content-state': {name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(showing.props)},
 					event: 'start',
+					...freshness(showing.props),
 					'relevance-score': 100,
 					timestamp: DateTime.toEpochSeconds(showing.now)
 				}
 			}
 			yield* Option.match(yield* apns.startHeld(target, showing.leg, body), {
-				onNone: () => startOn(target, showing, body),
+				onNone: () => startOn(target, showing, body, riding),
 				onSome: answer => starts.settle(answer, target)
 			})
 		})
 
 		// Keep Apple's last accepted projection. An update and the alerts it carried share one commit.
-		const refresh = Effect.fnUntraced(function* (
-			activity: Activity,
-			showing: Showing,
-			riding: readonly Riding[],
-			devices: readonly Device[]
-		) {
+		const refresh = Effect.fnUntraced(function* (activity: Activity, showing: Showing, riding: readonly Riding[]) {
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
 			const key = `refresh ${activity.channel}`
 			if (yield* channels.retries.held(key)) return
@@ -234,30 +243,16 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			const props = {
 				'content-state': state,
 				event: 'update',
+				...freshness(showing.props),
 				...Array.match(riding, {
 					onEmpty: () => ({}),
-					onNonEmpty: alerts => ({
-						alert: {
-							body: line([
-								Option.some(Array.headNonEmpty(alerts).alert.body),
-								...Array.map(Array.tailNonEmpty(alerts), item => Option.some(item.alert.title))
-							]),
-							sound: 'default',
-							title: Array.headNonEmpty(alerts).alert.title
-						}
-					})
+					onNonEmpty: alerts => ({alert: {...alertText(Array.headNonEmpty(alerts).alert), sound: 'default'}})
 				})
 			}
 			const payload = yield* asPushSaveError(fingerprint(props))
 			if (Option.contains(activity.abandonedUpdate, payload)) return
 			// What the phones riding this update are told, recorded only once Apple accepts it.
-			const receipts = Array.cartesianWith(riding, activityPhones(devices, activity), (item, device) => ({
-				category: item.alert.category,
-				flightId: item.flightId,
-				sentAt: showing.now,
-				token: device.token,
-				value: item.alert.value
-			}))
+			const receipts = receiptsOf(riding, showing.now)
 			const answer = yield* Effect.tapError(
 				apns.broadcast(
 					activity.bundle,
@@ -274,7 +269,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				Accepted: Effect.fnUntraced(
 					function* (proof: Delivered) {
 						if (Option.isNone(yield* confirmUpdate({channel: activity.channel, props: showing.props}))) return
-						yield* push.record(receipts, proof)
+						yield* push.record(activity, receipts, proof)
 					},
 					sql.withTransaction,
 					asPushSaveError
@@ -292,7 +287,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			journey: Journey,
 			alerts: Record.ReadonlyRecord<string, readonly Alert[]>,
 			devices: readonly Device[],
-			activity: Activity
+			activity: Activity | Device
 		) {
 			return pipe(
 				yield* Effect.forEach(
@@ -312,7 +307,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					{concurrency: 1}
 				),
 				Array.flatMap(part => Array.cartesian([part.flight.id], part.alerts)),
-				Array.map(pair => ({alert: pair[1], flightId: pair[0]}))
+				Array.map(pair => ({alert: pair[1], flightId: pair[0]})),
+				// Only acknowledge the alert actually carried. Others remain due on the next round.
+				Array.take(1)
 			)
 		})
 
@@ -334,21 +331,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				context: {alerts: Record.ReadonlyRecord<string, readonly Alert[]>}
 			) {
 				const current = stepOf(journey, now)
-				const steps = dayStepsOf(journey, now)
+
 				const showing = {
 					flight: current.flight,
 					journey,
 					leg: window.leg,
 					now,
-					props: ActivityProps.make({
-						delay: Duration.minutes(delayOf(current.flight)),
-						done: dayDoneOf(journey),
-						gate: current.gate.current,
-						legs: dayLegsOf(journey),
-						line: dayLineOf(journey, steps),
-						phase: current.phase,
-						steps
-					}),
+					props: projection(journey, current, now),
 					window
 				} satisfies Showing
 				const id = Array.headNonEmpty(journey).id
@@ -378,13 +367,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				const outcomes = yield* Effect.forEach(
 					showPlan(state.devices, state.activities, journey, window),
 					Effect.fnUntraced(function* (action) {
+						const riding = yield* Effect.result(ridingOf(journey, context.alerts, state.devices, action.target))
+						if (Result.isFailure(riding)) return riding
 						if (!ShowAction.isAnyOf(['launch'])(action)) {
-							const riding = yield* Effect.result(ridingOf(journey, context.alerts, state.devices, action.target))
-							if (Result.isFailure(riding)) return riding
-							return yield* Effect.result(refresh(action.target, showing, riding.success, state.devices))
+							return yield* Effect.result(refresh(action.target, showing, riding.success))
 						}
 						if (Array.contains(held, action.target.bundle)) return yield* Effect.result(Effect.void)
-						return yield* Effect.result(launch(action.target, showing))
+						return yield* Effect.result(launch(action.target, showing, riding.success))
 					}),
 					{concurrency: 1}
 				)

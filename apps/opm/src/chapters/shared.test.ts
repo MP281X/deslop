@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Schema, Stream} from 'effect'
+import {Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Schema, Stream, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -34,11 +34,11 @@ function item(number: number, pages: number) {
 const OPENED: ReaderState = {finished: HashSet.empty(), inView: Option.none(), strip: []}
 
 it.effect(
-	'fails and releases a stalled image after 20 seconds, then accepts a fresh load',
+	'fails and releases a stalled image after 90 seconds, then accepts a fresh load',
 	Effect.fnUntraced(function* () {
 		const released = yield* Ref.make(false)
 		const reading = yield* Stream.never.pipe(Stream.ensuring(Ref.set(released, true)), pageImage, Effect.forkChild)
-		yield* TestClock.adjust('19 seconds')
+		yield* TestClock.adjust('89 seconds')
 		assert.isUndefined(reading.pollUnsafe())
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual(yield* Fiber.join(reading), 0)
@@ -48,7 +48,7 @@ it.effect(
 )
 
 it.effect(
-	'round trips the remembered chapter and position through disk JSON',
+	'round trips the chapter manifest and position through disk JSON',
 	Effect.fnUntraced(function* () {
 		const identity = {number: ChapterNumber.make(240), series: 'manga'} as const
 		const key = keyOf(identity)
@@ -70,9 +70,7 @@ it.effect(
 				epoch: 'server',
 				positions: HashMap.make([key, {position: {...identity, done: true, page: 1}, version: 1}]),
 				version: 1
-			}),
-			resume: Option.some(identity),
-			seriesResumes: Option.none()
+			})
 		})
 		const Json = Schema.fromJsonString(SavedChapters)
 		assert.deepStrictEqual(yield* Effect.flatMap(Schema.encodeEffect(Json)(copy), Schema.decodeEffect(Json)), copy)
@@ -168,6 +166,7 @@ it('keeps unsaved intent until a newer commit to the same chapter, including aft
 			position: next,
 			problem: Option.none(),
 			readerVisit: 0,
+			saving: false,
 			sequence: 2,
 			stale: Option.none()
 		}
@@ -209,6 +208,7 @@ it('reports a rejected turn without using it as saved progress', () => {
 					position: {...position, page: 1},
 					problem: Option.none(),
 					readerVisit: 0,
+					saving: false,
 					sequence: 2,
 					stale: Option.none()
 				}
@@ -241,12 +241,20 @@ it('rolls back a rejected optimistic mark without using it to open the reader', 
 			position: {...position, done: false, page: 0},
 			problem: Option.none(),
 			readerVisit: 0,
+			saving: false,
 			sequence: 2,
 			stale: Option.none()
 		}
 	])
 	assert.strictEqual(savedPage(openedPlace(chapter, places, Option.some(progress))), 7)
 	assert.strictEqual(amendPlace(places, key, 1, 'Superseded', {stale: false}), places)
-	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Refused', {stale: false})))
-	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Conflict', {stale: true})))
+	const failed = amendPlace(places, key, 2, 'Refused', {stale: false})
+	assert.strictEqual(savedPage(openedPlace(chapter, failed, Option.some(progress))), 7)
+	assert.isTrue(
+		pipe(
+			failed,
+			HashMap.get(key),
+			Option.exists(place => Option.contains(place.problem, 'Refused') && Option.contains(place.stale, true))
+		)
+	)
 })

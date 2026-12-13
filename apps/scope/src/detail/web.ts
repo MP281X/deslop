@@ -13,6 +13,8 @@ import type {ScopeScreen} from '#app'
 import {boardOfActivity} from '#activity/screen.ts'
 import type {Row} from '#activity/screen.ts'
 import {boardChart, picking} from '#activity/web.ts'
+import {retryRow} from '#list/web.ts'
+import type {BrowserParts} from '#search/screen.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanChart} from '#traces/web.ts'
 
@@ -85,36 +87,26 @@ function runs(h: WebHost, screen: ScopeScreen) {
 	)
 }
 
-// The chosen span's failure and attributes under its name, and its logs.
+// The selected span's attributes and logs.
 function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 	const found = Option.getOrUndefined(ready.span)
 	const rows =
 		found === undefined
 			? []
-			: [
-					...Option.match(found.failure, {
-						onNone: Array.empty,
-						onSome: error => [
-							row(h, {color: ERROR, id: 'failure', name: error.title}),
-							row(h, {color: ERROR, id: 'failure:message', mono: true, name: error.message, wrap: true})
-						]
-					}),
-					// Each attribute by its name, its value beside it, which may be long.
-					...Array.map(found.fields, field =>
-						row(h, {
-							action: Option.getOrUndefined(
-								Option.map(Option.fromUndefinedOr(field.url), url =>
-									h.a.class('split-button').attrs({href: url, rel: 'noreferrer', target: '_blank'}).children('Open')
-								)
-							),
-							id: field.id,
-							mono: true,
-							name: field.label,
-							value: field.value,
-							wrap: true
-						})
-					)
-				]
+			: Array.map(found.fields, field =>
+					row(h, {
+						action: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(field.url), url =>
+								h.a.class('split-button').attrs({href: url, rel: 'noreferrer', target: '_blank'}).children('Open')
+							)
+						),
+						id: field.id,
+						mono: true,
+						name: field.label,
+						value: field.value,
+						wrap: true
+					})
+				)
 	return [
 		...(found !== undefined && Array.isReadonlyArrayNonEmpty(rows) ? [section(h, 'span', found.title, rows)] : []),
 		...(ready.spanMissing
@@ -125,10 +117,22 @@ function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 	]
 }
 
-// The chosen operation: its own chart over its runs, the chosen run's spans along time at full width, then the chosen span.
+// Keep the diagnostic ahead of the chart and the list of runs.
 function body(h: WebHost, screen: ScopeScreen, ready: Ready, chart: ReturnType<typeof chartCell<never>>) {
 	const key = Option.match(screen.operationHeading, {onNone: () => ready.title, onSome: found => found.name})
 	return h.div.key(`operation:${key}`).children(
+		screen.copyFailed && retryRow(h, 'Couldn’t copy trace link', screen.copyTrace),
+		screen.detailNotice !== undefined && retryRow(h, screen.detailNotice, screen.retry),
+		...Option.toArray(
+			Option.flatMap(ready.span, found =>
+				Option.map(found.failure, error =>
+					section(h, 'failure', found.title, [
+						row(h, {color: ERROR, id: 'failure', name: error.title}),
+						row(h, {color: ERROR, id: 'failure:message', mono: true, name: error.message, wrap: true})
+					])
+				)
+			)
+		),
 		list(h, {
 			columns: true,
 			key: `runs:${key}`,
@@ -148,8 +152,7 @@ function body(h: WebHost, screen: ScopeScreen, ready: Ready, chart: ReturnType<t
 					}),
 					{label: 'Spans', value: countFormat.format(ready.chart.spans.length)}
 				]),
-				chart,
-				runs(h, screen)
+				chart
 			]
 		}),
 		...(Array.isReadonlyArrayNonEmpty(ready.chart.spans)
@@ -160,12 +163,12 @@ function body(h: WebHost, screen: ScopeScreen, ready: Ready, chart: ReturnType<t
 					})
 				]
 			: []),
-		list(h, {columns: true, key: `span:${key}`, rows: span(h, screen, ready)})
+		list(h, {columns: true, key: `span:${key}`, rows: [runs(h, screen), ...span(h, screen, ready)]})
 	)
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
+export function detail(h: WebHost, screen: ScopeScreen, mode: BrowserParts['mode']): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
@@ -224,7 +227,11 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 	if (found.state === 'empty') {
 		if (heading !== undefined) return unavailable('No traces in this time frame')
 		if (Option.isSome(screen.selection.id)) return unavailable('Not found')
-		return unavailable('No operations')
+		return unavailable(
+			{logs: 'Select a log entry', metrics: 'Select a metric', operations: 'Choose a longer range to see older runs'}[
+				mode
+			]
+		)
 	}
 	// While the trace is on its way or failed, the pane draws that state in place of this.
 	return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}

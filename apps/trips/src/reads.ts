@@ -20,7 +20,7 @@ import {
 	TicketSource,
 	rejectBookingLink
 } from '#flights/contract.ts'
-import {ImportIntent, SettledShares, ShareId, TicketSelection} from '#flights/screen.ts'
+import {PickedBooking, ImportIntent, SettledShares, ShareId, TicketSelection} from '#flights/screen.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 
 type Action = typeof Action.Type
@@ -114,12 +114,9 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 						if (Option.isNone(registry.get(reads.owner))) {
 							return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to save a booking.'})
 						}
-						function send(
-							read: Effect.Effect<TicketSource, FlightsError | ImportError>,
-							selection: Option.Option<TicketSelection>
-						) {
-							return read.pipe(
-								Effect.flatMap(ticket => reads.save(registry, generation, ticket)),
+						function send(file: PickedBooking) {
+							return file.read.pipe(
+								Effect.flatMap(ticket => reads.save(registry, generation, {id: file.id, source: ticket})),
 								Effect.timeoutOrElse({
 									duration: '44.5 seconds',
 									orElse: () =>
@@ -130,7 +127,7 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 										})
 								}),
 								Effect.matchCause({
-									onFailure: error => ImportOutcome.cases.Failed.make({error, selection}),
+									onFailure: error => ImportOutcome.cases.Failed.make({error, selection: Option.some(file)}),
 									onSuccess: booking => ImportOutcome.cases.Accepted.make({booking})
 								})
 							)
@@ -138,18 +135,19 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 						if (ImportIntent.isAnyOf(['Text'])(request.intent)) {
 							yield* rejectBookingLink(request.intent.text)
 							return yield* send(
-								Effect.mapError(TicketSource.cases.text.makeEffect({text: String.trim(request.intent.text)}), cause =>
-									FlightsError.make({
-										cause: Option.some(cause),
-										message: 'Paste booking text, up to 60,000 characters.'
-									})
-								),
-								Option.none()
+								new PickedBooking(
+									Effect.mapError(TicketSource.cases.text.makeEffect({text: String.trim(request.intent.text)}), cause =>
+										FlightsError.make({
+											cause: Option.some(cause),
+											message: 'Paste booking text, up to 60,000 characters.'
+										})
+									)
+								)
 							)
 						}
 
 						if (Option.isNone(request.intent.selection)) return ImportOutcome.cases.Cancelled.make({})
-						return yield* send(request.intent.selection.value.read, request.intent.selection)
+						return yield* send(request.intent.selection.value)
 					}),
 					reads.exclusive.withPermitsIfAvailable(1),
 					Effect.match({
@@ -222,6 +220,13 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 	)
 }
 
+export class CheckDistance extends Command.Service<CheckDistance>()('Trips/CheckDistance', {
+	args: {latitude: Schema.Finite, longitude: Schema.Finite, name: Schema.String},
+	error: FlightsError
+}) {
+	static readonly layer = this.toLayer(Effect.map(Handset, device => request => device.checkDistance(request)))
+}
+
 // Opens a link in the host, and says what went wrong, if anything.
 export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 	args: {url: Schema.String},
@@ -255,6 +260,7 @@ export const layerTrips = Layer.provideMerge(
 		ActOnShare.layer,
 		Reload.layer,
 		OpenDocument.layer,
+		CheckDistance.layer,
 		OpenUrl.layer,
 		CloseFlight.layer
 	),

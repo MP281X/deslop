@@ -1,5 +1,6 @@
-import {Array, Effect, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, ByteSize, Duration, Effect, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
+import {HttpIncomingMessage} from 'effect/http'
 import type {HttpServerRequest} from 'effect/http'
 
 import {AiModelId} from '@deslop/runtime/shared/ai'
@@ -30,7 +31,23 @@ export const prepareInference = Effect.fn('Inference.prepareInference')(function
 		) {
 			return yield* AiRefusalError.make({message: 'Send the body as uncompressed JSON', status: 415})
 		}
-		const bytes = new Uint8Array(yield* request.arrayBuffer)
+		// Cancelling arrayBuffer destroys the socket. The request stream lets the refusal reach the caller.
+		const limit = (yield* HttpIncomingMessage.MaxBodySize) ?? ByteSize.mebibytes(10)
+		const read = {bytes: 0}
+		const bytes = yield* request.stream.pipe(
+			Stream.tap(chunk => {
+				read.bytes += chunk.byteLength
+				if (read.bytes > limit) {
+					return AiRefusalError.make({message: 'The upload is too large. No request was sent.', status: 413})
+				}
+				return Effect.void
+			}),
+			Stream.mkUint8Array,
+			Effect.timeoutOrElse({
+				duration: Duration.seconds(30),
+				orElse: () => AiRefusalError.make({message: 'The upload took too long. No request was sent.', status: 408})
+			})
+		)
 		// The model policy and the provider read the same parsed JSON: the body is sent as Gateway decoded it.
 		const parsed = yield* pipe(
 			Option.liftThrowable(() => new TextDecoder('utf-8', {fatal: true}).decode(bytes))(),

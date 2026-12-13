@@ -9,6 +9,7 @@ import {
 	DateTime,
 	Effect,
 	FileSystem,
+	Fiber,
 	Function,
 	Layer,
 	Option,
@@ -24,12 +25,13 @@ import {
 
 import {HttpClient} from 'effect/http'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
+import {TestClock} from 'effect/testing'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {AppId} from './contract.ts'
-import {Inventory} from './server.ts'
+import {Inventory, watchInventory} from './server.ts'
 
 import {scratchControlRefusal} from '#machine/controls.ts'
 
@@ -40,7 +42,12 @@ const FOREIGN = 'foreign.service'
 const JOB = 'fixture-job.service'
 
 const LISTING = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(
-	Array.map([APP, HELPER, AUTH, FOREIGN, JOB], unit => ({active: 'active', description: unit, sub: 'exited', unit}))
+	Array.map([APP, HELPER, AUTH, FOREIGN, JOB], unit => ({
+		active: 'active',
+		description: unit,
+		sub: unit === APP ? 'running' : 'exited',
+		unit
+	}))
 )
 const MALFORMED_LISTING = String.replace(LISTING, '"sub":"exited"', '"sub":7')
 const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":null},{"activates":"${JOB}","next":1000000},
@@ -205,11 +212,14 @@ it.effect(
 		const capability = yield* admin
 		assert.isTrue(yield* Effect.isFailure(fixture.inventory.restart(appRequest(HELPER), capability)))
 		assert.isTrue(yield* Effect.isFailure(fixture.inventory.restart(appRequest(FOREIGN), capability)))
-		yield* fixture.inventory.restart(appRequest(APP), capability)
+		const restart = fixture.inventory.restart(appRequest(APP), capability)
+		yield* Effect.all([restart, restart], {concurrency: 'unbounded'})
 		assert.deepStrictEqual(
 			Array.filter(yield* Ref.get(fixture.commandLog), command => Array.contains(command, 'restart')),
-			[['systemctl', '--user', 'restart', '--no-block', '--', APP]]
+			[['systemctl', '--user', 'restart', '--', APP]]
 		)
+		yield* Ref.set(fixture.malformed, true)
+		assert.isTrue(yield* Effect.isFailure(restart))
 	}, Effect.scoped)
 )
 
@@ -218,15 +228,33 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const fixture = yield* fixtureHost()
 		const capability = yield* admin
-		assert.deepStrictEqual(
-			yield* fixture.inventory.logs(appRequest(APP), capability).pipe(Stream.take(2), Stream.runCollect),
-			['same time, first cursor', 'same time, first cursor\nsame time, newer cursor']
-		)
+		const frames = yield* fixture.inventory
+			.logs(appRequest(APP), capability)
+			.pipe(Stream.take(2), Stream.runCollect, Effect.forkChild)
+		yield* TestClock.adjust('150 millis')
+		assert.deepStrictEqual(yield* Fiber.join(frames), [
+			{lines: ['same time, first cursor'], revision: 0},
+			{lines: ['same time, newer cursor'], revision: 1}
+		])
 		assert.strictEqual(yield* Ref.get(fixture.closed), 1)
 		const calls = Array.filter(yield* Ref.get(fixture.commandLog), call => call[0] === 'journalctl')
 		assert.lengthOf(calls, 2)
 		assert.isTrue(Array.every(calls, call => Array.contains(call, `--user-unit=${APP}`)))
 		assert.isTrue(Array.some(calls, call => Array.contains(call, '--after-cursor=fixture-cursor')))
 		assert.isFalse(Array.some(calls, call => Array.some(call, String.includes(HELPER))))
+	}, Effect.scoped)
+)
+
+it.effect(
+	'a first viewer after an idle spell waits for a new snapshot and sees failed sources',
+	Effect.fnUntraced(function* () {
+		const fixture = yield* fixtureHost()
+		const watch = yield* watchInventory(Effect.succeed, fixture.inventory, Stream.empty)
+		const first = Option.getOrThrow(yield* Stream.runHead(watch))
+		yield* TestClock.adjust('1 minute')
+		yield* Ref.set(fixture.failed, true)
+		const next = Option.getOrThrow(yield* Stream.runHead(watch))
+		assert.isTrue(DateTime.isGreaterThan(next.time, first.time))
+		assert.isTrue(Array.some(next.sources, source => source.name === 'User services' && Option.isSome(source.error)))
 	}, Effect.scoped)
 )

@@ -13,7 +13,7 @@ import {FailureReason, UpstreamError, UpstreamExchangeError, failureMessage} fro
 import {statusOf} from './status.ts'
 
 // What an upstream session's calls fail with.
-export type ClientError = McpClientError.McpClientError | UpstreamError | Schema.SchemaError
+export type ClientError = McpClientError.McpClientError | UpstreamError | Schema.SchemaError | UpstreamExchangeError
 
 // Every failure a connection's steps end in.
 export type ConnectionFailure =
@@ -25,11 +25,11 @@ export type ConnectionFailure =
 	| HttpBody.HttpBodyError
 	| HttpClientError.HttpClientError
 	| SqlError.SqlError
-	| UpstreamExchangeError
 
 // A cause is whatever was thrown: one of our failures, which describe reads, or the MCP SDK's or fetch's own error, read by its class and code.
 // oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- a failure's cause is a Defect, whatever a library threw.
 function thrownReason(cause: unknown, depth: number): Result.Result<FailureReason, ConnectionFailure> {
+	if (Schema.is(FailureReason)(cause)) return Result.succeed(cause)
 	if (depth >= 8) return Result.succeed(FailureReason.cases.Unknown.make({}))
 	if (
 		Schema.is(UpstreamExchangeError)(cause) ||
@@ -66,6 +66,10 @@ function describeOwn(failure: ConnectionFailure) {
 // What a connection's failure was: its own reason, its status, or what its cause says; a chain deeper than eight is unknown.
 export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 	if (Predicate.isTagged(failure, 'UpstreamExchangeError')) return failure.reason
+	if (Predicate.isTagged(failure, 'SchemaError')) return FailureReason.cases.InvalidResponse.make({})
+	if (Predicate.isTagged(failure, 'McpClientError') && Predicate.isTagged(failure.reason, 'TimeoutError')) {
+		return FailureReason.cases.Timeout.make({})
+	}
 	if (Predicate.isTagged(failure, 'TimeoutError')) return FailureReason.cases.Timeout.make({})
 	const status = Option.getOrUndefined(
 		Predicate.isTagged(failure, 'HttpClientError') || Predicate.isTagged(failure, 'McpClientError')
@@ -79,16 +83,44 @@ export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 	})
 }
 
-// Only fixed failure labels cross the boundary, including the serialized error's optional cause.
+// Keep only the fixed reason locally and render it once, even across nested service boundaries.
 export function connectionFailure(prefix: string) {
 	return (cause: ConnectionFailure) => {
-		const message = `${prefix}: ${failureMessage(describe(cause))}`
-		if (Predicate.isTagged(cause, 'AuthError')) {
-			return AuthError.make({cause: Option.none(), message, reason: cause.reason})
-		}
-		return AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Unavailable.make({})})
+		if (Predicate.isTagged(cause, 'AuthError') && Option.exists(cause.cause, Schema.is(FailureReason))) return cause
+		const reason = describe(cause)
+		return AuthError.make({
+			cause: Option.some(reason),
+			message: `${prefix} · ${failureMessage(reason)}`,
+			reason: Predicate.isTagged(cause, 'AuthError') ? cause.reason : AuthReason.cases.Unavailable.make({})
+		})
 	}
 }
 
 // A storage step's failure, said as the connection's own.
 export const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
+
+// The bearer was refused before the request ran.
+function legacyRefused(error: ClientError | Cause.TimeoutError) {
+	return (
+		Predicate.isTagged(error, 'UpstreamError') &&
+		(error.cause instanceof UnauthorizedError || (error.cause instanceof SdkHttpError && error.cause.status === 401))
+	)
+}
+
+export function failureOf(
+	error: ClientError | Cause.TimeoutError,
+	options: {readonly dispatched: boolean; readonly expired: boolean}
+) {
+	if (Predicate.isTagged(error, 'UpstreamExchangeError')) return error
+	const unauthorized =
+		legacyRefused(error) ||
+		(Predicate.isTagged(error, 'McpClientError') &&
+			Schema.is(McpClientError.HttpError)(error.reason) &&
+			error.reason.status === 401)
+	return UpstreamExchangeError.make({
+		expired: options.expired,
+		reason: describe(error),
+		unauthorized,
+		uncertain: options.dispatched && !options.expired && !unauthorized
+	})
+}

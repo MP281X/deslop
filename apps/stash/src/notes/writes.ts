@@ -1,5 +1,18 @@
-import type {Cause, PlatformError, SchemaIssue, DateTime} from 'effect'
-import {Array, Duration, Effect, Function, Match, Option, Predicate, Schedule, Schema, Struct, pipe} from 'effect'
+import type {Cause, PlatformError, SchemaIssue} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Match,
+	Option,
+	Predicate,
+	Schedule,
+	Schema,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient} from 'effect/sql'
@@ -9,21 +22,11 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 
 import type {newNote} from './changes.ts'
 import {changeNote} from './changes.ts'
-import {
-	ImageType,
-	NamedTag,
-	Note,
-	NoteChange,
-	NoteId,
-	NotePicture,
-	NoteTag,
-	NotesError,
-	RetiredNote,
-	Tag,
-	TagEntry
-} from './contract.ts'
+import {NamedTag, Note, NoteChange, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
 import type {Capture, CaptureLocation, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
+import type {Staged} from './pictures.ts'
+import {pictureRows} from './pictures.ts'
 import {retirement} from './retirement.ts'
 import type {Runs} from './runs.ts'
 
@@ -79,7 +82,8 @@ function untilStored<A, E extends NotesError | SqlError.SqlError | Schema.Schema
 export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	sql: SqlClient.SqlClient,
 	runs: Runs['Service'],
-	reactivity: Reactivity.Reactivity
+	reactivity: Reactivity.Reactivity,
+	preview: (note: Note, input: Option.Option<Staged>) => Effect.Effect<Note, PlatformError.PlatformError>
 ) {
 	function reindex(id: NoteId) {
 		return indexNotes(sql, sql`id = ${id}`)
@@ -122,19 +126,14 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				symbol = coalesce(symbol, excluded.symbol)
 			`
 	})
-	const deletePictures = SqlSchema.void({
+	const pictures = pictureRows(sql)
+	const revision = SqlSchema.findOneOption({
 		Request: NoteId,
-		execute: id => sql`DELETE FROM ${sql(NotePicture.table)} WHERE noteId = ${id}`
+		Result: Schema.Struct({version: Schema.Int}),
+		execute: id => sql`SELECT version FROM note_changes WHERE id = ${id}`
 	})
-	const pictureType = SqlSchema.findOneOption({
-		Request: Schema.Struct({noteId: NoteId, position: Schema.Int}),
-		Result: Schema.Struct({type: ImageType}),
-		execute: request =>
-			sql`SELECT type FROM ${sql(NotePicture.table)} WHERE noteId = ${request.noteId} AND position = ${request.position}`
-	})
-	const insertPictures = SqlSchema.void({
-		Request: Schema.NonEmptyArray(Schema.Struct({noteId: NoteId, position: Schema.Int, type: ImageType})),
-		execute: rows => sql`INSERT INTO ${sql(NotePicture.table)} ${sql.insert(rows)}`
+	const current = Effect.fnUntraced(function* (id: NoteId, version: number) {
+		return Option.exists(yield* asNotesError(revision(id)), row => row.version === version)
 	})
 	const insertNoteTags = SqlSchema.void({
 		Request: Schema.NonEmptyArray(NoteTag.insert),
@@ -148,6 +147,31 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	function findNote(id: NoteId) {
 		return notes.findById(id).pipe(Effect.catchNoSuchElement, asNotesError)
 	}
+
+	// Only text and tag writes touch the full-text index. The retry clock belongs to this note and survives restarts.
+	const updateNote = Effect.fnUntraced(function* (before: Note, note: typeof Note.update.Type, update: NoteChange) {
+		if (NoteChange.isAnyOf(['read', 'share'])(update)) {
+			yield* notes.update(note)
+			if (Predicate.isTagged(update, 'read')) {
+				yield* sql`UPDATE notes SET retries = 0, retryAt = NULL WHERE id = ${before.id} AND retries != 0`
+			}
+			if (Predicate.isTagged(update, 'read') || note.text !== before.text) yield* reindex(before.id)
+			return
+		}
+		if (Predicate.isTagged(update, 'reread')) {
+			yield* sql`UPDATE notes SET rereadIssue = ${update.issue}, retryAt = NULL WHERE id = ${before.id}`
+			return
+		}
+		if (Predicate.isTagged(update, 'retry')) {
+			yield* sql`UPDATE notes SET status = 'organizing', issue = NULL, requester = ${update.requester},
+				retries = 0, retryAt = NULL WHERE id = ${before.id}`
+			return
+		}
+		const now = DateTime.toEpochMillis(yield* DateTime.now)
+		const issue = yield* asNotesError(Effect.fromOption(note.issue))
+		yield* sql`UPDATE notes SET status = 'failed', issue = ${issue},
+			retryAt = CASE WHEN retries < 3 THEN ${now} + 600000 * (1 << retries) END WHERE id = ${before.id}`
+	})
 
 	// Store a transition against the note the caller reread inside its write transaction, so an intervening change survives and a note removed meanwhile stays removed.
 	function storeChange(note: Note, update: NoteChange) {
@@ -172,9 +196,11 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				)
 			),
 			Match.tag('Changed', changed =>
-				notes
-					.update(Struct.pick(changed.note, Struct.keys(Note.update.fields)))
-					.pipe(Effect.andThen(reindex(note.id)), Reactivity.mutation(detailKeys(note.id)), Effect.as(true))
+				pipe(
+					updateNote(note, Struct.pick(changed.note, Struct.keys(Note.update.fields)), update),
+					Reactivity.mutation(detailKeys(note.id)),
+					Effect.as(true)
+				)
 			),
 			Match.exhaustive
 		)
@@ -203,7 +229,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	) {
 		if (saved.id === capture.id) return false
 		const changed = yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
-		if (saved.status === 'failed' || runs.isUnrecorded(saved.id)) {
+		if (saved.status === 'failed' || runs.isUnrecorded(saved.id) || (changed && saved.status === 'organizing')) {
 			yield* changeIn(saved.id, NoteChange.cases.retry.make({requester}))
 			yield* sql.afterCommit(Effect.asVoid(runs.cancel(saved.id)))
 			yield* organizeLater(saved.id)
@@ -219,13 +245,16 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			author: Option.Option<string>
 			document: string
 			organization: Organization
-			pictures: readonly ImageType[]
+			pictures: Option.Option<Staged>
 			readAt: DateTime.Utc
+			version: number
 		}
 	) {
 		const note = Option.getOrUndefined(yield* findNote(id))
 		// A read a stop ended between its last answer and its save leaves the stopped note as it is.
-		if (note === undefined || note.status === 'failed') return false
+		if (note === undefined || note.status === 'failed' || !(yield* current(id, input.version))) {
+			return Option.map(input.pictures, Struct.get('folder'))
+		}
 		const found = reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name')))
 		yield* deleteNoteTags(id)
 		yield* Array.match(found.tags, {
@@ -236,13 +265,11 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 					insertNoteTags(Array.map(tags, (entry, position) => ({noteId: id, position, tag: entry.name})))
 				)
 		})
-		yield* deletePictures(id)
-		yield* Array.match(input.pictures, {
-			onEmpty: () => Effect.void,
-			onNonEmpty: types => insertPictures(Array.map(types, (type, position) => ({noteId: id, position, type})))
-		})
+		const previous = yield* pictures.replace(note, input.pictures)
 		yield* storeChange(
-			note,
+			yield* Effect.catch(preview(note, input.pictures), error =>
+				Effect.as(Effect.logWarning('The fallback preview could not be kept', error), note)
+			),
 			NoteChange.cases.read.make({
 				author: input.author,
 				document: input.document,
@@ -252,11 +279,16 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				title: input.organization.title
 			})
 		)
-		return true
+		return previous
 	})
 
 	return {
-		changeIn,
+		current,
+		defer: Effect.fnUntraced(function* (id: NoteId, version: number) {
+			const due = DateTime.toEpochMillis(DateTime.add(yield* DateTime.now, {hours: 1}))
+			yield* asNotesError(sql`UPDATE notes SET retries = retries + 1, retryAt = ${due}
+				WHERE id = ${id} AND (SELECT version FROM note_changes WHERE id = ${id}) = ${version}`)
+		}),
 		findNote,
 		findSaved,
 		// A new note is searchable and waits for a claim from the transaction that saves it.
@@ -271,9 +303,9 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		listTagEntries,
 		organizeLater,
 		// A change that stores a provider's answer or settles the run; each try takes the permit on its own, so the pause before the next does not hold it.
-		persist: Effect.fnUntraced(function* (id: NoteId, update: NoteChange) {
-			return yield* pipe(
-				changeIn(id, update),
+		persist: Effect.fnUntraced(function* (id: NoteId, update: NoteChange, version: number) {
+			return yield* Effect.when(changeIn(id, update), current(id, version)).pipe(
+				Effect.asVoid,
 				sql.withTransaction,
 				// A share must see an unrecorded run as soon as its final write fails for good.
 				Effect.tapError(error => {
@@ -285,13 +317,34 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				asNotesError
 			)
 		}),
-		pictureType: (key: {noteId: NoteId; position: number}) =>
-			Effect.map(pictureType(key), Option.map(Struct.get('type'))),
+		pictures,
 		// The note read whole lands together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed.
 		read: (id: NoteId, input: Parameters<typeof writeRead>[1]) =>
 			pipe(writeRead(id, input), sql.withTransaction, runs.exclusive, untilStored, asNotesError),
 		retire,
 		retired,
+		retry: Effect.fnUntraced(function* (id: NoteId, requester: UserId, version: Option.Option<number>) {
+			const note = Option.getOrUndefined(yield* findNote(id))
+			if (note?.status !== 'failed') return false
+			if (Option.isNone(version)) {
+				yield* storeChange(note, NoteChange.cases.retry.make({requester}))
+			} else {
+				if (!(yield* current(id, version.value))) return false
+				yield* Reactivity.mutation(
+					sql`UPDATE notes SET status = 'organizing', issue = NULL, retries = retries + 1, retryAt = NULL WHERE id = ${id}`,
+					detailKeys(id)
+				)
+			}
+			yield* organizeLater(id)
+			return true
+		}),
+		revision: Effect.fnUntraced(function* (id: NoteId) {
+			return yield* revision(id).pipe(
+				Effect.flatMap(Effect.fromOption),
+				Effect.map(Struct.get('version')),
+				asNotesError
+			)
+		}),
 		share,
 		storeChange
 	}

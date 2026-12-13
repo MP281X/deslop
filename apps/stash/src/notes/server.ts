@@ -1,20 +1,7 @@
 import type {Stream} from 'effect'
-import {
-	Array,
-	Context,
-	DateTime,
-	Effect,
-	Fiber,
-	FileSystem,
-	Function,
-	Layer,
-	Option,
-	Path,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Context, DateTime, Effect, Fiber, FileSystem, Function, Layer, Option, Path, String, Struct, pipe} from 'effect'
 
+import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
@@ -27,6 +14,7 @@ import {Note, NoteChange, NoteDestination, NotesError} from './contract.ts'
 import type {Capture, CoverRevision, FileType, Image, NoteId} from './contract.ts'
 import {coverFiles} from './cover.ts'
 import {migrations} from './migrations.ts'
+import {pictureFiles} from './pictures.ts'
 import {Runs} from './runs.ts'
 import {captureUrl} from './shared.ts'
 import {stageUpload} from './upload.ts'
@@ -61,16 +49,20 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		const images = path.join(directory, 'images')
 		const pictures = path.join(directory, 'pictures')
 		const covers = yield* coverFiles(images)
+		yield* asNotesError(fs.makeDirectory(images, {mode: 0o700, recursive: true}))
+		yield* asNotesError(fs.makeDirectory(pictures, {mode: 0o700, recursive: true}))
+		const directories = {images, pictures, root: directory}
+		const files = yield* asNotesError(pictureFiles(sql, directories))
 		// A joined note leaves no files behind.
 		const forgetFiles = Effect.fnUntraced(
-			function* (note: Note) {
+			function* (note: Note, folder: Option.Option<string>) {
 				yield* Effect.forEach(
 					Option.toArray(Option.filter(note.coverRevision, revision => revision !== 'original')),
 					revision => covers.remove(note.id, revision),
 					{concurrency: 1, discard: true}
 				)
 				yield* covers.remove(note.id, 'original')
-				yield* fs.remove(path.join(pictures, note.id), {force: true, recursive: true})
+				yield* Effect.forEach(Option.toArray(folder), files.discard, {concurrency: 1, discard: true})
 			},
 			Effect.mapError(cause =>
 				NotesError.make({
@@ -86,9 +78,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		const reactivity = yield* Reactivity.Reactivity
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, reactivity)
 
-		yield* asNotesError(fs.makeDirectory(images, {mode: 0o700, recursive: true}))
-		yield* asNotesError(fs.makeDirectory(pictures, {mode: 0o700, recursive: true}))
-		const writes = yield* noteWrites(sql, runs, reactivity)
+		const writes = yield* noteWrites(sql, runs, reactivity, files.preview)
 		// Capture replay follows the same retired chain, without asking the provider again.
 		function replay(id: NoteId) {
 			return Effect.flatMap(
@@ -194,7 +184,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (Option.isSome(yield* writes.findNote(input.id))) return false
 				return yield* Effect.scoped(receive(userId, input))
 			}, withReactivity),
-			directories: {images, pictures, root: directory},
+			current: writes.current,
+			defer: writes.defer,
+			directories,
 			findNote: writes.findNote,
 			get,
 			image: Effect.fn('Notes.image')(function* (id: NoteId, revision: CoverRevision) {
@@ -202,53 +194,25 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			}),
 			persist: writes.persist,
 			// A picture of a note read whole, by its place in the document.
-			picture: Effect.fn('Notes.picture')(
-				function* (id: NoteId, position: number) {
-					const type = yield* pipe(
-						writes.pictureType({noteId: id, position}),
-						asNotesError,
-						Effect.flatMap(Effect.fromOption)
-					)
-					return {bytes: yield* asNotesError(fs.readFile(path.join(pictures, id, `${position}`))), type}
-				},
-				Effect.catchTag('NoSuchElementError', () =>
-					Effect.fail(
-						NotesError.make({cause: Option.none(), message: 'This note has no such picture.', reason: Option.none()})
+			picture: Effect.fn('Notes.picture')((id: NoteId, position: number) =>
+				publication(
+					id,
+					writes.pictures.picture({noteId: id, position}).pipe(
+						Effect.flatMap(row => files.read(row, position)),
+						asNotesError
 					)
 				)
 			),
-			// The note read whole: its pictures are written beside the old ones, which they replace once the rows commit.
+			// Publish only complete, immutable folders. The committed row is the pointer, even after a crash.
 			read: Effect.fn('Notes.read')(function* (
 				id: NoteId,
 				input: Omit<Parameters<typeof writes.read>[1], 'pictures'> & {readonly pictures: readonly Image[]}
 			) {
-				const staged = yield* asNotesError(fs.makeTempDirectory({directory: pictures, prefix: '.read-'}))
-				const discard = Effect.ignore(fs.remove(staged, {force: true, recursive: true}), {
-					log: 'Warn',
-					message: 'Pictures of an unfinished read stay until the next start'
-				})
-				// A note removed meanwhile keeps nothing.
-				if (
-					!(yield* pipe(
-						Effect.forEach(
-							input.pictures,
-							(picture, position) => fs.writeFile(path.join(staged, `${position}`), picture.bytes, {mode: 0o600}),
-							{concurrency: 8, discard: true}
-						),
-						asNotesError,
-						Effect.andThen(writes.read(id, {...input, pictures: Array.map(input.pictures, picture => picture.type)})),
-						Effect.onError(() => discard)
-					))
-				) {
-					return yield* discard
-				}
-				yield* fs.rename(path.join(pictures, id), `${staged}.old`).pipe(
-					// A note read for the first time has no pictures to set aside.
-					Effect.catchTag('PlatformError', () => Effect.void),
-					Effect.andThen(fs.rename(staged, path.join(pictures, id))),
-					Effect.andThen(fs.remove(`${staged}.old`, {force: true, recursive: true})),
-					asNotesError,
-					Effect.uninterruptible
+				const staged = yield* asNotesError(files.stage(input.pictures))
+				yield* Effect.forEach(
+					Option.toArray(yield* publication(id, writes.read(id, {...input, pictures: staged}))),
+					files.discard,
+					{concurrency: 1, discard: true}
 				)
 			}, withReactivity),
 			// Removes a saved note and its files, retiring its id so queued resends do not bring it back.
@@ -259,35 +223,44 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 							Effect.gen(function* () {
 								const current = Option.getOrUndefined(yield* writes.findNote(id))
 								if (current === undefined) {
-									return {cancel: Option.none<Fiber.Fiber<void>>(), removed: Option.none<Note>()}
+									return Option.none()
 								}
+								const first = yield* writes.pictures.picture({noteId: id, position: 0})
+								yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
 								yield* writes.storeChange(current, NoteChange.cases.remove.make({into: Option.none()}))
-								return {cancel: yield* runs.cancel(id), removed: Option.some(current)}
+								return Option.some({
+									cancel: yield* runs.cancel(id, {removed: true}),
+									folder: Option.map(first, Struct.get('folder')),
+									removed: current
+								})
 							}),
 							sql.withTransaction,
 							asNotesError
 						)
 					)
 				)
-				yield* Effect.forEach(Option.toArray(outcome.cancel), Fiber.await, {concurrency: 1, discard: true})
-				yield* Effect.forEach(Option.toArray(outcome.removed), forgetFiles, {concurrency: 1, discard: true})
-				return Option.isSome(outcome.removed)
+				if (Option.isNone(outcome)) return false
+				yield* Effect.forEach(Option.toArray(outcome.value.cancel), Fiber.await, {concurrency: 1, discard: true})
+				yield* publication(id, forgetFiles(outcome.value.removed, outcome.value.folder))
+				return true
 			}, withReactivity),
 			// A note whose read failed is read again on behalf of whoever asked; any other is left as it is.
-			retry: Effect.fn('Notes.retry')(function* (userId: UserId, id: NoteId) {
-				if ((yield* get(id)).status !== 'failed') return
+			retry: Effect.fn('Notes.retry')(function* (
+				userId: UserId,
+				id: NoteId,
+				version: Option.Option<number> = Option.none()
+			) {
+				if (Option.isNone(version) && (yield* get(id)).status !== 'failed') return
 				yield* Effect.forEach(
 					Option.toArray(
 						yield* runs.exclusive(
 							Effect.uninterruptible(
-								writes
-									.changeIn(id, NoteChange.cases.retry.make({requester: userId}))
-									.pipe(
-										Effect.andThen(writes.organizeLater(id)),
-										sql.withTransaction,
-										asNotesError,
-										Effect.andThen(runs.cancel(id))
-									)
+								pipe(
+									writes.retry(id, userId, version),
+									sql.withTransaction,
+									asNotesError,
+									Effect.flatMap(changed => (changed ? runs.cancel(id) : Effect.succeedNone))
+								)
 							)
 						)
 					),
@@ -295,13 +268,14 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					{concurrency: 1, discard: true}
 				)
 			}, withReactivity),
+			revision: writes.revision,
 			tagEntries: writes.listTagEntries
 		}
 	})
 }) {
 	static readonly migrations = migrations
 	static readonly layer = (directory: string) =>
-		Layer.provide(Layer.effect(this, this.make(directory)), this.migrations)
+		Layer.provide(Layer.effect(this, this.make(directory)), [this.migrations, Digest.layerWebCrypto])
 }
 
 export const layerNotes = Layer.unwrap(

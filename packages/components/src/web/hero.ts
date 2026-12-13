@@ -84,23 +84,3 @@ export function boardingPassHero<M>(
 				)
 		)
 }
-
-// Series hero banner: cover artwork beside the title, chapter summary and Continue CTA.
-export function seriesHero<M>(
-	h: Html.H<M>,
-	options: {
-		readonly action?: View.Input<M>
-		readonly cover?: View.Input<M>
-		readonly subtitle: string
-		readonly title: string
-	}
-) {
-	return h.div
-		.key('series-hero')
-		.class('split-hero')
-		.children(
-			options.cover,
-			h.div.class('split-hero-body').children(h.strong.children(options.title), h.span.children(options.subtitle)),
-			options.action
-		)
-}

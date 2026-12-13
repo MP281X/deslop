@@ -16,7 +16,7 @@ import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '
 
 // A slot holds this many of a range's buckets: the buckets of a day or a week would crowd a chart.
 const MERGED: Readonly<Record<TimeFrame, number>> = {'1h': 1, '7d': 3, '10m': 1, '24h': 4, '30d': 1}
-const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false}
+const NONE: KeyUse = {cost: 0, costUncertain: false, missing: 0, tokens: 0, tokensUncertain: false}
 
 function unavailable<A>(problem: string, options: {readonly retry: boolean}) {
 	return {loading: false, problem: Option.some(problem), retry: options.retry, value: Option.none<A>()}
@@ -48,6 +48,7 @@ export function lookupRead(lists: readonly PaneRead[]) {
 export type KeyUse = {
 	readonly cost: number
 	readonly costUncertain: boolean
+	readonly missing: number
 	readonly tokens: number
 	readonly tokensUncertain: boolean
 }
@@ -64,6 +65,7 @@ export type Part = {readonly name: string; readonly use: KeyUse}
 
 export type Board = {
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
+	readonly cost: number
 	readonly first: number
 	readonly keys: readonly AiProvider[]
 	readonly length: number
@@ -71,13 +73,13 @@ export type Board = {
 	readonly servers: readonly ServerId[]
 	// One slot's length in milliseconds.
 	readonly slot: number
-	readonly tokens: number
 }
 
 function useOf(rows: readonly AiUsageBucket[]) {
 	return {
 		cost: Number.sumAll(Array.map(rows, row => row.costUsd)),
 		costUncertain: Array.some(rows, uncertainCost),
+		missing: Number.sumAll(Array.map(rows, row => row.unknownCostCalls)),
 		tokens: Number.sumAll(Array.map(rows, row => Option.getOrElse(row.tokens, Function.constant(0)))),
 		// Rows whose token count nobody reported are left out of the sum, which is then a floor.
 		tokensUncertain: Array.some(rows, row => row.unknownTokenRows > 0)
@@ -92,6 +94,7 @@ function sumOf(uses: readonly KeyUse[]) {
 			({
 				cost: sum.cost + use.cost,
 				costUncertain: sum.costUncertain || use.costUncertain,
+				missing: sum.missing + use.missing,
 				tokens: sum.tokens + use.tokens,
 				tokensUncertain: sum.tokensUncertain || use.tokensUncertain
 			}) satisfies KeyUse
@@ -171,6 +174,7 @@ export function boardOf(
 				Record.fromIterableWith(provider => [provider, true])
 			)
 			return {
+				cost: Array.reduce(moments, 0, (peak, moment) => Number.max(peak, moment.total.cost)),
 				first,
 				keys: Array.filter(PROVIDER_ORDER, provider => Record.has(named, provider) || Record.has(seen, provider)),
 				length,
@@ -183,8 +187,7 @@ export function boardOf(
 					Array.dedupe,
 					Array.sort(Order.String)
 				),
-				slot: slotMillis,
-				tokens: Array.reduce(moments, 0, (peak, moment) => Number.max(peak, moment.total.tokens))
+				slot: slotMillis
 			} satisfies Board
 		})
 	)
@@ -244,10 +247,10 @@ export function spendParts(
 	return {apps: partsOf(buckets, bucket => bucket.app), models: partsOf(buckets, bucket => bucket.model)}
 }
 
-// The bars of the home's tokens and of each key's and server's own, all on one scale per kind.
+// The bars of the home's spend and of each key's and server's own, all on one scale per kind.
 export function barsOf(board: Board, color: string) {
 	const keyMost = Array.reduce(board.moments, 1e-6, (peak, moment) =>
-		Array.reduce(board.keys, peak, (most, provider) => Number.max(most, moment.keys[provider]?.tokens ?? 0))
+		Array.reduce(board.keys, peak, (most, provider) => Number.max(most, moment.keys[provider]?.cost ?? 0))
 	)
 	const callsMost = Array.reduce(board.moments, 1e-6, (peak, moment) =>
 		Array.reduce(board.servers, peak, (most, id) => Number.max(most, moment.calls[id] ?? 0))
@@ -256,7 +259,7 @@ export function barsOf(board: Board, color: string) {
 		keys: Record.fromIterableWith(board.keys, provider => [
 			provider,
 			Array.flatMap(board.moments, (moment, at) =>
-				bars(at, [{color, value: moment.keys[provider]?.tokens ?? 0}], keyMost)
+				bars(at, [{color, value: moment.keys[provider]?.cost ?? 0}], keyMost)
 			)
 		]),
 		servers: Record.fromIterableWith(board.servers, id => [
@@ -264,12 +267,13 @@ export function barsOf(board: Board, color: string) {
 			Array.flatMap(board.moments, (moment, at) => bars(at, [{color, value: moment.calls[id] ?? 0}], callsMost))
 		]),
 		up: Array.flatMap(board.moments, (moment, at) =>
-			bars(at, [{color, value: moment.total.tokens}], Number.max(1, board.tokens))
+			bars(at, [{color, value: moment.total.cost}], Number.max(1e-6, board.cost))
 		)
 	}
 }
 
-export function spendLabel(use: {readonly cost: number; readonly costUncertain: boolean}) {
+export function spendLabel(use: KeyUse) {
+	if (use.missing > 0 && use.cost === 0) return '~Unknown'
 	if (use.costUncertain) return `~${usdOf(use.cost)}`
 	return usdOf(use.cost)
 }
@@ -278,4 +282,11 @@ export function spendLabel(use: {readonly cost: number; readonly costUncertain: 
 export function tokensLabel(use: {readonly tokens: number; readonly tokensUncertain: boolean}) {
 	if (use.tokensUncertain) return `~${compactCountFormat.format(use.tokens)}`
 	return compactCountFormat.format(use.tokens)
+}
+
+export function spendDetail(use: KeyUse) {
+	const tokens = `${tokensLabel(use)} tokens`
+	if (use.missing > 0) return `${tokens} · ${use.missing} incomplete`
+	if (use.costUncertain) return `${tokens} · estimated`
+	return tokens
 }

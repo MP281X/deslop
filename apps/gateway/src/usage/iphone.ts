@@ -31,7 +31,11 @@ export function home(
 	directory: Directory,
 	layout: {readonly beside: boolean}
 ) {
-	if (Array.isReadonlyArrayEmpty(directory.keys) && Array.isReadonlyArrayEmpty(directory.servers)) {
+	if (
+		Array.isReadonlyArrayEmpty(directory.keys) &&
+		Array.isReadonlyArrayEmpty(directory.servers) &&
+		!Option.exists(screen.aiUsage.value, usage => Array.isReadonlyArrayNonEmpty(usage.report.series))
+	) {
 		// One list answered empty while the other is still read, or failed: nothing is known to be missing yet.
 		if (screen.keys.loading || screen.servers.loading) return loadingView<never>(system)
 		return pipe(
@@ -76,6 +80,29 @@ export function home(
 	)
 	// What needs him, first: each server and each key with why in the error colour and the one action that answers it.
 	const answer = [
+		...Array.getSomes(
+			Array.map(
+				[
+					screen.servers,
+					screen.keys,
+					screen.mcpUsage,
+					...(Option.isSome(screen.aiUsage.value) ? [screen.aiUsage] : [])
+				],
+				(read: PaneRead) =>
+					Option.map(read.problem, problem =>
+						row<never>(system, {
+							action: read.retry
+								? rowAction<never>(system, {disabled: false, hue: directory.hue, label: 'Retry'}, el =>
+										screen.retry(el, 'buttonPress')
+									)
+								: undefined,
+							id: problem,
+							name: problem,
+							wrap: true
+						})
+					)
+			)
+		),
 		...Array.map(needs, server =>
 			row<never>(system, {
 				...serverFix(screen, directory.hue, server),
@@ -83,19 +110,21 @@ export function home(
 				mark: serverTile(scheme, server),
 				name: server.name,
 				subtitle: Option.getOrUndefined(server.problem),
-				subtitleColor: palettes[scheme].error
+				subtitleColor: palettes[scheme].error,
+				wrap: true
 			})
 		),
 		...Array.map(refused, key =>
 			row<never>(system, {
-				action: rowAction<never>(system, {disabled: false, hue: directory.hue, label: 'Replace'}, el =>
+				action: rowAction<never>(system, {disabled: screen.busy, hue: directory.hue, label: 'Replace'}, el =>
 					screen.replace(el, 'buttonPress', key.provider)
 				),
 				id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
 				mark: keyTile(scheme, key.provider),
 				name: key.name,
 				subtitle: Option.getOrUndefined(key.problem),
-				subtitleColor: palettes[scheme].error
+				subtitleColor: palettes[scheme].error,
+				wrap: true
 			})
 		)
 	]

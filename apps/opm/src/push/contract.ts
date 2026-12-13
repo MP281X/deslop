@@ -21,7 +21,7 @@ export class PushError extends Schema.TaggedError<PushError>()('PushError', {
 export const PushRpcs = RpcGroup.make(
 	Rpc.make('push.register', {
 		error: PushError,
-		payload: Device.insert.mapFields(fields => ({...fields, bundle: ChapterBundle, kind: Schema.Literal('start')}))
+		payload: Device.insert.mapFields(fields => ({...fields, bundle: ChapterBundle, kind: Schema.Literal('alert')}))
 	})
 )
 

@@ -11,12 +11,24 @@ final class ShareSessions {
   // What iOS waits on after it woke the app for a session's events.
   private var completions: [String: [() -> Void]] = [:]
 
+  func hasUpload(_ id: String, queue: ShareQueue) async -> Bool {
+    attach(id, queue: queue)
+    guard let session = sessions[id] else { return false }
+    let tasks = await session.allTasks
+    for task in tasks where task.state == .suspended { task.resume() }
+    if tasks.contains(where: { $0.state == .running || $0.state == .suspended }) { return true }
+    if sessions[id] === session, completions[id] == nil {
+      sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
+    }
+    return false
+  }
+
   func attach(_ id: String, queue: ShareQueue, finished: (() -> Void)? = nil) {
     if let finished { completions[id, default: []].append(finished) }
     guard sessions[id] == nil else { return }
-    let recorder = ShareRecorder(folder: queue.folder) { [weak self] in
+    let recorder = ShareRecorder(folder: queue.folder) { [weak self] session in
       MainActor.assumeIsolated {
-        guard let self else { return }
+        guard let self, self.sessions[id] === session else { return }
         self.sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
         for done in self.completions.removeValue(forKey: id) ?? [] { done() }
       }
@@ -66,12 +78,22 @@ actor PendingShares {
         queued.append(["cause": "", "id": id, "state": "sending"])
         continue
       }
+      // Give the extension time to enqueue every file. A crash between writing and resuming leaves no task.
+      if Self.answer(for: body) == nil {
+        let queuedAt = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+        if now.timeIntervalSince(queuedAt) < 15 {
+          queued.append(["cause": "", "id": id, "state": "sending"])
+          continue
+        }
+        let uploading = await ShareSessions.shared.hasUpload(id, queue: queue)
+        guard manager.fileExists(atPath: body.path) else { continue }
+        if retrying.contains(id) || (uploading && Self.answer(for: body) == nil) {
+          queued.append(["cause": "", "id": id, "state": "sending"])
+          continue
+        }
+      }
       guard let answer = Self.answer(for: body) else {
-        // iOS keeps a background upload for a day; one with no answer after that is lost, and waits for Retry.
-        let queuedAt = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
-        let lost = now.timeIntervalSince(queuedAt) > 86_400
-        if !lost { await ShareSessions.shared.attach(id, queue: queue) }
-        queued.append(["cause": "", "id": id, "state": lost ? "failed" : "sending"])
+        queued.append(["cause": "Upload interrupted. Retry this ticket.", "id": id, "state": "failed"])
         continue
       }
       if answer.accepted, answer.unmatched == nil {

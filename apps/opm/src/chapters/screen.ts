@@ -14,17 +14,12 @@ import {denied} from '#offline/screen.ts'
 
 export const emptyPositions = HashMap.empty<ChapterKey, ProgressPoint>()
 
-export type Direction = typeof Direction.Type
-const Direction = Schema.Literals([-1, 1])
-
 type ReadingState = typeof ReadingState.Type
 const ReadingState = Schema.Struct({
 	// The pager rests on the place of a next chapter whose pages have not arrived.
 	edge: Schema.Boolean,
 	expired: Schema.Boolean,
 	finished: Schema.HashSet(ChapterNumber),
-	// The pages of the last turn that was drawn whole, kept on screen where a turn's pages have not decoded yet.
-	held: Schema.Array(Schema.Natural),
 	inView: Schema.Option(ChapterNumber),
 	page: Schema.OptionFromUndefinedOr(Schema.Natural),
 	pending: Schema.Array(ReadingTurn),
@@ -60,7 +55,7 @@ export const chaptersMessages = {
 	Image: {aspect: Schema.Finite, index: Schema.Natural, src: Schema.String},
 	Manifest: {key: ChapterKey, result: ManifestRead},
 	Progress: {places: Places, progress: ProgressRead},
-	Turned: {page: Schema.Natural}
+	Turned: {from: Schema.String, page: Schema.Natural, placed: Schema.Natural, renderer: Schema.Natural}
 }
 
 export type ChaptersModel = typeof ChaptersModel.Type
@@ -87,7 +82,6 @@ const initialReader = ReadingState.make({
 	edge: false,
 	expired: false,
 	finished: HashSet.empty(),
-	held: [],
 	inView: Option.none(),
 	page: Option.none(),
 	pending: [],
@@ -114,7 +108,7 @@ function selected(read: ChaptersModel['manifest'], key: ChapterKey) {
 	return Option.none()
 }
 
-// A late revision never replaces art already in the strip. Only its end can grow.
+// Opening another chapter only extends the strip. Repairs replace artwork separately.
 export function opened<Model extends ChaptersModel>(model: Model) {
 	const target = targetOf(model.route)
 	if (target === undefined) return model
@@ -139,7 +133,23 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 				onNone: () => model,
 				onSome: chapter => {
 					const shown = openedPlace(chapter, model.places, AsyncResult.value(model.progress))
-					return {...model, reader: Option.some({...reader, page: Option.some(savedPage(shown)), strip: [shown]})}
+					// Preloading a neighbour must never count as opening it.
+					const pending: readonly ReadingTurn[] =
+						Option.isNone(shown.reading) &&
+						AsyncResult.isSuccess(model.manifest) &&
+						!HashMap.has(model.places, keyOf(shown))
+							? [
+									{
+										base: shown.base,
+										mark: Option.none(),
+										position: {done: shown.pages.length === 1, number: shown.number, page: 0, series: shown.series}
+									}
+								]
+							: []
+					return {
+						...model,
+						reader: Option.some({...reader, page: Option.some(savedPage(shown)), pending, strip: [shown]})
+					}
 				}
 			})
 		}
@@ -190,43 +200,48 @@ export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersMod
 	)
 }
 
-export function refreshArt<Model extends ChaptersModel>(model: Model) {
-	return pipe(
-		model.reader,
-		Option.flatMap(reader =>
-			Option.map(Option.all({first: Array.head(reader.strip), page: reader.page}), found => ({...found, reader}))
-		),
-		Option.match({
-			onNone: () => model,
-			onSome: found => {
-				const key = keyOf(found.first)
-				const chapter = Option.getOrUndefined(selected(model.manifest, key))
-				const reset = {
-					...model,
-					failed: HashSet.empty(),
-					loaded: HashSet.empty(),
-					shapes: HashMap.empty(),
-					widePages: HashSet.empty()
-				}
-				if (chapter === undefined) return {...reset, reader: Option.some(initialReader)}
-				// Preserve the page within its chapter, even when the chapter before it changed length.
-				const page =
-					found.page < found.first.pages.length
-						? Number.min(found.page, chapter.pages.length - 1)
-						: found.page + chapter.pages.length - found.first.pages.length
-				return {
-					...reset,
-					reader: Option.some({
-						...found.reader,
-						held: [],
-						page: Option.some(page),
-						pending: Array.filter(found.reader.pending, turn => keyOf(turn.position) !== key),
-						strip: [chapter, ...Array.drop(found.reader.strip, 1)]
-					})
-				}
-			}
-		})
+export function refreshArt<Model extends ChaptersModel>(model: Model, result = model.manifest): Model {
+	const revision = Option.getOrUndefined(AsyncResult.value(result))
+	const reader = Option.getOrUndefined(model.reader)
+	if (revision === undefined || reader === undefined) return model
+	const page = Option.getOrUndefined(reader.page)
+	if (page === undefined) return model
+	const index = Option.getOrUndefined(Array.findFirstIndex(reader.strip, chapter => keyOf(chapter) === revision.key))
+	if (index === undefined) return model
+	const previous = reader.strip[index]
+	if (previous === undefined) return model
+	const reset = {
+		...model,
+		failed: HashSet.empty(),
+		loaded: HashSet.empty(),
+		shapes: HashMap.empty(),
+		widePages: HashSet.empty()
+	}
+	if (!Manifest.isAnyOf(['Selected'])(revision)) {
+		return index === 0 ? {...reset, reader: Option.some(initialReader)} : model
+	}
+	const chapter: ReadingChapter = revision.chapter
+	if (result !== model.manifest && Equal.equals(previous.pages, chapter.pages)) return model
+	const start = pipe(
+		reader.strip,
+		Array.take(index),
+		Array.map(item => item.pages.length),
+		Number.sumAll
 	)
+
+	const shifted =
+		page - start >= previous.pages.length
+			? page + chapter.pages.length - previous.pages.length
+			: Number.min(page, start + chapter.pages.length - 1)
+	return {
+		...reset,
+		reader: Option.some({
+			...reader,
+			page: Option.some(shifted),
+			pending: Array.filter(reader.pending, turn => keyOf(turn.position) !== revision.key),
+			strip: Array.map(reader.strip, (original, at) => (at === index ? chapter : original))
+		})
+	}
 }
 
 export function manifested<Model extends ChaptersModel>(

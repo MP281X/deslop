@@ -40,7 +40,7 @@ export const activityDelivery = Effect.fn('ActivityDelivery.activityDelivery')(f
 					WHERE bundle = ${request.bundle} AND channel = ${request.channel} AND endedAt IS NULL
 						AND EXISTS (
 							SELECT 1 FROM devices WHERE devices.bundle = activities.bundle AND devices.phone = activities.phone
-								AND registeredAt IS NOT NULL
+								AND kind = 'start' AND registeredAt IS NOT NULL
 						)
 				`
 		}

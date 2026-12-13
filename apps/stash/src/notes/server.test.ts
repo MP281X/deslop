@@ -38,17 +38,16 @@ const found = Effect.fnUntraced(function* (query: string) {
 })
 
 // A note read whole with these pictures, filed under the tag.
-function readWith(notes: Notes['Service'], pictures: readonly Uint8Array[], tag: string) {
-	return Effect.flatMap(DateTime.now, readAt =>
-		notes.read(FIRST, {
-			author: Option.none(),
-			document: 'A post',
-			organization: {definitions: [], lessons: [], summary: 'Summary', tags: [TagName.make(tag)], title: 'Title'},
-			pictures: Array.map(pictures, bytes => ({bytes, type: 'image/png' as const})),
-			readAt
-		})
-	)
-}
+const readWith = Effect.fnUntraced(function* (notes: Notes['Service'], pictures: readonly Uint8Array[], tag: string) {
+	yield* notes.read(FIRST, {
+		author: Option.none(),
+		document: 'A post',
+		organization: {definitions: [], lessons: [], summary: 'Summary', tags: [TagName.make(tag)], title: 'Title'},
+		pictures: Array.map(pictures, bytes => ({bytes, type: 'image/png' as const})),
+		readAt: yield* DateTime.now,
+		version: yield* notes.revision(FIRST)
+	})
+})
 
 it.layer(notesLayer)(test =>
 	test.effect(
@@ -118,7 +117,11 @@ it.layer(notesLayer)(test =>
 			const other = UserId.make('github:2')
 			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/gone'})
 			yield* notes.capture(USER, {id: SECOND, text: 'https://example.com/waiting'})
-			yield* notes.persist(FIRST, NoteChange.cases.fail.make({issue: 'The post is gone.'}))
+			yield* notes.persist(
+				FIRST,
+				NoteChange.cases.fail.make({issue: 'The post is gone.'}),
+				yield* notes.revision(FIRST)
+			)
 			yield* notes.retry(other, FIRST)
 			yield* notes.retry(other, SECOND)
 			const retried = yield* notes.get(FIRST)
@@ -144,6 +147,49 @@ it.layer(notesLayer)(test =>
 			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 1)), NotesError)
 			assert.deepStrictEqual(Array.map(yield* notes.tagEntries(), Struct.get('name')), ['color'])
 			assert.strictEqual((yield* notes.get(FIRST)).status, 'ready')
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'keeps the first thumbnail when the document later loses its picture',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/post'})
+			yield* readWith(notes, [new Uint8Array([5])], 'interface')
+			const cover = yield* Effect.fromOption((yield* notes.get(FIRST)).coverRevision)
+			yield* readWith(notes, [], 'interface')
+			assert.deepStrictEqual((yield* notes.image(FIRST, cover)).bytes, new Uint8Array([5]))
+			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 0)), NotesError)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'leaves a newer share pending when the previous read answers or fails',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/post'})
+			const version = yield* notes.revision(FIRST)
+			yield* notes.capture(USER, {id: SECOND, text: 'https://example.com/post added'})
+			yield* notes.read(FIRST, {
+				author: Option.none(),
+				document: 'Stale',
+				organization: {definitions: [], lessons: [], summary: '', tags: [TagName.make('interface')], title: 'Old'},
+				pictures: [{bytes: new Uint8Array([8]), type: 'image/png'}],
+				readAt: yield* DateTime.now,
+				version
+			})
+			yield* notes.persist(FIRST, NoteChange.cases.fail.make({issue: 'Stale'}), version)
+			const pending = yield* notes.get(FIRST)
+			assert.deepStrictEqual(
+				[pending.status, pending.document, pending.coverRevision],
+				['organizing', Option.none(), Option.none()]
+			)
+			assert.deepStrictEqual(yield* found('added'), [FIRST])
+			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 0)), NotesError)
 		})
 	)
 )

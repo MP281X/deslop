@@ -1,4 +1,4 @@
-import {Array, Option, String} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
@@ -10,24 +10,24 @@ import type {Leaf} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import type {StashScreen} from '#app'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
 
-const ORIGIN = iphoneOrigins('stash').appOrigin
-// Every note's mark is one size, its picture or its site's icon on a tile, so no row changes height and every title starts at one edge.
+// Every note's mark is one size, its picture or what it is on a tile, so no row changes height and every title starts at one edge.
 const FRAME = Modifier.cases.frame.make({height: Option.some(40), width: Option.some(40)})
-// The neutral tile the tag marks stand on, in each scheme.
+// The neutral tile the marks stand on, in each scheme.
 const TILE = Modifier.cases.background.make({
 	cornerRadius: Option.some(10),
 	shape: Option.some('roundedRectangle'),
 	style: PlatformColor('systemGray5')
 })
+// The row already names the note; its mark is decoration to VoiceOver.
+const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
 function tile(child: Leaf<never>) {
-	return system.Stack<never>().prop('modifiers', [FRAME, TILE]).children(child)
+	return system.Stack<never>().prop('modifiers', [FRAME, TILE, HIDDEN]).children(child)
 }
 
 function symbolTile(scheme: Scheme, symbol: SFSymbol) {
@@ -36,29 +36,40 @@ function symbolTile(scheme: Scheme, symbol: SFSymbol) {
 	)
 }
 
-// A note's mark: its picture, else its site's icon, else a link glyph, each 40 pt and drawn at that size.
-function noteMark(scheme: Scheme, note: ReturnType<typeof noteRow>) {
-	return Option.match(note.picture, {
-		onNone: () =>
-			Option.match(note.host, {
-				onNone: () => symbolTile(scheme, 'link'),
-				onSome: host =>
-					tile(
-						system.sourceImage<never>(`https://www.google.com/s2/favicons?domain=${host}&sz=128`, [
-							Modifier.cases.aspectRatio.make({contentMode: 'fit'}),
-							Modifier.cases.frame.make({height: Option.some(24), width: Option.some(24)})
-						])
-					)
-			}),
-		onSome: found =>
-			system
-				.sourceImage<never>(
-					String.startsWith(found, '/') ? `${ORIGIN}${found}` : found,
-					[FRAME, Modifier.cases.cornerRadius.make({radius: 10})],
-					{fill: true}
-				)
-				.prop('placeholder', 'photo')
+// What a note is, where its picture is not kept yet or it has none: a photo, a note without a link, or its site's initial, drawn here and never fetched from another site.
+function fallbackMark(scheme: Scheme, note: ReturnType<typeof noteRow>) {
+	return Option.match(note.fallback.initial, {
+		onNone: () => symbolTile(scheme, note.fallback.symbol),
+		onSome: initial =>
+			tile(
+				system
+					.Text<never>()
+					.prop('text', initial)
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('headline')}),
+						Modifier.cases.foregroundStyle.make({style: palettes[scheme].secondary})
+					])
+			)
 	})
+}
+
+// A note's mark: its picture kept on the iPhone, else what it is, each 40 pt. The picture view cannot send the session Stash's pictures need, so it only ever draws the kept file.
+function noteMark(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>) {
+	return pipe(
+		note.picture,
+		Option.flatMap(screen.thumbnail),
+		Option.match({
+			onNone: () => fallbackMark(scheme, note),
+			onSome: file =>
+				system
+					.Overlay<never>()
+					.prop('modifiers', [HIDDEN])
+					.children(
+						fallbackMark(scheme, note),
+						system.sourceImage<never>(file, [FRAME, Modifier.cases.cornerRadius.make({radius: 10})], {fill: true})
+					)
+		})
+	)
 }
 
 // A note's row: the whole row opens its post when it has one, its ↗ trailing.
@@ -82,7 +93,7 @@ export function noteLink(screen: StashScreen, scheme: Scheme, note: ReturnType<t
 		choose: screen.rowChoice,
 		content: opening(screen, note, {
 			id: key,
-			mark: noteMark(scheme, note),
+			mark: noteMark(screen, scheme, note),
 			name: note.title,
 			pending,
 			subtitle: note.line
@@ -105,7 +116,7 @@ export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<
 		content: opening(screen, note, {
 			color: palettes[scheme].error,
 			id: key,
-			mark: noteMark(scheme, note),
+			mark: noteMark(screen, scheme, note),
 			name: note.title,
 			pending,
 			subtitle: note.line
@@ -117,20 +128,30 @@ export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<
 }
 
 // A note still being read: its title quiet, its site under it, and the system's spinner where its ↗ will be.
-export function readingRow(scheme: Scheme, note: ReturnType<typeof noteRow>) {
+export function readingRow(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>) {
 	return row<never>(system, {
 		action: system.Progress<never>().key('reading'),
 		color: palettes[scheme].secondary,
 		id: `reading:${note.id}`,
-		mark: noteMark(scheme, note),
+		mark: noteMark(screen, scheme, note),
 		name: note.title,
 		subtitle: Option.getOrUndefined(note.host)
 	})
 }
 
-// A share Stash has not taken: its link in red, that it is sent again by itself, and Delete under a swipe or a long press.
+// A share Stash has not taken: its link in red, that it is sent again by itself, and Delete under a swipe or a long press. One whose first upload is under way is quiet with a spinner, and has no Delete, since iOS may still deliver it.
 export function unsentRow(screen: StashScreen, scheme: Scheme, share: ReturnType<typeof shareRow>) {
 	const key = `share:${share.id}`
+	if (share.sending) {
+		return row<never>(system, {
+			action: system.Progress<never>().key('sending'),
+			color: palettes[scheme].secondary,
+			id: key,
+			mark: symbolTile(scheme, 'square.and.arrow.up'),
+			name: share.title,
+			subtitle: share.line
+		})
+	}
 	return swipeRow<never>(system, {
 		actions: [{destructive: true, id: `discard:${share.id}`, label: 'Delete', symbol: 'trash'}],
 		choose: screen.rowChoice,

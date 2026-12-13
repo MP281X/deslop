@@ -1,4 +1,4 @@
-import {Array, Effect, Function, HashMap, HashSet, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Function, HashMap, HashSet, Option, Order, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
@@ -17,11 +17,10 @@ import {OpmReads, watchManifest} from '#reads'
 
 import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
-import {SeriesResumes} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {MarkChoice, OpmRoute, libraryOf, placeOf, targetOf} from '#library/screen.ts'
+import {MarkChoice, OpmRoute, libraryOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
-import {chaptersScreen, failedSave, inChapterOf, readingWindow, savedOf, undrawnPages} from '#reader/screen.ts'
+import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
 type Layout = typeof Layout.Type
 const Layout = Schema.Struct({layout: ReaderSize})
@@ -38,7 +37,7 @@ export const Model = Schema.Struct({
 	implicitSeries: Schema.Option(Series),
 	...NativeArt.fields,
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
-	resumes: SeriesResumes,
+	reported: Schema.HashSet(Schema.String),
 	route: OpmRoute,
 	// The last failed save the reader was told of, by its write's sequence.
 	seenSave: Schema.Natural,
@@ -51,7 +50,7 @@ export const LEAVE_SERIES = 'leave-series'
 
 // What OPM's controls name besides a chapter's Read or Unread: a series or the way back from one, Back out of a chapter, or a page turn.
 type Step = typeof Step.Type
-const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, 'back', 'next-page', 'previous-page'])])
+const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, 'back'])])
 
 export const Message = UiSchema.TaggedEnum({
 	...chaptersMessages,
@@ -59,22 +58,17 @@ export const Message = UiSchema.TaggedEnum({
 		generation: Schema.Natural,
 		native: Schema.Boolean,
 		offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
-		result: AccountRead,
-		resumes: SeriesResumes
+		result: AccountRead
 	},
 	Back: {},
 	Chosen: {id: Step},
-	Image: {
-		...chaptersMessages.Image,
-		renderer: Schema.OptionFromOptionalKey(Schema.Natural),
-		uri: Schema.OptionFromOptionalKey(Schema.String)
-	},
+	Image: {...chaptersMessages.Image, renderer: Schema.Natural, uri: Schema.OptionFromOptionalKey(Schema.String)},
 	Mark: {mark: MarkChoice},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
 	PageRetry: {src: Schema.String},
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
-	SaveSeen: {},
+	SaveSeen: {sequence: Schema.Natural},
 	Select: {id: ChapterKey}
 })
 
@@ -86,27 +80,25 @@ const Dimensions = Schema.Struct({source: Schema.Struct({height: Schema.Finite, 
 
 type PagerSelection = typeof PagerSelection.Type
 // What the native pager reports once it rests: the key of its slot.
-const PagerSelection = Schema.Struct({selection: Schema.String})
-
-export function readyChapter(model: Model) {
-	const target = targetOf(model.route)
-	const page = Option.getOrUndefined(Option.flatMap(model.reader, reader => reader.page))
-	if (target === undefined || page === undefined) return Option.none()
-	if (!HashSet.has(model.loaded, page) || (model.native && !HashSet.has(model.nativeLoaded, page))) return Option.none()
-	// Only a manifest can put a chapter in the strip. Its prefetched art is not ready until that chapter is current.
-	return Option.some({
-		number: pipe(
-			model.reader,
-			Option.flatMap(reader => reader.inView),
-			Option.getOrElse(() => target.number)
-		),
-		series: target.series
-	})
-}
+const PagerSelection = Schema.Struct(chaptersMessages.Turned)
 
 export function chapterSubscriptions(model: Model) {
 	const target = targetOf(model.route)
 	const next = nextTargetOf(model)
+	const reading = chapterView(model)
+	const neighbours =
+		reading === undefined
+			? []
+			: pipe(
+					windowOf(model, reading),
+					Array.map(index => reading.pages[index]?.chapter),
+					Array.dedupe,
+					Array.flatMap(key =>
+						key === undefined || (target !== undefined && keyOf(target) === key)
+							? []
+							: Option.toArray(HashMap.get(model.library.entries, key))
+					)
+				)
 	return [
 		Router.subscription(OpmRoute, model.route, route => Message.Route({route})),
 		Subscription.make(
@@ -117,22 +109,13 @@ export function chapterSubscriptions(model: Model) {
 					const registry = yield* AtomRegistry.AtomRegistry
 					return observeRead(reads.account, result => {
 						const generation = registry.get(reads.credentials)
-						return Message.Account({
-							generation,
-							native: reads.native,
-							offline: registry.get(reads.offline),
-							result,
-							resumes: reads.resumes(generation)
-						})
+						return Message.Account({generation, native: reads.native, offline: registry.get(reads.offline), result})
 					})
 				})
 			)
 		),
-		Subscription.make(
-			'reopen',
-			Stream.unwrap(Effect.map(OpmReads, reads => Stream.drain(Stream.fromEffect(reads.reopen))))
-		),
 		target !== undefined && watchManifest(target, Message.Manifest),
+		...Array.map(neighbours, entry => watchManifest({number: entry.number, series: entry.series}, Message.Manifest)),
 		Subscription.make(
 			'catalogue',
 			observeRead(
@@ -153,7 +136,7 @@ export function chapterSubscriptions(model: Model) {
 		),
 		next !== undefined && watchManifest(next, Message.Manifest),
 		...Array.map(readingWindow(model), page => {
-			const attempt = pipe(model.attempts, HashMap.get(page.src), Option.getOrElse(Function.constant(0)))
+			const attempt = pipe(model.attempts, HashMap.get(page.index), Option.getOrElse(Function.constant(0)))
 			return Subscription.make(`page:${page.index}`, [model.renderer, page.src, attempt] as const, deps =>
 				Stream.map(downloadPage({...page, attempt: deps[2], renderer: deps[0], src: deps[1]}), Message.PageFile)
 			)
@@ -173,20 +156,6 @@ export function chapterSubscriptions(model: Model) {
 	]
 }
 
-// A page with the file it was downloaded to.
-function filed<Page extends {index: number; src: string}>(model: Model, page: Page) {
-	const file = nativeFile(model, page.index, page.src)
-	return {
-		...page,
-		// The page's download failed and asks again by itself.
-		downloadFailed: Option.exists(file, found => Option.isNone(found.uri)),
-		file: Option.flatMap(file, found => found.uri),
-		nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
-		// The account cannot be reached, so a page with no copy on the phone cannot come until the network does.
-		offline: Option.isSome(model.offline)
-	}
-}
-
 export function chapterParts(
 	p: Component.PartsHelper<Message, {readonly now: DateTimeUtcFromFiniteMillis}, View.Elements>,
 	model: Model
@@ -201,19 +170,20 @@ export function chapterParts(
 		shown: model.implicitSeries,
 		viewer: Option.isSome(model.offline) || Option.isSome(viewer)
 	})
-	// The chapter open or, at the home, the one the reader is in, for the ring and the header.
-	const inChapter = inChapterOf(model)
-	// The saved page is unknown until the progress read arrives, not the first.
-	const reading = Option.getOrUndefined(
-		Option.map(
-			placeOf(
-				model.library,
-				chapters.series,
-				savedOf(model, {viewer: false}),
-				Option.orElse(inChapter, () => model.resumes[chapters.series])
-			),
-			found => ({...found, page: AsyncResult.isSuccess(model.progress) ? found.page : undefined})
-		)
+	const issue = pipe(
+		HashMap.values(model.places),
+		Array.fromIterable,
+		Array.filter(place => place.sequence > model.seenSave && Option.isSome(place.problem)),
+		Array.match({
+			onEmpty: Option.none,
+			onNonEmpty: places =>
+				Option.some(
+					Array.min(
+						places,
+						Order.mapInput(Order.Number, place => place.sequence)
+					)
+				)
+		})
 	)
 	return {
 		...chapters,
@@ -232,7 +202,11 @@ export function chapterParts(
 			chosen: p.part(
 				chooseRow<Message>({
 					back: Message.Chosen({id: LEAVE_SERIES}),
-					open: id => Option.map(Schema.decodeUnknownOption(Series)(id), series => Message.Chosen({id: series}))
+					open: id =>
+						Option.match(Schema.decodeUnknownOption(Series)(id), {
+							onNone: () => Option.some(Message.Select({id: ChapterKey.make(id)})),
+							onSome: series => Option.some(Message.Chosen({id: series}))
+						})
 				})
 			),
 			selection: Option.filter(libraryOf(model.route).search.series, () => target === undefined)
@@ -265,7 +239,7 @@ export function chapterParts(
 		readerBack: p.part((el, event: string) =>
 			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Chosen({id: 'back'}) : undefined))
 		),
-		readerGeneration: model.generation,
+
 		readerLayout: p.part((el, event: string) =>
 			el.on(event, payload => {
 				if (!Schema.is(Layout)(payload)) return undefined
@@ -280,19 +254,28 @@ export function chapterParts(
 			})
 		),
 		readerSize: model.readerSize,
-		reading,
 		reads,
-		readyChapter: readyChapter(model),
+
 		renderer: model.renderer,
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
-		// A turn whose place could not be saved, told once while the reader is open; its alert's OK has seen it.
-		saveAlert: pipe(
-			Option.fromUndefinedOr(target === undefined ? undefined : failedSave(model, chapters.series)),
-			Option.filter(failure => failure.sequence > model.seenSave),
-			Option.map(failure => failure.cause)
+		saveAlert: Option.map(issue, place => {
+			const label = place.position.done ? 'Read' : 'Unread'
+			return {
+				cause: Option.getOrElse(place.problem, Function.constant('Try again.')),
+				title: Option.contains(place.mark, true)
+					? `Couldn’t Mark Chapter ${place.position.number} ${label}`
+					: `Couldn’t Save Chapter ${place.position.number}`
+			}
+		}),
+		saveSeen: p.part((el, event: string) =>
+			el.on(
+				event,
+				Message.SaveSeen({
+					sequence: Option.match(issue, {onNone: () => model.seenSave, onSome: place => place.sequence})
+				})
+			)
 		),
-		saveSeen: p.part((el, event: string) => el.on(event, Message.SaveSeen())),
 		selection: selection(p, {
 			back: Message.Back(),
 			id: Option.map(Option.fromUndefinedOr(target), keyOf),
@@ -302,7 +285,7 @@ export function chapterParts(
 		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
 			el.on(event, payload => {
 				if (event === 'error') {
-					return Message.Image({aspect: 0, index, renderer: Option.some(renderer), src, uri: Option.some(uri)})
+					return Message.Image({aspect: 0, index, renderer, src, uri: Option.some(uri)})
 				}
 				return pipe(
 					Schema.decodeUnknownOption(Dimensions)(payload),
@@ -310,7 +293,7 @@ export function chapterParts(
 						Message.Image({
 							aspect: pageAspect(size.source.width, size.source.height),
 							index,
-							renderer: Option.some(renderer),
+							renderer,
 							src,
 							uri: Option.some(uri)
 						})
@@ -322,20 +305,22 @@ export function chapterParts(
 		signOut: Option.getOrElse(model.offline, () => Option.exists(viewer, account => account.signOut)),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
-				pipe(
-					Schema.decodeUnknownOption(PagerSelection)(payload),
-					Option.flatMap(found => Number.parse(found.selection)),
-					Option.filter(Schema.is(Schema.Natural)),
-					Option.map(page => Message.Turned({page})),
-					Option.getOrUndefined
-				)
+				pipe(Schema.decodeUnknownOption(PagerSelection)(payload), Option.map(Message.Turned), Option.getOrUndefined)
 			)
 		),
 		// Each slot of the pager, with the files its pages were downloaded to.
 		turns: Array.map(chapters.turns, turn => ({
 			...turn,
-			held: Array.map(turn.held, page => filed(model, page)),
-			pages: Array.map(turn.pages, page => filed(model, page))
+			pages: Array.map(turn.pages, page => {
+				const file = nativeFile(model, page.index, page.src)
+				return {
+					...page,
+					downloadFailed: Option.exists(file, found => Option.isNone(found.uri)),
+					file: Option.flatMap(file, found => found.uri),
+					loaded: HashSet.has(model.loaded, page.index),
+					offline: Option.isSome(model.offline)
+				}
+			})
 		})),
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount)),
 		writes: model.writes
@@ -357,12 +342,7 @@ export function readerSized(size: {readonly height: number; readonly width: numb
 	return Message.ReaderLayout({size})
 }
 
-// The pager of the web page rests on the turn that starts at this page.
-export function turned(page: number) {
-	return Message.Turned({page})
-}
-
 // A page's picture reports its shape once it loads, or none when it failed.
-export function imaged(index: number, src: string, aspect: number) {
-	return Message.Image({aspect, index, renderer: Option.none(), src, uri: Option.none()})
+export function imaged(index: number, src: string, aspect: number, renderer: number) {
+	return Message.Image({aspect, index, renderer, src, uri: Option.none()})
 }

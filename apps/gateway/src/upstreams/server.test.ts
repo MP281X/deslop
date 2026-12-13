@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Deferred, Duration, Effect, Fiber, Layer, Number, Option, RcMap, Ref} from 'effect'
+import {Array, Context, Deferred, Duration, Effect, Fiber, Layer, Number, Option, Ref} from 'effect'
 import type {Scope} from 'effect'
 
 import {McpClientError, McpSchema} from 'effect/ai'
@@ -8,7 +8,6 @@ import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
-import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {Upstreams} from './server.ts'
 import type {Upstream} from './server.ts'
@@ -22,13 +21,12 @@ class Handshake extends Context.Service<Handshake, {connect: Effect.Effect<strin
 
 const makeBorrower = Effect.fnUntraced(function* (layer: Layer.Layer<Handshake>) {
 	const handshake = Context.get(yield* Layer.build(layer), Handshake)
-	const sessions = yield* RcMap.make({idleTimeToLive: '1 hour', lookup: (_url: string) => handshake.connect})
-	const lock = yield* keyedLock<string>()
-	return () => Effect.scoped(Upstreams.acquireSession(sessions, 'https://upstream.example.test/mcp', lock))
+	const pool = yield* Upstreams.makePool(() => handshake.connect)
+	return () => Effect.scoped(Effect.map(pool.acquire('https://upstream.example.test/mcp'), result => result.session))
 })
 
 it.effect(
-	'a stalled handshake returns at ten seconds and releases the lock before its slow cleanup',
+	'eight borrowers share a stalled handshake and can retry before slow cleanup',
 	Effect.fnUntraced(function* () {
 		const started = yield* Deferred.make<void>()
 		const closed = yield* Deferred.make<void>()
@@ -43,18 +41,43 @@ it.effect(
 		const acquire = yield* makeBorrower(Layer.mock(Handshake, {connect}))
 		const attempt = yield* Effect.forkChild(Effect.timed(Effect.flip(acquire())))
 		yield* Deferred.await(started)
-		const waiting = yield* Effect.forkChild(Effect.timed(acquire()))
+		const waiting = yield* Effect.forkChild(
+			Effect.all(
+				Array.makeBy(7, () => acquire().pipe(Effect.flip, Effect.timed)),
+				{concurrency: 7}
+			)
+		)
 		yield* TestClock.adjust('9 seconds')
 		assert.isFalse(yield* Deferred.isDone(closed))
-		yield* TestClock.adjust('5 seconds')
+		yield* TestClock.adjust('1 second')
 		const [elapsed, failure] = yield* Fiber.join(attempt)
-		const [wait, session] = yield* Fiber.join(waiting)
+		for (const result of yield* Fiber.join(waiting)) {
+			assert.strictEqual(result[1]._tag, 'TimeoutError')
+			assert.strictEqual(Duration.toMillis(result[0]), 10_000)
+		}
+		assert.strictEqual(yield* Ref.get(attempts), 1)
+		const session = yield* acquire()
 		assert.strictEqual(failure._tag, 'TimeoutError')
 		assert.strictEqual(Duration.toMillis(elapsed), 10_000)
 		assert.strictEqual(session, 'ready')
-		assert.isAtMost(Duration.toMillis(wait), 10_000)
+		yield* TestClock.adjust('4 seconds')
 		assert.isTrue(yield* Deferred.isDone(closed))
 		assert.strictEqual(yield* Ref.get(attempts), 2)
+	}, Effect.scoped)
+)
+
+it.effect(
+	'a late rejection from a retired session cannot discard its replacement',
+	Effect.fnUntraced(function* () {
+		const attempts = yield* Ref.make(0)
+		const pool = yield* Upstreams.makePool(() => Ref.updateAndGet(attempts, Number.increment))
+		const first = yield* pool.acquire('peer')
+		yield* pool.forget('peer')
+		const fresh = yield* pool.acquire('peer')
+		yield* first.discard
+		assert.strictEqual(first.session, 1)
+		assert.strictEqual(fresh.session, 2)
+		assert.strictEqual((yield* pool.acquire('peer')).session, 2)
 	}, Effect.scoped)
 )
 
@@ -143,14 +166,15 @@ it.effect(
 			UpstreamExchangeError.make({
 				expired: false,
 				reason: FailureReason.cases.HttpStatus.make({code: 401}),
-				unauthorized: true
+				unauthorized: true,
+				uncertain: false
 			})
 		)
 		assert.strictEqual(yield* Ref.get(renewals), 1)
 		assert.strictEqual(yield* Ref.get(calls), 2)
 		assert.deepStrictEqual(
 			yield* run(unavailable),
-			UpstreamExchangeError.make({expired: false, reason: unavailableReason, unauthorized: false})
+			UpstreamExchangeError.make({expired: false, reason: unavailableReason, unauthorized: false, uncertain: true})
 		)
 		assert.strictEqual(yield* Ref.get(renewals), 1)
 		assert.strictEqual(yield* Ref.get(calls), 3)
@@ -177,7 +201,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(
 			yield* Effect.flip(peers.use(authorize('down'), client => client.listTools(), Option.none())),
-			UpstreamExchangeError.make({expired: false, reason: unavailableReason, unauthorized: false})
+			UpstreamExchangeError.make({expired: false, reason: unavailableReason, unauthorized: false, uncertain: false})
 		)
 		assert.deepStrictEqual(yield* peers.use(authorize('ready'), client => client.listTools(), Option.none()), [tool])
 		assert.deepStrictEqual(
@@ -213,7 +237,12 @@ it.effect(
 		yield* TestClock.adjust('5 minutes')
 		assert.deepStrictEqual(
 			yield* Fiber.join(action),
-			UpstreamExchangeError.make({expired: false, reason: FailureReason.cases.Timeout.make({}), unauthorized: false})
+			UpstreamExchangeError.make({
+				expired: false,
+				reason: FailureReason.cases.Timeout.make({}),
+				unauthorized: false,
+				uncertain: true
+			})
 		)
 		assert.strictEqual(yield* Ref.get(calls), 1)
 	}, Effect.scoped)

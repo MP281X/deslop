@@ -1,9 +1,9 @@
-import type {DateTime} from 'effect'
-import {Array, Cause, Effect, Equal, Function, Option, Schema, pipe} from 'effect'
+import {Array, Cause, DateTime, Duration, Effect, Equal, Function, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
+import {inZone} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
@@ -16,7 +16,7 @@ import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
 import {actionsOf, appDetail, freePorts, routeDepth, rowMenu, selectRoute, swipeOf} from '#app-detail/screen.ts'
 import {exposeSheet, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
-import {AppId, ItemId} from '#inventory/contract.ts'
+import {AppId, ItemId, LogLine} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
 	listItem,
@@ -41,7 +41,7 @@ export const Dialog = Schema.TaggedUnion({...exposuresDialogs, ...inventoryDialo
 
 export type Requested = typeof Requested.Type
 
-const Requested = Schema.Struct({id: ItemId, text: Schema.Literal('Restart requested')})
+const Requested = Schema.Struct({id: ItemId, text: Schema.Literals(['Restart requested', 'Restart completed'])})
 
 export type Acknowledgment = typeof Acknowledgment.Type
 
@@ -68,7 +68,7 @@ export const Model = Schema.Struct({
 	defaultApp: Schema.Option(ItemId),
 	dialog: Schema.Option(Dialog),
 	effectiveApp: Schema.Option(AppId),
-	executing: Schema.Boolean,
+	executing: Schema.Option(Operation),
 	failure: Schema.Option(Failed),
 	implicitDetailVisible: Schema.Boolean,
 	requested: Schema.Array(Acknowledgment),
@@ -93,7 +93,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClosedFailure: {},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	// A frame of a service's logs: the text read, which a dropped stream keeps, and why it dropped.
-	Logs: {id: AppId, problem: Schema.Option(Schema.String), text: Schema.Option(Schema.String)},
+	Logs: {id: AppId, lines: Schema.Option(Schema.Array(LogLine)), problem: Schema.Option(Schema.String)},
 	OperationDone: {operation: Operation, requested: Schema.Option(Requested)},
 	OperationFailed: Failed.fields,
 	Range: {range: TimeFrame},
@@ -101,7 +101,6 @@ export const Message = UiSchema.TaggedEnum({
 	RetryFailed: {},
 	Route: {route: DeployRoute},
 	Select: inventoryMessages.Select,
-	Services: {},
 	Settled: {write: Schema.Finite}
 })
 
@@ -132,7 +131,7 @@ export function execute(operation: Operation, requested: Option.Option<Requested
 }
 
 // A frame of a service's log stream: one that drops keeps the lines it read and says why it stopped.
-export function logsFrame(id: AppId, result: AsyncResult.AsyncResult<string, unknown>) {
+export function logsFrame(id: AppId, result: AsyncResult.AsyncResult<readonly LogLine[], unknown>) {
 	const problem = AsyncResult.isFailure(result)
 		? pipe(
 				Array.head(Cause.prettyErrors(result.cause)),
@@ -140,13 +139,22 @@ export function logsFrame(id: AppId, result: AsyncResult.AsyncResult<string, unk
 				Option.orElseSome(Function.constant('The logs could not be read'))
 			)
 		: Option.none<string>()
-	return Message.Logs({id, problem, text: AsyncResult.value(result)})
+	return Message.Logs({id, lines: AsyncResult.value(result), problem})
 }
 
 // How the inventory stands when it isn't live, said under the list's title: a saved view, or the last read kept through an outage.
-export function inventoryStatus(inventory: InventoryRead) {
+export function inventoryStatus(inventory: InventoryRead, now: DateTime.Utc) {
 	if (isSavedRead(inventory)) return savedNotice(inventory)
-	return Option.map(readState([inventory]), state => LIST_STATUS[state])
+	if (!AsyncResult.isSuccess(inventory)) return Option.map(readState([inventory]), state => LIST_STATUS[state])
+	if (inventory.waiting || Duration.toSeconds(DateTime.distance(inventory.value.time, now)) > 30) {
+		return Option.some('Inventory may be out of date')
+	}
+	const failed = pipe(
+		inventory.value.sources,
+		Array.filter(source => Option.isSome(source.error)),
+		Array.map(source => source.name)
+	)
+	return Array.isArrayEmpty(failed) ? Option.none<string>() : Option.some(`Unavailable · ${Array.join(failed, ', ')}`)
 }
 
 export function missingApp(route: DeployRoute, inventory: InventoryRead) {
@@ -216,24 +224,54 @@ export function refreshedInventory(model: Model, inventory: InventoryRead) {
 					Equal.equals(current.publicHost, dialog.port.publicHost)
 			)
 		}),
-		restart: AsyncResult.isSuccess(inventory) ? model.restart : Option.none()
+		restart: Option.filter(
+			model.restart,
+			asked =>
+				AsyncResult.isSuccess(inventory) &&
+				Array.some(rowsOf(inventory), row => row.item.id === asked.id && Option.isSome(ownerOf(row.item)))
+		)
 	}
 }
 
-export function canManage(model: Model) {
-	return model.admin && AsyncResult.isSuccess(model.inventory)
+function currentInventory(inventory: InventoryRead, now: DateTime.Utc, needed: (name: string) => boolean) {
+	return (
+		AsyncResult.isSuccess(inventory) &&
+		!inventory.waiting &&
+		Duration.toSeconds(DateTime.distance(inventory.value.time, now)) <= 30 &&
+		!Array.some(inventory.value.sources, source => Option.isSome(source.error) && needed(source.name))
+	)
 }
 
-export function canRetry(model: Model, failed: Failed) {
-	if (!failed.retry || !canManage(model)) return false
+export function canManage(model: Model, now: DateTime.Utc) {
+	return model.admin && currentInventory(model.inventory, now, name => name === 'User services')
+}
+
+export function canExpose(model: Model, now: DateTime.Utc) {
+	return (
+		canManage(model, now) &&
+		currentInventory(
+			model.inventory,
+			now,
+			name => name === 'Docker' || name === 'Listening ports' || name === 'Tailscale Serve'
+		)
+	)
+}
+
+export function canRetry(model: Model, failed: Failed, now: DateTime.Utc) {
+	if (!failed.retry || !canManage(model, now)) return false
 	const operation = failed.operation
-	if (Operation.isAnyOf(['Restart'])(operation)) return true
-	return Option.exists(
-		model.dialog,
-		dialog =>
-			Dialog.isAnyOf(['Expose'])(dialog) &&
-			dialog.kind === operation.input.kind &&
-			Option.contains(dialog.port.port, operation.input.port)
+	if (Operation.isAnyOf(['Restart'])(operation)) {
+		return Array.some(rowsOf(model.inventory), row => Option.contains(ownerOf(row.item), operation.id))
+	}
+	return (
+		canExpose(model, now) &&
+		Option.exists(
+			model.dialog,
+			dialog =>
+				Dialog.isAnyOf(['Expose'])(dialog) &&
+				dialog.kind === operation.input.kind &&
+				Option.contains(dialog.port.port, operation.input.port)
+		)
 	)
 }
 
@@ -248,7 +286,8 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
 	const id = Option.orElse(appOf(model.route), () => model.defaultApp)
 	const row = Array.findFirst(rows, candidate => Option.contains(id, candidate.item.id))
-	const free = freePorts(rows)
+	const exposable = canExpose(model, now)
+	const free = freePorts(exposable ? rows : [])
 	const home = Option.liftPredicate(model.route, DeployRoute.isAnyOf(['Home']))
 	const restartAsk = Option.map(model.restart, asked => ({
 		...asked,
@@ -260,9 +299,8 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	}))
 	const inventoryState = readState([model.inventory])
 	// Only an admin on a live inventory acts on a service; a saved view or one kept through an outage offers nothing, and its rows stay.
-	const acting = canManage(model)
-	const menuState = {admin: acting, pending: model.executing}
-	const listStatus = inventoryStatus(model.inventory)
+	const menuState = {admin: canManage(model, now), pending: Option.isSome(model.executing)}
+	const listStatus = inventoryStatus(model.inventory, now)
 	return {
 		actions: actionsOf(Option.flatMap(row, entry => rowMenu(menuState, entry, free))),
 		detail: Option.getOrUndefined(
@@ -270,15 +308,22 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 				appDetail(
 					value,
 					{
-						exposable: acting,
+						exposable,
 						free,
 						latest,
 						now,
-						request: pipe(
-							model.requested,
-							Array.findFirst(ack => model.admin && ack.id === value.item.id),
-							Option.map(ack => ack.text)
+						processesCurrent: currentInventory(model.inventory, now, name => name === 'Processes'),
+						request: Option.exists(
+							model.executing,
+							operation =>
+								Operation.isAnyOf(['Restart'])(operation) && Option.contains(ownerOf(value.item), operation.id)
 						)
+							? Option.some('Restarting…')
+							: pipe(
+									model.requested,
+									Array.findFirst(ack => model.admin && ack.id === value.item.id),
+									Option.map(ack => ack.text)
+								)
 					},
 					model.appHistory
 				)
@@ -289,7 +334,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			Option.orElse(() => model.closed),
 			Option.map((dialog: Dialog) => ({
 				...Dialog.match(dialog, {
-					Expose: expose => exposeSheet(model.inventory, expose, {pending: model.executing}),
+					Expose: expose => exposeSheet(model.inventory, expose, {exposable, pending: Option.isSome(model.executing)}),
 					Logs: logs => ({...logsSheet(logs), pending: false})
 				}),
 				open: Option.isSome(model.dialog)
@@ -299,7 +344,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Why the last operation failed, titled for what it tried, until he answers it.
 		failure: Option.map(model.failure, failed => ({
 			cause: failed.error,
-			retry: canRetry(model, failed),
+			retry: canRetry(model, failed, now),
 			title: Operation.match(failed.operation, {
 				Expose: expose => `Couldn’t Expose Port ${expose.input.port}`,
 				Restart: () =>
@@ -316,7 +361,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// The history failed with nothing kept to draw.
 		historyFailed: Option.contains(readState([model.metrics]), 'failed'),
 		historyLoading: AsyncResult.isInitial(model.metrics),
-		historyNotice: historyNotice(model.metrics),
+		historyNotice: Option.match(held, {
+			onNone: () => historyNotice(model.metrics, now),
+			onSome: previous => Option.some({line: `Loading ${range} · showing ${previous.range}`, retry: false})
+		}),
 		historyRange: Option.isNone(read) ? Option.match(held, {onNone: () => range, onSome: found => found.range}) : range,
 		// The link a row opens: the route Select goes to.
 		href: (target: ItemId) =>
@@ -328,6 +376,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		inventoryRead: Option.isSome(snapshot)
 			? READY
 			: ({loading: !Option.contains(inventoryState, 'failed'), problem: listStatus, retry: true} satisfies PaneRead),
+		inventoryTime: Option.match(snapshot, {
+			onNone: Function.constant('—'),
+			onSome: found => inZone(found.time, 'second')
+		}),
 		list: Array.map(rows, entry => listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)))),
 		listStatus,
 		load: loadAverages(history),

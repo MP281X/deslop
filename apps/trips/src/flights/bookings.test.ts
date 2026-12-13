@@ -985,3 +985,12 @@ it('two travellers’ segments of one ticket on the same service merge the same 
 		byId(mergeBooking([], incoming).flights)
 	)
 })
+
+it('ignores a cancellation for the old reservation after an e-ticket is rebooked', () => {
+	const original = anna('14D')
+	const replacement = {...original, confirmation: Option.some('NEW123')}
+	const rebooked = upsert([ticket([original])], [ticket([replacement])])
+	const result = upsert(rebooked, [ticket([{...original, status: 'cancelled'}])])
+	assert.deepStrictEqual(result, rebooked)
+	assert.deepStrictEqual(Array.map(result, cancelledOf), [false])
+})

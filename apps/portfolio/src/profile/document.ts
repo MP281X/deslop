@@ -24,7 +24,9 @@ function link(target: {href: string; value: string}) {
 	return `<a href="${escaped(target.href)}">${escaped(target.value)}</a>`
 }
 
-// Link previews and readers that run no script read the HTML alone: it names the person on both routes and carries the profile as plain text, which the app replaces once it runs.
+// The page as plain HTML, for readers that run no script and for a page whose script fails or never arrives: shown at once without script, after a moment while the app is still empty, and hidden once the app draws. Its look is inline, since the stylesheet arrives with the script.
+const FALLBACK_STYLE = `#portfolio-fallback{animation:portfolio-fallback 0s 2s both;box-sizing:border-box;color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;margin:0 auto;max-width:44rem;padding:max(1.5rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1.5rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left))}#portfolio-fallback a{display:inline-block;min-height:24px;padding-block:2px}#portfolio-fallback :focus-visible{outline:2px solid;outline-offset:2px}#root:not(:empty)~#portfolio-fallback{display:none}@keyframes portfolio-fallback{from{visibility:hidden}}`
+
 const profileDocument = {
 	name: 'portfolio-document',
 	transformIndexHtml: () => [
@@ -39,7 +41,10 @@ const profileDocument = {
 			injectTo: 'head',
 			tag: 'meta'
 		},
+		{children: FALLBACK_STYLE, injectTo: 'head', tag: 'style'},
+		{children: [{children: '#portfolio-fallback{animation:none}', tag: 'style'}], injectTo: 'head', tag: 'noscript'},
 		{
+			attrs: {id: 'portfolio-fallback'},
 			children: Array.join(
 				[
 					`<h1>${escaped(ProfileScreen.name)}</h1>`,
@@ -66,13 +71,14 @@ const profileDocument = {
 				],
 				''
 			),
-			injectTo: 'body-prepend',
-			tag: 'noscript'
+			// After the app's root, so the root's first drawing hides it.
+			injectTo: 'body',
+			tag: 'div'
 		}
 	]
 } satisfies Plugin
 
-// Vite builds one HTML entry: the CV route gets a copy whose head and no-script body read the CV.
+// Vite builds one HTML entry: the CV route gets a copy whose head and fallback body read the CV.
 const cvDocument = {
 	generateBundle: {
 		handler(_options, bundle) {
@@ -136,7 +142,10 @@ const cvDocument = {
 						`<meta content="${escaped(cvDescription)}" property="og:description">`
 					),
 					String.replace(/<meta content="[^"]*" property="og:url">/u, `<meta content="${cvUrl}" property="og:url">`),
-					String.replace(/<noscript>[\s\S]*?<\/noscript>/u, `<noscript>${noScript}</noscript>`)
+					String.replace(
+						/<div id="portfolio-fallback">[\s\S]*?<\/div>/u,
+						`<div id="portfolio-fallback">${noScript}</div>`
+					)
 				),
 				type: 'asset'
 			})

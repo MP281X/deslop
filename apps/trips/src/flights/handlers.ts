@@ -8,7 +8,7 @@ import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {counted} from '@deslop/runtime/shared/metrics'
 
-import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportError, ImportReceipt, TicketSource} from './contract.ts'
+import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, ImportReceipt, TicketSource} from './contract.ts'
 import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
@@ -28,8 +28,17 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 				Effect.flatMap(CurrentUser, user =>
 					flights.save(
 						user.id,
-						Effect.succeed(BookingSource.cases.read.make({source: request, walletPass: false})),
-						'foreground'
+						Effect.succeed(BookingSource.cases.read.make({source: request.source, walletPass: false})),
+						'foreground',
+						Option.some({
+							bytes: TicketSource.match(request.source, {
+								image: item => item.image,
+								pdf: item => item.pdf,
+								text: item => new TextEncoder().encode(item.text)
+							}),
+							id: request.id,
+							type: request.source._tag
+						})
 					)
 				)
 			)
@@ -64,24 +73,19 @@ export const flightsHttp = layerHttp(
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				// The type decides before the body is read, so an unsupported share is refused without buffering it.
-				const source = Option.getOrUndefined(
-					Record.get(shareSources, String.trim(String.split(request.headers['content-type'] ?? '', ';')[0]))
-				)
+				const type = String.trim(String.split(request.headers['content-type'] ?? '', ';')[0])
+				const source = Option.getOrUndefined(Record.get(shareSources, type))
 				if (source === undefined) {
 					return HttpServerResponse.text('Share booking text, an image, a PDF or a Wallet pass.', {status: 415})
 				}
 
+				const id = Option.getOrUndefined(Schema.decodeUnknownOption(ImportId)(request.headers['idempotency-key']))
+				if (id === undefined) return HttpServerResponse.text('A share ID is required.', {status: 400})
+				const bytes = new Uint8Array(yield* request.arrayBuffer)
 				const result = yield* counted(
 					imports,
 					outcome => ({channel: 'share', outcome}),
-					flights.save(
-						(yield* CurrentUser).id,
-						request.arrayBuffer.pipe(
-							Effect.map(buffer => new Uint8Array(buffer)),
-							Effect.flatMap(source)
-						),
-						'share'
-					)
+					flights.save((yield* CurrentUser).id, source(bytes), 'share', Option.some({bytes, id, type}))
 				)
 				return yield* HttpServerResponse.schemaJson(ImportReceipt)(result.receipt)
 			}).pipe(
@@ -98,7 +102,10 @@ export const flightsHttp = layerHttp(
 								Match.orElse(() => HttpServerResponse.text('The ticket could not be read.', {status: 400}))
 							)
 						),
-					ImportError: error => HttpServerResponse.schemaJson(ImportRefusal)(error, {status: 422})
+					ImportError: error =>
+						HttpServerResponse.schemaJson(ImportRefusal)(error, {
+							status: error.reason === 'preparation-timeout' ? 503 : 422
+						})
 				}),
 				Effect.catchTag('HttpBodyError', cause =>
 					Effect.as(

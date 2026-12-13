@@ -73,6 +73,7 @@ const ACTIVITY = {
 	props: ActivityProps.make({
 		delay: Duration.zero,
 		done: {glyph: 'airplane.arrival', verb: 'Landed'},
+		freshUntil: Option.none(),
 		gate: Option.none(),
 		legs: [],
 		line: {end: DEPARTS, parts: [], start: DEPARTS, ticks: []},
@@ -692,10 +693,10 @@ it('keeps boarding tied to the last reported timing and departure state, but dro
 })
 
 it("lets a running activity tell its day's changes only to the iPhone it runs on", () => {
-	const phone = Device.make({...STARTER, kind: 'alert'})
+	const phone = Device.make({...STARTER, kind: 'start'})
 	const other = Device.make({
 		...STARTER,
-		kind: 'alert',
+		kind: 'start',
 		phone: PhoneId.make('phone-b'),
 		token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))
 	})

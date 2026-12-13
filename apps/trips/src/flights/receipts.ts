@@ -1,0 +1,79 @@
+import {Effect, Option, Redacted, Schema, String} from 'effect'
+
+import {Digest} from 'effect/crypto'
+import {SqlClient, SqlSchema} from 'effect/sql'
+import type {SqlError} from 'effect/sql'
+
+import type {UserId} from '@deslop/runtime/shared/auth'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
+
+import {FlightsError, ImportId, StoredImport} from './contract.ts'
+import type {BookingImport} from './contract.ts'
+
+export type ImportIdentity = {bytes: Uint8Array; id: ImportId; type: string}
+
+function storageError(cause: SqlError.SqlError | Schema.SchemaError | FlightsError) {
+	if (Schema.is(FlightsError)(cause)) return cause
+	return FlightsError.make({cause: Option.some(Redacted.make(cause)), message: 'The booking could not be saved.'})
+}
+
+export const importReceipts = Effect.gen(function* () {
+	const sql = yield* SqlClient.SqlClient
+	const digest = yield* Digest.Digest
+	const lock = yield* keyedLock<ImportId>()
+	const find = SqlSchema.findOneOption({
+		Request: ImportId,
+		Result: StoredImport,
+		execute: id => sql`SELECT * FROM ${sql(StoredImport.table)} WHERE id = ${id}`
+	})
+	const save = SqlSchema.void({
+		Request: StoredImport.insert,
+		execute: row => sql`INSERT INTO ${sql(StoredImport.table)} ${sql.insert(row)}`
+	})
+	return function once<A, E, R>(
+		identity: Option.Option<ImportIdentity>,
+		owner: UserId,
+		prepare: Effect.Effect<A, E, R>,
+		commit: (prepared: A) => Effect.Effect<BookingImport, SqlError.SqlError | Schema.SchemaError>
+	) {
+		const request = Option.getOrUndefined(identity)
+		if (request === undefined) {
+			return Effect.flatMap(prepare, prepared => Effect.mapError(sql.withTransaction(commit(prepared)), storageError))
+		}
+		const id = ImportId.make(String.toLowerCase(request.id))
+		return lock(
+			id,
+			Effect.gen(function* () {
+				const fingerprint = `${request.type}:${yield* digest.digestHex(Digest.sha256, request.bytes)}`
+				const replay = Effect.gen(function* () {
+					const saved = Option.getOrUndefined(yield* find(id))
+					if (saved === undefined) return Option.none<BookingImport>()
+					if (saved.fingerprint !== fingerprint || saved.owner !== owner) {
+						return yield* FlightsError.make({
+							cause: Option.none(),
+							message: 'This import ID already belongs to a different ticket.'
+						})
+					}
+					// Never replay old traveller or document data over the current board.
+					return Option.some<BookingImport>({...saved.result, documents: [], replayed: true, upserted: []})
+				})
+				const prior = Option.getOrUndefined(yield* Effect.mapError(replay, storageError))
+				if (prior !== undefined) return prior
+				const ticket = yield* prepare
+				// Recheck inside the same transaction as the write, including during server handover.
+				return yield* Effect.mapError(
+					sql.withTransaction(
+						Effect.gen(function* () {
+							const existing = Option.getOrUndefined(yield* replay)
+							if (existing !== undefined) return existing
+							const result = yield* commit(ticket)
+							yield* save({fingerprint, id, owner, result})
+							return result
+						})
+					),
+					storageError
+				)
+			})
+		)
+	}
+})

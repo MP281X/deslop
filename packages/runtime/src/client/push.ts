@@ -1,5 +1,7 @@
 import {Cause, Effect, Filter, Function, MutableRef, Option, Predicate, Schedule, Schema, Stream, String} from 'effect'
 
+import {AsyncResult, Atom} from 'effect/reactivity'
+
 import {isDeniedCause, isDropped} from '#client/live-stream.ts'
 import {ApnsToken} from '#shared/apns.ts'
 
@@ -70,4 +72,28 @@ export function observePushTokens<Input extends {readonly value: unknown}, E, R,
 			Stream.map(current => current.token)
 		)
 	})
+}
+
+// A changed account cancels registration. A recovered live read retries only the current account's pending token.
+export function observeSignedInTokens<A, E, Input extends {readonly value: unknown}, E2, R>(
+	signedIn: Atom.Atom<Option.Option<number>>,
+	read: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
+	tokens: Stream.Stream<Input>,
+	register: (token: ApnsToken, event: Input, generation: number) => Effect.Effect<void, E2, R>
+) {
+	const recovered = Atom.toStream(read).pipe(
+		Stream.map(AsyncResult.isSuccess),
+		Stream.changes,
+		Stream.filter(Function.identity),
+		Stream.as(undefined)
+	)
+	return Atom.toStream(signedIn).pipe(
+		Stream.changes,
+		Stream.switchMap(generation =>
+			Option.isNone(generation)
+				? Stream.empty
+				: observePushTokens(tokens, recovered, (token, event) => register(token, event, generation.value))
+		),
+		Stream.drain
+	)
 }

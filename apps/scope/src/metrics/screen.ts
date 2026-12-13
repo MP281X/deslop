@@ -7,16 +7,16 @@ import {compactCountFormat, countPart, durationOf} from '@deslop/components/form
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
-import {rangeOf} from '#reads'
+import {keptNotice, paneRead, rangeOf} from '#reads'
 import type {ScopeReadFailure, Search} from '#reads'
 
 import type {MetricDetail, MetricKind, MetricList, MetricSummary} from './contract.ts'
 
-import {Message, listReadOf} from '#operations/screen.ts'
+import {Message} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {AppName} from '#telemetry/contract.ts'
 
-// The metric detail a screen draws, or none while the URL names no metric or its read hasn't answered.
+// The metric pane named by the URL, including its initial read.
 export type ScopeMetric = Option.Option.Value<ScopeScreen['metric']>
 
 function kindOf(kind: MetricKind) {
@@ -214,18 +214,22 @@ export function metricSearch(search: Search, metric: {readonly app: AppName; rea
 // The metric the URL names, with the read taken for its own range, and the list's read; none of it when the URL names no metric.
 export function metricStateOf(model: Model) {
 	return {
-		metric: pipe(
-			Option.all({app: model.route.search.source, name: model.route.search.metric}),
-			Option.flatMap(query =>
+		metric: Option.map(Option.all({app: model.route.search.source, name: model.route.search.metric}), query => {
+			const result = pipe(
+				model.metric,
 				Option.filter(
-					model.metric,
 					found => found.app === query.app && found.name === query.name && found.range === rangeOf(model.route.search)
-				)
-			),
-			Option.map(found => ({app: found.app, name: found.name, result: found.result}))
-		),
+				),
+				Option.match({
+					onNone: () => AsyncResult.initial<MetricDetail, ScopeReadFailure>(),
+					onSome: found => found.result
+				})
+			)
+			return {...query, notice: keptNotice(result, 'this metric'), read: paneRead(result, 'This Metric'), result}
+		}),
 		metrics: Option.getOrUndefined(AsyncResult.value(model.metrics)),
-		metricsRead: listReadOf(model.metrics, 'Metrics')
+		metricsNotice: keptNotice(model.metrics, 'metrics'),
+		metricsRead: paneRead(model.metrics, 'Metrics')
 	}
 }
 

@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {ticksOf} from '@deslop/components/board'
 import {compactCountFormat} from '@deslop/components/format'
-import {READY} from '@deslop/components/panes'
+import type {Press} from '@deslop/components/model'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
@@ -14,22 +14,16 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {chartBars, metricFacts, metricHeadline, metricKpis, metricValue} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
+import {retryRow} from '#list/web.ts'
+
 const ERROR = 'var(--design-error)'
 const HUE = 'var(--design-accent-scope)'
 
 // A metric's detail beside or over the list: its chart over the range, its facts, then one row per label value.
-export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame): ColumnOptions<never> {
+export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, retry: Press): ColumnOptions<never> {
 	const heading = {subtitle: metric.app, title: metric.name}
 	return Option.match(AsyncResult.value(metric.result), {
-		onNone: () => ({
-			content: Function.constUndefined,
-			read: {
-				...READY,
-				loading: AsyncResult.isInitial(metric.result),
-				problem: AsyncResult.isFailure(metric.result) ? Option.some('Couldn’t load this metric') : Option.none()
-			},
-			...heading
-		}),
+		onNone: () => ({content: Function.constUndefined, read: metric.read, ...heading}),
 		onSome: detail => {
 			const chart = chartBars(detail, HUE)
 			return {
@@ -38,6 +32,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame):
 						columns: true,
 						key: `metric:${metric.app}:${metric.name}`,
 						rows: [
+							metric.notice !== undefined && retryRow(h, metric.notice, retry),
 							kpiStrip(h, 'kpis', metricKpis(detail)),
 							chartCell(h, {
 								chart: {
@@ -77,7 +72,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame):
 							)
 						]
 					}),
-				read: READY,
+				read: metric.read,
 				...heading
 			}
 		}

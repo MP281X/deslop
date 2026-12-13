@@ -3,6 +3,7 @@ import {Array, HashSet, Option, Predicate, Record, Struct, Tuple, pipe} from 'ef
 
 import type {RemoteTool} from './contract.ts'
 
+import {callable} from '#connections/contract.ts'
 import type {ConnectionState, ServerIdentity} from '#connections/contract.ts'
 
 export function prunedTools(
@@ -12,7 +13,7 @@ export function prunedTools(
 	const connected = HashSet.fromIterable(
 		pipe(
 			definitions,
-			Array.filter(server => server.status !== 'Not connected'),
+			Array.filter(server => callable(server)),
 			Array.map(server => Tuple.make(server.id, server.generation))
 		)
 	)

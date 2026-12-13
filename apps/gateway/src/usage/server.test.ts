@@ -1,7 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Function, Layer, Option} from 'effect'
+import {Array, DateTime, Deferred, Duration, Effect, Fiber, FileSystem, Function, Layer, Option, Stream} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -15,6 +15,9 @@ import {Usage} from './server.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
 import {AiKeyId} from '#ai-proxy/contract.ts'
+import {Discovery} from '#connections/contract.ts'
+import type {WatchedConnection} from '#connections/contract.ts'
+import {connectionFailure} from '#connections/failure.ts'
 import {Connections} from '#connections/server.ts'
 import {layerUpstream} from '#network/server.ts'
 import {Upstreams} from '#upstreams/server.ts'
@@ -41,14 +44,17 @@ const layer = Layer.mergeAll(Usage.layer, AiMetering.layer, Connections.layer).p
 	Layer.provide(
 		Layer.mock(Upstreams, {
 			use: (_authorize, run) =>
-				run({
-					callTool: () => Effect.die('no tool is called'),
-					expired: Function.constFalse,
-					instructions: Option.none(),
-					listTools: () => Effect.succeed([]),
-					readResource: () => Effect.die('no page is read'),
-					serverInfo: Option.none()
-				})
+				Effect.mapError(
+					run({
+						callTool: () => Effect.die('no tool is called'),
+						expired: Function.constFalse,
+						instructions: Option.none(),
+						listTools: () => Effect.succeed([]),
+						readResource: () => Effect.die('no page is read'),
+						serverInfo: Option.none()
+					}),
+					connectionFailure('Discovery failed')
+				)
 		})
 	),
 	Layer.provide(layerUpstream),
@@ -100,6 +106,44 @@ it.layer(layer)(test =>
 			yield* TestClock.setTime(daysAgo(0))
 			assert.deepStrictEqual(yield* (yield* Usage).sweep, {aiCalls: 2, mcpCalls: 2 + SWEEP_BATCH})
 			assert.deepStrictEqual(yield* (yield* Usage).sweep, {aiCalls: 0, mcpCalls: 0})
+		})
+	)
+)
+
+function discoveredTools(rows: readonly WatchedConnection[]) {
+	return Array.map(rows, row => [row.tools, row.names])
+}
+
+it.layer(layer)(test =>
+	test.effect(
+		'a tool rename publishes one consistent list even when the count stays the same',
+		Effect.fnUntraced(function* () {
+			const admin = yield* requireAdmin(ADMIN, 'Admin required')
+			const connections = yield* Connections
+			const server = yield* connections.add('https://renaming.example.test/mcp', admin, Headers.empty)
+			function report(name: string) {
+				return connections.report(
+					server.id,
+					server.generation,
+					Discovery.cases.Discovered.make({icons: [], instructions: Option.none(), tools: [name]})
+				)
+			}
+			yield* report('before')
+			const started = yield* Deferred.make<void>()
+			const watching = yield* connections.watch(admin).pipe(
+				Stream.tap(() => Deferred.succeed(started, undefined)),
+
+				Stream.take(2),
+				Stream.runCollect,
+				Effect.forkChild
+			)
+			yield* Deferred.await(started)
+			yield* report('after')
+			const [before, after] = yield* Fiber.join(watching)
+			assert.isDefined(before)
+			assert.isDefined(after)
+			assert.deepStrictEqual(discoveredTools(before), [[1, ['before']]])
+			assert.deepStrictEqual(discoveredTools(after), [[1, ['after']]])
 		})
 	)
 )

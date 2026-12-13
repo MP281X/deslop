@@ -17,7 +17,6 @@ import {shellProblem} from '@deslop/components/shell'
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
-import {ReaderReady} from '#activities/iphone.ts'
 import {detail, home} from '#library/iphone.ts'
 import {toolbarOf} from '#navigation/screen.ts'
 import {Reader} from '#reader/iphone.ts'
@@ -41,9 +40,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				// A turn whose place could not be saved is the system's alert, once per failed write.
 				overlay(h, system, {
 					sheet: Option.getOrUndefined(
-						Option.map(screen.saveAlert, cause =>
-							failureAlert<Leaf<never>>({cause, dismiss: screen.saveSeen, title: 'Couldn’t Save Your Place'})
-						)
+						Option.map(screen.saveAlert, issue => failureAlert<Leaf<never>>({...issue, dismiss: screen.saveSeen}))
 					)
 				}) ?? accountAlert<never>(system, screen.accountSignOut)
 			const pane = splitPane<never>(h, system, {
@@ -81,7 +78,6 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 												.key('chapter')
 												.prop('name', 'destination')
 												.prop('extraProps', {value: page.id})
-												.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
 												.children(Reader(screen, page))
 										),
 									'pathChange'

@@ -12,6 +12,7 @@ import {aiMeteringHandlers} from '#ai-metering/handlers.ts'
 import {aiProxyHandlers, aiProxyHttp, aiProxyToolHandlers, aiProxyTools} from '#ai-proxy/handlers.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
 import {connectionsHandlers, connectionsToolHandlers, connectionsTools} from '#connections/handlers.ts'
+import {gatewayNotifications} from '#connections/notifications.ts'
 import {Connections} from '#connections/server.ts'
 import {gatewayHttp} from '#gateway/handlers.ts'
 import {Gateway} from '#gateway/server.ts'
@@ -38,6 +39,7 @@ runApp({
 	routes: Layer.mergeAll(
 		Layer.provide(
 			Layer.mergeAll(
+				gatewayNotifications,
 				aiProxyHttp,
 				grantsHttp,
 				layerRpc({

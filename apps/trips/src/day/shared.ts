@@ -3,17 +3,30 @@ import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
 import {clockIn} from '@deslop/components/format'
 
 import type {Glyph} from '#activities/contract.ts'
-import type {Mode} from '#flights/contract.ts'
-import {arrivalOf, cancelledOf, departureOf, endsOf, gateAt, isBooked, postOf, titleOf} from '#flights/shared.ts'
+import type {Flight, Mode} from '#flights/contract.ts'
+import {
+	arrivalClockOf,
+	reported,
+	arrivalOf,
+	line,
+	cancelledOf,
+	departureOf,
+	endsOf,
+	gateAt,
+	isBooked,
+	postOf,
+	titleOf
+} from '#flights/shared.ts'
+import {boardingPost, stationChange} from '#itinerary/shared.ts'
 import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf, spanLabel} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
-const TRAIN_GLYPH = 'train.side.front.car'
-const MODE_GLYPHS = {flight: 'airplane', train: TRAIN_GLYPH} satisfies Record<Mode, Glyph>
+const MODE_GLYPHS = {bus: 'bus', flight: 'airplane', train: 'train.side.front.car'} satisfies Record<Mode, Glyph>
 
 // One thing the day waits for: its moment, its leg, and the words the countdown to it is told with.
 export type DayStep = {
 	at: DateTime.Utc
+	compact: Option.Option<string>
 	// Under the train or flight: the seat, and the gate or platform once posted.
 	detail: string
 	detailWarn: boolean
@@ -68,91 +81,120 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		const gate = gateAt(flight, now)
 		const where = Option.map(gate.current, found => `${posts} ${found}`)
 		const moved = Option.flatMap(gate.current, current =>
-			Option.map(gate.previous, before => `${posts} moved from ${before} to ${current}`)
+			Option.map(gate.previous, before => `${posts} ${before} → ${current}`)
 		)
 		// What went wrong with the leg, which every step of it tells before anything else.
 		const trouble = Option.firstSomeOf([
 			Option.liftPredicate(`${title} is cancelled`, () => cancelledOf(flight)),
 			Option.liftPredicate(`${title} is diverted`, () => divertedOf(flight))
 		])
+		if (Option.isSome(trouble)) {
+			return Array.make<[DayStep]>({
+				at: arrivalOf(flight),
+				compact: Option.none(),
+				detail: '',
+				detailWarn: false,
+				glyph: 'exclamationmark.triangle.fill',
+				leg: index,
+				next: '',
+				problem: trouble,
+				verb: ''
+			})
+		}
 		const departs = departureOf(flight)
 		const arrives = arrivalOf(flight)
 		const seated = train ? joined([Option.getOrElse(coach, Function.constant('')), seats]) : seats
 		const placed = joined([Option.getOrElse(where, Function.constant('')), seated])
-		const boards = {
-			at: boardsAt(flight),
-			detail: joined([Option.getOrElse(where, () => `${posts} —`), seats]),
-			detailWarn: Option.isSome(moved),
-			glyph: 'door.left.hand.open',
-			leg: index,
-			next: '',
-			problem: Option.orElse(trouble, () => moved),
-			verb: 'Boarding in'
-		} satisfies DayStep
-		const flies = {
+		const connection = Option.match(next, {
+			onNone: Function.constant(''),
+			onSome: found => {
+				if (cancelledOf(found)) return `${titleOf(found)} cancelled`
+				const change = changeOf(flight, found)
+				return line([
+					Option.some(`${titleOf(found)} ${clockIn(departureOf(found), found.from.timeZone)}`),
+					boardingPost(found, now),
+					pipe(
+						change,
+						Option.filter(gap => Duration.isPositive(gap.now)),
+						Option.map(gap => spanLabel(gap.now))
+					),
+					stationChange(flight, found)
+				])
+			}
+		})
+		const change = Option.flatMap(next, found => {
+			if (cancelledOf(found)) return Option.some('Connection cancelled')
+			return pipe(
+				changeOf(flight, found),
+				Option.filter(time => time.tight),
+				Option.map(time => (Duration.isPositive(time.now) ? `${spanLabel(time.now)} to change` : 'Connection at risk'))
+			)
+		})
+		const departure = {
 			at: departs,
-			detail: placed,
-			detailWarn: false,
-			glyph: 'figure.walk',
-			leg: index,
-			next: '',
-			problem: trouble,
-			verb: 'Departs in'
-		} satisfies DayStep
-		const rides = {
-			at: departs,
+			compact: pipe(
+				gate.current,
+				Option.filter(() => train && Option.isSome(moved)),
+				Option.map(post => `P${post}`)
+			),
 			detail: placed,
 			detailWarn: Option.isSome(moved),
-			glyph: TRAIN_GLYPH,
+			glyph: flight.mode === 'flight' ? 'figure.walk' : MODE_GLYPHS[flight.mode],
 			leg: index,
-			next: '',
+			next: connection,
 			problem: Option.firstSomeOf([
-				trouble,
 				moved,
+				change,
 				Option.liftPredicate(`${delayOf(flight)} min late`, () => delayOf(flight) >= 5)
 			]),
 			verb: 'Departs in'
 		} satisfies DayStep
-		const landing = landingDelayOf(flight)
-
-		const change = pipe(
-			Option.filter(next, found => !cancelledOf(found)),
-			Option.flatMap(found => Option.map(changeOf(flight, found), time => ({found, time}))),
-			Option.filter(pair => pair.time.tight),
-			Option.map(pair =>
-				Duration.isLessThanOrEqualTo(pair.time.now, Duration.zero)
-					? `${titleOf(pair.found)} may leave before ${title} lands`
-					: `${spanLabel(pair.time.now)} to change`
-			)
-		)
 		const arrival = {
 			at: arrives,
+			compact: Option.none(),
 			detail: seated,
 			detailWarn: false,
-			glyph: train ? TRAIN_GLYPH : 'airplane',
+			glyph: MODE_GLYPHS[flight.mode],
 			leg: index,
-			next: Option.match(next, {
-				onNone: Function.constant(''),
-				onSome: found => `Connection ${titleOf(found)} · ${clockIn(departureOf(found), found.from.timeZone)}`
-			}),
+			next: connection,
 			problem: Option.firstSomeOf([
-				trouble,
 				change,
-				Option.liftPredicate(`${landing} min late`, () => train && landing >= 5)
+				Option.liftPredicate(`${landingDelayOf(flight)} min late`, () => landingDelayOf(flight) >= 5)
 			]),
-			verb: train ? 'Arrives in' : 'Lands in'
+			verb: flight.mode === 'flight' ? 'Lands in' : 'Arrives in'
 		} satisfies DayStep
-		return [...(train ? [rides] : [boards, flies]), arrival] satisfies DayStep[]
+		const boarding = {
+			...departure,
+			at: boardsAt(flight),
+			detail: joined([Option.getOrElse(where, () => `${posts} —`), seats]),
+			glyph: 'door.left.hand.open',
+			verb: 'Boarding in'
+		} satisfies DayStep
+		return [
+			...(flight.mode === 'flight' && Option.isSome(flight.boardingAt) ? [boarding] : []),
+			departure,
+			arrival
+		] satisfies DayStep[]
+	})
+}
+
+function serviceStatus(flight: Flight, now: DateTime.Utc) {
+	if (Option.isSome(reported(flight, now))) return 'Live'
+	return Option.match(flight.live, {
+		onNone: Function.constant('Scheduled'),
+		onSome: report => `Updated ${clockIn(report.checkedAt, flight.from.timeZone)}`
 	})
 }
 
 // Each leg as the Dynamic Island draws it beside the camera.
-export function dayLegsOf(journey: Journey) {
-	return Array.map(journey, flight => ({
-		arrives: clockIn(arrivalOf(flight), flight.to.timeZone),
+export function dayLegsOf(journey: Journey, now: DateTime.Utc) {
+	return Array.map(journey, (flight, index) => ({
+		arrives: arrivalClockOf(flight),
 		departs: clockIn(departureOf(flight), flight.from.timeZone),
 		...endsOf(flight),
 		glyph: MODE_GLYPHS[flight.mode],
+		position: Option.some(`${index + 1}/${journey.length}`),
+		status: Option.some(serviceStatus(flight, now)),
 		title: titleOf(flight)
 	}))
 }
@@ -164,11 +206,16 @@ export function dayEndOf(journey: Journey) {
 
 // What the activity shows once every step passed: how the day ended; the arrival's clock already stands beside its code.
 export function dayDoneOf(journey: Journey) {
-	const train = Array.lastNonEmpty(journey).mode === 'train'
-	return {glyph: train ? TRAIN_GLYPH : 'airplane.arrival', verb: train ? 'Arrived' : 'Landed'} satisfies {
-		glyph: Glyph
-		verb: string
+	const last = Array.lastNonEmpty(journey)
+	if (cancelledOf(last) || divertedOf(last)) {
+		return {glyph: 'exclamationmark.triangle.fill' as const, verb: cancelledOf(last) ? 'Cancelled' : 'Diverted'}
 	}
+	const finished = last.mode === 'flight' ? 'Landed' : 'Arrived'
+	const confirmed = Option.exists(last.live, live => live.state === 'arrived' || live.state === 'landed')
+	return {
+		glyph: last.mode === 'flight' ? 'airplane.arrival' : MODE_GLYPHS[last.mode],
+		verb: confirmed ? finished : 'Scheduled arrival'
+	} satisfies {glyph: Glyph; verb: string}
 }
 
 export function dayLineOf(journey: Journey, steps: readonly DayStep[]) {

@@ -17,6 +17,7 @@ import {
 	ImportBooking,
 	ImportOutcome,
 	OpenDocument,
+	CheckDistance,
 	OpenUrl,
 	Reload,
 	Run,
@@ -26,7 +27,7 @@ import {
 	writeProblem
 } from '#reads'
 
-import {applyBooking, olderBoard} from '#board/screen.ts'
+import {withAcknowledgement} from '#board/screen.ts'
 import {DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
 import {
 	BookingCapture,
@@ -99,6 +100,7 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Back: {},
 	Board: {result: BoardRead},
+	CheckDistance: {latitude: Schema.Finite, longitude: Schema.Finite, name: Schema.String},
 	ClosedDialog: {},
 	// The delete a row's question confirmed, named by its leg, so it holds whichever of the dialog's close and this arrives first.
 	ConfirmedDelete: {id: FlightId},
@@ -110,7 +112,6 @@ export const Message = UiSchema.TaggedEnum({
 	Imported: {outcome: ImportOutcome},
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
-	Opened: {route: TripsRoute},
 	OpenedDelete: {id: FlightId},
 	PasteVisibility: {open: Schema.Boolean},
 	Reachable: {reachable: Schema.Boolean},
@@ -171,8 +172,7 @@ export const update = {
 	},
 	Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 	Board: ($, message) => {
-		const board = message.result
-		if (olderBoard($.model.board, board)) return $.model
+		const board = withAcknowledgement(message.result, AsyncResult.value($.model.board))
 		const step = $.evolve({board, copy: staleCopy(board, $.model.copy)})
 		const next = Option.exists(
 			deleting($.model.dialog),
@@ -192,6 +192,13 @@ export const update = {
 		}
 		return next.run(Command.asNoop(Router.replace(TripsRoute, home)))
 	},
+	CheckDistance: ($, message) =>
+		$.run(
+			Command.match(
+				CheckDistance.make({latitude: message.latitude, longitude: message.longitude, name: message.name}),
+				{onFailure: openFailure, onSuccess: () => Component.noop}
+			)
+		),
 	ClosedDialog: $ => {
 		if (Option.exists(deleting($.model.dialog), dialog => dialog.pending)) return $.model
 		return $.evolve({dialog: Option.none()})
@@ -258,11 +265,7 @@ export const update = {
 		const ignored = paste.state === 'refused'
 		const state = ignored ? ('retry' as const) : ('ready' as const)
 		return ImportOutcome.match(message.outcome, {
-			Accepted: result =>
-				$.evolve({
-					board: AsyncResult.map($.model.board, board => applyBooking(board, result.booking)),
-					paste: {...emptyBooking, open: ignored, state}
-				}),
+			Accepted: () => $.evolve({paste: {...emptyBooking, open: ignored, state}}),
 			Cancelled: () => $.evolve({paste: {...paste, state}}),
 			Failed: result =>
 				$.evolve({
@@ -281,7 +284,6 @@ export const update = {
 		),
 	OpenUrl: ($, message) =>
 		$.run(Command.match(OpenUrl.make({url: message.url}), {onFailure: openFailure, onSuccess: () => Component.noop})),
-	Opened: ($, message) => $.run(navigateTo($.model.route, message.route)),
 	OpenedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
 		if (Option.isNone(ownerOf($.model.account)) || Option.isSome($.model.dialog) || $.model.paste.open) {

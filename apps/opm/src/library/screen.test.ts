@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, HashMap, Option} from 'effect'
 
 import {ChapterNumber, keyOf} from '#chapters/contract.ts'
-import {finishedMarks, indexLibrary, libraryRows, placeOf, shelfOrder} from '#library/screen.ts'
+import {finishedMarks, indexLibrary, libraryRows, shelfOrder} from '#library/screen.ts'
 
 const library = indexLibrary(
 	Array.map([245, 244, 243, 242], number => ({
@@ -57,13 +57,6 @@ it('marks no chapter new before any is opened', () => {
 	)
 })
 
-it('puts the ring on the chapter named, else the newest opened, empty when none was', () => {
-	const state = saved([{done: false, number: 244, page: 3}])
-	assert.deepStrictEqual(Option.getOrThrow(placeOf(library, 'manga', state, Option.none())), {count: 10, page: 4})
-	assert.strictEqual(Option.getOrThrow(placeOf(library, 'manga', state, Option.some(ChapterNumber.make(245)))).page, 0)
-	assert.isTrue(Option.isNone(placeOf(library, 'manga', saved([]), Option.none())))
-})
-
 it('lists the series with a new chapter first and leaves out a series with none', () => {
 	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(2), saved([{done: false, number: 244, page: 3}]))
 	assert.deepStrictEqual(shelfOrder({manga: rows, webcomic: []}), ['manga'])
@@ -87,6 +80,7 @@ it('counts each Read mark once it stops waiting, landed only when the saved plac
 			position,
 			problem: Option.none(),
 			readerVisit: 0,
+			saving: false,
 			sequence: 1,
 			stale: Option.none()
 		}

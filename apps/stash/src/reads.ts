@@ -1,4 +1,18 @@
-import {Cause, Context, DateTime, Effect, Function, Layer, Option, Order, Predicate, Schema, Stream, pipe} from 'effect'
+import {
+	Cause,
+	Context,
+	DateTime,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Order,
+	Predicate,
+	Result,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route, Router} from 'effect/ui'
@@ -7,12 +21,12 @@ import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
+import {deviceView} from '@deslop/runtime/client/snapshot'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {NoteId, NotesError, NotesRpcs, TagName} from '#notes/contract.ts'
-import type {NoteItem} from '#notes/contract.ts'
+import {NoteId, NotesError, NotesRpcs, NoteItem, TagItem, TagName} from '#notes/contract.ts'
 import {CaptureOffer, Clipboard} from '#notes/shared.ts'
 
 export type StashRoute = typeof StashRoute.Type
@@ -43,11 +57,12 @@ export function tagOf(route: StashRoute) {
 export type ShareId = typeof ShareId.Type
 export const ShareId = Schema.String.pipe(Schema.brand('ShareId'))
 
-// A save the share extension sent that Stash couldn’t take yet, sent again each minute until it does or is deleted; one Stash refused for good says why and waits to be deleted.
+// A save the share extension sent that Stash hasn’t taken yet: still with its background upload, or couldn’t be taken and is sent again each minute until it is or is deleted; one Stash refused for good says why and waits to be deleted.
 export type Refused = typeof Refused.Type
 export const Refused = Schema.Struct({
 	id: ShareId,
 	refusal: Schema.OptionFromOptionalKey(Schema.String),
+	sending: Schema.OptionFromOptionalKey(Schema.Literal('true')),
 	text: Schema.String
 })
 
@@ -59,6 +74,9 @@ const newestFirst = listReducer(
 	),
 	(note: NoteItem) => note.id
 )
+
+type SavedStash = typeof SavedStash.Type
+const SavedStash = Schema.Struct({notes: Schema.Array(NoteItem.json), tags: Schema.Array(TagItem)})
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
@@ -80,6 +98,12 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 	}
 
+	const notes = notesAtom(Option.none())
+	const tags = liveAtom(shell, Client, 'tags.list')
+	const saved = yield* deviceView(shell, SavedStash, StashRoute, read =>
+		Option.all({notes: read(notes), tags: read(tags)})
+	)
+
 	return {
 		account: shell.account,
 		capture: Effect.fnUntraced(function* (id: NoteId, text: string) {
@@ -90,7 +114,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			)
 		}),
 		feed: liveAtom(shell, Client, 'pages.feed'),
-		notes: notesAtom(Option.none()),
+		notes: saved.read(notes, copy => Option.some(copy.notes)),
 		page: Atom.family((tag: TagName) => liveAtom(shell, Client, 'pages.page', {tag})),
 		remove: Effect.fnUntraced(function* (id: NoteId) {
 			const context = yield* shell.writeContext(Client.runtime)
@@ -106,8 +130,9 @@ const makeReads = Effect.fnUntraced(function* () {
 				writeOutcome
 			)
 		}),
+		savedSignOut: saved.signOut,
 		search: Atom.family((query: string) => notesAtom(Option.some(query))),
-		tags: liveAtom(shell, Client, 'tags.list')
+		tags: saved.read(tags, copy => Option.some(copy.tags))
 	}
 })
 
@@ -127,9 +152,11 @@ export class Device extends Context.Service<
 		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		// Only a host that takes drops has photos to save.
-		readonly savePhoto: Option.Option<(id: NoteId, jpeg: string) => Effect.Effect<void, NotesError>>
+		readonly savePhoto: Option.Option<(id: NoteId, jpeg: Blob) => Effect.Effect<void, NotesError>>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
+		// Only a host whose picture view cannot send the session keeps pictures: a local file for a Stash path, by its key.
+		readonly thumbnail: Option.Option<(path: string) => Effect.Effect<string, NotesError>>
 	}
 >()('@deslop/stash/reads/Device') {}
 
@@ -139,6 +166,24 @@ export function dropped(options: {available: boolean}) {
 	return Stream.unwrap(
 		Effect.map(Device, device =>
 			Option.match(device.drop, {onNone: () => Stream.empty, onSome: drop => drop(options.available)})
+		)
+	)
+}
+
+// The pictures the device keeps as files, each as it is ready; one that can't be fetched now is asked for again when the rows change, and its row keeps its fallback meanwhile.
+export function keptPictures(pictures: readonly string[]) {
+	return Stream.unwrap(
+		Effect.map(Device, device =>
+			Option.match(device.thumbnail, {
+				onNone: () => Stream.empty,
+				onSome: thumbnail =>
+					Stream.fromIterable(pictures).pipe(
+						Stream.mapEffect(picture => Effect.option(Effect.map(thumbnail(picture), file => ({file, key: picture}))), {
+							concurrency: 3
+						}),
+						Stream.filterMap(found => Result.fromOption(found, Function.constVoid))
+					)
+			})
 		)
 	)
 }

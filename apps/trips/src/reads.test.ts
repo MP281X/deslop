@@ -23,15 +23,13 @@ const DROP = AuthError.make({
 const DENIAL = AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})})
 
 const handset = Effect.gen(function* () {
-	const alerts = yield* Queue.unbounded<{value: unknown}>()
 	const starts = yield* Queue.unbounded<{value: unknown}>()
 	const recovered = yield* Queue.unbounded<void>()
 	const signedIn = yield* SubscriptionRef.make(Option.some(1))
 	const acks = yield* Queue.unbounded<ApnsToken>()
-	const source = {alerts: Stream.fromQueue(alerts), device: Effect.succeed(PHONE), starts: Stream.fromQueue(starts)}
+	const source = {device: Effect.succeed(PHONE), starts: Stream.fromQueue(starts)}
 	return {
 		acks,
-		alerts,
 		earned: (register: Parameters<typeof registerPhone<AuthError, never, never>>[3]) =>
 			Stream.runForEach(
 				registerPhone(source, SubscriptionRef.changes(signedIn), Stream.fromQueue(recovered), register),
@@ -59,8 +57,8 @@ it.effect(
 				})
 			)
 		)
-		yield* Queue.offer(phone.alerts, {value: 'not a token'})
-		yield* Queue.offer(phone.alerts, {value: String.toUpperCase(FIRST)})
+		yield* Queue.offer(phone.starts, {value: 'not a token'})
+		yield* Queue.offer(phone.starts, {value: String.toUpperCase(FIRST)})
 		assert.strictEqual(yield* Queue.take(trying), 1)
 		yield* TestClock.adjust('2 seconds')
 		assert.strictEqual(MutableRef.get(attempts), 4)
@@ -68,7 +66,7 @@ it.effect(
 		yield* Queue.offer(phone.recovered, undefined)
 		assert.strictEqual(yield* Queue.take(phone.acks), FIRST)
 		yield* Queue.offer(phone.recovered, undefined)
-		yield* Queue.offer(phone.alerts, {value: FIRST})
+		yield* Queue.offer(phone.starts, {value: FIRST})
 		yield* TestClock.adjust('2 seconds')
 		assert.strictEqual(MutableRef.get(attempts), 5)
 		assert.strictEqual(yield* Queue.size(phone.acks), 0)
@@ -101,7 +99,7 @@ it.effect(
 )
 
 it.effect(
-	'an Auth refusal stops both lanes, and the same account can register in a new generation',
+	'an Auth refusal stops token registration, and the same account can register in a new generation',
 	Effect.fnUntraced(function* () {
 		const phone = yield* handset
 		const called = MutableRef.make(Array.empty<readonly [number, string, string]>())
@@ -115,13 +113,13 @@ it.effect(
 				})
 			)
 		)
-		yield* Queue.offer(phone.alerts, {value: FIRST})
+		yield* Queue.offer(phone.starts, {value: FIRST})
 		yield* Deferred.await(refused)
 		yield* TestClock.adjust('1 second')
 		yield* Queue.offer(phone.recovered, undefined)
 		yield* Queue.offer(phone.starts, {value: NEXT})
 		yield* TestClock.adjust('1 second')
-		assert.deepStrictEqual(MutableRef.get(called), [[1, 'alert', FIRST]])
+		assert.deepStrictEqual(MutableRef.get(called), [[1, 'start', FIRST]])
 		assert.strictEqual(yield* Queue.size(phone.acks), 0)
 
 		yield* SubscriptionRef.set(phone.signedIn, Option.none())
@@ -129,7 +127,7 @@ it.effect(
 		yield* SubscriptionRef.set(phone.signedIn, Option.some(2))
 		assert.strictEqual(yield* Queue.take(phone.acks), NEXT)
 		assert.deepStrictEqual(MutableRef.get(called), [
-			[1, 'alert', FIRST],
+			[1, 'start', FIRST],
 			[2, 'start', NEXT]
 		])
 		assert.strictEqual(yield* Queue.size(phone.acks), 0)

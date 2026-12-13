@@ -15,6 +15,7 @@ export const Glyph = Schema.Literals([
 	'airplane',
 	'airplane.arrival',
 	'airplane.departure',
+	'bus',
 	'checkmark.shield.fill',
 	'door.left.hand.open',
 	'exclamationmark.triangle.fill',
@@ -22,20 +23,23 @@ export const Glyph = Schema.Literals([
 	'train.side.front.car'
 ])
 
-// What the day's one Live Activity shows: each leg as the Dynamic Island draws it beside the camera, every step of the day with its moment, and the day as one line. The phone picks the step whose moment is next and counts down to it, so the countdown and the line keep running offline; an update only changes times, gates, platforms and problems. ActivityKit allows 4 KB per update.
+// What the day's one Live Activity shows: the current leg and upcoming connections that fit, their steps and a progress line. The phone picks the step whose moment is next and counts down to it, so the countdown and the line keep running offline; an update only changes times, gates, platforms and problems. ActivityKit allows 4 KB per update.
 export type ActivityProps = typeof ActivityProps.Type
 export const ActivityProps = Schema.Struct({
 	delay: DurationFromMinutes,
 	// Once every step passed: how the day ended.
 	done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
+	freshUntil: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 	gate: Schema.OptionFromOptionalKey(Schema.String),
-	// Where each leg leaves from and arrives, at what time, and its train or flight.
+	// Where each leg leaves from and arrives, at what time, and its service.
 	legs: Schema.Array(
 		Schema.Struct({
 			arrives: Schema.String,
 			departs: Schema.String,
 			from: Schema.String,
 			glyph: Glyph,
+			position: Schema.OptionFromOptionalKey(Schema.String),
+			status: Schema.OptionFromOptionalKey(Schema.String),
 			title: Schema.String,
 			to: Schema.String
 		})
@@ -53,7 +57,8 @@ export const ActivityProps = Schema.Struct({
 	steps: Schema.Array(
 		Schema.Struct({
 			at: DateTimeUtcFromFiniteMillis,
-			// Under the train or flight: the seat, and the gate or platform once posted.
+			compact: Schema.OptionFromOptionalKey(Schema.String),
+			// The seat and boarding point, including a printed bus bay.
 			detail: Schema.String,
 			// The gate or platform moved.
 			detailWarn: Schema.Boolean,
@@ -68,7 +73,7 @@ export const ActivityProps = Schema.Struct({
 	)
 })
 
-// A day longer than a Live Activity may live gets one activity for its start and another for the rest.
+// Alternate the two storage slots at each handover, however long the journey.
 export type Leg = typeof Leg.Type
 export const Leg = Schema.Literals(['departure', 'arrival'])
 
@@ -121,6 +126,7 @@ export const RunningActivity = Schema.Struct({
 	channel: ChannelId,
 	name: Schema.Literal(ACTIVITY_NAME),
 	props: ActivityPropsJson,
+	startedAt: DateTimeUtcFromFiniteMillis,
 	url: Schema.String
 })
 

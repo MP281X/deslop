@@ -10,6 +10,7 @@ import icon from './web/icon.svg'
 
 import {PresenceRpcs} from '#presence/contract.ts'
 import {PresenceHandlers} from '#presence/handlers.ts'
+import {visitorNotifications} from '#presence/notifications.ts'
 import {Presence} from '#presence/server.ts'
 
 // The CV's own document, built beside the profile's so link previews and no-script readers see it.
@@ -38,8 +39,8 @@ runApp({
 	// Anyone may open the room's socket, and its largest frame, a join, is a few hundred bytes.
 	maxFrameSize: ByteSize.kibibytes(4),
 	routes: layerRpc({disableTracing: true, group: PresenceRpcs, handlers: PresenceHandlers}).pipe(
+		Layer.merge(visitorNotifications),
 		Layer.provide(Presence.layer),
 		Layer.merge(cvPage)
-	),
-	store: false
+	)
 })

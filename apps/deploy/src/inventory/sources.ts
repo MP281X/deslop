@@ -216,6 +216,7 @@ const ResidentMemoryFromKiB = pipe(
 const PROCESS_INTERVAL = Duration.seconds(2)
 
 export type ProcessReading = {
+	cgroup: string
 	owner: AppId
 	process: Process
 	// Time since boot.
@@ -272,7 +273,8 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 			Array.filter(name => Option.isSome(String.match(name, /^[0-9]+$/u))),
 			Effect.forEach(
 				Effect.fnUntraced(function* (pid: string) {
-					const owner = yield* Effect.fromOption(ownerOf(yield* fs.readFileString(`/proc/${pid}/cgroup`)))
+					const cgroup = yield* fs.readFileString(`/proc/${pid}/cgroup`)
+					const owner = yield* Effect.fromOption(ownerOf(cgroup))
 					const status = yield* fs.readFileString(`/proc/${pid}/status`)
 					const processStat = yield* fs.readFileString(`/proc/${pid}/stat`)
 					const label = executableLabel(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
@@ -304,7 +306,12 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 						parent: field('PPid'),
 						pid: field('Pid')
 					})
-					return {owner, process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}), ...counters}
+					return {
+						cgroup,
+						owner,
+						process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}),
+						...counters
+					}
 				}, Effect.option),
 				{concurrency: 16}
 			),
@@ -323,9 +330,21 @@ export function processReadings(
 	}>
 ) {
 	const baseline = Option.map(previous, cached => cached.baseline)
+	const elapsed = Option.match(baseline, {
+		onNone: () => Duration.zero,
+		onSome: old => Duration.subtract(current.total, old.total)
+	})
 	const known = HashMap.fromIterable(
 		pipe(
 			baseline,
+			Option.filter(old => {
+				const gap = DateTime.distance(old.time, current.time)
+				return (
+					Duration.isGreaterThan(elapsed, Duration.zero) &&
+					Duration.isGreaterThanOrEqualTo(gap, PROCESS_INTERVAL) &&
+					Duration.isLessThanOrEqualTo(gap, Duration.seconds(90))
+				)
+			}),
 			Option.match({onNone: () => [], onSome: old => old.records}),
 			Array.map(record => [record.process.pid, record] as const)
 		)
@@ -333,25 +352,15 @@ export function processReadings(
 	return {
 		baseline: current,
 		readings: Array.map(current.records, record => {
-			const elapsed = Option.match(baseline, {
-				onNone: () => Duration.zero,
-				onSome: old => Duration.subtract(current.total, old.total)
-			})
 			const process: Process = {
 				...record.process,
 				cpu: pipe(
 					HashMap.get(known, record.process.pid),
 					Option.filter(
 						value =>
+							value.cgroup === record.cgroup &&
 							Equal.equals(value.start, record.start) &&
-							Duration.isGreaterThan(elapsed, Duration.zero) &&
-							Duration.isGreaterThanOrEqualTo(record.ticks, value.ticks) &&
-							Option.exists(
-								baseline,
-								old =>
-									pipe(old.time, DateTime.distance(current.time), Duration.isGreaterThanOrEqualTo(PROCESS_INTERVAL)) &&
-									pipe(old.time, DateTime.distance(current.time), Duration.isLessThanOrEqualTo(Duration.seconds(90)))
-							)
+							Duration.isGreaterThanOrEqualTo(record.ticks, value.ticks)
 					),
 					Option.map(value =>
 						Number.clamp(

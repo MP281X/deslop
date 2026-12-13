@@ -32,7 +32,8 @@ import {RpcContracts} from '#contracts'
 
 import {ReachInput} from '#exposures/contract.ts'
 import {AppId, InventoryWatch, ItemId} from '#inventory/contract.ts'
-import type {InventoryItem} from '#inventory/contract.ts'
+import type {InventoryItem, LogLine} from '#inventory/contract.ts'
+import {logLines} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
@@ -101,7 +102,20 @@ const makeReads = Effect.fnUntraced(function* () {
 	}) {}
 
 	const inventoryAtom = liveAtom(shell, Client, 'inventory.watch')
-	const logsAtoms = Atom.family((id: AppId) => liveAtom(shell, Client, 'inventory.logs', {id}))
+	const logsAtoms = Atom.family((id: AppId) => {
+		const lines = Stream.mapAccumEffect(
+			Stream.unwrap(Client.useSync(call => call('inventory.logs', {id}))),
+			() => ({lines: Array.empty<LogLine>(), revision: -1}),
+			(previous, frame) => {
+				if (frame.revision !== 0 && frame.revision !== previous.revision + 1) {
+					return Effect.fail(DeployError.make({cause: Option.none(), message: 'Log updates were interrupted.'}))
+				}
+				const next = logLines(previous.lines, frame)
+				return Effect.succeed([{lines: next, revision: frame.revision}, [next]] as const)
+			}
+		)
+		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, lines, reconnectOnDrop))
+	})
 	const metricsAtoms = Atom.family((range: TimeFrame) => {
 		const frames = machineHistoryFrames(
 			Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: TIME_FRAME_DURATIONS[range]})))

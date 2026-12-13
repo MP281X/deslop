@@ -81,8 +81,9 @@ export class ConnectionGrant extends Model.Class<ConnectionGrant>('ConnectionGra
 	accessToken: Model.Sensitive(Token.fields.access_token),
 	clientId: OAuthClientId,
 	// Epoch milliseconds; zero once the provider refused to renew it.
-	expiresAt: DateTimeUtcFromFiniteMillis,
+	expiresAt: Model.FieldOption(DateTimeUtcFromFiniteMillis),
 	refreshToken: Model.FieldOption(Model.Sensitive(Token.fields.access_token)),
+	renewalPending: Schema.BooleanFromBit,
 	serverId: ServerId,
 	tokenEndpoint: ServerUrl
 }) {

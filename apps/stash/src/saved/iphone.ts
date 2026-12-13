@@ -24,7 +24,7 @@ function browse(screen: StashScreen, scheme: Scheme, home: Home) {
 		...Array.map(home.refused, share => unsentRow(screen, scheme, share)),
 		...Array.map(home.failed, note => failedRow(screen, scheme, note))
 	]
-	const reading = Array.map(home.reading, note => readingRow(scheme, note))
+	const reading = Array.map(home.reading, note => readingRow(screen, scheme, note))
 	const recent = Array.map(home.recent, note => noteLink(screen, scheme, note, `recent:${note.id}`))
 	const tags = Array.map(home.tags, tag =>
 		row<never>(system, {

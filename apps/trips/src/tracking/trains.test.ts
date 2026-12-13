@@ -75,3 +75,23 @@ it('applies Italo to the leg at its timetable clocks, not its station names', ()
 		Option.some([Option.some('9'), Option.some(DateTime.makeUnsafe(rome(5, 24)))])
 	)
 })
+
+function previous(before: string, after: string) {
+	const run = {
+		...RUN,
+		fermate: Array.map(RUN.fermate, stop => ({
+			...stop,
+			binarioEffettivoPartenzaDescrizione: Option.some(after),
+			binarioProgrammatoPartenzaDescrizione: Option.some(before)
+		}))
+	}
+	return Option.map(
+		trenitaliaTracking(run, train('Trenitalia', 'Milano Centrale', rome(5, 10), rome(6, 24)), 'key', NOW),
+		found => found.previousGate
+	)
+}
+
+it('normalizes a whole Roman numeral and retains platform suffix changes', () => {
+	assert.deepStrictEqual(previous('IV', '4'), Option.some(Option.none()))
+	assert.deepStrictEqual(previous('1A', '1'), Option.some(Option.some('1A')))
+})

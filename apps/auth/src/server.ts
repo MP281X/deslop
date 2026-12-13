@@ -15,6 +15,7 @@ import {GitHub} from '#github/server.ts'
 import {identityHandlers, identityHttp} from '#identity/handlers.ts'
 import {Identity} from '#identity/server.ts'
 import {peopleHandlers, peopleToolHandlers, peopleTools} from '#people/handlers.ts'
+import {requestNotifications} from '#people/notifications.ts'
 import {People} from '#people/server.ts'
 import {sessionsHandlers, sessionsHttp} from '#sessions/handlers.ts'
 import {Sessions} from '#sessions/server.ts'
@@ -50,6 +51,7 @@ runApp({
 	),
 	routes: Layer.provide(
 		Layer.mergeAll(
+			requestNotifications,
 			identityHttp,
 			sessionsHttp,
 			signInsHttp,

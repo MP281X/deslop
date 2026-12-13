@@ -105,6 +105,7 @@ const worker = Effect.fnUntraced(function* () {
 	const afterCheck = MutableRef.make(Effect.void)
 	const serving = MutableRef.make<Serve>({AllowFunnel: Option.none(), TCP: Option.none(), Web: Option.none()})
 	const unserveFails = MutableRef.make(false)
+	const statusReads = MutableRef.make(0)
 	const statusUnreadable = MutableRef.make(false)
 	const afterUnserve = MutableRef.make(Effect.void)
 	const asked = yield* Queue.unbounded<readonly string[]>()
@@ -149,11 +150,12 @@ const worker = Effect.fnUntraced(function* () {
 							})
 						}))
 					}),
-				serveStatus: Effect.suspend(() =>
-					MutableRef.get(statusUnreadable)
+				serveStatus: Effect.suspend(() => {
+					MutableRef.increment(statusReads)
+					return MutableRef.get(statusUnreadable)
 						? DeployError.make({cause: Option.none(), message: 'Tailscale is down'})
 						: Effect.succeed(MutableRef.get(serving))
-				),
+				}),
 				tailnetName: Effect.succeedSome('web.ts.net'),
 				unserve: Effect.fnUntraced(function* (port: number) {
 					yield* Queue.offer(unserved, port)
@@ -177,6 +179,7 @@ const worker = Effect.fnUntraced(function* () {
 		probed,
 		runtime,
 		serving,
+		statusReads,
 		statusUnreadable,
 		unreadableRuntime,
 		unserveFails,
@@ -609,6 +612,48 @@ it.layer(NodeServices.layer)(test => {
 			yield* TestClock.adjust('5 seconds')
 			assert.deepStrictEqual(yield* Queue.takeAll(host.unserved), [5173])
 			assert.deepStrictEqual(yield* exposures.items, [])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'checks settled mappings once per pass and withdraws a rebound port only on fresh evidence',
+		Effect.fnUntraced(function* () {
+			const host = yield* worker()
+			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
+			yield* exposures.expose(tailnet('web', 5173), yield* admin)
+			yield* exposures.expose(tailnet('second', 5174), yield* admin)
+			const before = MutableRef.get(host.statusReads)
+			yield* TestClock.adjust('30 seconds')
+			assert.strictEqual(MutableRef.get(host.statusReads), before + 1)
+			MutableRef.set(host.owner, Option.some('different.service'))
+			MutableRef.set(host.ownershipUnavailable, true)
+			yield* TestClock.adjust('30 seconds')
+			assert.strictEqual(yield* Queue.size(host.unserved), 0)
+			MutableRef.set(host.ownershipUnavailable, false)
+			yield* TestClock.adjust('5 seconds')
+			assert.deepStrictEqual(yield* Queue.takeAll(host.unserved), [5173])
+			MutableRef.set(host.owner, Option.some('web.service'))
+			yield* TestClock.adjust('5 seconds')
+			assert.isTrue(Option.exists(MutableRef.get(host.serving).TCP, ports => Record.has(ports, '5173')))
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'a stuck proxy releases the pass and the saved intent is retried after the caller disconnects',
+		Effect.fnUntraced(function* () {
+			const host = yield* worker()
+			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
+			MutableRef.set(host.gate, Option.some(yield* Deferred.make<void>()))
+			const publish = yield* Effect.forkChild(exposures.expose(WEB, yield* admin))
+			assert.deepStrictEqual(yield* Queue.take(host.asked), ['web'])
+			yield* Fiber.interrupt(publish)
+			yield* TestClock.adjust('45 seconds')
+			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'warning']])
+			MutableRef.set(host.gate, Option.none())
+			yield* TestClock.adjust('5 seconds')
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web']])
+			yield* exposures.hide(WEB.name, yield* admin)
+			assert.isEmpty(yield* exposures.items)
 		}, Effect.scoped)
 	)
 })

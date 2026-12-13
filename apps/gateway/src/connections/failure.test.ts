@@ -11,9 +11,13 @@ it('reads a failure by its fixed reason, however deep its cause lies', () => {
 	const timeout = UpstreamExchangeError.make({
 		expired: false,
 		reason: FailureReason.cases.Timeout.make({}),
-		unauthorized: false
+		unauthorized: false,
+		uncertain: false
 	})
 	assert.deepStrictEqual(describe(timeout), FailureReason.cases.Timeout.make({}))
+	const wrapped = connectionFailure('Discovery')(timeout)
+	assert.strictEqual(connectionFailure('Outer')(wrapped), wrapped)
+	assert.deepStrictEqual(describe(wrapped), FailureReason.cases.Timeout.make({}))
 	assert.deepStrictEqual(
 		describe(UpstreamError.make({cause: UpstreamError.make({cause: {code: 'ECONNREFUSED'}})})),
 		FailureReason.cases.Refused.make({})

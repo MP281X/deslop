@@ -16,7 +16,7 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {ServerMetadata, connectable, Registration, RegistrationBody, OAuthClient} from './contract.ts'
 import type {ConnectionOAuthState} from './contract.ts'
 
-import {UpstreamError} from '#connections/contract.ts'
+import {FailureReason, UpstreamError} from '#connections/contract.ts'
 import type {clientMetadata} from '#connections/metadata.ts'
 import {discoveryFetch} from '#network/server.ts'
 
@@ -56,6 +56,13 @@ export const currentMetadata = Effect.fn('Provider.currentMetadata')(function* (
 			try: signal => discoverAuthorizationServerMetadata(issuer, {fetchFn: discoveryFetch(fetch, signal)})
 		})
 	)
+	if (metadata.issuer !== issuer) {
+		return yield* AuthError.make({
+			cause: Option.some(FailureReason.cases.InvalidCallback.make({})),
+			message: 'Authorization server issuer changed',
+			reason: AuthReason.cases.Failed.make({})
+		})
+	}
 	if (!Option.exists(metadata.code_challenge_methods_supported, methods => Array.contains(methods, 'S256'))) {
 		return yield* AuthError.make({
 			cause: Option.none(),

@@ -31,6 +31,7 @@ import {
 	CountedOperation,
 	OperationTrace,
 	Overview,
+	RetainedOperations,
 	RetainedService,
 	ServiceName,
 	Span,
@@ -44,7 +45,7 @@ import {sharedTail, slotWake} from './live.ts'
 import {migrations} from './migrations.ts'
 import {effectiveRuntime} from './senders.ts'
 import {diagnosis} from './shared.ts'
-import {overviewOf} from './tree.ts'
+import {appTotals, overviewOf} from './tree.ts'
 
 import {Activity, Count, SLOTS} from '#activity/contract.ts'
 
@@ -91,7 +92,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				), sample AS (
 					SELECT traces.id AS arrival, traces.start, traces.duration,
 						senders.app, senders.runtime, traces.name, traces.broken IS NOT NULL AS failed
-					FROM traces JOIN senders ON senders.id = traces.resource
+					-- Keep the start/name range seek outside the sender lookup, even after ANALYZE.
+					FROM traces CROSS JOIN senders ON senders.id = traces.resource
 					WHERE ${operationTrace} AND traces.start >= ${query.cutoff}
 					AND (traces.rooted OR traces.start < ${query.settledBefore})
 					${Option.match(Option.fromNullOr(query.name), {
@@ -129,7 +131,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						row_number() OVER (operation ORDER BY failed DESC, start DESC, duration DESC, arrival) AS failureRank,
 						row_number() OVER (operation ORDER BY start DESC, arrival DESC) AS newestRank,
 						row_number() OVER (operation ORDER BY duration DESC, start, arrival) AS slowestRank
-					FROM picked JOIN sample USING (app, runtime, name)
+					FROM sample CROSS JOIN picked USING (app, runtime, name)
 					WINDOW operation AS (PARTITION BY sample.app, sample.runtime, sample.name)
 				), candidates AS (
 					SELECT *, failed AND failureRank <= 10 AS failure, newestRank <= 5 AS newest
@@ -141,7 +143,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				)
 				SELECT kept.app, kept.runtime, kept.name, lower(hex(traces.traceId)) AS id, kept.start, kept.duration,
 					traces.label, broken.name AS broken, broken.error, broken.exception
-				FROM kept JOIN traces ON traces.id = kept.arrival
+				FROM kept CROSS JOIN traces ON traces.id = kept.arrival
 				LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken
 				WHERE kept.place <= 20
 				ORDER BY kept.duration DESC, kept.failure DESC, kept.start, kept.arrival
@@ -154,9 +156,16 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			}),
 			Result: RetainedService,
 			execute: query => sql`
-				SELECT root.service, count(*) AS count, sum(traces.broken IS NOT NULL) AS failures
-				${traceFrom}
-				WHERE ${operationTrace} AND (traces.rooted OR traces.start < ${query.settledBefore})
+				WITH pending AS (
+					SELECT resource, count(*) AS runs, sum(broken IS NOT NULL) AS failures
+					FROM traces INDEXED BY traces_by_start WHERE ${operationTrace} AND NOT rooted AND start >= ${query.settledBefore}
+					GROUP BY resource
+				)
+				SELECT root.service, sum(kept.runs - coalesce(pending.runs, 0)) AS count,
+					sum(kept.failures - coalesce(pending.failures, 0)) AS failures
+				FROM ${sql(RetainedOperations.table)} AS kept JOIN resources AS root ON root.id = kept.resource
+				LEFT JOIN pending USING (resource)
+				WHERE kept.runs > coalesce(pending.runs, 0)
 				${Option.match(Option.fromNullOr(query.services), {
 					onNone: () => sql``,
 					onSome: services => sql`AND root.service IN ${sql.in(services)}`
@@ -212,15 +221,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		})
 		const ActivityQuery = Schema.Struct({...OperationQuery.fields, slot: Schema.Finite})
 		// The slot of a start: the range's slots are whole multiples of the slot length, counted from the epoch.
-		const listAppSlots = SqlSchema.findAll({
-			Request: ActivityQuery,
-			Result: Schema.Struct({app: AppName, ...Count.fields}),
-			execute: query => sql`
-				WITH ${sample(query)}
-				SELECT app, CAST(start / ${query.slot} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures
-				FROM sample GROUP BY app, at
-			`
-		})
 		const listOperationSlots = SqlSchema.findAll({
 			Request: ActivityQuery,
 			Result: Schema.Struct({...OperationKey.fields, ...Count.fields}),
@@ -236,32 +236,30 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
 			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1)
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
-			const query = {
-				apps: Record.fromIterableWith(
-					ourServices(yield* listRetainedServices({services: Option.none(), settledBefore})),
-					row => [row.service, appName(row.service)]
-				),
-				cutoff: DateTime.makeUnsafe(first * slot),
-				name: Option.none<string>(),
-				settledBefore,
-				slot
-			}
-			function inRange(row: Count) {
-				return row.at >= first && row.at < first + SLOTS
-			}
-			// The rows keep the fields that name them; the schema leaves those off the wire.
+			// Sum every operation in the same read before limiting the chart to the busiest.
+			const slots = Array.filter(
+				yield* listOperationSlots({
+					apps: Record.fromIterableWith(
+						ourServices(yield* listRetainedServices({services: Option.none(), settledBefore})),
+						row => [row.service, appName(row.service)]
+					),
+					cutoff: DateTime.makeUnsafe(first * slot),
+					name: Option.none<string>(),
+					settledBefore,
+					slot
+				}),
+				row => row.at >= first && row.at < first + SLOTS
+			)
 			return {
 				apps: pipe(
-					yield* listAppSlots(query),
-					Array.filter(inRange),
+					slots,
 					Array.groupBy(row => row.app),
-					Record.toEntries,
-					Array.map(entry => ({name: AppName.make(entry[0]), slots: entry[1]}))
+					Record.values,
+					Array.map(appTotals)
 				),
 				first,
 				operations: pipe(
-					yield* listOperationSlots(query),
-					Array.filter(inRange),
+					slots,
 					Array.groupBy(row => operationKey(row)),
 					Record.values,
 					Array.map(rows => ({
@@ -304,7 +302,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			wakes: Stream.Stream<void> = Stream.empty
 		) {
 			return Stream.merge(
-				sql.reactive(['telemetry'], Effect.void),
+				sql.reactive(['traces'], Effect.void),
 				// A wake-up at the moment the oldest trace leaves the frame or a trace settles, checked at least once a minute since a write can bring an earlier one.
 				Effect.gen(function* () {
 					const now = yield* DateTime.now

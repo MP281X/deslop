@@ -1,6 +1,7 @@
 import type {Equivalence} from 'effect'
 import {Array, Context, DateTime, Duration, Effect, Layer, RcMap, Schema, Stream, Struct} from 'effect'
 
+import type {Statement} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
@@ -12,7 +13,7 @@ import type {MetricQuery} from './contract.ts'
 import {MetricDetail, MetricList, StoredMetric, StoredMetricPoint} from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
-import {AppName, ServiceName, appName, ourService} from '#telemetry/contract.ts'
+import {AppName, Runtime, ServiceName, appName, ourService} from '#telemetry/contract.ts'
 import {sharedTail, slotWake} from '#telemetry/live.ts'
 import {asTelemetryError} from '#telemetry/server.ts'
 
@@ -22,6 +23,8 @@ const MetricRowSchema = Schema.Struct({
 	...Struct.pick(StoredMetric.fields, ['attributes', 'kind', 'monotonic', 'name', 'temporality', 'unit']),
 	...Struct.pick(StoredMetricPoint.fields, ['bounds', 'buckets', 'count', 'max', 'min', 'sum', 'time', 'value']),
 	metric: Schema.Int,
+	resource: Schema.Int,
+	runtime: Runtime,
 	service: ServiceName
 })
 
@@ -33,32 +36,32 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const columns = sql`
-			metrics.id AS metric, metrics.name, metrics.unit, metrics.kind, metrics.monotonic,
-			metrics.temporality, metrics.attributes, resources.service, point.time, point.value, point.count, point.sum,
+			metrics.id AS metric, metrics.resource, metrics.name, metrics.unit, metrics.kind, metrics.monotonic,
+			metrics.temporality, metrics.attributes, resources.service, resources.runtime, point.time, point.value, point.count, point.sum,
 			point.min, point.max, point.bounds, point.buckets
 		`
+		// Seek one baseline per active cumulative series, then walk its points in time order.
+		function points(query: {cutoff: number; now: number}, filter: Statement.Fragment) {
+			return sql`
+				SELECT ${columns}
+				FROM metrics JOIN resources ON resources.id = metrics.resource
+				CROSS JOIN metric_points AS point ON point.metric = metrics.id
+				WHERE ${filter} AND point.time <= ${query.now}
+				AND point.time >= CASE WHEN metrics.kind != 1 AND metrics.temporality = 2 THEN coalesce((
+					SELECT time FROM metric_points WHERE metric = metrics.id AND time <= ${query.cutoff}
+					ORDER BY time DESC LIMIT 1
+				), ${query.cutoff}) ELSE ${query.cutoff} END
+				AND EXISTS (
+					SELECT 1 FROM metric_points WHERE metric = metrics.id AND time > ${query.cutoff} AND time <= ${query.now}
+				)
+				ORDER BY metrics.id, point.time
+			`
+		}
 		const listRows = SqlSchema.findAll({
 			Request: Schema.Struct({cutoff: DateTimeUtcFromFiniteMillis, now: DateTimeUtcFromFiniteMillis}),
 			Result: MetricRowSchema,
-			execute: query => sql`
-				WITH baseline AS (
-					SELECT metric, max(time) AS time FROM metric_points
-					WHERE time <= ${query.cutoff} GROUP BY metric
-				)
-				SELECT ${columns}
-				FROM metrics JOIN resources ON resources.id = metrics.resource
-				JOIN metric_points AS point ON point.metric = metrics.id
-				WHERE point.time > ${query.cutoff} AND point.time <= ${query.now}
-				UNION ALL
-				SELECT ${columns}
-				FROM metrics JOIN resources ON resources.id = metrics.resource
-				JOIN baseline ON baseline.metric = metrics.id
-				JOIN metric_points AS point ON point.metric = metrics.id AND point.time = baseline.time
-				WHERE point.time <= ${query.now}
-				ORDER BY metric, time
-			`
+			execute: query => points(query, sql`1 = 1`)
 		})
-		// The same rows for one metric of one app's possible senders: its series are chosen first, so no other series' points are read; `appName` still decides which senders are the app.
 		const detailRows = SqlSchema.findAll({
 			Request: Schema.Struct({
 				app: AppName,
@@ -67,30 +70,15 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 				now: DateTimeUtcFromFiniteMillis
 			}),
 			Result: MetricRowSchema,
-			execute: query => sql`
-				WITH eligible AS (
-					SELECT metrics.id FROM metrics JOIN resources ON resources.id = metrics.resource
-					WHERE metrics.name = ${query.name} AND resources.service IN ${sql.in(
+			execute: query =>
+				points(
+					query,
+					sql`metrics.name = ${query.name} AND resources.service IN ${sql.in(
 						Array.flatMap(['', '@deslop/'], prefix =>
 							Array.map(['', '-server', '-client', '-ios'], suffix => `${prefix}${query.app}${suffix}`)
 						)
-					)}
-				), baseline AS (
-					SELECT metric, max(time) AS time FROM metric_points
-					WHERE metric IN (SELECT id FROM eligible) AND time <= ${query.cutoff} GROUP BY metric
+					)}`
 				)
-				SELECT ${columns}
-				FROM metrics JOIN resources ON resources.id = metrics.resource
-				JOIN metric_points AS point ON point.metric = metrics.id
-				WHERE metrics.id IN (SELECT id FROM eligible) AND point.time > ${query.cutoff} AND point.time <= ${query.now}
-				UNION ALL
-				SELECT ${columns}
-				FROM metrics JOIN resources ON resources.id = metrics.resource
-				JOIN baseline ON baseline.metric = metrics.id
-				JOIN metric_points AS point ON point.metric = metrics.id AND point.time = baseline.time
-				WHERE point.time <= ${query.now}
-				ORDER BY metric, time
-			`
 		})
 		// Every read shares the tables' writes and the range's passing slots.
 		function sharedRead<A, E>(
@@ -100,7 +88,7 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 			same: Equivalence.Equivalence<A>
 		) {
 			return sql
-				.reactive(['telemetry'], Effect.void)
+				.reactive(['metrics'], Effect.void)
 				.pipe(Stream.merge(slotWake(range)), liveRead(read), sharedTail({range, same, span}))
 		}
 		const lists = yield* RcMap.make({
@@ -112,7 +100,7 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 						Effect.gen(function* () {
 							const now = yield* DateTime.now
 							const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
-							return listOf(seriesOf(rowsOf(yield* listRows({cutoff, now}))), DateTime.toEpochMillis(cutoff))
+							return listOf(seriesOf(rowsOf(yield* listRows({cutoff, now})), DateTime.toEpochMillis(cutoff)))
 						})
 					),
 					Schema.toEquivalence(MetricList)
@@ -127,16 +115,18 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 						Effect.gen(function* () {
 							const now = yield* DateTime.now
 							const slot = Duration.toMillis(TIME_FRAME_DURATIONS[query.range]) / SLOTS
-							const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[query.range])
+							const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1)
+							const cutoff = DateTime.makeUnsafe(first * slot)
 							return detailOf(
 								seriesOf(
 									Array.filter(
 										rowsOf(yield* detailRows({app: query.app, cutoff, name: query.name, now})),
 										row => row.name === query.name && appName(row.service) === query.app
-									)
+									),
+									first * slot
 								),
 								{app: query.app, name: query.name},
-								Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1),
+								first,
 								slot
 							)
 						})

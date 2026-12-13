@@ -219,6 +219,7 @@ export function iphoneSession(
 				Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
 			)
 		}),
+		sessionHeaders,
 		signOut: (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) =>
 			Effect.uninterruptible(
 				Effect.gen(function* () {

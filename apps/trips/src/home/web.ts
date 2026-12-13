@@ -18,6 +18,32 @@ const WARNING = 'var(--design-warning)'
 
 // The tile of a leg or a place: its glyph in the quiet colour.
 export function tile(h: WebHost, symbol: string) {
+	if (symbol === 'bus') {
+		return h.span
+			.class('design-tile')
+			.attrs({'aria-hidden': 'true'})
+			.style({'--tile-tint': 'var(--design-secondary)'})
+			.children(
+				h
+					.el('svg')
+					.attrs({
+						fill: 'none',
+						stroke: 'currentColor',
+						'stroke-linecap': 'round',
+						'stroke-linejoin': 'round',
+						'stroke-width': '1.2',
+						viewBox: '0 0 16 16'
+					})
+					.children(
+						h
+							.el('path')
+							.attr(
+								'd',
+								'M3 11V4Q3 2 5 2H11Q13 2 13 4V11Q13 12 12 12H4Q3 12 3 11Z M3 4H13M3 8H13M5 10h.5M10.5 10h.5M4 12V14H5V12M11 12V14H12V12M1.5 5V7M14.5 5V7'
+							)
+					)
+			)
+	}
 	return LogoTile(h, {symbol, tint: 'var(--design-secondary)'})
 }
 
@@ -39,7 +65,8 @@ function legRow(h: WebHost, screen: TripsScreen, leg: Leg) {
 		},
 		mark: tile(h, leg.symbol),
 		name: leg.name,
-		subtitle: leg.subtitle
+		subtitle: leg.subtitle,
+		wrap: true
 	})
 }
 
@@ -52,7 +79,12 @@ export function directory(h: WebHost, screen: TripsScreen, flights: Itinerary) {
 				h,
 				part.key,
 				part.title,
-				Array.map(part.legs, leg => legRow(h, screen, leg))
+				Array.flatMap(part.legs, leg => [
+					...Option.toArray(
+						Option.map(leg.transfer, text => row(h, {id: `transfer:${leg.id}`, name: text, wrap: true}))
+					),
+					legRow(h, screen, leg)
+				])
 			)
 		)
 	})

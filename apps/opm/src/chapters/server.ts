@@ -8,14 +8,13 @@ import {counted} from '@deslop/runtime/shared/metrics'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {makeCatalogue, manifestKey} from './catalogue.ts'
-import type {ChapterRepair} from './contract.ts'
-import {Chapter, ChapterState, ChaptersError, Series, keyOf} from './contract.ts'
+import {Chapter, ChapterIdentity, ChapterRepair, ChapterState, ChaptersError, Series, keyOf} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
 
-import {Push} from '#activities/server.ts'
 import {numbersOf, missingRanges, rangeLabel} from '#chapters/sources.ts'
 import type {PushError} from '#push/contract.ts'
+import {Push} from '#push/server.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -42,6 +41,15 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			Request: Schema.Void,
 			Result: ChapterState,
 			execute: () => sql`SELECT series, number, notified, postedAt, revisedAt, source FROM chapters`
+		})
+		const reportedPage = SqlSchema.findOneOption({
+			Request: ChapterRepair,
+			Result: ChapterIdentity,
+			execute: request => sql`
+				SELECT series, number FROM chapters
+				WHERE series = ${request.chapter.series} AND number = ${request.chapter.number}
+				AND EXISTS (SELECT 1 FROM json_each(chapters.pages) WHERE value = ${request.src})
+			`
 		})
 		const listPending = SqlSchema.findAll({
 			Request: Schema.Void,
@@ -100,8 +108,8 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 						if (changed) {
 							yield* pipe(
 								changes,
-								Reactivity.mutation(['chapters', ...Array.map([...inserts, ...round.revisions], manifestKey)]),
 								sql.withTransaction,
+								Reactivity.mutation(['chapters', ...Array.map([...inserts, ...round.revisions], manifestKey)]),
 								Effect.mapError(asStorageChaptersError)
 							)
 						}
@@ -164,7 +172,9 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 
 		// A failed page names a chapter the next round must read again, and wakes that round now instead of at the hour.
 		const repair = Effect.fn('Chapters.repair')(function* (request: ChapterRepair) {
-			yield* discovery.report(request.chapter, request.src)
+			const current = yield* Effect.mapError(reportedPage(request), asStorageChaptersError)
+			if (Option.isNone(current)) return
+			yield* discovery.report(current.value, request.src)
 			yield* Queue.offer(repairs, undefined)
 		})
 		const prune = Effect.ignore(

@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, pipe} from 'effect'
 
 import type {MetricTemporality} from '#metrics/contract.ts'
 
@@ -88,99 +88,91 @@ export function histogramDeltas(
 	)
 }
 
-// A gauge reads its newest value over the range; its latest value stands when the range holds no snapshot.
-export function gaugeState(points: readonly NumberSnapshot[], cutoff: number) {
-	const values = pipe(
-		points,
-		Array.filter(point => point.time > cutoff),
-		Array.map(point => point.value)
-	)
-	const latest = pipe(
-		Array.last(points),
-		Option.map(point => point.value),
-		Option.getOrElse(Function.constant(0))
-	)
+// A sender's open bucket contributes at the next greater bound, or falls back to max.
+type Bucket = {count: number; overflow: number}
+
+export function histogram() {
+	const buckets = MutableHashMap.empty<number, Bucket>()
+	const totals = {count: 0, max: -Infinity, min: Infinity, sum: 0}
+	function bucketAt(bound: number) {
+		return pipe(
+			buckets,
+			MutableHashMap.get(bound),
+			Option.getOrElse(() => {
+				const bucket = {count: 0, overflow: 0}
+				MutableHashMap.set(buckets, bound, bucket)
+				return bucket
+			})
+		)
+	}
+	function addTotals(values: typeof totals) {
+		totals.count += values.count
+		totals.sum += values.sum
+		totals.max = Number.max(totals.max, values.max)
+		totals.min = Number.min(totals.min, values.min)
+	}
 	return {
-		count: values.length,
-		latest,
-		max: Array.reduce(values, latest, Number.max),
-		min: Array.reduce(values, latest, Number.min)
+		add(snapshot: HistogramSnapshot) {
+			addTotals(snapshot)
+			const remaining = Array.reduce(snapshot.bounds, snapshot.count, (rest, bound, index) => {
+				const value = snapshot.buckets[index] ?? 0
+				bucketAt(bound).count += value
+				return rest - value
+			})
+			const last = snapshot.bounds[snapshot.bounds.length - 1]
+			if (last !== undefined) bucketAt(last).overflow += remaining
+		},
+		buckets,
+		merge(other: {buckets: typeof buckets; totals: typeof totals}) {
+			addTotals(other.totals)
+			for (const entry of other.buckets) {
+				const target = bucketAt(entry[0])
+				target.count += entry[1].count
+				target.overflow += entry[1].overflow
+			}
+		},
+		totals
 	}
 }
 
-type Cumulative = {readonly bounds: readonly number[]; readonly count: number; readonly cumulative: readonly number[]}
-
-// The nearest-rank percentile of merged buckets: the first bound at or above the rank, else the greatest observation.
-function bucketPercentile(
-	histograms: readonly Cumulative[],
-	count: number,
-	bounds: readonly number[],
-	quantile: number,
-	max: number
-) {
-	const rank = Number.max(0, Math.ceil(quantile * count) - 1)
-	return pipe(
-		// Each histogram's count under a bound, read from its cumulative counts at its own bounds.
-		Array.map(bounds, bound =>
-			Number.sumAll(
-				Array.map(histograms, histogram =>
-					pipe(
-						histogram.bounds,
-						Array.findLastIndex(named => named <= bound),
-						Option.match({
-							onNone: Function.constant(0),
-							onSome: index =>
-								Option.match(Array.last(histogram.bounds), {
-									onNone: Function.constant(histogram.count),
-									onSome: last => (bound > last ? histogram.count : (histogram.cumulative[index] ?? 0))
-								})
-						})
-					)
-				)
-			)
-		),
-		Array.findFirstIndex(cumulative => cumulative > rank),
-		Option.match({onNone: Function.constant(max), onSome: at => bounds[at] ?? max})
-	)
+export function histogramFigures(distribution: ReturnType<typeof histogram>) {
+	if (distribution.totals.count === 0) return {count: 0, max: 0, min: 0, p50: 0, p95: 0, sum: 0}
+	const cumulative = {count: 0, median: false}
+	const figures = {
+		count: distribution.totals.count,
+		max: distribution.totals.max,
+		min: distribution.totals.min,
+		p50: distribution.totals.max,
+		p95: distribution.totals.max,
+		sum: distribution.totals.sum
+	}
+	for (const entry of Array.sortWith(distribution.buckets, pair => pair[0], Number.Order)) {
+		const bound = entry[0]
+		const bucket = entry[1]
+		cumulative.count += bucket.count
+		if (!cumulative.median && cumulative.count >= Math.ceil(distribution.totals.count * 0.5)) {
+			figures.p50 = bound
+			cumulative.median = true
+		}
+		if (cumulative.count >= Math.ceil(distribution.totals.count * 0.95)) {
+			figures.p95 = bound
+			break
+		}
+		cumulative.count += bucket.overflow
+	}
+	return figures
 }
 
-export type HistogramState = {
-	readonly count: number
-	readonly max: number
-	readonly min: number
-	readonly p50: number
-	readonly p95: number
-	readonly sum: number
-}
-
-// The observations over the range as one histogram: their counts add, and the percentiles rest on merged buckets at every bound any snapshot names, so series with different boundaries still add up.
 export function histogramState(snapshots: readonly HistogramSnapshot[], cutoff: number) {
-	const over = Array.filter(snapshots, snapshot => snapshot.time > cutoff && snapshot.count > 0)
-	const first = over[0]
-	if (first === undefined) {
-		return {count: 0, max: 0, min: 0, p50: 0, p95: 0, sum: 0} satisfies HistogramState
+	const state = histogram()
+	for (const snapshot of snapshots) {
+		if (snapshot.time > cutoff && snapshot.count > 0) state.add(snapshot)
 	}
-	const own = Array.map(over, snapshot => ({
-		bounds: snapshot.bounds,
-		count: snapshot.count,
-		cumulative: Array.mapAccum(snapshot.buckets, 0, (total, count) => {
-			const next = total + count
-			return [next, next] as const
-		})[1]
-	}))
-	const bounds = pipe(
-		Array.flatMap(over, snapshot => snapshot.bounds),
-		Array.dedupe,
-		Array.sort(Number.Order)
-	)
-	const count = Number.sumAll(Array.map(over, snapshot => snapshot.count))
-	const max = Array.reduce(over, first.max, (most, snapshot) => Number.max(most, snapshot.max))
-	return {
-		count,
-		max,
-		min: Array.reduce(over, first.min, (least, snapshot) => Number.min(least, snapshot.min)),
-		p50: bucketPercentile(own, count, bounds, 0.5, max),
-		p95: bucketPercentile(own, count, bounds, 0.95, max),
-		sum: Number.sumAll(Array.map(over, snapshot => snapshot.sum))
-	} satisfies HistogramState
+	return histogramFigures(state)
+}
+
+export function mergeHistograms(states: readonly ReturnType<typeof histogram>[]) {
+	const merged = histogram()
+	for (const state of states) merged.merge(state)
+	return histogramFigures(merged)
 }

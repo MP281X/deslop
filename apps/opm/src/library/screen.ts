@@ -101,15 +101,6 @@ export function shelfOrder(shelves: Record<Series, readonly ChapterRow[]>): read
 	)
 }
 
-// The chapter a Continue/Read CTA opens: the chapter currently in progress, else the oldest fresh chapter, else the newest chapter.
-export function resumeTarget(rows: readonly ChapterRow[]) {
-	return pipe(
-		Array.findFirst(rows, chapter => chapter.progress !== undefined),
-		Option.orElse(() => Array.findLast(rows, chapter => chapter.fresh)),
-		Option.orElse(() => Array.head(rows))
-	)
-}
-
 export type Selection = {readonly canMark: boolean; readonly places: Places; readonly positions: Progress['positions']}
 function positionOf(chapter: ChapterEntry, state: Selection) {
 	const key = keyOf(chapter)
@@ -129,19 +120,6 @@ function positionOf(chapter: ChapterEntry, state: Selection) {
 	)
 }
 
-// The newest chapter the reader has opened; with none opened yet no chapter is newer than where they are.
-function newestOpened(entries: readonly ChapterEntry[], saved: Selection) {
-	return pipe(
-		entries,
-		Array.filter(chapter => Option.isSome(positionOf(chapter, saved))),
-		Array.map(chapter => chapter.number),
-		Array.match({
-			onEmpty: Option.none<ChapterNumber>,
-			onNonEmpty: numbers => Option.some(Array.max(numbers, Order.Number))
-		})
-	)
-}
-
 function canMark(chapter: ChapterEntry, state: Selection) {
 	return (
 		state.canMark &&
@@ -149,7 +127,7 @@ function canMark(chapter: ChapterEntry, state: Selection) {
 		!pipe(
 			state.places,
 			HashMap.get(keyOf(chapter)),
-			Option.exists(place => Option.contains(place.mark, true))
+			Option.exists(place => Option.contains(place.mark, true) && Option.isNone(place.problem))
 		)
 	)
 }
@@ -186,7 +164,16 @@ export function markTurn(library: Library, places: Places, progress: Progress, m
 export function finishedMarks(before: Places, after: Places, progress: Option.Option<Progress>) {
 	return pipe(
 		HashMap.toEntries(before),
-		Array.filter(entry => Option.contains(entry[1].mark, true) && !HashMap.has(after, entry[0])),
+		Array.filter(
+			entry =>
+				Option.contains(entry[1].mark, true) &&
+				Option.isNone(entry[1].problem) &&
+				!pipe(
+					after,
+					HashMap.get(entry[0]),
+					Option.exists(place => Option.isNone(place.problem))
+				)
+		),
 		Array.map(entry =>
 			pipe(
 				progress,
@@ -212,7 +199,15 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	) {
 		return previous.rows
 	}
-	const latest = newestOpened(entries, saved)
+	const latest = pipe(
+		entries,
+		Array.filter(chapter => Option.isSome(positionOf(chapter, saved))),
+		Array.map(chapter => chapter.number),
+		Array.match({
+			onEmpty: Option.none<ChapterNumber>,
+			onNonEmpty: numbers => Option.some(Array.max(numbers, Order.Number))
+		})
+	)
 	const rows = Array.map(entries, (chapter, index) => {
 		const progress = positionOf(chapter, saved)
 		const cached = previous?.rows[index]
@@ -230,20 +225,6 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	})
 	cachedRows.set(entries, {...saved, now, rows})
 	return rows
-}
-
-// How far into a chapter the saved place is, for the rail's ring and the header: the page and how much of the chapter is behind it. Without a chapter named it is the newest one opened.
-export function placeOf(library: Library, series: Series, saved: Selection, number: Option.Option<ChapterNumber>) {
-	return pipe(
-		Option.orElse(number, () => newestOpened(library[series], saved)),
-		Option.flatMap(chosen => HashMap.get(library.entries, keyOf({number: chosen, series}))),
-		Option.filter(chapter => chapter.pageCount > 0),
-		Option.map(chapter => {
-			const position = Option.getOrUndefined(positionOf(chapter, saved))
-			if (position === undefined) return {count: chapter.pageCount, page: 0}
-			return {count: chapter.pageCount, page: Number.min(position.page + 1, chapter.pageCount)}
-		})
-	)
 }
 
 export type OpmRoute = typeof OpmRoute.Type
@@ -271,17 +252,11 @@ export function targetOf(route: OpmRoute) {
 }
 
 export function chapterLink(linkScheme: string) {
-	type ChapterActivityLink = typeof ChapterActivityLink.Type
-	const ChapterActivityLink = Schema.TemplateLiteralParser([
-		linkScheme,
-		'://chapter/',
-		Series,
-		'/',
-		ChapterNumberFromString
-	])
+	type ChapterLink = typeof ChapterLink.Type
+	const ChapterLink = Schema.TemplateLiteralParser([linkScheme, '://chapter/', Series, '/', ChapterNumberFromString])
 
 	return (url: string) =>
-		Option.map(Schema.decodeUnknownOption(ChapterActivityLink)(url), parts => ({
+		Option.map(Schema.decodeUnknownOption(ChapterLink)(url), parts => ({
 			followed: Effect.void,
 			path: OpmRoute.print(
 				OpmRoute.Library({params: {}, search: {chapter: Option.some(parts[4]), series: Option.some(parts[2])}})

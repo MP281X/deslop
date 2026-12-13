@@ -148,11 +148,12 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 				),
 				Option.flatMap(feeder =>
 					Option.flatMap(changeOf(feeder, flight), time => {
+						const verb = feeder.mode === 'flight' ? 'lands' : 'arrives'
 						const change = Number.round(Duration.toMinutes(time.now), 0)
 						return Option.liftPredicate<Alert>(
 							{
 								body: line([
-									Option.some(`${titleOf(feeder)} lands ${arrivalClockOf(feeder)}`),
+									Option.some(`${titleOf(feeder)} ${verb} ${arrivalClockOf(feeder)}`),
 									Option.some(`${titleOf(flight)} departs ${clockIn(departureOf(flight), flight.from.timeZone)}`),
 									labelled(postOf(flight), gateAt(flight, now).current)
 								]),
@@ -160,7 +161,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 								title:
 									change > 0
 										? `${change} min to change for ${titleOf(flight)}`
-										: `${titleOf(flight)} may leave before ${titleOf(feeder)} lands`,
+										: `${titleOf(flight)} may leave before ${titleOf(feeder)} ${verb}`,
 								value: Option.some(`${Math.floor(change / 15) * 15}`)
 							},
 							() => time.tight

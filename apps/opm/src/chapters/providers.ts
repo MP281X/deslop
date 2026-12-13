@@ -1,4 +1,4 @@
-import {Array, Cache, DateTime, Duration, Effect, Option, Record, Schema, pipe} from 'effect'
+import {Array, Cache, DateTime, Duration, Effect, HashSet, Option, Record, Schema, pipe} from 'effect'
 
 import {HttpClientResponse} from 'effect/http'
 
@@ -80,7 +80,7 @@ export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
 			},
 			{concurrency: 'unbounded'}
 		)),
-		chapter: Effect.fnUntraced(function* (post: Post, link: string, now: DateTime.Utc) {
+		chapter: Effect.fnUntraced(function* (post: Post, link: string, now: DateTime.Utc, gone: HashSet.HashSet<string>) {
 			const source = CUBARI.exec(link)?.groups
 			const details = yield* source === undefined
 				? pipe(
@@ -99,6 +99,8 @@ export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
 							)
 						}
 					})
+			const pages = yield* Effect.fromOption(details.pages, () => MissingPagesError.make({url: link}))
+			if (Array.some(pages, page => HashSet.has(gone, page))) return yield* MissingPagesError.make({url: link})
 			return Chapter.make({
 				// MangaBerri gives a date without a time: the next day stays eligible, so rounding down to midnight cannot swallow an alert.
 				notified: pipe(
@@ -107,7 +109,7 @@ export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
 					Duration.isGreaterThan(post.series === 'manga' && !CUBARI.test(link) ? Duration.days(2) : Duration.days(1))
 				),
 				number: post.number,
-				pages: yield* Effect.fromOption(details.pages, () => MissingPagesError.make({url: link})),
+				pages,
 				postedAt: Option.some(post.postedAt),
 				revisedAt: Option.none(),
 				series: post.series,

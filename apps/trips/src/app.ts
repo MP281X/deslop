@@ -12,16 +12,7 @@ import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {selection} from '@deslop/runtime/client/workspace'
 
-import {
-	TripsReads,
-	activated,
-	bookingDrops,
-	keepBoard,
-	pasted,
-	registering,
-	reopenBoard,
-	tapped
-} from './board/screen.ts'
+import {TripsReads, activated, bookingDrops, keepBoard, pasted, registering, reopenBoard} from './board/screen.ts'
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
@@ -111,7 +102,7 @@ const Screen = definition.make({
 		)
 		const detailToolbar = pipe(
 			flight,
-			Option.filter(found => !read.local && Array.some(found.travellers, isBooked)),
+			Option.filter(found => Array.some(found.travellers, isBooked)),
 			Option.map(found => {
 				const href = directionsTo(found.from)
 				return toolbarButton(
@@ -133,6 +124,9 @@ const Screen = definition.make({
 					Message.PasteVisibility({open: false}),
 					event === 'cancel' ? {preventDefault: true as const} : undefined
 				)
+			),
+			checkDistance: p.part((el, event: string, point: {latitude: number; longitude: number; name: string}) =>
+				el.on(event, Message.CheckDistance(point))
 			),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(
@@ -168,6 +162,7 @@ const Screen = definition.make({
 			local: read.local,
 			missing,
 			openDocument: p.part((el, event: string, docId: DocumentId) => el.on(event, Message.OpenDocument({id: docId}))),
+			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenUrl({url}))),
 			pasteOpen: model.paste.open,
 			pasteRefused: model.paste.state === 'refused' || model.paste.state === 'retry',
 			pending,
@@ -266,10 +261,6 @@ const Screen = definition.make({
 			Subscription.make(
 				'foreground',
 				Stream.map(activated, () => Message.Reread({foreground: true}))
-			),
-			Subscription.make(
-				'notifications',
-				Stream.map(tapped, tap => Message.Opened({route: tap.route}))
 			),
 			Subscription.make('drop', Option.isSome(account), available =>
 				Stream.map(bookingDrops({available}), Message.Import)

@@ -5,9 +5,10 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {AuthError, AuthReason, failureOptions, IDENTIFY_PATH, IdentifyRequest} from '@deslop/runtime/shared/auth'
+import {RECIPIENTS_PATH, RecipientRoles, Recipients} from '@deslop/runtime/shared/notifications'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Identity, watchIdentity} from './server.ts'
+import {Identity, recipientRoles, watchIdentity} from './server.ts'
 
 import {IdentityRpcs} from '#identity/contract.ts'
 import {machineCaller} from '#tailnet/server.ts'
@@ -27,6 +28,20 @@ export const identityHandlers = IdentityRpcs.toLayer(
 
 export const identityHttp = layerHttp(
 	Effect.map(Identity, identity => [
+		route.public(
+			'POST',
+			RECIPIENTS_PATH,
+			authResponse(
+				Effect.gen(function* () {
+					const machine = yield* machineCaller(
+						(yield* HttpServerRequest.HttpServerRequest).headers,
+						'Only this machine may verify devices'
+					)
+					const requested = yield* HttpServerRequest.schemaBodyJson(Recipients)
+					return yield* HttpServerResponse.schemaJson(RecipientRoles)(yield* recipientRoles(machine, requested))
+				})
+			)
+		),
 		// Only this machine's apps ask, which the Machine proof Identity.resolve takes shows; no caller is named yet.
 		route.public(
 			'POST',

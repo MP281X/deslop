@@ -3,10 +3,19 @@ import {Array, DateTime, Effect, Option, Schema, pipe} from 'effect'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {serviceOf} from './bookings.ts'
-import {LegacyFlight} from './contract.ts'
-
 // The push tables that name a flight; `requests` is dropped by push's own migrations, so nothing in it moves.
 const PUSH_TABLES = ['activities', 'sent_alerts', 'deliveries']
+
+// What migration 0005 reads of a flight saved when each ticket was a row of its own.
+type LegacyFlight = typeof LegacyFlight.Type
+const LegacyFlight = Schema.Struct({
+	airlineCode: Schema.String,
+	departs: Schema.DateTimeUtcFromMillis,
+	id: Schema.String,
+	number: Schema.String,
+	origin: Schema.String,
+	timeZone: Schema.String
+})
 
 export const migrations = {
 	'0001_bookings': Effect.gen(function* () {
@@ -232,5 +241,11 @@ export const migrations = {
 	// A train's category was read as printed, spaces and all: "R V" is RV.
 	'0012_train_categories': Effect.gen(function* () {
 		yield* (yield* SqlClient.SqlClient)`UPDATE flights SET airlineCode = REPLACE(airlineCode, ' ', '') WHERE mode = 'train'`
+	}),
+	// Only the receipt and content fingerprint survive a retry, never a second ticket.
+	'0013_import_receipts': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`CREATE TABLE import_receipts (
+			id TEXT PRIMARY KEY, owner TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT NOT NULL
+		) STRICT, WITHOUT ROWID`
 	})
 }

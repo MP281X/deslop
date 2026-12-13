@@ -157,7 +157,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 							.children(
 								h.div.class('flex items-center justify-between gap-3').children(
 									Heading(h, project.name, project.role),
-									// The arrow keeps a 44px phone target without making its line taller than the title.
+									// The arrow is a 24px target, widened to 44px on phones, without making its line taller than the title.
 									h.a
 										.attrs({
 											'aria-label': `View ${project.name} on GitHub`,
@@ -166,7 +166,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 											target: '_blank'
 										})
 										.class(
-											'text-primary hover:text-primary/80 max-sm:relative max-sm:inline-flex max-sm:size-5 max-sm:items-center max-sm:justify-center max-sm:after:absolute max-sm:after:-inset-3'
+											'text-primary hover:text-primary/80 relative inline-flex size-6 shrink-0 items-center justify-center max-sm:after:absolute max-sm:after:-inset-2.5'
 										)
 										.children(Icon(h, 'arrowUpRight', 'size-4'))
 								),

@@ -15,6 +15,7 @@ import {NotesRpcs} from '#notes/contract.ts'
 import {notesHandlers, notesHttp, notesToolHandlers, notesTools} from '#notes/handlers.ts'
 import {Runs} from '#notes/runs.ts'
 import {layerNotes} from '#notes/server.ts'
+import {failedNotifications} from '#organizing/notifications.ts'
 import {Reader} from '#organizing/read.ts'
 import {layerOrganizing} from '#organizing/server.ts'
 import {layerReads} from '#organizing/workflow.ts'
@@ -38,6 +39,7 @@ runApp({
 	icon,
 	routes: Layer.mergeAll(
 		layerRpc({group: NotesRpcs, handlers: notesHandlers}),
+		failedNotifications,
 		notesHttp,
 		layerMcp({
 			instructions:

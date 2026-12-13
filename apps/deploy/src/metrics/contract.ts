@@ -100,6 +100,7 @@ export const AppHour = Schema.Struct({
 		})
 	),
 	restartError: TextFromEmpty,
+	restartPending: Schema.Boolean,
 	restarts: Schema.Array(DateTimeUtcFromFiniteMillis),
 	time: DateTimeUtcFromFiniteMillis
 })

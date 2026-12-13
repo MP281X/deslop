@@ -2,6 +2,7 @@ import {Array, Filter, Function, Number, Option, Order, Record, String, pipe} fr
 
 import {momentLabel} from '@deslop/components/board'
 import {compactCountFormat, inZone} from '@deslop/components/format'
+import type {Press} from '@deslop/components/model'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -25,9 +26,24 @@ const MODES = [
 	{id: 'logs', label: 'Logs'}
 ] as const
 
+export function retryRow(h: WebHost, message: string, press: Press) {
+	return section(
+		h,
+		message,
+		'',
+		row(h, {
+			action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, press),
+			color: ERROR,
+			id: message,
+			name: message,
+			wrap: true
+		})
+	)
+}
+
 // One line in the middle of the list, for a search in progress or one that found nothing.
 function none(h: WebHost, text: string) {
-	return h.div.key('none').class('split-state').children(h.p.children(text))
+	return h.div.key('none').class('split-state').attr('role', 'status').children(h.p.children(text))
 }
 
 // The search field and what it searches: operations by name, or log entries by their text.
@@ -67,22 +83,8 @@ export function searchField(h: WebHost, filter: BrowserParts) {
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row.
 function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const query = String.trim(filter.value)
-	if (String.isEmpty(query)) return []
-	if (filter.failed) {
-		return [
-			section(
-				h,
-				'logs',
-				'',
-				row(h, {
-					action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
-					color: ERROR,
-					id: 'logs-failed',
-					name: 'Couldn’t search logs'
-				})
-			)
-		]
-	}
+	if (String.isEmpty(query)) return [none(h, 'Enter text to search logs')]
+	if (filter.failed) return [retryRow(h, 'Couldn’t search logs', screen.retry)]
 	if (filter.loading) return [none(h, 'Searching logs…')]
 	if (Array.isReadonlyArrayEmpty(filter.rows)) return [none(h, `No logs for “${query}”`)]
 	return [
@@ -111,9 +113,10 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart, facts and labels.
 function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
+	const notice = screen.metricsNotice !== undefined && retryRow(h, screen.metricsNotice, screen.retry)
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
-		return list(h, {key: 'home', rows: [none(h, 'No metrics in this time frame')]})
+		return list(h, {key: 'home', rows: [notice === false ? none(h, 'No metrics in this time frame') : notice]})
 	}
 	const apps = pipe(
 		screen.metrics?.metrics ?? [],
@@ -123,33 +126,36 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	)
 	return list(h, {
 		key: 'home',
-		rows: pipe(
-			metrics,
-			Array.groupBy(metric => metric.app),
-			Record.toEntries,
-			Array.map(group =>
-				section(
-					h,
-					`metric:${group[0]}`,
-					String.capitalize(group[0]),
-					Array.map(group[1], metric =>
-						row(h, {
-							color: metric.failing ? ERROR : undefined,
-							id: `metric:${metric.app}:${metric.name}`,
-							link: {
-								href: screen.links.metric(metric),
-								open: (link: ReturnType<typeof RowLink<never>>) =>
-									screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
-							},
-							mark: appTile(h, metric.app, apps),
-							name: metric.name,
-							subtitle: metric.series > 1 ? `${metric.series} label sets` : undefined,
-							value: metric.value
-						})
+		rows: [
+			notice,
+			...pipe(
+				metrics,
+				Array.groupBy(metric => metric.app),
+				Record.toEntries,
+				Array.map(group =>
+					section(
+						h,
+						`metric:${group[0]}`,
+						String.capitalize(group[0]),
+						Array.map(group[1], metric =>
+							row(h, {
+								color: metric.failing ? ERROR : undefined,
+								id: `metric:${metric.app}:${metric.name}`,
+								link: {
+									href: screen.links.metric(metric),
+									open: (link: ReturnType<typeof RowLink<never>>) =>
+										screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
+								},
+								mark: appTile(h, metric.app, apps),
+								name: metric.name,
+								subtitle: metric.series > 1 ? `${metric.series} label sets` : undefined,
+								value: metric.value
+							})
+						)
 					)
 				)
 			)
-		)
+		]
 	})
 }
 
@@ -188,7 +194,9 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		}
 	}
 	function rows(chart: ReturnType<typeof chartCell<never>>) {
+		const notice = screen.overviewNotice ?? (String.isEmpty(query) ? screen.activityNotice : undefined)
 		return [
+			notice !== undefined && retryRow(h, notice, screen.retry),
 			Array.isReadonlyArrayNonEmpty(failed) &&
 				section(
 					h,
@@ -205,17 +213,6 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 				),
 			// A search lists only the operations it finds, without the chart.
 			String.isEmpty(query) && chart,
-			// A failed runs read says so where the chart is, with Retry, whether or not older figures are drawn.
-			String.isEmpty(query) &&
-				screen.activityFailed &&
-				section(h, 'activity-failed', '', [
-					row(h, {
-						action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, (el, event) => screen.retry(el, event)),
-						color: ERROR,
-						id: 'activity-failed',
-						name: 'Couldn’t load runs'
-					})
-				]),
 			...Array.map(groups, group =>
 				section(
 					h,
@@ -224,10 +221,10 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 					Array.map(group[1], operation => row(h, {...opening(operation), value: operation.runs}))
 				)
 			),
-			String.isNonEmpty(query) &&
+			notice === undefined &&
 				Array.isReadonlyArrayEmpty(failed) &&
 				Array.isReadonlyArrayEmpty(calm) &&
-				none(h, 'No matching operations')
+				none(h, String.isEmpty(query) ? 'No runs in this range' : 'No matching operations')
 		]
 	}
 	return Option.match(Option.fromUndefinedOr(screen.activity), {

@@ -187,5 +187,33 @@ export const migrations = {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE metrics DROP COLUMN description`
 		yield* sql`ALTER TABLE metric_points DROP COLUMN start`
+	}),
+	// Count retained operations once. Only the last minute can still be waiting for a root.
+	'0014_retained_operations': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		// UNIQUE (metric, time) already provides this index, including reverse seeks.
+		yield* sql`DROP INDEX metric_points_by_metric_time`
+		yield* sql`CREATE TABLE retained_operations (
+			resource INTEGER PRIMARY KEY NOT NULL, runs INTEGER NOT NULL, failures INTEGER NOT NULL
+		) STRICT`
+		yield* sql`INSERT INTO retained_operations
+			SELECT resource, count(*), sum(broken IS NOT NULL) FROM traces
+			WHERE NOT waits AND name NOT LIKE '% (no route)' GROUP BY resource`
+		const add = sql`
+			INSERT INTO retained_operations
+			SELECT new.resource, 1, new.broken IS NOT NULL
+			WHERE NOT new.waits AND new.name NOT LIKE '% (no route)'
+			ON CONFLICT (resource) DO UPDATE SET runs = runs + 1, failures = failures + excluded.failures;
+		`
+		const remove = sql`
+			UPDATE retained_operations SET runs = runs - 1, failures = failures - (old.broken IS NOT NULL)
+			WHERE resource = old.resource AND NOT old.waits AND old.name NOT LIKE '% (no route)';
+			DELETE FROM retained_operations WHERE resource = old.resource AND runs = 0;
+		`
+		yield* sql`CREATE TRIGGER retained_insert AFTER INSERT ON traces BEGIN ${add} END`
+		yield* sql`CREATE TRIGGER retained_delete AFTER DELETE ON traces BEGIN ${remove} END`
+		yield* sql`CREATE TRIGGER retained_update AFTER UPDATE OF resource, name, waits, broken ON traces
+			WHEN (old.resource, old.name, old.waits, old.broken) IS NOT (new.resource, new.name, new.waits, new.broken)
+			BEGIN ${remove} ${add} END`
 	})
 }

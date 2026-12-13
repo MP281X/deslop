@@ -28,13 +28,18 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						content: layout => saved(h, screen, scheme, layout),
 						noun: 'Notes',
 						read: screen.notesRead,
-						subtitle: pipe(
-							[countPart(screen.home.notes.length, 'note', 'notes'), countPart(screen.home.tags.length, 'tag', 'tags')],
-							Array.filter(part => part !== ''),
-							Array.join(' · '),
-							Option.liftPredicate(text => text !== ''),
-							Option.getOrUndefined
-						),
+						subtitle:
+							screen.saved ??
+							pipe(
+								[
+									countPart(screen.home.notes.length, 'note', 'notes'),
+									countPart(screen.home.tags.length, 'tag', 'tags')
+								],
+								Array.filter(part => part !== ''),
+								Array.join(' · '),
+								Option.liftPredicate(text => text !== ''),
+								Option.getOrUndefined
+							),
 						subtitled: true,
 						title: 'Stash',
 						toolbar: screen.toolbar

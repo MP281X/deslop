@@ -89,9 +89,9 @@ it.effect(
 			response_types_supported: Option.some(['code']),
 			token_endpoint: `${ISSUER}/token`
 		})
-		function finish(state: ConnectionOAuthState, issuer: string) {
+		function finish(state: ConnectionOAuthState, issuer: string, error = Option.none<string>()) {
 			return Grants.finishCallback(
-				{code: Option.some(OAuthCode.make('approved')), error: Option.none(), iss: Option.some(issuer), state},
+				{code: Option.some(OAuthCode.make('approved')), error, iss: Option.some(issuer), state},
 				Option.none(),
 				{client: OAuthClient.cases.Document.make({}), id, metadata},
 				() => signIns.commit(id, state, Ref.update(saves, Number.increment))
@@ -99,6 +99,7 @@ it.effect(
 		}
 		yield* signIns.start(id, Effect.succeed({state: first}))
 		assert.isTrue(Result.isFailure(yield* Effect.result(finish(first, 'https://other.example.test'))))
+		assert.isTrue(Result.isFailure(yield* Effect.result(finish(first, ISSUER, Option.some('access_denied')))))
 		assert.strictEqual(yield* Ref.get(saves), 0)
 		yield* signIns.start(id, Effect.succeed({state: second}))
 		assert.isFalse(yield* finish(first, ISSUER))

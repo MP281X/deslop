@@ -77,6 +77,8 @@ export class Note extends Model.Class<Note>('Note')({
 	requester: Model.Sensitive(User.fields.id),
 	// Why reading a note saved before documents again found nothing, such as a post that is gone; it keeps what it had.
 	rereadIssue: Model.FieldOption(Schema.String),
+	retries: Model.Field({select: Schema.Natural}),
+	retryAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 	screenText: Model.FieldOption(Schema.String),
 	source: Source,
 	status: NoteStatus,
@@ -101,6 +103,8 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'readAt',
 		'requester',
 		'rereadIssue',
+		'retries',
+		'retryAt',
 		'screenText',
 		'status',
 		'text',
@@ -228,6 +232,8 @@ export const NamedTag = Schema.Struct(Struct.pick(Tag.fields, ['definition', 'na
 
 // A picture of a note's document, by its place there.
 export class NotePicture extends Model.Class<NotePicture>('NotePicture')({
+	fingerprint: Model.FieldOption(Schema.String),
+	folder: Model.FieldOption(Schema.String),
 	noteId: NoteId,
 	position: Schema.Int,
 	type: ImageType

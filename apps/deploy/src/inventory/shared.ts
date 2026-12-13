@@ -14,8 +14,8 @@ import {
 	pipe
 } from 'effect'
 
-import {AppId, ExposureName, ItemId, UnitId} from './contract.ts'
-import type {InventoryItem, ServiceScope, Snapshot} from './contract.ts'
+import {AppId, ExposureName, ItemId, UnitId, LOG_CHARS, LOG_LINES} from './contract.ts'
+import type {InventoryItem, ServiceScope, Snapshot, LogLine, LogFrame} from './contract.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
 
@@ -333,5 +333,19 @@ export function ownerNames(snapshot: Snapshot) {
 		snapshot.items,
 		Array.filter(item => item.kind === 'service' || item.kind === 'container'),
 		Record.fromIterableWith((item: InventoryItem) => [itemOwner(item), workloadName(item)] as const)
+	)
+}
+
+// A reconnect replaces the window. Repeated lines keep distinct keys as the oldest ones roll out.
+export function logLines(previous: readonly LogLine[], frame: LogFrame) {
+	const fresh = Array.map(frame.lines, (text, index) => ({key: `${frame.revision}:${index}`, text}))
+	const lines = Array.takeRight(frame.revision === 0 ? fresh : [...previous, ...fresh], LOG_LINES)
+	return Array.drop(
+		lines,
+		pipe(
+			lines,
+			Array.scanRight(0, (total, line) => total + line.text.length),
+			Array.countBy(size => size > LOG_CHARS)
+		)
 	)
 }

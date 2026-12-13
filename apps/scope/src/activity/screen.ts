@@ -204,7 +204,7 @@ export function boardOfActivity(activity: Activity, variant: Variant) {
 // What the screen has read once the route changes: a new range drops the overview of the old one, and the board stays with its figures unread until the new range answers.
 export function readsOnRoute(model: Model, route: ScopeRoute) {
 	if (rangeOf(model.route.search) === rangeOf(route.search)) return {overview: model.overview}
-	return {overview: AsyncResult.initial()}
+	return {metrics: AsyncResult.initial(), overview: AsyncResult.initial()}
 }
 
 // What the model keeps of an activity read: the board held stays, with its figures unread, while the range just chosen is on its way, and under a failure that is not a refusal.

@@ -1,4 +1,4 @@
-import {Array, DateTime, Equal, Function, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Function, Layer, Option, Order, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -10,9 +10,11 @@ import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
+import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -27,6 +29,7 @@ import {
 	activated,
 	dropped,
 	homeOf,
+	keptPictures,
 	rangeOf,
 	tagOf
 } from './reads.ts'
@@ -45,6 +48,7 @@ import {
 	recentOf,
 	settle,
 	shareRow,
+	shownPictures,
 	tagMatches,
 	tagOfRowId,
 	tagRowId,
@@ -64,7 +68,6 @@ const isTag = StashRoute.isAnyOf(['Tag'])
 const LOADING: PaneRead = {...READY, loading: true}
 
 type RowChoice = typeof RowChoice.Type
-// A row's swipe or long-press action, as its id names it: `retry:<note>`, `remove:<note>`, or `discard:<share>`.
 const RowChoice = Schema.Union([
 	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
@@ -78,7 +81,7 @@ function chosenAction(choice: RowChoice) {
 
 // Until the feed first answers, the detail has no tag of its own yet: it waits, rather than open on the newest note's tag and leave it when the feed lands.
 function feedPending(model: Model) {
-	return Option.isNone(tagOf(model.route)) && AsyncResult.isInitial(model.feed)
+	return Option.isNone(tagOf(model.route)) && AsyncResult.isInitial(model.feed) && !isSavedRead(model.notes)
 }
 
 // The tag whose page the detail pane shows: the one chosen, else the one the feed changed last, else the newest note's, so the open Duo's second screen is never empty.
@@ -175,7 +178,6 @@ const Screen = Component.define({
 			},
 			notesRead: paneOf(model.notes),
 			now: p.props.now,
-			// A note opens its original post.
 			openNote: p.part((el, event: string, id: string) =>
 				el.on(event, () =>
 					pipe(
@@ -189,9 +191,7 @@ const Screen = Component.define({
 			),
 			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
 			pageRead: paneOf(model.page),
-			// A write is unanswered, which sign-out waits for.
 			pending: writing(model),
-			// A refusal or outage on the account or the notes is what the shell judges; a route that is not one comes first.
 			reads: notFound ? Array.empty() : [model.account, model.notes],
 			removeNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Remove.make({id})}))
@@ -200,8 +200,8 @@ const Screen = Component.define({
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
 			),
 			routeMissing: notFound,
-			// A row's swipe or long-press action.
 			rowChoice: p.part(chooseToolbar(RowChoice, chosen => Message.Run({action: chosenAction(chosen.id)}))),
+			saved: Option.getOrUndefined(savedNotice(model.notes)),
 			searchInput: p.part((el, event: string) =>
 				el.on(event, payload => {
 					if (Schema.is(Schema.Struct({value: Schema.String}))(payload)) {
@@ -218,9 +218,10 @@ const Screen = Component.define({
 				select: id =>
 					Option.match(tagOfRowId(id), {onNone: () => Message.Back(), onSome: found => Message.Open({tag: found})})
 			}),
-			// What the detail waits on before it may say it has nothing: the notes, and the feed that picks its tag.
 			shownRead: feedPending(model) && Option.isNone(paneOf(model.notes).problem) ? LOADING : paneOf(model.notes),
-			signOutAccount: signOutAccount({account: model.account, saved: false}),
+			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
+			// The file this device keeps for a row's picture, by the picture's key.
+			thumbnail: (key: string) => Record.get(model.thumbnails, key),
 			toolbarChoose: p.part(chooseToolbar(TimeFrame, Message.Choose)),
 			// The notes whose rows wait on a write.
 			waiting: waitingNotes(model),
@@ -234,6 +235,7 @@ const Screen = Component.define({
 			!(AsyncResult.isFailure($.model.account) && isDeniedCause($.model.account.cause))
 		const query = String.trim($.model.search.text)
 		const tag = shownTag($.model)
+		const pictures = shownPictures($.model, tag)
 		return [
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
@@ -242,6 +244,10 @@ const Screen = Component.define({
 					StashReads.useSync(reads => reads.account),
 					result => Message.Account({result})
 				)
+			),
+			Subscription.make(
+				'savedSignOut',
+				Stream.unwrap(StashReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value}))))
 			),
 			Subscription.make(
 				'notes',
@@ -293,7 +299,11 @@ const Screen = Component.define({
 				'activation',
 				Stream.map(activated, () => Message.Wake())
 			),
-			// Shares Stash has not taken are sent again each minute until it does; one it refused for good waits to be deleted.
+			// The shown rows' pictures, asked for again whenever the rows change; a kept one answers at once.
+			Subscription.make('pictures', pictures.key, () =>
+				Stream.map(keptPictures(pictures.shown), kept => Message.Thumbnail(kept))
+			),
+			// Shares Stash has not taken, or whose first upload may be lost, are looked at each minute until it does; one it refused for good waits to be deleted.
 			Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
 				Subscription.make(
 					'resend',
@@ -345,6 +355,7 @@ const Screen = Component.define({
 			return slide(next, isTag, $.model.route, input.route)
 		},
 		Run: ($, input) => start($, input.action),
+		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),
 		Search: ($, input) => {
 			if (input.revision !== $.model.search.revision) return $.model
 			return $.evolve({search: {...$.model.search, result: input.result}})
@@ -352,6 +363,7 @@ const Screen = Component.define({
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
 		Settled: ($, input) => $.set(settle($.model, input.action, input.problem)),
 		Tags: ($, input) => $.evolve({tags: input.result}),
+		Thumbnail: ($, input) => $.evolve({thumbnails: {...$.model.thumbnails, [input.key]: input.file}}),
 		Wake: $ => $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
 	}
 })

@@ -1,9 +1,8 @@
-import {Context, Effect, Function, Option, Stream} from 'effect'
+import {Context, Effect, Option, Stream} from 'effect'
 
-import {AsyncResult, Atom} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
-import {observePushTokens} from '@deslop/runtime/client/push'
+import {observeSignedInTokens} from '@deslop/runtime/client/push'
 
 import {DeployReads} from '#reads'
 
@@ -22,24 +21,9 @@ export const serviceNotifications = Subscription.make(
 			const phone = Option.getOrUndefined(yield* Effect.serviceOption(NotificationPhone))
 			if (phone === undefined) return Stream.empty
 			const reads = yield* DeployReads
-			// A registration dropped while the server was out of reach is tried again when the inventory read comes back.
-			const recovered = Atom.toStream(reads.inventory).pipe(
-				Stream.map(AsyncResult.isSuccess),
-				Stream.changes,
-				Stream.filter(Function.identity),
-				Stream.as(undefined)
-			)
 			return Stream.merge(
-				Atom.toStream(reads.signedInAtom).pipe(
-					Stream.changes,
-					Stream.switchMap(
-						Option.match({
-							onNone: () => Stream.empty,
-							onSome: generation =>
-								observePushTokens(phone.tokens, recovered, token => reads.registerToken(token, generation))
-						})
-					),
-					Stream.drain
+				observeSignedInTokens(reads.signedInAtom, reads.inventory, phone.tokens, (token, _event, generation) =>
+					reads.registerToken(token, generation)
 				),
 				Stream.map(phone.taps, id => Message.Select({id}))
 			)

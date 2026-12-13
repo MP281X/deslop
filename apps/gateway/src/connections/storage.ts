@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Option, Schema, Stream, Struct} from 'effect'
+import {Array, DateTime, Effect, Equal, Option, Schema, Stream, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
@@ -54,7 +54,9 @@ export const connectionStorage = Effect.gen(function* () {
 					SELECT ${options.slim ? sql`generation, id, name, url, mode` : sql`${table}.*, ${names}`}, CASE
 						WHEN mode <> 'oauth' THEN 'Connected'
 						WHEN serverId IS NULL THEN 'Not connected'
+						WHEN renewalPending THEN 'Renewal unconfirmed'
 						WHEN expiresAt <= ${now} AND refreshToken IS NULL THEN 'Expired'
+						WHEN expiresAt <= ${now} THEN 'Renewal due'
 						ELSE 'Connected'
 					END AS status
 					FROM ${sql(Connection.table)} LEFT JOIN ${sql(ConnectionGrant.table)} ON serverId = id
@@ -83,9 +85,10 @@ export const connectionStorage = Effect.gen(function* () {
 			sql`SELECT id, url FROM ${sql(Connection.table)} WHERE id = ${request.id} OR url = ${request.url}`
 	})
 	const deleteConnection = SqlSchema.findAll({
-		Request: Connection.fields.id,
+		Request: Schema.Struct(Struct.pick(Connection.fields, ['id', 'generation'])),
 		Result: Schema.Struct(Struct.pick(Connection.fields, ['id'])),
-		execute: id => sql`DELETE FROM ${sql(Connection.table)} WHERE id = ${id} RETURNING id`
+		execute: row =>
+			sql`DELETE FROM ${sql(Connection.table)} WHERE id = ${row.id} AND generation = ${row.generation} RETURNING id`
 	})
 	const deleteTools = SqlSchema.void({
 		Request: Connection.fields.id,
@@ -126,13 +129,6 @@ export const connectionStorage = Effect.gen(function* () {
 				`
 	})
 
-	// The server as it is now, if it is still the one a piece of work began with.
-	function current(id: ServerId, generation: ConnectionGeneration) {
-		return connections
-			.findById(id)
-			.pipe(Effect.catchNoSuchElement, Effect.map(Option.filter(found => found.generation === generation)))
-	}
-
 	return {
 		authorize: Effect.fnUntraced(
 			function* (
@@ -141,12 +137,12 @@ export const connectionStorage = Effect.gen(function* () {
 				options: {awaitingDiscovery: boolean}
 			) {
 				if (options.awaitingDiscovery) {
-					const found = Option.getOrUndefined(yield* current(grant.serverId, generation))
-					if (found === undefined) return yield* removedServer
+					const found = Option.getOrUndefined(yield* Effect.catchNoSuchElement(connections.findById(grant.serverId)))
+					if (found === undefined || found.generation !== generation) return yield* removedServer
 					if (Option.isNone(found.error)) {
 						yield* connections.updateVoid({
 							...editable(found),
-							error: Option.some(FailureReason.cases.Unavailable.make({}))
+							error: Option.some(FailureReason.cases.AwaitingDiscovery.make({}))
 						})
 					}
 				} else if (
@@ -169,14 +165,24 @@ export const connectionStorage = Effect.gen(function* () {
 			function* (
 				id: ServerId,
 				generation: ConnectionGeneration,
-				patch: (connection: Connection) => Partial<typeof Connection.update.Type>
+				patch: (connection: Connection) => Partial<typeof Connection.update.Type>,
+				names: Option.Option<readonly string[]> = Option.none()
 			) {
-				const found = Option.getOrUndefined(yield* current(id, generation))
-				if (found === undefined) return yield* removedServer
+				const found = Option.getOrUndefined(yield* findState({id, now: yield* DateTime.now}))
+				if (found === undefined || found.generation !== generation) return yield* removedServer
 				const before = editable(found)
 				const after = {...before, ...patch(found)}
-				if (Schema.toEquivalence(Connection.update)(before, after)) return
-				yield* Reactivity.mutation(connections.updateVoid(after), ['connections'])
+				const changed = !Schema.toEquivalence(Connection.update)(before, after)
+				const renamed = Option.filter(names, next => !Equal.equals(found.names, next))
+				if (!changed && Option.isNone(renamed)) return
+				if (changed) yield* connections.updateVoid(after)
+				if (Option.isSome(renamed)) {
+					yield* deleteTools(id)
+					if (Array.isReadonlyArrayNonEmpty(renamed.value)) {
+						yield* insertTools(Array.map(renamed.value, (name, position) => ({name, position, serverId: id})))
+					}
+				}
+				yield* sql.afterCommit(reactivity.invalidate(['connections']))
 			},
 			sql.withTransaction,
 			withReactivity,
@@ -195,19 +201,6 @@ export const connectionStorage = Effect.gen(function* () {
 				Reactivity.Reactivity,
 				reactivity
 			)
-		),
-		// The names a discovery listed replace the last ones, only while the server is still the one it began with.
-		setTools: Effect.fnUntraced(
-			function* (id: ServerId, generation: ConnectionGeneration, names: readonly string[]) {
-				if (Option.isNone(yield* current(id, generation))) return yield* removedServer
-				yield* deleteTools(id)
-				if (Array.isReadonlyArrayNonEmpty(names)) {
-					yield* insertTools(Array.map(names, (name, position) => ({name, position, serverId: id})))
-				}
-			},
-			sql.withTransaction,
-			withReactivity,
-			asStorageAuthError
 		)
 	}
 })

@@ -79,11 +79,13 @@ export const byDeparture = Order.mapInput(DateTime.Order, departureOf)
 
 // Where a leg is boarded once posted: a flight's gate, a train's platform.
 export function postOf(flight: Flight) {
+	if (flight.mode === 'bus') return 'Bay'
 	return flight.mode === 'train' ? 'Platform' : 'Gate'
 }
 
 // An imported number can already carry the airline's code: "BA178" stays, "178" becomes "BA 178".
 export function titleOf(flight: Flight) {
+	if (flight.number === '') return flight.airline
 	if (String.startsWith(flight.number, flight.airlineCode)) return flight.number
 	return `${flight.airlineCode} ${flight.number}`
 }
@@ -100,6 +102,7 @@ export function routeOf(flight: Flight) {
 
 // The two ends in short: a flight's airport codes, else its cities; a train's province codes while they tell its stations apart, else the stations' names.
 export function endsOf(flight: Flight) {
+	if (flight.mode === 'bus') return {from: cityOf(flight.from), to: cityOf(flight.to)}
 	const codes = Option.all({from: flight.from.code, to: flight.to.code})
 	if (flight.mode === 'train' && !Option.exists(codes, found => found.from !== found.to)) {
 		return {from: flight.from.name, to: flight.to.name}
@@ -147,6 +150,7 @@ function trackingEnded(flight: Flight, now: DateTime.Utc) {
 
 // The pace of checks by how far the flight is: sparse while little can change, every two minutes in the last 90 minutes until the gate is posted, and none once it landed; at most about a hundred lookups a flight against FlightAware's thousand a month.
 export function checkEvery(flight: Flight, now: DateTime.Utc) {
+	if (flight.mode === 'bus') return Option.none<Duration.Duration>()
 	const state = Option.map(flight.live, live => live.state)
 	if (
 		cancelledOf(flight) ||
@@ -288,7 +292,7 @@ export function gateAt(flight: Flight, now: DateTime.Utc) {
 	const stale =
 		isStale(flight, now) || Option.exists(gateExpiry(flight), at => DateTime.isGreaterThanOrEqualTo(now, at))
 	const lastKnown = Option.flatMap(flight.live, live => live.departureGate)
-	const current = Option.filter(lastKnown, () => !stale)
+	const current = flight.mode === 'bus' ? flight.from.bay : Option.filter(lastKnown, () => !stale)
 	return {
 		checkedAt: Option.map(flight.live, live => live.checkedAt),
 		current,
@@ -315,8 +319,27 @@ export function afterArrival(flight: Flight, now: DateTime.Utc) {
 
 export function directionsTo(place: Place) {
 	const destination = Option.match(Option.all({latitude: place.latitude, longitude: place.longitude}), {
-		onNone: () => place.name,
+		onNone: () =>
+			Option.match(place.city, {
+				onNone: () => place.name,
+				onSome: city =>
+					String.includes(String.toLowerCase(place.name), String.toLowerCase(city))
+						? place.name
+						: `${place.name}, ${city}`
+			}),
 		onSome: coordinates => `${coordinates.latitude},${coordinates.longitude}`
 	})
 	return `https://maps.apple.com/?${new URLSearchParams({daddr: destination})}`
+}
+
+// A province code can represent several stations. Match actual stations, even for bus and rail at one stop.
+export function samePlace(left: Place, right: Place) {
+	const airports = Option.all([left.code, right.code])
+	if (Option.exists(airports, codes => codes[0].length === 3 && codes[1].length === 3)) {
+		return Option.exists(airports, codes => codes[0] === codes[1])
+	}
+	return (
+		String.toUpperCase(cityOf(left)) === String.toUpperCase(cityOf(right)) &&
+		String.toUpperCase(String.trim(left.name)) === String.toUpperCase(String.trim(right.name))
+	)
 }

@@ -1,4 +1,4 @@
-import {Array, Effect, Match, Option, Predicate, String, pipe} from 'effect'
+import {Array, Effect, MutableRef, Match, Option, Predicate, String, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
@@ -11,13 +11,31 @@ import {HUE} from '#machine/web.ts'
 
 const EXPOSURE = 'deploy-exposure'
 
-// A log stays at its end as lines arrive.
+// Keep the reader’s place until they return to within two lines of the tail.
 const FollowLogs = Mount.make('DeployFollowLogs', {}, (node: HTMLElement) =>
 	Effect.as(
-		Effect.sync(() => {
-			const element = node
-			element.scrollTop = element.scrollHeight
-		}),
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				const element = node
+				const following = MutableRef.make(true)
+				function scroll() {
+					MutableRef.set(following, element.scrollHeight - element.scrollTop - element.clientHeight <= 32)
+				}
+				function follow() {
+					if (MutableRef.get(following)) element.scrollTop = element.scrollHeight
+				}
+				const observer = new MutationObserver(follow)
+				observer.observe(element, {characterData: true, childList: true, subtree: true})
+				element.addEventListener('scroll', scroll, {passive: true})
+				follow()
+				return () => {
+					observer.disconnect()
+					element.removeEventListener('scroll', scroll)
+				}
+			}),
+			() => Effect.never,
+			cleanup => Effect.sync(cleanup)
+		),
 		Component.noop
 	)
 )
@@ -65,7 +83,21 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 			Match.when('empty', () => h.p.class('split-caption').children(dialog.text)),
 			// The lines kept through a drop, then why they stopped arriving.
 			Match.orElse(() => [
-				h.pre.attr('tabindex', '0').onMount(FollowLogs({})).children(dialog.text),
+				h.pre
+					.attr('tabindex', '0')
+					.onMount(FollowLogs({}))
+					.children(
+						pipe(
+							dialog.lines,
+							Option.getOrElse(Array.empty),
+							Array.map(line =>
+								h.span
+									.key(line.key)
+									.style({display: 'block'})
+									.children(line.text === '' ? ' ' : line.text)
+							)
+						)
+					),
 				...Option.toArray(
 					Option.map(dialog.problem, cause =>
 						h.p.class('split-caption').attr('role', 'status').children(`Stopped updating · ${cause}`)

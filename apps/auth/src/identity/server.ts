@@ -1,6 +1,7 @@
 import {
 	Array,
 	Cache,
+	DateTime,
 	Context,
 	Effect,
 	Exit,
@@ -18,7 +19,7 @@ import {
 
 import type {Headers} from 'effect/http'
 import {IpNetwork, NetAddress} from 'effect/net'
-import {SqlClient} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
@@ -26,13 +27,14 @@ import {asAuthError, AuthError, AuthReason, DEVELOPER, IdentifyRequest, UserId} 
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {counted} from '@deslop/runtime/shared/metrics'
+import {Recipients} from '@deslop/runtime/shared/notifications'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {GitHub} from '#github/server.ts'
 import type {SignedAccount} from '#identity/contract.ts'
-import {People, adminIds, authorizeMember, roleOf} from '#people/server.ts'
+import {People, adminIds, authorizeMember, isAdmin, roleOf} from '#people/server.ts'
 import type {Entry} from '#people/server.ts'
-import {Sessions} from '#sessions/server.ts'
+import {Sessions, cutoff} from '#sessions/server.ts'
 import type {Profile, TailnetUserId} from '#tailnet/contract.ts'
 import {Tailnet, isMachine} from '#tailnet/server.ts'
 import type {Machine} from '#tailnet/server.ts'
@@ -228,3 +230,29 @@ export const watchIdentity = Effect.gen(function* () {
 			strategy: 'sliding'
 		})
 })
+
+// A background check never touches a cookie's last-seen time. Preserve input order, including two phones for one person.
+export const recipientRoles = Effect.fn('Identity.recipients')(function* (_machine: Machine, recipients: Recipients) {
+	const sql = yield* SqlClient.SqlClient
+	const admins = yield* adminIds
+	const since = cutoff(yield* DateTime.now)
+	return Array.map(
+		yield* SqlSchema.findAll({
+			Request: Schema.fromJsonString(Recipients),
+			Result: Schema.Struct({allowed: Schema.BooleanFromBit, owner: UserId, valid: Schema.BooleanFromBit}),
+			execute: input => sql`WITH requested AS (
+			SELECT key, value ->> 'owner' AS owner, value ->> 'session' AS session FROM json_each(${input})
+		)
+		SELECT owner, iif(session IS NULL, m.tailnet IS 1, s.id IS NOT NULL) AS valid,
+			iif(session IS NULL, m.tailnet IS 1, m.status IS 'Allowed') AS allowed
+		FROM requested LEFT JOIN members m ON m.id = owner
+		LEFT JOIN cookie_sessions s ON s.id = session AND s.userId = owner AND s.lastSeenAt > ${since}
+		ORDER BY key`
+		})(recipients),
+		row => {
+			if (!row.valid) return 'denied' as const
+			if (isAdmin(admins, row.owner)) return 'admin' as const
+			return row.allowed ? ('member' as const) : ('denied' as const)
+		}
+	)
+}, asAuthError('Could not verify notification recipients'))

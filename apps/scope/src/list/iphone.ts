@@ -1,7 +1,7 @@
 import {Array, Filter, Function, Option, Order, Record, Schema, String, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
-import type {SFSymbol} from '@deslop/components/model'
+import type {Press, SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -41,6 +41,23 @@ const MODES = [
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
 
+export function retryRow(scheme: Scheme, message: string, press: Press) {
+	return section<never>(
+		system,
+		message,
+		'',
+		row<never>(system, {
+			action: rowAction<never>(system, {disabled: false, hue: palettes[scheme].accent.scope, label: 'Retry'}, el =>
+				press(el, 'buttonPress')
+			),
+			color: palettes[scheme].error,
+			id: message,
+			name: message,
+			wrap: true
+		})
+	)
+}
+
 // One log entry's row, the same in the search and under a trace: its level's mark in the level's colour, the whole message, red when it is an error, and the second it was written.
 export function logRow(
 	scheme: Scheme,
@@ -69,7 +86,9 @@ export function logRow(
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row. Only an answer to this text, app and range is listed.
 function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 	const query = String.trim(filter.value)
-	if (String.isEmpty(query)) return []
+	if (String.isEmpty(query)) {
+		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: 'Enter text to search logs'})]
+	}
 	if (filter.failed) {
 		return [
 			listMessage<never>(system, {
@@ -135,7 +154,9 @@ function metricApps(screen: ScopeScreen) {
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart and labels.
 function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
+	const notice = screen.metricsNotice !== undefined && retryRow(scheme, screen.metricsNotice, screen.retry)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
+		if (notice !== false) return [notice]
 		return String.isEmpty(String.trim(filter.value))
 			? [listMessage<never>(system, {symbol: 'chart.bar', title: 'No Metrics in This Time Frame'})]
 			: [
@@ -146,19 +167,22 @@ function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 				]
 	}
 	const apps = metricApps(screen)
-	return pipe(
-		metrics,
-		Array.groupBy(metric => metric.app),
-		Record.toEntries,
-		Array.map(group =>
-			section<never>(
-				system,
-				`metric:${group[0]}`,
-				String.capitalize(group[0]),
-				Array.map(group[1], metric => metricRow(scheme, metric, apps, {withApp: false}))
+	return [
+		notice,
+		...pipe(
+			metrics,
+			Array.groupBy(metric => metric.app),
+			Record.toEntries,
+			Array.map(group =>
+				section<never>(
+					system,
+					`metric:${group[0]}`,
+					String.capitalize(group[0]),
+					Array.map(group[1], metric => metricRow(scheme, metric, apps, {withApp: false}))
+				)
 			)
 		)
-	)
+	]
 }
 
 // The metrics failing in the range, of the chosen app or every app, listed under the failed operations so the home shows every failure on open.
@@ -223,27 +247,11 @@ function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 		Array.groupBy(operation => operation.key.app),
 		Record.toEntries
 	)
-	// A failed activity read says so under its chart, with Retry.
-	const failure =
-		screen.activityFailed &&
-		section<never>(
-			system,
-			'activity-failed',
-			'',
-			row<never>(system, {
-				action: rowAction<never>(system, {disabled: false, hue: palette.accent.scope, label: 'Retry'}, el =>
-					screen.retry(el, 'buttonPress')
-				),
-				color: palette.error,
-				id: 'activity-failed',
-				name: 'Couldn’t load runs'
-			})
-		)
 	const searched = String.isNonEmpty(query)
+	const notice = screen.overviewNotice ?? (searched ? undefined : (screen.activityNotice ?? screen.metricsNotice))
 	return {
 		// A search lists only the operations it finds, without the failing metrics, the range and its chart.
 		after: [
-			!searched && failure,
 			...Array.map(groups, group =>
 				section<never>(
 					system,
@@ -269,12 +277,16 @@ function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 					)
 				)
 			),
-			searched &&
+			notice === undefined &&
 				Array.isReadonlyArrayEmpty(failed) &&
 				Array.isReadonlyArrayEmpty(calm) &&
-				listMessage<never>(system, {symbol: 'magnifyingglass', title: `No Results for “${String.trim(filter.value)}”`})
+				listMessage<never>(system, {
+					symbol: 'magnifyingglass',
+					title: searched ? `No Results for “${String.trim(filter.value)}”` : 'No runs in this range'
+				})
 		],
 		before: [
+			notice !== undefined && retryRow(scheme, notice, screen.retry),
 			Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', 'Failed', answer),
 			!searched && failingMetrics(screen, scheme)
 		]

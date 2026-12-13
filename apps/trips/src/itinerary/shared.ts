@@ -3,7 +3,7 @@ import {DateTime, Duration, Number, Option, Schema, pipe} from 'effect'
 import {clockIn} from '@deslop/components/format'
 
 import type {Flight} from '#flights/contract.ts'
-import {arrived, cancelledOf, departureOf, gateAt} from '#flights/shared.ts'
+import {arrived, cancelledOf, departureOf, gateAt, samePlace, postOf, labelled} from '#flights/shared.ts'
 import {changeOf, spanLabel} from '#journey/shared.ts'
 
 export type ProblemStatus = typeof ProblemStatus.Type
@@ -28,7 +28,9 @@ export function changeWords(feeder: Flight, flight: Flight) {
 	return Option.match(changeOf(feeder, flight), {
 		onNone: () => ({label: 'Connection at risk', tight: true, was: Option.some('Inbound flight diverted')}),
 		onSome: change => ({
-			label: `${spanLabel(change.now)} to change`,
+			label: Duration.isLessThanOrEqualTo(change.now, Duration.zero)
+				? 'Connection at risk'
+				: `${spanLabel(change.now)} to change`,
 			tight: change.tight,
 			was: Option.liftPredicate(`was ${spanLabel(change.booked)}`, () => change.tight)
 		})
@@ -55,5 +57,17 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 			{reason: `Updated ${clockIn(live.checkedAt, flight.from.timeZone)}`, status: 'warning'},
 			() => gateAt(flight, now).stale && !arrived(flight, now)
 		)
+	})
+}
+
+export function stationChange(feeder: Flight, flight: Flight) {
+	return Option.liftPredicate(`${feeder.to.name} → ${flight.from.name}`, () => !samePlace(feeder.to, flight.from))
+}
+
+export function boardingPost(flight: Flight, now: DateTime.Utc) {
+	const gate = gateAt(flight, now)
+	return Option.match(gate.previous, {
+		onNone: () => labelled(postOf(flight), gate.current),
+		onSome: old => Option.map(gate.current, current => `${postOf(flight)} ${old} → ${current}`)
 	})
 }

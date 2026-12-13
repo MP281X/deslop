@@ -189,13 +189,20 @@ export const InventoryWatch = Schema.Struct({...Snapshot.fields, scopeOrigin: Ru
 export type AppRequest = typeof AppRequest.Type
 export const AppRequest = Schema.Struct({id: AppId})
 
+export const LOG_LINES = 200
+export const LOG_CHARS = 200_000
+export type LogLine = typeof LogLine.Type
+export const LogLine = Schema.Struct({key: Schema.String, text: Schema.String})
+export type LogFrame = typeof LogFrame.Type
+export const LogFrame = Schema.Struct({lines: Schema.Array(Schema.String), revision: Schema.Natural})
+
 export const InventoryRpcs = RpcGroup.make(
 	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: InventoryWatch}),
 	Rpc.make('inventory.logs', {
 		error: Schema.Union([AuthError, DeployError]),
 		payload: AppRequest,
 		stream: true,
-		success: Schema.String
+		success: LogFrame
 	}).middleware(RpcAdmin),
 	Rpc.make('inventory.restart', {error: Schema.Union([AuthError, DeployError]), payload: AppRequest}).middleware(
 		RpcAdmin

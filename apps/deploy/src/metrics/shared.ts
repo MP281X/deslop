@@ -48,6 +48,7 @@ export function historyFrames<A, S, E, R>(
 	type State = HistorySnapshot<A, S> & {readonly revision: number}
 	return Stream.mapAccum(source, Option.none<State>, (previous, snapshot) => {
 		const last = Option.getOrUndefined(previous)
+		if (last?.rows === snapshot.rows && sameStatus(last.status, snapshot.status)) return [previous, []] as const
 		const saved = last?.rows ?? HashMap.empty<number, A>()
 		const upsert = pipe(
 			snapshot.rows,

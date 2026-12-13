@@ -15,7 +15,8 @@ import type {ScopeScreen} from '#app'
 
 import {runFigure} from '#activity/iphone.ts'
 import {boardOfActivity, indexOf} from '#activity/screen.ts'
-import {logRow} from '#list/iphone.ts'
+import {logRow, retryRow} from '#list/iphone.ts'
+import type {BrowserParts} from '#search/screen.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
 
@@ -84,59 +85,40 @@ function runs(screen: ScopeScreen, scheme: Scheme) {
 	)
 }
 
-// The chosen span's failure and attributes under its name, and its logs, none of which selects: a tap leaves the run and span chosen.
+// A tap on an attribute or log leaves the run and span selected.
 function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
-	const palette = palettes[scheme]
 	return [
 		...Option.toArray(
-			Option.map(ready.span, found =>
-				section<never>(system, 'span', found.title, [
-					...Option.toArray(
-						Option.map(found.failure, error =>
-							system
-								.Column<never>()
-								.key('failure')
-								.prop('alignment', 'leading')
-								.prop('spacing', 4)
-								.prop('modifiers', [
-									Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(10_000)})
-								])
-								.children(
-									system
-										.Text<never>()
-										.prop('text', error.title)
-										.prop('modifiers', [
-											Modifier.cases.font.make({textStyle: Option.some('headline')}),
-											Modifier.cases.foregroundStyle.make({style: palette.error})
-										]),
-									system
-										.Text<never>()
-										.prop('text', error.message)
-										.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')})])
-								)
+			pipe(
+				ready.span,
+				Option.filter(found => Array.isReadonlyArrayNonEmpty(found.fields)),
+				Option.map(found =>
+					section<never>(
+						system,
+						'span',
+						found.title,
+						Array.map(found.fields, field =>
+							fact<never>(system, {
+								action: Option.match(Option.fromUndefinedOr(field.url), {
+									onNone: Function.constUndefined,
+									onSome: url =>
+										screen.openLink(
+											system
+												.Button<never>()
+												.prop('label', field.value)
+												.prop('systemImage', 'arrow.up.right')
+												.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'plain'}), neutralTint]),
+											'buttonPress',
+											url
+										)
+								}),
+								id: field.id,
+								name: field.label,
+								value: field.url === undefined ? field.value : undefined
+							})
 						)
-					),
-					...Array.map(found.fields, field =>
-						fact<never>(system, {
-							action: Option.match(Option.fromUndefinedOr(field.url), {
-								onNone: Function.constUndefined,
-								onSome: url =>
-									screen.openLink(
-										system
-											.Button<never>()
-											.prop('label', field.value)
-											.prop('systemImage', 'arrow.up.right')
-											.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'plain'}), neutralTint]),
-										'buttonPress',
-										url
-									)
-							}),
-							id: field.id,
-							name: field.label,
-							value: field.url === undefined ? field.value : undefined
-						})
 					)
-				])
+				)
 			)
 		),
 		...(ready.spanMissing
@@ -155,7 +137,7 @@ function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 	]
 }
 
-// The list of the chosen operation: its figure over its chart, its runs, the chosen run's spans along time, then the chosen span's failure and logs. The list's own selection marks both the run under the waterfall and the span it shows.
+// Keep the diagnostic ahead of the chart and the list of runs.
 function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const apps = pipe(
@@ -163,10 +145,43 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 		Array.map(app => app.name),
 		Array.sort(Order.String)
 	)
+	const notices = [
+		screen.copyFailed && retryRow(scheme, 'Couldn’t copy trace link', screen.copyTrace),
+		screen.detailNotice !== undefined && retryRow(scheme, screen.detailNotice, screen.retry),
+		...Option.toArray(
+			Option.flatMap(ready.span, found =>
+				Option.map(found.failure, error =>
+					section<never>(system, 'failure', found.title, [
+						system
+							.Column<never>()
+							.key('failure')
+							.prop('alignment', 'leading')
+							.prop('spacing', 4)
+							.prop('modifiers', [
+								Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(10_000)})
+							])
+							.children(
+								system
+									.Text<never>()
+									.prop('text', error.title)
+									.prop('modifiers', [
+										Modifier.cases.font.make({textStyle: Option.some('headline')}),
+										Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})
+									]),
+								system
+									.Text<never>()
+									.prop('text', error.message)
+									.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')})])
+							)
+					])
+				)
+			)
+		)
+	]
 	const rows = [
-		runs(screen, scheme),
 		Array.isReadonlyArrayNonEmpty(ready.chart.spans) &&
 			section<never>(system, 'waterfall', 'Spans', spanRows(screen, ready.chart, {apps, scheme})),
+		runs(screen, scheme),
 		...span(screen, scheme, ready)
 	] as const
 	const options = {
@@ -176,7 +191,7 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 			select: screen.chosenTrace
 		}
 	}
-	if (heading === undefined) return list<never>(system, {...options, rows})
+	if (heading === undefined) return list<never>(system, {...options, rows: [...notices, ...rows]})
 	// Only the figure follows a scrub. The waterfall, logs and chart geometry stay put.
 	const drawn = Option.map(Option.fromUndefinedOr(screen.activity), activity => boardOfActivity(activity, scheme))
 	const index = Option.flatMap(drawn, found =>
@@ -218,13 +233,18 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 				held,
 				pick: state.pick
 			})
-			return list<never>(system, {...options, rows: [cell, ...rows]})
+			return list<never>(system, {...options, rows: [...notices, cell, ...rows]})
 		}
 	})
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): ColumnOptions<never> {
+export function detail(
+	h: PhoneHost,
+	screen: ScopeScreen,
+	scheme: Scheme,
+	mode: BrowserParts['mode']
+): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
@@ -241,27 +261,29 @@ export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): Colum
 				: undefined
 		}
 	}
-	if (found.state === 'empty') {
-		if (heading !== undefined) {
-			return unavailableColumn({
-				cause: 'Choose a longer range to see older runs.',
-				symbol: 'list.bullet',
-				title: 'No Traces in This Time Frame'
-			})
-		}
-		if (Option.isSome(screen.selection.id)) {
-			return unavailableColumn({
-				cause: 'Scope has no operation by this name.',
-				symbol: 'questionmark.folder',
-				title: 'Not Found'
-			})
-		}
+	// While the trace is on its way or failed, the pane draws that state in place of this.
+	if (found.state !== 'empty') {
+		return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}
+	}
+	if (mode === 'logs') return unavailableColumn({symbol: 'magnifyingglass', title: 'Select a Log Entry'})
+	if (mode === 'metrics') return unavailableColumn({symbol: 'chart.bar', title: 'Select a Metric'})
+	if (heading !== undefined) {
 		return unavailableColumn({
-			cause: 'Operations appear once an app sends traces.',
+			cause: 'Choose a longer range to see older runs.',
 			symbol: 'list.bullet',
-			title: 'No Operations'
+			title: 'No Traces in This Time Frame'
 		})
 	}
-	// While the trace is on its way or failed, the pane draws that state in place of this.
-	return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}
+	if (Option.isSome(screen.selection.id)) {
+		return unavailableColumn({
+			cause: 'Scope has no operation by this name.',
+			symbol: 'questionmark.folder',
+			title: 'Not Found'
+		})
+	}
+	return unavailableColumn({
+		cause: 'Operations appear once an app sends traces.',
+		symbol: 'list.bullet',
+		title: 'No Operations'
+	})
 }

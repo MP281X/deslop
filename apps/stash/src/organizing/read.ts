@@ -9,27 +9,32 @@ import {
 	Layer,
 	Option,
 	Path,
+	Record,
 	Result,
 	Schema,
+	Semaphore,
 	String,
 	pipe
 } from 'effect'
 
+import {Digest} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
+
+import {pictureReader} from './pictures.ts'
 
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {fitPictures, hasVideo} from '#notes/content.ts'
 import {NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
-import type {Image, Note} from '#notes/contract.ts'
+import type {Note} from '#notes/contract.ts'
 import {coverName} from '#notes/cover.ts'
 import {Notes} from '#notes/server.ts'
 import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {timedRead} from '#organizing/timed-read.ts'
-import {Linked, PictureSource, appended, canonicalOf, linksOf, renumberPictures, section} from '#sources/document.ts'
+import {Linked, PictureSource, appended, canonicalOf, linksOf, section} from '#sources/document.ts'
 import type {Draft, Found} from '#sources/document.ts'
 import {timeLimit} from '#sources/http.ts'
 import {Sources} from '#sources/server.ts'
@@ -38,8 +43,6 @@ import {Transcripts} from '#transcripts/server.ts'
 
 // A note reads at most this many pages: its own and the ones it leads to.
 const READS = 30
-// Pictures past this many in one note are left as their words.
-const PICTURES = 400
 
 // A step a read pays for, named within the read. A note's read journals each one, so a read a restart cut short takes the answers it already paid for; a link read for an agent pays as it goes.
 export type Step = <A, I>(
@@ -65,6 +68,13 @@ type Following = {
 }
 
 function* makeReader() {
+	const digest = yield* Digest.Digest
+	const linksInFlight = yield* Semaphore.make(2)
+	// External pages can change between restarts. Replay a paid answer only against the inputs it saw.
+	const activityName = Effect.fnUntraced(function* (name: string, parts: readonly string[]) {
+		const encoded = yield* asNotesError(Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(parts))
+		return `${name}/${yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(encoded))}`
+	})
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const sources = yield* Sources
@@ -81,6 +91,7 @@ function* makeReader() {
 
 	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
 	const watch = Effect.fnUntraced(function* (userId: UserId, url: string, video: string, step: Step) {
+		const name = yield* activityName('watch', [url, video])
 		const budget = yield* media.budget
 		const [details, stills] = yield* Effect.all(
 			[
@@ -98,7 +109,7 @@ function* makeReader() {
 							reason: Option.some('Unreachable')
 						})
 					),
-					effect => step('watch', Heard, effect)
+					effect => step(name, Heard, effect)
 				),
 				media.frames(budget, video).pipe(
 					Effect.tapError(error => Effect.logWarning('No video stills', error)),
@@ -174,7 +185,11 @@ function* makeReader() {
 			Array.take(150)
 		)
 		const asked = yield* chosen.step(
-			chosen.name,
+			yield* activityName(chosen.name, [
+				title,
+				`${READS - state.reads}`,
+				...Array.flatMap(links, link => [link.url, link.text])
+			]),
 			Chosen,
 			organizer.choose(userId, {budget: READS - state.reads, links, title})
 		)
@@ -204,33 +219,7 @@ function* makeReader() {
 		} satisfies Following
 	})
 
-	// Every picture fetched at full size; one that fails is left as its words.
-	const fetchPictures = Effect.fnUntraced(function* (draft: Draft) {
-		const fetched = yield* pipe(
-			draft.sources,
-			Array.take(PICTURES),
-			Effect.forEach(
-				Effect.fnUntraced(function* (picture: PictureSource) {
-					if (PictureSource.isAnyOf(['Made'])(picture)) {
-						return Option.some<Image>({bytes: picture.bytes, type: picture.type})
-					}
-					return yield* sources.image(picture.url).pipe(
-						Effect.retry({times: 1, while: error => Option.contains(error.reason, 'Unreachable')}),
-						Effect.tapError(error => Effect.logWarning('A picture was not kept', error)),
-						Effect.option
-					)
-				}),
-				{concurrency: 8}
-			)
-		)
-		const numbers = Array.reduce(fetched, {next: 0, out: Array.empty<Option.Option<number>>()}, (state, image) =>
-			Option.match(image, {
-				onNone: () => ({next: state.next, out: [...state.out, Option.none<number>()]}),
-				onSome: () => ({next: state.next + 1, out: [...state.out, Option.some(state.next)]})
-			})
-		).out
-		return {markdown: renumberPictures(draft.markdown, numbers), pictures: Array.getSomes(fetched)}
-	})
+	const fetchPictures = yield* pictureReader(sources)
 
 	// The note's own words and saved photo, or its link read whole with the pages it leads to.
 	const documentOf = Effect.fnUntraced(function* (note: Note, step: Step) {
@@ -316,9 +305,9 @@ function* makeReader() {
 					{top: true}
 				)
 			)
-		}),
+		}, Semaphore.withPermit(linksInFlight)),
 		// Reads a note whole and files it, each paid step and the save through `step`; nothing of the note changes until every part has succeeded.
-		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note, step: Step) {
+		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note, step: Step, version: number) {
 			const found = yield* documentOf(note, step)
 			const document = yield* fetchPictures(found.draft)
 			const tags = yield* Effect.mapError(notes.tagEntries(), cause =>
@@ -328,27 +317,28 @@ function* makeReader() {
 					reason: Option.none()
 				})
 			)
+			const labels = pipe(
+				Array.fromIterable(String.matchAll(document.markdown, /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu)),
+				Array.reverse,
+				Record.fromIterableWith(match => [match.groups?.['position'] ?? '', match.groups?.['label'] ?? ''])
+			)
+			const pictures = fitPictures(
+				Array.map(document.pictures, (picture, position) => ({
+					...picture,
+					label: pipe(
+						Record.get(labels, `${position}`),
+						Option.filter(String.isNonEmpty),
+						Option.getOrElse(() => `Picture ${position + 1}`)
+					)
+				}))
+			)
+			const hashes = yield* Effect.forEach(pictures, picture => digest.digestHex(Digest.sha256, picture.bytes), {
+				concurrency: 1
+			})
 			const organized = yield* step(
-				'organize',
+				yield* activityName('organize', [document.markdown, ...hashes]),
 				Organized,
-				organizer.organize(note.requester, {
-					document: document.markdown,
-					pictures: fitPictures(
-						Array.map(document.pictures, (picture, position) => ({
-							...picture,
-							label: pipe(
-								Array.fromIterable(
-									String.matchAll(document.markdown, /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu)
-								),
-								Array.findFirst(match => match.groups?.['position'] === `${position}`),
-								Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['label'])),
-								Option.filter(String.isNonEmpty),
-								Option.getOrElse(() => `Picture ${position + 1}`)
-							)
-						}))
-					),
-					tags
-				})
+				organizer.organize(note.requester, {document: document.markdown, pictures, tags})
 			)
 			const spent = spentBoth(found.spent, organized.spent)
 			yield* step(
@@ -368,7 +358,8 @@ function* makeReader() {
 							})
 						),
 						pictures: document.pictures,
-						readAt: yield* DateTime.now
+						readAt: yield* DateTime.now,
+						version
 					})
 				})
 			)
@@ -394,5 +385,5 @@ export class Reader extends Context.Service<
 	Reader,
 	ReturnType<typeof makeReader> extends Generator<unknown, infer Made> ? Made : never
 >()('@deslop/stash/organizing/read/Reader') {
-	static readonly layer = Layer.effect(this, Effect.gen(makeReader))
+	static readonly layer = Layer.provide(Layer.effect(this, Effect.gen(makeReader)), Digest.layerWebCrypto)
 }

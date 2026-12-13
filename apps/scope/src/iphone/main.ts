@@ -29,6 +29,7 @@ registerPhone(ScopeIPhoneApp, Router.props(ScopeRoute), app =>
 				layerIPhoneShell({
 					keepView: true,
 					name: 'scope',
+					notifications: true,
 					replace: route => levelOf(route.search) > 0,
 					route: ScopeRoute
 				})
