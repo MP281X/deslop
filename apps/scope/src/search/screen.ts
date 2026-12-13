@@ -22,11 +22,15 @@ const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
 type ModeChoice = typeof ModeChoice.Type
 const ModeChoice = Schema.Struct({value: BrowserMode})
 
+export type SearchDraft = typeof SearchDraft.Type
+export const SearchDraft = Schema.Struct({mode: BrowserMode, value: Schema.String})
+
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 const Message = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
 	Mode: {mode: BrowserMode},
-	Read: {key: Schema.String, result: LogRead}
+	Read: {key: Schema.String, result: LogRead},
+	Resume: SearchDraft.fields
 })
 
 // What one read asks: the text over the chosen app and range. A result answers it only under this key.
@@ -39,22 +43,27 @@ export const SourceBrowser = Component.define({
 	// `answers` is the key of the read `result` holds, so a result of another text, app or range is never shown as this one's.
 	model: Schema.Struct({answers: Schema.String, mode: BrowserMode, result: LogRead, value: Schema.String}),
 	name: 'ScopeSourceBrowser',
-	props: Schema.Struct({app: Schema.OptionFromUndefinedOr(AppName), metric: Schema.Boolean, range: TimeFrame}),
-	// Keep the search in this history entry without persisting log rows or errors.
-	restore: (model, props) => ({
-		...model,
-		answers: '',
-		mode: props.metric ? 'metrics' : model.mode,
-		result: AsyncResult.initial()
-	})
+	props: Schema.Struct({
+		app: Schema.OptionFromUndefinedOr(AppName),
+		draft: Schema.OptionFromUndefinedOr(SearchDraft),
+		metric: Schema.Boolean,
+		range: TimeFrame
+	}),
+	restore: false
 }).make({
 	init: $ => ({
 		answers: '',
-		mode: $.props.metric ? ('metrics' as const) : ('operations' as const),
+		mode: $.props.metric
+			? ('metrics' as const)
+			: (Option.getOrUndefined($.props.draft)?.mode ?? ('operations' as const)),
 		result: AsyncResult.initial(),
-		value: ''
+		value: Option.getOrUndefined($.props.draft)?.value ?? ''
 	}),
-	onPropsChange: (props, previous) => (props.metric && !previous.metric ? Message.Mode({mode: 'metrics'}) : undefined),
+	onPropsChange: (props, previous) => {
+		if (props.metric && !previous.metric) return Message.Mode({mode: 'metrics'})
+		if (Option.isNone(previous.draft)) return Option.getOrUndefined(Option.map(props.draft, Message.Resume))
+		return undefined
+	},
 	parts: (p, model) => {
 		// A result held for another text, app or range is a read still on its way.
 		const current = model.answers === readKey(p.props, model.value)
@@ -114,6 +123,10 @@ export const SourceBrowser = Component.define({
 				return $.model
 			}
 			return $.evolve({answers: input.key, result: input.result})
+		},
+		Resume: ($, input) => {
+			if ($.model.value !== '' || $.model.mode !== 'operations') return $.model
+			return $.evolve({mode: input.mode, value: input.value})
 		}
 	}
 })

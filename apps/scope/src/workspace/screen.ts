@@ -217,6 +217,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				),
 				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
 				runs: Array.map(traces, item => runRow(item, p.props.now)),
+				searchOwner: Option.map(AsyncResult.value(model.account), account => account.id),
 				selectSpan: p.part((el, event: string, locator: SpanLocator) => el.on(event, Message.Span({locator}))),
 				selection: {
 					back: p.part((el, event: string) => el.on(event, Message.Back())),
