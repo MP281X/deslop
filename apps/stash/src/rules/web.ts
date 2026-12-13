@@ -1,5 +1,7 @@
 import {Array, Function, Option, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
+
 import {countOf} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
@@ -48,20 +50,37 @@ export function noteMark(h: WebHost, note: ReturnType<typeof noteRow>) {
 	})
 }
 
-// A note as a row: its mark, title, and one-line description, opening its original post in a new tab.
+// A note as a row, on the web and beside search_notes alike: its mark, title, and one-line description.
+export function noteLine(
+	h: WebHost,
+	note: ReturnType<typeof noteRow>,
+	options: {
+		readonly action?: View.Input<never>
+		readonly color?: string | undefined
+		readonly id: string
+		readonly link?: Parameters<typeof row<never>>[1]['link']
+		readonly value?: string | undefined
+	}
+) {
+	return row(h, {
+		...options,
+		mark: noteMark(h, note),
+		name: note.title,
+		subtitle: note.description === '' ? undefined : note.description
+	})
+}
+
+// Each note's row opening its original post in a new tab.
 export function noteRows(h: WebHost, screen: StashScreen, key: string, notes: readonly ReturnType<typeof noteRow>[]) {
 	return Array.map(notes, note =>
-		row(h, {
+		noteLine(h, note, {
 			id: `${key}:${note.id}`,
 			link: Option.getOrUndefined(
 				Option.map(note.link, href => ({
 					href,
 					open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
 				}))
-			),
-			mark: noteMark(h, note),
-			name: note.title,
-			subtitle: note.description === '' ? undefined : note.description
+			)
 		})
 	)
 }

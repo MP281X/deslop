@@ -292,10 +292,22 @@
 	overscroll-behavior-y: contain;
 }
 
-/* The skeleton draws a section header and rows at their own heights, so the content that replaces it lands where it stood. */
+/* Bones stand at the height of the rows they hold the place of, so what replaces them lands where they stood. They wait 300 ms before showing, so a fast answer never flashes them. */
 .split-bones {
 	display: flex;
 	flex-direction: column;
+}
+
+.split-bone-rows {
+	animation: 1ms linear 300ms backwards split-wait;
+	display: flex;
+	flex-direction: column;
+}
+
+@keyframes split-wait {
+	from {
+		opacity: 0;
+	}
 }
 
 .split-bone {
@@ -308,10 +320,6 @@
 	padding-inline: 14px;
 }
 
-.split-bone[data-kind='head'] {
-	min-height: 31px;
-}
-
 .split-bone::before {
 	background: var(--split-hover);
 	content: '';
@@ -319,13 +327,20 @@
 	width: 60%;
 }
 
-.split-bone[data-kind='head']::before {
-	height: 8px;
-	width: 22%;
-}
-
 .split-bone:nth-child(odd)::before {
 	width: 44%;
+}
+
+/* A chart's place while its first read is on the way: the plot's own height under its total's line. */
+.split-chart-bone {
+	animation: 1ms linear 300ms backwards split-wait;
+	background: var(--split-hover);
+}
+
+.split-chart-bone[data-kind='total'] {
+	height: 19px;
+	margin-block-end: 10px;
+	width: 30%;
 }
 
 /* Read by a screen reader, never drawn. */
@@ -354,6 +369,8 @@
 
 .split-state > p {
 	margin: 0;
+	max-width: 100%;
+	overflow-wrap: anywhere;
 }
 
 .split-list {
@@ -494,18 +511,20 @@
 	letter-spacing: -0.03em;
 	line-height: 28px;
 	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
+}
+
+.split-pass-code[data-name] {
+	font-family: inherit;
+	font-size: 17px;
+	line-height: 21px;
 }
 
 .split-pass-city {
 	color: var(--lyra-muted);
 	font-size: 12px;
 	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 }
 
 .split-pass-time {
@@ -698,6 +717,10 @@
 /* A sentence wraps whole: the name over its lines, or the value beside the name. */
 .split-row[data-wrap] {
 	align-items: flex-start;
+}
+
+.split-row[data-wrap] > .split-button {
+	align-self: center;
 }
 
 .split-row[data-wrap] .split-row-label {

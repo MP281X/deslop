@@ -1,7 +1,8 @@
 // Repo-agnostic CLI helper for visual audits, journey bundling, video cuts, and still crops.
-// Usage: node references/run.js <audit|journey|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>
+// Usage: node references/run.js <audit|journey <artifact-or-commit> [out.js]|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>
 import {execFileSync} from 'node:child_process'
-import {chmodSync, mkdtempDisposableSync, readFileSync, writeFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {existsSync, chmodSync, mkdtempDisposableSync, readFileSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 
 const dir = import.meta.dirname
@@ -33,10 +34,17 @@ const [cmd, ...args] = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs
 if (cmd === 'audit') {
 	emit(readFileSync(join(dir, 'page-audit.js'), 'utf8'), args[0])
 } else if (cmd === 'journey') {
+	const [source, out] = args
+	if (!source) throw new Error('Identify the running build by its artifact file or commit before recording.')
+	const build = existsSync(source)
+		? createHash('sha256').update(readFileSync(source)).digest('hex')
+		: execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${source}^{commit}`], {
+				encoding: 'utf8'
+			}).trim()
 	const bundle = ['journey-target.js', 'journey-pointer.js', 'journey-step.js', 'journey.js']
 		.map(file => readFileSync(join(dir, file), 'utf8'))
 		.join('\n')
-	emit(`${bundle}\n`, args[0])
+	emit(`const journeyBuild = ${JSON.stringify(build)}\n${bundle}\n`, out)
 } else if (cmd === 'cut') {
 	using scratch = mkdtempDisposableSync(resolve('.visuals-'))
 	const env = mediaEnv(scratch.path)
@@ -77,6 +85,8 @@ if (cmd === 'audit') {
 		{env, stdio: 'inherit'}
 	)
 } else {
-	console.error('Usage: run.js <audit|journey|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>')
+	console.error(
+		'Usage: run.js <audit|journey <artifact-or-commit> [out.js]|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>'
+	)
 	process.exit(1)
 }

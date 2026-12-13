@@ -144,13 +144,27 @@ const Screen = Component.define({
 			}
 			return $.evolve({draft: Option.some({pending: false, problem: Option.none(), title: ''})})
 		},
-		Route: ($, message) =>
-			slide(
+		Route: ($, message) => {
+			const step = slide(
 				$.evolve({hasListBehind: isDetail(message.route) && $.model.hasListBehind, route: message.route}),
 				isDetail,
 				$.model.route,
 				message.route
-			),
+			)
+			// Returning through history restores the old list URL. Keep the row just read selected when the panes reopen.
+			if (!$.model.hasListBehind || !AppRoute.isAnyOf(['Home'])(message.route) || isDetail(message.route)) return step
+			const item = itemOf($.model.route)
+			return step.run(
+				Command.asNoop(
+					Router.patchSearch(
+						AppRoute,
+						message.route,
+						{item, pane: Option.some('items' as const)},
+						{history: 'replace', scroll: false}
+					)
+				)
+			)
+		},
 		Select: ($, message) => {
 			if (!AppRoute.isAnyOf(['Home'])($.model.route)) return $.model
 			return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(

@@ -303,8 +303,7 @@ export const DECLINED = [
 			'node/handle-callback-err',
 			'node/no-sync',
 			'oxc/no-async-endpoint-handlers',
-			'unicorn/prefer-event-target',
-			'unicorn/prefer-query-selector'
+			'unicorn/prefer-event-target'
 		]
 	},
 	{

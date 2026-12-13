@@ -33,6 +33,8 @@
 					"apps/portfolio/src/profile/document.ts"
 				]
 			},
+			// Web and MCP render the same views. Services still cannot import views, or views any service.
+			{"name": "view", "patterns": ["apps/*/src/*/{screen,view,web}.ts", "packages/components/src/web/**"]},
 			// An app organised by feature: each feature folder holds its contract and shared logic, its screen and view, and its server.
 			{
 				"name": "client",
@@ -40,7 +42,7 @@
 					"apps/*/index.html",
 					"apps/*/src/{iphone,screens,web}/**",
 					"apps/*/src/{app,reads,view}.ts",
-					"apps/*/src/*/{iphone,screen,view,web}.ts",
+					"apps/*/src/*/iphone.ts",
 					"packages/components/src/native/**",
 					"packages/runtime/src/iphone/**",
 					"packages/*/src/{client,web}/**"
@@ -52,7 +54,14 @@
 				"name": "shared",
 				"patterns": ["apps/*/src/*.ts", "apps/*/src/*/{contract,shared}.ts", "packages/*/src/shared/**"]
 			},
-			{"name": "transport", "patterns": ["apps/*/src/server/*/{http,rpcs,tools}.ts", "apps/*/src/*/handlers.ts"]},
+			{
+				"name": "transport",
+				"patterns": [
+					"apps/*/src/server/*/{http,rpcs,tools}.ts",
+					"apps/*/src/*/{handlers,mcp,mcp-app}.ts",
+					"packages/runtime/src/server/mcp-app.ts"
+				]
+			},
 			{
 				"name": "server",
 				// First match wins: contracts above stay shared; implementations default to server-only.
@@ -60,16 +69,18 @@
 			}
 		],
 		"rules": [
-			{"from": "client", "allow": ["client", "shared"]},
+			{"from": "client", "allow": ["client", "view", "shared"]},
+			{"from": "view", "allow": ["client", "view", "shared"]},
 			{"from": "shared", "allow": ["shared"]},
 			{"from": "entry", "allow": ["entry", "transport", "server", "shared"]},
-			{"from": "transport", "allow": ["transport", "server", "shared"]},
+			{"from": "transport", "allow": ["transport", "server", "shared", "view"]},
 			{"from": "server", "allow": ["server", "shared"]}
 		],
 		// Configuration, files and stores are the server's; shared code also holds no client state.
 		"calls": {
 			"forbidden": [
 				{"from": "shared", "callee": ["Config.*", "FileSystem.*", "SqlClient.*", "Atom.*", "AsyncResult.*"]},
+				{"from": "view", "callee": ["Config.*", "FileSystem.*", "SqlClient.*"]},
 				{"from": "client", "callee": ["Config.*", "FileSystem.*", "SqlClient.*"]}
 			]
 		},
@@ -93,7 +104,11 @@
 		"maxCognitive": 14,
 		"thresholdOverrides": [
 			{
-				"files": ["apps/*/src/server/*/{http,rpcs,tools}.ts", "apps/*/src/*/handlers.ts"],
+				"files": [
+					"apps/*/src/server/*/{http,rpcs,tools}.ts",
+					"apps/*/src/*/{handlers,mcp,mcp-app}.ts",
+					"packages/runtime/src/server/mcp-app.ts"
+				],
 				"maxCognitive": 7,
 				"reason": "Transport handlers delegate decisions to services."
 			},

@@ -33,6 +33,7 @@ export class Items extends Context.Service<Items>()('@deslop/template-app/items/
 				sql.withTransaction,
 				Effect.mapError(cause => ItemsError.make({cause: Option.some(cause), message: 'The item could not be added.'}))
 			),
+			list: items,
 			// The items now, and again after each change to them.
 			watch: Reactivity.stream(items, ['items'])
 		}

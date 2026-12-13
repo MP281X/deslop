@@ -1,40 +1,22 @@
 import './split.css'
 
-import {Array, Function, Option, Queue, Schema, Stream, pipe} from 'effect'
+import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
-import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
 import {Menu, readNotice} from './controls.ts'
-import {watch} from './layout.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
-import {KeepPlace, skeleton} from './place.ts'
+import {DetailDrawn, KeepPlace, skeleton} from './place.ts'
 import {actionLabel} from './status.ts'
 import {FONT, ICON_SIZE, Icon} from './style.ts'
 
 import type {Press, ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
-import {reportDetailPane} from '#src/shared/panes.ts'
 import type {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
-
-// While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.
-const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (node: unknown) =>
-	watch<boolean>(out => {
-		if (!(node instanceof HTMLElement)) throw new TypeError('The detail mount needs an HTML element')
-		const observer = new ResizeObserver(() => {
-			Queue.offerUnsafe(out, node.checkVisibility())
-		})
-		observer.observe(node)
-		return () => observer.disconnect()
-	}).pipe(
-		Stream.changes,
-		Stream.switchMap(drawn => (drawn ? reportDetailPane : Stream.empty))
-	)
-)
 
 // The row chosen, or the one the detail shows by default, which only a wide screen marks as it shows the detail beside it.
 export type RowMark = typeof RowMark.Type
@@ -47,12 +29,14 @@ export type ColumnOptions<M> = {
 	readonly read: PaneRead
 	readonly subtitle?: string | undefined
 	readonly title: string
+	// What the column draws while its read loads, when it has more than rows to wait for: its static controls and what it already holds, with bones only where data is still on its way. Drawn in the content's own place, so the controls keep focus when the read lands.
+	readonly waiting?: (() => View.Input<M>) | undefined
 }
 
 // The list's address, and the press that returns to it in place.
 export type Back = {readonly href: string; readonly press: Press}
 
-// A column: its header, whose title takes focus when the column replaces the other, then its one state: skeleton rows while it waits, one line and Retry when it failed, else its content.
+// A column: its header, whose title takes focus when the column replaces the other, then its one state: what it draws while it waits, else skeleton rows, one line and Retry when it failed, else its content.
 function column<M>(
 	h: Html.H<M>,
 	pane: ColumnOptions<M>,
@@ -85,8 +69,10 @@ function column<M>(
 				pane.controls !== undefined && h.div.class('split-controls').children(pane.controls)
 			),
 			Option.match(pane.read.problem, {
-				onNone: () =>
-					pane.read.loading ? skeleton(h) : h.div.key('content').class('split-content').children(pane.content()),
+				onNone: () => {
+					const draw = pane.read.loading ? pane.waiting : pane.content
+					return draw === undefined ? skeleton(h) : h.div.key('content').class('split-content').children(draw())
+				},
 				onSome: problem =>
 					h.div
 						.key('problem')
@@ -144,6 +130,13 @@ export function section<M>(h: Html.H<M>, key: string, title: string, rows: View.
 		.children(title !== '' && h.h2.children(title), h.div.attr('role', 'list').children(rows))
 }
 
+function identifier<M>(h: Html.H<M>, shown: string, full = shown) {
+	if (full === shown || !String.startsWith(full, shown)) return shown
+	return h.span
+		.style({userSelect: 'all'})
+		.children(shown, h.span.style({fontSize: '0'}).children(String.slice(full, shown.length)))
+}
+
 // The one row: its mark and name, a line under the name when it needs one, colour only for state, at most one number and at most one action. With a link it opens its item in place.
 export function row<M>(
 	h: Html.H<M>,
@@ -151,6 +144,9 @@ export function row<M>(
 		readonly action?: View.Input<M>
 		readonly active?: RowMark | undefined
 		readonly color?: string | undefined
+		// Keep the full identifier available to hover, selection and copy.
+		readonly full?: string | undefined
+		readonly fullName?: string | undefined
 		readonly id: string
 		// Where the row leads, and the binding of its plain click, which opens the item without leaving the page.
 		readonly link?:
@@ -167,22 +163,22 @@ export function row<M>(
 		readonly wrap?: boolean | undefined
 	}
 ) {
+	const shown = options.value !== undefined && options.value !== ''
 	const name = h.span
 		.class('split-name')
 		.style(options.color === undefined ? {} : {color: options.color})
-		.attr('title', options.wrap === true ? undefined : options.name)
-		.children(options.name)
+		.attr('title', options.fullName ?? (options.wrap === true ? undefined : options.name))
+		.children(identifier(h, options.name, options.fullName))
 	const label =
 		options.subtitle !== undefined && options.subtitle !== ''
 			? h.span.class('split-labels').children(name, h.span.class('split-row-line').children(options.subtitle))
 			: name
 	const value =
-		options.value !== undefined &&
-		options.value !== '' &&
+		shown &&
 		h.span
 			.class('split-value')
-			.attr('title', options.wrap === true ? undefined : options.value)
-			.children(options.value)
+			.attr('title', options.full ?? (options.wrap === true ? undefined : options.value))
+			.children(identifier(h, options.value, options.full))
 	return h.div
 		.key(options.id)
 		.class('split-row')

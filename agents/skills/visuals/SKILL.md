@@ -15,7 +15,7 @@ Match the host’s controls, typography, colors, spacing, corners and interactio
 
 ## Visual plans
 
-Use [prototype.html](references/prototype.html). Show the result in the thread before asking for feedback. Make the actual controls work with realistic sample data. Show loading, failure and recovery when relevant. Reserve prose for constraints, evidence and decisions the demo cannot convey.
+Use [prototype.html](references/prototype.html). Show the proposal itself in the thread before asking for feedback, without controls or clicks needed only to reveal it. Make the actual controls work with realistic sample data. Show loading, failure and recovery when relevant. Reserve prose for constraints, evidence and decisions the demo cannot convey.
 
 Stack independent topics vertically. Use `SECTIONS` for standalone demos. Omit empty rows and host metadata.
 
@@ -41,9 +41,13 @@ Walker: stay out of source and reports. Confirm the running build. Start at the 
 
 Return observations with fresh captures tied to the build, including failures and gaps. The lead inspects them against the goal. Missing, stale or ambiguous proof blocks readiness. After fixes, independently replay affected paths only.
 
+## Evidence
+
+Show proof in the thread and the intended PR: actual captures you inspected, same task, data and crop on identified builds, Before and After comparable, with a recording through the result for motion. Never instructions or click paths in their place. Never fabricate captures; label mocks and stand-ins as such. Reopen the published PR and check each capture loads, matches its build and plays through the result.
+
 ## Recording
 
 Use safe data. Inspect the whole capture for private information. Use a permitted uploader on the review host only. Never substitute local paths.
 
-- **Web:** pass the bundle from `node references/run.js journey` plus `play([...steps])`. Give each step a safe `label`; use `see` for the expected change on dynamic pages. Mark changes with `add`, `chg` and `del` selectors. See [step syntax](references/journey-step.js).
-- **Cut:** from the worktree, use the loaded skill’s absolute references path. Write `{out, before: {video, startedAt, result}, after: {…}}` and run `node references/run.js cut <file.json>`. Omit `before` for head only. For stills: `node references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`.
+- **Web:** for each recording, match the running entry to its local artifact or commit. Pass the bundle from `node references/run.js journey <artifact-or-commit>` plus `play([...steps])`. Give each step a safe `label`; use `see` for the expected change on dynamic pages. Mark changes with `add`, `chg` and `del` selectors. See [step syntax](references/journey-step.js).
+- **Cut:** from the worktree, use the loaded skill’s absolute references path. Write `{out, before: {video, startedAt, result}, after: {…}}` and run `node references/run.js cut <file.json>`. The cut labels each side with the ID recorded by the journey and prints full commit IDs or SHA-256 digests. Omit `before` for head only. For stills: `node references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`.

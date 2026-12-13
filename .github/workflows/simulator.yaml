@@ -1,9 +1,11 @@
 name: iPhone builds
 
-# Linux fingerprints the build inputs, so a Mac starts only for a fingerprint without an artifact.
+# Linux keys each app's native inputs apart from its Metro bundle and assets, so a Mac starts only for keys without an artifact.
+# Unchanged native keys swap the new bundle into a verified full build's app and re-sign it; anything else builds in full.
+# A testflight/* push already builds its apps for TestFlight in Release.
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, 'testflight/**']
 
 env:
   APPLE_TEAM_ID: 99K7MQUK7F
@@ -17,7 +19,7 @@ jobs:
   fingerprint:
     name: Fingerprint
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     # A newer push decides for the branch; a run that already decided keeps its builds.
     concurrency:
       group: fingerprint-${{ github.ref }}
@@ -25,22 +27,47 @@ jobs:
     outputs:
       simulator: ${{ steps.fingerprint.outputs.builds || '[]' }}
     steps:
-      # Stack checks need branch history. Only the helper needs to be checked out.
+      # Stack checks need branch history.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          sparse-checkout: .github
-      - name: Find missing Simulator builds
-        id: fingerprint
-        env:
-          GH_TOKEN: ${{ github.token }}
+          filter: blob:none
+      - name: Check whether this commit tops its stack
+        id: stack
         run: |
           source .github/iphone.sh
           stack_top
-          if [[ $top == true ]]; then missing_builds simulator; fi
+          echo "top=$top" >> "$GITHUB_OUTPUT"
+      - uses: voidzero-dev/setup-vp@v1.22.1
+        if: steps.stack.outputs.top == 'true'
+        with:
+          node-version: '26'
+          run-install: true
+      # The same export Release keys TestFlight with; it also writes each app's native and Metro keys.
+      - name: Key each app's native inputs and Metro output
+        if: steps.stack.outputs.top == 'true'
+        run: |
+          TIMEFORMAT='Keys: %3Rs'
+          time vp run --filter "./apps/*" build:iphone
+      - name: Find missing Simulator builds
+        id: fingerprint
+        if: steps.stack.outputs.top == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source .github/simulator.sh
+          plan_simulator_builds
+      - name: Upload the swapped apps' Metro output
+        if: steps.stack.outputs.top == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: simulator-embeds
+          path: ${{ runner.temp }}/embeds
+          retention-days: 1
+          if-no-files-found: ignore
 
   simulator:
-    name: Simulator ${{ matrix.app }}
+    name: Simulator ${{ matrix.app }} (${{ matrix.mode }})
     needs: fingerprint
     if: needs.fingerprint.outputs.simulator != '[]'
     # Never cancel a build the next push would have to repeat.
@@ -53,6 +80,10 @@ jobs:
         include: ${{ fromJSON(needs.fingerprint.outputs.simulator) }}
     runs-on: xcode-27
     timeout-minutes: 60
+    env:
+      APP: ${{ matrix.app }}
+      NATIVE: ${{ matrix.native }}
+      JAVASCRIPT: ${{ matrix.javascript }}
     steps:
       # A job that waited behind a build of the same name finds its artifact and stops before it fetches anything.
       - name: Find the Simulator build
@@ -63,11 +94,13 @@ jobs:
         run: |
           needed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$ARTIFACT" --jq '[.artifacts[] | select(.expired | not)] | length == 0')
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      # A swap reads only the scripts and the artifacts.
       - uses: actions/checkout@v7
         if: steps.artifact.outputs.needed == 'true'
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout: ${{ matrix.mode == 'swap' && '.github' || '' }}
       # A job whose commit a newer push or a layer above replaced while it queued stops.
       - name: Check whether this commit still tops its stack
         id: stack
@@ -77,30 +110,61 @@ jobs:
           stack_top
           if [[ $top != true ]]; then echo "- Replaced by a newer push or a layer above" >> "$GITHUB_STEP_SUMMARY"; fi
           echo "top=$top" >> "$GITHUB_OUTPUT"
+
       - uses: voidzero-dev/setup-vp@v1.22.1
-        if: steps.stack.outputs.top == 'true'
+        if: steps.stack.outputs.top == 'true' && matrix.mode == 'full'
         with:
           node-version: '26'
           run-install: true
       - name: Build the Simulator app
-        if: steps.stack.outputs.top == 'true'
+        id: full
+        if: steps.stack.outputs.top == 'true' && matrix.mode == 'full'
         working-directory: apps/${{ matrix.app }}
-        env:
-          APP: ${{ matrix.app }}
         run: |
-          TIMEFORMAT='Expo prebuild: %3Rs'
-          time vp run iphone:prepare
-          TIMEFORMAT='CocoaPods install: %3Rs'
-          time (cd ios && pod install)
-          workspaces=(ios/*.xcworkspace)
-          workspace=${workspaces[0]}
-          scheme=$(basename "$workspace" .xcworkspace)
-          # Keep ad hoc signing for the embedded extensions and build only for the Apple silicon host.
-          TIMEFORMAT='Xcode Simulator build: %3Rs'
-          time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 CODE_SIGN_IDENTITY=- \
-            "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" build
-          mv "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/"*.app "$RUNNER_TEMP/${APP}dev.app"
+          source "$GITHUB_WORKSPACE/.github/iphone.sh"
+          source "$GITHUB_WORKSPACE/.github/simulator.sh"
+          prepare_iphone
+          build_simulator_app "$RUNNER_TEMP/derived"
+          apps=("$products"/*.app)
+          if package_base "${apps[0]}" "$NATIVE" "$JAVASCRIPT" "$RUNNER_TEMP/base"; then
+            echo "base=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "- Not offered as a base for JavaScript-only builds" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          mv "${apps[0]}" "$RUNNER_TEMP/${APP}dev.app"
+
+      # Only a verified full build of this repository's workflow is a base; find_base checks the run before planning a swap.
+      - uses: actions/download-artifact@v7
+        if: steps.stack.outputs.top == 'true' && matrix.mode == 'swap'
+        with:
+          name: ${{ matrix.base_artifact }}
+          run-id: ${{ matrix.base_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/base-app
+      - uses: actions/download-artifact@v7
+        if: steps.stack.outputs.top == 'true' && matrix.mode == 'swap'
+        with:
+          name: ${{ matrix.app }}-simulator-base-${{ matrix.native }}
+          run-id: ${{ matrix.base_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/base
+      - uses: actions/download-artifact@v7
+        if: steps.stack.outputs.top == 'true' && matrix.mode == 'swap'
+        with:
+          name: simulator-embeds
+          path: ${{ runner.temp }}/embeds
+      - name: Swap this commit's JavaScript into the base app
+        if: steps.stack.outputs.top == 'true' && matrix.mode == 'swap'
+        run: |
+          source .github/simulator.sh
+          tar -xzf "$RUNNER_TEMP/base-app/simulator.tar.gz" -C "$RUNNER_TEMP/base-app"
+          TIMEFORMAT='Swap and re-sign: %3Rs'
+          time swap_simulator_app "$RUNNER_TEMP/base-app/${APP}dev.app" "$RUNNER_TEMP/base" "$RUNNER_TEMP/embeds/$APP" \
+            "$RUNNER_TEMP/${APP}dev.app" -O "$NATIVE" 0 ''
+
+      - name: Pack the Simulator app
+        if: steps.stack.outputs.top == 'true'
+        run: |
           TIMEFORMAT='Pack Simulator app: %3Rs'
           time tar -czf "$RUNNER_TEMP/simulator.tar.gz" -C "$RUNNER_TEMP" "${APP}dev.app"
       - name: Upload the Simulator app
@@ -109,5 +173,14 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/simulator.tar.gz
+          retention-days: 90
+          if-no-files-found: error
+      # After the app, so a base's marker never outlives or precedes its app.
+      - name: Offer the full build as a base
+        if: steps.full.outputs.base == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.app }}-simulator-base-${{ matrix.native }}
+          path: ${{ runner.temp }}/base
           retention-days: 90
           if-no-files-found: error

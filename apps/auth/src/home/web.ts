@@ -1,4 +1,4 @@
-import {Array, Filter, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -13,7 +13,7 @@ import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {avatar, chartCell, headerActions, list, row, section} from '@deslop/components/web/split'
+import {chartCell, headerActions, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 
 import {AuthRoute} from '#reads'
@@ -36,13 +36,11 @@ import {
 import type {Board, BoardRow, Count} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
-import {waitingLine} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {personPage} from '#people/web.ts'
+import {personPage, personRow, peopleSections} from '#people/web.ts'
 import {SessionTile, endAction} from '#sessions/web.ts'
 
 const ERROR = 'var(--design-error)'
-const WARNING = 'var(--design-warning)'
 
 // What both columns draw from: the board of the viewer's own sessions over the range, and the other people.
 export type Directory = {readonly board: Option.Option<Board>; readonly people: readonly AuthRow[]}
@@ -128,18 +126,6 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
-// A person's row: their picture and name, and for someone waiting that they ask to join and for how long, in the warning colour.
-function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
-	return row(h, {
-		...opening(screen, Pane.cases.Person.make({id: person.item.id})),
-		color: person.waiting ? WARNING : undefined,
-		mark: avatar(h, person.mark),
-		name: person.item.title,
-		subtitle: waitingLine(person),
-		value: person.waiting ? Option.getOrUndefined(person.item.trailing) : undefined
-	})
-}
-
 // A session's row: its name, and how many requests it sent over what is on the chart; refused ones colour the name.
 function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, span: readonly number[]) {
 	const sent = countOver(session.counts, span)
@@ -155,9 +141,8 @@ function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, span: r
 
 // The list: who is waiting for an answer, the chart of requests over the range, then every browser session and every other person.
 export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
-	const [members, waiting] = Array.partition(
-		directory.people,
-		Filter.fromPredicate((person: AuthRow) => !person.waiting)
+	const people = peopleSections(h, directory.people, person =>
+		personRow(h, person, opening(screen, Pane.cases.Person.make({id: person.item.id})))
 	)
 	const drawing = Option.map(directory.board, board => ({
 		bars: requestBars(
@@ -170,13 +155,7 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 	function rows(picked: Picked) {
 		const span = Option.map(drawing, found => ({...found, slots: spanOf(found.board, picked.at)}))
 		return [
-			Array.isReadonlyArrayNonEmpty(waiting) &&
-				section(
-					h,
-					'answer',
-					'',
-					Array.map(waiting, person => personRow(h, screen, person))
-				),
+			people.waiting,
 			...Option.toArray(
 				Option.map(span, found =>
 					chartCell(h, {
@@ -212,13 +191,7 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 					)
 				)
 			),
-			Array.isReadonlyArrayNonEmpty(members) &&
-				section(
-					h,
-					'people',
-					'People',
-					Array.map(members, person => personRow(h, screen, person))
-				)
+			people.members
 		]
 	}
 	return Option.match(directory.board, {

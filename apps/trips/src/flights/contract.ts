@@ -244,7 +244,7 @@ type FlightChanges = typeof FlightChanges.Type
 const FlightChanges = Schema.Struct({count: Schema.Int, ids: Schema.Array(FlightId)})
 
 export type ImportChannel = typeof ImportChannel.Type
-export const ImportChannel = Schema.Literals(['foreground', 'share'])
+export const ImportChannel = Schema.Literals(['foreground', 'share', 'mcp'])
 
 export type ImportReceipt = typeof ImportReceipt.Type
 export const ImportReceipt = Schema.Struct({

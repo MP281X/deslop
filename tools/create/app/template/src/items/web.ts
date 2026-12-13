@@ -12,10 +12,29 @@ import type {ColumnOptions, Sheet} from '@deslop/components/web/split'
 import type {ItemsScreen} from '#app'
 import {AppRoute} from '#reads'
 
+import type {Item} from './contract.ts'
 import {STALE, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
 const ADD_FORM = 'add-item'
 const HUE = 'var(--design-accent-deploy)'
+
+export function itemRow(h: WebHost, item: Item, options: {screen?: ItemsScreen} = {}) {
+	const screen = options.screen
+	const mark = screen !== undefined && Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
+	return row(h, {
+		active: screen !== undefined && Option.contains(screen.id, item.id) ? mark : undefined,
+		id: item.id,
+		link:
+			screen === undefined
+				? undefined
+				: {
+						href: AppRoute.print(AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})),
+						open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, item.id)
+					},
+		name: item.title,
+		subtitle: item.line
+	})
+}
 
 // A detail with nothing to show says why in its place.
 function unavailable(line: string) {
@@ -33,12 +52,10 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 		onNone: () => {
 			const read = paneRead(screen)
 			const stale = staleLine(screen)
-			// The row the detail shows is chosen where the route opened it, else only shown beside the list.
-			const mark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
 			return h.div.children(
 				splitPane(h, {
 					back: Option.map(screen.selection.id, () => ({
-						href: AppRoute.print(AppRoute.Home({search: {item: Option.none(), pane: Option.some('items')}})),
+						href: AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
 						press: screen.selection.back
 					})),
 					detail: Shown.match(shownDetail(screen, read), {
@@ -61,7 +78,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 						content: () =>
 							list(h, {
 								key: 'items',
-								rows: [
+								rows: section(h, 'items', '', [
 									...Option.toArray(
 										Option.map(stale, text =>
 											row(h, {
@@ -72,22 +89,8 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 											})
 										)
 									),
-									...Array.map(screen.list, item =>
-										row(h, {
-											active: Option.contains(screen.id, item.id) ? mark : undefined,
-											id: item.id,
-											link: {
-												href: AppRoute.print(
-													AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
-												),
-												open: (link: ReturnType<typeof RowLink<never>>) =>
-													screen.selection.select(link, ROW_OPEN, item.id)
-											},
-											name: item.title,
-											subtitle: item.line
-										})
-									)
-								]
+									...Array.map(screen.list, item => itemRow(h, item, {screen}))
+								])
 							}),
 						controls: headerActions(h, addToolbar(screen)),
 						// With nothing to list, and no stale line to show, the list says so in its place.

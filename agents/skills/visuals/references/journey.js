@@ -56,7 +56,7 @@ async function play(steps) {
 			key: `${label} @ ${pressed?.place ?? focused}`,
 			kind: pressed?.kind,
 			label,
-			parts: [...(pressed?.parts ?? []), ...open],
+			parts: [...(pressed?.parts ?? []), ...targets.boxesOf(step.see), ...open],
 			press: pressed?.press,
 			rect: pressed?.rect,
 			start
@@ -70,5 +70,5 @@ async function play(steps) {
 	setTimeout(() => {
 		layer.remove()
 	}, 5000)
-	return {marks: ran.marks, outcomes: ran.outcomes, viewport: [innerWidth, innerHeight]}
+	return {build: journeyBuild, marks: ran.marks, outcomes: ran.outcomes, viewport: [innerWidth, innerHeight]}
 }

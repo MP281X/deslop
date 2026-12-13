@@ -75,7 +75,8 @@ export function inventoryPage(
 		limit: number
 		processLimit: number
 		processOffset: number
-	}
+	},
+	options: {includeProcesses: boolean}
 ) {
 	const app = Option.filter(input.app, String.isNonEmpty)
 	const query = Option.getOrUndefined(Option.map(app, String.toLowerCase))
@@ -111,7 +112,9 @@ export function inventoryPage(
 				ports: Option.liftPredicate(reachable, Array.isReadonlyArrayNonEmpty),
 				processes: pipe(
 					row.item.processes,
-					Option.filter(processes => Option.isSome(app) && Array.isReadonlyArrayNonEmpty(processes)),
+					Option.filter(
+						processes => (options.includeProcesses || Option.isSome(app)) && Array.isReadonlyArrayNonEmpty(processes)
+					),
 					Option.map(processes => Array.map(processTree(processes), summaryOf))
 				),
 				state: row.item.state,

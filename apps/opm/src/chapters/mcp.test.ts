@@ -1,0 +1,66 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, HashMap, Option} from 'effect'
+
+import {ChapterNumber, keyOf} from './contract.ts'
+import type {ChapterEntry, ProgressPoint, Series} from './contract.ts'
+import {chapterRows, latestOf} from './mcp.ts'
+
+function entry(series: Series, number: number) {
+	return {
+		cover: Option.some(`https://images.example.test/${series}/${number}.jpg`),
+		number: ChapterNumber.make(number),
+		pageCount: 20,
+		postedAt: Option.none(),
+		series,
+		title: `Chapter ${number}`
+	} satisfies ChapterEntry
+}
+
+function point(series: Series, number: number, at: {done: boolean; page: number}) {
+	return {position: {...at, number: ChapterNumber.make(number), series}, version: 1} satisfies ProgressPoint
+}
+
+const entries = [
+	entry('manga', 200),
+	entry('manga', 201),
+	entry('manga', 202),
+	entry('webcomic', 150),
+	entry('webcomic', 151)
+]
+const positions = HashMap.fromIterable(
+	Array.map(
+		[point('manga', 200, {done: true, page: 19}), point('manga', 201, {done: false, page: 4})],
+		found => [keyOf(found.position), found] as const
+	)
+)
+
+it('counts as new only the unread chapters after the newest one opened, manga first', () => {
+	const rows = chapterRows(entries, positions)
+	assert.deepStrictEqual(
+		Array.map(latestOf(rows), series => [series.series, Option.map(series.latest, row => row.number), series.newer]),
+		[
+			['manga', Option.some(ChapterNumber.make(202)), 1],
+			['webcomic', Option.some(ChapterNumber.make(151)), 2]
+		]
+	)
+	assert.deepStrictEqual(
+		Array.map(rows, row => `${row.series}:${row.number}:${row.reading}`),
+		['manga:202:unread', 'manga:201:reading', 'manga:200:read', 'webcomic:151:unread', 'webcomic:150:unread']
+	)
+})
+
+it('gives a chapter its reading state and page count, without its page or cover links', () => {
+	assert.deepStrictEqual(
+		Array.head(chapterRows(entries, positions)),
+		Option.some({
+			number: ChapterNumber.make(202),
+			page: 0,
+			pages: 20,
+			posted: Option.none(),
+			reading: 'unread' as const,
+			series: 'manga' as const,
+			title: 'Chapter 202'
+		})
+	)
+})

@@ -7,7 +7,7 @@ import {Modifier, SECONDARY} from './modifiers.ts'
 import type {WriteFeedback} from './modifiers.ts'
 import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
 import type {Leaf} from './pane.ts'
-import {loadingView, unavailable} from './states.ts'
+import {placeholderList, unavailable} from './states.ts'
 import {packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
@@ -32,6 +32,8 @@ export type ColumnOptions<M> = {
 	readonly subtitled?: boolean | undefined
 	readonly title: string
 	readonly toolbar?: ToolbarOptions | undefined
+	// What the column draws while its read loads, when it has more than rows to wait for: its search, static rows and what it already holds, with placeholders only where data is still on its way. The same list as its content, so search keeps the keyboard when the read lands.
+	readonly waiting?: ((layout: {readonly beside: boolean}) => Leaf<M>) | undefined
 }
 
 // Each completed write as one haptic: `count` grows by one per write, `feedback` says how the last one ended.
@@ -48,9 +50,12 @@ function column<M>(
 		readonly retry: Press
 	}
 ) {
-	// A failed read takes precedence over loading and empty content.
+	// A failed read takes precedence over loading and empty content; a loading one without its own waiting view holds placeholder rows.
 	const content = Option.match(pane.read.problem, {
-		onNone: () => (pane.read.loading ? loadingView<M>(ui) : pane.content({beside: place.beside})),
+		onNone: () => {
+			if (!pane.read.loading) return pane.content({beside: place.beside})
+			return pane.waiting === undefined ? placeholderList<M>(ui, 'loading') : pane.waiting({beside: place.beside})
+		},
 		onSome: problem =>
 			unavailable<M>(ui, {
 				...(pane.noun === undefined ? {title: problem} : {cause: problem, title: `Couldn’t Load ${pane.noun}`}),

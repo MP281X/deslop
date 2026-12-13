@@ -59,6 +59,17 @@ jobs:
         run: vp run build
       - name: Test
         run: vp run test
+      # The templates get only a syntax pass in check; generate both as `vp create` does and hold them to the whole preset. Never on a release, which publishes apps/*.
+      - name: Generate, build and type-check an app and a package
+        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+        run: |
+          vp create app -- --name smoke-app
+          vp create package -- --name smoke-package
+          # CI installs frozen by default; the generated manifests join the lockfile.
+          vp install --no-frozen-lockfile
+          vp run --filter @deslop/smoke-app --filter @deslop/smoke-package build
+          TSRS_FAST=1 vp exec effect-tsgo --tsrs-lint vp lint --type-aware --type-check apps/smoke-app packages/smoke-package
+          vp run --filter @deslop/smoke-app --filter @deslop/smoke-package test
 
       # 80-day receipts expire ten days before the corresponding TestFlight builds.
       - name: Find iPhone builds without a TestFlight receipt
@@ -83,11 +94,15 @@ jobs:
             if [[ $package == apps/* ]]; then npm pkg delete dependencies devDependencies scripts main; fi
             name=$(jq -r .name package.json)
             metadata=$(npm view "$name" versions fingerprint --json)
-            published=$(jq -er --arg version "$version" '
+            published=$(jq -er --arg version "$version" --argjson number "$RELEASE_NUMBER" '
               if (.versions | type) != "array" then error("missing versions")
+              elif any(.versions[]; test("^0[.]1[.][0-9]+$") and (split(".")[2] | tonumber) > $number) then "superseded"
               elif .versions | index($version) then "published"
               else .fingerprint // "first release" end' <<< "$metadata")
-            if [[ $published == published ]]; then
+            if [[ $published == superseded ]]; then
+              echo "- $name has a newer release; skipping $version" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            elif [[ $published == published ]]; then
               echo "- $name $version already published" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
@@ -158,19 +173,43 @@ jobs:
         with:
           node-version: '26'
           run-install: true
-      - name: Prepare the iPhone app
+      # Retrying just a failed upload reuses Verify's outputs. Check receipts again under the app's concurrency lock.
+      - name: Check TestFlight receipts
+        id: receipt
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ matrix.app }}
         run: |
-          TIMEFORMAT='Expo prebuild: %3Rs'
-          time vp run iphone:prepare
+          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired | not) | [.name, .workflow_run.id] | @tsv' |
+            awk -v prefix="$APP-testflight-" 'index($1,prefix)==1 {print $2}' | sort -u)
+          for run in $runs; do
+            number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .run_number)
+            if (( number >= RELEASE_NUMBER )); then
+              echo "- $APP has a TestFlight receipt for $number; skipping $RELEASE_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+      - name: Prepare the iPhone app
+        if: steps.receipt.outputs.skip != 'true'
+        id: prepare
+        run: |
+          source "$GITHUB_WORKSPACE/.github/iphone.sh"
+          prepare_iphone
           # Prebuild writes the config's version into Info.plist. The archive's version settings apply to the app and its extensions alike.
           plutil -replace CFBundleShortVersionString -string '$(MARKETING_VERSION)' ios/*/Info.plist
           plutil -replace CFBundleVersion -string '$(CURRENT_PROJECT_VERSION)' ios/*/Info.plist
-          TIMEFORMAT='CocoaPods install: %3Rs'
-          time (cd ios && pod install)
+          echo "workspace=$workspace" >> "$GITHUB_OUTPUT"
+          echo "scheme=$scheme" >> "$GITHUB_OUTPUT"
       - name: Sign and upload to TestFlight
+        if: steps.receipt.outputs.skip != 'true'
         id: upload
         env:
           APP: ${{ matrix.app }}
+          workspace: ${{ steps.prepare.outputs.workspace }}
+          scheme: ${{ steps.prepare.outputs.scheme }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -193,9 +232,6 @@ jobs:
             fi
           }
 
-          workspaces=(ios/*.xcworkspace)
-          workspace=${workspaces[0]}
-          scheme=$(basename "$workspace" .xcworkspace)
           # Ad hoc signing preserves entitlements without a device profile. Export applies the App Store signature.
           TIMEFORMAT='Xcode archive: %3Rs'
           time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \

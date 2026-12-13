@@ -6,6 +6,7 @@ import type {Press} from '@deslop/components/model'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
+import {bones, chartBones} from '@deslop/components/web/place'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
 
@@ -19,6 +20,9 @@ import type {BrowserParts} from '#search/screen.ts'
 
 const ERROR = 'var(--design-error)'
 const HUE = 'var(--design-accent-scope)'
+
+// The home chart's plot height, which its place holds while the runs are read.
+const CHART_HEIGHT = '140px'
 
 const MODES = [
 	{id: 'operations', label: 'Operations'},
@@ -113,6 +117,7 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart, facts and labels.
 function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
+	if (screen.metricsRead.loading) return list(h, {key: 'home', rows: bones(h, 'metrics', 8)})
 	const notice = screen.metricsNotice !== undefined && retryRow(h, screen.metricsNotice, screen.retry)
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
@@ -193,7 +198,9 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			wrap: true
 		}
 	}
-	function rows(chart: ReturnType<typeof chartCell<never>>) {
+	function rows(chart: ReturnType<typeof chartCell<never>> | ReturnType<typeof chartBones<never>>) {
+		// The operations' first read: the chart, or its place, over bones where the operations will be.
+		if (screen.listRead.loading) return [String.isEmpty(query) && chart, bones(h, 'operations', 8)]
 		const notice = screen.overviewNotice ?? (String.isEmpty(query) ? screen.activityNotice : undefined)
 		return [
 			notice !== undefined && retryRow(h, notice, screen.retry),
@@ -228,7 +235,8 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		]
 	}
 	return Option.match(Option.fromUndefinedOr(screen.activity), {
-		onNone: () => list(h, {key: 'home', rows: rows(false)}),
+		// Until the runs are read the chart's place is held, unless their read failed, which the notice says.
+		onNone: () => list(h, {key: 'home', rows: rows(!screen.activityFailed && chartBones(h, CHART_HEIGHT))}),
 		onSome: activity => {
 			const drawn = boardOfActivity(activity, 'web')
 			return picking(h, 'home', screen, drawn.board, (picked: Picked) => {
@@ -242,7 +250,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 						chartCell(h, {
 							chart: boardChart(drawn.board, screen, picked, {
 								down: drawn.bars.total.down,
-								height: '140px',
+								height: CHART_HEIGHT,
 								label: 'Runs',
 								up: drawn.bars.total.up
 							}),

@@ -14,6 +14,7 @@ import {noCollectingLoop} from '#lint/no-collecting-loop.ts'
 import {noDestructuredParameter} from '#lint/no-destructured-parameter.ts'
 import {noDisableComment} from '#lint/no-disable-comment.ts'
 import {noFloatingDerivedType} from '#lint/no-floating-derived-type.ts'
+import {noImportSideEffects} from '#lint/no-import-side-effects.ts'
 import {noMultilineComment} from '#lint/no-multiline-comment.ts'
 import {noNativeMethodCall} from '#lint/no-native-method-call.ts'
 import {noPassThroughName} from '#lint/no-pass-through-name.ts'
@@ -36,7 +37,6 @@ import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
 import {retryPolicy} from '#lint/retry-policy.ts'
 import {schemaTypePair} from '#lint/schema-type-pair.ts'
 import {serviceMethodSpan} from '#lint/service-method-span.ts'
-import {serviceSchemaFile} from '#lint/service-schema-file.ts'
 import {sortKeys} from '#lint/sort-keys.ts'
 import {tagChoice} from '#lint/tag-choice.ts'
 import {testAssertions} from '#lint/test-assertions.ts'
@@ -44,6 +44,7 @@ import {testBoundaries} from '#lint/test-boundaries.ts'
 import {testRegistration} from '#lint/test-registration.ts'
 import {testSynchronization} from '#lint/test-synchronization.ts'
 import {timeAsDateTime} from '#lint/time-as-datetime.ts'
+import {topicFileName} from '#lint/topic-file-name.ts'
 import {typedId} from '#lint/typed-id.ts'
 import {typedCommandFailure, typedRpcReadFailure} from '#lint/typed-ui-failure.ts'
 import {valueChoice} from '#lint/value-choice.ts'
@@ -67,6 +68,7 @@ export const RULES = {
 	'no-destructured-parameter': noDestructuredParameter,
 	'no-disable-comment': noDisableComment,
 	'no-floating-derived-type': noFloatingDerivedType,
+	'no-import-side-effects': noImportSideEffects,
 	'no-multiline-comment': noMultilineComment,
 	'no-native-method-call': noNativeMethodCall,
 	'no-pass-through-name': noPassThroughName,
@@ -89,7 +91,6 @@ export const RULES = {
 	'retry-policy': retryPolicy,
 	'schema-type-pair': schemaTypePair,
 	'service-method-span': serviceMethodSpan,
-	'service-schema-file': serviceSchemaFile,
 	'sort-keys': sortKeys,
 	'tag-choice': tagChoice,
 	'test-assertions': testAssertions,
@@ -97,6 +98,7 @@ export const RULES = {
 	'test-registration': testRegistration,
 	'test-synchronization': testSynchronization,
 	'time-as-datetime': timeAsDateTime,
+	'topic-file-name': topicFileName,
 	'typed-command-failure': typedCommandFailure,
 	'typed-id': typedId,
 	'typed-rpc-read-failure': typedRpcReadFailure,

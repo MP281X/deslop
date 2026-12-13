@@ -86,7 +86,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						content: () =>
 							Option.match(screen.itinerary, {
 								onNone: Function.constUndefined,
-								onSome: flights => directory(h, screen, flights)
+								onSome: flights => directory(h, flights, {screen})
 							}),
 						controls: headerActions(h, screen.toolbar),
 						read,

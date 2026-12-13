@@ -3,7 +3,7 @@ import {Array, Function, Option} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {ticksOf} from '@deslop/components/board'
-import {compactCountFormat} from '@deslop/components/format'
+import {compactCountFormat, shortHash} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
@@ -62,8 +62,9 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 									Array.map(label.values, entry =>
 										row(h, {
 											color: entry.failing ? ERROR : undefined,
+											fullName: entry.value,
 											id: `label:${label.key}:${entry.value}`,
-											name: entry.value,
+											name: shortHash(entry.value),
 											subtitle: entry.count > 0 ? `${compactCountFormat.format(entry.count)} observations` : undefined,
 											value: metricValue(entry.figure, detail.unit)
 										})

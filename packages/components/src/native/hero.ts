@@ -1,5 +1,7 @@
 import {Array, Option} from 'effect'
 
+import {PixelRatio} from 'react-native'
+
 import {Modifier, SECONDARY} from './modifiers.ts'
 import {section} from './pane.ts'
 import type {ButtonElement, Leaf, SectionElement} from './pane.ts'
@@ -37,8 +39,11 @@ function passEnd<M>(ui: SwiftUI, end: PassEndOptions, alignment: ColumnAlignment
 				.Text<M>()
 				.prop('text', end.code)
 				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('largeTitle'), weight: Option.some('bold')}),
-					Modifier.cases.lineLimit.make({limit: 1})
+					Modifier.cases.font.make({
+						textStyle: Option.some(end.code.length > 4 ? 'headline' : 'largeTitle'),
+						weight: Option.some('bold')
+					}),
+					Modifier.cases.fixedSize.make({horizontal: false})
 				]),
 			end.city !== '' &&
 				ui
@@ -92,6 +97,8 @@ export function boardingPassHero<M>(
 		readonly to: PassEndOptions
 	}
 ): SectionElement<M> {
+	const accessible = PixelRatio.getFontScale() >= 1.5
+	const lines = accessible ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 1})]
 	return section<M>(
 		ui,
 		'pass-hero',
@@ -114,7 +121,7 @@ export function boardingPassHero<M>(
 							.prop('modifiers', [
 								Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
 								SECONDARY,
-								Modifier.cases.lineLimit.make({limit: 1})
+								...lines
 							]),
 						options.status !== undefined &&
 							ui
@@ -122,7 +129,7 @@ export function boardingPassHero<M>(
 								.prop('text', options.status.text)
 								.prop('modifiers', [
 									Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')}),
-									Modifier.cases.lineLimit.make({limit: 1}),
+									...lines,
 									Modifier.cases.contentTransition.make({transitionType: 'numericText'}),
 									...(options.status.color === undefined
 										? Array.empty<Modifier>()
@@ -136,58 +143,64 @@ export function boardingPassHero<M>(
 									Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
 									SECONDARY,
 									Modifier.cases.monospacedDigit.make({}),
-									Modifier.cases.lineLimit.make({limit: 1}),
+									...lines,
 									Modifier.cases.contentTransition.make({transitionType: 'numericText'})
 								])
 					),
-				ui
-					.Stack<M>()
-					.prop('spacing', 12)
-					.children(
-						passEnd<M>(ui, options.from, 'leading'),
-						ui.Spacer<M>(),
-						ui.Image<M>().prop('color', options.hue).prop('size', 22).prop('systemName', options.symbol),
-						ui.Spacer<M>(),
-						passEnd<M>(ui, options.to, 'trailing')
-					),
+				accessible
+					? ui
+							.Column<M>()
+							.prop('alignment', 'leading')
+							.prop('spacing', 12)
+							.children(passEnd<M>(ui, options.from, 'leading'), passEnd<M>(ui, options.to, 'leading'))
+					: ui
+							.Stack<M>()
+							.prop('spacing', 12)
+							.children(
+								passEnd<M>(ui, options.from, 'leading'),
+								ui.Spacer<M>(),
+								ui.Image<M>().prop('color', options.hue).prop('size', 22).prop('systemName', options.symbol),
+								ui.Spacer<M>(),
+								passEnd<M>(ui, options.to, 'trailing')
+							),
 				Array.isReadonlyArrayNonEmpty(options.facts) &&
-					ui
-						.Stack<M>()
-						.prop('spacing', 10)
-						.children(
-							Array.map(options.facts, fact =>
-								ui
-									.Column<M>()
-									.key(fact.label)
-									.prop('alignment', 'leading')
-									.prop('spacing', 2)
-									.prop('modifiers', [
-										Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
-									])
-									.children(
-										ui
-											.Text<M>()
-											.prop('text', fact.label)
-											.prop('modifiers', [
-												Modifier.cases.font.make({textStyle: Option.some('caption2'), weight: Option.some('semibold')}),
-												SECONDARY,
-												Modifier.cases.lineLimit.make({limit: 1})
-											]),
-										ui
-											.Text<M>()
-											.prop('text', fact.value)
-											.prop('modifiers', [
-												Modifier.cases.font.make({
-													textStyle: Option.some('subheadline'),
-													weight: Option.some('semibold')
-												}),
-												Modifier.cases.monospacedDigit.make({}),
-												Modifier.cases.lineLimit.make({limit: 1}),
-												Modifier.cases.contentTransition.make({transitionType: 'numericText'})
-											])
-									)
-							)
+					(accessible
+						? ui.Column<M>().prop('alignment', 'leading').prop('spacing', 10)
+						: ui.Stack<M>().prop('spacing', 10)
+					).children(
+						Array.map(options.facts, fact =>
+							ui
+								.Column<M>()
+								.key(fact.label)
+								.prop('alignment', 'leading')
+								.prop('spacing', 2)
+								.prop('modifiers', [
+									Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+								])
+								.children(
+									ui
+										.Text<M>()
+										.prop('text', fact.label)
+										.prop('modifiers', [
+											Modifier.cases.font.make({textStyle: Option.some('caption2'), weight: Option.some('semibold')}),
+											SECONDARY,
+											...lines
+										]),
+									ui
+										.Text<M>()
+										.prop('text', fact.value)
+										.prop('modifiers', [
+											Modifier.cases.font.make({
+												textStyle: Option.some('subheadline'),
+												weight: Option.some('semibold')
+											}),
+											Modifier.cases.monospacedDigit.make({}),
+											...lines,
+											Modifier.cases.contentTransition.make({transitionType: 'numericText'})
+										])
+								)
 						)
+					)
 			)
 	)
 }

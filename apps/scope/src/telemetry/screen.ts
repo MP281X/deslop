@@ -3,7 +3,7 @@ import {Array, Formatter, Function, Option, Predicate, Record, Schema, String, p
 import {AsyncResult} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
-import {inZone} from '@deslop/components/format'
+import {inZone, shortHash} from '@deslop/components/format'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 
@@ -327,9 +327,17 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 			Array.map(attribute => {
 				if (attribute.key === 'url.full') {
 					const url = httpUrl(attribute.value)
-					if (url !== undefined) return {id: 'attribute:url.full', label: 'URL', url: url.href, value: urlLabel(url)}
+					if (url !== undefined) {
+						return {full: url.href, id: 'attribute:url.full', label: 'URL', url: url.href, value: urlLabel(url)}
+					}
 				}
-				return {id: `attribute:${attribute.key}`, label: attribute.key, url: undefined, value: attribute.value}
+				return {
+					full: attribute.value,
+					id: `attribute:${attribute.key}`,
+					label: attribute.key,
+					url: undefined,
+					value: shortHash(attribute.value)
+				}
 			})
 		),
 		title: span.name

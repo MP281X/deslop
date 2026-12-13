@@ -22,7 +22,7 @@ import {Subscription, UiSchema} from 'effect/ui'
 
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import {addPageTelemetry, layerPageProtocol} from '@deslop/runtime/web/client'
+import {layerPageProtocol} from '@deslop/runtime/web/client'
 
 import {Color, GuestKey, MoveVisitor, PresenceError, PresenceRpcs, Scene, Visitors} from './contract.ts'
 import {appendTrails, hasMeaningfulMove} from './shared.ts'
@@ -67,8 +67,6 @@ export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
 		)
 	}
 })
-
-addPageTelemetry('@deslop/portfolio')
 
 class RpcClient extends AtomRpc.Service<RpcClient>()('@deslop/portfolio/presence/screen/RpcClient', {
 	group: PresenceRpcs.middleware(RpcStream),

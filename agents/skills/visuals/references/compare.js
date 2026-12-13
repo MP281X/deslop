@@ -20,6 +20,7 @@ const report = writeReport(cut.out, after)
 
 console.log(
 	JSON.stringify({
+		builds: Object.fromEntries(sides.map(side => [side.name, side.build])),
 		columns: schedule.timeline.map(col => [labelOf(before, col.b), labelOf(after, col.a)]),
 		coverage: report.coverage,
 		out: cut.out,

@@ -55,7 +55,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									() => screen.depth > 0
 								),
 								detail: Option.match(screen.metric, {
-									onNone: () => detail(h, screen, filter.mode),
+									onNone: () => detail(h, screen),
 									onSome: metric => metricDetail(h, metric, screen.range, screen.retry)
 								}),
 								list: {
@@ -74,7 +74,9 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									],
 									// The log search draws its own state under the field, which stays while it reads.
 									read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
-									title: 'Scope'
+									title: 'Scope',
+									// The field and its modes stay while a mode's first read lands; only its rows wait.
+									waiting: () => [searchField(h, filter), home(h, screen, filter)]
 								},
 								retry: screen.retry
 							}),

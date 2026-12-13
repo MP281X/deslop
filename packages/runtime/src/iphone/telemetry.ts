@@ -21,8 +21,9 @@ import type {Tracer} from 'effect'
 import {Atom} from 'effect/reactivity'
 import {Renderer, Router} from 'effect/ui'
 
+import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RUNTIME_PATH} from '#shared/schema.ts'
-import {FirstValueSink, layerOtlp, makeClientTelemetry, readRuntimeConfig} from '#shared/telemetry.ts'
+import {FirstValueSink, makeClientTelemetry, readRuntimeConfig} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 export type IPhoneDevice = {
@@ -271,8 +272,9 @@ export function layerIPhoneTelemetry(options: {
 							layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, Option.some(started)),
 							scope
 						)
-						Option.map(yield* client.connect(exported, Option.some(options.device.onBackground)), active =>
-							record.connect(active)
+						Option.map(
+							yield* client.connect(exported, otlpDrain(exported), Option.some(options.device.onBackground)),
+							active => record.connect(active)
 						)
 					})
 				),

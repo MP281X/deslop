@@ -130,6 +130,7 @@ export const Modifier = Schema.TaggedUnion({
 		trailing: optional(Schema.Finite)
 	},
 	pickerStyle: {style: Schema.Literals(['inline', 'segmented'])},
+	presentationDetents: {detents: Schema.Array(Schema.Literals(['medium', 'large']))},
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
 	readerChrome: {hidden: Schema.Boolean},
 	// The system's placeholder look: text and pictures drawn as grey shapes of their size.

@@ -1,8 +1,8 @@
-import {Array, String, pipe} from 'effect'
+import {Array, String} from 'effect'
 
 import {PortfolioRoute} from '#app'
 
-import {ProfileScreen} from '#profile/screen.ts'
+import {ProfileScreen} from '#profile/shared.ts'
 
 const homePath = PortfolioRoute.print(PortfolioRoute.Home())
 const website = {href: `https://${ProfileScreen.profile.portfolio}`, value: ProfileScreen.profile.portfolio}
@@ -21,11 +21,7 @@ export const CvScreen = {
 		title: job.company
 	})),
 	homePath,
-	languages: pipe(
-		ProfileScreen.languages,
-		Array.map(entry => `${entry.language} (${entry.level})`),
-		Array.join(' · ')
-	),
+	languages: ProfileScreen.languageSummary,
 	profile: ProfileScreen.profile,
 	projects: Array.map(ProfileScreen.projects, project => ({
 		description: project.description,

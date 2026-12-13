@@ -4,7 +4,7 @@ import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {containsNode, memberName, readsOf} from '#lib/ast.ts'
-import {importedMember} from '#lib/imports.ts'
+import {effectFunctionBody, importedMember} from '#lib/imports.ts'
 
 const MESSAGE =
 	'Type this parameter with what callers pass; only a decoder takes unknown, checking it with Schema.decodeUnknown*, Schema.is, a guard such as Predicate.hasProperty or instanceof, or returning `value is T`.'
@@ -13,7 +13,7 @@ const CLASSIFIER =
 
 type Callable = ESTree.Function | ESTree.ArrowFunctionExpression
 
-// Our own function: declared, bound to a name, or the body Effect.fn traces; a callback a library's call or object types is its parameter types' owner.
+// Our own function: declared, bound to a name, or the body Effect.fn or Effect.fnUntraced defines; a callback a library's call or object types is its parameter types' owner.
 function owned(context: Context, node: Callable) {
 	// An overloaded function's implementation is never called by its own signature; its overloads type the calls.
 	if (node.type === 'FunctionDeclaration') {
@@ -23,12 +23,7 @@ function owned(context: Context, node: Callable) {
 		})
 	}
 	if (node.parent.type === 'VariableDeclarator') return node.parent.init === node
-	return (
-		node.parent.type === 'CallExpression' &&
-		node.parent.callee.type === 'CallExpression' &&
-		node.parent.callee.callee.type === 'MemberExpression' &&
-		Option.exists(memberName(node.parent.callee.callee), name => Array.contains(['fn', 'fnUntraced'], name))
-	)
+	return effectFunctionBody(context, node)
 }
 
 // A guard such as Predicate.isString, Predicate.hasProperty or HttpClientError.isHttpClientError narrows what it is given.
@@ -99,6 +94,12 @@ function causeValue(context: Context, node: ESTree.Node): boolean {
 	)
 }
 
+// The parameter itself, or the parameter with a nullish fallback, as `decode(input ?? {})` passes it.
+function passes(argument: ESTree.Node, name: string): boolean {
+	if (argument.type === 'LogicalExpression' && argument.operator === '??') return passes(argument.left, name)
+	return argument.type === 'Identifier' && argument.name === name
+}
+
 // A decoder checks its input: a type predicate, a class or typeof check, a guard, or a Schema decode over the parameter. A thrown value only ever becomes a typed failure's `cause`. A function that sorts failures is no decoder: it names them `error`, `cause` or `failure`, or checks for one.
 function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 	if (node.returnType?.typeAnnotation.type === 'TSTypePredicate') return Option.none()
@@ -136,7 +137,7 @@ function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 				child.argument.type === 'Identifier' &&
 				child.argument.name === name) ||
 			(child.type === 'CallExpression' &&
-				Array.some(child.arguments, argument => argument.type === 'Identifier' && argument.name === name) &&
+				Array.some(child.arguments, argument => passes(argument, name)) &&
 				(guard(child.callee) || schemaCheck(context, child.callee))),
 		node: node.body,
 		throughFunctions: true
@@ -178,6 +179,12 @@ export class MissingError extends Schema.TaggedError<MissingError>()('MissingErr
 export function isMissing(failure: MissingError) { return failure.status === 404 }`
 					},
 					{
+						'sample.ts': `import {Schema} from 'effect'
+type Options = typeof Options.Type
+const Options = Schema.Record(Schema.String, Schema.String)
+export function readOptions(input: unknown) { return Schema.decodeUnknownSync(Options)(input ?? {}) }`
+					},
+					{
 						'sample.ts': `import {Option, Schema} from 'effect'
 export class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {cause: Schema.OptionFromOptional(Schema.Defect())}) {}
 export function readError(thrown: unknown) { return ReadError.make({cause: Option.some(thrown)}) }`
@@ -185,6 +192,15 @@ export function readError(thrown: unknown) { return ReadError.make({cause: Optio
 				],
 				rejected: [
 					{'sample.ts': `export function isMissing(status: unknown) { return status === 404 }`},
+					{
+						'sample.ts': `import {Effect} from 'effect'
+export const isMissing = Effect.fn('isMissing')(function* (status: unknown) { return yield* Effect.succeed(status === 404) })`
+					},
+					{
+						'sample.ts': `import {Effect} from 'effect'
+const isMissing = Effect.fnUntraced(function* (status: unknown) { return yield* Effect.succeed(status === 404) })
+export const missing = isMissing(404)`
+					},
 					{
 						'sample.ts': `import {Schema} from 'effect'
 export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}

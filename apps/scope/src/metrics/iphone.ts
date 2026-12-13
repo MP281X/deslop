@@ -2,7 +2,7 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {compactCountFormat} from '@deslop/components/format'
+import {compactCountFormat, shortHash} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
 import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -150,7 +150,7 @@ export function metricDetail(
 									row<never>(system, {
 										color: entry.failing ? palette.error : undefined,
 										id: `label:${label.key}:${entry.value}`,
-										name: entry.value,
+										name: shortHash(entry.value),
 										subtitle: entry.count > 0 ? `${compactCountFormat.format(entry.count)} observations` : undefined,
 										value: metricValue(entry.figure, detail.unit)
 									})

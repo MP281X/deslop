@@ -1,4 +1,4 @@
-import {Array, Option, String} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 
@@ -42,6 +42,11 @@ export function operationHeading(active: Option.Option<ActiveOperation>) {
 		runs: found.operation.count,
 		side: SIDES[found.operation.runtime]
 	}))
+}
+
+// Where the operation runs, such as `deploy · Server`, under its name in the detail's header.
+export function operationLine(heading: Option.Option.Value<ReturnType<typeof operationHeading>>) {
+	return pipe([heading.app, heading.side], Array.filter(String.isNonEmpty), Array.join(' · '))
 }
 
 // The URLs the web's rows link to: an operation, a run of the opened operation by its row's id, the trace or span a log was written in, and a metric in the chosen range.

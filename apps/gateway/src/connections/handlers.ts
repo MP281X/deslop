@@ -1,26 +1,32 @@
-import {Array, Effect, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
+import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId} from './contract.ts'
+import {CONNECTIONS, connectionsView} from './mcp-app.ts'
+import {serverRows} from './screen.ts'
 import {Connections, connectionItem} from './server.ts'
 import {removedServer} from './storage.ts'
 
 import {Gateway} from '#gateway/server.ts'
+
+type ListParams = typeof ListParams.Type
+const ListParams = Schema.Struct({
+	server: Schema.OptionFromOptionalKey(
+		ServerId.annotate({description: 'A server id, the prefix before __ in its tool names.'})
+	)
+})
 
 export const connectionsTools = Toolkit.make(
 	Tool.make('list_mcp_connections', {
 		description:
 			"Use when an MCP tool is missing or failing, or to see each server's state; returns each server's id, status, tool count and error, and one server's own instructions when named.",
 		failure: AuthError,
-		parameters: Schema.Struct({
-			server: Schema.OptionFromOptionalKey(
-				ServerId.annotate({description: 'A server id, the prefix before __ in its tool names.'})
-			)
-		}),
+		parameters: ListParams,
 		success: Schema.Struct({
 			servers: Schema.Array(
 				Schema.Struct({
@@ -34,7 +40,18 @@ export const connectionsTools = Toolkit.make(
 		})
 	})
 		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true),
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appView(CONNECTIONS)),
+	// The connections page's rows, drawn as the web app draws them, with one server's instructions open.
+	Tool.make('mcp_connection_rows', {
+		description: 'The connections page’s rows, for the connections page.',
+		failure: AuthError,
+		parameters: Schema.Struct({...ListParams.fields, open: Schema.OptionFromOptionalKey(ServerId)}),
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(CONNECTIONS)),
 	Tool.make('remove_mcp_server', {
 		dependencies: [CurrentUser],
 		description:
@@ -53,33 +70,57 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 	Effect.gen(function* () {
 		const connections = yield* Connections
 		const gateway = yield* Gateway
+		// Every server, or the one named, which must exist.
+		const listed = Effect.fnUntraced(function* (server: Option.Option<ServerId>) {
+			const all = yield* connections.definitions
+			const id = Option.getOrUndefined(server)
+			if (id !== undefined && !Array.some(all, found => found.id === id)) {
+				return yield* AuthError.make({
+					cause: Option.none(),
+					message: `Unknown server ${id}; valid servers: ${pipe(
+						all,
+						Array.map(found => found.id),
+						Array.join(', ')
+					)}. Nothing changed.`,
+					reason: AuthReason.cases.Failed.make({})
+				})
+			}
+			return Array.filter(all, found => id === undefined || found.id === id)
+		})
 		return connectionsTools.of({
 			list_mcp_connections: Effect.fnUntraced(function* (input) {
-				const all = yield* connections.definitions
 				const id = Option.getOrUndefined(input.server)
-				if (id !== undefined && !Array.some(all, server => server.id === id)) {
-					return yield* AuthError.make({
-						cause: Option.none(),
-						message: `Unknown server ${id}; valid servers: ${pipe(
-							all,
-							Array.map(server => server.id),
-							Array.join(', ')
-						)}. Nothing changed.`,
-						reason: AuthReason.cases.Failed.make({})
-					})
-				}
-
 				return {
-					servers: pipe(
-						all,
-						Array.filter(server => id === undefined || server.id === id),
-						Array.map(server => ({
-							error: server.error,
-							instructions: id === server.id ? server.instructions : Option.none<string>(),
-							...Struct.pick(server, ['id', 'status', 'tools'])
-						}))
-					)
+					servers: Array.map(yield* listed(input.server), server => ({
+						error: server.error,
+						instructions: id === server.id ? server.instructions : Option.none<string>(),
+						...Struct.pick(server, ['id', 'status', 'tools'])
+					}))
 				}
+			}),
+			mcp_connection_rows: Effect.fnUntraced(function* (input) {
+				const servers = yield* listed(input.server)
+				const open = Option.orElse(input.server, () => input.open)
+				const opened = Array.findFirst(servers, server => Option.contains(open, server.id))
+				const shown = Option.map(opened, server => server.id)
+				const text = Option.map(opened, server =>
+					Option.getOrElse(server.instructions, Function.constant('No instructions'))
+				)
+				const view = {
+					servers: Array.map(
+						serverRows(
+							Array.map(servers, server => ({
+								...connectionItem(server),
+								addedAt: server.addedAt,
+								generation: server.generation
+							})),
+							{}
+						),
+						row => ({instructions: Option.contains(shown, row.id) ? text : Option.none<string>(), row})
+					),
+					single: Option.isSome(input.server)
+				}
+				return yield* renderMcp(h => connectionsView(h, view))
 			}),
 			remove_mcp_server: Effect.fnUntraced(function* (input) {
 				yield* connections.remove(

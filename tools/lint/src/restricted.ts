@@ -181,18 +181,6 @@ export const restrictedImports = {
 				'!react-native/Libraries/WebSocket/WebSocket'
 			],
 			message: "Import React Native's public API from 'react-native'."
-		},
-		// A service folder's public face is its schema, service and lib/utils; its own files reach the rest with `./`.
-		{
-			group: [
-				'#services/*/*',
-				'!#services/*/schema.ts',
-				'!#services/*/service.ts',
-				'!#services/*/lib',
-				'#services/*/lib/*',
-				'!#services/*/lib/utils.ts'
-			],
-			message: 'Import a service only through its schema.ts, service.ts or lib/utils.ts; inside it, use ./.'
 		}
 	]
 }

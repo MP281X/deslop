@@ -1,9 +1,9 @@
 import {execFileSync} from 'node:child_process'
 
 /** @typedef {{add: number[][], chg: number[][], del: number[][], end: number, key: string, kind?: string, label: string, parts: number[][], press?: number, rect?: number[], start: number}} Mark */
-/** @typedef {{result: {marks: Mark[], outcomes: string[], viewport: number[]}, startedAt: string, video: string}} Recording */
+/** @typedef {{result: {build: string, marks: Mark[], outcomes: string[], viewport: number[]}, startedAt: string, video: string}} Recording */
 /** @typedef {{after: Recording, before?: Recording, out: string}} Cut */
-/** @typedef {{name: string, scale: number, steps: Mark[], video: string, viewport: number[]}} Side */
+/** @typedef {{build: string, name: string, scale: number, steps: Mark[], video: string, viewport: number[]}} Side */
 /** @typedef {[number | undefined, number | undefined, number, number]} Pair */
 /** @typedef {{a?: number, aAt: number, b?: number, bAt: number, duration: number, from: number}} Column */
 
@@ -11,8 +11,11 @@ export const HOLD = 1.5
 
 /** @param {string} name @param {Recording} recording @returns {Side} */
 export function load(name, recording) {
+	const {build} = recording.result
+	if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(build)) throw new Error(`${name}: missing capture build ID`)
 	const failed = recording.result.outcomes.find(outcome => outcome.includes(': failed,'))
 	if (failed) throw new Error(`${name}: ${failed}`)
+	if (!recording.result.marks.length) throw new Error(`${name}: no recorded steps`)
 	const width = Number(
 		execFileSync(
 			'ffprobe',
@@ -32,6 +35,7 @@ export function load(name, recording) {
 		start: at(mark.start)
 	}))
 	return {
+		build,
 		name,
 		scale: width / recording.result.viewport[0],
 		steps,

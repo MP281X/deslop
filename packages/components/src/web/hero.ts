@@ -53,19 +53,23 @@ export function boardingPassHero<M>(
 						.children(options.status.text)
 			),
 			h.div.class('split-pass-route').children(
-				h.div
-					.class('split-pass-end')
-					.children(
-						h.span.class('split-pass-code').children(options.from.code),
-						options.from.city !== '' && h.span.class('split-pass-city').children(options.from.city),
-						options.from.time !== '' && h.span.class('split-pass-time').children(options.from.time)
-					),
+				h.div.class('split-pass-end').children(
+					h.span
+						.class('split-pass-code')
+						.attr('data-name', options.from.code.length > 4 ? '' : undefined)
+						.children(options.from.code),
+					options.from.city !== '' && h.span.class('split-pass-city').children(options.from.city),
+					options.from.time !== '' && h.span.class('split-pass-time').children(options.from.time)
+				),
 				h.span.class('split-pass-mid').attr('aria-hidden', 'true').children(options.mark),
 				h.div
 					.class('split-pass-end')
 					.attr('data-align', 'end')
 					.children(
-						h.span.class('split-pass-code').children(options.to.code),
+						h.span
+							.class('split-pass-code')
+							.attr('data-name', options.to.code.length > 4 ? '' : undefined)
+							.children(options.to.code),
 						options.to.city !== '' && h.span.class('split-pass-city').children(options.to.city),
 						options.to.time !== '' && h.span.class('split-pass-time').children(options.to.time)
 					)

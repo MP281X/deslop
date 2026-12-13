@@ -255,10 +255,10 @@ function rows(now: DateTime.Utc) {
 it('gives each row its local times, number and, until it arrives, its gate, and counts only the legs to come', () => {
 	assert.deepStrictEqual(rows(at('07:00')), {
 		coming: 2,
-		rows: ['Today · Leg 1 of 2: 10:00–11:00 · FR 1234 · Gate E38', 'Today · Leg 1 of 2: 18:00–20:00 · FR 206']
+		rows: ['Today · 2 legs: 10:00–11:00 · FR 1234 · Gate E38', 'Today · 2 legs: 18:00–20:00 · FR 206']
 	})
 	assert.deepStrictEqual(rows(at('12:30')), {
 		coming: 1,
-		rows: ['Today · Leg 2 of 2: 10:00–11:00 · FR 1234', 'Today · Leg 2 of 2: 18:00–20:00 · FR 206']
+		rows: ['Today · 2 legs: 10:00–11:00 · FR 1234', 'Today · 2 legs: 18:00–20:00 · FR 206']
 	})
 })

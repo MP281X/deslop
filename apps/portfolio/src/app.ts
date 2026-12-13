@@ -6,10 +6,12 @@ import type {View} from 'effect/ui'
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 
+import {ProfileScreen} from '#profile/shared.ts'
+
 const PRINT = {id: 'print', label: 'Print', nativeSymbol: 'printer'} as const satisfies ToolbarActionOptions
 
 export type PortfolioRoute = typeof PortfolioRoute.Type
-export const PortfolioRoute = Route.union({Cv: Route.make('/cv'), Home: Route.make('/')})
+export const PortfolioRoute = Route.union({Cv: Route.make(ProfileScreen.cvPath), Home: Route.make('/')})
 
 // A row of the iPhone's list: the profile, or one job, project, study or skill area.
 type EntryId = typeof EntryId.Type

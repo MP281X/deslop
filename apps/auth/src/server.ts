@@ -15,6 +15,7 @@ import {GitHub} from '#github/server.ts'
 import {identityHandlers, identityHttp} from '#identity/handlers.ts'
 import {Identity} from '#identity/server.ts'
 import {peopleHandlers, peopleToolHandlers, peopleTools} from '#people/handlers.ts'
+import {peopleResource} from '#people/mcp-app.ts'
 import {requestNotifications} from '#people/notifications.ts'
 import {People} from '#people/server.ts'
 import {sessionsHandlers, sessionsHttp} from '#sessions/handlers.ts'
@@ -58,7 +59,10 @@ runApp({
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(identityHandlers, peopleHandlers, sessionsHandlers)}),
 			layerMcp({
 				instructions: 'Manage people as an admin.',
-				registrations: Layer.provide(McpServer.toolkit(peopleTools), peopleToolHandlers)
+				registrations: McpServer.toolkit(peopleTools).pipe(
+					Layer.provide(peopleToolHandlers),
+					Layer.merge(peopleResource)
+				)
 			})
 		),
 		layerServices

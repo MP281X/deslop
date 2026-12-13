@@ -48,8 +48,6 @@ button.design-time-row[data-inspected] {
 	white-space: nowrap;
 }
 
-.design-time-label > img,
-.design-time-label > svg,
 .design-time-error-icon {
 	flex-shrink: 0;
 }
@@ -134,6 +132,17 @@ button.design-time-row[data-inspected] {
 	color: var(--design-error);
 }
 
+.design-time-error-icon {
+	display: inline-grid;
+	place-items: center;
+	box-sizing: border-box;
+	width: 13px;
+	height: 13px;
+	border: 1px solid currentColor;
+	border-radius: 50%;
+	font: bold 10px/1 system-ui;
+}
+
 .design-time-error {
 	grid-column: 1 / -1;
 	overflow-wrap: anywhere;
@@ -144,20 +153,5 @@ button.design-time-row[data-inspected] {
 	.design-time-scale {
 		--design-time-columns: minmax(0, 60fr) minmax(0, 40fr) 46px;
 		--design-time-gap: 6px;
-	}
-
-	.design-time-label {
-		display: grid;
-		grid-template-columns: 16px minmax(0, 1fr);
-		gap: 0 6px;
-	}
-
-	.design-time-label:has(.design-time-error-icon) {
-		grid-template-columns: 16px 13px minmax(0, 1fr);
-	}
-
-	.design-time-label > [title] {
-		grid-column: -2;
-		grid-row: 1;
 	}
 }

@@ -12,6 +12,7 @@ import {aiMeteringHandlers} from '#ai-metering/handlers.ts'
 import {aiProxyHandlers, aiProxyHttp, aiProxyToolHandlers, aiProxyTools} from '#ai-proxy/handlers.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
 import {connectionsHandlers, connectionsToolHandlers, connectionsTools} from '#connections/handlers.ts'
+import {connectionsResource} from '#connections/mcp-app.ts'
 import {gatewayNotifications} from '#connections/notifications.ts'
 import {Connections} from '#connections/server.ts'
 import {gatewayHttp} from '#gateway/handlers.ts'
@@ -49,9 +50,9 @@ runApp({
 				layerMcp({
 					instructions:
 						'Tools use <server>__<tool>. Use list_mcp_connections for missing or failing tools; name a server to read its full instructions.',
-					registrations: Layer.provide(
-						McpServer.toolkit(toolkit),
-						Layer.merge(connectionsToolHandlers, aiProxyToolHandlers)
+					registrations: McpServer.toolkit(toolkit).pipe(
+						Layer.provide(Layer.merge(connectionsToolHandlers, aiProxyToolHandlers)),
+						Layer.merge(connectionsResource)
 					)
 				}).pipe(Layer.provide(gatewayHttp.layer), Layer.provide(McpServer.McpServer.layer))
 			),

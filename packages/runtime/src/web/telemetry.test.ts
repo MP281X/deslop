@@ -6,30 +6,36 @@ import {HttpClient, HttpClientResponse, HttpServerResponse, UrlParams} from 'eff
 import type {HttpClientError, HttpClientRequest} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {layerWebTelemetry} from './telemetry.ts'
+import {ExporterChunk, layerWebTelemetry} from './telemetry.ts'
+
+import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 
 function telemetry(config: Effect.Effect<void>, requests: Ref.Ref<number>) {
 	return Layer.build(
 		Layer.provide(
 			layerWebTelemetry('tests'),
-			Layer.succeed(
-				HttpClient.HttpClient,
-				HttpClient.makeWith(
-					Effect.fnUntraced(function* (
-						prepared: Effect.Effect<HttpClientRequest.HttpClientRequest, HttpClientError.HttpClientError>
-					) {
-						const request = yield* prepared
-						yield* Ref.update(requests, Number.increment)
-						// Only the runtime config waits; an OTLP export at teardown answers at once, since the test clock is frozen then.
-						if (String.includes(request.url, '/api/runtime')) yield* config
-						return HttpClientResponse.fromWeb(
-							request,
-							HttpServerResponse.toWeb(
-								HttpServerResponse.jsonUnsafe({name: 'tests', traces: 'https://scope.invalid', version: '0.1.1'})
+			Layer.mergeAll(
+				// The chunk is already here: the test clock holds only the config.
+				Layer.succeed(ExporterChunk, Effect.succeed({layerOtlp, otlpDrain})),
+				Layer.succeed(
+					HttpClient.HttpClient,
+					HttpClient.makeWith(
+						Effect.fnUntraced(function* (
+							prepared: Effect.Effect<HttpClientRequest.HttpClientRequest, HttpClientError.HttpClientError>
+						) {
+							const request = yield* prepared
+							yield* Ref.update(requests, Number.increment)
+							// Only the runtime config waits; an OTLP export at teardown answers at once, since the test clock is frozen then.
+							if (String.includes(request.url, '/api/runtime')) yield* config
+							return HttpClientResponse.fromWeb(
+								request,
+								HttpServerResponse.toWeb(
+									HttpServerResponse.jsonUnsafe({name: 'tests', traces: 'https://scope.invalid', version: '0.1.1'})
+								)
 							)
-						)
-					}),
-					Effect.succeed
+						}),
+						Effect.succeed
+					)
 				)
 			)
 		)

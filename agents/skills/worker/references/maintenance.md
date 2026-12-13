@@ -75,6 +75,8 @@ for d in ~/.t3/userdata/providers/antigravity/*; do
 done
 ```
 
+After merging agent changes, verify the installed revision in `~/deslop` and check these links after the update. Start a fresh session in each configured harness and replay a real request read-only to confirm it loads the updated preferences and skill.
+
 ## Provisioning
 
 From a Debian netinst, in order:

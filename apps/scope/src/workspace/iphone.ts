@@ -50,7 +50,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 							h.view.style(NATIVE_STYLES[scheme].frame).children(
 								splitPane<never>(h, system, {
 									detail: Option.match(screen.metric, {
-										onNone: () => detail(h, screen, scheme, filter.mode),
+										onNone: () => detail(h, screen, scheme),
 										onSome: metric =>
 											metricDetail(metric, {
 												list: Option.fromUndefinedOr(screen.metrics),
@@ -66,7 +66,9 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 										subtitle: listSubtitle(screen, filter.mode),
 										subtitled: filter.mode !== 'logs',
 										title: 'Scope',
-										toolbar: toolbarOf(screen)
+										toolbar: toolbarOf(screen),
+										// The same list while a mode's first read lands, so the search keeps the keyboard and only the rows wait.
+										waiting: layout => home(h, screen, scheme, filter, layout)
 									},
 									presentation: accountAlert<never>(system, screen.accountSignOut),
 									retry: screen.retry

@@ -1,10 +1,11 @@
 import {ByteSize, Effect, FileSystem, Layer, Path} from 'effect'
 
+import {McpServer} from 'effect/ai'
 import {HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerHttp, layerRpc} from '@deslop/runtime/server/http'
+import {layerHttp, layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
 import icon from './web/icon.svg'
 
@@ -12,6 +13,8 @@ import {PresenceRpcs} from '#presence/contract.ts'
 import {PresenceHandlers} from '#presence/handlers.ts'
 import {visitorNotifications} from '#presence/notifications.ts'
 import {Presence} from '#presence/server.ts'
+import {profileResource} from '#profile/mcp-app.ts'
+import {profileToolHandlers, profileTools} from '#profile/mcp.ts'
 
 // The CV's own document, built beside the profile's so link previews and no-script readers see it.
 const cvPage = layerHttp(
@@ -41,6 +44,15 @@ runApp({
 	routes: layerRpc({disableTracing: true, group: PresenceRpcs, handlers: PresenceHandlers}).pipe(
 		Layer.merge(visitorNotifications),
 		Layer.provide(Presence.layer),
-		Layer.merge(cvPage)
+		Layer.merge(cvPage),
+		Layer.merge(
+			layerMcp({
+				instructions: 'show_profile shows the public portfolio: experience, projects, skills and the CV.',
+				registrations: McpServer.toolkit(profileTools).pipe(
+					Layer.provide(profileToolHandlers),
+					Layer.merge(profileResource)
+				)
+			})
+		)
 	)
 })

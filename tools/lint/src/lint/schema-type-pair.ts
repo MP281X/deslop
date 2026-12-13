@@ -196,7 +196,7 @@ export const schemaTypePair = defineRule({
 			examples: {
 				accepted: [
 					{
-						'src/services/notes/schema.ts': `import {Schema} from 'effect'
+						'src/notes/schema.ts': `import {Schema} from 'effect'
 export type Note = typeof Note.Type
 export const Note = Schema.Struct({title: Schema.String})`
 					},
@@ -209,7 +209,7 @@ export function titleOf(note: Note) { return \`\${note.title}:\` }`
 				],
 				fixes: [
 					{
-						'src/services/notes/schema.ts': `import {Schema} from 'effect'
+						'src/notes/schema.ts': `import {Schema} from 'effect'
 export type Note = typeof Note.Type
 const Note = Schema.Struct({title: Schema.String})`
 					},

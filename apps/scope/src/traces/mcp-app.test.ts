@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Function, Option, String} from 'effect'
 
-import {verdictOf, waterfallOf} from './mcp-app.ts'
+import {verdictOf} from './mcp-app.ts'
 
 import {AppName, ServiceName, SpanId, TraceId, locatorOf} from '#telemetry/contract.ts'
 import type {TraceSpan} from '#telemetry/contract.ts'
@@ -65,17 +65,4 @@ it('gives the model the failing span, its first error line and the slowest spans
 		['Span 2', 'Span 4', 'Span 3']
 	)
 	assert.strictEqual(verdict.spans, 4)
-})
-
-it('gives the app every span in tree order, with an error only on failed spans', () => {
-	const waterfall = waterfallOf(tree)
-	assert.deepEqual(
-		Array.map(waterfall.spans, current => [current.name, current.depth, current.failed, Option.isSome(current.error)]),
-		[
-			['Span 1', 0, false, false],
-			['Span 2', 1, false, false],
-			['Span 3', 2, true, true],
-			['Span 4', 1, false, false]
-		]
-	)
 })

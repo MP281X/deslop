@@ -11,7 +11,7 @@ import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} 
 import type {PresenceHost} from './screen.ts'
 
 import {Cursor, PresenceLayer} from '#cursors/view.ts'
-import {ProfileScreen} from '#profile/screen.ts'
+import {ProfileScreen} from '#profile/shared.ts'
 import {ReadingSections} from '#profile/view.ts'
 
 // Italian law asks a VAT holder's website to show the number on its home page.
