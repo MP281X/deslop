@@ -26,7 +26,11 @@ function order(rows: readonly ListedSession[]) {
 
 function counts(sessions: typeof Sessions.Service, user: UserId, range: TimeFrame) {
 	return Effect.map(Stream.runHead(sessions.requests(user, range)), found =>
-		Array.map(Array.flatten(Option.toArray(found)), row => [row.allowed, row.denied])
+		found.pipe(
+			Option.toArray,
+			Array.flatten,
+			Array.map(row => [row.allowed, row.denied])
+		)
 	)
 }
 

@@ -73,13 +73,11 @@ const acquireSession = Effect.fnUntraced(function* <A, E>(
 	lock: KeyedLock<string>,
 	url: string
 ) {
-	function invalidate(ready: Fiber.Fiber<A, E>) {
-		return Effect.gen(function* () {
-			if (Option.getOrUndefined(yield* RcMap.getOption(sessions, url))?.ready === ready) {
-				yield* RcMap.invalidate(sessions, url)
-			}
-		})
-	}
+	const invalidate = Effect.fnUntraced(function* (ready: Fiber.Fiber<A, E>) {
+		if (Option.getOrUndefined(yield* RcMap.getOption(sessions, url))?.ready === ready) {
+			yield* RcMap.invalidate(sessions, url)
+		}
+	})
 
 	const borrower = yield* Effect.scope
 	const acquisition = yield* Scope.fork(sessions.scope)
@@ -123,7 +121,9 @@ const makePool = Effect.fnUntraced(function* <A, E>(connect: (url: string) => Ef
 	const sessions = yield* RcMap.make({
 		idleTimeToLive: Duration.hours(1),
 		lookup: Effect.fnUntraced(function* (url: string) {
-			return {ready: yield* Effect.forkScoped(connect(url)), waiters: yield* Ref.make(0)}
+			const ready = yield* Effect.forkScoped(connect(url))
+			const waiters = yield* Ref.make(0)
+			return {ready, waiters}
 		})
 	})
 	return {

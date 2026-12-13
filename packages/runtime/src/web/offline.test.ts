@@ -9,7 +9,8 @@ function keptDuring(deployments: readonly string[]) {
 		// CacheStorage keeps creation order even when an existing cache becomes active again.
 		const installed = Array.some(releases, release => release.name === current)
 			? releases
-			: Array.append(releases, {name: current, sequence: 0})
+			: // oxlint-disable-next-line @deslop/lint/no-accumulating-copy -- Only the current and previous cache survive each activation, so the fixture copies at most two entries.
+				Array.append(releases, {name: current, sequence: 0})
 		const next = nextActivation(current, installed)
 		const retained = Array.flatMap(installed, release => {
 			if (release.name === current) return [{name: current, sequence: next.sequence}]

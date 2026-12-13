@@ -171,7 +171,7 @@ export const noUnknownParameter = defineRule({
 						'sample.ts': `import {Schema} from 'effect'
 type Port = typeof Port.Type
 const Port = Schema.Int
-export function readPort(input: unknown) { return Schema.decodeUnknownSync(Port)(input) }`
+export function readPort(input: unknown) { return Schema.decodeUnknownEffect(Port)(input) }`
 					},
 					{
 						'sample.ts': `import {Schema} from 'effect'
@@ -182,7 +182,7 @@ export function isMissing(failure: MissingError) { return failure.status === 404
 						'sample.ts': `import {Schema} from 'effect'
 type Options = typeof Options.Type
 const Options = Schema.Record(Schema.String, Schema.String)
-export function readOptions(input: unknown) { return Schema.decodeUnknownSync(Options)(input ?? {}) }`
+export function readOptions(input: unknown) { return Schema.decodeUnknownEffect(Options)(input ?? {}) }`
 					},
 					{
 						'sample.ts': `import {Option, Schema} from 'effect'

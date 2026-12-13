@@ -5,8 +5,6 @@
 		"apps/*/src/targets/*/expo-target.config.js",
 		"apps/*/src/push/iphone-config.ts",
 		"apps/*/src/modules/*/plugins.ts",
-		"tools/build/src/metro.ts",
-		"tools/build/src/vite.ts",
 		"tools/create/src/{app,package}.cli.ts",
 		"apps/portfolio/src/profile/document.ts",
 		// The app manifests select these sheets for the generated first-load HTML.
@@ -26,7 +24,7 @@
 				"patterns": [
 					"tools/**",
 					"vite.config.ts",
-					"apps/*/{app,metro,vite}.config.ts",
+					"apps/*/{app,metro}.config.ts",
 					"apps/*/src/targets/*/expo-target.config.js",
 					"apps/*/src/push/iphone-config.ts",
 					"apps/*/src/modules/*/plugins.ts",
@@ -39,9 +37,8 @@
 			{
 				"name": "client",
 				"patterns": [
-					"apps/*/index.html",
-					"apps/*/src/{iphone,screens,web}/**",
-					"apps/*/src/{app,reads,view}.ts",
+					"apps/*/src/{iphone,web}/**",
+					"apps/*/src/{app,reads}.ts",
 					"apps/*/src/*/iphone.ts",
 					"packages/components/src/native/**",
 					"packages/runtime/src/iphone/**",
@@ -49,23 +46,19 @@
 				]
 			},
 			// Server layers point one way: the entry composes transports, transports call services, services build on shared code.
-			{"name": "entry", "patterns": ["apps/*/src/server/main.ts", "apps/*/src/server.ts"]},
+			{"name": "entry", "patterns": ["apps/*/src/server.ts"]},
 			{
 				"name": "shared",
 				"patterns": ["apps/*/src/*.ts", "apps/*/src/*/{contract,shared}.ts", "packages/*/src/shared/**"]
 			},
 			{
 				"name": "transport",
-				"patterns": [
-					"apps/*/src/server/*/{http,rpcs,tools}.ts",
-					"apps/*/src/*/{handlers,mcp,mcp-app}.ts",
-					"packages/runtime/src/server/mcp-app.ts"
-				]
+				"patterns": ["apps/*/src/*/{handlers,mcp,mcp-app}.ts", "packages/runtime/src/server/mcp-app.ts"]
 			},
 			{
 				"name": "server",
 				// First match wins: contracts above stay shared; implementations default to server-only.
-				"patterns": ["apps/*/src/server/**", "apps/*/src/*/**", "packages/*/src/server/**"]
+				"patterns": ["apps/*/src/*/**", "packages/*/src/server/**"]
 			}
 		],
 		"rules": [
@@ -92,7 +85,6 @@
 		"minLines": 5,
 		// A screen's web and iPhone views draw the same model with the same drawings until a platform needs its own.
 		"ignore": [
-			"apps/*/src/server/*/migrations.ts",
 			"apps/*/src/*/migrations.ts",
 			"apps/*/src/*/{iphone,web}.ts",
 			// Each font family repeats the package's Latin unicode ranges, which CSS cannot share.
@@ -103,11 +95,7 @@
 		"maxCognitive": 14,
 		"thresholdOverrides": [
 			{
-				"files": [
-					"apps/*/src/server/*/{http,rpcs,tools}.ts",
-					"apps/*/src/*/{handlers,mcp,mcp-app}.ts",
-					"packages/runtime/src/server/mcp-app.ts"
-				],
+				"files": ["apps/*/src/*/{handlers,mcp,mcp-app}.ts", "packages/runtime/src/server/mcp-app.ts"],
 				"maxCognitive": 7,
 				"reason": "Transport handlers delegate decisions to services."
 			},
@@ -121,6 +109,8 @@
 		"maxCrap": 0
 	},
 	"ignoreDependencies": [
+		// The generated metro.config.ts uses Effect UI to prebundle the iPhone app.
+		"@effect/ui-native",
 		// Expo reads these in native linking and app configuration, not through a JS import.
 		"@expo/ui",
 		"expo-system-ui"
@@ -130,25 +120,18 @@
 		{"file": "apps/*/src/contracts.ts", "exports": ["RpcContracts"]},
 		{"file": "apps/*/src/push/contract.ts", "exports": ["PushError", "PushRpcs"]},
 		{"file": "apps/*/src/*/server.ts", "exports": ["Push"]},
-		// Expo and Metro load these entries through the generated app and target configs.
+		// Expo loads these entries through the generated app and target configs.
 		{"file": "apps/*/src/targets/*/expo-target.config.js", "exports": ["*"]},
 		{"file": "apps/*/src/push/iphone-config.ts", "exports": ["iphoneVariant"]},
 		{"file": "apps/*/src/modules/*/plugins.ts", "exports": ["appleTargets"]},
-		{"file": "tools/build/src/metro.ts", "exports": ["iphoneMetro"]},
-		// Generated Vite configs load the shared builder and Portfolio’s document plugin.
-		{"file": "tools/build/src/vite.ts", "exports": ["appBuild"]},
+		// Portfolio contributes its document plugin when its manifest selects the profile.
 		{"file": "apps/portfolio/src/profile/document.ts", "exports": ["profilePlugins"]}
 	],
 	"ignorePatterns": ["**/*.gen.ts", "agents/**", "tools/create/*/template/**", "!tools/build/**"],
 	"overrides": [
 		{
 			// Schemas and their types are exported in pairs by policy
-			"files": [
-				"apps/*/src/server/*/schema.ts",
-				"apps/*/src/contracts.ts",
-				"apps/*/src/*/contract.ts",
-				"packages/*/src/shared/schema.ts"
-			],
+			"files": ["apps/*/src/contracts.ts", "apps/*/src/*/contract.ts", "packages/*/src/shared/schema.ts"],
 			"rules": {"unused-exports": "off", "unused-types": "off"}
 		},
 		{

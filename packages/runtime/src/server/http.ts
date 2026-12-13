@@ -1,4 +1,4 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer takes Node's own server constructor.
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- NodeHttpServer takes Node's own server constructor.
 import {createServer} from 'node:http'
 
 import {NodeHttpServer} from '@effect/platform-node'
@@ -115,7 +115,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 	})
 )
 
-export const serverMiddleware = HttpMiddleware.make(app => clientAddress(httpMetrics(crossSiteGuard(app))))
+export const serverMiddleware = HttpMiddleware.make(app => app.pipe(crossSiteGuard, httpMetrics, clientAddress))
 
 // Binary RPC frames for every client; public endpoints such as client registration read their body before any sign-in, and streamed uploads keep their own limit.
 export const layerServerProtocol = Layer.mergeAll(
@@ -291,11 +291,12 @@ const layerRpcProtocol = Layer.effect(
 		router.named([{method: 'GET', path: RPC_PATH}])
 		return RpcServer.Protocol.of({
 			...websocket.protocol,
-			run: receive =>
-				websocket.protocol.run((clientId, message) => {
+			run: Effect.fnUntraced(function* (receive) {
+				return yield* websocket.protocol.run((clientId, message) => {
 					if (!Predicate.isTagged(message, 'Request')) return receive(clientId, message)
 					return receive(clientId, {...message, headers: upgradeOnlyHeaders(message.headers)})
 				})
+			})
 		})
 	})
 )
@@ -333,12 +334,14 @@ export function layerMcp<E, R>(options: {instructions: string; registrations: La
 		Effect.gen(function* () {
 			const metadata = yield* packageMetadata
 			;(yield* AppRouter).named([{method: '*', path: MCP_PATH}])
+			const icons = [McpSchema.Icon.make({src: new URL('/icon', (yield* Origins).app).href})]
+			const name = yield* appName
 			return Layer.provide(
 				McpServer.layerHttp({
 					allowSessionTermination: true,
-					icons: [McpSchema.Icon.make({src: new URL('/icon', (yield* Origins).app).href})],
+					icons,
 					instructions: options.instructions,
-					name: yield* appName,
+					name,
 					path: MCP_PATH,
 					protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18],
 					registrations: Layer.provide(options.registrations, layerStructuredTools),

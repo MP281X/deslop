@@ -169,7 +169,8 @@ export function seriesOf(rows: readonly MetricRow[], cutoff: number) {
 		Array.groupBy(group => {
 			const first = group[0]
 			return first.kind === 1
-				? Schema.encodeSync(GaugeKey)([first.service, first.runtime, first.name])
+				? // oxlint-disable-next-line effecttsgo/schema-sync -- The group key is a tuple of three decoded strings. Array.groupBy requires a synchronous key.
+					Schema.encodeSync(GaugeKey)([first.service, first.runtime, first.name])
 				: `${first.metric}`
 		}),
 		Record.values,

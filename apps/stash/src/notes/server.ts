@@ -59,10 +59,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		// A joined note leaves no files behind.
 		const forgetFiles = Effect.fnUntraced(
 			function* (note: Note, folder: Option.Option<string>) {
-				yield* Effect.forEach(
-					Option.toArray(Option.filter(note.coverRevision, revision => revision !== 'original')),
-					revision => covers.remove(note.id, revision),
-					{concurrency: 1, discard: true}
+				yield* note.coverRevision.pipe(
+					Option.filter(revision => revision !== 'original'),
+					Option.toArray,
+					Effect.forEach(revision => covers.remove(note.id, revision), {concurrency: 1, discard: true})
 				)
 				yield* covers.remove(note.id, 'original')
 				yield* Effect.forEach(Option.toArray(folder), files.discard, {concurrency: 1, discard: true})
@@ -291,9 +291,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		}
 	})
 }) {
-	static readonly migrations = Layer.provide(
-		Layer.effectDiscard(Effect.flatMap(Effect.context<NoteFiles>(), migrations)),
-		[NodeServices.layer, Digest.layerWebCrypto]
+	static readonly migrations = Effect.context<NoteFiles>().pipe(
+		Effect.flatMap(migrations),
+		Layer.effectDiscard,
+		Layer.provide([NodeServices.layer, Digest.layerWebCrypto])
 	)
 	static readonly layer = (directory: string) =>
 		Layer.provide(Layer.effect(this, this.make(directory)), [this.migrations, Digest.layerWebCrypto])

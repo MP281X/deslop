@@ -68,7 +68,7 @@ export class MachineSample extends Model.Class<MachineSample>('MachineSample')({
 // The chart's machine point with its app rows joined back in.
 export class Sample extends Model.Class<Sample>('Sample')({
 	...MachineSample.fields,
-	apps: Model.FieldOption(Model.JsonFromString(Schema.Array(AppSample)))
+	apps: AppSample.pipe(Schema.Array, Model.JsonFromString, Model.FieldOption)
 }) {}
 
 export type Disk = typeof Disk.Type

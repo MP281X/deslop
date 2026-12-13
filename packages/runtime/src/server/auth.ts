@@ -109,9 +109,11 @@ export class Auth extends Context.Service<
 			Context.make(
 				Auth,
 				Auth.of({
-					account: headers => identify(headers, 'verify'),
-					recheck: headers => refresh(headers, 'verify'),
-					user: headers => user(headers, 'use')
+					account: Effect.fn('Auth.account')(headers => identify(headers, 'verify')),
+					recheck: Effect.fn('Auth.recheck')(headers => refresh(headers, 'verify')),
+					user(headers) {
+						return user(headers, 'use')
+					}
 				})
 			),
 			Context.add(
@@ -264,14 +266,12 @@ function declared<E, R>(
 	return {...HttpRouter.route(method, path, handler), [Declared]: access}
 }
 
-function gated<E, R>(
+const gated = Effect.fnUntraced(function* <E, R>(
 	refused: Refusal,
 	handler: (user: User) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
 ) {
-	return Effect.gen(function* () {
-		return yield* gate(yield* Auth, (yield* HttpServerRequest.HttpServerRequest).headers, refused, handler)
-	})
-}
+	return yield* gate(yield* Auth, (yield* HttpServerRequest.HttpServerRequest).headers, refused, handler)
+})
 
 // A public handler cannot read `CurrentUser`, and a member one cannot read `CurrentAdmin`: nothing provides them, so the app does not compile.
 export const route = {

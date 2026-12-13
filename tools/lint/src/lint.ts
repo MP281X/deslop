@@ -5,7 +5,6 @@ import {definePlugin} from 'vite-plus/lint/plugins'
 import type {Plugin} from 'vite-plus/lint/plugins'
 
 import {DECLINED} from '#declined.ts'
-import {effectRules} from '#effect-rules.ts'
 import {
 	RESTRICTED_PROPERTIES,
 	appUiImports,
@@ -39,8 +38,7 @@ export const lint: OxlintConfig & {
 			excludeFiles: ['**/*.test.ts'],
 			files: ['**/*'],
 			rules: {
-				// A source file stays small enough to read whole; a test may be longer.
-				'eslint/max-lines': ['error', {max: 400}],
+				'effecttsgo/schema-sync': 'error',
 				'eslint/no-restricted-properties': [
 					'error',
 					...RESTRICTED_PROPERTIES,
@@ -139,7 +137,6 @@ export const lint: OxlintConfig & {
 		...Record.mapEntries(RULES, (_, name) => [`@deslop/lint/${name}`, 'error' as const]),
 		...Record.fromEntries(Array.flatMap(DECLINED, group => Array.map(group.rules, rule => [rule, 'off' as const]))),
 
-		...effectRules,
 		'@deslop/lint/no-restricted-syntax': ['error', ...restrictedSyntax],
 		'eslint/accessor-pairs': ['error', {enforceForClassMembers: true, enforceForTSTypes: true}],
 		'eslint/arrow-body-style': ['error', 'as-needed'],

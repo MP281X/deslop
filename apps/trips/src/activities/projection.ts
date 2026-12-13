@@ -10,6 +10,7 @@ import type {Journey, Step} from '#journey/shared.ts'
 
 const encoder = new TextEncoder()
 function size(value: string) {
+	// oxlint-disable-next-line effecttsgo/schema-sync -- The byte budget includes JSON escapes for a known string during synchronous truncation.
 	return encoder.encode(Schema.encodeSync(Schema.fromJsonString(Schema.String))(value)).length
 }
 
@@ -55,18 +56,16 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 
 		// Never let an earlier estimate for a missed connection overlap the inbound leg's countdown.
 		const advancing = pipe(
-			pipe(
-				steps,
-				Array.filter(step => step.leg >= current.index && step.leg < current.index + count),
-				Array.map(step => ({
-					...step,
-					compact: Option.map(step.compact, text => brief(text, 12)),
-					detail: brief(step.detail, limit),
-					leg: step.leg - current.index,
-					next: brief(step.next, limit),
-					problem: Option.map(step.problem, text => brief(text, limit))
-				}))
-			),
+			steps,
+			Array.filter(step => step.leg >= current.index && step.leg < current.index + count),
+			Array.map(step => ({
+				...step,
+				compact: Option.map(step.compact, text => brief(text, 12)),
+				detail: brief(step.detail, limit),
+				leg: step.leg - current.index,
+				next: brief(step.next, limit),
+				problem: Option.map(step.problem, text => brief(text, limit))
+			})),
 			Array.mapAccum(Option.none<DateTime.Utc>(), (at, step) =>
 				Option.exists(at, before => DateTime.isGreaterThanOrEqualTo(before, step.at))
 					? ([at, Option.none<typeof step>()] as const)
@@ -113,6 +112,7 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 	}
 	for (const count of Array.reverse(Array.range(1, Number.min(remaining.length, 5)))) {
 		const candidate = project(count, 80)
+		// oxlint-disable-next-line effecttsgo/schema-sync -- Each candidate is constructed by ActivityProps.make and measured in its wire representation before choosing one.
 		if (size(Schema.encodeSync(ActivityPropsJson)(candidate)) <= 2800) return candidate
 	}
 	return project(1, 32)

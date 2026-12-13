@@ -75,9 +75,10 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 
 	const keptAccount = Effect.sync(() => AsyncResult.value(registry.get(currentAtom)))
 
-	const refusedSession = Effect.map(
-		Effect.option(Option.getOrElse(host.hasSession, () => Effect.succeed(false))),
-		Option.getOrElse(Function.constFalse)
+	const refusedSession = host.hasSession.pipe(
+		Option.getOrElse(() => Effect.succeed(false)),
+		Effect.option,
+		Effect.map(Option.getOrElse(Function.constFalse))
 	)
 
 	// A read does not hold the permit while waiting on the network. A write which already started must finish before the wipe.

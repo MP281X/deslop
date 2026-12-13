@@ -169,7 +169,7 @@ export const noRepeatedGuard = defineRule({
 						'sample.ts': `import {Schema} from 'effect'
 export type Port = typeof Port.Type
 export const Port = Schema.Int
-export function readPort(input: unknown) { return Schema.decodeUnknownSync(Port)(input) }`
+export function readPort(input: unknown) { return Schema.decodeUnknownEffect(Port)(input) }`
 					}
 				],
 				rejected: [

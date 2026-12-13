@@ -208,7 +208,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 			if (slow.phase === 'update') {
 				MutableRef.set(
 					updated,
-					Option.some(earliest(Option.getOrElse(MutableRef.get(updated), Function.constant(start)), start))
+					updated.pipe(MutableRef.get, Option.getOrElse(Function.constant(start)), earliest(start), Option.some)
 				)
 				return
 			}

@@ -19,7 +19,10 @@ it.layer(
 		Layer.merge(
 			Layer.succeed(
 				AiGateway,
-				AiGateway.of({apiUrl: Effect.fail(UNAVAILABLE), authorize: () => Effect.fail(UNAVAILABLE)})
+				AiGateway.of({
+					apiUrl: Effect.fail(UNAVAILABLE),
+					authorize: Effect.fn('AiGateway.authorize')(() => Effect.fail(UNAVAILABLE))
+				})
 			),
 			FetchHttpClient.layer
 		)

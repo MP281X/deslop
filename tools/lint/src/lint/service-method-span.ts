@@ -3,7 +3,7 @@ import {Array, Function, Option, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {childNodes, containsNode, isFunction, memberName, resolveBinding} from '#lib/ast.ts'
+import {childNodes, containsNode, isFunction, memberName, resolveBinding, returnedExpression} from '#lib/ast.ts'
 import {effectImport, effectMethod, importedMember, isImportBinding} from '#lib/imports.ts'
 import {pipeline} from '#lib/pipeline.ts'
 import {effectModule, exportedBinding, generatorBody, moduleName, readWhere} from '#lib/span-module.ts'
@@ -226,6 +226,15 @@ export const serviceMethodSpan = defineRule({
 	create: context => ({
 		FunctionDeclaration: node => {
 			if (node.id === null || node.parent.type !== 'ExportNamedDeclaration' || node.async || node.generator) return
+			// The compiler converts a direct generator first. The export check below still catches an untraced result.
+			const direct = returnedExpression(node)
+			if (
+				direct?.type === 'CallExpression' &&
+				generatorBody(direct) &&
+				Option.contains(effectMethod({context, node: direct}), 'gen')
+			) {
+				return
+			}
 			const returned = Option.match(Option.fromNullishOr(node.body), {
 				onNone: Array.empty<ESTree.Node>,
 				onSome: body => returnValues(context, body)
@@ -241,7 +250,8 @@ export const serviceMethodSpan = defineRule({
 			Option.map(publicServiceName(context, node), name => {
 				Option.match(untraced(context, node.value), {
 					onNone: () => {
-						if (!effectArrow(context, node.value)) return
+						// The compiler infers the service name on inline arrows. It cannot see through a local alias.
+						if (node.value.type !== 'Identifier' || !effectArrow(context, node.value)) return
 						context.report({
 							fix: fixer =>
 								pipe(
@@ -349,13 +359,6 @@ export const load = Effect.fn('Sample.load')(function* (id: string) { return yie
 export class Notes extends Context.Service<Notes>()('service-method-span/fixes-0/sample/Notes', {make: Effect.gen(function* () {
 yield* Effect.logDebug('start')
 return {read: Effect.fnUntraced(function* () { yield* Effect.logDebug('read'); return yield* DateTime.now })}
-})}) {}`
-					},
-					{
-						'sample.ts': `import {Context, Effect} from 'effect'
-export class Notes extends Context.Service<Notes>()('service-method-span/fixes-1/sample/Notes', {make: Effect.gen(function* () {
-yield* Effect.logDebug('start')
-return {read: (id: string) => Effect.as(Effect.logDebug(id), id)}
 })}) {}`
 					},
 					{

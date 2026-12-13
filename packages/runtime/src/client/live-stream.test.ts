@@ -52,7 +52,7 @@ it.effect(
 	'keeps the last value through two misses, showing an outage only on the second, and starts over after an answer',
 	Effect.fnUntraced(function* () {
 		const read = yield* openRead([
-			Stream.concat(Stream.make('kept'), Stream.fromEffect(Effect.delay(Effect.fail(unavailable), '1 second'))),
+			Stream.concat(Stream.make('kept'), unavailable.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect)),
 			dropped,
 			Stream.concat(Stream.make('fresh'), dropped)
 		])
@@ -117,7 +117,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const read = yield* openRead(
 			[
-				Stream.concat(Stream.make('kept'), Stream.fromEffect(Effect.delay(Effect.fail(denied), '1 second'))),
+				Stream.concat(Stream.make('kept'), denied.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect)),
 				dropped,
 				dropped,
 				dropped,
@@ -135,10 +135,10 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		const refused = read()
 		assert.isTrue(Option.isNone(AsyncResult.value(refused)))
-		assert.isTrue(isDeniedCause(Option.getOrThrow(blockingFailure(refused))))
+		assert.isTrue(refused.pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 
 		yield* TestClock.adjust('3 seconds')
-		assert.isTrue(isDeniedCause(Option.getOrThrow(blockingFailure(read()))))
+		assert.isTrue(read().pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual(read()._tag, 'Success')

@@ -80,8 +80,9 @@ const worker = Effect.fnUntraced(function* () {
 			return yield* DeployError.make({cause: Option.none(), message: 'Socket source is unreadable'})
 		}
 		return {
-			containers: Option.toArray(
-				Option.map(MutableRef.get(container), (name: string) =>
+			containers: container.pipe(
+				MutableRef.get,
+				Option.map((name: string) =>
 					InventoryItem.make({
 						bindings: Option.some([{address: '127.0.0.1:5173', port: 5173, protocol: 'tcp'}]),
 						detail: '',
@@ -91,10 +92,15 @@ const worker = Effect.fnUntraced(function* () {
 						state: 'running',
 						url: Option.none()
 					})
-				)
+				),
+				Option.toArray
 			),
 			listeners: [
-				...Option.toArray(Option.map(MutableRef.get(owner), unit => listening(unit))),
+				...owner.pipe(
+					MutableRef.get,
+					Option.map(unit => listening(unit)),
+					Option.toArray
+				),
 				listening('second.service', 5174)
 			]
 		} satisfies PortSources
@@ -189,15 +195,13 @@ const worker = Effect.fnUntraced(function* () {
 
 // One Deploy start over the database in `folder`, for this scope; a second start on the same folder is a restart.
 function start(folder: string, standIns: Layer.Layer<Proxies | Inventory>) {
-	return Effect.map(
-		Layer.build(
-			Layer.effect(Exposures, Exposures.make).pipe(
-				Layer.provide(Exposures.migrations),
-				Layer.provide(standIns),
-				Layer.provide(layerDataStore(folder))
-			)
-		),
-		Context.get(Exposures)
+	return Exposures.make.pipe(
+		Layer.effect(Exposures),
+		Layer.provide(Exposures.migrations),
+		Layer.provide(standIns),
+		Layer.provide(layerDataStore(folder)),
+		Layer.build,
+		Effect.map(Context.get(Exposures))
 	)
 }
 

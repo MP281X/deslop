@@ -1,4 +1,4 @@
-import {Array, DateTime, Option, Order, pipe} from 'effect'
+import {Array, DateTime, HashSet, Option, Order, pipe} from 'effect'
 
 import {listReducer} from '@deslop/runtime/shared/list'
 
@@ -29,10 +29,11 @@ export function applyBooking(board: ReadBoard, booking: BookingImport): ReadBoar
 		return board
 	}
 	const patch = {removed: booking.receipt.removed.ids, upserted: booking.upserted}
+	const removed = HashSet.fromIterable(patch.removed)
 	const docPatch = {
 		removed: pipe(
 			board.documents,
-			Array.filter(doc => Array.contains(booking.receipt.removed.ids, doc.flightId)),
+			Array.filter(doc => HashSet.has(removed, doc.flightId)),
 			Array.map(documentKey)
 		),
 		upserted: booking.documents

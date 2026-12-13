@@ -10,24 +10,30 @@ import {layerTrips} from '#reads'
 
 import {Handset} from '#board/screen.ts'
 import {droppedBookings, pastedBookings} from '#capture/web.ts'
+import type {BookingDocument, DocumentId} from '#flights/contract.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import {TripsPage} from '#workspace/web.ts'
 
 // The page opens a link by leaving for it and reads what is pasted itself.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
-	checkDistance: () => Effect.void,
+	checkDistance() {
+		return Effect.void
+	},
 	drop: Option.some(droppedBookings),
-	keepDocuments: () => Effect.void,
-	openDocument: (_id, read) =>
-		Effect.gen(function* () {
-			const document = yield* read
-			const url = URL.createObjectURL(new Blob([new Uint8Array(document.data)], {type: document.mime}))
-			window.open(url, '_blank', 'noopener')
-			// The tab has read the ticket long before then; the page keeps no copy of it.
-			yield* Effect.sync(() => URL.revokeObjectURL(url)).pipe(Effect.delay('1 minute'), Effect.forkDetach)
-		}),
-	openUrl: url => Effect.sync(() => location.assign(url)),
+	keepDocuments() {
+		return Effect.void
+	},
+	openDocument: Effect.fnUntraced(function* <E>(_id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
+		const document = yield* read
+		const url = URL.createObjectURL(new Blob([new Uint8Array(document.data)], {type: document.mime}))
+		window.open(url, '_blank', 'noopener')
+		// The tab has read the ticket long before then; the page keeps no copy of it.
+		yield* Effect.sync(() => URL.revokeObjectURL(url)).pipe(Effect.delay('1 minute'), Effect.forkDetach)
+	}),
+	openUrl(url) {
+		return Effect.sync(() => location.assign(url))
+	},
 	paste: pastedBookings,
 	push: Option.none(),
 	restoreActivities: Option.none(),

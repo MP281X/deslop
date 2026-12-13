@@ -58,33 +58,26 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 				return runningFiber
 			}),
 			// Reads the notes waiting and queues every one this server is neither queuing nor running, in one turn, so repeated signals and scans start each note once.
-			claim: <E, R>(read: Effect.Effect<readonly Pending[], E, R>) =>
-				Semaphore.withPermit(
-					dispatch,
-					Effect.gen(function* () {
-						yield* pipe(
-							yield* read,
-							Array.filter(
-								note =>
-									!MutableHashMap.has(queued, note.id) &&
-									!FiberMap.hasUnsafe(running, note.id) &&
-									!MutableHashSet.has(unrecorded, note.id)
-							),
-							Effect.forEach(
-								note => {
-									MutableHashMap.set(queued, note.id, note)
-									return Queue.offer(ready, undefined).pipe(
-										Effect.andThen(Metric.update(notesQueued, 1)),
-										Effect.asVoid
-									)
-								},
-								{concurrency: 1, discard: true}
-							)
-						)
-					})
-				),
+			claim: Effect.fn('Runs.claim')(function* <E, R>(read: Effect.Effect<readonly Pending[], E, R>) {
+				yield* pipe(
+					yield* read,
+					Array.filter(
+						note =>
+							!MutableHashMap.has(queued, note.id) &&
+							!FiberMap.hasUnsafe(running, note.id) &&
+							!MutableHashSet.has(unrecorded, note.id)
+					),
+					Effect.forEach(
+						note => {
+							MutableHashMap.set(queued, note.id, note)
+							return Queue.offer(ready, undefined).pipe(Effect.andThen(Metric.update(notesQueued, 1)), Effect.asVoid)
+						},
+						{concurrency: 1, discard: true}
+					)
+				)
+			}, Semaphore.withPermit(dispatch)),
 			// Takes the turn of whatever writes while a run could be starting or stopping.
-			exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(dispatch, effect),
+			exclusive: Semaphore.withPermit(dispatch),
 			isUnrecorded: (id: NoteId) => MutableHashSet.has(unrecorded, id),
 			// The cluster also resumes executions independently of the queue.
 			reading: Semaphore.withPermit(reading),
@@ -96,20 +89,20 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 			}),
 			signals: Stream.fromQueue(signals),
 			// Starts the queued note that was saved last, once a worker is free, so fresh captures jump ahead of the resumed backlog.
-			start: <A, E, R>(organize: (id: NoteId) => Effect.Effect<A, E, R>) =>
-				Semaphore.withPermit(
-					dispatch,
-					Effect.suspend(() =>
-						Array.match(Array.fromIterable(MutableHashMap.values(queued)), {
-							onEmpty: () => Effect.succeedNone,
-							onNonEmpty: waiting => {
-								const next = Array.max(waiting, Order.Struct({createdAt: DateTime.Order, id: Order.String}))
-								MutableHashMap.remove(queued, next.id)
-								return Effect.asSome(FiberMap.run(running, next.id, organize(next.id)))
-							}
-						})
-					)
-				),
+			start: Effect.fn('Runs.start')(function* <A, E, R>(organize: (id: NoteId) => Effect.Effect<A, E, R>) {
+				return yield* queued.pipe(
+					MutableHashMap.values,
+					Array.fromIterable,
+					Array.match({
+						onEmpty: () => Effect.succeedNone,
+						onNonEmpty: waiting => {
+							const next = Array.max(waiting, Order.Struct({createdAt: DateTime.Order, id: Order.String}))
+							MutableHashMap.remove(queued, next.id)
+							return Effect.asSome(FiberMap.run(running, next.id, organize(next.id)))
+						}
+					})
+				)
+			}, Semaphore.withPermit(dispatch)),
 			takeRequest: Effect.fn('Runs.takeRequest')((id: NoteId) =>
 				Effect.sync(() => {
 					const request = MutableHashMap.get(requests, id)

@@ -1,4 +1,4 @@
-import {Cause, Effect, Equal, MutableRef, Option, Semaphore, pipe, Array} from 'effect'
+import {Cause, Effect, Equal, MutableRef, Option, Semaphore, Array} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
@@ -56,10 +56,14 @@ export const chapterSnapshot = Effect.gen(function* () {
 		return Option.none()
 	})
 	if (device !== undefined && copy !== undefined) {
-		yield* pipe(
+		yield* Effect.forEach(
 			copy.value.manifests,
-			Effect.forEach(device.manifest, {concurrency: 1, discard: true}),
-			Effect.ignore({log: 'Warn'})
+			manifest =>
+				Effect.ignore(device.manifest(manifest), {
+					log: 'Warn',
+					message: 'A saved chapter manifest could not be restored'
+				}),
+			{concurrency: 1, discard: true}
 		)
 	}
 

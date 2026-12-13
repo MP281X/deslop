@@ -193,9 +193,10 @@ export class Organizer extends Context.Service<
 						Effect.tap(answer =>
 							Effect.andThen(
 								Effect.annotateCurrentSpan({inputTokens: answer.spent.input, outputTokens: answer.spent.output}),
-								Effect.andThen(
-									Metric.update(Metric.withAttributes(aiTokens, {kind: 'input'}), answer.spent.input),
-									Metric.update(Metric.withAttributes(aiTokens, {kind: 'output'}), answer.spent.output)
+								aiTokens.pipe(
+									Metric.withAttributes({kind: 'input'}),
+									Metric.update(answer.spent.input),
+									Effect.andThen(Metric.update(Metric.withAttributes(aiTokens, {kind: 'output'}), answer.spent.output))
 								)
 							)
 						),

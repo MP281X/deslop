@@ -52,11 +52,10 @@ export function metricStorage(
 		saveMetrics: SqlSchema.findOne({
 			Request: Schema.fromJsonString(Schema.Struct({identified: Schema.Boolean, metrics: Schema.Array(Schema.Json)})),
 			Result: Schema.Struct({changed: Schema.Boolean}),
-			execute: batch =>
-				Effect.gen(function* () {
-					yield* saveResources(batch, '$.metrics')
-					// A series is its sender, name, label set, kind and temporality, so a conflicting definition keeps its own points. An identified export's unit and monotonicity replace an anonymous one's, never the reverse.
-					yield* sql`
+			execute: Effect.fnUntraced(function* (batch) {
+				yield* saveResources(batch, '$.metrics')
+				// A series is its sender, name, label set, kind and temporality, so a conflicting definition keeps its own points. An identified export's unit and monotonicity replace an anonymous one's, never the reverse.
+				yield* sql`
 						INSERT INTO metrics (resource, name, unit, kind, monotonic, temporality, attributes, identified)
 						SELECT DISTINCT
 							resources.id, arriving.value ->> 'name', arriving.value ->> 'unit', arriving.value ->> 'kind',
@@ -69,12 +68,12 @@ export function metricStorage(
 							unit = excluded.unit, monotonic = excluded.monotonic, identified = excluded.identified
 						WHERE excluded.identified AND NOT metrics.identified
 					`
-					// Points are snapshots: a retried export's point has its time already, so it is kept once. An identified point replaces an anonymous one at that time, never the reverse.
-					return [
-						{
-							changed: Array.isReadonlyArrayNonEmpty(
-								yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
-									yield* sql`
+				// Points are snapshots: a retried export's point has its time already, so it is kept once. An identified point replaces an anonymous one at that time, never the reverse.
+				return [
+					{
+						changed: Array.isReadonlyArrayNonEmpty(
+							yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
+								yield* sql`
 										INSERT INTO metric_points (metric, time, value, count, sum, min, max, bounds, buckets, identified)
 										SELECT
 											metrics.id, point.value ->> 'time', point.value ->> 'value',
@@ -94,11 +93,11 @@ export function metricStorage(
 										WHERE excluded.identified AND NOT metric_points.identified
 										RETURNING metric
 									`
-								)
 							)
-						}
-					]
-				})
+						)
+					}
+				]
+			})
 		})
 	}
 }

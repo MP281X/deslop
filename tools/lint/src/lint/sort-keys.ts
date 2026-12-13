@@ -3,6 +3,8 @@ import {Array, Function, Number, Option, Order, Predicate, String, pipe} from 'e
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
+import {suspends} from '#lib/ast.ts'
+
 type Member = ESTree.ObjectExpression['properties'][number] | ESTree.TSSignature
 type Keyed = {member: Member; name: string}
 
@@ -130,7 +132,18 @@ function sortMembers(context: Context, members: readonly Member[]) {
 
 export const sortKeys = defineRule({
 	create: context => ({
-		ObjectExpression: node => sortMembers(context, node.properties),
+		ObjectExpression: node => {
+			// Even an already sorted literal would change execution order after a key rename.
+			if (node.properties.length > 1 && Array.countBy(node.properties, property => suspends(context, property)) > 1) {
+				context.report({
+					message:
+						'Bind each yield or await in execution order before constructing the object. Sorting keys can reorder those operations.',
+					node
+				})
+				return
+			}
+			sortMembers(context, node.properties)
+		},
 		TSInterfaceBody: node => sortMembers(context, node.body),
 		TSTypeLiteral: node => sortMembers(context, node.members)
 	}),

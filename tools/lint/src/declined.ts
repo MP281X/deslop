@@ -244,11 +244,12 @@ export const DECLINED = [
 		]
 	},
 	{
-		reason: 'Fallow health measures complexity and size; the line cap is max-lines alone.',
+		reason: 'Fallow measures complexity, cycles and duplication. File length alone does not measure maintenance cost.',
 		rules: [
 			'eslint/complexity',
 			'eslint/max-classes-per-file',
 			'eslint/max-depth',
+			'eslint/max-lines',
 			'eslint/max-lines-per-function',
 			'eslint/max-statements',
 			'import/max-dependencies',
@@ -353,17 +354,8 @@ export const DECLINED = [
 		rules: ['effecttsgo/no-static-layer-on-service']
 	},
 	{
-		reason: 'The compiler already checks both against the API lists in the shared tsconfig.',
-		rules: ['effecttsgo/experimental-api-usage', 'effecttsgo/unstable-api-usage']
-	},
-	{
 		reason: 'App services expose Effect UI, RPC and SQL types within the workspace.',
 		rules: ['effecttsgo/api-stability-leak']
-	},
-	{
-		reason:
-			'pipe-form owns pipe form: it keeps plain data such as Option and Schema in standalone pipe, and effect-call-form flattens a nested pipe only where its steps keep their evaluation order.',
-		rules: ['effecttsgo/missed-pipeable-opportunity', 'effecttsgo/unnecessary-pipe-chain']
 	},
 	{
 		reason: 'An enabled rule already owns it: typescript/strict-boolean-expressions, arrow-body-style and global-json.',
@@ -388,12 +380,8 @@ export const DECLINED = [
 	},
 	{
 		reason:
-			'Outside Effect a synchronous decode is the only form, and schema-sync-in-effect covers Effect code; binding every yield to a const adds a name per value.',
-		rules: ['effecttsgo/schema-sync', 'effecttsgo/yield-in-call-argument']
+			'Oxlint enables schema-sync on production files. Test fixtures can deliberately throw on malformed example data.',
+		rules: ['effecttsgo/schema-sync']
 	},
-	{
-		reason:
-			'Its 58 loops in 43 files move to Effect.partition or a per-item recovery in the next round, and it turns on with them.',
-		rules: ['@deslop/lint/isolate-item-failure']
-	}
+	{reason: 'Binding every yield to a const adds a name per value.', rules: ['effecttsgo/yield-in-call-argument']}
 ]

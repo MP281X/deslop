@@ -178,12 +178,16 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 						yield* writeOutcome((yield* reads.client)('ai-proxy.setKey', request.input))
 						return Option.none<{id: ServerId; period: TimeFrame}>()
 					}
-					const url = yield* Effect.mapError(Schema.decodeEffect(ServerUrl)(Redacted.value(request.url)), cause =>
-						AuthError.make({
-							cause: Option.some(cause),
-							message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.',
-							reason: AuthReason.cases.Failed.make({})
-						})
+					const url = yield* request.url.pipe(
+						Redacted.value,
+						Schema.decodeEffect(ServerUrl),
+						Effect.mapError(cause =>
+							AuthError.make({
+								cause: Option.some(cause),
+								message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.',
+								reason: AuthReason.cases.Failed.make({})
+							})
+						)
 					)
 					const server = yield* writeOutcome((yield* reads.client)('connections.add', {url}))
 					return Option.liftPredicate({id: server.id, period: request.period}, () => server.status !== 'Connected')

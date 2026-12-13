@@ -42,51 +42,46 @@ function layer(
 ) {
 	return SignIns.layer.pipe(
 		Layer.provide(
-			Layer.provide(
-				Layer.unwrap(
-					Effect.map(pendingSignIns, pending =>
-						Layer.mock(GitHub, {
-							finish: code => {
-								if (code === 'refused') {
-									return Effect.fail(
-										AuthError.make({
-											cause: Option.none(),
-											message: 'The sign-in expired; sign in again',
-											reason: AuthReason.cases.Failed.make({})
-										})
-									)
-								}
-								return Effect.succeed({id: GitHubId.make(2), login: 'person', name: Option.none()})
-							},
-							openWaiting: pending.openWaiting,
-							resume: (state, sealed) => {
-								if (sealed !== state) {
-									return Effect.fail(
-										AuthError.make({
-											cause: Option.none(),
-											message: 'The sign-in expired',
-											reason: AuthReason.cases.Failed.make({})
-										})
-									)
-								}
-								return Effect.map(DateTime.now, now => ({
-									app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
-									expires: DateTime.add(now, {minutes: 10}),
-									next: 'https://stash.example.test/',
-									verifier: Redacted.make('verifier')
-								}))
-							},
-							sealWaiting: pending.sealWaiting,
-							start: () =>
-								Effect.succeed({
-									sealed: 'sealed',
-									state: GitHubOAuthState.make('state'),
-									url: 'https://github.com/login'
-								})
-						})
-					)
+			pendingSignIns.pipe(
+				Effect.map(pending =>
+					Layer.mock(GitHub, {
+						finish: code => {
+							if (code === 'refused') {
+								return Effect.fail(
+									AuthError.make({
+										cause: Option.none(),
+										message: 'The sign-in expired; sign in again',
+										reason: AuthReason.cases.Failed.make({})
+									})
+								)
+							}
+							return Effect.succeed({id: GitHubId.make(2), login: 'person', name: Option.none()})
+						},
+						openWaiting: pending.openWaiting,
+						resume: (state, sealed) => {
+							if (sealed !== state) {
+								return Effect.fail(
+									AuthError.make({
+										cause: Option.none(),
+										message: 'The sign-in expired',
+										reason: AuthReason.cases.Failed.make({})
+									})
+								)
+							}
+							return Effect.map(DateTime.now, now => ({
+								app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
+								expires: DateTime.add(now, {minutes: 10}),
+								next: 'https://stash.example.test/',
+								verifier: Redacted.make('verifier')
+							}))
+						},
+						sealWaiting: pending.sealWaiting,
+						start: () =>
+							Effect.succeed({sealed: 'sealed', state: GitHubOAuthState.make('state'), url: 'https://github.com/login'})
+					})
 				),
-				NodeCrypto.layer
+				Layer.unwrap,
+				Layer.provide(NodeCrypto.layer)
 			)
 		),
 		Layer.provide(

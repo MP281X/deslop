@@ -276,6 +276,7 @@ export function schemaCycleNames(input: {context: Context; program: ESTree.Progr
 			}
 		}
 	})
+	const seeds = HashSet.fromIterable(input.seeds)
 	return pipe(
 		Graph.stronglyConnectedComponents(graph),
 		Array.map(component => Array.getSomes(Array.map(component, index => Graph.getNode(graph, index)))),
@@ -284,7 +285,7 @@ export function schemaCycleNames(input: {context: Context; program: ESTree.Progr
 			return (
 				(component.length > 1 ||
 					Array.some(edges, edge => HashSet.has(members, edge.name) && Array.contains(edge.targets, edge.name))) &&
-				Array.some(component, name => Array.contains(input.seeds, name))
+				Array.some(component, name => HashSet.has(seeds, name))
 			)
 		}),
 		Array.flatten

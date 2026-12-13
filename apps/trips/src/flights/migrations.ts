@@ -126,7 +126,9 @@ export const migrations = {
 						state.kept,
 						Array.findFirst(kept => serviceOf(kept) === serviceOf(row)),
 						Option.match({
+							// oxlint-disable-next-line @deslop/lint/no-accumulating-copy -- Migration 0005 retains the first legacy row for each service in its original query order.
 							onNone: () => ({...state, kept: [...state.kept, row]}),
+							// oxlint-disable-next-line @deslop/lint/no-accumulating-copy -- Migration 0005 replays joins in legacy booking order to preserve traveller precedence.
 							onSome: into => ({...state, joined: [...state.joined, {id: row.id, into: into.id}]})
 						})
 					)

@@ -62,9 +62,7 @@ export function testChain(context: Context, node: ESTree.Expression | ESTree.Sup
 
 // The native vitest rules read registrations on any root named it, test or describe, but no @effect/vitest member such as `it.effect`.
 export function hasEffectMember(members: string[]) {
-	return Array.some(members, member =>
-		Array.contains(['effect', 'flakyTest', 'layer', 'live', 'prop', 'scoped', 'scopedLive'], member)
-	)
+	return Array.some(members, member => Array.contains(['effect', 'flakyTest', 'layer', 'live', 'prop'], member))
 }
 
 function isTestClockMember(context: Context, node: ESTree.Node, propertyName: string) {
@@ -87,10 +85,10 @@ function runsLive(context: Context, call: ESTree.CallExpression) {
 	)
 }
 
-// `it.live`, `it.scopedLive` and a layer built with `excludeTestServices: true` leave the TestClock out.
+// `it.live` and a layer built with `excludeTestServices: true` leave the TestClock out.
 function liveTester(chain: Chain) {
 	return (
-		Array.some(chain.members, member => member === 'live' || member === 'scopedLive') ||
+		Array.contains(chain.members, 'live') ||
 		Array.some(chain.calls, call =>
 			Array.some(
 				call.arguments,
@@ -124,7 +122,7 @@ export function onRealClock(context: Context, node: ESTree.Node): boolean {
 }
 
 export function isTestFile(context: Context) {
-	return matches(/\.test\.[cm]?[jt]sx?$/u)(context.filename)
+	return matches(/\.test\.ts$/u)(context.filename)
 }
 
 export function isTimerCall(context: Context, node: ESTree.Node) {

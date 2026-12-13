@@ -93,9 +93,9 @@ export const Modifier = Schema.TaggedUnion({
 	frame: {
 		alignment: optional(Schema.Literals(['center', 'leading', 'trailing'])),
 		height: optional(Schema.Finite),
-		// oxlint-disable-next-line effecttsgo/schema-number -- Infinity is SwiftUI's .infinity: fill what the parent offers.
+		// @effect-diagnostics-next-line schemaNumber:off -- Infinity is SwiftUI's .infinity: fill what the parent offers.
 		maxHeight: optional(Schema.Number),
-		// oxlint-disable-next-line effecttsgo/schema-number -- Infinity is SwiftUI's .infinity: fill what the parent offers.
+		// @effect-diagnostics-next-line schemaNumber:off -- Infinity is SwiftUI's .infinity: fill what the parent offers.
 		maxWidth: optional(Schema.Number),
 		minWidth: optional(Schema.Finite),
 		width: optional(Schema.Finite)

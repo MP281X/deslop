@@ -3,11 +3,28 @@ import {Array, Option, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {isFunction, memberName, rootName, typeWrapped, variableFromScope} from '#lib/ast.ts'
+import {
+	isFunction,
+	memberName,
+	memberRoot,
+	returnedExpression,
+	rootName,
+	typeWrapped,
+	variableFromScope
+} from '#lib/ast.ts'
 import {importedMember, isImportBinding} from '#lib/imports.ts'
 
 // Effect's Array functions that look one item up by testing each with a callback.
-const SEARCHES = ['every', 'filter', 'findFirst', 'findFirstIndex', 'findLast', 'findLastIndex', 'some']
+const SEARCHES = [
+	'every',
+	'filter',
+	'findFirst',
+	'findFirstIndex',
+	'findFirstWithIndex',
+	'findLast',
+	'findLastIndex',
+	'some'
+]
 // The same searches as array methods.
 const NATIVE_SEARCHES = ['every', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex', 'some']
 // Array methods that test by equality; strings have them too, so only a collection typed as an array counts.
@@ -18,16 +35,32 @@ const ITERATIONS = [
 	'filter',
 	'filterMap',
 	'findFirst',
+	'findLast',
 	'flatMap',
 	'forEach',
 	'groupBy',
 	'map',
+	'mapAccum',
 	'partition',
-	'some',
-	'sortBy'
+	'reduce',
+	'reduceRight',
+	'scan',
+	'scanRight',
+	'some'
 ]
 // The array methods that call their callback once per item.
-const NATIVE_ITERATIONS = ['every', 'filter', 'find', 'findIndex', 'flatMap', 'forEach', 'map', 'reduce', 'some']
+const NATIVE_ITERATIONS = [
+	'every',
+	'filter',
+	'find',
+	'findIndex',
+	'flatMap',
+	'forEach',
+	'map',
+	'reduce',
+	'reduceRight',
+	'some'
+]
 
 function isArrayCall(context: Context, node: ESTree.Node, names: string[]) {
 	return (
@@ -83,13 +116,16 @@ function perItem(context: Context, node: ESTree.Node, name: string) {
 
 // `item => item.key === outer.key` or `id => id === outer.id`, with `item` the search callback's own parameter: the other side, the outer value every item is compared with.
 function keyOf(search: ESTree.Node) {
-	if (search.type !== 'ArrowFunctionExpression') return Option.none<ESTree.Node>()
+	if (search.type !== 'ArrowFunctionExpression' && search.type !== 'FunctionExpression') {
+		return Option.none<ESTree.Node>()
+	}
 	const parameter = search.params[0]
 	if (search.params.length !== 1 || parameter?.type !== 'Identifier') return Option.none()
-	if (search.body.type !== 'BinaryExpression' || !Array.contains(['===', '=='], search.body.operator)) {
+	const body = returnedExpression(search)
+	if (body?.type !== 'BinaryExpression' || !Array.contains(['===', '=='], body.operator)) {
 		return Option.none()
 	}
-	const sides = [search.body.left, search.body.right]
+	const sides = [body.left, body.right]
 	const own = Array.filter(sides, side => Option.contains(rootName(side), parameter.name))
 	const others = Array.filter(
 		sides,
@@ -110,7 +146,11 @@ function walked(context: Context, loop: ESTree.Node) {
 	if (isMethodCall(context, loop.parent, NATIVE_ITERATIONS) && loop.parent.callee.type === 'MemberExpression') {
 		return Option.some<ESTree.Node>(loop.parent.callee.object)
 	}
-	if (loop.parent.arguments.length === 2) return Array.head(loop.parent.arguments)
+	if (loop.parent.callee.type !== 'MemberExpression') return Option.none()
+	const fold = Option.exists(memberName(loop.parent.callee), name =>
+		Array.contains(['mapAccum', 'reduce', 'reduceRight', 'scan', 'scanRight'], name)
+	)
+	if (loop.parent.arguments.length === (fold ? 3 : 2)) return Array.head(loop.parent.arguments)
 	return appliedTo(context, loop.parent)
 }
 
@@ -128,7 +168,9 @@ function isFixedTable(context: Context, collection: Identifier) {
 	return Array.every(variable.defs, definition => {
 		if (definition.type !== 'Variable' || definition.node.type !== 'VariableDeclarator') return false
 		const init = definition.node.init
-		return init !== null && Option.getOrElse(typeWrapped(init), () => init).type === 'ArrayExpression'
+		if (init === null) return false
+		const value = Option.getOrElse(typeWrapped(init), () => init)
+		return value.type === 'ArrayExpression' && !Array.some(value.elements, element => element?.type === 'SpreadElement')
 	})
 }
 
@@ -153,10 +195,20 @@ function isTypedArray(context: Context, collection: Identifier) {
 }
 
 // A collection bound outside the per-item code and never written inside it: the same items for every search. Comparing the walked items with each other is pairwise work, left to review.
-function unchangedOutside(context: Context, collection: Identifier, loop: ESTree.Node) {
-	if (Option.exists(walked(context, loop), items => context.sourceCode.getText(items) === collection.name)) return false
+function unchangedOutside(context: Context, collection: ESTree.Node, loop: ESTree.Node) {
+	if (Option.isNone(rootName(collection))) return false
+	const root = collection.type === 'MemberExpression' ? memberRoot(collection) : collection
+	if (root.type !== 'Identifier' || isFixedTable(context, root)) return false
+	if (
+		Option.exists(
+			walked(context, loop),
+			items => context.sourceCode.getText(items) === context.sourceCode.getText(collection)
+		)
+	) {
+		return false
+	}
 	return Option.exists(
-		definitionsOf(context, collection),
+		definitionsOf(context, root),
 		variable =>
 			Array.isArrayNonEmpty(variable.defs) &&
 			Array.every(variable.defs, definition => !inside(definition.name, loop)) &&
@@ -195,18 +247,13 @@ export const noRepeatedSearch = defineRule({
 	create: context => ({
 		CallExpression: node => {
 			if (
-				Option.exists(searchOf(context, node), found => {
-					const collection = found.collection
-					if (collection.type !== 'Identifier') return false
-					return pipe(
+				Option.exists(searchOf(context, node), found =>
+					pipe(
 						rootName(found.outer),
 						Option.flatMap(name => perItem(context, found.outer, name)),
-						Option.exists(
-							loop =>
-								inside(node, loop) && unchangedOutside(context, collection, loop) && !isFixedTable(context, collection)
-						)
+						Option.exists(loop => inside(node, loop) && unchangedOutside(context, found.collection, loop))
 					)
-				})
+				)
 			) {
 				context.report({
 					message:

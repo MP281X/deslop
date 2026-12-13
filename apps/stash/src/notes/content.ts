@@ -94,7 +94,8 @@ export function fitPictures(images: readonly Picture[]) {
 }
 
 export function sticky(session: string) {
-	return (proxy: Redacted.Redacted) => Redacted.make(String.replaceAll(Redacted.value(proxy), '{session}', session))
+	return (proxy: Redacted.Redacted) =>
+		proxy.pipe(Redacted.value, String.replaceAll('{session}', session), Redacted.make)
 }
 
 const Checked = Symbol('@deslop/stash/notes/content/PublicUrl')

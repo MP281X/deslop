@@ -261,59 +261,57 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 		) * 10
 	)
 
-	return {
-		records: yield* pipe(
-			yield* fs.readDirectory('/proc'),
-			Array.filter(name => Option.isSome(String.match(name, /^[0-9]+$/u))),
-			Effect.forEach(
-				Effect.fnUntraced(function* (pid: string) {
-					const cgroup = yield* fs.readFileString(`/proc/${pid}/cgroup`)
-					const owner = yield* Effect.fromOption(ownerOf(cgroup))
-					const status = yield* fs.readFileString(`/proc/${pid}/status`)
-					const processStat = yield* fs.readFileString(`/proc/${pid}/stat`)
-					const label = executableLabel(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
-					const counters = yield* processCounters(processStat)
+	const records = yield* pipe(
+		yield* fs.readDirectory('/proc'),
+		Array.filter(name => Option.isSome(String.match(name, /^[0-9]+$/u))),
+		Effect.forEach(
+			Effect.fnUntraced(function* (pid: string) {
+				const cgroup = yield* fs.readFileString(`/proc/${pid}/cgroup`)
+				const owner = yield* Effect.fromOption(ownerOf(cgroup))
+				const status = yield* fs.readFileString(`/proc/${pid}/status`)
+				const processStat = yield* fs.readFileString(`/proc/${pid}/stat`)
+				const label = executableLabel(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
+				const counters = yield* processCounters(processStat)
 
-					const values = pipe(
-						String.trim(status),
-						String.split('\n'),
-						Array.flatMap(line => {
-							const at = Option.getOrUndefined(String.indexOf(line, ':'))
-							if (at === undefined) return []
-							return [[String.slice(line, 0, at), String.trim(String.slice(line, at + 1))] as const]
-						}),
-						Record.fromEntries
-					)
-					// A field Linux always prints; missing or empty, it decodes as nothing and fails.
-					function field(name: string) {
-						return pipe(Record.get(values, name), Option.filter(String.isNonEmpty), Option.getOrUndefined)
-					}
-					const parsed = yield* Schema.decodeUnknownEffect(ProcessStatus)({
-						memory: pipe(
-							Record.get(values, 'RssAnon'),
-							Option.getOrElse(Function.constant('')),
-							String.split(/\s+/u),
-							Array.head,
-							Option.filter(String.isNonEmpty),
-							Option.getOrElse(Function.constant('0'))
-						),
-						parent: field('PPid'),
-						pid: field('Pid')
-					})
-					return {
-						cgroup,
-						owner,
-						process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}),
-						...counters
-					}
-				}, Effect.option),
-				{concurrency: 16}
-			),
-			Effect.map(Array.getSomes)
+				const values = pipe(
+					String.trim(status),
+					String.split('\n'),
+					Array.flatMap(line => {
+						const at = Option.getOrUndefined(String.indexOf(line, ':'))
+						if (at === undefined) return []
+						return [[String.slice(line, 0, at), String.trim(String.slice(line, at + 1))] as const]
+					}),
+					Record.fromEntries
+				)
+				// A field Linux always prints; missing or empty, it decodes as nothing and fails.
+				function field(name: string) {
+					return pipe(Record.get(values, name), Option.filter(String.isNonEmpty), Option.getOrUndefined)
+				}
+				const parsed = yield* Schema.decodeUnknownEffect(ProcessStatus)({
+					memory: pipe(
+						Record.get(values, 'RssAnon'),
+						Option.getOrElse(Function.constant('')),
+						String.split(/\s+/u),
+						Array.head,
+						Option.filter(String.isNonEmpty),
+						Option.getOrElse(Function.constant('0'))
+					),
+					parent: field('PPid'),
+					pid: field('Pid')
+				})
+				return {
+					cgroup,
+					owner,
+					process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}),
+					...counters
+				}
+			}, Effect.option),
+			{concurrency: 16}
 		),
-		time: yield* DateTime.now,
-		total
-	}
+		Effect.map(Array.getSomes)
+	)
+	const time = yield* DateTime.now
+	return {records, time, total}
 })
 
 export function processReadings(

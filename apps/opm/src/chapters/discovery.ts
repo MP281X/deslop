@@ -71,6 +71,7 @@ const discoveryRound = Effect.fnUntraced(function* (
 	const repairing = HashSet.fromIterable(Array.map(confirmed, entry => entry[0]))
 	const gone = HashSet.fromIterable(Array.map(confirmed, entry => entry[1]))
 	const groups = revisionCandidates(posts, current, dead, repairing)
+	// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- fetchCandidate captures each exhausted set of links as a Result, and discovery processes both outcomes below.
 	const found = yield* Effect.forEach(groups, group => fetchCandidate(group, fetched, now, deadLinks, gone), {
 		concurrency: 4
 	})

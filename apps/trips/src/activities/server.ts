@@ -321,7 +321,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			// Nothing reads an activity two days after it ended.
 			forgetEndedBefore,
 			list: asPushReadError(listActivities()),
-			running: (phone: {bundle: PushBundle; phone: PhoneId}) => runningOn(sql, phone),
+			running(this: void, phone: {bundle: PushBundle; phone: PhoneId}) {
+				return runningOn(sql, phone)
+			},
 			// Shows the day on each app: refreshes the activity that covers the window, or starts one on the app's start token.
 			show: Effect.fn('Activities.show')(function* (
 				journey: Journey,

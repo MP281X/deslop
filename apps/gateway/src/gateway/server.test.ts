@@ -20,6 +20,7 @@ import {
 	pipe
 } from 'effect'
 
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- Gateway registers tools in this in-memory registry. The test reads ownership without opening a transport.
 import {McpSchema, McpServer} from 'effect/ai'
 import {Headers} from 'effect/http'
 
@@ -198,7 +199,12 @@ it.effect(
 		const replacement = connection('a', 'two')
 		const type = yield* Ref.make('string')
 		const service = yield* setup([original], () =>
-			Effect.succeed(peer(Effect.map(Ref.get(type), current => [descriptor('run', current)])))
+			type.pipe(
+				Ref.get,
+				Effect.map(current => [descriptor('run', current)]),
+				peer,
+				Effect.succeed
+			)
 		)
 		assert.isTrue(yield* service.gateway.connected(original, headers, Option.none()))
 		yield* Ref.update(service.rows, HashMap.set<ServerId, ConnectionState>(replacement.id, replacement))

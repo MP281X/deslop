@@ -53,10 +53,9 @@ export class AiGateway extends Context.Service<
 		yield* Effect.annotateCurrentSpan({maxTokens: options.maxTokens, userId})
 		const gateway = yield* AiGateway
 		// Gateway sends Messages to Anthropic with the person's saved API key; callers never receive it.
-		const client = yield* AnthropicClient.make({
-			apiUrl: `${yield* gateway.apiUrl}/anthropic`,
-			transformClient: yield* gateway.authorize(userId)
-		})
+		const apiUrl = `${yield* gateway.apiUrl}/anthropic`
+		const transformClient = yield* gateway.authorize(userId)
+		const client = yield* AnthropicClient.make({apiUrl, transformClient})
 		return yield* Effect.provideService(
 			AnthropicLanguageModel.make({
 				config: {max_tokens: options.maxTokens, output_config: {effort: 'high'}},

@@ -4,6 +4,8 @@ import {defineConfig} from 'vite-plus'
 
 import {lint} from './tools/lint/src/lint.ts'
 
+const SOURCE_INPUTS = [{auto: true}, '!.deslop/**', '!.fallow/**', '!**/dist/**']
+
 // The repository's own restrictions, after the preset's.
 const REPOSITORY_SYNTAX = [
 	{
@@ -131,24 +133,15 @@ export default defineConfig({
 		cache: true,
 		tasks: {
 			check: {
-				cache: {input: [{auto: true}, '!.deslop/**', '!.fallow/**', '!**/dist/**']},
-				command: [
-					'vp fmt --list-different',
-					'deslop-lint app-styles',
-					'deslop-lint agent-text',
-					'deslop-lint manifests',
-					'vp run fallow'
-				],
+				cache: {input: SOURCE_INPUTS},
+				command: ['vp fmt --list-different', 'deslop-lint agent-text', 'deslop-lint manifests', 'vp run fallow'],
 				dependsOn: ['types']
 			},
 			// Fallow judges exports and dependencies across packages, so it reads the whole workspace whichever package it reports on.
 			fallow: {
 				cache: {
 					input: [
-						{auto: true},
-						'!.deslop/**',
-						'!.fallow/**',
-						'!**/dist/**',
+						...SOURCE_INPUTS,
 						'!**/node_modules/.cache/**',
 						'!**/node_modules/.vite/**',
 						'!node_modules/.vitest-cache/**'
@@ -161,7 +154,7 @@ export default defineConfig({
 					'RUST_LOG=error fallow dead-code --production --unused-files --unused-deps --format compact --fail-on-issues --quiet',
 					'fallow dupes --format compact --fail-on-issues --quiet',
 					// Fallow lists a tightening override as stale on every function under it, so only findings and live overrides print.
-					`bash -o pipefail -c "fallow health --complexity --format compact --quiet | { grep -Ev '^(vital-signs|cyclomatic-population):|^threshold-override:[0-9]+:[a-z]+:stale:' || true; }"`
+					`bash -o pipefail -c "fallow health --complexity --format compact --fail-on-issues --quiet | { grep -Ev '^(vital-signs|cyclomatic-population):|^threshold-override:[0-9]+:[a-z]+:stale:' || true; }"`
 				]
 			},
 			fix: {
@@ -169,28 +162,27 @@ export default defineConfig({
 				command: [
 					// CI installs with a frozen lockfile, so a manifest edit must carry its lockfile.
 					'vp install',
-					'vp run prepare:web',
-					'deslop-lint app-styles',
+					'vp run projects',
 					'deslop-lint manifests --fix',
 					// Before the lint too, so a lint error that stops the run still leaves every file formatted.
 					'vp fmt',
 					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
-					'vp lint tools/create/app/template tools/create/package/template --fix --report-unused-disable-directives-severity=off',
+					'vp lint tools/create/app/template tools/create/package/template --fix',
 					// After the lint fixes, whose rewrites are unformatted.
 					'vp fmt',
 					'vp run fallow'
 				]
 			},
-			'prepare:web': {cache: false, command: ['deslop-lint app-files', 'vp run --filter "./apps/*" configure:web']},
+			projects: {cache: false, command: ['deslop-lint app-files', 'node tools/build/src/web.ts check']},
 			test: 'vp run -r --parallel test',
 			// TSRS_FAST checks each tsconfig's whole program, including files lint ignores; the templates get a syntax-only pass. Build output and Fallow's cache are not sources.
 			types: {
-				cache: {input: [{auto: true}, '!.deslop/**', '!.fallow/**', '!**/dist/**']},
+				cache: {input: SOURCE_INPUTS},
 				command: [
 					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
-					'vp lint tools/create/app/template tools/create/package/template --report-unused-disable-directives-severity=off'
+					'vp lint tools/create/app/template tools/create/package/template'
 				],
-				dependsOn: ['prepare:web']
+				dependsOn: ['projects']
 			}
 		}
 	},

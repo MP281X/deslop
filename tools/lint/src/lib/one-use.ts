@@ -7,6 +7,7 @@ import {
 	isFunction,
 	outermost,
 	returnedExpression,
+	suspends,
 	typeWrapped,
 	variableFromScope,
 	variableOf
@@ -114,6 +115,21 @@ function patternName(context: Context, id: ESTree.VariableDeclarator['id'], init
 	return undefined
 }
 
+// Calling an inlined property changes its receiver. Inlining a suspension into a property puts its execution order under the key sort.
+function changesEvaluation(
+	context: Context,
+	read: ESTree.Node,
+	init: ESTree.Node,
+	options: {readonly destructured: boolean}
+) {
+	if (read.parent?.type === 'Property') return suspends(context, init)
+	return (
+		read.parent?.type === 'CallExpression' &&
+		read.parent.callee === read &&
+		(options.destructured || init.type === 'MemberExpression' || init.type === 'ChainExpression')
+	)
+}
+
 function nextUse(
 	context: Context,
 	declaration: ESTree.VariableDeclaration,
@@ -135,13 +151,7 @@ function nextUse(
 	const reads = Array.filter(variable.references, ref => ref.isRead())
 	const read = reads[0]?.identifier
 	if (reads.length !== 1 || read === undefined || read.range[0] < next.range[0] || read.range[1] > next.range[1]) return
-	if (
-		read.parent.type === 'CallExpression' &&
-		read.parent.callee === read &&
-		(name !== id || init.type === 'MemberExpression' || init.type === 'ChainExpression')
-	) {
-		return
-	}
+	if (changesEvaluation(context, read, init, {destructured: name !== id})) return
 	if (eager(context, read, next, {inert: name === id && stable(context, init)})) return name
 	return undefined
 }

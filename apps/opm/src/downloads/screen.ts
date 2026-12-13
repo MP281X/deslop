@@ -71,22 +71,24 @@ export const pageRetries = Stream.mapEffect(retries, Effect.sleep)
 
 // A page's file, downloaded again after a wait when the last one did not decode.
 export function downloadPage(page: PageAddress & {attempt: number; index: number; renderer: number}) {
-	return Stream.unwrap(
+	return PageDevice.pipe(
+		Effect.serviceOption,
 		Effect.map(
-			Effect.serviceOption(PageDevice),
 			Option.match({
 				onNone: () => Stream.empty,
 				onSome: device =>
 					page.attempt === 0
 						? downloaded(device, page)
-						: Stream.unwrap(
-								Effect.as(
-									Effect.sleep(pipe(FIRST_RETRY, Duration.times(2 ** (page.attempt - 1)), Duration.min(LONGEST_RETRY))),
-									downloaded(device, page)
-								)
+						: FIRST_RETRY.pipe(
+								Duration.times(2 ** (page.attempt - 1)),
+								Duration.min(LONGEST_RETRY),
+								Effect.sleep,
+								Effect.as(downloaded(device, page)),
+								Stream.unwrap
 							)
 			})
-		)
+		),
+		Stream.unwrap
 	)
 }
 

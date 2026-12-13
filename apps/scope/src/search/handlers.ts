@@ -107,7 +107,12 @@ const searchLogPage = Effect.fnUntraced(function* (
 		}),
 		log =>
 			log.message.length +
-			Number.sumAll(Array.map(Record.values(Option.getOrElse(log.attrs, () => ({}))), value => `${value}`.length))
+			log.attrs.pipe(
+				Option.getOrElse(() => ({})),
+				Record.values,
+				Array.map(value => `${value}`.length),
+				Number.sumAll
+			)
 	)
 	// A page cut short by the budget continues after its last row, as a full one does.
 	return {

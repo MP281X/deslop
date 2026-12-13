@@ -194,17 +194,19 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 			),
 			Option.flatMap(place, Struct.get('seatNumber'))
 		])
+		const airlineName = yield* Option.orElse(tags.transitProvider, () =>
+			Option.flatMap(pass.organizationName, Schema.decodeOption(Name))
+		)
+		const flightNumber = yield* Schema.decodeOption(TripNumber)(`${tags.flightNumber}`)
 		return {
 			airlineCode: tags.airlineCode,
-			airlineName: yield* Option.orElse(tags.transitProvider, () =>
-				Option.flatMap(pass.organizationName, Schema.decodeOption(Name))
-			),
+			airlineName,
 			arrival,
 			boarding: Option.firstSomeOf([tags.originalBoardingDate, tags.currentBoardingDate]),
 			confirmation: tags.confirmationNumber,
 			departure,
 			document: 'boarding-pass',
-			flightNumber: yield* Schema.decodeOption(TripNumber)(`${tags.flightNumber}`),
+			flightNumber,
 			from: tags.departureAirportCode,
 			status: 'confirmed',
 			to: tags.destinationAirportCode,

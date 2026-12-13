@@ -108,29 +108,27 @@ const pastes = Stream.callback<File | string>(queue => {
 })
 
 // The page reads drops, opens posts in a new tab, and has no share extension whose saves it hands over.
-const layerDevice = Layer.provide(
-	Layer.effect(
-		Device,
-		Effect.map(Effect.context<HttpClient.HttpClient>(), client => ({
-			activation: Stream.never,
-			discardShare: () => Effect.void,
-			drop: Option.some((available: boolean) =>
-				dropTarget('Drop a link or image to save', colors.accent.stash, {available}).pipe(
-					Stream.merge(available ? pastes : Stream.empty),
-					Stream.map(dropped)
-				)
-			),
-			openLink: (url: string) =>
-				Effect.sync(() => {
-					open(url, '_blank', 'noreferrer')
-				}),
-			savePhoto: Option.some((id: NoteId, jpeg: Blob) => Effect.provideContext(savePhoto(id, jpeg), client)),
-			settleShares: Effect.succeed([]),
-			// The browser sends the session with every picture it draws.
-			thumbnail: Option.none()
-		}))
-	),
-	FetchHttpClient.layer
+const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
+	Effect.map(client => ({
+		activation: Stream.never,
+		discardShare: () => Effect.void,
+		drop: Option.some((available: boolean) =>
+			dropTarget('Drop a link or image to save', colors.accent.stash, {available}).pipe(
+				Stream.merge(available ? pastes : Stream.empty),
+				Stream.map(dropped)
+			)
+		),
+		openLink: (url: string) =>
+			Effect.sync(() => {
+				open(url, '_blank', 'noreferrer')
+			}),
+		savePhoto: Option.some((id: NoteId, jpeg: Blob) => Effect.provideContext(savePhoto(id, jpeg), client)),
+		settleShares: Effect.succeed([]),
+		// The browser sends the session with every picture it draws.
+		thumbnail: Option.none()
+	})),
+	Layer.effect(Device),
+	Layer.provide(FetchHttpClient.layer)
 )
 
 // Text fields, system shortcuts and open sheets keep their own keyboard behaviour.

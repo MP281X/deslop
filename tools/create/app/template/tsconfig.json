@@ -1,0 +1,8 @@
+{
+	"extends": "@deslop/lint/tsconfig.json",
+	"include": [
+		"**/*",
+		"../../packages/components/src/native/react-native.d.ts",
+		"../../packages/runtime/src/iphone/react-native.d.ts"
+	]
+}

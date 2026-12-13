@@ -3,7 +3,7 @@ import {Array, Option, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Reference} from 'vite-plus/lint/plugins'
 
-import {memberName, variableFromScope} from '#lib/ast.ts'
+import {memberName, outermost, resolveBinding, variableFromScope} from '#lib/ast.ts'
 import {importedMember, isImportBinding} from '#lib/imports.ts'
 
 function copyingMethod(context: Context, node: ESTree.Node) {
@@ -16,7 +16,7 @@ function copyingMethod(context: Context, node: ESTree.Node) {
 	if (Option.exists(name, method => method === 'append' || method === 'prepend')) {
 		return Option.some({arity: 2, both: false})
 	}
-	if (Option.exists(name, method => method === 'appendAll' || method === 'prependAll')) {
+	if (Option.exists(name, method => Array.contains(['appendAll', 'prependAll', 'union'], method))) {
 		return Option.some({arity: 2, both: true})
 	}
 	return Option.none<{arity: number; both: boolean}>()
@@ -49,12 +49,24 @@ function copiedArguments(context: Context, node: ESTree.CallExpression) {
 	return [self]
 }
 
-function copySite(context: Context, node: Reference['identifier']) {
+// A fixed-size state record can still hold a growing collection such as state.restarts.
+function fieldOf(node: ESTree.Node): ESTree.Node {
+	const value = outermost(node)
+	if (value.parent?.type === 'MemberExpression' && value.parent.object === value) return fieldOf(value.parent)
+	return value
+}
+
+function copySite(context: Context, reference: Reference['identifier']) {
+	const node = fieldOf(reference)
+	if (node.parent === null) return Option.none<ESTree.Node>()
 	if (node.parent.type === 'SpreadElement') {
 		if (node.parent.parent.type === 'ArrayExpression') return Option.some<ESTree.Node>(node.parent.parent)
 		if (
 			node.parent.parent.type === 'ObjectExpression' &&
-			Array.some(node.parent.parent.properties, property => property.type === 'Property' && property.computed)
+			Array.some(
+				node.parent.parent.properties,
+				property => property.type === 'Property' && property.computed && property.key.type !== 'Literal'
+			)
 		) {
 			return Option.some<ESTree.Node>(node.parent.parent)
 		}
@@ -68,6 +80,18 @@ function copySite(context: Context, node: Reference['identifier']) {
 	})
 }
 
+function isFold(context: Context, node: ESTree.MemberExpression) {
+	if (importedMember({context, importedName: 'Array', node})) {
+		return Option.exists(memberName(node), name =>
+			Array.contains(['mapAccum', 'reduce', 'reduceRight', 'scan', 'scanRight'], name)
+		)
+	}
+	return (
+		Option.contains(memberName(node), 'reduce') &&
+		Array.some(['Record', 'Effect'], importedName => importedMember({context, importedName, node}))
+	)
+}
+
 export const noAccumulatingCopy = defineRule({
 	create: context => ({
 		CallExpression: node => {
@@ -77,13 +101,20 @@ export const noAccumulatingCopy = defineRule({
 				Array.some(node.arguments, argument => argument.type === 'SpreadElement') ||
 				node.callee.type !== 'MemberExpression' ||
 				node.callee.optional ||
-				!Option.exists(memberName(node.callee), name => name === 'reduce' || name === 'reduceRight') ||
-				!importedMember({context, importedName: 'Array', node: node.callee})
+				!isFold(context, node.callee)
 			) {
 				return
 			}
-			const callback = node.arguments[node.arguments.length - 1]
-			if (callback?.type !== 'ArrowFunctionExpression' && callback?.type !== 'FunctionExpression') return
+			const last = node.arguments[node.arguments.length - 1]
+			if (last === undefined) return
+			const callback = resolveBinding(context, last)
+			if (
+				callback.type !== 'ArrowFunctionExpression' &&
+				callback.type !== 'FunctionExpression' &&
+				callback.type !== 'FunctionDeclaration'
+			) {
+				return
+			}
 			const parameter = callback.params[0]
 			if (parameter?.type !== 'Identifier') return
 			Option.map(variableFromScope({name: parameter.name, scope: context.sourceCode.getScope(callback)}), variable => {

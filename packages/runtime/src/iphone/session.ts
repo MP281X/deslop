@@ -151,6 +151,7 @@ export function iphoneSession(
 		: Effect.succeed(Headers.empty)
 
 	const closeSockets = Effect.suspend(() =>
+		// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- closeSocket logs and ignores the close failure on each socket before returning.
 		Effect.forEach(Array.fromIterable(sockets), socket => closeSocket(socket, 1001), {
 			concurrency: 'unbounded',
 			discard: true

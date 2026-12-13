@@ -78,79 +78,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          source .github/iphone.sh
-          missing_builds testflight
+          node tools/build/src/release.ts testflight-missing
           # The fingerprints are this commit's, so the archive builds this commit even after main moves on.
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # Read every package's registry state before publishing any, and compare packed contents before stamping a version. The lint CLI embeds its version.
+      # npm trusts this workflow's path and its id-token; tools/build/src/release-steps.ts decides what to publish.
       - name: Publish changed packages
         if: github.ref == 'refs/heads/main' || github.event.pull_request.merged
-        run: |
-          version=0.1.$RELEASE_NUMBER
-          packages=(tools/lint apps/*/)
-          declare -A state
-          for package in "${packages[@]}"; do
-            package=${package%/}
-            name=$(jq -er .name "$GITHUB_WORKSPACE/$package/package.json")
-            if ! metadata=$(npm view "$name" versions fingerprint --json 2>"$RUNNER_TEMP/view.log"); then
-              cat "$RUNNER_TEMP/view.log" >&2
-              if grep -q E404 "$RUNNER_TEMP/view.log" || grep -q E404 <<< "$metadata"; then
-                echo "::error::$name has never been published. Publish it once by hand as .github/releasing.md describes."
-              else
-                echo "::error::The registry did not answer for $name; nothing was published."
-              fi
-              exit 1
-            fi
-            # npm prints a lone version as a string rather than a list.
-            state[$package]=$(jq -er --arg version "$version" --argjson number "$RELEASE_NUMBER" '
-              (.versions | if type == "string" then [.] end) as $versions
-              | if ($versions | type) != "array" or ($versions | length) == 0 then error("missing versions")
-              elif any($versions[]; test("^0[.]1[.][0-9]+$") and (split(".")[2] | tonumber) > $number) then "superseded"
-              elif $versions | index($version) then "published"
-              else .fingerprint // "first release" end' <<< "$metadata")
-          done
-          for package in "${packages[@]}"; do
-            package=${package%/}
-            cd "$GITHUB_WORKSPACE/$package"
-            if [[ $package == apps/* ]]; then npm pkg delete dependencies devDependencies scripts main; fi
-            name=$(jq -r .name package.json)
-            published=${state[$package]}
-            if [[ $published == superseded ]]; then
-              echo "- $name has a newer release; skipping $version" >> "$GITHUB_STEP_SUMMARY"
-              continue
-            elif [[ $published == published ]]; then
-              echo "- $name $version already published" >> "$GITHUB_STEP_SUMMARY"
-              continue
-            fi
-            pack=$(mktemp -d)
-            vp pm pack --pack-destination "$pack" > /dev/null
-            fingerprint=$(sha256sum "$pack"/*.tgz | cut -c1-64)
-            if [[ $published == "$fingerprint" ]]; then
-              echo "- $name unchanged" >> "$GITHUB_STEP_SUMMARY"
-              continue
-            fi
-            npm pkg set "version=$version" "fingerprint=$fingerprint"
-            if [[ $package == tools/* ]]; then vp run build; fi
-            mkdir "$pack/publish"
-            vp pm pack --pack-destination "$pack/publish" > /dev/null
-            publish_log=$pack/publish.log
-            for attempt in 1 2 3; do
-              if npm publish --loglevel=warn "$pack/publish"/*.tgz 2>"$publish_log"; then
-                cat "$publish_log" >&2
-                break
-              fi
-              cat "$publish_log" >&2
-              if ! grep -q 'TLOG_CREATE_ENTRY_ERROR' "$publish_log" || (( attempt == 3 )); then
-                exit 1
-              fi
-              sleep 5
-              if [[ $(npm view "$name@$version" version 2>/dev/null || true) == "$version" ]]; then
-                break
-              fi
-            done
-            echo "- $name $version" >> "$GITHUB_STEP_SUMMARY"
-          done
+        run: node tools/build/src/release.ts publish
 
       # Keep unexpired builds and receipts. Limit deletions to stay within the job token’s budget.
       - name: Delete old runs
@@ -158,13 +93,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cutoff=$(date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%SZ)
-          kept=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id' | sort -u)
-          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?created=%3C$cutoff&status=completed&per_page=100" --jq '.workflow_runs[].id' | sort -u)
-          old=$(comm -23 <(printf '%s\n' "$runs") <(printf '%s\n' "$kept") | awk 'NF && n++ < 300')
-          xargs -r -P 8 -I{} gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/{}" --silent <<< "$old"
-          echo "- Deleted $(grep -c . <<< "$old" || true) workflow runs from before $cutoff" >> "$GITHUB_STEP_SUMMARY"
+        run: node tools/build/src/release.ts prune-runs
 
   app-store:
     name: App Store ${{ matrix.app }}
@@ -197,24 +126,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           APP: ${{ matrix.app }}
           ARTIFACT: ${{ matrix.artifact }}
-        run: |
-          receipts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.expired | not) | [.name, .workflow_run.id] | @tsv' |
-            awk -v prefix="$APP-testflight-" 'index($1,prefix)==1')
-          # The same fingerprint is the same build: an older run may have uploaded it while this one waited.
-          if awk -v artifact="$ARTIFACT" '$1 == artifact {found=1} END {exit !found}' <<< "$receipts"; then
-            echo "- $APP already has this build in TestFlight; skipping $RELEASE_NUMBER" >> "$GITHUB_STEP_SUMMARY"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          for run in $(cut -f2 <<< "$receipts" | sort -u); do
-            number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .run_number)
-            if (( number >= RELEASE_NUMBER )); then
-              echo "- $APP has a TestFlight receipt for $number; skipping $RELEASE_NUMBER" >> "$GITHUB_STEP_SUMMARY"
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              break
-            fi
-          done
+        run: node "$GITHUB_WORKSPACE/tools/build/src/release.ts" testflight-receipt
       - name: Prepare the iPhone app
         if: steps.receipt.outputs.skip != 'true'
         id: prepare

@@ -80,19 +80,13 @@ export function dockerSource(command: Command) {
 					health: healthOf(row),
 					id: ItemId.make(`docker:${row.ID}`),
 					kind: 'container',
-					links: Option.some(
-						Array.dedupe(
-							Array.map(
-								Array.fromIterable(
-									pipe(
-										row.Labels,
-										Option.getOrElse(Function.constant('')),
-										String.matchAll(/Host\(`(?<host>[^`]+)`\)/gu)
-									)
-								),
-								match => `https://${match.groups?.['host']}`
-							)
-						)
+					links: row.Labels.pipe(
+						Option.getOrElse(Function.constant('')),
+						String.matchAll(/Host\(`(?<host>[^`]+)`\)/gu),
+						Array.fromIterable,
+						Array.map(match => `https://${match.groups?.['host']}`),
+						Array.dedupe,
+						Option.some
 					),
 					name: row.Names,
 					state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State,

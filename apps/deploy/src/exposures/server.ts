@@ -132,6 +132,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					? inventory.portOwnership
 					: Effect.succeed({containers: [], listeners: []} satisfies PortSources)
 			)
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- Publication replaces the complete routing table. A failed owner write must abort before any route is published.
 			const decided = yield* Effect.forEach(
 				rows,
 				Effect.fnUntraced(function* (row) {
@@ -356,7 +357,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 						}
 					}
 					// The intent is saved before anything external changes, and a saved removal is never published again.
-					yield* Semaphore.withPermit(passLock, Effect.andThen(asStorageDeployError(markRemoving(name)), changed))
+					yield* markRemoving(name).pipe(asStorageDeployError, Effect.andThen(changed), Semaphore.withPermit(passLock))
 					yield* settle(name, 'The removal is saved and Deploy finishes it on its own')
 				},
 				mutate,
@@ -382,19 +383,17 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		Layer.effect(this, this.make).pipe(Layer.provide(Proxies.layer(directory)), Layer.provide(this.migrations))
 
 	// Scratch reads saved rows without loading a proxy layer or starting the reconciler.
-	static readonly scratch = Layer.provide(
-		Layer.effect(
-			this,
-			Effect.map(SqlClient.SqlClient, sql =>
-				Exposures.of({
-					changes: Stream.empty,
-					expose: Function.constant(scratchControlRefusal),
-					hide: Function.constant(scratchControlRefusal),
-					items: Effect.map(readOwned(sql), rows => exposureItems(rows, {}, Option.none())),
-					reach: Function.constant(scratchControlRefusal)
-				})
-			)
+	static readonly scratch = SqlClient.SqlClient.pipe(
+		Effect.map(sql =>
+			Exposures.of({
+				changes: Stream.empty,
+				expose: Function.constant(scratchControlRefusal),
+				hide: Function.constant(scratchControlRefusal),
+				items: Effect.map(readOwned(sql), rows => exposureItems(rows, {}, Option.none())),
+				reach: Function.constant(scratchControlRefusal)
+			})
 		),
-		this.migrations
+		Layer.effect(this),
+		Layer.provide(this.migrations)
 	)
 }

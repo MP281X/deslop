@@ -222,15 +222,18 @@ export function refreshedInventory(model: Model, inventory: InventoryRead) {
 		dialog: Option.filter(model.dialog, dialog => {
 			if (Dialog.isAnyOf(['Logs'])(dialog)) return true
 			if (!AsyncResult.isSuccess(inventory)) return false
-			return Array.some(
-				availablePorts(rowsOf(inventory)),
-				current =>
-					current.id === dialog.port.id &&
-					Equal.equals(current.port, dialog.port.port) &&
-					Equal.equals(current.unit, dialog.port.unit) &&
-					Equal.equals(current.scope, dialog.port.scope) &&
-					Equal.equals(current.process, dialog.port.process) &&
-					Equal.equals(current.publicHost, dialog.port.publicHost)
+			return inventory.pipe(
+				rowsOf,
+				availablePorts,
+				Array.some(
+					current =>
+						current.id === dialog.port.id &&
+						Equal.equals(current.port, dialog.port.port) &&
+						Equal.equals(current.unit, dialog.port.unit) &&
+						Equal.equals(current.scope, dialog.port.scope) &&
+						Equal.equals(current.process, dialog.port.process) &&
+						Equal.equals(current.publicHost, dialog.port.publicHost)
+				)
 			)
 		}),
 		restart: Option.filter(

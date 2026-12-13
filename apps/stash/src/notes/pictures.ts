@@ -104,6 +104,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		yield* pipe(
 			yield* fs.readDirectory(folder),
 			Array.filter(name => !keep(name)),
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed cleanup must stop startup before saved workflows resume against a partially swept store.
 			Effect.forEach(name => fs.remove(path.join(folder, name), {force: true, recursive: true}), {
 				concurrency: 4,
 				discard: true
@@ -164,6 +165,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 			const folder = path.basename(directory)
 			yield* pipe(
 				input,
+				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The staged directory is committed as a unit and discarded on any failed write.
 				Effect.forEach(
 					(image, position) => fs.writeFile(path.join(directory, `${position}`), image.bytes, {mode: 0o600}),
 					{concurrency: 4, discard: true}

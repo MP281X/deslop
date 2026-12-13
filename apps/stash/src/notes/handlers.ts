@@ -203,6 +203,7 @@ const answer = Effect.fnUntraced(function* (
 	output: (parts: readonly Prompt.ToolModelOutputPart[]) => Effect.Effect<void>
 ) {
 	const piece = pieceOf(markdown, input)
+	// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The Picture case turns NotesError into a placeholder at the same document position. Text always succeeds.
 	const parts = yield* Effect.forEach(
 		documentParts(piece.chunk),
 		DocumentPart.match({

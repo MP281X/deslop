@@ -52,7 +52,7 @@ function rowsOf(current: HistoryRows<ProcessTracks>, rows: readonly ProcessSampl
 export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<ProcessUpdate>, restarts: WatchRestarts) {
 	return Effect.map(
 		RcMap.make({
-			lookup: (id: AppRequest['id']) => {
+			lookup: Effect.fnUntraced(function* (id: AppRequest['id']) {
 				type State = {
 					readonly error: Option.Option<string>
 					readonly readTime: Option.Option<DateTime.Utc>
@@ -68,13 +68,15 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 
 				// The subscription is acquired before the first tick can read SQL.
 				const processes = Stream.mapAccumEffect(
-					Stream.unwrap(
-						Effect.map(PubSub.subscribe(changes), subscription =>
+					changes.pipe(
+						PubSub.subscribe,
+						Effect.map(subscription =>
 							Stream.fromSubscription(subscription).pipe(
 								Stream.map(Option.some),
 								Stream.merge(Stream.as(Stream.tick('1 second'), Option.none<ProcessUpdate>()))
 							)
-						)
+						),
+						Stream.unwrap
 					),
 					() => initial,
 					Effect.fnUntraced(function* (state: State, update: Option.Option<ProcessUpdate>) {
@@ -138,7 +140,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 					}
 				}
 
-				return Stream.share(
+				return yield* Stream.share(
 					Stream.map(processes, process => (previous: AppState) => ({
 						ready: true,
 						rows: process.rows,
@@ -178,7 +180,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 					),
 					{capacity: 1, replay: 1, strategy: 'sliding'}
 				)
-			}
+			})
 		}),
 		histories => (input: AppRequest) =>
 			Stream.map(historyFrames(Stream.unwrap(RcMap.get(histories, input.id)), sameHistoryInfo), packAppHistory)

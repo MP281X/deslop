@@ -27,8 +27,10 @@ const OBSERVER = GuestKey.make('00000000-0000-4000-8000-000000000001')
 const GUEST = GuestKey.make('00000000-0000-4000-8000-000000000002')
 
 // One room per test: the room's state never carries from one test to the next.
-const room = Effect.map(Layer.build(Layer.provide(Presence.layer, SecureRandom.layerWebCrypto)), services =>
-	Context.get(services, Presence)
+const room = Presence.layer.pipe(
+	Layer.provide(SecureRandom.layerWebCrypto),
+	Layer.build,
+	Effect.map(services => Context.get(services, Presence))
 )
 
 // The room publishes at most once per 50 ms and a change can wait behind one already pulled, so two periods publish it.
@@ -45,8 +47,9 @@ const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, key:
 	const seen = yield* SubscriptionRef.make<Option.Option<Scene>>(Option.none())
 	const read = yield* Ref.make(0)
 
-	return {
-		fiber: yield* presence.join({at: Option.none(), color: '#da702c', key, name: `tab-${connection}`}, connection).pipe(
+	const fiber = yield* presence
+		.join({at: Option.none(), color: '#da702c', key, name: `tab-${connection}`}, connection)
+		.pipe(
 			Stream.runForEach(
 				Effect.fnUntraced(function* (scene) {
 					yield* SubscriptionRef.set(seen, Option.some(scene))
@@ -55,9 +58,12 @@ const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, key:
 				})
 			),
 			Effect.forkScoped
-		),
+		)
+	const own = (yield* Deferred.await(ready)).own
+	return {
+		fiber,
 		latest: Effect.flatMap(SubscriptionRef.get(seen), Effect.fromOption),
-		own: (yield* Deferred.await(ready)).own,
+		own,
 		read,
 		until: Effect.fnUntraced(function* (predicate: (scene: Scene) => boolean) {
 			return yield* SubscriptionRef.changes(seen).pipe(

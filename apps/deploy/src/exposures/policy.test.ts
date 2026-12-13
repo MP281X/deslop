@@ -86,7 +86,7 @@ it('serves a public app at its own name on its Auth domain, and an app without A
 })
 
 function publishes(name: string) {
-	const hostname = Option.getOrThrow(publicHost(Option.getOrThrow(app(name, Option.some('example.com')))))
+	const hostname = app(name, Option.some('example.com')).pipe(Option.getOrThrow, publicHost, Option.getOrThrow)
 	return Option.isSome(publishable({...exposure(name, hostname), owner: Option.none(), state: 'active'}))
 }
 

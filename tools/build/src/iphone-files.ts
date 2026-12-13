@@ -10,6 +10,7 @@ type JsonValue = typeof JsonValue.Type
 const JsonValue = Schema.fromJsonString(Schema.Unknown)
 
 function encode(value: JsonValue) {
+	// oxlint-disable-next-line effecttsgo/schema-sync -- The Expo config template interpolates values decoded from manifest JSON and generated strings only.
 	return Schema.encodeSync(JsonValue)(value)
 }
 
@@ -128,16 +129,18 @@ export const configureIPhone = Effect.gen(function* () {
 			variant: yield* fs.exists(VARIANT_CONFIG)
 		})
 	)
+	// Expo substitutes EXPO_PUBLIC_* in the origins after Effect UI prebundles the rest.
 	yield* fs.writeFileString(
 		'metro.config.ts',
-		`import ExpoMetro from 'expo/metro-config'
+		`import { NativeMetro } from '@effect/ui-native/node'
+import ExpoMetro from 'expo/metro-config'
 
-import { iphoneMetro } from '@deslop/build/metro'
-
-export default iphoneMetro(ExpoMetro.getDefaultConfig(import.meta.dirname))
+export default NativeMetro.withEffectUi(ExpoMetro.getDefaultConfig(import.meta.dirname), {
+	external: ['@deslop/runtime/shared/origins'],
+	platforms: ['ios']
+})
 `
 	)
-	yield* fs.writeFileString('.expo/entry.ts', "import '../src/iphone/main.ts'\n")
 	yield* fs.writeFileString(
 		'fingerprint.config.js',
 		`const options = ${encode({

@@ -62,25 +62,23 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 			Layer.provideMerge(Runs.layer),
 			Layer.provide([
 				Layer.mock(Sources, {
-					extract: link =>
-						Effect.gen(function* () {
-							yield* Ref.update(reads, Array.append(link))
-							if (String.includes(link, 'docs')) return page(DOCS, 'Docs page', 'Docs words')
-							if ((yield* Ref.getAndUpdate(failing, Number.decrement)) > 0) return yield* failure
-							return page(
-								POST,
-								'An article',
-								'Intro\n\n![Chart](https://example.com/chart.png)\n\nSee [Docs](https://example.com/docs) or [Menu](https://example.com/menu).'
-							)
-						}),
+					extract: Effect.fnUntraced(function* (link: string) {
+						yield* Ref.update(reads, Array.append(link))
+						if (String.includes(link, 'docs')) return page(DOCS, 'Docs page', 'Docs words')
+						if ((yield* Ref.getAndUpdate(failing, Number.decrement)) > 0) return yield* failure
+						return page(
+							POST,
+							'An article',
+							'Intro\n\n![Chart](https://example.com/chart.png)\n\nSee [Docs](https://example.com/docs) or [Menu](https://example.com/menu).'
+						)
+					}),
 					image: () => Effect.succeed({bytes: new Uint8Array([7]), type: 'image/png' as const})
 				}),
 				Layer.mock(Organizer, {
-					choose: (_user, input) =>
-						Effect.gen(function* () {
-							yield* Ref.update(budgets, Array.append(input.budget))
-							return {chosen: Array.filter(input.links, (link: Linked) => link.text === 'Docs'), spent: nothingSpent}
-						}),
+					choose: Effect.fnUntraced(function* (...[_user, input]: Parameters<Organizer['Service']['choose']>) {
+						yield* Ref.update(budgets, Array.append(input.budget))
+						return {chosen: Array.filter(input.links, (link: Linked) => link.text === 'Docs'), spent: nothingSpent}
+					}),
 					organize: () =>
 						Effect.map(Ref.get(tag), name => ({
 							organization: {
@@ -180,7 +178,7 @@ it.layer(NodeServices.layer)(test => {
 						minimum: DateTime.add(now, {minutes: step.minutes - 1})
 					})
 				)
-				yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.add(due, {minutes: 1})))
+				yield* due.pipe(DateTime.add({minutes: 1}), DateTime.toEpochMillis, TestClock.setTime)
 			}
 			assert.strictEqual((yield* server.settled(3)).status, 'failed')
 			assert.deepStrictEqual(

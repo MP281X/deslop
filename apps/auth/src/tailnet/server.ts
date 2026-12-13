@@ -76,7 +76,12 @@ export class Tailnet extends Context.Service<
 				}
 			)
 
-			return Tailnet.of({status, whois: address => Cache.get(whois, address)})
+			return Tailnet.of({
+				status,
+				whois(address) {
+					return Cache.get(whois, address)
+				}
+			})
 		})
 	)
 }

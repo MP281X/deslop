@@ -39,7 +39,7 @@ it.effect(
 			return yield* Effect.never
 		})
 		const acquire = yield* makeBorrower(Layer.mock(Handshake, {connect}))
-		const attempt = yield* Effect.forkChild(Effect.timed(Effect.flip(acquire())))
+		const attempt = yield* acquire().pipe(Effect.flip, Effect.timed, Effect.forkChild)
 		yield* Deferred.await(started)
 		const waiting = yield* Effect.forkChild(
 			Effect.all(
@@ -222,13 +222,12 @@ it.effect(
 		const action = yield* Effect.forkChild(
 			Effect.flip(
 				(yield* Upstreams.makeSessions(() =>
-					Effect.succeed(
-						standIn(
-							Ref.update(calls, Number.increment).pipe(
-								Effect.andThen(Deferred.succeed(started, undefined)),
-								Effect.andThen(Effect.never)
-							)
-						)
+					calls.pipe(
+						Ref.update(Number.increment),
+						Effect.andThen(Deferred.succeed(started, undefined)),
+						Effect.andThen(Effect.never),
+						standIn,
+						Effect.succeed
 					)
 				)).use(authorize('slow'), client => client.callTool(tool, {}), Option.none())
 			)

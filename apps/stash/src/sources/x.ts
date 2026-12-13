@@ -44,8 +44,10 @@ export function tikTokExtraction(
 
 function photosOf(post: FxPost) {
 	return [
-		...pipe(
-			Array.flatten(Option.toArray(Option.flatMap(post.media, media => media.all))),
+		...post.media.pipe(
+			Option.flatMap(media => media.all),
+			Option.toArray,
+			Array.flatten,
 			Array.filter(item => item.type === 'photo'),
 			Array.map(item => item.url)
 		),

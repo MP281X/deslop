@@ -102,11 +102,9 @@ export const layerOrganizing = Layer.effectDiscard(
 		})
 		// Eight workers, each holding its slot until its run ends. A queued token only says a note waits; which note starts is picked when a slot frees.
 		yield* Stream.fromEffectRepeat(runs.waiting).pipe(
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- Fiber.await returns an Exit even for a cancelled note. Its failure cannot interrupt the other workers.
 			Stream.mapEffect(
-				() =>
-					Effect.flatMap(runs.start(organize), run =>
-						Effect.forEach(Option.toArray(run), Fiber.await, {concurrency: 1, discard: true})
-					),
+				() => Effect.flatMap(runs.start(organize), run => Effect.transposeOption(Option.map(run, Fiber.await))),
 				{concurrency: 8, unordered: true}
 			),
 			Stream.runDrain,

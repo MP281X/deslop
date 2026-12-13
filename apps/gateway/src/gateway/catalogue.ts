@@ -195,8 +195,10 @@ export const makeCatalogue = Effect.gen(function* () {
 		// The token the rejected attempt sent, so a refresh replaces exactly that one.
 		const sent = yield* Ref.make(Option.none<string>())
 		const authorize = Effect.tap(resolveUpstream(server, headers), current => Ref.set(sent, current.token))
-		const renew = Effect.asVoid(
-			Effect.flatMap(Ref.get(sent), token => grants.token(server.id, server.generation, token))
+		const renew = sent.pipe(
+			Ref.get,
+			Effect.flatMap(token => grants.token(server.id, server.generation, token)),
+			Effect.asVoid
 		)
 		return yield* Effect.tapError(
 			upstreams.use(

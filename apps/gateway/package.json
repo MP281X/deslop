@@ -16,7 +16,7 @@
 	"sideEffects": [
 		"./src/iphone/main.ts"
 	],
-	"main": ".expo/entry.ts",
+	"main": "src/iphone/main.ts",
 	"imports": {
 		"#ai-metering/*": "./src/ai-metering/*",
 		"#ai-proxy/*": "./src/ai-proxy/*",
@@ -39,8 +39,7 @@
 	"scripts": {
 		"build": "vp run build:server && vp run build:iphone",
 		"build:iphone": "deslop-iphone",
-		"build:server": "vp run configure:web && vp build && vp pack",
-		"configure:web": "deslop-web",
+		"build:server": "deslop-web",
 		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
 		"test": "vp test --config ../../vite.config.ts"
@@ -56,7 +55,6 @@
 		"effect": "latest",
 		"expo": "latest",
 		"expo-secure-store": "latest",
-		"expo-system-ui": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
 		"react-native": "catalog:"

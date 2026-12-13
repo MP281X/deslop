@@ -109,17 +109,16 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			})
 		),
 		Result: Schema.Struct({changed: Schema.Boolean, ids: Schema.Array(TraceId)}),
-		execute: batch =>
-			Effect.gen(function* () {
-				yield* saveResources(batch, '$.spans')
-				yield* sql`
+		execute: Effect.fnUntraced(function* (batch) {
+			yield* saveResources(batch, '$.spans')
+			yield* sql`
 					INSERT INTO ${sql(StoredStatement.table)} (text)
 					SELECT DISTINCT ${arrivingAttributes} ->> '$."db.query.text"' FROM json_each(${batch}, '$.spans') AS arriving
 					WHERE json_type(${arrivingAttributes}, '$."db.query.text"') = 'text'
 					ON CONFLICT DO NOTHING
 				`
-				// A trace keeps the time its first span or log arrived.
-				yield* sql`
+			// A trace keeps the time its first span or log arrived.
+			yield* sql`
 					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt, end)
 					SELECT
 						unhex(arriving.value ->> 'traceId'), min(resources.id), '', min(arriving.value ->> 'start'), 0, 0, 0, 1,
@@ -129,8 +128,8 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					GROUP BY arriving.value ->> 'traceId'
 					ON CONFLICT (traceId) DO NOTHING
 				`
-				// An identified span replacing an anonymous one makes its trace as new as this export, so retention keeps it.
-				yield* sql`
+			// An identified span replacing an anonymous one makes its trace as new as this export, so retention keeps it.
+			yield* sql`
 					UPDATE traces SET receivedAt = ${batch} ->> 'receivedAt'
 					WHERE ${batch} ->> 'identified' AND id IN (
 						SELECT spans.trace FROM json_each(${batch}, '$.spans') AS arriving
@@ -139,9 +138,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						WHERE NOT spans.identified
 					)
 				`
-				// Replace retried spans except an identified span by an anonymous export; strip the listed attributes and intern SQL statements.
-				const changed = yield* decodeChanges(
-					yield* sql`
+			// Replace retried spans except an identified span by an anonymous export; strip the listed attributes and intern SQL statements.
+			const changed = yield* decodeChanges(
+				yield* sql`
 					INSERT INTO spans (trace, span, parent, resource, name, kind, start, duration, status, error, exception, statement, attributes, identified)
 					SELECT
 						traces.id, unhex(arriving.value ->> 'spanId'), unhex(arriving.value ->> 'parentSpanId'), resources.id,
@@ -172,17 +171,17 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						excluded.status, excluded.error, excluded.exception, excluded.statement, excluded.attributes, excluded.identified)
 					RETURNING trace
 				`
-				)
-				if (Array.isReadonlyArrayNonEmpty(changed)) {
-					const ids = yield* encodeIds(
-						pipe(
-							changed,
-							Array.map(row => row.trace),
-							Array.dedupe
-						)
+			)
+			if (Array.isReadonlyArrayNonEmpty(changed)) {
+				const ids = yield* encodeIds(
+					pipe(
+						changed,
+						Array.map(row => row.trace),
+						Array.dedupe
 					)
-					// Indexed boundary and candidate lookups touch only changed traces, never decode their stored spans. A span sent without a parent outranks one whose parent hasn't arrived, so a late real root still names the trace.
-					yield* sql`
+				)
+				// Indexed boundary and candidate lookups touch only changed traces, never decode their stored spans. A span sent without a parent outranks one whose parent hasn't arrived, so a late real root still names the trace.
+				yield* sql`
 						UPDATE traces SET
 							end = (SELECT start + coalesce(duration, 0) FROM spans WHERE trace = traces.id
 								ORDER BY start + coalesce(duration, 0) DESC LIMIT 1),
@@ -196,8 +195,8 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 							rooted = EXISTS (SELECT 1 FROM spans WHERE trace = traces.id AND parent IS NULL)
 						WHERE traces.id IN (SELECT value FROM json_each(${ids}))
 					`
-					// The operation starts when its root did and lasts until its latest span ends, so a child on a clock behind the root's widens only the drawn envelope.
-					yield* sql`
+				// The operation starts when its root did and lasts until its latest span ends, so a child on a clock behind the root's widens only the drawn envelope.
+				yield* sql`
 						UPDATE traces SET start = root.start, duration = max(traces.end - root.start, 0),
 							resource = root.resource, name = root.name,
 							label = CASE WHEN json_type(root.attributes, '$."trace.label"') = 'text' THEN root.attributes ->> '$."trace.label"' END,
@@ -210,8 +209,8 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						FROM spans AS root WHERE root.trace = traces.id AND root.span = traces.root
 						AND traces.id IN (SELECT value FROM json_each(${ids}))
 					`
-					// A waiting trace's root counts as a stream; once it no longer waits, or another span becomes its root, each span is its own kind again.
-					yield* sql`
+				// A waiting trace's root counts as a stream; once it no longer waits, or another span becomes its root, each span is its own kind again.
+				yield* sql`
 						UPDATE spans SET kind = derived.kind FROM (
 							SELECT spans.id, CASE WHEN traces.waits AND spans.span = traces.root AND ${kindOf(sql`spans.attributes`, sql`spans.name`)} = 0
 								THEN 1 ELSE ${kindOf(sql`spans.attributes`, sql`spans.name`)} END AS kind
@@ -220,10 +219,10 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						) AS derived
 						WHERE spans.id = derived.id AND spans.kind != derived.kind
 					`
-				}
-				// Replace only the differences between the accepted span's old and incoming links.
-				const removed = yield* decodeEndpoints(
-					yield* sql`
+			}
+			// Replace only the differences between the accepted span's old and incoming links.
+			const removed = yield* decodeEndpoints(
+				yield* sql`
 					DELETE FROM ${sql(StoredSpanLink.table)} WHERE (trace, span) IN (
 						SELECT traces.id, spans.span FROM json_each(${batch}, '$.spans') AS arriving
 						JOIN traces ON traces.traceId = unhex(arriving.value ->> 'traceId')
@@ -239,9 +238,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					)
 					RETURNING trace, lower(hex(linkedTrace)) AS endpoint
 				`
-				)
-				const added = yield* decodeEndpoints(
-					yield* sql`
+			)
+			const added = yield* decodeEndpoints(
+				yield* sql`
 					INSERT INTO span_links (trace, span, linkedTrace, linkedSpan)
 					SELECT
 						traces.id, unhex(arriving.value ->> 'spanId'), unhex(arriving.value ->> 'linkedTraceId'),
@@ -253,33 +252,32 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					ON CONFLICT DO NOTHING
 					RETURNING trace, lower(hex(linkedTrace)) AS endpoint
 				`
-				)
-				return [yield* changesOf(changed, [...removed, ...added])]
-			})
+			)
+			return [yield* changesOf(changed, [...removed, ...added])]
+		})
 	})
 	const saveLogs = SqlSchema.findOne({
 		Request: Schema.fromJsonString(Schema.Struct({identified: Schema.Boolean, logs: Schema.Array(Log)})),
 		Result: Schema.Struct({changed: Schema.Boolean, ids: Schema.Array(TraceId)}),
-		execute: batch =>
-			Effect.gen(function* () {
-				yield* saveResources(batch, '$.logs')
-				// An identified export takes over the digests an anonymous one stored first, and makes their traces as new as itself.
-				yield* sql`
+		execute: Effect.fnUntraced(function* (batch) {
+			yield* saveResources(batch, '$.logs')
+			// An identified export takes over the digests an anonymous one stored first, and makes their traces as new as itself.
+			yield* sql`
 					UPDATE traces SET receivedAt = (SELECT min(value ->> 'receivedAt') FROM json_each(${batch}, '$.logs'))
 					WHERE ${batch} ->> 'identified' AND id IN (
 						SELECT trace FROM logs WHERE NOT identified
 						AND id IN (SELECT value ->> 'id' FROM json_each(${batch}, '$.logs'))
 					)
 				`
-				const removed = yield* decodeChanges(
-					yield* sql`
+			const removed = yield* decodeChanges(
+				yield* sql`
 					DELETE FROM ${sql(StoredLog.table)} WHERE ${batch} ->> 'identified' AND NOT identified
 					AND id IN (SELECT value ->> 'id' FROM json_each(${batch}, '$.logs'))
 					RETURNING trace
 				`
-				)
-				// A log starts the trace it names when no span of it has arrived; the logs that name none share one trace for their export, made only when one of them is new.
-				yield* sql`
+			)
+			// A log starts the trace it names when no span of it has arrived; the logs that name none share one trace for their export, made only when one of them is new.
+			yield* sql`
 					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt, end)
 					SELECT
 						unhex(arriving.value ->> 'traceId'), min(resources.id), '', min(arriving.value ->> 'time'), 0, 0, 0, 1,
@@ -289,9 +287,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					GROUP BY arriving.value ->> 'traceId'
 					ON CONFLICT (traceId) DO NOTHING
 				`
-				// A retried export carries the same records, whose digests are already stored. The export's own trace is the newest without an id.
-				const added = yield* decodeChanges(
-					yield* sql`
+			// A retried export carries the same records, whose digests are already stored. The export's own trace is the newest without an id.
+			const added = yield* decodeChanges(
+				yield* sql`
 					INSERT INTO logs (id, trace, span, resource, time, severity, message, attributes, identified)
 					SELECT
 						arriving.value ->> 'id',
@@ -307,9 +305,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					ON CONFLICT DO NOTHING
 					RETURNING trace
 				`
-				)
-				return [yield* changesOf([...removed, ...added])]
-			})
+			)
+			return [yield* changesOf([...removed, ...added])]
+		})
 	})
 	const findVictims = SqlSchema.findAll({
 		Request: Schema.OptionFromNullOr(Trace.fields.receivedAt),

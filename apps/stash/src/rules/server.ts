@@ -213,13 +213,17 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				.reactive(
 					['pages', 'notes'],
 					Effect.flatMap(DateTime.now, now =>
-						SqlSchema.findAll({
-							Request: Schema.Int,
-							Result: RuleChange,
-							execute: since => sql`SELECT * FROM rule_changes
+						now.pipe(
+							DateTime.subtract({days: 30}),
+							DateTime.toEpochMillis,
+							SqlSchema.findAll({
+								Request: Schema.Int,
+								Result: RuleChange,
+								execute: since => sql`SELECT * FROM rule_changes
 								WHERE createdAt > ${since} AND EXISTS (SELECT 1 FROM note_tags WHERE note_tags.tag = rule_changes.tag)
 								ORDER BY createdAt DESC, tag, position`
-						})(DateTime.toEpochMillis(DateTime.subtract(now, {days: 30})))
+							})
+						)
 					)
 				)
 				.pipe(Stream.mapError(asStorageNotesError), Stream.withSpan('Pages.feed', {attributes: {'rpc.stream': true}})),

@@ -1,0 +1,4 @@
+{
+	"extends": "@deslop/lint/tsconfig.json",
+	"include": ["vite.config.ts", "packages/*/src", "tools/build/src", "tools/create/src"]
+}

@@ -194,6 +194,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				yield* fs.readDirectory(work),
 				Array.filter(String.startsWith('frame-')),
 				Array.sort(Order.String),
+				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The ordered frame set and its time offsets belong to one extraction. A missing frame invalidates that extraction.
 				Effect.forEach(
 					Effect.fnUntraced(function* (file, index) {
 						return {bytes: yield* fs.readFile(path.join(work, file)), seconds: Duration.times(length, index / count)}

@@ -1,4 +1,17 @@
-import {Array, DateTime, Duration, Function, MutableHashSet, HashMap, Option, Order, Result, String, pipe} from 'effect'
+import {
+	Array,
+	Chunk,
+	DateTime,
+	Duration,
+	Function,
+	MutableHashSet,
+	HashMap,
+	Option,
+	Order,
+	Result,
+	String,
+	pipe
+} from 'effect'
 
 import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
 import {
@@ -42,10 +55,10 @@ function indexFlights(flights: FlightList) {
 			return [takesOff, {at: flight.arrives, flight, landing: true} satisfies AirportEvent]
 		}),
 		Array.sort(BY_EVENT),
-		Array.mapAccum({fresh: Array.empty<Flight>(), waiting: Array.empty<Flight>()}, (held, event) => {
+		Array.mapAccum({fresh: Chunk.empty<Flight>(), waiting: Chunk.empty<Flight>()}, (held, event) => {
 			if (event.landing) {
 				return [
-					{fresh: Array.append(held.fresh, event.flight), waiting: Array.append(held.waiting, event.flight)},
+					{fresh: Chunk.append(held.fresh, event.flight), waiting: Chunk.append(held.waiting, event.flight)},
 					Option.none<Connection>()
 				] as const
 			}
@@ -55,9 +68,9 @@ function indexFlights(flights: FlightList) {
 			}
 			// Any departure ends the ground after the arrivals before it.
 			return pipe(
-				Array.findLast(held.waiting, last => near(last) && samePlace(last.to, event.flight.from)),
+				Chunk.findLast(held.waiting, last => near(last) && samePlace(last.to, event.flight.from)),
 				Option.orElse(() =>
-					Array.findLast(
+					Chunk.findLast(
 						held.fresh,
 						last =>
 							near(last) &&
@@ -66,10 +79,10 @@ function indexFlights(flights: FlightList) {
 					)
 				),
 				Option.match({
-					onNone: () => [{fresh: [], waiting: held.waiting}, Option.none<Connection>()] as const,
+					onNone: () => [{fresh: Chunk.empty<Flight>(), waiting: held.waiting}, Option.none<Connection>()] as const,
 					onSome: last =>
 						[
-							{fresh: [], waiting: Array.filter(held.waiting, found => found.id !== last.id)},
+							{fresh: Chunk.empty<Flight>(), waiting: Chunk.filter(held.waiting, found => found.id !== last.id)},
 							Option.some({feeder: last, onward: event.flight})
 						] as const
 				})

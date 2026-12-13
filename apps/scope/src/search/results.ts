@@ -83,7 +83,7 @@ export function traceRow(row: FoundTrace) {
 			Option.match(error, {onNone: () => span, onSome: message => `${span}: ${message}`})
 		),
 		id: row.id,
-		ms: Duration.millis(Number.round(Duration.toMillis(row.duration), 1)),
+		ms: row.duration.pipe(Duration.toMillis, Number.round(1), Duration.millis),
 		operation: row.name,
 		server: pipe(
 			relay,
@@ -164,8 +164,8 @@ export function operationPage(overview: Overview, last: Option.Option<CountedOpe
 							failedTraces: Option.liftPredicate(operation.failures, count => count > 0),
 							failure: Option.map(newest.failure, failure => ({...failure, trace: newest.id})),
 							name: operation.name,
-							p50Ms: Duration.millis(Number.round(Duration.toMillis(operation.p50Ms), 1)),
-							p95Ms: Duration.millis(Number.round(Duration.toMillis(operation.p95Ms), 1)),
+							p50Ms: operation.p50Ms.pipe(Duration.toMillis, Number.round(1), Duration.millis),
+							p95Ms: operation.p95Ms.pipe(Duration.toMillis, Number.round(1), Duration.millis),
 							runs: operation.count,
 							side: sideOf(entry.name, operation.runtime),
 							slowest: Array.headNonEmpty(operation.traces).id

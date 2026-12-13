@@ -106,111 +106,110 @@ export function makeListeners(
 	http: Context.Context<HttpClient.HttpClient>,
 	uid: number
 ) {
-	function read(probe: Probe) {
-		return Effect.gen(function* () {
-			const sockets = yield* pipe(
-				yield* command('ss', ['-H', '-lntup']),
-				String.trim,
-				String.split('\n'),
-				Array.filter(String.isNonEmpty),
-				Effect.forEach(
-					line =>
-						pipe(
-							socketLine(line),
-							Effect.fromOption,
-							Effect.mapError(() =>
-								DeployError.make({cause: Option.none(), message: 'Could not read the listening sockets'})
-							)
-						),
-					{concurrency: 1}
-				)
+	const read = Effect.fnUntraced(function* (probe: Probe) {
+		const sockets = yield* pipe(
+			yield* command('ss', ['-H', '-lntup']),
+			String.trim,
+			String.split('\n'),
+			Array.filter(String.isNonEmpty),
+			Effect.forEach(
+				line =>
+					pipe(
+						socketLine(line),
+						Effect.fromOption,
+						Effect.mapError(() =>
+							DeployError.make({cause: Option.none(), message: 'Could not read the listening sockets'})
+						)
+					),
+				{concurrency: 1}
 			)
-			const metadata = yield* pipe(
-				sockets,
-				Array.flatMap(socket => socket.processes),
-				Array.dedupeWith((left, right) => left.pid === right.pid),
-				Effect.forEach(
-					process =>
-						Effect.gen(function* () {
-							const start = yield* socketStart(fs, process.pid)
-							const cgroup = yield* fs.readFileString(`/proc/${process.pid}/cgroup`)
-							const cwd = yield* String.startsWith(process.name, 'node')
-								? Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
-								: Effect.succeedNone
-							const unit = socketUnit(cgroup)
-							const executable = yield* Effect.option(fs.readLink(`/proc/${process.pid}/exe`))
-							if (!String.startsWith(cgroup, '0::') || start !== (yield* socketStart(fs, process.pid))) {
-								return UNREADABLE_SOCKET_PROCESS
-							}
-							const stamp = `${process.pid}:${start}`
+		)
+		const metadata = yield* pipe(
+			sockets,
+			Array.flatMap(socket => socket.processes),
+			Array.dedupeWith((left, right) => left.pid === right.pid),
+			Effect.forEach(
+				process =>
+					Effect.gen(function* () {
+						const start = yield* socketStart(fs, process.pid)
+						const cgroup = yield* fs.readFileString(`/proc/${process.pid}/cgroup`)
+						const cwd = yield* String.startsWith(process.name, 'node')
+							? Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
+							: Effect.succeedNone
+						const unit = socketUnit(cgroup)
+						const executable = yield* Effect.option(fs.readLink(`/proc/${process.pid}/exe`))
+						if (!String.startsWith(cgroup, '0::') || start !== (yield* socketStart(fs, process.pid))) {
+							return UNREADABLE_SOCKET_PROCESS
+						}
+						const stamp = `${process.pid}:${start}`
 
-							const owned = Option.getOrUndefined(unit)
-							if (owned === undefined) {
-								const path = Option.getOrUndefined(executable)
-								if (path === undefined) return {cwd, executable, identity: Option.none(), unit}
-								return {cwd, executable, identity: Option.some({owner: `process:${path}:${stamp}`, stamp}), unit}
-							}
-							if (owned.scope === 'user' && !String.includes(cgroup, `/user@${uid}.service/`)) {
-								return {cwd, executable, identity: Option.none(), unit}
-							}
-							return {cwd, executable, identity: Option.some({owner: `${owned.scope}:${owned.unit}`, stamp}), unit}
-						}).pipe(
-							Effect.option,
-							Effect.map(
-								found => [process.pid, Option.getOrElse(found, Function.constant(UNREADABLE_SOCKET_PROCESS))] as const
-							)
-						),
-					{concurrency: 8}
-				),
-				Effect.map(HashMap.fromIterable)
-			)
-			return yield* Effect.forEach(
-				sockets,
-				Effect.fnUntraced(function* (socket) {
-					const origins = Array.map(socket.processes, process =>
-						pipe(metadata, HashMap.get(process.pid), Option.getOrElse(Function.constant(UNREADABLE_SOCKET_PROCESS)))
-					)
-					const origin = pipe(origins, Array.head, Option.getOrElse(Function.constant(UNREADABLE_SOCKET_PROCESS)))
-					const process = pipe(
-						origin.cwd,
-						Option.flatMap(String.match(/\/apps\/(?<app>[^/]+)(?:\/|$)/u)),
-						Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app'])),
-						Option.orElse(() => {
-							if (Option.isNone(origin.executable)) return Option.none()
-							return Option.some(executableLabel(origin.executable).name)
-						})
-					)
-					const response = yield* probeSocket(socket, Option.getOrElse(process, Function.constant('')))
-						? probe(
-								socket.port,
-								Option.match(origin.identity, {onNone: Function.constant(''), onSome: value => value.stamp})
-							)
-						: Effect.succeedNone
-					return {
-						identities: Array.map(origins, entry => entry.identity),
-						item: InventoryItem.make({
-							address: Option.some(socket.address),
-							detail: `${socket.address} · ${Option.getOrElse(process, Function.constant('process unavailable'))}`,
-							http: Option.some(Option.exists(response, value => value.http)),
-							id: ItemId.make(`port:${socket.protocol}:${socket.address}`),
-							kind: 'port',
-							name: socket.address,
-							port: Option.some(socket.port),
-							process,
-							protocol: Option.some(socket.protocol),
-							publicHost: Option.flatMap(response, value => value.publicHost),
-							scope: Option.map(origin.unit, found => found.scope),
-							state: socket.state,
-							ui: Option.some(Option.exists(response, value => value.ui)),
-							unit: Option.map(origin.unit, found => found.unit),
-							url: Option.none()
-						})
-					} satisfies ReadSocket
-				}),
+						const owned = Option.getOrUndefined(unit)
+						if (owned === undefined) {
+							const path = Option.getOrUndefined(executable)
+							if (path === undefined) return {cwd, executable, identity: Option.none(), unit}
+							return {cwd, executable, identity: Option.some({owner: `process:${path}:${stamp}`, stamp}), unit}
+						}
+						if (owned.scope === 'user' && !String.includes(cgroup, `/user@${uid}.service/`)) {
+							return {cwd, executable, identity: Option.none(), unit}
+						}
+						return {cwd, executable, identity: Option.some({owner: `${owned.scope}:${owned.unit}`, stamp}), unit}
+					}).pipe(
+						Effect.option,
+						Effect.map(
+							found => [process.pid, Option.getOrElse(found, Function.constant(UNREADABLE_SOCKET_PROCESS))] as const
+						)
+					),
 				{concurrency: 8}
-			)
-		})
-	}
+			),
+			Effect.map(HashMap.fromIterable)
+		)
+		// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The probe returns None for an unreadable listener. The inventory still needs an entry for every socket.
+		return yield* Effect.forEach(
+			sockets,
+			Effect.fnUntraced(function* (socket) {
+				const origins = Array.map(socket.processes, process =>
+					pipe(metadata, HashMap.get(process.pid), Option.getOrElse(Function.constant(UNREADABLE_SOCKET_PROCESS)))
+				)
+				const origin = pipe(origins, Array.head, Option.getOrElse(Function.constant(UNREADABLE_SOCKET_PROCESS)))
+				const process = pipe(
+					origin.cwd,
+					Option.flatMap(String.match(/\/apps\/(?<app>[^/]+)(?:\/|$)/u)),
+					Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app'])),
+					Option.orElse(() => {
+						if (Option.isNone(origin.executable)) return Option.none()
+						return Option.some(executableLabel(origin.executable).name)
+					})
+				)
+				const response = yield* probeSocket(socket, Option.getOrElse(process, Function.constant('')))
+					? probe(
+							socket.port,
+							Option.match(origin.identity, {onNone: Function.constant(''), onSome: value => value.stamp})
+						)
+					: Effect.succeedNone
+				return {
+					identities: Array.map(origins, entry => entry.identity),
+					item: InventoryItem.make({
+						address: Option.some(socket.address),
+						detail: `${socket.address} · ${Option.getOrElse(process, Function.constant('process unavailable'))}`,
+						http: Option.some(Option.exists(response, value => value.http)),
+						id: ItemId.make(`port:${socket.protocol}:${socket.address}`),
+						kind: 'port',
+						name: socket.address,
+						port: Option.some(socket.port),
+						process,
+						protocol: Option.some(socket.protocol),
+						publicHost: Option.flatMap(response, value => value.publicHost),
+						scope: Option.map(origin.unit, found => found.scope),
+						state: socket.state,
+						ui: Option.some(Option.exists(response, value => value.ui)),
+						unit: Option.map(origin.unit, found => found.unit),
+						url: Option.none()
+					})
+				} satisfies ReadSocket
+			}),
+			{concurrency: 8}
+		)
+	})
 	return Effect.map(makeProbe(http), probe => ({
 		withProbes: Effect.map(read(probe), rows => Array.map(rows, row => row.item)),
 		withoutProbes: read(() => Effect.succeedNone)

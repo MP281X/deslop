@@ -62,7 +62,13 @@ export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
 				)
 				return join.pipe(
 					Stream.onFirst(() => Deferred.succeed(joined, undefined)),
-					Stream.drainFork(Stream.flatMap(Stream.fromEffect(Deferred.await(joined)), () => pending))
+					Stream.drainFork(
+						joined.pipe(
+							Deferred.await,
+							Stream.fromEffect,
+							Stream.flatMap(() => pending)
+						)
+					)
 				)
 			})
 		)

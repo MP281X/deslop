@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
 
 const ICON_LINKS = [
 	'<link rel="icon" href="/src/web/icon.svg" />',
@@ -58,13 +58,8 @@ const Web = Schema.Struct({
 	tools: Schema.OptionFromOptional(Schema.Array(Schema.String))
 })
 
-export type WebManifest = typeof WebManifest.Type
-export const WebManifest = Schema.Struct({config: Schema.Struct({web: Web})})
-const webOptions = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	return (yield* Schema.decodeEffect(Schema.fromJsonString(WebManifest))(yield* fs.readFileString('package.json')))
-		.config.web
-})
+type WebManifest = typeof WebManifest.Type
+const WebManifest = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({web: Web})}))
 
 function escaped(value: string) {
 	return pipe(value, String.replaceAll('&', '&amp;'), String.replaceAll('<', '&lt;'), String.replaceAll('"', '&quot;'))
@@ -128,38 +123,18 @@ function frameOf(web: Web) {
 	return {head: houseHead(web), html, root: '<div id="root"></div>'}
 }
 
-// The config holds nothing read from the manifest: `appBuild` reads it whole at load, so a later change to either never leaves a written config stale.
-export function viteSource(document: Option.Option<'profile'>) {
-	if (!Option.contains(document, 'profile')) {
-		return `import {appBuild} from '@deslop/build/vite'
-
-import manifest from './package.json' with {type: 'json'}
-
-export default appBuild(manifest)
-`
-	}
-	return `import {appBuild} from '@deslop/build/vite'
-
-import manifest from './package.json' with {type: 'json'}
-import {profilePlugins} from './src/profile/document.ts'
-
-export default appBuild(manifest, profilePlugins)
-`
-}
-
-export const configureWeb = Effect.gen(function* () {
+export const webEntry = Effect.fn('WebFiles.webEntry')(function* (root: string) {
 	const fs = yield* FileSystem.FileSystem
-	const web = yield* webOptions
-	yield* fs.makeDirectory('public', {recursive: true})
-	yield* fs.copyFile(web.icon, 'public/apple-touch-icon.png')
-	if (Option.contains(web.document, 'profile')) {
-		yield* fs.copyFile('src/profile/phosphor-license.txt', 'public/phosphor-license.txt')
-	}
-	yield* fs.writeFileString('vite.config.ts', viteSource(web.document))
+	const path = yield* Path.Path
+	const web = (yield* Schema.decodeEffect(WebManifest)(yield* fs.readFileString(path.join(root, 'package.json'))))
+		.config.web
 	const frame = frameOf(web)
-	yield* fs.writeFileString(
-		'index.html',
-		`<!doctype html>
+	const icon = yield* fs.readFile(path.join(root, web.icon))
+	const license = Option.contains(web.document, 'profile')
+		? Option.some(yield* fs.readFile(path.join(root, 'src/profile/phosphor-license.txt')))
+		: Option.none()
+	return {
+		html: `<!doctype html>
 ${frame.html}
 	<head>
 		${Array.join(frame.head, '\n\t\t')}
@@ -169,10 +144,9 @@ ${frame.html}
 		<script type="module" src="/src/web/main.ts"></script>
 	</body>
 </html>
-`
-	)
-	yield* fs.writeFileString(
-		'tsconfig.json',
-		'{\n\t"extends": "@deslop/lint/tsconfig.json",\n\t"include": ["**/*", "../../packages/components/src/native/react-native.d.ts", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
-	)
+`,
+		icon,
+		license,
+		web
+	}
 })

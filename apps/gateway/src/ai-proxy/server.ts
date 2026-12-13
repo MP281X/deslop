@@ -94,9 +94,10 @@ export function providerAnswer<A, R>(
 	exchange: Effect.Effect<A, HttpClientError.HttpClientError, R>
 ) {
 	function unanswered(reason: TransportFailure, message: string, status: number) {
-		return Effect.andThen(
-			Metric.update(Metric.withAttributes(AI_TRANSPORT_FAILURES, {provider, reason}), 1),
-			AiRefusalError.make({message, status})
+		return AI_TRANSPORT_FAILURES.pipe(
+			Metric.withAttributes({provider, reason}),
+			Metric.update(1),
+			Effect.andThen(AiRefusalError.make({message, status}))
 		)
 	}
 	return exchange.pipe(
@@ -340,10 +341,12 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			}),
 			setKey: Effect.fn('AiProxy.setKey')(function* (id: UserId, input: AiSetKey) {
 				yield* Effect.annotateCurrentSpan('userId', id)
+				const addedAt = Model.Override(yield* DateTime.now)
+				const keyId = AiKeyId.make(yield* random.uuidV4())
 				return yield* pipe(
 					saveKey({
-						addedAt: Model.Override(yield* DateTime.now),
-						keyId: AiKeyId.make(yield* random.uuidV4()),
+						addedAt,
+						keyId,
 						last4: String.slice(Redacted.value(input.secret), -4),
 						lastStatus: Option.none(),
 						owner: id,

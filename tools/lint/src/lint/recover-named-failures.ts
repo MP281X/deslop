@@ -199,7 +199,7 @@ export const recoverNamedFailures = defineRule({
 		MemberExpression: node => {
 			if (!importedMember({context, importedName: 'Effect', node})) return
 			const method = Option.getOrElse(memberName(node), Function.constant(''))
-			if (!Array.contains(['ignore', 'ignoreCause', 'orDie', 'orDieWith'], method)) return
+			if (!Array.contains(['ignore', 'ignoreCause', 'orDie'], method)) return
 			if (
 				Array.contains(['ignore', 'ignoreCause'], method) &&
 				node.parent.type === 'CallExpression' &&

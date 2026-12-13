@@ -209,11 +209,11 @@ it.layer(host)(test => {
 			)
 			const refused = yield* pane.next
 			assert.isTrue(Option.isNone(AsyncResult.value(refused)))
-			assert.isTrue(isDeniedCause(Option.getOrThrow(blockingFailure(refused))))
+			assert.isTrue(refused.pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 			assert.isFalse(registry.get(shell.signInRequested))
 
 			yield* Effect.sync(shell.retry)
-			assert.isTrue(isDeniedCause(Option.getOrThrow(blockingFailure(yield* pane.until(AsyncResult.isWaiting)))))
+			assert.isTrue((yield* pane.until(AsyncResult.isWaiting)).pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 			yield* Queue.offer(next, 'authorized')
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* pane.until(AsyncResult.isSuccess))), 'authorized')
 		})

@@ -142,8 +142,11 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		const signingKey = yield* Effect.cached(
 			Effect.gen(function* () {
 				const found = yield* Effect.fromOption(signer)
-				const der = yield* Effect.fromResult(
-					Base64.decode(String.replaceAll(Redacted.value(found.privateKey), /-----[^-]+-----|\\n|\s/gu, ''))
+				const der = yield* found.privateKey.pipe(
+					Redacted.value,
+					String.replaceAll(/-----[^-]+-----|\\n|\s/gu, ''),
+					Base64.decode,
+					Effect.fromResult
 				)
 				return yield* Jwk.importPkcs8(Redacted.make(der), 'ES256', {kid: found.keyId})
 			})

@@ -155,7 +155,7 @@ it.effect(
 		const phone = yield* standIn()
 		const oldAnswer = yield* Deferred.make<void>()
 		yield* Effect.forkChild(
-			phone.watch(token => Effect.asVoid(Effect.when(Deferred.await(oldAnswer), Effect.succeed(token === A))))
+			phone.watch(token => oldAnswer.pipe(Deferred.await, Effect.when(Effect.succeed(token === A)), Effect.asVoid))
 		)
 		yield* phone.send(A)
 		assert.strictEqual(yield* Queue.take(phone.asked), A)

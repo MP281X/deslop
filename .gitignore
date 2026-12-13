@@ -11,10 +11,7 @@
 apps/*/app.config.ts
 apps/*/metro.config.ts
 apps/*/fingerprint.config.js
-apps/*/index.html
 apps/*/tsconfig.json
-apps/*/vite.config.ts
-apps/*/public/
 apps/*/bin/
 apps/*/.expo/
 apps/*/ios/

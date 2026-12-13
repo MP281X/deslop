@@ -293,7 +293,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 								AsyncResult.isSuccess(result) ||
 								(AsyncResult.isFailure(result) && Option.exists(Cause.findErrorOption(result.cause), isDropped))
 						),
-						Stream.flatMap(result => Stream.fromIterable(Option.toArray(AsyncResult.value(result)))),
+						Stream.flatMap(result => result.pipe(AsyncResult.value, Option.toArray, Stream.fromIterable)),
 						Stream.tap(result => snapshot.save(generation, Struct.pick(result, ['documents', 'flights']))),
 						Stream.mapEffect(result => keptTickets(result)),
 						// Every board tries again what is missing, so a ticket a dropped connection cut off arrives later.
@@ -302,26 +302,29 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					)
 				})
 			),
-			remove: (id: FlightId) => write(Effect.flatMap(Client, call => call('flights.remove', {id}))),
+			remove: Effect.fn('TripsReads.remove')((id: FlightId) =>
+				write(Effect.flatMap(Client, call => call('flights.remove', {id})))
+			),
 			reopen,
-			save: (registry: AtomRegistry.AtomRegistry, generation: number, ticket: {id: ImportId; source: BookingUpload}) =>
-				write(
-					Effect.gen(function* () {
-						const call = yield* Client
-						if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) {
-							return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to save a booking.'})
-						}
-						const booking = yield* call('flights.save', ticket)
-						if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) return booking
-						const account = Option.getOrUndefined(registry.get(ownerAtom))
-						if (account === undefined) return booking
-						const current = Option.getOrUndefined(AsyncResult.value(registry.get(boardAtoms(account))))
-						if (current !== undefined) {
-							registry.set(ackAtoms(account), Option.some({board: applyBooking(current, booking), generation}))
-						}
-						return booking
-					})
-				)
+			save: Effect.fn('TripsReads.save')(function* (
+				registry: AtomRegistry.AtomRegistry,
+				generation: number,
+				ticket: {id: ImportId; source: BookingUpload}
+			) {
+				const call = yield* Client
+				if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) {
+					return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to save a booking.'})
+				}
+				const booking = yield* call('flights.save', ticket)
+				if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) return booking
+				const account = Option.getOrUndefined(registry.get(ownerAtom))
+				if (account === undefined) return booking
+				const current = Option.getOrUndefined(AsyncResult.value(registry.get(boardAtoms(account))))
+				if (current !== undefined) {
+					registry.set(ackAtoms(account), Option.some({board: applyBooking(current, booking), generation}))
+				}
+				return booking
+			}, write)
 		}
 	})
 }) {

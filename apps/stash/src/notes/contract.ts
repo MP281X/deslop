@@ -96,10 +96,10 @@ export class Note extends Model.Class<Note>('Note')({
 	image: Model.FieldOption(ImageType),
 	issue: Model.FieldOption(Schema.String),
 	// The rules the note teaches, which its tags' pages are distilled from.
-	lessons: Model.FieldOption(Schema.fromJsonString(Schema.Array(Lesson))),
+	lessons: Lesson.pipe(Schema.Array, Schema.fromJsonString, Model.FieldOption),
 	openUrl: Model.FieldOption(Schema.String),
 	// Receipt time in milliseconds and the id that brought this URL, even if its note joined another.
-	openUrlOrder: Model.FieldOption(Model.Sensitive(Schema.fromJsonString(CaptureOrder))),
+	openUrlOrder: CaptureOrder.pipe(Schema.fromJsonString, Model.Sensitive, Model.FieldOption),
 	// When the document was last read whole; the pages take every note read since their last revision.
 	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.

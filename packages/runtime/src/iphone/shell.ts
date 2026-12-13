@@ -84,8 +84,10 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			recordFirstValue: Option.none(),
 			snapshot: Option.map(Option.fromUndefinedOr(snapshots), storage => ({
 				app: options.name,
-				hasSession: Option.some(
-					Effect.map(Effect.option(session.hasSession), present => Option.contains(present, true))
+				hasSession: session.hasSession.pipe(
+					Effect.option,
+					Effect.map(present => Option.contains(present, true)),
+					Option.some
 				),
 				origin: `${origins.appOrigin}\n${origins.authOrigin}`,
 				storage

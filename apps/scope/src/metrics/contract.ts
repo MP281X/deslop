@@ -22,6 +22,7 @@ export class MetricAttributes extends Schema.Opaque<MetricAttributes, {readonly 
 	static readonly json = Schema.fromJsonString(this)
 
 	static seriesKey(attributes: Attributes) {
+		// oxlint-disable-next-line effecttsgo/schema-sync -- Grouping uses the exact SQLite encoding of decoded JSON labels as a synchronous key.
 		return Schema.encodeSync(MetricAttributes.json)(
 			MetricAttributes.make(
 				pipe(

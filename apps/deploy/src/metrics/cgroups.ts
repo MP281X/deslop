@@ -21,6 +21,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 		if (Array.isReadonlyArrayEmpty(pending)) return Effect.succeed(found)
 		return pipe(
 			pending,
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A missing directory is already empty. Any other read failure makes the whole cgroup tree incomplete.
 			Effect.forEach(
 				path =>
 					fs.readDirectory(`${CGROUP}${path}`).pipe(
@@ -68,6 +69,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 
 	return walk([CgroupPath.make('')], []).pipe(
 		Effect.flatMap(
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The machine sample must include every live cgroup or the totals would silently undercount.
 			Effect.forEach(
 				Effect.fnUntraced(function* (path: CgroupPath) {
 					const owner = Option.getOrUndefined(processOwner(path))

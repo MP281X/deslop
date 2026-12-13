@@ -193,11 +193,9 @@ export class Presence extends Context.Service<
 								}
 								const own = joined.value
 								// Seed the socket from the room while the throttled publication catches up.
-								const initial = {
-									bots: (yield* SubscriptionRef.get(published)).bots,
-									own,
-									visitors: (yield* SubscriptionRef.get(room)).visitors
-								}
+								const bots = (yield* SubscriptionRef.get(published)).bots
+								const visitors = (yield* SubscriptionRef.get(room)).visitors
+								const initial = {bots, own, visitors}
 								const changes = SubscriptionRef.changes(published).pipe(
 									Stream.filter(scene => Array.some(scene.visitors, visitorWithId(own))),
 									Stream.map(scene => ({...scene, own}))
