@@ -86,13 +86,9 @@ body,
 	}
 }
 .portfolio-column {
-	--edge-gap: 1.5rem;
-	--visitor-bar: calc(2.5rem + 1px);
 	position: relative;
-	z-index: 10;
 	display: flex;
 	flex-direction: column;
-	align-items: center;
 	gap: 1rem;
 	padding: var(--edge-gap) 0.75rem calc(var(--edge-gap) + var(--visitor-bar) + env(safe-area-inset-bottom));
 	font-size: 0.875rem;
@@ -161,9 +157,7 @@ body,
 		color: var(--primary);
 	}
 }
-.portfolio-role {
-	color: var(--primary);
-}
+
 .portfolio-project > div {
 	display: flex;
 	align-items: center;
@@ -194,7 +188,6 @@ body,
 }
 .portfolio-project,
 .portfolio-skill {
-	flex-direction: column;
 	gap: 0.25rem;
 }
 .portfolio-project a {
@@ -232,11 +225,7 @@ body,
 		background: var(--muted-foreground);
 	}
 }
-.portfolio-period,
-.portfolio-count {
-	font-family: var(--font-mono);
-	font-variant-numeric: tabular-nums;
-}
+
 .portfolio-skill h3 {
 	display: flex;
 	align-items: center;
@@ -244,15 +233,8 @@ body,
 	width: 10rem;
 	flex: none;
 }
-.portfolio-education {
-	flex-wrap: wrap;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: 0.25rem 1rem;
-}
+
 .portfolio-languages {
-	flex-wrap: wrap;
-	gap: 0.25rem 1.5rem;
 	& span span:first-child {
 		font-weight: 500;
 	}
@@ -261,10 +243,6 @@ body,
 	}
 }
 .portfolio-contact {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	height: 1.75rem;
 	& .portfolio-icon {
 		flex: none;
 	}
@@ -306,28 +284,9 @@ body,
 	}
 }
 .portfolio-presence {
-	display: flex;
 	min-width: 0;
-	align-items: center;
-	gap: 0.5rem;
 }
-.portfolio-dot {
-	width: 0.375rem;
-	height: 0.375rem;
-	border-radius: 50%;
-	background: var(--identity-color, color-mix(in oklab, var(--muted-foreground) 50%, transparent));
-}
-.portfolio-count {
-	color: var(--foreground);
-}
-.portfolio-connecting {
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.portfolio-legal {
-	white-space: nowrap;
-}
+
 @media (width < 40rem) {
 	.portfolio-legal span:first-child {
 		display: none;
@@ -388,15 +347,10 @@ body,
 	display: none;
 }
 .portfolio-cursor {
-	pointer-events: none;
 	position: fixed;
-	top: 0;
-	left: 0;
 	z-index: 5;
 	transform: var(--cursor-transform);
 	display: flex;
-	align-items: center;
-	gap: 0.25rem;
 	&.own {
 		z-index: 60;
 	}
@@ -458,16 +412,11 @@ body,
 }
 .portfolio-grid,
 .portfolio-trails {
-	pointer-events: none;
 	position: fixed;
 	inset: 0;
 	z-index: 1;
-	width: 100%;
-	height: 100%;
 }
 .portfolio-grid {
-	isolation: isolate;
-
 	&::before {
 		content: '';
 		position: absolute;

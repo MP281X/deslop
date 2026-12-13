@@ -116,9 +116,14 @@ export const Row = {
 				'data-code': options.code === true ? '' : undefined,
 				role: 'listitem'
 			}),
-	// A state in its colour, such as Failed.
-	Status: <M>(h: Html.H<M>, options: {readonly tone?: Tone | undefined} = {}) =>
-		h.span.class('design-row-status').style(Predicate.isUndefined(options.tone) ? {} : toneStyle(options.tone)),
+	// A state in its colour, such as Failed, over any shared style an app gives it.
+	Status: <M>(
+		h: Html.H<M>,
+		options: {readonly style?: Html.Style | undefined; readonly tone?: Tone | undefined} = {}
+	) =>
+		h.span
+			.class('design-row-status')
+			.style({...options.style, ...(Predicate.isUndefined(options.tone) ? {} : toneStyle(options.tone))}),
 	// The name, which fills the row.
 	Title: <M>(h: Html.H<M>, options: TextOptions) => text(h, 'design-row-title', options),
 	// At most one number or word, trailing the name.

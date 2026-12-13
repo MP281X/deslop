@@ -13,6 +13,8 @@ import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {headerActions, list, section, sheet, splitPane} from '@deslop/components/web/split'
+import {stashDelete, stashEmpty, stashFailed, stashLibrary, stashPhoto} from '@deslop/components/web/styles/library'
+import {splitState} from '@deslop/components/web/styles/split'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
@@ -60,7 +62,10 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 					'',
 					Row.Root(h, {key: 'search-failed'}).children(
 						Row.Content(h).children(
-							h.span.class('stash-failed').children(Icon(h, 'exclamationmark.circle', 14)),
+							h.span
+								.class('stash-failed')
+								.style(stashFailed)
+								.children(Icon(h, 'exclamationmark.circle', 14)),
 							Row.Title(h, {text: 'Couldn’t search notes', tone: 'error'})
 						),
 						screen.retry(Row.Action(h, {prominent: 'stash'}), 'click').children('Retry')
@@ -72,6 +77,7 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 				h.p
 					.key('state')
 					.class('split-state')
+					.style(splitState)
 					.attr('role', 'status')
 					.children(results.loading ? 'Searching notes…' : `No results for “${String.trim(screen.searchText)}”`)
 		]
@@ -95,7 +101,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 					detailKey: screen.selection.id,
 					list: {
 						content: () => [
-							empty && h.p.class('stash-empty').children('Paste a link or drop a photo to save it.'),
+							empty && h.p.class('stash-empty').style(stashEmpty).children('Paste a link or drop a photo to save it.'),
 							...Option.toArray(
 								Option.map(screen.actionProblem, problem =>
 									Row.Root(h, {key: 'problem'})
@@ -110,34 +116,37 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							Option.match(screen.home.results, {
 								onNone: () =>
 									// The days in one reading column, and the topics in a rail beside them once the list is wide.
-									h.div.class('stash-library').children(
-										h.div
-											.key('days')
-											.class('stash-days')
-											.children(
-												Array.map(screen.home.days, day =>
-													h.section
-														.key(day.key)
-														.class('stash-day')
-														.children(
-															h.h2.children(
-																pipe(
-																	day.label,
-																	String.split(' '),
-																	Array.map(part => h.span.children(part))
-																)
-															),
-															h.div.attr('role', 'list').children(entries(h, screen, day.rows))
-														)
-												)
-											),
-										Array.isReadonlyArrayNonEmpty(tags) &&
-											h.aside
-												.key('topics')
-												.class('stash-topics')
-												.attr('aria-label', 'Tags')
-												.children(section(h, 'tags', 'Tags', tags))
-									),
+									h.div
+										.class('stash-library')
+										.style(stashLibrary)
+										.children(
+											h.div
+												.key('days')
+												.class('stash-days')
+												.children(
+													Array.map(screen.home.days, day =>
+														h.section
+															.key(day.key)
+															.class('stash-day')
+															.children(
+																h.h2.children(
+																	pipe(
+																		day.label,
+																		String.split(' '),
+																		Array.map(part => h.span.children(part))
+																	)
+																),
+																h.div.attr('role', 'list').children(entries(h, screen, day.rows))
+															)
+													)
+												),
+											Array.isReadonlyArrayNonEmpty(tags) &&
+												h.aside
+													.key('topics')
+													.class('stash-topics')
+													.attr('aria-label', 'Tags')
+													.children(section(h, 'tags', 'Tags', tags))
+										),
 								onSome: results => found(h, screen, results)
 							})
 						],
@@ -164,6 +173,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 									.value(screen.searchText),
 							h.label
 								.class('split-file stash-photo')
+								.style(stashPhoto)
 								.attr('title', 'Choose photo')
 								.children(
 									Icon(h, 'photo', 19),
@@ -184,26 +194,32 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 				}).attr('data-stash', ''),
 				...Option.toArray(
 					Option.map(screen.home.deleting, note =>
-						sheet(h, {
-							actions: [
-								screen.dismissDelete(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
-								screen
-									.confirmDelete(
-										h.button.class('split-button').attrs({'data-danger': '', type: 'button'}),
-										'click',
-										note.id
-									)
-									.children('Delete')
-							],
-							body: [
-								image(h, screen, note, note.title)?.class('stash-preview'),
-								h.p.children('This permanently deletes the original from Stash.')
-							],
-							dismiss: screen.dismissDelete,
-							label: `Delete ${note.title}?`,
-							open: true,
-							pending: false
-						}).class('stash-delete')
+						sheet(
+							h,
+							{
+								actions: [
+									screen
+										.dismissDelete(h.button.class('split-button').attr('type', 'button'), 'click')
+										.children('Cancel'),
+									screen
+										.confirmDelete(
+											h.button.class('split-button').attrs({'data-danger': '', type: 'button'}),
+											'click',
+											note.id
+										)
+										.children('Delete')
+								],
+								body: [
+									image(h, screen, note, note.title)?.class('stash-preview'),
+									h.p.children('This permanently deletes the original from Stash.')
+								],
+								dismiss: screen.dismissDelete,
+								label: `Delete ${note.title}?`,
+								open: true,
+								pending: false
+							},
+							stashDelete
+						).class('stash-delete')
 					)
 				),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))

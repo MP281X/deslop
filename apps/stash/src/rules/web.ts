@@ -11,6 +11,7 @@ import {Row} from '@deslop/components/web/row'
 import type {Target, Tone} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
+import {stashCitation} from '@deslop/components/web/styles/library'
 
 import type {StashScreen} from '#app'
 
@@ -78,12 +79,14 @@ function rules(
 							...Array.map(line.cited, note => {
 								const mark = sourceIcon(h, note)
 								return Option.match(note.link, {
-									onNone: () => h.span.key(note.id).class('stash-citation').children(mark, note.title),
+									onNone: () =>
+										h.span.key(note.id).class('stash-citation').style(stashCitation).children(mark, note.title),
 									onSome: href =>
 										screen.openNote(
 											RowLink(h, Option.some(href))
 												.key(note.id)
 												.class('stash-citation')
+												.style(stashCitation)
 												.attrs({'aria-label': `Open ${note.title} on ${note.mark.label}`, rel: 'noreferrer'})
 												.children(mark, h.span.children(note.title), Icon(h, 'arrow.up.right', 12)),
 											ROW_OPEN,

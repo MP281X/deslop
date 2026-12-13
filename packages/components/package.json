@@ -46,6 +46,7 @@
 		"./web/scope.css": "./src/web/scope.css",
 		"./web/split": "./src/web/split.ts",
 		"./web/status": "./src/web/status.ts",
+		"./web/styles/*": "./src/web/styles/*.ts",
 		"./web/tile": "./src/web/tile.ts",
 		"./web/trips.css": "./src/web/trips.css"
 	},

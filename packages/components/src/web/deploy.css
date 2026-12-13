@@ -5,28 +5,13 @@
 	--deploy-trend: minmax(96px, 168px);
 }
 
-.deploy-hidden {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	white-space: nowrap;
-}
-
-.deploy-board {
-	container: deploy / inline-size;
-	font-variant-numeric: tabular-nums;
-}
-
 /* The machine: CPU with its chart, then RAM and disk as meters; side by side when there is room. */
 .deploy-totals {
-	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: 0;
-	padding-block: 14px 18px;
 	border-bottom: 1px solid var(--lyra-border);
 }
+
 @container deploy (width >= 560px) {
 	.deploy-totals {
 		grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -46,7 +31,6 @@
 	grid-template-columns: fit-content(40%) minmax(0, 1fr);
 	align-items: end;
 	gap: 16px;
-	padding-block: 2px 8px;
 }
 .deploy-cpu > div:first-child > small,
 .deploy-meter > span {
@@ -75,13 +59,11 @@
 /* RAM and disk, each its figure over a ticked meter; the pair opens the machine. */
 .deploy-meters {
 	border: 0;
-	padding: 0;
 }
 .deploy-meters-content {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5em), 1fr));
 	gap: 12px 24px;
-	padding: 10px var(--gutter) 8px;
 }
 @container deploy (width < 560px) {
 	.deploy-meters {
@@ -128,13 +110,6 @@
 	);
 }
 
-/*
- * A section's title over its column names, then one row per service, the numbers right-aligned under them.
- * Narrow: name, CPU and RAM, with a failure or warning under the name. From 560px: a State column and a chevron. From 860px: memory over the range.
- */
-.deploy-table {
-	margin-top: 14px;
-}
 .deploy-head,
 .deploy-row-content {
 	display: grid;
@@ -144,12 +119,10 @@
 }
 .deploy-head {
 	align-items: baseline;
-	min-height: 38px;
 	color: var(--lyra-muted);
 	font-size: 13px;
 	font-weight: 440;
 	text-align: end;
-	border-bottom: 1px solid var(--lyra-border);
 }
 .deploy-head > h2 {
 	margin: 0;
@@ -217,7 +190,6 @@
 
 .deploy-row {
 	position: relative;
-	border: 0;
 	margin-inline: calc(-1 * var(--gutter));
 	padding: 0;
 }
@@ -228,28 +200,14 @@
 	height: 1px;
 	background: var(--lyra-border);
 }
-.deploy-row-content {
-	min-height: 48px;
-	padding: 7px var(--gutter);
-	box-sizing: border-box;
-}
+
 .deploy-name {
-	display: flex;
-	align-items: center;
-	gap: 12px;
 	min-width: 0;
 }
 .deploy-name-title {
 	flex: 0 1 auto;
 	color: var(--lyra-ink);
 	font-weight: 560;
-}
-.deploy-value {
-	color: var(--lyra-ink);
-	font-size: 15px;
-	letter-spacing: -0.02em;
-	text-align: end;
-	white-space: nowrap;
 }
 
 /* What a service is doing: running or stopped, quietly, else a restart, failure or warning in the colour of its state. */
@@ -259,8 +217,6 @@
 	min-width: 0;
 	color: var(--lyra-muted);
 	font-size: 14px;
-	letter-spacing: -0.01em;
-	white-space: nowrap;
 }
 .deploy-state[data-quiet] > i {
 	flex: none;
@@ -286,8 +242,6 @@
 
 /* One service's memory over the range, a bar per slot like the CPU chart; the slot a tap chose stays full. */
 .deploy-trend {
-	align-items: flex-end;
-	gap: 1px;
 	height: 22px;
 }
 .deploy-trend > i {
@@ -305,8 +259,4 @@
 }
 .deploy-logs > span {
 	display: block;
-}
-
-.deploy-processes {
-	padding-inline-start: 12px;
 }

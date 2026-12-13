@@ -4,6 +4,7 @@ import {countOf} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
+import {splitCaption} from '@deslop/components/web/styles/split'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
@@ -156,9 +157,9 @@ export function notesView(h: WebHost, page: NotesPage) {
 	return list(h, {
 		key: `notes:${query}`,
 		rows: Array.isReadonlyArrayEmpty(page.notes)
-			? h.p.class('split-caption').children(empty)
+			? h.p.class('split-caption').style(splitCaption).children(empty)
 			: [
-					h.p.key('total').class('split-caption').children(heading),
+					h.p.key('total').class('split-caption').style(splitCaption).children(heading),
 					Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', 'Tags', tags),
 					section(h, 'notes', 'Notes', pageRows(h, page))
 				]

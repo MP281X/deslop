@@ -3,6 +3,18 @@ import {Array, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, 
 import {Mount} from 'effect/ui'
 
 import type {WebHost} from '@deslop/components/web/page'
+import {
+	designTimeError,
+	designTimeErrorIcon,
+	designTimeFigure,
+	designTimeHeading,
+	designTimeLabel,
+	designTimeMark,
+	designTimeRow,
+	designTimeScale,
+	designTimeTicks,
+	designTimeTrack
+} from '@deslop/components/web/styles/waterfall'
 
 import type {ScopeScreen} from '#app'
 
@@ -63,23 +75,25 @@ export function waterfall(
 		.children(
 			Array.map(timelineOf(chart.spans, chart.duration), row => {
 				if (TimelineRow.isAnyOf(['Heading'])(row)) {
-					return host.div.key(row.id).class('design-time-heading').children(row.label)
+					return host.div.key(row.id).class('design-time-heading').style(designTimeHeading).children(row.label)
 				}
 				if (TimelineRow.isAnyOf(['Scale'])(row)) {
 					return host.div
 						.key(row.id)
 						.class('design-time-scale')
+						.style(designTimeScale)
 						.attr('aria-label', `${unit.show(row.start)} to ${unit.show(row.end)} ${unit.label}`)
 						.children(
 							host.span,
 							host.span
 								.class('design-time-ticks')
+								.style(designTimeTicks)
 								.children(
 									host.span.children(unit.show(row.start)),
 									host.span.children(unit.show((row.start + row.end) / 2)),
 									host.span.children(unit.show(row.end))
 								),
-							host.span.class('design-time-figure').children(unit.label)
+							host.span.class('design-time-figure').style(designTimeFigure).children(unit.label)
 						)
 				}
 				const value = milliseconds(row.ms)
@@ -103,6 +117,7 @@ export function waterfall(
 					.key(row.id)
 					.class('design-time-row')
 					.style({
+						...designTimeRow,
 						'--design-time-app': `light-dark(${appColor('light', row.app, options.apps)}, ${appColor('dark', row.app, options.apps)})`
 					})
 					.attrs({
@@ -112,23 +127,32 @@ export function waterfall(
 					.children(
 						host.span
 							.class('design-time-label')
+							.style(designTimeLabel)
 							.children(
-								failed && host.span.class('design-time-error-icon').attr('aria-hidden', 'true').children('!'),
+								failed &&
+									host.span
+										.class('design-time-error-icon')
+										.style(designTimeErrorIcon)
+										.attr('aria-hidden', 'true')
+										.children('!'),
 								host.span.attr('title', row.label).children(row.label)
 							),
 						host.span
 							.class('design-time-track')
+							.style(designTimeTrack)
 							.attr('aria-hidden', 'true')
 							.children(
 								Array.map(row.tracks, (mark, index) =>
 									host.span
 										.key(`track:${index}`)
 										.class('design-time-mark')
-										.style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
+										.style({...designTimeMark, '--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
 								)
 							),
-						host.span.class('design-time-figure').children(unit.show(row.ms)),
-						Option.getOrUndefined(Option.map(error, reason => host.span.class('design-time-error').children(reason)))
+						host.span.class('design-time-figure').style(designTimeFigure).children(unit.show(row.ms)),
+						Option.getOrUndefined(
+							Option.map(error, reason => host.span.class('design-time-error').style(designTimeError).children(reason))
+						)
 					)
 			})
 		)

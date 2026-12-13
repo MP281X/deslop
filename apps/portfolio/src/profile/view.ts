@@ -4,6 +4,14 @@ import type {View} from 'effect/ui'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {ReadStatus} from '@deslop/components/web/status'
+import {
+	portfolioColumn,
+	portfolioContact,
+	portfolioEducation,
+	portfolioLanguages,
+	portfolioProject,
+	portfolioRole
+} from '@deslop/components/web/styles/portfolio'
 
 import {ProfileScreen, SectionName} from './shared.ts'
 
@@ -69,6 +77,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 							...(String.startsWith(item.href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {})
 						})
 						.class('portfolio-contact')
+						.style(portfolioContact)
 						.children(Icon(h, item.icon), h.span.children(item.label), h.span.children(item.value))
 				)
 			),
@@ -78,6 +87,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 					h.div
 						.key(entry.title)
 						.class('portfolio-education')
+						.style(portfolioEducation)
 						.children(
 							Heading(h, entry.title, Array.join(entry.details, ' · ')),
 							h.span.class('portfolio-period').children(entry.period)
@@ -85,6 +95,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 				),
 				h.div
 					.class('portfolio-languages')
+					.style(portfolioLanguages)
 					.children(
 						Array.map(ProfileScreen.languages, lang =>
 							h.span.key(lang.language).children(h.span.children(lang.language), h.span.children(lang.level))
@@ -112,7 +123,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 		profile: () =>
 			h.header.children(
 				h.h1.children(ProfileScreen.name, Predicate.isUndefined(options.sections) && ReadStatus(h, {})),
-				h.span.class('portfolio-role').children(ProfileScreen.profile.title),
+				h.span.class('portfolio-role').style(portfolioRole).children(ProfileScreen.profile.title),
 				h.p.children(ProfileScreen.summary),
 				h.p.children(ProfileScreen.profile.location)
 			),
@@ -124,6 +135,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 					h.div
 						.key(project.name)
 						.class('portfolio-project')
+						.style(portfolioProject)
 						.children(
 							h.div.children(
 								Heading(h, project.name, project.role),
@@ -156,5 +168,6 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 	} satisfies Record<SectionName, () => View.Input<M>>
 	return h.div
 		.class('portfolio-column')
+		.style(portfolioColumn)
 		.children(Array.map(options.sections ?? SectionName.literals, name => sections[name]()))
 }

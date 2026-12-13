@@ -20,6 +20,20 @@ import {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
 import {colors} from '#src/shared/styles.ts'
 import type {Hue} from '#src/shared/styles.ts'
+import {designToolbar} from '#src/web/styles/design.ts'
+import {
+	splitChartCaption,
+	splitColumn,
+	splitContent,
+	splitControls,
+	splitHead,
+	splitList,
+	splitSheet,
+	splitSheetActions,
+	splitState,
+	splitSubtitle,
+	splitTotal
+} from '#src/web/styles/split.ts'
 
 export type ColumnOptions<M> = {
 	readonly content: () => View.Input<M>
@@ -44,36 +58,42 @@ function column<M>(
 	return h.section
 		.key(place.name)
 		.class('split-column')
+		.style(splitColumn)
 		.attrs({
 			'aria-busy': PaneRead.is('Loading')(pane.read) ? 'true' : undefined,
 			'aria-labelledby': heading,
 			'data-pane': place.name
 		})
 		.children(
-			h.header.class('split-head').children(
-				Option.getOrUndefined(
-					Option.map(place.back, back =>
-						back.press(
-							RowLink(h, Option.some(back.href))
-								.class('split-back')
-								.attr('data-back', '')
-								.attr('aria-label', 'Back')
-								.children(Icon(h, 'chevron.left', 16)),
-							ROW_OPEN
+			h.header
+				.class('split-head')
+				.style(splitHead)
+				.children(
+					Option.getOrUndefined(
+						Option.map(place.back, back =>
+							back.press(
+								RowLink(h, Option.some(back.href))
+									.class('split-back')
+									.attr('data-back', '')
+									.attr('aria-label', 'Back')
+									.children(Icon(h, 'chevron.left', 16)),
+								ROW_OPEN
+							)
 						)
-					)
+					),
+					Predicate.isNotUndefined(heading) && h.h1.attrs({id: heading, tabindex: '-1'}).children(pane.title),
+					Predicate.isNotUndefined(pane.subtitle) &&
+						!String.isEmpty(pane.subtitle) &&
+						h.span.class('split-subtitle').style(splitSubtitle).children(pane.subtitle),
+					Predicate.isNotUndefined(pane.controls) &&
+						h.div.class('split-controls').style(splitControls).children(pane.controls)
 				),
-				Predicate.isNotUndefined(heading) && h.h1.attrs({id: heading, tabindex: '-1'}).children(pane.title),
-				Predicate.isNotUndefined(pane.subtitle) &&
-					!String.isEmpty(pane.subtitle) &&
-					h.span.class('split-subtitle').children(pane.subtitle),
-				Predicate.isNotUndefined(pane.controls) && h.div.class('split-controls').children(pane.controls)
-			),
 			PaneRead.match(pane.read, {
 				Failed: failed =>
 					h.div
 						.key('problem')
 						.class('split-state')
+						.style(splitState)
 						.attr('data-recovery', '')
 						.children(
 							h.p.attr('role', 'status').children(failed.message),
@@ -83,8 +103,19 @@ function column<M>(
 				Loading: () =>
 					Predicate.isUndefined(pane.waiting)
 						? skeleton(h)
-						: h.div.key(place.contentKey).class('split-content').attr('data-scroll', '').children(pane.waiting()),
-				Ready: () => h.div.key(place.contentKey).class('split-content').attr('data-scroll', '').children(pane.content())
+						: h.div
+								.key(place.contentKey)
+								.class('split-content')
+								.style(splitContent)
+								.attr('data-scroll', '')
+								.children(pane.waiting()),
+				Ready: () =>
+					h.div
+						.key(place.contentKey)
+						.class('split-content')
+						.style(splitContent)
+						.attr('data-scroll', '')
+						.children(pane.content())
 			})
 		)
 }
@@ -134,6 +165,7 @@ export function list<M>(
 	return h.div
 		.key(options.key)
 		.class('split-list')
+		.style(splitList)
 		.attr('data-columns', options.columns === true ? '' : undefined)
 		.children(options.rows)
 }
@@ -196,6 +228,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	const narrowId = `design-menu-split-${narrow.id}`
 	return h.div
 		.class('design-toolbar')
+		.style(designToolbar)
 		.attrs({
 			'aria-label': toolbar.actions.length > 1 ? 'Actions' : undefined,
 			role: toolbar.actions.length > 1 ? 'group' : undefined
@@ -262,16 +295,21 @@ export type Sheet<M> = {
 	readonly pending: boolean
 }
 
-// The one sheet, a plain modal over the page.
-export function sheet<M>(h: Html.H<M>, options: Sheet<M>) {
+// The one sheet, a plain modal over the page, under a caller's shared style, since an element keeps only its last style.
+export function sheet<M>(h: Html.H<M>, options: Sheet<M>, style: Html.Style = {}) {
 	const dialog = h.dialog
 		.modal(options.open)
 		.attr('closedby', options.pending ? 'none' : 'any')
 		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
 	return (options.pending ? dialog : options.dismiss(dialog, 'cancel'))
 		.class('split-sheet')
+		.style({...splitSheet, ...style})
 		.attr('aria-label', options.label)
-		.children(h.h2.children(options.label), options.body, h.div.class('split-sheet-actions').children(options.actions))
+		.children(
+			h.h2.children(options.label),
+			options.body,
+			h.div.class('split-sheet-actions').style(splitSheetActions).children(options.actions)
+		)
 }
 
 // The one chart over the range, under its total when it has one, such as `7.1M tokens`.
@@ -292,12 +330,15 @@ export function chartCell<M>(
 		.children(
 			Option.getOrUndefined(
 				Option.map(options.total, total =>
-					h.p.class('split-total').children(h.b.children(total.value), ' ', h.span.children(total.unit))
+					h.p
+						.class('split-total')
+						.style(splitTotal)
+						.children(h.b.children(total.value), ' ', h.span.children(total.unit))
 				)
 			),
 			drawn && MirrorChart(h, options.chart),
 			drawn &&
 				Predicate.isNotUndefined(options.caption) &&
-				h.small.class('split-chart-caption').children(options.caption)
+				h.small.class('split-chart-caption').style(splitChartCaption).children(options.caption)
 		)
 }

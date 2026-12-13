@@ -93,7 +93,6 @@
 					"@effect/vitest",
 					"@expo/ui",
 					"@modelcontextprotocol/client",
-					"@tailwindcss/vite",
 					"cheerio",
 					"effect",
 					"expo",

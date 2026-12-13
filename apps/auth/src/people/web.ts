@@ -6,6 +6,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {section} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
+import {splitCaption} from '@deslop/components/web/styles/split'
 
 import {waitingLine} from './screen.ts'
 import type {AuthRow} from './screen.ts'
@@ -69,7 +70,7 @@ export function DenySheet(h: WebHost, screen: DirectoryScreen) {
 							.confirm(h.button.class('split-button').attrs({'data-danger': '', type: 'button'}), 'click', prompt.id)
 							.children('Deny')
 					],
-					body: h.p.class('split-caption').children('Their request for access is declined.'),
+					body: h.p.class('split-caption').style(splitCaption).children('Their request for access is declined.'),
 					dismiss: deny.cancel,
 					label: prompt.label,
 					open: true,
