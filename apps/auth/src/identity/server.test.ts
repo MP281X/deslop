@@ -9,6 +9,7 @@ import {
 	MutableHashMap,
 	MutableRef,
 	Option,
+	Predicate,
 	Redacted,
 	Result,
 	Schema,
@@ -20,16 +21,26 @@ import {Headers} from 'effect/http'
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
-import {CLIENT_HEADER, GitHubId, IdentifyRequest, SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import {
+	CLIENT_HEADER,
+	GitHubId,
+	IdentifyRequest,
+	SessionId,
+	User,
+	UserId,
+	asAuthError
+} from '@deslop/runtime/shared/auth'
+import {Recipient} from '@deslop/runtime/shared/notifications'
 
 import {Identity, recipientRoles} from './server.ts'
 
+import {GitHubUser} from '#github/contract.ts'
 import {GitHub} from '#github/server.ts'
-import {Member} from '#people/contract.ts'
+import {AdmitParams, Member} from '#people/contract.ts'
 import {People} from '#people/server.ts'
 import {CookieSession} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'
-import {StatusJson, WhoisJson} from '#tailnet/contract.ts'
+import {Node, SelfNode, Status, StatusJson, Whois, WhoisJson} from '#tailnet/contract.ts'
 import {Tailnet, machineCaller} from '#tailnet/server.ts'
 
 // Two tailnet users whose ids differ only past 2^53, as `tailscale` writes them; the other user comes first.
@@ -59,6 +70,17 @@ const configuration = Layer.merge(
 		})
 	)
 )
+
+// The same forwarded request with some of its fields changed.
+function changed(request: IdentifyRequest, patch: Partial<Schema.Struct.Type<typeof IdentifyRequest.fields>>) {
+	return IdentifyRequest.make({
+		address: request.address,
+		onBehalfOf: request.onBehalfOf,
+		purpose: request.purpose,
+		session: request.session,
+		...patch
+	})
+}
 
 // Every request here is one an app on this machine forwards.
 const machine = machineCaller(
@@ -124,7 +146,7 @@ function layer(
 				login: () =>
 					Effect.sync(() => {
 						MutableRef.increment(lookups.asked)
-						return {id: MutableRef.get(lookups.account), login: 'person', name: Option.none()}
+						return GitHubUser.make({id: MutableRef.get(lookups.account), login: 'person', name: Option.none()})
 					})
 			})
 		),
@@ -133,19 +155,17 @@ function layer(
 				status: Schema.decodeEffect(StatusJson)(
 					`{"Self": {"UserID": 9007199254740993}, "User": {"9007199254740992": ${OTHER}, "9007199254740993": ${OWNER}}}`
 				).pipe(
-					Effect.map(found => ({...found, Self: {...found.Self, Tags: Option.some(tags)}})),
+					Effect.map(found =>
+						Status.make({Self: SelfNode.make({Tags: Option.some(tags), UserID: found.Self.UserID}), User: found.User})
+					),
 					asAuthError('Cannot read the tailnet owner')
 				),
 				whois: Effect.fnUntraced(function* (address) {
-					return {
-						...(yield* pipe(
-							Schema.decodeEffect(WhoisJson)(
-								`{"Node": {}, "UserProfile": ${address === '100.64.0.2' ? OTHER : OWNER}}`
-							),
-							asAuthError('Cannot identify the tailnet caller')
-						)),
-						Node: {Tags: Option.some(tags)}
-					}
+					const found = yield* pipe(
+						Schema.decodeEffect(WhoisJson)(`{"Node": {}, "UserProfile": ${address === '100.64.0.2' ? OTHER : OWNER}}`),
+						asAuthError('Cannot identify the tailnet caller')
+					)
+					return Whois.make({Node: Node.make({Tags: Option.some(tags)}), UserProfile: found.UserProfile})
 				})
 			})
 		),
@@ -172,13 +192,13 @@ it.layer(layer([]))(test =>
 				[ID, true]
 			)
 			assert.equal(
-				(yield* identity.resolve(yield* machine, {...request, session: Option.none()}, 'members')).id,
+				(yield* identity.resolve(yield* machine, changed(request, {session: Option.none()}), 'members')).id,
 				'github:3'
 			)
 			assert.equal(
 				(yield* identity.resolve(
 					yield* machine,
-					{...request, address: Option.some('127.0.0.1'), session: Option.none()},
+					changed(request, {address: Option.some('127.0.0.1'), session: Option.none()}),
 					'members'
 				)).id,
 				'github:4'
@@ -186,7 +206,7 @@ it.layer(layer([]))(test =>
 			assert.equal(
 				(yield* identity.resolve(
 					yield* machine,
-					{...request, address: Option.some('127.0.0.1'), onBehalfOf: Option.none(), session: Option.none()},
+					changed(request, {address: Option.some('127.0.0.1'), onBehalfOf: Option.none(), session: Option.none()}),
 					'members'
 				)).id,
 				'github:3'
@@ -196,7 +216,7 @@ it.layer(layer([]))(test =>
 					yield* Effect.result(
 						identity.resolve(
 							yield* machine,
-							{...request, address: Option.some('8.8.8.8'), session: Option.none()},
+							changed(request, {address: Option.some('8.8.8.8'), session: Option.none()}),
 							'members'
 						)
 					)
@@ -220,8 +240,10 @@ it.layer(layer([]))(test =>
 			assert.deepStrictEqual(
 				[
 					(yield* identity.resolve(yield* machine, request, 'members')).id,
-					(yield* identity.resolve(yield* machine, {...request, address: Option.some('100.64.0.1')}, 'members')).id,
-					(yield* identity.resolve(yield* machine, {...request, address: Option.some('100.64.0.2')}, 'members')).id
+					(yield* identity.resolve(yield* machine, changed(request, {address: Option.some('100.64.0.1')}), 'members'))
+						.id,
+					(yield* identity.resolve(yield* machine, changed(request, {address: Option.some('100.64.0.2')}), 'members'))
+						.id
 				],
 				['github:3', 'github:3', 'tailnet:other@example.com']
 			)
@@ -272,7 +294,7 @@ it.layer(layer([], {lookups: waitingLookups, status: Option.some('Waiting')}))(t
 			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(yield* machine, request, 'members'))))
 			assert.equal((yield* identity.resolve(yield* machine, request, 'waiting')).role, 'Waiting')
 			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
-			yield* Effect.result(identity.resolve(yield* machine, {...request, purpose: 'verify'}, 'members'))
+			yield* Effect.result(identity.resolve(yield* machine, changed(request, {purpose: 'verify'}), 'members'))
 			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
 		})
 	)
@@ -293,12 +315,12 @@ it.layer(layer([], {status: Option.some('Waiting'), tailnet: true}))(test =>
 			assert.equal(
 				(yield* identity.resolve(
 					yield* machine,
-					{...request, address: Option.some('127.0.0.1'), onBehalfOf: Option.some(UserId.make('github:4'))},
+					changed(request, {address: Option.some('127.0.0.1'), onBehalfOf: Option.some(UserId.make('github:4'))}),
 					'members'
 				)).role,
 				'Member'
 			)
-			const browser = {...request, address: Option.none(), session: Option.some(Redacted.make('valid'))}
+			const browser = changed(request, {address: Option.none(), session: Option.some(Redacted.make('valid'))})
 			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(yield* machine, browser, 'members'))))
 			assert.equal((yield* identity.resolve(yield* machine, browser, 'waiting')).role, 'Waiting')
 		})
@@ -324,7 +346,7 @@ it.layer(layer([], {lookups}))(test =>
 			// The login changed hands: the tailnet user is still the account it was bound to.
 			MutableRef.set(lookups.account, GitHubId.make(5))
 			assert.equal(
-				(yield* identity.resolve(yield* machine, {...request, address: Option.some('127.0.0.1')}, 'members')).id,
+				(yield* identity.resolve(yield* machine, changed(request, {address: Option.some('127.0.0.1')}), 'members')).id,
 				'github:3'
 			)
 			assert.equal(MutableRef.get(lookups.asked), 1)
@@ -345,21 +367,24 @@ it.layer(
 		Effect.fnUntraced(function* () {
 			const people = yield* People
 			const sessions = yield* Sessions
-			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+			const admin = yield* requireAdmin(
+				User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}),
+				'Admin required'
+			)
 			const user = {id: ID, name: 'person'}
 			yield* people.register(user, Option.none(), true)
 			yield* people.register(user, Option.none(), false)
 			yield* sessions.create(ID, Option.none(), 'Phone')
 			const [phone] = yield* sessions.list(ID)
-			if (phone === undefined) return assert.fail('Expected a phone session')
-			const browser = {owner: ID, session: Option.some(phone.id)}
+			if (Predicate.isUndefined(phone)) return assert.fail('Expected a phone session')
+			const browser = Recipient.make({owner: ID, session: Option.some(phone.id)})
 			const check = recipientRoles(yield* machine, [
 				browser,
-				{owner: ID, session: Option.none()},
-				{...browser, owner: admin.id}
+				Recipient.make({owner: ID, session: Option.none()}),
+				Recipient.make({owner: admin.id, session: browser.session})
 			])
 			assert.deepStrictEqual(yield* check, ['denied', 'member', 'denied'])
-			yield* people.admit({allow: true, id: ID}, admin)
+			yield* people.admit(AdmitParams.make({allow: true, id: ID}), admin)
 			assert.deepStrictEqual(yield* check, ['member', 'member', 'denied'])
 			yield* sessions.remove(phone.id, ID)
 			assert.deepStrictEqual(yield* check, ['denied', 'member', 'denied'])
@@ -370,11 +395,11 @@ it.layer(
 			assert.isTrue(Option.isNone(signedIn.status))
 			yield* sessions.create(admin.id, Option.none(), 'Phone')
 			const [own] = yield* sessions.list(admin.id)
-			if (own === undefined) return assert.fail('Expected an admin session')
+			if (Predicate.isUndefined(own)) return assert.fail('Expected an admin session')
 			assert.deepStrictEqual(
 				yield* recipientRoles(yield* machine, [
-					{owner: admin.id, session: Option.some(own.id)},
-					{owner: admin.id, session: Option.none()}
+					Recipient.make({owner: admin.id, session: Option.some(own.id)}),
+					Recipient.make({owner: admin.id, session: Option.none()})
 				]),
 				['admin', 'denied']
 			)

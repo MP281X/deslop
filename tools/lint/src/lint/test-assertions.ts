@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -37,7 +37,7 @@ function failureValue(context: Context, node: ESTree.Node) {
 			definition?.type === 'VariableDeclarator' &&
 			definition.parent.type === 'VariableDeclaration' &&
 			definition.parent.kind === 'const' &&
-			definition.init !== null &&
+			Predicate.isNotNull(definition.init) &&
 			flippedValue(context, definition.init)
 		)
 	})
@@ -61,7 +61,7 @@ function isErrorMessage(context: Context, node: ESTree.Node) {
 	if (value.type === 'CallExpression') {
 		if (value.callee.type === 'Identifier' && value.callee.name === 'String') {
 			const argument = value.arguments[0]
-			return argument !== undefined && errorValue(context, argument)
+			return Predicate.isNotUndefined(argument) && errorValue(context, argument)
 		}
 		return (
 			value.callee.type === 'MemberExpression' &&
@@ -83,7 +83,7 @@ function assertsMessage(context: Context, node: ESTree.CallExpression) {
 		node.callee.type === 'MemberExpression' &&
 		node.callee.object.type === 'Identifier' &&
 		Option.exists(Array.head(node.arguments), actual => isErrorMessage(context, actual)) &&
-		expected !== undefined &&
+		Predicate.isNotUndefined(expected) &&
 		Array.contains(['Literal', 'TemplateLiteral'], resolveBinding(context, expected).type)
 	)
 }
@@ -131,8 +131,8 @@ export const testAssertions = defineRule({
 			}
 			const [actual, expected] = node.arguments
 			if (
-				actual === undefined ||
-				expected === undefined ||
+				Predicate.isUndefined(actual) ||
+				Predicate.isUndefined(expected) ||
 				context.sourceCode.getText(actual) !== context.sourceCode.getText(expected)
 			) {
 				return

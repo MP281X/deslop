@@ -1,19 +1,22 @@
 import {Schema} from 'effect'
 
-export const TailnetStatus = Schema.Struct({
-	Self: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			DNSName: Schema.String,
-			HostName: Schema.String,
-			OS: Schema.String,
-			Online: Schema.Boolean,
-			TailscaleIPs: Schema.Array(Schema.String)
-		})
-	)
-})
+// What `tailscale status --json` says about this machine.
+export class TailnetStatus extends Schema.Class<TailnetStatus, {readonly brand: unique symbol}>('deploy/TailnetStatus')(
+	{
+		Self: Schema.OptionFromOptionalKey(
+			Schema.Struct({
+				DNSName: Schema.String,
+				HostName: Schema.String,
+				OS: Schema.String,
+				Online: Schema.Boolean,
+				TailscaleIPs: Schema.Array(Schema.String)
+			})
+		)
+	}
+) {}
 
-export type Serve = typeof Serve.Type
-export const Serve = Schema.Struct({
+// What `tailscale serve status --json` holds: funnel switches, raw TCP forwards and each HTTPS site's handlers.
+export class Serve extends Schema.Class<Serve, {readonly brand: unique symbol}>('deploy/Serve')({
 	AllowFunnel: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Boolean)),
 	TCP: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Json)),
 	Web: Schema.OptionFromOptionalKey(
@@ -24,4 +27,4 @@ export const Serve = Schema.Struct({
 			})
 		)
 	)
-})
+}) {}

@@ -1,4 +1,4 @@
-import {Layer} from 'effect'
+import {Layer, Predicate} from 'effect'
 
 import {Router} from 'effect/ui'
 import {Directory, File, Paths} from 'expo-file-system'
@@ -26,7 +26,7 @@ const layerShell = layerIPhoneShell({
 	link: chapterLink(variant.scheme),
 	linkScheme: variant.scheme,
 	name: 'opm',
-	replace: route => targetOf(route) !== undefined,
+	replace: route => Predicate.isNotUndefined(targetOf(route)),
 	route: OpmRoute,
 	snapshots: files.storage
 })

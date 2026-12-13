@@ -1,4 +1,4 @@
-import {Array, Record, Schema, String} from 'effect'
+import {Array, Record, Schema, String, Tuple} from 'effect'
 
 export type Scheme = typeof Scheme.Type
 export const Scheme = Schema.Literals(['light', 'dark'])
@@ -6,11 +6,21 @@ export const Scheme = Schema.Literals(['light', 'dark'])
 export type Hue = typeof Hue.Type
 export const Hue = Schema.Literals(['auth', 'deploy', 'gateway', 'opm', 'scope', 'stash', 'trips'])
 
-type Tone = typeof Tone.Type
-const Tone = Schema.Literals(['warning', 'error'])
+export type Tone = typeof Tone.Type
+export const Tone = Schema.Literals(['warning', 'error'])
 
-type Role = typeof Role.Type
-const Role = Schema.Literals(['canvas', 'surface', 'raised', 'control', 'ink', 'secondary', 'rule', 'outline', 'glass'])
+export type Role = typeof Role.Type
+export const Role = Schema.Literals([
+	'canvas',
+	'surface',
+	'raised',
+	'control',
+	'ink',
+	'secondary',
+	'rule',
+	'outline',
+	'glass'
+])
 type Palette = Record<Role | Tone, string> & {accent: Record<Hue, string>}
 
 export const palettes = {
@@ -122,7 +132,7 @@ export const colors = {
 export function designVariables(scheme: Scheme) {
 	const palette = webPalettes[scheme]
 	return [
-		...Array.map([...Tone.literals, ...Role.literals], role => [variable(role), palette[role]] as const),
-		...Array.map(Hue.literals, hue => [variable(`accent-${hue}`), palette.accent[hue]] as const)
+		...Array.map([...Tone.literals, ...Role.literals], role => Tuple.make(variable(role), palette[role])),
+		...Array.map(Hue.literals, hue => Tuple.make(variable(`accent-${hue}`), palette.accent[hue]))
 	]
 }

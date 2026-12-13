@@ -1,4 +1,4 @@
-import {Array, Effect, Function, MutableRef, Option, Schema, Stream, pipe} from 'effect'
+import {String, Array, Effect, Function, MutableRef, Option, Schema, Stream, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 
@@ -18,7 +18,8 @@ const MODES = [
 ] as const
 
 const KEY = 'scope.search'
-const Saved = Schema.fromJsonString(Schema.Struct({...SearchDraft.fields, owner: UserId, path: Schema.String}))
+export type Saved = typeof Saved.Type
+export const Saved = Schema.fromJsonString(Schema.Struct({...SearchDraft.fields, owner: UserId, path: Schema.String}))
 
 // A reload stays in the same tab. Consume the filter once, without putting log text into a link or retaining any rows.
 export function reloadSearch() {
@@ -59,7 +60,7 @@ export const SaveSearch = Mount.makeStream(
 						const draft = MutableRef.get(latest)
 						pipe(
 							draft.owner,
-							Option.filter(() => draft.value !== ''),
+							Option.filter(() => !String.isEmpty(draft.value)),
 							Option.flatMap(owner => Schema.encodeOption(Saved)({owner, path: location.href, value: draft.value})),
 							storeSearch
 						)

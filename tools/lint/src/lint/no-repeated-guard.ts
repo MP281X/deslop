@@ -46,7 +46,7 @@ function exits(statement: ESTree.Statement): boolean {
 function isGuard(context: Context, statement: ESTree.Statement): statement is ESTree.IfStatement {
 	return (
 		statement.type === 'IfStatement' &&
-		statement.alternate === null &&
+		Predicate.isNull(statement.alternate) &&
 		exits(statement.consequent) &&
 		!changes({context, node: statement.test, throughFunctions: true})
 	)
@@ -113,7 +113,8 @@ function narrowed(test: ESTree.Expression): boolean {
 		Array.some(
 			[test.left, test.right],
 			side =>
-				(side.type === 'Literal' && side.value === null) || (side.type === 'Identifier' && side.name === 'undefined')
+				(side.type === 'Literal' && Predicate.isNull(side.value)) ||
+				(side.type === 'Identifier' && side.name === 'undefined')
 		)
 	)
 }

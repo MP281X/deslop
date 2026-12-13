@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Number, Array, Option, Predicate, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Reference} from 'vite-plus/lint/plugins'
@@ -36,15 +36,17 @@ function dataLastOperation(context: Context, node: ESTree.CallExpression) {
 
 function copiedArguments(context: Context, node: ESTree.CallExpression) {
 	const method = Option.getOrUndefined(copyingMethod(context, node.callee))
-	if (method !== undefined && node.arguments.length === method.arity) {
+	if (Predicate.isNotUndefined(method) && node.arguments.length === method.arity) {
 		if (method.both) return node.arguments
 		return Array.take(node.arguments, 1)
 	}
 	const operation = Option.getOrUndefined(dataLastOperation(context, node))
 	const self = node.arguments[0]
-	if (operation === undefined || self === undefined) return Array.empty<ESTree.Node>()
+	if (Predicate.isUndefined(operation) || Predicate.isUndefined(self)) return Array.empty<ESTree.Node>()
 	const applied = Option.getOrUndefined(copyingMethod(context, operation.callee))
-	if (applied === undefined || operation.arguments.length + 1 !== applied.arity) return Array.empty<ESTree.Node>()
+	if (Predicate.isUndefined(applied) || Number.increment(operation.arguments.length) !== applied.arity) {
+		return Array.empty<ESTree.Node>()
+	}
 	if (applied.both) return [self, ...operation.arguments]
 	return [self]
 }
@@ -58,7 +60,7 @@ function fieldOf(node: ESTree.Node): ESTree.Node {
 
 function copySite(context: Context, reference: Reference['identifier']) {
 	const node = fieldOf(reference)
-	if (node.parent === null) return Option.none<ESTree.Node>()
+	if (Predicate.isNull(node.parent)) return Option.none<ESTree.Node>()
 	if (node.parent.type === 'SpreadElement') {
 		if (node.parent.parent.type === 'ArrayExpression') return Option.some<ESTree.Node>(node.parent.parent)
 		if (
@@ -105,8 +107,8 @@ export const noAccumulatingCopy = defineRule({
 			) {
 				return
 			}
-			const last = node.arguments[node.arguments.length - 1]
-			if (last === undefined) return
+			const last = node.arguments[Number.decrement(node.arguments.length)]
+			if (Predicate.isUndefined(last)) return
 			const callback = resolveBinding(context, last)
 			if (
 				callback.type !== 'ArrowFunctionExpression' &&
@@ -138,13 +140,13 @@ export const noAccumulatingCopy = defineRule({
 			examples: {
 				accepted: [
 					{
-						'sample.ts': `import {Array} from 'effect'
-export function noteIds(notes: readonly {id: string}[]) { return Array.map(notes, note => note.id) }`
+						'sample.ts': `import {Array, Struct} from 'effect'
+export function noteIds(notes: readonly {id: string}[]) { return Array.map(notes, Struct.get('id')) }`
 					}
 				],
 				rejected: [
 					{
-						'sample.ts': `import {Array} from 'effect'
+						'sample.ts': `import {Array, Struct} from 'effect'
 export function noteIds(notes: readonly {id: string}[]) { return Array.reduce(notes, Array.empty<string>(), (ids, note) => [...ids, note.id]) }`
 					}
 				]

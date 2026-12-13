@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
+import {Array, DateTime, Duration, Effect, Option, Schema, Struct} from 'effect'
 
 import {LogsRequest, MetricsRequest, Nano, TracesRequest} from './contract.ts'
 import {metricsOf} from './metric-parsing.ts'
@@ -37,10 +37,7 @@ it('names an HTTP server span by its route, and an unrouted one apart from every
 		]),
 		RECEIVED
 	)
-	assert.deepStrictEqual(
-		Array.map(rows.spans, row => row.name),
-		['GET /api/notes', 'GET (no route)']
-	)
+	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('name')), ['GET /api/notes', 'GET (no route)'])
 })
 
 it('calls a failed span denied when every exception is an AuthError or the response is a 401', () => {
@@ -72,10 +69,7 @@ it('calls a failed span denied when every exception is an AuthError or the respo
 		]),
 		RECEIVED
 	)
-	assert.deepStrictEqual(
-		Array.map(rows.spans, row => row.status),
-		['denied', 'denied', 'failed']
-	)
+	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('status')), ['denied', 'denied', 'failed'])
 })
 
 it.effect(
@@ -105,10 +99,7 @@ it('decodes span siblings independently and only keeps valid records for project
 		RECEIVED
 	)
 	assert.deepStrictEqual(rows.rejected, {malformed: 2})
-	assert.deepStrictEqual(
-		Array.map(rows.spans, item => item.name),
-		['kept']
-	)
+	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('name')), ['kept'])
 })
 
 it.effect(
@@ -121,7 +112,7 @@ it.effect(
 		)
 		assert.strictEqual(batch.malformed, 1)
 		assert.deepStrictEqual(
-			Array.flatMap(batch.groups, group => Array.map(group.records, log => log.severityNumber)),
+			Array.flatMap(batch.groups, group => Array.map(group.records, Struct.get('severityNumber'))),
 			[Option.some(9), Option.none()]
 		)
 		assert.strictEqual(
@@ -202,7 +193,7 @@ it('groups a label set in either order and keeps distinct value types apart', ()
 		}
 	])
 	assert.deepStrictEqual(
-		Array.map(rows.metrics, metric => Array.map(metric.points, point => point.time)),
+		Array.map(rows.metrics, metric => Array.map(metric.points, Struct.get('time'))),
 		[[1, 2], [3]]
 	)
 })
@@ -265,7 +256,7 @@ it('reads a sum without isMonotonic as OTLP does, non-monotone, under its own te
 			metric.kind,
 			metric.monotonic,
 			metric.temporality,
-			Array.map(metric.points, point => point.value)
+			Array.map(metric.points, Struct.get('value'))
 		]),
 		[['counter', false, 1, [Option.some(-3)]]]
 	)
@@ -291,7 +282,7 @@ it.effect(
 			})
 		)
 		assert.strictEqual(batch.malformed, 1)
-		const log = Option.getOrThrow(Array.head(Array.flatMap(batch.groups, group => group.records)))
+		const log = Option.getOrThrow(Array.head(Array.flatMap(batch.groups, Struct.get('records'))))
 		assert.deepStrictEqual(
 			[log.timeUnixNano, log.severityNumber, Option.map(logTimeOf(log), Duration.toNanosUnsafe)],
 			[Option.none(), Option.none(), Option.some(5n)]

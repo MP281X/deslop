@@ -37,7 +37,7 @@ function tagRow(h: WebHost, screen: StashScreen, tag: TagName, value: string) {
 				href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
 				open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
 			}
-		}).children(Row.Title(h, {text: tag}), value !== '' && Row.Value(h, {text: value}))
+		}).children(Row.Title(h, {text: tag}), !String.isEmpty(value) && Row.Value(h, {text: value}))
 	)
 }
 

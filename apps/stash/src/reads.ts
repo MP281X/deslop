@@ -12,6 +12,7 @@ import {
 	Semaphore,
 	Schema,
 	Stream,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -65,14 +66,12 @@ export type ShareId = typeof ShareId.Type
 export const ShareId = Schema.String.pipe(Schema.brand('ShareId'))
 
 // A save the share extension sent that Stash hasn’t taken yet: still with its background upload, or couldn’t be taken and is sent again each minute until it is or is deleted; one Stash refused for good says why and waits to be deleted.
-export class Refused extends Schema.Opaque<Refused, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		id: ShareId,
-		refusal: Schema.OptionFromOptionalKey(Schema.String),
-		sending: Schema.OptionFromOptionalKey(Schema.Literal('true')),
-		text: Schema.String
-	})
-) {}
+export class Refused extends Schema.Class<Refused, {readonly brand: unique symbol}>('stash/Refused')({
+	id: ShareId,
+	refusal: Schema.OptionFromOptionalKey(Schema.String),
+	sending: Schema.OptionFromOptionalKey(Schema.Literal('true')),
+	text: Schema.String
+}) {}
 
 const newestFirst = listReducer(
 	pipe(
@@ -80,10 +79,14 @@ const newestFirst = listReducer(
 		Order.combine(Order.mapInput(Order.String, (item: NoteItem) => item.id)),
 		Order.flip
 	),
-	(note: NoteItem) => note.id
+	(note: NoteItem) => note.id,
+	Order.String
 )
 
-const SavedStash = Schema.Struct({notes: Schema.Array(NoteItem.json), tags: Schema.Array(TagItem)})
+class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique symbol}>('stash/SavedStash')({
+	notes: Schema.Array(NoteItem.json),
+	tags: Schema.Array(TagItem)
+}) {}
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
@@ -108,7 +111,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const notes = notesAtom(Option.none())
 	const tags = liveAtom(shell, Client, 'tags.list')
 	const saved = yield* deviceView(shell, SavedStash, StashRoute, read =>
-		Option.all({notes: read(notes), tags: read(tags)})
+		Option.map(Option.all({notes: read(notes), tags: read(tags)}), found => SavedStash.make(found))
 	)
 
 	return {
@@ -168,7 +171,7 @@ export class Device extends Context.Service<
 	}
 >()('@deslop/stash/reads/Device') {}
 
-export const activated = Stream.unwrap(Effect.map(Device, device => device.activation))
+export const activated = Stream.unwrap(Effect.map(Device, Struct.get('activation')))
 
 export function dropped(options: {available: boolean}) {
 	return Stream.unwrap(

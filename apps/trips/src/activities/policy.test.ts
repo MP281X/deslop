@@ -7,7 +7,7 @@ import {activeWindow} from './policy.ts'
 import {projection, alertText} from './projection.ts'
 
 import {flightIndex} from '#connections/shared.ts'
-import {FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
+import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
@@ -46,7 +46,7 @@ function flight(booked: Booked, extra: Partial<Flight> = {}) {
 
 // One traveller still booked under the day's reservation.
 function traveller(name: string, seat: string) {
-	return {
+	return Traveller.make({
 		boardingGroup: Option.none(),
 		boardingPass: true,
 		coach: Option.none(),
@@ -55,7 +55,7 @@ function traveller(name: string, seat: string) {
 		seat: Option.some(seat),
 		status: 'confirmed' as const,
 		ticket: Option.none()
-	}
+	})
 }
 
 function live(fields: Partial<typeof FlightTracking.Encoded>) {
@@ -106,18 +106,18 @@ it('groups flights that leave from where the one before lands into one day', () 
 	})
 	assert.deepStrictEqual(
 		Array.map(flightIndex([Flight.make(SECOND), Flight.make(FIRST), later]).journeys, journey =>
-			Array.map(journey, item => item.number)
+			Array.map(journey, Struct.get('number'))
 		),
 		[['1234', '206'], ['206']]
 	)
 	// Once every booking on the first flight is cancelled, the second is reached from home and starts a day of its own.
 	const cancelled = Flight.make({
 		...FIRST,
-		travellers: Array.map(FIRST.travellers, held => ({...held, status: 'cancelled' as const}))
+		travellers: Array.map(FIRST.travellers, held => Traveller.make(Struct.assign(held, {status: 'cancelled' as const})))
 	})
 	assert.deepStrictEqual(
 		Array.map(flightIndex([cancelled, Flight.make(SECOND)]).journeys, journey =>
-			Array.map(journey, item => item.number)
+			Array.map(journey, Struct.get('number'))
 		),
 		[['1234'], ['206']]
 	)
@@ -245,10 +245,7 @@ it('projects an escaped multi-leg ticket within APNs limits while retaining leg 
 	)
 	const now = at('16:10')
 	const props = projection(journey, stepOf(journey, now), now)
-	assert.deepStrictEqual(
-		Option.flatMap(Array.head(props.legs), leg => leg.position),
-		Option.some('6/9')
-	)
+	assert.deepStrictEqual(Option.flatMap(Array.head(props.legs), Struct.get('position')), Option.some('6/9'))
 	const channel = pipe('x', Array.replicate(128), Array.join(''))
 	const body = {
 		aps: {

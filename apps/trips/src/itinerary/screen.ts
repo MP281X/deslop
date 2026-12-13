@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, HashMap, HashSet, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Function, HashMap, HashSet, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -33,7 +33,7 @@ export type LegNotice = {readonly status: ProblemStatus; readonly text: string}
 
 // Where the travellers sit: their seats, or a train's coach when the ticket prints no seat, which is never called a seat.
 export type PlaceKind = typeof PlaceKind.Type
-const PlaceKind = Schema.Literals(['coach', 'seat'])
+export const PlaceKind = Schema.Literals(['coach', 'seat'])
 
 export type Places = {readonly kind: PlaceKind; readonly label: string; readonly value: string}
 
@@ -57,7 +57,7 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, ticket: Option.Op
 	const changed = going && Option.isSome(gate.previous)
 	const feeder = pipe(
 		day,
-		Array.get(index - 1),
+		Array.get(Number.decrement(index)),
 		Option.filter(() => !cancelledOf(flight))
 	)
 	const transfer = Option.map(feeder, before => changeWords(before, flight))
@@ -70,9 +70,9 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, ticket: Option.Op
 	const ends = endsOf(flight)
 	const status = pipe(
 		problem,
-		Option.map(issue => issue.status),
+		Option.map(Struct.get('status')),
 		Option.orElse(() =>
-			Option.liftPredicate('warning' as const, () => late || changed || Option.exists(transfer, change => change.tight))
+			Option.liftPredicate('warning' as const, () => late || changed || Option.exists(transfer, Struct.get('tight')))
 		)
 	)
 	return {
@@ -153,7 +153,7 @@ function nextOf(flight: Flight, now: DateTime.Utc, documents: readonly FlightDoc
 			Option.map(current => ({label: postOf(flight), value: current, was: gate.previous}))
 		),
 		symbol: MODE_SYMBOLS[flight.mode],
-		tickets: Array.map(tickets, doc => doc.id),
+		tickets: Array.map(tickets, Struct.get('id')),
 		to: ends.to,
 		toCity: flight.mode === 'flight' ? cityOf(flight.to) : flight.to.name,
 		when: dayWords(flight, now)
@@ -167,7 +167,7 @@ export function positionOf(flight: Flight, flights: FlightList) {
 		Array.findFirstIndex(item => item.id === flight.id),
 		Option.getOrElse(Function.constant(0))
 	)
-	return {day, index, next: Array.get(day, index + 1)}
+	return {day, index, next: Array.get(day, Number.increment(index))}
 }
 
 export type Itinerary = ReturnType<typeof itinerary>
@@ -175,13 +175,13 @@ export type Itinerary = ReturnType<typeof itinerary>
 // Keep the complete connection, including legs already travelled, until the last leg moves into Past.
 export function itinerary(flights: FlightList, now: DateTime.Utc, documents: readonly FlightDocument[]) {
 	const coming = comingOf(flights, now)
-	const tickets = HashMap.fromIterable(Array.map(Array.reverse(documents), doc => [doc.flightId, doc.id] as const))
+	const tickets = HashMap.fromIterable(Array.map(Array.reverse(documents), doc => Tuple.make(doc.flightId, doc.id)))
 	const days = pipe(
 		coming,
 		Array.map(flight => Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)),
 		Array.dedupe
 	)
-	const active = HashSet.fromIterable(Array.flatMap(days, day => Array.map(day, flight => flight.id)))
+	const active = HashSet.fromIterable(Array.flatMap(days, day => Array.map(day, Struct.get('id'))))
 	const past = Array.filter(pastOf(flights, now), flight => !HashSet.has(active, flight.id))
 	const sections = [
 		...Array.map(days, day => {

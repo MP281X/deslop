@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Option, Predicate, Schema, Struct, pipe} from 'effect'
 import type {Context} from 'effect'
 
 import {
@@ -107,16 +107,15 @@ export const registration = Effect.fn('Provider.registration')(function* (
 	redirect: string
 ) {
 	const endpoint = Option.getOrUndefined(metadata.registration_endpoint)
-	if (endpoint === undefined) {
+	if (Predicate.isUndefined(endpoint)) {
 		yield* connectable(metadata)
 		return OAuthClient.cases.Document.make({})
 	}
 	const registered = yield* pipe(
 		HttpClientRequest.post(endpoint),
-		HttpClientRequest.schemaBodyJson(RegistrationBody)({
-			...Struct.omit(clientInfo, ['client_id']),
-			redirect_uris: [redirect]
-		}),
+		HttpClientRequest.schemaBodyJson(RegistrationBody)(
+			RegistrationBody.make({...Struct.omit(clientInfo, ['client_id']), redirect_uris: [redirect]})
+		),
 		Effect.flatMap(request =>
 			fetchDecoded(
 				request,

@@ -1,4 +1,7 @@
 import {
+	Number,
+	Predicate,
+	Struct,
 	Array,
 	Effect,
 	Equal,
@@ -7,9 +10,11 @@ import {
 	Option,
 	Result,
 	Schema,
+	SchemaGetter,
 	Semaphore,
 	Stream,
 	SubscriptionRef,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -21,11 +26,14 @@ import {listEvents} from '@deslop/runtime/shared/list'
 
 import {
 	Chapter,
+	CatalogueEvent,
+	ProgressEvent,
 	ChapterEntry,
 	ChapterIdentity,
 	ChaptersError,
 	Manifest,
 	ProgressPoint,
+	ProgressVersion,
 	ReadingChapter,
 	ReadingError,
 	ReadingPosition,
@@ -36,23 +44,26 @@ import {
 } from './contract.ts'
 import type {ReadingSave} from './contract.ts'
 
-const EntryRow = ChapterEntry.mapFields(fields => ({
-	...fields,
+export type EntryRow = typeof EntryRow.Type
+export const EntryRow = Schema.Struct({
+	...ChapterEntry.fields,
 	cover: Schema.OptionFromNullOr(Schema.String),
 	postedAt: Chapter.select.fields.postedAt
-}))
+}).pipe(
+	Schema.decodeTo(Schema.toType(ChapterEntry), {
+		decode: SchemaGetter.transform(row => ChapterEntry.make(row)),
+		encode: SchemaGetter.transform(Function.identity)
+	})
+)
 
-const ManifestRow = Schema.Struct({
+export class ManifestRow extends Schema.Class<ManifestRow, {readonly brand: unique symbol}>('opm/ManifestRow')({
 	...ChapterIdentity.fields,
 	pages: Schema.String,
 	revisedAt: Chapter.select.fields.revisedAt
-})
+}) {}
 
-const ManifestPages = Schema.fromJsonString(ReadingChapter.fields.pages)
-
-export function manifestKey(chapter: ChapterIdentity): `manifest:${string}` {
-	return `manifest:${keyOf(chapter)}`
-}
+export type ManifestPages = typeof ManifestPages.Type
+export const ManifestPages = Schema.fromJsonString(ReadingChapter.fields.pages)
 
 function readError(cause: SqlError.SqlError | Schema.SchemaError) {
 	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
@@ -100,7 +111,7 @@ export const makeCatalogue = Effect.gen(function* () {
 			Array.map(positions, position => {
 				const key = keyOf(position)
 				const reading = Option.some(Position.make({done: position.done, page: position.page}))
-				return [key, ProgressPoint.make({key, reading, version: 0})] as const
+				return Tuple.make(key, ProgressPoint.make({key, reading, version: 0}))
 			})
 		),
 		version: 0
@@ -120,27 +131,27 @@ export const makeCatalogue = Effect.gen(function* () {
 	})
 
 	return {
-		events: listEvents(catalogue, keyOf),
+		events: Stream.map(listEvents(catalogue, keyOf), event => CatalogueEvent.make(event)),
 		manifest: (chapter: ChapterIdentity) => {
 			const key = keyOf(chapter)
-			return sql.reactive([manifestKey(chapter)], readManifest(chapter)).pipe(
+			return sql.reactive([ChapterIdentity.format(chapter)], readManifest(chapter)).pipe(
 				Stream.mapError(readError),
 				Stream.mapEffect(
 					Effect.fnUntraced(function* (row) {
 						const saved = yield* SubscriptionRef.get(progress)
 						const found = Option.getOrUndefined(row)
-						if (found === undefined) return Manifest.cases.Missing.make({key})
+						if (Predicate.isUndefined(found)) return Manifest.cases.Missing.make({key})
 						const pages = Option.getOrUndefined(Schema.decodeOption(ManifestPages)(found.pages))
-						if (pages === undefined) return Manifest.cases.Missing.make({key})
+						if (Predicate.isUndefined(pages)) return Manifest.cases.Missing.make({key})
 						const point = Option.getOrUndefined(HashMap.get(saved.positions, key))
 						return Manifest.cases.Selected.make({
-							chapter: {
-								base: {epoch, version: point?.version ?? 0},
+							chapter: ReadingChapter.make({
+								base: ProgressVersion.make({epoch, version: point?.version ?? 0}),
 								number: found.number,
 								pages,
 								reading: readingAt(saved.positions, key),
 								series: found.series
-							},
+							}),
 							key,
 							revision: found.revisedAt
 						})
@@ -152,9 +163,9 @@ export const makeCatalogue = Effect.gen(function* () {
 		progress: SubscriptionRef.changes(progress).pipe(
 			Stream.buffer({capacity: 1, strategy: 'sliding'}),
 			Stream.mapAccum(Function.constant(-1), (previous, snapshot) => {
-				const reset = previous < 0 || previous + 1 !== snapshot.version
+				const reset = previous < 0 || Number.increment(previous) !== snapshot.version
 				const upserted = reset ? Array.fromIterable(HashMap.values(snapshot.positions)) : Option.toArray(snapshot.last)
-				return [snapshot.version, [{epoch, reset, upserted, version: snapshot.version}]] as const
+				return Tuple.make(snapshot.version, [ProgressEvent.make({epoch, reset, upserted, version: snapshot.version})])
 			})
 		),
 		write: Effect.fn('Chapters.write')(
@@ -164,7 +175,7 @@ export const makeCatalogue = Effect.gen(function* () {
 				const current = yield* SubscriptionRef.get(progress)
 				const point = Option.getOrUndefined(HashMap.get(current.positions, key))
 				const before = readingAt(current.positions, key)
-				const base = {epoch, version: point?.version ?? 0}
+				const base = ProgressVersion.make({epoch, version: point?.version ?? 0})
 				// Another reader's commit is not the base this intent was decided against.
 				if (!Equal.equals(save.base, base)) return ReadingWrite.cases.Stale.make({base})
 				const count = yield* readManifest(chapter).pipe(
@@ -184,21 +195,22 @@ export const makeCatalogue = Effect.gen(function* () {
 					reading.success,
 					Option.match({
 						onNone: () => forget(chapter),
-						onSome: position => upsert(ReadingPosition.make({...chapter, done: position.done, page: position.page}))
+						onSome: position =>
+							upsert(ReadingPosition.make(Struct.assign(chapter, {done: position.done, page: position.page})))
 					}),
 					Effect.mapError(cause =>
 						ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
 					)
 				)
 				// A committed point and its version refer to the same commit.
-				const version = current.version + 1
+				const version = Number.increment(current.version)
 				const next = ProgressPoint.make({key, reading: reading.success, version})
 				yield* SubscriptionRef.set(progress, {
 					last: Option.some(next),
 					positions: HashMap.set(current.positions, key, next),
 					version
 				})
-				return ReadingWrite.cases.Saved.make({base: {epoch, version}})
+				return ReadingWrite.cases.Saved.make({base: ProgressVersion.make({epoch, version})})
 			},
 			(effect, save) =>
 				Effect.andThen(

@@ -1,8 +1,22 @@
-import {Array, DateTime, Duration, Equal, Function, Option, Order, Result, String, pipe} from 'effect'
+import {
+	Predicate,
+	Array,
+	DateTime,
+	Duration,
+	Equal,
+	Function,
+	Option,
+	Result,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import type {FaFlight, FaFlights} from './contract.ts'
 
-import type {Flight, FlightTracking, PlaceCode} from '#flights/contract.ts'
+import {FlightTracking} from '#flights/contract.ts'
+import type {Flight, PlaceCode} from '#flights/contract.ts'
 import {checkEvery, isBooked} from '#flights/shared.ts'
 
 const PHASE_ORDER = {
@@ -15,22 +29,18 @@ const PHASE_ORDER = {
 	scheduled: 0
 } satisfies Record<FlightTracking['state'], number>
 
-function text(value: Option.Option<string>) {
-	return pipe(value, Option.map(String.trim), Option.filter(String.isNonEmpty))
-}
-
 function nearest(matches: readonly FaFlight[], flight: Flight) {
 	return pipe(
 		matches,
 		Array.filterMap(candidate =>
 			pipe(
-				candidate.scheduled_out,
+				candidate.scheduledOut,
 				Option.map(out => Duration.abs(DateTime.distance(out, flight.departs))),
 				Option.filter(gap => Duration.isLessThan(gap, Duration.hours(12))),
 				Option.match({onNone: () => Result.failVoid, onSome: gap => Result.succeed({candidate, gap})})
 			)
 		),
-		Array.sort(Order.mapInput(Duration.Order, (found: {gap: Duration.Duration}) => found.gap)),
+		Array.sortWith(Struct.get('gap'), Duration.Order),
 		ranked =>
 			pipe(
 				ranked,
@@ -39,13 +49,11 @@ function nearest(matches: readonly FaFlight[], flight: Flight) {
 					best =>
 						!Array.some(
 							ranked,
-							other =>
-								Duration.Equivalence(other.gap, best.gap) &&
-								other.candidate.fa_flight_id !== best.candidate.fa_flight_id
+							other => Duration.Equivalence(other.gap, best.gap) && other.candidate.id !== best.candidate.id
 						)
 				)
 			),
-		Option.map(found => found.candidate)
+		Option.map(Struct.get('candidate'))
 	)
 }
 
@@ -56,7 +64,7 @@ function matchesAirport(
 ) {
 	return pipe(
 		airport,
-		Option.flatMap(place => place.code_iata),
+		Option.flatMap(Struct.get('iata')),
 		Option.match({onNone: Function.constant(options.unknown), onSome: code => Option.contains(booked, code)})
 	)
 }
@@ -68,7 +76,7 @@ export function pickFlight(flights: FaFlights['flights'], flight: Flight) {
 			Array.filter(
 				flights,
 				candidate =>
-					Option.exists(flight.live, live => Option.contains(live.providerId, candidate.fa_flight_id)) &&
+					Option.exists(flight.live, live => Option.contains(live.providerId, candidate.id)) &&
 					matchesAirport(flight.from.code, candidate.origin, {unknown: true}) &&
 					(candidate.diverted || matchesAirport(flight.to.code, candidate.destination, {unknown: true}))
 			),
@@ -92,23 +100,37 @@ export function designatorOf(flight: Flight) {
 	return `${String.toUpperCase(String.trim(flight.airlineCode))}${flight.number}`
 }
 
-export function lookupKey(flight: Flight) {
-	return `${designatorOf(flight)}|${DateTime.toEpochMillis(flight.departs)}`
+export type LookupKey = ReturnType<typeof lookupKey>
+function lookupKey(flight: Flight) {
+	return Tuple.make(designatorOf(flight), flight.departs)
 }
 
 // A report or another passenger on the same booking cannot wake tracking. A new route, time or booking can.
-export function trackingIdentity(flight: Flight) {
-	return Array.join(
-		[
-			flight.id,
-			lookupKey(flight),
-			Option.getOrElse(flight.from.code, Function.constant('')),
-			Option.getOrElse(flight.to.code, Function.constant('')),
-			`${DateTime.toEpochMillis(flight.arrives)}`,
-			`${Array.isReadonlyArrayEmpty(flight.travellers) || Array.some(flight.travellers, isBooked)}`
-		],
-		'|'
+export function lookupGroups(flights: readonly Flight[]) {
+	return pipe(
+		flights,
+		Array.map(lookupKey),
+		Array.dedupe,
+		Array.filterMap(key =>
+			pipe(
+				flights,
+				Array.filter(flight => Equal.equals(lookupKey(flight), key)),
+				Array.match({onEmpty: () => Result.failVoid, onNonEmpty: group => Result.succeed(Tuple.make(key, group))})
+			)
+		)
 	)
+}
+
+export type TrackingIdentity = ReturnType<typeof trackingIdentity>
+export function trackingIdentity(flight: Flight) {
+	return [
+		flight.id,
+		...lookupKey(flight),
+		flight.from.code,
+		flight.to.code,
+		flight.arrives,
+		Array.isReadonlyArrayEmpty(flight.travellers) || Array.some(flight.travellers, isBooked)
+	] as const
 }
 
 // The stored row of a checked flight, while it is still the flight as it was checked, with nothing written since, and due for a check.
@@ -117,7 +139,7 @@ export function unchangedAt(at: DateTime.Utc) {
 		Option.filter(
 			row,
 			found =>
-				trackingIdentity(found) === trackingIdentity(flight) &&
+				Equal.equals(trackingIdentity(found), trackingIdentity(flight)) &&
 				Equal.equals(found.live, flight.live) &&
 				Option.isSome(checkEvery(found, at))
 		)
@@ -133,52 +155,52 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 		[
 			['cancelled', answer.cancelled],
 			['diverted', answer.diverted],
-			['arrived', Option.isSome(answer.actual_in)],
-			['landed', Option.isSome(answer.actual_on)],
-			['airborne', Option.isSome(answer.actual_off)],
-			['departed', Option.isSome(answer.actual_out)]
+			['arrived', Option.isSome(answer.actualIn)],
+			['landed', Option.isSome(answer.actualOn)],
+			['airborne', Option.isSome(answer.actualOff)],
+			['departed', Option.isSome(answer.actualOut)]
 		] as const,
 		Array.findFirst(entry => entry[1]),
 		Option.match({onNone: Function.constant('scheduled' as const), onSome: entry => entry[0]})
 	)
 	const prior = Option.getOrUndefined(last)
-	if (prior !== undefined && DateTime.isGreaterThanOrEqualTo(prior.checkedAt, checkedAt)) return prior
-	const same = Option.filter(last, previous => Option.contains(previous.providerId, answer.fa_flight_id))
+	if (Predicate.isNotUndefined(prior) && DateTime.isGreaterThanOrEqualTo(prior.checkedAt, checkedAt)) return prior
+	const same = Option.filter(last, previous => Option.contains(previous.providerId, answer.id))
 	// The provider can return an earlier snapshot of the same operation. It is not a newer observation.
-	if (prior !== undefined && Option.isSome(same) && PHASE_ORDER[state] < PHASE_ORDER[prior.state]) return prior
-	const gate = text(answer.gate_origin)
-	return {
-		aircraft: text(answer.aircraft_type),
-		arrivalActual: Option.orElse(answer.actual_in, () => answer.actual_on),
-		arrivalEstimated: answer.estimated_in,
+	if (Predicate.isNotUndefined(prior) && Option.isSome(same) && PHASE_ORDER[state] < PHASE_ORDER[prior.state]) {
+		return prior
+	}
+	return FlightTracking.make({
+		aircraft: answer.aircraft,
+		arrivalActual: Option.orElse(answer.actualIn, () => answer.actualOn),
+		arrivalEstimated: answer.estimatedIn,
 		checkedAt,
-		departureActual: Option.orElse(answer.actual_out, () => Option.flatMap(same, previous => previous.departureActual)),
-		departureEstimated: answer.estimated_out,
-		departureGate: gate,
-		departureTerminal: text(answer.terminal_origin),
-		previousGate: Option.flatMap(gate, current =>
+		departureActual: Option.orElse(answer.actualOut, () => Option.flatMap(same, Struct.get('departureActual'))),
+		departureEstimated: answer.estimatedOut,
+		departureGate: answer.gate,
+		departureTerminal: answer.terminal,
+		previousGate: Option.flatMap(answer.gate, current =>
 			pipe(
-				Option.flatMap(last, previous => previous.departureGate),
+				Option.flatMap(last, Struct.get('departureGate')),
 				Option.filter(before => before !== current),
 				Option.orElse(() =>
 					pipe(
 						last,
-						Option.flatMap(previous => previous.previousGate),
-						Option.filter(() => prior !== undefined && Option.contains(prior.departureGate, current))
+						Option.flatMap(Struct.get('previousGate')),
+						Option.filter(() => Predicate.isNotUndefined(prior) && Option.contains(prior.departureGate, current))
 					)
 				)
 			)
 		),
-		providerId: Option.some(answer.fa_flight_id),
+		providerId: Option.some(answer.id),
 		state,
-		stops: Option.none(),
-		takeoffActual: Option.orElse(answer.actual_off, () => Option.flatMap(same, previous => previous.takeoffActual))
-	} satisfies FlightTracking
+		takeoffActual: Option.orElse(answer.actualOff, () => Option.flatMap(same, Struct.get('takeoffActual')))
+	})
 }
 
 export function isDue(flight: Flight, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>) {
 	return Option.exists(checkEvery(flight, now), every =>
-		Array.match(Array.getSomes([Option.map(flight.live, live => live.checkedAt), attemptedAt]), {
+		Array.match(Array.getSomes([Option.map(flight.live, Struct.get('checkedAt')), attemptedAt]), {
 			onEmpty: Function.constTrue,
 			onNonEmpty: times =>
 				pipe(Array.max(times, DateTime.Order), DateTime.distance(now), Duration.isGreaterThanOrEqualTo(every))

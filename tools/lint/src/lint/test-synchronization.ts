@@ -1,4 +1,4 @@
-import {Array, Duration, MutableList, Option, Schema, String, pipe} from 'effect'
+import {Array, Duration, MutableList, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -14,13 +14,13 @@ const MESSAGE =
 
 function inside(node: ESTree.Node, ancestor: ESTree.Node): boolean {
 	if (node === ancestor) return true
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	return inside(node.parent, ancestor)
 }
 
 // The test case or hook a node belongs to, else the file: a TestClock that another case advances never moves this one's time.
 function caseOf(context: Context, node: ESTree.Node): ESTree.Node {
-	if (node.parent === null) return node
+	if (Predicate.isNull(node.parent)) return node
 	if (
 		node.parent.type === 'CallExpression' &&
 		Array.some(node.parent.arguments, argument => argument === node) &&
@@ -56,20 +56,24 @@ function forksWork(context: Context, node: ESTree.Node) {
 // Whether the node runs in its owner's own fiber: no function boundary and no fork between them.
 function runsInPlace(context: Context, node: ESTree.Node, owner: ESTree.Node): boolean {
 	if (node === owner) return true
-	if (node.parent === null || isFunction(node) || (node.type === 'CallExpression' && forksWork(context, node))) {
+	if (
+		Predicate.isNull(node.parent) ||
+		isFunction(node) ||
+		(node.type === 'CallExpression' && forksWork(context, node))
+	) {
 		return false
 	}
 	return runsInPlace(context, node.parent, owner)
 }
 
 function ownerOf(node: ESTree.Node): ESTree.Node {
-	if (node.parent === null || isFunction(node)) return node
+	if (Predicate.isNull(node.parent) || isFunction(node)) return node
 	return ownerOf(node.parent)
 }
 
 // Whether a `yield*` suspends on the wait, as in `yield* Effect.sleep(…)`, rather than a call taking it as a value.
 function suspends(context: Context, node: ESTree.Node): boolean {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	if (node.parent.type === 'YieldExpression') return true
 	if (node.parent.type === 'MemberExpression') return node.parent.object === node && suspends(context, node.parent)
 	if (node.parent.type !== 'CallExpression' || forksWork(context, node.parent)) return false
@@ -82,7 +86,7 @@ function suspends(context: Context, node: ESTree.Node): boolean {
 
 // Whether a fork between the node and its owner runs it in a fiber of its own.
 function forkedUnder(context: Context, node: ESTree.Node, owner: ESTree.Node): boolean {
-	if (node === owner || node.parent === null) return false
+	if (node === owner || Predicate.isNull(node.parent)) return false
 	if (node.type === 'CallExpression' && forksWork(context, node)) return true
 	return forkedUnder(context, node.parent, owner)
 }

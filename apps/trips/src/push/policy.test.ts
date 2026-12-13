@@ -21,7 +21,7 @@ import {
 	unannouncedDevices
 } from '#activities/policy.ts'
 import {feederOf} from '#connections/shared.ts'
-import {FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
+import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {changeWords} from '#itinerary/shared.ts'
 
 const NO_CONTEXT: AlertContext = {flights: []}
@@ -46,7 +46,7 @@ const FLIGHT = Struct.pick(
 )
 // Everyone booked on the flight cancelled their reservation.
 const CANCELLED = [
-	{
+	Traveller.make({
 		boardingGroup: Option.none(),
 		boardingPass: false,
 		coach: Option.none(),
@@ -55,7 +55,7 @@ const CANCELLED = [
 		seat: Option.none(),
 		status: 'cancelled' as const,
 		ticket: Option.none()
-	}
+	})
 ]
 const STARTER = {
 	bundle: 'xyz.mp281x.trips' as const,
@@ -220,14 +220,13 @@ it('refreshes a covering activity or launches a new one per app while an ended l
 		),
 		[['refresh', 'xyz.mp281x.trips']]
 	)
-	assert.deepStrictEqual(
-		Array.map(showPlan([Device.make(STARTER)], [], [FLIGHT], window), action => action._tag),
-		['launch']
-	)
+	assert.deepStrictEqual(Array.map(showPlan([Device.make(STARTER)], [], [FLIGHT], window), Struct.get('_tag')), [
+		'launch'
+	])
 	const cancelled = Flight.make({...FLIGHT, travellers: CANCELLED})
 	assert.deepStrictEqual(showPlan([Device.make(STARTER)], [], [cancelled], window), [])
 	assert.deepStrictEqual(
-		Array.map(showPlan([Device.make(STARTER)], [Activity.make(ACTIVITY)], [cancelled], window), action => action._tag),
+		Array.map(showPlan([Device.make(STARTER)], [Activity.make(ACTIVITY)], [cancelled], window), Struct.get('_tag')),
 		['refresh']
 	)
 })
@@ -243,7 +242,7 @@ it('ends only running activities whose day or window is gone', () => {
 	assert.deepStrictEqual(
 		Array.map(
 			expiredActivities([Activity.make(ACTIVITY), removed, wrongLeg, ended], [[FLIGHT]], DEPARTS),
-			activity => activity.channel
+			Struct.get('channel')
 		),
 		['removed', 'wrong-leg']
 	)
@@ -268,7 +267,7 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 					now,
 					NO_CONTEXT
 				),
-				alert => alert.category
+				Struct.get('category')
 			),
 			Array.map(
 				alertsOf(
@@ -280,7 +279,7 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 					now,
 					NO_CONTEXT
 				),
-				alert => alert.category
+				Struct.get('category')
 			)
 		],
 		[['cancelled'], ['cancelled']]
@@ -304,10 +303,10 @@ it('announces nothing from live data that stopped updating', () => {
 	const now = DateTime.subtractDuration(DEPARTS, Duration.minutes(30))
 	assert.deepStrictEqual(
 		[
-			Array.map(alertsOf(gateCheckedAt(now), now, NO_CONTEXT), alert => alert.category),
+			Array.map(alertsOf(gateCheckedAt(now), now, NO_CONTEXT), Struct.get('category')),
 			Array.map(
 				alertsOf(gateCheckedAt(DateTime.subtractDuration(now, Duration.hours(1))), now, NO_CONTEXT),
-				alert => alert.category
+				Struct.get('category')
 			)
 		],
 		[['gate'], []]
@@ -340,7 +339,7 @@ it('words a train delay by whether it has left', () => {
 					NO_CONTEXT
 				),
 				Array.filter(alert => alert.category === 'delay'),
-				Array.map(alert => alert.body)
+				Array.map(Struct.get('body'))
 			)
 		),
 		[['Now departs 09:30'], ['Now arrives 09:30']]
@@ -434,7 +433,7 @@ const RYANAIR = Struct.pick(
 		number: '1234',
 		to: Schema.decodeSync(Place)({city: 'London', code: 'STN', name: 'Stansted', timeZone: 'Europe/London'}),
 		travellers: [
-			{
+			Traveller.make({
 				boardingGroup: Option.none(),
 				boardingPass: false,
 				coach: Option.none(),
@@ -443,8 +442,8 @@ const RYANAIR = Struct.pick(
 				seat: Option.some('14C'),
 				status: 'confirmed',
 				ticket: Option.none()
-			},
-			{
+			}),
+			Traveller.make({
 				boardingGroup: Option.none(),
 				boardingPass: false,
 				coach: Option.none(),
@@ -453,7 +452,7 @@ const RYANAIR = Struct.pick(
 				seat: Option.none(),
 				status: 'confirmed',
 				ticket: Option.none()
-			}
+			})
 		]
 	}),
 	Struct.keys(Flight.fields)
@@ -568,7 +567,7 @@ it('leaves a change booked under an hour alone until it shrinks', () => {
 				changeWords(feeder, onward),
 				Option.map(
 					alertAt(onward, DateTime.makeUnsafe('2026-11-24T10:00:00Z'), {flights: [feeder, onward]}, 'connection'),
-					alert => alert.title
+					Struct.get('title')
 				)
 			]
 		}),
@@ -593,12 +592,9 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 		id: FlightId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
 		number: '206',
 		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'}),
-		travellers: Array.map(RYANAIR.travellers, traveller => ({
-			...traveller,
-			boardingPass: true,
-			coach: Option.none(),
-			seat: Option.some('14C')
-		}))
+		travellers: Array.map(RYANAIR.travellers, traveller =>
+			Traveller.make(Struct.assign(traveller, {boardingPass: true, coach: Option.none(), seat: Option.some('14C')}))
+		)
 	})
 	const airborne = liveFor(RYANAIR, {
 		arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T12:25:00Z')),
@@ -609,7 +605,7 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 		state: 'diverted'
 	})
 	function categories(feeder: Flight, at: string) {
-		return Array.map(alertsOf(onward, DateTime.makeUnsafe(at), {flights: [feeder, onward]}), alert => alert.category)
+		return Array.map(alertsOf(onward, DateTime.makeUnsafe(at), {flights: [feeder, onward]}), Struct.get('category'))
 	}
 	assert.deepStrictEqual(
 		[
@@ -620,7 +616,9 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 			categories(
 				Flight.make({
 					...RYANAIR,
-					travellers: Array.map(RYANAIR.travellers, traveller => ({...traveller, status: 'cancelled' as const}))
+					travellers: Array.map(RYANAIR.travellers, traveller =>
+						Traveller.make(Struct.assign(traveller, {status: 'cancelled' as const}))
+					)
 				}),
 				'2026-11-24T11:05:00Z'
 			)

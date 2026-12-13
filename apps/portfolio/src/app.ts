@@ -1,4 +1,4 @@
-import {Function, Option, Schema} from 'effect'
+import {Number, Function, Option, Schema} from 'effect'
 
 import {Command, Component, Route, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -10,17 +10,21 @@ import {ProfileScreen} from '#profile/shared.ts'
 
 const PRINT = Control.cases.Command.make({id: 'print', label: 'Print', nativeSymbol: Option.some('printer')})
 
+export type PortfolioRoute = typeof PortfolioRoute.Type
 export const PortfolioRoute = Route.union({Cv: Route.make(ProfileScreen.cvPath), Home: Route.make('/')})
 
 // A row of the iPhone's list: the profile, or one job, project, study or skill area.
-const EntryId = Schema.String.pipe(Schema.brand('EntryId'))
+export type EntryId = typeof EntryId.Type
+export const EntryId = Schema.String.pipe(Schema.brand('EntryId'))
 
-type Message = typeof Message.Type
-type Link = typeof Link.Type
 // A link the iPhone hands to the system: what it is called, such as `Email`, and its address.
-const Link = Schema.Struct({name: Schema.String, url: Schema.String})
+class Link extends Schema.Class<Link, {readonly brand: unique symbol}>('portfolio/Link')({
+	name: Schema.String,
+	url: Schema.String
+}) {}
 
-const Message = UiSchema.TaggedEnum({
+export type Message = typeof Message.Type
+export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Chosen: {id: EntryId},
 	DismissedProblem: {},
@@ -39,7 +43,7 @@ export class OpenLink extends Command.Service<OpenLink>()('Portfolio/OpenLink', 
 }) {}
 
 // The system opens the link; one it refuses comes back as the failure the alert shows.
-function opened(link: Link) {
+function opened(link: typeof Link.Encoded) {
 	return Command.match(OpenLink.make({url: link.url}), {
 		onFailure: () => Message.OpenFailed({name: link.name, url: link.url}),
 		onSuccess: Function.constant(Component.noop)
@@ -82,7 +86,10 @@ const Screen = Component.define({
 		Chosen: ($, message) => $.evolve({picked: Option.some(message.id)}),
 		DismissedProblem: $ => $.evolve({failed: Option.none()}),
 		OpenFailed: ($, message) =>
-			$.evolve({failed: Option.some({name: message.name, url: message.url}), failures: $.model.failures + 1}),
+			$.evolve({
+				failed: Option.some(Link.make({name: message.name, url: message.url})),
+				failures: Number.increment($.model.failures)
+			}),
 		OpenedLink: ($, message) => $.evolve({failed: Option.none()}).run(opened(message)),
 		RetriedOpen: $ =>
 			Option.match($.model.failed, {

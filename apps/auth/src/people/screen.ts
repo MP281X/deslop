@@ -1,4 +1,4 @@
-import {Array, Option, Schema, SchemaGetter, String, pipe} from 'effect'
+import {Array, Option, Schema, SchemaGetter, String, Struct, Tuple, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -16,36 +16,48 @@ import type {Reader} from '#reads'
 import {AuthReadFailure, readValue} from '#reads'
 
 import {PeopleReadError, Person} from './contract.ts'
-import type {Account, Role} from './contract.ts'
+import type {Role} from './contract.ts'
 
-const PeopleRead = AsyncResult.Schema({
+export type PeopleRead = typeof PeopleRead.Type
+export const PeopleRead = AsyncResult.Schema({
 	error: Schema.Union([AuthReadFailure, PeopleReadError]),
 	success: Schema.Array(Person)
 })
-export type PeopleRead = typeof PeopleRead.Type
 
-export type AdmissionTarget = typeof AdmissionTarget.Type
-const AdmissionTarget = Schema.Struct({id: UserId})
-export type Admission = typeof Admission.Type
-const Admission = Schema.Struct({
+export class AdmissionTarget extends Schema.Class<AdmissionTarget, {readonly brand: unique symbol}>(
+	'auth/AdmissionTarget'
+)({id: UserId}) {}
+
+export class Admission extends Schema.Class<Admission, {readonly brand: unique symbol}>('auth/Admission')({
 	...AdmissionTarget.fields,
 	error: Schema.OptionFromOptionalKey(Schema.String),
 	pending: Schema.Boolean
-})
+}) {
+	// An answer sent for this person, not yet acknowledged.
+	static sent(target: AdmissionTarget) {
+		return Admission.make({error: Option.none(), id: target.id, pending: true})
+	}
+
+	// An answer the server refused stays, with why, until dismissed; an accepted one is gone.
+	static settled(admission: Admission, error: Option.Option<string>) {
+		return Option.map(error, () => Admission.make({error, id: admission.id, pending: false}))
+	}
+}
 
 // An admin's answer to a person waiting to join, as its toolbar item names it: `approve:<user>` or `deny:<user>`.
 export type AnswerName = typeof AnswerName.Type
-const AnswerName = Schema.Literals(['approve', 'deny'])
+export const AnswerName = Schema.Literals(['approve', 'deny'])
 export type Answer = typeof Answer.Type
-const Answer = pipe(
+export const Answer = pipe(
 	Schema.TemplateLiteralParser([AnswerName, ':', UserId]),
 	Schema.decodeTo(Schema.toType(Schema.Struct({allow: Schema.Boolean, id: UserId})), {
 		decode: SchemaGetter.transform(parts => ({allow: parts[0] === 'approve', id: parts[2]})),
-		encode: SchemaGetter.transform(answer => [answer.allow ? 'approve' : 'deny', ':', answer.id] as const)
+		encode: SchemaGetter.transform(answer => Tuple.make(answer.allow ? 'approve' : 'deny', ':', answer.id))
 	})
 )
 
 // What Auth's toolbar names: the home's range, or an answer to a person waiting.
+export type Choice = typeof Choice.Type
 export const Choice = Schema.Union([TimeFrame, Answer])
 
 // The people an admin sees, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.
@@ -65,7 +77,7 @@ export const peopleMessages = {
 
 // How a person comes in: a GitHub sign-in, or a sighting on the tailnet.
 export type SignInWay = typeof SignInWay.Type
-const SignInWay = Schema.Literals(['GitHub', 'Tailnet'])
+export const SignInWay = Schema.Literals(['GitHub', 'Tailnet'])
 
 // A person's row, their picture (or initial where they have none) and whether they wait to join; their row answers their request, and their page gives each fact its own field.
 export type AuthRow = {
@@ -86,7 +98,7 @@ function notice(text: string, options: {readonly retry: boolean}) {
 
 // An answer is on its way, so no other answer can be given yet.
 export function isPending(admission: Option.Option<Admission>) {
-	return Option.exists(admission, found => found.pending)
+	return Option.exists(admission, Struct.get('pending'))
 }
 
 export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Reader) {
@@ -111,21 +123,19 @@ function lineOf(parts: readonly unknown[]) {
 	return pipe(parts, Array.filter(String.isString), Array.join(' · '))
 }
 
-function personRow(person: Account, membership: Option.Option<{readonly member: Person; readonly now: DateTime.Utc}>) {
+function personRow(person: Person, now: DateTime.Utc) {
 	const username = Option.isSome(person.fullName) && `@${person.name}`
 	const waiting = person.role === 'Waiting'
 	const signIn: SignInWay = String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet'
-	const requested = Option.flatMap(membership, listed =>
-		pipe(
-			listed.member.requestedAt,
-			Option.orElse(() => listed.member.since),
-			Option.map(at => ageOf(at, listed.now))
-		)
+	const requested = pipe(
+		person.requestedAt,
+		Option.orElse(() => person.since),
+		Option.map(at => ageOf(at, now))
 	)
 	return {
 		asked: Option.liftPredicate(
 			lineOf([`@${person.name}`, Option.getOrUndefined(requested)]),
-			line => waiting && line !== ''
+			line => waiting && !String.isEmpty(line)
 		),
 		facts: {role: person.role, signIn, username: `@${person.name}`},
 		item: {
@@ -137,9 +147,7 @@ function personRow(person: Account, membership: Option.Option<{readonly member: 
 				: Option.none(),
 			summary: Option.none(),
 			title: Option.getOrElse(person.fullName, () => person.name),
-			trailing: waiting
-				? requested
-				: Option.flatMap(membership, listed => Option.map(listed.member.since, at => inZone(at, 'month')))
+			trailing: waiting ? requested : Option.map(person.since, at => inZone(at, 'month'))
 		},
 		// Up to two initials, such as `NV` for Nora Vance, where they have no picture.
 		mark: {
@@ -160,7 +168,7 @@ function personRow(person: Account, membership: Option.Option<{readonly member: 
 
 // Under a waiting person's name: that they ask to join.
 export function waitingLine(person: AuthRow) {
-	return Option.getOrUndefined(Option.map(person.item.problem, found => found.reason))
+	return Option.getOrUndefined(Option.map(person.item.problem, Struct.get('reason')))
 }
 
 // The sheet that asks before a waiting person is denied, for as long as they are still waiting.
@@ -179,7 +187,7 @@ export function othersOf(people: PeopleRead, viewer: UserId, now: DateTime.Utc) 
 	return pipe(
 		Option.getOrElse(readValue(people), Array.empty<Person>),
 		Array.filter(person => person.id !== viewer),
-		Array.map(person => personRow(person, Option.some({member: person, now})))
+		Array.map(person => personRow(person, now))
 	)
 }
 

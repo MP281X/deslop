@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, HashMap, Option, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashMap, Option, Struct, pipe} from 'effect'
 
-import {CgroupPath, Sample} from './contract.ts'
+import {AppMeasurement, AppSample, CgroupPath, Counters, Disk, Point, Sample} from './contract.ts'
 import {alignedSamples, EMPTY_HISTORY, expired, historySamples, rollup, updateHistory} from './history.ts'
 import {appCgroup, appShares, cgroupUsage, counters, linuxDisks, sample} from './sampling.ts'
 
@@ -30,13 +30,12 @@ it.effect(
 	'measures CPU deltas and leaves resets and gaps unmeasured',
 	Effect.fnUntraced(function* () {
 		const previous = yield* counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(30_000))
-		const current = {
-			...previous,
+		const current = Counters.make({
 			cpuIdle: Duration.millis(7000),
 			cpuTotal: Duration.millis(10_000),
 			time: DateTime.makeUnsafe(60_000),
 			uptime: Duration.seconds(130)
-		}
+		})
 		assert.deepStrictEqual(
 			(yield* sample(current, 'MemTotal: 1024 kB\nMemAvailable: 256 kB', [], Option.some(previous), Option.none()))
 				.point.cpu,
@@ -44,7 +43,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(
 			(yield* sample(
-				{...current, uptime: Duration.seconds(1)},
+				Counters.make(Struct.assign(current, {uptime: Duration.seconds(1)})),
 				'MemTotal: 1024 kB\nMemAvailable: 256 kB',
 				[],
 				Option.some(previous),
@@ -54,7 +53,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(
 			(yield* sample(
-				{...current, time: DateTime.makeUnsafe(150_001)},
+				Counters.make(Struct.assign(current, {time: DateTime.makeUnsafe(150_001)})),
 				'MemTotal: 1024 kB\nMemAvailable: 256 kB',
 				[],
 				Option.some(previous),
@@ -83,7 +82,7 @@ it('reads each range from plain samples and keeps missing readings unmeasured', 
 		})
 	]
 	assert.deepStrictEqual(
-		Array.map(history(points, Duration.minutes(60), DateTime.makeUnsafe(61_000)), point => point.cpu),
+		Array.map(history(points, Duration.minutes(60), DateTime.makeUnsafe(61_000)), Struct.get('cpu')),
 		[Option.none(), Option.some(20)]
 	)
 	assert.isEmpty(history(points, Duration.minutes(1), DateTime.makeUnsafe(180_000)))
@@ -93,7 +92,9 @@ it('weights an existing rollup by its coverage and counts missing apps as zero',
 	const stored = [
 		Sample.make({
 			...POINT,
-			apps: Option.some([{cpu: Option.some(80), cpuCoverage: Option.some(Duration.seconds(9)), id: APP, memory: 1000}]),
+			apps: Option.some([
+				AppSample.make({cpu: Option.some(80), cpuCoverage: Option.some(Duration.seconds(9)), id: APP, memory: 1000})
+			]),
 			appsCoverage: Duration.seconds(9),
 			cpu: Option.some(50),
 			cpuCoverage: Duration.seconds(9),
@@ -104,14 +105,14 @@ it('weights an existing rollup by its coverage and counts missing apps as zero',
 		})
 	]
 	const rolled = rollup(
-		{
+		Point.make({
 			...POINT,
 			apps: Option.some([]),
 			appsCoverage: Duration.seconds(1),
 			cpu: Option.some(10),
 			cpuCoverage: Duration.seconds(1),
 			time: DateTime.makeUnsafe(19_000)
-		},
+		}),
 		stored
 	)
 	assert.deepStrictEqual(
@@ -210,21 +211,17 @@ it('combines CPU deltas of an app across its service and child slice', () => {
 it('averages apps over the seconds that measured them, an empty measurement counting as nothing used', () => {
 	const rolled = Array.reduce(Array.range(0, 4), Array.empty<Sample>(), (stored, second) =>
 		rollup(
-			{
+			Point.make({
 				...POINT,
-				apps: Option.some(second === 0 ? [{cpu: Option.none(), id: APP, memory: 100}] : []),
+				apps: Option.some(second === 0 ? [AppMeasurement.make({cpu: Option.none(), id: APP, memory: 100})] : []),
 				appsCoverage: Duration.seconds(1),
 				time: DateTime.makeUnsafe(second * 1000)
-			},
+			}),
 			stored
 		)
 	)
 	assert.deepStrictEqual(
-		pipe(
-			Array.head(rolled),
-			Option.flatMap(point => point.apps),
-			Option.map(Array.map(app => app.memory))
-		),
+		pipe(Array.head(rolled), Option.flatMap(Struct.get('apps')), Option.map(Array.map(app => app.memory))),
 		Option.some([20])
 	)
 })
@@ -232,12 +229,12 @@ it('averages apps over the seconds that measured them, an empty measurement coun
 function rollApp(readings: readonly {cpu: Option.Option<number>; second: number}[]) {
 	return Array.reduce(readings, Array.empty<Sample>(), (stored, reading) =>
 		rollup(
-			{
+			Point.make({
 				...POINT,
-				apps: Option.some([{cpu: reading.cpu, id: APP, memory: 100}]),
+				apps: Option.some([AppMeasurement.make({cpu: reading.cpu, id: APP, memory: 100})]),
 				appsCoverage: Duration.seconds(1),
 				time: DateTime.makeUnsafe(reading.second * 1000)
-			},
+			}),
 			stored
 		)
 	)
@@ -246,9 +243,9 @@ function rollApp(readings: readonly {cpu: Option.Option<number>; second: number}
 function appCpu(rolled: readonly Sample[]) {
 	return pipe(
 		Array.head(rolled),
-		Option.flatMap(point => point.apps),
+		Option.flatMap(Struct.get('apps')),
 		Option.flatMap(Array.head),
-		Option.flatMap(app => app.cpu)
+		Option.flatMap(Struct.get('cpu'))
 	)
 }
 
@@ -281,8 +278,8 @@ it.effect(
 	'reads a mount point with spaces from df and refuses a row without its numbers',
 	Effect.fnUntraced(function* () {
 		assert.deepStrictEqual(yield* linuxDisks('Mounted on 1B-blocks Used\n/ 2048 1024\n/mnt/Team Café  4096 512\n'), [
-			{mount: '/', total: 2048, used: 1024},
-			{mount: '/mnt/Team Café', total: 4096, used: 512}
+			Disk.make({mount: '/', total: 2048, used: 1024}),
+			Disk.make({mount: '/mnt/Team Café', total: 4096, used: 512})
 		])
 		const error = yield* Effect.flip(linuxDisks('Mounted on 1B-blocks Used\n/mnt/broken -\n'))
 		assert.strictEqual(error._tag, 'DeployError')
@@ -336,18 +333,18 @@ it('updates the affected slot without moving the others, and includes the rollin
 it('keeps CPU with unknown coverage as a single point and leaves its aggregate unmeasured', () => {
 	const legacy = Sample.make({
 		...POINT,
-		apps: Option.some([{cpu: Option.some(30), cpuCoverage: Option.none(), id: APP, memory: 100}]),
+		apps: Option.some([AppSample.make({cpu: Option.some(30), cpuCoverage: Option.none(), id: APP, memory: 100})]),
 		appsCoverage: Duration.seconds(1),
 		since: DateTime.makeUnsafe(1000),
 		step: Duration.seconds(10),
 		time: DateTime.makeUnsafe(1000)
 	})
 	assert.deepStrictEqual(appCpu(history([legacy], Duration.minutes(10), DateTime.makeUnsafe(1000))), Option.some(30))
-	const measured = {
+	const measured = Point.make({
 		...POINT,
-		apps: Option.some([{cpu: Option.some(40), id: APP, memory: 100}]),
+		apps: Option.some([AppMeasurement.make({cpu: Option.some(40), id: APP, memory: 100})]),
 		appsCoverage: Duration.seconds(1),
 		time: DateTime.makeUnsafe(2000)
-	}
+	})
 	assert.deepStrictEqual(appCpu(rollup(measured, [legacy])), Option.none())
 })

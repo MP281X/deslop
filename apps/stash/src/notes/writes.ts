@@ -265,7 +265,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	) {
 		const note = Option.getOrUndefined(yield* findNote(id))
 		// A read a stop ended between its last answer and its save leaves the stopped note as it is.
-		if (note === undefined || note.status === 'failed' || !(yield* current(id, input.version))) {
+		if (Predicate.isUndefined(note) || note.status === 'failed' || !(yield* current(id, input.version))) {
 			return Option.map(input.pictures, Struct.get('folder'))
 		}
 		const latest = (yield* asNotesError(latestRead())).readAt

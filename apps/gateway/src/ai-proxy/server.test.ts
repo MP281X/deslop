@@ -1,6 +1,19 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Effect, Fiber, Metric, MutableRef, Number, Predicate, Ref, Stream, Tracer} from 'effect'
+import {
+	Array,
+	Duration,
+	Effect,
+	Fiber,
+	Metric,
+	MutableRef,
+	Number,
+	Predicate,
+	Ref,
+	Stream,
+	Struct,
+	Tracer
+} from 'effect'
 
 import {Headers, HttpClientError, HttpClientRequest} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -75,7 +88,7 @@ function failures(reason: string) {
 	return AI_TRANSPORT_FAILURES.pipe(
 		Metric.withAttributes({provider: 'openai', reason}),
 		Metric.value,
-		Effect.map(state => state.count)
+		Effect.map(Struct.get('count'))
 	)
 }
 

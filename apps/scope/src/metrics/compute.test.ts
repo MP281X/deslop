@@ -1,9 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Record, pipe} from 'effect'
+import {Number, Array, DateTime, Option, Record, Struct, pipe} from 'effect'
 
 import {detailOf, failureOf, listOf, seriesOf, windowOf} from './compute.ts'
 import type {MetricRow, MetricWindow} from './compute.ts'
+import {MetricFigure} from './contract.ts'
 
 import {AppName, ServiceName} from '#telemetry/contract.ts'
 
@@ -17,7 +18,7 @@ function detailIn(series: ReturnType<typeof seriesOf>, window = WINDOW) {
 }
 
 function exact(value: number) {
-	return Option.some({atLeast: false, value})
+	return Option.some(MetricFigure.make({atLeast: false, value}))
 }
 
 function gauge(metric: number, time: number, value: number) {
@@ -53,14 +54,7 @@ it('uses the newest gauge per label and only fills slots with a reading', () => 
 	)
 	assert.deepStrictEqual(listOf(series).metrics[0]?.value, exact(1))
 	assert.deepStrictEqual(detail.labels[0]?.values[0]?.figure, exact(1))
-	assert.deepStrictEqual(
-		pipe(
-			detail.points,
-			Array.take(4),
-			Array.map(point => point.value)
-		),
-		[6, 0, 1, 0]
-	)
+	assert.deepStrictEqual(pipe(detail.points, Array.take(4), Array.map(Struct.get('value'))), [6, 0, 1, 0])
 })
 
 it('charts one gauge across runs when a sender reorders its labels', () => {
@@ -93,14 +87,7 @@ it('subtracts the baseline, skips repeats and counts a reset once in its own slo
 	assert.deepStrictEqual([detail.min, detail.max], [Option.none(), Option.none()])
 	assert.deepStrictEqual(listOf(series).metrics[0]?.value, exact(5))
 	assert.strictEqual(detail.labels[0]?.values[0]?.count, 6)
-	assert.deepStrictEqual(
-		pipe(
-			detail.points,
-			Array.take(4),
-			Array.map(point => point.value)
-		),
-		[5, 5, 5, 0]
-	)
+	assert.deepStrictEqual(pipe(detail.points, Array.take(4), Array.map(Struct.get('value'))), [5, 5, 5, 0])
 })
 
 it('does not add retired labels from an older process to the latest gauge', () => {
@@ -109,14 +96,7 @@ it('does not add retired labels from an older process to the latest gauge', () =
 	const detail = detailIn(series)
 	assert.deepStrictEqual(detail.latest, Option.some(3))
 	assert.deepStrictEqual(listOf(series).metrics[0]?.value, exact(3))
-	assert.deepStrictEqual(
-		pipe(
-			detail.points,
-			Array.take(3),
-			Array.map(point => point.value)
-		),
-		[50, 3, 0]
-	)
+	assert.deepStrictEqual(pipe(detail.points, Array.take(3), Array.map(Struct.get('value'))), [50, 3, 0])
 })
 
 it('reads one interval for the list and the detail, its partial leading slot included', () => {
@@ -133,7 +113,7 @@ it('reads one interval for the list and the detail, its partial leading slot inc
 	)
 	assert.deepStrictEqual([detail.points[0]?.value, detail.points.length], [42, 61])
 	// The chart's last slot is the current one.
-	assert.strictEqual(window.first + window.slots - 1, Math.floor(now / window.slot))
+	assert.strictEqual(Number.decrement(window.first + window.slots), Math.floor(now / window.slot))
 })
 
 it('keeps the stored kind for a range without points, and invents none', () => {
@@ -196,10 +176,7 @@ it('reads one kind per metric: an identified definition, else the newest, whiche
 		)
 	}
 	const older = {...identified, identified: false}
-	assert.deepStrictEqual(
-		Array.map(listOf(seriesOf([older, anonymous], 0)).metrics, metric => metric.kind),
-		['counter']
-	)
+	assert.deepStrictEqual(Array.map(listOf(seriesOf([older, anonymous], 0)).metrics, Struct.get('kind')), ['counter'])
 })
 
 it('reads a histogram p95 past the last bound as a floor, and a gauge without a current reading as unknown', () => {
@@ -215,7 +192,7 @@ it('reads a histogram p95 past the last bound as a floor, and a gauge without a 
 	}
 	const series = seriesOf([latency], 0)
 	const detail = detailIn(series)
-	const floor = Option.some({atLeast: true, value: 100})
+	const floor = Option.some(MetricFigure.make({atLeast: true, value: 100}))
 	assert.deepStrictEqual([listOf(series).metrics[0]?.value, detail.p95, detail.max], [floor, floor, Option.none()])
 	// The chart draws the floor.
 	assert.strictEqual(detail.points[0]?.value, 100)

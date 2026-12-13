@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, pipe} from 'effect'
+import {Number, Array, Option, Struct, pipe} from 'effect'
 
-import {Activity, SLOTS} from './contract.ts'
+import {ActivityOverview, Count, SLOTS} from './contract.ts'
 import {appColor, boardOf, boardOfActivity, indexOf} from './screen.ts'
 
 import {AppName} from '#telemetry/contract.ts'
@@ -12,10 +12,10 @@ const stash = AppName.make('stash')
 const gateway = AppName.make('gateway')
 
 function count(at: number, runs: number, failures: number) {
-	return {at: FIRST + at, failures, runs}
+	return Count.make({at: FIRST + at, failures, runs})
 }
 
-const activity = Activity.make({
+const activity = ActivityOverview.make({
 	apps: [
 		{name: stash, slots: [count(10, 20, 0), count(30, 40, 4), count(59, 5, 0)]},
 		{name: gateway, slots: [count(30, 10, 1)]}
@@ -35,7 +35,7 @@ it('puts each slot at its index, the newest last, and leaves quiet slots empty',
 	assert.strictEqual(board.moments[59]?.runs, 5)
 	assert.strictEqual(board.moments[0].runs, 0)
 	assert.deepStrictEqual(indexOf(board, FIRST + 30), Option.some(30))
-	assert.deepStrictEqual(indexOf(board, FIRST - 1), Option.none())
+	assert.deepStrictEqual(indexOf(board, Number.decrement(FIRST)), Option.none())
 	assert.deepStrictEqual(indexOf(board, FIRST + SLOTS), Option.none())
 })
 
@@ -50,14 +50,14 @@ it('draws runs up and failures down in each app’s colour', () => {
 		pipe(
 			chart.total.up,
 			Array.filter(bar => bar.x === 30),
-			Array.map(bar => bar.color)
+			Array.map(Struct.get('color'))
 		),
 		Array.map(
 			['gateway', 'stash'],
 			app => `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`
 		)
 	)
-	assert.deepStrictEqual(Array.dedupe(Array.map(chart.total.down, bar => bar.x)), [30])
+	assert.deepStrictEqual(Array.dedupe(Array.map(chart.total.down, Struct.get('x'))), [30])
 })
 
 it('gives each app one system colour, the same on a second look', () => {

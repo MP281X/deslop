@@ -36,9 +36,9 @@ export function momentLabel(board: Omit<Axis, 'moments'>, range: string, index: 
 
 // Labels along the time axis, evenly spread, the last one "now".
 export function ticksOf(board: Axis, range: string) {
-	const last = board.moments.length - 1
+	const last = Number.decrement(board.moments.length)
 	return pipe(
-		Array.makeBy(TICKS, step => Number.round((last * step) / (TICKS - 1), 0)),
+		Array.makeBy(TICKS, step => Number.round((last * step) / Number.decrement(TICKS), 0)),
 		Array.dedupe,
 		Array.map(x => ({label: x === last ? 'now' : momentLabel(board, range, x), x}))
 	)

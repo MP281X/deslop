@@ -1,6 +1,6 @@
 import {Array, Config, Effect, Layer, Option, Stream} from 'effect'
 
-import {layerNotifications} from '@deslop/runtime/server/notifications'
+import {Notice, layerNotifications} from '@deslop/runtime/server/notifications'
 import {GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
 
 import {Presence} from './server.ts'
@@ -24,12 +24,12 @@ export const visitorNotifications = Layer.unwrap(
 			quiet: true,
 			read: () =>
 				Effect.succeed([
-					{
-						audience: 'members' as const,
+					Notice.make({
+						audience: 'members',
 						body: 'Someone is exploring your portfolio.',
 						keys: ['visit'],
 						title: 'New visitor'
-					}
+					})
 				])
 		})
 	})

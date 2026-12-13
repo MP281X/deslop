@@ -1,4 +1,4 @@
-import {Array, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
+import {Array, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import '@deslop/components/web/scope.css'
@@ -96,24 +96,19 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart, facts and labels.
 function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (PaneRead.is('Loading')(screen.metricsRead)) return list(h, {key: 'home', rows: bones(h, 'metrics', 8)})
-	const notice = screen.metricsNotice !== undefined && retryRow(h, screen.metricsNotice, screen.retry)
+	const notice = Predicate.isNotUndefined(screen.metricsNotice) && retryRow(h, screen.metricsNotice, screen.retry)
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		return list(h, {key: 'home', rows: [notice === false ? none(h, 'No metrics in this time frame') : notice]})
 	}
-	const apps = pipe(
-		screen.metrics?.metrics ?? [],
-		Array.map(metric => metric.app),
-		Array.dedupe,
-		Array.sort(Order.String)
-	)
+	const apps = pipe(screen.metrics?.metrics ?? [], Array.map(Struct.get('app')), Array.dedupe, Array.sort(Order.String))
 	return list(h, {
 		key: 'home',
 		rows: [
 			notice,
 			...pipe(
 				metrics,
-				Array.groupBy(metric => metric.app),
+				Array.groupBy(Struct.get('app')),
 				Record.toEntries,
 				Array.map(group =>
 					section(
@@ -137,7 +132,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 									metric.series > 1
 										? Row.Labels(h).children(title, Row.Line(h).children(`${metric.series} label sets`))
 										: title,
-									metric.value !== '' && Row.Value(h, {text: metric.value})
+									!String.isEmpty(metric.value) && Row.Value(h, {text: metric.value})
 								)
 							)
 						})
@@ -190,12 +185,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		String.includes(String.toLowerCase(`${operation.app} ${operation.title}`), query)
 	)
 	const selected = Option.isSome(screen.selection.id)
-	const apps = pipe(
-		screen.operations,
-		Array.map(operation => operation.app),
-		Array.dedupe,
-		Array.sort(Order.String)
-	)
+	const apps = pipe(screen.operations, Array.map(Struct.get('app')), Array.dedupe, Array.sort(Order.String))
 	const table =
 		Array.isReadonlyArrayNonEmpty(operations) &&
 		h.section
@@ -254,11 +244,11 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		if (PaneRead.is('Loading')(screen.listRead)) return [figure, bones(h, 'operations', 8)]
 		const notice = screen.overviewNotice ?? (String.isEmpty(query) ? screen.activityNotice : undefined)
 		return [
-			notice !== undefined && retryRow(h, notice, screen.retry),
+			Predicate.isNotUndefined(notice) && retryRow(h, notice, screen.retry),
 			// A search lists only the operations it finds, without the figure.
 			figure,
 			table,
-			notice === undefined &&
+			Predicate.isUndefined(notice) &&
 				Array.isReadonlyArrayEmpty(operations) &&
 				none(h, String.isEmpty(query) ? 'No runs in this range' : 'No matching operations')
 		]
@@ -280,8 +270,8 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			return picking(h, 'home', screen, drawn.board, (picked: Picked) => {
 				const moment = Option.match(picked.at, {
 					onNone: () => ({
-						failures: Number.sumAll(Array.map(drawn.board.moments, found => found.failures)),
-						runs: Number.sumAll(Array.map(drawn.board.moments, found => found.runs))
+						failures: Number.sumAll(Array.map(drawn.board.moments, Struct.get('failures'))),
+						runs: Number.sumAll(Array.map(drawn.board.moments, Struct.get('runs')))
 					}),
 					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
 				})

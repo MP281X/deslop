@@ -13,7 +13,7 @@ import {AppState, Dimensions, Linking, Settings} from 'react-native'
 import NativeSourceCode from 'react-native/Libraries/NativeModules/specs/NativeSourceCode'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
-import {profileAtom, profileRegistry} from '@deslop/components/native/navigation'
+import {Profile, profileAtom, profileRegistry} from '@deslop/components/native/navigation'
 import {iphoneRouter} from '@deslop/components/native/router'
 import type {IPhoneLink} from '@deslop/components/native/router'
 import {avatarOf} from '@deslop/runtime/shared/auth'
@@ -132,7 +132,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 					if (!AsyncResult.isSuccess(result)) return profileRegistry.set(profileAtom, Option.none())
 					return profileRegistry.set(
 						profileAtom,
-						Option.some({avatar: avatarOf(result.value.id), name: result.value.name})
+						Option.some(Profile.make({avatar: avatarOf(result.value.id), name: result.value.name}))
 					)
 				}).pipe(Stream.runDrain, Effect.forkScoped)
 			})

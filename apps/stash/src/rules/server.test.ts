@@ -11,8 +11,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {Pages} from './server.ts'
 
-import {Lesson, NoteId, TagName} from '#notes/contract.ts'
-import type {Rule} from '#notes/contract.ts'
+import {Capture, Lesson, NoteId, Organization, Rule, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Organizer} from '#tags/server.ts'
@@ -23,8 +22,8 @@ const SECOND = NoteId.make('00000000-0000-4000-8000-000000000002')
 const TAG = TagName.make('interface')
 
 // The page the organizer answers first, then always: the same rule under another heading, citing a second note.
-const LAID_OUT: readonly Rule[] = [{heading: 'Layout', notes: [FIRST], rule: 'Align to a grid'}]
-const REGROUPED: readonly Rule[] = [{heading: 'Grids', notes: [FIRST, SECOND], rule: 'Align to a grid'}]
+const LAID_OUT = [Rule.make({heading: 'Layout', notes: [FIRST], rule: 'Align to a grid'})]
+const REGROUPED = [Rule.make({heading: 'Grids', notes: [FIRST, SECOND], rule: 'Align to a grid'})]
 
 const fixture = Layer.provide(
 	Layer.unwrap(
@@ -48,17 +47,17 @@ const fixture = Layer.provide(
 
 const read = Effect.fnUntraced(function* (id: NoteId) {
 	const notes = yield* Notes
-	yield* notes.capture(USER, {id, text: `Post ${id}`})
+	yield* notes.capture(USER, Capture.make({id, text: `Post ${id}`}))
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'A post',
-		organization: {
+		organization: Organization.make({
 			definitions: [],
 			lessons: [Lesson.make({heading: 'Grid', rule: 'Align'})],
 			summary: '',
 			tags: [TAG],
 			title: 'Post'
-		},
+		}),
 		pictures: [],
 		version: yield* notes.revision(id)
 	})
@@ -92,7 +91,9 @@ it.layer(fixture)(test =>
 				]
 			)
 			yield* (yield* Notes).remove(SECOND)
-			assert.deepStrictEqual((yield* pageAt(2)).rules, [{heading: 'Grids', notes: [FIRST], rule: 'Align to a grid'}])
+			assert.deepStrictEqual((yield* pageAt(2)).rules, [
+				Rule.make({heading: 'Grids', notes: [FIRST], rule: 'Align to a grid'})
+			])
 			yield* (yield* Notes).remove(FIRST)
 			const dead = yield* pageAt(0)
 			assert.deepStrictEqual([dead.revision, dead.rules], [0, []])

@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, HashMap, Option, Predicate, Ref, Schema, pipe} from 'effect'
+import {String, Array, Duration, Effect, HashMap, Option, Predicate, Ref, Schema, Tuple, pipe} from 'effect'
 import type {Context, Cause} from 'effect'
 
 import {Client, SdkHttpError, StreamableHTTPClientTransport} from '@modelcontextprotocol/client'
@@ -35,7 +35,7 @@ export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 					onNone: () => headers,
 					onSome: bearer => {
 						const outgoing = Headers.remove(headers, REQUEST_AUTHORIZATION)
-						if (bearer === '') return Headers.remove(outgoing, 'authorization')
+						if (String.isEmpty(bearer)) return Headers.remove(outgoing, 'authorization')
 						return Headers.set(outgoing, 'authorization', bearer)
 					}
 				})
@@ -78,7 +78,7 @@ export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 			catch: cause => UpstreamError.make({cause}),
 			try: signal => sdk.listTools(undefined, {headers, signal})
 		})
-		yield* Ref.set(descriptors, HashMap.fromIterable(Array.map(result.tools, tool => [tool.name, tool] as const)))
+		yield* Ref.set(descriptors, HashMap.fromIterable(Array.map(result.tools, tool => Tuple.make(tool.name, tool))))
 		return result.tools
 	})
 	yield* Effect.tryPromise({
@@ -90,7 +90,7 @@ export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 			Predicate.isTagged(error, 'UpstreamError') &&
 			error.cause instanceof SdkHttpError &&
 			error.cause.status === 404 &&
-			transport.sessionId !== undefined
+			Predicate.isNotUndefined(transport.sessionId)
 		)
 	}
 	const negotiated = {
@@ -103,7 +103,7 @@ export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 			}
 			const known = Option.getOrUndefined(HashMap.get(yield* Ref.get(descriptors), tool.name))
 			// The SDK may replay on header mismatch if the call has no explicit descriptor.
-			if (known === undefined) {
+			if (Predicate.isUndefined(known)) {
 				return yield* UpstreamExchangeError.make({
 					expired: false,
 					reason: FailureReason.cases.Unavailable.make({}),

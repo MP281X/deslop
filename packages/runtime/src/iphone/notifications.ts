@@ -65,9 +65,10 @@ export function registerNotifications<E>(
 			return Stream.empty
 		}
 		return observePushTokens(tokens, Stream.empty, token =>
-			HttpClientRequest.schemaBodyJson(NotificationToken)(HttpClientRequest.post(url, {headers}), {
-				token: Redacted.make(token)
-			}).pipe(
+			NotificationToken.makeEffect({token: Redacted.make(token)}).pipe(
+				Effect.flatMap(body =>
+					HttpClientRequest.schemaBodyJson(NotificationToken)(HttpClientRequest.post(url, {headers}), body)
+				),
 				Effect.flatMap(request => fetchDecoded(request, HttpClientResponse.filterStatusOk, '10 seconds')),
 				Effect.asVoid,
 				outageUnlessRefused('Notification registration could not be completed')

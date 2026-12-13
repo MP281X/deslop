@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {Modifier, SECONDARY} from './modifiers.ts'
 import type {SwiftUI} from './swift-ui.ts'
@@ -19,7 +19,7 @@ export function figureValue<M>(
 			Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')}),
 			Modifier.cases.monospacedDigit.make({}),
 			Modifier.cases.contentTransition.make({transitionType: 'numericText'}),
-			...(look.color === undefined
+			...(Predicate.isUndefined(look.color)
 				? Array.empty<Modifier>()
 				: [Modifier.cases.foregroundStyle.make({style: look.color})]),
 			...(look.held

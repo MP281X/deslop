@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -101,7 +101,7 @@ function perItem(context: Context, node: ESTree.Node, name: string) {
 		Option.flatMap(variable => Array.head(variable.defs)),
 		Option.getOrUndefined
 	)
-	if (definition === undefined) return Option.none()
+	if (Predicate.isUndefined(definition)) return Option.none()
 	if (definition.type === 'Parameter' && isFunction(definition.node)) {
 		return Option.liftPredicate<ESTree.Node>(definition.node, callback =>
 			Option.exists(
@@ -164,11 +164,11 @@ function definitionsOf(context: Context, collection: Identifier) {
 // An array literal written in the code is a small fixed lookup table, cheaper to search than to index.
 function isFixedTable(context: Context, collection: Identifier) {
 	const variable = Option.getOrUndefined(definitionsOf(context, collection))
-	if (variable === undefined || !Array.isArrayNonEmpty(variable.defs)) return false
+	if (Predicate.isUndefined(variable) || !Array.isArrayNonEmpty(variable.defs)) return false
 	return Array.every(variable.defs, definition => {
 		if (definition.type !== 'Variable' || definition.node.type !== 'VariableDeclarator') return false
 		const init = definition.node.init
-		if (init === null) return false
+		if (Predicate.isNull(init)) return false
 		const value = Option.getOrElse(typeWrapped(init), () => init)
 		return value.type === 'ArrayExpression' && !Array.some(value.elements, element => element?.type === 'SpreadElement')
 	})
@@ -188,7 +188,7 @@ function isArrayType(type: ESTree.TSType): boolean {
 // A binding written with an array type, as a string's includes is not a search.
 function isTypedArray(context: Context, collection: Identifier) {
 	const variable = Option.getOrUndefined(definitionsOf(context, collection))
-	if (variable === undefined) return false
+	if (Predicate.isUndefined(variable)) return false
 	return Array.some(variable.defs, definition =>
 		Option.exists(Option.fromNullishOr(definition.name.typeAnnotation?.typeAnnotation), isArrayType)
 	)

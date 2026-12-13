@@ -23,7 +23,8 @@ class ExpoError extends Schema.TaggedError<ExpoError, {readonly brand: unique sy
 	message: Schema.String
 }) {}
 
-const NativeFingerprint = Schema.fromJsonString(Schema.Struct({hash: Schema.String}))
+export type NativeFingerprint = typeof NativeFingerprint.Type
+export const NativeFingerprint = Schema.fromJsonString(Schema.Struct({hash: Schema.String}))
 
 const expo = Effect.fnUntraced(function* (args: readonly string[]) {
 	const code = yield* ChildProcessSpawner.ChildProcessSpawner.use(spawner =>

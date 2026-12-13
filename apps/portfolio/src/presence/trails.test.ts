@@ -1,11 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Function, Number, Option, Queue, Stream, String, SubscriptionRef, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Queue, Stream, String, Struct, SubscriptionRef, pipe} from 'effect'
 
 import {drawings} from './screen.ts'
 import {appendTrails, trailCells} from './shared.ts'
 
-import {Visitor, VisitorId} from '#presence/contract.ts'
+import {Scene, Visitor, VisitorId} from '#presence/contract.ts'
 
 const VIEWPORT = {height: 1040, width: 2600}
 const ORANGE = [0xda, 0x70, 0x2c] as const
@@ -63,10 +63,7 @@ it('paints one cell per grid step, blending every pass over it as stacked transl
 		}
 	}
 	// A repeated colour keeps its hue and darkens with each pass.
-	assert.deepStrictEqual(
-		Option.map(Array.last(cells), cell => cell.opacity),
-		Option.some(1 - 0.78 ** 2)
-	)
+	assert.deepStrictEqual(Option.map(Array.last(cells), Struct.get('opacity')), Option.some(1 - 0.78 ** 2))
 })
 
 it('paints at most the newest 1,024 cells however far the cursors travel', () => {
@@ -77,8 +74,8 @@ it('paints at most the newest 1,024 cells however far the cursors travel', () =>
 	)
 	assert.strictEqual(Array.length(cells), 1024)
 	assert.deepStrictEqual(
-		Option.map(Array.head(cells), cell => cell.y),
-		Option.some(Math.floor(((179 / 180) * 1440) / 26) * 26 + 1)
+		Option.map(Array.head(cells), Struct.get('y')),
+		Option.some(Number.increment(Math.floor(((179 / 180) * 1440) / 26) * 26))
 	)
 })
 
@@ -87,7 +84,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const own = VisitorId.make('reader')
 		function scene(x: number) {
-			return Option.some({bots: [], own, visitors: [at(own, x, 0.5)]})
+			return Option.some(Scene.make({bots: [], own, visitors: [at(own, x, 0.5)]}))
 		}
 		const motion = yield* SubscriptionRef.make(true)
 		const room = yield* SubscriptionRef.make(scene(0.1))

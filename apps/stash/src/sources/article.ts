@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Match, Number, Option, Order, Predicate, Result, String, pipe} from 'effect'
+import {Array, DateTime, Function, Match, Number, Option, Order, Predicate, Result, String, Struct, pipe} from 'effect'
 
 import {load} from 'cheerio'
 import type {CheerioAPI} from 'cheerio'
@@ -47,14 +47,14 @@ function markdown(
 	)
 	return pipe(
 		Array.findFirstIndex(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], heading => heading === node.tagName),
-		Option.map(index => `\n\n${String.repeat('#', index + 1)} ${String.trim(inner)}\n\n`),
+		Option.map(index => `\n\n${String.repeat('#', Number.increment(index))} ${String.trim(inner)}\n\n`),
 		Option.getOrElse(() => {
 			const text = String.trim(inner)
 			return pipe(
 				Match.value(node.tagName),
 				Match.when('li', () => {
-					const marker = $(node).parent().is('ol') ? `${$(node).index() + 1}.` : '-'
-					return `\n${String.repeat('  ', $(node).parents('ul, ol').length - 1)}${marker} ${text}`
+					const marker = $(node).parent().is('ol') ? `${Number.increment($(node).index())}.` : '-'
+					return `\n${String.repeat('  ', Number.decrement($(node).parents('ul, ol').length))}${marker} ${text}`
 				}),
 				Match.when('pre', () => `\n\n\`\`\`\n${$(node).text()}\n\`\`\`\n\n`),
 				Match.when('code', () => `\`${text}\``),
@@ -166,7 +166,9 @@ export function pageText(html: string, url: URL) {
 						pipe(
 							Option.fromUndefinedOr(link.attr('href')),
 							Option.flatMap(Option.liftThrowable(href => new URL(href, url))),
-							Option.filter(icon => icon.origin === url.origin && icon.username === '' && icon.password === ''),
+							Option.filter(
+								icon => icon.origin === url.origin && String.isEmpty(icon.username) && String.isEmpty(icon.password)
+							),
 							Option.map(icon => ({
 								href: icon.href,
 								size: pipe(
@@ -181,7 +183,7 @@ export function pageText(html: string, url: URL) {
 					),
 					Option.liftPredicate(Array.isArrayNonEmpty),
 					Option.map(Array.max(BY_SIZE)),
-					Option.map(icon => icon.href)
+					Option.map(Struct.get('href'))
 				)
 			),
 			Option.flatMap(Option.liftThrowable(image => new URL(image, url).href))

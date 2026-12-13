@@ -18,9 +18,9 @@ export class Device extends Model.Class<Device>('Device')({
 }
 
 export type ApnsPushType = typeof ApnsPushType.Type
-const ApnsPushType = Schema.Literals(['alert', 'liveactivity'])
+export const ApnsPushType = Schema.Literals(['alert', 'liveactivity'])
 export type ApnsPriority = typeof ApnsPriority.Type
-const ApnsPriority = Schema.Literals([5, 10])
+export const ApnsPriority = Schema.Literals([5, 10])
 
 // What Apple reads beside a device push's body; a later alert with the same collapse id replaces the one on the phone.
 export function deviceHeaders(
@@ -38,8 +38,8 @@ export function deviceHeaders(
 }
 
 const answerFields = {channel: Schema.Option(Schema.String), reason: Schema.Option(Schema.String), status: Schema.Int}
-export type ApnsAnswer = typeof ApnsAnswer.Type
 // `TooLarge` is the payload's fault, never the token's: no device or channel is retired for it. `ChannelGone` is Apple saying a broadcast channel no longer exists: nothing more is owed for it, and nothing more is sent to it.
+export type ApnsAnswer = typeof ApnsAnswer.Type
 export const ApnsAnswer = Schema.TaggedUnion({
 	Accepted: answerFields,
 	ChannelGone: answerFields,

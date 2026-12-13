@@ -6,7 +6,7 @@ import {TestClock} from 'effect/testing'
 
 import {cursorPublisher} from './screen.ts'
 
-import type {MoveVisitor} from '#presence/contract.ts'
+import {MoveVisitor} from '#presence/contract.ts'
 
 class CursorSink extends Context.Service<CursorSink, {readonly send: (move: MoveVisitor) => Effect.Effect<void>}>()(
 	'@deslop/portfolio/presence/publisher.test/CursorSink'
@@ -31,8 +31,8 @@ it.effect(
 		}
 		const first = yield* Deferred.make<void>()
 		const tab = yield* start(first)
-		const last = {x: 0.7, y: 0.9}
-		yield* SubscriptionRef.set(moves, Option.some({x: 0.2, y: 0.4}))
+		const last = MoveVisitor.make({x: 0.7, y: 0.9})
+		yield* SubscriptionRef.set(moves, Option.some(MoveVisitor.make({x: 0.2, y: 0.4})))
 		yield* SubscriptionRef.set(moves, Option.some(last))
 		yield* TestClock.adjust('50 millis')
 		assert.strictEqual(yield* Queue.size(sent), 0)
@@ -42,7 +42,7 @@ it.effect(
 		yield* TestClock.adjust('50 millis')
 		assert.strictEqual(yield* Queue.size(sent), 0)
 
-		yield* SubscriptionRef.set(moves, Option.some({x: 0.701, y: 0.9}))
+		yield* SubscriptionRef.set(moves, Option.some(MoveVisitor.make({x: 0.701, y: 0.9})))
 		yield* TestClock.adjust('50 millis')
 		assert.strictEqual(yield* Queue.size(sent), 0)
 		yield* Fiber.interrupt(tab)
@@ -53,7 +53,7 @@ it.effect(
 		yield* TestClock.adjust('50 millis')
 		assert.strictEqual(yield* Queue.size(sent), 0)
 
-		const next = {x: 0.4, y: 0.3}
+		const next = MoveVisitor.make({x: 0.4, y: 0.3})
 		yield* SubscriptionRef.set(moves, Option.some(next))
 		assert.deepStrictEqual(yield* Queue.take(sent), next)
 	})

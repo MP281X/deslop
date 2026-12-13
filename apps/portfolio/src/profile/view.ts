@@ -1,4 +1,4 @@
-import {Array, Record, Schema, String} from 'effect'
+import {Array, Predicate, Record, Schema, String} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -35,7 +35,7 @@ const WEB_ICON_PATHS = {
 }
 
 export type IconName = typeof IconName.Type
-const IconName = Schema.Literals(Record.keys(WEB_ICON_PATHS))
+export const IconName = Schema.Literals(Record.keys(WEB_ICON_PATHS))
 
 export function Icon<M>(h: WebHost<M>, name: IconName) {
 	return h
@@ -111,7 +111,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 		// The masthead is the first panel: role and place set the stage, the name is the one display statement.
 		profile: () =>
 			h.header.children(
-				h.h1.children(ProfileScreen.name, options.sections === undefined && ReadStatus(h, {})),
+				h.h1.children(ProfileScreen.name, Predicate.isUndefined(options.sections) && ReadStatus(h, {})),
 				h.span.class('portfolio-role').children(ProfileScreen.profile.title),
 				h.p.children(ProfileScreen.summary),
 				h.p.children(ProfileScreen.profile.location)

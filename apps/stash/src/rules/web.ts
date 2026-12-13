@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {String, Array, Function, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -36,13 +36,13 @@ export function noteLine(
 	return Row.Root(h, {key: options.id}).children(
 		Row.Content(h, {target: options.target}).children(
 			options.mark ?? sourceIcon(h, note),
-			note.description === ''
+			String.isEmpty(note.description)
 				? Row.Title(h, {text: note.title, tone: options.tone})
 				: Row.Labels(h).children(
 						Row.Title(h, {text: note.title, tone: options.tone}),
 						Row.Line(h).children(note.description)
 					),
-			options.value !== undefined && options.value !== '' && Row.Value(h, {text: options.value})
+			Predicate.isNotUndefined(options.value) && !String.isEmpty(options.value) && Row.Value(h, {text: options.value})
 		),
 		options.action
 	)

@@ -1,6 +1,6 @@
 import {Duration, Ref, Array, Effect, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
 
-import {ExposureName, InventoryItem, ItemId} from './contract.ts'
+import {ExposureName, InventoryItem, ItemId, SourceRead} from './contract.ts'
 import {dockerSource} from './docker.ts'
 import {units} from './sources.ts'
 import type {Command} from './sources.ts'
@@ -19,11 +19,11 @@ function collect<E extends {readonly message: string}, R>(
 			onFailure: cause =>
 				Effect.map(Ref.get(settled), previous => ({
 					items: previous[name] ?? [],
-					source: {error: Option.some(cause.message), name}
+					source: SourceRead.make({error: Option.some(cause.message), name})
 				})),
 			onSuccess: Effect.fnUntraced(function* (items) {
 				yield* Ref.update(settled, Record.set(name, items))
-				return {items, source: {error: Option.none<string>(), name}}
+				return {items, source: SourceRead.make({error: Option.none(), name})}
 			})
 		})
 	)

@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Equal, Number, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -17,8 +17,7 @@ import {
 import {changeOf, spanLabel} from '#journey/shared.ts'
 
 export type ProblemStatus = typeof ProblemStatus.Type
-
-const ProblemStatus = Schema.Literals(['error', 'warning'])
+export const ProblemStatus = Schema.Literals(['error', 'warning'])
 
 export type ListProblem = {reason: string; status: ProblemStatus}
 
@@ -91,7 +90,7 @@ export function bookedPlaces(flight: Flight) {
 	)
 	const groups = pipe(
 		places,
-		Array.map(p => p.coach),
+		Array.map(Struct.get('coach')),
 		Array.dedupe,
 		Array.map(coach => ({
 			coach,
@@ -106,7 +105,7 @@ export function bookedPlaces(flight: Flight) {
 
 	return {
 		coaches: Array.flatMap(groups, g => Option.toArray(g.coach)),
-		seats: Array.flatMap(groups, g => g.seats),
+		seats: Array.flatMap(groups, Struct.get('seats')),
 		text: pipe(
 			groups,
 			Array.filter(g => Option.isSome(g.coach) || Array.isReadonlyArrayNonEmpty(g.seats)),

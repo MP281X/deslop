@@ -20,7 +20,7 @@ export function overlay<M, R = never>(
 	ui: SwiftUI,
 	options: {readonly sheet?: FailureAlertOptions | SheetOptions<Native.NoTextInput<M, R>> | undefined}
 ) {
-	if (options.sheet === undefined) return undefined
+	if (Predicate.isUndefined(options.sheet)) return undefined
 	if (!Predicate.hasProperty(options.sheet, 'kind')) {
 		return systemFailure<M>(ui, options.sheet.label, options.sheet.dismiss, options.sheet.failure)
 	}

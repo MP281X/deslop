@@ -1,4 +1,4 @@
-import {Array, Filter, Function, MutableHashSet, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, Filter, Function, MutableHashSet, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
 import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem, Process, ProcessId, ProcessLabel} from '#inventory/contract.ts'
@@ -18,11 +18,11 @@ function usage(nodes: readonly ProcessNode[]) {
 	return {
 		cpu: pipe(
 			nodes,
-			Array.map(node => node.cpu),
+			Array.map(Struct.get('cpu')),
 			Array.getSomes,
 			Array.match({onEmpty: () => Option.none(), onNonEmpty: values => Option.some(Number.sumAll(values))})
 		),
-		memory: Number.sumAll(Array.map(nodes, node => node.memory))
+		memory: Number.sumAll(Array.map(nodes, Struct.get('memory')))
 	}
 }
 
@@ -48,13 +48,7 @@ function absorb(label: ProcessLabel, children: readonly ProcessNode[]): readonly
 		Filter.fromPredicate(child => child.label.name === label.name && child.label.detail === label.detail)
 	)
 	if (Array.isArrayEmpty(matching)) return children
-	return [
-		...other,
-		...absorb(
-			label,
-			Array.flatMap(matching, child => child.children)
-		)
-	]
+	return [...other, ...absorb(label, Array.flatMap(matching, Struct.get('children')))]
 }
 
 function fold(node: ProcessNode): ProcessNode {
@@ -63,7 +57,7 @@ function fold(node: ProcessNode): ProcessNode {
 
 // The processes as a tree, a child with its parent's label folded into the parent.
 export function processTree(rows: readonly Process[]) {
-	const pids = MutableHashSet.fromIterable(Array.map(rows, row => row.pid))
+	const pids = MutableHashSet.fromIterable(Array.map(rows, Struct.get('pid')))
 	const children = Array.groupBy(rows, row => String.String(row.parent))
 	const visited = MutableHashSet.empty<ProcessId>()
 	function build(row: Process): ProcessNode {
@@ -116,7 +110,7 @@ export function processOwner(cgroup: string) {
 		Option.flatMap(index =>
 			pipe(
 				segments,
-				Array.drop(index + 1),
+				Array.drop(Number.increment(index)),
 				Array.findFirst(segment => String.match(segment, /^app-(?<app>.+)\.slice$/u))
 			)
 		),
@@ -132,13 +126,13 @@ export function processOwner(cgroup: string) {
 }
 
 export function attachProcesses(items: readonly InventoryItem[], records: readonly {owner: AppId; process: Process}[]) {
-	const owners = Array.groupBy(records, record => record.owner)
+	const owners = Array.groupBy(records, Struct.get('owner'))
 	return Array.map(items, item => ({
 		...item,
 		processes: Option.some(
 			Array.map(
 				item.kind === 'service' || item.kind === 'container' ? (owners[itemOwner(item)] ?? []) : [],
-				record => record.process
+				Struct.get('process')
 			)
 		)
 	}))

@@ -23,7 +23,7 @@ const SKILLS = [
 	{
 		area: 'Frontend',
 		icon: 'monitor',
-		items: 'TypeScript, React, TanStack (Router, Query, Form, Table), Tailwind CSS, Vite+ (Vite, Vitest, Oxlint)'
+		items: 'TypeScript, React, TanStack (Router, Query, Form, Table), Vite+ (Vite, Vitest, Oxlint)'
 	},
 	{area: 'Backend & Data', icon: 'hardDrives', items: 'Effect, Node.js, Bun, PostgreSQL, Drizzle, OpenAPI, SSE'},
 	{area: 'AI', icon: 'sparkle', items: 'AI agents, MCP servers, Claude Code, Codex, OpenCode'},

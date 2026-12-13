@@ -1,6 +1,6 @@
 import {Effect, FileSystem, Option, Path, pipe} from 'effect'
 
-import {NotesError} from './contract.ts'
+import {Image, NotesError} from './contract.ts'
 import type {CoverRevision, Note, NoteId} from './contract.ts'
 
 export function coverName(id: NoteId, revision: CoverRevision) {
@@ -24,7 +24,7 @@ export const coverFiles = Effect.fn('Cover.coverFiles')(function* (directory: st
 						Effect.fail(
 							NotesError.make({message: 'This note has no preview image at this revision.', reason: Option.none()})
 						),
-					onSome: type => Effect.map(fs.readFile(locate(note.id, revision)), bytes => ({bytes, type}))
+					onSome: type => Effect.map(fs.readFile(locate(note.id, revision)), bytes => Image.make({bytes, type}))
 				})
 			)
 		}),

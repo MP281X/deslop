@@ -1,16 +1,19 @@
-import {Array, DateTime, Duration, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'effect'
 
 import {FOLD_GRACE_DAYS, FOLD_UNDER, SPLIT_ABOVE} from './shared.ts'
 
 import {TagEntry} from '#notes/contract.ts'
 
-export type TagRow = typeof TagRow.Type
-export const TagRow = Schema.Struct({
-	...TagEntry.fields,
+export class TagRow extends TagEntry.extend<TagRow>('stash/TagRow')({
 	createdAt: Schema.DateTimeUtcFromMillis,
 	newest: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
-})
+}) {
+	// The tag as the organizer weighs it, without when it was made or last written.
+	static entry(row: TagRow) {
+		return TagEntry.make(Struct.pick(row, Struct.keys(TagEntry.fields)))
+	}
+}
 
 // What balancing does with one tag: one past its size splits; one too small that had time to grow folds into the nearest of the other tags, so a fold always has another tag to name.
 export type Balance = typeof Balance.Type

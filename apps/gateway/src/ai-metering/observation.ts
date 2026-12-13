@@ -5,7 +5,8 @@ import {Sse} from 'effect/encoding'
 
 import type {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
 
-import type {AiUsageEntry, SpendSource} from './contract.ts'
+import {AiUsageEntry} from './contract.ts'
+import type {SpendSource} from './contract.ts'
 import {readUsage} from './response.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -24,7 +25,7 @@ export const observation = Effect.fn('Observation.observation')(function* <E>(
 	save: (entry: AiUsageEntry, payer: SpendSource, final: boolean) => Effect.Effect<void, E>
 ) {
 	const state: {current: AiUsageEntry; finalUsage: boolean; pending: string} = {
-		current: {
+		current: AiUsageEntry.make({
 			app: request.app,
 			at: request.at,
 			cacheReadTokens: 0,
@@ -38,7 +39,7 @@ export const observation = Effect.fn('Observation.observation')(function* <E>(
 			outputReported: false,
 			outputTokens: 0,
 			spendSource: Option.filter(KEY_PAYERS[provider], () => response.accepted)
-		},
+		}),
 		finalUsage: false,
 		pending: ''
 	}
@@ -74,7 +75,7 @@ export const observation = Effect.fn('Observation.observation')(function* <E>(
 		const error = parser.feed(text)
 		for (const eventText of MutableList.toArray(events)) yield* updateUsage(eventText)
 		MutableList.clear(events)
-		if (error !== undefined) return yield* error
+		if (Predicate.isNotUndefined(error)) return yield* error
 	})
 	return {
 		save: Effect.catchCause(

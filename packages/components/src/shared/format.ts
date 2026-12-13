@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, MutableHashMap, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Duration, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 // A content hash or id, such as a commit, a trace id or a digest: hex with at least one letter, so a long number such as a nanosecond time stays whole, alone or after its algorithm's name, or a UUID.
 const HASH = /^(?<algorithm>[a-z0-9]+:)?(?:(?=[0-9]*[a-f])[0-9a-f]{16,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu
@@ -24,17 +24,17 @@ const DATE_KINDS = {
 	weekday: {day: 'numeric', month: 'short', weekday: 'short'},
 	year: {year: 'numeric'}
 } satisfies Record<DateKind, Intl.DateTimeFormatOptions>
-const dateFormats = MutableHashMap.empty<string, Intl.DateTimeFormat>()
+const dateFormats = MutableHashMap.empty<readonly [string, DateKind], Intl.DateTimeFormat>()
 
 export type ClockUnit = typeof ClockUnit.Type
-const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
+export const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
 export type DateKind = typeof DateKind.Type
-const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'weekday', 'year'])])
+export const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'weekday', 'year'])])
 
 // A hash shown as GitHub shows a commit: its first seven characters, which are unique enough to read and compare. Search, links and copies keep the whole value; any other text is unchanged.
 export function shortHash(value: string) {
 	const found = HASH.exec(value)
-	if (found === null) return value
+	if (Predicate.isNull(found)) return value
 	const algorithm = found.groups?.['algorithm'] ?? ''
 	return `${algorithm}${String.slice(value, algorithm.length, algorithm.length + 7)}`
 }
@@ -78,7 +78,7 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 		Option.match({onNone: DateTime.zoneMakeLocal, onSome: zoned => zoned.zone}),
 		DateTime.zoneToString
 	)
-	const key = `${zone}/${kind}`
+	const key = [zone, kind] as const
 	return pipe(
 		dateFormats,
 		MutableHashMap.get(key),

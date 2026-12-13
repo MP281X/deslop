@@ -1,4 +1,4 @@
-import {Cache, Duration, Effect, Function, Predicate, Ref, Result, Schema} from 'effect'
+import {Number, Cache, Duration, Effect, Function, Predicate, Ref, Result, Schema, Tuple} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 import {HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -7,7 +7,14 @@ import {Auth, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
-import {IngestionAnswer, IngestionService, LogsRequest, MetricsRequest, TracesRequest} from './contract.ts'
+import {
+	IngestionAnswer,
+	IngestionService,
+	LogsRequest,
+	MetricsRequest,
+	RejectedExport,
+	TracesRequest
+} from './contract.ts'
 import type {MalformedExportError, Origin, RejectedRecords} from './contract.ts'
 import type {IngestRoute} from './otlp-http.ts'
 import {reply} from './otlp-http.ts'
@@ -37,22 +44,22 @@ export const ingestionHttp = layerHttp(
 		) {
 			const request = yield* HttpServerRequest.HttpServerRequest
 			function credential() {
-				if (request.headers['authorization'] !== undefined) return 'authorization' as const
-				if (request.headers['cookie'] !== undefined) return 'cookie' as const
+				if (Predicate.isNotUndefined(request.headers['authorization'])) return 'authorization' as const
+				if (Predicate.isNotUndefined(request.headers['cookie'])) return 'cookie' as const
 				return 'none' as const
 			}
 			const person = yield* Effect.result(auth.user(request.headers))
 			if (Result.isFailure(person) && Predicate.isTagged(person.failure.reason, 'Unavailable')) {
-				yield* ingestion.reject({credential: credential(), route: path, status: 503})
+				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: 503}))
 				return HttpServerResponse.jsonUnsafe({code: 14, message: 'Identity service unavailable'}, {status: 503})
 			}
 			// Exports per sender and minute. A missing or refused identity is still an admitted public sender, budgeted by its address, which several apps on one machine share; a request without one comes from this machine.
 			const [sender, budget] = Result.match(person, {
-				onFailure: () => [`address:${request.headers[CLIENT_HEADER] ?? 'local'}`, 600] as const,
-				onSuccess: user => [`user:${user.id}`, 1200] as const
+				onFailure: () => Tuple.make(`address:${request.headers[CLIENT_HEADER] ?? 'local'}`, 600),
+				onSuccess: user => Tuple.make(`user:${user.id}`, 1200)
 			})
-			if (!(yield* Ref.modify(yield* Cache.get(admissions, sender), used => [used < budget, used + 1]))) {
-				yield* ingestion.reject({credential: credential(), route: path, status: 429})
+			if (!(yield* Ref.modify(yield* Cache.get(admissions, sender), used => [used < budget, Number.increment(used)]))) {
+				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: 429}))
 				return HttpServerResponse.jsonUnsafe(
 					{code: 8, message: 'OTLP admission budget exhausted'},
 					{headers: {'retry-after': '60'}, status: 429}
@@ -64,7 +71,7 @@ export const ingestionHttp = layerHttp(
 			})
 			const response = yield* reply(path, schema, payload => save(payload, origin))
 			if (response.status >= 400) {
-				yield* ingestion.reject({credential: credential(), route: path, status: response.status})
+				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: response.status}))
 			}
 			return response
 		})

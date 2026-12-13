@@ -21,11 +21,11 @@ import {TestClock} from 'effect/testing'
 
 import {layerDataStore, layerMemoryStore} from '@deslop/runtime/server/store'
 
-import {FaFlight} from './contract.ts'
+import {FaFlight, FaFlights} from './contract.ts'
 import {FlightAware} from './flightaware.ts'
 import {Tracking} from './server.ts'
 
-import {FlightId, Flight, Place} from '#flights/contract.ts'
+import {Board, FlightId, Flight, Place, Traveller} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 
 // One traveller's ticket three hours out.
@@ -43,7 +43,7 @@ function ticket(now: DateTime.Utc, id: FlightId, confirmation: string, number = 
 		number,
 		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
 		travellers: [
-			{
+			Traveller.make({
 				boardingGroup: Option.none(),
 				boardingPass: false,
 				coach: Option.none(),
@@ -52,7 +52,7 @@ function ticket(now: DateTime.Utc, id: FlightId, confirmation: string, number = 
 				seat: Option.none(),
 				status: 'confirmed',
 				ticket: Option.none()
-			}
+			})
 		]
 	})
 }
@@ -67,7 +67,7 @@ it.layer(NodeServices.layer)(test =>
 				ticket(now, FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123'),
 				ticket(now, FlightId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e'), 'DEF456')
 			]
-			const operation = yield* Schema.decodeEffect(FaFlight)({
+			const operation = yield* Schema.decodeEffect(FaFlight.fromFlightAware)({
 				cancelled: false,
 				destination: {code_iata: 'LHR'},
 				diverted: false,
@@ -87,7 +87,7 @@ it.layer(NodeServices.layer)(test =>
 						Layer.mock(Flights, {
 							find: id => Effect.succeed(Array.findFirst(tickets, flight => flight.id === id)),
 							replace: (_, after) => Queue.offer(replaced, after),
-							watch: Stream.concat(Stream.make({documents: [], flights: tickets}), Stream.never)
+							watch: Stream.concat(Stream.make(Board.make({documents: [], flights: tickets})), Stream.never)
 						})
 					),
 					Layer.provide(
@@ -96,7 +96,7 @@ it.layer(NodeServices.layer)(test =>
 								Effect.fnUntraced(function* () {
 									MutableRef.increment(lookups)
 									yield* Deferred.succeed(asked, undefined)
-									return {flights: [operation]}
+									return FaFlights.make({flights: [operation]})
 								})
 							)
 						})
@@ -136,7 +136,7 @@ it.effect(
 								Deferred.await(ready),
 								Array.findFirst(tickets, flight => flight.id === id)
 							),
-						watch: Stream.concat(Stream.make({documents: [], flights: tickets}), Stream.never)
+						watch: Stream.concat(Stream.make(Board.make({documents: [], flights: tickets})), Stream.never)
 					})
 				),
 				Layer.provide(
@@ -148,7 +148,7 @@ it.effect(
 									DateTime.toEpochMillis(now),
 									DateTime.toEpochMillis(yield* DateTime.now)
 								])
-								return {flights: []}
+								return FaFlights.make({flights: []})
 							})
 						)
 					})

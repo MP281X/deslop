@@ -1,19 +1,34 @@
-import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	HashMap,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Record,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
-import {appName, locatorOf, spanKey} from './contract.ts'
-import type {
-	AppName,
-	CountedOperation,
-	OperationTrace,
+import {
+	Operation,
+	OperationKey,
 	Overview,
 	RetainedService,
-	SpanMetadata,
 	SpanLink,
-	TraceId,
-	TraceTree
+	SpanLocator,
+	TraceSpan,
+	TraceTree,
+	appName
 } from './contract.ts'
+import type {AppName, CountedOperation, OperationTrace, SpanMetadata, TraceId} from './contract.ts'
 
-import type {Count} from '#activity/contract.ts'
+import {Count} from '#activity/contract.ts'
+import type {Use} from '#activity/contract.ts'
 
 const byStart = Order.mapInput(DateTime.Order, (span: Pick<SpanMetadata, 'start'>) => span.start)
 
@@ -40,14 +55,21 @@ function pendingOf(steps: readonly {depth: number; node: TreeNode}[], rest: Pend
 export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateTime.Utc, links: readonly SpanLink[]) {
 	const ordered = Array.sort(spans, byStart)
 	const indexed = Array.map(ordered, (span, index) => ({index, span}))
-	const byId = Record.fromIterableBy(indexed, item => spanKey(item.span))
-	const ids = HashSet.fromIterable(Array.map(ordered, span => spanKey(span)))
-	const linksOf = Array.groupBy(links, spanKey)
+	const byId = HashMap.fromIterable(Array.map(indexed, item => Tuple.make(SpanLocator.of(item.span), item)))
+	// Each span's first link into a span the trace holds; later links of the same span lose to it.
+	const linkOf = HashMap.fromIterable(
+		pipe(
+			links,
+			Array.filter(link => HashMap.has(byId, SpanLink.target(link))),
+			Array.map(link => Tuple.make(SpanLocator.of(link), link)),
+			Array.reverse
+		)
+	)
 	// Each linked trace's root hangs under the span it links to, its own link first.
-	const linked = Record.fromEntries(
-		Array.flatMap(Record.values(Array.groupBy(ordered, span => span.traceId)), group => {
+	const linked = HashMap.fromIterable(
+		Array.flatMap(Record.values(Array.groupBy(ordered, Struct.get('traceId'))), group => {
 			// The span a trace starts from: one whose parent the trace doesn't hold, one sent without a parent before one whose parent is missing, the earliest if a skewed clock leaves several.
-			const members = HashSet.fromIterable(Array.map(group, span => span.spanId))
+			const members = HashSet.fromIterable(Array.map(group, Struct.get('spanId')))
 			const candidates = pipe(
 				group,
 				Array.filter(span => !Option.exists(span.parentSpanId, parent => HashSet.has(members, parent))),
@@ -61,18 +83,8 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 			)
 			return pipe(
 				[root, ...group],
-				Array.findFirst(span =>
-					pipe(
-						linksOf,
-						Record.get(spanKey(span)),
-						Option.getOrElse(Array.empty<SpanLink>),
-						Array.findFirst(link => HashSet.has(ids, spanKey({spanId: link.linkedSpanId, traceId: link.linkedTraceId})))
-					)
-				),
-				Option.match({
-					onNone: () => [],
-					onSome: link => [[spanKey(root), `${link.linkedTraceId}:${link.linkedSpanId}`] as const]
-				})
+				Array.findFirst(span => HashMap.get(linkOf, SpanLocator.of(span))),
+				Option.match({onNone: () => [], onSome: link => [[SpanLocator.of(root), SpanLink.target(link)] as const]})
 			)
 		})
 	)
@@ -81,11 +93,7 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 	const timing = Array.match(ordered, {
 		onEmpty: () => ({durationMs: Duration.zero, start: at}),
 		onNonEmpty: group => {
-			const start = pipe(
-				group,
-				Array.map(span => span.start),
-				Array.min<DateTime.Utc>(DateTime.Order)
-			)
+			const start = pipe(group, Array.map(Struct.get('start')), Array.min<DateTime.Utc>(DateTime.Order))
 			return {
 				durationMs: Array.reduce(group, Duration.zero, (end, span) =>
 					pipe(DateTime.distance(start, span.start), Duration.sum(spanDuration(span)), Duration.max(end))
@@ -100,10 +108,9 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 			({
 				...item,
 				parent: pipe(
-					linked,
-					Record.get(spanKey(item.span)),
-					Option.orElse(() => Option.map(item.span.parentSpanId, parent => `${item.span.traceId}:${parent}`)),
-					Option.flatMap(parent => Record.get(byId, parent)),
+					HashMap.get(linked, SpanLocator.of(item.span)),
+					Option.orElse(() => SpanLocator.parentOf(item.span)),
+					Option.flatMap(parent => HashMap.get(byId, parent)),
 					Option.filter(parent => parent.index !== item.index)
 				)
 			}) satisfies TreeNode
@@ -125,76 +132,107 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 			},
 			state =>
 				Option.map(state.pending, top => {
-					if (HashSet.has(state.seen, top.node.index)) return [Option.none(), {...state, pending: top.rest}] as const
+					if (HashSet.has(state.seen, top.node.index)) return Tuple.make(Option.none(), {...state, pending: top.rest})
 					const next = pipe(
 						children,
 						Record.get(`${top.node.index}`),
 						Option.getOrElse(() => []),
-						Array.map(entry => ({depth: top.depth + 1, node: entry.child}))
+						Array.map(entry => ({depth: Number.increment(top.depth), node: entry.child}))
 					)
-					return [
-						Option.some(top),
-						{pending: pendingOf(next, top.rest), seen: HashSet.add(state.seen, top.node.index)}
-					] as const
+					return Tuple.make(Option.some(top), {
+						pending: pendingOf(next, top.rest),
+						seen: HashSet.add(state.seen, top.node.index)
+					})
 				})
 		)
 	)
 	// Effect marks every span a failure passed through as failed, so where it broke is the failed span with no failed child.
 	const failedSpans = Array.filter(ordered, span => span.status === 'failed')
-	const parents = HashSet.fromIterable(
-		Array.getSomes(Array.map(failedSpans, span => Option.map(span.parentSpanId, parent => `${span.traceId}:${parent}`)))
-	)
+	const parents = HashSet.fromIterable(Array.getSomes(Array.map(failedSpans, SpanLocator.parentOf)))
 	const broken = pipe(
 		failedSpans,
-		Array.filter(span => !HashSet.has(parents, spanKey(span))),
+		Array.filter(span => !HashSet.has(parents, SpanLocator.of(span))),
 		Array.match({
 			onEmpty: () => Option.none<SpanMetadata>(),
 			onNonEmpty: candidates => Option.some(Array.min(candidates, byStart))
 		})
 	)
-	return {
+	return TraceTree.make({
 		durationMs: timing.durationMs,
-		failure: Option.map(broken, locatorOf),
+		failure: Option.map(broken, SpanLocator.of),
 		id,
-		spans: Array.map(walk, step => ({
-			...Struct.omit(step.node.span, ['parentSpanId']),
-			depth: step.depth,
-			durationMs: spanDuration(step.node.span),
-			offsetMs: DateTime.distance(timing.start, step.node.span.start),
-			parent: Option.map(step.node.parent, parent => locatorOf(parent.span))
-		})),
+		spans: Array.map(walk, step =>
+			TraceSpan.make({
+				...Struct.pick(step.node.span, [
+					'duration',
+					'error',
+					'exception',
+					'name',
+					'run',
+					'runtime',
+					'service',
+					'spanId',
+					'start',
+					'status',
+					'traceId',
+					'version'
+				]),
+				depth: step.depth,
+				durationMs: spanDuration(step.node.span),
+				offsetMs: DateTime.distance(timing.start, step.node.span.start),
+				parent: Option.map(step.node.parent, parent => SpanLocator.of(parent.span))
+			})
+		),
 		start: timing.start
-	} satisfies TraceTree
+	})
+}
+
+// An operation's counts over the range and the traces kept of it.
+type CountedTraces = {
+	readonly operation: CountedOperation
+	readonly traces: Array.NonEmptyReadonlyArray<OperationTrace>
 }
 
 // Apps with failures lead, then the busiest; each app's operations count only the traces started in the page's time frame, so a quiet app keeps its tab with no rows.
 export function overviewOf(
-	traces: readonly (CountedOperation & {traces: Array.NonEmptyReadonlyArray<OperationTrace>})[],
+	operations: readonly CountedOperation[],
+	traces: HashMap.HashMap<OperationKey, Array.NonEmptyReadonlyArray<OperationTrace>>,
 	services: readonly RetainedService[]
 ) {
-	const operations = pipe(
-		traces,
-		Array.groupBy(item => item.app),
+	const byApp = pipe(
+		// An operation without a kept trace has no row.
+		Array.flatMap(operations, operation =>
+			pipe(
+				HashMap.get(traces, OperationKey.of(operation)),
+				Option.map(kept => ({operation, traces: kept})),
+				Option.toArray
+			)
+		),
+		Array.groupBy(item => item.operation.app),
 		Record.map(group =>
 			pipe(
 				group,
 				Array.sort(
 					pipe(
 						Order.flip(Order.Boolean),
-						Order.mapInput((item: CountedOperation) => item.failures > 0),
-						Order.combine(Order.mapInput(Order.flip(DateTime.Order), (item: CountedOperation) => item.latest))
+						Order.mapInput((item: CountedTraces) => item.operation.failures > 0),
+						Order.combine(Order.mapInput(Order.flip(DateTime.Order), (item: CountedTraces) => item.operation.latest))
 					)
 				),
-				Array.map(item => Struct.omit(item, ['app', 'latest']))
+				Array.map(item =>
+					Operation.make({
+						...Struct.pick(item.operation, ['count', 'failures', 'name', 'p50Ms', 'p95Ms', 'runtime']),
+						traces: item.traces
+					})
+				)
 			)
 		)
 	)
-	return {
+	return Overview.make({
 		apps: pipe(
 			Record.values(Array.groupBy(services, item => appName(item.service))),
 			Array.map(group => ({
-				count: Number.sumAll(Array.map(group, item => item.count)),
-				failures: Number.sumAll(Array.map(group, item => item.failures)),
+				...RetainedService.Total.combineAll(group),
 				name: appName(Array.headNonEmpty(group).service)
 			})),
 			Array.sort(
@@ -207,28 +245,24 @@ export function overviewOf(
 			Array.map(app => ({
 				name: app.name,
 				operations: pipe(
-					operations,
+					byApp,
 					Record.get(app.name),
 					Option.getOrElse(() => [])
 				)
 			}))
 		)
-	} satisfies Overview
+	})
 }
 
-export function appTotals(rows: Array.NonEmptyReadonlyArray<Count & {app: AppName}>) {
+// One app's slots, the operations of each slot added up, in slot order.
+export function appTotals(rows: Array.NonEmptyReadonlyArray<Use & {readonly app: AppName; readonly at: number}>) {
 	return {
 		name: rows[0].app,
 		slots: pipe(
 			rows,
 			Array.groupBy(row => `${row.at}`),
 			Record.values,
-			Array.map(group => ({
-				app: group[0].app,
-				at: group[0].at,
-				failures: Number.sumAll(Array.map(group, Struct.get('failures'))),
-				runs: Number.sumAll(Array.map(group, Struct.get('runs')))
-			})),
+			Array.map(group => Count.of({...Count.Total.combineAll(group), at: group[0].at})),
 			Array.sortWith(Struct.get('at'), Number.Order)
 		)
 	}

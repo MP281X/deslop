@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
@@ -42,7 +42,7 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 					Row.Content(h).children(
 						levelMark(h, log.level),
 						Row.Title(h, {text: log.text, tone: log.failed ? 'error' : undefined, wrap: true}),
-						log.time !== '' && Row.Value(h, {text: log.time, wrap: true})
+						!String.isEmpty(log.time) && Row.Value(h, {text: log.time, wrap: true})
 					)
 				)
 			),
@@ -74,7 +74,7 @@ function runs(h: WebHost, screen: ScopeScreen) {
 					current: item.id === screen.activeTrace,
 					target: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)}
 				}).children(
-					item.line === '' ? title : Row.Labels(h).children(title, Row.Line(h).children(item.line)),
+					String.isEmpty(item.line) ? title : Row.Labels(h).children(title, Row.Line(h).children(item.line)),
 					...pipe(
 						item.trailing,
 						Option.filter(String.isNonEmpty),
@@ -90,20 +90,21 @@ function runs(h: WebHost, screen: ScopeScreen) {
 // The selected span's attributes and logs.
 function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 	const found = Option.getOrUndefined(ready.span)
-	const rows =
-		found === undefined
-			? []
-			: Array.map(found.fields, field =>
-					Row.Root(h, {code: true, key: field.id}).children(
-						Row.Content(h).children(
-							Row.Title(h, {text: field.label, wrap: true}),
-							field.value !== '' && Row.Value(h, {full: field.full, text: field.value, wrap: true})
-						),
-						field.url !== undefined && Row.ActionLink(h, {href: field.url}).children('Open')
-					)
+	const rows = Predicate.isUndefined(found)
+		? []
+		: Array.map(found.fields, field =>
+				Row.Root(h, {code: true, key: field.id}).children(
+					Row.Content(h).children(
+						Row.Title(h, {text: field.label, wrap: true}),
+						!String.isEmpty(field.value) && Row.Value(h, {full: field.full, text: field.value, wrap: true})
+					),
+					Predicate.isNotUndefined(field.url) && Row.ActionLink(h, {href: field.url}).children('Open')
 				)
+			)
 	return [
-		...(found !== undefined && Array.isReadonlyArrayNonEmpty(rows) ? [section(h, 'span', found.title, rows)] : []),
+		...(Predicate.isNotUndefined(found) && Array.isReadonlyArrayNonEmpty(rows)
+			? [section(h, 'span', found.title, rows)]
+			: []),
 		...(ready.spanMissing
 			? [
 					section(
@@ -134,11 +135,11 @@ function body(
 	})
 	return h.div.key(`operation:${key}`).children(
 		screen.copyFailed && retryRow(h, 'Couldn’t copy trace link', screen.copyTrace),
-		screen.detailNotice !== undefined && retryRow(h, screen.detailNotice, screen.retry),
+		Predicate.isNotUndefined(screen.detailNotice) && retryRow(h, screen.detailNotice, screen.retry),
 		...Option.toArray(
 			pipe(
 				ready,
-				Option.flatMap(found => found.span),
+				Option.flatMap(Struct.get('span')),
 				Option.flatMap(found =>
 					Option.map(found.failure, error =>
 						section(h, 'failure', found.title, [
@@ -256,7 +257,7 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 				? headerActions(h, {actions: screen.detailToolbar, choose: screen.toolbar.choose})
 				: undefined,
 			read: screen.detailRead,
-			subtitle: heading === undefined ? found.line : operationLine(heading),
+			subtitle: Predicate.isUndefined(heading) ? found.line : operationLine(heading),
 			title: heading?.name ?? found.title
 		}
 	}
@@ -265,12 +266,12 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 		return {
 			content: Function.constUndefined,
 			read: screen.detailRead,
-			subtitle: heading === undefined ? undefined : operationLine(heading),
+			subtitle: Predicate.isUndefined(heading) ? undefined : operationLine(heading),
 			title: heading?.name ?? '',
-			waiting: heading === undefined ? undefined : () => operation(h, screen, Option.none())
+			waiting: Predicate.isUndefined(heading) ? undefined : () => operation(h, screen, Option.none())
 		}
 	}
-	if (heading !== undefined) return unavailable('No traces in this time frame')
+	if (Predicate.isNotUndefined(heading)) return unavailable('No traces in this time frame')
 	if (Option.isSome(screen.selection.id)) return unavailable('Not found')
 	return {content: Function.constUndefined, read: READY, title: ''}
 }

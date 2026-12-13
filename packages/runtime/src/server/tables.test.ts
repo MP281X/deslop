@@ -17,6 +17,7 @@ import {
 	Schema,
 	SchemaAST,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -34,8 +35,9 @@ type Model = Schema.Top & {readonly table: string}
 // A service's migrations need only the app's SqlClient.
 type Migrations = Layer.Layer<never, Migrator.MigrationError | SqlError.SqlError, SqlClient.SqlClient>
 
-type ColumnInfo = typeof ColumnInfo.Type
-const ColumnInfo = Schema.Struct({name: Schema.String, notnull: Schema.BooleanFromBit, type: Schema.String})
+export type ColumnInfo = typeof ColumnInfo.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- SQLite's pragma rows are compared field by field with the columns the models encode to
+export const ColumnInfo = Schema.Struct({name: Schema.String, notnull: Schema.BooleanFromBit, type: Schema.String})
 
 // Every service whose class carries its `migrations`, and every model that names its `table`, by app: one app is one database.
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's server, whose migrations it runs.
@@ -74,7 +76,7 @@ const apps = Array.map(Record.keys(servers), file => {
 		migrations: pipe(
 			exportsOf(services, app),
 			Array.filter(value => Predicate.hasProperty(value, 'migrations')),
-			Array.map(service => service.migrations),
+			Array.map(Struct.get('migrations')),
 			Array.filter((value): value is Migrations => Layer.isLayer(value))
 		),
 		models: Array.filter(
@@ -90,8 +92,8 @@ function columnOf(ast: SchemaAST.AST): {readonly nullable: boolean; readonly typ
 	if (SchemaAST.isUnion(ast)) {
 		const members = Array.map(ast.types, columnOf)
 		return {
-			nullable: Array.some(members, member => member.nullable),
-			types: Array.dedupe(Array.flatMap(members, member => member.types))
+			nullable: Array.some(members, Struct.get('nullable')),
+			types: Array.dedupe(Array.flatMap(members, Struct.get('types')))
 		}
 	}
 	if (SchemaAST.isNull(ast)) return {nullable: true, types: []}
@@ -147,12 +149,8 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 			? [...owned, Device]
 			: owned
 	assert.deepStrictEqual(
-		Array.map(tables, table => table.name),
-		pipe(
-			models,
-			Array.map(model => model.table),
-			Array.sort(Order.String)
-		),
+		Array.map(tables, Struct.get('name')),
+		pipe(models, Array.map(Struct.get('table')), Array.sort(Order.String)),
 		'one model per table'
 	)
 	yield* Effect.forEach(
@@ -172,7 +170,7 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 						const column = columnOf(property.type)
 						return {name: property.name.toString(), notnull: !column.nullable, type: Array.join(column.types, '|')}
 					}),
-					Array.sort(Order.mapInput(Order.String, (column: ColumnInfo) => column.name))
+					Array.sortWith(Struct.get('name'), Order.String)
 				),
 				model.table
 			)

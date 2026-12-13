@@ -7,15 +7,14 @@ import {serviceOf} from './bookings.ts'
 const PUSH_TABLES = ['activities', 'sent_alerts', 'deliveries']
 
 // What migration 0005 reads of a flight saved when each ticket was a row of its own.
-type LegacyFlight = typeof LegacyFlight.Type
-const LegacyFlight = Schema.Struct({
+class LegacyFlight extends Schema.Class<LegacyFlight, {readonly brand: unique symbol}>('trips/LegacyFlight')({
 	airlineCode: Schema.String,
 	departs: Schema.DateTimeUtcFromMillis,
 	id: Schema.String,
 	number: Schema.String,
 	origin: Schema.String,
 	timeZone: Schema.String
-})
+}) {}
 
 export const migrations = {
 	'0001_bookings': Effect.gen(function* () {

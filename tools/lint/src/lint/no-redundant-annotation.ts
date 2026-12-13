@@ -1,4 +1,4 @@
-import {Array, Equivalence, Function, Option, Predicate, String, pipe} from 'effect'
+import {Array, Equivalence, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Reference, Variable} from 'vite-plus/lint/plugins'
@@ -53,7 +53,7 @@ function reaches(input: {context: Context; nodes: ESTree.Node[]; targets: Variab
 				child => child.block.range[0] >= node.range[0] && child.block.range[1] <= node.range[1]
 			)
 		}),
-		Array.flatMap(scope => scope.through),
+		Array.flatMap(Struct.get('through')),
 		Array.filter(reference => !propertyRead(reference)),
 		Array.flatMap(reference => Option.toArray(Option.fromNullishOr(reference.resolved))),
 		Array.dedupeWith(Equivalence.strictEqual())
@@ -66,9 +66,9 @@ function reaches(input: {context: Context; nodes: ESTree.Node[]; targets: Variab
 		...input,
 		nodes: pipe(
 			next,
-			Array.flatMap(variable => variable.defs),
+			Array.flatMap(Struct.get('defs')),
 			Array.filter(definition => definition.type === 'FunctionName' || definition.type === 'Variable'),
-			Array.map(definition => definition.node)
+			Array.map(Struct.get('node'))
 		),
 		visited: Array.appendAll(input.visited, next)
 	})
@@ -124,7 +124,7 @@ export function redundantReturnAnnotation(context: Context, node: FunctionNode) 
 	return (
 		Predicate.isNotNullish(node.returnType) &&
 		!exported(context, node) &&
-		node.body !== null &&
+		Predicate.isNotNull(node.body) &&
 		node.returnType.typeAnnotation.type !== 'TSTypePredicate' &&
 		!(
 			node.parent.type === 'CallExpression' &&

@@ -1,4 +1,4 @@
-import {Cause, Effect, Equal, MutableRef, Option, Semaphore, Array} from 'effect'
+import {Cause, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Array} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
@@ -36,7 +36,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 	const deviceRegistry = yield* AtomRegistry.AtomRegistry
 	const availableAtom = Atom.readable(get => {
 		if (
-			copy === undefined ||
+			Predicate.isUndefined(copy) ||
 			get(shell.blocked) ||
 			Option.contains(get(refusedAtom), 0) ||
 			get(shell.credentials) !== 0
@@ -48,10 +48,10 @@ export const chapterSnapshot = Effect.gen(function* () {
 	})
 	const offlineAtom = Atom.readable(get => {
 		const found = get(availableAtom)
-		if (found !== undefined && AsyncResult.isFailure(get(shell.account))) return Option.some(found.signOut)
+		if (Predicate.isNotUndefined(found) && AsyncResult.isFailure(get(shell.account))) return Option.some(found.signOut)
 		return Option.none()
 	})
-	if (device !== undefined && copy !== undefined) {
+	if (Predicate.isNotUndefined(device) && Predicate.isNotUndefined(copy)) {
 		yield* Effect.forEach(
 			copy.value.manifests,
 			manifest =>
@@ -84,20 +84,21 @@ export const chapterSnapshot = Effect.gen(function* () {
 					const base = same ? before.value : NOTHING_SAVED
 
 					const revision = Option.fromUndefinedOr(options.revision)
-					const value: SavedChapters = {
+					const value: SavedChapters = SavedChapters.make({
 						catalogue: Option.orElse(Option.fromUndefinedOr(options.catalogue), () => base.catalogue),
 						manifests: Option.match(revision, {
 							onNone: () => base.manifests,
-							onSome: shown => Array.take([shown, ...Array.filter(base.manifests, item => item.key !== shown.key)], 24)
+							onSome: shown =>
+								Array.take([shown, ...Array.filter(base.manifests, item => !Equal.equals(item.key, shown.key))], 24)
 						}),
 						progress: Option.orElse(Option.fromUndefinedOr(options.progress), () => base.progress)
-					}
+					})
 					if (!same || !Equal.equals(value, base)) {
 						yield* snapshot.save(generation, value)
 						if (!current()) return
 						MutableRef.set(remembered, {generation, value})
 					}
-					if (Option.isSome(revision) && device !== undefined) {
+					if (Option.isSome(revision) && Predicate.isNotUndefined(device)) {
 						yield* Effect.ignore(device.manifest(revision.value), {log: 'Warn'})
 					}
 				})

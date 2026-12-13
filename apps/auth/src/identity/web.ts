@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Option, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -71,7 +71,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 		...Option.toArray(
 			accountNotice(
 				h,
-				Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
+				Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, Struct.get('text')))
 			)
 		)
 	)

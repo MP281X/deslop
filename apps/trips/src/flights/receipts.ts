@@ -1,4 +1,4 @@
-import {Effect, Option, Redacted, Schema, String} from 'effect'
+import {Effect, Option, Predicate, Redacted, Schema, String} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -7,8 +7,7 @@ import type {SqlError} from 'effect/sql'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
-import {FlightsError, ImportId, StoredImport} from './contract.ts'
-import type {BookingImport} from './contract.ts'
+import {BookingImport, FlightsError, ImportId, StoredImport} from './contract.ts'
 import {importOutage} from './import.ts'
 
 export type ImportIdentity = {bytes: Uint8Array; id: ImportId; type: string}
@@ -39,7 +38,7 @@ export const importReceipts = Effect.gen(function* () {
 		commit: (prepared: A) => Effect.Effect<BookingImport, SqlError.SqlError | Schema.SchemaError>
 	) {
 		const request = Option.getOrUndefined(identity)
-		if (request === undefined) {
+		if (Predicate.isUndefined(request)) {
 			return Effect.flatMap(prepare, prepared => Effect.mapError(sql.withTransaction(commit(prepared)), storageError))
 		}
 		const id = ImportId.make(String.toLowerCase(request.id))
@@ -49,22 +48,22 @@ export const importReceipts = Effect.gen(function* () {
 				const fingerprint = `${request.type}:${yield* digest.digestHex(Digest.sha256, request.bytes)}`
 				const replay = Effect.gen(function* () {
 					const saved = Option.getOrUndefined(yield* find(id))
-					if (saved === undefined) return Option.none<BookingImport>()
+					if (Predicate.isUndefined(saved)) return Option.none<BookingImport>()
 					if (saved.fingerprint !== fingerprint || saved.owner !== owner) {
 						return yield* FlightsError.make({message: 'This import ID already belongs to a different ticket.'})
 					}
 					// Never replay old traveller or document data over the current board.
-					return Option.some<BookingImport>({...saved.result, documents: [], replayed: true, upserted: []})
+					return Option.some(BookingImport.make({...saved.result, documents: [], replayed: true, upserted: []}))
 				})
 				const prior = Option.getOrUndefined(yield* Effect.mapError(replay, storageError))
-				if (prior !== undefined) return prior
+				if (Predicate.isNotUndefined(prior)) return prior
 				const ticket = yield* prepare
 				// Recheck inside the same transaction as the write, including during server handover.
 				return yield* Effect.mapError(
 					sql.withTransaction(
 						Effect.gen(function* () {
 							const existing = Option.getOrUndefined(yield* replay)
-							if (existing !== undefined) return existing
+							if (Predicate.isNotUndefined(existing)) return existing
 							const result = yield* commit(ticket)
 							yield* save({fingerprint, id, owner, result})
 							return result

@@ -1,4 +1,4 @@
-import {Array, Option, String} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -74,7 +74,7 @@ function failureCheck(context: Context, child: ESTree.Node, name: string) {
 
 // What a failure's `cause` key holds: the value itself, or the value inside Option.some.
 function causeValue(context: Context, node: ESTree.Node): boolean {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	if (
 		node.parent.type === 'CallExpression' &&
 		node.parent.arguments.length === 1 &&
@@ -101,7 +101,7 @@ function passes(argument: ESTree.Node, name: string): boolean {
 // A decoder checks its input: a type predicate, a class or typeof check, a guard, or a Schema decode over the parameter. A thrown value only ever becomes a typed failure's `cause`. A function that sorts failures is no decoder: it names them `error`, `cause` or `failure`, or checks for one.
 function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 	if (node.returnType?.typeAnnotation.type === 'TSTypePredicate') return Option.none()
-	if (parameter.type !== 'Identifier' || node.body === null) return Option.some(MESSAGE)
+	if (parameter.type !== 'Identifier' || Predicate.isNull(node.body)) return Option.some(MESSAGE)
 	const name = parameter.name
 	if (
 		Option.exists(
@@ -152,7 +152,7 @@ function check(context: Context, node: Callable) {
 		const binding = parameter.type === 'AssignmentPattern' ? parameter.left : parameter
 		if (binding.type === 'Identifier' && binding.typeAnnotation?.typeAnnotation.type === 'TSUnknownKeyword') {
 			const message = Option.getOrUndefined(decodes(context, node, parameter))
-			if (message !== undefined) context.report({message, node: parameter})
+			if (Predicate.isNotUndefined(message)) context.report({message, node: parameter})
 		}
 	}
 }
@@ -169,7 +169,8 @@ export const noUnknownParameter = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {Schema} from 'effect'
-const Port = Schema.Int
+export type Port = typeof Port.Type
+export const Port = Schema.Int
 export function readPort(input: unknown) { return Schema.decodeUnknownEffect(Port)(input) }`
 					},
 					{
@@ -179,7 +180,8 @@ export function isMissing(failure: MissingError) { return failure.status === 404
 					},
 					{
 						'sample.ts': `import {Schema} from 'effect'
-const Options = Schema.Record(Schema.String, Schema.String)
+export type Options = typeof Options.Type
+export const Options = Schema.Record(Schema.String, Schema.String)
 export function readOptions(input: unknown) { return Schema.decodeUnknownEffect(Options)(input ?? {}) }`
 					},
 					{

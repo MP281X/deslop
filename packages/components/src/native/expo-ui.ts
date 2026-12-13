@@ -21,8 +21,12 @@ class ExpoViewRegistrationError extends Schema.TaggedError<
 	{readonly brand: unique symbol}
 >()('ExpoViewRegistrationError', {message: Schema.String}) {}
 
-const SearchEdit = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
-const ScopeChoice = Schema.Struct({searchScope: Schema.Struct({scope: Schema.String})})
+export type SearchEdit = typeof SearchEdit.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
+export const SearchEdit = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
+export type ScopeChoice = typeof ScopeChoice.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
+export const ScopeChoice = Schema.Struct({searchScope: Schema.Struct({scope: Schema.String})})
 
 export type Events = NonNullable<Native.ViewKind['events']>
 export type ExpoViewOptions = {
@@ -102,7 +106,7 @@ const contentEvents: Events = {
 
 // Each Deslop view's Expo UI name, and how its native events reach Effect: a press as `press` and `buttonPress`, an edit as `textChange`, a search as `searchText` and `searchScope`.
 export type ExpoView = typeof ExpoView.Type
-const ExpoView = Schema.Literals([
+export const ExpoView = Schema.Literals([
 	'Alert',
 	'Button',
 	'Column',

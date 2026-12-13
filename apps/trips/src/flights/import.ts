@@ -1,20 +1,33 @@
-import {Array, DateTime, Effect, Function, Option, Predicate, Result, Schema, String, pipe} from 'effect'
+import {
+	Number,
+	Array,
+	DateTime,
+	Effect,
+	Function,
+	Option,
+	Predicate,
+	Result,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 
 import {instantOf} from './bookings.ts'
-import {FlightExtraction, FlightId, ImportError, PlaceCode, TicketSource, rejectBookingLink} from './contract.ts'
-import type {
-	DocumentMime,
-	ExtractedBus,
-	ExtractedFlight,
-	ExtractedTrain,
-	FlightsError,
-	LocalTime,
+import {
+	FlightExtraction,
+	FlightId,
+	ImportError,
 	Place,
-	SegmentIssue
+	PlaceCode,
+	SegmentIssue,
+	TicketSource,
+	rejectBookingLink
 } from './contract.ts'
-import {SavedFlight} from './saved.ts'
+import type {DocumentMime, ExtractedBus, ExtractedFlight, ExtractedTrain, FlightsError, LocalTime} from './contract.ts'
+import {SavedFlight, SavedTraveller} from './saved.ts'
 
 // Italian trains run on Rome's clock.
 const ROME = 'Europe/Rome'
@@ -25,7 +38,6 @@ export const BookingSource = Schema.TaggedUnion({
 	read: {source: TicketSource, walletPass: Schema.Boolean},
 	typed: {extraction: FlightExtraction}
 })
-export type ReadBooking = typeof BookingSource.cases.read.Type
 
 // Resolve each field in its own airport's zone and check the resulting instants, not the printed clock times.
 const resolve = Effect.fnUntraced(function* (
@@ -35,7 +47,7 @@ const resolve = Effect.fnUntraced(function* (
 	options: {readonly wallet: boolean}
 ) {
 	function issue(field: SegmentIssue['field'], detail: string) {
-		return {detail, field, segment} satisfies SegmentIssue
+		return SegmentIssue.make({detail, field, segment})
 	}
 	function at(field: SegmentIssue['field'], time: LocalTime, place: Place) {
 		return pipe(
@@ -77,7 +89,7 @@ const resolve = Effect.fnUntraced(function* (
 		to,
 		travellers: Array.match(item.travellers, {
 			onEmpty: () => [
-				{
+				SavedTraveller.make({
 					...reservation,
 					boardingGroup: Option.none(),
 					boardingPass: false,
@@ -86,49 +98,36 @@ const resolve = Effect.fnUntraced(function* (
 					seat: Option.none(),
 					seatOnPass: Option.none(),
 					ticket: Option.none()
-				}
+				})
 			],
 			onNonEmpty: travellers =>
 				Array.map(travellers, traveller => {
 					const boardingPass = traveller.boardingPass || (options.wallet && travellers.length === 1)
-					return {
+					return SavedTraveller.make({
 						...traveller,
 						...reservation,
 						boardingPass,
 						coach: Option.none(),
 						name: Option.some(traveller.name),
 						seatOnPass: boardingPass && Option.isSome(traveller.seat) ? Option.some(true as const) : Option.none()
-					}
+					})
 				})
 		})
 	})
 })
 
-function printedPart(value: Option.Option<string>) {
-	return pipe(value, Option.map(String.trim), Option.filter(String.isNonEmpty))
-}
-
 // A station is told by its name, its city and its province code.
 function stationOf(station: ExtractedTrain['from']) {
-	return {
-		bay: Option.none(),
+	return Place.make({
 		city: Option.some(station.city),
 		code: Option.some(PlaceCode.make(String.toUpperCase(station.code))),
-		latitude: Option.none(),
-		longitude: Option.none(),
 		name: station.name,
 		timeZone: ROME
-	} satisfies Place
+	})
 }
 
 function busStop(stop: ExtractedBus['from']) {
-	return {
-		...stop,
-		city: Option.some(stop.city),
-		code: Option.none(),
-		latitude: Option.none(),
-		longitude: Option.none()
-	} satisfies Place
+	return Place.make(Struct.assign(stop, {city: Option.some(stop.city), longitude: Option.none()}))
 }
 
 const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | ExtractedBus, segment: number) {
@@ -154,15 +153,15 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 			DateTime.zoneMakeNamed(place.timeZone),
 			Option.flatMap(zone => instantOf(time, Option.some(zone.id))),
 			Effect.fromOption,
-			Effect.mapError(
-				() => ({detail: `The ${field} time or zone could not be read.`, field, segment}) satisfies SegmentIssue
-			)
+			Effect.mapError(() => SegmentIssue.make({detail: `The ${field} time or zone could not be read.`, field, segment}))
 		)
 	}
 	const departs = yield* at('departure', item.departure, service.from)
 	const arrives = yield* at('arrival', item.arrival, service.to)
 	if (!DateTime.isLessThan(departs, arrives)) {
-		return yield* Effect.fail<SegmentIssue>({detail: 'Arrival must be after departure.', field: 'arrival', segment})
+		return yield* Effect.fail(
+			SegmentIssue.make({detail: 'Arrival must be after departure.', field: 'arrival', segment})
+		)
 	}
 	const held = {
 		boardingGroup: Option.none(),
@@ -175,9 +174,9 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 	// A coach printed without a seat stays a coach, never read as a seat.
 	const passengers = Predicate.hasProperty(item, 'operator')
 		? Array.map(item.travellers, traveller => ({
-				coach: printedPart(traveller.coach),
+				coach: traveller.coach,
 				name: Option.some(traveller.name),
-				seat: printedPart(traveller.seat)
+				seat: traveller.seat
 			}))
 		: Array.map(item.travellers, traveller => ({...traveller, coach: Option.none<string>()}))
 	return SavedFlight.make({
@@ -188,8 +187,8 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 		id: FlightId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
 		live: Option.none(),
 		travellers: Array.match(passengers, {
-			onEmpty: () => [{...held, coach: Option.none(), name: Option.none(), seat: Option.none()}],
-			onNonEmpty: travellers => Array.map(travellers, traveller => ({...held, ...traveller}))
+			onEmpty: () => [SavedTraveller.make({...held, coach: Option.none(), name: Option.none(), seat: Option.none()})],
+			onNonEmpty: travellers => Array.map(travellers, traveller => SavedTraveller.make({...held, ...traveller}))
 		})
 	})
 })
@@ -207,7 +206,7 @@ function attachmentOf(booking: BookingSource) {
 
 export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	input: Effect.Effect<BookingSource, E, R>,
-	read: (input: ReadBooking) => Effect.Effect<FlightExtraction, FlightsError | ImportError>,
+	read: (input: typeof BookingSource.cases.read.Type) => Effect.Effect<FlightExtraction, FlightsError | ImportError>,
 	airport: (code: string) => Effect.Effect<Place, FlightsError | ImportError>
 ) {
 	const booking = yield* input
@@ -241,8 +240,8 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 		attachment,
 		flights: yield* pipe(
 			[
-				...Array.map(items, (item, index) => resolve(airport, item, index + 1, {wallet})),
-				...Array.map(ground, (item, index) => resolveGround(item, items.length + index + 1))
+				...Array.map(items, (item, index) => resolve(airport, item, Number.increment(index), {wallet})),
+				...Array.map(ground, (item, index) => resolveGround(item, Number.increment(items.length + index)))
 			],
 			Effect.validate(Function.identity),
 			Effect.mapError((failures: readonly (SegmentIssue | ImportError)[]) => {

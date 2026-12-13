@@ -27,7 +27,7 @@ export function withStreamUsage(fields: JsonBody, endpoint: Option.Option<string
 	if (
 		Option.contains(endpoint, 'chat/completions') &&
 		fields['stream'] === true &&
-		fields['stream_options'] === undefined
+		Predicate.isUndefined(fields['stream_options'])
 	) {
 		return {...fields, stream_options: {include_usage: true}}
 	}

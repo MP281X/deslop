@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Number, Array, Option, Struct, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
@@ -61,7 +61,7 @@ export function Menu<M>(
 				const destructive = Control.isAnyOf(['Command'])(item) && item.destructive
 				const checked = Control.isAnyOf(['Choice'])(item) ? Option.some(item.checked) : Option.none()
 				const ink = destructive ? colors.error : colors.ink
-				const previous = Option.fromUndefinedOr(options.items[index - 1])
+				const previous = Option.fromUndefinedOr(options.items[Number.decrement(index)])
 				return [
 					destructive &&
 						!Option.exists(previous, before => Control.isAnyOf(['Command'])(before) && before.destructive) &&
@@ -142,13 +142,7 @@ export function narrowOverflow(actions: readonly ToolbarAction[]) {
 	const folded = actions.length < 3 ? Array.empty<ToolbarAction>() : Array.filter(actions, action => action !== kept)
 	return {
 		folded,
-		id: encodeURIComponent(
-			pipe(
-				folded,
-				Array.map(action => action.id),
-				Array.join('-')
-			)
-		),
+		id: encodeURIComponent(pipe(folded, Array.map(Struct.get('id')), Array.join('-'))),
 		items: Array.flatMap(folded, action =>
 			Control.isAnyOf(['Menu'])(action)
 				? Array.map(action.items, item => ({...item, disabled: action.disabled || item.disabled}))

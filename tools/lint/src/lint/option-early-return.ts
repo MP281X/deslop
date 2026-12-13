@@ -1,4 +1,4 @@
-import {Array, Option, Order, String, pipe} from 'effect'
+import {Array, Option, Order, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -46,7 +46,7 @@ function optionMatch(context: Context, node: ESTree.CallExpression) {
 	const yielded = statement !== node.parent
 	if (
 		node.arguments.length !== 2 ||
-		subject === undefined ||
+		Predicate.isUndefined(subject) ||
 		subject.type === 'SpreadElement' ||
 		cases?.type !== 'ObjectExpression' ||
 		!importedMember({context, importedName: 'Option', node: node.callee, propertyName: 'match'}) ||
@@ -77,7 +77,7 @@ function voidCase(context: Context, node: ESTree.Node) {
 }
 
 function insideClosure(node: ESTree.Node, body: ESTree.Node): boolean {
-	if (node === body || node.parent === null) return false
+	if (node === body || Predicate.isNull(node.parent)) return false
 	return isFunction(node) || insideClosure(node.parent, body)
 }
 
@@ -98,14 +98,14 @@ function branchText(context: Context, node: ESTree.Node, narrowed: Narrowed) {
 	const body = node.body
 	const text = context.sourceCode.getText(body)
 	const parameter = node.params[0]
-	if (parameter === undefined) return Option.some(text)
+	if (Predicate.isUndefined(parameter)) return Option.some(text)
 	if (parameter.type !== 'Identifier') return Option.none()
 	const variable = pipe(
 		context.sourceCode.getDeclaredVariables(node),
 		Array.findFirst(declared => declared.name === parameter.name),
 		Option.getOrUndefined
 	)
-	if (variable === undefined) return Option.none()
+	if (Predicate.isUndefined(variable)) return Option.none()
 	if (!narrowed.closures && Array.some(variable.references, reference => insideClosure(reference.identifier, body))) {
 		return Option.none()
 	}
@@ -197,11 +197,16 @@ export const optionEarlyReturn = defineRule({
 	create: context => ({
 		CallExpression: node => {
 			const match = Option.getOrUndefined(optionMatch(context, node))
-			if (match === undefined || (match.statement.type !== 'ReturnStatement' && !voidCase(context, match.none))) return
+			if (
+				Predicate.isUndefined(match) ||
+				(match.statement.type !== 'ReturnStatement' && !voidCase(context, match.none))
+			) {
+				return
+			}
 			context.report({
 				fix: fixer => {
 					const text = Option.getOrUndefined(rewrite(context, match))
-					if (text === undefined) return []
+					if (Predicate.isUndefined(text)) return []
 					return [fixer.replaceText(match.statement, text)]
 				},
 				message: messageOf(match),

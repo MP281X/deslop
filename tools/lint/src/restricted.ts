@@ -52,8 +52,7 @@ export const RESTRICTED_PROPERTIES = [
 	{message: 'Use Number.round.', object: 'Math', property: 'round'},
 	{message: "Use Schema.TaggedStruct('Tag', {...}).", object: 'Schema', property: 'TaggedClass'},
 	{
-		message:
-			'Use a branded Schema.Class for a value with behavior, or a branded Schema.Opaque over Schema.Struct for a plain record.',
+		message: "Use `class A extends Schema.Class<A, {readonly brand: unique symbol}>('<scope>/A')({...}) {}`.",
 		object: 'Data',
 		property: 'Class'
 	},
@@ -95,18 +94,6 @@ export const RESTRICTED_PROPERTIES = [
 	{message: 'Use HttpClient.', object: 'window', property: 'fetch'},
 	{message: 'Use Clock.', object: 'window', property: 'performance'}
 ]
-
-// Match Tailwind class arguments, without including the fluent builder or its later children.
-function classLiterals(pattern: string) {
-	return pipe(
-		['Literal[value=/', 'TemplateElement[value.raw=/'],
-		Array.flatMap(value => [
-			`CallExpression[callee.property.name="class"] > ${value}${pattern}/].arguments`,
-			`CallExpression[callee.property.name="class"] > .arguments ${value}${pattern}/]`
-		]),
-		Array.join(', ')
-	)
-}
 
 export const restrictedGlobals = {
 	checkGlobalObject: true,
@@ -255,23 +242,9 @@ export const restrictedSyntax = [
 		selector: 'SwitchStatement:not([discriminant.property.name="_tag"])'
 	},
 	{
-		message: 'Use a flat theme token such as bg-card or bg-muted.',
-		selector: classLiterals('(^|[ :])bg-(linear|radial|conic|gradient)(-|$| )|gradient\\(')
-	},
-	{
 		// A module augmentation is the one place an interface belongs: TypeScript merges declarations only into interfaces.
 		message: 'Declare a type, not an interface.',
 		selector: 'TSInterfaceDeclaration:not(TSModuleDeclaration TSInterfaceDeclaration)'
-	},
-	{
-		message:
-			"A negative margin pulls a box out of its parent's layout; change the parent's layout, or the primitive's size, instead.",
-		selector: classLiterals('(^|[\\s:])-m[xytrblse]{0,2}-')
-	},
-	{
-		message:
-			'An arbitrary variant writes a selector or condition by hand, and `*:` styles children from outside them; put the class on the element itself, choose its primitive variant, or name the condition once with @custom-variant.',
-		selector: classLiterals('(^|[\\s:])(\\[[^\\s]*\\]|\\*{1,2}):')
 	},
 	{
 		message:

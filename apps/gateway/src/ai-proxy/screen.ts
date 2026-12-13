@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, HashMap, Option, Schema, String, pipe} from 'effect'
+import {Array, HashMap, Option, Schema, String, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -8,8 +8,7 @@ import {GatewayReadFailure} from '#reads'
 import {AiKeyEntry} from './contract.ts'
 import type {AiProvider} from './contract.ts'
 
-import {errorFlag} from '#gateway/shared.ts'
-import type {Flag} from '#gateway/shared.ts'
+import {Flag} from '#gateway/shared.ts'
 
 const REFUSED_STATUSES = [401, 403]
 // Our own apps whose name is not its id's one plain word.
@@ -23,7 +22,8 @@ export const PROVIDERS = {
 // The order keys are listed and charted in.
 export const PROVIDER_ORDER: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
 
-const KeysRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(AiKeyEntry)})
+export type KeysRead = typeof KeysRead.Type
+export const KeysRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(AiKeyEntry)})
 
 export const aiProxyFields = {keys: KeysRead}
 export const aiProxyMessages = {Keys: {result: KeysRead}}
@@ -49,14 +49,14 @@ export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 			const refused = Option.filter(key.lastStatus, status => Array.contains(REFUSED_STATUSES, status))
 			const row = {
 				addedAt: key.addedAt,
-				flag: Option.map(refused, () => errorFlag('Rejected')),
+				flag: Option.map(refused, () => Flag.error('Rejected')),
 				masked: `${PROVIDERS[key.provider].prefix}…${key.last4}`,
 				name: PROVIDERS[key.provider].name,
 				problem: Option.map(refused, status => `Key refused (${status})`),
 				provider: key.provider,
 				tail: `…${key.last4}`
 			} satisfies KeyRow
-			return [key.provider, row] as const
+			return Tuple.make(key.provider, row)
 		})
 	)
 	return Array.getSomes(Array.map(PROVIDER_ORDER, provider => HashMap.get(byProvider, provider)))

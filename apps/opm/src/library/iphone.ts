@@ -1,4 +1,4 @@
-import {Array, HashSet, Option, String, pipe} from 'effect'
+import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
@@ -58,7 +58,7 @@ function coverMark(
 				screen.coverFailed(
 					system.sourceImage<never>(src, [frame, Modifier.cases.cornerRadius.make({radius: 6}), ...quiet]),
 					'error',
-					chapter.data.id,
+					chapter.identity,
 					src
 				)
 		})
@@ -195,7 +195,7 @@ export function detail(screen: OpmScreen, theme: Theme, read: PaneRead) {
 					'',
 					// The covered list can only be seen during the edge swipe. Rebuilding the entire archive on every decoded page blocks the reader.
 					Array.map(
-						screen.reader === undefined ? screen.chapters.rows : Array.take(screen.chapters.rows, 20),
+						Predicate.isUndefined(screen.reader) ? screen.chapters.rows : Array.take(screen.chapters.rows, 20),
 						chapter => chapterRow(screen, theme, chapter)
 					)
 				),

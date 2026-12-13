@@ -1,4 +1,4 @@
-import {Array, Option, Schema} from 'effect'
+import {Array, Option, Predicate, Schema} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
@@ -12,7 +12,9 @@ import type {SwiftUI} from './swift-ui.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {CommandControl, MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
-const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
+export type ButtonPress = typeof ButtonPress.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
+export const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
 
 export function iconModifiers(label: string) {
 	return [
@@ -62,10 +64,10 @@ export function command<M>(
 			.prop('label', item.label)
 			.prop('systemImage', symbolOf(item))
 			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
-			.prop('buttonRole', destructive && look.swiped === undefined ? 'destructive' : undefined)
+			.prop('buttonRole', destructive && Predicate.isUndefined(look.swiped) ? 'destructive' : undefined)
 			.prop('modifiers', [
 				...(look.icon === true ? iconModifiers(item.label) : Array.empty()),
-				...(destructive && look.swiped === undefined
+				...(destructive && Predicate.isUndefined(look.swiped)
 					? [
 							Modifier.cases.foregroundStyle.make({style: PlatformColor('systemRed')}),
 							Modifier.cases.tint.make({tint: PlatformColor('systemRed')})
@@ -115,7 +117,7 @@ export function swipeRow<M>(
 					.Slot<M>()
 					.prop('name', 'trigger')
 					.children(
-						options.confirmation === undefined
+						Predicate.isUndefined(options.confirmation)
 							? options.content
 							: confirmFrom<M>(ui, options.content, options.confirmation)
 					),

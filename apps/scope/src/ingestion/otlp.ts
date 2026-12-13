@@ -10,38 +10,40 @@ import {
 	Record,
 	Schema,
 	String,
+	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
 import {Nano} from './contract.ts'
 import type {Attribute, ExportedLog, LogsRequest, Resource, TracesRequest} from './contract.ts'
 
-import {ReleaseVersion, Runtime, ServiceName, SpanId, TraceId} from '#telemetry/contract.ts'
-import type {Attributes, Log, LogId, Span} from '#telemetry/contract.ts'
+import {Log, ReleaseVersion, Runtime, ServiceName, Span, SpanLink, SpanLocator} from '#telemetry/contract.ts'
+import type {Attributes, LogId} from '#telemetry/contract.ts'
 
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.
 export function attributesOf(attributes: readonly Attribute[]) {
 	return Record.fromIterableWith<Attribute, string, Schema.Json>(attributes, attribute => {
 		// An OTLP attribute's one primitive value, unwrapped; an integer past what a number holds exactly stays the string OTLP sent.
 		const integer = attribute.value['intValue']
-		if (Predicate.isNumber(integer)) return [attribute.key, integer] as const
+		if (Predicate.isNumber(integer)) return Tuple.make(attribute.key, integer)
 		if (Predicate.isString(integer)) {
-			return [
+			return Tuple.make(
 				attribute.key,
 				pipe(
 					Number.parse(integer),
-					Option.filter(parsed => Math.abs(parsed) <= 2 ** 53 - 1),
+					Option.filter(parsed => Math.abs(parsed) <= Number.decrement(2 ** 53)),
 					Option.getOrElse(() => integer)
 				)
-			] as const
+			)
 		}
 		const double = attribute.value['doubleValue']
-		if (Predicate.isNumber(double)) return [attribute.key, double] as const
+		if (Predicate.isNumber(double)) return Tuple.make(attribute.key, double)
 		const bool = attribute.value['boolValue']
-		if (Predicate.isBoolean(bool)) return [attribute.key, bool] as const
+		if (Predicate.isBoolean(bool)) return Tuple.make(attribute.key, bool)
 		const string = attribute.value['stringValue']
-		if (Predicate.isString(string)) return [attribute.key, string] as const
-		return [attribute.key, attribute.value] as const
+		if (Predicate.isString(string)) return Tuple.make(attribute.key, string)
+		return Tuple.make(attribute.key, attribute.value)
 	})
 }
 
@@ -74,7 +76,7 @@ export function shifted(time: Duration.Duration, skew: Duration.Duration) {
 export function senderOf(resource: Option.Option<Resource>) {
 	const attributes = pipe(
 		resource,
-		Option.flatMap(value => value.attributes),
+		Option.flatMap(Struct.get('attributes')),
 		Option.map(attributesOf),
 		Option.getOrElse(() => ({}))
 	)
@@ -108,7 +110,7 @@ export function senderOf(resource: Option.Option<Resource>) {
 function leaves(value: Schema.Json): string[] {
 	if (Array.isArray<Schema.Json>(value)) return Array.flatMap(value, leaves)
 	if (String.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) return [`${value}`]
-	if (value === null) return []
+	if (Predicate.isNull(value)) return []
 	return Array.flatMap(Record.values(value), leaves)
 }
 
@@ -168,26 +170,25 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 						Array.every(exceptions, exception => Option.contains(textOf(exception, 'exception.type'), 'AuthError')))
 						? ('denied' as const)
 						: ('failed' as const)
-				const traceId = TraceId.make(String.toLowerCase(span.traceId))
-				const spanId = SpanId.make(String.toLowerCase(span.spanId))
 				return {
 					links: pipe(
 						span.links,
 						Option.getOrElse(() => []),
 						Array.flatMap(link =>
-							String.toLowerCase(link.traceId) === traceId
+							link.traceId === span.traceId
 								? []
 								: [
-										{
-											linkedSpanId: SpanId.make(String.toLowerCase(link.spanId)),
-											linkedTraceId: TraceId.make(String.toLowerCase(link.traceId)),
-											spanId,
-											traceId
-										}
+										SpanLink.make({
+											linkedSpanId: link.spanId,
+											linkedTraceId: link.traceId,
+											spanId: span.spanId,
+											traceId: span.traceId
+										})
 									]
 						)
 					),
-					span: {
+					// Every field comes from the decoded export, so the constructor skips checking it again.
+					span: Span.make({
 						...group.sender,
 						attributes,
 						// Subtract before rounding the start so short spans at modern epochs retain their duration.
@@ -201,7 +202,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 						),
 						error: pipe(
 							span.status,
-							Option.flatMap(status => status.message),
+							Option.flatMap(Struct.get('message')),
 							Option.filter(Predicate.isString),
 							Option.filter(message => failed && String.isNonEmpty(message))
 						),
@@ -221,8 +222,8 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 								)
 							),
 							Match.orElse(value => {
-								if (value === '' || !Option.contains(method, value)) return value
-								if (route !== undefined) return `${value} ${route}`
+								if (String.isEmpty(value) || !Option.contains(method, value)) return value
+								if (Predicate.isNotUndefined(route)) return `${value} ${route}`
 								if (Option.contains(span.kind, 2)) return `${value} (no route)`
 								return pipe(
 									textOf(attributes, 'url.path'),
@@ -231,21 +232,21 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 								)
 							})
 						),
-						parentSpanId: Option.map(span.parentSpanId, id => SpanId.make(String.toLowerCase(id))),
-						spanId,
+						parentSpanId: span.parentSpanId,
+						spanId: span.spanId,
 						start: instantOf(shifted(span.startTimeUnixNano, group.skew)),
 						status: failed ? failure : ('ok' as const),
-						traceId
-					} satisfies Span
+						traceId: span.traceId
+					})
 				}
 			})
 		),
-		items => Record.values(Record.fromIterableBy(items, item => `${item.span.traceId}:${item.span.spanId}`))
+		items => Record.values(Record.fromIterableBy(items, item => SpanLocator.key(item.span)))
 	)
 	return {
-		links: Array.flatMap(latest, item => item.links),
-		rejected: {malformed: Number.sumAll(Array.map(groups, group => group.malformed))},
-		spans: Array.map(latest, item => item.span)
+		links: Array.flatMap(latest, Struct.get('links')),
+		rejected: {malformed: Number.sumAll(Array.map(groups, Struct.get('malformed')))},
+		spans: Array.map(latest, Struct.get('span'))
 	}
 }
 
@@ -265,7 +266,7 @@ export function logGroups(payload: LogsRequest) {
 			resource: group.resource
 		}))
 	)
-	return {groups, malformed: Number.sumAll(Array.map(groups, group => group.malformed))}
+	return {groups, malformed: Number.sumAll(Array.map(groups, Struct.get('malformed')))}
 }
 
 // When a log record says it happened: its event time, else when it was observed.
@@ -281,7 +282,8 @@ export function logOf(
 	receivedAt: DateTime.Utc,
 	skew: Duration.Duration
 ) {
-	return {
+	// Every field comes from the decoded record, so the constructor skips checking it again.
+	return Log.make({
 		...sender,
 		attributes: attributesOf(Option.getOrElse(log.attributes, Array.empty)),
 		id,
@@ -296,9 +298,9 @@ export function logOf(
 			if (Option.contains(level, 'DEBUG')) return 5
 			return 0
 		}),
-		spanId: Option.map(log.spanId, value => SpanId.make(String.toLowerCase(value))),
+		spanId: log.spanId,
 		// A record without an event time happened when it was observed, else when its export arrived.
 		time: Option.match(logTimeOf(log), {onNone: () => receivedAt, onSome: nanos => instantOf(shifted(nanos, skew))}),
-		traceId: Option.map(log.traceId, value => TraceId.make(String.toLowerCase(value)))
-	} satisfies Log
+		traceId: log.traceId
+	})
 }

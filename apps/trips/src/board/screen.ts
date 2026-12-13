@@ -1,4 +1,18 @@
-import {Array, Cause, Context, Effect, Function, Layer, Option, Redacted, Semaphore, Stream, Struct, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Predicate,
+	Redacted,
+	Semaphore,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
@@ -14,28 +28,19 @@ import type {Account} from '@deslop/runtime/shared/schema'
 import {RpcContracts} from '#contracts'
 import type {FlightsReadFailure} from '#reads'
 
-import {reduceFlights, reduceDocuments, documentKey, changed, applyBooking} from './shared.ts'
+import {reduceFlights, reduceDocuments, changed, applyBooking} from './shared.ts'
 
 import type {RunningActivities} from '#activities/contract.ts'
-import {FlightsError} from '#flights/contract.ts'
-import type {
-	BoardEvent,
-	BookingDocument,
-	DocumentId,
-	FlightId,
-	ReadBoard,
-	BookingUpload,
-	ImportId
-} from '#flights/contract.ts'
+import {Board, FlightDocument, FlightsError, ReadBoard} from '#flights/contract.ts'
+import type {BoardEvent, BookingDocument, DocumentId, FlightId, BookingUpload, ImportId} from '#flights/contract.ts'
 import type {BookingCapture, ImportIntent, SettledShares, ShareId} from '#flights/screen.ts'
 import {bookingPastes} from '#flights/screen.ts'
-import {SavedTrips, keptTickets} from '#itinerary/contract.ts'
-import type {LocalBoard} from '#itinerary/contract.ts'
+import {LocalBoard, SavedTrips, keptTickets} from '#itinerary/contract.ts'
 import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
 import {registerPhone, restoreActivities} from '#push/screen.ts'
 
-const EMPTY: ReadBoard = {cut: Option.none(), documents: [], flights: []}
+const EMPTY = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
 
 // A failed subscription can carry the board seen before a save. Keep the error and the newer acknowledgement together.
 export function withAcknowledgement(
@@ -107,29 +112,27 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			protocol: shell.protocol
 		}) {}
 
-		const ownerAtom = Atom.map(shell.account, result => Option.map(AsyncResult.value(result), user => user.id))
+		const ownerAtom = Atom.map(shell.account, result => Option.map(AsyncResult.value(result), Struct.get('id')))
 		const snapshot = shell.snapshot(SavedTrips)
 		const events = Client.pipe(
 			Effect.map(call => call('flights.events', undefined)),
 			Stream.unwrap,
-			Stream.scan(
-				Function.constant(EMPTY),
-				(before: ReadBoard, event: BoardEvent) =>
-					({
-						cut: Option.some(event.cut),
-						documents:
-							event.reset || changed(event.documents)
-								? reduceDocuments(before.documents, {
-										removed: Array.map(event.documents.removed, documentKey),
-										reset: event.reset,
-										upserted: event.documents.upserted
-									})
-								: before.documents,
-						flights:
-							event.reset || changed(event.flights)
-								? reduceFlights(before.flights, {...event.flights, reset: event.reset})
-								: before.flights
-					}) satisfies ReadBoard
+			Stream.scan(Function.constant(EMPTY), (before: ReadBoard, event: BoardEvent) =>
+				ReadBoard.make({
+					cut: Option.some(event.cut),
+					documents:
+						event.reset || changed(event.documents)
+							? reduceDocuments(before.documents, {
+									removed: Array.map(event.documents.removed, FlightDocument.key),
+									reset: event.reset,
+									upserted: event.documents.upserted
+								})
+							: before.documents,
+					flights:
+						event.reset || changed(event.flights)
+							? reduceFlights(before.flights, {...event.flights, reset: event.reset})
+							: before.flights
+				})
 			),
 			Stream.drop(1)
 		)
@@ -171,7 +174,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			const generation = registry.get(shell.credentials)
 			const copy = yield* snapshot.load
 			if (Option.isNone(copy) || registry.get(shell.credentials) !== generation) return Option.none<LocalBoard>()
-			return Option.some({board: copy.value.value, signOut: copy.value.signOut})
+			return Option.some(LocalBoard.make({board: Board.make(copy.value.value), signOut: copy.value.signOut}))
 		})
 
 		const signedInAtom = Atom.readable(get => {
@@ -194,7 +197,9 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			if (!active()) {
 				return yield* AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
 			}
-			yield* Effect.flatMap(Client, call => call('push.register', {...phone, kind, token: Redacted.make(token)})).pipe(
+			yield* Effect.flatMap(Client, call =>
+				call('push.register', Struct.assign(phone, {kind, token: Redacted.make(token)}))
+			).pipe(
 				Effect.provideContext(context),
 				Effect.onError(cause => {
 					if (isDeniedCause(cause) && active()) return Effect.sync(shell.recheck)
@@ -290,7 +295,9 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 								(AsyncResult.isFailure(result) && Option.exists(Cause.findErrorOption(result.cause), isDropped))
 						),
 						Stream.flatMap(result => result.pipe(AsyncResult.value, Option.toArray, Stream.fromIterable)),
-						Stream.tap(result => snapshot.save(generation, Struct.pick(result, ['documents', 'flights']))),
+						Stream.tap(result =>
+							snapshot.save(generation, SavedTrips.make(Struct.pick(result, ['documents', 'flights'])))
+						),
 						Stream.mapEffect(result => keptTickets(result)),
 						// Every board tries again what is missing, so a ticket a dropped connection cut off arrives later.
 						Stream.mapEffect(ids => device.keepDocuments(ids, document)),
@@ -314,9 +321,9 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				const booking = yield* call('flights.save', ticket)
 				if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) return booking
 				const account = Option.getOrUndefined(registry.get(ownerAtom))
-				if (account === undefined) return booking
+				if (Predicate.isUndefined(account)) return booking
 				const current = Option.getOrUndefined(AsyncResult.value(registry.get(boardAtoms(account))))
-				if (current !== undefined) {
+				if (Predicate.isNotUndefined(current)) {
 					registry.set(ackAtoms(account), Option.some({board: applyBooking(current, booking), generation}))
 				}
 				return booking
@@ -346,7 +353,7 @@ export function keepBoard(options: {ready: boolean}) {
 
 export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drain(reads.register)))
 
-export const activated = Stream.unwrap(Effect.map(Handset, device => device.activation))
+export const activated = Stream.unwrap(Effect.map(Handset, Struct.get('activation')))
 
 export function pasted<M>(options: {available: boolean; open: boolean}, show: (capture: BookingCapture) => M) {
 	return Subscription.make('paste', [options.open, options.available] as const, state =>

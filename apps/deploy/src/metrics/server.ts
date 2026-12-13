@@ -24,6 +24,7 @@ import {
 	Semaphore,
 	Stream,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -33,17 +34,8 @@ import type {SqlError} from 'effect/sql'
 
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {HistoryQuery, ProcessSample} from './contract.ts'
-import type {
-	AppSample,
-	Disk,
-	HistoryMinutes,
-	MachineHistory,
-	MetricSource,
-	Sample,
-	Counters,
-	Point
-} from './contract.ts'
+import {HistoryQuery, HistoryRead, MachineHistoryFrame, ProcessSample} from './contract.ts'
+import type {AppSample, Disk, HistoryMinutes, MetricSource, Sample, Counters, Point} from './contract.ts'
 import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
 import {flushes} from './instruments.ts'
 import {watchJournal} from './journal.ts'
@@ -84,7 +76,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						const current = yield* Effect.withSpan(inventory.appProcesses, 'Metrics.sampleProcesses')
 						const rows = pipe(
 							current.readings,
-							Array.groupBy(reading => reading.app),
+							Array.groupBy(Struct.get('app')),
 							Record.values,
 							Array.map(group =>
 								ProcessSample.make({
@@ -144,7 +136,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			yield* Ref.modify(pending, rows => {
 				const [current, completed] = Array.partition(rows, inBucket)
 				const changed = Array.map(rollup(measurement.value.point, current), Struct.evolve({apps: sortApps}))
-				return [changed, [...completed, ...changed]] as const
+				return Tuple.make(changed, [...completed, ...changed])
 			}).pipe(
 				Effect.tap(
 					Ref.set(latest, {
@@ -253,7 +245,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			Effect.forkScoped
 		)
 
-		type Status = Omit<MachineHistory, 'samples'>
+		type Status = MachineHistoryFrame['status']
 		type Snapshot = HistorySnapshot<Sample, Status>
 		const projection = Effect.fnUntraced(function* (
 			minutes: HistoryMinutes,
@@ -320,7 +312,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 							() => EMPTY_HISTORY,
 							Effect.fnUntraced(function* (previous: typeof EMPTY_HISTORY) {
 								const next = yield* projection(minutes, previous, PubSub.takeUpTo(subscription, Infinity))
-								return [next.state, [next satisfies Snapshot]] as const
+								return Tuple.make(next.state, [next satisfies Snapshot])
 							})
 						)
 					),
@@ -335,11 +327,11 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					EMPTY_HISTORY,
 					Effect.succeed([])
 				)
-				return {
+				return HistoryRead.make({
 					...current.status,
 					samples: historySamples(current.rows),
 					slots: alignedSamples(current.rows, query.minutes, current.status.time)
-				}
+				})
 			}),
 			recent: Effect.gen(function* () {
 				const now = yield* DateTime.now
@@ -355,14 +347,17 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				return {disks, point}
 			}),
 			watch: (query: HistoryQuery) =>
-				historyFrames(
-					query.minutes.pipe(
-						Schema.encodeEffect(HistoryQuery.fields.minutes),
-						asHistoryError,
-						Effect.flatMap(minutes => RcMap.get(histories, minutes)),
-						Stream.unwrap
+				Stream.map(
+					historyFrames(
+						query.minutes.pipe(
+							Schema.encodeEffect(HistoryQuery.fields.minutes),
+							asHistoryError,
+							Effect.flatMap(minutes => RcMap.get(histories, minutes)),
+							Stream.unwrap
+						),
+						sameHistoryInfo
 					),
-					sameHistoryInfo
+					frame => MachineHistoryFrame.make(frame)
 				),
 			watchApp: yield* makeAppHistories(
 				Effect.fn('Metrics.processHistory')(input => asHistoryError(store.listProcessSamples(input))),

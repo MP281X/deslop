@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashSet, Option, Record, Schema} from 'effect'
+import {Array, DateTime, HashSet, Option, Record, Schema, Struct} from 'effect'
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, UnitId} from './contract.ts'
 import {appUnit, ownedProcess, ownedUnits, packagedUnits, restartTimes, socketLine, unitFailures} from './parse.ts'
@@ -119,10 +119,7 @@ it('gives no reason for a unit that recovered after it was listed', () => {
 
 it('reads a quoted process name and keeps a dual-stack wildcard within loopback reach', () => {
 	const socket = Option.getOrThrow(socketLine('tcp LISTEN 0 5 *:31000 *:* users:(("name"quote",pid=111,fd=5))'))
-	assert.deepStrictEqual(
-		Array.map(socket.processes, process => process.name),
-		['name"quote']
-	)
+	assert.deepStrictEqual(Array.map(socket.processes, Struct.get('name')), ['name"quote'])
 	assert.isTrue(ipv4Reachable(socket.address))
 	assert.isFalse(ipv4Reachable('[::]:31000'))
 	assert.isFalse(ipv4Reachable('[::1]:31000'))

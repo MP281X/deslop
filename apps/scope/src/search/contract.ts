@@ -17,20 +17,22 @@ import {
 	TraceId
 } from '#telemetry/contract.ts'
 
+export type McpServerName = typeof McpServerName.Type
 export const McpServerName = pipe(Schema.String, Schema.brand('ScopeMcpServerName'))
 
+export type McpToolName = typeof McpToolName.Type
 export const McpToolName = pipe(Schema.String, Schema.brand('ScopeMcpToolName'))
 
 // A trace as search_traces answers it, with its span count and the MCP relay it went through.
-export class FoundTrace extends Schema.Opaque<FoundTrace, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		...Struct.pick(Trace.fields, ['duration', 'id', 'name', 'runtime', 'service', 'start']),
-		...Struct.omit(TraceDetail.fields, ['label']),
-		relay: Schema.OptionFromNullOr(Span.fields.attributes),
-		spans: Schema.Int
-	})
-) {}
+export class FoundTrace extends Schema.Class<FoundTrace, {readonly brand: unique symbol}>('scope/FoundTrace')({
+	...Struct.pick(Trace.fields, ['duration', 'id', 'name', 'runtime', 'service', 'start']),
+	...Struct.omit(TraceDetail.fields, ['label']),
+	relay: Schema.OptionFromNullOr(Span.fields.attributes),
+	spans: Schema.Int
+}) {}
 
+export type LatencyQuery = typeof LatencyQuery.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const LatencyQuery = Schema.Struct({
 	cutoff: DateTimeUtcFromFiniteMillis,
 	name: Span.fields.name,
@@ -38,19 +40,19 @@ export const LatencyQuery = Schema.Struct({
 	services: Schema.OptionFromNullOr(Schema.Array(Span.fields.service))
 })
 
+export type ATTRIBUTE_VALUE = typeof ATTRIBUTE_VALUE.Type
 export const ATTRIBUTE_VALUE = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
 
 export type ToolAttributes = typeof ToolAttributes.Type
 // The tools' attributes: primitive values only, without what only repeats the row.
 export const ToolAttributes = Schema.Record(Schema.String, ATTRIBUTE_VALUE)
 
-export type CompactLog = typeof CompactLog.Type
-export const CompactLog = Schema.Struct({
+export class CompactLog extends Schema.Class<CompactLog, {readonly brand: unique symbol}>('scope/CompactLog')({
 	at: Schema.DateTimeUtcFromString.annotate({description: 'ISO-8601 log timestamp.'}),
 	level: LogLevel,
 	message: Schema.String,
 	span: Schema.OptionFromOptionalKey(SpanLocator)
-})
+}) {}
 
 export type AppFilter = typeof AppFilter.Type
 // The tools' inputs: every field optional except where a tool cannot answer without it.
@@ -58,38 +60,43 @@ export const AppFilter = Schema.annotateEncoded<typeof AppName>({
 	description: 'App name as list_operations shows it, such as "trips"; omit for every app.'
 })(AppName)
 
+export type Since = typeof Since.Type
 export const Since = pipe(
 	TimeFrame,
 	Schema.withDecodingDefaultTypeKey(Effect.succeed('1h' as const)),
 	Schema.annotateEncoded({description: `Time window: ${Array.join(TimeFrame.literals, ', ')}; default '1h'.`})
 )
 
-export type OperationCursor = typeof OperationCursor.Type
 // The last row's place in list_operations' order: failing first, then app, name and side.
-export const OperationCursor = Schema.Struct({
-	app: AppName,
-	failed: Schema.Boolean,
-	name: Schema.String,
-	side: Schema.String
-})
+export class OperationCursor extends Schema.Class<OperationCursor, {readonly brand: unique symbol}>(
+	'scope/OperationCursor'
+)({app: AppName, failed: Schema.Boolean, name: Schema.String, side: Schema.String}) {}
 
-export class ListOperationsParams extends Schema.Opaque<ListOperationsParams, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		app: Schema.OptionFromOptionalKey(AppFilter),
-		cursor: Schema.OptionFromOptionalKey(OperationCursor),
-		limit: pipe(
-			Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
-			Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
-		),
-		operation: Schema.OptionFromOptionalKey(Schema.String),
-		since: Since
-	})
-) {}
+export class ListOperationsParams extends Schema.Class<ListOperationsParams, {readonly brand: unique symbol}>(
+	'scope/ListOperationsParams'
+)({
+	app: Schema.OptionFromOptionalKey(AppFilter),
+	cursor: Schema.OptionFromOptionalKey(OperationCursor),
+	limit: pipe(
+		Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
+	),
+	operation: Schema.OptionFromOptionalKey(Schema.String),
+	since: Since
+}) {}
 
-export const TraceCursor = Schema.Struct(Struct.pick(Trace.fields, ['duration', 'id', 'start']))
+// Where the next page of search_traces starts: after this trace in the page's order.
+export class TraceCursor extends Schema.Class<TraceCursor, {readonly brand: unique symbol}>('scope/TraceCursor')(
+	Struct.pick(Trace.fields, ['duration', 'id', 'start'])
+) {
+	// The cursor after the last trace of a page.
+	static readonly after = (trace: FoundTrace) =>
+		TraceCursor.make({duration: trace.duration, id: trace.id, start: trace.start})
+}
 
 // One page of search_traces as the database answers it.
 export type TraceQuery = typeof TraceQuery.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const TraceQuery = Schema.Struct({
 	...Struct.pick(LatencyQuery.fields, ['cutoff', 'services']),
 	cursor: Schema.OptionFromNullOr(TraceCursor),
@@ -101,47 +108,48 @@ export const TraceQuery = Schema.Struct({
 	text: Schema.OptionFromNullOr(Schema.String)
 })
 
-export class FindTracesParams extends Schema.Opaque<FindTracesParams, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		app: Schema.OptionFromOptionalKey(AppFilter),
-		cursor: Schema.OptionFromOptionalKey(TraceCursor),
-		errors: pipe(
-			Schema.Boolean,
-			Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
-			Schema.annotateEncoded({description: 'Only traces with a failed span; denied sign-ins are not failures.'})
-		),
-		limit: pipe(
-			Schema.Int,
-			Schema.check(Schema.isBetween({maximum: 50, minimum: 1})),
-			Schema.withDecodingDefaultTypeKey(Effect.succeed(10)),
-			Schema.annotateEncoded({description: 'Rows to return, 1 to 50; default 10.'})
-		),
-		operation: pipe(
-			Schema.String,
-			Schema.OptionFromOptionalKey,
-			Schema.annotateEncoded({description: 'Root operation name, exactly as list_operations shows it.'})
-		),
-		since: Since,
-		sort: pipe(
-			Schema.Literals(['recent', 'slowest']),
-			Schema.withDecodingDefaultTypeKey(Effect.succeed('recent' as const)),
-			Schema.annotateEncoded({description: "'recent' newest first, 'slowest' longest first; default 'recent'."})
-		),
-		span: pipe(
-			Schema.String,
-			Schema.OptionFromOptionalKey,
-			Schema.annotateEncoded({description: 'Only traces holding a span with this exact name.'})
-		),
-		text: pipe(
-			Schema.String,
-			Schema.OptionFromOptionalKey,
-			Schema.annotateEncoded({description: 'Case-insensitive text in span names, attributes, errors or log lines.'})
-		)
-	})
-) {}
+export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly brand: unique symbol}>(
+	'scope/FindTracesParams'
+)({
+	app: Schema.OptionFromOptionalKey(AppFilter),
+	cursor: Schema.OptionFromOptionalKey(TraceCursor),
+	errors: pipe(
+		Schema.Boolean,
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
+		Schema.annotateEncoded({description: 'Only traces with a failed span; denied sign-ins are not failures.'})
+	),
+	limit: pipe(
+		Schema.Int,
+		Schema.check(Schema.isBetween({maximum: 50, minimum: 1})),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(10)),
+		Schema.annotateEncoded({description: 'Rows to return, 1 to 50; default 10.'})
+	),
+	operation: pipe(
+		Schema.String,
+		Schema.OptionFromOptionalKey,
+		Schema.annotateEncoded({description: 'Root operation name, exactly as list_operations shows it.'})
+	),
+	since: Since,
+	sort: pipe(
+		Schema.Literals(['recent', 'slowest']),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed('recent' as const)),
+		Schema.annotateEncoded({description: "'recent' newest first, 'slowest' longest first; default 'recent'."})
+	),
+	span: pipe(
+		Schema.String,
+		Schema.OptionFromOptionalKey,
+		Schema.annotateEncoded({description: 'Only traces holding a span with this exact name.'})
+	),
+	text: pipe(
+		Schema.String,
+		Schema.OptionFromOptionalKey,
+		Schema.annotateEncoded({description: 'Case-insensitive text in span names, attributes, errors or log lines.'})
+	)
+}) {}
 
 // One page of search_logs as the database answers it.
 export type LogQuery = typeof LogQuery.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const LogQuery = Schema.Struct({
 	...Struct.pick(LatencyQuery.fields, ['cutoff', 'services']),
 	cursor: Schema.OptionFromNullOr(LogCursor),
@@ -151,8 +159,9 @@ export const LogQuery = Schema.Struct({
 	traceId: Schema.OptionFromNullOr(TraceId)
 })
 
-export type SearchLogsParams = typeof SearchLogsParams.Type
-export const SearchLogsParams = Schema.Struct({
+export class SearchLogsParams extends Schema.Class<SearchLogsParams, {readonly brand: unique symbol}>(
+	'scope/SearchLogsParams'
+)({
 	app: Schema.OptionFromOptionalKey(AppFilter),
 	cursor: Schema.OptionFromOptionalKey(LogCursor),
 	level: pipe(
@@ -177,20 +186,19 @@ export const SearchLogsParams = Schema.Struct({
 		Schema.OptionFromOptionalKey,
 		Schema.annotateEncoded({description: 'Only logs correlated with this 32-hex trace id.'})
 	)
-})
+}) {}
 
-export class MeasureLatencyParams extends Schema.Opaque<MeasureLatencyParams, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		app: Schema.OptionFromOptionalKey(AppFilter),
-		name: Schema.annotateEncoded<Schema.NonEmptyString>({
-			description: 'Exact span name, such as "notes.search" or "GET /api/notes".'
-		})(Schema.NonEmptyString),
-		since: Since
-	})
-) {}
+export class MeasureLatencyParams extends Schema.Class<MeasureLatencyParams, {readonly brand: unique symbol}>(
+	'scope/MeasureLatencyParams'
+)({
+	app: Schema.OptionFromOptionalKey(AppFilter),
+	name: Schema.annotateEncoded<Schema.NonEmptyString>({
+		description: 'Exact span name, such as "notes.search" or "GET /api/notes".'
+	})(Schema.NonEmptyString),
+	since: Since
+}) {}
 
-export type OperationRow = typeof OperationRow.Type
-export const OperationRow = Schema.Struct({
+export class OperationRow extends Schema.Class<OperationRow, {readonly brand: unique symbol}>('scope/OperationRow')({
 	failedTraces: Schema.OptionFromOptionalKey(
 		Schema.Int.annotate({description: 'Runs whose trace holds any failed span, not only a failed root.'})
 	),
@@ -203,16 +211,16 @@ export const OperationRow = Schema.Struct({
 	runs: Schema.Int,
 	side: Schema.OptionFromOptionalKey(Side),
 	slowest: TraceId
-})
+}) {}
 
-export type OperationsAnswer = typeof OperationsAnswer.Type
-export const OperationsAnswer = Schema.Struct({
+export class OperationsAnswer extends Schema.Class<OperationsAnswer, {readonly brand: unique symbol}>(
+	'scope/OperationsAnswer'
+)({
 	apps: Schema.Array(Schema.Struct({app: AppName, operations: Schema.Array(OperationRow)})),
 	nextCursor: Schema.OptionFromOptionalKey(OperationCursor)
-})
+}) {}
 
-export type TraceRow = typeof TraceRow.Type
-export const TraceRow = Schema.Struct({
+export class TraceRow extends Schema.Class<TraceRow, {readonly brand: unique symbol}>('scope/TraceRow')({
 	app: AppName,
 	at: Schema.DateTimeUtcFromString.annotate({description: 'ISO-8601 trace start timestamp.'}),
 	failure: Schema.OptionFromOptionalKey(
@@ -225,15 +233,14 @@ export const TraceRow = Schema.Struct({
 	side: Schema.OptionFromOptionalKey(Side),
 	spans: Schema.Int,
 	tool: Schema.OptionFromOptionalKey(McpToolName)
-})
+}) {}
 
-export type TracesAnswer = typeof TracesAnswer.Type
-export const TracesAnswer = Schema.Struct({
+export class TracesAnswer extends Schema.Class<TracesAnswer, {readonly brand: unique symbol}>('scope/TracesAnswer')({
 	nextCursor: Schema.OptionFromOptionalKey(TraceCursor),
 	traces: Schema.Array(TraceRow)
-})
+}) {}
 
-export const LogRow = Schema.Struct({
+export class LogRow extends Schema.Class<LogRow, {readonly brand: unique symbol}>('scope/LogRow')({
 	app: AppName,
 	at: Schema.DateTimeUtcFromString,
 	attrs: Schema.OptionFromOptionalKey(ToolAttributes),
@@ -243,18 +250,17 @@ export const LogRow = Schema.Struct({
 	side: Schema.OptionFromOptionalKey(Side),
 	span: Schema.OptionFromOptionalKey(SpanId),
 	trace: Schema.OptionFromOptionalKey(TraceId)
-})
+}) {}
 
-export type LogsAnswer = typeof LogsAnswer.Type
-export const LogsAnswer = Schema.Struct({
+export class LogsAnswer extends Schema.Class<LogsAnswer, {readonly brand: unique symbol}>('scope/LogsAnswer')({
 	logs: Schema.Array(LogRow),
 	nextCursor: Schema.OptionFromOptionalKey(LogCursor)
-})
+}) {}
 
-export const LatencyAnswer = Schema.Struct({
+export class LatencyAnswer extends Schema.Class<LatencyAnswer, {readonly brand: unique symbol}>('scope/LatencyAnswer')({
 	count: Schema.Int,
 	failedSpans: Schema.Int.annotate({description: 'Samples of this span name that failed themselves.'}),
 	maxMs: DurationFromFiniteMillis,
 	p50Ms: DurationFromFiniteMillis,
 	p95Ms: DurationFromFiniteMillis
-})
+}) {}

@@ -141,7 +141,7 @@ export function exactForwardingFunction(input: {
 	node: ESTree.Function | ESTree.ArrowFunctionExpression
 }) {
 	const body = directFunctionBody(input.node)
-	if (body === undefined || !Option.exists(boundReads(input), reads => reads.length === 1)) {
+	if (Predicate.isUndefined(body) || !Option.exists(boundReads(input), reads => reads.length === 1)) {
 		return false
 	}
 	if (body.returned.type === 'Identifier') return body.names.length === 1 && body.returned.name === body.names[0]
@@ -177,13 +177,13 @@ export function indirectionMessage(input: {context: Context; node: ESTree.Functi
 }
 
 function unexportedBindingName(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
-	if (node.type === 'FunctionDeclaration' && node.id !== null && !isExport(node.parent)) {
+	if (node.type === 'FunctionDeclaration' && Predicate.isNotNull(node.id) && !isExport(node.parent)) {
 		return Option.some(node.id.name)
 	}
 	if (
 		node.parent.type === 'VariableDeclarator' &&
 		node.parent.id.type === 'Identifier' &&
-		node.parent.id.typeAnnotation === null &&
+		Predicate.isNull(node.parent.id.typeAnnotation) &&
 		!Option.exists(Option.fromNullishOr(node.parent.parent.parent), isExport)
 	) {
 		return Option.some(node.parent.id.name)
@@ -195,8 +195,8 @@ function unexportedBindingName(node: ESTree.Function | ESTree.ArrowFunctionExpre
 export function singleUseFunction(input: {context: Context; node: ESTree.Function | ESTree.ArrowFunctionExpression}) {
 	const body = directFunctionBody(input.node)
 	if (
-		body === undefined ||
-		input.node.typeParameters !== null ||
+		Predicate.isUndefined(body) ||
+		Predicate.isNotNull(input.node.typeParameters) ||
 		input.node.returnType?.typeAnnotation.type === 'TSTypePredicate'
 	) {
 		return false

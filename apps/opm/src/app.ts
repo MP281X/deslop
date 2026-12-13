@@ -1,4 +1,4 @@
-import {Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
@@ -15,6 +15,7 @@ import type {Save} from '#reads'
 import type {Series} from '#chapters/contract.ts'
 import {keyOf} from '#chapters/contract.ts'
 import {
+	ReadingState,
 	catalogued,
 	forgetChapters,
 	isChapter,
@@ -26,7 +27,7 @@ import {
 } from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
-import {OpmRoute, coverOf, emptyLibrary, finishedMarks, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
+import {OpmRoute, coverOf, finishedMarks, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
 import {LEAVE_SERIES, Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
 import {
@@ -82,10 +83,9 @@ function reportPage($: Step, image: {index: number; src: string}) {
 	if (Option.isSome($.model.offline) || HashSet.has($.model.reported, image.src)) return $
 	const page = chapterView($.model)?.pages[image.index]
 	if (page?.src !== image.src) return $
-	const chapter = Option.getOrUndefined(HashMap.get($.model.library.entries, page.chapter))
-	if (chapter === undefined) return $
+	if (!HashMap.has($.model.library.entries, page.chapter)) return $
 	return $.evolve({reported: HashSet.add($.model.reported, image.src)}).run(
-		Command.asNoop(RepairChapter.make({chapter: {number: chapter.number, series: chapter.series}, src: image.src}))
+		Command.asNoop(RepairChapter.make({chapter: page.chapter, src: image.src}))
 	)
 }
 
@@ -107,34 +107,7 @@ const Screen = Component.define({
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: OpmRoute}),
 	restore: false
 }).make({
-	init: $ => ({
-		account: AsyncResult.initial(),
-		attempts: HashMap.empty(),
-		catalogue: AsyncResult.initial(),
-		failed: HashSet.empty(),
-		generation: 0,
-		hasListBehind: false,
-		implicitSeries: Option.none(),
-		library: emptyLibrary,
-		loaded: HashSet.empty(),
-		manifest: AsyncResult.initial(),
-		native: false,
-		nativeFiles: HashMap.empty(),
-		nextManifest: AsyncResult.initial(),
-		offline: Option.none(),
-		places: HashMap.empty(),
-		progress: AsyncResult.initial(),
-		reader: readerFor($.props.route),
-		readerSize: {height: 0, width: 0},
-		readerVisit: 0,
-		renderer: 0,
-		reported: HashSet.empty(),
-		route: $.props.route,
-		seenSave: 0,
-		shapes: HashMap.empty(),
-		widePages: HashSet.empty(),
-		writes: {count: 0, feedback: 'success'}
-	}),
+	init: $ => Model.make({reader: readerFor($.props.route), route: $.props.route}),
 	parts: chapterParts,
 	subscriptions: state => chapterSubscriptions(state.model),
 	update: {
@@ -171,19 +144,23 @@ const Screen = Component.define({
 			if (!Option.contains(coverOf($.model, next.id), next.src)) return $.model
 			const failed = $.evolve({failed: HashSet.add($.model.failed, next.src)})
 			const entry = Option.getOrUndefined(HashMap.get($.model.library.entries, next.id))
-			if (entry === undefined) return failed
-			return failed.run(
-				Command.asNoop(RepairChapter.make({chapter: {number: entry.number, series: entry.series}, src: next.src}))
-			)
+			if (Predicate.isUndefined(entry)) return failed
+			return failed.run(Command.asNoop(RepairChapter.make({chapter: keyOf(entry), src: next.src})))
 		},
 		Expired: ($, next) => {
 			const target = targetOf($.model.route)
 			const reader = Option.getOrUndefined($.model.reader)
-			if (reader === undefined || target === undefined || keyOf(next.chapter) !== keyOf(target)) return $.model
-			return $.evolve({reader: Option.some({...reader, expired: true})})
+			if (
+				Predicate.isUndefined(reader) ||
+				Predicate.isUndefined(target) ||
+				!Equal.equals(keyOf(next.chapter), keyOf(target))
+			) {
+				return $.model
+			}
+			return $.evolve({reader: Option.some(ReadingState.make(Struct.assign(reader, {expired: true})))})
 		},
 		Image: ($, message) => {
-			const file = Option.flatMap(nativeFile($.model, message.index, message.src), found => found.uri)
+			const file = Option.flatMap(nativeFile($.model, message.index, message.src), Struct.get('uri'))
 			if (message.renderer !== $.model.renderer || !Equal.equals(message.uri, file)) {
 				return $.model
 			}
@@ -204,7 +181,7 @@ const Screen = Component.define({
 						: {
 								...step.model,
 								attempts: HashMap.modifyAt(model.attempts, message.index, count =>
-									Option.some(Option.getOrElse(count, Function.constant(0)) + 1)
+									pipe(count, Option.getOrElse(Function.constant(0)), Number.increment, Option.some)
 								),
 								nativeFiles: HashMap.remove(model.nativeFiles, message.index)
 							}
@@ -219,7 +196,7 @@ const Screen = Component.define({
 				const refreshed = refreshArt(model, next.result)
 				if (refreshed !== model) return $.set(newRenderer(refreshed))
 			}
-			if (targetOf($.model.route) !== undefined && revisedArt($.model.manifest, model.manifest)) {
+			if (Predicate.isNotUndefined(targetOf($.model.route)) && revisedArt($.model.manifest, model.manifest)) {
 				return $.set(newRenderer(refreshArt(model)))
 			}
 			// A pager waiting at the edge turns into the chapter's first page once its pages come.
@@ -231,7 +208,7 @@ const Screen = Component.define({
 		},
 		Mark: ($, next) => {
 			const mark = markedChapter($.model, next.mark)
-			if (mark === undefined) return $.model
+			if (Predicate.isUndefined(mark)) return $.model
 			return $.set({...mark.model, implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)}).run(
 				saveProgress($.model, [mark.turn])
 			)
@@ -285,26 +262,28 @@ const Screen = Component.define({
 			}
 			const result = $.evolve({
 				attempts: HashMap.empty(),
-				hasListBehind: target !== undefined && (previous === undefined || $.model.hasListBehind),
+				hasListBehind: Predicate.isNotUndefined(target) && (Predicate.isUndefined(previous) || $.model.hasListBehind),
 				loaded: HashSet.empty(),
 				manifest: AsyncResult.initial(),
 				nativeFiles: HashMap.empty(),
 				nextManifest: AsyncResult.initial(),
 				reader: readerFor(next.route),
-				readerVisit: $.model.readerVisit + 1,
-				renderer: $.model.renderer + 1,
+				readerVisit: Number.increment($.model.readerVisit),
+				renderer: Number.increment($.model.renderer),
 				reported: HashSet.empty(),
 				route: next.route
 			})
-			if (previous !== undefined && target !== undefined) return result.viewTransition(['design-layout'])
+			if (Predicate.isNotUndefined(previous) && Predicate.isNotUndefined(target)) {
+				return result.viewTransition(['design-layout'])
+			}
 			return slide(result, isChapter, $.model.route, next.route)
 		},
 		SaveSeen: ($, next) => $.evolve({seenSave: Number.max($.model.seenSave, next.sequence)}),
 		Select: ($, next) => {
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model
 			return pipe(
-				$.model.library.entries,
-				HashMap.get(next.id),
+				next.chapter,
+				Option.flatMap(key => HashMap.get($.model.library.entries, key)),
 				Option.match({
 					onNone: () => $.model,
 					onSome: chapter =>

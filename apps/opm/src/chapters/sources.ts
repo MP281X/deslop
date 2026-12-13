@@ -1,4 +1,5 @@
 import {
+	Number,
 	Array,
 	Boolean,
 	DateTime,
@@ -6,6 +7,8 @@ import {
 	Function,
 	HashMap,
 	HashSet,
+	MutableHashMap,
+	MutableList,
 	Option,
 	Order,
 	Predicate,
@@ -14,14 +17,15 @@ import {
 	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
 import {Base64Url} from 'effect/encoding'
 import {NetAddress} from 'effect/net'
 
-import {ChapterNumberFromString, Chapter, ChapterKey, ChapterNumber, Post, keyOf} from './contract.ts'
-import type {ChapterIdentity, ChapterState, CubariSeries, DeadLink, Series} from './contract.ts'
+import {ChapterNumberFromString, Chapter, ChapterNumber, Post, keyOf} from './contract.ts'
+import type {ChapterIdentity, ChapterState, CubariSeries, DeadLink, Series, ChapterKey} from './contract.ts'
 
 const MANGA_RELEASE =
 	/<a\b(?=[^>]*\sdata-chapter-group=["']chapters["'])(?=[^>]*\shref=["'](?<link>(?:https:\/\/mangaberri\.com)?\/read\/one-punch-man\/\d+)["'])[^>]*>\s*<strong>\s*Chapter\s+(?<number>\d+(?:\.\d+)?)\s*<\/strong>\s*<span>[^<]*?·\s*(?<date>[A-Z][a-z]{2} \d{1,2}, \d{4})/gu
@@ -62,8 +66,25 @@ export const ARCHIVE_POSTS = Array.map(
 		})
 )
 
-const JsonString = Schema.fromJsonString(Schema.String)
-const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
+export type JsonString = typeof JsonString.Type
+export const JsonString = Schema.fromJsonString(Schema.String)
+export type JsonPages = typeof JsonPages.Type
+export const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
+
+type Candidate = {links: Post['links']; post: Post}
+
+// MutableHashMap preserves discovery order even for separate posts with equal chapter identities.
+function groupCandidates(candidates: readonly Candidate[]) {
+	const groups = MutableHashMap.empty<ChapterKey, MutableList.MutableList<Candidate>>()
+	for (const candidate of candidates) {
+		MutableHashMap.modifyAt(groups, keyOf(candidate.post), existing => {
+			const group = Option.getOrElse(existing, () => MutableList.make<Candidate>())
+			MutableList.append(group, candidate)
+			return Option.some(group)
+		})
+	}
+	return Array.fromIterable(groups)
+}
 
 // A new chapter tries the primary reader first, then the oldest fallback. A saved chapter is read again only for a repair, which tries newer alternatives before rechecking the original reader.
 export function revisionCandidates(
@@ -72,22 +93,17 @@ export function revisionCandidates(
 	deadLinks: readonly DeadLink[],
 	repairing: HashSet.HashSet<ChapterKey> = HashSet.empty()
 ) {
-	const known = HashMap.fromIterable(Array.map(current, chapter => [keyOf(chapter), chapter] as const))
-	const dead = HashSet.fromIterable(Array.map(deadLinks, item => `${item.key}\u0000${item.link}`))
-	const sameSourceLast = Order.mapInput(Boolean.Order, (candidate: {links: Post['links']; post: Post}) =>
+	const known = HashMap.fromIterable(Array.map(current, chapter => Tuple.make(keyOf(chapter), chapter)))
+	const dead = HashSet.fromIterable(Array.map(deadLinks, item => Tuple.make(item.key, item.link)))
+	const sameSourceLast = Order.mapInput(Boolean.Order, (candidate: Candidate) =>
 		pipe(
 			known,
 			HashMap.get(keyOf(candidate.post)),
 			Option.exists(saved => saved.source === candidate.links[0])
 		)
 	)
-	const byPosted = Order.mapInput(
-		DateTime.Order,
-		(candidate: {links: Post['links']; post: Post}) => candidate.post.postedAt
-	)
-	const primaryFirst = Order.mapInput(Boolean.Order, (candidate: {links: Post['links']; post: Post}) =>
-		CUBARI.test(candidate.links[0])
-	)
+	const byPosted = Order.mapInput(DateTime.Order, (candidate: Candidate) => candidate.post.postedAt)
+	const primaryFirst = Order.mapInput(Boolean.Order, (candidate: Candidate) => CUBARI.test(candidate.links[0]))
 	return pipe(
 		posts,
 		Array.filterMap(post => {
@@ -96,44 +112,43 @@ export function revisionCandidates(
 			return pipe(
 				post.links,
 				Array.filter(
-					link => !HashSet.has(dead, `${key}\u0000${link}`) && (saved === undefined || HashSet.has(repairing, key))
+					link =>
+						!HashSet.has(dead, [key, link] as const) && (Predicate.isUndefined(saved) || HashSet.has(repairing, key))
 				),
 				Array.match({onEmpty: () => Result.failVoid, onNonEmpty: links => Result.succeed({links, post})})
 			)
 		}),
-		Array.groupBy(candidate => keyOf(candidate.post)),
-		Record.toEntries,
-		Array.map(
-			group =>
-				[
-					ChapterKey.make(group[0]),
-					Array.sort(
-						group[1],
-						Order.combine(
-							sameSourceLast,
-							Order.combine(primaryFirst, HashMap.has(known, group[0]) ? Order.flip(byPosted) : byPosted)
-						)
+		groupCandidates,
+		Array.map(group =>
+			Tuple.make(
+				group[0],
+				Array.sort(
+					MutableList.toArray(group[1]),
+					Order.combine(
+						sameSourceLast,
+						Order.combine(primaryFirst, HashMap.has(known, group[0]) ? Order.flip(byPosted) : byPosted)
 					)
-				] as const
+				)
+			)
 		)
 	)
 }
 
-export function numbersOf(chapters: readonly ChapterIdentity[], kind: Series) {
+export function numbersOf(chapters: readonly Schema.Struct.Type<typeof ChapterIdentity.fields>[], kind: Series) {
 	return Array.filterMap(chapters, chapter =>
 		chapter.series === kind ? Result.succeed(chapter.number) : Result.failVoid
 	)
 }
 
 // The runs of whole numbers no chapter fills between two neighbouring known chapters, such as 231 to 232 before a source exists; one run per gap, however far apart its ends.
-export function missingRanges(chapters: readonly ChapterIdentity[], kind: Series) {
+export function missingRanges(chapters: readonly Schema.Struct.Type<typeof ChapterIdentity.fields>[], kind: Series) {
 	const numbers = pipe(numbersOf(chapters, kind), Array.dedupe, Array.sort(Order.Number))
 	return pipe(
 		numbers,
 		Array.zip(Array.drop(numbers, 1)),
 		Array.filterMap(pair => {
-			const from = Math.floor(pair[0]) + 1
-			const to = Math.ceil(pair[1]) - 1
+			const from = Number.increment(Math.floor(pair[0]))
+			const to = Number.decrement(Math.ceil(pair[1]))
 			if (from > to) return Result.failVoid
 			return Result.succeed({from: ChapterNumber.make(from), to: ChapterNumber.make(to)})
 		})
@@ -189,7 +204,7 @@ function publicLink(link: string) {
 				Option.fromNullishOr(URL.parse(candidate)),
 				url =>
 					url.protocol === 'https:' &&
-					url.hostname !== '' &&
+					!String.isEmpty(url.hostname) &&
 					url.hostname !== 'localhost' &&
 					!String.endsWith(url.hostname, '.local') &&
 					!String.endsWith(url.hostname, '.localhost') &&
@@ -280,7 +295,7 @@ export function postsFromReader(kind: Series) {
 			Array.map(match => {
 				const date = match.groups?.['date']
 				const link = match.groups?.['link']
-				if (date === undefined || link === undefined) return Option.none()
+				if (Predicate.isUndefined(date) || Predicate.isUndefined(link)) return Option.none()
 				return Option.map(
 					Option.all({
 						number: Schema.decodeUnknownOption(ChapterNumberFromString)(match.groups?.['number']),
@@ -321,9 +336,9 @@ export function chaptersFromIndex(index: CubariSeries, kind: Series) {
 }
 
 export type Provider = typeof Provider.Type
-const Provider = Schema.Literals(['mangaberri', 'opmwc', 'cubari'])
+export const Provider = Schema.Literals(['mangaberri', 'opmwc', 'cubari'])
 export type ProviderStage = typeof ProviderStage.Type
-const ProviderStage = Schema.Literals(['releases', 'pages', 'series'])
+export const ProviderStage = Schema.Literals(['releases', 'pages', 'series'])
 
 export function rangeLabel(kind: Series) {
 	return (range: {from: ChapterNumber; to: ChapterNumber}) => {

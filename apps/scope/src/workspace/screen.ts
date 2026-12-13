@@ -1,4 +1,4 @@
-import {Array, Option, Schema, pipe} from 'effect'
+import {Array, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component} from 'effect/ui'
@@ -22,7 +22,6 @@ import {
 	appChoices,
 	chosenOperation,
 	directorySource,
-	operationId,
 	operationRows,
 	parentSearch,
 	routeDepth,
@@ -31,7 +30,6 @@ import {
 	COPY_MENU,
 	Message,
 	Model,
-	type OperationKey,
 	pickedTraceOf,
 	searchForRange,
 	selectionFor,
@@ -40,13 +38,12 @@ import {
 	type scopeNavigation
 } from '#operations/screen.ts'
 import {
+	OperationKey,
+	SpanLocator,
 	TraceRead,
-	locatorOf,
-	spanKey,
 	type AppName,
 	type OperationTrace,
 	type SpanId,
-	type SpanLocator,
 	type TraceId
 } from '#telemetry/contract.ts'
 import type {LogScope} from '#telemetry/screen.ts'
@@ -110,7 +107,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const traced = traceReadsOf(model)
 			const directory = directorySource(model.route.search)
 			const operations = operationRows(AsyncResult.value(model.overview), directory)
-			const active = Option.map(traced.selected.activeKey, operationId)
+			const active = Option.map(traced.selected.activeKey, OperationKey.id)
 			const trace = Option.map(traced.selected.activeTrace, current => `trace:${current.id}`)
 			const depth = routeDepth(model.route)
 			const opened = (depth ?? 0) > 0
@@ -120,7 +117,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			})
 			const timeline = AsyncResult.value(traced.read)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
-			const notFound = depth === undefined
+			const notFound = Predicate.isUndefined(depth)
 			const listed = listedOf(model.route.search)
 			const home = depth === 0 && !listed
 			const listRead = paneRead(model.overview, 'Operations')
@@ -135,7 +132,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				failed: Option.contains(traceReads.traceState, 'failed'),
 				loading: PaneRead.is('Loading')(listRead),
 				now: p.props.now,
-				operation: Option.map(traced.selected.activeKey, key => key.name),
+				operation: Option.map(traced.selected.activeKey, Struct.get('name')),
 				pickedSpan: traced.selected.pickedSpan,
 				read: traced.read,
 				unavailable: AsyncResult.isFailure(model.overview)
@@ -170,8 +167,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 									pipe(
 										timeline,
 										Option.filter(TraceRead.isAnyOf(['Present'])),
-										Option.flatMap(found => Array.findFirst(found.trace.spans, span => spanKey(span) === id)),
-										Option.map(span => Message.Span({locator: locatorOf(span)}))
+										Option.flatMap(found => Array.findFirst(found.trace.spans, span => SpanLocator.key(span) === id)),
+										Option.map(span => Message.Span({locator: SpanLocator.of(span)}))
 									)
 								)
 							)
@@ -185,7 +182,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				detailNotice:
 					keptNotice(traced.read, 'this trace') ??
 					(Option.isSome(traced.selected.activeOperation) ? (overviewNotice ?? activityNotice) : undefined),
-				detailRead: detailReadOf(detail, {listRead, opened, stale: overviewNotice !== undefined}),
+				detailRead: detailReadOf(detail, {listRead, opened, stale: Predicate.isNotUndefined(overviewNotice)}),
 				detailToolbar: pipe(
 					timeline,
 					Option.filter(TraceRead.isAnyOf(['Present'])),
@@ -221,7 +218,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				route: model.route,
 				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
 				runs: Array.map(traces, item => runRow(item, p.props.now)),
-				searchOwner: Option.map(AsyncResult.value(model.account), account => account.id),
+				searchOwner: Option.map(AsyncResult.value(model.account), Struct.get('id')),
 				selectSpan: p.part((el, event: string, locator: SpanLocator) => el.on(event, Message.Span({locator}))),
 				selection: {
 					back: p.part((el, event: string) => el.on(event, Message.Back())),
@@ -296,11 +293,11 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Metric: ($, message) => navigate($, metricSearch($.model.route.search, message), 'select'),
 			MetricRead: ($, message) => {
 				const next = metricReadOf($.model, message)
-				return next === undefined ? $.model : $.evolve(next)
+				return Predicate.isUndefined(next) ? $.model : $.evolve(next)
 			},
 			Metrics: ($, message) => {
 				const next = metricsUpdate($.model, message.range, message.result)
-				return next === undefined ? $.model : $.evolve(next)
+				return Predicate.isUndefined(next) ? $.model : $.evolve(next)
 			},
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Operation: ($, message) =>
@@ -321,7 +318,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				return $.evolve({
 					knownSources: Option.match(AsyncResult.value(message.result), {
 						onNone: () => $.model.knownSources,
-						onSome: current => Array.map(current.apps, app => app.name)
+						onSome: current => Array.map(current.apps, Struct.get('name'))
 					}),
 					opened: Option.isSome($.model.route.search.source)
 						? $.model.opened

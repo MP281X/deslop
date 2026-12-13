@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, Predicate, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -37,11 +37,11 @@ function shippedSchema(input: {base: ESTree.Node; context: Context; filter: ESTr
 				Option.contains(check, entry.check) &&
 				Array.isArrayEmpty(rest) &&
 				Option.match(Option.fromUndefinedOr(entry.only), {
-					onNone: () => value === undefined,
+					onNone: () => Predicate.isUndefined(value),
 					onSome: only => value?.type === 'Literal' && value.value === only
 				})
 		),
-		Option.map(entry => entry.schema)
+		Option.map(Struct.get('schema'))
 	)
 }
 
@@ -72,7 +72,7 @@ function reinventedSchema(input: {context: Context; node: ESTree.CallExpression}
 	const callee = input.node.callee
 	const [filter] = input.node.arguments
 	if (Option.isSome(schemaMember({context: input.context, node: callee}))) {
-		if (input.node.arguments.length !== 1 || filter === undefined) return Option.none()
+		if (input.node.arguments.length !== 1 || Predicate.isUndefined(filter)) return Option.none()
 		return Option.flatMap(pipedBase(input.node), base => shippedSchema({base, context: input.context, filter}))
 	}
 	return Array.findFirst(input.node.arguments, argument =>

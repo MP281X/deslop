@@ -1,4 +1,4 @@
-import {Duration, Effect, Schema, SchemaGetter, Option, String, pipe} from 'effect'
+import {Duration, Effect, Schema, SchemaGetter, Option, String, Tuple, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -7,6 +7,7 @@ import {RpcMember, UserId} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
+export type DurationFromMinutes = typeof DurationFromMinutes.Type
 export const DurationFromMinutes = pipe(
 	Schema.Finite,
 	Schema.decodeTo(Schema.Duration, {
@@ -15,8 +16,26 @@ export const DurationFromMinutes = pipe(
 	})
 )
 
+// Printed text, trimmed, blank as absent.
+export function nonBlank<S extends Schema.Codec<Option.Option<string>, unknown>>(schema: S) {
+	return schema.pipe(
+		Schema.decodeTo(Schema.Option(Schema.String), {
+			decode: SchemaGetter.transform((printed: Option.Option<string>) =>
+				Option.flatMap(printed, value => Option.liftPredicate(String.trim(value), String.isNonEmpty))
+			),
+			encode: SchemaGetter.passthrough()
+		})
+	)
+}
+
+// An optional field that a constructor leaves absent unless given.
+function absent<S extends Schema.Top>(schema: S) {
+	return Schema.OptionFromOptionalKey(schema).pipe(Schema.withConstructorDefault(Effect.succeedNone))
+}
+
 export type PlaceCode = typeof PlaceCode.Type
 export const PlaceCode = pipe(Schema.String, Schema.brand('PlaceCode'))
+export type ProviderFlightId = typeof ProviderFlightId.Type
 export const ProviderFlightId = pipe(Schema.String, Schema.brand('ProviderFlightId'))
 
 export class FlightsError extends Schema.TaggedError<FlightsError, {readonly brand: unique symbol}>()('FlightsError', {
@@ -24,12 +43,11 @@ export class FlightsError extends Schema.TaggedError<FlightsError, {readonly bra
 	message: Schema.String
 }) {}
 
-export type SegmentIssue = typeof SegmentIssue.Type
-const SegmentIssue = Schema.Struct({
+export class SegmentIssue extends Schema.Class<SegmentIssue, {readonly brand: unique symbol}>('trips/SegmentIssue')({
 	detail: Schema.String,
 	field: Schema.Literals(['from', 'to', 'boarding', 'departure', 'arrival']),
 	segment: Schema.Int
-})
+}) {}
 
 export class ImportError extends Schema.TaggedError<ImportError, {readonly brand: unique symbol}>()('ImportError', {
 	cause: LocalCause,
@@ -58,6 +76,7 @@ export const TicketSource = Schema.TaggedUnion({
 })
 
 // A Wallet pass chosen on the web, sent whole for the server's pass reader, as a pass shared from the iPhone is.
+export type WalletUpload = typeof WalletUpload.Type
 export const WalletUpload = Schema.TaggedStruct('pass', {
 	pass: Schema.Uint8Array.check(Schema.isMinLength(1), Schema.isMaxLength(IMAGE_BYTES))
 })
@@ -75,35 +94,35 @@ export type DocumentMime = typeof DocumentMime.Type
 export const DocumentMime = Schema.Literals(['application/pdf', 'image/jpeg'])
 
 // One saved ticket file attached to a leg, carried on the board without its bytes.
-export type FlightDocument = typeof FlightDocument.Type
-export const FlightDocument = Schema.Struct({
-	addedAt: DateTimeUtcFromFiniteMillis,
-	flightId: FlightId,
-	id: DocumentId,
-	mime: DocumentMime
-})
+export class FlightDocument extends Schema.Class<FlightDocument, {readonly brand: unique symbol}>(
+	'trips/FlightDocument'
+)({addedAt: DateTimeUtcFromFiniteMillis, flightId: FlightId, id: DocumentId, mime: DocumentMime}) {
+	static key(this: void, row: FlightDocument) {
+		return Tuple.make(row.flightId, row.id)
+	}
+}
 
-export class BookingDocument extends Schema.Opaque<BookingDocument, {readonly brand: unique symbol}>()(
-	Schema.Struct({data: Schema.Uint8Array, id: DocumentId, mime: DocumentMime})
-) {}
+export class BookingDocument extends Schema.Class<BookingDocument, {readonly brand: unique symbol}>(
+	'trips/BookingDocument'
+)({data: Schema.Uint8Array, id: DocumentId, mime: DocumentMime}) {}
 
 // Coordinates only come from the airport directory. A printed bay belongs to this booking, never a live report.
-export type Place = typeof Place.Type
-export const Place = Schema.Struct({
-	bay: Schema.OptionFromOptionalKey(Schema.String),
-	city: Schema.OptionFromOptionalKey(Schema.String),
-	code: Schema.OptionFromOptionalKey(PlaceCode),
-	latitude: Schema.OptionFromOptionalKey(Schema.Finite),
-	longitude: Schema.OptionFromOptionalKey(Schema.Finite),
+export class Place extends Schema.Class<Place, {readonly brand: unique symbol}>('trips/Place')({
+	bay: absent(Schema.String),
+	city: absent(Schema.String),
+	code: absent(PlaceCode),
+	latitude: absent(Schema.Finite),
+	longitude: absent(Schema.Finite),
 	name: Schema.String,
 	timeZone: Schema.String
-})
+}) {}
 
 export type ReservationStatus = typeof ReservationStatus.Type
 // Whether the reservation stands; a cancelled one stays listed so the change is visible.
 export const ReservationStatus = Schema.Literals(['confirmed', 'cancelled'])
 
-const TrackingState = Schema.Literals([
+export type TrackingState = typeof TrackingState.Type
+export const TrackingState = Schema.Literals([
 	'scheduled',
 	'departed',
 	'airborne',
@@ -113,39 +132,42 @@ const TrackingState = Schema.Literals([
 	'diverted'
 ])
 
-export const Stop = Schema.Struct({at: DateTimeUtcFromFiniteMillis, name: Schema.String})
+export class Stop extends Schema.Class<Stop, {readonly brand: unique symbol}>('trips/Stop')({
+	at: DateTimeUtcFromFiniteMillis,
+	name: Schema.String
+}) {}
 
 // What the flight provider reports; every field is absent until the provider knows it, and each check replaces the whole record.
-export type FlightTracking = typeof FlightTracking.Type
-export const FlightTracking = Schema.Struct({
-	aircraft: Schema.OptionFromOptionalKey(Schema.String),
-	arrivalActual: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-	arrivalEstimated: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
+export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand: unique symbol}>(
+	'trips/FlightTracking'
+)({
+	aircraft: absent(Schema.String),
+	arrivalActual: absent(DateTimeUtcFromFiniteMillis),
+	arrivalEstimated: absent(DateTimeUtcFromFiniteMillis),
 	checkedAt: DateTimeUtcFromFiniteMillis,
-	departureActual: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-	departureEstimated: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-	departureGate: Schema.OptionFromOptionalKey(Schema.String),
-	departureTerminal: Schema.OptionFromOptionalKey(Schema.String),
-	previousGate: Schema.OptionFromOptionalKey(Schema.String),
-	providerId: Schema.OptionFromOptionalKey(ProviderFlightId),
+	departureActual: absent(DateTimeUtcFromFiniteMillis),
+	departureEstimated: absent(DateTimeUtcFromFiniteMillis),
+	departureGate: absent(Schema.String),
+	departureTerminal: absent(Schema.String),
+	previousGate: absent(Schema.String),
+	providerId: absent(ProviderFlightId),
 	state: TrackingState,
 	// A train's calls between its boarding and alighting stations, as the operator reports them.
-	stops: Schema.OptionFromOptionalKey(Schema.Array(Stop)),
-	takeoffActual: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis)
-})
+	stops: absent(Schema.Array(Stop)),
+	takeoffActual: absent(DateTimeUtcFromFiniteMillis)
+}) {}
 
 // One person on a flight, train or bus under their own reservation, a train's coach apart from its seat, either printed alone; a train saved before coaches were kept holds both in its seat, as "7 9A"; with its code, whether it stands and whether a boarding pass for them was read; a ticket that names nobody, or a flight saved before Trips read names, holds its reservation under no name. The e-ticket number, when a ticket prints it, tells two people of one name apart.
-export type Traveller = typeof Traveller.Type
-export const Traveller = Schema.Struct({
-	boardingGroup: Schema.OptionFromOptionalKey(Schema.String),
+export class Traveller extends Schema.Class<Traveller, {readonly brand: unique symbol}>('trips/Traveller')({
+	boardingGroup: absent(Schema.String),
 	boardingPass: Schema.Boolean,
-	coach: Schema.OptionFromOptionalKey(Schema.String),
-	confirmation: Schema.OptionFromOptionalKey(Schema.String),
-	name: Schema.OptionFromOptionalKey(Schema.String),
-	seat: Schema.OptionFromOptionalKey(Schema.String),
+	coach: absent(Schema.String),
+	confirmation: absent(Schema.String),
+	name: absent(Schema.String),
+	seat: absent(Schema.String),
 	status: ReservationStatus,
-	ticket: Schema.OptionFromOptionalKey(Schema.String)
-})
+	ticket: absent(Schema.String)
+}) {}
 
 // The operator and stations occupy the same fields as an airline and airports.
 export type Mode = typeof Mode.Type
@@ -202,45 +224,55 @@ export const Segment = Schema.Literals([0, 1, 2, 3])
 
 export type FlightList = readonly Flight[]
 
-export type Board = typeof Board.Type
-export const Board = Schema.Struct({documents: Schema.Array(FlightDocument), flights: Schema.Array(Flight.json)})
+export class Board extends Schema.Class<Board, {readonly brand: unique symbol}>('trips/Board')({
+	documents: Schema.Array(FlightDocument),
+	flights: Schema.Array(Flight.json)
+}) {}
 
-export type BoardCut = typeof BoardCut.Type
-export const BoardCut = Schema.Struct({epoch: Schema.String, revision: Schema.Int})
+export class BoardCut extends Schema.Class<BoardCut, {readonly brand: unique symbol}>('trips/BoardCut')({
+	epoch: Schema.String,
+	revision: Schema.Int
+}) {}
 
-export type ReadBoard = typeof ReadBoard.Type
-export const ReadBoard = Schema.Struct({...Board.fields, cut: Schema.OptionFromOptionalKey(BoardCut)})
+export class ReadBoard extends Board.extend<ReadBoard>('trips/ReadBoard')({
+	cut: Schema.OptionFromOptionalKey(BoardCut)
+}) {}
 
-export type BoardEvent = typeof BoardEvent.Type
-const BoardEvent = Schema.Struct({
+export class BoardEvent extends Schema.Class<BoardEvent, {readonly brand: unique symbol}>('trips/BoardEvent')({
 	cut: BoardCut,
 	documents: Schema.Struct({removed: Schema.Array(FlightDocument), upserted: Schema.Array(FlightDocument)}),
 	flights: Schema.Struct({removed: Schema.Array(FlightId), upserted: Schema.Array(Flight.json)}),
 	reset: Schema.Boolean
-})
+}) {}
 
-const FlightChanges = Schema.Struct({count: Schema.Int, ids: Schema.Array(FlightId)})
+export class FlightChanges extends Schema.Class<FlightChanges, {readonly brand: unique symbol}>('trips/FlightChanges')({
+	count: Schema.Int,
+	ids: Schema.Array(FlightId)
+}) {
+	static of(ids: readonly FlightId[]) {
+		return FlightChanges.make({count: ids.length, ids})
+	}
+}
 
 export type ImportChannel = typeof ImportChannel.Type
 export const ImportChannel = Schema.Literals(['foreground', 'share', 'mcp'])
 
-export const ImportReceipt = Schema.Struct({
+export class ImportReceipt extends Schema.Class<ImportReceipt, {readonly brand: unique symbol}>('trips/ImportReceipt')({
 	cancelled: Schema.Array(FlightId),
 	inserted: FlightChanges,
 	removed: FlightChanges,
 	unchanged: FlightChanges,
 	unmatchedCancellations: Schema.Int,
 	updated: FlightChanges
-})
+}) {}
 
-export type BookingImport = typeof BookingImport.Type
-export const BookingImport = Schema.Struct({
+export class BookingImport extends Schema.Class<BookingImport, {readonly brand: unique symbol}>('trips/BookingImport')({
 	cut: BoardCut,
 	documents: Schema.Array(FlightDocument),
 	receipt: ImportReceipt,
 	replayed: Schema.Boolean,
 	upserted: Schema.Array(Flight.json)
-})
+}) {}
 
 // Times as the ticket prints them: local "2026-10-28T16:40", or with an offset when the source gives one.
 export type LocalTime = typeof LocalTime.Type
@@ -261,20 +293,24 @@ function tripNumber(description: string) {
 	)
 }
 
+export type TripNumber = typeof TripNumber.Type
 export const TripNumber = tripNumber('Digits only')
 
 export type Short = typeof Short.Type
 // What a ticket prints in a few words, bounded so a misread field cannot outgrow the Live Activity's 4 KB update.
 export const Short = Schema.String.check(Schema.isMaxLength(40))
+
+export type Name = typeof Name.Type
 export const Name = Schema.String.check(Schema.isMaxLength(120))
 
-export type ExtractedFlight = typeof ExtractedFlight.Type
-export const ExtractedFlight = Schema.Struct({
+export class ExtractedFlight extends Schema.Class<ExtractedFlight, {readonly brand: unique symbol}>(
+	'trips/ExtractedFlight'
+)({
 	airlineCode: Short.annotate({description: 'IATA airline designator, such as BA or FR'}),
 	airlineName: Name,
 	arrival: LocalTime,
 	boarding: Schema.OptionFromOptionalKey(LocalTime),
-	confirmation: Schema.OptionFromOptionalKey(Short),
+	confirmation: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	departure: LocalTime,
 	document: Schema.Literals(['reservation', 'boarding-pass', 'cancellation']),
 	flightNumber: tripNumber('Digits only, such as 553'),
@@ -283,78 +319,82 @@ export const ExtractedFlight = Schema.Struct({
 	to: Short.annotate({description: 'IATA airport code'}),
 	travellers: Schema.Array(
 		Schema.Struct({
-			boardingGroup: Schema.OptionFromOptionalKey(Short),
+			boardingGroup: nonBlank(Schema.OptionFromOptionalKey(Short)),
 			boardingPass: Schema.Boolean.annotate({
 				description: 'Positive boarding-pass evidence specifically for this passenger and segment'
 			}),
 			name: Name.annotate({description: 'Given names then family name, without titles, such as Matteo Rossi'}),
-			seat: Schema.OptionFromOptionalKey(Short),
-			ticket: Schema.OptionFromOptionalKey(
-				Short.annotate({description: "The passenger's e-ticket number, such as 125 2345678901"})
+			seat: nonBlank(Schema.OptionFromOptionalKey(Short)),
+			ticket: nonBlank(
+				Schema.OptionFromOptionalKey(
+					Short.annotate({description: "The passenger's e-ticket number, such as 125 2345678901"})
+				)
 			)
 		})
 	).annotate({description: 'Every passenger the text names for this flight'})
-})
+}) {}
 
 export type ExtractedFlights = typeof ExtractedFlights.Type
 export const ExtractedFlights = Schema.Array(ExtractedFlight)
 
-const Station = Schema.Struct({
+class Station extends Schema.Class<Station, {readonly brand: unique symbol}>('trips/Station')({
 	city: Name,
 	code: Short.annotate({description: "The station's Italian province code, such as MI, BO, RM, FI or NA"}),
 	name: Name.annotate({description: 'The station as printed, such as Milano Centrale or Roma Termini'})
-})
+}) {}
 
-export class ExtractedTrain extends Schema.Opaque<ExtractedTrain, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		arrival: LocalTime,
-		category: Schema.Literals(['FR', 'FA', 'FB', 'IC', 'ICN', 'RV', 'R', 'Italo']),
-		confirmation: Schema.OptionFromOptionalKey(Short),
-		departure: LocalTime,
-		from: Station,
-		operator: Schema.Literals(['Trenitalia', 'Italo']),
-		status: ReservationStatus,
-		to: Station,
-		trainNumber: tripNumber('Digits only, such as 9611'),
-		travellers: Schema.Array(
-			Schema.Struct({
-				coach: Schema.OptionFromOptionalKey(Short),
-				name: Name.annotate({description: 'Given names then family name, without titles'}),
-				seat: Schema.OptionFromOptionalKey(Short)
-			})
-		)
-	})
-) {}
+export class ExtractedTrain extends Schema.Class<ExtractedTrain, {readonly brand: unique symbol}>(
+	'trips/ExtractedTrain'
+)({
+	arrival: LocalTime,
+	category: Schema.Literals(['FR', 'FA', 'FB', 'IC', 'ICN', 'RV', 'R', 'Italo']),
+	confirmation: nonBlank(Schema.OptionFromOptionalKey(Short)),
+	departure: LocalTime,
+	from: Station,
+	operator: Schema.Literals(['Trenitalia', 'Italo']),
+	status: ReservationStatus,
+	to: Station,
+	trainNumber: tripNumber('Digits only, such as 9611'),
+	travellers: Schema.Array(
+		Schema.Struct({
+			coach: nonBlank(Schema.OptionFromOptionalKey(Short)),
+			name: Name.annotate({description: 'Given names then family name, without titles'}),
+			seat: nonBlank(Schema.OptionFromOptionalKey(Short))
+		})
+	)
+}) {}
 
-const BusStation = Schema.Struct({
-	bay: Schema.OptionFromOptionalKey(Short),
+class BusStation extends Schema.Class<BusStation, {readonly brand: unique symbol}>('trips/BusStation')({
+	bay: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	city: Name.check(Schema.isMinLength(1)),
 	name: Name.check(Schema.isMinLength(1)),
 	timeZone: Short.annotate({description: 'IANA time zone for this city, e.g. Europe/Rome'})
-})
+}) {}
 
-export class ExtractedBus extends Schema.Opaque<ExtractedBus, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		arrival: LocalTime,
-		confirmation: Schema.OptionFromOptionalKey(Short),
-		departure: LocalTime,
-		from: BusStation,
-		line: Schema.OptionFromOptionalKey(Short),
-		status: ReservationStatus,
-		to: BusStation,
-		travellers: Schema.Array(
-			Schema.Struct({name: Schema.OptionFromOptionalKey(Name), seat: Schema.OptionFromOptionalKey(Short)})
-		)
-	})
-) {}
+export class ExtractedBus extends Schema.Class<ExtractedBus, {readonly brand: unique symbol}>('trips/ExtractedBus')({
+	arrival: LocalTime,
+	confirmation: nonBlank(Schema.OptionFromOptionalKey(Short)),
+	departure: LocalTime,
+	from: BusStation,
+	line: nonBlank(Schema.OptionFromOptionalKey(Short)),
+	status: ReservationStatus,
+	to: BusStation,
+	travellers: Schema.Array(
+		Schema.Struct({
+			name: nonBlank(Schema.OptionFromOptionalKey(Name)),
+			seat: nonBlank(Schema.OptionFromOptionalKey(Short))
+		})
+	)
+}) {}
 
-export type FlightExtraction = typeof FlightExtraction.Type
-export const FlightExtraction = Schema.Struct({
+export class FlightExtraction extends Schema.Class<FlightExtraction, {readonly brand: unique symbol}>(
+	'trips/FlightExtraction'
+)({
 	buses: Schema.Array(ExtractedBus),
 	codeOnly: Schema.Boolean,
 	flights: ExtractedFlights,
 	trains: Schema.Array(ExtractedTrain)
-})
+}) {}
 
 export type ImportId = typeof ImportId.Type
 export const ImportId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ImportId'))

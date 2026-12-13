@@ -14,9 +14,9 @@ const OPAQUE_KEY = /(?:^|\/)(?:[a-z\d_-]{32,})(?:\/|$)/iu
 function plain(url: URL) {
 	// URL.search/hash are empty even when a URL has a bare '?' or '#'.
 	return (
-		url.username === '' &&
-		url.password === '' &&
-		url.port === '' &&
+		String.isEmpty(url.username) &&
+		String.isEmpty(url.password) &&
+		String.isEmpty(url.port) &&
 		Option.isNone(String.match(url.href, /[?#]/u)) &&
 		Option.isSome(String.match(url.pathname, PUBLIC_PATH)) &&
 		Option.isNone(String.match(url.pathname, PRIVATE_PATH)) &&

@@ -1,11 +1,27 @@
-import {Array, Context, Effect, Function, Layer, Option, Ref, Result, Schema, String, flow, pipe} from 'effect'
+import {
+	Predicate,
+	Array,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	Number,
+	Option,
+	Ref,
+	Result,
+	Schema,
+	String,
+	Struct,
+	flow,
+	pipe
+} from 'effect'
 
 import {load} from 'cheerio'
 import {Dns} from 'effect/net'
 
 import {pageText} from './article.ts'
 import {FxConversation, FxStatus, OEmbed, Reader, TikTokPage} from './contract.ts'
-import type {FxPost} from './contract.ts'
+import type {FxAnyPost} from './contract.ts'
 import {gitHub} from './github.ts'
 import {imageBytes, Exit, timeLimit, page, api, attempt, follow, decode} from './http.ts'
 import {readPublicArticle} from './reader.ts'
@@ -13,8 +29,7 @@ import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts
 
 import {sourceProxy} from '#media/deadline.ts'
 import {publicUrl} from '#notes/content.ts'
-import {Extraction, ImageType, NotesError} from '#notes/contract.ts'
-import type {Image} from '#notes/contract.ts'
+import {Extraction, Image, ImageType, NotesError} from '#notes/contract.ts'
 import {canonical, isYouTube, plainText, sourceOf} from '#notes/shared.ts'
 
 const CHALLENGE =
@@ -25,7 +40,7 @@ function fx<S extends Schema.Constraint>(schema: S, path: string) {
 }
 
 // The conversation answer sometimes drops an article's body; the post's own answer keeps it.
-function whole<A extends FxPost>(post: A) {
+function whole<A extends FxAnyPost>(post: A) {
 	if (
 		Option.match(post.article, {
 			onNone: Function.constTrue,
@@ -35,7 +50,7 @@ function whole<A extends FxPost>(post: A) {
 		return Effect.succeed(post)
 	}
 	return fx(FxStatus, `status/${post.id}`).pipe(
-		Effect.map(found => ({...post, ...found.status})),
+		Effect.map(Struct.get('status')),
 		Effect.catch(error => Effect.as(Effect.logWarning('The article body was not read', error), post))
 	)
 }
@@ -43,10 +58,10 @@ function whole<A extends FxPost>(post: A) {
 const resolve = Effect.fnUntraced(function* (url: URL, hops: number): Effect.fn.Return<URL, NotesError, Dns.Dns> {
 	if (!Array.contains(['vm.tiktok.com', 'vt.tiktok.com', 't.co'], url.hostname)) return url
 	const answer = yield* attempt(yield* publicUrl(url), () => Effect.void)
-	if (answer.location === undefined || hops === 5) {
+	if (Predicate.isUndefined(answer.location) || hops === 5) {
 		return yield* NotesError.make({message: 'The short link leads to no post.', reason: Option.none()})
 	}
-	return yield* resolve(new URL(answer.location, url), hops + 1)
+	return yield* resolve(new URL(answer.location, url), Number.increment(hops))
 })
 
 const fetchOEmbed = Effect.fnUntraced(function* (endpoint: string, url: URL, title: (embed: OEmbed) => string) {
@@ -152,7 +167,12 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 									Effect.map(
 										Option.match({
 											onNone: () => extraction,
-											onSome: rendered => ({...rendered, author: extraction.author, image: extraction.image})
+											onSome: rendered =>
+												Extraction.make({
+													...Struct.pick(rendered, Struct.keys(Extraction.fields)),
+													author: extraction.author,
+													image: extraction.image
+												})
 										})
 									)
 								)
@@ -183,7 +203,7 @@ const xThread = Effect.fnUntraced(function* (url: URL) {
 		yield* Effect.forEach(
 			plan.posts,
 			linkedId =>
-				Effect.map(fx(FxStatus, `status/${linkedId}`), found => found.status).pipe(
+				Effect.map(fx(FxStatus, `status/${linkedId}`), Struct.get('status')).pipe(
 					Effect.tapError(error => Effect.logWarning('The linked post was not read', error)),
 					Effect.option
 				),
@@ -265,7 +285,7 @@ export class Sources extends Context.Service<
 								NotesError.make({message: 'The picture is not a JPEG, PNG, WebP or GIF image.', reason: Option.none()})
 							)
 						)
-						return {bytes: image.body, type}
+						return Image.make({bytes: image.body, type})
 					},
 					timeLimit('1 minute', 'Loading the picture took too long.', Option.none()),
 					through

@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -6,19 +6,26 @@ import {requireAdmin} from '@deslop/runtime/server/auth'
 import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId} from './contract.ts'
+import {
+	ConnectionItem,
+	ConnectionsRpcs,
+	ConnectionStatus,
+	FailureReason,
+	ServerId,
+	WatchedConnection
+} from './contract.ts'
 import {CONNECTIONS, connectionsView} from './mcp-app.ts'
 import {serverRows} from './screen.ts'
-import {Connections, connectionItem} from './server.ts'
+import {Connections} from './server.ts'
 import {removedServer} from './storage.ts'
 
 import {Gateway} from '#gateway/server.ts'
 
-const ListParams = Schema.Struct({
+class ListParams extends Schema.Class<ListParams, {readonly brand: unique symbol}>('gateway/ListParams')({
 	server: Schema.OptionFromOptionalKey(
 		ServerId.annotate({description: 'A server id, the prefix before __ in its tool names.'})
 	)
-})
+}) {}
 
 export const connectionsTools = Toolkit.make(
 	Tool.make('list_mcp_connections', {
@@ -73,17 +80,17 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 		const listed = Effect.fnUntraced(function* (server: Option.Option<ServerId>) {
 			const all = yield* connections.definitions
 			const id = Option.getOrUndefined(server)
-			if (id !== undefined && !Array.some(all, found => found.id === id)) {
+			if (Predicate.isNotUndefined(id) && !Array.some(all, found => found.id === id)) {
 				return yield* AuthError.make({
 					message: `Unknown server ${id}; valid servers: ${pipe(
 						all,
-						Array.map(found => found.id),
+						Array.map(Struct.get('id')),
 						Array.join(', ')
 					)}. Nothing changed.`,
 					reason: AuthReason.cases.Failed.make({})
 				})
 			}
-			return Array.filter(all, found => id === undefined || found.id === id)
+			return Array.filter(all, found => Predicate.isUndefined(id) || found.id === id)
 		})
 		return connectionsTools.of({
 			list_mcp_connections: Effect.fnUntraced(function* (input) {
@@ -100,18 +107,14 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 				const servers = yield* listed(input.server)
 				const open = Option.orElse(input.server, () => input.open)
 				const opened = Array.findFirst(servers, server => Option.contains(open, server.id))
-				const shown = Option.map(opened, server => server.id)
+				const shown = Option.map(opened, Struct.get('id'))
 				const text = Option.map(opened, server =>
 					Option.getOrElse(server.instructions, Function.constant('No instructions'))
 				)
 				const view = {
 					servers: Array.map(
 						serverRows(
-							Array.map(servers, server => ({
-								...connectionItem(server),
-								addedAt: server.addedAt,
-								generation: server.generation
-							})),
+							Array.map(servers, server => WatchedConnection.of(server)),
 							{}
 						),
 						row => ({instructions: Option.contains(shown, row.id) ? text : Option.none<string>(), row})
@@ -154,7 +157,7 @@ export const connectionsHandlers = ConnectionsRpcs.toLayer(
 					})
 				)
 				if (latest.generation !== added.generation) return yield* removedServer
-				return connectionItem(latest)
+				return ConnectionItem.of(latest)
 			}),
 			'connections.usage': period => Stream.unwrap(Effect.map(CurrentAdmin, admin => connections.usage(period, admin))),
 			'connections.watch': () => Stream.unwrap(Effect.map(CurrentAdmin, connections.watch))

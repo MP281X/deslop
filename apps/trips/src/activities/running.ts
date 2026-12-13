@@ -3,8 +3,8 @@ import {Array, Effect, Schema} from 'effect'
 import {SqlSchema} from 'effect/sql'
 import type {SqlClient} from 'effect/sql'
 
-import {ACTIVITY_NAME, Activity, ActivityPropsJson} from './contract.ts'
-import type {ActivityProps, ChannelId, RunningActivity} from './contract.ts'
+import {ACTIVITY_NAME, Activity, ActivityPropsJson, RunningActivity} from './contract.ts'
+import type {ActivityProps, ChannelId} from './contract.ts'
 
 import type {FlightId} from '#flights/contract.ts'
 import type {PhoneId, PushBundle} from '#push/contract.ts'
@@ -43,12 +43,12 @@ export const runningOn = Effect.fn('Activities.runningOn')(function* (
 			})(phone)
 		),
 		activity =>
-			({
+			RunningActivity.make({
 				channel: activity.channel,
 				name: ACTIVITY_NAME,
 				props: activity.props,
 				startedAt: activity.startedAt,
 				url: dayUrl(activity.bundle, activity.flightId)
-			}) satisfies RunningActivity
+			})
 	)
 })

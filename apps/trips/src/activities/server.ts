@@ -361,7 +361,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				const held = pipe(
 					ended,
 					Array.filter(end => Result.isFailure(end.result)),
-					Array.map(end => end.bundle)
+					Array.map(Struct.get('bundle'))
 				)
 				const outcomes = yield* Effect.forEach(
 					showPlan(state.devices, state.activities, journey, window),
@@ -376,7 +376,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					}),
 					{concurrency: 1}
 				)
-				const failure = pipe([...Array.map(ended, end => end.result), ...outcomes], Array.getFailures, Array.head)
+				const failure = pipe([...Array.map(ended, Struct.get('result')), ...outcomes], Array.getFailures, Array.head)
 				if (Option.isSome(failure)) return yield* failure.value
 			})
 		}

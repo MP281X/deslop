@@ -10,12 +10,13 @@ import {
 	Order,
 	Record,
 	String,
+	Struct,
 	Tuple,
 	pipe
 } from 'effect'
 
-import {AppId, ExposureName, ItemId, UnitId, LOG_CHARS, LOG_LINES} from './contract.ts'
-import type {InventoryItem, ServiceScope, Snapshot, LogLine, LogFrame} from './contract.ts'
+import {AppId, ExposureName, ItemId, LogLine, UnitId, LOG_CHARS, LOG_LINES} from './contract.ts'
+import type {InventoryItem, ServiceScope, Snapshot, LogFrame} from './contract.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
 
@@ -64,9 +65,10 @@ function httpPorts(items: readonly InventoryItem[]) {
 		items,
 		Array.filter(item => appPort(item) && Option.contains(item.http, true)),
 		Array.sort(
-			Order.mapInput(
-				Order.String,
-				(item: InventoryItem) => `${Option.getOrUndefined(item.port)}:${Option.getOrUndefined(item.address)}`
+			pipe(
+				Option.makeOrder(Order.Number),
+				Order.mapInput((item: InventoryItem) => item.port),
+				Order.combine(Order.mapInput(Option.makeOrder(Order.String), (item: InventoryItem) => item.address))
 			)
 		),
 		Array.dedupeWith((a, b) => Option.makeEquivalence<number>((x, y) => x === y)(a.port, b.port))
@@ -131,7 +133,7 @@ export function workloads(items: readonly InventoryItem[]) {
 	const bySocket = HashMap.fromIterable(
 		Array.map(
 			Array.reverse(Array.filter(listeners, listener => !Option.contains(listener.address, 'container'))),
-			listener => [socket(listener), listener] as const
+			listener => Tuple.make(socket(listener), listener)
 		)
 	)
 	const grouped = pipe(
@@ -219,14 +221,14 @@ export function workloads(items: readonly InventoryItem[]) {
 									Option.contains(listener.protocol, 'tcp') &&
 									Option.exists(listener.address, ipv4Reachable)
 							),
-							Array.map(listener => listener.port),
+							Array.map(Struct.get('port')),
 							Array.getSomes
 						)
 					),
 					port => exposuresBySocket[`${port}`] ?? []
 				),
-				Array.sortWith(entry => entry.index, Order.Number),
-				Array.map(entry => entry.item)
+				Array.sortWith(Struct.get('index'), Order.Number),
+				Array.map(Struct.get('item'))
 			)
 			return {
 				...row,
@@ -262,12 +264,8 @@ export function workloads(items: readonly InventoryItem[]) {
 						!Option.contains(row.item.process, 'node')))
 		)
 	)
-	const linkedIds = HashSet.fromIterable(
-		Array.flatMap(visible, row => Array.map(row.exposures, exposure => exposure.id))
-	)
-	const linkedUrls = HashSet.fromIterable(
-		Array.flatMap(visible, row => Array.map(row.exposures, exposure => exposure.url))
-	)
+	const linkedIds = HashSet.fromIterable(Array.flatMap(visible, row => Array.map(row.exposures, Struct.get('id'))))
+	const linkedUrls = HashSet.fromIterable(Array.flatMap(visible, row => Array.map(row.exposures, Struct.get('url'))))
 	const remaining = pipe(
 		exposures,
 		Array.filter(item => !HashSet.has(linkedIds, item.id) && !HashSet.has(linkedUrls, item.url)),
@@ -278,7 +276,7 @@ export function workloads(items: readonly InventoryItem[]) {
 		if (row.item.kind === 'container') return row
 		const candidates = httpPorts(row.listeners)
 		const hasUi = Array.some(candidates, candidate => Option.contains(candidate.ui, true))
-		const exposedPorts = HashSet.fromIterable(Array.getSomes(Array.map(row.exposures, exposure => exposure.port)))
+		const exposedPorts = HashSet.fromIterable(Array.getSomes(Array.map(row.exposures, Struct.get('port'))))
 		return {
 			...row,
 			listeners: Array.filter(
@@ -301,11 +299,7 @@ export function healthRank(row: Row) {
 }
 
 export const rowUsageOrder = Order.mapInput(Order.flip(Order.Number), (row: Row) =>
-	pipe(
-		Option.getOrElse(row.item.processes, Array.empty),
-		Array.map(process => process.memory),
-		Number.sumAll
-	)
+	pipe(Option.getOrElse(row.item.processes, Array.empty), Array.map(Struct.get('memory')), Number.sumAll)
 )
 
 export function availablePorts(rows: readonly Row[]) {
@@ -332,13 +326,13 @@ export function ownerNames(snapshot: Snapshot) {
 	return pipe(
 		snapshot.items,
 		Array.filter(item => item.kind === 'service' || item.kind === 'container'),
-		Record.fromIterableWith((item: InventoryItem) => [itemOwner(item), workloadName(item)] as const)
+		Record.fromIterableWith((item: InventoryItem) => Tuple.make(itemOwner(item), workloadName(item)))
 	)
 }
 
 // A reconnect replaces the window. Repeated lines keep distinct keys as the oldest ones roll out.
 export function logLines(previous: readonly LogLine[], frame: LogFrame) {
-	const fresh = Array.map(frame.lines, (text, index) => ({key: `${frame.revision}:${index}`, text}))
+	const fresh = Array.map(frame.lines, (text, index) => LogLine.make({key: `${frame.revision}:${index}`, text}))
 	const lines = Array.takeRight(frame.revision === 0 ? fresh : [...previous, ...fresh], LOG_LINES)
 	return Array.drop(
 		lines,

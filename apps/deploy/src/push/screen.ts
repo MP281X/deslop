@@ -1,4 +1,4 @@
-import {Context, Effect, Option, Stream} from 'effect'
+import {Context, Effect, Option, Predicate, Stream} from 'effect'
 
 import {Command, Subscription} from 'effect/ui'
 
@@ -32,7 +32,7 @@ export const serviceNotifications = Subscription.make(
 	Stream.unwrap(
 		Effect.gen(function* () {
 			const phone = Option.getOrUndefined(yield* Effect.serviceOption(NotificationPhone))
-			if (phone === undefined) return Stream.empty
+			if (Predicate.isUndefined(phone)) return Stream.empty
 			const reads = yield* DeployReads
 			return observeSignedInTokens(reads.signedInAtom, reads.inventory, phone.tokens, (token, _event, generation) =>
 				reads.registerToken(token, generation)

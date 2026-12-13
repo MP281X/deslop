@@ -2,7 +2,7 @@ import {Array, DateTime, Effect, Schema, Stream, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {layerNotifications} from '@deslop/runtime/server/notifications'
+import {Notice, layerNotifications} from '@deslop/runtime/server/notifications'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {adminIds, isAdmin} from './server.ts'
@@ -24,6 +24,6 @@ export const requestNotifications = layerNotifications({
 			Array.filter(row => !isAdmin(admins, row.id)),
 			Array.map(row => DateTime.formatIso(row.requestedAt))
 		)
-		return [{audience: 'admin' as const, body: 'Someone is waiting for approval.', keys, title: 'Access requested'}]
+		return [Notice.make({audience: 'admin', body: 'Someone is waiting for approval.', keys, title: 'Access requested'})]
 	})
 })

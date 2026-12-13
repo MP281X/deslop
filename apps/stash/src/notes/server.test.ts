@@ -8,7 +8,7 @@ import {Reactivity} from 'effect/reactivity'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {NoteChange, NoteId, NotesError, TagName} from './contract.ts'
+import {Capture, Image, NoteChange, NoteId, NotesError, Organization, TagName} from './contract.ts'
 import {Runs} from './runs.ts'
 import {Notes} from './server.ts'
 
@@ -43,8 +43,14 @@ const readWith = Effect.fnUntraced(function* (notes: Notes['Service'], pictures:
 	yield* notes.read(FIRST, {
 		author: Option.none(),
 		document: 'A post',
-		organization: {definitions: [], lessons: [], summary: 'Summary', tags: [TagName.make(tag)], title: 'Title'},
-		pictures: Array.map(pictures, bytes => ({bytes, type: 'image/png' as const})),
+		organization: Organization.make({
+			definitions: [],
+			lessons: [],
+			summary: 'Summary',
+			tags: [TagName.make(tag)],
+			title: 'Title'
+		}),
+		pictures: Array.map(pictures, bytes => Image.make({bytes, type: 'image/png'})),
 		version: yield* notes.revision(FIRST)
 	})
 })
@@ -53,7 +59,7 @@ it.layer(notesLayer)(test =>
 	test.effect(
 		'matches Unicode word prefixes in any case',
 		Effect.fnUntraced(function* () {
-			yield* (yield* Notes).capture(USER, {id: FIRST, text: 'Über den Wolken'})
+			yield* (yield* Notes).capture(USER, Capture.make({id: FIRST, text: 'Über den Wolken'}))
 			for (const query of ['über', 'Über', 'ÜB']) assert.deepStrictEqual(yield* found(query), [FIRST])
 		})
 	)
@@ -65,8 +71,8 @@ it.layer(notesLayer)(test =>
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const listing = yield* Listing
-			yield* notes.capture(USER, {id: FIRST, text: 'Lentils with cumin'})
-			yield* notes.capture(USER, {id: SECOND, text: 'Cumin history'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Lentils with cumin'}))
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Cumin history'}))
 			const first = yield* listing.list({cursor: Option.none(), limit: 1, query: 'CUMIN'})
 			assert.deepStrictEqual([Array.map(first.items, Struct.get('id')), first.total], [[SECOND], 2])
 			assert.deepStrictEqual(
@@ -83,9 +89,9 @@ it.layer(notesLayer)(test =>
 		'finds words inside unspaced Japanese, either kana spelling, and tells c++ from c',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			yield* notes.capture(USER, {id: FIRST, text: '東京都の図書館 ガラス'})
-			yield* notes.capture(USER, {id: SECOND, text: 'Templates in C++'})
-			yield* notes.capture(USER, {id: THIRD, text: 'Pointers in C'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: '東京都の図書館 ガラス'}))
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Templates in C++'}))
+			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Pointers in C'}))
 			assert.deepStrictEqual(yield* found('図書館'), [FIRST])
 			assert.deepStrictEqual(yield* found(String.normalize('NFD')('ガラス')), [FIRST])
 			assert.deepStrictEqual(yield* found('c++'), [SECOND])
@@ -99,8 +105,8 @@ it.layer(notesLayer)(test =>
 		'joins a share of a saved link to its note, and a resend of that share changes nothing',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/gear first'})
-			const share = {id: SECOND, text: 'https://example.com/gear?utm_source=review second'}
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/gear first'}))
+			const share = Capture.make({id: SECOND, text: 'https://example.com/gear?utm_source=review second'})
 			assert.deepStrictEqual(yield* notes.capture(USER, share), {changed: true, id: FIRST})
 			assert.deepStrictEqual(yield* notes.capture(USER, share), {changed: false, id: FIRST})
 			assert.deepStrictEqual(yield* found(''), [FIRST])
@@ -115,14 +121,14 @@ it.layer(notesLayer)(test =>
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const other = UserId.make('github:2')
-			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/gone'})
-			yield* notes.capture(USER, {id: SECOND, text: 'https://example.com/waiting'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/gone'}))
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://example.com/waiting'}))
 			yield* notes.persist(
 				FIRST,
 				NoteChange.cases.fail.make({failure: 'Transient', issue: 'The post is gone.'}),
 				yield* notes.revision(FIRST)
 			)
-			assert.deepStrictEqual(yield* notes.capture(other, {id: THIRD, text: 'https://example.com/gone'}), {
+			assert.deepStrictEqual(yield* notes.capture(other, Capture.make({id: THIRD, text: 'https://example.com/gone'})), {
 				changed: false,
 				id: FIRST
 			})
@@ -144,7 +150,7 @@ it.layer(notesLayer)(test =>
 		'replaces a note’s pictures and tags with those of its latest read',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/post'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/post'}))
 			yield* readWith(notes, [new Uint8Array([1]), new Uint8Array([2])], 'interface')
 			assert.deepStrictEqual((yield* notes.picture(FIRST, 1)).bytes, new Uint8Array([2]))
 			yield* readWith(notes, [new Uint8Array([3])], 'color')
@@ -162,7 +168,7 @@ it.layer(notesLayer)(test =>
 		'keeps the first thumbnail when the document later loses its picture',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/post'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/post'}))
 			yield* readWith(notes, [new Uint8Array([5])], 'interface')
 			const cover = yield* Effect.fromOption((yield* notes.get(FIRST)).coverRevision)
 			yield* readWith(notes, [], 'interface')
@@ -177,14 +183,20 @@ it.layer(notesLayer)(test =>
 		'leaves a newer share pending when the previous read answers or fails',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/post'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/post'}))
 			const version = yield* notes.revision(FIRST)
-			yield* notes.capture(USER, {id: SECOND, text: 'https://example.com/post added'})
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://example.com/post added'}))
 			yield* notes.read(FIRST, {
 				author: Option.none(),
 				document: 'Stale',
-				organization: {definitions: [], lessons: [], summary: '', tags: [TagName.make('interface')], title: 'Old'},
-				pictures: [{bytes: new Uint8Array([8]), type: 'image/png'}],
+				organization: Organization.make({
+					definitions: [],
+					lessons: [],
+					summary: '',
+					tags: [TagName.make('interface')],
+					title: 'Old'
+				}),
+				pictures: [Image.make({bytes: new Uint8Array([8]), type: 'image/png'})],
 				version
 			})
 			yield* notes.persist(FIRST, NoteChange.cases.fail.make({failure: 'Transient', issue: 'Stale'}), version)
@@ -222,7 +234,7 @@ const RACING = Array.flatMap(
 		['Revisit this idea', 'Revisit this idea\n']
 	],
 	(texts, round) =>
-		Array.makeBy(32, index => ({id: fresh(round * 32 + index), text: texts[index % texts.length] ?? ''}))
+		Array.makeBy(32, index => Capture.make({id: fresh(round * 32 + index), text: texts[index % texts.length] ?? ''}))
 )
 
 it.layer(notesLayer)(test =>
@@ -253,14 +265,17 @@ it.layer(notesLayer)(test =>
 		'keeps each comment once as written, and query and hash routes apart',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			const first = yield* notes.capture(USER, {id: FIRST, text: 'https://x.com/alias/status/9 not final'})
-			const request = {id: SECOND, text: 'https://twitter.com/renamed/status/9 do not publish'}
+			const first = yield* notes.capture(
+				USER,
+				Capture.make({id: FIRST, text: 'https://x.com/alias/status/9 not final'})
+			)
+			const request = Capture.make({id: SECOND, text: 'https://twitter.com/renamed/status/9 do not publish'})
 			assert.deepStrictEqual(yield* notes.capture(USER, request), {changed: true, id: first.id})
 			assert.deepStrictEqual(yield* notes.capture(USER, request), {changed: false, id: first.id})
-			assert.deepStrictEqual(yield* notes.capture(USER, {id: THIRD, text: 'https://x.com/i/status/9 not final'}), {
-				changed: false,
-				id: first.id
-			})
+			assert.deepStrictEqual(
+				yield* notes.capture(USER, Capture.make({id: THIRD, text: 'https://x.com/i/status/9 not final'})),
+				{changed: false, id: first.id}
+			)
 			assert.strictEqual((yield* notes.get(FIRST)).text, 'https://x.com/alias/status/9 not final\ndo not publish')
 			const apart = [
 				'https://x.com/search?q=type',
@@ -270,9 +285,11 @@ it.layer(notesLayer)(test =>
 				'https://example.org/page?rev=1',
 				'https://example.org/page?rev=2'
 			]
-			const kept = yield* Effect.forEach(apart, (text, index) => notes.capture(USER, {id: fresh(index), text}), {
-				concurrency: 1
-			})
+			const kept = yield* Effect.forEach(
+				apart,
+				(text, index) => notes.capture(USER, Capture.make({id: fresh(index), text})),
+				{concurrency: 1}
+			)
 			assert.isTrue(Array.every(kept, Struct.get('changed')))
 			assert.strictEqual((yield* found('')).length, 1 + apart.length)
 		})
@@ -288,22 +305,28 @@ it.layer(notesLayer)(test =>
 			function upload(id: NoteId) {
 				return notes.captureFile(USER, {body: Stream.make(jpeg), id, type: 'image/jpeg'})
 			}
-			yield* notes.capture(USER, {id: FIRST, text: 'Plain words'})
-			assert.deepStrictEqual(yield* notes.capture(USER, {id: SECOND, text: 'Plain words'}), {changed: false, id: FIRST})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Plain words'}))
+			assert.deepStrictEqual(yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Plain words'})), {
+				changed: false,
+				id: FIRST
+			})
 			assert.isTrue((yield* upload(fresh(1))).inserted)
 			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
 			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
 			yield* notes.remove(FIRST)
 			yield* notes.remove(fresh(1))
 			const resends = [
-				Effect.asVoid(notes.capture(USER, {id: SECOND, text: 'Plain words'})),
+				Effect.asVoid(notes.capture(USER, Capture.make({id: SECOND, text: 'Plain words'}))),
 				Effect.asVoid(upload(fresh(2))),
 				Effect.asVoid(upload(fresh(1)))
 			]
 			for (const resend of resends) {
 				assert.deepStrictEqual(Option.getOrUndefined((yield* Effect.flip(resend)).reason), 'Removed')
 			}
-			assert.deepStrictEqual(yield* notes.capture(USER, {id: THIRD, text: 'Plain words'}), {changed: true, id: THIRD})
+			assert.deepStrictEqual(yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Plain words'})), {
+				changed: true,
+				id: THIRD
+			})
 			assert.isTrue((yield* upload(fresh(3))).inserted)
 			assert.strictEqual((yield* found('')).length, 2)
 		})
@@ -314,7 +337,7 @@ it.layer(notesLayer)(test =>
 	test.effect(
 		'lists every note for no query, and none for a query of words search cannot use, as the web does',
 		Effect.fnUntraced(function* () {
-			yield* (yield* Notes).capture(USER, {id: FIRST, text: 'A note - with dashes'})
+			yield* (yield* Notes).capture(USER, Capture.make({id: FIRST, text: 'A note - with dashes'}))
 			assert.deepStrictEqual(yield* found(''), [FIRST])
 			for (const query of ['-', '#', '— !']) assert.deepStrictEqual(yield* found(query), [])
 		})
@@ -326,13 +349,19 @@ it.layer(notesLayer)(test =>
 		'stamps each read after every read already stored, so a page never passes over a late commit',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			yield* notes.capture(USER, {id: FIRST, text: 'First'})
-			yield* notes.capture(USER, {id: SECOND, text: 'Second'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'First'}))
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Second'}))
 			for (const id of [FIRST, SECOND]) {
 				yield* notes.read(id, {
 					author: Option.none(),
 					document: 'A post',
-					organization: {definitions: [], lessons: [], summary: '', tags: [TagName.make('interface')], title: 'A'},
+					organization: Organization.make({
+						definitions: [],
+						lessons: [],
+						summary: '',
+						tags: [TagName.make('interface')],
+						title: 'A'
+					}),
 					pictures: [],
 					version: yield* notes.revision(id)
 				})
@@ -352,8 +381,8 @@ it.layer(notesLayer)(test =>
 		'schedules another read for a passing failure and none for a permanent one',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			yield* notes.capture(USER, {id: FIRST, text: 'https://example.com/huge'})
-			yield* notes.capture(USER, {id: SECOND, text: 'https://example.com/offline'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/huge'}))
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://example.com/offline'}))
 			yield* notes.persist(
 				FIRST,
 				NoteChange.cases.fail.make({failure: 'Permanent', issue: 'Too large'}),

@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, Result, Schema, pipe} from 'effect'
+import {Array, Option, Result, Schema, Struct, pipe} from 'effect'
 
 import {AiUsageEntry} from './contract.ts'
 import {readUsage} from './response.ts'
 
 function usageEntry(...args: Parameters<typeof readUsage>) {
-	return Result.map(readUsage(...args), value => value.entry)
+	return Result.map(readUsage(...args), Struct.get('entry'))
 }
 
 const EMPTY = Schema.decodeSync(AiUsageEntry)({
@@ -127,7 +127,7 @@ it('settles Anthropic usage only at message_stop, so a stream that breaks off or
 			Array.scan({entry: EMPTY, finalUsage: false}, (state, text) =>
 				Result.getOrThrow(readUsage(text, state.entry, 'anthropic'))
 			),
-			Array.map(state => state.finalUsage)
+			Array.map(Struct.get('finalUsage'))
 		),
 		[false, false, false, true]
 	)

@@ -1,13 +1,13 @@
 # Preferences
 
-Work quietly. Answer direct questions first. Lead proposals with an example the user can judge in the thread. Show real code and the proposed edit, or measured results on the same input. For UI, use the compact Duo HTML template with stills first. Make a prototype interactive only when evaluating the interaction. Label simulations and link evidence. Use prose only for what the example cannot show. Skip process, recaps and suggested replies.
+Work quietly. Answer direct questions first. Show the proposed result first, then the current code or measurements on the same input. On revision show only what changed. Skip accepted points. For UI, use the compact Duo HTML template with stills first. Make a prototype interactive only when evaluating the interaction. Label simulations and link evidence. Use prose only for what the example cannot show. Skip process, recaps and suggested replies.
 
 Number each section once across the conversation. Reuse its number for revisions. Reserve letters for alternatives.
 
 - **Decide.** Follow the platform and surrounding product. Measure the bottleneck. For consequential choices, compare independent alternatives when useful. Test the strongest, then simplify. Leave only design or architecture ties to the user.
 - **Questions.** Ask directly in the thread. Never use question tools or answer forms. Keep each decision short and allow mixed answers. Never recommend or preselect approval. Feedback and dismissal grant nothing.
 - **Plan.** Stay read-only. Iterate with the visuals skill. A pick refines the plan. Show the final visual plan once. Only explicit approval (`proceed`, or `handoff` in side chat) authorizes that plan, never later or related work. When the user asks to plan mid-task, stop and discuss further implementation before resuming. Feedback on agents is a proposal, not permission to change them.
-- **Deliver.** For approved scope or a direct implementation request, finish through cleanup, review, push and green CI. The lead owns the integrated result. Inspect it against the original request. Use the T3 Code browser to verify changed journeys, including visible effects of backend changes. Before merging, propose post-merge actions in chat. Pause only the blocked part. Let pre-commit run local checks once; retry after fixes. Use the repo’s PR/MR template. In chat, report only blockers or deviations.
+- **Deliver.** For approved scope or a direct implementation request, finish through cleanup, review, push and green CI. The lead owns the integrated result. Inspect it against the original request. Use the T3 Code browser to verify changed journeys, including visible effects of backend changes. Before merging, propose post-merge actions in chat. Pause only the blocked part. Let pre-commit run local checks once; retry after fixes. Use the repo’s PR/MR template. Report the result once with evidence. Name exceptions and unverified assumptions.
 - **Fix once.** Check history before changing behavior. Prefer literal IDs. Turn recurring mistakes into a shared component or static check.
 
 ## Permissions

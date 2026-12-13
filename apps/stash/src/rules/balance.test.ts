@@ -2,7 +2,7 @@ import {assert, expectTypeOf, it} from '@effect/vitest'
 
 import {DateTime, Duration, Option} from 'effect'
 
-import {Balance, balanceOf} from './balance.ts'
+import {Balance, TagRow, balanceOf} from './balance.ts'
 
 import {TagName} from '#notes/contract.ts'
 import type {Organizer} from '#tags/server.ts'
@@ -10,7 +10,7 @@ import type {Organizer} from '#tags/server.ts'
 const NOW = DateTime.addDuration(DateTime.makeUnsafe(0), Duration.days(30))
 
 function tag(name: string, count: number) {
-	return {
+	return TagRow.make({
 		count,
 		createdAt: DateTime.makeUnsafe(0),
 		definition: Option.none(),
@@ -18,7 +18,7 @@ function tag(name: string, count: number) {
 		newest: Option.none(),
 		symbol: Option.none(),
 		writtenAt: Option.none()
-	}
+	})
 }
 
 it('leaves a lone small tag alone, with no other tag to fold into', () => {

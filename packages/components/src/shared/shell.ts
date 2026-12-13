@@ -1,4 +1,4 @@
-import {Option, pipe} from 'effect'
+import {Option, Struct, pipe} from 'effect'
 
 import type {Components, MessageOptions} from '#src/shared/components.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
@@ -96,7 +96,7 @@ export function shellProblem<H, C, S>(
 			),
 			signOutProblem: pipe(
 				signOut,
-				Option.flatMap(action => action.problem),
+				Option.flatMap(Struct.get('problem')),
 				Option.filter(text => text !== problem.text),
 				Option.getOrUndefined
 			),

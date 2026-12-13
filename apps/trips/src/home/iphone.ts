@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {String, Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import {Control} from '@deslop/components/model'
@@ -107,7 +107,7 @@ function fact(
 		.prop('spacing', 5)
 		.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: `${label.spoken} ${value}`})])
 		.children(
-			label.symbol === undefined
+			Predicate.isUndefined(label.symbol)
 				? text(label.word ?? label.spoken, [FOOTNOTE, SECONDARY])
 				: system
 						.Image<never>()
@@ -122,7 +122,7 @@ function fact(
 			text(value, [
 				Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
 				DIGITS,
-				...(options.color === undefined
+				...(Predicate.isUndefined(options.color)
 					? Array.empty<Modifier>()
 					: [Modifier.cases.foregroundStyle.make({style: options.color})])
 			])
@@ -262,9 +262,11 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 		.children(
 			text(leg.name, [
 				Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
-				...(color === undefined ? Array.empty<Modifier>() : [Modifier.cases.foregroundStyle.make({style: color})])
+				...(Predicate.isUndefined(color)
+					? Array.empty<Modifier>()
+					: [Modifier.cases.foregroundStyle.make({style: color})])
 			]),
-			leg.detail !== '' &&
+			!String.isEmpty(leg.detail) &&
 				text(leg.detail, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
 			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found)))
 		)
@@ -276,7 +278,7 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 	const modifiers = [
 		...rowModifiers(leg.id, options),
 		Modifier.cases.accessibilityLabel.make({
-			label: `${leg.name}, ${leg.departs} to ${leg.arrives}${leg.detail === '' ? '' : `, ${leg.detail}`}${Option.match(leg.issue, {onNone: Function.constant(''), onSome: found => `, ${found.text}`})}`
+			label: `${leg.name}, ${leg.departs} to ${leg.arrives}${String.isEmpty(leg.detail) ? '' : `, ${leg.detail}`}${Option.match(leg.issue, {onNone: Function.constant(''), onSome: found => `, ${found.text}`})}`
 		})
 	]
 	if (theme.large) {
@@ -339,7 +341,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 				Option.isSome(next) ? '' : part.title,
 				Array.flatMap(part.legs, leg => {
 					const ask = Option.filter(asked, dialog => dialog.id === leg.id)
-					const pending = Option.exists(ask, dialog => dialog.pending)
+					const pending = Option.exists(ask, Struct.get('pending'))
 					const content = pipe(
 						next,
 						Option.filter(found => found.id === leg.id),

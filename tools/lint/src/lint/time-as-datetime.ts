@@ -105,7 +105,7 @@ function numberSchema(context: Context, node: ESTree.Expression): boolean {
 		const [inner] = node.arguments
 		return (
 			node.arguments.length === 1 &&
-			inner !== undefined &&
+			Predicate.isNotUndefined(inner) &&
 			inner.type !== 'SpreadElement' &&
 			node.callee.type !== 'Super' &&
 			importedMember({context, importedName: 'Schema', node: node.callee}) &&
@@ -184,8 +184,7 @@ export const timeAsDateTime = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {DateTime, Duration, Effect, Schema} from 'effect'
-export type Note = typeof Note.Type
-export const Note = Schema.Struct({createdAt: Schema.DateTimeUtcFromMillis})
+export class Note extends Schema.Class<Note, {readonly brand: unique symbol}>('Note')({createdAt: Schema.DateTimeUtcFromMillis}) {}
 export const stale = Effect.gen(function* () {
 	const now = yield* DateTime.now
 	yield* Effect.sleep(Duration.seconds(5))

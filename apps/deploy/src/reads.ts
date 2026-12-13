@@ -5,6 +5,7 @@ import {
 	Effect,
 	Function,
 	Layer,
+	Number,
 	Option,
 	Redacted,
 	Schema,
@@ -31,13 +32,15 @@ import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import {ReachInput} from '#exposures/contract.ts'
-import {AppId, InventoryWatch, ItemId} from '#inventory/contract.ts'
+import {AppId, AppRequest, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
 import type {InventoryItem, LogLine} from '#inventory/contract.ts'
 import {logLines} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
-import {MachineHistory} from '#metrics/contract.ts'
+import {HistoryQuery, MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
+import {AlertDevice} from '#push/contract.ts'
 
+export type DeployReadFailure = typeof DeployReadFailure.Type
 export const DeployReadFailure = Schema.Union([
 	AuthError,
 	DeployError,
@@ -48,6 +51,7 @@ export const DeployReadFailure = Schema.Union([
 export type Operation = typeof Operation.Type
 export const Operation = Schema.TaggedUnion({Expose: {input: ReachInput}, Restart: {id: AppId}})
 
+export type DeployRoute = typeof DeployRoute.Type
 export const DeployRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
@@ -60,8 +64,6 @@ export const DeployRoute = Route.union({
 	}),
 	NotFound: Route.make('/*')
 })
-
-export type DeployRoute = typeof DeployRoute.Type
 
 export function isDetail(route: DeployRoute) {
 	return (
@@ -85,11 +87,29 @@ export function rangeOf(route: DeployRoute): TimeFrame {
 	return Option.getOrElse(selectedRange(route), Function.constant('24h' as const))
 }
 
-const SavedDeploy = Schema.Struct({
+// What the device keeps of the list and chart for the next launch: no failures, processes or errors that could be stale.
+class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: unique symbol}>('deploy/SavedDeploy')({
 	inventory: InventoryWatch,
 	machine: Schema.OptionFromOptionalKey(MachineHistory),
 	range: TimeFrame
-})
+}) {
+	static keep(watch: InventoryWatch, history: Option.Option<MachineHistory>, range: TimeFrame) {
+		return SavedDeploy.make({
+			inventory: InventoryWatch.make(
+				Struct.assign(watch, {
+					items: Array.map(watch.items, item => ({...item, failure: Option.none(), processes: Option.none()})),
+					sources: Array.map(watch.sources, source => SourceRead.make({error: Option.none(), name: source.name}))
+				})
+			),
+			machine: Option.map(history, found =>
+				MachineHistory.make(
+					Struct.assign(found, {error: Option.none(), samples: Array.takeRight(found.samples, 1), stale: true})
+				)
+			),
+			range
+		})
+	}
+}
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
@@ -102,10 +122,10 @@ const makeReads = Effect.fnUntraced(function* () {
 	const inventoryAtom = liveAtom(shell, Client, 'inventory.watch')
 	const logsAtoms = Atom.family((id: AppId) => {
 		const lines = Stream.mapAccumEffect(
-			Stream.unwrap(Client.useSync(call => call('inventory.logs', {id}))),
+			Stream.unwrap(Client.useSync(call => call('inventory.logs', AppRequest.make({id})))),
 			() => ({lines: Array.empty<LogLine>(), revision: -1}),
 			(previous, frame) => {
-				if (frame.revision !== 0 && frame.revision !== previous.revision + 1) {
+				if (frame.revision !== 0 && frame.revision !== Number.increment(previous.revision)) {
 					return Effect.fail(DeployError.make({message: 'Log updates were interrupted.'}))
 				}
 				const next = logLines(previous.lines, frame)
@@ -116,39 +136,28 @@ const makeReads = Effect.fnUntraced(function* () {
 	})
 	const metricsAtoms = Atom.family((range: TimeFrame) => {
 		const frames = machineHistoryFrames(
-			Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: TIME_FRAME_DURATIONS[range]})))
+			Stream.unwrap(
+				Client.useSync(call => call('metrics.watch', HistoryQuery.make({minutes: TIME_FRAME_DURATIONS[range]})))
+			)
 		)
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	})
 	const appAtoms = Atom.family((id: AppId) => {
-		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', {id}))))
+		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', AppRequest.make({id})))))
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	})
 	const operationAtom = Client.runtime.fn((request: Operation) =>
 		Effect.flatMap(Client, call =>
 			Operation.match(request, {
 				Expose: input => Effect.asVoid(writeOutcome(call('exposures.expose', input.input))),
-				Restart: input => writeOutcome(call('inventory.restart', {id: input.id}))
+				Restart: input => writeOutcome(call('inventory.restart', AppRequest.make({id: input.id})))
 			})
 		)
 	)
 	const saved = yield* deviceView(shell, SavedDeploy, DeployRoute, (read, route) => {
 		if (!DeployRoute.isAnyOf(['Home'])(route)) return Option.none()
 		const range = rangeOf(route)
-		const inventory = Option.map(
-			read(inventoryAtom),
-			Struct.evolve({
-				items: Array.map(item => ({...item, failure: Option.none(), processes: Option.none()})),
-				sources: Array.map(source => ({error: Option.none(), name: source.name}))
-			})
-		)
-		const machine = Option.map(read(metricsAtoms(range)), history => ({
-			...history,
-			error: Option.none(),
-			samples: Array.takeRight(history.samples, 1),
-			stale: true
-		}))
-		return Option.map(inventory, found => ({inventory: found, machine, range}))
+		return Option.map(read(inventoryAtom), watch => SavedDeploy.keep(watch, read(metricsAtoms(range)), range))
 	})
 	const signedInAtom = Atom.readable(get =>
 		Option.liftPredicate(get(shell.credentials), () => !get(shell.blocked) && AsyncResult.isSuccess(get(shell.account)))
@@ -167,7 +176,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			if (!Option.contains(registry.get(signedInAtom), generation)) return
 			yield* Client.pipe(
 				Effect.flatMap(call =>
-					call('push.register', {bundle: bundleIds('deploy').release, token: Redacted.make(token)})
+					call('push.register', AlertDevice.make({bundle: bundleIds('deploy').release, token: Redacted.make(token)}))
 				),
 				Effect.provideContext(context)
 			)

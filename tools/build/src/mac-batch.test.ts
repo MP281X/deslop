@@ -31,8 +31,8 @@ const SCENARIOS: Record<string, Scenario> = {
 }
 
 // What happens to each app of the simulated batch.
-type Scenario = typeof Scenario.Type
-const Scenario = Schema.Literals([
+export type Scenario = typeof Scenario.Type
+export const Scenario = Schema.Literals([
 	'archive fails',
 	'recheck fails',
 	'ships',

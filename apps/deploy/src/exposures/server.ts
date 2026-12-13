@@ -6,6 +6,7 @@ import {
 	Layer,
 	Number,
 	Option,
+	Predicate,
 	Record,
 	Ref,
 	Result,
@@ -13,6 +14,7 @@ import {
 	Semaphore,
 	Stream,
 	String,
+	Struct,
 	SubscriptionRef,
 	pipe
 } from 'effect'
@@ -22,8 +24,7 @@ import type {SqlError} from 'effect/sql'
 
 import type {Admin} from '@deslop/runtime/shared/auth'
 
-import {Exposure} from './contract.ts'
-import type {ExposeInput, ReachInput} from './contract.ts'
+import {ExposeInput, Exposure, ReachInput} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {
 	Listener,
@@ -179,7 +180,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					Array.getSomes(
 						Array.map(decided, entry => {
 							const reason = Option.getOrUndefined(entry.held)
-							if (reason === undefined) return Option.none()
+							if (Predicate.isUndefined(reason)) return Option.none()
 							return Option.some([entry.row.name, reason] as const)
 						})
 					),
@@ -272,11 +273,11 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				)
 				const input = yield* Option.match(name, {
 					onNone: () => reachExposure(reach, found),
-					onSome: chosen => Effect.succeed({...reach, name: chosen})
+					onSome: chosen => Effect.succeed(ExposeInput.make(Struct.assign(reach, {name: chosen})))
 				})
 				yield* Effect.annotateCurrentSpan({exposure: input.name})
 				const exposure = yield* Option.match(
-					publishable({...input, hostname, owner: Option.some(found.owner), state: 'active'}),
+					publishable(Struct.assign(input, {hostname, owner: Option.some(found.owner), state: 'active' as const})),
 					{
 						onNone: () => DeployError.make({message: `${hostname} is not a name DNS can publish`}),
 						onSome: Effect.succeed
@@ -320,7 +321,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			changes: SubscriptionRef.changes(revision),
 			// Each change takes the caller's admin capability, so no route reaches it on a declaration alone.
 			expose: Effect.fn('Exposures.expose')((input: ExposeInput, _admin: Admin) =>
-				publish(input, Option.some(input.name))
+				publish(ReachInput.make(Struct.pick(input, ['kind', 'port'])), Option.some(input.name))
 			),
 			hide: Effect.fn('Exposures.hide')(
 				function* (name: ExposureName, _admin: Admin) {

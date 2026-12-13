@@ -1,4 +1,4 @@
-import {Array, Function, Option, Order, Record, String, pipe} from 'effect'
+import {Array, Function, Option, Order, Record, String, Struct, pipe} from 'effect'
 
 import {countOf} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
@@ -134,7 +134,7 @@ export function notesView(h: WebHost, page: NotesPage) {
 	const query = String.trim(page.query)
 	const tags = pipe(
 		page.notes,
-		Array.flatMap(note => note.tags),
+		Array.flatMap(Struct.get('tags')),
 		// The tag asked for is not offered again.
 		Array.filter(tag => `#${tag}` !== query),
 		Array.groupBy(Function.identity),
@@ -150,9 +150,9 @@ export function notesView(h: WebHost, page: NotesPage) {
 			)
 		)
 	)
-	const empty = query === '' ? 'No notes yet' : `No results for “${query}”`
+	const empty = String.isEmpty(query) ? 'No notes yet' : `No results for “${query}”`
 	const total = countOf(page.total, 'note', 'notes')
-	const heading = query === '' ? total : `${total} · ${query}`
+	const heading = String.isEmpty(query) ? total : `${total} · ${query}`
 	return list(h, {
 		key: `notes:${query}`,
 		rows: Array.isReadonlyArrayEmpty(page.notes)

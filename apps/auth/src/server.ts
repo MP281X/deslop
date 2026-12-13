@@ -12,6 +12,7 @@ import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 import {RpcContracts} from '#contracts'
 
 import {GitHub} from '#github/server.ts'
+import {SignedAccount} from '#identity/contract.ts'
 import {identityHandlers, identityHttp} from '#identity/handlers.ts'
 import {Identity} from '#identity/server.ts'
 import {peopleHandlers, peopleToolHandlers, peopleTools} from '#people/handlers.ts'
@@ -38,7 +39,10 @@ runApp({
 	auth: Identity.pipe(
 		Effect.map(identity =>
 			Auth.makeContext((headers, purpose) =>
-				Effect.withSpan(identity.caller(headers, purpose, 'members'), 'Identity.account')
+				identity.caller(headers, purpose, 'members').pipe(
+					Effect.map(signed => SignedAccount.runtimeAccount(signed)),
+					Effect.withSpan('Identity.account')
+				)
 			)
 		),
 		Layer.effectContext,

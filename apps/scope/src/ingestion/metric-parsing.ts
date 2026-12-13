@@ -1,5 +1,5 @@
 import type {Duration} from 'effect'
-import {Array, DateTime, Function, Number, Option, Record, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Record, Struct, pipe} from 'effect'
 
 import type {Attribute, ExportedMetric, MetricsRequest, SetNano} from './contract.ts'
 import {attributesOf, instantOf, readRecords, senderOf, shifted, skewOf} from './otlp.ts'
@@ -99,7 +99,7 @@ function parsedOf(metric: ExportedMetric, group: MetricGroup) {
 		shape.kind === 'histogram'
 			? pipe(
 					metric.histogram,
-					Option.flatMap(histogram => histogram.dataPoints),
+					Option.flatMap(Struct.get('dataPoints')),
 					Option.getOrElse(Array.empty),
 					Array.map(
 						Option.flatMap(point =>
@@ -117,8 +117,8 @@ function parsedOf(metric: ExportedMetric, group: MetricGroup) {
 				)
 			: pipe(
 					Option.firstSomeOf([
-						Option.flatMap(metric.sum, sum => sum.dataPoints),
-						Option.flatMap(metric.gauge, gauge => gauge.dataPoints)
+						Option.flatMap(metric.sum, Struct.get('dataPoints')),
+						Option.flatMap(metric.gauge, Struct.get('dataPoints'))
 					]),
 					Option.getOrElse(Array.empty),
 					Array.map(
@@ -135,7 +135,7 @@ function parsedOf(metric: ExportedMetric, group: MetricGroup) {
 		malformed: candidates.length - read.length,
 		metrics: pipe(
 			read,
-			Array.groupBy(point => point.seriesKey),
+			Array.groupBy(Struct.get('seriesKey')),
 			Record.values,
 			Array.map(
 				points =>
@@ -143,7 +143,7 @@ function parsedOf(metric: ExportedMetric, group: MetricGroup) {
 						kind: shape.kind,
 						monotonic: shape.monotonic,
 						name: metric.name,
-						points: Array.map(points, point => point.parsed),
+						points: Array.map(points, Struct.get('parsed')),
 						sender: group.sender,
 						seriesKey: points[0].seriesKey,
 						temporality: shape.temporality,
@@ -174,21 +174,9 @@ export function metricsOf(payload: MetricsRequest, receivedAt: DateTime.Utc) {
 				Array.flatMap(group.records, metric =>
 					pipe(
 						[
-							...pipe(
-								metric.sum,
-								Option.flatMap(shape => shape.dataPoints),
-								Option.getOrElse(Array.empty)
-							),
-							...pipe(
-								metric.gauge,
-								Option.flatMap(shape => shape.dataPoints),
-								Option.getOrElse(Array.empty)
-							),
-							...pipe(
-								metric.histogram,
-								Option.flatMap(shape => shape.dataPoints),
-								Option.getOrElse(Array.empty)
-							)
+							...pipe(metric.sum, Option.flatMap(Struct.get('dataPoints')), Option.getOrElse(Array.empty)),
+							...pipe(metric.gauge, Option.flatMap(Struct.get('dataPoints')), Option.getOrElse(Array.empty)),
+							...pipe(metric.histogram, Option.flatMap(Struct.get('dataPoints')), Option.getOrElse(Array.empty))
 						],
 						Array.getSomes,
 						Array.flatMap(point => Option.toArray(point.timeUnixNano))
@@ -200,12 +188,12 @@ export function metricsOf(payload: MetricsRequest, receivedAt: DateTime.Utc) {
 	)
 	const parsed = Array.flatMap(groups, group => Array.map(group.records, metric => parsedOf(metric, group)))
 	return {
-		metrics: Array.flatMap(parsed, entry => entry.metrics),
+		metrics: Array.flatMap(parsed, Struct.get('metrics')),
 		// A malformed metric counts once; a well-formed metric counts each point it rejected.
 		rejected: {
 			malformed:
-				Number.sumAll(Array.map(groups, group => group.malformed)) +
-				Number.sumAll(Array.map(parsed, entry => entry.malformed))
+				Number.sumAll(Array.map(groups, Struct.get('malformed'))) +
+				Number.sumAll(Array.map(parsed, Struct.get('malformed')))
 		}
 	}
 }

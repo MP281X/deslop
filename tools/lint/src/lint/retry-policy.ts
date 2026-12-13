@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, pipe} from 'effect'
+import {Number, String, Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -13,12 +13,12 @@ const NONE: RetryPolicy = {bound: false, predicate: false}
 type RetryPolicy = {bound: boolean; predicate: boolean}
 
 function either(policies: readonly RetryPolicy[]) {
-	return {bound: Array.some(policies, value => value.bound), predicate: Array.some(policies, value => value.predicate)}
+	return {bound: Array.some(policies, Struct.get('bound')), predicate: Array.some(policies, Struct.get('predicate'))}
 }
 
 // Combinators that continue while any of their schedules continues end only when every one of them ends.
 function both(policies: RetryPolicy[]) {
-	return {...either(policies), bound: Array.isArrayNonEmpty(policies) && Array.every(policies, value => value.bound)}
+	return {...either(policies), bound: Array.isArrayNonEmpty(policies) && Array.every(policies, Struct.get('bound'))}
 }
 
 function returnedValues(statements: readonly ESTree.Statement[]): ESTree.Node[] {
@@ -43,7 +43,7 @@ function callbackPolicy(
 	node: ESTree.ArrowFunctionExpression | ESTree.Function,
 	read: (node: ESTree.Node) => RetryPolicy
 ) {
-	if (node.body === null) return NONE
+	if (Predicate.isNull(node.body)) return NONE
 	if (node.body.type === 'BlockStatement') return both(Array.map(returnedValues(node.body.body), read))
 	return read(node.body)
 }
@@ -105,13 +105,13 @@ function effectiveProperties(node: ESTree.ObjectExpression) {
 	const all = spreadProperties(node)
 	return Array.filter(all, (property, index) => {
 		const name = propertyName(property)
-		if (name === '') return true
+		if (String.isEmpty(name)) return true
 		if (property.type === 'Property' && property.value.type === 'Identifier' && property.value.name === 'undefined') {
 			return false
 		}
 		return !pipe(
 			all,
-			Array.drop(index + 1),
+			Array.drop(Number.increment(index)),
 			Array.some(later => propertyName(later) === name)
 		)
 	})
@@ -163,7 +163,7 @@ function scheduleCall(node: ESTree.CallExpression, read: (node: ESTree.Node) => 
 function callPolicy(context: Context, node: ESTree.CallExpression, read: (node: ESTree.Node) => RetryPolicy) {
 	if (importedMember({context, importedName: 'Schedule', node: node.callee})) return scheduleCall(node, read)
 	const piped = Option.getOrUndefined(pipeline(context, node))
-	if (piped !== undefined) return either(Array.map([piped.subject, ...piped.steps], read))
+	if (Predicate.isNotUndefined(piped)) return either(Array.map([piped.subject, ...piped.steps], read))
 	if (node.callee.type !== 'Identifier') return NONE
 	// A builder's own parameter, as `$` in `Stream.retry(stream, $ => …)`, only types the schedule it receives.
 	if (

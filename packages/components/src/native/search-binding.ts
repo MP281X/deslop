@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Number, Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 
@@ -18,7 +18,8 @@ type QueryState = {
 	readonly setValue: (input: {value: string}) => void
 }
 
-const Message = UiSchema.TaggedEnum({Attached: {id: Schema.Int}})
+export type Message = typeof Message.Type
+export const Message = UiSchema.TaggedEnum({Attached: {id: Schema.Int}})
 
 declare const expo: {
 	readonly modules: {readonly ExpoUI: {readonly ObservableState: new (initial: {value: string}) => QueryState}}
@@ -41,8 +42,8 @@ const Attach = Mount.makeStream('NativeSearch', {args: {value: Schema.String}}, 
 					if (Predicate.isObject(node)) {
 						const edits = pending.get(node) ?? []
 						const typed = Option.getOrUndefined(Array.findFirstIndex(edits, Equal.equals(next.value)))
-						if (typed !== undefined) {
-							pending.set(node, Array.drop(edits, typed + 1))
+						if (Predicate.isNotUndefined(typed)) {
+							pending.set(node, Array.drop(edits, Number.increment(typed)))
 							return
 						}
 						pending.delete(node)

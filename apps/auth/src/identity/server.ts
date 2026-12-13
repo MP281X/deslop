@@ -9,6 +9,7 @@ import {
 	Layer,
 	Metric,
 	Option,
+	Predicate,
 	Record,
 	Redacted,
 	Result,
@@ -32,9 +33,9 @@ import type {RecipientRoles} from '@deslop/runtime/shared/notifications'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {GitHub} from '#github/server.ts'
-import type {SignedAccount} from '#identity/contract.ts'
+import {SignedAccount} from '#identity/contract.ts'
 import type {Role} from '#people/contract.ts'
-import {MemberAccess, People, adminIds, authorizeMember, roleOf} from '#people/server.ts'
+import {People, memberAccessFields, adminIds, authorizeMember, roleOf} from '#people/server.ts'
 import type {Entry} from '#people/server.ts'
 import {Sessions, cutoff} from '#sessions/server.ts'
 import type {Profile, TailnetUserId} from '#tailnet/contract.ts'
@@ -56,8 +57,8 @@ function methodOf(request: IdentifyRequest) {
 }
 
 // Whether a waiting browser resolves as the person it is, or only a member does.
-type Admittance = typeof Admittance.Type
-const Admittance = Schema.Literals(['members', 'waiting'])
+export type Admittance = typeof Admittance.Type
+export const Admittance = Schema.Literals(['members', 'waiting'])
 
 // Tailscale's address ranges.
 const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
@@ -140,7 +141,14 @@ export class Identity extends Context.Service<
 			const identify = Effect.fnUntraced(function* (request: IdentifyRequest, admit: Admittance) {
 				if (local) {
 					yield* Effect.annotateCurrentSpan({method: 'developer', result: 'allowed'})
-					return {...DEVELOPER, fullName: Option.none(), role: 'Admin' as const, signOut: false}
+					return SignedAccount.make({
+						admin: DEVELOPER.admin,
+						fullName: Option.none(),
+						id: DEVELOPER.id,
+						name: DEVELOPER.name,
+						role: 'Admin',
+						signOut: false
+					})
 				}
 				const session = yield* Option.match(request.session, {
 					onNone: () => Effect.succeedNone,
@@ -150,10 +158,10 @@ export class Identity extends Context.Service<
 				const identified = yield* Option.match(session, {
 					onNone: Effect.fnUntraced(function* () {
 						const address = Option.getOrUndefined(request.address)
-						if (address === undefined) return yield* signInFirst
+						if (Predicate.isUndefined(address)) return yield* signInFirst
 						if (isMachine(address)) {
 							const caller = Option.getOrUndefined(request.onBehalfOf)
-							if (caller !== undefined) {
+							if (Predicate.isNotUndefined(caller)) {
 								yield* Effect.annotateCurrentSpan('method', 'on-behalf')
 								return {id: caller, signOut: false}
 							}
@@ -161,11 +169,11 @@ export class Identity extends Context.Service<
 							const found = yield* owners.status
 							yield* requireUntagged(found.Self.Tags)
 							const user = Option.getOrUndefined(Record.get(found.User, found.Self.UserID))
-							if (user === undefined) return yield* signInFirst
+							if (Predicate.isUndefined(user)) return yield* signInFirst
 							return {id: (yield* tailnet(user)).id, signOut: false}
 						}
 						const ip = Option.getOrUndefined(Result.getSuccess(NetAddress.ipFromString(address)))
-						if (ip === undefined || !(IpNetwork.contains(V4, ip) || IpNetwork.contains(V6, ip))) {
+						if (Predicate.isUndefined(ip) || !(IpNetwork.contains(V4, ip) || IpNetwork.contains(V6, ip))) {
 							return yield* signInFirst
 						}
 						const found = yield* owners.whois(address)
@@ -190,13 +198,15 @@ export class Identity extends Context.Service<
 				if (request.purpose === 'use' && Option.isSome(session)) {
 					yield* sessions.count(session.value.id, Result.isSuccess(outcome))
 				}
-				return {
-					...(yield* Effect.fromResult(outcome)),
+				const person = yield* Effect.fromResult(outcome)
+				return SignedAccount.make({
 					admin: role === 'Admin',
 					fullName: Option.flatMap(row, member => member.fullName),
+					id: person.id,
+					name: person.name,
 					role,
 					signOut: identified.signOut
-				}
+				})
 			}, asAuthError('Cannot identify the caller'))
 			// Every check is counted by how it named its caller and how it ended.
 			function checked(request: IdentifyRequest, admit: Admittance) {
@@ -247,7 +257,7 @@ export const recipientRoles = Effect.fn('Identity.recipients')(function* (_machi
 				browser: Schema.BooleanFromBit,
 				known: Schema.BooleanFromBit,
 				owner: UserId,
-				...MemberAccess.fields,
+				...memberAccessFields,
 				valid: Schema.BooleanFromBit
 			}),
 			execute: input => sql`WITH requested AS (

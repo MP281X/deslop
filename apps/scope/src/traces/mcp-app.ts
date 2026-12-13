@@ -1,4 +1,5 @@
-import {Array, Duration, Effect, Function, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Number, Option, Order, Predicate, Schema, String, Struct, pipe} from 'effect'
+import type {Record} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -15,16 +16,7 @@ import {waterfall} from './web.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog} from '#search/results.ts'
-import {
-	AppName,
-	SpanLocator,
-	SpanId,
-	TelemetryError,
-	TraceId,
-	appName,
-	locatorOf,
-	spanKey
-} from '#telemetry/contract.ts'
+import {AppName, SpanId, SpanLocator, TelemetryError, TraceId, appName} from '#telemetry/contract.ts'
 import type {DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {spanDetail} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
@@ -36,18 +28,30 @@ const WATERFALL = 'ui://scope/trace-waterfall'
 const FAILURE_LOGS = 10
 const SPAN_LOGS = 50
 
-type TraceInput = typeof TraceInput.Type
-const TraceInput = Schema.Struct({
+// Sub-millisecond spans keep two decimals so they never read as 0 ms.
+function rounded(duration: Duration.Duration) {
+	const ms = Duration.toMillis(duration)
+	return Number.round(ms, ms < 1 ? 2 : 1)
+}
+
+class TraceInput extends Schema.Class<TraceInput, {readonly brand: unique symbol}>('scope/TraceInput')({
 	id: Schema.annotateEncoded<typeof TraceId>({
 		description: 'The full 32-hex trace id from list_operations, search_traces or search_logs.'
 	})(TraceId)
-})
+}) {}
 
-type SpanVerdict = typeof SpanVerdict.Type
-const SpanVerdict = Schema.Struct({app: AppName, ms: Schema.Finite, name: Schema.String, spanId: SpanId})
+// A span as show_trace names it: its app, milliseconds, name and id.
+class SpanVerdict extends Schema.Class<SpanVerdict, {readonly brand: unique symbol}>('scope/SpanVerdict')({
+	app: AppName,
+	ms: Schema.Finite,
+	name: Schema.String,
+	spanId: SpanId
+}) {
+	static readonly of = (span: TraceSpan) =>
+		SpanVerdict.make({app: appName(span.service), ms: rounded(span.durationMs), name: span.name, spanId: span.spanId})
+}
 
-type TraceVerdict = typeof TraceVerdict.Type
-const TraceVerdict = Schema.Struct({
+class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: unique symbol}>('scope/TraceVerdict')({
 	failure: Schema.OptionFromOptionalKey(
 		Schema.Struct({...SpanVerdict.fields, error: Schema.String, logs: Schema.Array(Schema.String)})
 	),
@@ -55,7 +59,7 @@ const TraceVerdict = Schema.Struct({
 	ms: Schema.Finite,
 	slowest: Schema.Array(SpanVerdict),
 	spans: Schema.Int
-})
+}) {}
 
 export const traceAppTools = Toolkit.make(
 	Tool.make('show_trace', {
@@ -96,30 +100,14 @@ export const traceAppTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 )
 
-// Sub-millisecond spans keep two decimals so they never read as 0 ms.
-function rounded(duration: Duration.Duration) {
-	const ms = Duration.toMillis(duration)
-	return Number.round(ms, ms < 1 ? 2 : 1)
-}
-
-function verdictSpan(span: TraceSpan) {
-	return {
-		app: appName(span.service),
-		ms: rounded(span.durationMs),
-		name: span.name,
-		spanId: span.spanId
-	} satisfies SpanVerdict
-}
-
 // What the model keeps: the failure with its own lines and where the time went, while the page draws every span.
 export function verdictOf(tree: TraceTree, failureLogs: readonly DiagnosticLog[]) {
-	const spans = Record.fromIterableBy(tree.spans, spanKey)
-	return {
+	return TraceVerdict.make({
 		failure: pipe(
 			tree.failure,
-			Option.flatMap(locator => Record.get(spans, spanKey(locator))),
+			Option.flatMap(locator => Array.findFirst(tree.spans, span => SpanLocator.same(span, locator))),
 			Option.map(span => ({
-				...verdictSpan(span),
+				...Struct.pick(SpanVerdict.of(span), ['app', 'ms', 'name', 'spanId']),
 				error: Option.getOrElse(diagnosis(span), Function.constant('Failed without a message')),
 				logs: Array.map(failureLogs, log => String.slice(log.message, 0, 300))
 			}))
@@ -129,17 +117,17 @@ export function verdictOf(tree: TraceTree, failureLogs: readonly DiagnosticLog[]
 		slowest: pipe(
 			tree.spans,
 			Array.filter(span => span.depth > 0),
-			Array.sort(Order.mapInput(Order.flip(Duration.Order), (span: TraceSpan) => span.durationMs)),
+			Array.sortWith(Struct.get('durationMs'), Order.flip(Duration.Order)),
 			Array.take(3),
-			Array.map(verdictSpan)
+			Array.map(SpanVerdict.of)
 		),
 		spans: tree.spans.length
-	} satisfies TraceVerdict
+	})
 }
 
 function traceView(h: WebHost, tree: TraceTree) {
 	const failed = Option.flatMap(tree.failure, failure =>
-		Array.findFirst(tree.spans, span => spanKey(span) === spanKey(failure))
+		Array.findFirst(tree.spans, span => SpanLocator.same(span, failure))
 	)
 	const apps = Array.dedupe(Array.map(tree.spans, span => appName(span.service)))
 	return list(h, {
@@ -187,7 +175,7 @@ function spanView(
 ) {
 	const diagnostic = spanDetail(span, detail.attributes)
 	return list(h, {
-		key: spanKey(span),
+		key: SpanLocator.key(span),
 		rows: [
 			Row.Root(h, {key: 'selected'}).children(
 				Row.Content(h).children(
@@ -198,7 +186,7 @@ function spanView(
 						)
 					)
 				),
-				Row.Action(h).attr('data-share', spanKey(span)).children('Share span ID with agent')
+				Row.Action(h).attr('data-share', SpanLocator.key(span)).children('Share span ID with agent')
 			),
 			...Option.toArray(
 				pipe(
@@ -207,7 +195,7 @@ function spanView(
 					Option.map(failure =>
 						Row.Root(h, {key: 'error'}).children(
 							Row.Content(h).children(
-								failure.message === ''
+								String.isEmpty(failure.message)
 									? Row.Title(h, {text: failure.title, tone: 'error', wrap: true})
 									: Row.Labels(h).children(
 											Row.Title(h, {text: failure.title, tone: 'error', wrap: true}),
@@ -222,7 +210,7 @@ function spanView(
 				Row.Root(h, {code: true, key: field.id}).children(
 					Row.Content(h).children(
 						Row.Title(h, {text: field.label, wrap: true}),
-						field.value !== '' && Row.Value(h, {full: field.full, text: field.value, wrap: true})
+						!String.isEmpty(field.value) && Row.Value(h, {full: field.full, text: field.value, wrap: true})
 					)
 				)
 			),
@@ -251,18 +239,22 @@ export const traceAppHandlers = traceAppTools.toLayer(
 		function logsOf(ids: readonly TraceId[], span: SpanLocator, limit: number) {
 			return telemetry.readLogs(ids, Option.some(span), Option.none(), limit, {orphans: false})
 		}
-		const readSpan = Effect.fnUntraced(function* (input: TraceInput & {spanId: SpanId; traceId?: TraceId}) {
+		const readSpan = Effect.fnUntraced(function* (input: {
+			readonly id: TraceId
+			readonly spanId: SpanId
+			readonly traceId?: TraceId
+		}) {
 			const read = yield* telemetry.readTimeline(input.id)
 			const found = Array.findFirst(
 				read.tree.spans,
-				span => span.spanId === input.spanId && (input.traceId === undefined || input.traceId === span.traceId)
+				span => span.spanId === input.spanId && (Predicate.isUndefined(input.traceId) || input.traceId === span.traceId)
 			)
 			if (Option.isNone(found)) {
 				return yield* TelemetryError.make({
 					message: `Trace ${input.id} has no span ${input.spanId}; take one from show_trace.`
 				})
 			}
-			const span = locatorOf(found.value)
+			const span = SpanLocator.of(found.value)
 			const kept = yield* telemetry.readAttributes(read.ids, span)
 			// The timeline still listed it, so a missing row means retention removed it in between.
 			if (Option.isNone(kept)) {
@@ -286,7 +278,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				const read = yield* telemetry.readTimeline(input.id)
 				const logs = yield* Option.match(read.tree.failure, {
 					onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
-					onSome: span => Effect.map(logsOf(read.ids, span, FAILURE_LOGS), page => page.logs)
+					onSome: span => Effect.map(logsOf(read.ids, span, FAILURE_LOGS), Struct.get('logs'))
 				})
 				return verdictOf(read.tree, logs)
 			}, asTelemetryError),
@@ -294,7 +286,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				return Struct.omit(yield* readSpan(input), ['selected'])
 			}),
 			trace_span_view: Effect.fnUntraced(function* (input) {
-				const detail = yield* readSpan({id: input.id, ...input.span})
+				const detail = yield* readSpan({id: input.id, spanId: input.span.spanId, traceId: input.span.traceId})
 				return yield* renderMcp(h => spanView(h, detail.selected, detail))
 			}),
 			trace_waterfall: Effect.fnUntraced(function* (input: TraceInput) {

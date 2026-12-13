@@ -6,7 +6,7 @@ import {Array, Effect, Function, Layer, Option, Schema, String} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
-import {ListOperationsParams, MeasureLatencyParams} from './contract.ts'
+import {ListOperationsParams, MeasureLatencyParams, OperationCursor, OperationsAnswer} from './contract.ts'
 import {Search} from './server.ts'
 
 import {TracesRequest} from '#ingestion/contract.ts'
@@ -115,44 +115,52 @@ it.layer(layer)(test =>
 			const task = Option.getOrThrow(Array.findFirst(gateway.operations, operation => operation.name === 'task'))
 			const tripsTask = Option.getOrThrow(Array.findFirst(trips.operations, operation => operation.name === 'task'))
 			const gatewayTask = {...gateway, operations: [task]} satisfies typeof gateway
-			const cursor = {
+			const cursor = OperationCursor.make({
 				app: gateway.app,
 				failed: true,
 				name: 'task',
 				side: Option.getOrElse(task.side, Function.constant(''))
-			}
+			})
 			assert.strictEqual(task.runs, 2)
 
-			assert.deepStrictEqual(yield* list({app: 'gateway', limit: 1}), {
-				apps: [gatewayTask],
-				nextCursor: Option.some(cursor)
-			})
-			assert.deepStrictEqual(yield* list({app: 'gateway', cursor, limit: 1}), {
-				apps: [
-					{
-						...gateway,
-						operations: [Option.getOrThrow(Array.findFirst(gateway.operations, operation => operation.name === 'work'))]
-					}
-				],
-				nextCursor: Option.none()
-			})
-			assert.deepStrictEqual(yield* list({operation: 'task'}), {
-				apps: [{...trips, operations: [tripsTask]}, gatewayTask],
-				nextCursor: Option.none()
-			})
-			assert.deepStrictEqual(yield* list({limit: 1, operation: 'task'}), {
-				apps: [gatewayTask],
-				nextCursor: Option.some(cursor)
-			})
-			assert.deepStrictEqual(yield* list({cursor, limit: 1, operation: 'task'}), {
-				apps: [{...trips, operations: [tripsTask]}],
-				nextCursor: Option.none()
-			})
-			assert.deepStrictEqual(yield* list({app: 'gateway', limit: 1, operation: 'task'}), {
-				apps: [gatewayTask],
-				nextCursor: Option.none()
-			})
-			assert.deepStrictEqual(yield* list({app: 'missing', operation: 'task'}), {apps: [], nextCursor: Option.none()})
+			assert.deepStrictEqual(
+				yield* list({app: 'gateway', limit: 1}),
+				OperationsAnswer.make({apps: [gatewayTask], nextCursor: Option.some(cursor)})
+			)
+			assert.deepStrictEqual(
+				yield* list({app: 'gateway', cursor, limit: 1}),
+				OperationsAnswer.make({
+					apps: [
+						{
+							...gateway,
+							operations: [
+								Option.getOrThrow(Array.findFirst(gateway.operations, operation => operation.name === 'work'))
+							]
+						}
+					],
+					nextCursor: Option.none()
+				})
+			)
+			assert.deepStrictEqual(
+				yield* list({operation: 'task'}),
+				OperationsAnswer.make({apps: [{...trips, operations: [tripsTask]}, gatewayTask], nextCursor: Option.none()})
+			)
+			assert.deepStrictEqual(
+				yield* list({limit: 1, operation: 'task'}),
+				OperationsAnswer.make({apps: [gatewayTask], nextCursor: Option.some(cursor)})
+			)
+			assert.deepStrictEqual(
+				yield* list({cursor, limit: 1, operation: 'task'}),
+				OperationsAnswer.make({apps: [{...trips, operations: [tripsTask]}], nextCursor: Option.none()})
+			)
+			assert.deepStrictEqual(
+				yield* list({app: 'gateway', limit: 1, operation: 'task'}),
+				OperationsAnswer.make({apps: [gatewayTask], nextCursor: Option.none()})
+			)
+			assert.deepStrictEqual(
+				yield* list({app: 'missing', operation: 'task'}),
+				OperationsAnswer.make({apps: [], nextCursor: Option.none()})
+			)
 		})
 	)
 )

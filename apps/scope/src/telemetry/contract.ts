@@ -1,4 +1,5 @@
-import {Array, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, HashMap, Number, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -21,29 +22,48 @@ export class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly
 export const MISSING =
 	'No kept telemetry has this trace id: check the id, check ingestion with check_ingestion, or reproduce it if it is older than thirty days.'
 
+// OTLP, URLs and agents may spell hex ids in either case; decoding lowercases them once, so every id in memory compares as stored.
 export type TraceId = typeof TraceId.Type
 export const TraceId = pipe(
-	Schema.String,
-	Schema.check(Schema.isPattern(/^[a-fA-F0-9]{32}$/u)),
+	Schema.String.check(Schema.isPattern(/^[a-fA-F0-9]{32}$/u)),
+	Schema.decode(SchemaTransformation.toLowerCase()),
+	Schema.check(Schema.isPattern(/^[a-f0-9]{32}$/u)),
 	Schema.brand('TraceId')
 )
 
 export type SpanId = typeof SpanId.Type
-export const SpanId = pipe(Schema.String, Schema.check(Schema.isPattern(/^[a-fA-F0-9]{16}$/u)), Schema.brand('SpanId'))
+export const SpanId = pipe(
+	Schema.String.check(Schema.isPattern(/^[a-fA-F0-9]{16}$/u)),
+	Schema.decode(SchemaTransformation.toLowerCase()),
+	Schema.check(Schema.isPattern(/^[a-f0-9]{16}$/u)),
+	Schema.brand('SpanId')
+)
 
-export type SpanLocator = typeof SpanLocator.Type
-export const SpanLocator = Schema.Struct({spanId: SpanId, traceId: TraceId})
+// A span's place: its trace and its own id. Data equality lets it key in-memory maps and sets directly.
+export class SpanLocator extends Schema.Class<SpanLocator, {readonly brand: unique symbol}>('scope/SpanLocator')({
+	spanId: SpanId,
+	traceId: TraceId
+}) {
+	// The locator of any record that names a span.
+	static readonly of = (span: {readonly spanId: SpanId; readonly traceId: TraceId}) =>
+		SpanLocator.make({spanId: span.spanId, traceId: span.traceId})
 
-export function spanKey(span: SpanLocator): string {
-	return `${span.traceId}:${span.spanId}`
+	// The locator of a span's parent in the same trace.
+	static readonly parentOf = (span: {readonly parentSpanId: Option.Option<SpanId>; readonly traceId: TraceId}) =>
+		Option.map(span.parentSpanId, spanId => SpanLocator.make({spanId, traceId: span.traceId}))
+
+	// Whether two records name the same span.
+	static readonly same = (
+		self: {readonly spanId: SpanId; readonly traceId: TraceId},
+		that: {readonly spanId: SpanId; readonly traceId: TraceId}
+	) => self.spanId === that.spanId && self.traceId === that.traceId
+
+	// The text a DOM attribute, a row id or a share button carries; `trace:span`, split again by the MCP App.
+	static readonly key = (span: {readonly spanId: SpanId; readonly traceId: TraceId}) => `${span.traceId}:${span.spanId}`
 }
 
-export function locatorOf(span: SpanLocator) {
-	return {spanId: span.spanId, traceId: span.traceId}
-}
-
-export type LogId = typeof LogId.Type
 // The first 53 bits of a record's digest, exact in a number and usable as its row id.
+export type LogId = typeof LogId.Type
 export const LogId = pipe(Schema.Int, Schema.brand('ScopeLogId'))
 
 export type ServiceName = typeof ServiceName.Type
@@ -52,6 +72,7 @@ export const ServiceName = pipe(Schema.String, Schema.brand('ScopeServiceName'))
 export type AppName = typeof AppName.Type
 export const AppName = pipe(Schema.String, Schema.brand('ScopeAppName'))
 
+export type ReleaseVersion = typeof ReleaseVersion.Type
 export const ReleaseVersion = pipe(Schema.String, Schema.brand('ScopeReleaseVersion'))
 
 export type Runtime = typeof Runtime.Type
@@ -161,11 +182,9 @@ export class StoredSpanLink extends Model.Class<StoredSpanLink>('StoredSpanLink'
 	static readonly table = 'span_links'
 }
 
-// One span, read from OTLP once on arrival; queries answer it with hex ids, its sender and its whole attributes.
-export type Span = typeof Span.Type
-export const Span = Schema.Struct({
+// Waterfall geometry and failure messages, without attributes or log bodies.
+export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: unique symbol}>('scope/SpanMetadata')({
 	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
-	attributes: Schema.fromJsonString(Attributes),
 	// None while the span is still open.
 	duration: StoredSpan.fields.duration,
 	// The status message of a failed or denied span.
@@ -180,11 +199,13 @@ export const Span = Schema.Struct({
 	// A denied span failed only on a sign-in it lacked: no count, dot or error filter includes it.
 	status: Schema.Literals(['ok', 'failed', 'denied']),
 	traceId: TraceId
-})
+}) {}
+
+// One span, read from OTLP once on arrival; queries answer it with hex ids, its sender and its whole attributes.
+export class Span extends SpanMetadata.extend<Span>('scope/Span')({attributes: Schema.fromJsonString(Attributes)}) {}
 
 // One log record; the identity of one that carries no id of its own is the digest of what it carries.
-export type Log = typeof Log.Type
-export const Log = Schema.Struct({
+export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('scope/Log')({
 	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
 	attributes: Schema.fromJsonString(Attributes),
 	id: StoredLog.fields.id,
@@ -196,10 +217,11 @@ export const Log = Schema.Struct({
 	spanId: Schema.OptionFromNullOr(SpanId),
 	time: StoredLog.fields.time,
 	traceId: Schema.OptionFromNullOr(TraceId)
-})
+}) {}
 
-export type OperationTrace = typeof OperationTrace.Type
-export const OperationTrace = Schema.Struct({
+export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand: unique symbol}>(
+	'scope/OperationTrace'
+)({
 	duration: Schema.DurationFromMillis,
 	failure: Schema.OptionFromOptionalKey(
 		Schema.Struct({error: Schema.OptionFromOptionalKey(Schema.String), span: Schema.String})
@@ -207,11 +229,10 @@ export const OperationTrace = Schema.Struct({
 	id: TraceId,
 	label: Schema.OptionFromOptionalKey(Schema.String),
 	start: DateTimeUtcFromFiniteMillis
-})
+}) {}
 
 // One operation as one side of the app started it: the same name from its web client and its server are two.
-export type Operation = typeof Operation.Type
-export const Operation = Schema.Struct({
+export class Operation extends Schema.Class<Operation, {readonly brand: unique symbol}>('scope/Operation')({
 	count: Schema.Int,
 	failures: Schema.Int,
 	name: Schema.String,
@@ -220,55 +241,54 @@ export const Operation = Schema.Struct({
 	runtime: Runtime,
 	// The slowest first; an operation exists because a trace started it, so it keeps at least that one.
 	traces: Schema.NonEmptyArray(OperationTrace)
-})
+}) {}
 
-export type Overview = typeof Overview.Type
-export const Overview = Schema.Struct({
+export class Overview extends Schema.Class<Overview, {readonly brand: unique symbol}>('scope/Overview')({
 	apps: Schema.Array(Schema.Struct({name: AppName, operations: Schema.Array(Operation)}))
-})
+}) {}
 
-// Waterfall geometry and failure messages, without attributes or log bodies.
-export type SpanMetadata = typeof SpanMetadata.Type
-export const SpanMetadata = Span.mapFields(fields => Struct.omit(fields, ['attributes']))
-
-export type TraceSpan = typeof TraceSpan.Type
-export const TraceSpan = Schema.Struct({
+export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique symbol}>('scope/TraceSpan')({
 	...Struct.omit(SpanMetadata.fields, ['parentSpanId']),
 	depth: Schema.Natural,
 	durationMs: DurationFromFiniteMillis,
 	offsetMs: DurationFromFiniteMillis,
 	parent: Schema.OptionFromOptionalKey(SpanLocator)
-})
+}) {}
 
-export type TraceTree = typeof TraceTree.Type
-export const TraceTree = Schema.Struct({
+export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique symbol}>('scope/TraceTree')({
 	durationMs: DurationFromFiniteMillis,
 	failure: Schema.OptionFromOptionalKey(SpanLocator),
 	id: TraceId,
 	spans: Schema.Array(TraceSpan),
 	start: DateTimeUtcFromFiniteMillis
-})
+}) {}
 
 export type TraceRead = typeof TraceRead.Type
 export const TraceRead = Schema.TaggedUnion({Missing: {}, Present: {trace: TraceTree}})
 
-export type LogCursor = typeof LogCursor.Type
-export const LogCursor = Schema.Struct(Struct.pick(Log.fields, ['id', 'time']))
+// Where the next page of logs starts: after this record in time, then id, order.
+export class LogCursor extends Schema.Class<LogCursor, {readonly brand: unique symbol}>('scope/LogCursor')(
+	Struct.pick(Log.fields, ['id', 'time'])
+) {
+	// The cursor after the last log of a page.
+	static readonly after = (log: {readonly id: LogId; readonly time: DateTime.Utc}) =>
+		LogCursor.make({id: log.id, time: log.time})
+}
 
-export type DiagnosticQuery = typeof DiagnosticQuery.Type
-export const DiagnosticQuery = Schema.Struct({
-	after: Schema.OptionFromOptionalKey(LogCursor),
-	id: TraceId,
-	span: Schema.OptionFromOptionalKey(SpanLocator)
-})
+export class DiagnosticQuery extends Schema.Class<DiagnosticQuery, {readonly brand: unique symbol}>(
+	'scope/DiagnosticQuery'
+)({after: Schema.OptionFromOptionalKey(LogCursor), id: TraceId, span: Schema.OptionFromOptionalKey(SpanLocator)}) {}
 
-export class DiagnosticLog extends Schema.Opaque<DiagnosticLog, {readonly brand: unique symbol}>()(
-	Schema.Struct(Struct.pick(Log.fields, ['id', 'message', 'severity', 'spanId', 'time', 'traceId']))
+export class DiagnosticLog extends Schema.Class<DiagnosticLog, {readonly brand: unique symbol}>('scope/DiagnosticLog')(
+	Struct.pick(Log.fields, ['id', 'message', 'severity', 'spanId', 'time', 'traceId'])
 ) {}
 
-export type LogPage = typeof LogPage.Type
-export const LogPage = Schema.Struct({logs: Schema.Array(DiagnosticLog), next: Schema.OptionFromOptionalKey(LogCursor)})
+export class LogPage extends Schema.Class<LogPage, {readonly brand: unique symbol}>('scope/LogPage')({
+	logs: Schema.Array(DiagnosticLog),
+	next: Schema.OptionFromOptionalKey(LogCursor)
+}) {}
 
+export type DiagnosticRead = typeof DiagnosticRead.Type
 export const DiagnosticRead = Schema.TaggedUnion({
 	Missing: {},
 	Present: {...LogPage.fields, attributes: Schema.OptionFromOptionalKey(Attributes)}
@@ -284,63 +304,91 @@ export function ourService(service: ServiceName) {
 	return Array.some(APP_NAMES, app => app === name)
 }
 
-// The retained senders of our apps alone.
-export function ourServices(services: readonly RetainedService[]) {
-	return Array.filter(services, row => ourService(row.service))
-}
-
-export type TraceIds = typeof TraceIds.Type
 // Trace ids as one JSON parameter, however many a query names.
+export type TraceIds = typeof TraceIds.Type
 export const TraceIds = Schema.fromJsonString(Schema.Array(TraceId))
 
 // A span's link into another trace: the work it started reads as part of the trace that linked it.
-export type SpanLink = typeof SpanLink.Type
-export const SpanLink = Schema.Struct({linkedSpanId: SpanId, linkedTraceId: TraceId, spanId: SpanId, traceId: TraceId})
+export class SpanLink extends Schema.Class<SpanLink, {readonly brand: unique symbol}>('scope/SpanLink')({
+	linkedSpanId: SpanId,
+	linkedTraceId: TraceId,
+	spanId: SpanId,
+	traceId: TraceId
+}) {
+	// The span the link points to.
+	static readonly target = (link: SpanLink) =>
+		SpanLocator.make({spanId: link.linkedSpanId, traceId: link.linkedTraceId})
+}
 
 // What every list reads of a trace, judged again whenever one of its spans arrives; the sender, name and label are its root's.
-export class Trace extends Schema.Opaque<Trace, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		...Struct.pick(Span.fields, ['run', 'runtime', 'service', 'version']),
-		// Where the failure broke: the earliest failed span without a failed child.
-		broken: Schema.OptionFromNullOr(SpanId),
-		duration: Schema.DurationFromMillis,
-		id: TraceId,
-		// The root's `trace.label`, which names the run a row stands for.
-		label: Schema.OptionFromNullOr(Schema.String),
-		name: Schema.String,
-		// When its first span or log arrived; retention drops the whole trace from then.
-		receivedAt: Schema.DateTimeUtcFromMillis,
-		// The span it starts from: one whose parent the trace doesn't hold, the earliest if a skewed clock leaves several.
-		root: SpanId,
-		// Whether a span without a parent has arrived; children export first, so until then the trace may still be growing.
-		rooted: Schema.Boolean,
-		spans: Schema.Int,
-		start: DateTimeUtcFromFiniteMillis,
-		// A subscription or a machine's timer: its lifetime is a wait, not an operation's latency.
-		waits: Schema.Boolean
-	})
-) {}
+export class Trace extends Schema.Class<Trace, {readonly brand: unique symbol}>('scope/Trace')({
+	...Struct.pick(Span.fields, ['run', 'runtime', 'service', 'version']),
+	// Where the failure broke: the earliest failed span without a failed child.
+	broken: Schema.OptionFromNullOr(SpanId),
+	duration: Schema.DurationFromMillis,
+	id: TraceId,
+	// The root's `trace.label`, which names the run a row stands for.
+	label: Schema.OptionFromNullOr(Schema.String),
+	name: Schema.String,
+	// When its first span or log arrived; retention drops the whole trace from then.
+	receivedAt: Schema.DateTimeUtcFromMillis,
+	// The span it starts from: one whose parent the trace doesn't hold, the earliest if a skewed clock leaves several.
+	root: SpanId,
+	// Whether a span without a parent has arrived; children export first, so until then the trace may still be growing.
+	rooted: Schema.Boolean,
+	spans: Schema.Int,
+	start: DateTimeUtcFromFiniteMillis,
+	// A subscription or a machine's timer: its lifetime is a wait, not an operation's latency.
+	waits: Schema.Boolean
+}) {}
 
 // AppFilter tabs count every retained settled trace, independently of the operations' time frame.
-export type RetainedService = typeof RetainedService.Type
-export const RetainedService = Schema.Struct({count: Schema.Int, failures: Schema.Int, service: Span.fields.service})
+export class RetainedService extends Schema.Class<RetainedService, {readonly brand: unique symbol}>(
+	'scope/RetainedService'
+)({count: Schema.Int, failures: Schema.Int, service: Span.fields.service}) {
+	// Adds up the settled traces and failures of the senders of one app.
+	static readonly Total = Struct.makeReducer<{readonly count: number; readonly failures: number}>({
+		count: Number.ReducerSum,
+		failures: Number.ReducerSum
+	})
+
+	// The retained senders of our apps alone.
+	static ours(services: readonly RetainedService[]) {
+		return Array.filter(services, row => ourService(row.service))
+	}
+}
 
 // What a trace's row shows beyond its numbers: its label, and the name and messages of the span where it broke.
-export class TraceDetail extends Schema.Opaque<TraceDetail, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		...Struct.pick(Trace.fields, ['id', 'label']),
-		...Struct.pick(Span.fields, ['error', 'exception']),
-		broken: Schema.OptionFromNullOr(Span.fields.name)
-	})
-) {}
+export class TraceDetail extends Schema.Class<TraceDetail, {readonly brand: unique symbol}>('scope/TraceDetail')({
+	...Struct.pick(Trace.fields, ['id', 'label']),
+	...Struct.pick(Span.fields, ['error', 'exception']),
+	broken: Schema.OptionFromNullOr(Span.fields.name)
+}) {}
 
 // SQL counts the whole range; only the operation's kept traces are decoded separately.
-export type CountedOperation = typeof CountedOperation.Type
-export const CountedOperation = Schema.Struct({
-	...Struct.omit(Operation.fields, ['traces']),
-	app: AppName,
-	latest: Trace.fields.start
-})
+export class CountedOperation extends Schema.Class<CountedOperation, {readonly brand: unique symbol}>(
+	'scope/CountedOperation'
+)({...Struct.omit(Operation.fields, ['traces']), app: AppName, latest: Trace.fields.start}) {}
+
+// One operation as one side of one app started it. Data equality keys in-memory maps of operations directly.
+export class OperationKey extends Schema.Class<OperationKey, {readonly brand: unique symbol}>('scope/OperationKey')(
+	Struct.pick(CountedOperation.fields, ['app', 'name', 'runtime'])
+) {
+	static readonly of = (row: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
+		OperationKey.make({app: row.app, name: row.name, runtime: row.runtime})
+
+	// What each operation's rows carry, in the order the rows came.
+	static readonly group = <A, B>(rows: readonly A[], keyOf: (row: A) => OperationKey, valueOf: (row: A) => B) =>
+		Array.reduceRight(rows, HashMap.empty<OperationKey, Array.NonEmptyReadonlyArray<B>>(), (groups, row) =>
+			HashMap.modifyAt(groups, keyOf(row), held =>
+				pipe(held, Option.getOrElse(Array.empty<B>), Array.prepend(valueOf(row)), Option.some)
+			)
+		)
+
+	// The id a list row and its selection carry.
+	static readonly id = (key: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
+		`operation:${key.app}:${key.runtime}:${key.name}` as const
+}
 
 // The side the tools name instead of a package suffix; a resource without one falls back to its service name.
 export type Side = typeof Side.Type
@@ -355,28 +403,26 @@ export function sideOf(service: ServiceName | AppName, value: Runtime) {
 	return Option.none<Side>()
 }
 
-export type SpanFailure = typeof SpanFailure.Type
-export const SpanFailure = Schema.Struct(Struct.pick(Span.fields, ['error', 'exception']))
-
 export type LogLevel = typeof LogLevel.Type
 export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'warn'])
 
-export type SourceLogQuery = typeof SourceLogQuery.Type
-// None searches every app.
-export const SourceLogQuery = Schema.Struct({
+export class SourceLogQuery extends Schema.Class<SourceLogQuery, {readonly brand: unique symbol}>(
+	'scope/SourceLogQuery'
+)({
+	// None searches every app.
 	app: Schema.OptionFromOptionalKey(AppName),
 	range: TimeFrame,
 	text: Schema.NonEmptyString
-})
-export type SourceLog = typeof SourceLog.Type
-export const SourceLog = Schema.Struct({
+}) {}
+
+export class SourceLog extends Schema.Class<SourceLog, {readonly brand: unique symbol}>('scope/SourceLog')({
 	id: LogId,
 	level: LogLevel,
 	message: Schema.String,
 	span: Schema.OptionFromNullOr(SpanId),
 	time: StoredLog.fields.time,
 	trace: Schema.OptionFromNullOr(TraceId)
-})
+}) {}
 
 export const TelemetryRpcs = RpcGroup.make(
 	Rpc.make('telemetry.searchLogs', {error: TelemetryError, payload: SourceLogQuery, success: Schema.Array(SourceLog)}),

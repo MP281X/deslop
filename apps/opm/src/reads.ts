@@ -1,4 +1,6 @@
 import {
+	Struct,
+	Equal,
 	Cause,
 	Context,
 	Effect,
@@ -29,7 +31,15 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
-import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, byChapterNumber, keyOf} from '#chapters/contract.ts'
+import {
+	ReadingChapter,
+	ChapterEntry,
+	ChapterIdentity,
+	ChaptersError,
+	Manifest,
+	byChapterNumber,
+	keyOf
+} from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
 import {PlannedSave, Progress, pendingPlaces, progressWith} from '#chapters/shared.ts'
 import type {Places, SavedChapters} from '#chapters/shared.ts'
@@ -37,21 +47,29 @@ import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {progressWrites} from '#progress/screen.ts'
 import type {ChapterBundle} from '#push/contract.ts'
 
-const ReadError = Schema.Union([
+export type ReadError = typeof ReadError.Type
+export const ReadError = Schema.Union([
 	AuthError,
 	ChaptersError,
 	RpcClientError.RpcClientError,
 	Schema.declare(Cause.isNoSuchElementError)
 ])
+export type CatalogueRead = typeof CatalogueRead.Type
 export const CatalogueRead = AsyncResult.Schema({error: ReadError, success: Schema.Array(ChapterEntry)})
+export type ManifestRead = typeof ManifestRead.Type
 export const ManifestRead = AsyncResult.Schema({error: ReadError, success: Manifest})
+export type ProgressRead = typeof ProgressRead.Type
 export const ProgressRead = AsyncResult.Schema({error: ReadError, success: Progress})
-const reduceChapters = listReducer<ChapterEntry, ChapterKey>(Order.flip(byChapterNumber), keyOf)
+const reduceChapters = listReducer<ChapterEntry, ChapterKey>(
+	Order.flip(byChapterNumber),
+	keyOf,
+	Order.Struct({series: Order.String})
+)
 
 // The saved copy of a chapter's manifest, at the place the saved progress holds for it.
 function savedManifest(saved: SavedChapters, key: ChapterKey) {
 	for (const manifest of saved.manifests) {
-		if (manifest.key === key) {
+		if (Equal.equals(manifest.key, key)) {
 			if (!Manifest.isAnyOf(['Selected'])(manifest)) return Option.some(manifest)
 			return Option.some(
 				pipe(
@@ -59,7 +77,10 @@ function savedManifest(saved: SavedChapters, key: ChapterKey) {
 					Option.flatMap(progress => HashMap.get(progress.positions, key)),
 					Option.match({
 						onNone: () => manifest,
-						onSome: found => ({...manifest, chapter: {...manifest.chapter, reading: found.reading}})
+						onSome: found => ({
+							...manifest,
+							chapter: ReadingChapter.make(Struct.assign(manifest.chapter, {reading: found.reading}))
+						})
 					})
 				)
 			)
@@ -97,7 +118,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		remember: (generation: number, value: A) => Effect.Effect<void>
 	) {
 		return snapshot.shell.stream(Client.runtime, (get, generation) => {
-			if (snapshot.device !== undefined && Option.isNone(get(signedInAtom))) return Stream.never
+			if (Predicate.isNotUndefined(snapshot.device) && Option.isNone(get(signedInAtom))) return Stream.never
 			return keepValueThroughOutages(
 				get,
 				source.pipe(
@@ -121,7 +142,10 @@ const makeReads = Effect.fnUntraced(function* () {
 	)
 	const progressAtom = liveRead(
 		Stream.unwrap(Effect.map(Client, call => call('chapters.progress', undefined))).pipe(
-			Stream.scan(() => ({epoch: '', positions: HashMap.empty(), version: 0}) satisfies Progress, progressWith),
+			Stream.scan(
+				() => Progress.make({epoch: '', positions: HashMap.empty(), version: 0}) satisfies Progress,
+				progressWith
+			),
 			Stream.drop(1)
 		),
 		(generation, progress) => snapshot.remember(generation, {progress})
@@ -132,7 +156,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		return snapshot.withCopy(
 			Atom.setIdleTTL(
 				liveRead(updates, (generation, manifest) => {
-					if (snapshot.device === undefined) return Effect.void
+					if (Predicate.isUndefined(snapshot.device)) return Effect.void
 					return snapshot.remember(generation, {revision: manifest})
 				}),
 				0
@@ -181,7 +205,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		credentials: snapshot.shell.credentials,
 		liveChaptersAtom: chaptersAtom,
 		manifestAtom: (chapter: ChapterIdentity) => manifestAtoms(ChapterIdentity.make(chapter)),
-		native: snapshot.device !== undefined,
+		native: Predicate.isNotUndefined(snapshot.device),
 		offline: snapshot.offlineAtom,
 		progressAtom,
 		progressViewAtom,
@@ -234,10 +258,10 @@ export class OpmReads extends Context.Service<OpmReads, Effect.Success<ReturnTyp
 
 export function watchManifest<M>(
 	chapter: ChapterIdentity,
-	message: (value: {key: ChapterKey; result: typeof ManifestRead.Type}) => M
+	message: (value: {key: ChapterKey; result: ManifestRead}) => M
 ) {
 	const key = keyOf(chapter)
-	return Subscription.make(`manifest:${key}`, key, () =>
+	return Subscription.make(`manifest:${ChapterIdentity.format(key)}`, [key.series, key.number], () =>
 		observeRead(
 			OpmReads.useSync(reads => reads.manifestAtom(chapter)),
 			result => message({key, result})

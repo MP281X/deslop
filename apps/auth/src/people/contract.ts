@@ -10,25 +10,29 @@ import {TailnetUserId} from '#tailnet/contract.ts'
 
 // Admins come from GITHUB_ADMINS; a member is someone the tailnet has seen or a GitHub account an admin allowed; anyone else who signed in from a browser waits for one.
 export type Role = typeof Role.Type
-const Role = Schema.Literals(['Admin', 'Member', 'Waiting'])
+export const Role = Schema.Literals(['Admin', 'Member', 'Waiting'])
 
-export type Account = typeof Account.Type
-export const Account = Schema.Struct({
+export class Account extends Schema.Class<Account, {readonly brand: unique symbol}>('auth/Account')({
 	...User.fields,
 	fullName: Schema.OptionFromOptionalKey(Schema.String),
 	role: Role
-})
+}) {
+	// Only a member or an admin is in; anyone else waits for an admin.
+	static isIn(account: {readonly role: Role}) {
+		return account.role !== 'Waiting'
+	}
+}
 
-export class Person extends Schema.Opaque<Person, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		...Account.fields,
-		requestedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
-		since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
-	})
-) {}
+export class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('auth/Person')({
+	...Account.fields,
+	requestedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+	since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
+}) {}
 
-export type AdmitParams = typeof AdmitParams.Type
-export const AdmitParams = Schema.Struct({allow: Schema.Boolean, id: UserId})
+export class AdmitParams extends Schema.Class<AdmitParams, {readonly brand: unique symbol}>('auth/AdmitParams')({
+	allow: Schema.Boolean,
+	id: UserId
+}) {}
 
 export class PeopleReadError extends Schema.TaggedError<PeopleReadError, {readonly brand: unique symbol}>()(
 	'PeopleReadError',

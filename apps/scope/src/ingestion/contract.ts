@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, Function, Number, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
+import {String, Array, Duration, Effect, Function, Number, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -40,28 +40,33 @@ export type SpanIdFromEmpty = typeof SpanIdFromEmpty.Type
 export const SpanIdFromEmpty = pipe(
 	Schema.OptionFromOptionalKey(Schema.Union([SpanId, Schema.Literal('')])),
 	Schema.decodeTo(Schema.Option(Schema.toType(SpanId)), {
-		decode: SchemaGetter.transform(value => Option.filter(value, (id): id is SpanId => id !== '')),
+		decode: SchemaGetter.transform(value => Option.filter(value, (id): id is SpanId => !String.isEmpty(id))),
 		encode: SchemaGetter.transform(Function.identity)
 	})
 )
 
+export type TraceIdFromEmpty = typeof TraceIdFromEmpty.Type
 export const TraceIdFromEmpty = pipe(
 	Schema.OptionFromOptionalKey(Schema.Union([TraceId, Schema.Literal('')])),
 	Schema.decodeTo(Schema.Option(Schema.toType(TraceId)), {
-		decode: SchemaGetter.transform(value => Option.filter(value, (id): id is TraceId => id !== '')),
+		decode: SchemaGetter.transform(value => Option.filter(value, (id): id is TraceId => !String.isEmpty(id))),
 		encode: SchemaGetter.transform(Function.identity)
 	})
 )
 
 export type Attribute = typeof Attribute.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const Attribute = Schema.Struct({key: Schema.String, value: Schema.JsonObject})
 
 export type Resource = typeof Resource.Type
 // Vendor fields should survive decoding without becoming requirements for other exporters.
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const Resource = Schema.Struct({attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute))}).annotate({
 	parseOptions: {onExcessProperty: 'preserve'}
 })
 
+export type SpanDetails = typeof SpanDetails.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const SpanDetails = Schema.Struct({
 	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
 	events: Schema.OptionFromOptionalKey(
@@ -84,7 +89,9 @@ export const SpanDetails = Schema.Struct({
 	)
 })
 
+export type ExportedSpan = typeof ExportedSpan.Type
 // A span as OTLP exports it; Scope reads it once on arrival into a `Span` row.
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const ExportedSpan = Schema.Struct({
 	...SpanDetails.fields,
 	endTimeUnixNano: Schema.OptionFromOptionalKey(Nano),
@@ -103,6 +110,7 @@ export const ExportedSpan = Schema.Struct({
 }).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 
 export type ExportedLog = typeof ExportedLog.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const ExportedLog = Schema.Struct({
 	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
 	body: Schema.OptionFromOptionalKey(Schema.JsonObject),
@@ -139,6 +147,7 @@ function scoped<F extends Schema.Struct.Fields>(fields: F) {
 }
 
 export type TracesRequest = typeof TracesRequest.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const TracesRequest = Schema.Struct({
 	resourceSpans: Schema.OptionFromOptionalKey(
 		Schema.Array(
@@ -154,6 +163,7 @@ export const TracesRequest = Schema.Struct({
 })
 
 export type LogsRequest = typeof LogsRequest.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const LogsRequest = Schema.Struct({
 	resourceLogs: Schema.OptionFromOptionalKey(
 		Schema.Array(
@@ -168,22 +178,25 @@ export const LogsRequest = Schema.Struct({
 	)
 })
 
+export type OtlpNumber = typeof OtlpNumber.Type
 // OTLP's number encodings: a double, or an int that may arrive as a decimal string. Any other text fails, so its point is rejected rather than stored as zero.
-const OtlpNumber = Schema.Union([
+export const OtlpNumber = Schema.Union([
 	Schema.Finite,
 	Schema.String.check(Schema.isPattern(/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/u)).pipe(
 		Schema.decodeTo(Schema.FiniteFromString)
 	)
 ])
 
+export type OtlpInt = typeof OtlpInt.Type
 // A sum's or gauge's integer, as a safe JSON integer or its decimal string.
-const OtlpInt = Schema.Union([
+export const OtlpInt = Schema.Union([
 	Schema.Int,
 	Schema.String.check(Schema.isPattern(/^-?\d{1,15}$/u)).pipe(Schema.decodeTo(Schema.FiniteFromString))
 ])
 
+export type OtlpCount = typeof OtlpCount.Type
 // A histogram's count, a uint64 OTLP sends as a safe JSON integer or its decimal string.
-const OtlpCount = Schema.Union([
+export const OtlpCount = Schema.Union([
 	Schema.Natural,
 	Schema.String.check(Schema.isPattern(/^\d{1,15}$/u)).pipe(Schema.decodeTo(Schema.FiniteFromString))
 ])
@@ -197,6 +210,7 @@ const pointTimed = Schema.makeFilter((point: {readonly timeUnixNano: SetNano}) =
 
 export type NumberDataPoint = typeof NumberDataPoint.Type
 // A sum's or gauge's point carries exactly one value: without one it would read as zero, and two disagree.
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const NumberDataPoint = Schema.Struct({
 	...pointFields,
 	asDouble: Schema.OptionFromOptionalKey(OtlpNumber),
@@ -231,7 +245,9 @@ function histogramIssue(point: {
 	if (Array.isReadonlyArrayEmpty(point.bucketCounts)) {
 		return Array.isReadonlyArrayEmpty(bounds) ? true : 'bounds need their buckets'
 	}
-	if (point.bucketCounts.length !== bounds.length + 1) return 'a histogram needs one bucket past its bounds'
+	if (point.bucketCounts.length !== Number.increment(bounds.length)) {
+		return 'a histogram needs one bucket past its bounds'
+	}
 	if (Number.sumAll(point.bucketCounts) !== point.count) return 'buckets must add up to the count'
 	return pipe(point.min, Option.zipWith(point.max, Number.isGreaterThan), Option.contains(true))
 		? 'min must not exceed max'
@@ -240,6 +256,7 @@ function histogramIssue(point: {
 
 export type HistogramDataPoint = typeof HistogramDataPoint.Type
 // A histogram's point: finite upper bounds that rise strictly, one count per bucket and one more past the last bound, adding up to its count. OTLP's JSON omits a zero count and empty lists; its min, max and sum are optional.
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const HistogramDataPoint = Schema.Struct({
 	...pointFields,
 	bucketCounts: Schema.Array(OtlpCount).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
@@ -252,11 +269,13 @@ export const HistogramDataPoint = Schema.Struct({
 	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
 	.check(pointTimed, Schema.makeFilter(histogramIssue))
 
+export type Temporality = typeof Temporality.Type
 // OTLP's aggregation temporality as its spec encodes it, an integer: 1 delta, 2 cumulative. Unspecified says nothing about how points add up, so its metric is rejected.
-const Temporality = Schema.Literals([1, 2])
+export const Temporality = Schema.Literals([1, 2])
 
 export type ExportedMetric = typeof ExportedMetric.Type
 // A metric carries exactly one kind. Several, none, or one Scope does not read, such as a summary or an exponential histogram, reject the metric.
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const ExportedMetric = Schema.Struct({
 	exponentialHistogram: Schema.OptionFromOptionalKey(Schema.Unknown),
 	gauge: Schema.OptionFromOptionalKey(
@@ -303,6 +322,7 @@ export const ExportedMetric = Schema.Struct({
 	)
 
 export type MetricsRequest = typeof MetricsRequest.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const MetricsRequest = Schema.Struct({
 	resourceMetrics: Schema.OptionFromOptionalKey(
 		Schema.Array(
@@ -321,45 +341,46 @@ export const MetricsRequest = Schema.Struct({
 export type Origin = typeof Origin.Type
 export const Origin = Schema.Literals(['identified', 'anonymous'])
 
-export type ServiceRun = typeof ServiceRun.Type
 // Each service's latest run, the one with the newest stored span start or log time: how much it sent, when it last did, and what it said it was.
-export const ServiceRun = Schema.Struct({
+export class ServiceRun extends Schema.Class<ServiceRun, {readonly brand: unique symbol}>('scope/ServiceRun')({
 	...Struct.pick(Span.fields, ['run', 'runtime', 'service', 'version']),
 	entries: Schema.Int,
 	lastEvent: DateTimeUtcFromFiniteMillis
-})
+}) {}
 
-export type Rejection = typeof Rejection.Type
-export const Rejection = Schema.Struct({
-	count: Schema.Natural,
+// An export Ingestion refused: where it went, what it carried and the status it got.
+export class RejectedExport extends Schema.Class<RejectedExport, {readonly brand: unique symbol}>(
+	'scope/RejectedExport'
+)({
 	credential: Schema.Literals(['authorization', 'cookie', 'none']),
-	lastAt: DateTimeUtcFromFiniteMillis,
 	route: Schema.Literals(['/v1/traces', '/v1/logs', '/v1/metrics']),
 	status: Schema.Int
-})
+}) {}
 
-export type RejectedExport = typeof RejectedExport.Type
-export const RejectedExport = Schema.Struct(Struct.pick(Rejection.fields, ['credential', 'route', 'status']))
+// How often an export was refused alike since the server started, and when it last was.
+export class Rejection extends RejectedExport.extend<Rejection>('scope/Rejection')({
+	count: Schema.Natural,
+	lastAt: DateTimeUtcFromFiniteMillis
+}) {}
 
-export const IngestionService = Schema.Struct({
+export class IngestionService extends Schema.Class<IngestionService, {readonly brand: unique symbol}>(
+	'scope/IngestionService'
+)({
 	app: AppName,
 	entries: Schema.Int,
 	lastEvent: Schema.DateTimeUtcFromString,
 	release: Schema.OptionFromOptionalKey(ReleaseVersion),
 	runStarted: Schema.Option(Schema.DateTimeUtc),
 	side: Schema.OptionFromOptionalKey(Side)
-})
+}) {}
 
-export const IngestionRejection = Schema.Struct({
-	count: Schema.Int,
-	credential: Schema.Literals(['authorization', 'cookie', 'none']),
-	lastAt: Schema.DateTimeUtcFromString,
-	route: Schema.Literals(['/v1/traces', '/v1/logs', '/v1/metrics']),
-	status: Schema.Int
-})
+export class IngestionRejection extends Schema.Class<IngestionRejection, {readonly brand: unique symbol}>(
+	'scope/IngestionRejection'
+)({count: Schema.Int, ...RejectedExport.fields, lastAt: Schema.DateTimeUtcFromString}) {}
 
-export type IngestionAnswer = typeof IngestionAnswer.Type
-export const IngestionAnswer = Schema.Struct({
+export class IngestionAnswer extends Schema.Class<IngestionAnswer, {readonly brand: unique symbol}>(
+	'scope/IngestionAnswer'
+)({
 	rejections: Schema.OptionFromOptionalKey(Schema.Array(IngestionRejection)),
 	services: Schema.Array(IngestionService)
-})
+}) {}

@@ -1,4 +1,18 @@
-import {Array, Effect, Function, HashMap, Option, Order, Predicate, Schema, Stream, pipe} from 'effect'
+import {
+	HashSet,
+	Equal,
+	Array,
+	Effect,
+	Function,
+	HashMap,
+	Option,
+	Order,
+	Predicate,
+	Schema,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
@@ -15,42 +29,48 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OpmReads, watchManifest} from '#reads'
 
-import {ChapterKey, ReadingIntent, Series, keyOf} from '#chapters/contract.ts'
+import {ChapterKey, ChapterIdentity, ReadingIntent, Series, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
-import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
+import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {MarkChoice, OpmRoute, libraryOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
-const Layout = Schema.Struct({layout: ReaderSize})
+export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
 
-const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
+export type AccountRead = typeof AccountRead.Type
+export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 // The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
 export type Model = typeof Model.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- UiStruct.evolve rebuilds changed models as plain objects without a prototype
 export const Model = Schema.Struct({
 	...chaptersFields,
-	account: AccountRead,
-	generation: Schema.Natural,
-	hasListBehind: Schema.Boolean,
+	account: AccountRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
+	generation: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+	hasListBehind: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// The series the open Duo showed before any tap, kept while it is listed.
-	implicitSeries: Schema.Option(Series),
-	...NativeArt.fields,
-	offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
-	reported: Schema.HashSet(Schema.String),
+	implicitSeries: Schema.Option(Series).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	...nativeArtFields,
+	offline: Schema.OptionFromUndefinedOr(Schema.Boolean).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
 	route: OpmRoute,
 	// The last failed save the reader was told of, by its write's sequence.
-	seenSave: Schema.Natural,
+	seenSave: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	// Each finished Read or Unread mark, and how the last one ended, for one haptic each.
-	writes: Schema.Struct({count: Schema.Natural, feedback: Schema.Literals(['error', 'success'])})
+	writes: Schema.Struct({count: Schema.Natural, feedback: Schema.Literals(['error', 'success'])}).pipe(
+		Schema.withConstructorDefault(Effect.succeed({count: 0, feedback: 'success' as const}))
+	)
 })
 
 // What a series' Back chooses: the home again.
 export const LEAVE_SERIES = 'leave-series'
 
+export type Step = typeof Step.Type
 // What OPM's controls name besides a chapter's Read or Unread: a series or the way back from one, Back out of a chapter, or a page turn.
-const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, 'back'])])
+export const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, 'back'])])
 
+export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	...chaptersMessages,
 	Account: {
@@ -68,34 +88,35 @@ export const Message = UiSchema.TaggedEnum({
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
 	SaveSeen: {sequence: Schema.Natural},
-	Select: {id: ChapterKey}
+	Select: {chapter: Schema.Option(ChapterKey)}
 })
 
-export type Message = typeof Message.Type
-
 // What a native picture reports once it loads: the size of its source.
-const Dimensions = Schema.Struct({source: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
+export class Dimensions extends Schema.Class<Dimensions, {readonly brand: unique symbol}>('opm/Dimensions')({
+	source: Schema.Struct({height: Schema.Finite, width: Schema.Finite})
+}) {}
 
 // What the native pager reports once it rests: the key of its slot.
-const PagerSelection = Schema.Struct(chaptersMessages.Turned)
+export class PagerSelection extends Schema.Class<PagerSelection, {readonly brand: unique symbol}>('opm/PagerSelection')(
+	chaptersMessages.Turned
+) {}
 
 export function chapterSubscriptions(model: Model) {
 	const target = targetOf(model.route)
 	const next = nextTargetOf(model)
 	const reading = chapterView(model)
-	const neighbours =
-		reading === undefined
-			? []
-			: pipe(
-					windowOf(model, reading),
-					Array.map(index => reading.pages[index]?.chapter),
-					Array.dedupe,
-					Array.flatMap(key =>
-						key === undefined || (target !== undefined && keyOf(target) === key)
-							? []
-							: Option.toArray(HashMap.get(model.library.entries, key))
-					)
+	const neighbours = Predicate.isUndefined(reading)
+		? []
+		: pipe(
+				windowOf(model, reading),
+				Array.map(index => reading.pages[index]?.chapter),
+				Array.dedupe,
+				Array.flatMap(key =>
+					Predicate.isUndefined(key) || (Predicate.isNotUndefined(target) && Equal.equals(keyOf(target), key))
+						? []
+						: Option.toArray(HashMap.get(model.library.entries, key))
 				)
+			)
 	return [
 		Router.subscription(OpmRoute, model.route, route => Message.Route({route})),
 		Subscription.make(
@@ -111,8 +132,8 @@ export function chapterSubscriptions(model: Model) {
 				})
 			)
 		),
-		target !== undefined && watchManifest(target, Message.Manifest),
-		...Array.map(neighbours, entry => watchManifest({number: entry.number, series: entry.series}, Message.Manifest)),
+		Predicate.isNotUndefined(target) && watchManifest(target, Message.Manifest),
+		...Array.map(neighbours, entry => watchManifest(keyOf(entry), Message.Manifest)),
 		Subscription.make(
 			'catalogue',
 			observeRead(
@@ -131,7 +152,7 @@ export function chapterSubscriptions(model: Model) {
 				)
 			)
 		),
-		next !== undefined && watchManifest(next, Message.Manifest),
+		Predicate.isNotUndefined(next) && watchManifest(keyOf(next), Message.Manifest),
 		...Array.map(readingWindow(model), page => {
 			const attempt = pipe(model.attempts, HashMap.get(page.index), Option.getOrElse(Function.constant(0)))
 			return Subscription.make(`page:${page.index}`, [model.renderer, page.src, attempt] as const, deps =>
@@ -143,11 +164,11 @@ export function chapterSubscriptions(model: Model) {
 			Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PageRetry({src})))
 		),
 		Subscription.make('push-registration', registerChapters),
-		target !== undefined &&
+		Predicate.isNotUndefined(target) &&
 			// A manifest still on its way is not an unknown chapter.
 			!AsyncResult.isInitial(model.manifest) &&
 			Option.exists(model.reader, reader => Option.isNone(reader.page) && !reader.expired) &&
-			Subscription.make('unknown-chapter', keyOf(target), () =>
+			Subscription.make('unknown-chapter', ChapterIdentity.format(target), () =>
 				Stream.fromEffect(Effect.as(Effect.sleep('10 seconds'), Message.Expired({chapter: target})))
 			)
 	]
@@ -162,7 +183,7 @@ export function chapterParts(
 	const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
 	const failed =
 		(Option.isNone(model.offline) && Option.contains(readState([model.account]), 'failed')) ||
-		(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
+		(Predicate.isUndefined(target) && Option.contains(readState([model.catalogue]), 'failed'))
 	const chapters = chaptersScreen(model, p.props.now, {
 		shown: model.implicitSeries,
 		viewer: Option.isSome(model.offline) || Option.isSome(viewer)
@@ -185,7 +206,11 @@ export function chapterParts(
 	return {
 		...chapters,
 		// The chapter a native list's selection opens.
-		chapterChosen: p.part(chooseRow<Message>({open: id => Option.some(Message.Select({id: ChapterKey.make(id)}))})),
+		chapterChosen: p.part(
+			chooseRow<Message>({
+				open: id => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)}))
+			})
+		),
 		choose: p.part(
 			chooseToolbar(Schema.Union([Step, MarkChoice]), choice =>
 				Predicate.isString(choice.id) ? Message.Chosen({id: choice.id}) : Message.Mark({mark: choice.id})
@@ -201,12 +226,12 @@ export function chapterParts(
 					back: Message.Chosen({id: LEAVE_SERIES}),
 					open: id =>
 						Option.match(Schema.decodeUnknownOption(Series)(id), {
-							onNone: () => Option.some(Message.Select({id: ChapterKey.make(id)})),
+							onNone: () => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)})),
 							onSome: series => Option.some(Message.Chosen({id: series}))
 						})
 				})
 			),
-			selection: Option.filter(libraryOf(model.route).search.series, () => target === undefined)
+			selection: Option.filter(libraryOf(model.route).search.series, () => Predicate.isUndefined(target))
 		},
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
@@ -238,10 +263,13 @@ export function chapterParts(
 		),
 
 		readerLayout: p.part((el, event: string) =>
-			el.on(event, payload => {
-				if (!Schema.is(Layout)(payload)) return undefined
-				return Message.ReaderLayout({size: payload.layout})
-			})
+			el.on(event, payload =>
+				pipe(
+					Schema.decodeUnknownOption(Layout)(payload),
+					Option.map(layout => Message.ReaderLayout({size: layout.layout})),
+					Option.getOrUndefined
+				)
+			)
 		),
 		// The reader's page in the navigation stack: the system's edge swipe pops it, which goes back.
 		readerPath: p.part((el, event: string) =>
@@ -274,9 +302,9 @@ export function chapterParts(
 		),
 		selection: selection(p, {
 			back: Message.Back(),
-			id: Option.map(Option.fromUndefinedOr(target), keyOf),
-			open: target !== undefined,
-			select: id => Message.Select({id: ChapterKey.make(id)})
+			id: Option.map(Option.fromUndefinedOr(target), ChapterIdentity.format),
+			open: Predicate.isNotUndefined(target),
+			select: id => Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)})
 		}),
 		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
 			el.on(event, payload => {
@@ -298,7 +326,7 @@ export function chapterParts(
 				)
 			})
 		),
-		signOut: Option.getOrElse(model.offline, () => Option.exists(viewer, account => account.signOut)),
+		signOut: Option.getOrElse(model.offline, () => Option.exists(viewer, Struct.get('signOut'))),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
 				pipe(Schema.decodeUnknownOption(PagerSelection)(payload), Option.map(Message.Turned), Option.getOrUndefined)
@@ -312,7 +340,7 @@ export function chapterParts(
 				return {
 					...page,
 					downloadFailed: Option.exists(file, found => Option.isNone(found.uri)),
-					file: Option.flatMap(file, found => found.uri),
+					file: Option.flatMap(file, Struct.get('uri')),
 					offline: Option.isSome(model.offline)
 				}
 			})
@@ -338,7 +366,7 @@ export function toolbarOf(screen: {readonly busy: boolean; readonly signOut: boo
 
 // The reader measures its own size, which decides whether it pairs pages into spreads.
 export function readerSized(size: {readonly height: number; readonly width: number}) {
-	return Message.ReaderLayout({size})
+	return Message.ReaderLayout({size: ReaderSize.make(size)})
 }
 
 // A page's picture reports its shape once it loads, or none when it failed.

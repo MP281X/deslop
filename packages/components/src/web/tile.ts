@@ -1,6 +1,6 @@
 import './tile.css'
 
-import {Option} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -32,6 +32,6 @@ export function LogoTile<M>(h: Html.H<M>, options: TileOptions) {
 				onNone: () => Icon(h, options.symbol, 14),
 				onSome: source => h.img.attrs({alt: '', 'data-pixel': options.pixel === true ? '' : undefined, src: source})
 			}),
-			options.badge !== undefined && h.span.class('design-tile-badge').children(Icon(h, options.badge, 10))
+			Predicate.isNotUndefined(options.badge) && h.span.class('design-tile-badge').children(Icon(h, options.badge, 10))
 		)
 }

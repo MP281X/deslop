@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array} from 'effect'
+import {Array, Struct} from 'effect'
 
 import {nextActivation} from './offline.ts'
 
@@ -17,7 +17,7 @@ function keptDuring(deployments: readonly string[]) {
 			if (release.name === next.previous) return [release]
 			return []
 		})
-		return [retained, Array.map(retained, release => release.name)]
+		return [retained, Array.map(retained, Struct.get('name'))]
 	})
 	return kept
 }

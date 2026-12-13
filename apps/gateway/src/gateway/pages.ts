@@ -13,7 +13,8 @@ export type AppPage = {gateway: string; upstream: string}
 // The Gateway's own pages, which a server registered under this id would otherwise replace and so reach the Gateway's own tools.
 export const GATEWAY_PAGE_ID = 'gateway'
 
-const AppMeta = Schema.StructWithRest(
+export type AppMeta = typeof AppMeta.Type
+export const AppMeta = Schema.StructWithRest(
 	Schema.Struct({
 		ui: Schema.StructWithRest(Schema.Struct({resourceUri: Schema.String.check(Schema.isPattern(/^ui:\/\//u))}), [
 			Schema.Record(Schema.String, Schema.Unknown)

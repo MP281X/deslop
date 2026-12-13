@@ -43,9 +43,13 @@ function offer(file: File) {
 	)
 }
 
-const FileSelection = Schema.Struct({files: Schema.Array(Schema.instanceOf(File))})
+class FileSelection extends Schema.Class<FileSelection, {readonly brand: unique symbol}>('trips/FileSelection')({
+	files: Schema.Array(Schema.instanceOf(File))
+}) {}
 
-const TypedBooking = Schema.Struct({fields: Schema.Struct({text: Schema.String})})
+class TypedBooking extends Schema.Class<TypedBooking, {readonly brand: unique symbol}>('trips/TypedBooking')({
+	fields: Schema.Struct({text: Schema.String})
+}) {}
 
 // The file, else the booking text, the page was pasted; several files at once are refused before any is read.
 export const pastedBookings = Stream.callback<ImportIntent>(queue => {

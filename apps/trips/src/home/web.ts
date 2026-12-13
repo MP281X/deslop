@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -69,7 +69,7 @@ function nextActions(h: WebHost, screen: TripsScreen, next: Next) {
 	return h.div.class('trips-actions').children(
 		!screen.local &&
 			next.tickets.length === 1 &&
-			ticket !== undefined &&
+			Predicate.isNotUndefined(ticket) &&
 			screen
 				.openDocument(
 					h.button.class('split-button trips-action').attr('type', 'button').disabled(screen.pending),
@@ -226,9 +226,9 @@ export function directory(h: WebHost, flights: Itinerary, options: {screen?: Tri
 				Option.map(next, found => {
 					const connection = pipe(
 						flights.sections,
-						Array.flatMap(part => part.legs),
+						Array.flatMap(Struct.get('legs')),
 						Array.findFirst(leg => leg.id === found.id),
-						Option.flatMap(leg => leg.transfer)
+						Option.flatMap(Struct.get('transfer'))
 					)
 					return h.div
 						.class('trips-feature')

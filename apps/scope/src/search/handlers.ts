@@ -16,20 +16,18 @@ import {
 import {attributeWindow, sliceWhole, withinBudget} from './results.ts'
 import {Search} from './server.ts'
 
-import {TelemetryError} from '#telemetry/contract.ts'
+import {LogCursor, TelemetryError} from '#telemetry/contract.ts'
 
-const TextWindow = Schema.Struct({
+// search_logs' bounds on one row's text and attributes, resumed with the same filters.
+class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/SearchLogsInput')({
+	attribute: Schema.OptionFromOptionalKey(Schema.String),
+	attributeCursor: Schema.OptionFromOptionalKey(Schema.String),
 	textLimit: pipe(
 		Schema.Int.check(Schema.isBetween({maximum: 8000, minimum: 1})),
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(2000))
 	),
 	textOffset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
-})
-
-const AttributeWindow = Schema.Struct({
-	attribute: Schema.OptionFromOptionalKey(Schema.String),
-	attributeCursor: Schema.OptionFromOptionalKey(Schema.String)
-})
+}) {}
 
 export const searchTools = Toolkit.make(
 	Tool.make('list_operations', {
@@ -54,7 +52,7 @@ export const searchTools = Toolkit.make(
 		description:
 			'Find logs by text, app, severity or trace, newest first, including correlation ids for show_trace. Continue with nextCursor; textOffset and attributeCursor resume bounded messages and attributes with the same filters.',
 		failure: TelemetryError,
-		parameters: Schema.Struct({...SearchLogsParams.fields, ...TextWindow.fields, ...AttributeWindow.fields}),
+		parameters: SearchLogsInput,
 		success: Schema.Struct({
 			...LogsAnswer.fields,
 			logs: Schema.Array(
@@ -79,11 +77,10 @@ export const searchTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 )
 
-const searchLogPage = Effect.fnUntraced(function* (
-	search: typeof Search.Service,
-	input: typeof searchTools.tools.search_logs.parametersSchema.Type
-) {
-	const answer = yield* search.searchLogs(input)
+const searchLogPage = Effect.fnUntraced(function* (search: typeof Search.Service, input: SearchLogsInput) {
+	const answer = yield* search.searchLogs(
+		SearchLogsParams.make(Struct.pick(input, ['app', 'cursor', 'level', 'limit', 'since', 'text', 'trace']))
+	)
 	const logs = withinBudget(
 		Array.map(answer.logs, log => {
 			const message = {
@@ -117,7 +114,7 @@ const searchLogPage = Effect.fnUntraced(function* (
 		logs,
 		nextCursor:
 			logs.length < answer.logs.length
-				? Option.map(Array.last(logs), log => ({id: log.id, time: log.at}))
+				? Option.map(Array.last(logs), log => LogCursor.make({id: log.id, time: log.at}))
 				: answer.nextCursor
 	}
 })

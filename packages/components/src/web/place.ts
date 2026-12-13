@@ -1,4 +1,4 @@
-import {Array, Queue, Stream, String} from 'effect'
+import {Array, Predicate, Queue, Stream, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -71,7 +71,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		function focusIn(event: FocusEvent) {
 			if (!(event.target instanceof HTMLElement)) return
 			const pane = event.target.closest<HTMLElement>('[data-pane]')
-			if (pane === null) return
+			if (Predicate.isNull(pane)) return
 			// Tabbing through the list on the way to the reader can pass its opener.
 			if (pane.getAttribute('data-pane') === 'detail') {
 				const list = pane.parentElement?.querySelector<HTMLElement>('[data-pane="list"]')
@@ -117,14 +117,16 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 					hidden.add(entry.target)
 				} else if (hidden.delete(entry.target)) {
 					const scroller = entry.target.querySelector('[data-scroll]')
-					if (scroller !== null) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
+					if (Predicate.isNotNull(scroller)) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
 				}
 			}
 			restore()
 		})
 		// Removing a focused retry button can leave focus on the document without resizing a pane.
 		function focusOut(event: FocusEvent) {
-			if (event.target instanceof HTMLButtonElement && event.relatedTarget === null) restore({removed: event.target})
+			if (event.target instanceof HTMLButtonElement && Predicate.isNull(event.relatedTarget)) {
+				restore({removed: event.target})
+			}
 		}
 		for (const pane of node.querySelectorAll(':scope > [data-pane]')) resized.observe(pane)
 		node.addEventListener('scroll', scrolled, {capture: true, passive: true})

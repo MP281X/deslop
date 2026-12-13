@@ -2,18 +2,16 @@ import {Array, DateTime, HashSet, Option, Order, pipe} from 'effect'
 
 import {listReducer} from '@deslop/runtime/shared/list'
 
-import type {BookingImport, Flight, FlightDocument, ReadBoard} from '#flights/contract.ts'
+import {FlightDocument, ReadBoard} from '#flights/contract.ts'
+import type {BookingImport, Flight} from '#flights/contract.ts'
 import {byDeparture} from '#flights/shared.ts'
 
-export const reduceFlights = listReducer(byDeparture, (flight: Flight) => flight.id)
-
-export function documentKey(row: FlightDocument) {
-	return `${row.flightId}:${row.id}`
-}
+export const reduceFlights = listReducer(byDeparture, (flight: Flight) => flight.id, Order.String)
 
 export const reduceDocuments = listReducer(
 	Order.mapInput(Order.flip(DateTime.Order), (row: FlightDocument) => row.addedAt),
-	documentKey
+	FlightDocument.key,
+	Order.Tuple([Order.String, Order.String])
 )
 
 export function changed(patch: {removed: readonly unknown[]; upserted: readonly unknown[]}) {
@@ -21,7 +19,7 @@ export function changed(patch: {removed: readonly unknown[]; upserted: readonly 
 }
 
 // Only a cut not already on the board gets the acknowledged write; the live stream remains authoritative.
-export function applyBooking(board: ReadBoard, booking: BookingImport): ReadBoard {
+export function applyBooking(board: ReadBoard, booking: BookingImport) {
 	if (
 		booking.replayed ||
 		Option.exists(board.cut, cut => cut.epoch !== booking.cut.epoch || cut.revision >= booking.cut.revision)
@@ -34,15 +32,14 @@ export function applyBooking(board: ReadBoard, booking: BookingImport): ReadBoar
 		removed: pipe(
 			board.documents,
 			Array.filter(doc => HashSet.has(removed, doc.flightId)),
-			Array.map(documentKey)
+			Array.map(FlightDocument.key)
 		),
 		upserted: booking.documents
 	}
 	if (!changed(patch) && !changed(docPatch)) return board
-	return {
-		...board,
+	return ReadBoard.make({
 		cut: Option.some(booking.cut),
 		documents: changed(docPatch) ? reduceDocuments(board.documents, {...docPatch, reset: false}) : board.documents,
 		flights: changed(patch) ? reduceFlights(board.flights, {...patch, reset: false}) : board.flights
-	}
+	})
 }

@@ -9,9 +9,9 @@ import {ScopeRoute} from '#reads'
 
 import {metricSearch} from '#metrics/screen.ts'
 import {SIDES, logSearch, select} from '#operations/screen.ts'
-import type {ActiveOperation, OperationKey} from '#operations/screen.ts'
+import type {ActiveOperation} from '#operations/screen.ts'
 import {TraceId} from '#telemetry/contract.ts'
-import type {AppName, SpanId} from '#telemetry/contract.ts'
+import type {AppName, OperationKey, SpanId} from '#telemetry/contract.ts'
 
 // The list's toolbar: the apps to read, in a menu with the chosen one checked, beside the account's.
 export function toolbarOf(screen: ScopeScreen) {

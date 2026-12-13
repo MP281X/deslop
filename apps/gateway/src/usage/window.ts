@@ -1,11 +1,11 @@
-import {DateTime, Duration, Effect, Option, RcMap, Stream, pipe} from 'effect'
+import {DateTime, Duration, Effect, Option, RcMap, Stream, Tuple, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
 import {type TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
-import type {UsageRange} from './contract.ts'
+import {UsageRange} from './contract.ts'
 
 // The spacing of the UTC-aligned buckets shown on the dashboard.
 const BUCKETS: Record<TimeFrame, Duration.Duration> = {
@@ -34,9 +34,9 @@ export function usageWindow<A, E, R>(
 				const size = BUCKETS[frame]
 				const millis = Duration.toMillis(size)
 				const to = DateTime.mapEpochMillis(now, value => Math.floor(value / millis) * millis + millis)
-				const range = {from: DateTime.subtractDuration(to, duration), size, to} satisfies UsageRange
+				const range = UsageRange.make({from: DateTime.subtractDuration(to, duration), size, to})
 
-				return [range, Option.some(range.to)] as const
+				return Tuple.make(range, Option.some(range.to))
 			})
 		),
 		range => pipe(Reactivity.stream(Effect.void, keys), liveRead(Effect.map(read(range), report => ({range, report}))))

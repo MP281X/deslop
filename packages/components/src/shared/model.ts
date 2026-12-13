@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 // oxlint-disable-next-line eslint/no-restricted-imports -- Expo UI ships the SF Symbol names, which the web and iPhone share
 import type {ImageProps} from '@expo/ui/swift-ui'
@@ -29,10 +29,12 @@ function optional<S extends Schema.Top>(schema: S) {
 	return Schema.OptionFromOptionalKey(schema).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }
 
+export type Flag = typeof Flag.Type
 // A flag a constructor may leave out, off unless given.
-const Flag = Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false)))
+export const Flag = Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false)))
 
-const Toolbar = Schema.declare(
+export type Toolbar = typeof Toolbar.Type
+export const Toolbar = Schema.declare(
 	(input): input is ToolbarOptions => Predicate.hasProperty(input, 'actions') && Predicate.hasProperty(input, 'choose')
 )
 
@@ -74,7 +76,7 @@ export function paneChildren<Leaf>(content: Option.Option<PaneContent<Leaf>>): r
 }
 
 export type SymbolName = typeof SymbolName.Type
-const SymbolName = Schema.Literals([
+export const SymbolName = Schema.Literals([
 	'airplane.arrival',
 	'airplane.departure',
 	'airplane',
@@ -141,20 +143,23 @@ const ControlFields = {
 // A toolbar's own control may lead it: the iPhone places it as the primary action, and the web shows its label beside its symbol.
 const Lead = {primary: Flag}
 
+export type Choice = typeof Choice.Type
 // One of a menu's exclusive choices, the chosen one checked.
-const Choice = Schema.TaggedStruct('Choice', {...ControlFields, checked: Schema.Boolean})
+export const Choice = Schema.TaggedStruct('Choice', {...ControlFields, checked: Schema.Boolean})
 
 // A press the screen answers through its toolbar's `choose`; a destructive one is drawn in the error colour, for what can't be undone.
 export type CommandControl = typeof CommandControl.Type
-const CommandControl = Schema.TaggedStruct('Command', {...ControlFields, ...Lead, destructive: Flag})
+export const CommandControl = Schema.TaggedStruct('Command', {...ControlFields, ...Lead, destructive: Flag})
 
+export type Link = typeof Link.Type
 // A place the web opens in a new tab, drawn as a link so the browser can copy it. The iPhone sends its id through `choose`, and the screen opens it.
-const Link = Schema.TaggedStruct('Link', {...ControlFields, ...Lead, href: Schema.String})
+export const Link = Schema.TaggedStruct('Link', {...ControlFields, ...Lead, href: Schema.String})
 
 export type MenuItem = typeof MenuItem.Type
-const MenuItem = Schema.Union([Choice, CommandControl, Link])
+export const MenuItem = Schema.Union([Choice, CommandControl, Link])
 
-const Menu = Schema.TaggedStruct('Menu', {...ControlFields, ...Lead, items: Schema.Array(MenuItem)})
+export type Menu = typeof Menu.Type
+export const Menu = Schema.TaggedStruct('Menu', {...ControlFields, ...Lead, items: Schema.Array(MenuItem)})
 
 // What a toolbar, a menu or a swiped row offers; build one with `Control.cases.<tag>.make`.
 export type Control = typeof Control.Type
@@ -162,20 +167,21 @@ export const Control = Schema.Union([Choice, CommandControl, Link, Menu]).pipe(S
 
 // What a toolbar holds itself: a command, a link or a menu of the others.
 export type ToolbarAction = typeof ToolbarAction.Type
-const ToolbarAction = Schema.Union([CommandControl, Link, Menu])
+export const ToolbarAction = Schema.Union([CommandControl, Link, Menu])
 
 export type ToolbarOptions = {
 	actions: readonly ToolbarAction[]
 	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
 }
 
+export type CommandIds = typeof CommandIds.Type
 // Narrow toolbars fold menus together. Both platforms must dispatch every command to exactly one owner.
-const CommandIds = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
+export const CommandIds = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
 export function checkedActions<A extends Control>(actions: readonly A[]) {
-	CommandIds.make(Array.map(actions, item => item.id))
+	CommandIds.make(Array.map(actions, Struct.get('id')))
 	CommandIds.make(
 		Array.flatMap(actions, action =>
-			Control.isAnyOf(['Menu'])(action) ? Array.map(action.items, item => item.id) : [action.id]
+			Control.isAnyOf(['Menu'])(action) ? Array.map(action.items, Struct.get('id')) : [action.id]
 		)
 	)
 	return actions
@@ -245,7 +251,9 @@ export function chooseToolbar<M, Id>(
 		)
 }
 
-const ListSelection = Schema.Struct({
+export type ListSelection = typeof ListSelection.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
+export const ListSelection = Schema.Struct({
 	selection: Schema.Union([Schema.Tuple([]), Schema.Tuple([Schema.NonEmptyString])])
 })
 

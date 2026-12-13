@@ -4,12 +4,12 @@ import {Array, DateTime, Effect, Fiber, Number, Option, PubSub, Queue, Ref, Resu
 
 import {TestClock} from 'effect/testing'
 
-import {ProcessSample} from './contract.ts'
+import {ProcessSample, ProcessTrack, ProcessUsage} from './contract.ts'
 import type {AppHistoryFrame} from './contract.ts'
 import {makeAppHistories} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
 
-import {AppId, EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
+import {AppId, AppRequest, EXECUTABLE_TRACK_PREFIX, ProcessLabel} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 const APP = AppId.make('service:user:deslop-deploy.service')
@@ -17,7 +17,14 @@ const APP = AppId.make('service:user:deslop-deploy.service')
 function row(time: number, memory: number) {
 	return ProcessSample.make({
 		app: APP,
-		processes: [{cpu: Option.none(), key: `${EXECUTABLE_TRACK_PREFIX}node`, label: {detail: '', name: 'node'}, memory}],
+		processes: [
+			ProcessTrack.make({
+				cpu: Option.none(),
+				key: `${EXECUTABLE_TRACK_PREFIX}node`,
+				label: ProcessLabel.make({detail: '', name: 'node'}),
+				memory
+			})
+		],
 		time: DateTime.makeUnsafe(time)
 	})
 }
@@ -36,14 +43,16 @@ it.effect(
 		)
 		const first = yield* Queue.unbounded<AppHistoryFrame>()
 		const second = yield* Queue.unbounded<AppHistoryFrame>()
-		const stream = watch({id: APP})
+		const stream = watch(AppRequest.make({id: APP}))
 		const a = yield* stream.pipe(
 			Stream.runForEach(value => Queue.offer(first, value)),
 			Effect.forkChild
 		)
 		const reset = yield* Queue.take(first)
 		assert.strictEqual(reset.revision, 0)
-		assert.deepStrictEqual(reset.upsert[0]?.samples, [{cpu: Option.none(), memory: 4, time: seeded.time}])
+		assert.deepStrictEqual(reset.upsert[0]?.samples, [
+			ProcessUsage.make({cpu: Option.none(), memory: 4, time: seeded.time})
+		])
 		const b = yield* stream.pipe(
 			Stream.runForEach(value => Queue.offer(second, value)),
 			Effect.forkChild
@@ -59,7 +68,9 @@ it.effect(
 		yield* PubSub.publish(changes, {error: Option.none(), rows: [sample]})
 		const update = yield* Queue.take(first)
 		assert.deepStrictEqual(yield* Queue.take(second), update)
-		assert.deepStrictEqual(update.upsert[0]?.samples, [{cpu: Option.none(), memory: 6, time: sample.time}])
+		assert.deepStrictEqual(update.upsert[0]?.samples, [
+			ProcessUsage.make({cpu: Option.none(), memory: 6, time: sample.time})
+		])
 		assert.strictEqual(update.revision, 1)
 		yield* TestClock.adjust('1 second')
 		const expired = yield* Queue.take(second)
@@ -85,7 +96,7 @@ it.effect(
 			() => Effect.fail(DeployError.make({message: 'Samples offline'})),
 			changes,
 			() => Stream.succeed(Result.succeed([DateTime.makeUnsafe(3000)]))
-		))({id: APP}).pipe(
+		))(AppRequest.make({id: APP})).pipe(
 			Stream.filter(
 				value => Option.isSome(value.status.processError) && Array.isReadonlyArrayNonEmpty(value.status.restarts)
 			),

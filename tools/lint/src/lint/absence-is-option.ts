@@ -28,8 +28,8 @@ const NESTED: Record<string, string> = {
 }
 
 // The schemas whose decoded value can be missing.
-type AbsentSchema = typeof AbsentSchema.Type
-const AbsentSchema = Schema.Literals(['NullOr', 'NullishOr', 'UndefinedOr', 'optional', 'optionalKey'])
+export type AbsentSchema = typeof AbsentSchema.Type
+export const AbsentSchema = Schema.Literals(['NullOr', 'NullishOr', 'UndefinedOr', 'optional', 'optionalKey'])
 
 function schemaName(context: Context, node: ESTree.Node) {
 	if (node.type !== 'MemberExpression' || !importedMember({context, importedName: 'Schema', node})) {
@@ -100,7 +100,7 @@ function optionalFlag(node: ESTree.Node) {
 
 // `name?: string | undefined` reports once, at its `?:`.
 function underOptional(node: ESTree.Node): boolean {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	if (node.parent.type === 'TSUnionType' || node.parent.type === 'TSTypeAnnotation') return underOptional(node.parent)
 	return optionalFlag(node.parent)
 }
@@ -108,7 +108,7 @@ function underOptional(node: ESTree.Node): boolean {
 // A shape another program defines: a `declare` statement, module or global block describes it, not this code.
 function ambient(node: ESTree.Node): boolean {
 	if (Predicate.hasProperty(node, 'declare') && node.declare) return true
-	return node.parent !== null && ambient(node.parent)
+	return Predicate.isNotNull(node.parent) && ambient(node.parent)
 }
 
 const isOptionsName = String.endsWith('Options')
@@ -121,12 +121,12 @@ function encodedSide(node: ESTree.Node): boolean {
 	) {
 		return true
 	}
-	return node.parent !== null && encodedSide(node.parent)
+	return Predicate.isNotNull(node.parent) && encodedSide(node.parent)
 }
 
 // A parameter, plain or defaulted, of any function or function type.
 function isParameter(node: ESTree.Node): boolean {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	if (node.parent.type === 'AssignmentPattern') return isParameter(node.parent)
 	return (
 		Predicate.hasProperty(node.parent, 'params') &&
@@ -137,7 +137,7 @@ function isParameter(node: ESTree.Node): boolean {
 
 // The object type of a parameter, inline or named …Options, whose keys a caller may leave out.
 function optionsObject(node: ESTree.Node): boolean {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	if (node.parent.type === 'TSIntersectionType') return optionsObject(node.parent)
 	if (node.parent.type === 'TSTypeAliasDeclaration') return isOptionsName(node.parent.id.name)
 	return node.parent.type === 'TSTypeAnnotation' && isParameter(node.parent.parent)
@@ -216,21 +216,18 @@ export function chip(label: string, options: ChipOptions) { return [label, optio
 export function badge(label: string, options: {readonly tint?: string}) { return [label, options.tint ?? 'gray'] }`
 					},
 					{
-						'sample.ts': `import type {Option} from 'effect'
-import {Schema} from 'effect'
+						'sample.ts': `import {Schema} from 'effect'
 type TreeEncoded = {readonly children?: readonly TreeEncoded[]; readonly note: string | null}
-export type Tree = {readonly children: Option.Option<readonly Tree[]>; readonly note: Option.Option<string>}
-export const Tree = Schema.Struct({
+export class Tree extends Schema.Class<Tree, {readonly brand: unique symbol}>('Tree')({
 	children: Schema.OptionFromOptionalKey(Schema.Array(Schema.suspend((): Schema.Codec<Tree, TreeEncoded> => Tree))),
 	note: Schema.OptionFromNullOr(Schema.String)
-})`
+}) {}`
 					}
 				],
 				fixes: [
 					{
 						'sample.ts': `import {Schema} from 'effect'
-export type Note = typeof Note.Type
-export const Note = Schema.Struct({body: Schema.optional(Schema.NullOr(Schema.String)), title: Schema.optionalKey(Schema.String)})`
+export class Note extends Schema.Class<Note, {readonly brand: unique symbol}>('Note')({body: Schema.optional(Schema.NullOr(Schema.String)), title: Schema.optionalKey(Schema.String)}) {}`
 					}
 				]
 			}

@@ -1,4 +1,4 @@
-import {Array, Cause, Option, Schema, String, pipe} from 'effect'
+import {Array, Cause, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -11,7 +11,8 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {CreateItem, Item, ItemId, ItemsError} from './contract.ts'
 
-const ItemsRead = AsyncResult.Schema({
+export type ItemsRead = typeof ItemsRead.Type
+export const ItemsRead = AsyncResult.Schema({
 	error: Schema.Union([
 		AuthError,
 		ItemsError,
@@ -20,15 +21,35 @@ const ItemsRead = AsyncResult.Schema({
 	]),
 	success: Schema.Array(Item)
 })
-export type ItemsRead = typeof ItemsRead.Type
 
-export type Draft = typeof Draft.Type
-const Draft = Schema.Struct({
-	pending: Schema.Boolean,
-	problem: Schema.OptionFromUndefinedOr(Schema.String),
-	title: Schema.String
-})
-export const itemsFields = {draft: Schema.OptionFromUndefinedOr(Draft), items: ItemsRead}
+// The Add sheet's title as typed, whether it is sending, and why the last send failed.
+export class Draft extends Schema.Class<Draft, {readonly brand: unique symbol}>('template-app/Draft')({
+	pending: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+	problem: Schema.OptionFromUndefinedOr(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	title: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('')))
+}) {
+	static edit(draft: Draft, title: string) {
+		return Draft.make(Struct.assign(draft, {problem: Option.none(), title}))
+	}
+
+	static send(draft: Draft) {
+		return Draft.make(Struct.assign(draft, {pending: true, problem: Option.none()}))
+	}
+
+	static fail(draft: Draft, problem: string) {
+		return Draft.make(Struct.assign(draft, {pending: false, problem: Option.some(problem)}))
+	}
+
+	// The item the draft submits, decoded once: none while it is still sending or its title is blank.
+	static item(draft: Draft) {
+		if (draft.pending) return Option.none<CreateItem>()
+		return Schema.decodeOption(CreateItem)({title: draft.title})
+	}
+}
+export const itemsFields = {
+	draft: Schema.OptionFromUndefinedOr(Draft).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	items: ItemsRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial())))
+}
 export const itemsMessages = {
 	Add: {},
 	AddFailed: {problem: Schema.String},
@@ -38,12 +59,6 @@ export const itemsMessages = {
 	Items: {result: ItemsRead},
 	OpenAdd: {},
 	Select: {id: ItemId}
-}
-
-export function titleToAdd(draft: Draft) {
-	const title = String.trim(draft.title)
-	if (draft.pending || !Schema.is(CreateItem.fields.title)(title)) return Option.none<string>()
-	return Option.some(title)
 }
 
 export function rowsOf(items: ItemsRead) {
@@ -71,12 +86,12 @@ export function staleLine(screen: {readonly listProblem: ListProblem}) {
 	return pipe(
 		screen.listProblem,
 		Option.filter(problem => problem.state === 'stale'),
-		Option.map(problem => problem.text)
+		Option.map(Struct.get('text'))
 	)
 }
 
 // What the detail pane shows: the read in flight, the chosen item, a link that leads to no item, or nothing.
-type Shown = typeof Shown.Type
+export type Shown = typeof Shown.Type
 export const Shown = Schema.TaggedUnion({Item: {item: Item}, Missing: {}, Nothing: {}, Read: {}})
 
 export function shownDetail(

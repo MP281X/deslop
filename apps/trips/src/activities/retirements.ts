@@ -1,4 +1,4 @@
-import {DateTime, Duration, Effect, HashSet, Option, Queue, Ref, Schema} from 'effect'
+import {DateTime, Duration, Effect, HashSet, Option, Predicate, Queue, Ref, Schema} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -61,7 +61,7 @@ export const retirements = Effect.gen(function* () {
 		function* (retirement: Retirement, now: DateTime.Utc) {
 			if (yield* retries.held(`retire ${retirement.channel}`)) return
 			const props = Option.getOrUndefined(retirement.props)
-			if (props !== undefined) {
+			if (Predicate.isNotUndefined(props)) {
 				const answer = yield* apns.broadcast(
 					retirement.bundle,
 					retirement.channel,

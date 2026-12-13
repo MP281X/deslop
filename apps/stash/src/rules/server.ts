@@ -1,4 +1,5 @@
 import {
+	Number,
 	Array,
 	Context,
 	DateTime,
@@ -7,6 +8,7 @@ import {
 	HashSet,
 	Layer,
 	Option,
+	Predicate,
 	Queue,
 	Record,
 	Schema,
@@ -20,7 +22,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import type {TagRow} from './balance.ts'
+import {TagRow} from './balance.ts'
 import {balanceTags} from './rebalance.ts'
 import {citingLive, pageMarkdown, ruleChanges} from './shared.ts'
 
@@ -46,11 +48,11 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-const Revision = Schema.Struct({
+class Revision extends Schema.Class<Revision, {readonly brand: unique symbol}>('stash/Revision')({
 	createdAt: Schema.DateTimeUtcFromMillis,
 	revision: Schema.Int,
 	rules: Schema.fromJsonString(Schema.Array(Rule))
-})
+}) {}
 const sameRules = Schema.toEquivalence(Schema.Array(Rule))
 
 // The pages of rules each tag keeps, rewritten from the lessons of the notes read since their last revision; every revision stays, and the feed is what each one changed.
@@ -117,12 +119,12 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		})
 		// The rules as they stand now: a deleted note is no longer cited, and a rule it alone supported is gone.
 		const live = Effect.fnUntraced(function* (rules: readonly Rule[]) {
-			const found = yield* Array.match(Array.dedupe(Array.flatMap(rules, rule => rule.notes)), {
+			const found = yield* Array.match(Array.dedupe(Array.flatMap(rules, Struct.get('notes'))), {
 				onEmpty: () => Effect.succeed([]),
 				onNonEmpty: ids => asNotesError(titlesOf(ids))
 			})
 			return {
-				rules: citingLive(rules, HashSet.fromIterable(Array.map(found, row => row.id))),
+				rules: citingLive(rules, HashSet.fromIterable(Array.map(found, Struct.get('id')))),
 				titles: Record.fromIterableWith(found, row => [row.id, row.title])
 			}
 		})
@@ -142,12 +144,12 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 					organizer.page(userId, {
 						lessons: Array.map(found, note => Struct.pick(note, ['id', 'lessons', 'title'])),
 						rules: before,
-						tag
+						tag: TagRow.entry(tag)
 					})
 			})
 			const changes = ruleChanges(stored, rules)
 			const createdAt = yield* DateTime.now
-			const revision = (current?.revision ?? 0) + 1
+			const revision = Number.increment(current?.revision ?? 0)
 			const encoded = yield* Effect.mapError(
 				Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Rule)))(rules),
 				cause =>
@@ -157,7 +159,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			yield* pipe(
 				Effect.gen(function* () {
 					// Moved headings and citations alone are a revision too, so the lessons this write consumes are never lost.
-					if (current === undefined || !sameRules(stored, rules)) {
+					if (Predicate.isUndefined(current) || !sameRules(stored, rules)) {
 						yield* sql`INSERT INTO ${sql(PageRevision.table)} (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${DateTime.toEpochMillis(createdAt)}, ${encoded})`
 					}
 					yield* Effect.forEach(rows, insertChange, {concurrency: 1, discard: true})
@@ -172,7 +174,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass.
 		const pass = Effect.gen(function* () {
 			const userId = Option.getOrUndefined(yield* asNotesError(payer()))?.requester
-			if (userId === undefined) return
+			if (Predicate.isUndefined(userId)) return
 			for (const tag of yield* balanceTags(userId)) {
 				if (
 					Option.exists(tag.newest, newest =>
@@ -197,11 +199,11 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			const shown = yield* live(Option.match(revision, {onNone: () => [], onSome: found => found.rules}))
 			return {
 				page: Page.make({
-					definition: Option.flatMap(row, found => found.definition),
+					definition: Option.flatMap(row, Struct.get('definition')),
 					revision: Option.match(revision, {onNone: Function.constant(0), onSome: found => found.revision}),
 					rules: shown.rules,
 					tag,
-					updatedAt: Option.map(revision, found => found.createdAt)
+					updatedAt: Option.map(revision, Struct.get('createdAt'))
 				}),
 				titles: shown.titles
 			}

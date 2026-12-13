@@ -1,15 +1,15 @@
-import {Array, DateTime, Effect, Function, Option, Stream, String, pipe} from 'effect'
+import {Number, Array, DateTime, Effect, Function, Option, Stream, String, pipe} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
-import {LOG_CHARS, LOG_LINES} from './contract.ts'
+import {LOG_CHARS, LOG_LINES, LogFrame} from './contract.ts'
 import type {UnitId} from './contract.ts'
 import type {Command} from './sources.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
 function bounded(text: string) {
-	if (text === '') return []
+	if (String.isEmpty(text)) return []
 	return pipe(text, String.slice(-LOG_CHARS), String.split('\n'), Array.takeRight(LOG_LINES))
 }
 
@@ -48,10 +48,10 @@ export const followLogs = Effect.fn('Journal.followLogs')(function* (
 		),
 		Stream.groupedWithin(64, '150 millis'),
 		Stream.mapAccum(Function.constant(1), (revision, lines) => [
-			revision + 1,
-			[{lines: bounded(Array.join(lines, '\n')), revision}]
+			Number.increment(revision),
+			[LogFrame.make({lines: bounded(Array.join(lines, '\n')), revision})]
 		]),
-		Stream.prepend([{lines: bounded(entries), revision: 0}]),
+		Stream.prepend([LogFrame.make({lines: bounded(entries), revision: 0})]),
 		Stream.concat(Stream.fail(DeployError.make({message: 'The journal stopped following this unit.'})))
 	)
 })

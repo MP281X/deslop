@@ -1,4 +1,4 @@
-import {Equal, Function, HashSet, Option, Predicate, Schema, pipe} from 'effect'
+import {Equal, Function, HashSet, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -36,12 +36,12 @@ import {
 	pickStep,
 	sealedSignOut,
 	sameAccount,
-	written,
+	Writes,
 	type withSignOut
 } from '#identity/screen.ts'
-import {Choice, answersTo, denialOf, othersOf, problem} from '#people/screen.ts'
+import {Admission, AdmissionTarget, Choice, answersTo, denialOf, othersOf, problem} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {EndAsk, endingOf, isListed} from '#sessions/screen.ts'
+import {EndAsk, Ending, endingOf, isListed} from '#sessions/screen.ts'
 
 const Screen = Component.define({
 	message: Message,
@@ -62,7 +62,7 @@ const Screen = Component.define({
 		route: $.props.route,
 		sessions: AsyncResult.initial(),
 		signInError: Option.none(),
-		writes: {count: 0, feedback: 'success'}
+		writes: Writes.make({count: 0, feedback: 'success'})
 	}),
 	parts: (p, model) => {
 		const viewer = signed(model.account)
@@ -79,11 +79,7 @@ const Screen = Component.define({
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
 		const answered = {
 			// The person whose answer is on its way, and the session whose end is: their rows wait in place.
-			answering: pipe(
-				model.admission,
-				Option.filter(found => found.pending),
-				Option.map(found => found.id)
-			),
+			answering: pipe(model.admission, Option.filter(Struct.get('pending')), Option.map(Struct.get('id'))),
 			chooseSession,
 			// The row a native list's selection opens, or none after Back.
 			directory: {
@@ -257,10 +253,8 @@ const Screen = Component.define({
 				return $.model
 			}
 			return $.evolve({
-				admission: Option.flatMap(found =>
-					Option.map(message.error, () => ({...found, error: message.error, pending: false}))
-				),
-				writes: written($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
+				admission: Option.flatMap(found => Admission.settled(found, message.error)),
+				writes: Writes.next($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
 			})
 		},
 		Answer: ($, message) =>
@@ -268,14 +262,12 @@ const Screen = Component.define({
 				onNone: () => $.model,
 				onSome: found => {
 					// Approving acts at once; denying removes the request, so the admin confirms it first.
-					const target = {id: found.answer.id}
+					const target = AdmissionTarget.make({id: found.answer.id})
 					if (!found.answer.allow) return $.evolve({denying: Option.some(target)})
-					return $.evolve({admission: Option.some({...target, error: Option.none(), pending: true})}).run(
-						admit(found.admin.id, found.answer)
-					)
+					return $.evolve({admission: Option.some(Admission.sent(target))}).run(admit(found.admin.id, found.answer))
 				}
 			}),
-		AskEndSession: ($, message) => $.evolve({ending: Option.some({from: message.from, id: message.id})}),
+		AskEndSession: ($, message) => $.evolve({ending: Option.some(Ending.make({from: message.from, id: message.id}))}),
 		// Only the missing page has a Back, which leads to the home.
 		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: AuthRoute.Home({search: {}})}))),
 		CancelDeny: $ => $.evolve({denying: Option.none()}),
@@ -297,13 +289,12 @@ const Screen = Component.define({
 			Option.match(denialToConfirm($.model, message.id), {
 				onNone: () => $.evolve({denying: Option.none()}),
 				onSome: found =>
-					$.evolve({
-						admission: Option.some({...found.target, error: Option.none(), pending: true}),
-						denying: Option.none()
-					}).run(admit(found.admin.id, {allow: false, id: found.target.id}))
+					$.evolve({admission: Option.some(Admission.sent(found.target)), denying: Option.none()}).run(
+						admit(found.admin.id, {allow: false, id: found.target.id})
+					)
 			}),
 		DismissFailure: $ =>
-			$.evolve({admission: Option.filter($.model.admission, found => found.pending), endFailed: Option.none()}),
+			$.evolve({admission: Option.filter($.model.admission, Struct.get('pending')), endFailed: Option.none()}),
 		EndSession: ($, message) =>
 			pipe(
 				signed($.model.account),
@@ -341,7 +332,7 @@ const Screen = Component.define({
 			const moved = !Equal.equals(openId($.model.route), openId(message.route))
 			const next = $.evolve({
 				// What failed on an item is said on its page until another opens.
-				admission: moved ? Option.filter($.model.admission, found => found.pending) : $.model.admission,
+				admission: moved ? Option.filter($.model.admission, Struct.get('pending')) : $.model.admission,
 				endFailed: moved ? Option.none() : $.model.endFailed,
 				requests: rangeOf(message.route) === rangeOf($.model.route) ? $.model.requests : AsyncResult.initial(),
 				route: message.route
@@ -357,12 +348,12 @@ const Screen = Component.define({
 			return $.evolve({
 				endFailed: Option.some(message.id),
 				endPending: HashSet.remove($.model.endPending, message.id),
-				writes: written($.model.writes, 'error')
+				writes: Writes.next($.model.writes, 'error')
 			})
 		},
 		SessionEnded: ($, message) => {
 			if (!isViewer($.model.account, message.viewer)) return $.model
-			return $.evolve({writes: written($.model.writes, 'success')})
+			return $.evolve({writes: Writes.next($.model.writes, 'success')})
 		},
 		Sessions: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model

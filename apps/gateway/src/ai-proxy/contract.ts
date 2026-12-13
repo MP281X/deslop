@@ -16,6 +16,7 @@ export const AiKeySecret = Schema.String.check(
 )
 
 // One saved key, which the calls made with it name; a replaced key gets a new one.
+export type AiKeyId = typeof AiKeyId.Type
 export const AiKeyId = Schema.NonEmptyString.pipe(Schema.brand('AiKeyId'))
 
 export function keyProvider(secret: AiKeySecret): AiProvider {
@@ -24,21 +25,17 @@ export function keyProvider(secret: AiKeySecret): AiProvider {
 	return 'openai'
 }
 
-export class AiSetKey extends Schema.Opaque<AiSetKey, {readonly brand: unique symbol}>()(
-	Schema.Struct({secret: Schema.RedactedFromValue(AiKeySecret)})
-) {}
+export class AiSetKey extends Schema.Class<AiSetKey, {readonly brand: unique symbol}>('gateway/AiSetKey')({
+	secret: Schema.RedactedFromValue(AiKeySecret)
+}) {}
 
-export type AiKeyItem = typeof AiKeyItem.Type
-export const AiKeyItem = Schema.Struct({
+// A key as the keys page lists it, with when it was saved, so the open Duo's second pane opens the newest.
+export class AiKeyEntry extends Schema.Class<AiKeyEntry, {readonly brand: unique symbol}>('gateway/AiKeyEntry')({
+	addedAt: DateTimeUtcFromFiniteMillis,
 	last4: Schema.String,
 	lastStatus: Schema.OptionFromNullOr(Schema.Int),
 	provider: AiProvider
-})
-
-// A key as the keys page lists it, with when it was saved, so the open Duo's second pane opens the newest.
-export class AiKeyEntry extends Schema.Opaque<AiKeyEntry, {readonly brand: unique symbol}>()(
-	Schema.Struct({...AiKeyItem.fields, addedAt: DateTimeUtcFromFiniteMillis})
-) {}
+}) {}
 
 export const AiProxyRpcs = RpcGroup.make(
 	Rpc.make('ai-proxy.key', {error: AuthError, stream: true, success: Schema.Array(AiKeyEntry)}),
@@ -58,8 +55,9 @@ export class AiKey extends Model.Class<AiKey>('AiKey')({
 	static readonly table = 'ai_keys'
 }
 
-export type AiKeyIdentity = typeof AiKeyIdentity.Type
-export const AiKeyIdentity = Schema.Struct(Struct.pick(AiKey.fields, ['keyId', 'owner', 'provider']))
+export class AiKeyIdentity extends Schema.Class<AiKeyIdentity, {readonly brand: unique symbol}>(
+	'gateway/AiKeyIdentity'
+)(Struct.pick(AiKey.fields, ['keyId', 'owner', 'provider'])) {}
 
 // A request Gateway answers itself, without reaching the provider.
 export class AiRefusalError extends Schema.TaggedError<AiRefusalError, {readonly brand: unique symbol}>()(

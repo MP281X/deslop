@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option, String, Struct, pipe} from 'effect'
 
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -32,7 +32,7 @@ export function deviceOf(userAgent: string) {
 	return pipe(
 		DEVICES,
 		Array.findFirst(device => String.includes(userAgent, device.token)),
-		Option.map(device => device.name)
+		Option.map(Struct.get('name'))
 	)
 }
 

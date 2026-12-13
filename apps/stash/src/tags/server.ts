@@ -1,4 +1,5 @@
 import {
+	Number,
 	Array,
 	Cause,
 	Context,
@@ -29,34 +30,47 @@ import type {Lesson, Organization, Picture, TagEntry} from '#notes/contract.ts'
 import type {Linked} from '#sources/document.ts'
 
 // What one note's reading spent, in tokens, so its cost can be told.
-export type Spent = typeof Spent.Type
-export const Spent = Schema.Struct({input: Schema.Int, output: Schema.Int})
+export class Spent extends Schema.Class<Spent, {readonly brand: unique symbol}>('stash/Spent')({
+	input: Schema.Int,
+	output: Schema.Int
+}) {
+	static readonly none = Spent.make({input: 0, output: 0})
 
-export const nothingSpent: Spent = {input: 0, output: 0}
+	static sum(left: Spent, right: Spent) {
+		return Spent.make({input: left.input + right.input, output: left.output + right.output})
+	}
 
-export function spentBoth(left: Spent, right: Spent): Spent {
-	return {input: left.input + right.input, output: left.output + right.output}
+	// Claude Haiku 5.5's standard rates: a request with over 100,000 input tokens costs five times as much.
+	static dollars(spent: Spent) {
+		const rate = spent.input > 100_000 ? 0.5 : 0.1
+		return ((spent.input + spent.output * 5) * rate) / 1_000_000
+	}
 }
 
-// Claude Haiku 5.5's standard rates: a request with over 100,000 input tokens costs five times as much.
-export function dollarsOf(spent: Spent) {
-	const rate = spent.input > 100_000 ? 0.5 : 0.1
-	return ((spent.input + spent.output * 5) * rate) / 1_000_000
-}
+export type Chosen = typeof Chosen.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
+export const Chosen = Schema.Struct({links: Schema.Array(Schema.Int)})
 
-const Chosen = Schema.Struct({links: Schema.Array(Schema.Int)})
-const Written = Schema.Struct({
+export type Written = typeof Written.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
+export const Written = Schema.Struct({
 	rules: Schema.Array(Schema.Struct({...Rule.fields, notes: Schema.Array(Schema.String)}))
 })
-type Split = typeof Split.Type
-const Split = Schema.Struct({
+
+export type Split = typeof Split.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
+export const Split = Schema.Struct({
 	tags: Schema.Array(
 		Schema.Struct({definition: Schema.String, name: Schema.String, notes: Schema.Array(Schema.String)})
 	)
 })
-const Nearest = Schema.Struct({tag: Schema.String})
 
-const Lessons = Schema.fromJsonString(
+export type Nearest = typeof Nearest.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
+export const Nearest = Schema.Struct({tag: Schema.String})
+
+export type Lessons = typeof Lessons.Type
+export const Lessons = Schema.fromJsonString(
 	Schema.Struct({
 		lessons: Schema.Array(
 			Schema.Struct({
@@ -157,7 +171,10 @@ export class Organizer extends Context.Service<
 							})
 						),
 						Effect.map(response => ({
-							spent: {input: response.usage.inputTokens.total ?? 0, output: response.usage.outputTokens.total ?? 0},
+							spent: Spent.make({
+								input: response.usage.inputTokens.total ?? 0,
+								output: response.usage.outputTokens.total ?? 0
+							}),
 							value: response.value
 						})),
 						Effect.timeout('5 minutes'),
@@ -186,14 +203,14 @@ export class Organizer extends Context.Service<
 				choose: Effect.fn('Organizer.choose')(function* (userId, input) {
 					yield* Effect.annotateCurrentSpan('kind', 'choose')
 					if (Array.isReadonlyArrayEmpty(input.links) || input.budget <= 0) {
-						return {chosen: [], spent: nothingSpent}
+						return {chosen: [], spent: Spent.none}
 					}
 					const answer = yield* ask(userId, {
 						content: [
 							{
 								text: `Budget: ${input.budget} links.\nPost: ${input.title}\n\nLinks:\n${pipe(
 									input.links,
-									Array.map((link, index) => `${index + 1}. ${link.url} — ${link.text}`),
+									Array.map((link, index) => `${Number.increment(index)}. ${link.url} — ${link.text}`),
 									Array.join('\n')
 								)}`,
 								type: 'text'
@@ -208,7 +225,7 @@ export class Organizer extends Context.Service<
 							answer.value.links,
 							Array.dedupe,
 							Array.filterMap(index =>
-								pipe(input.links, Array.get(index - 1), Result.fromOption(Function.constUndefined))
+								pipe(input.links, Array.get(Number.decrement(index)), Result.fromOption(Function.constUndefined))
 							),
 							Array.take(input.budget)
 						),

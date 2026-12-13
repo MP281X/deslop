@@ -6,20 +6,29 @@ import {Base64Url} from 'effect/encoding'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ConnectionOAuthState, connectReturnUrl} from './contract.ts'
+import {ConnectReturn, ConnectionOAuthState} from './contract.ts'
 import type {ConnectOutcome} from './contract.ts'
 
 import {ServerId} from '#connections/contract.ts'
 
-export type Destination = typeof Destination.Type
-const Destination = Schema.Struct({id: ServerId, native: Schema.Boolean, period: TimeFrame})
-export type ReturnTo = typeof ReturnTo.Type
-const ReturnTo = Schema.Struct({...Destination.fields, expiresAt: Schema.DateTimeUtcFromMillis, userId: UserId})
-const FlowCookie = Schema.Tuple([
+export class Destination extends Schema.Class<Destination, {readonly brand: unique symbol}>('gateway/Destination')({
+	id: ServerId,
+	native: Schema.Boolean,
+	period: TimeFrame
+}) {}
+// A destination sealed for its person until the flow expires.
+export class ReturnTo extends Schema.Class<ReturnTo, {readonly brand: unique symbol}>('gateway/ReturnTo')({
+	...Destination.fields,
+	expiresAt: Schema.DateTimeUtcFromMillis,
+	userId: UserId
+}) {}
+export type FlowCookie = typeof FlowCookie.Type
+export const FlowCookie = Schema.Tuple([
 	Schema.Uint8ArrayFromBase64Url.check(Schema.makeFilter(bytes => bytes.length === 32)),
 	Schema.StringFromBase64Url
 ])
-const ReturnBody = Schema.fromJsonString(ReturnTo)
+export type ReturnBody = typeof ReturnBody.Type
+export const ReturnBody = Schema.fromJsonString(ReturnTo)
 
 export const flowLifetime = Duration.minutes(10)
 
@@ -29,12 +38,17 @@ export const makeFlow = Effect.gen(function* () {
 	const random = yield* SecureRandom.SecureRandom
 	const bytes = new TextEncoder()
 	return {
-		seal: Effect.fnUntraced(function* (target: Omit<ReturnTo, 'expiresAt'>) {
+		seal: Effect.fnUntraced(function* (target: Destination, userId: UserId) {
 			const secret = yield* random.randomBytes(32)
-			const body = yield* Schema.encodeEffect(ReturnBody)({
-				...target,
-				expiresAt: DateTime.addDuration(yield* DateTime.now, flowLifetime)
-			})
+			const body = yield* Schema.encodeEffect(ReturnBody)(
+				ReturnTo.make({
+					expiresAt: DateTime.addDuration(yield* DateTime.now, flowLifetime),
+					id: target.id,
+					native: target.native,
+					period: target.period,
+					userId
+				})
+			)
 			const tag = yield* mac.sign(yield* Mac.key(Mac.hmacSha256, secret), bytes.encode(body))
 			return {
 				cookie: `${Base64Url.encode(secret)}.${Base64Url.encode(bytes.encode(body))}`,
@@ -69,6 +83,8 @@ export const makeFlow = Effect.gen(function* () {
 	}
 })
 
-export function destination(target: Destination, outcome: ConnectOutcome) {
-	return connectReturnUrl({connection: target.id, outcome, period: target.period}, {native: target.native})
+export function destination(target: Schema.Struct.Type<typeof Destination.fields>, outcome: ConnectOutcome) {
+	return ConnectReturn.url(ConnectReturn.make({connection: target.id, outcome, period: target.period}), {
+		native: target.native
+	})
 }

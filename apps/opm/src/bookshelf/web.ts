@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
@@ -34,7 +34,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				// Keep the chapter list mounted so Back restores its scroll position.
 				h.div
 					.key('library')
-					.attr('hidden', screen.reader === undefined ? undefined : '')
+					.attr('hidden', Predicate.isUndefined(screen.reader) ? undefined : '')
 					.children(
 						splitPane(h, {
 							back: Option.map(screen.directory.selection, () => ({
@@ -50,7 +50,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 							workspace: 'opm'
 						}).attr('data-opm', '')
 					),
-				screen.reader !== undefined && ReaderPage(h, screen, screen.reader),
+				Predicate.isNotUndefined(screen.reader) && ReaderPage(h, screen, screen.reader),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},

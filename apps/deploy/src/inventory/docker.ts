@@ -3,14 +3,15 @@ import {Array, Effect, Function, Number, Option, Schema, String, pipe} from 'eff
 import {InventoryItem, ItemId} from './contract.ts'
 import type {Command} from './sources.ts'
 
-const Container = Schema.Struct({
+// A row of `docker ps`, as Docker names its fields.
+class Container extends Schema.Class<Container, {readonly brand: unique symbol}>('deploy/Container')({
 	ID: Schema.brand('DeployContainerId')(Schema.String),
 	Labels: Schema.OptionFromOptionalKey(Schema.String),
 	Names: Schema.String,
 	Ports: Schema.String,
 	State: Schema.String,
 	Status: Schema.String
-})
+}) {}
 
 function healthOf(row: {readonly State: string; readonly Status: string}) {
 	if (String.includes(row.Status, 'unhealthy') || Option.isSome(String.match(row.Status, /Exited \([1-9]/u))) {

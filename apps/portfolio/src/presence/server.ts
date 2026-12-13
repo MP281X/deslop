@@ -1,4 +1,5 @@
 import {
+	Number,
 	Array,
 	Context,
 	DateTime,
@@ -14,6 +15,7 @@ import {
 	Record,
 	Stream,
 	String,
+	Struct,
 	SubscriptionRef,
 	Tuple,
 	pipe
@@ -21,10 +23,8 @@ import {
 
 import {SecureRandom} from 'effect/crypto'
 
-import {hasMeaningfulMove} from './shared.ts'
-
-import {Color, PresenceError, Visitor, VisitorId} from '#presence/contract.ts'
-import type {GuestKey, JoinVisitor, MoveVisitor, Scene, Visitors} from '#presence/contract.ts'
+import {Color, MoveVisitor, PresenceError, Scene, Visitor, VisitorId} from '#presence/contract.ts'
+import type {GuestKey, JoinVisitor, Visitors} from '#presence/contract.ts'
 
 // A socket's moves average one per 50 ms, 20 a second; one may arrive a whole spacing early, since the network bunches the browser's evenly throttled moves.
 const MOVE_SPACING = Duration.millis(50)
@@ -49,10 +49,6 @@ const SERVER_BOTS = [
 		yPhase: Math.PI / 2
 	}
 ] as const
-
-function visitorWithId(id: VisitorId) {
-	return (visitor: Visitor) => visitor.id === id
-}
 
 export class Presence extends Context.Service<
 	Presence,
@@ -108,7 +104,7 @@ export class Presence extends Context.Service<
 			// The joined socket's cursor, once its budget allows another move.
 			const admit = Effect.fnUntraced(function* (connection: number) {
 				const joined = Option.getOrUndefined(MutableHashMap.get(connections, connection))
-				if (joined === undefined) return yield* PresenceError.make({message: 'Join the room first'})
+				if (Predicate.isUndefined(joined)) return yield* PresenceError.make({message: 'Join the room first'})
 				const now = yield* DateTime.now
 				const due = Option.getOrElse(joined.due, () => now)
 				if (DateTime.isLessThan(now, DateTime.subtractDuration(due, MOVE_SPACING))) {
@@ -151,7 +147,7 @@ export class Presence extends Context.Service<
 														id,
 														tabs: Option.match(guest, {
 															onNone: Function.constant(1),
-															onSome: present => present.tabs + 1
+															onSome: present => Number.increment(present.tabs)
 														})
 													}
 												},
@@ -162,7 +158,11 @@ export class Presence extends Context.Service<
 																color: payload.color,
 																id,
 																name: payload.name,
-																...Option.getOrElse(payload.at, Function.constant({x: 0.5, y: 0.5}))
+																...pipe(
+																	payload.at,
+																	Option.getOrElse(Function.constant({x: 0.5, y: 0.5})),
+																	Struct.pick(['x', 'y'])
+																)
 															})
 														)
 													: scene.visitors
@@ -175,15 +175,15 @@ export class Presence extends Context.Service<
 											SubscriptionRef.update(room, scene => {
 												MutableHashMap.remove(connections, connection)
 												const guest = Option.getOrUndefined(Record.get(scene.guests, payload.key))
-												if (guest === undefined) return scene
+												if (Predicate.isUndefined(guest)) return scene
 												if (guest.tabs > 1) {
 													return {
 														...scene,
-														guests: {...scene.guests, [payload.key]: {id: leaving, tabs: guest.tabs - 1}}
+														guests: {...scene.guests, [payload.key]: {id: leaving, tabs: Number.decrement(guest.tabs)}}
 													}
 												}
 												MutableHashSet.remove(moved, leaving)
-												const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(leaving)))
+												const visitors = Array.filter(scene.visitors, Predicate.not(Visitor.withId(leaving)))
 												return {guests: Record.remove(scene.guests, payload.key), visitors}
 											})
 									})
@@ -195,10 +195,10 @@ export class Presence extends Context.Service<
 								// Seed the socket from the room while the throttled publication catches up.
 								const bots = (yield* SubscriptionRef.get(published)).bots
 								const visitors = (yield* SubscriptionRef.get(room)).visitors
-								const initial = {bots, own, visitors}
+								const initial = Scene.make({bots, own, visitors})
 								const changes = SubscriptionRef.changes(published).pipe(
-									Stream.filter(scene => Array.some(scene.visitors, visitorWithId(own))),
-									Stream.map(scene => ({...scene, own}))
+									Stream.filter(scene => Array.some(scene.visitors, Visitor.withId(own))),
+									Stream.map(scene => Scene.make({...scene, own}))
 								)
 								return Stream.succeed(initial).pipe(
 									Stream.concat(changes),
@@ -213,14 +213,14 @@ export class Presence extends Context.Service<
 				move: Effect.fn('Presence.move', {sampled: false})(function* (payload, connection) {
 					const id = yield* admit(connection)
 					yield* SubscriptionRef.updateSome(room, scene => {
-						const index = Option.getOrUndefined(Array.findFirstIndex(scene.visitors, visitorWithId(id)))
-						if (index === undefined) return Option.none()
+						const index = Option.getOrUndefined(Array.findFirstIndex(scene.visitors, Visitor.withId(id)))
+						if (Predicate.isUndefined(index)) return Option.none()
 						const visitor = Option.getOrUndefined(Array.get(scene.visitors, index))
-						if (visitor === undefined || !hasMeaningfulMove(visitor, payload)) return Option.none()
+						if (Predicate.isUndefined(visitor) || !MoveVisitor.isMeaningful(visitor, payload)) return Option.none()
 						const visitors = Option.getOrUndefined(
-							Array.replace(scene.visitors, index, {...visitor, x: payload.x, y: payload.y})
+							Array.replace(scene.visitors, index, Visitor.moved(visitor, payload))
 						)
-						if (visitors === undefined) return Option.none()
+						if (Predicate.isUndefined(visitors)) return Option.none()
 						if (!MutableHashSet.has(moved, id)) {
 							MutableHashSet.add(moved, id)
 							Queue.offerUnsafe(visits, undefined)

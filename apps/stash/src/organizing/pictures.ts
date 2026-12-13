@@ -1,6 +1,6 @@
 import {Array, Effect, Function, Option, Semaphore, pipe} from 'effect'
 
-import type {Image} from '#notes/contract.ts'
+import {Image} from '#notes/contract.ts'
 import {PictureSource, renumberPictures} from '#sources/document.ts'
 import type {Draft} from '#sources/document.ts'
 import type {Sources} from '#sources/server.ts'
@@ -20,7 +20,7 @@ export const pictureReader = Effect.fn('Reader.pictureReader')(function* (source
 		if (state.bytes === 0) return state
 		const kept = yield* Effect.map(
 			PictureSource.isAnyOf(['Made'])(source)
-				? Effect.succeedSome<Image>({bytes: source.bytes, type: source.type})
+				? Effect.succeedSome(Image.make({bytes: source.bytes, type: source.type}))
 				: sources.image(source.url, state.bytes).pipe(
 						Effect.retry({times: 1, while: error => Option.contains(error.reason, 'Unreachable')}),
 						Effect.tapError(error => Effect.logWarning('A picture was not kept', error)),

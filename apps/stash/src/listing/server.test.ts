@@ -10,7 +10,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {Listing} from './server.ts'
 
-import {NoteId} from '#notes/contract.ts'
+import {Capture, NoteId} from '#notes/contract.ts'
 import type {NotesError, NotesEvent} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
@@ -52,9 +52,9 @@ it.layer(fixture)(test =>
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const listing = yield* Listing
-			yield* notes.capture(USER, {id: FIRST, text: 'Grid layouts'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Grid layouts'}))
 			const events = yield* until(listing.events, SECOND)
-			yield* notes.capture(USER, {id: SECOND, text: 'Colour pairs'})
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Colour pairs'}))
 			const [initial, ...rest] = yield* Fiber.join(events)
 			assert.deepStrictEqual([initial?.reset, Array.map(initial?.upserted ?? [], Struct.get('id'))], [true, [FIRST]])
 			assert.deepStrictEqual(
@@ -71,9 +71,9 @@ it.layer(fixture)(test =>
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const events = yield* until((yield* Listing).search('grid'), THIRD)
-			yield* notes.capture(USER, {id: FIRST, text: 'Colour pairs'})
-			yield* notes.capture(USER, {id: SECOND, text: 'Grid layouts'})
-			yield* notes.capture(USER, {id: THIRD, text: 'Bento grids'})
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Colour pairs'}))
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Grid layouts'}))
+			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Bento grids'}))
 			assert.deepStrictEqual(
 				pipe(
 					yield* Fiber.join(events),

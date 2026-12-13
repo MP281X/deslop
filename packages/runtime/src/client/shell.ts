@@ -1,4 +1,5 @@
 import {
+	Number,
 	Array,
 	Cause,
 	Context,
@@ -25,7 +26,7 @@ import type {AccountHost} from '#client/account.ts'
 import {refreshFailed} from '#client/atom.ts'
 import {blockingFailure, isDeniedCause, isDropped, needsSignInCause} from '#client/live-stream.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
-import {signOutProblem} from '#client/sign-out.ts'
+import {SignOutOutcome} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
 import {AuthError, AuthReason} from '#shared/auth.ts'
 
@@ -36,7 +37,7 @@ const retired = RpcClientError.RpcClientError.make({
 
 // Whether the shell sends the caller to sign in by itself, or the app draws a link for it.
 export type SignInMode = typeof SignInMode.Type
-const SignInMode = Schema.Literals(['automatic', 'manual'])
+export const SignInMode = Schema.Literals(['automatic', 'manual'])
 
 type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
 
@@ -66,7 +67,7 @@ function makeShell(
 				() =>
 					Effect.sync(() =>
 						MutableHashMap.modifyAt(observers, read, count => {
-							const remaining = Option.getOrElse(count, Function.constant(0)) - 1
+							const remaining = Number.decrement(Option.getOrElse(count, Function.constant(0)))
 							if (remaining <= 0) return Option.none()
 							return Option.some(remaining)
 						})
@@ -180,7 +181,7 @@ export function layerShell(
 				Shell,
 				shell => () =>
 					Effect.flatMap(shell.signOut, outcome =>
-						Option.match(signOutProblem(outcome), {
+						Option.match(SignOutOutcome.problem(outcome), {
 							onNone: () => Effect.succeed(true),
 							onSome: problem => AuthError.make({message: problem, reason: AuthReason.cases.Unavailable.make({})})
 						})
@@ -272,7 +273,7 @@ export function observeSearch<A extends AsyncResult.AsyncResult<unknown, unknown
 }
 
 export type ReadState = typeof ReadState.Type
-const ReadState = Schema.Literals(['failed', 'stale'])
+export const ReadState = Schema.Literals(['failed', 'stale'])
 
 // How reads stand: `failed` when one has nothing to show, `stale` when one failed but keeps its last value.
 export function readState(reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]) {

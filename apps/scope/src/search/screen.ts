@@ -9,7 +9,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ScopeReads, ScopeReadFailure, ScopeRoute, viewOf, viewSearch} from '#reads'
 
-import {AppName, SourceLog} from '#telemetry/contract.ts'
+import {AppName, SourceLog, SourceLogQuery} from '#telemetry/contract.ts'
 
 const PLACEHOLDERS = {
 	logs: 'Search log text',
@@ -17,16 +17,22 @@ const PLACEHOLDERS = {
 	operations: 'Search operations'
 } satisfies Record<BrowserMode, string>
 
-type BrowserMode = typeof BrowserMode.Type
-const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
+export type BrowserMode = typeof BrowserMode.Type
+export const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
 
-const ModeChoice = Schema.Struct({value: BrowserMode})
+export type ModeChoice = typeof ModeChoice.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Checks a host event payload with Schema.is, which a class would refuse.
+export const ModeChoice = Schema.Struct({value: BrowserMode})
 
+export type SearchDraft = typeof SearchDraft.Type
 // What a reload restores of the search: its text, which never goes into the URL; the URL keeps the view.
+// oxlint-disable-next-line @deslop/lint/schema-class -- The fields of a draft the page saves and the Resume message carries.
 export const SearchDraft = Schema.Struct({value: Schema.String})
 
-const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
-const Message = UiSchema.TaggedEnum({
+export type LogRead = typeof LogRead.Type
+export const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
+export type SearchMessage = typeof SearchMessage.Type
+export const SearchMessage = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
 	// The search folded back into the header: its text cleared, back to the operations.
 	Closed: {},
@@ -46,7 +52,7 @@ const SearchButton = focusTarget('ScopeSearchButton')
 
 // The web draws the field while it is opened, holds text, or searches metrics or logs.
 function searchShown(model: {readonly opened: boolean; readonly value: string}, route: ScopeRoute) {
-	return model.opened || model.value !== '' || viewOf(route.search) !== 'operations'
+	return model.opened || !String.isEmpty(model.value) || viewOf(route.search) !== 'operations'
 }
 
 // What one read asks: the text over the chosen app and range. A result answers it only under this key.
@@ -72,7 +78,7 @@ function changeView(route: ScopeRoute, mode: BrowserMode) {
 }
 
 export const SourceBrowser = Component.define({
-	message: Message,
+	message: SearchMessage,
 	// `answers` is the key of the read `result` holds, so a result of another text, app or range is never shown as this one's.
 	model: Schema.Struct({
 		answers: Schema.String,
@@ -99,10 +105,10 @@ export const SourceBrowser = Component.define({
 	}),
 	onPropsChange: (props, previous) => {
 		if (Option.isNone(previous.draft) && Option.isSome(props.draft)) {
-			return Option.getOrUndefined(Option.map(props.draft, Message.Resume))
+			return Option.getOrUndefined(Option.map(props.draft, SearchMessage.Resume))
 		}
 		if (viewOf(previous.route.search) !== 'operations' && viewOf(props.route.search) === 'operations') {
-			return Message.Returned()
+			return SearchMessage.Returned()
 		}
 		return undefined
 	},
@@ -111,11 +117,11 @@ export const SourceBrowser = Component.define({
 		const current = model.answers === readKey(p.props, model.value)
 		const view = viewOf(p.props.route.search)
 		return {
-			changeMode: p.part((el, event: string, mode: BrowserMode) => el.on(event, Message.Mode({mode}))),
+			changeMode: p.part((el, event: string, mode: BrowserMode) => el.on(event, SearchMessage.Mode({mode}))),
 			// The search's scope chosen under the iPhone's field: `operations`, `logs` or `metrics`.
 			chooseMode: p.part((el, event: string) =>
 				el.on(event, payload => {
-					if (Schema.is(ModeChoice)(payload)) return Message.Mode({mode: payload.value})
+					if (Schema.is(ModeChoice)(payload)) return SearchMessage.Mode({mode: payload.value})
 					return undefined
 				})
 			),
@@ -126,21 +132,21 @@ export const SourceBrowser = Component.define({
 						pipe(
 							idOf(payload),
 							Option.filter(Schema.is(BrowserMode)),
-							Option.map(mode => Message.Mode({mode}))
+							Option.map(mode => SearchMessage.Mode({mode}))
 						)
 					)
 				)
 			),
-			close: p.part((el, event: string) => el.on(event, Message.Closed())),
+			close: p.part((el, event: string) => el.on(event, SearchMessage.Closed())),
 			// The search form's keydown: Escape closes it from the field or its buttons.
 			closeKeys: p.part((el, event: string) =>
-				el.on(event, ownKey('Escape', Message.Closed()), {preventDefault: true})
+				el.on(event, ownKey('Escape', SearchMessage.Closed()), {preventDefault: true})
 			),
 			failed: current && AsyncResult.isFailure(model.result),
 			input: p.part((el, event: string) =>
 				el.ref(SearchField.ref).on(event, value => {
 					if (Predicate.hasProperty(value, 'value') && Predicate.isString(value.value)) {
-						return Message.Changed({value: value.value})
+						return SearchMessage.Changed({value: value.value})
 					}
 					return undefined
 				})
@@ -148,7 +154,7 @@ export const SourceBrowser = Component.define({
 			label: PLACEHOLDERS[view],
 			loading: !current || AsyncResult.isInitial(model.result),
 			mode: view,
-			open: p.part((el, event: string) => el.ref(SearchButton.ref).on(event, Message.Opened())),
+			open: p.part((el, event: string) => el.ref(SearchButton.ref).on(event, SearchMessage.Opened())),
 			rows: current
 				? Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>)
 				: Array.empty<SourceLog>(),
@@ -161,16 +167,18 @@ export const SourceBrowser = Component.define({
 		const key = readKey($.props, text)
 		return [
 			// `/` opens the search only while its button is in the header.
-			pageKeys<typeof Message.Type>({
-				'/': searchShown($.model, $.props.route) ? Option.none() : Option.some(Message.Opened())
+			pageKeys<SearchMessage>({
+				'/': searchShown($.model, $.props.route) ? Option.none() : Option.some(SearchMessage.Opened())
 			}),
 			// A new app or time frame reads again, and what was read for another one is not shown meanwhile.
 			viewOf($.props.route.search) === 'logs' &&
 				String.isNonEmpty(text) &&
 				Subscription.make('Scope/SearchLogs', key, () =>
 					observeSearch(
-						ScopeReads.useSync(reads => reads.sourceLogs({app: $.props.app, range: $.props.range, text})),
-						result => Message.Read({key, result})
+						ScopeReads.useSync(reads =>
+							reads.sourceLogs(SourceLogQuery.make({app: $.props.app, range: $.props.range, text}))
+						),
+						result => SearchMessage.Read({key, result})
 					)
 				)
 		]
@@ -203,7 +211,7 @@ export const SourceBrowser = Component.define({
 			return $.evolve({answers: input.key, result: input.result})
 		},
 		Resume: ($, input) => {
-			if ($.model.value !== '') return $.model
+			if (!String.isEmpty($.model.value)) return $.model
 			return $.evolve({value: input.value})
 		},
 		Returned: $ => ($.model.returning ? $.evolve({returning: false}).run(SearchButton.focus) : $.model)

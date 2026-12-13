@@ -5,10 +5,10 @@ import {
 	Effect,
 	Equal,
 	Exit,
-	Function,
 	Layer,
 	MutableRef,
 	Option,
+	Predicate,
 	Record,
 	Result,
 	Schema,
@@ -29,20 +29,22 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
-import {boardEvents} from './board.ts'
+import {CutBoard, boardEvents} from './board.ts'
 import {mergeBooking} from './bookings.ts'
 import {
 	type DocumentId,
-	type Board,
-	type BoardCut,
-	type BookingImport,
+	Board,
+	BoardCut,
+	BookingImport,
 	type ImportChannel,
+	FlightChanges,
 	FlightId,
 	Flight,
 	FlightsError,
 	ImportError,
-	PlaceCode,
-	type Place
+	ImportReceipt,
+	Place,
+	PlaceCode
 } from './contract.ts'
 import {makeDocuments} from './documents.ts'
 import {Extractor} from './extractor.ts'
@@ -55,15 +57,15 @@ import {byDeparture} from './shared.ts'
 
 import {trackingIdentity} from '#tracking/status.ts'
 
-const Airport = Schema.Struct({
+class Airport extends Schema.Class<Airport, {readonly brand: unique symbol}>('trips/Airport')({
 	city: Schema.String,
-	iata: PlaceCode,
+	iata: PlaceCode.check(Schema.isMinLength(1)),
 	icao: Schema.String,
 	lat: Schema.Finite,
 	lon: Schema.Finite,
 	name: Schema.String,
-	tz: Schema.String
-})
+	tz: Schema.NonEmptyString
+}) {}
 
 export class Places extends Context.Service<
 	Places,
@@ -90,13 +92,12 @@ export class Places extends Context.Service<
 					Effect.map(
 						flow(
 							Record.values,
-							Array.filterMap(entry => {
-								const airport = Option.getOrUndefined(Schema.decodeUnknownOption(Airport)(entry))
-								if (airport === undefined || !String.isNonEmpty(airport.iata) || !String.isNonEmpty(airport.tz)) {
-									return Result.failVoid
-								}
-								return Result.succeed([airport.iata, airport] as const)
-							}),
+							Array.filterMap(entry =>
+								Option.match(Schema.decodeUnknownOption(Airport)(entry), {
+									onNone: () => Result.failVoid,
+									onSome: airport => Result.succeed([airport.iata, airport] as const)
+								})
+							),
 							Record.fromEntries
 						)
 					)
@@ -112,15 +113,14 @@ export class Places extends Context.Service<
 						Effect.fromOption,
 						Effect.mapError(() => FlightsError.make({message: `Unknown airport code ${code}.`}))
 					)
-					return {
-						bay: Option.none(),
+					return Place.make({
 						city: Option.some(airport.city),
 						code: Option.some(airport.iata),
 						latitude: Option.some(airport.lat),
 						longitude: Option.some(airport.lon),
 						name: airport.name,
 						timeZone: airport.tz
-					} satisfies Place
+					})
 				})
 			})
 		})
@@ -151,7 +151,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const epoch = yield* random.uuidV4()
 		const revision = MutableRef.make(0)
 		function cut() {
-			return {epoch, revision: MutableRef.get(revision)} satisfies BoardCut
+			return BoardCut.make({epoch, revision: MutableRef.get(revision)})
 		}
 		// Stamp writes while SQL serializes them. Rollbacks can leave gaps, but only committed writes publish.
 		const publish = Effect.andThen(
@@ -186,11 +186,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const board = sql.withTransaction(
 			Effect.gen(function* () {
 				const rows = yield* listAll
-				return {
-					cut: cut(),
-					documents: yield* documents.list(),
-					flights: Array.map(rows, publicFlight)
-				} satisfies Board & {cut: BoardCut}
+				return CutBoard.make({cut: cut(), documents: yield* documents.list(), flights: Array.map(rows, publicFlight)})
 			})
 		)
 		const watch = yield* sql
@@ -207,9 +203,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			attachment: Option.Option<TicketAttachment>
 		) {
 			const current = yield* listAll
-			const stored = Record.fromIterableBy(current, flight => flight.id)
+			const stored = Record.fromIterableBy(current, Struct.get('id'))
 			const merged = mergeBooking(current, incoming)
-			const kept = Record.fromIterableBy(merged.flights, flight => flight.id)
+			const kept = Record.fromIterableBy(merged.flights, Struct.get('id'))
 			const removed = Array.filter(current, flight => !Record.has(kept, flight.id))
 			const writes = Array.filter(merged.flights, flight => !Equal.equals(stored[flight.id], flight))
 
@@ -232,7 +228,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				Array.map(publicFlight),
 				Array.filter(flight => {
 					const before = stored[flight.id]
-					return before === undefined || !Equal.equals(publicFlight(before), flight)
+					return Predicate.isUndefined(before) || !Equal.equals(publicFlight(before), flight)
 				})
 			)
 			if (
@@ -245,26 +241,26 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			const [inserted, updated] = Array.partition(changed, flight =>
 				Record.has(stored, flight.id) ? Result.fail(flight) : Result.succeed(flight)
 			)
-			const changedById = Record.fromIterableBy(changed, flight => flight.id)
-			const removedIds = Array.map(removed, flight => flight.id)
+			const changedById = Record.fromIterableBy(changed, Struct.get('id'))
+			const removedIds = Array.map(removed, Struct.get('id'))
 			const unchanged = Array.filter(
 				Array.dedupe(merged.touched),
 				id => Record.has(kept, id) && !Record.has(changedById, id)
 			)
-			return {
+			return BookingImport.make({
 				cut: cut(),
 				documents: savedDocuments,
-				receipt: {
+				receipt: ImportReceipt.make({
 					cancelled: Array.dedupe(merged.cancelled),
-					inserted: {count: inserted.length, ids: Array.map(inserted, flight => flight.id)},
-					removed: {count: removedIds.length, ids: removedIds},
-					unchanged: {count: unchanged.length, ids: unchanged},
+					inserted: FlightChanges.of(Array.map(inserted, Struct.get('id'))),
+					removed: FlightChanges.of(removedIds),
+					unchanged: FlightChanges.of(unchanged),
 					unmatchedCancellations: merged.unmatchedCancellations,
-					updated: {count: updated.length, ids: Array.map(updated, flight => flight.id)}
-				},
+					updated: FlightChanges.of(Array.map(updated, Struct.get('id')))
+				}),
 				replayed: false,
 				upserted: changed
-			} satisfies BookingImport
+			})
 		})
 
 		const prepareBooking = Effect.fnUntraced(function* <E, R>(
@@ -323,8 +319,8 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					Effect.gen(function* () {
 						const current = yield* Effect.map(find(before.id), Option.getOrUndefined)
 						if (
-							current === undefined ||
-							trackingIdentity(publicFlight(current)) !== trackingIdentity(before) ||
+							Predicate.isUndefined(current) ||
+							!Equal.equals(trackingIdentity(publicFlight(current)), trackingIdentity(before)) ||
 							!Equal.equals(current.live, before.live) ||
 							Equal.equals(current.live, after.live)
 						) {
@@ -351,7 +347,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					receipts(identity, userId, prepareTicket, ticket => merge(ticket.flights, ticket.attachment))
 				)
 			}),
-			watch: Function.identity<Stream.Stream<Board, FlightsError>>(watch)
+			watch: Stream.map(watch, snapshot => Board.make(snapshot))
 		}
 	})
 }) {

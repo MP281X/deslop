@@ -1,4 +1,18 @@
-import {Brand, Cache, Context, Effect, Exit, Function, Layer, Option, Redacted, Result, Schema, pipe} from 'effect'
+import {
+	Struct,
+	Brand,
+	Cache,
+	Context,
+	Effect,
+	Exit,
+	Function,
+	Layer,
+	Option,
+	Redacted,
+	Result,
+	Schema,
+	pipe
+} from 'effect'
 import type {Tracer} from 'effect'
 
 import {
@@ -34,9 +48,10 @@ import {
 	RpcMember,
 	RpcPublic,
 	SESSION_COOKIE,
+	User,
 	UserId
 } from '#shared/auth.ts'
-import type {Admin, IdentifyPurpose, User} from '#shared/auth.ts'
+import type {Admin, IdentifyPurpose} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {Account} from '#shared/schema.ts'
 
@@ -101,7 +116,7 @@ export class Auth extends Context.Service<
 	) => {
 		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options: Tracer.SpanOptionsNoTrace = {}) {
 			return Effect.suspend(() => identify(headers, purpose)).pipe(
-				Effect.map(found => ({admin: found.admin, id: found.id, name: found.name})),
+				Effect.map(found => User.make({admin: found.admin, id: found.id, name: found.name})),
 				Effect.withSpan('Auth.user', options)
 			)
 		}
@@ -150,7 +165,9 @@ export class Auth extends Context.Service<
 			// Without a domain there is no sign-in: every request is this trusted developer.
 			if (Option.isNone(domain)) {
 				return Layer.succeedContext(
-					Auth.makeContext(() => Effect.withSpan(Effect.succeed({...DEVELOPER, signOut: false}), 'Auth.account'))
+					Auth.makeContext(() =>
+						Effect.withSpan(Effect.succeed(Account.make(Struct.assign(DEVELOPER, {signOut: false}))), 'Auth.account')
+					)
 				)
 			}
 			const issuer = domain.value.auth
@@ -246,11 +263,11 @@ export const HttpAuth = HttpRouter.middleware<{provides: CurrentUser}>()(
 
 // Who may call a route: anyone, a member Auth names, or an admin among them.
 export type Access = typeof Access.Type
-const Access = Schema.Literals(['admin', 'member', 'public'])
+export const Access = Schema.Literals(['admin', 'member', 'public'])
 
 // The methods the apps serve; a route on any other is a new line here.
 export type Method = typeof Method.Type
-const Method = Schema.Literals(['*', 'GET', 'OPTIONS', 'POST'])
+export const Method = Schema.Literals(['*', 'GET', 'OPTIONS', 'POST'])
 
 const Declared = Symbol('@deslop/runtime/server/auth/Declared')
 

@@ -1,4 +1,5 @@
 import {
+	Number,
 	Array,
 	Context,
 	DateTime,
@@ -11,13 +12,15 @@ import {
 	Layer,
 	Metric,
 	Option,
-	Record,
+	Order,
+	Predicate,
 	Ref,
 	Schema,
 	Semaphore,
 	Stream,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -32,8 +35,9 @@ import {Lookups} from './contract.ts'
 import type {FaFlight, FaFlights} from './contract.ts'
 import {FlightAware} from './flightaware.ts'
 import {migrations} from './migrations.ts'
-import {designatorOf, flightTracking, isDue, lookupKey, reportOf, trackingIdentity, unchangedAt} from './status.ts'
-import {BROWSER, Italo, Run, VIAGGIATRENO, followed, italoTracking, trenitaliaTracking} from './trains.ts'
+import {designatorOf, flightTracking, isDue, lookupGroups, reportOf, trackingIdentity, unchangedAt} from './status.ts'
+import type {LookupKey, TrackingIdentity} from './status.ts'
+import {BROWSER, Italo, TrenitaliaRun, VIAGGIATRENO, followed, italoTracking, trenitaliaTracking} from './trains.ts'
 
 import {latestBoard, retryBoard} from '#flights/board.ts'
 import {FlightsError, Flight, TripNumber} from '#flights/contract.ts'
@@ -57,7 +61,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		const sql = yield* SqlClient.SqlClient
 		const flights = yield* Flights
 		const byDesignator = Option.getOrUndefined((yield* FlightAware).flights)
-		if (byDesignator === undefined) {
+		if (Predicate.isUndefined(byDesignator)) {
 			yield* Effect.logWarning('Flight tracking is off: AEROAPI_KEY is not configured.')
 			return
 		}
@@ -109,7 +113,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 						})
 					}
 					yield* forgetOtherMonths(month)
-					yield* saveLookups({calls: calls + 1, month})
+					yield* saveLookups({calls: Number.increment(calls), month})
 				}),
 				sql.withTransaction,
 				Effect.catchTag(['SqlError', 'SchemaError'], cause =>
@@ -150,12 +154,15 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			)
 		})
 
-		const checks = yield* FiberMap.make<string>()
-		const attempts = yield* Ref.make(HashMap.empty<string, DateTime.Utc>())
+		const checks = yield* FiberMap.make<LookupKey>()
+		const attempts = yield* Ref.make(HashMap.empty<TrackingIdentity, DateTime.Utc>())
 
 		const check = Effect.fnUntraced(function* (group: Array.NonEmptyReadonlyArray<Flight>, now: DateTime.Utc) {
 			// Only the admitted fiber records an attempt, before waiting for its turn, even if it gets no report.
-			yield* Ref.update(attempts, HashMap.setMany(Array.map(group, flight => [trackingIdentity(flight), now] as const)))
+			yield* Ref.update(
+				attempts,
+				HashMap.setMany(Array.map(group, flight => Tuple.make(trackingIdentity(flight), now)))
+			)
 			yield* Effect.annotateCurrentSpan('flightId', Array.headNonEmpty(group).id)
 			// Only the flights still stored as they were checked, with nothing written since, take the answer.
 			const reports = Semaphore.withPermit(
@@ -190,36 +197,36 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 				withOutcome(
 					Effect.gen(function* () {
 						const latest = yield* latestBoard(flights.watch)
-						if (latest === undefined) return
+						if (Predicate.isUndefined(latest)) return
 						const now = yield* DateTime.now
 
 						const flown = Array.filter(latest.flights, flight => flight.mode === 'flight')
 						const current = HashSet.fromIterable(Array.map(flown, trackingIdentity))
 						const attempted = yield* Ref.updateAndGet(
 							attempts,
-							HashMap.filter<string, DateTime.Utc>((_, key) => HashSet.has(current, key))
+							HashMap.filter<TrackingIdentity, DateTime.Utc>((_, key) => HashSet.has(current, key))
 						)
 						if (yield* flightsPaused(now)) return
 
 						// Every group uses the same pinned query window; a queued group never stalls the cadence of the others.
-						yield* pipe(
-							flown,
-							Array.filter(flight => Option.isSome(checkEvery(flight, now))),
-							Array.groupBy(lookupKey),
-							Record.filter(
-								Array.some<Flight>(flight => isDue(flight, now, HashMap.get(attempted, trackingIdentity(flight))))
+						const due = Array.some<Flight>(flight =>
+							isDue(flight, now, HashMap.get(attempted, trackingIdentity(flight)))
+						)
+						yield* Effect.forEach(
+							pipe(
+								flown,
+								Array.filter(flight => Option.isSome(checkEvery(flight, now))),
+								lookupGroups,
+								Array.filter(entry => due(entry[1]))
 							),
-							Record.toEntries,
-							Effect.forEach(
-								entry =>
-									FiberMap.run(
-										checks,
-										entry[0],
-										Effect.ignore(check(entry[1], now), {log: 'Warn', message: 'A flight report could not be read'}),
-										{onlyIfMissing: true}
-									),
-								{concurrency: 1, discard: true}
-							)
+							entry =>
+								FiberMap.run(
+									checks,
+									entry[0],
+									Effect.ignore(check(entry[1], now), {log: 'Warn', message: 'A flight report could not be read'}),
+									{onlyIfMissing: true}
+								),
+							{concurrency: 1, discard: true}
 						)
 					})
 				)
@@ -228,7 +235,9 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		)
 
 		yield* flights.watch.pipe(
-			Stream.map(board => pipe(board.flights, Array.map(trackingIdentity), Array.sort(String.Order))),
+			Stream.map(board =>
+				pipe(board.flights, Array.sortWith(Struct.get('id'), Order.String), Array.map(trackingIdentity))
+			),
 			Stream.changes,
 			retryBoard,
 			Stream.catch(error =>
@@ -279,7 +288,7 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 							const [, origin, day] = String.split(key, '-')
 							return fetchDecoded(
 								trainRequest(`${VIAGGIATRENO}/andamentoTreno/${origin}/${train.number}/${day}`),
-								okJson(Run),
+								okJson(TrenitaliaRun.fromTrenitalia),
 								'20 seconds'
 							)
 						},
@@ -306,7 +315,7 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 											trainRequest(
 												`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`
 											),
-											okJson(Italo),
+											okJson(Italo.fromItalo),
 											'20 seconds'
 										),
 										answer => italoTracking(answer, train, now)
@@ -329,7 +338,7 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 				withOutcome(
 					Effect.gen(function* () {
 						const latest = yield* latestBoard(flights.watch)
-						if (latest === undefined) return
+						if (Predicate.isUndefined(latest)) return
 						const now = yield* DateTime.now
 						yield* pipe(
 							latest.flights,

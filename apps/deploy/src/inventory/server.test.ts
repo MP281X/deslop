@@ -20,6 +20,7 @@ import {
 	Sink,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -28,9 +29,9 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {User, UserId} from '@deslop/runtime/shared/auth'
 
-import {AppId} from './contract.ts'
+import {AppId, AppRequest, LogFrame, Snapshot} from './contract.ts'
 import {Inventory, watchInventory} from './server.ts'
 
 import {scratchControlRefusal} from '#machine/controls.ts'
@@ -55,8 +56,8 @@ const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":nu
 
 const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 
-const snapshot = {items: [], sources: [], time: DateTime.makeUnsafe(0)}
-const admin = requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+const snapshot = Snapshot.make({items: [], sources: [], time: DateTime.makeUnsafe(0)})
+const admin = requireAdmin(User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}), 'Admin required')
 const host = Layer.mock(Inventory, {snapshot: Effect.succeed(snapshot)})
 
 it.layer(Layer.provide(Inventory.scratchControls, host))(test => {
@@ -65,7 +66,7 @@ it.layer(Layer.provide(Inventory.scratchControls, host))(test => {
 		Effect.fnUntraced(function* () {
 			const capability = yield* admin
 			const inventory = yield* Inventory
-			const app = {id: AppId.make('service:user:deslop-example.service')}
+			const app = AppRequest.make({id: AppId.make('service:user:deslop-example.service')})
 			const denied = yield* Effect.result(scratchControlRefusal)
 			assert.isTrue(Result.isFailure(denied))
 			assert.deepStrictEqual(yield* inventory.snapshot, snapshot)
@@ -75,7 +76,7 @@ it.layer(Layer.provide(Inventory.scratchControls, host))(test => {
 })
 
 function appRequest(name: string) {
-	return {id: AppId.make(`service:user:${name}`)}
+	return AppRequest.make({id: AppId.make(`service:user:${name}`)})
 }
 
 const fixtureHost = Effect.fnUntraced(function* () {
@@ -168,7 +169,7 @@ it.effect(
 	'retains the failing source without treating its last rows as fresh authority',
 	Effect.fnUntraced(function* () {
 		const fixture = yield* fixtureHost()
-		const list = Effect.map(fixture.inventory.snapshot, value => Array.map(value.items, item => item.name))
+		const list = Effect.map(fixture.inventory.snapshot, value => Array.map(value.items, Struct.get('name')))
 		const before = yield* list
 		yield* Ref.set(fixture.malformed, true)
 		yield* fixture.inventory.refresh
@@ -198,7 +199,7 @@ it.effect(
 			pipe(
 				(yield* fixture.inventory.snapshot).items,
 				Array.findFirst(item => item.name === JOB),
-				Option.flatMap(item => item.next)
+				Option.flatMap(Struct.get('next'))
 			),
 			Option.some(DateTime.makeUnsafe(1000))
 		)
@@ -233,8 +234,8 @@ it.effect(
 			.pipe(Stream.take(2), Stream.runCollect, Effect.forkChild)
 		yield* TestClock.adjust('150 millis')
 		assert.deepStrictEqual(yield* Fiber.join(frames), [
-			{lines: ['same time, first cursor'], revision: 0},
-			{lines: ['same time, newer cursor'], revision: 1}
+			LogFrame.make({lines: ['same time, first cursor'], revision: 0}),
+			LogFrame.make({lines: ['same time, newer cursor'], revision: 1})
 		])
 		assert.strictEqual(yield* Ref.get(fixture.closed), 1)
 		const calls = Array.filter(yield* Ref.get(fixture.commandLog), call => call[0] === 'journalctl')

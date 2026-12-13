@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
+import {Number, Array, Effect, Function, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
 import type {Types} from 'effect'
 
 import {Command, Router} from 'effect/ui'
@@ -42,10 +42,10 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 									request.intent,
 									route.from,
 									route.to,
-									pipe(state.entries, Array.get(state.index - 1), Option.flatMap(routes.parse)),
+									pipe(state.entries, Array.get(Number.decrement(state.index)), Option.flatMap(routes.parse)),
 									{depth, equal: (left, right) => routes.print(left) === routes.print(right), parent}
 								)
-								if (decision === undefined) return false
+								if (Predicate.isUndefined(decision)) return false
 								if (decision === 'back') {
 									yield* router.back
 									return false

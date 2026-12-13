@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {String, Array, Function, Option, Predicate} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -31,7 +31,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 						columns: true,
 						key: `metric:${metric.app}:${metric.name}`,
 						rows: [
-							metric.notice !== undefined && retryRow(h, metric.notice, retry),
+							Predicate.isNotUndefined(metric.notice) && retryRow(h, metric.notice, retry),
 							detail.count === 0
 								? h.p.class('split-state').children('No samples in this range')
 								: kpiStrip(h, 'kpis', metricKpis(detail)),
@@ -56,7 +56,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 									Row.Root(h, {key: `fact:${fact.label}`}).children(
 										Row.Content(h).children(
 											Row.Title(h, {text: fact.label}),
-											fact.value !== '' && Row.Value(h, {text: fact.value})
+											!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value})
 										)
 									)
 								)
@@ -81,7 +81,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 															Row.Line(h).children(countPart(entry.count, 'observation', 'observations'))
 														)
 													: title,
-												figure !== '' && Row.Value(h, {text: figure})
+												!String.isEmpty(figure) && Row.Value(h, {text: figure})
 											)
 										)
 									})

@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, pipe} from 'effect'
+import {String, Array, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
 
@@ -19,7 +19,7 @@ function halves(node: ESTree.Node) {
 	if (
 		node.type === 'TemplateLiteral' &&
 		node.expressions.length === 2 &&
-		Array.every(node.quasis, quasi => quasi.value.raw === '')
+		Array.every(node.quasis, quasi => String.isEmpty(quasi.value.raw))
 	) {
 		return Option.some(node.expressions)
 	}
@@ -70,7 +70,7 @@ function firstCharacterOf(context: Context, node: ESTree.Node): Option.Option<ES
 				)
 			)
 		),
-		Option.map(call => call.text)
+		Option.map(Struct.get('text'))
 	)
 }
 
@@ -106,7 +106,7 @@ function capitalize(input: {context: Context; fixer: Fixer; node: ESTree.Node; t
 	const imports = Option.getOrUndefined(
 		effectImport({context: input.context, fixer: input.fixer, name: 'String', node: input.node})
 	)
-	if (imports === undefined) return []
+	if (Predicate.isUndefined(imports)) return []
 	return Array.append(
 		imports,
 		input.fixer.replaceText(input.node, `String.capitalize(${input.context.sourceCode.getText(input.text)})`)
@@ -129,7 +129,7 @@ export function concatenation(context: Context, node: ESTree.Node) {
 							pipe(
 								Option.orElse(stringCall(context, pair[1], 'slice'), () => stringCall(context, pair[1], 'substring')),
 								Option.filter(call => Predicate.isTupleOf(call.operands, 1) && isNumber(1, call.operands[0])),
-								Option.map(call => call.text)
+								Option.map(Struct.get('text'))
 							),
 							rest => sameText(context, rest, text)
 						)

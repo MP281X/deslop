@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, Match, Option, Random, Schema, String, pipe} from 'effect'
+import {Array, Effect, Filter, Match, Option, Predicate, Random, Schema, String, pipe} from 'effect'
 
 import {NoteId, NotesError} from './contract.ts'
 import type {NoteItem} from './contract.ts'
@@ -87,7 +87,7 @@ export function captureUrl(text: string) {
 					Match.orElse(() => Option.none<string>()),
 					Option.getOrUndefined
 				)
-				if (video !== undefined && Option.isSome(String.match(video, /^[\w-]+$/u))) {
+				if (Predicate.isNotUndefined(video) && Option.isSome(String.match(video, /^[\w-]+$/u))) {
 					return `https://www.youtube.com/watch?v=${video}`
 				}
 				if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
@@ -129,7 +129,7 @@ export function linkKey(url: string) {
 // What makes two captures one note: a post by its id under any handle, a link by its canonical form, words as written apart from line endings and surrounding space, and a photo by its exact bytes.
 export function captureKey(text: string) {
 	const url = captureUrl(text)
-	if (url === undefined) return `text:${String.trim(String.replaceAll(text, /\r\n?/gu, '\n'))}`
+	if (Predicate.isUndefined(url)) return `text:${String.trim(String.replaceAll(text, /\r\n?/gu, '\n'))}`
 	return linkKey(url)
 }
 
@@ -163,10 +163,10 @@ export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string)
 	if (String.isEmpty(text)) {
 		return yield* NotesError.make({message: 'Copy a link or image first.', reason: Option.none()})
 	}
-	if (captureUrl(text) !== undefined) return text
+	if (Predicate.isNotUndefined(captureUrl(text))) return text
 	if (
 		Option.isSome(String.match(text, /^[^\s/]+\.[^\s/]+(?:\/\S*)?$/u)) &&
-		captureUrl(`https://${text}`) !== undefined
+		Predicate.isNotUndefined(captureUrl(`https://${text}`))
 	) {
 		return `https://${text}`
 	}
@@ -221,17 +221,27 @@ export function searchable(text: string) {
 }
 
 // A query's lowercase words: a `#word` names a tag every result carries, any other word is text every result contains; a word search cannot index, such as lone punctuation, asks for nothing.
-export function queryWords(query: string) {
-	const [tags, terms] = Array.partition(
-		pipe(query, String.toLowerCase, String.split(/\s+/u), Array.filter(String.isNonEmpty)),
-		Filter.fromPredicate(String.startsWith('#'))
-	)
-	return {
-		tags: pipe(tags, Array.map(String.slice(1)), Array.filter(String.isNonEmpty)),
-		terms: pipe(
-			terms,
-			Array.map(searchable),
-			Array.filter(term => Option.isSome(String.match(term, /[\p{L}\p{N}]/u)))
+export class Query extends Schema.Class<Query, {readonly brand: unique symbol}>('stash/Query')({
+	tags: Schema.Array(Schema.String),
+	terms: Schema.Array(Schema.String)
+}) {
+	static parse(text: string) {
+		const [tags, terms] = Array.partition(
+			pipe(text, String.toLowerCase, String.split(/\s+/u), Array.filter(String.isNonEmpty)),
+			Filter.fromPredicate(String.startsWith('#'))
 		)
+		return Query.make({
+			tags: pipe(tags, Array.map(String.slice(1)), Array.filter(String.isNonEmpty)),
+			terms: pipe(
+				terms,
+				Array.map(searchable),
+				Array.filter(term => Option.isSome(String.match(term, /[\p{L}\p{N}]/u)))
+			)
+		})
+	}
+
+	// No word a search can use, such as lone punctuation, so it matches nothing.
+	static isBlank(query: typeof Query.Encoded) {
+		return Array.isReadonlyArrayEmpty(query.tags) && Array.isReadonlyArrayEmpty(query.terms)
 	}
 }

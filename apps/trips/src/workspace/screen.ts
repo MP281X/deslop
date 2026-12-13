@@ -1,4 +1,4 @@
-import {Array, Cause, DateTime, Equal, Option, Schema, pipe} from 'effect'
+import {Array, Cause, DateTime, Equal, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
@@ -35,9 +35,6 @@ import {
 	QueuedShare,
 	SettledShares,
 	ShareId,
-	awaits,
-	clearedBooking,
-	importing,
 	shownBoard,
 	staleCopy,
 	startBooking
@@ -55,10 +52,13 @@ import {
 	targetOf
 } from '#itinerary/contract.ts'
 
-const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
+export type AccountRead = typeof AccountRead.Type
+export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
-const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: ReadBoard})
+export type BoardRead = typeof BoardRead.Type
+export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: ReadBoard})
 
+export type Dialog = typeof Dialog.Type
 export const Dialog = Schema.TaggedUnion({
 	Delete: {id: FlightId, name: Schema.String, pending: Schema.Boolean},
 	// A write that failed: what failed, such as “Couldn’t Delete FR 206”, and why.
@@ -66,18 +66,20 @@ export const Dialog = Schema.TaggedUnion({
 })
 
 // How many writes have finished, a delete or a shared booking taken or refused, and how the last one ended: the iPhone plays one haptic for each.
-type Writes = typeof Writes.Type
-const Writes = Schema.Struct({count: Schema.Finite, feedback: Schema.Literals(['error', 'success'])})
+export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}>('trips/Writes')({
+	count: Schema.Finite,
+	feedback: Schema.Literals(['error', 'success'])
+}) {
+	static readonly none = Writes.make({count: 0, feedback: 'success'})
 
-function written(writes: Writes, feedback: Writes['feedback']) {
-	return {count: writes.count + 1, feedback} satisfies Writes
+	static after(writes: Writes, feedback: Writes['feedback']) {
+		return Writes.make({count: Number.increment(writes.count), feedback})
+	}
 }
 
-export const NO_WRITES = {count: 0, feedback: 'success'} satisfies Writes
-
 export type Model = typeof Model.Type
-
-const Model = Schema.Struct({
+// oxlint-disable-next-line @deslop/lint/schema-class -- Effect UI evolve updates discard the class prototype
+export const Model = Schema.Struct({
 	account: AccountRead,
 	board: BoardRead,
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
@@ -95,6 +97,7 @@ const Model = Schema.Struct({
 	writes: Writes
 })
 
+export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Back: {},
@@ -125,10 +128,8 @@ export const Message = UiSchema.TaggedEnum({
 	TypedBooking: {text: Schema.String}
 })
 
-export type Message = typeof Message.Type
-
 export function ownerOf(account: Model['account']) {
-	return Option.map(AsyncResult.value(account), user => user.id)
+	return Option.map(AsyncResult.value(account), Struct.get('id'))
 }
 
 // The delete question on show, if any.
@@ -147,7 +148,7 @@ export const definition = Component.define({
 			copy: Option.none(),
 			copyReady: false,
 			dialog: Option.none(),
-			paste: {...model.paste, selection: Option.none(), state: 'ready'},
+			paste: BookingDraft.make(Struct.assign(model.paste, {selection: Option.none(), state: 'ready' as const})),
 			reachable: true
 		}) satisfies Model
 })
@@ -173,7 +174,7 @@ export const update = {
 			account: message.result,
 			board: AsyncResult.initial(),
 			dialog: Option.none(),
-			paste: clearedBooking($.model.paste, {open: false})
+			paste: BookingDraft.cleared($.model.paste, {open: false})
 		})
 	},
 	Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
@@ -190,8 +191,8 @@ export const update = {
 		if (
 			!flightDisappeared(
 				board.value.flights,
-				Option.map(shownBoard($.model).snapshot, previous => previous.flights),
-				Option.map(targetOf($.model.route), target => target.id)
+				Option.map(shownBoard($.model).snapshot, Struct.get('flights')),
+				Option.map(targetOf($.model.route), Struct.get('id'))
 			)
 		) {
 			return next
@@ -206,12 +207,12 @@ export const update = {
 			)
 		),
 	ClosedDialog: $ => {
-		if (Option.exists(deleting($.model.dialog), dialog => dialog.pending)) return $.model
+		if (Option.exists(deleting($.model.dialog), Struct.get('pending'))) return $.model
 		return $.evolve({dialog: Option.none()})
 	},
 	ConfirmedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
-		if (Option.exists(deleting($.model.dialog), dialog => dialog.pending)) return $.model
+		if (Option.exists(deleting($.model.dialog), Struct.get('pending'))) return $.model
 		return pipe(
 			Array.findFirst($.model.board.value.flights, item => item.id === message.id),
 			Option.filter(() => Option.isSome(ownerOf($.model.account))),
@@ -228,7 +229,7 @@ export const update = {
 	Deleted: ($, message) =>
 		pipe(
 			deleting($.model.dialog),
-			Option.filter(dialog => dialog.pending),
+			Option.filter(Struct.get('pending')),
 			Option.match({
 				onNone: () => $.model,
 				onSome: dialog =>
@@ -254,7 +255,7 @@ export const update = {
 			)
 		}),
 	Import: ($, message) =>
-		Option.match(startBooking($.model.paste, message), {
+		Option.match(startBooking($.model.paste, BookingCapture.make({dropped: message.dropped, input: message.input})), {
 			onNone: () => $.model,
 			onSome: capture =>
 				Option.match(capture.intent, {
@@ -269,21 +270,23 @@ export const update = {
 		}),
 	Imported: ($, message) => {
 		const paste = $.model.paste
-		if (!awaits(paste, message.attempt)) return $.model
+		if (!BookingDraft.awaits(paste, message.attempt)) return $.model
 		const ignored = paste.state === 'refused'
 		const state = ignored ? ('retry' as const) : ('ready' as const)
 		return ImportOutcome.match(message.outcome, {
-			Accepted: () => $.evolve({paste: {...clearedBooking(paste, {open: ignored}), state}}),
-			Cancelled: () => $.evolve({paste: {...paste, state}}),
+			Accepted: () =>
+				$.evolve({paste: BookingDraft.make(Struct.assign(BookingDraft.cleared(paste, {open: ignored}), {state}))}),
+			Cancelled: () => $.evolve({paste: BookingDraft.make(Struct.assign(paste, {state}))}),
 			Failed: result =>
 				$.evolve({
-					paste: {
-						...paste,
-						error: Option.some(writeProblem(result.error)),
-						// Retry belongs to the input that failed, never one before it.
-						selection: result.selection,
-						state
-					}
+					paste: BookingDraft.make(
+						Struct.assign(paste, {
+							error: Option.some(writeProblem(result.error)),
+							// Retry belongs to the input that failed, never one before it.
+							selection: result.selection,
+							state
+						})
+					)
 				})
 		})
 	},
@@ -311,8 +314,8 @@ export const update = {
 		)
 	},
 	PasteVisibility: ($, message) => {
-		if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
-		return $.evolve({error: Option.none(), paste: clearedBooking($.model.paste, {open: message.open})})
+		if (message.open === $.model.paste.open || BookingDraft.importing($.model.paste)) return $.model
+		return $.evolve({error: Option.none(), paste: BookingDraft.cleared($.model.paste, {open: message.open})})
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
@@ -325,7 +328,7 @@ export const update = {
 	RetryShare: ($, message) =>
 		$.evolve({
 			shares: Array.map($.model.shares, share =>
-				share.id === message.id ? {...share, cause: '', state: 'sending' as const} : share
+				share.id === message.id ? QueuedShare.make(Struct.assign(share, {cause: '', state: 'sending' as const})) : share
 			)
 		}).run(actOnShare(ShareAction.cases.Retry.make({id: message.id}))),
 	Route: ($, message) =>
@@ -348,17 +351,17 @@ export const update = {
 				!Array.some($.model.shares, before => before.id === share.id && before.state === share.state)
 		)
 		if (message.settled.accepted > 0) {
-			return $.evolve({shares: message.settled.queued, writes: written($.model.writes, 'success')})
+			return $.evolve({shares: message.settled.queued, writes: Writes.after($.model.writes, 'success')})
 		}
 		if (Array.isReadonlyArrayNonEmpty(failed)) {
-			return $.evolve({shares: message.settled.queued, writes: written($.model.writes, 'error')})
+			return $.evolve({shares: message.settled.queued, writes: Writes.after($.model.writes, 'error')})
 		}
 		return $.evolve({shares: message.settled.queued})
 	},
 	// The sheet's text is kept while the booking it names is read, so a failure leaves it to correct.
 	TypedBooking: ($, message) => {
-		if (!$.model.paste.open || importing($.model.paste)) return $.model
-		return $.evolve({paste: {...$.model.paste, text: message.text}})
+		if (!$.model.paste.open || BookingDraft.importing($.model.paste)) return $.model
+		return $.evolve({paste: BookingDraft.make(Struct.assign($.model.paste, {text: message.text}))})
 	}
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
 

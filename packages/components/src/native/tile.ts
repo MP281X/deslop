@@ -1,4 +1,4 @@
-import {Option} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import {Modifier} from './modifiers.ts'
 import type {SwiftUI} from './swift-ui.ts'
@@ -50,7 +50,7 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 					ui.sourceImage<M>(source, [Modifier.cases.frame.make({height: Option.some(16), width: Option.some(16)})])
 			})
 		)
-	if (options.badge === undefined) return tile
+	if (Predicate.isUndefined(options.badge)) return tile
 	return ui
 		.Overlay<M>()
 		.prop('alignment', 'bottomTrailing')

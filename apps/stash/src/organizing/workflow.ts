@@ -1,4 +1,4 @@
-import {Effect, Function, Layer, Option, Schema} from 'effect'
+import {Effect, Function, Layer, Option, Predicate, Schema} from 'effect'
 
 import {ClusterWorkflowEngine, SingleRunner} from 'effect/cluster'
 import {Digest} from 'effect/crypto'
@@ -34,7 +34,7 @@ export const layerReads = ReadNote.toLayer(
 			Effect.gen(function* () {
 				const note = Option.getOrUndefined(yield* notes.findNote(read.id))
 				if (
-					note === undefined ||
+					Predicate.isUndefined(note) ||
 					note.status === 'failed' ||
 					(note.status === 'ready' && (Option.isSome(note.document) || Option.isSome(note.rereadIssue))) ||
 					!(yield* current)

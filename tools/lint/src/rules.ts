@@ -3,6 +3,7 @@ import {appLayout} from '#lint/app-layout.ts'
 import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
+import {effectOperators} from '#lint/effect-operators.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
 import {isolateItemFailure} from '#lint/isolate-item-failure.ts'
 import {libraryOperation} from '#lint/library-operation.ts'
@@ -34,6 +35,7 @@ import {noWallClock} from '#lint/no-wall-clock.ts'
 import {optionEarlyReturn} from '#lint/option-early-return.ts'
 import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
 import {retryPolicy} from '#lint/retry-policy.ts'
+import {schemaClass} from '#lint/schema-class.ts'
 import {schemaTypePair} from '#lint/schema-type-pair.ts'
 import {serviceMethodSpan} from '#lint/service-method-span.ts'
 import {sortKeys} from '#lint/sort-keys.ts'
@@ -56,6 +58,7 @@ export const RULES = {
 	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,
 	'effect-call-form': effectCallForm,
+	'effect-operators': effectOperators,
 	'feature-rpc': featureRpc,
 	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
@@ -87,6 +90,7 @@ export const RULES = {
 	'option-early-return': optionEarlyReturn,
 	'recover-named-failures': recoverNamedFailures,
 	'retry-policy': retryPolicy,
+	'schema-class': schemaClass,
 	'schema-type-pair': schemaTypePair,
 	'service-method-span': serviceMethodSpan,
 	'sort-keys': sortKeys,

@@ -38,8 +38,7 @@ const PROFILE_HEAD = [
 		</script>`
 ]
 
-type Web = typeof Web.Type
-const Web = Schema.Struct({
+export class Web extends Schema.Class<Web, {readonly brand: unique symbol}>('build/Web')({
 	document: Schema.OptionFromOptional(Schema.Literal('profile')),
 	heap: Schema.OptionFromOptional(Schema.Int),
 	icon: Schema.String,
@@ -56,9 +55,10 @@ const Web = Schema.Struct({
 	styles: Schema.OptionFromOptional(Schema.Array(Schema.Literal('waterfall'))),
 	title: Schema.String,
 	tools: Schema.OptionFromOptional(Schema.Array(Schema.String))
-})
+}) {}
 
-const WebManifest = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({web: Web})}))
+export type WebManifest = typeof WebManifest.Type
+export const WebManifest = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({web: Web})}))
 
 function escaped(value: string) {
 	return pipe(value, String.replaceAll('&', '&amp;'), String.replaceAll('<', '&lt;'), String.replaceAll('"', '&quot;'))

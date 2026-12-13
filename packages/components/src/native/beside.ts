@@ -7,15 +7,18 @@ import {Dimensions as Window} from 'react-native'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
 
-type Layout = typeof Layout.Type
-const Layout = Schema.Struct({beside: Schema.Boolean, rail: Schema.Boolean})
-const BesideMessage = UiSchema.TaggedEnum({Arranged: Layout.fields})
-
-// The Duo's shorter side is 466 points folded and 669 open. Measure the window, not the space left above the keyboard.
-function layout(window: Dimensions.Size) {
-	const beside = Number.min(window.width, window.height) >= 600
-	return {beside, rail: beside && window.width > window.height} satisfies Layout
+class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('components/Layout')({
+	beside: Schema.Boolean,
+	rail: Schema.Boolean
+}) {
+	// The Duo's shorter side is 466 points folded and 669 open. Measure the window, not the space left above the keyboard.
+	static of(window: Dimensions.Size) {
+		const beside = Number.min(window.width, window.height) >= 600
+		return Layout.make({beside, rail: beside && window.width > window.height})
+	}
 }
+export type BesideMessage = typeof BesideMessage.Type
+export const BesideMessage = UiSchema.TaggedEnum({Arranged: {layout: Layout}})
 
 // The same size change drives the native split, toolbar placement and detail reads.
 export const Beside = Component.define({
@@ -24,11 +27,11 @@ export const Beside = Component.define({
 	name: 'PaneBeside',
 	restore: false
 }).make({
-	init: () => layout(Window.get('window')),
+	init: () => Layout.of(Window.get('window')),
 	parts: (_p, state) => state,
 	subscriptions: $ => [
-		Dimensions.onChange(size => BesideMessage.Arranged(layout(size.window))),
+		Dimensions.onChange(size => BesideMessage.Arranged({layout: Layout.of(size.window)})),
 		$.model.beside && Subscription.make('detail-pane', reportDetailPane)
 	],
-	update: {Arranged: ($, event) => $.set({beside: event.beside, rail: event.rail})}
+	update: {Arranged: ($, event) => $.set(event.layout)}
 })

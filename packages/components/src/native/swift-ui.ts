@@ -21,17 +21,17 @@ export type SwiftUIPropsEncoded<Known extends object> = Known & {
 } & Readonly<Record<string, PropValueEncoded>>
 
 export type FieldAxis = typeof FieldAxis.Type
-const FieldAxis = Schema.Literals(['horizontal', 'vertical'])
+export const FieldAxis = Schema.Literals(['horizontal', 'vertical'])
 export type OverlayAlignment = typeof OverlayAlignment.Type
-const OverlayAlignment = Schema.Literals(['bottomTrailing', 'center', 'leading', 'trailing'])
+export const OverlayAlignment = Schema.Literals(['bottomTrailing', 'center', 'leading', 'trailing'])
 export type ColumnAlignment = typeof ColumnAlignment.Type
-const ColumnAlignment = Schema.Literals(['center', 'leading', 'trailing'])
+export const ColumnAlignment = Schema.Literals(['center', 'leading', 'trailing'])
 export type RowAlignment = typeof RowAlignment.Type
-const RowAlignment = Schema.Literals(['bottom', 'center', 'firstTextBaseline', 'top'])
+export const RowAlignment = Schema.Literals(['bottom', 'center', 'firstTextBaseline', 'top'])
 export type ButtonRole = typeof ButtonRole.Type
-const ButtonRole = Schema.Literals(['cancel', 'destructive'])
+export const ButtonRole = Schema.Literals(['cancel', 'destructive'])
 export type Touches = typeof Touches.Type
-const Touches = Schema.Literals(['auto', 'box-none'])
+export const Touches = Schema.Literals(['auto', 'box-none'])
 
 // This package's own picture view: a remote URL, drawn as a template or in its own colours, optionally cropping to fill.
 type RemoteImageEncoded = {
@@ -191,7 +191,8 @@ export function isSwiftUI<M, R>(child: Native.NoTextInput<M, R>) {
 	return View.isElementBuilder(child) && String.startsWith(child.tag, 'swiftUI:')
 }
 
-const HostedModifiers = Schema.Array(Modifier)
+export type HostedModifiers = typeof HostedModifiers.Type
+export const HostedModifiers = Schema.Array(Modifier)
 
 // Size the hosted row from its Effect content, at the width SwiftUI gives it. An absent child (`cond && view`) hosts nothing, not an empty row.
 export function hosted<M, R>(h: Native.H<M>, ui: SwiftUI, child: Native.NoTextInput<M, R>) {

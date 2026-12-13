@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Number, Option, Record, Schema, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -18,13 +18,11 @@ import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 
-const MetricsRead = AsyncResult.Schema({error: DeployReadFailure, success: MachineHistory})
-
-const AppRead = AsyncResult.Schema({error: DeployReadFailure, success: AppHour})
-
 export type MetricsRead = typeof MetricsRead.Type
+export const MetricsRead = AsyncResult.Schema({error: DeployReadFailure, success: MachineHistory})
 
 export type AppRead = typeof AppRead.Type
+export const AppRead = AsyncResult.Schema({error: DeployReadFailure, success: AppHour})
 
 export type Held = typeof metricsFields.held.Type
 
@@ -58,7 +56,7 @@ const sampleApps = new WeakMap<Sample, Option.Option<Record<AppId, AppSample>>>(
 
 function appsOf(sample: Sample) {
 	const fresh = sampleApps.get(sample)
-	if (fresh !== undefined) return fresh
+	if (Predicate.isNotUndefined(fresh)) return fresh
 	const apps = Option.map(
 		sample.apps,
 		Record.fromIterableBy(app => app.id)
@@ -76,7 +74,7 @@ export function appCpu(item: InventoryItem, latest: Option.Option<Sample>) {
 		latest,
 		Option.flatMap(appsOf),
 		Option.flatMap(Record.get(itemOwner(item))),
-		Option.flatMap(app => app.cpu)
+		Option.flatMap(Struct.get('cpu'))
 	)
 }
 

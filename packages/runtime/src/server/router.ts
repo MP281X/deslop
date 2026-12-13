@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Duration, Effect, Exit, Layer, Metric, Option, String, pipe} from 'effect'
+import {Array, Cause, Context, Duration, Effect, Exit, Layer, Metric, Option, Predicate, String, pipe} from 'effect'
 
 import {FindMyWay, HttpMiddleware, HttpRouter, HttpServerError, HttpServerRequest} from 'effect/http'
 
@@ -79,7 +79,7 @@ export function routeNames() {
 		},
 		name: (method: string, url: string) => {
 			const found = matcher.find(method, url) ?? (method === 'HEAD' ? matcher.find('GET', url) : undefined)
-			return found === undefined ? method : `${method} ${found.handler}`
+			return Predicate.isUndefined(found) ? method : `${method} ${found.handler}`
 		}
 	}
 }

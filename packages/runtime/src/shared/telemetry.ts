@@ -9,6 +9,7 @@ import {
 	Logger,
 	MutableRef,
 	Option,
+	Predicate,
 	Schema,
 	Tracer
 } from 'effect'
@@ -20,7 +21,7 @@ import {sqlDuration} from '#shared/metrics.ts'
 import {RuntimeConfig} from '#shared/schema.ts'
 
 export type Runtime = typeof Runtime.Type
-const Runtime = Schema.Literals(['web', 'mobile', 'server'])
+export const Runtime = Schema.Literals(['web', 'mobile', 'server'])
 
 export type FirstValue = {readonly end: bigint; readonly method: Option.Option<string>; readonly start: bigint}
 
@@ -183,7 +184,7 @@ export const makeClientTelemetry = Effect.fn('Telemetry.makeClientTelemetry')(fu
 			)
 			const flush = Option.getOrUndefined(drain)
 			const subscribe = Option.getOrUndefined(onLeave)
-			if (flush !== undefined && subscribe !== undefined) yield* flushOnLeave(subscribe, flush)
+			if (Predicate.isNotUndefined(flush) && Predicate.isNotUndefined(subscribe)) yield* flushOnLeave(subscribe, flush)
 			return tracer
 		}),
 		layer: Layer.mergeAll(

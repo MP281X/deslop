@@ -1,4 +1,4 @@
-import {Array, Cause, Clock, Context, Effect, Layer, MutableRef, Option} from 'effect'
+import {Array, Cause, Clock, Context, Effect, Layer, MutableRef, Option, Predicate} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 
@@ -69,14 +69,14 @@ export function layerWebTelemetry(applicationName: string) {
 					Effect.fnUntraced(function* (loaded) {
 						const config = Option.getOrUndefined(loaded.config)
 						const otlp = Option.getOrUndefined(loaded.exporter)
-						if (config === undefined || otlp === undefined) return
+						if (Predicate.isUndefined(config) || Predicate.isUndefined(otlp)) return
 						const url = Option.getOrUndefined(config.traces)
-						if (url === undefined) return
+						if (Predicate.isUndefined(url)) return
 						const exported = yield* otlp
 							.layerOtlp(`${applicationName}-client`, url, 'web', config.version, Option.some(started))
 							.pipe(Layer.provide(keepaliveWhenHidden), Layer.buildWithScope(scope))
 						const active = Option.getOrUndefined(yield* client.connect(exported, otlp.otlpDrain(exported), pageLeave))
-						if (active !== undefined) {
+						if (Predicate.isNotUndefined(active)) {
 							for (const value of Option.getOrElse(MutableRef.get(pending), Array.empty<FirstValue>)) {
 								emitFirstValue(active, value)
 							}
@@ -93,13 +93,13 @@ export function layerWebTelemetry(applicationName: string) {
 				Layer.succeed(FirstValueSink, value =>
 					Effect.sync(() => {
 						const tracer = Option.getOrUndefined(MutableRef.get(client.remote))
-						if (tracer !== undefined) {
+						if (Predicate.isNotUndefined(tracer)) {
 							emitFirstValue(tracer, value)
 							return
 						}
 						// Only a bounded set of completed first reads waits for config, never arbitrary spans or logs.
 						const values = Option.getOrUndefined(MutableRef.get(pending))
-						if (values !== undefined && values.length < 64) {
+						if (Predicate.isNotUndefined(values) && values.length < 64) {
 							MutableRef.set(pending, Option.some(Array.append(values, value)))
 						}
 					})

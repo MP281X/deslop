@@ -19,10 +19,10 @@ const OPTION_UNWRAPS = ['getOrElse', 'getOrNull', 'getOrUndefined']
 function identityCallback(node: ESTree.ArrowFunctionExpression) {
 	return (
 		!node.async &&
-		node.typeParameters === null &&
-		node.returnType === null &&
+		Predicate.isNull(node.typeParameters) &&
+		Predicate.isNull(node.returnType) &&
 		node.params[0]?.type === 'Identifier' &&
-		node.params[0].typeAnnotation === null &&
+		Predicate.isNull(node.params[0].typeAnnotation) &&
 		node.parent.type === 'CallExpression' &&
 		node.parent.callee !== node &&
 		isIdentity(node)
@@ -31,7 +31,7 @@ function identityCallback(node: ESTree.ArrowFunctionExpression) {
 
 function constantName(node: ESTree.Node) {
 	if (node.type === 'Identifier' && node.name === 'undefined') return 'constUndefined'
-	if (node.type === 'Literal' && node.value === null) return 'constNull'
+	if (node.type === 'Literal' && Predicate.isNull(node.value)) return 'constNull'
 	if (node.type === 'Literal' && node.value === true) return 'constTrue'
 	if (node.type === 'Literal' && node.value === false) return 'constFalse'
 	return 'constant'
@@ -65,7 +65,7 @@ function primitiveReturn(node: ESTree.Node) {
 	}
 	return (
 		node.type === 'Literal' &&
-		(node.value === null ||
+		(Predicate.isNull(node.value) ||
 			Predicate.isString(node.value) ||
 			Predicate.isNumber(node.value) ||
 			Predicate.isBoolean(node.value) ||
@@ -124,7 +124,7 @@ export const noPassThroughName = defineRule({
 				}
 			}
 			const callee = localForwarder(context, node)
-			if (callee !== undefined) {
+			if (Predicate.isNotUndefined(callee)) {
 				context.report({message: `Pass ${callee.name} directly instead of forwarding its parameters.`, node})
 			} else if (constantFunction({context, node}) && reportsIndirection({context, node})) {
 				context.report({
@@ -189,7 +189,7 @@ export const noPassThroughName = defineRule({
 				const executed = MutableList.toArray(effects)
 				const [moves, others] = Array.partition(MutableList.toArray(bindings), node => {
 					const name = movableName(context, node)
-					return name === undefined ? Result.fail(node) : Result.succeed({name, node})
+					return Predicate.isUndefined(name) ? Result.fail(node) : Result.succeed({name, node})
 				})
 				checkModulePrimitives(context, others)
 				for (const move of moves) {

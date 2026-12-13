@@ -1,32 +1,46 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Schema} from 'effect'
+import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
 
-import {AppName, OperationTrace, ServiceName, Span, SpanId, SpanLink, TraceId} from './contract.ts'
+import {
+	AppName,
+	CountedOperation,
+	OperationKey,
+	OperationTrace,
+	RetainedService,
+	ServiceName,
+	Span,
+	SpanId,
+	SpanLink,
+	SpanMetadata,
+	TraceId
+} from './contract.ts'
 import {overviewOf, traceTree} from './tree.ts'
 
 const A = '00000000000000000000000000000001'
 const B = '00000000000000000000000000000002'
 const SERVICE = ServiceName.make('stash-server')
 // A stored span as its query answers it; each test names only what it is about.
-const OPEN_SPAN = Schema.encodeSync(Span)({
-	attributes: {},
-	duration: Option.none(),
-	error: Option.none(),
-	exception: Option.none(),
-	name: '',
-	parentSpanId: Option.none(),
-	run: Option.none(),
-	runtime: 'server',
-	service: SERVICE,
-	spanId: SpanId.make('0000000000000001'),
-	start: DateTime.makeUnsafe(0),
-	status: 'ok',
-	traceId: TraceId.make(A),
-	version: Option.none()
-})
+const OPEN_SPAN = Schema.encodeSync(Span)(
+	Span.make({
+		attributes: {},
+		duration: Option.none(),
+		error: Option.none(),
+		exception: Option.none(),
+		name: '',
+		parentSpanId: Option.none(),
+		run: Option.none(),
+		runtime: 'server',
+		service: SERVICE,
+		spanId: SpanId.make('0000000000000001'),
+		start: DateTime.makeUnsafe(0),
+		status: 'ok',
+		traceId: TraceId.make(A),
+		version: Option.none()
+	})
+)
 function spanOf(fields: Partial<typeof Span.Encoded>) {
-	return Schema.decodeSync(Span)({...OPEN_SPAN, ...fields})
+	return Schema.decodeSync(SpanMetadata)({...OPEN_SPAN, ...fields})
 }
 
 const SPANS = [
@@ -51,28 +65,51 @@ const SPANS = [
 	})
 ]
 
-const TRACES = Array.map(
-	[
-		{app: 'stash', duration: 10, failed: false, id: A, name: 'capture', start: 30},
-		{app: 'stash', duration: 100, failed: false, id: B, name: 'capture', start: 20},
-		{app: 'gateway', duration: 20, failed: true, id: '00000000000000000000000000000003', name: 'connect', start: 10}
-	],
-	input => ({
-		app: AppName.make(input.app),
-		count: 1,
-		failures: input.failed ? 1 : 0,
-		latest: DateTime.makeUnsafe(input.start),
-		name: input.name,
-		p50Ms: Duration.millis(input.duration),
-		p95Ms: Duration.millis(input.duration),
-		runtime: 'server' as const,
-		traces: [Schema.decodeSync(OperationTrace)({duration: input.duration, id: input.id, start: input.start})] as const
-	})
-)
-const RETAINED = [
-	{count: 2, failures: 0, service: ServiceName.make('stash')},
-	{count: 1, failures: 1, service: ServiceName.make('gateway')}
+type Input = {
+	readonly app: string
+	readonly duration: number
+	readonly failed: boolean
+	readonly id: string
+	readonly name: string
+	readonly start: number
+}
+const INPUTS: readonly Input[] = [
+	{app: 'stash', duration: 10, failed: false, id: A, name: 'capture', start: 30},
+	{app: 'stash', duration: 100, failed: false, id: B, name: 'capture', start: 20},
+	{app: 'gateway', duration: 20, failed: true, id: '00000000000000000000000000000003', name: 'connect', start: 10}
 ]
+function counted(input: Input) {
+	return {
+		operation: CountedOperation.make({
+			app: AppName.make(input.app),
+			count: 1,
+			failures: input.failed ? 1 : 0,
+			latest: DateTime.makeUnsafe(input.start),
+			name: input.name,
+			p50Ms: Duration.millis(input.duration),
+			p95Ms: Duration.millis(input.duration),
+			runtime: 'server'
+		}),
+		trace: Schema.decodeSync(OperationTrace)({duration: input.duration, id: input.id, start: input.start})
+	}
+}
+const RETAINED = [
+	RetainedService.make({count: 2, failures: 0, service: ServiceName.make('stash')}),
+	RetainedService.make({count: 1, failures: 1, service: ServiceName.make('gateway')})
+]
+// The overview of counted operations, each with its one kept trace.
+function overviewOfInputs(inputs: readonly Input[]) {
+	const rows = Array.map(inputs, counted)
+	return overviewOf(
+		Array.map(rows, Struct.get('operation')),
+		OperationKey.group(
+			rows,
+			row => OperationKey.of(row.operation),
+			row => row.trace
+		),
+		RETAINED
+	)
+}
 
 it('attaches a linked trace beneath the span that started it', () => {
 	const links = Schema.decodeSync(Schema.Array(SpanLink))([
@@ -91,7 +128,7 @@ it('attaches a linked trace beneath the span that started it', () => {
 
 it('counts operations in the selected range while keeping retained app tabs', () => {
 	assert.sameDeepMembers(
-		Array.map(overviewOf(Array.take(TRACES, 1), RETAINED).apps, app => [
+		Array.map(overviewOfInputs(Array.take(INPUTS, 1)).apps, app => [
 			app.name,
 			Array.map(app.operations, operation => [operation.name, operation.count])
 		]),
@@ -107,17 +144,14 @@ it('orders failing operations before newer successful operations', () => {
 		Array.map(
 			Option.getOrThrow(
 				Array.findFirst(
-					overviewOf(
-						[
-							{...Option.getOrThrow(Array.get(TRACES, 0)), name: 'recent'},
-							{...Option.getOrThrow(Array.get(TRACES, 1)), failures: 1, name: 'broken'}
-						],
-						RETAINED
-					).apps,
+					overviewOfInputs([
+						{...Option.getOrThrow(Array.get(INPUTS, 0)), name: 'recent'},
+						{...Option.getOrThrow(Array.get(INPUTS, 1)), failed: true, name: 'broken'}
+					]).apps,
 					app => app.name === 'stash'
 				)
 			).operations,
-			operation => operation.name
+			Struct.get('name')
 		),
 		['broken', 'recent']
 	)

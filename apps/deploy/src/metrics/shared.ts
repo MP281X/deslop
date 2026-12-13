@@ -15,10 +15,12 @@ import {
 	Stream,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
-import type {AppHistoryFrame, AppHour, BandId, MachineHistory, MachineHistoryFrame, ProcessTracks} from './contract.ts'
+import {AppHistoryFrame, AppHour, MachineHistory, ProcessHistory, ProcessTrack, ProcessUsage} from './contract.ts'
+import type {BandId, MachineHistoryFrame, ProcessTracks} from './contract.ts'
 
 import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
 import type {AppId, Process, ProcessLabel} from '#inventory/contract.ts'
@@ -27,7 +29,7 @@ import {DeployError} from '#machine/contract.ts'
 export type HistoryRows<A> = HashMap.HashMap<number, A>
 
 export type HistorySnapshot<A, S> = {readonly rows: HistoryRows<A>; readonly status: S}
-type HistoryFrame<A, S> = {
+export type HistoryFrame<A, S> = {
 	readonly remove: readonly number[]
 	readonly revision: number
 	readonly status: S
@@ -48,7 +50,7 @@ export function historyFrames<A, S, E, R>(
 	type State = HistorySnapshot<A, S> & {readonly revision: number}
 	return Stream.mapAccum(source, Option.none<State>, (previous, snapshot) => {
 		const last = Option.getOrUndefined(previous)
-		if (last?.rows === snapshot.rows && sameStatus(last.status, snapshot.status)) return [previous, []] as const
+		if (last?.rows === snapshot.rows && sameStatus(last.status, snapshot.status)) return Tuple.make(previous, [])
 		const saved = last?.rows ?? HashMap.empty<number, A>()
 		const upsert = pipe(
 			snapshot.rows,
@@ -69,19 +71,19 @@ export function historyFrames<A, S, E, R>(
 		)
 
 		if (
-			last !== undefined &&
+			Predicate.isNotUndefined(last) &&
 			Array.isArrayEmpty(upsert) &&
 			Array.isArrayEmpty(remove) &&
 			sameStatus(last.status, snapshot.status)
 		) {
-			return [previous, []] as const
+			return Tuple.make(previous, [])
 		}
-		const revision = (last?.revision ?? -1) + 1
+		const revision = Number.increment(last?.revision ?? -1)
 		const frame = {remove, revision, status: snapshot.status, upsert: Array.sort(upsert, byKey)} satisfies HistoryFrame<
 			A,
 			S
 		>
-		return [Option.some({...snapshot, revision}), [frame]] as const
+		return Tuple.make(Option.some({...snapshot, revision}), [frame])
 	})
 }
 
@@ -95,7 +97,7 @@ function applyFrames<A, S, P, B, E, R>(
 	return Stream.mapAccumEffect(source, Option.none<State>, (previous, frame) => {
 		const last = Option.getOrUndefined(previous)
 		const reset = frame.revision === 0
-		if (!reset && (last === undefined || frame.revision !== last.revision + 1)) {
+		if (!reset && (Predicate.isUndefined(last) || frame.revision !== Number.increment(last.revision))) {
 			return Effect.fail(DeployError.make({message: 'History updates were interrupted.'}))
 		}
 		const base = reset ? HashMap.empty<number, A>() : (last?.rows ?? HashMap.empty<number, A>())
@@ -109,25 +111,20 @@ function applyFrames<A, S, P, B, E, R>(
 }
 
 export function machineHistoryFrames<E, R>(source: Stream.Stream<MachineHistoryFrame, E, R>) {
-	return applyFrames(
-		source,
-		Function.constUndefined,
-		Function.constUndefined,
-		(_projection, snapshot) =>
-			({...snapshot.status, samples: Array.map(ordered(snapshot.rows), entry => entry[1])}) satisfies MachineHistory
+	return applyFrames(source, Function.constUndefined, Function.constUndefined, (_projection, snapshot) =>
+		MachineHistory.make({...snapshot.status, samples: Array.map(ordered(snapshot.rows), entry => entry[1])})
 	)
 }
 
-type ProcessFrame = HistoryFrame<ProcessTracks, AppHistoryFrame['status']>
-type Usage = ProcessTracks[number]
+export type ProcessFrame = HistoryFrame<ProcessTracks, AppHistoryFrame['status']>
 // Each track is indexed by time; replacing or aging out a row updates only its own tracks.
-type Tracks = HashMap.HashMap<string, HistoryRows<Usage>>
+type Tracks = HashMap.HashMap<string, HistoryRows<ProcessTrack>>
 
 function updateTracks(tracks: Tracks, frame: ProcessFrame, previous: HistoryRows<ProcessTracks>) {
 	const trimmed = Array.reduce([...frame.remove, ...Array.map(frame.upsert, row => row[0])], tracks, (current, key) =>
 		pipe(
 			HashMap.get(previous, key),
-			Option.getOrElse(Array.empty<Usage>),
+			Option.getOrElse(Array.empty<ProcessTrack>),
 			Array.reduce(current, (all, row) =>
 				HashMap.modifyAt(all, row.key, known =>
 					pipe(known, Option.map(HashMap.remove(key)), Option.filter(Predicate.not(HashMap.isEmpty)))
@@ -138,36 +135,33 @@ function updateTracks(tracks: Tracks, frame: ProcessFrame, previous: HistoryRows
 	return Array.reduce(frame.upsert, trimmed, (current, entry) =>
 		Array.reduce(entry[1], current, (all, row) =>
 			HashMap.modifyAt(all, row.key, known =>
-				pipe(known, Option.getOrElse(HashMap.empty<number, Usage>), HashMap.set(entry[0], row), Option.some)
+				pipe(known, Option.getOrElse(HashMap.empty<number, ProcessTrack>), HashMap.set(entry[0], row), Option.some)
 			)
 		)
 	)
 }
 
-type PresentedTrack = AppHour['processes'][number]
-const trackViews = new WeakMap<HistoryRows<Usage>, Option.Option<PresentedTrack>>()
+const trackViews = new WeakMap<HistoryRows<ProcessTrack>, Option.Option<ProcessHistory>>()
 
 function processViews(tracks: Tracks, time: DateTime.Utc) {
 	return pipe(
 		HashMap.values(tracks),
 		Array.fromIterable,
-		Array.map((rows: HistoryRows<Usage>) => {
+		Array.map((rows: HistoryRows<ProcessTrack>) => {
 			const saved = trackViews.get(rows)
-			if (saved !== undefined) return saved
+			if (Predicate.isNotUndefined(saved)) return saved
 			const sorted = ordered(rows)
 			const view = pipe(
 				sorted,
 				Array.head,
-				Option.map(
-					entry =>
-						({
-							key: entry[1].key,
-							label: entry[1].label,
-							samples: Array.map(sorted, row => ({
-								...Struct.pick(row[1], ['cpu', 'memory']),
-								time: DateTime.makeUnsafe(row[0])
-							}))
-						}) satisfies PresentedTrack
+				Option.map(entry =>
+					ProcessHistory.make({
+						key: entry[1].key,
+						label: entry[1].label,
+						samples: Array.map(sorted, row =>
+							ProcessUsage.make({...Struct.pick(row[1], ['cpu', 'memory']), time: DateTime.makeUnsafe(row[0])})
+						)
+					})
 				)
 			)
 			trackViews.set(rows, view)
@@ -177,20 +171,18 @@ function processViews(tracks: Tracks, time: DateTime.Utc) {
 		Array.sort(
 			pipe(
 				Order.Number,
-				Order.mapInput((track: PresentedTrack) => DateTime.toEpochMillis(track.samples[0]?.time ?? time)),
+				Order.mapInput((track: ProcessHistory) => DateTime.toEpochMillis(track.samples[0]?.time ?? time)),
 				Order.combine(Order.mapInput(Order.String, track => track.key))
 			)
 		)
 	)
 }
 
-export function packAppHistory(
-	frame: Omit<AppHistoryFrame, 'upsert'> & {readonly upsert: readonly (readonly [number, ProcessTracks])[]}
-) {
-	return {
+export function packAppHistory(frame: ProcessFrame) {
+	return AppHistoryFrame.make({
 		...frame,
 		upsert: processViews(updateTracks(HashMap.empty(), frame, HashMap.empty()), frame.status.time)
-	} satisfies AppHistoryFrame
+	})
 }
 
 export function appHistoryFrames<E, R>(source: Stream.Stream<AppHistoryFrame, E, R>) {
@@ -199,7 +191,7 @@ export function appHistoryFrames<E, R>(source: Stream.Stream<AppHistoryFrame, E,
 			source,
 			frame =>
 				({
-					...frame,
+					...Struct.pick(frame, ['remove', 'revision', 'status']),
 					upsert: pipe(
 						frame.upsert,
 						Array.reduce(HashMap.empty<number, ProcessTracks>(), (rows, track) =>
@@ -210,8 +202,13 @@ export function appHistoryFrames<E, R>(source: Stream.Stream<AppHistoryFrame, E,
 									at,
 									pipe(
 										HashMap.get(all, at),
-										Option.getOrElse(Array.empty<Usage>),
-										Array.append({...Struct.pick(track, ['key', 'label']), ...Struct.pick(sample, ['cpu', 'memory'])})
+										Option.getOrElse(Array.empty<ProcessTrack>),
+										Array.append(
+											ProcessTrack.make({
+												...Struct.pick(track, ['key', 'label']),
+												...Struct.pick(sample, ['cpu', 'memory'])
+											})
+										)
 									)
 								)
 							})
@@ -220,10 +217,9 @@ export function appHistoryFrames<E, R>(source: Stream.Stream<AppHistoryFrame, E,
 					)
 				}) satisfies ProcessFrame
 		),
-		HashMap.empty<string, HistoryRows<Usage>>,
+		HashMap.empty<string, HistoryRows<ProcessTrack>>,
 		updateTracks,
-		(tracks, snapshot) =>
-			({...snapshot.status, processes: processViews(tracks, snapshot.status.time)}) satisfies AppHour
+		(tracks, snapshot) => AppHour.make({...snapshot.status, processes: processViews(tracks, snapshot.status.time)})
 	)
 }
 
@@ -272,12 +268,12 @@ export function processTrackUsage(rows: readonly Process[]) {
 		Record.toEntries,
 		Array.map(group => {
 			const measured = Array.flatMap(group[1], row => Option.toArray(row.cpu))
-			return {
+			return ProcessTrack.make({
 				cpu: Option.liftPredicate(Number.sumAll(measured), () => measured.length === group[1].length),
 				key: group[0],
 				label: group[1][0].label,
-				memory: Number.sumAll(Array.map(group[1], row => row.memory))
-			}
+				memory: Number.sumAll(Array.map(group[1], Struct.get('memory')))
+			})
 		})
-	) satisfies ProcessTracks
+	)
 }

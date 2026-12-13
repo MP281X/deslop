@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema} from 'effect'
+import {Array, DateTime, Option, Schema, Struct} from 'effect'
 
-import {Flight, FlightId, FlightTracking, Place} from './contract.ts'
-import {legsOf, summaryOf} from './mcp.ts'
+import {Flight, FlightId, FlightTracking, Place, Traveller} from './contract.ts'
+import {SummaryLeg, legsOf, summaryOf} from './mcp.ts'
 
 function at(time: string) {
 	return DateTime.makeUnsafe(`2026-11-23T${time}:00Z`)
@@ -30,7 +30,7 @@ const BOOKED = {
 	number: '1234',
 	to: Schema.decodeSync(Place)({city: 'London', code: 'STN', name: 'London Stansted', timeZone: 'Europe/London'}),
 	travellers: [
-		{
+		Traveller.make({
 			boardingGroup: Option.some('Priority'),
 			boardingPass: true,
 			coach: Option.none(),
@@ -39,20 +39,20 @@ const BOOKED = {
 			seat: Option.some('14C'),
 			status: 'confirmed' as const,
 			ticket: Option.some('125 2345678901')
-		}
+		})
 	]
 }
 const flight = Flight.make(BOOKED)
 
 it('tells a leg by route, times and what changed, and never who travels or their booking', () => {
 	assert.deepStrictEqual(legsOf([flight], now), [
-		{
+		SummaryLeg.make({
 			changes: ['Leaves 20 min late', 'Gate moved from A3 to B12'],
 			date: 'Mon 23 Nov',
 			departs: '10:20',
 			mode: 'flight',
 			route: 'Milan → London'
-		}
+		})
 	])
 })
 
@@ -66,9 +66,6 @@ it('gives the model the count, the next departure and only the changed legs', ()
 	})
 	const summary = summaryOf(legsOf([flight, calm], now))
 	assert.strictEqual(summary.coming, 2)
-	assert.deepStrictEqual(
-		Array.map(summary.changed, change => change.route),
-		['Milan → London']
-	)
+	assert.deepStrictEqual(Array.map(summary.changed, Struct.get('route')), ['Milan → London'])
 	assert.isTrue(Option.isSome(summary.next))
 })

@@ -8,9 +8,11 @@ import {
 	Number,
 	Option,
 	Order,
+	Predicate,
 	Record,
 	Schema,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -24,7 +26,7 @@ import {DeployReadFailure, Operation} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {AppId, InventoryItem, InventoryWatch, ItemId, LogLine} from './contract.ts'
-import type {Process, Snapshot} from './contract.ts'
+import type {Process} from './contract.ts'
 import {healthRank, itemOwner, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
@@ -44,9 +46,8 @@ const ROW_SOURCES: Readonly<Record<string, string>> = {
 	user: 'User services'
 }
 
-const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: InventoryWatch})
-
 export type InventoryRead = typeof InventoryRead.Type
+export const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: InventoryWatch})
 
 // This part of the screen's model, the messages that fill it, and the sheets that act on an app.
 export const inventoryFields = {inventory: InventoryRead}
@@ -92,7 +93,7 @@ export function statusLine(row: Pick<Row, 'item'>, now: DateTime.Utc, restart: O
 	if (row.item.health !== 'quiet') {
 		return pipe(
 			row.item.failure,
-			Option.flatMap(stop => stop.at),
+			Option.flatMap(Struct.get('at')),
 			Option.match({onNone: () => reasonOf(row.item), onSome: at => `${reasonOf(row.item)} · ${ageOf(at, now)}`}),
 			Option.some
 		)
@@ -102,13 +103,12 @@ export function statusLine(row: Pick<Row, 'item'>, now: DateTime.Utc, restart: O
 
 export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
 
-export type Badge = typeof Badge.Type
-const Badge = Schema.Struct({
+export class Badge extends Schema.Class<Badge, {readonly brand: unique symbol}>('deploy/Badge')({
 	label: Schema.String,
 	symbol: Schema.Literals(['arrow.clockwise', 'exclamationmark.triangle', 'xmark.octagon']),
 	text: Schema.String,
 	tone: InventoryItem.members[0].fields.health
-})
+}) {}
 
 // What is known of a service's restarts: a Restart in flight or just landed, and the starts its journal recorded, read only for the service whose history is open.
 export type RestartStatus = {readonly request: Option.Option<string>; readonly restarts: readonly DateTime.Utc[]}
@@ -117,50 +117,46 @@ export type RestartStatus = {readonly request: Option.Option<string>; readonly r
 export function badgeOf(item: InventoryItem, now: DateTime.Utc, restart: RestartStatus) {
 	const reason = item.health === 'quiet' ? undefined : reasonOf(item)
 	const request = Option.getOrUndefined(restart.request)
-	if (request !== undefined) {
-		return Option.some({
-			label: request,
-			symbol: 'arrow.clockwise',
-			text: RESTART_TEXT[request] ?? request,
-			tone: item.health
-		} satisfies Badge)
+	if (Predicate.isNotUndefined(request)) {
+		return Option.some(
+			Badge.make({label: request, symbol: 'arrow.clockwise', text: RESTART_TEXT[request] ?? request, tone: item.health})
+		)
 	}
 	const recent = Array.filter(restart.restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
 	const last = Option.getOrUndefined(Array.last(recent))
-	if (last !== undefined) {
+	if (Predicate.isNotUndefined(last)) {
 		const time = inZone(last, 'minute')
-		return Option.some({
-			label: Array.join(
-				[
-					`${recent.length === 1 ? '1 restart' : `${recent.length} restarts`} in 1 h, last ${time}`,
-					...(reason === undefined ? [] : [reason])
-				],
-				' · '
-			),
-			symbol: 'arrow.clockwise',
-			text: `${recent.length} · ${time}`,
-			tone: item.health === 'quiet' && recent.length > 1 ? 'warning' : item.health
-		} satisfies Badge)
+		return Option.some(
+			Badge.make({
+				label: Array.join(
+					[
+						`${recent.length === 1 ? '1 restart' : `${recent.length} restarts`} in 1 h, last ${time}`,
+						...(Predicate.isUndefined(reason) ? [] : [reason])
+					],
+					' · '
+				),
+				symbol: 'arrow.clockwise',
+				text: `${recent.length} · ${time}`,
+				tone: item.health === 'quiet' && recent.length > 1 ? 'warning' : item.health
+			})
+		)
 	}
-	if (reason === undefined) return Option.none<Badge>()
+	if (Predicate.isUndefined(reason)) return Option.none<Badge>()
 	if (item.health === 'error') {
-		const at = Option.flatMap(item.failure, stop => stop.at)
-		return Option.some({
-			label: Option.match(at, {
-				onNone: () => `Failed · ${reason}`,
-				onSome: found => `Failed · ${reason} · ${ageOf(found, now)}`
-			}),
-			symbol: 'xmark.octagon',
-			text: Option.match(at, {onNone: Function.constant('Failed'), onSome: found => inZone(found, 'minute')}),
-			tone: item.health
-		} satisfies Badge)
+		const at = Option.flatMap(item.failure, Struct.get('at'))
+		return Option.some(
+			Badge.make({
+				label: Option.match(at, {
+					onNone: () => `Failed · ${reason}`,
+					onSome: found => `Failed · ${reason} · ${ageOf(found, now)}`
+				}),
+				symbol: 'xmark.octagon',
+				text: Option.match(at, {onNone: Function.constant('Failed'), onSome: found => inZone(found, 'minute')}),
+				tone: item.health
+			})
+		)
 	}
-	return Option.some({
-		label: reason,
-		symbol: 'exclamationmark.triangle',
-		text: reason,
-		tone: item.health
-	} satisfies Badge)
+	return Option.some(Badge.make({label: reason, symbol: 'exclamationmark.triangle', text: reason, tone: item.health}))
 }
 
 // A row of the list: its section, when a job runs next, what its badge says, and what a swipe on it offers.
@@ -196,14 +192,14 @@ export function ownerOf(item: InventoryItem) {
 	return Option.some(itemOwner(item))
 }
 
-const snapshotRows = new WeakMap<Snapshot, readonly Row[]>()
+const snapshotRows = new WeakMap<InventoryWatch, readonly Row[]>()
 
 export function rowsOf(inventory: InventoryRead) {
 	return pipe(
 		AsyncResult.value(inventory),
 		Option.map(snapshot => {
 			const stored = snapshotRows.get(snapshot)
-			if (stored !== undefined) return stored
+			if (Predicate.isNotUndefined(stored)) return stored
 			const rows = Array.sort(workloads(snapshot.items), rowOrder)
 			snapshotRows.set(snapshot, rows)
 			return rows
@@ -261,10 +257,10 @@ export function markOf(name: string, item: Option.Option<InventoryItem>) {
 	const app = Option.getOrUndefined(
 		Record.get<string, string>(appMarks, Array.headNonEmpty(String.split(name, /[ -]/u)))
 	)
-	if (app !== undefined) return {pale: false, pixel: true, source: app}
+	if (Predicate.isNotUndefined(app)) return {pale: false, pixel: true, source: app}
 	const process = pipe(
 		item,
-		Option.flatMap(found => found.processes),
+		Option.flatMap(Struct.get('processes')),
 		Option.getOrElse(Array.empty<Process>),
 		Array.match({
 			onEmpty: Function.constant(''),
@@ -311,7 +307,7 @@ export function restartStatus(
 			: pipe(
 					model.requested,
 					Array.findFirst(ack => model.admin && ack.id === item.id),
-					Option.map(ack => ack.text)
+					Option.map(Struct.get('text'))
 				),
 		restarts: pipe(
 			AsyncResult.value(model.appHistory),

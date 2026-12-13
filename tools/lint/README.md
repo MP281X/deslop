@@ -37,6 +37,7 @@ Run `vp run fix`, review the diff, then run `vp run check`. Use `vp run lint` fo
 Production code uses `effecttsgo/schema-sync`. Tests use `effecttsgo/schema-sync-in-effect` so constructing a fixture outside a generator can fail synchronously. An exception names one rule and gives a concrete reason. Stale exceptions fail the check.
 
 ```ts
+export type Width = typeof Width.Type
 // oxlint-disable-next-line effecttsgo/schema-number -- SwiftUI uses Infinity to fill the parent.
 export const Width = Schema.Number
 ```

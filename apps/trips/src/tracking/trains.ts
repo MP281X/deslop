@@ -1,7 +1,9 @@
-import {Array, DateTime, Duration, Function, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
 
-import {ProviderFlightId} from '#flights/contract.ts'
-import type {Flight, FlightTracking} from '#flights/contract.ts'
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
+
+import {FlightTracking, ProviderFlightId, Stop, nonBlank} from '#flights/contract.ts'
+import type {Flight} from '#flights/contract.ts'
 import {arrivalOf, cancelledOf, localDate, wallTime} from '#flights/shared.ts'
 
 const ROME = 'Europe/Rome'
@@ -17,58 +19,127 @@ export const BROWSER =
 
 export const VIAGGIATRENO = 'http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno'
 
-type Millis = typeof Millis.Type
-const Millis = Schema.OptionFromNullOr(Schema.Finite)
+// ViaggiaTreno's instants as Unix milliseconds, null until known.
+export type Clock = typeof Clock.Type
+export const Clock = Schema.OptionFromNullOr(DateTimeUtcFromFiniteMillis)
 
-type Text = typeof Text.Type
-const Text = Schema.OptionFromNullOr(Schema.String)
+export type TrainText = typeof TrainText.Type
+export const TrainText = nonBlank(Schema.OptionFromNullOr(Schema.String))
 
-// ViaggiaTreno's run of one train from one origin on one day: its calls in order, each with times as Unix milliseconds.
-const Call = Schema.Struct({
-	actualFermataType: Schema.Finite,
-	arrivo_teorico: Millis,
-	arrivoReale: Millis,
-	binarioEffettivoPartenzaDescrizione: Text,
-	binarioProgrammatoPartenzaDescrizione: Text,
-	partenza_teorica: Millis,
-	partenzaReale: Millis,
-	stazione: Schema.String
-})
-
-export type Run = typeof Run.Type
-export const Run = Schema.Struct({fermate: Schema.Array(Call), provvedimento: Schema.Finite, ritardo: Millis})
-
-// Italo in Viaggio: the train running now under a number, its times as local "HH:mm".
-const ItaloCall = Schema.Struct({
-	ActualArrivalPlatform: Text,
-	ActualArrivalTime: Text,
-	ActualDepartureTime: Text,
-	EstimatedArrivalTime: Text,
-	EstimatedDepartureTime: Text,
-	LocationDescription: Schema.String
-})
-
-export class Italo extends Schema.Opaque<Italo, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		IsEmpty: Schema.Boolean,
-		TrainSchedule: Schema.OptionFromNullOr(
-			Schema.Struct({
-				Distruption: Schema.Struct({DelayAmount: Schema.Finite, Warning: Schema.Boolean}),
-				StazionePartenza: ItaloCall,
-				StazioniFerme: Schema.Array(ItaloCall),
-				StazioniNonFerme: Schema.Array(ItaloCall)
-			})
-		)
+// Minutes late, early as on time.
+export type Late = typeof Late.Type
+export const Late = pipe(
+	Schema.Finite,
+	Schema.decodeTo(Schema.Duration, {
+		decode: SchemaGetter.transform(minutes => Duration.minutes(Number.max(0, minutes))),
+		encode: SchemaGetter.transform(Duration.toMinutes)
 	})
-) {}
+)
+
+// One call of a ViaggiaTreno run: its timetable and actual instants, and the platform it shows against the one it planned.
+export class TrenitaliaCall extends Schema.Class<TrenitaliaCall, {readonly brand: unique symbol}>(
+	'trips/TrenitaliaCall'
+)({
+	arrival: Clock,
+	arrived: Clock,
+	departed: Clock,
+	departure: Clock,
+	kind: Schema.Finite,
+	plannedPlatform: TrainText,
+	platform: TrainText,
+	station: Schema.String
+}) {
+	static readonly fromTrenitalia = TrenitaliaCall.pipe(
+		Schema.encodeKeys({
+			arrival: 'arrivo_teorico',
+			arrived: 'arrivoReale',
+			departed: 'partenzaReale',
+			departure: 'partenza_teorica',
+			kind: 'actualFermataType',
+			plannedPlatform: 'binarioProgrammatoPartenzaDescrizione',
+			platform: 'binarioEffettivoPartenzaDescrizione',
+			station: 'stazione'
+		})
+	)
+
+	// The operator dropped this call.
+	static cancelled(call: TrenitaliaCall) {
+		return call.kind === 3
+	}
+}
+
+// ViaggiaTreno's run of one train from one origin on one day: its calls in order and how late it runs.
+export class TrenitaliaRun extends Schema.Class<TrenitaliaRun, {readonly brand: unique symbol}>('trips/TrenitaliaRun')({
+	calls: Schema.Array(TrenitaliaCall.fromTrenitalia),
+	late: Schema.OptionFromNullOr(Late),
+	measure: Schema.Finite
+}) {
+	static readonly fromTrenitalia = TrenitaliaRun.pipe(
+		Schema.encodeKeys({calls: 'fermate', late: 'ritardo', measure: 'provvedimento'})
+	)
+
+	// The operator cancelled the whole run.
+	static cancelled(run: TrenitaliaRun) {
+		return run.measure === 1
+	}
+}
+
+// One call of the train Italo runs now under a number, its clocks as local "HH:mm".
+class ItaloCall extends Schema.Class<ItaloCall, {readonly brand: unique symbol}>('trips/ItaloCall')({
+	arrival: TrainText,
+	arrived: TrainText,
+	departed: TrainText,
+	departure: TrainText,
+	platform: TrainText,
+	station: Schema.String
+}) {
+	static readonly fromItalo = ItaloCall.pipe(
+		Schema.encodeKeys({
+			arrival: 'EstimatedArrivalTime',
+			arrived: 'ActualArrivalTime',
+			departed: 'ActualDepartureTime',
+			departure: 'EstimatedDepartureTime',
+			platform: 'ActualArrivalPlatform',
+			station: 'LocationDescription'
+		})
+	)
+}
+
+class ItaloDisruption extends Schema.Class<ItaloDisruption, {readonly brand: unique symbol}>('trips/ItaloDisruption')({
+	late: Late,
+	warning: Schema.Boolean
+}) {
+	static readonly fromItalo = ItaloDisruption.pipe(Schema.encodeKeys({late: 'DelayAmount', warning: 'Warning'}))
+}
+
+// Italo's timetable for the train: its origin, the calls it made and those ahead.
+class ItaloSchedule extends Schema.Class<ItaloSchedule, {readonly brand: unique symbol}>('trips/ItaloSchedule')({
+	ahead: Schema.Array(ItaloCall.fromItalo),
+	disruption: ItaloDisruption.fromItalo,
+	made: Schema.Array(ItaloCall.fromItalo),
+	origin: ItaloCall.fromItalo
+}) {
+	static readonly fromItalo = ItaloSchedule.pipe(
+		Schema.encodeKeys({
+			ahead: 'StazioniNonFerme',
+			disruption: 'Distruption',
+			made: 'StazioniFerme',
+			origin: 'StazionePartenza'
+		})
+	)
+}
+
+// What Italo in Viaggio answers for a train number; an empty answer knows nothing of the train.
+export class Italo extends Schema.Class<Italo, {readonly brand: unique symbol}>('trips/Italo')({
+	empty: Schema.Boolean,
+	schedule: Schema.OptionFromNullOr(ItaloSchedule.fromItalo)
+}) {
+	static readonly fromItalo = Italo.pipe(Schema.encodeKeys({empty: 'IsEmpty', schedule: 'TrainSchedule'}))
+}
 
 // A call is the booked station when the operator's own timetable has the train there at the booked minute: no two calls of one run share a minute, and a ticket's spelling, "Bologna Centrale" for "BOLOGNA C.LE/AV", is never compared.
 function atMinute(found: Option.Option<DateTime.Utc>, booked: DateTime.Utc) {
 	return Option.exists(found, time => Math.abs(DateTime.toEpochMillis(time) - DateTime.toEpochMillis(booked)) < 60_000)
-}
-
-function minutes(span: number) {
-	return Duration.minutes(Number.max(0, span))
 }
 
 // Where a train stands from what it did: it left once it departed and arrived once it got in.
@@ -78,26 +149,21 @@ function stateOf(departed: Option.Option<DateTime.Utc>, arrived: Option.Option<D
 	return 'scheduled'
 }
 
-// A booked time moved by the train's delay.
-function delayed(millis: Millis, late: Duration.Duration) {
-	return Option.map(millis, time => DateTime.addDuration(DateTime.makeUnsafe(time), late))
-}
-
-function platform(value: Text) {
+function platform(value: Option.Option<string>) {
 	return Option.map(value, raw => {
-		const label = pipe(raw, String.trim, String.toUpperCase)
+		const label = String.toUpperCase(raw)
 		return pipe(
 			ROMAN,
 			Array.findFirstIndex(numeral => numeral === label),
-			Option.match({onNone: () => label, onSome: index => `${index + 1}`})
+			Option.match({onNone: () => label, onSome: index => `${Number.increment(index)}`})
 		)
 	})
 }
 
 // Prefer an observed move over the printed timetable. Keep the warning on subsequent identical reports.
-function previousPlatform(train: Flight, current: Text, planned: Text) {
-	const observed = platform(Option.flatMap(train.live, report => report.departureGate))
-	const previous = platform(Option.flatMap(train.live, report => report.previousGate))
+function previousPlatform(train: Flight, current: Option.Option<string>, planned: Option.Option<string>) {
+	const observed = platform(Option.flatMap(train.live, Struct.get('departureGate')))
+	const previous = platform(Option.flatMap(train.live, Struct.get('previousGate')))
 	return Option.flatMap(current, now =>
 		Option.firstSomeOf([
 			Option.filter(observed, old => old !== now),
@@ -108,76 +174,75 @@ function previousPlatform(train: Flight, current: Text, planned: Text) {
 }
 
 // The booked leg in one dated run, when the run calls at the booked departure and later at the booked arrival: the boarding and alighting calls and those between.
-export function trenitaliaTracking(run: Run, train: Flight, key: string, now: DateTime.Utc) {
-	const late = minutes(Option.getOrElse(run.ritardo, Function.constant(0)))
+export function trenitaliaTracking(run: TrenitaliaRun, train: Flight, key: string, now: DateTime.Utc) {
+	const late = Option.getOrElse(run.late, Function.constant(Duration.zero))
 	return pipe(
-		Array.findFirstIndex(run.fermate, call =>
-			atMinute(Option.map(call.partenza_teorica, DateTime.makeUnsafe), train.departs)
-		),
+		Array.findFirstIndex(run.calls, call => atMinute(call.departure, train.departs)),
 		Option.flatMap(from =>
 			pipe(
-				run.fermate,
-				Array.findFirstIndex(
-					(call, index) => index > from && atMinute(Option.map(call.arrivo_teorico, DateTime.makeUnsafe), train.arrives)
-				),
+				run.calls,
+				Array.findFirstIndex((call, index) => index > from && atMinute(call.arrival, train.arrives)),
 				Option.map(to => ({from, to}))
 			)
 		),
 		Option.flatMap(ends =>
 			Option.all({
-				board: Array.get(run.fermate, ends.from),
-				calls: Option.some(pipe(run.fermate, Array.take(ends.to), Array.drop(ends.from + 1))),
-				off: Array.get(run.fermate, ends.to)
+				board: Array.get(run.calls, ends.from),
+				calls: Option.some(pipe(run.calls, Array.take(ends.to), Array.drop(Number.increment(ends.from)))),
+				off: Array.get(run.calls, ends.to)
 			})
 		),
 		Option.map(leg => {
-			const departed = Option.map(leg.board.partenzaReale, DateTime.makeUnsafe)
-			const arrived = Option.map(leg.off.arrivoReale, DateTime.makeUnsafe)
-			const departureGate = platform(leg.board.binarioEffettivoPartenzaDescrizione)
-			return {
-				aircraft: Option.none(),
-				arrivalActual: arrived,
-				arrivalEstimated: delayed(leg.off.arrivo_teorico, late),
+			const departed = leg.board.departed
+			const departureGate = platform(leg.board.platform)
+			return FlightTracking.make({
+				arrivalActual: leg.off.arrived,
+				arrivalEstimated: Option.map(leg.off.arrival, DateTime.addDuration(late)),
 				checkedAt: now,
 				departureActual: departed,
-				departureEstimated: Option.filter(delayed(leg.board.partenza_teorica, late), () => Option.isNone(departed)),
+				departureEstimated: pipe(
+					leg.board.departure,
+					Option.map(DateTime.addDuration(late)),
+					Option.filter(() => Option.isNone(departed))
+				),
 				departureGate,
-				departureTerminal: Option.none(),
-				previousGate: previousPlatform(train, departureGate, leg.board.binarioProgrammatoPartenzaDescrizione),
+				previousGate: previousPlatform(train, departureGate, leg.board.plannedPlatform),
 				providerId: Option.some(ProviderFlightId.make(key)),
 				// Only the operator's own word cancels a train: the whole run, or its stop at the boarding station.
 				state:
-					run.provvedimento === 1 || leg.board.actualFermataType === 3
-						? ('cancelled' as const)
-						: stateOf(departed, arrived),
+					TrenitaliaRun.cancelled(run) || TrenitaliaCall.cancelled(leg.board)
+						? 'cancelled'
+						: stateOf(departed, leg.off.arrived),
 				// "TORINO PORTA NUOVA" as Torino Porta Nuova.
 				stops: Option.some(
 					Array.getSomes(
 						Array.map(leg.calls, call =>
 							pipe(
-								Option.map(call.arrivoReale, DateTime.makeUnsafe),
-								Option.orElse(() => delayed(call.arrivo_teorico, late)),
-								Option.map(when => ({
-									at: when,
-									name: pipe(
-										String.toLowerCase(call.stazione),
-										String.split(' '),
-										Array.map(String.capitalize),
-										Array.join(' ')
-									)
-								}))
+								call.arrived,
+								Option.orElse(() => Option.map(call.arrival, DateTime.addDuration(late))),
+								Option.map(at =>
+									Stop.make({
+										at,
+										name: pipe(
+											String.toLowerCase(call.station),
+											String.split(' '),
+											Array.map(String.capitalize),
+											Array.join(' ')
+										)
+									})
+								)
 							)
 						)
 					)
 				),
 				takeoffActual: departed
-			} satisfies FlightTracking
+			})
 		})
 	)
 }
 
 // An Italo clock on the booked day, the next day when it reads more than twelve hours before the departure; a clock Rome skips or shows twice on that day says nothing.
-function italoAt(clock: Text, train: Flight) {
+function italoAt(clock: Option.Option<string>, train: Flight) {
 	const booked = localDate(train.departs, ROME)
 	return Option.flatMap(clock, found => {
 		const day = Option.exists(
@@ -193,21 +258,21 @@ function italoAt(clock: Text, train: Flight) {
 // Italo's train running now applied to the booked leg, at its calls at the booked times; no information, or information not updated, says nothing about the train, least of all that it is cancelled.
 export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 	return pipe(
-		answer.TrainSchedule,
-		Option.filter(schedule => !answer.IsEmpty && !schedule.Distruption.Warning),
+		answer.schedule,
+		Option.filter(schedule => !answer.empty && !schedule.disruption.warning),
 		Option.flatMap(schedule => {
-			const passed = [schedule.StazionePartenza, ...schedule.StazioniFerme]
-			const calls = [...passed, ...schedule.StazioniNonFerme]
+			const passed = [schedule.origin, ...schedule.made]
+			const calls = [...passed, ...schedule.ahead]
 			// Italo's "Estimated" clocks are its timetable's.
-			const board = Array.findFirst(calls, call => atMinute(italoAt(call.EstimatedDepartureTime, train), train.departs))
-			const off = Array.findFirst(calls, call => atMinute(italoAt(call.EstimatedArrivalTime, train), train.arrives))
+			const board = Array.findFirst(calls, call => atMinute(italoAt(call.departure, train), train.departs))
+			const off = Array.findFirst(calls, call => atMinute(italoAt(call.arrival, train), train.arrives))
 			if (Option.isNone(board) && Option.isNone(off)) return Option.none<FlightTracking>()
-			const late = minutes(schedule.Distruption.DelayAmount)
-			const departureGate = platform(Option.flatMap(board, call => call.ActualArrivalPlatform))
+			const late = schedule.disruption.late
+			const departureGate = platform(Option.flatMap(board, Struct.get('platform')))
 			const stops = Array.getSomes(
 				Array.map(calls, call =>
 					pipe(
-						italoAt(call.EstimatedArrivalTime, train),
+						italoAt(call.arrival, train),
 						Option.filter(
 							at =>
 								DateTime.isGreaterThan(at, train.departs) &&
@@ -215,46 +280,44 @@ export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 								!Option.contains(board, call) &&
 								!Option.contains(off, call)
 						),
-						Option.map(at => ({
-							at: Option.getOrElse(
-								italoAt(call.ActualArrivalTime, train),
-								Function.constant(DateTime.addDuration(at, late))
-							),
-							name: call.LocationDescription
-						}))
+						Option.map(at =>
+							Stop.make({
+								at: Option.getOrElse(italoAt(call.arrived, train), Function.constant(DateTime.addDuration(at, late))),
+								name: call.station
+							})
+						)
 					)
 				)
 			)
 
-			const departed = Option.flatMap(board, call => italoAt(call.ActualDepartureTime, train))
+			const departed = Option.flatMap(board, call => italoAt(call.departed, train))
 			const arrived = pipe(
 				off,
 				Option.filter(call => Array.contains(passed, call)),
-				Option.flatMap(call => italoAt(call.ActualArrivalTime, train))
+				Option.flatMap(call => italoAt(call.arrived, train))
 			)
-			return Option.some({
-				aircraft: Option.none(),
-				arrivalActual: arrived,
-				arrivalEstimated: pipe(
-					train.arrives,
-					DateTime.addDuration(late),
-					Option.liftPredicate(() => Option.isSome(off) && Option.isNone(arrived))
-				),
-				checkedAt: now,
-				departureActual: departed,
-				departureEstimated: pipe(
-					train.departs,
-					DateTime.addDuration(late),
-					Option.liftPredicate(() => Option.isSome(board) && Option.isNone(departed))
-				),
-				departureGate,
-				departureTerminal: Option.none(),
-				previousGate: previousPlatform(train, departureGate, Option.none()),
-				providerId: Option.none(),
-				state: stateOf(departed, arrived),
-				stops: Option.liftPredicate(stops, Array.isArrayNonEmpty),
-				takeoffActual: departed
-			} satisfies FlightTracking)
+			return Option.some(
+				FlightTracking.make({
+					arrivalActual: arrived,
+					arrivalEstimated: pipe(
+						train.arrives,
+						DateTime.addDuration(late),
+						Option.liftPredicate(() => Option.isSome(off) && Option.isNone(arrived))
+					),
+					checkedAt: now,
+					departureActual: departed,
+					departureEstimated: pipe(
+						train.departs,
+						DateTime.addDuration(late),
+						Option.liftPredicate(() => Option.isSome(board) && Option.isNone(departed))
+					),
+					departureGate,
+					previousGate: previousPlatform(train, departureGate, Option.none()),
+					state: stateOf(departed, arrived),
+					stops: Option.liftPredicate(stops, Array.isArrayNonEmpty),
+					takeoffActual: departed
+				})
+			)
 		})
 	)
 }

@@ -1,4 +1,4 @@
-import {Array, Option, Record, String, pipe} from 'effect'
+import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
@@ -41,7 +41,7 @@ function isMatchThunk(context: Context, node: ESTree.Node) {
 }
 
 function choiceAncestor(context: Context, node: ESTree.Node): boolean {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	if (node.parent.type === 'ConditionalExpression' || isBooleanMatch(context, node.parent)) return true
 	if (isFunction(node.parent) && !isMatchThunk(context, node.parent)) return false
 	return choiceAncestor(context, node.parent)
@@ -99,8 +99,8 @@ function branchText(context: Context, node: ESTree.Node) {
 		if (
 			node.async ||
 			Array.isArrayNonEmpty(node.params) ||
-			node.typeParameters !== null ||
-			node.returnType !== null ||
+			Predicate.isNotNull(node.typeParameters) ||
+			Predicate.isNotNull(node.returnType) ||
 			node.body.type === 'BlockStatement'
 		) {
 			return Option.none<Branch>()
@@ -111,9 +111,9 @@ function branchText(context: Context, node: ESTree.Node) {
 		const [value] = node.arguments
 		if (
 			node.arguments.length !== 1 ||
-			value === undefined ||
+			Predicate.isUndefined(value) ||
 			value.type === 'SpreadElement' ||
-			node.typeArguments !== null ||
+			Predicate.isNotNull(node.typeArguments) ||
 			!importedMember({context, importedName: 'Function', node: node.callee, propertyName: 'constant'})
 		) {
 			return Option.none<Branch>()
@@ -177,7 +177,7 @@ function isPipe(context: Context, node: ESTree.CallExpression) {
 function pipedTest(context: Context, node: ESTree.CallExpression) {
 	const stages = Array.dropRight(node.arguments, 1)
 	const [subject] = stages
-	if (subject === undefined || Array.some(stages, stage => stage.type === 'SpreadElement')) {
+	if (Predicate.isUndefined(subject) || Array.some(stages, stage => stage.type === 'SpreadElement')) {
 		return Option.none<TernaryTest>()
 	}
 	const piped = Option.map(Array.last(stages), last =>
@@ -197,8 +197,10 @@ function pipedTest(context: Context, node: ESTree.CallExpression) {
 // What the fix replaces and the test it chooses on: the call itself, the pipe whose last stage it is, or the subject and first stage of a longer pipe.
 function matchTarget(context: Context, node: ESTree.CallExpression) {
 	const [first, second] = node.arguments
-	if (first === undefined || first.type === 'SpreadElement' || second?.type === 'SpreadElement') return Option.none()
-	if (second !== undefined) {
+	if (Predicate.isUndefined(first) || first.type === 'SpreadElement' || second?.type === 'SpreadElement') {
+		return Option.none()
+	}
+	if (Predicate.isNotUndefined(second)) {
 		return Option.some<Target>({
 			dropped: [],
 			options: second,
@@ -213,7 +215,7 @@ function matchTarget(context: Context, node: ESTree.CallExpression) {
 		isPipe(context, piped) &&
 		stage === node &&
 		piped.arguments.length > 2 &&
-		subject !== undefined &&
+		Predicate.isNotUndefined(subject) &&
 		subject.type !== 'SpreadElement'
 	) {
 		return Option.some<Target>({
@@ -247,7 +249,7 @@ function matchTarget(context: Context, node: ESTree.CallExpression) {
 
 function ternary(context: Context, node: ESTree.CallExpression) {
 	if (
-		node.typeArguments !== null ||
+		Predicate.isNotNull(node.typeArguments) ||
 		node.arguments.length > 2 ||
 		choiceAncestor(context, node) ||
 		Array.isArrayNonEmpty(context.sourceCode.getCommentsInside(node))
@@ -274,7 +276,7 @@ function matchFixes(input: {call: ESTree.CallExpression; context: Context; fixer
 	const choices = pipe(
 		variableFromScope({name: input.name, scope: input.context.sourceCode.getScope(input.call)}),
 		Option.toArray,
-		Array.flatMap(variable => variable.references),
+		Array.flatMap(Struct.get('references')),
 		Array.map(reference =>
 			reference.identifier.parent.type === 'MemberExpression' &&
 			reference.identifier.parent.parent.type === 'CallExpression' &&
@@ -302,7 +304,7 @@ function matchFixes(input: {call: ESTree.CallExpression; context: Context; fixer
 		...Array.map(outermost, choice => input.fixer.replaceTextRange(choice.replaced.range, choice.text)),
 		...droppedEffectImports({
 			context: input.context,
-			dropped: Array.flatMap(outermost, choice => choice.dropped),
+			dropped: Array.flatMap(outermost, Struct.get('dropped')),
 			fixer: input.fixer
 		}),
 		input.fixer.insertTextAfterRange([input.context.sourceCode.text.length, input.context.sourceCode.text.length], '')
@@ -338,10 +340,10 @@ export const valueChoice = defineRule({
 			examples: {
 				accepted: [
 					{
-						'sample.ts': `import {Effect} from 'effect'
+						'sample.ts': `import {Effect, Number} from 'effect'
 export function label(task: {done: boolean}) { return task.done ? 'Done' : 'Running' }
 export function save(note: {saved: boolean}) { return note.saved ? Effect.void : Effect.logInfo('saving') }
-export function pick(order: {first: boolean}) { return order.first ? (n: number) => n + 1 : (n: number) => n - 1 }
+export function pick(order: {first: boolean}) { return order.first ? Number.increment : Number.decrement }
 export function guard(count: number) {
 	if (count > 3) return 'many'
 	return 'few'

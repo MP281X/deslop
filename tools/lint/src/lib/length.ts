@@ -14,12 +14,12 @@ const LENGTH_TESTS: Record.ReadonlyRecord<string, LengthTest> = {
 	'>= 1': 'nonEmpty'
 }
 
-type LengthTest = typeof LengthTest.Type
+export type LengthTest = typeof LengthTest.Type
 
-const LengthTest = Schema.Literals(['empty', 'nonEmpty'])
+export const LengthTest = Schema.Literals(['empty', 'nonEmpty'])
 
 function isWriteTarget(node: ESTree.Node) {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	return (
 		((node.parent.type === 'AssignmentExpression' || node.parent.type === 'AssignmentPattern') &&
 			node.parent.left === node) ||

@@ -19,7 +19,7 @@ export function admittedToStash(account: Model['account']) {
 	return Option.isSome(AsyncResult.value(account)) && !(AsyncResult.isFailure(account) && isDeniedCause(account.cause))
 }
 
-type RowChoice = typeof RowChoice.Type
+export type RowChoice = typeof RowChoice.Type
 export const RowChoice = Schema.Union([
 	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'ask']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])

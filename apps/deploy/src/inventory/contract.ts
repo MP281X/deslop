@@ -20,6 +20,7 @@ export type ExposureName = typeof ExposureName.Type
 export const ExposureName = Schema.brand('DeployExposureName')(Schema.String)
 
 // Some collector records require a string key even when there is no value.
+export type TextFromEmpty = typeof TextFromEmpty.Type
 export const TextFromEmpty = pipe(
 	Schema.String,
 	Schema.decodeTo(Schema.Option(Schema.String), {
@@ -28,7 +29,8 @@ export const TextFromEmpty = pipe(
 	})
 )
 
-const OptionalTextFromEmpty = pipe(
+export type OptionalTextFromEmpty = typeof OptionalTextFromEmpty.Type
+export const OptionalTextFromEmpty = pipe(
 	Schema.OptionFromOptionalKey(Schema.String),
 	Schema.decodeTo(Schema.Option(Schema.String), {
 		decode: SchemaGetter.transform(value => Option.filter(value, String.isNonEmpty)),
@@ -36,31 +38,31 @@ const OptionalTextFromEmpty = pipe(
 	})
 )
 
-export type ProcessLabel = typeof ProcessLabel.Type
-export const ProcessLabel = Schema.Struct({
+export class ProcessLabel extends Schema.Class<ProcessLabel, {readonly brand: unique symbol}>('deploy/ProcessLabel')({
 	// What the process is, from its executable rather than the command line.
 	detail: Schema.String,
 	name: Schema.String
-})
+}) {}
 
 // Only executable-derived history keys and labels are safe to publish.
 export const EXECUTABLE_TRACK_PREFIX = 'executable:'
 
-export type Process = typeof Process.Type
-export const Process = Schema.Struct({
+export class Process extends Schema.Class<Process, {readonly brand: unique symbol}>('deploy/Process')({
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	label: ProcessLabel,
 	memory: Schema.Finite,
 	name: Schema.String,
 	parent: ProcessId,
 	pid: ProcessId
-})
+}) {}
 
-export type ServiceScope = typeof ServiceScope.Type
 // Which systemd manager runs a unit.
+export type ServiceScope = typeof ServiceScope.Type
 export const ServiceScope = Schema.Literals(['user', 'system'])
 
-const InventoryFields = Schema.Struct({
+export type InventoryFields = typeof InventoryFields.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- the fields every inventory kind shares; each kind overrides some inside one Union, and the snapshot's port variant keeps its own wire encoding of the unit.
+export const InventoryFields = Schema.Struct({
 	active: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
 	address: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
 	bindings: pipe(
@@ -125,14 +127,17 @@ const InventoryFields = Schema.Struct({
 	url: TextFromEmpty
 })
 
-const NonPortItem = Schema.Union([
+export type NonPortItem = typeof NonPortItem.Type
+export const NonPortItem = Schema.Union([
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('service'), name: UnitId})),
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('exposure'), name: ExposureName})),
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literals(['container', 'peer'])}))
 ])
 
 // Socket collectors always emit the process text, including an empty string when unavailable.
-const PortItem = InventoryFields.mapFields(fields => ({
+export type PortItem = typeof PortItem.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- each inventory kind overrides these fields inside one Union, and the snapshot's port variant keeps its own wire encoding of the unit.
+export const PortItem = InventoryFields.mapFields(fields => ({
 	...fields,
 	kind: Schema.Literal('port'),
 	process: pipe(
@@ -148,6 +153,12 @@ const PortItem = InventoryFields.mapFields(fields => ({
 export type InventoryItem = typeof InventoryItem.Type
 export const InventoryItem = Schema.Union([...NonPortItem.members, PortItem])
 
+// A collector that failed says why; the others leave the error empty.
+export class SourceRead extends Schema.Class<SourceRead, {readonly brand: unique symbol}>('deploy/SourceRead')({
+	error: TextFromEmpty,
+	name: Schema.String
+}) {}
+
 export type PortOwner = typeof PortOwner.Type
 export const PortOwner = Schema.TaggedUnion({
 	Absent: {},
@@ -155,8 +166,7 @@ export const PortOwner = Schema.TaggedUnion({
 	Unavailable: {reason: Schema.String}
 })
 
-export type Snapshot = typeof Snapshot.Type
-export const Snapshot = Schema.Struct({
+export class Snapshot extends Schema.Class<Snapshot, {readonly brand: unique symbol}>('deploy/Snapshot')({
 	// Unlike synthesized view listeners, the collectors always send a port's unit key, even when empty.
 	items: Schema.Array(
 		Schema.Union([
@@ -174,23 +184,30 @@ export const Snapshot = Schema.Struct({
 			}))
 		])
 	),
-	sources: Schema.Array(Schema.Struct({error: TextFromEmpty, name: Schema.String})),
+	sources: Schema.Array(SourceRead),
 	time: DateTimeUtcFromFiniteMillis
-})
+}) {}
 
-export type InventoryWatch = typeof InventoryWatch.Type
 // The snapshot with where Scope answers, which a server run without a domain has none of.
-export const InventoryWatch = Schema.Struct({...Snapshot.fields, scopeOrigin: RuntimeConfig.fields.traces})
+export class InventoryWatch extends Snapshot.extend<InventoryWatch>('deploy/InventoryWatch')({
+	scopeOrigin: RuntimeConfig.fields.traces
+}) {}
 
-export type AppRequest = typeof AppRequest.Type
-export const AppRequest = Schema.Struct({id: AppId})
+export class AppRequest extends Schema.Class<AppRequest, {readonly brand: unique symbol}>('deploy/AppRequest')({
+	id: AppId
+}) {}
 
 export const LOG_LINES = 200
 export const LOG_CHARS = 200_000
-export type LogLine = typeof LogLine.Type
-export const LogLine = Schema.Struct({key: Schema.String, text: Schema.String})
-export type LogFrame = typeof LogFrame.Type
-export const LogFrame = Schema.Struct({lines: Schema.Array(Schema.String), revision: Schema.Natural})
+export class LogLine extends Schema.Class<LogLine, {readonly brand: unique symbol}>('deploy/LogLine')({
+	key: Schema.String,
+	text: Schema.String
+}) {}
+
+export class LogFrame extends Schema.Class<LogFrame, {readonly brand: unique symbol}>('deploy/LogFrame')({
+	lines: Schema.Array(Schema.String),
+	revision: Schema.Natural
+}) {}
 
 export const InventoryRpcs = RpcGroup.make(
 	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: InventoryWatch}),
@@ -205,37 +222,34 @@ export const InventoryRpcs = RpcGroup.make(
 	)
 ).middleware(RpcMember)
 
+export type JobName = typeof JobName.Type
 export const JobName = Schema.brand('DeployJobName')(Schema.String)
 
-export type InventoryCursor = typeof InventoryCursor.Type
 // Where a list_apps page ended: its section and row, as JSON so no name can collide with a separator. The inventory is live, so rows can come and go between pages.
+export type InventoryCursor = typeof InventoryCursor.Type
 export const InventoryCursor = Schema.fromJsonString(
 	Schema.Tuple([Schema.Literals(['apps', 'exposures', 'jobs']), ItemId])
 )
 
-export type InventoryQuery = typeof InventoryQuery.Type
-export const InventoryQuery = Schema.Struct({
+export class InventoryQuery extends Schema.Class<InventoryQuery, {readonly brand: unique symbol}>(
+	'deploy/InventoryQuery'
+)({
 	app: Schema.OptionFromOptionalKey(
 		Schema.String.annotate({description: "A substring of an app or unit name; returns that app's process tree."})
 	),
 	failing: Schema.OptionFromOptionalKey(Schema.Boolean.annotate({description: 'Only failed or warning items.'}))
-})
+}) {}
 
 type ProcessSummaryEncoded = {
-	children?: readonly ProcessSummaryEncoded[]
-	cpu?: number
-	detail?: string
-	mib: number
-	name: string
+	readonly children?: readonly ProcessSummaryEncoded[]
+	readonly cpu?: number
+	readonly detail?: string
+	readonly mib: number
+	readonly name: string
 }
-export type ProcessSummary = {
-	children: Option.Option<readonly ProcessSummary[]>
-	cpu: Option.Option<number>
-	detail: Option.Option<string>
-	mib: number
-	name: string
-}
-export const ProcessSummary = Schema.Struct({
+export class ProcessSummary extends Schema.Class<ProcessSummary, {readonly brand: unique symbol}>(
+	'deploy/ProcessSummary'
+)({
 	children: Schema.OptionFromOptionalKey(
 		Schema.Array(Schema.suspend((): Schema.Codec<ProcessSummary, ProcessSummaryEncoded> => ProcessSummary))
 	),
@@ -243,10 +257,9 @@ export const ProcessSummary = Schema.Struct({
 	detail: Schema.OptionFromOptionalKey(Schema.String),
 	mib: Schema.Int,
 	name: Schema.String
-})
+}) {}
 
-export type ManagedApp = typeof ManagedApp.Type
-export const ManagedApp = Schema.Struct({
+export class ManagedApp extends Schema.Class<ManagedApp, {readonly brand: unique symbol}>('deploy/ManagedApp')({
 	failure: Schema.OptionFromOptionalKey(Schema.String),
 	id: ItemId,
 	name: Schema.String,
@@ -255,46 +268,44 @@ export const ManagedApp = Schema.Struct({
 	since: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 	state: Schema.String,
 	url: Schema.OptionFromOptionalKey(Schema.String)
-})
+}) {}
 
-export type Job = typeof Job.Type
-export const Job = Schema.Struct({
+export class Job extends Schema.Class<Job, {readonly brand: unique symbol}>('deploy/Job')({
 	failure: Schema.OptionFromOptionalKey(Schema.String),
 	id: ItemId,
 	name: JobName,
 	next: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 	running: Schema.Boolean,
 	since: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString)
-})
+}) {}
 
-export type HttpsExposure = typeof HttpsExposure.Type
-export const HttpsExposure = Schema.Struct({
-	access: Schema.Literals(['tailnet', 'public']),
-	// Why the machine does not yet serve it as saved: a removal still finishing, a failed change Deploy retries, or a port that changed owner.
-	failure: Schema.OptionFromOptionalKey(Schema.String),
-	id: ItemId,
-	name: ExposureName,
-	port: Schema.OptionFromOptionalKey(Schema.Int),
-	url: Schema.String
-})
+export class HttpsExposure extends Schema.Class<HttpsExposure, {readonly brand: unique symbol}>('deploy/HttpsExposure')(
+	{
+		access: Schema.Literals(['tailnet', 'public']),
+		// Why the machine does not yet serve it as saved: a removal still finishing, a failed change Deploy retries, or a port that changed owner.
+		failure: Schema.OptionFromOptionalKey(Schema.String),
+		id: ItemId,
+		name: ExposureName,
+		port: Schema.OptionFromOptionalKey(Schema.Int),
+		url: Schema.String
+	}
+) {}
 
-export type AppList = typeof AppList.Type
-export const AppList = Schema.Struct({
+export class AppList extends Schema.Class<AppList, {readonly brand: unique symbol}>('deploy/AppList')({
 	apps: Schema.Array(ManagedApp),
 	errors: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
 	exposures: Schema.OptionFromOptionalKey(Schema.Array(HttpsExposure)),
 	jobs: Schema.OptionFromOptionalKey(Schema.Array(Job))
-})
+}) {}
 
+export type ProcessIdFromString = typeof ProcessIdFromString.Type
 export const ProcessIdFromString = pipe(Schema.FiniteFromString, Schema.decodeTo(ProcessId))
 
-export class Timer extends Schema.Opaque<Timer, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		activates: Schema.OptionFromNullOr(UnitId),
-		// systemd reports epoch microseconds, or a sentinel when it has no next start.
-		next: Schema.OptionFromOptional(Schema.Unknown)
-	})
-) {}
+export class Timer extends Schema.Class<Timer, {readonly brand: unique symbol}>('deploy/Timer')({
+	activates: Schema.OptionFromNullOr(UnitId),
+	// systemd reports epoch microseconds, or a sentinel when it has no next start.
+	next: Schema.OptionFromOptional(Schema.Unknown)
+}) {}
 
 export const APP_LIFECYCLE_MESSAGES = [
 	'39f53479d3a045ac8e11786248231fbf',

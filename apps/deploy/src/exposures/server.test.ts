@@ -2,6 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
 import {
+	Number,
 	Array,
 	Context,
 	Deferred,
@@ -15,6 +16,7 @@ import {
 	Queue,
 	Record,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 import type {Tracer} from 'effect'
@@ -25,10 +27,10 @@ import {TestClock} from 'effect/testing'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {UserId} from '@deslop/runtime/shared/auth'
-import {AppVersion} from '@deslop/runtime/shared/schema'
-import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
+import {User, UserId} from '@deslop/runtime/shared/auth'
+import {AppVersion, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
+import {ExposeInput, ReachInput} from './contract.ts'
 import type {Exposure} from './contract.ts'
 import {Exposures} from './server.ts'
 
@@ -37,14 +39,14 @@ import type {PortSources} from '#inventory/ownership.ts'
 import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
 import {scratchControlRefusal} from '#machine/controls.ts'
-import type {Serve} from '#proxies/contract.ts'
+import {Serve} from '#proxies/contract.ts'
 import {Proxies} from '#proxies/server.ts'
 
-const WEB = {kind: 'public' as const, name: ExposureName.make('web'), port: 5173}
+const WEB = ExposeInput.make({kind: 'public', name: ExposureName.make('web'), port: 5173})
 
 // A Deslop app with Auth on example.com, which Public serves at `<name>.example.com`.
 function app(name: string, auth = Option.some('https://auth.example.com')) {
-	return {auth, name, traces: Option.none(), version: AppVersion.make('0.1.1')} satisfies RuntimeConfig
+	return RuntimeConfig.make({auth, name, traces: Option.none(), version: AppVersion.make('0.1.1')})
 }
 
 function listening(unit: string, port = 5173) {
@@ -109,7 +111,7 @@ const worker = Effect.fnUntraced(function* () {
 	const lastApply = MutableRef.make(Option.none<Tracer.Span>())
 	const gate = MutableRef.make(Option.none<Deferred.Deferred<void>>())
 	const afterCheck = MutableRef.make(Effect.void)
-	const serving = MutableRef.make<Serve>({AllowFunnel: Option.none(), TCP: Option.none(), Web: Option.none()})
+	const serving = MutableRef.make(Serve.make({AllowFunnel: Option.none(), TCP: Option.none(), Web: Option.none()}))
 	const unserveFails = MutableRef.make(false)
 	const statusReads = MutableRef.make(0)
 	const statusUnreadable = MutableRef.make(false)
@@ -130,10 +132,7 @@ const worker = Effect.fnUntraced(function* () {
 			Layer.mock(Proxies, {
 				apply: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
 					MutableRef.set(lastApply, yield* Effect.option(Effect.currentSpan))
-					yield* Queue.offer(
-						asked,
-						Array.map(rows, row => row.name)
-					)
+					yield* Queue.offer(asked, Array.map(rows, Struct.get('name')))
 					const held = MutableRef.get(gate)
 					if (Option.isSome(held)) yield* Deferred.await(held.value)
 					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({message: 'Caddy is down'})
@@ -147,14 +146,16 @@ const worker = Effect.fnUntraced(function* () {
 				}),
 				serve: port =>
 					Effect.sync(() => {
-						MutableRef.update(serving, status => ({
-							...status,
-							TCP: Option.some({...Option.getOrUndefined(status.TCP), [`${port}`]: {HTTPS: true}}),
-							Web: Option.some({
-								...Option.getOrUndefined(status.Web),
-								[`web.ts.net:${port}`]: {Handlers: {'/': {Proxy: Option.some(`http://127.0.0.1:${port}`)}}}
+						MutableRef.update(serving, status =>
+							Serve.make({
+								AllowFunnel: status.AllowFunnel,
+								TCP: Option.some({...Option.getOrUndefined(status.TCP), [`${port}`]: {HTTPS: true}}),
+								Web: Option.some({
+									...Option.getOrUndefined(status.Web),
+									[`web.ts.net:${port}`]: {Handlers: {'/': {Proxy: Option.some(`http://127.0.0.1:${port}`)}}}
+								})
 							})
-						}))
+						)
 					}),
 				serveStatus: Effect.suspend(() => {
 					MutableRef.increment(statusReads)
@@ -168,11 +169,13 @@ const worker = Effect.fnUntraced(function* () {
 					if (MutableRef.get(unserveFails)) {
 						return yield* DeployError.make({message: 'Tailscale is down'})
 					}
-					MutableRef.update(serving, status => ({
-						...status,
-						TCP: Option.map(status.TCP, Record.remove(`${port}`)),
-						Web: Option.map(status.Web, Record.remove(`web.ts.net:${port}`))
-					}))
+					MutableRef.update(serving, status =>
+						Serve.make({
+							AllowFunnel: status.AllowFunnel,
+							TCP: Option.map(status.TCP, Record.remove(`${port}`)),
+							Web: Option.map(status.Web, Record.remove(`web.ts.net:${port}`))
+						})
+					)
 					yield* MutableRef.get(afterUnserve)
 				}),
 				validate: () => MutableRef.get(afterCheck)
@@ -205,14 +208,14 @@ function start(folder: string, standIns: Layer.Layer<Proxies | Inventory>) {
 	)
 }
 
-const admin = requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+const admin = requireAdmin(User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}), 'Admin required')
 
 function tailnet(name: string, port: number) {
-	return {kind: 'tailnet' as const, name: ExposureName.make(name), port}
+	return ExposeInput.make({kind: 'tailnet', name: ExposureName.make(name), port})
 }
 
 function states(items: Effect.Success<typeof Exposures.Service.items>) {
-	return Array.map(items, item => [item.name, item.state, item.health] as const)
+	return Array.map(items, item => Tuple.make(item.name, item.state, item.health))
 }
 
 it.layer(NodeServices.layer)(test => {
@@ -224,22 +227,25 @@ it.layer(NodeServices.layer)(test => {
 			const capability = yield* admin
 			MutableRef.set(host.owner, Option.some('deslop-fixture.service'))
 			MutableRef.update(host.runtime, Record.set('5173', app('fixture', Option.none())))
-			assert.isTrue(yield* Effect.isFailure(exposures.reach({kind: 'public', port: 5173}, capability)))
+			assert.isTrue(yield* Effect.isFailure(exposures.reach(ReachInput.make({kind: 'public', port: 5173}), capability)))
 			assert.strictEqual(yield* Queue.size(host.asked), 0)
 			MutableRef.update(host.runtime, Record.set('5173', app('fixture')))
 			assert.strictEqual(
-				yield* exposures.reach({kind: 'public', port: 5173}, capability),
+				yield* exposures.reach(ReachInput.make({kind: 'public', port: 5173}), capability),
 				'https://fixture.example.com'
 			)
 			assert.deepStrictEqual(yield* Queue.take(host.asked), ['fixture'])
 			yield* exposures.hide(ExposureName.make('fixture'), capability)
-			assert.strictEqual(yield* exposures.reach({kind: 'tailnet', port: 5173}, capability), 'https://web.ts.net:5173')
+			assert.strictEqual(
+				yield* exposures.reach(ReachInput.make({kind: 'tailnet', port: 5173}), capability),
+				'https://web.ts.net:5173'
+			)
 			assert.deepStrictEqual(states(yield* exposures.items), [['fixture', 'configured; check backend', 'quiet']])
 			yield* exposures.hide(ExposureName.make('fixture'), capability)
 			MutableRef.set(host.owner, Option.some('web.service'))
 			MutableRef.update(host.runtime, Record.remove('5173'))
-			assert.isTrue(yield* Effect.isFailure(exposures.reach({kind: 'public', port: 5173}, capability)))
-			yield* exposures.reach({kind: 'tailnet', port: 5173}, capability)
+			assert.isTrue(yield* Effect.isFailure(exposures.reach(ReachInput.make({kind: 'public', port: 5173}), capability)))
+			yield* exposures.reach(ReachInput.make({kind: 'tailnet', port: 5173}), capability)
 			assert.deepStrictEqual(states(yield* exposures.items), [['tailnet:5173', 'configured; check backend', 'quiet']])
 		}, Effect.scoped)
 	)
@@ -266,11 +272,13 @@ it.layer(NodeServices.layer)(test => {
 				['web', 'configured; check backend', 'warning']
 			])
 			assert.strictEqual(
-				Option.getOrThrow(Option.flatMap(Array.head(held), item => item.failure)).reason,
+				Option.getOrThrow(Option.flatMap(Array.head(held), Struct.get('failure'))).reason,
 				'Socket source is unreadable'
 			)
 			assert.strictEqual(yield* Queue.size(host.probed), 0)
-			assert.isTrue(yield* Effect.isFailure(exposures.reach(Struct.omit(WEB, ['name']), capability)))
+			assert.isTrue(
+				yield* Effect.isFailure(exposures.reach(ReachInput.make(Struct.pick(WEB, ['kind', 'port'])), capability))
+			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web']])
 			assert.strictEqual(yield* Queue.size(host.unserved), 0)
 			assert.isTrue(Option.exists(MutableRef.get(host.serving).TCP, ports => Record.has(ports, '5174')))
@@ -293,7 +301,10 @@ it.layer(NodeServices.layer)(test => {
 			MutableRef.update(host.runtime, Record.set('5174', app('other')))
 			yield* exposures.expose(WEB, capability)
 			MutableRef.set(host.unreadableRuntime, Option.some(5173))
-			yield* exposures.expose({...WEB, name: ExposureName.make('other'), port: 5174}, capability)
+			yield* exposures.expose(
+				ExposeInput.make({kind: WEB.kind, name: ExposureName.make('other'), port: 5174}),
+				capability
+			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['other', 'web']])
 			assert.deepStrictEqual(states(yield* exposures.items), [
 				['other', 'configured; check backend', 'quiet'],
@@ -324,7 +335,7 @@ it.layer(NodeServices.layer)(test => {
 			MutableRef.set(host.owner, Option.some('replacement.service'))
 			yield* TestClock.adjust('5 seconds')
 			assert.include(
-				Option.getOrThrow(Option.flatMap(Array.head(yield* exposures.items), item => item.failure)).reason,
+				Option.getOrThrow(Option.flatMap(Array.head(yield* exposures.items), Struct.get('failure'))).reason,
 				'user:deslop-first.service'
 			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [[]])
@@ -402,7 +413,7 @@ it.layer(NodeServices.layer)(test => {
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			yield* exposures.expose(WEB, yield* admin)
 			MutableRef.set(host.caddyUp, false)
-			const second = {...WEB, name: ExposureName.make('second'), port: 5174}
+			const second = ExposeInput.make({kind: WEB.kind, name: ExposureName.make('second'), port: 5174})
 			assert.instanceOf(yield* Effect.flip(exposures.expose(second, yield* admin)), DeployError)
 			MutableRef.set(host.caddyUp, true)
 			yield* exposures.hide(second.name, yield* admin)
@@ -416,7 +427,10 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
-			assert.instanceOf(yield* Effect.flip(exposures.expose({...WEB, port: 20_219}, yield* admin)), DeployError)
+			assert.instanceOf(
+				yield* Effect.flip(exposures.expose(ExposeInput.make(Struct.assign(WEB, {port: 20_219})), yield* admin)),
+				DeployError
+			)
 			assert.strictEqual(yield* Queue.size(host.probed), 0)
 		}, Effect.scoped)
 	)
@@ -437,13 +451,13 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(states(yield* restart), [['web', 'configured; check backend', 'quiet']])
 
 			MutableRef.set(host.container, Option.none())
-			const changed = Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure))
+			const changed = Option.getOrThrow(Option.flatMap(Array.head(yield* restart), Struct.get('failure')))
 			assert.include(changed.reason, 'user:other.service')
 			assert.include(changed.reason, 'container:web')
 
 			MutableRef.set(host.owner, Option.none())
 			assert.include(
-				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure)).reason,
+				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), Struct.get('failure'))).reason,
 				`127.0.0.1:${WEB.port}`
 			)
 			const apply = Option.getOrThrow(MutableRef.get(host.lastApply))
@@ -474,7 +488,7 @@ it.layer(NodeServices.layer)(test => {
 			const items = yield* (yield* start(folder, host.layer)).items
 			assert.deepStrictEqual(states(items), [['web', 'configured; check backend', 'warning']])
 			assert.include(
-				Option.getOrThrow(Option.flatMap(Array.head(items), item => item.failure)).reason,
+				Option.getOrThrow(Option.flatMap(Array.head(items), Struct.get('failure'))).reason,
 				'user:other.service'
 			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], []])
@@ -490,13 +504,18 @@ it.layer(NodeServices.layer)(test => {
 			MutableRef.set(host.owner, Option.some('other.service'))
 			MutableRef.set(host.caddyUp, false)
 			assert.instanceOf(
-				yield* Effect.flip(exposures.expose({...WEB, name: ExposureName.make('second'), port: 5174}, yield* admin)),
+				yield* Effect.flip(
+					exposures.expose(
+						ExposeInput.make({kind: WEB.kind, name: ExposureName.make('second'), port: 5174}),
+						yield* admin
+					)
+				),
 				DeployError
 			)
 			const reason = pipe(
 				yield* exposures.items,
 				Array.findFirst(item => item.name === WEB.name),
-				Option.flatMap(item => item.failure),
+				Option.flatMap(Struct.get('failure')),
 				Option.getOrThrow
 			).reason
 			assert.include(reason, 'user:other.service')
@@ -519,7 +538,7 @@ it.layer(NodeServices.layer)(test => {
 			const items = yield* exposures.items
 			assert.deepStrictEqual(states(items), [['web', 'configured; check backend', 'warning']])
 			assert.include(
-				Option.getOrThrow(Option.flatMap(Array.head(items), item => item.failure)).reason,
+				Option.getOrThrow(Option.flatMap(Array.head(items), Struct.get('failure'))).reason,
 				`127.0.0.1:${WEB.port}`
 			)
 			MutableRef.set(host.owner, Option.some('web.service'))
@@ -540,7 +559,7 @@ it.layer(NodeServices.layer)(test => {
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			assert.instanceOf(yield* Effect.flip(exposures.expose(WEB, yield* admin)), DeployError)
 			assert.include(
-				Option.getOrThrow(Option.flatMap(Array.head(yield* exposures.items), item => item.failure)).reason,
+				Option.getOrThrow(Option.flatMap(Array.head(yield* exposures.items), Struct.get('failure'))).reason,
 				'user:other.service'
 			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [[]])
@@ -586,13 +605,17 @@ it.layer(NodeServices.layer)(test => {
 				host.afterUnserve,
 				Effect.sync(() => {
 					const status = MutableRef.get(host.serving)
-					MutableRef.set(host.serving, {
-						...status,
-						Web: Option.map(
-							status.Web,
-							Record.set('web.ts.net:5174', {Handlers: {'/': {Proxy: Option.some('http://127.0.0.1:9')}}})
-						)
-					})
+					MutableRef.set(
+						host.serving,
+						Serve.make({
+							AllowFunnel: status.AllowFunnel,
+							TCP: status.TCP,
+							Web: Option.map(
+								status.Web,
+								Record.set('web.ts.net:5174', {Handlers: {'/': {Proxy: Option.some('http://127.0.0.1:9')}}})
+							)
+						})
+					)
 				})
 			)
 			yield* exposures.hide(ExposureName.make('second'), yield* admin)
@@ -627,7 +650,7 @@ it.layer(NodeServices.layer)(test => {
 			yield* exposures.expose(tailnet('second', 5174), yield* admin)
 			const before = MutableRef.get(host.statusReads)
 			yield* TestClock.adjust('30 seconds')
-			assert.strictEqual(MutableRef.get(host.statusReads), before + 1)
+			assert.strictEqual(MutableRef.get(host.statusReads), Number.increment(before))
 			MutableRef.set(host.owner, Option.some('different.service'))
 			MutableRef.set(host.ownershipUnavailable, true)
 			yield* TestClock.adjust('30 seconds')

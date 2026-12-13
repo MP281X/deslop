@@ -1,7 +1,21 @@
 import {NodeServices} from '@effect/platform-node'
 
 import type {Stream} from 'effect'
-import {Context, DateTime, Effect, Fiber, FileSystem, Function, Layer, Option, Path, String, Struct, pipe} from 'effect'
+import {
+	Context,
+	DateTime,
+	Effect,
+	Fiber,
+	FileSystem,
+	Function,
+	Layer,
+	Option,
+	Path,
+	Predicate,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -12,8 +26,8 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {captureLocation, newNote} from './changes.ts'
-import {Note, NoteChange, NoteDestination, NotesError} from './contract.ts'
-import type {Capture, CoverRevision, FileType, Image, NoteId} from './contract.ts'
+import {Capture, Note, NoteChange, NoteDestination, NotesError} from './contract.ts'
+import type {CoverRevision, FileType, Image, NoteId} from './contract.ts'
 import {coverFiles} from './cover.ts'
 import {migrations} from './migrations.ts'
 import type {NoteFiles} from './migrations.ts'
@@ -110,11 +124,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
 					const prior = Option.getOrUndefined(yield* replay(input.id))
-					if (prior !== undefined) return {id: prior, inserted: false}
+					if (Predicate.isNotUndefined(prior)) return {id: prior, inserted: false}
 					if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
 					const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
 					// The same photo again brings no words, so the note it repeats has nothing new to read.
-					if (found !== undefined) {
+					if (Predicate.isNotUndefined(found)) {
 						yield* retireInto(input.id, found)
 						return {id: found.id, inserted: false}
 					}
@@ -160,17 +174,17 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (String.isEmpty(text)) {
 					return yield* NotesError.make({message: 'Nothing to save.', reason: Option.some('Invalid')})
 				}
-				const capture = {id: input.id, text}
+				const capture = Capture.make({id: input.id, text})
 				const location = captureLocation(capture, receivedAt)
 				const url = Option.fromUndefinedOr(captureUrl(text))
 				// The note and the work of organizing it commit together, so a request that ends early still leaves it to a worker.
 				return yield* pipe(
 					Effect.gen(function* () {
 						const replayed = Option.getOrUndefined(yield* replay(input.id))
-						if (replayed !== undefined) return {changed: false, id: replayed}
+						if (Predicate.isNotUndefined(replayed)) return {changed: false, id: replayed}
 						const identity = captureKey(text)
 						const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
-						if (found === undefined) {
+						if (Predicate.isUndefined(found)) {
 							yield* writes.insertNote(newNote(userId, capture, url, Option.none(), location, identity))
 							return {changed: true, id: input.id}
 						}
@@ -189,7 +203,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			) {
 				// A resend of a kept upload answers with its note and a deleted one as deleted, without reading the body again.
 				const prior = Option.getOrUndefined(yield* asNotesError(replay(input.id)))
-				if (prior !== undefined) return {id: prior, inserted: false}
+				if (Predicate.isNotUndefined(prior)) return {id: prior, inserted: false}
 				if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
 				return yield* Effect.scoped(receive(userId, input))
 			}, withReactivity),
@@ -232,7 +246,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						pipe(
 							Effect.gen(function* () {
 								const current = Option.getOrUndefined(yield* writes.findNote(id))
-								if (current === undefined) {
+								if (Predicate.isUndefined(current)) {
 									return Option.none()
 								}
 								const first = yield* writes.pictures.picture({noteId: id, position: 0})

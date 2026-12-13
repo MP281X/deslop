@@ -1,12 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, Order, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Option, Order, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {instantOf, mergeBooking} from './bookings.ts'
-import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
-import {FlightId, Flight, FlightTracking, Place, TripNumber} from './contract.ts'
-import {SavedFlight, publicFlight} from './saved.ts'
-import type {SavedTraveller} from './saved.ts'
+import type {FlightList, ReservationStatus} from './contract.ts'
+import {FlightId, Flight, FlightTracking, Place, Traveller, TripNumber} from './contract.ts'
+import {SavedFlight, SavedTraveller, publicFlight} from './saved.ts'
 import {seatTicket} from './seating.ts'
 import {arrivalClockOf, daysBetween, cancelledOf, placeLabel, placeOf} from './shared.ts'
 
@@ -96,7 +95,7 @@ function traveller(
 	seat: Option.Option<string>,
 	status: ReservationStatus = 'confirmed'
 ) {
-	return {
+	return Traveller.make({
 		boardingGroup: Option.none(),
 		boardingPass: false,
 		coach: Option.none(),
@@ -105,7 +104,11 @@ function traveller(
 		seat,
 		status,
 		ticket: Option.none()
-	} satisfies Traveller
+	})
+}
+
+function storedTraveller(held: Traveller) {
+	return SavedTraveller.make(Struct.assign({seatOnPass: Option.none()}, held))
 }
 
 // One ticket for BA 553, or another flight on the same route, read under an id of its own as each shared ticket is.
@@ -115,7 +118,7 @@ function ticket(travellers: readonly (Traveller | SavedTraveller)[], number = '5
 		departs,
 		id: FlightId.make(`${number}00000-0d0a-4a5e-9d8f-5b2a1c3d4e5f`),
 		number,
-		travellers: Array.map(travellers, held => ({seatOnPass: Option.none(), ...held}))
+		travellers: Array.map(travellers, storedTraveller)
 	})
 }
 
@@ -128,7 +131,7 @@ function cancellation(code: string) {
 function stored(flight: Flight | SavedFlight) {
 	return SavedFlight.make({
 		...Struct.pick(flight, Struct.keys(SavedFlight.fields)),
-		travellers: Array.map([...flight.travellers], held => ({seatOnPass: Option.none(), ...held}))
+		travellers: Array.map(flight.travellers, storedTraveller)
 	})
 }
 
@@ -161,14 +164,14 @@ it('merges tickets for the same leg and retains live data only while its schedul
 		Array.map(upsert([tracked], [again]), flight => [
 			flight.id,
 			flight.travellers,
-			Option.flatMap(flight.live, live => live.departureGate)
+			Option.flatMap(flight.live, Struct.get('departureGate'))
 		]),
 		[[FLIGHT.id, [traveller('abc123 ', Option.some('ROSSI/MATTEO MR'), Option.some('14A'))], Option.some('B12')]]
 	)
 	assert.deepStrictEqual(
 		Array.map(
 			upsert([tracked], [ticket(again.travellers, '553', DateTime.addDuration(DEPARTS, Duration.hours(3)))]),
-			flight => flight.live
+			Struct.get('live')
 		),
 		[Option.none()]
 	)
@@ -176,7 +179,11 @@ it('merges tickets for the same leg and retains live data only while its schedul
 
 // Anna Bianchi on e-ticket 125 2345678901, in a given seat.
 function anna(seat: string) {
-	return {...traveller('XYZ789', Option.some('Anna Bianchi'), Option.some(seat)), ticket: Option.some('125-2345678901')}
+	return Traveller.make(
+		Struct.assign(traveller('XYZ789', Option.some('Anna Bianchi'), Option.some(seat)), {
+			ticket: Option.some('125-2345678901')
+		})
+	)
 }
 
 // Alex Wu under booking N1.
@@ -193,7 +200,7 @@ it('adds each traveller a ticket names to the flight under their own reservation
 				[
 					ticket([traveller('ABC123', Option.some('Matteo Rossi'), Option.some('014C'))]),
 					ticket([anna('14D')]),
-					ticket([{...anna('15A'), ticket: Option.some('1252345678901')}])
+					ticket([Traveller.make(Struct.assign(anna('15A'), {ticket: Option.some('1252345678901')}))])
 				]
 			)
 		),
@@ -211,8 +218,8 @@ it('adds each traveller a ticket names to the flight under their own reservation
 })
 
 it('treats the same name and code as one traveller even when the ticket lists two seats', () => {
-	const first = {...alex(Option.some('15A')), boardingPass: true}
-	const second = {...alex(Option.some('15B')), boardingPass: true}
+	const first = Traveller.make(Struct.assign(alex(Option.some('15A')), {boardingPass: true}))
+	const second = Traveller.make(Struct.assign(alex(Option.some('15B')), {boardingPass: true}))
 	const both = upsert(upsert([], [ticket([first])]), [ticket([second])])
 	assert.deepStrictEqual(both[0]?.travellers, [second])
 	const together = ticket([first, second])
@@ -227,7 +234,11 @@ it('treats the same name and code as one traveller even when the ticket lists tw
 
 it('folds saved duplicates into the first place on re-import without moving other travellers', () => {
 	const other = traveller('N1', Option.some('Ada Byron'), Option.some('7D'))
-	const held = ticket([{...alex(Option.some('12A')), name: Option.some('WU/ALEX MR')}, other, alex(Option.some('13B'))])
+	const held = ticket([
+		Traveller.make(Struct.assign(alex(Option.some('12A')), {name: Option.some('WU/ALEX MR')})),
+		other,
+		alex(Option.some('13B'))
+	])
 	const incoming = alex(Option.some('14C'))
 	assert.deepStrictEqual(upsert([held], [ticket([incoming])])[0]?.travellers, [incoming, other])
 })
@@ -235,40 +246,46 @@ it('folds saved duplicates into the first place on re-import without moving othe
 function seatedPass(seat: string) {
 	return SavedFlight.make({
 		...FLIGHT,
-		travellers: [{...alex(Option.some(seat)), boardingPass: true, seatOnPass: Option.some<true>(true)}]
+		travellers: [
+			SavedTraveller.make(
+				Struct.assign(alex(Option.some(seat)), {boardingPass: true, seatOnPass: Option.some<true>(true)})
+			)
+		]
 	})
 }
 
 it('keeps a saved pass seat when assigning the first e-ticket to the unnumbered rows', () => {
-	const numbered = {...alex(Option.some('12A')), ticket: Option.some('1250000000001')}
+	const numbered = Traveller.make(Struct.assign(alex(Option.some('12A')), {ticket: Option.some('1250000000001')}))
 
 	const saved = mergeBooking(
 		[
 			SavedFlight.make({
 				...FLIGHT,
-				travellers: [{...alex(Option.some('12A')), seatOnPass: Option.none()}, ...seatedPass('13B').travellers]
+				travellers: [storedTraveller(alex(Option.some('12A'))), ...seatedPass('13B').travellers]
 			})
 		],
-		[ticket([{...numbered, seat: Option.some('14C')}])]
+		[ticket([Traveller.make(Struct.assign(numbered, {seat: Option.some('14C')}))])]
 	)
 	assert.deepStrictEqual(saved.flights[0]?.travellers, [
-		{...numbered, boardingPass: true, seat: Option.some('13B'), seatOnPass: Option.some<true>(true)}
+		SavedTraveller.make(
+			Struct.assign(numbered, {boardingPass: true, seat: Option.some('13B'), seatOnPass: Option.some<true>(true)})
+		)
 	])
 })
 
 it('gives unnumbered rows to a new e-ticket without touching a different e-ticket', () => {
-	const first = {...alex(Option.some('12A')), ticket: Option.some('1250000000001')}
-	const second = {...alex(Option.some('14C')), ticket: Option.some('1250000000002')}
+	const first = Traveller.make(Struct.assign(alex(Option.some('12A')), {ticket: Option.some('1250000000001')}))
+	const second = Traveller.make(Struct.assign(alex(Option.some('14C')), {ticket: Option.some('1250000000002')}))
 	const unnumbered = [alex(Option.some('15D')), alex(Option.some('16E'))]
 	const held = ticket([first, ...unnumbered])
 	assert.deepStrictEqual(upsert([held], [ticket([second])])[0]?.travellers, [first, second])
-	const reissued = {...first, seat: Option.some('14C')}
+	const reissued = Traveller.make(Struct.assign(first, {seat: Option.some('14C')}))
 	assert.deepStrictEqual(upsert([held], [ticket([reissued])])[0]?.travellers, [reissued, ...unnumbered])
 })
 
 it('keeps one unnumbered traveller alongside the different e-tickets', () => {
-	const first = {...alex(Option.some('12A')), ticket: Option.some('1250000000001')}
-	const second = {...alex(Option.some('13B')), ticket: Option.some('1250000000002')}
+	const first = Traveller.make(Struct.assign(alex(Option.some('12A')), {ticket: Option.some('1250000000001')}))
+	const second = Traveller.make(Struct.assign(alex(Option.some('13B')), {ticket: Option.some('1250000000002')}))
 	const revised = alex(Option.some('14C'))
 	const incoming = ticket([revised])
 	const held = ticket([first, second, alex(Option.some('15D')), alex(Option.some('16E'))])
@@ -289,17 +306,17 @@ it('updates the seat when a seatless pass is followed by a reissued pass', () =>
 	const pass = seatedPass('14C')
 	const saved = mergeBooking(
 		[ticket([alex(Option.some('12A'))])],
-		[ticket([{...alex(Option.none()), boardingPass: true}]), pass]
+		[ticket([Traveller.make(Struct.assign(alex(Option.none()), {boardingPass: true}))]), pass]
 	)
 	assert.deepStrictEqual(saved.flights[0]?.travellers, pass.travellers)
 })
 
 it('lets either a confirmation or a second pass update a seat saved without provenance', () => {
-	const legacy = ticket([{...alex(Option.some('12A')), boardingPass: true}])
+	const legacy = ticket([Traveller.make(Struct.assign(alex(Option.some('12A')), {boardingPass: true}))])
 	const confirmation = ticket([alex(Option.some('14C'))])
 	const pass = seatedPass('14C')
 	assert.deepStrictEqual(mergeBooking([legacy], [confirmation]).flights[0]?.travellers, [
-		{...alex(Option.some('14C')), boardingPass: true, seatOnPass: Option.none()}
+		SavedTraveller.make(Struct.assign(alex(Option.some('14C')), {boardingPass: true, seatOnPass: Option.none()}))
 	])
 	assert.deepStrictEqual(mergeBooking([legacy], [pass]).flights[0]?.travellers, pass.travellers)
 })
@@ -329,10 +346,7 @@ it('cancels only the travellers of the reservation a cancellation names', () => 
 		['543', false, [['Bob Stone', '20C', 'TWO', 'confirmed']]]
 	])
 	// A cancellation changes no time another traveller's ticket gave.
-	assert.deepStrictEqual(
-		Array.map(rebooked, flight => flight.departs),
-		[DEPARTS, DEPARTS]
-	)
+	assert.deepStrictEqual(Array.map(rebooked, Struct.get('departs')), [DEPARTS, DEPARTS])
 	// A cancellation that names nobody covers its whole reservation; the flight reads cancelled once nobody is left booked.
 	assert.deepStrictEqual(Array.map(upsert(both, [cancellation('TWO')]), cancelledOf), [false])
 	assert.deepStrictEqual(seating(upsert(both, [cancellation('TWO'), cancellation('ONE')])), [
@@ -352,11 +366,21 @@ it('changes nobody for a cancellation naming nobody without a code anyone on the
 		[],
 		[
 			ticket([traveller('Y2', Option.some('Ada Byron'), Option.some('3A'))]),
-			ticket([{...traveller('', Option.some('Grace Hopper'), Option.some('3B')), confirmation: Option.none()}])
+			ticket([
+				Traveller.make(
+					Struct.assign(traveller('', Option.some('Grace Hopper'), Option.some('3B')), {confirmation: Option.none()})
+				)
+			])
 		]
 	)
 	assert.deepStrictEqual(
-		upsert(ada, [ticket([{...traveller('', Option.none(), Option.none(), 'cancelled'), confirmation: Option.none()}])]),
+		upsert(ada, [
+			ticket([
+				Traveller.make(
+					Struct.assign(traveller('', Option.none(), Option.none(), 'cancelled'), {confirmation: Option.none()})
+				)
+			])
+		]),
 		ada
 	)
 	assert.deepStrictEqual(upsert(ada, [cancellation('NONE1')]), ada)
@@ -377,7 +401,16 @@ it('saves no flight for a cancellation of travellers nobody holds', () => {
 	assert.deepStrictEqual(
 		upsert(
 			[],
-			[ticket([{...traveller('', Option.none(), Option.none(), 'cancelled'), confirmation: Option.none()}], '490')]
+			[
+				ticket(
+					[
+						Traveller.make(
+							Struct.assign(traveller('', Option.none(), Option.none(), 'cancelled'), {confirmation: Option.none()})
+						)
+					],
+					'490'
+				)
+			]
 		),
 		[]
 	)
@@ -398,7 +431,11 @@ it('finds a traveller by their e-ticket under a new booking code', () => {
 		[],
 		[
 			ticket([anna('14D')]),
-			ticket([{...anna('014D'), confirmation: Option.some('NEW42'), ticket: Option.some('1252345678901')}])
+			ticket([
+				Traveller.make(
+					Struct.assign(anna('014D'), {confirmation: Option.some('NEW42'), ticket: Option.some('1252345678901')})
+				)
+			])
 		]
 	)
 	assert.deepStrictEqual(seating(recoded), [['553', false, [['Anna Bianchi', '014D', 'NEW42', 'confirmed']]]])
@@ -410,7 +447,9 @@ function kim(
 	ticketNumber: Option.Option<string>,
 	status: ReservationStatus = 'confirmed'
 ) {
-	return {...traveller('TWINS', Option.some('Alex Kim'), seat, status), ticket: ticketNumber}
+	return Traveller.make(
+		Struct.assign(traveller('TWINS', Option.some('Alex Kim'), seat, status), {ticket: ticketNumber})
+	)
 }
 
 it('changes neither of two travellers of one name when a ticket could mean either', () => {
@@ -452,8 +491,12 @@ it('changes neither of two travellers of one name when a ticket could mean eithe
 })
 
 it('keeps travellers apart by names in any script and by different e-tickets for the same name', () => {
-	const first = {...traveller('TWO', Option.some('Sam Lee'), Option.some('12A')), ticket: Option.some('1250000000001')}
-	const second = {...traveller('TWO', Option.some('Sam Lee'), Option.some('12B')), ticket: Option.some('1250000000002')}
+	const first = Traveller.make(
+		Struct.assign(traveller('TWO', Option.some('Sam Lee'), Option.some('12A')), {ticket: Option.some('1250000000001')})
+	)
+	const second = Traveller.make(
+		Struct.assign(traveller('TWO', Option.some('Sam Lee'), Option.some('12B')), {ticket: Option.some('1250000000002')})
+	)
 	const passengers = upsert(
 		[],
 		[
@@ -479,7 +522,7 @@ it('keeps travellers apart by names in any script and by different e-tickets for
 	assert.deepStrictEqual(
 		seating(
 			upsert(passengers, [
-				ticket([{...second, name: Option.some('LEE/SAM MR')}]),
+				ticket([Traveller.make(Struct.assign(second, {name: Option.some('LEE/SAM MR')}))]),
 				ticket([traveller('ONE', Option.some('김민지'), Option.some('11B'))]),
 				ticket([first, second])
 			])
@@ -487,18 +530,16 @@ it('keeps travellers apart by names in any script and by different e-tickets for
 		expected
 	)
 	// The whole pass shared again changes nothing.
-	assert.deepStrictEqual(
-		upsert(passengers, [ticket(Array.flatMap(passengers, flight => flight.travellers))]),
-		passengers
-	)
+	assert.deepStrictEqual(upsert(passengers, [ticket(Array.flatMap(passengers, Struct.get('travellers')))]), passengers)
 })
 
 it('moves a rebooked traveller to the new service, a flight of its own that lends nothing of the old one', () => {
-	const bob = {
-		...traveller('TWO', Option.some('Bob Stone'), Option.some('11B')),
-		boardingGroup: Option.some('2'),
-		boardingPass: true
-	}
+	const bob = Traveller.make(
+		Struct.assign(traveller('TWO', Option.some('Bob Stone'), Option.some('11B')), {
+			boardingGroup: Option.some('2'),
+			boardingPass: true
+		})
+	)
 	const boarding = {
 		...FLIGHT,
 		boardingAt: Option.some(DateTime.subtractDuration(DEPARTS, Duration.minutes(40))),
@@ -601,12 +642,14 @@ function leg(travellers: readonly Traveller[], number: string, from: string, to:
 
 // Bob Stone on e-ticket 125 1111111111 under booking RTN.
 function stone(seat: Option.Option<string>) {
-	return {...traveller('RTN', Option.some('Bob Stone'), seat), ticket: Option.some('1251111111111')}
+	return Traveller.make(
+		Struct.assign(traveller('RTN', Option.some('Bob Stone'), seat), {ticket: Option.some('1251111111111')})
+	)
 }
 
 // Bob Stone on the same e-ticket under Ryanair's booking FR1.
 function ryan(seat: Option.Option<string>) {
-	return {...stone(seat), confirmation: Option.some('FR1')}
+	return Traveller.make(Struct.assign(stone(seat), {confirmation: Option.some('FR1')}))
 }
 
 it('moves nobody off another leg of the booking on a pass for one leg', () => {
@@ -655,10 +698,12 @@ it('moves a traveller one e-ticket identifies onto a flight sharing either airpo
 
 it('gives a rebooked flight on the old route everyone, whichever leg the itinerary lists first', () => {
 	// Ada and Bob under one booking on BA 553; the rebooked itinerary prints BA 557 for the booking, and Ada's e-ticket on a feeder into Heathrow while BA 553 was in the air.
-	const ada = {...traveller('PNR', Option.some('Ada Byron'), Option.some('3A')), ticket: Option.some('1252222222222')}
+	const ada = Traveller.make(
+		Struct.assign(traveller('PNR', Option.some('Ada Byron'), Option.some('3A')), {ticket: Option.some('1252222222222')})
+	)
 	const saved = [leg([ada, traveller('PNR', Option.some('Bob Stone'), Option.some('3B'))], '553', 'LHR', 'FCO', 0, 3)]
 	const replacement = leg([traveller('PNR', Option.none(), Option.none())], '557', 'LHR', 'FCO', 4, 3)
-	const feeder = leg([{...ada, seat: Option.none()}], '1441', 'EDI', 'LHR', 1, 1)
+	const feeder = leg([Traveller.make(Struct.assign(ada, {seat: Option.none()}))], '1441', 'EDI', 'LHR', 1, 1)
 	const expected = [
 		['1441', false, [['Ada Byron', '', 'PNR', 'confirmed']]],
 		[
@@ -676,12 +721,14 @@ it('gives a rebooked flight on the old route everyone, whichever leg the itinera
 
 it('a feeder that names its traveller frees them for the rebooked onward flight', () => {
 	// Ada flies BOS→JFK, then with Bob on BA 553; the rebooking names Ada on a JFK→LHR flight while her first leg is in the air, and prints BA 557 for the booking.
-	const ada = {...traveller('PNR', Option.some('Ada Byron'), Option.some('3A')), ticket: Option.some('1252222222222')}
+	const ada = Traveller.make(
+		Struct.assign(traveller('PNR', Option.some('Ada Byron'), Option.some('3A')), {ticket: Option.some('1252222222222')})
+	)
 	const saved = [
 		leg([ada], '100', 'BOS', 'JFK', 0, 2),
 		leg([ada, traveller('PNR', Option.some('Bob Stone'), Option.some('3B'))], '553', 'LHR', 'FCO', 10, 3)
 	]
-	const feeder = leg([{...ada, seat: Option.none()}], '178', 'JFK', 'LHR', 1, 7)
+	const feeder = leg([Traveller.make(Struct.assign(ada, {seat: Option.none()}))], '178', 'JFK', 'LHR', 1, 7)
 	const replacement = leg([traveller('PNR', Option.none(), Option.none())], '557', 'LHR', 'FCO', 12, 3)
 	const expected = [
 		['178', false, [['Ada Byron', '', 'PNR', 'confirmed']]],
@@ -743,10 +790,7 @@ it('keeps every segment of one ticket, even two on one route', () => {
 		ticket([traveller('MULTI', Option.none(), Option.none())], '902', DateTime.makeUnsafe('2026-12-07T09:00:00Z'))
 	]
 	const saved = upsert([], multi)
-	assert.deepStrictEqual(
-		Array.map(saved, flight => flight.number),
-		['901', '902']
-	)
+	assert.deepStrictEqual(Array.map(saved, Struct.get('number')), ['901', '902'])
 	assert.deepStrictEqual(upsert(saved, multi), saved)
 	// A pass for one of them, days from the other, replaces neither.
 	assert.deepStrictEqual(
@@ -758,7 +802,7 @@ it('keeps every segment of one ticket, even two on one route', () => {
 					DateTime.makeUnsafe('2026-12-07T09:00:00Z')
 				)
 			]),
-			flight => flight.number
+			Struct.get('number')
 		),
 		['901', '902']
 	)
@@ -871,8 +915,7 @@ it('a destination correction keeps the saved leg but not the old route’s repor
 	)
 })
 
-type BookingLeg = typeof BookingLeg.Type
-const BookingLeg = Schema.Struct({
+export class BookingLeg extends Schema.Class<BookingLeg, {readonly brand: unique symbol}>('trips/BookingLeg')({
 	confirmation: Schema.Literals(['A1', 'B2', 'C3']),
 	name: Schema.Literals(['Ada', 'Bob']),
 	number: Schema.Literals(['553', '801']),
@@ -880,10 +923,10 @@ const BookingLeg = Schema.Struct({
 	origin: Schema.Literals(['FCO', 'LHR']),
 	seat: Schema.Literals(['1A', '2B']),
 	status: Schema.Literals(['confirmed', 'cancelled'])
-})
+}) {}
 
-type BookingSide = typeof BookingSide.Type
-const BookingSide = Schema.Literals(['current', 'incoming'])
+export type BookingSide = typeof BookingSide.Type
+export const BookingSide = Schema.Literals(['current', 'incoming'])
 
 function flightId(group: BookingSide, index: number) {
 	const head = group === 'current' ? '10000000' : '20000000'
@@ -905,25 +948,20 @@ function legFlight(bookingLeg: BookingLeg, id: FlightId) {
 		number: bookingLeg.number,
 		to: Schema.decodeSync(Place)({code: to, name: to, timeZone: to === 'FCO' ? 'Europe/Rome' : 'Europe/London'}),
 		travellers: [
-			{
-				...traveller(
+			storedTraveller(
+				traveller(
 					bookingLeg.confirmation,
 					Option.some(bookingLeg.name),
 					Option.some(bookingLeg.seat),
 					bookingLeg.status
-				),
-				seatOnPass: Option.none()
-			}
+				)
+			)
 		]
 	})
 }
 
 function byId(flights: readonly SavedFlight[]) {
-	return pipe(
-		flights,
-		Array.map(flight => publicFlight(flight)),
-		Array.sort(Order.mapInput(Order.String, (flight: Flight) => flight.id))
-	)
+	return pipe(flights, Array.map(publicFlight), Array.sortWith(Struct.get('id'), Order.String))
 }
 
 // Each flight's occupants as a set: the order the segments named them in is the document's, not the merge's.
@@ -952,9 +990,9 @@ it.prop(
 		// One ticket's segments, each traveller named once; two statuses for one traveller are the document contradicting itself, not a merge order.
 		const oneTicket = incomingLegs[0]?.confirmation
 		if (
-			oneTicket === undefined ||
+			Predicate.isUndefined(oneTicket) ||
 			Array.some(incomingLegs, segment => segment.confirmation !== oneTicket) ||
-			Array.dedupe(Array.map(incomingLegs, segment => segment.name)).length !== incomingLegs.length
+			Array.dedupe(Array.map(incomingLegs, Struct.get('name'))).length !== incomingLegs.length
 		) {
 			return true
 		}
@@ -982,9 +1020,25 @@ it.prop(
 it('two travellers’ segments of one ticket on the same service merge the same in either order', () => {
 	const incoming = Array.map(
 		[
-			{confirmation: 'C3', name: 'Ada', number: '801', offset: 1, origin: 'FCO', seat: '2B', status: 'confirmed'},
-			{confirmation: 'C3', name: 'Bob', number: '801', offset: 2, origin: 'FCO', seat: '1A', status: 'confirmed'}
-		] satisfies BookingLeg[],
+			BookingLeg.make({
+				confirmation: 'C3',
+				name: 'Ada',
+				number: '801',
+				offset: 1,
+				origin: 'FCO',
+				seat: '2B',
+				status: 'confirmed'
+			}),
+			BookingLeg.make({
+				confirmation: 'C3',
+				name: 'Bob',
+				number: '801',
+				offset: 2,
+				origin: 'FCO',
+				seat: '1A',
+				status: 'confirmed'
+			})
+		],
 		(segment, index) => legFlight(segment, flightId('incoming', index))
 	)
 	assert.deepStrictEqual(
@@ -995,9 +1049,9 @@ it('two travellers’ segments of one ticket on the same service merge the same 
 
 it('ignores a cancellation for the old reservation after an e-ticket is rebooked', () => {
 	const original = anna('14D')
-	const replacement = {...original, confirmation: Option.some('NEW123')}
+	const replacement = Traveller.make(Struct.assign(original, {confirmation: Option.some('NEW123')}))
 	const rebooked = upsert([ticket([original])], [ticket([replacement])])
-	const result = upsert(rebooked, [ticket([{...original, status: 'cancelled'}])])
+	const result = upsert(rebooked, [ticket([Traveller.make(Struct.assign(original, {status: 'cancelled' as const}))])])
 	assert.deepStrictEqual(result, rebooked)
 	assert.deepStrictEqual(Array.map(result, cancelledOf), [false])
 })
@@ -1009,11 +1063,12 @@ function read(id: number, number: string, name: string, seat = Option.none<strin
 		id: FlightId.make(`00000000-0000-4000-8000-${String.padStart(`${id}`, 12, '0')}`),
 		number,
 		travellers: [
-			{
-				...traveller('DEMO01', Option.some(name), seat),
-				boardingPass: Option.isSome(seat),
-				seatOnPass: Option.as(seat, true as const)
-			}
+			SavedTraveller.make(
+				Struct.assign(traveller('DEMO01', Option.some(name), seat), {
+					boardingPass: Option.isSome(seat),
+					seatOnPass: Option.as(seat, true as const)
+				})
+			)
 		]
 	})
 }
@@ -1036,7 +1091,7 @@ function seats(flights: readonly SavedFlight[]) {
 				Option.getOrElse(held.name, Function.constant('')),
 				Option.getOrElse(held.seat, Function.constant(''))
 			]),
-			Array.sort(Order.mapInput(Order.String, (row: readonly string[]) => Array.join(row, ' ')))
+			Array.sortWith(row => Array.join(row, ' '), Order.String)
 		)
 	])
 }
@@ -1083,10 +1138,10 @@ it('joins a flight saved with a leading zero to its pass, and keeps a second sav
 
 it('keeps a coach printed alone apart from a seat, and reads a seat saved before coaches as it was saved', () => {
 	const ada = traveller('TRAIN', Option.some('Ada Lane'), Option.none())
-	const coachOnly = {...ada, coach: Option.some('7')}
-	const seated = {...ada, coach: Option.some('7'), seat: Option.some('9A')}
-	const legacyPair = {...ada, seat: Option.some('7 9A')}
-	const legacyLone = {...ada, seat: Option.some('7')}
+	const coachOnly = Traveller.make(Struct.assign(ada, {coach: Option.some('7')}))
+	const seated = Traveller.make(Struct.assign(ada, {coach: Option.some('7'), seat: Option.some('9A')}))
+	const legacyPair = Traveller.make(Struct.assign(ada, {seat: Option.some('7 9A')}))
+	const legacyLone = Traveller.make(Struct.assign(ada, {seat: Option.some('7')}))
 	assert.deepStrictEqual(
 		Array.map([coachOnly, seated, legacyPair, legacyLone], held => placeOf(held, 'train')),
 		[
@@ -1102,11 +1157,11 @@ it('keeps a coach printed alone apart from a seat, and reads a seat saved before
 		[Option.some('Coach 7'), Option.some('7 9A'), Option.some('7 9A')]
 	)
 	// A flight's seat never splits.
-	assert.deepStrictEqual(placeOf({...ada, seat: Option.some('7 9A')}, 'flight').coach, Option.none())
+	assert.deepStrictEqual(placeOf(legacyPair, 'flight').coach, Option.none())
 	// A ticket that moves the traveller to another coach takes the old seat with it, even when it prints none.
 	const moved = seatTicket(
-		[{...legacyPair, seatOnPass: Option.none()}],
-		[{...ada, coach: Option.some('8'), seatOnPass: Option.none()}]
+		[storedTraveller(legacyPair)],
+		[SavedTraveller.make(Struct.assign(ada, {coach: Option.some('8'), seatOnPass: Option.none()}))]
 	)
 	assert.deepStrictEqual(
 		Array.map(moved.travellers, held => [held.coach, held.seat]),

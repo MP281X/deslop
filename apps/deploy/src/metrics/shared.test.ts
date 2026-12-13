@@ -2,38 +2,39 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Effect, Function, HashMap, Option, Stream, pipe} from 'effect'
 
+import {AppHistoryFrame} from './contract.ts'
 import type {ProcessTracks} from './contract.ts'
 import {appHistoryFrames, historyFrames, processTrackUsage, roundedPercent} from './shared.ts'
 
-import {ProcessId} from '#inventory/contract.ts'
+import {Process, ProcessId, ProcessLabel} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 it('counts flat role totals from the original rows, not their subtrees', () => {
 	const tracks = processTrackUsage([
-		{
+		Process.make({
 			cpu: Option.some(3),
-			label: {detail: '', name: 'A'},
+			label: ProcessLabel.make({detail: '', name: 'A'}),
 			memory: 3,
 			name: 'A',
 			parent: ProcessId.make(0),
 			pid: ProcessId.make(1)
-		},
-		{
+		}),
+		Process.make({
 			cpu: Option.some(2),
-			label: {detail: '', name: 'B'},
+			label: ProcessLabel.make({detail: '', name: 'B'}),
 			memory: 2,
 			name: 'B',
 			parent: ProcessId.make(1),
 			pid: ProcessId.make(2)
-		},
-		{
+		}),
+		Process.make({
 			cpu: Option.none(),
-			label: {detail: '', name: 'A'},
+			label: ProcessLabel.make({detail: '', name: 'A'}),
 			memory: 1,
 			name: 'A',
 			parent: ProcessId.make(2),
 			pid: ProcessId.make(3)
-		}
+		})
 	])
 	assert.deepStrictEqual(
 		Array.map(tracks, track => [track.label.name, track.memory, track.cpu]),
@@ -61,7 +62,7 @@ it.effect(
 			[{remove: [], revision: 0, status, upsert: []}]
 		)
 		const gap = yield* pipe(
-			Stream.succeed({remove: [], revision: 2, status, upsert: []}),
+			Stream.succeed(AppHistoryFrame.make({remove: [], revision: 2, status, upsert: []})),
 			appHistoryFrames,
 			Stream.runHead,
 			Effect.flip

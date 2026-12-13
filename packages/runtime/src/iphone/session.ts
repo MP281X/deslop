@@ -1,17 +1,31 @@
 import type {Context, Record} from 'effect'
-import {Array, Effect, Equal, Function, Layer, MutableHashSet, MutableRef, Option, Result, Schema, String} from 'effect'
+import {
+	Number,
+	Array,
+	Effect,
+	Equal,
+	Function,
+	Layer,
+	MutableHashSet,
+	MutableRef,
+	Option,
+	Predicate,
+	Result,
+	Schema,
+	String
+} from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
 
 import {readAccount} from '#client/account.ts'
-import {askAgainUnanswered} from '#client/sign-out.ts'
-import type {SignOutOutcome} from '#client/sign-out.ts'
+import {SignOutOutcome, askAgainUnanswered} from '#client/sign-out.ts'
 import {AuthError, AuthReason, isSignOutConfirmed, SESSION_COOKIE} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 
-const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
+export type Session = typeof Session.Type
+export const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
 
 export type IPhoneSessionStore = {
 	clear: Effect.Effect<void, AuthError>
@@ -22,7 +36,7 @@ export type IPhoneSessionStore = {
 export type IPhoneOrigins = {appOrigin: string; authOrigin: string; scheme: string}
 
 export type AuthSessionResult = typeof AuthSessionResult.Type
-const AuthSessionResult = Schema.Union([
+export const AuthSessionResult = Schema.Union([
 	Schema.Struct({type: Schema.Literal('success'), url: Schema.String}),
 	Schema.Struct({type: Schema.Literals(['cancel', 'dismiss', 'opened', 'locked'])})
 ])
@@ -189,9 +203,9 @@ export function iphoneSession(
 			})
 			if (result.type !== 'success') return Option.none()
 			if (!String.startsWith(result.url, `${callback}?`)) return yield* signInFailure('Unexpected Auth callback')
-			const query = new URLSearchParams(String.slice(result.url, callback.length + 1))
+			const query = new URLSearchParams(String.slice(result.url, Number.increment(callback.length)))
 			const refusal = query.get('error')
-			if (refusal !== null) {
+			if (Predicate.isNotNull(refusal)) {
 				return yield* AuthError.make({message: refusal, reason: AuthReason.cases.Refused.make({})})
 			}
 			const secret = query.get('session')
@@ -235,13 +249,13 @@ export function iphoneSession(
 						})
 					)
 					if (Result.isFailure(credential)) {
-						return {cleanup: Option.none(), local, remote: 'unconfirmed'} satisfies SignOutOutcome
+						return SignOutOutcome.make({local, remote: 'unconfirmed'})
 					}
 					if (Option.isNone(credential.success)) {
-						return {cleanup: Option.none(), local, remote: 'not_needed'} satisfies SignOutOutcome
+						return SignOutOutcome.make({local, remote: 'not_needed'})
 					}
 					if (!String.startsWith(origins.authOrigin, 'https://')) {
-						return {cleanup: Option.none(), local, remote: 'unconfirmed'} satisfies SignOutOutcome
+						return SignOutOutcome.make({local, remote: 'unconfirmed'})
 					}
 
 					if (
@@ -260,9 +274,9 @@ export function iphoneSession(
 							Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false))
 						)
 					) {
-						return {cleanup: Option.none(), local, remote: 'confirmed'} satisfies SignOutOutcome
+						return SignOutOutcome.make({local, remote: 'confirmed'})
 					}
-					return {cleanup: Option.none(), local, remote: 'unconfirmed'} satisfies SignOutOutcome
+					return SignOutOutcome.make({local, remote: 'unconfirmed'})
 				})
 			)
 	}

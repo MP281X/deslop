@@ -121,7 +121,7 @@ function causeEdit(input: {
 	optional: boolean
 }) {
 	const existing = Option.getOrUndefined(Array.findFirst(input.fields.properties, causeKey))
-	if (existing !== undefined) {
+	if (Predicate.isNotUndefined(existing)) {
 		if (
 			!input.optional ||
 			existing.type !== 'Property' ||
@@ -143,9 +143,9 @@ function causeEdit(input: {
 			Option.exists(keyName(property), key => String.Order(key, 'cause') > 0)
 		)
 	)
-	if (later !== undefined) return Option.some(input.fixer.insertTextBefore(later, `${input.field}, `))
+	if (Predicate.isNotUndefined(later)) return Option.some(input.fixer.insertTextBefore(later, `${input.field}, `))
 	const last = Option.getOrUndefined(Array.last(input.fields.properties))
-	if (last === undefined) return Option.some(input.fixer.replaceText(input.fields, `{${input.field}}`))
+	if (Predicate.isUndefined(last)) return Option.some(input.fixer.replaceText(input.fields, `{${input.field}}`))
 	return Option.some(input.fixer.insertTextAfter(last, `, ${input.field}`))
 }
 
@@ -192,7 +192,7 @@ export function causeFix(input: {context: Context; fixer: Fixer; node: ESTree.No
 					// A new `cause` parameter would hide an outer `cause` the body reads.
 					if (
 						open?.value !== '(' ||
-						close === null ||
+						Predicate.isNull(close) ||
 						Array.some(
 							input.context.sourceCode.getScope(node.body).through,
 							reference => reference.identifier.name === 'cause'

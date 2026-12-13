@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, pipe} from 'effect'
+import {Number, Array, Option, Predicate, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -49,7 +49,7 @@ function conditionOf(node: ESTree.Node): Option.Option<ESTree.IfStatement> {
 
 // The ifs that continue a chain: an else-if, the if it continues, and the statements right beside it.
 function chainNeighbours(node: ESTree.IfStatement) {
-	const alternate: ESTree.Node[] = node.alternate === null ? [] : [node.alternate]
+	const alternate: ESTree.Node[] = Predicate.isNull(node.alternate) ? [] : [node.alternate]
 	if (node.parent.type === 'IfStatement' && node.parent.alternate === node) return [...alternate, node.parent]
 	if (node.parent.type !== 'BlockStatement' && node.parent.type !== 'Program') return alternate
 	const body: ESTree.Node[] = node.parent.body
@@ -58,14 +58,17 @@ function chainNeighbours(node: ESTree.IfStatement) {
 		...pipe(
 			body,
 			Array.findFirstIndex(statement => statement === node),
-			Option.match({onNone: () => [], onSome: at => Array.getSomes([Array.get(body, at - 1), Array.get(body, at + 1)])})
+			Option.match({
+				onNone: () => [],
+				onSome: at => Array.getSomes([Array.get(body, Number.decrement(at)), Array.get(body, Number.increment(at))])
+			})
 		)
 	]
 }
 
 function inChain(context: Context, node: ESTree.BinaryExpression, test: TagTest) {
 	const statement = Option.getOrUndefined(conditionOf(node))
-	if (statement === undefined) return false
+	if (Predicate.isUndefined(statement)) return false
 	return Array.some(
 		chainNeighbours(statement),
 		neighbour =>

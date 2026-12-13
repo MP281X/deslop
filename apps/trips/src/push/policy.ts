@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Number, Option, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, String, Struct, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -118,10 +118,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 						({
 							body: line([
 								Option.orElseSome(
-									labelled(
-										postOf(flight),
-										Option.flatMap(fresh, report => report.departureGate)
-									),
+									labelled(postOf(flight), Option.flatMap(fresh, Struct.get('departureGate'))),
 									() => `Check the ${String.toLowerCase(postOf(flight))}`
 								),
 								labelled(

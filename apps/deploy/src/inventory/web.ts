@@ -1,4 +1,4 @@
-import {Option} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -12,7 +12,7 @@ export function cover(h: WebHost, item: InventoryItem) {
 	const name = workloadName(item)
 	const mark = markOf(name, Option.some(item))
 	return LogoTile(h, {
-		...(mark !== undefined && {pale: mark.pale, pixel: mark.pixel, source: mark.source}),
+		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, pixel: mark.pixel, source: mark.source}),
 		symbol: symbolOf(name),
 		tint: 'currentColor'
 	})

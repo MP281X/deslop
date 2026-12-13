@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -38,11 +38,11 @@ function rpcGroup(context: Context, call: ESTree.Node): boolean {
 export const featureRpc = defineRule({
 	create: context => {
 		const file = appSource(context.filename)
-		if (file === undefined) return {}
+		if (Predicate.isUndefined(file)) return {}
 		const contract = matches(/^src\/[^/]+\/contract\.ts$/u)(file)
 		function report(node: ESTree.Class) {
 			if (
-				node.superClass === null ||
+				Predicate.isNull(node.superClass) ||
 				Array.isArrayNonEmpty(node.body.body) ||
 				!rpcGroup(context, resolveBinding(context, node.superClass))
 			) {

@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Number, Array, Function, Option, Predicate, Tuple, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -78,7 +78,7 @@ function boardChart(
 		readonly up: readonly MirrorBar[]
 	}
 ) {
-	const index = Option.getOrElse(picked.at, () => board.length - 1)
+	const index = Option.getOrElse(picked.at, () => Number.decrement(board.length))
 	return {
 		down: [],
 		grid: options.format,
@@ -89,7 +89,7 @@ function boardChart(
 		slots: board.length,
 		ticks: ticksOf(board, screen.directory.usagePeriod),
 		up: options.up,
-		...(picked.watch !== undefined && {watch: picked.watch})
+		...(Predicate.isNotUndefined(picked.watch) && {watch: picked.watch})
 	} satisfies MirrorOptions
 }
 
@@ -253,7 +253,7 @@ function usageRows(
 	picked: Picked
 ) {
 	const board = Option.getOrUndefined(directory.board)
-	if (board === undefined) return []
+	if (Predicate.isUndefined(board)) return []
 	const bars = barsOf(board, colors.accent.gateway)
 	const slots = spanOf(board, picked.at)
 	const height = 'clamp(140px, 24dvh, 280px)'
@@ -276,7 +276,7 @@ function usageRows(
 		},
 		Server: server => {
 			if (Option.isNone(screen.mcpUsage.value)) return []
-			return [
+			return Tuple.make(
 				kpiStrip(h, 'kpis', [{label: 'Calls', value: countFormat.format(callsOver(board, slots, server.id))}]),
 				chartCell(h, {
 					chart: boardChart(board, screen, picked, {
@@ -287,14 +287,14 @@ function usageRows(
 					}),
 					total: Option.none()
 				})
-			] as const
+			)
 		}
 	})
 }
 
 export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	const pane = Option.getOrUndefined(shownPane(screen.directory.pane, directory))
-	if (pane === undefined) return unavailable([screen.keys, screen.servers], 'No keys or servers')
+	if (Predicate.isUndefined(pane)) return unavailable([screen.keys, screen.servers], 'No keys or servers')
 	const item = Option.getOrUndefined(
 		DirectoryPane.match(pane, {
 			Key: target =>
@@ -325,7 +325,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 				)
 		})
 	)
-	if (item === undefined) {
+	if (Predicate.isUndefined(item)) {
 		return unavailable(
 			DirectoryPane.match(pane, {Key: () => [screen.keys], Server: () => [screen.servers]}),
 			'Not found'

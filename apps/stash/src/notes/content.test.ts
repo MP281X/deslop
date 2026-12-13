@@ -1,12 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Result, String, pipe} from 'effect'
+import {Array, Effect, Option, Result, String, Struct, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
 import {fitPictures, fitText, longestSide, publicUrl} from './content.ts'
 import type {PublicUrl} from './content.ts'
-import {captureUrl, queryWords} from './shared.ts'
+import {Picture} from './contract.ts'
+import {Query, captureUrl} from './shared.ts'
 
 it('maps every share of the same post to one canonical link', () => {
 	assert.deepStrictEqual(
@@ -41,11 +42,11 @@ it('maps every share of the same post to one canonical link', () => {
 })
 
 it('reads a query the way the index spells its words', () => {
-	assert.deepStrictEqual(queryWords('#Cooking 図書館 C++ c# ガラス !'), {
-		tags: ['cooking'],
-		terms: ['図 書 館', 'cplusplus', 'csharp', 'ガ ラ ス']
-	})
-	assert.deepStrictEqual(queryWords(String.normalize('NFD')('ガラス')), queryWords('ガラス'))
+	assert.deepStrictEqual(
+		Query.parse('#Cooking 図書館 C++ c# ガラス !'),
+		Query.make({tags: ['cooking'], terms: ['図 書 館', 'cplusplus', 'csharp', 'ガ ラ ス']})
+	)
+	assert.deepStrictEqual(Query.parse(String.normalize('NFD')('ガラス')), Query.parse('ガラス'))
 })
 
 it('cuts a long text to the budget and leaves a short one whole', () => {
@@ -62,7 +63,7 @@ function picture(label: string, bytes: number, side = 1000) {
 	png.set([0x89, 0x50])
 	new DataView(png.buffer).setUint32(16, side)
 	new DataView(png.buffer).setUint32(20, side)
-	return {bytes: png, label, type: 'image/png' as const}
+	return Picture.make({bytes: png, label, type: 'image/png'})
 }
 
 it('keeps pictures in order until they fill the request, skipping any over 2000 px', () => {
@@ -75,7 +76,7 @@ it('keeps pictures in order until they fill the request, skipping any over 2000 
 				picture('slide', 4_000_000),
 				picture('still', 2_000_000)
 			]),
-			image => image.label
+			Struct.get('label')
 		),
 		['preview', 'slide']
 	)

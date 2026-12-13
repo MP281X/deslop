@@ -12,8 +12,10 @@ import {
 	Number,
 	Option,
 	Order,
+	Predicate,
 	Record,
 	Stream,
+	Struct,
 	pipe
 } from 'effect'
 import type {Tracer} from 'effect'
@@ -97,11 +99,7 @@ function emit(tracer: Tracer.Tracer, app: string, device: {readonly simulator: b
 	}
 	const root = Option.map(report.span, bounds => ({bounds, span: begin(bounds.start, 'Screen', Option.none())}))
 	for (const mark of report.marks) {
-		const span = begin(
-			mark.start,
-			mark.name,
-			Option.map(root, kept => kept.span)
-		)
+		const span = begin(mark.start, mark.name, Option.map(root, Struct.get('span')))
 		Option.map(mark.method, method => span.attribute('rpc.method', method))
 		span.end(mark.end, Exit.void)
 	}
@@ -129,12 +127,14 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 
 	function report(next: Report) {
 		const active = Option.getOrUndefined(MutableRef.get(tracer))
-		if (active !== undefined) {
+		if (Predicate.isNotUndefined(active)) {
 			emit(active, options.app, options.device, next)
 			return
 		}
 		const kept = Option.getOrUndefined(MutableRef.get(waiting))
-		if (kept !== undefined && kept.length < 64) MutableRef.set(waiting, Option.some(Array.append(kept, next)))
+		if (Predicate.isNotUndefined(kept) && kept.length < 64) {
+			MutableRef.set(waiting, Option.some(Array.append(kept, next)))
+		}
 	}
 
 	function close(end: bigint) {
@@ -266,7 +266,7 @@ export function layerIPhoneTelemetry(options: {
 				Effect.flatMap(
 					Effect.fnUntraced(function* (config) {
 						const url = Option.getOrUndefined(config.traces)
-						if (url === undefined) return
+						if (Predicate.isUndefined(url)) return
 						const exported = yield* Layer.buildWithScope(
 							layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, Option.some(started)),
 							scope

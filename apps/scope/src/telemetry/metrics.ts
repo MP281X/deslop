@@ -1,5 +1,6 @@
-import {Array, MutableHashMap, Number, Option, Order, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Order, Struct, Tuple, pipe} from 'effect'
 
+import {MetricFigure} from '#metrics/contract.ts'
 import type {MetricTemporality} from '#metrics/contract.ts'
 
 export type NumberSnapshot = {readonly time: number; readonly value: number}
@@ -28,9 +29,9 @@ export function counterSteps(
 	return pipe(
 		points,
 		Array.mapAccum(0, (previous, point) => {
-			if (point.time <= cutoff) return [point.value, {time: point.time, value: 0}] as const
+			if (point.time <= cutoff) return Tuple.make(point.value, {time: point.time, value: 0})
 			const change = shape.monotonic && point.value < previous ? point.value : point.value - previous
-			return [point.value, {time: point.time, value: change}] as const
+			return Tuple.make(point.value, {time: point.time, value: change})
 		}),
 		steps => Array.filter(steps[1], step => step.time > cutoff)
 	)
@@ -38,7 +39,7 @@ export function counterSteps(
 
 // A sum's total change over `(cutoff, now]`, whether its sender exported delta intervals or cumulative totals.
 export function counterDelta(points: readonly NumberSnapshot[], cutoff: number, shape: SumShape) {
-	return Number.sumAll(Array.map(counterSteps(points, cutoff, shape), step => step.value))
+	return Number.sumAll(Array.map(counterSteps(points, cutoff, shape), Struct.get('value')))
 }
 
 function sameBounds(left: readonly number[], right: readonly number[]) {
@@ -65,7 +66,7 @@ export function histogramDeltas(
 	return pipe(
 		points,
 		Array.mapAccum(Option.none<HistogramSnapshot>(), (previous, point) => {
-			if (point.time <= cutoff) return [Option.some(point), Option.none<HistogramSnapshot>()] as const
+			if (point.time <= cutoff) return Tuple.make(Option.some(point), Option.none<HistogramSnapshot>())
 			const delta = Option.match(previous, {
 				onNone: () => point,
 				// A cumulative point's extremes cover the whole run, so an interval's own are known only where they moved.
@@ -82,7 +83,10 @@ export function histogramDeltas(
 								time: point.time
 							} satisfies HistogramSnapshot)
 			})
-			return [Option.some(point), Option.liftPredicate(delta, interval => interval.count > 0)] as const
+			return Tuple.make(
+				Option.some(point),
+				Option.liftPredicate(delta, interval => interval.count > 0)
+			)
 		}),
 		result => Array.getSomes(result[1])
 	)
@@ -107,7 +111,7 @@ function intervalsOf(snapshot: HistogramSnapshot) {
 	return Array.filter(
 		[
 			...Array.map(counted, (count, index) => {
-				const lower = Number.max(snapshot.bounds[index - 1] ?? -Infinity, floor)
+				const lower = Number.max(snapshot.bounds[Number.decrement(index)] ?? -Infinity, floor)
 				return {
 					count,
 					lower,
@@ -120,14 +124,11 @@ function intervalsOf(snapshot: HistogramSnapshot) {
 	)
 }
 
-// A quantile as buckets bound it: at most `value`, or, when `atLeast`, no less than it and with nothing bounding it above.
-export type Quantile = {readonly atLeast: boolean; readonly value: number}
-
 export function histogram() {
-	const intervals = MutableHashMap.empty<string, Interval>()
+	const intervals = MutableHashMap.empty<[number, number], Interval>()
 	const totals = {ceiling: -Infinity, count: 0, floor: Infinity, max: -Infinity, min: Infinity, sum: Option.some(0)}
 	function addInterval(interval: Interval) {
-		const key = `${interval.lower}:${interval.upper}`
+		const key = Tuple.make(interval.lower, interval.upper)
 		pipe(
 			intervals,
 			MutableHashMap.get(key),
@@ -177,34 +178,36 @@ function quantileOf(intervals: readonly Interval[], count: number, quantile: num
 	const rank = Number.max(1, Math.ceil(count * quantile))
 	return Option.match(
 		pipe(
-			Array.sortWith(intervals, interval => interval.upper, Number.Order),
+			Array.sortWith(intervals, Struct.get('upper'), Number.Order),
 			Array.mapAccum(0, (seen, interval) => [
 				seen + interval.count,
 				{seen: seen + interval.count, upper: interval.upper}
 			]),
 			result => Array.findFirst(result[1], entry => entry.seen >= rank),
-			Option.map(entry => entry.upper),
+			Option.map(Struct.get('upper')),
 			Option.filter(finite)
 		),
 		{
 			// No finite upper bound holds the rank: the greatest lower bound that enough observations reach.
 			onNone: () =>
 				pipe(
-					Array.sortWith(intervals, interval => interval.lower, Order.flip(Number.Order)),
+					Array.sortWith(intervals, Struct.get('lower'), Order.flip(Number.Order)),
 					Array.mapAccum(0, (seen, interval) => [
 						seen + interval.count,
 						{lower: interval.lower, seen: seen + interval.count}
 					]),
-					result => Array.findFirst(result[1], entry => entry.seen >= count - rank + 1),
-					Option.map(entry => entry.lower),
+					result => Array.findFirst(result[1], entry => entry.seen >= Number.increment(count - rank)),
+					Option.map(Struct.get('lower')),
 					Option.filter(finite),
-					Option.map(value => ({atLeast: true, value}) satisfies Quantile)
+					Option.map(value => MetricFigure.make({atLeast: true, value}))
 				),
 			onSome: value =>
-				Option.some<Quantile>({
-					atLeast: false,
-					value: Option.match(max, {onNone: () => value, onSome: Number.min(value)})
-				})
+				Option.some(
+					MetricFigure.make({
+						atLeast: false,
+						value: Option.match(max, {onNone: () => value, onSome: Number.min(value)})
+					})
+				)
 		}
 	)
 }
@@ -225,8 +228,8 @@ export function histogramFigures(distribution: ReturnType<typeof histogram>) {
 		count: distribution.totals.count,
 		max,
 		min,
-		p50: known ? quantileOf(intervals, distribution.totals.count, 0.5, max) : Option.none<Quantile>(),
-		p95: known ? quantileOf(intervals, distribution.totals.count, 0.95, max) : Option.none<Quantile>(),
+		p50: known ? quantileOf(intervals, distribution.totals.count, 0.5, max) : Option.none<MetricFigure>(),
+		p95: known ? quantileOf(intervals, distribution.totals.count, 0.95, max) : Option.none<MetricFigure>(),
 		sum: known ? distribution.totals.sum : Option.none<number>()
 	}
 }

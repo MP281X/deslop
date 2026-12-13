@@ -32,7 +32,7 @@ function stable(context: Context, node: ESTree.Node) {
 	if (node.type !== 'Identifier') return false
 	const variable = Option.getOrUndefined(variableFromScope({name: node.name, scope: context.sourceCode.getScope(node)}))
 	return (
-		variable !== undefined &&
+		Predicate.isNotUndefined(variable) &&
 		!Array.some(variable.references, ref => ref.isWrite() && !ref.init) &&
 		Array.some(
 			variable.defs,
@@ -52,7 +52,7 @@ function stable(context: Context, node: ESTree.Node) {
 
 function eager(context: Context, child: ESTree.Node, end: ESTree.Node, options: {readonly inert: boolean}): boolean {
 	if (child === end) return true
-	if (child.parent === null) return false
+	if (Predicate.isNull(child.parent)) return false
 	function before(items: readonly ESTree.Node[]) {
 		return options.inert || Array.every(items, item => item.range[0] >= child.range[0] || stable(context, item))
 	}
@@ -140,17 +140,24 @@ function nextUse(
 	const statements = declaration.parent.body
 	const next = pipe(
 		Array.findFirstIndex(statements, st => st === declaration),
-		Option.flatMap(index => Array.get(statements, index + 1)),
+		Option.flatMap(index => Array.get(statements, Number.increment(index))),
 		Option.getOrUndefined
 	)
-	if (next === undefined) return
+	if (Predicate.isUndefined(next)) return
 	const name = patternName(context, id, init)
-	if (name === undefined) return
+	if (Predicate.isUndefined(name)) return
 	const variable = Option.getOrUndefined(variableFromScope({name: name.name, scope: context.sourceCode.getScope(id)}))
-	if (variable === undefined || Array.some(variable.references, ref => ref.isWrite() && !ref.init)) return
+	if (Predicate.isUndefined(variable) || Array.some(variable.references, ref => ref.isWrite() && !ref.init)) return
 	const reads = Array.filter(variable.references, ref => ref.isRead())
 	const read = reads[0]?.identifier
-	if (reads.length !== 1 || read === undefined || read.range[0] < next.range[0] || read.range[1] > next.range[1]) return
+	if (
+		reads.length !== 1 ||
+		Predicate.isUndefined(read) ||
+		read.range[0] < next.range[0] ||
+		read.range[1] > next.range[1]
+	) {
+		return
+	}
 	// Inlining a suspended read into the next effect buries the order of the two operations.
 	if (
 		read.parent.type === 'CallExpression' &&
@@ -171,7 +178,7 @@ function functionValue(node: ESTree.Node): boolean {
 
 export function movableName(context: Context, node: ESTree.VariableDeclarator) {
 	if (
-		node.init === null ||
+		Predicate.isNull(node.init) ||
 		node.parent.type !== 'VariableDeclaration' ||
 		!Array.contains(['const', 'let'], node.parent.kind) ||
 		(node.parent.kind === 'const' && functionValue(node.init)) ||
@@ -183,7 +190,7 @@ export function movableName(context: Context, node: ESTree.VariableDeclarator) {
 }
 
 function functionBinding(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
-	if (node.type === 'FunctionDeclaration' && node.body !== null) return node
+	if (node.type === 'FunctionDeclaration' && Predicate.isNotNull(node.body)) return node
 	const wrapped = outermost(node)
 	if (
 		wrapped.parent?.type === 'VariableDeclarator' &&
@@ -202,7 +209,7 @@ function namedStep(context: Context, node: ESTree.Function | ESTree.ArrowFunctio
 	const declaration = binding.type === 'VariableDeclarator' ? binding.parent : binding
 	return (
 		declaration.parent?.type === 'Program' &&
-		node.body !== null &&
+		Predicate.isNotNull(node.body) &&
 		containsNode({
 			context,
 			matches: child => Array.contains(DECISIONS, child.type),
@@ -225,7 +232,7 @@ export function singleUseHelper(context: Context, node: ESTree.Function | ESTree
 	// A named function expression can recurse through its inner name rather than the const that holds it.
 	if (
 		node.type === 'FunctionExpression' &&
-		node.id !== null &&
+		Predicate.isNotNull(node.id) &&
 		Array.some(
 			context.sourceCode.getDeclaredVariables(node),
 			variable =>
@@ -242,7 +249,7 @@ export function singleUseHelper(context: Context, node: ESTree.Function | ESTree
 			const read = reads[0]?.identifier
 			return (
 				reads.length === 1 &&
-				read !== undefined &&
+				Predicate.isNotUndefined(read) &&
 				read.parent.type !== 'ExportSpecifier' &&
 				outermost(read).parent?.type !== 'ExportDefaultDeclaration' &&
 				!Number.between(read.range[0], {maximum: node.range[1], minimum: node.range[0]})

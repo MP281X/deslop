@@ -1,16 +1,31 @@
-import {Array, DateTime, Function, HashMap, HashSet, Match, Option, Order, Result, String, pipe} from 'effect'
+import {
+	Number,
+	Array,
+	DateTime,
+	Function,
+	HashMap,
+	HashSet,
+	Match,
+	Option,
+	Order,
+	Result,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {PostId} from './contract.ts'
-import type {FxArticle, FxConversation, FxPost, TikTokPage} from './contract.ts'
+import type {FxArticle, FxConversation, FxAnyPost, TikTokPage} from './contract.ts'
 
 import {Extraction} from '#notes/contract.ts'
 import {canonical, plainText} from '#notes/shared.ts'
 
 const X_LINK = /^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\//u
 
-const byTime = Order.mapInput(DateTime.Order, (post: FxPost) => post.created_timestamp)
+const byTime = Order.mapInput(DateTime.Order, (post: FxAnyPost) => post.created_timestamp)
 
-const byLikes = Order.mapInput(Order.flip(Order.Number), (post: FxPost) =>
+const byLikes = Order.mapInput(Order.flip(Order.Number), (post: FxAnyPost) =>
 	Option.getOrElse(post.likes, Function.constant(0))
 )
 
@@ -32,7 +47,7 @@ export function tikTokExtraction(
 					Array.map(plainText),
 					Array.filter(String.isNonEmpty)
 				),
-				...Array.map(images, (image, index) => `![Slide ${index + 1} of ${images.length}](${image})`)
+				...Array.map(images, (image, index) => `![Slide ${Number.increment(index)} of ${images.length}](${image})`)
 			],
 			'\n\n'
 		),
@@ -42,19 +57,19 @@ export function tikTokExtraction(
 	})
 }
 
-function photosOf(post: FxPost) {
+function photosOf(post: FxAnyPost) {
 	return [
 		...post.media.pipe(
-			Option.flatMap(media => media.all),
+			Option.flatMap(Struct.get('all')),
 			Option.toArray,
 			Array.flatten,
 			Array.filter(item => item.type === 'photo'),
-			Array.map(item => item.url)
+			Array.map(Struct.get('url'))
 		),
 		...Array.getSomes(
 			pipe(
 				post.article,
-				Option.flatMap(article => article.media_entities),
+				Option.flatMap(Struct.get('media_entities')),
 				Option.getOrElse(Array.empty),
 				Array.map(entity => entity.media_info.original_img_url)
 			)
@@ -63,21 +78,24 @@ function photosOf(post: FxPost) {
 }
 
 // A post's text replaces what it shows with these addresses.
-function facetLinks(post: FxPost) {
+function facetLinks(post: FxAnyPost) {
 	return pipe(
 		post.raw_text,
-		Option.map(raw => raw.facets),
+		Option.map(Struct.get('facets')),
 		Option.getOrElse(Array.empty),
-		Array.map(facet => facet.replacement),
+		Array.map(Struct.get('replacement')),
 		Array.getSomes
 	)
 }
 
 // A post's photos where the post shows them, and the links it names.
-function pictured(post: FxPost) {
+function pictured(post: FxAnyPost) {
 	return Array.join(
 		[
-			...Array.map(photosOf(post), (photo, index) => `![Photo ${index + 1} by @${post.author.screen_name}](${photo})`),
+			...Array.map(
+				photosOf(post),
+				(photo, index) => `![Photo ${Number.increment(index)} by @${post.author.screen_name}](${photo})`
+			),
 			...pipe(
 				facetLinks(post),
 				// The links a post names, whole, since its text shows them shortened.
@@ -90,7 +108,7 @@ function pictured(post: FxPost) {
 }
 
 // A block's entity ranges name entityMap entries by their key; links and code blocks live there.
-function said(post: FxPost) {
+function said(post: FxAnyPost) {
 	return pipe(
 		[
 			`**${post.author.name} (@${post.author.screen_name})**: ${plainText(post.text)}`,
@@ -100,9 +118,8 @@ function said(post: FxPost) {
 				onSome: (article: FxArticle) => {
 					// findFirst used the first entry when a source repeated a key.
 					const entities = HashMap.fromIterable(
-						Array.map(
-							Array.reverse(article.content.entityMap),
-							entity => [entity.key, Option.firstSomeOf([entity.value.data.markdown, entity.value.data.url])] as const
+						Array.map(Array.reverse(article.content.entityMap), entity =>
+							Tuple.make(entity.key, Option.firstSomeOf([entity.value.data.markdown, entity.value.data.url]))
 						)
 					)
 					const lines = Array.filterMap(article.content.blocks, block => {
@@ -138,9 +155,9 @@ function section(title: string, entries: string[]) {
 	return `## ${title}\n\n${Array.join(entries, '\n\n')}`
 }
 
-export function conversationPlan(conversation: FxConversation, status: FxPost, quote: Option.Option<FxPost>) {
-	const replies: readonly FxPost[] = Option.getOrElse(conversation.replies, () => [])
-	const byId = HashMap.fromIterable(Array.map(Array.reverse(replies), post => [post.id, post] as const))
+export function conversationPlan(conversation: FxConversation, status: FxAnyPost, quote: Option.Option<FxAnyPost>) {
+	const replies: readonly FxAnyPost[] = Option.getOrElse(conversation.replies, () => [])
+	const byId = HashMap.fromIterable(Array.map(Array.reverse(replies), post => Tuple.make(post.id, post)))
 	// The author's follow-ups answer the saved post or an earlier follow-up; the author's answers to readers stay replies.
 	const followUps = pipe(
 		replies,
@@ -157,9 +174,9 @@ export function conversationPlan(conversation: FxConversation, status: FxPost, q
 					id => HashSet.has(chain, id)
 				)
 			) {
-				return [chain, Option.none<FxPost>()] as const
+				return Tuple.make(chain, Option.none<FxAnyPost>())
 			}
-			return [HashSet.add(chain, post.id), Option.some(post)] as const
+			return Tuple.make(HashSet.add(chain, post.id), Option.some(post))
 		}),
 		result => Array.getSomes(result[1])
 	)
@@ -171,12 +188,12 @@ export function conversationPlan(conversation: FxConversation, status: FxPost, q
 	const shown = [status, ...followUps, ...Option.toArray(quote)]
 	// The posts above the saved one come after it, so its own links and photos lead.
 	const context = [...shown, ...earlier]
-	const contextIds = HashSet.fromIterable(Array.map(context, post => post.id))
+	const contextIds = HashSet.fromIterable(Array.map(context, Struct.get('id')))
 	return {
 		byId,
 		context,
 		earlier,
-		followUpIds: HashSet.fromIterable(Array.map(followUps, post => post.id)),
+		followUpIds: HashSet.fromIterable(Array.map(followUps, Struct.get('id'))),
 		followUps,
 		posts: pipe(
 			Array.dedupe(Array.flatMap(context, facetLinks)),
@@ -202,15 +219,11 @@ export function conversationPlan(conversation: FxConversation, status: FxPost, q
 export function conversationExtraction(
 	url: URL,
 	plan: ReturnType<typeof conversationPlan>,
-	linked: readonly Option.Option<FxPost>[]
+	linked: readonly Option.Option<FxAnyPost>[]
 ) {
 	const posts = Array.getSomes(linked)
 	const media = Array.flatMap(plan.shown, post =>
-		pipe(
-			post.media,
-			Option.flatMap(attached => attached.all),
-			Option.getOrElse(Array.empty)
-		)
+		pipe(post.media, Option.flatMap(Struct.get('all')), Option.getOrElse(Array.empty))
 	)
 	const photos = Array.dedupe(Array.flatMap([...plan.context, ...posts], photosOf))
 	return Extraction.make({
@@ -280,7 +293,7 @@ export function conversationExtraction(
 			// A clip with speech says more than a looping GIF beside it.
 			Array.findFirst(media, item => item.type === 'video'),
 			Option.orElse(() => Array.findFirst(media, item => item.type === 'gif')),
-			Option.map(item => item.url)
+			Option.map(Struct.get('url'))
 		)
 	})
 }

@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Number, Array, Function, Option, Struct, pipe} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
 import type {FigureOptions} from '@deslop/components/native/figures'
@@ -32,7 +32,7 @@ export function directoryOf(screen: DeployScreen, theme: Theme) {
 	return {
 		board: pipe(
 			screen.machine,
-			Option.flatMap(machine => machine.history),
+			Option.flatMap(Struct.get('history')),
 			Option.map(history => boardOfHistory(history, screen.historyRange))
 		),
 		hue: palettes[theme.scheme].accent.deploy,
@@ -109,7 +109,11 @@ export function momentAt(board: Board, slot: Option.Option<number>) {
 	return pipe(
 		Option.flatMap(slot, found => indexOf(board, found)),
 		Option.getOrElse(() =>
-			pipe(board.moments, Array.findLastIndex(Option.isSome), Option.getOrElse(Function.constant(SLOTS - 1)))
+			pipe(
+				board.moments,
+				Array.findLastIndex(Option.isSome),
+				Option.getOrElse(Function.constant(Number.decrement(SLOTS)))
+			)
 		),
 		index => Option.flatten(Option.fromUndefinedOr(board.moments[index]))
 	)

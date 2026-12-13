@@ -49,7 +49,9 @@ import {Port} from '#shared/schema.ts'
 
 const DEFAULT_HOST = '127.0.0.1'
 
-const TailnetSelf = Schema.Struct({Self: Schema.Struct({DNSName: Schema.NonEmptyString})})
+export type TailnetSelf = typeof TailnetSelf.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Tailscale's status JSON is decoded once and only its DNS name is read
+export const TailnetSelf = Schema.Struct({Self: Schema.Struct({DNSName: Schema.NonEmptyString})})
 
 export type Setting = {
 	readonly description: string
@@ -112,9 +114,9 @@ export type Routes<A, E> = Layer.Layer<
 
 // The kinds HttpRouter.Request marks route requirements with.
 export type RequestErrorKind = typeof RequestErrorKind.Type
-const RequestErrorKind = Schema.Literals(['Error', 'GlobalError'])
+export const RequestErrorKind = Schema.Literals(['Error', 'GlobalError'])
 export type RequestRequiresKind = typeof RequestRequiresKind.Type
-const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'])
+export const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'])
 
 export type AppOptions<A, E> = {
 	readonly auth?: Layer.Layer<

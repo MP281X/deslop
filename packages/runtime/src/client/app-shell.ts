@@ -14,23 +14,24 @@ import {Authenticate, Refresh, Shell, SignOut} from '#client/shell.ts'
 import {signOutPresentation} from '#client/sign-out.ts'
 import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
 
-type SessionView = typeof SessionView.Type
-const SessionView = Schema.Struct({
+class SessionView extends Schema.Class<SessionView, {readonly brand: unique symbol}>('runtime/SessionView')({
 	generation: Schema.Int,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	saved: Schema.Boolean,
 	signOutGate: Schema.OptionFromUndefinedOr(Schema.String),
 	signingOut: Schema.Boolean
-})
-const initialSession: SessionView = {
-	generation: 0,
-	problem: Option.none(),
-	saved: false,
-	signOutGate: Option.none(),
-	signingOut: false
+}) {
+	static readonly initial = SessionView.make({
+		generation: 0,
+		problem: Option.none(),
+		saved: false,
+		signOutGate: Option.none(),
+		signingOut: false
+	})
 }
 
-const ShellMessage = UiSchema.TaggedEnum({
+export type ShellMessage = typeof ShellMessage.Type
+export const ShellMessage = UiSchema.TaggedEnum({
 	AcknowledgeSignOutProblem: {},
 	Clock: {now: DateTimeUtcFromFiniteMillis},
 	Retry: {},
@@ -75,7 +76,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			authError: Option.none(),
 			now: DateTime.nowUnsafe(),
 			redirected: false,
-			session: initialSession
+			session: SessionView.initial
 		}),
 		parts: (p, model) => ({
 			accountGeneration: model.session.generation,
@@ -123,12 +124,14 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				Stream.unwrap(
 					Effect.map(Shell, shell =>
 						observe(
-							Atom.readable(get => ({
-								generation: get(shell.credentials),
-								...signOutPresentation(get(shell.account), get(shell.outcome)),
-								saved: get(shell.savedSession),
-								signingOut: get(shell.signingOut)
-							})),
+							Atom.readable(get =>
+								SessionView.make({
+									generation: get(shell.credentials),
+									...signOutPresentation(get(shell.account), get(shell.outcome)),
+									saved: get(shell.savedSession),
+									signingOut: get(shell.signingOut)
+								})
+							),
 							session => ShellMessage.Session({session})
 						)
 					)

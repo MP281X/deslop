@@ -1,4 +1,4 @@
-import {Array, Function, MutableRef, Option, Predicate, pipe} from 'effect'
+import {String, Number, Array, Function, MutableRef, Option, Predicate, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import {HtmlSubscription} from 'effect/ui/html'
@@ -46,8 +46,8 @@ export const NavigateMenu = Mount.makeStream(
 					Option.getOrElse(Function.constant(-1))
 				)
 				// Arrows wrap at either end; an empty menu has no target and keeps the key.
-				const next = ListNavigation.target(event.key, {at, last: items.length - 1})
-				if (next === undefined || next < 0) return
+				const next = ListNavigation.target(event.key, {at, last: Number.decrement(items.length)})
+				if (Predicate.isUndefined(next) || next < 0) return
 				event.preventDefault()
 				items[next]?.focus()
 			}
@@ -55,7 +55,7 @@ export const NavigateMenu = Mount.makeStream(
 				if (!(
 					event.target instanceof Element &&
 					node.contains(event.target) &&
-					event.target.closest(MENU_STOPS) !== null
+					Predicate.isNotNull(event.target.closest(MENU_STOPS))
 				)) {
 					return
 				}
@@ -117,7 +117,7 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 		const focusedField = MutableRef.make(Option.none<FocusedField>())
 		function rememberField(event: FocusEvent) {
 			const field: Event['target'] = event.target
-			if (field instanceof HTMLInputElement && field.form !== null && field.name !== '') {
+			if (field instanceof HTMLInputElement && Predicate.isNotNull(field.form) && !String.isEmpty(field.name)) {
 				MutableRef.set(focusedField, Option.some({field, form: field.form}))
 			} else {
 				MutableRef.set(focusedField, Option.none())
@@ -153,7 +153,7 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 			}
 			const opener = openers.get(dialog)
 			openers.delete(dialog)
-			if (opener === undefined) return
+			if (Predicate.isUndefined(opener)) return
 			requestAnimationFrame(() => {
 				if (opener.isConnected && document.activeElement === document.body) {
 					opener.focus({preventScroll: true})

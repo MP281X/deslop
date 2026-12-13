@@ -47,7 +47,10 @@ export function shareStatus(screen: TripsScreen, scheme: Scheme) {
 						.prop('size', 15),
 					system
 						.Text<never>()
-						.prop('text', share.state === 'refused' && share.cause !== '' ? share.cause : 'Couldn’t add booking')
+						.prop(
+							'text',
+							share.state === 'refused' && !String.isEmpty(share.cause) ? share.cause : 'Couldn’t add booking'
+						)
 						.prop('modifiers', [...LINE, error, Modifier.cases.lineLimit.make({limit: 2})]),
 					share.state === 'refused'
 						? screen.dropShare(
@@ -120,7 +123,7 @@ export function bookingSheet(h: PhoneHost, screen: TripsScreen, scheme: Scheme) 
 			toolbar: {
 				actions: [
 					Control.cases.Command.make({
-						disabled: screen.pending || String.trim(screen.typed) === '',
+						disabled: screen.pending || String.isEmpty(String.trim(screen.typed)),
 						id: SUBMIT_TYPED,
 						label: 'Add',
 						symbol: Option.some('checkmark')

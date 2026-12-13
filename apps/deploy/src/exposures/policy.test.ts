@@ -1,23 +1,28 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, String, Struct, pipe} from 'effect'
 
-import {AppVersion} from '@deslop/runtime/shared/schema'
-import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
+import {AppVersion, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {Exposure} from './contract.ts'
 import {Listener, ownedConflict, ownsMapping, publicHost, publishable, refusal, restoreRefusal} from './policy.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
-import type {Serve} from '#proxies/contract.ts'
+import {Serve} from '#proxies/contract.ts'
 
 function app(name: string, domain: Option.Option<string>) {
-	return Option.some({
-		auth: Option.map(domain, value => `https://auth.${value}`),
-		name,
-		traces: Option.none(),
-		version: AppVersion.make('0.1.1')
-	})
+	// Checks stay off so a name the runtime schema would refuse still reaches the hostname guard.
+	return Option.some(
+		RuntimeConfig.make(
+			{
+				auth: Option.map(domain, value => `https://auth.${value}`),
+				name,
+				traces: Option.none(),
+				version: AppVersion.make('0.1.1')
+			},
+			{disableChecks: true}
+		)
+	)
 }
 
 function exposure(name: string, hostname: string, port = 5104) {
@@ -140,15 +145,20 @@ it('owns a Tailscale Serve mapping only while its port holds just its own local 
 	const row = saved(Option.none())
 	const own = {'/': {Proxy: Option.some(`http://127.0.0.1:${row.port}`)}}
 	function serving(handlers: Record<string, {Proxy: Option.Option<string>}>) {
-		return {
+		return Serve.make({
 			AllowFunnel: Option.none(),
 			TCP: Option.none(),
 			Web: Option.some({[`${row.hostname}:${row.port}`]: {Handlers: handlers}})
-		} satisfies Serve
+		})
 	}
 	assert.isTrue(ownsMapping(serving(own), row))
 	assert.isFalse(ownsMapping(serving({'/': {Proxy: Option.some('http://127.0.0.1:9')}}), row))
 	assert.isFalse(ownsMapping(serving({...own, '/api': {Proxy: Option.some('http://127.0.0.1:9')}}), row))
-	assert.isFalse(ownsMapping({...serving(own), AllowFunnel: Option.some({[`${row.hostname}:${row.port}`]: true})}, row))
-	assert.isFalse(ownsMapping({AllowFunnel: Option.none(), TCP: Option.none(), Web: Option.none()}, row))
+	assert.isFalse(
+		ownsMapping(
+			Serve.make(Struct.assign(serving(own), {AllowFunnel: Option.some({[`${row.hostname}:${row.port}`]: true})})),
+			row
+		)
+	)
+	assert.isFalse(ownsMapping(Serve.make({AllowFunnel: Option.none(), TCP: Option.none(), Web: Option.none()}), row))
 })

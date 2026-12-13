@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Equal, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Equal, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
@@ -15,6 +15,7 @@ import {
 	ConnectionTool,
 	McpCall,
 	McpUsageServer,
+	McpUsageWindow,
 	FailureReason
 } from './contract.ts'
 import type {ServerId} from './contract.ts'
@@ -32,7 +33,8 @@ function editable(connection: Connection) {
 
 // What a report may change: a server's identity, address and sign-in are fixed for its generation.
 export type ConnectionReport = typeof ConnectionReport.Type
-const ConnectionReport = Schema.Struct(
+// oxlint-disable-next-line @deslop/lint/schema-class -- a partial patch its callers spell inline
+export const ConnectionReport = Schema.Struct(
 	pipe(
 		Connection.update.fields,
 		Struct.pick(['error', 'icons', 'instructions', 'tools']),
@@ -149,6 +151,10 @@ export const connectionStorage = Effect.gen(function* () {
 				`
 	})
 
+	const listServers = Effect.fnUntraced(function* (range: UsageRange) {
+		return Array.map(yield* listCalls(range), server => McpUsageServer.make(server))
+	})
+
 	return {
 		// The server is read again inside the write, so one removed or replaced meanwhile is left alone.
 		change: Effect.fnUntraced(
@@ -159,7 +165,7 @@ export const connectionStorage = Effect.gen(function* () {
 				names: Option.Option<readonly string[]> = Option.none()
 			) {
 				const found = Option.getOrUndefined(yield* findState({id, now: yield* DateTime.now}))
-				if (found === undefined || found.generation !== generation) return yield* removedServer
+				if (Predicate.isUndefined(found) || found.generation !== generation) return yield* removedServer
 				const before = editable(found)
 				const after = {...before, ...patch(found)}
 				const changed = !Schema.toEquivalence(Connection.update)(before, after)
@@ -182,14 +188,22 @@ export const connectionStorage = Effect.gen(function* () {
 		connect: Effect.fnUntraced(
 			function* (owner: GrantOwner, grant: IssuedGrant) {
 				const found = Option.getOrUndefined(yield* Effect.catchNoSuchElement(connections.findById(owner.id)))
-				if (found === undefined || !ownedBy(found, owner)) return yield* removedServer
+				if (Predicate.isUndefined(found) || !ownedBy(found, owner)) return yield* removedServer
 				if (Option.isNone(found.error)) {
 					yield* connections.updateVoid({
 						...editable(found),
 						error: Option.some(FailureReason.cases.AwaitingDiscovery.make({}))
 					})
 				}
-				yield* saveGrant({...grant, renewalPending: false, serverId: owner.id})
+				yield* saveGrant({
+					accessToken: grant.accessToken,
+					clientId: grant.clientId,
+					expiresAt: grant.expiresAt,
+					refreshToken: grant.refreshToken,
+					renewalPending: false,
+					serverId: owner.id,
+					tokenEndpoint: grant.tokenEndpoint
+				})
 			},
 			Reactivity.mutation(['connections']),
 			sql.withTransaction,
@@ -204,10 +218,9 @@ export const connectionStorage = Effect.gen(function* () {
 		findTarget,
 		listStates,
 		reports: yield* shareUsageWindows((period: TimeFrame) =>
-			Stream.provideService(
-				usageWindow(period, ['connectionCalls'], range => asStorageAuthError(listCalls(range))),
-				Reactivity.Reactivity,
-				reactivity
+			usageWindow(period, ['connectionCalls'], range => asStorageAuthError(listServers(range))).pipe(
+				Stream.map(window => McpUsageWindow.make(window)),
+				Stream.provideService(Reactivity.Reactivity, reactivity)
 			)
 		)
 	}

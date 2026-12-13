@@ -6,8 +6,10 @@ import type {Subscription} from 'effect/ui'
 import {HtmlCommand, HtmlKeyboard, HtmlSubscription} from 'effect/ui/html'
 import type {Html} from 'effect/ui/html'
 
+export type KeyFields = typeof KeyFields.Type
 // An element's handler is typed for any event, so it reads only what the web host reports for a key press.
-const KeyFields = Schema.Struct({
+// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
+export const KeyFields = Schema.Struct({
 	alt: Schema.Boolean,
 	code: Schema.String,
 	composing: Schema.Boolean,
@@ -18,7 +20,8 @@ const KeyFields = Schema.Struct({
 	repeat: Schema.Boolean,
 	shift: Schema.Boolean
 })
-const KeyPress = Schema.declare((input: unknown): input is Html.KeyPayload => Schema.is(KeyFields)(input))
+export type KeyPress = typeof KeyPress.Type
+export const KeyPress = Schema.declare((input: unknown): input is Html.KeyPayload => Schema.is(KeyFields)(input))
 
 // A component's part attaches the ref, since a ref resolves only in the instance whose Command focuses it; the iPhone never issues it.
 export function focusTarget(name: string) {

@@ -20,6 +20,7 @@ import {AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
 import {McpUsageWindow, ServerId, ServerUrl, WatchedConnection} from '#connections/contract.ts'
 import {ConnectOutcome, ConnectReturn} from '#grants/contract.ts'
 
+export type GatewayReadFailure = typeof GatewayReadFailure.Type
 export const GatewayReadFailure = Schema.Union([
 	AuthError,
 	RpcClientError.RpcClientError,
@@ -91,12 +92,12 @@ export type Entry = typeof Entry.Type
 // What someone pastes or types: a key or a server's address, which the model holds redacted.
 export const Entry = Schema.Redacted(Schema.String)
 
-const SavedGateway = Schema.Struct({
+class SavedGateway extends Schema.Class<SavedGateway, {readonly brand: unique symbol}>('gateway/SavedGateway')({
 	ai: Schema.OptionFromOptionalKey(AiUsageWindow),
 	mcp: Schema.OptionFromOptionalKey(McpUsageWindow),
 	period: TimeFrame,
 	servers: Schema.Array(WatchedConnection)
-})
+}) {}
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell

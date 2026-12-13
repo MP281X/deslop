@@ -117,7 +117,7 @@ export function legIndexOf(journey: Journey, now: DateTime.Utc) {
 	const index = pipe(
 		journey,
 		Array.findFirstIndex(flight => cancelledOf(flight) || !arrived(flight, now)),
-		Option.getOrElse(() => journey.length - 1)
+		Option.getOrElse(() => Number.decrement(journey.length))
 	)
 	if (!airborneReportExpired(journey[index] ?? Array.headNonEmpty(journey), now)) return index
 	return Option.getOrElse(currentLegIndexOf(journey, now), () => index)
@@ -191,7 +191,7 @@ export function stepOf(journey: Journey, now: DateTime.Utc) {
 	}
 	return pipe(
 		journey,
-		Array.get(index - 1),
+		Array.get(Number.decrement(index)),
 		Option.match({
 			onNone: () => {
 				const first = Array.headNonEmpty(journey)

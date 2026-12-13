@@ -1,4 +1,4 @@
-import {Effect, Equal, Function, MutableRef, Option, Semaphore, pipe} from 'effect'
+import {Number, Effect, Equal, Function, MutableRef, Option, Predicate, Semaphore, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -60,7 +60,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		Atom.batch(() => {
 			registry.set(currentAtom, AsyncResult.initial(true))
 			registry.set(savedSessionAtom, false)
-			registry.update(credentialsAtom, version => version + 1)
+			registry.update(credentialsAtom, version => Number.increment(version))
 			forgetReads()
 		})
 	}
@@ -118,7 +118,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 			Option.match(localSignOut, {
 				onNone: () => Effect.succeedNone,
 				onSome: store =>
-					Effect.match(store.write({outcome, sealed: options.sealed}), {
+					Effect.match(store.write(LocalSignOut.make({outcome, sealed: options.sealed})), {
 						onFailure: () => Option.some('Could not remember sign-out on this device.'),
 						onSuccess: Option.none
 					})
@@ -133,11 +133,11 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 			return {
 				load: Effect.gen(function* () {
 					const cache = Option.getOrUndefined(codec)
-					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || cache === undefined) {
+					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(cache)) {
 						return Option.none()
 					}
 					const found = yield* Effect.map(cache.load, Option.getOrUndefined)
-					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || found === undefined) {
+					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(found)) {
 						return Option.none()
 					}
 					if (Option.exists(MutableRef.get(confirmed), owner => owner.id !== found.key.owner)) {
@@ -157,7 +157,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 							Effect.suspend(() => {
 								const account = Option.getOrUndefined(MutableRef.get(confirmed))
 								const cache = Option.getOrUndefined(codec)
-								if (account === undefined || cache === undefined) return Effect.void
+								if (Predicate.isUndefined(account) || Predicate.isUndefined(cache)) return Effect.void
 								return cache.save(account, value)
 							})
 						),

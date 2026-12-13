@@ -4,16 +4,18 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {APP_CATALOG, appCatalog, writeAppCatalog} from '@deslop/create/app-catalog'
 
-type Workspace = typeof Workspace.Type
-const Workspace = Schema.fromJsonString(
+export type Workspace = typeof Workspace.Type
+export const Workspace = Schema.fromJsonString(
 	Schema.Struct({
 		dependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		devDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String))
 	})
 )
-const Installed = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
-const Bundled = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
+export type Installed = typeof Installed.Type
+export const Installed = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
+export type Bundled = typeof Bundled.Type
+export const Bundled = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
 
 // `~1.2.3` and `1.2.3` keep the minor line; `^1.2.3` keeps the major, or the minor below 1.0.
 function line(version: string) {

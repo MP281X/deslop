@@ -1,17 +1,15 @@
 import {assert, it} from '@effect/vitest'
 
-import {Cause, Effect, Number, Option, Ref, Result, pipe} from 'effect'
+import {Cause, Effect, Number, Option, Ref, Result, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {FlightsError, IMAGE_BYTES, TicketSource, WalletUpload} from './contract.ts'
-import type {ReadBoard} from './contract.ts'
+import {BoardCut, FlightsError, IMAGE_BYTES, ReadBoard, TicketSource, WalletUpload} from './contract.ts'
 import {
+	BookingCapture,
+	BookingDraft,
 	ImportIntent,
-	awaits,
 	bookingFile,
-	clearedBooking,
-	emptyBooking,
 	PickedBooking,
 	readTicketFile,
 	shownBoard,
@@ -27,45 +25,63 @@ it('opens a dropped booking in the Paste draft and refuses a second input until 
 	const input = bookingFile(
 		Option.some(new PickedBooking(Effect.succeed(TicketSource.cases.pdf.make({pdf: Uint8Array.of(37)}))))
 	)
-	const pasted = startBooking({...emptyBooking, open: true}, {dropped: false, input: Option.some(input)})
-	const dropped = startBooking(emptyBooking, {dropped: true, input: Option.some(input)})
+	const pasted = startBooking(
+		BookingDraft.make(Struct.assign(BookingDraft.empty, {open: true})),
+		BookingCapture.make({dropped: false, input: Option.some(input)})
+	)
+	const dropped = startBooking(BookingDraft.empty, BookingCapture.make({dropped: true, input: Option.some(input)}))
 	assert.isTrue(Option.isSome(dropped), 'Drop did not open the booking draft')
 	assert.deepStrictEqual(dropped, pasted)
-	assert.isTrue(Option.exists(dropped, capture => Option.exists(capture.intent, intent => intent === input)))
+	assert.isTrue(Option.exists(dropped, capture => Option.contains(capture.intent, input)))
 	assert.deepStrictEqual(
-		Option.flatMap(dropped, capture => startBooking(capture.draft, {dropped: true, input: Option.some(input)})),
-		Option.map(dropped, capture => ({draft: {...capture.draft, state: 'refused' as const}, intent: Option.none()}))
+		Option.flatMap(dropped, capture =>
+			startBooking(capture.draft, BookingCapture.make({dropped: true, input: Option.some(input)}))
+		),
+		Option.map(dropped, capture => ({
+			draft: BookingDraft.make(Struct.assign(capture.draft, {state: 'refused' as const})),
+			intent: Option.none()
+		}))
 	)
 })
 
 it('imports a dropped link without replacing the open Paste draft', () => {
-	const draft = {...emptyBooking, open: true}
+	const draft = BookingDraft.make(Struct.assign(BookingDraft.empty, {open: true}))
 	const input = ImportIntent.cases.Text.make({text: 'https://example.com/booking'})
 	assert.deepStrictEqual(
-		startBooking(draft, {dropped: true, input: Option.some(input)}),
-		Option.some({draft: {...draft, attempt: 1, state: 'importing' as const}, intent: Option.some(input)})
+		startBooking(draft, BookingCapture.make({dropped: true, input: Option.some(input)})),
+		Option.some({
+			draft: BookingDraft.make(Struct.assign(draft, {attempt: 1, state: 'importing' as const})),
+			intent: Option.some(input)
+		})
 	)
 })
 
 it('lets only the reply to the latest import settle the draft, across a reset', () => {
 	const input = ImportIntent.cases.Text.make({text: 'Booking ABC123'})
 	const first = Option.getOrThrow(
-		startBooking({...emptyBooking, open: true}, {dropped: false, input: Option.some(input)})
+		startBooking(
+			BookingDraft.make(Struct.assign(BookingDraft.empty, {open: true})),
+			BookingCapture.make({dropped: false, input: Option.some(input)})
+		)
 	)
 	// The account changed while the first import was on its way, and the next one started from the cleared draft.
-	const cleared = clearedBooking(first.draft, {open: true})
-	const second = Option.getOrThrow(startBooking(cleared, {dropped: false, input: Option.some(input)}))
+	const cleared = BookingDraft.cleared(first.draft, {open: true})
+	const second = Option.getOrThrow(
+		startBooking(cleared, BookingCapture.make({dropped: false, input: Option.some(input)}))
+	)
 	assert.deepStrictEqual([first.draft.attempt, second.draft.attempt], [1, 2])
-	assert.isFalse(awaits(second.draft, first.draft.attempt))
-	assert.isTrue(awaits(second.draft, second.draft.attempt))
-	assert.isFalse(awaits(cleared, first.draft.attempt))
+	assert.isFalse(BookingDraft.awaits(second.draft, first.draft.attempt))
+	assert.isTrue(BookingDraft.awaits(second.draft, second.draft.attempt))
+	assert.isFalse(BookingDraft.awaits(cleared, first.draft.attempt))
 	// A second input refused while one is on its way leaves the reply to the first in charge.
-	const refused = Option.getOrThrow(startBooking(second.draft, {dropped: false, input: Option.some(input)}))
-	assert.isTrue(awaits(refused.draft, second.draft.attempt))
+	const refused = Option.getOrThrow(
+		startBooking(second.draft, BookingCapture.make({dropped: false, input: Option.some(input)}))
+	)
+	assert.isTrue(BookingDraft.awaits(refused.draft, second.draft.attempt))
 })
 
 it('keeps the live board through an outage and calls it stale, never a saved one', () => {
-	const board: ReadBoard = {cut: Option.none(), documents: [], flights: []}
+	const board = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
 
 	const model = {account: AsyncResult.success({}), copy: Option.none(), reachable: true}
 	const live = shownBoard({...model, board: AsyncResult.success(board)})
@@ -78,15 +94,19 @@ it('keeps the live board through an outage and calls it stale, never a saved one
 })
 
 it('preserves a newer acknowledgement on a failed read without overriding a new server epoch', () => {
-	const older: ReadBoard = {cut: Option.some({epoch: 'one', revision: 2}), documents: [], flights: []}
-	const latest = {...older, cut: Option.some({epoch: 'one', revision: 3})}
+	const older = ReadBoard.make({
+		cut: Option.some(BoardCut.make({epoch: 'one', revision: 2})),
+		documents: [],
+		flights: []
+	})
+	const latest = ReadBoard.make(Struct.assign(older, {cut: Option.some(BoardCut.make({epoch: 'one', revision: 3}))}))
 	const failed = AsyncResult.failure(Cause.fail(FlightsError.make({message: 'Offline'})), {
 		previousSuccess: Option.some(AsyncResult.success(older))
 	})
 	const saved = withAcknowledgement(failed, Option.some(latest))
 	assert.isTrue(AsyncResult.isFailure(saved))
 	assert.deepStrictEqual(AsyncResult.value(saved), Option.some(latest))
-	const restarted = {...older, cut: Option.some({epoch: 'two', revision: 1})}
+	const restarted = ReadBoard.make(Struct.assign(older, {cut: Option.some(BoardCut.make({epoch: 'two', revision: 1}))}))
 	assert.deepStrictEqual(
 		AsyncResult.value(withAcknowledgement(AsyncResult.success(restarted), Option.some(latest))),
 		Option.some(restarted)
@@ -95,24 +115,28 @@ it('preserves a newer acknowledgement on a failed read without overriding a new 
 
 it('binds Retry to the input that failed, never a file chosen before it', () => {
 	const chosen = new PickedBooking(Effect.succeed(TicketSource.cases.pdf.make({pdf: Uint8Array.of(37)})))
-	const failed = {
-		...emptyBooking,
-		error: Option.some('The booking image could not be read.'),
-		open: true,
-		selection: Option.some(chosen)
-	}
+	const failed = BookingDraft.make(
+		Struct.assign(BookingDraft.empty, {
+			error: Option.some('The booking image could not be read.'),
+			open: true,
+			selection: Option.some(chosen)
+		})
+	)
 	const link = ImportIntent.cases.Text.make({text: 'https://example.com/booking'})
-	const replaced = startBooking(failed, {dropped: false, input: Option.some(link)})
+	const replaced = startBooking(failed, BookingCapture.make({dropped: false, input: Option.some(link)}))
 	assert.isTrue(Option.exists(replaced, capture => Option.isNone(capture.draft.selection)))
 	assert.isTrue(
 		Option.isNone(
 			Option.flatMap(replaced, capture =>
-				startBooking({...capture.draft, state: 'ready'}, {dropped: false, input: Option.none()})
+				startBooking(
+					BookingDraft.make(Struct.assign(capture.draft, {state: 'ready' as const})),
+					BookingCapture.make({dropped: false, input: Option.none()})
+				)
 			)
 		),
 		'Retry after a rejected link read the earlier file'
 	)
-	const retried = startBooking(failed, {dropped: false, input: Option.none()})
+	const retried = startBooking(failed, BookingCapture.make({dropped: false, input: Option.none()}))
 	assert.isTrue(
 		Option.exists(retried, capture =>
 			Option.exists(
@@ -146,7 +170,7 @@ it.effect(
 	'uses the bytes read, not the picker size, to accept a ticket',
 	Effect.fnUntraced(function* () {
 		const readWrongSize = {
-			image: Effect.succeed(new Uint8Array(IMAGE_BYTES + 1)),
+			image: Effect.succeed(new Uint8Array(Number.increment(IMAGE_BYTES))),
 			imageError: IMAGE_ERROR,
 			pass: Effect.succeed(new Uint8Array()),
 			pdf: Effect.succeed(new Uint8Array())
@@ -158,7 +182,7 @@ it.effect(
 		const shrunk = new Uint8Array([255, 216, 255])
 		assert.deepStrictEqual(
 			yield* readTicketFile(
-				{name: 'ticket.jpg', size: IMAGE_BYTES + 1, type: 'image/jpeg'},
+				{name: 'ticket.jpg', size: Number.increment(IMAGE_BYTES), type: 'image/jpeg'},
 				{...readWrongSize, image: Effect.succeed(shrunk)}
 			),
 			TicketSource.cases.image.make({image: shrunk})
@@ -177,7 +201,7 @@ it.effect(
 			pdf: Effect.fail(unreadable)
 		}
 		const tooLarge = yield* Effect.result(
-			readTicketFile({name: 'ticket.pdf', size: IMAGE_BYTES + 1, type: PDF_TYPE}, read)
+			readTicketFile({name: 'ticket.pdf', size: Number.increment(IMAGE_BYTES), type: PDF_TYPE}, read)
 		)
 		const failure = yield* Effect.result(readTicketFile({name: 'ticket.pdf', size: 4, type: PDF_TYPE}, read))
 		assert.strictEqual(
@@ -205,7 +229,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(yield* readTicketFile({name: 'Boarding.PKPASS', size: 4, type: ''}, read), expected)
 		const tooLarge = yield* Effect.result(
-			readTicketFile({name: 'boarding.pkpass', size: IMAGE_BYTES + 1, type: ''}, read)
+			readTicketFile({name: 'boarding.pkpass', size: Number.increment(IMAGE_BYTES), type: ''}, read)
 		)
 		assert.strictEqual(
 			Result.isFailure(tooLarge) && tooLarge.failure.message,
@@ -217,10 +241,15 @@ it.effect(
 it('keeps the import receipt through a timeout until the booking text changes', () => {
 	const text = 'FR 1234 BGY-STN'
 	const picked = new PickedBooking(Effect.succeed(TicketSource.cases.text.make({text})), Option.some(text))
-	const paste = {...emptyBooking, error: Option.some('Timed out'), open: true, selection: Option.some(picked)}
+	const paste = BookingDraft.make(
+		Struct.assign(BookingDraft.empty, {error: Option.some('Timed out'), open: true, selection: Option.some(picked)})
+	)
 	function submit(value: string) {
 		return Option.getOrThrow(
-			startBooking(paste, {dropped: false, input: Option.some(ImportIntent.cases.Text.make({text: value}))})
+			startBooking(
+				paste,
+				BookingCapture.make({dropped: false, input: Option.some(ImportIntent.cases.Text.make({text: value}))})
+			)
 		)
 	}
 	assert.deepStrictEqual(submit(` ${text} `).intent, Option.some(bookingFile(Option.some(picked))))

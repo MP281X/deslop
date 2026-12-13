@@ -1,23 +1,53 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Deferred, Effect, Fiber, Function, HashMap, MutableRef, Option, pipe} from 'effect'
+import {
+	Number,
+	Struct,
+	Array,
+	DateTime,
+	Deferred,
+	Effect,
+	Fiber,
+	Function,
+	HashMap,
+	MutableRef,
+	Option,
+	pipe
+} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
 import {progressWrites} from './screen.ts'
 
-import {ChapterNumber, Position, ReadingError, ReadingIntent, ReadingWrite, keyOf} from '#chapters/contract.ts'
-import {PlaceState, pendingPlaces} from '#chapters/shared.ts'
-import type {PlannedSave, Places, Progress} from '#chapters/shared.ts'
+import {
+	ChapterEntry,
+	ProgressPoint,
+	ProgressVersion,
+	ChapterIdentity,
+	ChapterNumber,
+	Position,
+	ReadingError,
+	ReadingIntent,
+	ReadingWrite,
+	keyOf
+} from '#chapters/contract.ts'
+import {Place, Progress, PlannedSave, PlaceState, pendingPlaces} from '#chapters/shared.ts'
+import type {Places} from '#chapters/shared.ts'
 import {indexLibrary, libraryRows, markTurn} from '#library/screen.ts'
 
-const chapter = {number: ChapterNumber.make(240), series: 'manga'} as const
+const chapter = ChapterIdentity.make({number: ChapterNumber.make(240), series: 'manga'})
 const key = keyOf(chapter)
 function request(page: number, version: number) {
 	return {
 		generation: 0,
 		readerVisit: 1,
-		updates: [{base: {epoch: 'a', version}, intent: ReadingIntent.cases.Turn.make({chapter, page}), pages: 10}]
+		updates: [
+			PlannedSave.make({
+				base: ProgressVersion.make({epoch: 'a', version}),
+				intent: ReadingIntent.cases.Turn.make({chapter, page}),
+				pages: 10
+			})
+		]
 	} satisfies {generation: number; readerVisit: number; updates: PlannedSave[]}
 }
 
@@ -48,10 +78,10 @@ it.layer(AtomRegistry.layer)(test => {
 					const page = ReadingIntent.isAnyOf(['Turn'])(update.intent) ? update.intent.page : 0
 					MutableRef.update(bases, Array.append(update.base.version))
 					if (page <= 2) {
-						yield* Deferred.succeed(Option.getOrThrow(Array.get(started, page - 1)), undefined)
-						yield* Deferred.await(Option.getOrThrow(Array.get(releases, page - 1)))
+						yield* Deferred.succeed(Option.getOrThrow(Array.get(started, Number.decrement(page))), undefined)
+						yield* Deferred.await(Option.getOrThrow(Array.get(releases, Number.decrement(page))))
 					}
-					return ReadingWrite.cases.Saved.make({base: {epoch: 'a', version: page}})
+					return ReadingWrite.cases.Saved.make({base: ProgressVersion.make({epoch: 'a', version: page})})
 				})
 			)
 			const first = yield* Effect.forkChild(save(request(1, 0)))
@@ -63,14 +93,16 @@ it.layer(AtomRegistry.layer)(test => {
 			const intent = pipe(
 				pendingPlaces(
 					registry.get(placesAtom),
-					Option.some({
-						epoch: 'a',
-						positions: HashMap.make([
-							key,
-							{key, reading: Option.some(Position.make({done: false, page: 2})), version: 2}
-						]),
-						version: 2
-					})
+					Option.some(
+						Progress.make({
+							epoch: 'a',
+							positions: HashMap.make([
+								key,
+								ProgressPoint.make({key, reading: Option.some(Position.make({done: false, page: 2})), version: 2})
+							]),
+							version: 2
+						})
+					)
 				),
 				HashMap.get(key),
 				Option.getOrThrow
@@ -89,11 +121,14 @@ it.layer(AtomRegistry.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const registry = yield* AtomRegistry.AtomRegistry
 			const placesAtom = Atom.keepAlive(Atom.make<Places>(HashMap.empty()))
-			const progress = {
+			const progress = Progress.make({
 				epoch: 'a',
-				positions: HashMap.make([key, {key, reading: Option.some(Position.make({done: false, page: 8})), version: 3}]),
+				positions: HashMap.make([
+					key,
+					ProgressPoint.make({key, reading: Option.some(Position.make({done: false, page: 8})), version: 3})
+				]),
 				version: 3
-			} satisfies Progress
+			}) satisfies Progress
 			const progressAtom = Atom.keepAlive(Atom.make(AsyncResult.success(progress)))
 			const sent = MutableRef.make(0)
 			const save = progressWrites(
@@ -107,7 +142,9 @@ it.layer(AtomRegistry.layer)(test => {
 				}
 			)
 			const library = indexLibrary([
-				{...chapter, cover: Option.none(), pageCount: 10, postedAt: Option.none(), title: ''}
+				ChapterEntry.make(
+					Struct.assign(chapter, {cover: Option.none(), pageCount: 10, postedAt: Option.none(), title: ''})
+				)
 			])
 			function row(places: Places) {
 				const selection = {canMark: true, places, positions: progress.positions}
@@ -116,12 +153,13 @@ it.layer(AtomRegistry.layer)(test => {
 			const last = request(9, 3)
 			const saving = HashMap.make([
 				key,
-				{
-					...Option.getOrThrow(Array.head(last.updates)),
-					readerVisit: 1,
-					sequence: 1,
-					state: PlaceState.cases.Saving.make({})
-				}
+				Place.make(
+					Struct.assign(Option.getOrThrow(Array.head(last.updates)), {
+						readerVisit: 1,
+						sequence: 1,
+						state: PlaceState.cases.Saving.make({})
+					})
+				)
 			])
 			assert.isFalse(row(saving).muted)
 			assert.isTrue(row(saving).mark?.disabled)
@@ -136,14 +174,18 @@ it.layer(AtomRegistry.layer)(test => {
 			assert.deepStrictEqual(row(failed).progress?.text, '9 / 10')
 
 			// A restarted server keeps the unsent intent and its problem, never sends it again by itself.
-			const restarted = {...progress, epoch: 'b', version: 0}
+			const restarted = Progress.make(Struct.assign(progress, {epoch: 'b', version: 0}))
 			assert.strictEqual(HashMap.size(pendingPlaces(failed, Option.some(restarted))), 1)
 			assert.strictEqual(MutableRef.get(sent), 1)
 			// Once the committed place agrees, the failure has nothing left to say.
-			const landed = {
-				...restarted,
-				positions: HashMap.make([key, {key, reading: Option.some(Position.make({done: true, page: 9})), version: 1}])
-			}
+			const landed = Progress.make(
+				Struct.assign(restarted, {
+					positions: HashMap.make([
+						key,
+						ProgressPoint.make({key, reading: Option.some(Position.make({done: true, page: 9})), version: 1})
+					])
+				})
+			)
 			assert.isTrue(HashMap.isEmpty(pendingPlaces(failed, Option.some(landed))))
 		})
 	)

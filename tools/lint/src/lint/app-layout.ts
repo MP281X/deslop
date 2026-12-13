@@ -1,4 +1,4 @@
-import {Option, String, pipe} from 'effect'
+import {Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 
@@ -46,7 +46,7 @@ export const appLayout = defineRule({
 	create: context => ({
 		Program: node => {
 			const message = pipe(appFile(context.filename), Option.flatMapNullishOr(problemWith), Option.getOrUndefined)
-			if (message !== undefined) context.report({message, node})
+			if (Predicate.isNotUndefined(message)) context.report({message, node})
 		}
 	}),
 	meta: {

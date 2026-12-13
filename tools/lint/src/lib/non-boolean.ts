@@ -23,7 +23,7 @@ export const isBooleanName = matches(/^(?:is|has|can|should)[A-Z0-9]/u)
 function annotation(context: Context, node: ESTree.Node) {
 	if (node.type !== 'Identifier') return Option.none<ESTree.TSType>()
 	return Option.flatMap(variableFromScope({name: node.name, scope: context.sourceCode.getScope(node)}), variable =>
-		Option.flatMap(Array.head(variable.identifiers), id => Option.fromNullishOr(id.typeAnnotation?.typeAnnotation))
+		Option.flatMapNullishOr(Array.head(variable.identifiers), id => id.typeAnnotation?.typeAnnotation)
 	)
 }
 
@@ -49,7 +49,7 @@ function nonBooleanType(type: ESTree.TSType): boolean {
 }
 
 export function nonBoolean(context: Context, node: ESTree.Node) {
-	if (node.type === 'Literal') return node.value !== null && !Predicate.isBoolean(node.value)
+	if (node.type === 'Literal') return Predicate.isNotNull(node.value) && !Predicate.isBoolean(node.value)
 	if (node.type === 'BinaryExpression') return Array.contains(NON_BOOLEAN_OPERATORS, node.operator)
 	if (node.type === 'UnaryExpression') return Array.contains(['+', '-', 'typeof', '~'], node.operator)
 	if (Option.exists(annotation(context, node), nonBooleanType)) return true
@@ -72,7 +72,7 @@ function returnedValues(context: Context, node: ESTree.Node): ESTree.Node[] {
 }
 
 export function returnsNonBoolean(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression) {
-	if (node.generator || node.body === null) return false
+	if (node.generator || Predicate.isNull(node.body)) return false
 	if (node.body.type !== 'BlockStatement') return nonBoolean(context, node.body)
 	return pipe(
 		node.body.body,

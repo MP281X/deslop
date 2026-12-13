@@ -9,8 +9,7 @@ import {layerWebTelemetry} from './telemetry.ts'
 import {readAccount} from '#client/account.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
 import type {SignInMode} from '#client/shell.ts'
-import {askAgainUnanswered} from '#client/sign-out.ts'
-import type {SignOutOutcome} from '#client/sign-out.ts'
+import {SignOutOutcome, askAgainUnanswered} from '#client/sign-out.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {signInUrl} from '#shared/auth.ts'
@@ -31,8 +30,8 @@ export const endPageSession = askAgainUnanswered(
 	Effect.interruptible,
 	Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false)),
 	Effect.map(confirmed => {
-		if (confirmed) return {cleanup: Option.none(), local: 'ended', remote: 'confirmed'} satisfies SignOutOutcome
-		return {cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
+		if (confirmed) return SignOutOutcome.make({local: 'ended', remote: 'confirmed'})
+		return SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'})
 	})
 )
 

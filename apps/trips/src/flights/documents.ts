@@ -67,7 +67,7 @@ export const makeDocuments = Effect.gen(function* () {
 					sql`INSERT OR IGNORE INTO ${sql(FlightDocumentLink.table)} (flightId, documentId) VALUES (${flightId}, ${copy.id})`,
 				{concurrency: 1, discard: true}
 			)
-			return Array.map(linkedIds, flightId => ({flightId, ...copy, mime: file.mime}) satisfies FlightDocument)
+			return Array.map(linkedIds, flightId => FlightDocument.make({flightId, ...copy, mime: file.mime}))
 		})
 	}
 })

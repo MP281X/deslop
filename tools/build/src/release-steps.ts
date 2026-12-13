@@ -14,6 +14,7 @@ import {
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 import type {PlatformError} from 'effect'
@@ -64,7 +65,7 @@ const run = Effect.fnUntraced(function* (command: string, args: string[], cwd: s
 
 // Files the runner reads after the step.
 export type GitHubFile = typeof GitHubFile.Type
-const GitHubFile = Schema.Literals(['GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'])
+export const GitHubFile = Schema.Literals(['GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'])
 
 export const appendTo = Effect.fn('ReleaseSteps.appendTo')(function* (variable: GitHubFile, line: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -72,9 +73,10 @@ export const appendTo = Effect.fn('ReleaseSteps.appendTo')(function* (variable: 
 	yield* fs.writeFileString(file, `${line}\n`, {flag: 'a'})
 })
 
+export type Manifest = typeof Manifest.Type
 // npm
 
-const Manifest = Schema.fromJsonString(Schema.Struct({name: Schema.String}))
+export const Manifest = Schema.fromJsonString(Schema.Struct({name: Schema.String}))
 
 // npm prints a lone version as a string rather than a list; a package without a fingerprint predates them.
 export type RegistryMetadata = typeof RegistryMetadata.Type
@@ -85,6 +87,7 @@ export const RegistryMetadata = Schema.fromJsonString(
 	})
 )
 
+export type RegistryState = typeof RegistryState.Type
 export const RegistryState = Schema.TaggedUnion({
 	Published: {},
 	Superseded: {},
@@ -98,7 +101,7 @@ export function registryState(metadata: RegistryMetadata, release: number) {
 		Array.some(versions, version =>
 			pipe(
 				String.match(version, /^0\.1\.(?<build>\d+)$/u),
-				Option.flatMap(match => Option.fromNullishOr(match.groups?.['build'])),
+				Option.flatMapNullishOr(match => match.groups?.['build']),
 				Option.flatMap(Number.parse),
 				Option.exists(build => build > release)
 			)
@@ -230,19 +233,24 @@ export const publish = Effect.gen(function* () {
 
 // GitHub artifacts
 
-type Artifact = typeof Artifact.Type
-const Artifact = Schema.Struct({
+export class Artifact extends Schema.Class<Artifact, {readonly brand: unique symbol}>('build/Artifact')({
 	expired: Schema.Boolean,
 	name: Schema.String,
 	workflow_run: Schema.OptionFromNullOr(Schema.Struct({id: Schema.Int}))
-})
+}) {}
 
-const ArtifactList = Schema.Struct({artifacts: Schema.Array(Artifact)})
+export class ArtifactList extends Schema.Class<ArtifactList, {readonly brand: unique symbol}>('build/ArtifactList')({
+	artifacts: Schema.Array(Artifact)
+}) {}
 
-const RunList = Schema.Struct({workflow_runs: Schema.Array(Schema.Struct({id: Schema.Int}))})
+export class RunList extends Schema.Class<RunList, {readonly brand: unique symbol}>('build/RunList')({
+	workflow_runs: Schema.Array(Schema.Struct({id: Schema.Int}))
+}) {}
 
-export type Build = typeof Build.Type
-export const Build = Schema.Struct({app: Schema.String, artifact: Schema.String})
+export class Build extends Schema.Class<Build, {readonly brand: unique symbol}>('build/Build')({
+	app: Schema.String,
+	artifact: Schema.String
+}) {}
 
 const gh = Effect.fnUntraced(function* (endpoint: string, options: string[]) {
 	const result = yield* capture('gh', ['api', ...options, endpoint], yield* repositoryRoot)
@@ -258,13 +266,13 @@ const liveArtifacts = Effect.fnUntraced(function* (repository: string) {
 		yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Array(ArtifactList)))(
 			yield* gh(`repos/${repository}/actions/artifacts?per_page=100`, ['--paginate', '--slurp'])
 		),
-		Array.flatMap(page => page.artifacts),
+		Array.flatMap(Struct.get('artifacts')),
 		Array.filter(artifact => !artifact.expired)
 	)
 })
 
 function runIds(artifacts: readonly Artifact[]) {
-	return Array.getSomes(Array.map(artifacts, artifact => Option.map(artifact.workflow_run, workflow => workflow.id)))
+	return Array.getSomes(Array.map(artifacts, artifact => Option.map(artifact.workflow_run, Struct.get('id'))))
 }
 
 // The receipt the Receipts job uploads once Apple accepts a build.
@@ -294,7 +302,7 @@ export const missingBuilds = Effect.gen(function* () {
 					yield* gh(`repos/${repository}/actions/artifacts?name=${artifact}`, [])
 				)).artifacts
 				if (Array.some(held, receipt => !receipt.expired)) return Option.none<Build>()
-				return Option.some({app, artifact})
+				return Option.some(Build.make({app, artifact}))
 			}),
 			{concurrency: 1}
 		)
@@ -350,7 +358,7 @@ export const pruneRuns = Effect.gen(function* () {
 					'--slurp'
 				])
 			),
-			page => Array.map(page.workflow_runs, workflow => workflow.id)
+			page => Array.map(page.workflow_runs, Struct.get('id'))
 		),
 		runIds(yield* liveArtifacts(repository))
 	)

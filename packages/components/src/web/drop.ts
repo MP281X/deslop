@@ -1,4 +1,4 @@
-import {Array, Effect, MutableRef, Option, Queue, Stream, String, pipe} from 'effect'
+import {Array, Effect, MutableRef, Option, Predicate, Queue, Stream, String, pipe} from 'effect'
 
 import {colors} from '#src/shared/styles.ts'
 import type {Hue} from '#src/shared/styles.ts'
@@ -18,7 +18,7 @@ export function editsText(target: unknown) {
 
 function transfer(event: DragEvent) {
 	if (
-		event.dataTransfer === null ||
+		Predicate.isNull(event.dataTransfer) ||
 		(editsText(event.target) && !Array.contains(event.dataTransfer.types, 'Files')) ||
 		!Array.some(event.dataTransfer.types, type => type === 'Files' || type === URI || type === TEXT)
 	) {
@@ -37,7 +37,7 @@ function several(payload: DataTransfer) {
 export function dropTarget(label: string, accent: Hue, options: {available: boolean}) {
 	function over(event: DragEvent) {
 		const payload = transfer(event)
-		if (payload === undefined) return
+		if (Predicate.isUndefined(payload)) return
 		payload.dropEffect = options.available && !several(payload) ? ('copy' as const) : ('none' as const)
 	}
 
@@ -66,7 +66,7 @@ export function dropTarget(label: string, accent: Hue, options: {available: bool
 
 			function enter(event: DragEvent) {
 				const payload = transfer(event)
-				if (payload === undefined) return
+				if (Predicate.isUndefined(payload)) return
 				MutableRef.increment(depth)
 				if (options.available) show(several(payload) ? ONE_FILE : label)
 			}
@@ -78,7 +78,7 @@ export function dropTarget(label: string, accent: Hue, options: {available: bool
 			function drop(event: DragEvent) {
 				clear()
 				const payload = transfer(event)
-				if (!options.available || payload === undefined) return
+				if (!options.available || Predicate.isUndefined(payload)) return
 				if (several(payload)) {
 					show(ONE_FILE)
 					Queue.offerUnsafe(refused, undefined)
@@ -86,7 +86,7 @@ export function dropTarget(label: string, accent: Hue, options: {available: bool
 				}
 
 				const file = payload.files.item(0)
-				if (file !== null) {
+				if (Predicate.isNotNull(file)) {
 					Queue.offerUnsafe(dropped, file)
 					return
 				}
@@ -99,7 +99,7 @@ export function dropTarget(label: string, accent: Hue, options: {available: bool
 					Option.getOrUndefined
 				)
 
-				if (input !== undefined) Queue.offerUnsafe(dropped, input)
+				if (Predicate.isNotUndefined(input)) Queue.offerUnsafe(dropped, input)
 			}
 
 			addEventListener('dragenter', enter, true)

@@ -1,4 +1,4 @@
-import {Array, Option, Order, pipe} from 'effect'
+import {Array, Option, Order, Struct, pipe} from 'effect'
 
 import {PortOwner} from './contract.ts'
 import type {InventoryItem} from './contract.ts'
@@ -39,17 +39,12 @@ export function portOwner(sources: PortSources, port: number): PortOwner {
 		Array.match(socket.identities, {onEmpty: () => [Option.none()], onNonEmpty: Array.fromIterable})
 	)
 	const read = Array.getSomes(identities)
-	const names = Array.dedupe(Array.map(read, entry => entry.owner))
+	const names = Array.dedupe(Array.map(read, Struct.get('owner')))
 	if (read.length !== identities.length || !Array.isReadonlyArrayNonEmpty(names) || names.length !== 1) {
 		return ambiguous(port)
 	}
 	return PortOwner.cases.Found.make({
 		owner: names[0],
-		stamp: pipe(
-			Array.map(read, entry => entry.stamp),
-			Array.dedupe,
-			Array.sort(Order.String),
-			Array.join(',')
-		)
+		stamp: pipe(Array.map(read, Struct.get('stamp')), Array.dedupe, Array.sort(Order.String), Array.join(','))
 	})
 }

@@ -1,4 +1,4 @@
-import {Cause, Clock, Context, Duration, Effect, Layer, Option, pipe} from 'effect'
+import {Cause, Clock, Context, Duration, Effect, Layer, Option, Struct, pipe} from 'effect'
 
 import {Otlp, OtlpExporter} from 'effect/observability'
 
@@ -42,9 +42,5 @@ export function layerOtlp(
 
 // What drains the exporter's spans, logs and metrics when the page or app is left.
 export function otlpDrain(exported: Context.Context<never>) {
-	return pipe(
-		exported,
-		Context.getOption(OtlpExporter.Flusher),
-		Option.map(flusher => flusher.flush)
-	)
+	return pipe(exported, Context.getOption(OtlpExporter.Flusher), Option.map(Struct.get('flush')))
 }

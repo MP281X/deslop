@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -23,20 +23,22 @@ import {delayOf, landingDelayOf} from '#journey/shared.ts'
 const CHANGES = 8
 
 // Only the fields the compact model summary can name.
-export type SummaryLeg = typeof SummaryLeg.Type
-const SummaryLeg = Schema.Struct({
+export class SummaryLeg extends Schema.Class<SummaryLeg, {readonly brand: unique symbol}>('trips/SummaryLeg')({
 	changes: Schema.Array(Schema.String),
 	date: Schema.String,
 	departs: Schema.String,
 	mode: Mode,
-
 	route: Schema.String
-})
+}) {}
 
-const Change = Schema.Struct({changes: Schema.Array(Schema.String), date: Schema.String, route: Schema.String})
+// The tool's output schema is its contract with the client: a plain object, with no class definitions to resolve.
+export type Change = typeof Change.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- the itinerary tool publishes this object inline without JSON Schema references
+export const Change = Schema.Struct({changes: Schema.Array(Schema.String), date: Schema.String, route: Schema.String})
 
-type Summary = typeof Summary.Type
-const Summary = Schema.Struct({
+export type Summary = typeof Summary.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- the itinerary tool publishes this object inline without JSON Schema references
+export const Summary = Schema.Struct({
 	changed: Schema.Array(Change),
 	coming: Schema.Int,
 	next: Schema.OptionFromOptionalKey(
@@ -90,9 +92,9 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 		const gate = gateAt(flight, now)
 		const delay = delayOf(flight)
 		const landing = landingDelayOf(flight)
-		return {
+		return SummaryLeg.make({
 			changes: Array.getSomes([
-				Option.map(troubleOf(flight, now), problem => problem.reason),
+				Option.map(troubleOf(flight, now), Struct.get('reason')),
 				Option.liftPredicate(`Leaves ${delay} min late`, () => going && !cancelledOf(flight) && delay >= 5),
 				Option.liftPredicate(`Leaves ${-delay} min early`, () => going && delay <= -5),
 				Option.liftPredicate(`Arrives ${landing} min late`, () => !cancelledOf(flight) && landing >= 15 && delay < 5),
@@ -102,7 +104,7 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 				pipe(
 					feederOf(flight, flights),
 					Option.map(feeder => changeWords(feeder, flight)),
-					Option.filter(words => words.tight),
+					Option.filter(Struct.get('tight')),
 					Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
 				)
 			]),
@@ -116,7 +118,7 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 			departs: clockIn(departureOf(flight), flight.from.timeZone),
 			mode: flight.mode,
 			route: routeOf(flight)
-		} satisfies SummaryLeg
+		})
 	})
 }
 

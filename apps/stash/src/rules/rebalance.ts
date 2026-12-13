@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -13,13 +13,12 @@ import {indexTags} from '#notes/migrations.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
 
-type Member = typeof Member.Type
-const Member = Schema.Struct({
+class Member extends Schema.Class<Member, {readonly brand: unique symbol}>('stash/Member')({
 	id: NoteId,
 	readAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	summary: Schema.String,
 	title: Schema.String
-})
+}) {}
 const unchanged = Schema.toEquivalence(Schema.Array(Member))
 
 export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserId) {
@@ -56,7 +55,11 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 		notes: readonly Member[],
 		now: DateTime.Utc
 	) {
-		const answer = yield* organizer.split(userId, {notes, tag, tags: found})
+		const answer = yield* organizer.split(userId, {
+			notes,
+			tag: TagRow.entry(tag),
+			tags: Array.map(found, row => TagRow.entry(row))
+		})
 		const known = Array.map(notes, Struct.get('id'))
 		const halves = Array.map(answer.tags, half => ({
 			...half,
@@ -66,8 +69,8 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 		const [first, second] = halves
 		if (
 			halves.length !== 2 ||
-			first === undefined ||
-			second === undefined ||
+			Predicate.isUndefined(first) ||
+			Predicate.isUndefined(second) ||
 			first.name === second.name ||
 			Array.some(
 				halves,
@@ -98,7 +101,11 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 		others: Array.NonEmptyReadonlyArray<TagRow>,
 		notes: readonly Member[]
 	) {
-		const into = yield* organizer.fold(userId, {others, tag, titles: Array.map(notes, Struct.get('title'))})
+		const into = yield* organizer.fold(userId, {
+			others: Array.map(others, row => TagRow.entry(row)),
+			tag: TagRow.entry(tag),
+			titles: Array.map(notes, Struct.get('title'))
+		})
 		return Option.some(
 			Effect.gen(function* () {
 				if (!Schema.is(TagName)(into) || into === tag.name || Array.isReadonlyArrayEmpty(yield* members(into))) {
@@ -108,7 +115,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 				// The destination may itself still be waiting for its first page.
 				const times = Array.getSomes(Array.map(notes, Struct.get('readAt')))
 				if (Array.isReadonlyArrayNonEmpty(times)) {
-					const before = DateTime.toEpochMillis(Array.min(times, DateTime.Order)) - 1
+					const before = Number.decrement(DateTime.toEpochMillis(Array.min(times, DateTime.Order)))
 					yield* sql`UPDATE tags SET writtenAt = min(writtenAt, ${before}) WHERE name = ${into}`
 				}
 				return true

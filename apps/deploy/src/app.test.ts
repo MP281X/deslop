@@ -1,17 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Option, String} from 'effect'
+import {Array, Cause, DateTime, Option, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployRoute, scopePath} from './reads.ts'
-import {acknowledge, inventoryStatus, selectHistory} from './workspace/screen.ts'
+import {Requested, acknowledge, inventoryStatus, selectHistory} from './workspace/screen.ts'
 
-import {AppId, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
+import {AppId, InventoryItem, InventoryWatch, ItemId, SourceRead, UnitId} from '#inventory/contract.ts'
 import {rowsOf} from '#inventory/screen.ts'
 import {DeployError} from '#machine/contract.ts'
 import {MACHINE} from '#machine/screen.ts'
+import {AppHour} from '#metrics/contract.ts'
 
 const now = DateTime.makeUnsafe(0)
 const first = ItemId.make('user:deslop-first.service')
@@ -35,12 +36,16 @@ function unitItem(id: ItemId) {
 }
 
 function inventory(ids: readonly ItemId[], options: {readonly failed: boolean}) {
-	return AsyncResult.success({
-		items: Array.map(ids, unitItem),
-		scopeOrigin: Option.none(),
-		sources: [{error: Option.liftPredicate('unavailable', () => options.failed), name: 'User services'}],
-		time: now
-	})
+	return AsyncResult.success(
+		InventoryWatch.make({
+			items: Array.map(ids, unitItem),
+			scopeOrigin: Option.none(),
+			sources: [
+				SourceRead.make({error: Option.liftPredicate('unavailable', () => options.failed), name: 'User services'})
+			],
+			time: now
+		})
+	)
 }
 
 it('maps only owned app units to their exact Scope source at the selected range', () => {
@@ -103,14 +108,16 @@ it('opens only the linked unit, keeps its history through a temporary failure, a
 	const route = DeployRoute.Home({search: {app: Option.some(second)}})
 	const linked = selectHistory(empty, route, result, {implicitDetailVisible: false})
 	assert.deepStrictEqual(linked.effectiveApp, Option.some(secondKey))
-	const appHistory = AsyncResult.success({
-		processError: Option.none(),
-		processes: [],
-		restartError: Option.none(),
-		restartPending: false,
-		restarts: [now],
-		time: now
-	})
+	const appHistory = AsyncResult.success(
+		AppHour.make({
+			processError: Option.none(),
+			processes: [],
+			restartError: Option.none(),
+			restartPending: false,
+			restarts: [now],
+			time: now
+		})
+	)
 	const outage = selectHistory(
 		{...linked, appHistory},
 		route,
@@ -140,13 +147,10 @@ it('replaces an implicit target only after its source confirms absence', () => {
 })
 
 it('acknowledges each exact target without replacing another request, and a repeat replaces its own', () => {
-	const restart = {id: first, text: 'Restart requested'} as const
-	const run = {id: second, text: 'Restart requested'} as const
+	const restart = Requested.make({id: first, text: 'Restart requested'})
+	const run = Requested.make({id: second, text: 'Restart requested'})
 	const next = acknowledge(acknowledge([], restart, 1), run, 2)
-	assert.deepStrictEqual(
-		Array.map(next, ack => ack.id),
-		[first, second]
-	)
+	assert.deepStrictEqual(Array.map(next, Struct.get('id')), [first, second])
 	assert.deepStrictEqual(
 		Array.map(acknowledge(next, run, 3), ack => [ack.id, ack.write]),
 		[
@@ -159,12 +163,14 @@ it('acknowledges each exact target without replacing another request, and a repe
 it('a job opened from its service goes back to that service, a service back to the list, and the worker opens its own detail', () => {
 	const job = ItemId.make('user:deslop-first-update.service')
 	const rows = rowsOf(
-		AsyncResult.success({
-			items: [unitItem(first), {...unitItem(job), scheduled: Option.some(true)}],
-			scopeOrigin: Option.none(),
-			sources: [],
-			time: now
-		})
+		AsyncResult.success(
+			InventoryWatch.make({
+				items: [unitItem(first), {...unitItem(job), scheduled: Option.some(true)}],
+				scopeOrigin: Option.none(),
+				sources: [],
+				time: now
+			})
+		)
 	)
 	const service = DeployRoute.Home({
 		search: {app: Option.some(first), pane: Option.some('process'), range: Option.some('1h')}

@@ -1,7 +1,6 @@
-import {Array, Option, Record, Result, String, pipe} from 'effect'
+import {Array, Option, Predicate, Record, Result, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
 import type {View} from 'effect/ui'
 
 import {bars} from '@deslop/components/board'
@@ -19,12 +18,11 @@ import type {inventoryPage} from './page.ts'
 import {SECTIONS, listItem, shown} from './screen.ts'
 
 import type {DeployError} from '#machine/contract.ts'
-import {boardOfHistory, cpuLabel, historyNotice} from '#machine/screen.ts'
+import {boardOfHistory, cpuLabel, historyWarning} from '#machine/screen.ts'
 import type {Moment} from '#machine/screen.ts'
 import {boardChart, momentOf, workloadRow} from '#machine/web.ts'
-import type {MetricSeries} from '#metrics/contract.ts'
-import {metricSummary, resourceHistory} from '#metrics/handlers.ts'
-import type {HistoryRead} from '#metrics/handlers.ts'
+import type {HistoryRead, MetricSeries} from '#metrics/contract.ts'
+import {MetricSummary, resourceHistory} from '#metrics/handlers.ts'
 import {cpuPercentOf} from '#metrics/screen.ts'
 
 export const HEALTH: AppUri = 'ui://deploy/health'
@@ -34,7 +32,7 @@ const latest = {at: Option.none<number>(), watch: undefined}
 // The same bars, scale and ticks as the machine, without the live screen's slider.
 function chart(h: WebHost, history: HistoryRead, range: TimeFrame, label: string, series: MetricSeries) {
 	const board = boardOfHistory(history, range)
-	const summary = metricSummary(series)
+	const summary = MetricSummary.of(series)
 	const bounds =
 		summary.samples === 0 ? 'No samples' : `min ${shown(summary.min, cpuLabel)} · max ${shown(summary.max, cpuLabel)}`
 
@@ -161,13 +159,15 @@ export function healthView(
 		Result.getSuccess,
 		Option.flatMap(value => momentOf(boardOfHistory(value, range), latest).moment)
 	)
-	const items = Record.fromIterableBy(snapshot.items, item => item.id)
-	const services = Record.fromIterableBy(page.apps, item => item.id)
+	const items = Record.fromIterableBy(snapshot.items, Struct.get('id'))
+	const services = Record.fromIterableBy(page.apps, Struct.get('id'))
 	const groups = pipe(
 		[...page.apps, ...jobs],
 		Array.flatMap(entry => {
 			const item = items[entry.id]
-			return item === undefined ? [] : [listItem({item}, snapshot.time, [], {request: Option.none(), restarts: []})]
+			return Predicate.isUndefined(item)
+				? []
+				: [listItem({item}, snapshot.time, [], {request: Option.none(), restarts: []})]
 		}),
 		Array.groupBy(app => (app.item.health === 'error' ? 'Needs attention' : app.section))
 	)
@@ -213,7 +213,7 @@ export function healthView(
 					const historyPage = resourceHistory({history: value, snapshot}, TIME_FRAME_DURATIONS[range])
 					return [
 						...Option.toArray(
-							Option.map(historyNotice(AsyncResult.success(value), now), notice =>
+							Option.map(historyWarning(value, now), notice =>
 								Row.Root(h, {key: 'history'}).children(
 									Row.Content(h).children(
 										Row.Title(h, {

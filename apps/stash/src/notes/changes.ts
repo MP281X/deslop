@@ -1,15 +1,30 @@
-import {Array, DateTime, Duration, Function, HashSet, Match, Option, Order, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	HashSet,
+	Match,
+	Option,
+	Order,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {commentOf} from './content.ts'
-import {Note, NoteChangeResult} from './contract.ts'
-import type {Capture, CaptureLocation, Failure, FileType, NoteChange} from './contract.ts'
+import {CaptureLocation, Note, NoteChangeResult} from './contract.ts'
+import type {Capture, Failure, FileType, NoteChange, NoteId} from './contract.ts'
 import {captureTarget, sourceOf} from './shared.ts'
 
 const earlier = Order.isLessThan(Order.Tuple([DateTime.Order, Order.String]))
 
 // Permanent failures never enter the retry schedule. Each automatic attempt doubles the wait.
+export type RetryPlan = typeof RetryPlan.Type
 export const RetryPlan = Schema.TaggedUnion({Exhausted: {}, Permanent: {}, Scheduled: {delay: Schema.Duration}})
 
 export function retryPlan(failure: Failure, retries: number) {
@@ -19,9 +34,8 @@ export function retryPlan(failure: Failure, retries: number) {
 }
 
 export function captureLocation(capture: Capture, receivedAt: DateTime.Utc) {
-	return Option.map(
-		Option.fromUndefinedOr(captureTarget(capture.text)),
-		url => ({order: [receivedAt, capture.id], url}) satisfies CaptureLocation
+	return Option.map(Option.fromUndefinedOr(captureTarget(capture.text)), url =>
+		CaptureLocation.make({order: [receivedAt, capture.id], url})
 	)
 }
 
@@ -50,7 +64,7 @@ export function changeNote(note: Note, update: NoteChange) {
 					!Option.exists(note.openUrl, url => url === candidate.url) &&
 					earlier(
 						candidate.order,
-						Option.getOrElse(note.openUrlOrder, () => [note.createdAt, note.id] as const)
+						Option.getOrElse(note.openUrlOrder, () => Tuple.make(note.createdAt, note.id))
 					)
 			)
 			if (String.isEmpty(words) && Option.isNone(location)) return NoteChangeResult.cases.Unchanged.make({})
@@ -135,7 +149,8 @@ export function changeNote(note: Note, update: NoteChange) {
 
 export function newNote(
 	requester: UserId,
-	input: Capture,
+	// A photo arrives without words, so its note starts from no capture text.
+	input: {readonly id: NoteId; readonly text: string},
 	url: Option.Option<string>,
 	file: Option.Option<FileType>,
 	location: Option.Option<CaptureLocation>,
@@ -154,8 +169,8 @@ export function newNote(
 		image: file,
 		issue: Option.none(),
 		lessons: Option.none(),
-		openUrl: Option.map(location, found => found.url),
-		openUrlOrder: Option.map(location, found => found.order),
+		openUrl: Option.map(location, Struct.get('url')),
+		openUrlOrder: Option.map(location, Struct.get('order')),
 		readAt: Option.none(),
 		requester,
 		rereadIssue: Option.none(),

@@ -6,7 +6,7 @@ import {Base64Url} from 'effect/encoding'
 
 import {asAuthError, AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {PendingSignInJson, WaitingSignInJson} from './contract.ts'
+import {PendingSignIn, PendingSignInJson, WaitingSignInJson} from './contract.ts'
 import type {GitHubOAuthState, SignInParams, WaitingSignIn} from './contract.ts'
 
 // XChaCha20-Poly1305 takes random nonces of this many bytes.
@@ -45,7 +45,7 @@ export const pendingSignIns = Effect.gen(function* () {
 	return {
 		open: Effect.fn('GitHub.resume')(function* (state: GitHubOAuthState, sealed: string) {
 			const pending = yield* Schema.decodeEffect(PendingSignInJson)(yield* open(`github:${state}`, sealed))
-			if (DateTime.isGreaterThan(pending.expires, yield* DateTime.now)) return pending
+			if (PendingSignIn.isOpen(pending, yield* DateTime.now)) return pending
 			return yield* new Cause.NoSuchElementError('The sign-in expired')
 		}, Effect.mapError(expired)),
 		// Approval keeps the same state and deadline, but can no longer be spent at the GitHub callback.
@@ -53,8 +53,8 @@ export const pendingSignIns = Effect.gen(function* () {
 			return yield* Schema.decodeEffect(WaitingSignInJson)(yield* open(`waiting:${state}`, sealed))
 		}, Effect.mapError(expired)),
 		seal: Effect.fnUntraced(function* (state: GitHubOAuthState, flow: SignInParams, verifier: Redacted.Redacted) {
-			const expires = DateTime.add(yield* DateTime.now, {minutes: 10})
-			return yield* seal(`github:${state}`, yield* Schema.encodeEffect(PendingSignInJson)({...flow, expires, verifier}))
+			const pending = PendingSignIn.start(flow, verifier, yield* DateTime.now)
+			return yield* seal(`github:${state}`, yield* Schema.encodeEffect(PendingSignInJson)(pending))
 		}),
 		sealWaiting: Effect.fnUntraced(function* (state: GitHubOAuthState, waiting: WaitingSignIn) {
 			return yield* seal(`waiting:${state}`, yield* Schema.encodeEffect(WaitingSignInJson)(waiting))

@@ -1,13 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Fiber, MutableHashMap, Option, Schema} from 'effect'
+import {Struct, Deferred, Effect, Fiber, MutableHashMap, Option, Schema} from 'effect'
 
 import {deviceSnapshots} from './snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from './snapshot.ts'
 
 import {UserId} from '#shared/auth.ts'
+import {Account} from '#shared/schema.ts'
 
-const OWNER = {admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true}
+const OWNER = Account.make({admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true})
 
 function snapshotFixture() {
 	const files = MutableHashMap.empty<SnapshotEntry, string>()
@@ -55,7 +56,7 @@ it.effect(
 		}).snapshot(Schema.String)
 		assert.deepStrictEqual(yield* signedOut.load, Option.none())
 		assert.deepStrictEqual(yield* storage.read('copy'), Option.none())
-		yield* from.save({...OWNER, signOut: false}, 'Board from the tailnet')
+		yield* from.save(Account.make(Struct.assign(OWNER, {signOut: false})), 'Board from the tailnet')
 		assert.isTrue(Option.isSome(yield* signedOut.load))
 	})
 )

@@ -108,7 +108,7 @@ export function stringArgument(node: ESTree.Node) {
 		return undefined
 	}
 	const method = Option.getOrUndefined(memberName(node))
-	if (method === undefined) return undefined
+	if (Predicate.isUndefined(method)) return undefined
 	if (Array.contains(STRING_SUBJECT, method)) return 0
 	if (Array.contains(STRING_SEARCH, method)) return 1
 	return undefined
@@ -185,11 +185,11 @@ export function dual(context: LintContext, node: ESTree.Node) {
 	}
 	return pipe(
 		memberName(node),
-		Option.flatMap(name => Option.fromNullishOr(MODULES[module]?.[name])),
+		Option.flatMapNullishOr(name => MODULES[module]?.[name]),
 		Option.filter(Predicate.isFunction),
 		Option.filter(fn => {
 			const cached = DUALS.get(fn)
-			if (cached !== undefined) return cached
+			if (Predicate.isNotUndefined(cached)) return cached
 			const result =
 				fn === Effect.provideService ||
 				fn === Effect.withSpan ||
@@ -199,8 +199,10 @@ export function dual(context: LintContext, node: ESTree.Node) {
 				fn === Layer.withSpan ||
 				fn === Equal.equals ||
 				tagFirst(node) ||
-				stringArgument(node) !== undefined ||
-				matches(/return function \(self\)|return self => body\(self, \.\.\.args\)/u)(fn.toString())
+				Predicate.isNotUndefined(stringArgument(node)) ||
+				matches(/return function \(self\)\s*\{\s*return body\(self,|return self => body\(self, \.\.\.args\)/u)(
+					fn.toString()
+				)
 			DUALS.set(fn, result)
 			return result
 		})

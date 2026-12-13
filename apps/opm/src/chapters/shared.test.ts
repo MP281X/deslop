@@ -1,12 +1,39 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Result, Schema, Stream, pipe} from 'effect'
+import {
+	Struct,
+	Array,
+	DateTime,
+	Effect,
+	Fiber,
+	HashMap,
+	HashSet,
+	Option,
+	Ref,
+	Result,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {ChapterNumber, Manifest, Position, ReadingIntent, keyOf} from './contract.ts'
-import type {ReadingChapter} from './contract.ts'
 import {
+	ChapterEntry,
+	ReadingSave,
+	ProgressPoint,
+	ChapterIdentity,
+	ProgressVersion,
+	ReadingChapter,
+	ChapterNumber,
+	Manifest,
+	Position,
+	ReadingIntent,
+	keyOf
+} from './contract.ts'
+import {
+	Place,
+	Progress,
 	PlaceState,
 	SavedChapters,
 	isPending,
@@ -25,16 +52,16 @@ import {pageImage} from '#downloads/screen.ts'
 import {indexLibrary, libraryRows} from '#library/screen.ts'
 
 function item(number: number, pages: number) {
-	return {
-		base: {epoch: 'server', version: 0},
+	return ReadingChapter.make({
+		base: ProgressVersion.make({epoch: 'server', version: 0}),
 		number: ChapterNumber.make(number),
 		pages: Array.makeBy(pages, page => `https://example.com/${number}/a/${page}.png`),
 		reading: Option.none(),
 		series: 'manga' as const
-	} satisfies ReadingChapter
+	}) satisfies ReadingChapter
 }
 
-const CHAPTER_240 = {number: ChapterNumber.make(240), series: 'manga'} as const
+const CHAPTER_240 = ChapterIdentity.make({number: ChapterNumber.make(240), series: 'manga'})
 const OPENED: ReaderState = {inView: Option.none(), strip: []}
 
 it.effect(
@@ -54,27 +81,33 @@ it.effect(
 it.effect(
 	'round trips the chapter manifest and position through disk JSON',
 	Effect.fnUntraced(function* () {
-		const identity = {number: ChapterNumber.make(240), series: 'manga'} as const
+		const identity = ChapterIdentity.make({number: ChapterNumber.make(240), series: 'manga'})
 		const key = keyOf(identity)
 		const copy = SavedChapters.make({
 			catalogue: Option.some([]),
 			manifests: [
 				Manifest.cases.Selected.make({
-					chapter: {
-						...identity,
-						base: {epoch: 'server', version: 0},
-						pages: ['first', 'second'],
-						reading: Option.none()
-					},
+					chapter: ReadingChapter.make(
+						Struct.assign(identity, {
+							base: ProgressVersion.make({epoch: 'server', version: 0}),
+							pages: ['first', 'second'] as const,
+							reading: Option.none()
+						})
+					),
 					key,
 					revision: Option.none()
 				})
 			],
-			progress: Option.some({
-				epoch: 'server',
-				positions: HashMap.make([key, {key, reading: Option.some(Position.make({done: true, page: 1})), version: 1}]),
-				version: 1
-			})
+			progress: Option.some(
+				Progress.make({
+					epoch: 'server',
+					positions: HashMap.make([
+						key,
+						ProgressPoint.make({key, reading: Option.some(Position.make({done: true, page: 1})), version: 1})
+					]),
+					version: 1
+				})
+			)
 		})
 		const Json = Schema.fromJsonString(SavedChapters)
 		assert.deepStrictEqual(yield* Effect.flatMap(Schema.encodeEffect(Json)(copy), Schema.decodeEffect(Json)), copy)
@@ -87,24 +120,30 @@ it('saves the first page of an interior spread and the last page of a chapter-en
 	const middle = Option.getOrThrow(turnPage({...OPENED, strip: following}, {opened, pages: [1, 2]}))
 	assert.strictEqual(middle.index, 1)
 	assert.deepStrictEqual(middle.saves, [
-		{base: {epoch: 'server', version: 0}, intent: ReadingIntent.cases.Turn.make({chapter: CHAPTER_240, page: 1})}
+		ReadingSave.make({
+			base: ProgressVersion.make({epoch: 'server', version: 0}),
+			intent: ReadingIntent.cases.Turn.make({chapter: CHAPTER_240, page: 1})
+		})
 	])
 
 	const end = Option.getOrThrow(turnPage(middle.next, {opened, pages: [3, 4]}))
 	assert.strictEqual(end.index, 4)
 	assert.deepStrictEqual(end.saves, [
-		{base: {epoch: 'server', version: 0}, intent: ReadingIntent.cases.Turn.make({chapter: CHAPTER_240, page: 4})}
+		ReadingSave.make({
+			base: ProgressVersion.make({epoch: 'server', version: 0}),
+			intent: ReadingIntent.cases.Turn.make({chapter: CHAPTER_240, page: 4})
+		})
 	])
 	assert.deepStrictEqual(end.next.strip, following)
 
 	const crossed = Option.getOrThrow(turnPage(end.next, {opened, pages: [5]}))
-	assert.deepStrictEqual(
-		Array.map(crossed.saves, save => save.intent),
-		[
-			ReadingIntent.cases.Finish.make({chapter: CHAPTER_240}),
-			ReadingIntent.cases.Turn.make({chapter: {number: ChapterNumber.make(241), series: 'manga'}, page: 0})
-		]
-	)
+	assert.deepStrictEqual(Array.map(crossed.saves, Struct.get('intent')), [
+		ReadingIntent.cases.Finish.make({chapter: CHAPTER_240}),
+		ReadingIntent.cases.Turn.make({
+			chapter: ChapterIdentity.make({number: ChapterNumber.make(241), series: 'manga'}),
+			page: 0
+		})
+	])
 })
 
 function turnTo(page: number) {
@@ -137,7 +176,14 @@ function rowFor(chapter: ReadingChapter, page: number) {
 	return Array.head(
 		libraryRows(
 			indexLibrary([
-				{...chapter, cover: Option.none(), pageCount: chapter.pages.length, postedAt: Option.none(), title: ''}
+				ChapterEntry.make(
+					Struct.assign(chapter, {
+						cover: Option.none(),
+						pageCount: chapter.pages.length,
+						postedAt: Option.none(),
+						title: ''
+					})
+				)
 			]),
 			chapter.series,
 			DateTime.makeUnsafe(0),
@@ -146,7 +192,11 @@ function rowFor(chapter: ReadingChapter, page: number) {
 				places: HashMap.empty(),
 				positions: HashMap.make([
 					keyOf(chapter),
-					{key: keyOf(chapter), reading: Option.some(Position.make({done: false, page})), version: 0}
+					ProgressPoint.make({
+						key: keyOf(chapter),
+						reading: Option.some(Position.make({done: false, page})),
+						version: 0
+					})
 				])
 			}
 		)
@@ -155,12 +205,12 @@ function rowFor(chapter: ReadingChapter, page: number) {
 
 it('shows and opens the last page when a revision removes the saved page', () => {
 	const reading = Option.some(Position.make({done: false, page: 24}))
-	const revised = {...item(240, 20), reading}
+	const revised = ReadingChapter.make(Struct.assign(item(240, 20), {reading}))
 	assert.strictEqual(savedPage(revised), 19)
 	const revisedRow = Option.getOrThrow(rowFor(revised, 24))
 	assert.deepStrictEqual(revisedRow.progress, {line: 'Page 20 of 20', ratio: 1, text: '20 / 20'})
 
-	const single = {...item(240, 1), reading}
+	const single = ReadingChapter.make(Struct.assign(item(240, 1), {reading}))
 	assert.strictEqual(savedPage(single), 0)
 	const singleRow = Option.getOrThrow(rowFor(single, 24))
 	assert.deepStrictEqual(singleRow.progress, {line: 'Page 1 of 1', ratio: 1, text: '1 / 1'})
@@ -181,12 +231,16 @@ it('pairs only portrait interior pages within each chapter and finds the same pa
 })
 
 function place(chapter: ReadingChapter, intent: ReadingIntent, state: PlaceState, base = chapter.base) {
-	return {base, intent, pages: chapter.pages.length, readerVisit: 0, sequence: 2, state}
+	return Place.make({base, intent, pages: chapter.pages.length, readerVisit: 0, sequence: 2, state})
 }
 
 function progressAt(chapter: ReadingChapter, reading: Option.Option<Position>, version: number) {
 	const key = keyOf(chapter)
-	return {epoch: 'server', positions: HashMap.make([key, {key, reading, version}]), version}
+	return Progress.make({
+		epoch: 'server',
+		positions: HashMap.make([key, ProgressPoint.make({key, reading, version})]),
+		version
+	})
 }
 
 it('keeps an acknowledged turn until the stream reaches its commit, and a failed one until the saved place agrees', () => {
@@ -196,8 +250,8 @@ it('keeps an acknowledged turn until the stream reaches its commit, and a failed
 		key,
 		place(
 			chapter,
-			ReadingIntent.cases.Turn.make({chapter: {number: chapter.number, series: chapter.series}, page: 1}),
-			PlaceState.cases.Saved.make({at: {epoch: 'server', version: 3}})
+			ReadingIntent.cases.Turn.make({chapter: keyOf(chapter), page: 1}),
+			PlaceState.cases.Saved.make({at: ProgressVersion.make({epoch: 'server', version: 3})})
 		)
 	])
 	assert.strictEqual(HashMap.size(pendingPlaces(saved, Option.some(progressAt(chapter, Option.none(), 2)))), 1)
@@ -211,7 +265,9 @@ it('keeps an acknowledged turn until the stream reaches its commit, and a failed
 		),
 		1
 	)
-	const restarted = {...progressAt(chapter, Option.some(Position.make({done: false, page: 1})), 0), epoch: 'restarted'}
+	const restarted = Progress.make(
+		Struct.assign(progressAt(chapter, Option.some(Position.make({done: false, page: 1})), 0), {epoch: 'restarted'})
+	)
 	assert.isTrue(HashMap.isEmpty(pendingPlaces(failed, Option.some(restarted))))
 })
 
@@ -219,7 +275,7 @@ it('reports a rejected turn without using it as saved progress or to open the re
 	const chapter = item(240, 8)
 	const key = keyOf(chapter)
 	const progress = progressAt(chapter, Option.some(Position.make({done: false, page: 2})), 1)
-	const turn = ReadingIntent.cases.Turn.make({chapter: {number: chapter.number, series: chapter.series}, page: 1})
+	const turn = ReadingIntent.cases.Turn.make({chapter: keyOf(chapter), page: 1})
 	const rejected = pendingPlaces(
 		HashMap.make([key, place(chapter, turn, PlaceState.cases.Stale.make({problem: 'The saved position changed.'}))]),
 		Option.some(progress)
@@ -238,13 +294,13 @@ it('shows a mark only while it is on its way and never opens the reader at it', 
 	const progress = progressAt(chapter, read, 1)
 	const saving = place(
 		chapter,
-		ReadingIntent.cases.Mark.make({chapter: {number: chapter.number, series: chapter.series}, read: false}),
+		ReadingIntent.cases.Mark.make({chapter: keyOf(chapter), read: false}),
 		PlaceState.cases.Saving.make({}),
-		{epoch: 'server', version: 1}
+		ProgressVersion.make({epoch: 'server', version: 1})
 	)
 	assert.deepStrictEqual(shownReading(Option.some(saving), read), Option.none())
 	assert.strictEqual(savedPage(openedPlace(chapter, HashMap.make([key, saving]), Option.some(progress))), 7)
-	const failed = {...saving, state: PlaceState.cases.Failed.make({problem: 'Refused'})}
+	const failed = Place.make(Struct.assign(saving, {state: PlaceState.cases.Failed.make({problem: 'Refused'})}))
 	assert.deepStrictEqual(shownReading(Option.some(failed), read), read)
 	assert.isTrue(isPending(saving) && !isPending(failed))
 })

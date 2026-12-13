@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, HashSet, Option} from 'effect'
+import {Number, Array, Cause, DateTime, HashSet, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -13,6 +13,8 @@ import {AuthRoute} from '#reads'
 import {homeOf, indexOf, totalOf} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
+import {Writes} from '#identity/screen.ts'
+import type {Role} from '#people/contract.ts'
 import {ListedSession, SlotRequests} from '#sessions/contract.ts'
 
 const HOUR = 3_600_000
@@ -38,14 +40,18 @@ function sent(id: string, hoursAgo: number, allowed: number, denied: number) {
 	})
 }
 
-const viewer = SignedAccount.make({
-	admin: false,
-	fullName: Option.none(),
-	id: UserId.make('github:1'),
-	name: 'viewer',
-	role: 'Member',
-	signOut: false
-})
+function accountOf(role: Role) {
+	return SignedAccount.make({
+		admin: role === 'Admin',
+		fullName: Option.none(),
+		id: UserId.make('github:1'),
+		name: 'viewer',
+		role,
+		signOut: false
+	})
+}
+
+const viewer = accountOf('Member')
 
 function modelOf(
 	sessions: readonly ListedSession[],
@@ -64,7 +70,7 @@ function modelOf(
 		route: AuthRoute.Home({search: {range: Option.some(range)}}),
 		sessions: AsyncResult.success(sessions),
 		signInError: Option.none(),
-		writes: {count: 0, feedback: 'success' as const}
+		writes: Writes.make({count: 0, feedback: 'success'})
 	}
 }
 
@@ -154,14 +160,14 @@ it('splits the requests by session and device, and ignores sessions that are gon
 it('finds the slot of a number', () => {
 	const board = boardOf([phone], [], '24h', now)
 	assert.deepStrictEqual(indexOf(board, board.first + 5), Option.some(5))
-	assert.isTrue(Option.isNone(indexOf(board, board.first - 1)))
+	assert.isTrue(Option.isNone(indexOf(board, Number.decrement(board.first))))
 })
 
 it('keeps the list waiting until the requests have arrived, and says when an admin’s people could not be read only on their pages', () => {
 	const waiting = homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer))
 	assert.deepStrictEqual([waiting.read, waiting.paneReads.Session], [LOADING, LOADING])
 	assert.deepStrictEqual(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).read, READY)
-	const admin = {...viewer, role: 'Admin'} as const
+	const admin = accountOf('Admin')
 	const home = homeOf(
 		{
 			...modelOf([phone], AsyncResult.success([]), '24h'),

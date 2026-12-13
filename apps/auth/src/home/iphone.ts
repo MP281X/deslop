@@ -1,4 +1,4 @@
-import {Array, Filter, Function, HashSet, Option, pipe} from 'effect'
+import {Array, Filter, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
 import {compactCountFormat, countFormat} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
@@ -242,9 +242,9 @@ function missing() {
 
 function sessionColumn(h: PhoneHost, screen: ListedScreen, directory: Directory, id: BoardRow['id']) {
 	const board = Option.getOrUndefined(directory.board)
-	if (board === undefined) return missing()
+	if (Predicate.isUndefined(board)) return missing()
 	const session = Option.getOrUndefined(Array.findFirst(board.rows, found => found.id === id))
-	if (session === undefined) return missing()
+	if (Predicate.isUndefined(session)) return missing()
 
 	return {
 		content: () => requestChart(h, screen, directory.theme, board, Option.some(session)),

@@ -1,4 +1,4 @@
-import {Duration, Effect, Result, Schedule} from 'effect'
+import {Duration, Effect, Predicate, Result, Schedule} from 'effect'
 import type {Cause, Schema, Scope} from 'effect'
 
 import {Headers, HttpClient, HttpClientError, HttpClientResponse} from 'effect/http'
@@ -30,7 +30,7 @@ export function retryRead(initial: Duration.Input) {
 			const hint = HttpClientError.isHttpClientError(step.input)
 				? step.input.response?.headers['retry-after']
 				: undefined
-			if (hint === undefined) return Effect.succeed(step.duration)
+			if (Predicate.isUndefined(hint)) return Effect.succeed(step.duration)
 			const parsed = Headers.parseRetryAfter(hint)
 			return Effect.succeed(
 				Result.isSuccess(parsed)

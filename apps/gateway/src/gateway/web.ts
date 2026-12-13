@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Option, Predicate, pipe} from 'effect'
+import {String, Array, Effect, Function, Option, Predicate, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
@@ -41,8 +41,9 @@ const RetryField = Mount.make('Gateway/RetryField', {}, (node: unknown) =>
 // The one field a key or a server's address is pasted into, with its submit button and why it was refused.
 function addField(h: WebHost, screen: GatewayScreen) {
 	const entry = Option.getOrUndefined(screen.directory.entrySheet)
-	const replacing = entry !== undefined && Predicate.isTagged(entry, 'Replace') ? PROVIDERS[entry.provider] : undefined
-	const label = replacing === undefined ? 'Add' : 'Replace'
+	const replacing =
+		Predicate.isNotUndefined(entry) && Predicate.isTagged(entry, 'Replace') ? PROVIDERS[entry.provider] : undefined
+	const label = Predicate.isUndefined(replacing) ? 'Add' : 'Replace'
 	return screen.directory
 		.submit(h.form, 'submit', (payload: unknown) => {
 			if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
@@ -59,13 +60,13 @@ function addField(h: WebHost, screen: GatewayScreen) {
 				.attrs({
 					'aria-describedby': Option.isNone(screen.fieldError) ? undefined : 'gateway-add-error',
 					'aria-invalid': Option.isNone(screen.fieldError) ? undefined : 'true',
-					'aria-label': replacing === undefined ? ADD_LABEL : `New ${replacing.name} key`,
+					'aria-label': Predicate.isUndefined(replacing) ? ADD_LABEL : `New ${replacing.name} key`,
 					autocapitalize: 'none',
 					autocomplete: 'off',
-					autofocus: entry === undefined ? undefined : '',
+					autofocus: Predicate.isUndefined(entry) ? undefined : '',
 					enterkeyhint: 'go',
 					name: 'entry',
-					placeholder: replacing === undefined ? ADD_PLACEHOLDER : `Paste ${replacing.prefix}…`,
+					placeholder: Predicate.isUndefined(replacing) ? ADD_PLACEHOLDER : `Paste ${replacing.prefix}…`,
 					readonly: screen.busy ? '' : undefined,
 					spellcheck: 'false',
 					// Masked as a key, shown as an address so a refused one can be corrected; the input keeps its text and focus as it turns.
@@ -75,7 +76,7 @@ function addField(h: WebHost, screen: GatewayScreen) {
 			h.button
 				.class('split-button')
 				.attrs({form: ADD, type: 'submit'})
-				.disabled(screen.busy || screen.directory.draft === '')
+				.disabled(screen.busy || String.isEmpty(screen.directory.draft))
 				.children(screen.adding ? 'Saving…' : label),
 			...pipe(
 				screen.fieldError,

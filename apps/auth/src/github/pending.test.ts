@@ -5,7 +5,7 @@ import {Effect, Option, Redacted, Result} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {GitHubOAuthState} from './contract.ts'
+import {GitHubOAuthState, SignInParams} from './contract.ts'
 import {pendingSignIns} from './pending.ts'
 
 it.layer(NodeCrypto.layer)(test => {
@@ -16,7 +16,7 @@ it.layer(NodeCrypto.layer)(test => {
 			const state = GitHubOAuthState.make('state')
 			const sealed = yield* pending.seal(
 				state,
-				{app: Option.none(), next: 'https://auth.example.test/'},
+				SignInParams.make({app: Option.none(), next: 'https://auth.example.test/'}),
 				Redacted.make('verifier')
 			)
 			assert.equal(Redacted.value((yield* pending.open(state, sealed)).verifier), 'verifier')
@@ -36,7 +36,7 @@ it.layer(NodeCrypto.layer)(test => {
 			const pending = yield* pendingSignIns
 			const first = GitHubOAuthState.make('first')
 			const second = GitHubOAuthState.make('second')
-			const flow = {app: Option.none(), next: 'https://auth.example.test/'}
+			const flow = SignInParams.make({app: Option.none(), next: 'https://auth.example.test/'})
 			const started = yield* pending.seal(first, flow, Redacted.make('first verifier'))
 			yield* TestClock.adjust('1 minute')
 			const later = yield* pending.seal(second, flow, Redacted.make('second verifier'))

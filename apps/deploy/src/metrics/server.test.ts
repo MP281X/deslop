@@ -14,6 +14,7 @@ import {
 	Option,
 	Record,
 	Ref,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -22,6 +23,7 @@ import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 
+import {HistoryQuery} from './contract.ts'
 import {Metrics} from './server.ts'
 
 import {AppId} from '#inventory/contract.ts'
@@ -75,7 +77,7 @@ it.layer(NodeServices.layer)(test => {
 				),
 				Metrics
 			)
-			const read = metrics.read({minutes: Duration.minutes(10)})
+			const read = metrics.read(HistoryQuery.make({minutes: Duration.minutes(10)}))
 			const warning = Option.some('Per-app metrics exceeded their sampling window.')
 
 			yield* Ref.set(slow, true)
@@ -96,23 +98,19 @@ it.layer(NodeServices.layer)(test => {
 			const recovered = yield* read
 			assert.deepStrictEqual(recovered.error, Option.none())
 			assert.deepStrictEqual(
-				pipe(
-					Array.last(recovered.samples),
-					Option.flatMap(sample => sample.apps),
-					Option.map(Array.map(app => app.id))
-				),
+				pipe(Array.last(recovered.samples), Option.flatMap(Struct.get('apps')), Option.map(Array.map(app => app.id))),
 				Option.some([AppId.make('service:system:app.service')])
 			)
 
 			// The longer bucket includes the earlier 50% readings, but the newest delta is 75% in both.
 			yield* TestClock.adjust('7 seconds')
 			const short = yield* read
-			const long = yield* metrics.read({minutes: Duration.days(30)})
+			const long = yield* metrics.read(HistoryQuery.make({minutes: Duration.days(30)}))
 			assert.deepStrictEqual(short.latestCpu, Option.some(75))
-			assert.strictEqual(long.latestCpu, short.latestCpu)
+			assert.deepStrictEqual(long.latestCpu, short.latestCpu)
 			assert.notDeepEqual(
-				Option.flatMap(Array.last(short.samples), row => row.cpu),
-				Option.flatMap(Array.last(long.samples), row => row.cpu)
+				Option.flatMap(Array.last(short.samples), Struct.get('cpu')),
+				Option.flatMap(Array.last(long.samples), Struct.get('cpu'))
 			)
 		}, Effect.scoped)
 	)

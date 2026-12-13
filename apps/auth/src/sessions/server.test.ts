@@ -1,7 +1,21 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Layer, Metric, Option, Queue, Stream} from 'effect'
+import {
+	Number,
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	FileSystem,
+	Layer,
+	Metric,
+	Option,
+	Predicate,
+	Queue,
+	Stream,
+	Struct
+} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -55,7 +69,7 @@ it.layer(layer)(test =>
 			yield* sessions.create(user, Option.none(), 'Firefox')
 			yield* sessions.create(user, Option.none(), 'Safari')
 			const [first, second] = yield* sessions.list(user)
-			if (first === undefined || second === undefined) return assert.fail('Expected two sessions')
+			if (Predicate.isUndefined(first) || Predicate.isUndefined(second)) return assert.fail('Expected two sessions')
 			const ids = [first.id, second.id]
 			yield* sessions.remove(first.id, user)
 			const machine = yield* machineCaller(
@@ -142,7 +156,9 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(order(yield* Queue.take(a)), [['Firefox', true]])
 			assert.deepStrictEqual(order(yield* Queue.take(b)), [['Firefox', false]])
 			yield* TestClock.setTime(
-				DateTime.toEpochMillis(Option.getOrThrow(active.lastActivityAt)) + Duration.toMillis(Duration.days(30)) - 1
+				Number.decrement(
+					DateTime.toEpochMillis(Option.getOrThrow(active.lastActivityAt)) + Duration.toMillis(Duration.days(30))
+				)
 			)
 			assert.lengthOf(yield* sessions.list(user), 1)
 			yield* TestClock.adjust(Duration.millis(1))
@@ -165,7 +181,7 @@ it.layer(layer)(test =>
 			yield* sessions.create(other, Option.none(), 'Firefox')
 			const [mine] = yield* sessions.list(user)
 			const [theirs] = yield* sessions.list(other)
-			if (mine === undefined || theirs === undefined) return assert.fail('Expected a session each')
+			if (Predicate.isUndefined(mine) || Predicate.isUndefined(theirs)) return assert.fail('Expected a session each')
 			yield* sessions.count(mine.id, true)
 			yield* sessions.count(theirs.id, true)
 			yield* TestClock.setTime(daysAgo(2))
@@ -211,7 +227,7 @@ it.layer(layer)(test =>
 			yield* TestClock.setTime(Duration.toMillis(Duration.hours(5)))
 			yield* sessions.create(user, Option.none(), 'Safari')
 			const [mine] = yield* sessions.list(user)
-			if (mine === undefined) return assert.fail('Expected a session')
+			if (Predicate.isUndefined(mine)) return assert.fail('Expected a session')
 			yield* sessions.count(mine.id, true)
 			yield* TestClock.adjust('3 minutes')
 			yield* sessions.count(mine.id, true)
@@ -249,10 +265,7 @@ it.layer(layer)(test =>
 			const sessions = yield* Sessions
 			const gauge = Metric.gauge('auth.sessions.active', {description: 'Live sessions now'})
 			function live() {
-				return Effect.yieldNow.pipe(
-					Effect.andThen(Metric.value(gauge)),
-					Effect.map(state => state.value)
-				)
+				return Effect.yieldNow.pipe(Effect.andThen(Metric.value(gauge)), Effect.map(Struct.get('value')))
 			}
 			const user = UserId.make('github:9')
 			const kept = yield* sessions.create(user, Option.none(), 'Safari')

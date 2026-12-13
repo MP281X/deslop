@@ -1,4 +1,4 @@
-import {Array, Function, HashMap, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, HashMap, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -49,7 +49,7 @@ function freshRegExpFlags(input: {context: Context; node: ESTree.Expression}) {
 		return Option.none()
 	}
 	const flags = input.node.arguments[1]
-	if (flags === undefined) return Option.some(Option.some(''))
+	if (Predicate.isUndefined(flags)) return Option.some(Option.some(''))
 	if (flags.type !== 'Literal' || !Predicate.isString(flags.value)) return Option.some(Option.none<string>())
 	return Option.some(Option.some(flags.value))
 }
@@ -76,13 +76,13 @@ const effectPackage = matches(/^(?:effect(?:\/|$)|@effect\/)/u)
 const localPath = matches(/^[.#~/]|^@\//u)
 
 // The plugin has syntax, not the compiler's type checker. Only hand off receivers whose string type is proved here.
-function declaredType(context: Context, node: ESTree.Expression | ESTree.Super): Option.Option<ESTree.TSType> {
+export function declaredType(context: Context, node: ESTree.Expression | ESTree.Super): Option.Option<ESTree.TSType> {
 	if (node.type === 'Identifier') {
 		return pipe(
 			variableOf(context, node),
 			Option.flatMap(variable => Array.head(variable.defs)),
-			Option.flatMap(definition => Option.fromNullishOr(definition.name.typeAnnotation)),
-			Option.map(annotation => annotation.typeAnnotation)
+			Option.flatMapNullishOr(definition => definition.name.typeAnnotation),
+			Option.map(Struct.get('typeAnnotation'))
 		)
 	}
 	if (node.type === 'MemberExpression') {
@@ -99,8 +99,8 @@ function declaredType(context: Context, node: ESTree.Expression | ESTree.Super):
 				)
 			),
 			Option.filter(member => member.type === 'TSPropertySignature'),
-			Option.flatMap(member => Option.fromNullishOr(member.typeAnnotation)),
-			Option.map(annotation => annotation.typeAnnotation)
+			Option.flatMapNullishOr(Struct.get('typeAnnotation')),
+			Option.map(Struct.get('typeAnnotation'))
 		)
 	}
 	if (node.type === 'CallExpression') {
@@ -113,7 +113,7 @@ function declaredType(context: Context, node: ESTree.Expression | ESTree.Super):
 	return Option.none()
 }
 
-function provenString(context: Context, node: ESTree.Expression | ESTree.Super) {
+export function provenString(context: Context, node: ESTree.Expression | ESTree.Super) {
 	if (Option.exists(declaredType(context, node), type => type.type === 'TSStringKeyword')) return true
 	const value = resolveBinding(context, node)
 	return value.type === 'TemplateLiteral' || (value.type === 'Literal' && Predicate.isString(value.value))

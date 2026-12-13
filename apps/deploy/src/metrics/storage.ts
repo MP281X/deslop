@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, Option, Record, Schema, Struct, pipe} from 'effect'
+import {Number, Array, Duration, Effect, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import {SqlSchema} from 'effect/sql'
 import type {SqlClient} from 'effect/sql'
@@ -23,7 +23,7 @@ export function makeStore(sql: SqlClient.SqlClient) {
 			sql`${joinedSamples} WHERE ${sql.or(
 				Array.map(Record.values(SERIES), spacing => {
 					const step = Duration.toMillis(spacing)
-					return sql`(s.step = ${step} AND s.since >= ${Math.floor(time / step) * step} AND s.since < ${(Math.floor(time / step) + 1) * step})`
+					return sql`(s.step = ${step} AND s.since >= ${Math.floor(time / step) * step} AND s.since < ${Number.increment(Math.floor(time / step)) * step})`
 				})
 			)} GROUP BY s.step, s.since`
 	})

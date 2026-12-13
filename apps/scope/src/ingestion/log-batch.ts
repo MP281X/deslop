@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Effect, Function, HashMap, Option, Schema, pipe} from 'effect'
+import {Number, Array, Effect, Function, HashMap, Option, Schema, Tuple, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 
@@ -63,7 +63,7 @@ export const logBatch = Effect.fn('LogBatch.logBatch')(function* (
 				HashMap.empty<string, number>(),
 				(seen, entry) => {
 					const occurrence = pipe(seen, HashMap.get(entry.encoded), Option.getOrElse(Function.constant(0)))
-					return [HashMap.set(seen, entry.encoded, occurrence + 1), {...entry, occurrence}] as const
+					return Tuple.make(HashMap.set(seen, entry.encoded, Number.increment(occurrence)), {...entry, occurrence})
 				}
 			)[1],
 			Effect.fnUntraced(function* (entry) {

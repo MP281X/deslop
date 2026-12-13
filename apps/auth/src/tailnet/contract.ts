@@ -8,16 +8,34 @@ function exactNumbers(_key: string, value: unknown, context: {readonly source?: 
 
 export type TailnetUserId = typeof TailnetUserId.Type
 export const TailnetUserId = Schema.String.check(Schema.isPattern(/^\d+$/u))
-export class Profile extends Schema.Opaque<Profile, {readonly brand: unique symbol}>()(
-	Schema.Struct({DisplayName: Schema.String, ID: TailnetUserId, LoginName: Schema.String})
-) {}
-export const Node = Schema.Struct({Tags: Schema.OptionFromOptionalNullOr(Schema.Array(Schema.String))})
-export type Whois = typeof Whois.Type
-export const Whois = Schema.Struct({Node, UserProfile: Profile})
+
+export class Profile extends Schema.Class<Profile, {readonly brand: unique symbol}>('auth/Profile')({
+	DisplayName: Schema.String,
+	ID: TailnetUserId,
+	LoginName: Schema.String
+}) {}
+
+export class Node extends Schema.Class<Node, {readonly brand: unique symbol}>('auth/Node')({
+	Tags: Schema.OptionFromOptionalNullOr(Schema.Array(Schema.String))
+}) {}
+
+export class Whois extends Schema.Class<Whois, {readonly brand: unique symbol}>('auth/Whois')({
+	Node,
+	UserProfile: Profile
+}) {}
+
+export type WhoisJson = typeof WhoisJson.Type
 export const WhoisJson = Schema.fromJsonString(Whois, {reviver: exactNumbers})
-export type Status = typeof Status.Type
-export const Status = Schema.Struct({
-	Self: Schema.Struct({...Node.fields, UserID: TailnetUserId}),
+
+export class SelfNode extends Schema.Class<SelfNode, {readonly brand: unique symbol}>('auth/SelfNode')({
+	...Node.fields,
+	UserID: TailnetUserId
+}) {}
+
+export class Status extends Schema.Class<Status, {readonly brand: unique symbol}>('auth/Status')({
+	Self: SelfNode,
 	User: Schema.Record(TailnetUserId, Profile)
-})
+}) {}
+
+export type StatusJson = typeof StatusJson.Type
 export const StatusJson = Schema.fromJsonString(Status, {reviver: exactNumbers})

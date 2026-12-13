@@ -1,4 +1,4 @@
-import {Array, Duration, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import type {Comment, MediaMetadata} from './contract.ts'
 
@@ -53,14 +53,12 @@ export function captionTracks(media: MediaMetadata) {
 					)
 				)
 		),
-		Array.sort(
-			Order.mapInput(Order.Number, (track: {authored: boolean; language: string}) => {
-				if (preferred(track.language) && track.authored) return 0
-				if (preferred(track.language)) return 1
-				if (track.authored) return 2
-				return 3
-			})
-		)
+		Array.sortWith((track: {authored: boolean; language: string}) => {
+			if (preferred(track.language) && track.authored) return 0
+			if (preferred(track.language)) return 1
+			if (track.authored) return 2
+			return 3
+		}, Order.Number)
 	)
 }
 
@@ -175,7 +173,7 @@ export function captionTranscript(input: {authored: boolean; vtt: string}) {
 		Array.flatMap(block => {
 			const lines = String.split(block, '\n')
 			const found = Option.getOrUndefined(Array.findFirstWithIndex(lines, String.includes('-->')))
-			if (found === undefined) return []
+			if (Predicate.isUndefined(found)) return []
 			const [timing, index] = found
 			const times = pipe(
 				timing,
@@ -196,7 +194,7 @@ export function captionTranscript(input: {authored: boolean; vtt: string}) {
 			)
 			return pipe(
 				lines,
-				Array.drop(index + 1),
+				Array.drop(Number.increment(index)),
 				Array.map(line => ({
 					end: Array.lastNonEmpty(times),
 					start: Array.headNonEmpty(times),
@@ -220,7 +218,7 @@ export function captionTranscript(input: {authored: boolean; vtt: string}) {
 		Array.filter((cue, index) =>
 			pipe(
 				cues,
-				Array.get(index - 1),
+				Array.get(Number.decrement(index)),
 				Option.match({
 					onNone: Function.constTrue,
 					onSome: previous =>

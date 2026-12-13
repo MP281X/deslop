@@ -2,15 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Deferred, Effect, Fiber, Number, Option, Ref, Result, pipe} from 'effect'
 
-import {
-	Callback,
-	ConnectionOAuthState,
-	OAuthClient,
-	OAuthCode,
-	ServerMetadata,
-	connectReturnUrl,
-	readNativeConnectReturn
-} from './contract.ts'
+import {Callback, ConnectionOAuthState, OAuthClient, OAuthCode, ConnectReturn, ServerMetadata} from './contract.ts'
 import {Grants} from './server.ts'
 import {invalidRefresh, makeRenewals} from './tokens.ts'
 
@@ -123,12 +115,17 @@ it('recognizes only typed invalid_grant token rejections', () => {
 })
 
 it('encodes only the exact row, range and fixed outcome for each host', () => {
-	const returned = {connection: id, outcome: 'connected', period: '7d'} as const
-	assert.strictEqual(connectReturnUrl(returned, {native: false}), '/?connection=provider&outcome=connected&period=7d')
-	assert.deepStrictEqual(readNativeConnectReturn(connectReturnUrl(returned, {native: true})), Option.some(returned))
-	assert.isTrue(Option.isNone(readNativeConnectReturn('gateway://?connection=provider&outcome=connected&period=wrong')))
+	const returned = ConnectReturn.make({connection: id, outcome: 'connected', period: '7d'})
+	assert.strictEqual(ConnectReturn.url(returned, {native: false}), '/?connection=provider&outcome=connected&period=7d')
+	assert.deepStrictEqual(
+		ConnectReturn.fromNativeUrl(ConnectReturn.url(returned, {native: true})),
+		Option.some(returned)
+	)
 	assert.isTrue(
-		Option.isNone(readNativeConnectReturn('gateway://other?connection=provider&outcome=connected&period=7d'))
+		Option.isNone(ConnectReturn.fromNativeUrl('gateway://?connection=provider&outcome=connected&period=wrong'))
+	)
+	assert.isTrue(
+		Option.isNone(ConnectReturn.fromNativeUrl('gateway://other?connection=provider&outcome=connected&period=7d'))
 	)
 })
 

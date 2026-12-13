@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Order, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, Record, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -12,9 +12,10 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ScopeReads, ScopeRoute, rangeOf} from '#reads'
 
-import {SLOTS} from './contract.ts'
-import type {Activity} from './contract.ts'
+import {Count, SLOTS} from './contract.ts'
+import type {ActivityOverview, Use} from './contract.ts'
 
+import {MetricQuery} from '#metrics/contract.ts'
 import {Message, routeDepth, traceReadsOf} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {AppName, Runtime} from '#telemetry/contract.ts'
@@ -33,7 +34,7 @@ const APP_COLORS: Readonly<Record<string, number>> = {
 }
 // The system colours no app above has, for any other app in the order of its name.
 const SPARE = [7, 4, 11, 9]
-const NONE = {failures: 0, runs: 0}
+const NONE = Count.Total.initialValue
 
 // An app's system colour, for bars, marks and text; any other app takes a spare one in the order of its name.
 export function appColor(scheme: Scheme, name: string, apps: readonly string[]) {
@@ -58,9 +59,6 @@ export function runsUnit(runs: number) {
 	return runs === 1 ? 'run' : 'runs'
 }
 
-// How many runs and how many of them failed.
-export type Use = {readonly failures: number; readonly runs: number}
-
 export type Moment = Use & {readonly apps: Readonly<Record<string, Use>>}
 
 export type Row = {
@@ -81,9 +79,9 @@ export type Board = {
 }
 
 // The activity's slots as the board's 60, the busiest operations beside them.
-export function boardOf(activity: Activity) {
+export function boardOf(activity: ActivityOverview) {
 	function indexed<A extends {readonly at: number}>(slots: readonly A[]) {
-		const byTime = Record.fromIterableWith(slots, slot => [String.String(slot.at), slot])
+		const byTime = Record.fromIterableBy(slots, slot => String.String(slot.at))
 		return Array.makeBy(SLOTS, index => Record.get(byTime, String.String(activity.first + index)))
 	}
 	const byApp = Array.map(activity.apps, app => ({name: app.name, slots: indexed(app.slots)}))
@@ -92,18 +90,10 @@ export function boardOf(activity: Activity) {
 			app.name,
 			Option.getOrElse(Option.flatten(Option.fromUndefinedOr(app.slots[index])), Function.constant(NONE))
 		])
-		return {
-			apps,
-			failures: Number.sumAll(Array.map(Record.values(apps), use => use.failures)),
-			runs: Number.sumAll(Array.map(Record.values(apps), use => use.runs))
-		} satisfies Moment
+		return {...Count.Total.combineAll(Record.values(apps)), apps} satisfies Moment
 	})
 	return {
-		apps: pipe(
-			activity.apps,
-			Array.map(app => app.name),
-			Array.sort(Order.String)
-		),
+		apps: pipe(activity.apps, Array.map(Struct.get('name')), Array.sort(Order.String)),
 		first: activity.first,
 		moments,
 		rows: Array.map(activity.operations, operation => ({
@@ -125,23 +115,15 @@ export function indexOf(board: Board, slot: number) {
 
 // Which colours an app's bars take: both schemes at once on the web, where the page picks one, or the native scheme's own.
 export type Variant = typeof Variant.Type
-const Variant = Schema.Literals(['web', ...Scheme.literals])
+export const Variant = Schema.Literals(['web', ...Scheme.literals])
 
 // On the web stack the apps; on iPhone draw each total in one bar in the app’s tint.
 function barsOf(board: Board, variant: Variant) {
 	function webColor(app: string) {
 		return `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`
 	}
-	const runsPeak = pipe(
-		board.moments,
-		Array.map(moment => moment.runs),
-		Array.reduce(0, Number.max)
-	)
-	const failuresPeak = pipe(
-		board.moments,
-		Array.map(moment => moment.failures),
-		Array.reduce(0, Number.max)
-	)
+	const runsPeak = pipe(board.moments, Array.map(Struct.get('runs')), Array.reduce(0, Number.max))
+	const failuresPeak = pipe(board.moments, Array.map(Struct.get('failures')), Array.reduce(0, Number.max))
 	const palette = variant === 'web' ? undefined : palettes[variant]
 	function parts(moment: Moment, read: (use: Use) => number, tint: Option.Option<string>) {
 		return Option.match(tint, {
@@ -151,16 +133,8 @@ function barsOf(board: Board, variant: Variant) {
 	}
 	return {
 		rows: Array.map(board.rows, row => {
-			const runs = pipe(
-				row.slots,
-				Array.map(slot => slot.runs),
-				Array.reduce(0, Number.max)
-			)
-			const failures = pipe(
-				row.slots,
-				Array.map(slot => slot.failures),
-				Array.reduce(0, Number.max)
-			)
+			const runs = pipe(row.slots, Array.map(Struct.get('runs')), Array.reduce(0, Number.max))
+			const failures = pipe(row.slots, Array.map(Struct.get('failures')), Array.reduce(0, Number.max))
 			const color = palette?.accent.scope ?? webColor(row.app)
 			return {
 				down: Array.flatMap(row.slots, (slot, at) =>
@@ -189,13 +163,13 @@ function barsOf(board: Board, variant: Variant) {
 }
 
 type Drawn = {readonly board: Board; readonly drawings: Partial<Record<Variant, ReturnType<typeof barsOf>>>}
-const drawn = new WeakMap<Activity, Drawn>()
+const drawn = new WeakMap<ActivityOverview, Drawn>()
 
 // The board and bars of an activity read in one variant, drawn again only when a new read needs them.
-export function boardOfActivity(activity: Activity, variant: Variant) {
+export function boardOfActivity(activity: ActivityOverview, variant: Variant) {
 	const saved: Drawn = drawn.get(activity) ?? {board: boardOf(activity), drawings: {}}
 	const held = saved.drawings[variant]
-	if (held !== undefined) return {bars: held, board: saved.board}
+	if (Predicate.isNotUndefined(held)) return {bars: held, board: saved.board}
 	const drawing = barsOf(saved.board, variant)
 	drawn.set(activity, {board: saved.board, drawings: {...saved.drawings, [variant]: drawing}})
 	return {bars: drawing, board: saved.board}
@@ -222,7 +196,7 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 export function subscriptionsOf(model: Model) {
 	const traced = traceReadsOf(model)
 	const trace = Option.getOrUndefined(traced.id)
-	const watching = routeDepth(model.route) !== undefined
+	const watching = Predicate.isNotUndefined(routeDepth(model.route))
 	return [
 		Subscription.make(
 			'Scope/Account',
@@ -257,15 +231,15 @@ export function subscriptionsOf(model: Model) {
 		...Option.toArray(
 			Option.map(Option.all({app: model.route.search.source, name: model.route.search.metric}), query => {
 				const range = rangeOf(model.route.search)
-				return Subscription.make('Scope/Metric', `${range}:${query.app}:${query.name}`, () =>
+				return Subscription.make('Scope/Metric', [range, query.app, query.name], () =>
 					observeRead(
-						ScopeReads.useSync(reads => reads.metric({app: query.app, name: query.name, range})),
+						ScopeReads.useSync(reads => reads.metric(MetricQuery.make({app: query.app, name: query.name, range}))),
 						result => Message.MetricRead({app: query.app, name: query.name, range, result})
 					)
 				)
 			})
 		),
-		trace !== undefined &&
+		Predicate.isNotUndefined(trace) &&
 			Subscription.make('Scope/Trace', trace, id =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.trace(id)),

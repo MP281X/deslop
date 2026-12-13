@@ -11,7 +11,6 @@ import {
 	Predicate,
 	Stream,
 	String,
-	Struct,
 	pipe
 } from 'effect'
 
@@ -27,18 +26,8 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ConnectionGeneration, ServerHost, ServerId} from './contract.ts'
-import type {
-	ConnectionItem,
-	Discovery,
-	McpUsageReport,
-	ServerIdentity,
-	ServerUrl,
-	WatchedConnection,
-	ConnectionAccess,
-	ConnectionState,
-	Connection
-} from './contract.ts'
+import {ConnectionGeneration, ServerId, WatchedConnection} from './contract.ts'
+import type {Discovery, McpUsageWindow, ServerUrl, ConnectionAccess, ConnectionState, Connection} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {asStorageAuthError, connectionFailure} from './failure.ts'
 import type {ConnectionFailure} from './failure.ts'
@@ -49,7 +38,6 @@ import type {ConnectionReport} from './storage.ts'
 
 import type {GrantOwner, IssuedGrant} from '#grants/contract.ts'
 import {Upstreams} from '#upstreams/server.ts'
-import type {UsageRange} from '#usage/contract.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -69,21 +57,10 @@ function existing<A, E extends ConnectionFailure>(found: Effect.Effect<Option.Op
 	)
 }
 
-export function connectionItem(row: ConnectionState): ConnectionItem {
-	return {
-		...Struct.pick(row, ['error', 'id', 'name', 'names', 'status', 'tools']),
-		host: ServerHost.make(new URL(row.url).hostname)
-	}
-}
-
 export class Connections extends Context.Service<
 	Connections,
 	{
-		readonly add: (
-			url: ServerUrl,
-			user: Admin,
-			headers: Headers.Headers
-		) => Effect.Effect<ConnectionItem & ServerIdentity, AuthError>
+		readonly add: (url: ServerUrl, user: Admin, headers: Headers.Headers) => Effect.Effect<WatchedConnection, AuthError>
 		// Counted only while the server is the one the call began with.
 		readonly called: (id: ServerId, generation: ConnectionGeneration) => Effect.Effect<void>
 		// The server is read again inside the write, so one removed or replaced meanwhile is left alone.
@@ -104,10 +81,7 @@ export class Connections extends Context.Service<
 		) => Effect.Effect<void, AuthError>
 		readonly target: (id: ServerId) => Effect.Effect<ConnectionAccess, AuthError>
 		// Each proxied call, summed into the period's buckets by server, in a window that reopens at each bucket boundary.
-		readonly usage: (
-			period: TimeFrame,
-			admin: Admin
-		) => Stream.Stream<{range: UsageRange; report: McpUsageReport}, AuthError>
+		readonly usage: (period: TimeFrame, admin: Admin) => Stream.Stream<McpUsageWindow, AuthError>
 		readonly watch: (user: Admin) => Stream.Stream<WatchedConnection[], AuthError>
 	}
 >()('@deslop/gateway/connections/server/Connections') {
@@ -131,7 +105,7 @@ export class Connections extends Context.Service<
 		)
 		const list = Effect.map(
 			definitions,
-			Array.map(row => ({...connectionItem(row), addedAt: row.addedAt, generation: row.generation}))
+			Array.map(row => WatchedConnection.of(row))
 		)
 
 		return Connections.of({
@@ -149,7 +123,7 @@ export class Connections extends Context.Service<
 						reason: AuthReason.cases.Failed.make({})
 					})
 					const named = serverName(url)
-					const base = ServerId.make(named === '' ? 'mcp' : named)
+					const base = ServerId.make(String.isEmpty(named) ? 'mcp' : named)
 					const taken = yield* asStorageAuthError(storage.findTaken({id: base, url}))
 					if (Array.some(taken, row => row.url === url)) return yield* added
 					const suffix = pipe(
@@ -181,14 +155,11 @@ export class Connections extends Context.Service<
 						// Until its row is saved nothing else could end the session discovery opened.
 						Effect.onError(() => upstreams.forget(url))
 					)
-					return {
-						...connectionItem({
-							...row,
-							names: [],
-							status: row.mode === 'oauth' ? ('Not connected' as const) : ('Connected' as const)
-						}),
-						generation: row.generation
-					}
+					return WatchedConnection.of({
+						...row,
+						names: [],
+						status: row.mode === 'oauth' ? ('Not connected' as const) : ('Connected' as const)
+					})
 				},
 				Effect.scoped,
 				Effect.timeout(Duration.seconds(20)),

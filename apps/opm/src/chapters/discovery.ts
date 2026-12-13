@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, HashSet, Option, Ref, Result, Schema, pipe} from 'effect'
+import {Equal, Array, DateTime, Duration, Effect, HashSet, Option, Ref, Result, Schema, Struct, pipe} from 'effect'
 
 import {HttpClientError} from 'effect/http'
 
@@ -22,7 +22,7 @@ const fetchCandidate = Effect.fnUntraced(function* (
 			const link = candidate.link
 			const record = Ref.update(deadLinks, links => {
 				for (const dead of links) {
-					if (dead.key === group[0] && dead.link === link) return links
+					if (Equal.equals(dead.key, group[0]) && dead.link === link) return links
 				}
 				return [...links, DeadLink.make({at: now, key: group[0], link})]
 			})
@@ -56,7 +56,7 @@ const discoveryRound = Effect.fnUntraced(function* (
 		Array.filter(links, dead => {
 			if (!pipe(dead.at, DateTime.distance(now), Duration.isLessThan(Duration.days(1)))) return false
 			for (const post of posts) {
-				if (keyOf(post) === dead.key && Array.contains(post.links, dead.link)) return true
+				if (Equal.equals(keyOf(post), dead.key) && Array.contains(post.links, dead.link)) return true
 			}
 			return false
 		})
@@ -80,7 +80,7 @@ const discoveryRound = Effect.fnUntraced(function* (
 	const indexes = Array.getSomes(fetched.indexes)
 	const backup = pipe(
 		indexes,
-		Array.flatMap(index => index.chapters),
+		Array.flatMap(Struct.get('chapters')),
 		Array.filter(
 			chapter =>
 				HashSet.has(repairing, keyOf(chapter)) &&

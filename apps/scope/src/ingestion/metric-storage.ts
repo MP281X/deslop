@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Option, Schema} from 'effect'
+import {Array, DateTime, Effect, Option, Schema, Struct} from 'effect'
 
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
@@ -44,7 +44,7 @@ export function metricStorage(
 					yield* Schema.decodeUnknownEffect(Resources)(
 						yield* sql`DELETE FROM ${sql(StoredMetric.table)} WHERE NOT EXISTS (SELECT 1 FROM metric_points WHERE metric_points.metric = metrics.id) RETURNING resource`
 					),
-					row => row.resource
+					Struct.get('resource')
 				)
 			)
 			return true

@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, MutableList, Option, Predicate, Record, String, pipe} from 'effect'
+import {Array, Function, HashSet, MutableList, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, FixFn, Fixer, Variable} from 'vite-plus/lint/plugins'
@@ -22,13 +22,13 @@ function finding(node: ESTree.Node, form: string, options: {fix?: FixFn} = {}) {
 function booleanName(context: Context, node: ESTree.Node) {
 	if (
 		node.type === 'FunctionDeclaration' &&
-		node.id !== null &&
+		Predicate.isNotNull(node.id) &&
 		isBooleanName(node.id.name) &&
 		returnsNonBoolean(context, node)
 	) {
 		return finding(node.id, 'a non-boolean domain name, or return a boolean for is/has/can/should')
 	}
-	if (node.type !== 'VariableDeclarator' || node.id.type !== 'Identifier' || node.init === null) return []
+	if (node.type !== 'VariableDeclarator' || node.id.type !== 'Identifier' || Predicate.isNull(node.init)) return []
 	if (isSchemaDefinition({context, node: node.init})) {
 		if (!matches(/^[A-Z]/u)(node.id.name)) return finding(node, 'one PascalCase schema/type name')
 		return []
@@ -83,7 +83,7 @@ function constantName(context: Context, program: ESTree.Node) {
 					const leading = statement.range[1] <= leadingEnd
 					if (correctName && leading) return []
 					const taken = Array.some(
-						[match.found.id, ...Array.map(match.variable.references, reference => reference.identifier)],
+						[match.found.id, ...Array.map(match.variable.references, Struct.get('identifier'))],
 						node => Option.isSome(variableFromScope({name, scope: context.sourceCode.getScope(node)}))
 					)
 					return finding(match.found.node, `the module constant ${name} directly under the imports`, {
@@ -250,7 +250,7 @@ export const nameByKind = defineRule({
 				}
 				const tag = node.superClass.arguments[0]
 				if (
-					node.id !== null &&
+					Predicate.isNotNull(node.id) &&
 					tag?.type === 'Literal' &&
 					Predicate.isString(tag.value) &&
 					node.id.name !== tag.value
@@ -289,12 +289,7 @@ export const nameByKind = defineRule({
 					Record.values,
 					Array.forEach(group => {
 						const first = Array.headNonEmpty(group)
-						const forms = pipe(
-							group,
-							Array.map(match => match.form),
-							Array.dedupe,
-							Array.join(' and ')
-						)
+						const forms = pipe(group, Array.map(Struct.get('form')), Array.dedupe, Array.join(' and '))
 						context.report({
 							fix: fixer => {
 								if (group.length !== 1) return []

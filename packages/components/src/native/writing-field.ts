@@ -10,7 +10,7 @@ import type {Press} from '#src/shared/model.ts'
 
 // What a field takes: a web address gets the URL keyboard, and an address or a key is never capitalised or corrected, so a pasted or typed one stays as it was. A key is drawn by the system's secure field, which shows dots and reads no characters aloud.
 export type FieldContent = typeof FieldContent.Type
-const FieldContent = Schema.Literals(['key', 'text', 'url'])
+export const FieldContent = Schema.Literals(['key', 'text', 'url'])
 
 function traitsOf(content: FieldContent) {
 	if (content === 'text') return Array.empty<Modifier>()

@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Number, Path, Predicate, Schema, String, flow} from 'effect'
+import {Array, Effect, FileSystem, Number, Path, Predicate, Schema, String, Struct, flow} from 'effect'
 
 import {CliError} from 'effect/cli'
 
@@ -15,11 +15,12 @@ export const createApp = Effect.fn('Create.createApp')(function* (input: {readon
 	const path = yield* Path.Path
 	const repository = path.resolve(import.meta.dirname, '../../..')
 	// Each app listens on its own default port, so any two run side by side: the next after the highest taken.
-	const next =
+	const next = Number.increment(
 		Array.max(
-			[5100, ...Array.map(yield* Effect.mapError(appManifests(repository), userError), entry => entry.port)],
+			[5100, ...Array.map(yield* Effect.mapError(appManifests(repository), userError), Struct.get('port'))],
 			Number.Order
-		) + 1
+		)
+	)
 	// Ports 20000 through 29999 belong to scratch previews.
 	const port = yield* Effect.mapError(
 		Schema.decodeEffect(Port)(next >= 20_000 && next < 30_000 ? 30_000 : next),

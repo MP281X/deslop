@@ -1,4 +1,4 @@
-import {Deferred, Duration, Effect, Exit, Number, Option, Ref} from 'effect'
+import {Deferred, Duration, Effect, Exit, Number, Option, Predicate, Ref} from 'effect'
 import type {Equivalence} from 'effect'
 
 // Swap before reading saved rows so requests made during a pass share the next one.
@@ -20,7 +20,7 @@ export const makeReconciler = Effect.fn('Reconciler.makeReconciler')(function* <
 		const last = Option.getOrUndefined(yield* Ref.get(retry))
 		yield* Effect.timeoutOption(
 			Deferred.await(next.wake),
-			last === undefined ? interval : Duration.seconds(last.seconds)
+			Predicate.isUndefined(last) ? interval : Duration.seconds(last.seconds)
 		)
 		yield* Ref.set(waiting, yield* pending)
 		const exit = yield* Effect.exit(pass)
@@ -32,7 +32,7 @@ export const makeReconciler = Effect.fn('Reconciler.makeReconciler')(function* <
 			Option.some({
 				outcome,
 				seconds:
-					last !== undefined && Option.makeEquivalence(unchanged)(last.outcome, outcome)
+					Predicate.isNotUndefined(last) && Option.makeEquivalence(unchanged)(last.outcome, outcome)
 						? Number.min(last.seconds * 2, Duration.toSeconds(interval))
 						: 5
 			})

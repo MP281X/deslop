@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, pipe} from 'effect'
+import {Number, Array, Option, Predicate, pipe} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
@@ -19,7 +19,7 @@ export function unwrapped(node: ESTree.Node): ESTree.Node {
 
 function runsOnce(node: ESTree.Node, statement: ESTree.Node): boolean {
 	if (node === statement) return true
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	if (
 		((node.parent.type === 'ForOfStatement' || node.parent.type === 'ForInStatement') && node.parent.right === node) ||
 		(node.parent.type === 'IfStatement' && node.parent.test === node) ||
@@ -50,7 +50,7 @@ function runsOnce(node: ESTree.Node, statement: ESTree.Node): boolean {
 function insideConditional(node: ESTree.Node, statement: ESTree.Node): boolean {
 	if (node === statement) return false
 	if (node.type === 'ConditionalExpression') return true
-	return node.parent !== null && insideConditional(node.parent, statement)
+	return Predicate.isNotNull(node.parent) && insideConditional(node.parent, statement)
 }
 
 function executes(context: Context, node: ESTree.Node): boolean {
@@ -106,8 +106,8 @@ function bindingCandidate(context: Context, node: ESTree.VariableDeclarator) {
 		node.parent.declarations.length !== 1 ||
 		node.parent.parent.type !== 'BlockStatement' ||
 		node.id.type !== 'Identifier' ||
-		node.id.typeAnnotation !== null ||
-		node.init === null
+		Predicate.isNotNull(node.id.typeAnnotation) ||
+		Predicate.isNull(node.init)
 	) {
 		return false
 	}
@@ -124,7 +124,7 @@ function bindingCandidate(context: Context, node: ESTree.VariableDeclarator) {
 
 export function inlinePlan(context: Context, node: ESTree.VariableDeclarator, executed: ESTree.Node[]) {
 	if (
-		node.init === null ||
+		Predicate.isNull(node.init) ||
 		!bindingCandidate(context, node) ||
 		node.id.type !== 'Identifier' ||
 		node.parent.type !== 'VariableDeclaration' ||
@@ -139,7 +139,7 @@ export function inlinePlan(context: Context, node: ESTree.VariableDeclarator, ex
 	return pipe(
 		statements,
 		Array.findFirstIndex(statement => statement === declaration),
-		Option.flatMap(index => Array.get(statements, index + 1)),
+		Option.flatMap(index => Array.get(statements, Number.increment(index))),
 		Option.flatMap(next =>
 			pipe(
 				singleRead({context, name, node}),
@@ -165,7 +165,7 @@ export function inlinePlan(context: Context, node: ESTree.VariableDeclarator, ex
 
 export function discardedBindingName(context: Context, node: ESTree.Node, executed: ESTree.Node[]) {
 	if (node.type === 'FunctionDeclaration') return reportsIndirection({context, node})
-	if (node.type !== 'VariableDeclarator' || node.init === null) return false
+	if (node.type !== 'VariableDeclarator' || Predicate.isNull(node.init)) return false
 	if (node.init.type === 'ArrowFunctionExpression' || node.init.type === 'FunctionExpression') {
 		return reportsIndirection({context, node: node.init})
 	}

@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
 import {Control, accountMenu, signOutChoice} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
@@ -20,7 +20,7 @@ import {directoryOf, historyStatus} from '#machine/iphone.ts'
 // The question a Restart waits on, as the system's alert: Cancel, then Restart.
 function restartQuestion(screen: DeployScreen) {
 	const asked = Option.getOrUndefined(screen.restart)
-	if (asked === undefined) return undefined
+	if (Predicate.isUndefined(asked)) return undefined
 	return system
 		.Alert<never>()
 		.key('restart')
@@ -48,7 +48,7 @@ function restartQuestion(screen: DeployScreen) {
 // The count of services, or that the list isn't live, which takes its place so a saved or stale list never reads as current.
 function listSubtitle(screen: DeployScreen) {
 	const status = Option.getOrUndefined(screen.listStatus)
-	if (status !== undefined) return status
+	if (Predicate.isNotUndefined(status)) return status
 	if (Array.isReadonlyArrayEmpty(screen.list)) return undefined
 	const errors = Array.countBy(screen.list, app => app.item.health === 'error')
 	const total = `${screen.list.length} ${screen.list.length === 1 ? 'service' : 'services'}`

@@ -13,8 +13,8 @@
 		"packages/components/src/web/{key-list,startup,waterfall}.css"
 	],
 	"includeEntryExports": true,
-	// A type an exported signature names is exported with it.
-	"ignoreExportsUsedInFile": {"type": true},
+	// Domain schemas and their inferred types are exported together even when only their defining module uses them.
+	"ignoreExportsUsedInFile": true,
 	"publicPackages": ["@deslop/lint"],
 	"failOnParseError": true,
 	"boundaries": {

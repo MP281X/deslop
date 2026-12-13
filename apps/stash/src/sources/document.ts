@@ -1,4 +1,4 @@
-import {Array, Duration, Function, Number, Option, Order, Schema, String, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Schema, String, Tuple, pipe} from 'effect'
 
 import type {Still} from '#media/contract.ts'
 import {clock} from '#media/media-text.ts'
@@ -19,11 +19,13 @@ export const PictureSource = Schema.TaggedUnion({
 })
 
 // A link the Markdown names, with the words it is named by.
-export class Linked extends Schema.Opaque<Linked, {readonly brand: unique symbol}>()(
-	Schema.Struct({text: Schema.String, url: Schema.String})
-) {}
+export class Linked extends Schema.Class<Linked, {readonly brand: unique symbol}>('stash/Linked')({
+	text: Schema.String,
+	url: Schema.String
+}) {}
 
 // A document's parts in reading order: its text, and each picture where it stands.
+export type DocumentPart = typeof DocumentPart.Type
 export const DocumentPart = Schema.TaggedUnion({Picture: {position: Schema.Int}, Text: {text: Schema.String}})
 
 // Every match of a global pattern swapped for what `swap` makes of its groups.
@@ -105,10 +107,7 @@ export function withStills(
 ) {
 	const [left, lines] = Array.mapAccum(
 		pipe(transcript, String.split('\n'), Array.filter(String.isNonEmpty)),
-		Array.sort(
-			stills,
-			Order.mapInput(Order.Number, (still: StillMark) => Duration.toSeconds(still.seconds))
-		),
+		Array.sortWith(stills, still => Duration.toSeconds(still.seconds), Order.Number),
 		(remaining, line) => {
 			const said = pipe(
 				String.match(line, TIMED),
@@ -120,7 +119,7 @@ export function withStills(
 			const [due, later] = Array.span(remaining, still =>
 				Option.exists(said, seconds => Duration.toSeconds(still.seconds) <= seconds)
 			)
-			return [later, [...Array.map(due, placed), line]] as const
+			return Tuple.make(later, [...Array.map(due, placed), line])
 		}
 	)
 	return Array.join([...Array.flatten(lines), ...Array.map(left, placed)], '\n')
@@ -136,19 +135,11 @@ function textPart(text: string) {
 
 // A document as the parts an agent reads in order: its text, and each picture where it stands.
 export function documentParts(document: string) {
-	const [end, parts] = Array.mapAccum(
-		Array.fromIterable(String.matchAll(document, PLACED)),
-		0,
-		(from, match) =>
-			[
-				(match.index ?? 0) + match[0].length,
-				[
-					...textPart(String.slice(document, from, match.index)),
-					DocumentPart.cases.Picture.make({
-						position: Option.getOrElse(Number.parse(match[2] ?? ''), Function.constant(0))
-					})
-				]
-			] as const
+	const [end, parts] = Array.mapAccum(Array.fromIterable(String.matchAll(document, PLACED)), 0, (from, match) =>
+		Tuple.make((match.index ?? 0) + match[0].length, [
+			...textPart(String.slice(document, from, match.index)),
+			DocumentPart.cases.Picture.make({position: Option.getOrElse(Number.parse(match[2] ?? ''), Function.constant(0))})
+		])
 	)
 	return [...Array.flatten(parts), ...textPart(String.slice(document, end))]
 }

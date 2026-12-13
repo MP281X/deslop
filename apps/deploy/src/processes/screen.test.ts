@@ -4,8 +4,8 @@ import {Array, DateTime, Option, Schema} from 'effect'
 
 import {processRows} from './screen.ts'
 
-import {InventoryItem, ItemId, Process, UnitId} from '#inventory/contract.ts'
-import type {AppHour} from '#metrics/contract.ts'
+import {InventoryItem, ItemId, Process, ProcessLabel, UnitId} from '#inventory/contract.ts'
+import {AppHour, ProcessHistory, ProcessUsage} from '#metrics/contract.ts'
 import {processKey} from '#metrics/shared.ts'
 
 const MB = 1e6
@@ -24,27 +24,25 @@ function process(name: string, pid: number, parent: number, memory: number) {
 }
 
 function track(name: string, memory: number, ...secondsAgo: readonly number[]) {
-	const label = {detail: '', name}
-	return {
+	const label = ProcessLabel.make({detail: '', name})
+	return ProcessHistory.make({
 		key: processKey(label),
 		label,
-		samples: Array.map(secondsAgo, ago => ({
-			cpu: Option.some(1),
-			memory: memory * MB,
-			time: DateTime.subtract(now, {seconds: ago})
-		}))
-	}
+		samples: Array.map(secondsAgo, ago =>
+			ProcessUsage.make({cpu: Option.some(1), memory: memory * MB, time: DateTime.subtract(now, {seconds: ago})})
+		)
+	})
 }
 
 function hour(processes: AppHour['processes']) {
-	return {
+	return AppHour.make({
 		processError: Option.none(),
 		processes,
 		restartError: Option.none(),
 		restartPending: false,
 		restarts: [],
 		time: now
-	} satisfies AppHour
+	})
 }
 
 it('lists each executable once with what its live instances hold together, heaviest first', () => {

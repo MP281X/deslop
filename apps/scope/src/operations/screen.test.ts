@@ -7,7 +7,7 @@ import {ScopeRoute, viewOf, viewSearch} from '#reads'
 import {appChoices, directorySource, operationRows, parentSearch, select, selectionOf, sourceSearch} from './screen.ts'
 
 import {metricSearch} from '#metrics/screen.ts'
-import {AppName} from '#telemetry/contract.ts'
+import {AppName, OperationKey} from '#telemetry/contract.ts'
 
 const source = AppName.make('stash')
 const other = AppName.make('stash-mirror')
@@ -70,7 +70,7 @@ it('keeps All independent of the selected operation source and still filters one
 	const pick = select(
 		search,
 		{
-			operation: {app: other, name: 'POST /api/identify', runtime: 'server'},
+			operation: OperationKey.make({app: other, name: 'POST /api/identify', runtime: 'server'}),
 			spanId: Option.none(),
 			traceId: Option.none()
 		},

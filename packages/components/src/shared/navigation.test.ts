@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, String} from 'effect'
+import {Number, Array, Option, String} from 'effect'
 
 import {move, routeDecision} from '#src/shared/navigation.ts'
 import type {AppHistory, AppLocation} from '#src/shared/navigation.ts'
@@ -44,7 +44,7 @@ it('keeps the history when Back lands on a route visited twice', () => {
 	const again = move(back, {action: 'pop', index: 1, seq: 5, url: '/detail/first'})
 	assert.deepStrictEqual(again, {base: 0, entries: visited, index: 1, seq: 5})
 	assert.strictEqual(
-		routeDecision('back', '/detail/first', '/', Array.get(again.entries, again.index - 1), decision),
+		routeDecision('back', '/detail/first', '/', Array.get(again.entries, Number.decrement(again.index)), decision),
 		'back'
 	)
 })
@@ -111,7 +111,7 @@ it('replaces a cold detail on Back, then reuses a known parent after Back and Fo
 	const first = '/detail/first'
 	const cold = {base: 0, entries: [first], index: 0, seq: 0}
 	function back(state: Parameters<typeof move>[0]) {
-		return routeDecision('back', first, '/', Array.get(state.entries, state.index - 1), decision)
+		return routeDecision('back', first, '/', Array.get(state.entries, Number.decrement(state.index)), decision)
 	}
 	assert.strictEqual(back(cold), 'replace')
 

@@ -9,8 +9,8 @@ import {TEST_RUNNERS, hasEffectMember, testChain} from '#lib/test-api.ts'
 
 const MESSAGE = 'Run every test: remove this .only, .skip, .skipIf, .runIf or .fails before committing.'
 
-type RegistrationContext = typeof RegistrationContext.Type
-const RegistrationContext = Schema.Literals(['callback', 'loop', false])
+export type RegistrationContext = typeof RegistrationContext.Type
+export const RegistrationContext = Schema.Literals(['callback', 'loop', false])
 
 function repeated(node: ESTree.Node): RegistrationContext {
 	if (Predicate.isNullish(node.parent)) return false
@@ -52,7 +52,7 @@ export const testRegistration = defineRule({
 		CallExpression: node => {
 			Option.map(testChain(context, node.callee), chain => {
 				const title = node.arguments[0]
-				if (title === undefined) return
+				if (Predicate.isUndefined(title)) return
 				if (
 					matches(
 						/\b(?:regression|no longer|anymore|legacy|previous implementation)\b|(?:#|\b(?:issue|pr|pull request)\s*#?)\d+/iu

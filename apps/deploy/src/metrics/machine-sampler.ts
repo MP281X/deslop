@@ -1,11 +1,11 @@
 import type {DateTime, FileSystem} from 'effect'
-import {Duration, Effect, Option, Ref, Schema} from 'effect'
+import {Duration, Effect, Option, Ref, Struct} from 'effect'
 
 import {executeProcess} from '@deslop/runtime/server/process'
 
 import {readAppCgroups} from './cgroups.ts'
-import {Counters} from './contract.ts'
-import type {Disk, MetricSource} from './contract.ts'
+import {Point} from './contract.ts'
+import type {Counters, Disk, MetricSource} from './contract.ts'
 import {appShares, counters, coverageOf, linuxDisks, sample} from './sampling.ts'
 import type {AppReading} from './sampling.ts'
 
@@ -65,11 +65,8 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 				},
 				{concurrency: 'unbounded'}
 			)
-			const current = yield* counters(files.stat, files.uptime, time).pipe(
-				Effect.flatMap(Schema.decodeEffect(Schema.toType(Counters))),
-				Effect.mapError(cause =>
-					DeployError.make({cause: Option.some(cause), message: 'The machine counters are unreadable.'})
-				)
+			const current = yield* Effect.mapError(counters(files.stat, files.uptime, time), cause =>
+				DeployError.make({cause: Option.some(cause), message: 'The machine counters are unreadable.'})
 			)
 			const shares = yield* apps.pipe(
 				Effect.timeoutOrElse({
@@ -94,7 +91,13 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 			const value = yield* Effect.mapError(sample(current, files.memory, disks, old, Option.some(files.load)), cause =>
 				DeployError.make({cause: Option.some(cause), message: 'The machine sample is unreadable.'})
 			)
-			return {current, value: {...value, point: {...value.point, apps: shares, appsCoverage: coverageOf(shares)}}}
+			return {
+				current,
+				value: {
+					...value,
+					point: Point.make(Struct.assign(value.point, {apps: shares, appsCoverage: coverageOf(shares)}))
+				}
+			}
 		}),
 		refreshStorage,
 		storage

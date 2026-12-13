@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {String, Number, Predicate, Array, Function, Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -60,7 +60,7 @@ export function directoryOf(screen: DeployScreen) {
 	return {
 		board: pipe(
 			screen.machine,
-			Option.flatMap(machine => machine.history),
+			Option.flatMap(Struct.get('history')),
 			Option.map(history => boardOfHistory(history, screen.historyRange))
 		)
 	} satisfies Directory
@@ -80,17 +80,20 @@ export function opening(screen: DeployScreen, id: ItemId) {
 	return {
 		active: Option.isSome(screen.selection.id) && Option.contains(screen.id, id),
 		id,
-		link:
-			href === undefined
-				? undefined
-				: {href, open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, id)}
+		link: Predicate.isUndefined(href)
+			? undefined
+			: {href, open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, id)}
 	} as const
 }
 
 // The moment a tap chose, else the latest read: every number follows it.
 export function momentOf(board: Board, picked: Picked) {
 	const index = Option.getOrElse(picked.at, () =>
-		pipe(board.moments, Array.findLastIndex(Option.isSome), Option.getOrElse(Function.constant(SLOTS - 1)))
+		pipe(
+			board.moments,
+			Array.findLastIndex(Option.isSome),
+			Option.getOrElse(Function.constant(Number.decrement(SLOTS)))
+		)
 	)
 	return {index, moment: Option.flatten(Option.fromUndefinedOr(board.moments[index]))}
 }
@@ -129,12 +132,14 @@ export function boardChart(
 		grid: options.format,
 		height: options.height,
 		label: `${options.label}, last ${screen.historyRange}`,
-		...(picked.watch !== undefined && {moment: {index, text: momentLabel(board, screen.historyRange, index)}}),
+		...(Predicate.isNotUndefined(picked.watch) && {
+			moment: {index, text: momentLabel(board, screen.historyRange, index)}
+		}),
 		picked: Option.getOrUndefined(picked.at),
 		slots: board.moments.length,
 		ticks: ticksOf(board, screen.historyRange),
 		up: options.up,
-		...(picked.watch !== undefined && {watch: picked.watch})
+		...(Predicate.isNotUndefined(picked.watch) && {watch: picked.watch})
 	} satisfies MirrorOptions
 }
 
@@ -185,10 +190,10 @@ export function workloadRow(
 	return Row.Root(h, {key: app.id}).children(
 		Row.Content(h).children(
 			cover(h, app.item),
-			app.reason === undefined || app.reason === ''
+			Predicate.isUndefined(app.reason) || String.isEmpty(app.reason)
 				? title
 				: Row.Labels(h).children(title, Row.Line(h, {wrap: true}).children(app.reason)),
-			options.valued && reading !== '' && Row.Value(h, {text: reading, wrap: true})
+			options.valued && !String.isEmpty(reading) && Row.Value(h, {text: reading, wrap: true})
 		)
 	)
 }

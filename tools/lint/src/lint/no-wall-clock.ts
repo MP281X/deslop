@@ -1,4 +1,4 @@
-import {Array, Option, String} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -38,7 +38,7 @@ function readsRealTime(context: Context, node: ESTree.MemberExpression) {
 }
 
 function effectCallback(context: Context, node: ESTree.Node): boolean {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	// Options such as Effect.tryPromise({try: () => …}) also run their callbacks inside Effect.
 	if (node.parent.type === 'Property' && node.parent.value === node && node.parent.parent.type === 'ObjectExpression') {
 		return effectCallback(context, node.parent.parent)
@@ -63,7 +63,7 @@ function effectCallback(context: Context, node: ESTree.Node): boolean {
 // Stop at the nearest function: an event handler or a plain helper nested in a generator is not its execution body.
 function insideEffect(context: Context, node: ESTree.Node): boolean {
 	if (isFunction(node)) return effectCallback(context, node)
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	return insideEffect(context, node.parent)
 }
 

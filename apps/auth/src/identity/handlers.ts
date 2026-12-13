@@ -10,7 +10,7 @@ import {Account} from '@deslop/runtime/shared/schema'
 
 import {Identity, recipientRoles, watchIdentity} from './server.ts'
 
-import {IdentityRpcs} from '#identity/contract.ts'
+import {IdentityRpcs, SignedAccount} from '#identity/contract.ts'
 import {machineCaller} from '#tailnet/server.ts'
 
 export function authResponse<E, R>(effect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) {
@@ -52,19 +52,18 @@ export const identityHttp = layerHttp(
 						(yield* HttpServerRequest.HttpServerRequest).headers,
 						'Only this machine may identify callers'
 					)
-					return yield* HttpServerResponse.schemaJson(Account)(
-						yield* identity.resolve(
-							machine,
-							yield* Effect.mapError(HttpServerRequest.schemaBodyJson(IdentifyRequest), cause =>
-								AuthError.make({
-									cause: Option.some(cause),
-									message: 'Invalid identify request',
-									reason: AuthReason.cases.Refused.make({})
-								})
-							),
-							'members'
-						)
+					const signed = yield* identity.resolve(
+						machine,
+						yield* Effect.mapError(HttpServerRequest.schemaBodyJson(IdentifyRequest), cause =>
+							AuthError.make({
+								cause: Option.some(cause),
+								message: 'Invalid identify request',
+								reason: AuthReason.cases.Refused.make({})
+							})
+						),
+						'members'
 					)
+					return yield* HttpServerResponse.schemaJson(Account)(SignedAccount.runtimeAccount(signed))
 				})
 			)
 		)

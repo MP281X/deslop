@@ -1,4 +1,4 @@
-import {Array, Number} from 'effect'
+import {Array, Number, Tuple} from 'effect'
 
 export type MirrorBar = {
 	readonly color: string
@@ -14,10 +14,7 @@ export function mirrorSpans(slots: readonly MirrorBar[]) {
 	return Array.mapAccum(slots, {top: 0, x: -1}, (state, bar) => {
 		const from = bar.x === state.x ? state.top : 0
 		const to = Number.min(1, from + bar.y)
-		return [
-			{top: to, x: bar.x},
-			{color: bar.color, from, to, x: bar.x}
-		] as const
+		return Tuple.make({top: to, x: bar.x}, {color: bar.color, from, to, x: bar.x})
 	})[1]
 }
 

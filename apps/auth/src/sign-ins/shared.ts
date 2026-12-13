@@ -1,10 +1,10 @@
-import {Array, Option, Result, Schema, String, pipe} from 'effect'
+import {Array, Option, Result, Schema, String, Struct, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 
 // Whether a return address must share the canonical origin (a local run) or sit under its parent domain.
 export type ReturnOrigin = typeof ReturnOrigin.Type
-const ReturnOrigin = Schema.Literals(['local', 'public'])
+export const ReturnOrigin = Schema.Literals(['local', 'public'])
 
 export function parentDomain(canonical: string) {
 	return pipe(new URL(canonical).hostname, String.split('.'), Array.drop(1), Array.join('.'))
@@ -15,12 +15,12 @@ export function returnTarget(next: string, canonical: string, mode: ReturnOrigin
 	return pipe(
 		Result.getSuccess(Url.fromString(next)),
 		Option.filter(target => {
-			if (target.username !== '' || target.password !== '') return false
+			if (!String.isEmpty(target.username) || !String.isEmpty(target.password)) return false
 			if (mode === 'local') return target.origin === new URL(canonical).origin
 			if (target.protocol !== 'https:') return false
 			const domain = parentDomain(canonical)
 			return target.hostname === domain || String.endsWith(target.hostname, `.${domain}`)
 		}),
-		Option.map(target => target.href)
+		Option.map(Struct.get('href'))
 	)
 }

@@ -1,8 +1,8 @@
-import {Array, Effect, Function, Record, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Function, Record, Schema, Stream, Struct, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {layerNotifications} from '@deslop/runtime/server/notifications'
+import {Notice, layerNotifications} from '@deslop/runtime/server/notifications'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {RetryPlan, retryPlan} from '#notes/changes.ts'
@@ -18,14 +18,16 @@ export const exhaustedNotes = Effect.gen(function* () {
 			execute: () => sql`SELECT id, requester, failure, retries FROM notes WHERE status = 'failed' AND retryAt IS NULL`
 		})(),
 		Array.filter(note => RetryPlan.isAnyOf(['Exhausted'])(retryPlan(note.failure, note.retries))),
-		Array.groupBy(note => note.requester),
+		Array.groupBy(Struct.get('requester')),
 		Record.values,
-		Array.map(notes => ({
-			audience: {owner: Array.headNonEmpty(notes).requester},
-			body: 'Automatic retries finished. Open Stash to try again.',
-			keys: Array.map(notes, note => note.id),
-			title: notes.length === 1 ? 'One save failed' : `${notes.length} saves failed`
-		}))
+		Array.map(notes =>
+			Notice.make({
+				audience: {owner: Array.headNonEmpty(notes).requester},
+				body: 'Automatic retries finished. Open Stash to try again.',
+				keys: Array.map(notes, Struct.get('id')),
+				title: notes.length === 1 ? 'One save failed' : `${notes.length} saves failed`
+			})
+		)
 	)
 })
 

@@ -62,11 +62,10 @@ export const notesHandlers = NotesRpcs.toLayer(
 	})
 )
 
-type NoteSummary = typeof NoteSummary.Type
-const NoteSummary = Schema.Struct({
+class NoteSummary extends Schema.Class<NoteSummary, {readonly brand: unique symbol}>('stash/NoteSummary')({
 	...Struct.pick(NoteItem.json.fields, ['id', 'status', 'summary', 'tags', 'title', 'url']),
 	saved: Schema.String
-})
+}) {}
 
 const Chunk = {
 	limit: pipe(
@@ -81,13 +80,13 @@ const Chunk = {
 	)
 }
 
-const Read = Schema.Struct({
+class Read extends Schema.Class<Read, {readonly brand: unique symbol}>('stash/Read')({
 	markdown: Schema.String,
 	nextOffset: Schema.OptionFromOptionalKey(Schema.Natural),
 	pictures: Schema.Int
-})
+}) {}
 
-const SearchParams = Schema.Struct({
+class SearchParams extends Schema.Class<SearchParams, {readonly brand: unique symbol}>('stash/SearchParams')({
 	cursor: Schema.OptionFromOptionalKey(NotesCursor),
 	limit: pipe(
 		Schema.Int,
@@ -98,9 +97,11 @@ const SearchParams = Schema.Struct({
 	query: Schema.OptionFromOptionalKey(
 		Schema.String.annotate({description: 'Words every result must contain; a #word matches a tag.'})
 	)
-})
+}) {}
 
-const NotesPage = Schema.Struct({...SearchParams.fields, more: Schema.OptionFromOptionalKey(Schema.Boolean)})
+class NotesPage extends SearchParams.extend<NotesPage>('stash/NotesPage')({
+	more: Schema.OptionFromOptionalKey(Schema.Boolean)
+}) {}
 
 export const notesTools = Toolkit.make(
 	Tool.make('search_notes', {
@@ -217,11 +218,11 @@ const answer = Effect.fnUntraced(function* (
 		{concurrency: 4}
 	)
 	yield* output(Array.flatten(parts))
-	return {
+	return Read.make({
 		markdown: piece.chunk,
 		nextOffset: piece.next,
 		pictures: Array.length(Array.filter(Array.flatten(parts), part => part.type === 'file'))
-	}
+	})
 })
 
 export const notesToolHandlers = notesTools.toLayer(
@@ -244,11 +245,14 @@ export const notesToolHandlers = notesTools.toLayer(
 				const more = yield* pipe(
 					page.next,
 					Option.map(cursor =>
-						Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(NotesPage)))({
-							...input,
-							cursor: Option.some(cursor),
-							more: Option.some(true)
-						})
+						Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(NotesPage)))(
+							NotesPage.make({
+								cursor: Option.some(cursor),
+								limit: input.limit,
+								more: Option.some(true),
+								query: input.query
+							})
+						)
 					),
 					Effect.transposeOption,
 					asNotesError
@@ -289,14 +293,12 @@ export const notesToolHandlers = notesTools.toLayer(
 					}),
 					page => ({
 						nextCursor: page.next,
-						notes: Array.map(
-							page.items,
-							note =>
-								({
-									...Struct.pick(note, ['id', 'status', 'summary', 'tags', 'title']),
-									saved: DateTime.formatIsoDateUtc(note.createdAt),
-									url: openTarget(note)
-								}) satisfies NoteSummary
+						notes: Array.map(page.items, note =>
+							NoteSummary.make({
+								...Struct.pick(note, ['id', 'status', 'summary', 'tags', 'title']),
+								saved: DateTime.formatIsoDateUtc(note.createdAt),
+								url: openTarget(note)
+							})
 						),
 						total: page.total
 					})

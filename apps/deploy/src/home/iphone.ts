@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -52,7 +52,7 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 	const usage = usageOf(moment, app.item)
 	const mark = markOf(app.title, Option.some(app.item))
 	const icon = LogoTile<never>(system, {
-		...(mark !== undefined && {pale: mark.pale, source: mark.source}),
+		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
 		scheme: theme.scheme,
 		symbol: symbolOf(app.title),
 		tint: palettes[theme.scheme].secondary
@@ -194,7 +194,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 		down: [],
 		up: cpuBarsOf(board, directory.hue)
 	}))
-	const sections = Array.groupBy(screen.list, app => app.section)
+	const sections = Array.groupBy(screen.list, Struct.get('section'))
 	const name = Option.match(screen.machine, {
 		onNone: Function.constant('CPU'),
 		onSome: machine => `CPU · ${machine.name}`
@@ -217,10 +217,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range, tint: directory.hue},
 							total: Option.some({
 								unit: Option.isSome(state.slot) ? `${name} · ${readingTime(moment)}` : name,
-								value: shown(
-									Option.flatMap(moment, found => found.cpu),
-									cpuLabel
-								)
+								value: shown(Option.flatMap(moment, Struct.get('cpu')), cpuLabel)
 							})
 						})
 					),

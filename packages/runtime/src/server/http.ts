@@ -16,6 +16,7 @@ import {
 	Predicate,
 	Result,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 import type {Scope} from 'effect'
@@ -104,7 +105,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 		}
 
 		if (
-			origin !== undefined &&
+			Predicate.isNotUndefined(origin) &&
 			!Option.contains(Option.liftThrowable(() => new URL(origin).host)(), host) &&
 			request.headers['sec-fetch-site'] !== 'same-origin' &&
 			!Array.contains(OTLP_PATHS, Array.headNonEmpty(String.split(request.url, '?')))
@@ -203,12 +204,14 @@ export const layerRoutes = layerHttp(
 				RUNTIME_PATH,
 				Effect.gen(function* () {
 					const release = yield* metadata
-					return yield* HttpServerResponse.schemaJson(RuntimeConfig)({
-						auth: issuer,
-						name: String.replace(release.name, '@deslop/', ''),
-						traces,
-						version: release.version
-					})
+					return yield* HttpServerResponse.schemaJson(RuntimeConfig)(
+						RuntimeConfig.make({
+							auth: issuer,
+							name: String.replace(release.name, '@deslop/', ''),
+							traces,
+							version: release.version
+						})
+					)
 				})
 			),
 			// Answers every caller with their account or why there is none.
@@ -350,10 +353,7 @@ export function layerMcp<E, R>(options: {instructions: string; registrations: La
 				Layer.mergeAll(
 					HttpAuth.layer,
 					McpStream.layer,
-					Layer.effect(
-						HttpRouter.HttpRouter,
-						Effect.map(AppRouter, app => app.router)
-					)
+					Layer.effect(HttpRouter.HttpRouter, Effect.map(AppRouter, Struct.get('router')))
 				)
 			)
 		})

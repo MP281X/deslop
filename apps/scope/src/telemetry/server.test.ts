@@ -2,12 +2,12 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Layer, Number, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import {ServiceName, SpanId, TraceId, ourService} from './contract.ts'
+import {ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
 import type {LogCursor} from './contract.ts'
 import {incidentSignals} from './notifications.ts'
 import {Telemetry} from './server.ts'
@@ -111,22 +111,25 @@ it.layer(layer)(test =>
 				'identified'
 			)
 			const timeline = yield* telemetry.readTimeline(id)
-			const failure = {spanId: SpanId.make(failed), traceId: id}
+			const failure = SpanLocator.make({spanId: SpanId.make(failed), traceId: id})
 			assert.deepStrictEqual(timeline.tree.failure, Option.some(failure))
-			assert.deepStrictEqual(
-				Array.map(timeline.tree.spans, span => span.name),
-				['root', 'failed', 'linked', 'child']
-			)
+			assert.deepStrictEqual(Array.map(timeline.tree.spans, Struct.get('name')), ['root', 'failed', 'linked', 'child'])
 			assert.deepStrictEqual(
 				Option.getOrThrow(Array.findFirst(timeline.tree.spans, span => span.name === 'linked')).parent,
 				Option.some(failure)
 			)
 
-			const selected = {spanId: SpanId.make(root), traceId: linked}
+			const selected = SpanLocator.make({spanId: SpanId.make(root), traceId: linked})
 			const attrs = yield* telemetry.readAttributes(timeline.ids, selected)
 			assert.strictEqual(Option.getOrThrow(attrs).attributes['db.query.text'], 'SELECT 42')
 			function readLogs(traceId: TraceId, cursor: Option.Option<LogCursor>) {
-				return telemetry.readLogs(timeline.ids, Option.some({...selected, traceId}), cursor, 20, {orphans: false})
+				return telemetry.readLogs(
+					timeline.ids,
+					Option.some(SpanLocator.make({spanId: selected.spanId, traceId})),
+					cursor,
+					20,
+					{orphans: false}
+				)
 			}
 			const logs = yield* readLogs(linked, Option.none())
 			assert.lengthOf(logs.logs, 20)
@@ -135,10 +138,7 @@ it.layer(layer)(test =>
 			assert.isFalse(Array.some(logs.logs, log => log.id === tail.logs[0]?.id))
 			assert.deepStrictEqual(tail.next, Option.none())
 			const local = yield* readLogs(id, Option.none())
-			assert.deepStrictEqual(
-				Array.map(local.logs, log => log.message),
-				['root log']
-			)
+			assert.deepStrictEqual(Array.map(local.logs, Struct.get('message')), ['root log'])
 			const logsOnly = yield* telemetry.readTimeline(logOnly)
 			assert.strictEqual(DateTime.toEpochMillis(logsOnly.tree.start), 0.5)
 			assert.deepStrictEqual(logsOnly.tree.spans, [])
@@ -164,7 +164,7 @@ it.layer(layer)(test =>
 										name: 'run',
 										spanId: '1111111111111111',
 										startTimeUnixNano: `${index * 1_000_000}`,
-										traceId: String.padStart((index + 1).toString(16), 32, '0')
+										traceId: String.padStart(Number.increment(index).toString(16), 32, '0')
 									}))
 								}
 							]
@@ -205,7 +205,7 @@ it.layer(layer)(test =>
 				spanId: '1111111111111111',
 				startTimeUnixNano: `${index * 1_000_000}`,
 				status: {code: index >= 28 ? 2 : 1},
-				traceId: String.padStart((index + 1).toString(16), 32, '0')
+				traceId: String.padStart(Number.increment(index).toString(16), 32, '0')
 			}))
 			yield* ingestion.ingestTraces(
 				yield* Schema.decodeEffect(TracesRequest)({
@@ -254,7 +254,7 @@ function run(index: number, name: string, status: number) {
 		spanId: '1111111111111111',
 		startTimeUnixNano: `${index * 1_000_000}`,
 		status: {code: status},
-		traceId: String.padStart((index + 1).toString(16), 32, '0')
+		traceId: String.padStart(Number.increment(index).toString(16), 32, '0')
 	}
 }
 
@@ -288,27 +288,21 @@ it.layer(layer)(test => {
 			)
 			const activity = Option.getOrThrow(yield* Stream.runHead(telemetry.watchActivity('24h')))
 			assert.strictEqual(activity.slot, 1_440_000)
-			assert.deepStrictEqual(
-				Array.map(activity.apps, app => app.name),
-				['deploy']
-			)
+			assert.deepStrictEqual(Array.map(activity.apps, Struct.get('name')), ['deploy'])
 			assert.deepStrictEqual(
 				pipe(
 					activity.apps,
-					Array.flatMap(app => app.slots),
+					Array.flatMap(Struct.get('slots')),
 					Array.map(slot => [slot.at, slot.runs, slot.failures])
 				),
 				[[0, 12, 2]]
 			)
 			// The operations that failed come first however busy the healthy ones are.
-			assert.deepStrictEqual(
-				Array.map(activity.operations, operation => operation.name),
-				['run', 'rare', 'busy', 'quiet']
-			)
+			assert.deepStrictEqual(Array.map(activity.operations, Struct.get('name')), ['run', 'rare', 'busy', 'quiet'])
 			assert.deepStrictEqual(
 				pipe(
 					activity.operations,
-					Array.flatMap(operation => operation.slots),
+					Array.flatMap(Struct.get('slots')),
 					Array.map(slot => [slot.at, slot.runs, slot.failures])
 				),
 				[

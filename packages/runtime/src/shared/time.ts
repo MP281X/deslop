@@ -30,8 +30,10 @@ export const DateTimeUtcFromFiniteMillis = pipe(
 	})
 )
 
+export type DurationFromFiniteMillis = typeof DurationFromFiniteMillis.Type
 export const DurationFromFiniteMillis = pipe(Schema.Finite, Schema.decodeTo(Schema.DurationFromMillis))
 
+export type DateTimeUtcFromFiniteSeconds = typeof DateTimeUtcFromFiniteSeconds.Type
 export const DateTimeUtcFromFiniteSeconds = pipe(
 	Schema.Finite.check(Schema.isBetween({maximum: 8.64e12, minimum: -8.64e12})),
 	Schema.decodeTo(Schema.DateTimeUtc, {
@@ -40,6 +42,7 @@ export const DateTimeUtcFromFiniteSeconds = pipe(
 	})
 )
 
+export type DateTimeUtcFromSeconds = typeof DateTimeUtcFromSeconds.Type
 export const DateTimeUtcFromSeconds = pipe(
 	Schema.Int.check(Schema.isBetween({maximum: 8.64e12, minimum: -8.64e12})),
 	Schema.decodeTo(Schema.DateTimeUtc, {
@@ -48,6 +51,7 @@ export const DateTimeUtcFromSeconds = pipe(
 	})
 )
 
+export type DurationFromSeconds = typeof DurationFromSeconds.Type
 export const DurationFromSeconds = pipe(
 	Schema.Finite,
 	Schema.decodeTo(Schema.Duration, {

@@ -1,4 +1,4 @@
-import {Array, Option, Order, Predicate, String, pipe} from 'effect'
+import {Array, Option, Order, Predicate, String, Struct, pipe} from 'effect'
 
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
 
@@ -110,7 +110,7 @@ function orphaned(
 	const variable = Option.getOrUndefined(
 		variableFromScope({name: specifier.local.name, scope: input.context.sourceCode.getScope(specifier)})
 	)
-	if (variable === undefined) return false
+	if (Predicate.isUndefined(variable)) return false
 	return Array.every(
 		variable.references,
 		reference => within(reference.identifier, input.declaration) && !within(reference.identifier, input.expression)
@@ -154,7 +154,7 @@ function inlinedCall(input: Inlined, call: ESTree.Node, callee: ESTree.Node) {
 		!Array.every(input.context.sourceCode.getScope(input.node).through, reference =>
 			Option.match(
 				variableFromScope({name: reference.identifier.name, scope: input.context.sourceCode.getScope(call)}),
-				{onNone: () => reference.resolved === null, onSome: variable => variable === reference.resolved}
+				{onNone: () => Predicate.isNull(reference.resolved), onSome: variable => variable === reference.resolved}
 			)
 		)
 	) {
@@ -165,13 +165,13 @@ function inlinedCall(input: Inlined, call: ESTree.Node, callee: ESTree.Node) {
 		Array.flatMap((parameter, index) =>
 			pipe(
 				parameterName(parameter),
-				Option.flatMap(name => Option.fromNullishOr(input.context.sourceCode.getScope(input.node).set.get(name))),
+				Option.flatMapNullishOr(name => input.context.sourceCode.getScope(input.node).set.get(name)),
 				Option.toArray,
 				Array.flatMap(variable => Array.filter(variable.references, reference => reference.isRead())),
 				Array.map(reference => ({argument: call.arguments[index], identifier: reference.identifier}))
 			)
 		),
-		Array.sort(Order.mapInput(Order.Number, (use: {identifier: ESTree.Node}) => use.identifier.range[0]))
+		Array.sortWith(use => use.identifier.range[0], Order.Number)
 	)
 	// An argument with effects runs exactly once, in the order the call ran it.
 	if (
@@ -186,7 +186,7 @@ function inlinedCall(input: Inlined, call: ESTree.Node, callee: ESTree.Node) {
 		input.fixer.replaceText(
 			call,
 			Array.reduceRight(uses, input.context.sourceCode.getText(input.expression), (body, use) => {
-				if (use.argument === undefined || use.argument.type === 'SpreadElement') return body
+				if (Predicate.isUndefined(use.argument) || use.argument.type === 'SpreadElement') return body
 				return `${String.slice(body, 0, use.identifier.range[0] - start)}${operandText(input.context, use.argument, use.identifier)}${String.slice(body, use.identifier.range[1] - start)}`
 			})
 		)
@@ -197,10 +197,10 @@ function inlinedCall(input: Inlined, call: ESTree.Node, callee: ESTree.Node) {
 export function inlineFixes(input: Inlined) {
 	const declaration = functionStatement(input.node)
 	if (
-		declaration === null ||
+		Predicate.isNull(declaration) ||
 		Option.exists(Option.fromNullishOr(declaration.parent), isExport) ||
 		(declaration.type === 'VariableDeclaration' && declaration.declarations.length !== 1) ||
-		input.node.typeParameters !== null ||
+		Predicate.isNotNull(input.node.typeParameters) ||
 		!Array.every(input.node.params, parameter => parameter.type === 'Identifier' && !isOptional(parameter)) ||
 		Array.some(input.context.sourceCode.getTokens(input.node), token =>
 			Array.contains(['arguments', 'this'], token.value)
@@ -228,7 +228,7 @@ export function inlineFixes(input: Inlined) {
 			input.context.sourceCode.getScope(input.node).through,
 			Array.flatMap(reference => Option.toArray(Option.fromNullishOr(reference.resolved))),
 			Array.flatMap(variable => Array.filter(variable.defs, definition => definition.type === 'ImportBinding')),
-			Array.map(definition => definition.parent),
+			Array.map(Struct.get('parent')),
 			Array.dedupeWith((left, right) => left === right),
 			Array.flatMap(statement => {
 				if (statement?.type !== 'ImportDeclaration') return []

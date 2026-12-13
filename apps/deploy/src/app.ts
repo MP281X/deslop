@@ -1,4 +1,4 @@
-import {Array, Equal, Option, Schema, Stream, pipe} from 'effect'
+import {Number, Array, Equal, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -17,8 +17,10 @@ import {exposeRequest, freePorts, listRoute, routeDepth, selectRoute, splitActio
 import {DeployReads, DeployRoute, Operation, appOf, isDetail, rangeOf, selectedRange} from './reads.ts'
 import {
 	Dialog,
+	Failed,
 	Model,
 	Message,
+	Requested,
 	Settle,
 	acknowledge,
 	canExpose,
@@ -33,7 +35,6 @@ import {
 	selectHistory
 } from './workspace/screen.ts'
 
-import {ReachInput} from '#exposures/contract.ts'
 import {exposureInput} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
 import {ownerOf, rowsOf} from '#inventory/screen.ts'
@@ -97,7 +98,7 @@ const Screen = Component.define({
 			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(event, value => {
 					const action = Option.getOrUndefined(id(value))
-					if (action === undefined) return undefined
+					if (Predicate.isUndefined(action)) return undefined
 					if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
 					if (action === 'ask-alerts') return Message.AskAlerts()
 					if (action === 'close') return Message.ClosedDialog()
@@ -106,12 +107,12 @@ const Screen = Component.define({
 					const target = splitAction(action)
 
 					const row = Option.getOrUndefined(Array.findFirst(screen.rows, candidate => candidate.item.id === target.id))
-					if (row === undefined) return undefined
+					if (Predicate.isUndefined(row)) return undefined
 
 					const port = Option.getOrUndefined(exposeRequest(target.action, row, freePorts(screen.rows)))
-					if (port !== undefined) return Message.OpenedExposure({port})
+					if (Predicate.isNotUndefined(port)) return Message.OpenedExposure({port})
 					const app = Option.getOrUndefined(ownerOf(row.item))
-					if (app === undefined) return undefined
+					if (Predicate.isUndefined(app)) return undefined
 					if (target.action === 'logs') return Message.OpenedLogs({id: app, name: workloadName(row.item)})
 					if (target.action === 'restart') return Message.AskRestart({id: row.item.id})
 					return undefined
@@ -185,7 +186,7 @@ const Screen = Component.define({
 		Option.getOrUndefined(
 			pipe(
 				openLogs($.model),
-				Option.map(dialog => dialog.id),
+				Option.map(Struct.get('id')),
 				Option.map(id =>
 					Subscription.make('logs', id, target =>
 						observeRead(
@@ -234,13 +235,13 @@ const Screen = Component.define({
 			if (
 				!canExpose($.model, $.props.now) ||
 				Option.isSome($.model.executing) ||
-				dialog === undefined ||
+				Predicate.isUndefined(dialog) ||
 				!Dialog.isAnyOf(['Expose'])(dialog)
 			) {
 				return $.model
 			}
-			const input = exposureInput(dialog)
-			if (!Schema.is(ReachInput)(input)) return $.model
+			const input = Option.getOrUndefined(exposureInput(dialog))
+			if (Predicate.isUndefined(input)) return $.model
 			const operation = Operation.cases.Expose.make({input})
 			return $.evolve({executing: Option.some(operation)}).run(execute(operation, Option.none()))
 		},
@@ -287,7 +288,7 @@ const Screen = Component.define({
 		OperationDone: ($, message) => {
 			const exposed =
 				Operation.isAnyOf(['Expose'])(message.operation) && Option.exists($.model.dialog, Dialog.isAnyOf(['Expose']))
-			const write = $.model.writes.count + 1
+			const write = Number.increment($.model.writes.count)
 			const done = $.evolve({
 				...(exposed && {closed: $.model.dialog, dialog: Option.none()}),
 				executing: Option.none(),
@@ -303,13 +304,15 @@ const Screen = Component.define({
 		OperationFailed: ($, message) =>
 			$.evolve({
 				executing: Option.none(),
-				failure: Option.some({
-					error: message.error,
-					operation: message.operation,
-					requested: message.requested,
-					retry: message.retry
-				}),
-				writes: {count: $.model.writes.count + 1, feedback: 'error'}
+				failure: Option.some(
+					Failed.make({
+						error: message.error,
+						operation: message.operation,
+						requested: message.requested,
+						retry: message.retry
+					})
+				),
+				writes: {count: Number.increment($.model.writes.count), feedback: 'error'}
 			}),
 		Range: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || Option.contains($.model.route.search.range, message.range)) {
@@ -342,9 +345,8 @@ const Screen = Component.define({
 					onNone: () => $.evolve({restart: Option.none()}),
 					onSome: id => {
 						const operation = Operation.cases.Restart.make({id})
-						const text = id === 'service:user:deslop-deploy.service' ? 'Restart requested' : 'Restart completed'
 						return $.evolve({executing: Option.some(operation), restart: Option.none()}).run(
-							execute(operation, Option.some({id: message.id, text}))
+							execute(operation, Option.some(Requested.restart(message.id, id)))
 						)
 					}
 				})
@@ -352,7 +354,11 @@ const Screen = Component.define({
 		},
 		RetryFailed: $ => {
 			const failed = Option.getOrUndefined($.model.failure)
-			if (failed === undefined || !canRetry($.model, failed, $.props.now) || Option.isSome($.model.executing)) {
+			if (
+				Predicate.isUndefined(failed) ||
+				!canRetry($.model, failed, $.props.now) ||
+				Option.isSome($.model.executing)
+			) {
 				return $.evolve({failure: Option.none()})
 			}
 			return $.evolve({executing: Option.some(failed.operation), failure: Option.none()}).run(
@@ -373,7 +379,7 @@ const Screen = Component.define({
 			})
 			if (!Option.contains(routeDepth(message.route), 0) || !isDetail($.model.route)) return next
 			const fade = missingApp($.model.route, $.model.inventory) && missingSelectionMotion()
-			if (fade === false || fade === undefined) return next
+			if (fade === false || Predicate.isUndefined(fade)) return next
 			return next.viewTransition([fade])
 		},
 		Select: ($, message) => {

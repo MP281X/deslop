@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'effect'
+import {Number, Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'effect'
 
-import {FaFlight} from './contract.ts'
+import {FaAirport, FaFlight} from './contract.ts'
 import {flightTracking, isDue, pickFlight} from './status.ts'
 
 import {FlightId, Flight, Place, ProviderFlightId} from '#flights/contract.ts'
@@ -10,7 +10,7 @@ import {checkEvery, gateAt} from '#flights/shared.ts'
 import {stepOf} from '#journey/shared.ts'
 import {alertsOf} from '#push/policy.ts'
 
-const ANSWER = Schema.decodeSync(FaFlight)({
+const ANSWER = Schema.decodeSync(FaFlight.fromFlightAware)({
 	cancelled: false,
 	diverted: false,
 	estimated_out: '2026-10-28T16:00:00Z',
@@ -40,17 +40,18 @@ it('carries a provider cancellation into the island and one cancellation alert',
 	const now = DateTime.makeUnsafe(0)
 	const flight = flightAt(
 		DateTime.addDuration(now, Duration.hours(3)),
-		Option.some(flightTracking({...ANSWER, cancelled: true}, now, Option.none()))
+		Option.some(flightTracking(FaFlight.make(Struct.assign(ANSWER, {cancelled: true})), now, Option.none()))
 	)
 	assert.deepStrictEqual(checkEvery(flight, now), Option.none())
-	assert.deepStrictEqual(
-		Array.map(alertsOf(flight, now, {flights: []}), alert => alert.category),
-		['cancelled']
-	)
+	assert.deepStrictEqual(Array.map(alertsOf(flight, now, {flights: []}), Struct.get('category')), ['cancelled'])
 })
 
 it('keeps the gate a flight left for the change it shows', () => {
-	const first = flightTracking({...ANSWER, gate_origin: Option.some('A3')}, DateTime.makeUnsafe(1), Option.none())
+	const first = flightTracking(
+		FaFlight.make(Struct.assign(ANSWER, {gate: Option.some('A3')})),
+		DateTime.makeUnsafe(1),
+		Option.none()
+	)
 	const changed = flightTracking(ANSWER, DateTime.makeUnsafe(2), Option.some(first))
 	assert.deepStrictEqual(
 		[
@@ -67,7 +68,7 @@ it('keeps the gate a flight left for the change it shows', () => {
 	)
 	assert.strictEqual(
 		flightTracking(
-			{...ANSWER, actual_off: Option.some(DateTime.makeUnsafe('2026-10-28T16:10:00Z'))},
+			FaFlight.make(Struct.assign(ANSWER, {actualOff: Option.some(DateTime.makeUnsafe('2026-10-28T16:10:00Z'))})),
 			DateTime.makeUnsafe(4),
 			Option.none()
 		).state,
@@ -81,13 +82,19 @@ it('checks a flight on a pace that quickens toward departure and stops at landin
 		const now = DateTime.subtractDuration(departs, before)
 		const flight = flightAt(
 			departs,
-			Option.map(live, answer => flightTracking({...ANSWER, gate_origin: Option.none(), ...answer}, now, Option.none()))
+			Option.map(live, answer =>
+				flightTracking(
+					FaFlight.make({...Struct.pick(ANSWER, Struct.keys(FaFlight.fields)), gate: Option.none(), ...answer}),
+					now,
+					Option.none()
+				)
+			)
 		)
 		return Option.map(checkEvery(flight, now), Duration.toMinutes)
 	}
-	const onTime = Option.some({estimated_out: Option.some(departs)})
-	const gate = Option.some({estimated_out: Option.some(departs), gate_origin: Option.some('B12')})
-	const airborne = Option.some({actual_off: Option.some(departs), estimated_out: Option.some(departs)})
+	const onTime = Option.some({estimatedOut: Option.some(departs)})
+	const gate = Option.some({estimatedOut: Option.some(departs), gate: Option.some('B12')})
+	const airborne = Option.some({actualOff: Option.some(departs), estimatedOut: Option.some(departs)})
 	assert.deepStrictEqual(
 		[
 			paceAt(Duration.hours(47)),
@@ -102,7 +109,7 @@ it('checks a flight on a pace that quickens toward departure and stops at landin
 			paceAt(Duration.minutes(-60), airborne),
 			paceAt(Duration.minutes(-130), airborne),
 			paceAt(Duration.minutes(-200), airborne),
-			paceAt(Duration.minutes(-150), Option.some({actual_on: Option.some(departs)}))
+			paceAt(Duration.minutes(-150), Option.some({actualOn: Option.some(departs)}))
 		],
 		[
 			Option.none(),
@@ -145,7 +152,7 @@ it('bounds the lookups of a flight that never reports', () => {
 			Array.makeBy(2 * 60 * (48 + 2 + 3), index => DateTime.addDuration(start, Duration.seconds(30 * index))),
 			Array.reduce({attempted: Option.none<DateTime.Utc>(), lookups: 0}, (state, now) => {
 				if (!isDue(flight, now, state.attempted)) return state
-				return {attempted: Option.some(now), lookups: state.lookups + 1}
+				return {attempted: Option.some(now), lookups: Number.increment(state.lookups)}
 			}),
 			state => state.lookups
 		),
@@ -182,7 +189,10 @@ it('calls live data stale after two missed checks, but never an arrival', () => 
 	)
 	const later = DateTime.addDuration(departs, Duration.hours(3))
 	assert.deepStrictEqual(
-		[gateAt(live(now), later).stale, gateAt(live(now, {...ANSWER, actual_in: Option.some(now)}), later).stale],
+		[
+			gateAt(live(now), later).stale,
+			gateAt(live(now, FaFlight.make(Struct.assign(ANSWER, {actualIn: Option.some(now)}))), later).stale
+		],
 		[true, false]
 	)
 })
@@ -198,7 +208,7 @@ it('keeps the flight it identified before while it is still near the booked time
 		id: FlightId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live: Option.some(
 			flightTracking(
-				{...ANSWER, fa_flight_id: ProviderFlightId.make('previous')},
+				FaFlight.make(Struct.assign(ANSWER, {id: ProviderFlightId.make('previous')})),
 				DateTime.makeUnsafe(1),
 				Option.none()
 			)
@@ -208,32 +218,34 @@ it('keeps the flight it identified before while it is still near the booked time
 		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
 		travellers: []
 	})
-	const origin = Option.some({code_iata: Option.some('FCO')})
+	const origin = Option.some(FaAirport.make({iata: Option.some('FCO')}))
 	const flights = [
-		{
-			...ANSWER,
-			destination: Option.some({code_iata: Option.some('LHR')}),
-			fa_flight_id: ProviderFlightId.make('other'),
-			origin,
-			scheduled_out: Option.some(booked.departs)
-		},
-		{
-			...ANSWER,
-			destination: Option.some({code_iata: Option.some('STN')}),
-			diverted: true,
-			fa_flight_id: ProviderFlightId.make('previous'),
-			origin,
-			scheduled_out: Option.some(DateTime.addDuration(booked.departs, Duration.minutes(50)))
-		}
+		FaFlight.make(
+			Struct.assign(ANSWER, {
+				destination: Option.some(FaAirport.make({iata: Option.some('LHR')})),
+				id: ProviderFlightId.make('other'),
+				origin,
+				scheduledOut: Option.some(booked.departs)
+			})
+		),
+		FaFlight.make(
+			Struct.assign(ANSWER, {
+				destination: Option.some(FaAirport.make({iata: Option.some('STN')})),
+				diverted: true,
+				id: ProviderFlightId.make('previous'),
+				origin,
+				scheduledOut: Option.some(DateTime.addDuration(booked.departs, Duration.minutes(50)))
+			})
+		)
 	]
 	assert.deepStrictEqual(
-		Option.map(pickFlight(flights, booked), found => found.fa_flight_id),
+		Option.map(pickFlight(flights, booked), Struct.get('id')),
 		Option.some(ProviderFlightId.make('previous'))
 	)
 	assert.deepStrictEqual(
 		Option.map(
 			pickFlight(flights, Flight.make({...Struct.pick(booked, Struct.keys(Flight.fields)), live: Option.none()})),
-			found => found.fa_flight_id
+			Struct.get('id')
 		),
 		Option.some(ProviderFlightId.make('other'))
 	)
@@ -241,26 +253,28 @@ it('keeps the flight it identified before while it is still near the booked time
 
 it('requires both booked airports, skips a closer wrong route and leaves ambiguous operations untracked', () => {
 	const booked = flightAt(DateTime.makeUnsafe('2026-10-28T15:40:00Z'))
-	const origin = Option.some({code_iata: Option.some('FCO')})
-	const right = {
-		...ANSWER,
-		destination: Option.some({code_iata: Option.some('LHR')}),
-		fa_flight_id: ProviderFlightId.make('correct-route'),
-		origin,
-		scheduled_out: Option.some(DateTime.addDuration(booked.departs, Duration.minutes(20)))
-	}
-	const wrong = {
-		...ANSWER,
-		destination: Option.some({code_iata: Option.some('STN')}),
-		origin,
-		scheduled_out: Option.some(booked.departs)
-	}
-	const unknowable = {...wrong, destination: Option.none()}
+	const origin = Option.some(FaAirport.make({iata: Option.some('FCO')}))
+	const right = FaFlight.make(
+		Struct.assign(ANSWER, {
+			destination: Option.some(FaAirport.make({iata: Option.some('LHR')})),
+			id: ProviderFlightId.make('correct-route'),
+			origin,
+			scheduledOut: Option.some(DateTime.addDuration(booked.departs, Duration.minutes(20)))
+		})
+	)
+	const wrong = FaFlight.make(
+		Struct.assign(ANSWER, {
+			destination: Option.some(FaAirport.make({iata: Option.some('STN')})),
+			origin,
+			scheduledOut: Option.some(booked.departs)
+		})
+	)
+	const unknowable = FaFlight.make(Struct.assign(wrong, {destination: Option.none()}))
 	assert.deepStrictEqual(pickFlight([wrong, unknowable, right], booked), Option.some(right))
 	assert.deepStrictEqual(pickFlight([right, wrong, unknowable], booked), Option.some(right))
 	assert.deepStrictEqual(pickFlight([wrong, unknowable], booked), Option.none())
 	assert.deepStrictEqual(
-		pickFlight([right, {...right, fa_flight_id: ProviderFlightId.make('also-credible')}], booked),
+		pickFlight([right, FaFlight.make(Struct.assign(right, {id: ProviderFlightId.make('also-credible')}))], booked),
 		Option.none()
 	)
 })
@@ -268,12 +282,20 @@ it('requires both booked airports, skips a closer wrong route and leaves ambiguo
 it('ignores a newer check of a pre-takeoff snapshot, but accepts a real landing', () => {
 	const departs = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
 	const tookOff = DateTime.addDuration(departs, Duration.minutes(15))
-	const airborne = flightTracking({...ANSWER, actual_off: Option.some(tookOff)}, tookOff, Option.none())
+	const airborne = flightTracking(
+		FaFlight.make(Struct.assign(ANSWER, {actualOff: Option.some(tookOff)})),
+		tookOff,
+		Option.none()
+	)
 	const unchanged = flightTracking(ANSWER, DateTime.addDuration(tookOff, Duration.minutes(4)), Option.some(airborne))
 	assert.deepStrictEqual(unchanged, airborne)
 	const late = DateTime.addDuration(departs, Duration.hours(4))
 	assert.strictEqual(stepOf([flightAt(departs, Option.some(unchanged))], late).phase, 'airborne')
-	const landed = flightTracking({...ANSWER, actual_on: Option.some(late)}, late, Option.some(unchanged))
+	const landed = flightTracking(
+		FaFlight.make(Struct.assign(ANSWER, {actualOn: Option.some(late)})),
+		late,
+		Option.some(unchanged)
+	)
 	assert.strictEqual(landed.state, 'landed')
 	assert.deepStrictEqual(landed.takeoffActual, Option.some(tookOff))
 })

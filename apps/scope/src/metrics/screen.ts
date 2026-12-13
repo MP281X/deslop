@@ -1,4 +1,4 @@
-import {Array, Duration, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Predicate, String, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -29,7 +29,7 @@ function kindOf(kind: MetricKind) {
 function metricValue(value: number, unit: string) {
 	if (unit === 'ms') return durationOf(Duration.millis(value))
 	const formatted = compactCountFormat.format(value)
-	return unit === '' || unit === '1' ? formatted : `${formatted} ${unit}`
+	return String.isEmpty(unit) || unit === '1' ? formatted : `${formatted} ${unit}`
 }
 
 // A figure as far as the range bounds it: a dash when it bounds nothing, and `≥` before one only known from below.
@@ -63,9 +63,9 @@ export function metricRows(metrics: Option.Option<MetricList>, query: string) {
 	const text = String.toLowerCase(String.trim(query))
 	return pipe(
 		metrics,
-		Option.map(current => current.metrics),
+		Option.map(Struct.get('metrics')),
 		Option.getOrElse(Array.empty<MetricSummary>),
-		Array.filter(metric => text === '' || String.includes(String.toLowerCase(metric.name), text)),
+		Array.filter(metric => String.isEmpty(text) || String.includes(String.toLowerCase(metric.name), text)),
 		Array.sort(
 			Order.combineAll([
 				Order.mapInput(Order.flip(Order.Boolean), (metric: MetricSummary) => metric.failing),
@@ -121,24 +121,24 @@ export function metricHeadline(detail: MetricDetail) {
 // The three headline figures at the top of a metric's detail, matching Operations' KPI strip.
 export function metricKpis(detail: MetricDetail) {
 	if (detail.kind === 'histogram') {
-		return [
+		return Tuple.make(
 			{label: 'p50', value: figureText(detail.p50, detail.unit)},
 			{label: 'p95', value: figureText(detail.p95, detail.unit)},
 			{label: 'Observations', value: compactCountFormat.format(detail.count)}
-		] as const
+		)
 	}
 	if (detail.kind === 'gauge') {
-		return [
+		return Tuple.make(
 			{label: 'Latest', value: figureText(detail.latest, detail.unit)},
 			{label: 'Min', value: figureText(detail.min, detail.unit)},
 			{label: 'Max', value: figureText(detail.max, detail.unit)}
-		] as const
+		)
 	}
-	return [
+	return Tuple.make(
 		{label: 'Total', value: figureText(detail.total, detail.unit)},
 		{label: 'Latest', value: figureText(detail.latest, detail.unit)},
 		{label: 'Samples', value: compactCountFormat.format(detail.count)}
-	] as const
+	)
 }
 
 // One figure over a metric's chart: its name, the number large and its unit beside it.
@@ -190,7 +190,7 @@ export function metricLine(metric: {readonly app: AppName; readonly kind: Metric
 export function metricFacts(detail: MetricDetail) {
 	return [
 		{label: 'Kind', value: kindOf(detail.kind)},
-		...(detail.unit === '' ? [] : [{label: 'Unit', value: detail.unit}]),
+		...(String.isEmpty(detail.unit) ? [] : [{label: 'Unit', value: detail.unit}]),
 		...(detail.kind === 'histogram'
 			? [
 					{label: 'Fastest', value: figureText(detail.min, detail.unit)},

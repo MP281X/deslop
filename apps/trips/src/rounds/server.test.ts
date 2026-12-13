@@ -29,7 +29,7 @@ import {ApnsAnswer, ApnsError, ApnsToken} from '@deslop/runtime/shared/apns'
 import {Rounds} from './server.ts'
 
 import {Activities} from '#activities/server.ts'
-import {FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
+import {Board, FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 import {PhoneId} from '#push/contract.ts'
 import {Push} from '#push/server.ts'
@@ -63,7 +63,7 @@ function flightAt(now: DateTime.Utc, id: FlightId, seat: Option.Option<string>) 
 		number: '553',
 		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
 		travellers: [
-			{
+			Traveller.make({
 				boardingGroup: Option.none(),
 				boardingPass: false,
 				coach: Option.none(),
@@ -72,7 +72,7 @@ function flightAt(now: DateTime.Utc, id: FlightId, seat: Option.Option<string>) 
 				seat,
 				status: 'confirmed',
 				ticket: Option.none()
-			}
+			})
 		]
 	})
 }
@@ -107,8 +107,8 @@ function delayedBy(minutes: number) {
 const delayed = delayedBy(150)
 const both = Effect.map(DateTime.now, now => [flightAt(now, ID, Option.none()), flightAt(now, OTHER, Option.none())])
 
-type StartOutcome = typeof StartOutcome.Type
-const StartOutcome = Schema.Literals(['fails', 'hangs'])
+export type StartOutcome = typeof StartOutcome.Type
+export const StartOutcome = Schema.Literals(['fails', 'hangs'])
 
 // Apple names a new channel for each start and accepts none; the start of `how` errors, or never answers, instead. Each channel delete is queued for the test to read, waits for `gate`, and is done only for the channels in `deleted`, retried for the rest.
 const apple = Effect.fnUntraced(function* (
@@ -181,7 +181,9 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 	}
 })
 
-const Titled = Schema.Struct({title: Schema.String})
+export class Titled extends Schema.Class<Titled, {readonly brand: unique symbol}>('trips/Titled')({
+	title: Schema.String
+}) {}
 
 // Keep the Activity update titles and every direct push separate so a duplicate delivery is visible.
 const telling = Effect.sync(() => {
@@ -237,7 +239,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 			Layer.provide(
 				Layer.mock(Flights, {
 					watch: Deferred.succeed(listed, undefined).pipe(
-						Effect.as({documents: [], flights: snapshot}),
+						Effect.as(Board.make({documents: [], flights: snapshot})),
 						Stream.fromEffect,
 						Stream.concat(Stream.never)
 					)

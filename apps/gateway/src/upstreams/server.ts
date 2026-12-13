@@ -232,7 +232,7 @@ const makeSessions = Effect.fnUntraced(function* (
 			if (Schema.is(UpstreamExchangeError)(result.failure)) {
 				if (result.failure.expired) return yield* execute(authorize, run)
 				const replace = Option.getOrUndefined(renew)
-				if (result.failure.unauthorized && replace !== undefined) {
+				if (result.failure.unauthorized && Predicate.isNotUndefined(replace)) {
 					yield* replace
 					return yield* execute(authorize, run)
 				}

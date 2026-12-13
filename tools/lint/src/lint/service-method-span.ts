@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -43,7 +43,7 @@ function returnsEffect(context: Context, value: ESTree.Node) {
 	const node = resolveBinding(context, value)
 	if (effectCall(context, node)) return true
 	const piped = Option.getOrUndefined(pipeline(context, node))
-	if (piped === undefined) return false
+	if (Predicate.isUndefined(piped)) return false
 	const last = Array.last([piped.subject, ...piped.steps])
 	if (
 		Option.exists(
@@ -129,12 +129,12 @@ function untraced(context: Context, value: ESTree.Node) {
 }
 
 function effectBody(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression) {
-	if (node.async || node.generator || node.body === null) return false
+	if (node.async || node.generator || Predicate.isNull(node.body)) return false
 	if (node.body.type !== 'BlockStatement') return returnsEffect(context, node.body)
 	return containsNode({
 		context,
 		matches: child =>
-			child.type === 'ReturnStatement' && child.argument !== null && returnsEffect(context, child.argument),
+			child.type === 'ReturnStatement' && Predicate.isNotNull(child.argument) && returnsEffect(context, child.argument),
 		node: node.body,
 		throughFunctions: false
 	})
@@ -158,7 +158,7 @@ function makeProperty(node: ESTree.Node): boolean {
 
 // Review owns opaque make wrappers without a visible Effect.gen factory.
 function factoryReturn(context: Context, node: ESTree.Node): boolean {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	if (isFunction(node)) {
 		return (
 			node.parent.type === 'CallExpression' &&
@@ -179,10 +179,10 @@ function serviceClass(context: Context, node: ESTree.Node): Option.Option<ESTree
 		}
 		return Option.filter(
 			Option.some(node),
-			declaration => declaration.superClass !== null && serviceBase(declaration.superClass)
+			declaration => Predicate.isNotNull(declaration.superClass) && serviceBase(declaration.superClass)
 		)
 	}
-	if (node.parent === null) return Option.none()
+	if (Predicate.isNull(node.parent)) return Option.none()
 	return serviceClass(context, node.parent)
 }
 
@@ -202,7 +202,7 @@ export function publicServiceName(context: Context, node: ESTree.Node) {
 	}
 	const method = node.key.name
 	return Option.flatMap(serviceClass(context, node), service => {
-		if (service.id === null) return Option.none<string>()
+		if (Predicate.isNull(service.id)) return Option.none<string>()
 		if (node.parent.parent?.type === 'CallExpression' && node.parent.parent.callee.type === 'MemberExpression') {
 			if (
 				node.parent.parent.callee.object.type !== 'ThisExpression' &&
@@ -225,7 +225,9 @@ export function publicServiceName(context: Context, node: ESTree.Node) {
 export const serviceMethodSpan = defineRule({
 	create: context => ({
 		FunctionDeclaration: node => {
-			if (node.id === null || node.parent.type !== 'ExportNamedDeclaration' || node.async || node.generator) return
+			if (Predicate.isNull(node.id) || node.parent.type !== 'ExportNamedDeclaration' || node.async || node.generator) {
+				return
+			}
 			// The compiler converts a direct generator first. The export check below still catches an untraced result.
 			const direct = returnedExpression(node)
 			if (

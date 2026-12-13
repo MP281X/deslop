@@ -1,4 +1,4 @@
-import {Effect, Function, Option, Schema, Stream, Struct} from 'effect'
+import {Effect, Option, Schema, Stream, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -40,15 +40,20 @@ export const metricToolHandlers = metricTools.toLayer(
 		const metrics = yield* MetricReads
 		return metricTools.of({
 			list_metrics: input =>
-				Effect.map(Stream.runHead(metrics.metrics(input.range)), Option.getOrElse(Function.constant({metrics: []}))),
+				Effect.map(
+					Stream.runHead(metrics.metrics(input.range)),
+					Option.getOrElse(() => MetricList.make({metrics: []}))
+				),
 			query_metric: Effect.fnUntraced(function* (query) {
-				const head = yield* Stream.runHead(metrics.metric(Struct.omit(query, ['detail'])))
+				const head = yield* Stream.runHead(
+					metrics.metric(MetricQuery.make(Struct.pick(query, ['app', 'name', 'range'])))
+				)
 				if (Option.isNone(head)) {
 					return yield* TelemetryError.make({message: `No metric ${query.name} for ${query.app} in ${query.range}.`})
 				}
 				const full = Option.contains(query.detail, true)
 				return {
-					...head.value,
+					...Struct.omit(head.value, ['first', 'labels', 'points', 'slot']),
 					first: Option.liftPredicate(head.value.first, () => full),
 					labels: Option.liftPredicate(head.value.labels, () => full),
 					points: Option.liftPredicate(head.value.points, () => full),

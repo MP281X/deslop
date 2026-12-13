@@ -4,14 +4,17 @@ import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {ImageType, Note, NoteId, NotePicture, NotesError} from './contract.ts'
-import type {Image} from './contract.ts'
+import {Image, ImageType, Note, NoteId, NotePicture, NotesError} from './contract.ts'
 import {coverName} from './cover.ts'
 
 // Old documents own their note id's directory. New ones own a fresh directory per read.
-const Folder = Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9-]+|\.read-[a-zA-Z0-9]+)$/u))
-export type Stored = typeof Stored.Type
-const Stored = Schema.Struct({fingerprint: Schema.OptionFromNullOr(Schema.String), folder: Folder, type: ImageType})
+export type Folder = typeof Folder.Type
+export const Folder = Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9-]+|\.read-[a-zA-Z0-9]+)$/u))
+export class Stored extends Schema.Class<Stored, {readonly brand: unique symbol}>('stash/Stored')({
+	fingerprint: Schema.OptionFromNullOr(Schema.String),
+	folder: Folder,
+	type: ImageType
+}) {}
 
 export type Staged = {
 	readonly fingerprint: string
@@ -150,10 +153,10 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 			if (Option.isNone(row) || (Option.isSome(revision) && !Option.contains(revision, row.value.folder))) {
 				return yield* NotesError.make({message: 'This note has no such picture.', reason: Option.none()})
 			}
-			return {
+			return Image.make({
 				bytes: yield* fs.readFile(path.join(directories.pictures, row.value.folder, `${position}`)),
 				type: row.value.type
-			}
+			})
 		}),
 		stage: Effect.fnUntraced(function* (input: readonly Image[]) {
 			if (!Array.isReadonlyArrayNonEmpty(input)) return Option.none<Staged>()

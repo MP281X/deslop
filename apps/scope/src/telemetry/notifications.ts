@@ -1,8 +1,8 @@
-import {Array, Clock, Effect, Function, Schema, Stream} from 'effect'
+import {Array, Clock, Effect, Function, Schema, Stream, Struct} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {layerNotifications} from '@deslop/runtime/server/notifications'
+import {Notice, layerNotifications} from '@deslop/runtime/server/notifications'
 
 // Only completed, identified operations. Three consecutive slow minutes or repeated failures across distinct minutes.
 export const incidentSignals = Effect.gen(function* () {
@@ -26,7 +26,7 @@ export const incidentSignals = Effect.gen(function* () {
 				sum(runs >= 3 AND 2 * slowCount >= runs) = 3 AS slow
 			FROM minutes GROUP BY service, runtime, name HAVING failures OR slow`
 	})()
-	return {failures: Array.some(incidents, row => row.failures), slow: Array.some(incidents, row => row.slow)}
+	return {failures: Array.some(incidents, Struct.get('failures')), slow: Array.some(incidents, Struct.get('slow'))}
 })
 
 export const scopeNotifications = layerNotifications({
@@ -36,11 +36,11 @@ export const scopeNotifications = layerNotifications({
 	events: Stream.tick('1 minute'),
 	read: () =>
 		Effect.map(incidentSignals, signals => [
-			{
-				audience: 'members' as const,
+			Notice.make({
+				audience: 'members',
 				body: 'Review recent operations.',
 				keys: [...(signals.failures ? ['failures'] : []), ...(signals.slow ? ['slow'] : [])],
 				title: signals.failures ? 'Repeated failures' : 'Sustained high latency'
-			}
+			})
 		])
 })

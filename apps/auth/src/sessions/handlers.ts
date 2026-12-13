@@ -12,7 +12,8 @@ import {Sessions} from './server.ts'
 import {authResponse} from '#identity/handlers.ts'
 import {machineCaller} from '#tailnet/server.ts'
 
-const SessionIds = Schema.Array(SessionId)
+export type SessionIds = typeof SessionIds.Type
+export const SessionIds = Schema.Array(SessionId)
 
 // A background delivery may check a session id without its cookie or extending its lease.
 export const sessionsHttp = layerHttp(

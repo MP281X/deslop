@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, MutableList, Option, Redacted, Result, String, pipe} from 'effect'
+import {Array, Duration, Effect, MutableList, Number, Option, Redacted, Result, String, Struct, pipe} from 'effect'
 
 import {MediaError} from '#media/contract.ts'
 import type {Transcript} from '#media/contract.ts'
@@ -20,13 +20,13 @@ export const filterSpeech = Effect.fn('Speech.filterSpeech')(function* (
 	)
 	if (withinChunk.length !== answer.segments.length) {
 		yield* Effect.logWarning('Audio chunk returned timestamps outside its duration', {
-			chunk: index + 1,
+			chunk: Number.increment(index),
 			dropped: answer.segments.length - withinChunk.length
 		})
 	}
 	const segments = pipe(
 		withinChunk,
-		Array.sortWith(segment => segment.start, Duration.Order),
+		Array.sortWith(Struct.get('start'), Duration.Order),
 		Array.map(segment => ({...segment, text: String.trim(segment.text)})),
 		Array.dedupeAdjacentWith((left, right) => left.text === right.text),
 		Array.filter(segment => {
@@ -63,7 +63,7 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 			if (Result.isFailure(transcript)) {
 				if (Option.contains(transcript.failure.reason, 'Refused')) return true
 				yield* Effect.logWarning('Audio chunk failed; keeping the other chunks', {
-					chunk: index + 1,
+					chunk: Number.increment(index),
 					message: transcript.failure.message
 				})
 			}
@@ -74,9 +74,9 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 	const answers = MutableList.toArray(heard)
 	const failures = pipe(
 		answers,
-		Array.map(answer => answer.transcript),
+		Array.map(Struct.get('transcript')),
 		Array.filter(Result.isFailure),
-		Array.map(answer => answer.failure)
+		Array.map(Struct.get('failure'))
 	)
 	const text = pipe(
 		answers,
@@ -87,13 +87,13 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 					chunk.transcript,
 					Result.getSuccess,
 					Option.filter(answer => answer.kind === 'speech'),
-					Option.map(answer => answer.segments),
+					Option.map(Struct.get('segments')),
 					Option.getOrElse(() => [])
 				),
 				segment => ({start: Duration.sum(chunk.start, segment.start), text: segment.text})
 			)
 		),
-		Array.sortWith(segment => segment.start, Duration.Order),
+		Array.sortWith(Struct.get('start'), Duration.Order),
 		Array.map(segment => `[${clock(segment.start)}] ${String.trim(segment.text)}\n`),
 		Array.join('')
 	)

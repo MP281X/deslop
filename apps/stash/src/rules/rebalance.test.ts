@@ -12,7 +12,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 import {balanceTags} from './rebalance.ts'
 
 import {Listing} from '#listing/server.ts'
-import {NoteId, TagName} from '#notes/contract.ts'
+import {Capture, NoteId, Organization, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Organizer} from '#tags/server.ts'
@@ -34,11 +34,17 @@ const fixture = Layer.provide(
 const file = Effect.fnUntraced(function* (number: number, tag: string) {
 	const notes = yield* Notes
 	const id = NoteId.make(`00000000-0000-4000-8000-${String.padStart(`${number}`, 12, '0')}`)
-	yield* notes.capture(USER, {id, text: `Article ${number}`})
+	yield* notes.capture(USER, Capture.make({id, text: `Article ${number}`}))
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'Article',
-		organization: {definitions: [], lessons: [], summary: '', tags: [TagName.make(tag)], title: 'Article'},
+		organization: Organization.make({
+			definitions: [],
+			lessons: [],
+			summary: '',
+			tags: [TagName.make(tag)],
+			title: 'Article'
+		}),
 		pictures: [],
 		version: yield* notes.revision(id)
 	})

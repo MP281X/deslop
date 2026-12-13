@@ -1,4 +1,4 @@
-import {Option} from 'effect'
+import {Number, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -58,7 +58,7 @@ export function boardChart(
 		readonly up: MirrorOptions['up']
 	}
 ) {
-	const index = Option.getOrElse(picked.at, () => board.moments.length - 1)
+	const index = Option.getOrElse(picked.at, () => Number.decrement(board.moments.length))
 	return {
 		down: options.down ?? [],
 		grid: value => compactCountFormat.format(value),
@@ -70,6 +70,6 @@ export function boardChart(
 		slots: board.moments.length,
 		ticks: ticksOf(board, screen.activityRange),
 		up: options.up,
-		...(picked.watch !== undefined && {watch: picked.watch})
+		...(Predicate.isNotUndefined(picked.watch) && {watch: picked.watch})
 	} satisfies MirrorOptions
 }

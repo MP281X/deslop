@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, HashSet, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, HashMap, HashSet, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {Control} from '@deslop/components/model'
 
-import {InventoryItem, ItemId, Process, UnitId} from './contract.ts'
+import {InventoryItem, InventoryWatch, ItemId, LogFrame, Process, SourceRead, UnitId} from './contract.ts'
 import {absenceConfirmed, badgeOf, rowsOf} from './screen.ts'
 import {logLines} from './shared.ts'
 
@@ -142,7 +142,7 @@ it('shows one port, which its row exposes for an admin, and reaches its proxyabl
 		[['5173 · Not exposed', Option.some(action)]]
 	)
 	assert.deepStrictEqual(
-		Option.map(exposeRequest(splitAction(action).action, container, free), port => port.id),
+		Option.map(exposeRequest(splitAction(action).action, container, free), Struct.get('id')),
 		Option.some(tcp.id)
 	)
 })
@@ -184,12 +184,14 @@ function unit(name: string, health: InventoryItem['health'], memory: number) {
 function named(memory: {readonly alpha: number; readonly beta: number}) {
 	return Array.map(
 		rowsOf(
-			AsyncResult.success({
-				items: [unit('beta', 'quiet', memory.beta), unit('gamma', 'error', 5), unit('alpha', 'quiet', memory.alpha)],
-				scopeOrigin: Option.none<string>(),
-				sources: [],
-				time: DateTime.makeUnsafe(0)
-			})
+			AsyncResult.success(
+				InventoryWatch.make({
+					items: [unit('beta', 'quiet', memory.beta), unit('gamma', 'error', 5), unit('alpha', 'quiet', memory.alpha)],
+					scopeOrigin: Option.none<string>(),
+					sources: [],
+					time: DateTime.makeUnsafe(0)
+				})
+			)
 		),
 		found => found.item.name
 	)
@@ -202,30 +204,36 @@ it('lists problems first, then by name, whatever memory each holds', () => {
 })
 
 it('keeps a log line’s id as newer lines arrive and older ones leave', () => {
-	const before = logLines([], {lines: ['boot', 'ready', 'ready'], revision: 0})
-	const after = Array.drop(logLines(before, {lines: ['served'], revision: 1}), 1)
-	const kept = HashSet.fromIterable(Array.map(before, line => line.key))
+	const before = logLines([], LogFrame.make({lines: ['boot', 'ready', 'ready'], revision: 0}))
+	const after = Array.drop(logLines(before, LogFrame.make({lines: ['served'], revision: 1})), 1)
+	const kept = HashSet.fromIterable(Array.map(before, Struct.get('key')))
 	assert.strictEqual(HashSet.size(kept), 3)
 	assert.deepStrictEqual(
 		Array.map(after, line => HashSet.has(kept, line.key)),
 		[true, true, false]
 	)
-	assert.isEmpty(logLines(after, {lines: [], revision: 0}))
+	assert.isEmpty(logLines(after, LogFrame.make({lines: [], revision: 0})))
 })
 
 it('only confirms a missing or filtered row after its collector succeeds', () => {
 	const filtered = {...SERVICE, active: false, state: 'inactive'}
-	const snapshot = {
+	const snapshot = InventoryWatch.make({
 		items: [filtered],
 		scopeOrigin: Option.none<string>(),
-		sources: [{error: Option.none<string>(), name: 'User services'}],
+		sources: [SourceRead.make({error: Option.none<string>(), name: 'User services'})],
 		time: DateTime.makeUnsafe(0)
-	}
+	})
 	assert.isTrue(absenceConfirmed(AsyncResult.success(snapshot), filtered.id))
 	assert.isTrue(absenceConfirmed(AsyncResult.success(snapshot), ItemId.make('not-a-route')))
 	assert.isFalse(
 		absenceConfirmed(
-			AsyncResult.success({...snapshot, sources: [{error: Option.some('unreachable'), name: 'User services'}]}),
+			AsyncResult.success(
+				InventoryWatch.make(
+					Struct.assign(snapshot, {
+						sources: [SourceRead.make({error: Option.some('unreachable'), name: 'User services'})]
+					})
+				)
+			),
 			filtered.id
 		)
 	)

@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Number, Array, Option, Struct, pipe} from 'effect'
 
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
 
@@ -77,7 +77,7 @@ export function laterSteps(context: Context, node: ESTree.Node) {
 			pipe(
 				piped.steps,
 				Array.findFirstIndex(step => step === node),
-				Option.match({onNone: () => piped.steps, onSome: index => Array.drop(piped.steps, index + 1)})
+				Option.match({onNone: () => piped.steps, onSome: index => Array.drop(piped.steps, Number.increment(index))})
 			)
 		),
 		Option.getOrElse(() => Array.empty<ESTree.Expression>())
@@ -137,7 +137,7 @@ export function composedSteps(context: Context, node: ESTree.CallExpression) {
 		isImportBinding({context, importedName: 'pipe', node: node.callee, source: 'effect'})
 	) {
 		const steps = Array.map(node.arguments, (argument, index) => {
-			if (index === 0) return Option.map(appliedStep(context, argument), applied => applied.step)
+			if (index === 0) return Option.map(appliedStep(context, argument), Struct.get('step'))
 			return pipeStep(context, argument)
 		})
 		return pipe(

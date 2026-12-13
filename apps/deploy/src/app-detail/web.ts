@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {String, Array, Function, Option, Predicate} from 'effect'
 
 import {PaneRead, READY} from '@deslop/components/panes'
 import {kpiStrip} from '@deslop/components/web/hero'
@@ -29,7 +29,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const controls = headerActions(h, {actions: screen.actions, choose: screen.choose})
 	const app = screen.detail
 	if (screen.machineSelected) return {...machinePage(h, screen, directory), controls}
-	if (app === undefined) {
+	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
 		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not found')
 		return unavailable('No apps')
@@ -45,8 +45,10 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 			}))
 		),
 		...Array.flatMap(app.exposures, site => {
-			const tone = site.status === undefined ? undefined : toneOf(site.status)
-			return site.url === undefined ? [] : [{id: site.id, line: site.line, name: site.label, tone, url: site.url}]
+			const tone = Predicate.isUndefined(site.status) ? undefined : toneOf(site.status)
+			return Predicate.isUndefined(site.url)
+				? []
+				: [{id: site.id, line: site.line, name: site.label, tone, url: site.url}]
 		})
 	]
 	return {
@@ -78,7 +80,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 										Row.Root(h, {key: process.key}).children(
 											Row.Content(h).children(
 												Row.Title(h, {text: process.label, wrap: true}),
-												process.value !== '' && Row.Value(h, {text: process.value, wrap: true})
+												!String.isEmpty(process.value) && Row.Value(h, {text: process.value, wrap: true})
 											)
 										)
 									),
@@ -92,7 +94,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 									Array.map(links, link =>
 										Row.Root(h, {key: link.id}).children(
 											Row.Content(h).children(
-												link.line === undefined || link.line === ''
+												Predicate.isUndefined(link.line) || String.isEmpty(link.line)
 													? Row.Title(h, {text: link.name, tone: link.tone})
 													: Row.Labels(h).children(
 															Row.Title(h, {text: link.name, tone: link.tone}),
@@ -111,7 +113,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 										Row.Root(h, {key: fact.id}).children(
 											Row.Content(h).children(
 												Row.Title(h, {text: fact.label}),
-												fact.value !== '' && Row.Value(h, {text: fact.value})
+												!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value})
 											)
 										)
 									)

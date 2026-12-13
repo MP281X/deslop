@@ -27,7 +27,7 @@ function normalizeForwarding(context: Context, node: ESTree.CallExpression) {
 	const subject = node.arguments[0]
 	context.report({
 		fix: fixer => {
-			if (subject === undefined || subject.type === 'SpreadElement' || node.arguments.length !== 1) return []
+			if (Predicate.isUndefined(subject) || subject.type === 'SpreadElement' || node.arguments.length !== 1) return []
 			return pipe(
 				plainForwarding(context, arrow),
 				Option.filter(call => inertCallee(context, call.callee)),
@@ -67,7 +67,7 @@ function normalizeCurriedSchema(context: Context, node: ESTree.CallExpression) {
 		node.callee.type === 'CallExpression' &&
 		schemaOperation(context, node.callee.callee, ['withDecodingDefaultKey', 'withDecodingDefaultTypeKey']) &&
 		node.arguments.length === 1 &&
-		node.arguments[0] !== undefined &&
+		Predicate.isNotUndefined(node.arguments[0]) &&
 		node.arguments[0].type !== 'SpreadElement'
 	) {
 		const subject = node.arguments[0]
@@ -100,7 +100,7 @@ function normalizeSchemaMethod(context: Context, node: ESTree.CallExpression) {
 		const subject = node.arguments[0]
 		const curried = node.callee
 		const method = node.callee.callee.property
-		if (subject === undefined || subject.type === 'SpreadElement') return
+		if (Predicate.isUndefined(subject) || subject.type === 'SpreadElement') return
 		context.report({
 			fix: fixer =>
 				fixer.replaceText(
@@ -146,7 +146,7 @@ function normalizeNestedSteps(context: Context, node: ESTree.CallExpression) {
 	const nested = Option.getOrUndefined(chain(context, node))
 	context.report({
 		fix: fixer => {
-			if (nested === undefined) return []
+			if (Predicate.isUndefined(nested)) return []
 			return pipe(
 				effectImport({context, fixer, name: 'pipe', node}),
 				Option.map(imports => [
@@ -168,11 +168,11 @@ function namedGeneratorBoundary(node: ESTree.Function | ESTree.ArrowFunctionExpr
 	return (
 		node.async ||
 		node.generator ||
-		node.returnType !== null ||
+		Predicate.isNotNull(node.returnType) ||
 		node.parent.type === 'VariableDeclarator' ||
 		node.parent.type === 'PropertyDefinition' ||
 		node.type === 'FunctionDeclaration' ||
-		(node.type === 'FunctionExpression' && node.id !== null)
+		(node.type === 'FunctionExpression' && Predicate.isNotNull(node.id))
 	)
 }
 
@@ -197,8 +197,8 @@ function generatorBody(context: Context, returned: ESTree.CallExpression) {
 		generator?.type !== 'FunctionExpression' ||
 		!generator.generator ||
 		generator.async ||
-		generator.id !== null ||
-		generator.body === null ||
+		Predicate.isNotNull(generator.id) ||
+		Predicate.isNull(generator.body) ||
 		Array.isArrayNonEmpty(generator.params) ||
 		Option.isSome(String.match(context.sourceCode.getText(generator.body), /\b(?:arguments|this)\b/u))
 	) {
@@ -264,7 +264,7 @@ export const effectCallForm = defineRule({
 			const value = node.arguments[0]
 			if (
 				node.arguments.length === 1 &&
-				value !== undefined &&
+				Predicate.isNotUndefined(value) &&
 				value.type !== 'SpreadElement' &&
 				importedMember({context, importedName: 'Function', node: node.callee, propertyName: 'constant'}) &&
 				importedMember({context, importedName: 'Effect', node: value, propertyName: 'void'})
@@ -286,14 +286,20 @@ export const effectCallForm = defineRule({
 			examples: {
 				accepted: [
 					{
-						'sample.ts': `import {Array, pipe} from 'effect'
-export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[]) { return pipe(notes, Array.filter(note => note.pinned), Array.map(note => note.title)) }`
+						'sample.ts': `import {Schema} from 'effect'
+export class Flight extends Schema.Class<Flight, {readonly brand: unique symbol}>('Flight')({code: Schema.String}) {
+ static readonly provider = Flight.pipe(Schema.encodeKeys({code: 'flight_code'}))
+}`
+					},
+					{
+						'sample.ts': `import {Array, Struct, pipe} from 'effect'
+export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[]) { return pipe(notes, Array.filter(Struct.get('pinned')), Array.map(Struct.get('title'))) }`
 					}
 				],
 				fixes: [
 					{
-						'sample.ts': `import {Array} from 'effect'
-export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[]) { return Array.map(Array.filter(notes, note => note.pinned), note => note.title) }`
+						'sample.ts': `import {Array, Struct} from 'effect'
+export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[]) { return Array.map(Array.filter(notes, Struct.get('pinned')), Struct.get('title')) }`
 					},
 					{
 						'sample.ts': `import {Array, pipe} from 'effect'

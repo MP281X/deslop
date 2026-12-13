@@ -1,24 +1,26 @@
-import {Array, Effect, Equal, Function, HashMap, Option, Schedule, Stream, pipe} from 'effect'
+import {Array, Effect, Equal, Function, HashMap, Option, Schedule, Stream, Struct, Tuple, pipe} from 'effect'
 
 import {SqlError} from 'effect/sql'
 
-import type {Board, BoardCut, FlightsError} from './contract.ts'
+import {Board, BoardCut, BoardEvent, FlightDocument} from './contract.ts'
+import type {FlightsError} from './contract.ts'
 
-const EMPTY: Board = {documents: [], flights: []}
+import {changed} from '#board/shared.ts'
 
-function changed(patch: {removed: readonly unknown[]; upserted: readonly unknown[]}) {
-	return Array.isReadonlyArrayNonEmpty(patch.removed) || Array.isReadonlyArrayNonEmpty(patch.upserted)
-}
+const EMPTY = Board.make({documents: [], flights: []})
 
-function delta<A>(before: readonly A[], current: readonly A[], key: (row: A) => string) {
+// The committed board at the write that made it.
+export class CutBoard extends Board.extend<CutBoard>('trips/CutBoard')({cut: BoardCut}) {}
+
+function delta<A>(before: readonly A[], current: readonly A[], key: (row: A) => unknown) {
 	const old = pipe(
 		before,
-		Array.map(row => [key(row), row] as const),
+		Array.map(row => Tuple.make(key(row), row)),
 		HashMap.fromIterable
 	)
 	const next = pipe(
 		current,
-		Array.map(row => [key(row), row] as const),
+		Array.map(row => Tuple.make(key(row), row)),
 		HashMap.fromIterable
 	)
 	return {
@@ -36,26 +38,26 @@ function delta<A>(before: readonly A[], current: readonly A[], key: (row: A) => 
 }
 
 // A slow reader drops snapshots, never patches: each patch is from the last board that reader saw.
-export function boardEvents<E>(watch: Stream.Stream<Board & {cut: BoardCut}, E>) {
+export function boardEvents<E>(watch: Stream.Stream<CutBoard, E>) {
 	return watch.pipe(
 		Stream.buffer({capacity: 1, strategy: 'sliding'}),
 		Stream.mapAccum(
-			() => Option.none<Board & {cut: BoardCut}>(),
+			() => Option.none<CutBoard>(),
 			(previous, board) => {
 				const before = Option.getOrElse(previous, Function.constant(EMPTY))
 				const reset = Option.isNone(previous)
 				const flightDelta = delta(before.flights, board.flights, flight => flight.id)
-				const flights = {removed: Array.map(flightDelta.removed, flight => flight.id), upserted: flightDelta.upserted}
-				const documents = delta(before.documents, board.documents, row => `${row.flightId}:${row.id}`)
+				const flights = {removed: Array.map(flightDelta.removed, Struct.get('id')), upserted: flightDelta.upserted}
+				const documents = delta(before.documents, board.documents, FlightDocument.key)
 				if (
 					reset ||
 					changed(flights) ||
 					changed(documents) ||
 					Option.exists(previous, last => last.cut.revision !== board.cut.revision)
 				) {
-					return [Option.some(board), [{cut: board.cut, documents, flights, reset}]] as const
+					return Tuple.make(Option.some(board), [BoardEvent.make({cut: board.cut, documents, flights, reset})])
 				}
-				return [Option.some(board), []] as const
+				return Tuple.make(Option.some(board), [])
 			}
 		)
 	)

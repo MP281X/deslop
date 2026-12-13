@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Exit, Option, String} from 'effect'
+import {Array, Effect, Exit, Option, String, Struct} from 'effect'
 
 import {cited, normalizeOrganization, reconcileOrganization} from './tags.ts'
 
-import {NoteId, TagDefinition, TagName, tagSymbolOf} from '#notes/contract.ts'
+import {NoteId, Organization, Rule, TagDefinition, TagName, tagSymbolOf} from '#notes/contract.ts'
 
 const ANSWER = {definitions: [], lessons: [], summary: '', title: 'Note'}
 
@@ -33,25 +33,30 @@ it.effect(
 function organizedTags(tags: string[], inUse: string[]) {
 	return Array.map(
 		reconcileOrganization(
-			{definitions: [], lessons: [], summary: '', tags: Array.map(tags, tag => TagName.make(tag)), title: 'Note'},
+			Organization.make({
+				definitions: [],
+				lessons: [],
+				summary: '',
+				tags: Array.map(tags, tag => TagName.make(tag)),
+				title: 'Note'
+			}),
 			Array.map(inUse, tag => TagName.make(tag))
 		).tags,
-		tag => tag.name
+		Struct.get('name')
 	)
 }
 
 it('takes a plural or separator variant of a tag in use as that tag, but keeps a narrower tag apart', () => {
-	assert.deepStrictEqual(
-		organizedTags(['databases', 'webdesign', 'load-testing', 'security'], ['database', 'web-design', 'testing']),
-		['database', 'web-design', 'load-testing', 'security']
-	)
-	assert.deepStrictEqual(organizedTags(['ios', 'c++', 'c#', 'aws', 'class'], ['io', 'c', 'aw', 'clas']), [
-		'ios',
-		'c++',
-		'c#',
-		'aws',
-		'class'
+	const inUse = ['database', 'web-design', 'testing']
+	assert.deepStrictEqual(organizedTags(['databases', 'webdesign', 'load-testing'], inUse), [
+		'database',
+		'web-design',
+		'load-testing'
 	])
+	assert.deepStrictEqual(organizedTags(['security'], inUse), ['security'])
+	const near = ['io', 'c', 'aw', 'clas']
+	assert.deepStrictEqual(organizedTags(['ios', 'c++', 'c#'], near), ['ios', 'c++', 'c#'])
+	assert.deepStrictEqual(organizedTags(['aws', 'class'], near), ['aws', 'class'])
 })
 
 it('keeps distinct non-Latin words and preserves the spelling already in use', () => {
@@ -71,5 +76,7 @@ it('keeps only the citations of notes the page knows and drops a rule left with 
 		],
 		[known]
 	)
-	assert.deepStrictEqual(rules, [{heading: 'Radius', notes: [known], rule: 'Inner radius is outer minus padding'}])
+	assert.deepStrictEqual(rules, [
+		Rule.make({heading: 'Radius', notes: [known], rule: 'Inner radius is outer minus padding'})
+	])
 })

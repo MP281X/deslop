@@ -1,4 +1,4 @@
-import {Array, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'effect'
+import {Number, Array, DateTime, Equal, Function, HashMap, Option, String, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -74,7 +74,7 @@ export function splitAction(id: string) {
 		String.indexOf(':'),
 		Option.match({
 			onNone: () => ({action: id, id: ''}),
-			onSome: at => ({action: String.slice(id, 0, at), id: String.slice(id, at + 1)})
+			onSome: at => ({action: String.slice(id, 0, at), id: String.slice(id, Number.increment(at))})
 		})
 	)
 }
@@ -88,7 +88,7 @@ export type RowMenu = {
 }
 
 export function freePorts(rows: readonly Row[]) {
-	return HashMap.fromIterable(Array.map(availablePorts(rows), item => [item.id, item] as const))
+	return HashMap.fromIterable(Array.map(availablePorts(rows), item => Tuple.make(item.id, item)))
 }
 
 // The row's ports nobody can reach yet, each with the item an exposure publishes.
@@ -105,7 +105,7 @@ export function exposeRequest(name: string, row: Row, free: HashMap.HashMap<Item
 	return pipe(
 		targetsOf(endpointsOf(row, free).ports),
 		Array.findFirst(port => name === exposeActionName(port.target.id)),
-		Option.map(port => port.target)
+		Option.map(Struct.get('target'))
 	)
 }
 
@@ -299,7 +299,7 @@ export function appDetail(
 			endpoints,
 			exposable: context.exposable,
 			now: context.now,
-			restartPending: AsyncResult.isInitial(read) || Option.exists(app, hour => hour.restartPending),
+			restartPending: AsyncResult.isInitial(read) || Option.exists(app, Struct.get('restartPending')),
 			restartUnavailable: problems.hour || problems.restarts,
 			restarts: Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts})
 		}),
