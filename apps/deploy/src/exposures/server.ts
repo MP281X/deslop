@@ -37,10 +37,10 @@ import {
 	restoreRefusal,
 	servesPort
 } from './policy.ts'
-import {decision, reconcileCaddy, reconcileTailnet} from './publication.ts'
+import {decision, exposureItems, reconcileCaddy, reconcileTailnet} from './publication.ts'
 import {makeReconciler} from './reconciler.ts'
 
-import {InventoryItem, ItemId, PortOwner} from '#inventory/contract.ts'
+import {PortOwner} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
 import {portOwner} from '#inventory/ownership.ts'
 import type {PortSources} from '#inventory/ownership.ts'
@@ -78,25 +78,6 @@ function readOwned(sql: SqlClient.SqlClient) {
 	)
 }
 
-function exposureItems(current: readonly Exposure[], failing: Readonly<Record<ExposureName, string>>) {
-	return Array.map(current, row => {
-		const problem = Record.get(failing, row.name)
-		return InventoryItem.make({
-			detail: `${row.kind} → 127.0.0.1:${row.port}`,
-			failure: Option.map(problem, reason => ({at: Option.none(), reason})),
-			health: Option.isSome(problem) ? ('warning' as const) : ('quiet' as const),
-			id: ItemId.make(`exposure:${row.name}`),
-			kind: 'exposure',
-			name: row.name,
-			owned: Option.some(true),
-			port: Option.some(row.port),
-			publicAccess: Option.some(row.kind === 'public'),
-			state: row.state === 'removing' ? 'removing' : 'configured; check backend',
-			url: Option.some(exposureUrl(row))
-		})
-	})
-}
-
 export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/exposures/server/Exposures', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
@@ -127,6 +108,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const loaded = yield* Ref.make(Option.none<readonly Exposure[]>())
 		// Why each exposure is not yet as saved, from the last pass.
 		const problems = yield* Ref.make<Record<ExposureName, string>>({})
+		const passFailure = yield* Ref.make(Option.none<string>())
 
 		const revision = yield* SubscriptionRef.make(0)
 		const changed = SubscriptionRef.update(revision, Number.increment)
@@ -141,88 +123,95 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			})
 		})
 
-		// Makes the machine match the rows: active rows whose port still belongs to their owner are published, the rest are not, and a removal's row goes once Deploy's own mapping is gone, not once nothing serves the address: a mapping changed outside Deploy is left alone and its row still goes.
-		const reconciler = yield* makeReconciler(
-			Semaphore.withPermit(
-				passLock,
-				Effect.withSpan(
-					Effect.gen(function* () {
-						const rows = yield* owned
-						// Read after the rows, so a row saved just before this pass is judged on what listens once it was saved.
-						const sources = yield* Effect.result(
-							Array.some(rows, row => row.state === 'active' && Option.isNone(reservedPort(row.port)))
-								? inventory.portOwnership
-								: Effect.succeed({containers: [], listeners: []} satisfies PortSources)
-						)
-						const decided = yield* Effect.forEach(
-							rows,
-							Effect.fnUntraced(function* (row) {
-								if (row.state === 'removing') return decision(row, Option.none(), {unreadable: false})
-								// A reserved port is held before any lookup, since the lookup connects to it.
-								const reserved = reservedPort(row.port)
-								if (Option.isSome(reserved)) return decision(row, reserved, {unreadable: false})
-								const owner = portEvidence(sources, row.port)
-								// Legacy rows record the first owner they find, even if publication is refused.
-								if (PortOwner.isAnyOf(['Found'])(owner) && Option.isNone(row.owner)) {
-									yield* asStorageDeployError(recordOwner({name: row.name, owner: owner.owner}))
-								}
-								const ownershipHold = restoreRefusal(row, owner)
-								if (Option.isSome(ownershipHold)) {
-									return decision(row, ownershipHold, {unreadable: PortOwner.isAnyOf(['Unavailable'])(owner)})
-								}
-								return Listener.match(yield* listener(owner, row.port), {
-									Absent: found => decision(row, restoreRefusal(row, found), {unreadable: false}),
-									Found: found => decision(row, refusal(row, found), {unreadable: false}),
-									Unavailable: found => decision(row, Option.some(found.reason), {unreadable: true})
-								})
-							}),
-							{concurrency: 'unbounded'}
-						)
-						const refused = {
-							...(yield* reconcileCaddy(
-								proxies,
-								loaded,
-								deleting,
-								Array.filter(decided, entry => entry.row.kind === 'public')
-							)),
-							...(yield* reconcileTailnet(
-								proxies,
-								deleting,
-								Array.filter(decided, entry => entry.row.kind === 'tailnet' && !entry.unreadable)
-							))
-						}
-
-						const found = {
-							...Record.fromIterableWith(
-								Array.getSomes(
-									Array.map(decided, entry => {
-										const reason = Option.getOrUndefined(entry.held)
-										if (reason === undefined) return Option.none()
-										return Option.some([entry.row.name, reason] as const)
-									})
-								),
-								Function.identity
-							),
-							...refused
-						}
-						yield* Effect.annotateCurrentSpan({
-							applied: decided.length - Record.size(found),
-							held: Record.size(found) - Record.size(refused),
-							refused: Record.size(refused)
+		const pass = Effect.gen(function* () {
+			const rows = yield* owned
+			// Read after the rows, so a row saved just before this pass is judged on what listens once it was saved.
+			const sources = yield* Effect.result(
+				Array.some(rows, row => row.state === 'active' && Option.isNone(reservedPort(row.port)))
+					? inventory.portOwnership
+					: Effect.succeed({containers: [], listeners: []} satisfies PortSources)
+			)
+			const decided = yield* Effect.forEach(
+				rows,
+				Effect.fnUntraced(function* (row) {
+					if (row.state === 'removing') return decision(row, Option.none(), {unreadable: false})
+					// A reserved port is held before any lookup, since the lookup connects to it.
+					const reserved = reservedPort(row.port)
+					if (Option.isSome(reserved)) return decision(row, reserved, {unreadable: false})
+					const owner = portEvidence(sources, row.port)
+					// Legacy rows record the first owner they find, even if publication is refused.
+					if (PortOwner.isAnyOf(['Found'])(owner) && Option.isNone(row.owner)) {
+						yield* asStorageDeployError(recordOwner({name: row.name, owner: owner.owner}))
+					}
+					const ownershipHold = restoreRefusal(row, owner)
+					if (Option.isSome(ownershipHold)) {
+						return decision(row, ownershipHold, {unreadable: PortOwner.isAnyOf(['Unavailable'])(owner)})
+					}
+					return Listener.match(yield* listener(owner, row.port), {
+						Absent: found => decision(row, restoreRefusal(row, found), {unreadable: false}),
+						Found: found => decision(row, refusal(row, found), {unreadable: false}),
+						Unavailable: found => decision(row, Option.some(found.reason), {unreadable: true})
+					})
+				}),
+				{concurrency: 8}
+			)
+			const [publicProblems, tailnetProblems] = yield* Effect.all(
+				[
+					reconcileCaddy(
+						proxies,
+						loaded,
+						deleting,
+						Array.filter(decided, entry => entry.row.kind === 'public')
+					),
+					reconcileTailnet(
+						proxies,
+						deleting,
+						Array.filter(decided, entry => entry.row.kind === 'tailnet' && !entry.unreadable)
+					)
+				],
+				{concurrency: 2}
+			)
+			const refused = {...publicProblems, ...tailnetProblems}
+			const found = {
+				...Record.fromIterableWith(
+					Array.getSomes(
+						Array.map(decided, entry => {
+							const reason = Option.getOrUndefined(entry.held)
+							if (reason === undefined) return Option.none()
+							return Option.some([entry.row.name, reason] as const)
 						})
-						const previous = yield* Ref.getAndSet(problems, found)
-						if (!Record.makeEquivalence(String.Equivalence)(previous, found)) yield* changed
-						if (!Record.isEmptyRecord(found)) {
-							yield* Effect.logWarning('Owned exposures are not yet as saved; Deploy tries again', found)
-						}
-						return found
-					}),
-					'Exposures.reconcile'
-				)
-			),
-			Record.isEmptyRecord,
-			Record.makeEquivalence(String.Equivalence)
+					),
+					Function.identity
+				),
+				...refused
+			}
+			yield* Effect.annotateCurrentSpan({
+				applied: decided.length - Record.size(found),
+				held: Record.size(found) - Record.size(refused),
+				refused: Record.size(refused)
+			})
+			const previous = yield* Ref.getAndSet(problems, found)
+			if (
+				Option.isSome(yield* Ref.getAndSet(passFailure, Option.none())) ||
+				!Record.makeEquivalence(String.Equivalence)(previous, found)
+			) {
+				yield* changed
+				if (!Record.isEmptyRecord(found)) {
+					yield* Effect.logWarning('Owned exposures are not yet as saved; Deploy tries again', found)
+				}
+			}
+			return found
+		}).pipe(
+			Effect.withSpan('Exposures.reconcile'),
+			Semaphore.withPermit(passLock),
+			Effect.timeoutOrElse({
+				duration: '45 seconds',
+				orElse: () =>
+					DeployError.make({cause: Option.none(), message: 'Proxy reconciliation timed out. Deploy will retry.'})
+			}),
+			Effect.tapError(error => pipe(passFailure, Ref.set(Option.some(error.message)), Effect.andThen(changed)))
 		)
+		const reconciler = yield* makeReconciler(pass, Record.isEmptyRecord, Record.makeEquivalence(String.Equivalence))
 		// Pending removals finish and saved exposures return before Deploy serves.
 		yield* Effect.ignore(reconciler.request, {
 			log: 'Warn',
@@ -240,6 +229,18 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				})
 			)
 		})
+
+		// Once saved, a change survives the caller timing out or disconnecting.
+		function mutate<A, E>(change: Effect.Effect<A, E>) {
+			return Effect.timeoutOrElse(Semaphore.withPermit(lock, change), {
+				duration: '1 minute',
+				orElse: () =>
+					DeployError.make({
+						cause: Option.none(),
+						message: 'The change timed out. Check saved exposures before retrying.'
+					})
+			})
+		}
 
 		const publish = Effect.fnUntraced(
 			function* (reach: ReachInput, name: Option.Option<ExposureName>) {
@@ -311,7 +312,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				yield* settle(exposure.name, 'The exposure is saved and Deploy keeps applying it')
 				return exposureUrl(exposure)
 			},
-			Semaphore.withPermit(lock),
+			mutate,
 			asExposureError
 		)
 
@@ -350,11 +351,14 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					yield* Semaphore.withPermit(passLock, Effect.andThen(asStorageDeployError(markRemoving(name)), changed))
 					yield* settle(name, 'The removal is saved and Deploy finishes it on its own')
 				},
-				Semaphore.withPermit(lock),
+				mutate,
 				asExposureError
 			),
-			items: Effect.all({current: owned, failing: Ref.get(problems)}, {concurrency: 'unbounded'}).pipe(
-				Effect.map(read => exposureItems(read.current, read.failing)),
+			items: Effect.all(
+				{current: owned, failing: Ref.get(problems), failure: Ref.get(passFailure)},
+				{concurrency: 'unbounded'}
+			).pipe(
+				Effect.map(read => exposureItems(read.current, read.failing, read.failure)),
 				Effect.withSpan('Exposures.items')
 			),
 			reach: Effect.fn('Exposures.reach')((input: ReachInput, _admin: Admin) => publish(input, Option.none()))
@@ -378,7 +382,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					changes: Stream.empty,
 					expose: Function.constant(scratchControlRefusal),
 					hide: Function.constant(scratchControlRefusal),
-					items: Effect.map(readOwned(sql), rows => exposureItems(rows, {})),
+					items: Effect.map(readOwned(sql), rows => exposureItems(rows, {}, Option.none())),
 					reach: Function.constant(scratchControlRefusal)
 				})
 			)

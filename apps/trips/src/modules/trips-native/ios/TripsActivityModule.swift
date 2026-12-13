@@ -6,6 +6,7 @@ import UIKit
 public final class TripsActivityModule: Module {
     private var observing: Task<Void, Never>?
     private var arrivals: Task<Void, Never>?
+    private var transfer: TransferLocation?
     private var preview: DocumentPreview?
 
     public func definition() -> ModuleDefinition {
@@ -23,6 +24,14 @@ public final class TripsActivityModule: Module {
                 "bundle": bundle,
                 "phone": UIDevice.current.identifierForVendor?.uuidString,
             ]
+        }.runOnQueue(.main)
+
+        AsyncFunction("checkDistance") { (latitude: Double, longitude: Double, name: String) throws in
+            try MainActor.assumeIsolated {
+                guard UIApplication.shared.applicationState == .active,
+                      let presenter = Self.topViewController() else { throw CocoaError(.userCancelled) }
+                self.transfer = TransferLocation(latitude: latitude, longitude: longitude, name: name, presenter: presenter)
+            }
         }.runOnQueue(.main)
 
         // The ticket is a file the app keeps, so it opens with no connection.
@@ -77,11 +86,12 @@ public final class TripsActivityModule: Module {
             var refused: [String] = []
             for item in running where !shown.contains(item.channel) {
                 do {
+                    let state = LiveActivityAttributes.ContentState(channel: item.channel, name: item.name, props: item.props)
                     _ = try Activity<LiveActivityAttributes>.request(
-                        attributes: LiveActivityAttributes(url: item.url),
+                        attributes: LiveActivityAttributes(startedAt: item.startedAt, url: item.url),
                         content: ActivityContent(
-                            state: .init(channel: item.channel, name: item.name, props: item.props),
-                            staleDate: nil
+                            state: state,
+                            staleDate: state.journey?.freshUntil
                         ),
                         pushType: .channel(item.channel)
                     )
@@ -118,13 +128,15 @@ public final class TripsActivityModule: Module {
 
     @MainActor
     private static func endDuplicates() async {
-        var seen = Set<String>()
-        for activity in Activity<LiveActivityAttributes>.activities
-        where activity.activityState == .active || activity.activityState == .stale {
-            guard let channel = activity.content.state.channel else { continue }
-            if !seen.insert(channel).inserted {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
+        // A handover can arrive before APNs delivers the old channel's end, even out of order.
+        let running = Activity<LiveActivityAttributes>.activities.filter {
+            $0.activityState == .active || $0.activityState == .stale
+        }.sorted {
+            if $0.attributes.startedAt == $1.attributes.startedAt { return $0.id < $1.id }
+            return ($0.attributes.startedAt ?? 0) > ($1.attributes.startedAt ?? 0)
+        }
+        for activity in running.dropFirst() {
+            await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
 
@@ -148,6 +160,7 @@ struct RunningActivity: Record {
     @Field var channel: String = ""
     @Field var name: String = ""
     @Field var props: String = ""
+    @Field var startedAt: Double = 0
     @Field var url: String = ""
 }
 

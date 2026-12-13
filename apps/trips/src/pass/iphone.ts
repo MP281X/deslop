@@ -25,7 +25,8 @@ function passRow(scheme: Scheme, item: PassRow) {
 		id: item.id,
 		name: item.name,
 		subtitle: item.subtitle,
-		value: Option.getOrUndefined(item.value)
+		value: Option.getOrUndefined(item.value),
+		wrap: true
 	}
 }
 
@@ -58,9 +59,55 @@ function passList(
 						text: state.text
 					}))
 				),
-				symbol: pass.train ? 'train.side.front.car' : 'airplane',
+				symbol: pass.symbol,
 				to: {city: endCity(pass, pass.to), code: pass.to.code, time: pass.to.time}
 			}),
+			...Option.toArray(
+				Option.map(pass.connection, found =>
+					section<never>(
+						system,
+						'connection',
+						'Next connection',
+						// The onward leg opens over this one, so Back returns to it.
+						linkRow<never>(system, {...passRow(scheme, found), opens: 'inside'}, el =>
+							screen.connect(el, 'buttonPress', found.target)
+						)
+					)
+				)
+			),
+			...Option.toArray(
+				Option.map(pass.transfer, point =>
+					linkRow<never>(
+						system,
+						{id: 'distance', name: 'Check distance', opens: 'inside', subtitle: point.name, wrap: true},
+						el => screen.checkDistance(el, 'buttonPress', point)
+					)
+				)
+			),
+			Array.isReadonlyArrayNonEmpty(pass.otherLegs) &&
+				section<never>(
+					system,
+					'day',
+					'Other legs',
+					Array.map(pass.otherLegs, leg =>
+						linkRow<never>(system, {...passRow(scheme, leg), opens: 'inside'}, el =>
+							screen.connect(el, 'buttonPress', leg.id)
+						)
+					)
+				),
+			section<never>(
+				system,
+				'places',
+				'Journey links',
+				Array.map(pass.links, item =>
+					linkRow<never>(
+						system,
+						{id: item.id, name: item.name, opens: 'outside', subtitle: item.subtitle, wrap: true},
+						el => screen.openUrl(el, 'buttonPress', item.url)
+					)
+				)
+			),
+
 			Array.isReadonlyArrayNonEmpty(facts.details) &&
 				section<never>(
 					system,
@@ -72,22 +119,9 @@ function passList(
 				section<never>(
 					system,
 					'stops',
-					'Stops',
+					'Intermediate stops',
 					Array.map(pass.stops, stop => row<never>(system, passRow(scheme, stop)))
 				),
-			...Option.toArray(
-				Option.map(pass.connection, found =>
-					section<never>(
-						system,
-						'connection',
-						'Connection',
-						// The onward leg opens over this one, so Back returns to it.
-						linkRow<never>(system, {...passRow(scheme, found), opens: 'inside'}, el =>
-							screen.connect(el, 'buttonPress', found.target)
-						)
-					)
-				)
-			),
 			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
 				section<never>(
 					system,

@@ -36,8 +36,9 @@ export const runningOn = Effect.fn('Activities.runningOn')(function* (
 				WHERE bundle = ${row.bundle} AND phone = ${row.phone} AND endedAt IS NULL
 					AND EXISTS (
 						SELECT 1 FROM devices WHERE devices.bundle = activities.bundle AND devices.phone = activities.phone
-							AND registeredAt IS NOT NULL
+							AND kind = 'start' AND registeredAt IS NOT NULL
 					)
+				ORDER BY startedAt DESC LIMIT 1
 			`
 			})(phone)
 		),
@@ -46,6 +47,7 @@ export const runningOn = Effect.fn('Activities.runningOn')(function* (
 				channel: activity.channel,
 				name: ACTIVITY_NAME,
 				props: activity.props,
+				startedAt: activity.startedAt,
 				url: dayUrl(activity.bundle, activity.flightId)
 			}) satisfies RunningActivity
 	)

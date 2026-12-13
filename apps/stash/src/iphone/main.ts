@@ -40,6 +40,10 @@ const layerDevice = Layer.succeed(Device, {
 		Effect.mapError(Schema.decodeUnknownEffect(Schema.Array(Refused))(reply), cause =>
 			NotesError.make({cause: Option.some(cause), message: 'Queued shares could not be read.', reason: Option.none()})
 		)
+	),
+	// The picture view has no session, so Stash's pictures are fetched here with it and drawn from the caches.
+	thumbnail: Option.some((path: string) =>
+		atDevice('The picture could not be kept.', () => StashNative.thumbnail(path))
 	)
 })
 

@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, HashSet, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashSet, Option, Order, Record, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -10,21 +10,25 @@ import {
 	cancelledOf,
 	cityOf,
 	departureOf,
+	directionsTo,
 	endsOf,
 	gateAt,
 	labelled,
 	line,
+	reported,
 	postOf,
 	titleOf,
 	travellersLine
 } from '#flights/shared.ts'
-import {onwardOf} from '#itinerary/screen.ts'
-import {changeWords, departureTimes, inSpan, troubleOf} from '#itinerary/shared.ts'
+import {MODE_SYMBOLS} from '#home/screen.ts'
+import {positionOf} from '#itinerary/screen.ts'
+import {boardingPost, stationChange, changeWords, departureTimes, inSpan, troubleOf} from '#itinerary/shared.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, divertedOf, spanLabel, stepOf} from '#journey/shared.ts'
 
 // The facts the strip keeps first when it has room for fewer.
 const STRIP_RANK: Record.ReadonlyRecord<string, number> = {
+	Bay: 1,
 	Boarding: 0,
 	Gate: 1,
 	Group: 4,
@@ -56,7 +60,7 @@ export type PassRow = {
 
 // The secondary place label under a route's code: full station name for trains, else the city when distinct from the airport code; none when the code already is that name.
 export function endCity(pass: BoardingPass, end: Omit<BoardingPass['from'], 'was'>) {
-	const name = pass.train ? end.name : end.city
+	const name = pass.ground ? end.name : end.city
 	return end.code === name ? '' : name
 }
 
@@ -90,18 +94,18 @@ export function passFacts(
 }
 
 // What the pass counts down to next on the phone's clock: boarding when the pass prints it, the departure, then the arrival; none once it arrived or will not go.
-function countdownOf(flight: Flight, now: DateTime.Utc, options: {readonly train: boolean}) {
+function countdownOf(flight: Flight, now: DateTime.Utc, options: {readonly ground: boolean}) {
 	return pipe(
 		Array.findFirst(
 			[
 				...pipe(
 					flight.boardingAt,
-					Option.filter(() => !options.train),
+					Option.filter(() => !options.ground),
 					Option.as({at: boardsAt(flight), words: 'Boarding'}),
 					Option.toArray
 				),
 				{at: departureOf(flight), words: 'Departs'},
-				{at: arrivalOf(flight), words: options.train ? 'Arrives' : 'Lands'}
+				{at: arrivalOf(flight), words: options.ground ? 'Arrives' : 'Lands'}
 			],
 			step => DateTime.isGreaterThan(step.at, now)
 		),
@@ -110,13 +114,61 @@ function countdownOf(flight: Flight, now: DateTime.Utc, options: {readonly train
 	)
 }
 
+function statusOf(flight: Flight, now: DateTime.Utc) {
+	const ground = flight.mode !== 'flight'
+	if (Option.isNone(reported(flight, now))) return {problem: undefined, text: 'Scheduled'}
+	const phase = stepOf([flight], now).phase
+	if (phase === 'landed') return {problem: undefined, text: ground ? 'Arrived' : 'Landed'}
+	const state = Option.fromUndefinedOr((ground ? TRAIN_PHASES : PASS_PHASES)[phase])
+	const minutes = delayOf(flight)
+	const change = pipe(
+		gateAt(flight, now).previous,
+		Option.filter(() => phase === 'gate' || phase === 'boarding'),
+		Option.map(old => `${postOf(flight)} changed from ${old}`)
+	)
+	if (minutes >= 5 || Option.isSome(change)) {
+		return {
+			problem: 'warning' as const,
+			text: line([change, state, Option.liftPredicate(`Delayed ${minutes} min`, () => minutes >= 5)])
+		}
+	}
+	return {problem: undefined, text: Option.getOrElse(state, Function.constant('On time'))}
+}
+
+// Only airports come from a directory with verified coordinates. A station name alone is ambiguous.
+function transferPoint(inbound: Flight, next: Flight, now: DateTime.Utc) {
+	const airport = next.mode === 'flight' ? next.from : inbound.to
+	const latitude = Option.getOrUndefined(airport.latitude)
+	const longitude = Option.getOrUndefined(airport.longitude)
+	if (
+		latitude === undefined ||
+		longitude === undefined ||
+		(latitude === 0 && longitude === 0) ||
+		Math.abs(latitude) > 90 ||
+		Math.abs(longitude) > 180 ||
+		divertedOf(inbound) ||
+		divertedOf(next) ||
+		cancelledOf(inbound) ||
+		cancelledOf(next) ||
+		!DateTime.isLessThan(now, departureOf(next)) ||
+		!DateTime.between(now, {
+			maximum: DateTime.addDuration(arrivalOf(inbound), Duration.hours(1)),
+			minimum: DateTime.subtractDuration(arrivalOf(inbound), Duration.hours(1))
+		})
+	) {
+		return Option.none<{latitude: number; longitude: number; name: string}>()
+	}
+	return Option.some({latitude, longitude, name: airport.name})
+}
+
 export function boardingPass(
 	flight: Flight,
 	flights: FlightList,
 	now: DateTime.Utc,
 	options: {readonly documents?: readonly FlightDocument[]} = {}
 ) {
-	const train = flight.mode === 'train'
+	const ground = flight.mode !== 'flight'
+	const position = positionOf(flight, flights)
 	const ends = endsOf(flight)
 	const problem = troubleOf(flight, now)
 	const several = flight.travellers.length > 1
@@ -127,7 +179,7 @@ export function boardingPass(
 			'Boarding',
 			pipe(
 				flight.boardingAt,
-				Option.filter(() => !train),
+				Option.filter(() => !ground),
 				Option.map(() => clockIn(boardsAt(flight), flight.from.timeZone))
 			)
 		),
@@ -136,7 +188,7 @@ export function boardingPass(
 			pipe(
 				flight.live,
 				Option.flatMap(live => live.departureTerminal),
-				Option.filter(() => !train)
+				Option.filter(() => !ground)
 			)
 		),
 		fact(postOf(flight), gateAt(flight, now).current),
@@ -145,7 +197,7 @@ export function boardingPass(
 			'Group',
 			Option.filter(
 				travellersLine(flight, traveller => traveller.boardingGroup),
-				() => !train
+				() => !ground
 			)
 		)
 	])
@@ -154,22 +206,28 @@ export function boardingPass(
 		doc => doc.flightId === flight.id
 	)
 	const times = departureTimes(flight)
+
 	return {
-		airline: flight.airline,
-		// The onward leg and the change to it; a cancelled, diverted or stale onward leg says so instead of a change that will not happen.
-		connection: Option.map(onwardOf(flight, flights), to => {
+		airline:
+			position.day.length > 1
+				? `Leg ${position.index + 1} of ${position.day.length} · ${flight.airline}`
+				: flight.airline,
+		connection: Option.map(position.next, to => {
 			const change = changeWords(flight, to)
 			const trouble = troubleOf(to, now)
 			return {
 				id: 'connection',
-				name: `${titleOf(to)} to ${cityOf(to.to)}`,
+				name: line([
+					Option.some(`${titleOf(to)} to ${cityOf(to.to)}`),
+					Option.filter(boardingPost(to, now), () => !cancelledOf(to))
+				]),
 				status: pipe(
 					trouble,
 					Option.map(issue => issue.status),
 					Option.orElse(() => Option.liftPredicate('warning' as const, () => change.tight))
 				),
 				subtitle: Option.match(trouble, {
-					onNone: () => line([Option.some(change.label), change.was]),
+					onNone: () => line([Option.some(change.label), change.was, stationChange(flight, to)]),
 					onSome: issue => issue.reason
 				}),
 				target: to.id,
@@ -177,7 +235,7 @@ export function boardingPass(
 			}
 		}),
 		// What the pass counts down to, under its status.
-		countdown: countdownOf(flight, now, {train}),
+		countdown: countdownOf(flight, now, {ground}),
 		details: Option.toArray(
 			fact(
 				'Aircraft',
@@ -197,23 +255,47 @@ export function boardingPass(
 			// The departure as booked, struck through beside the one now expected once it moved.
 			was: times.was
 		},
+		ground,
 		line: `${dateOf(flight)} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
+		links: [
+			...(flight.mode === 'bus'
+				? [
+						{
+							id: 'track',
+							name: 'Track on FlixBus',
+							subtitle: 'Check the operator’s live tracker',
+							url: 'https://www.flixbus.it/track/'
+						}
+					]
+				: []),
+			...Array.map([flight.from, flight.to], (place, index) => ({
+				id: `map:${index}`,
+				name: place.name,
+				subtitle: line([
+					Option.some(index === 0 ? 'Departure · Apple Maps' : 'Arrival · Apple Maps'),
+					labelled('Bay', place.bay)
+				]),
+				url: directionsTo(place)
+			}))
+		],
+		otherLegs: Array.flatMap(position.day, (leg, index) => {
+			if (index === position.index || index === position.index + 1) return []
+			const issue = troubleOf(leg, now)
+			return [
+				{
+					id: leg.id,
+					name: `${index + 1}. ${titleOf(leg)} to ${cityOf(leg.to)}`,
+					status: Option.map(issue, item => item.status),
+					subtitle: line([Option.some(leg.from.name), Option.map(issue, item => item.reason), boardingPost(leg, now)]),
+					value: Option.some(clockIn(departureOf(leg), leg.from.timeZone))
+				}
+			]
+		}),
 		// What the flight is doing now, with any delay beside it: the pass's headline.
 		status: pipe(
 			problem,
 			Option.map(trouble => ({problem: trouble.status, text: trouble.reason})),
-			Option.orElse(() =>
-				Option.map(flight.live, () => {
-					const phase = stepOf([flight], now).phase
-					if (phase === 'landed') return {problem: undefined, text: train ? 'Arrived' : 'Landed'}
-					const text = Option.fromUndefinedOr((train ? TRAIN_PHASES : PASS_PHASES)[phase])
-					const minutes = delayOf(flight)
-					if (minutes >= 5) {
-						return {problem: 'warning' as const, text: line([text, Option.some(`Delayed ${minutes} min`)])}
-					}
-					return {problem: undefined, text: Option.getOrElse(text, Function.constant('On time'))}
-				})
-			)
+			Option.orElse(() => Option.some(statusOf(flight, now)))
 		),
 		// A train's calls between its stations once the operator reports them.
 		stops: pipe(
@@ -231,10 +313,22 @@ export function boardingPass(
 					}) satisfies PassRow
 			)
 		),
+		symbol: MODE_SYMBOLS[flight.mode],
 		// The operator is on the pass's hero, so the title is the number alone.
 		title: titleOf(flight),
 		to: {city: cityOf(flight.to), code: ends.to, name: flight.to.name, time: arrivalClockOf(flight)},
-		train,
+		// The same transfer is reachable from either leg, including after the day advances on arrival.
+		transfer: pipe(
+			position.next,
+			Option.flatMap(next => transferPoint(flight, next, now)),
+			Option.orElse(() =>
+				pipe(
+					position.day,
+					Array.get(position.index - 1),
+					Option.flatMap(before => transferPoint(before, flight, now))
+				)
+			)
+		),
 		// Who sits where. One traveller's seat and group are the pass's own, and their cancellation is the leg's.
 		travellers: Array.flatMap(flight.travellers, (traveller, index) => {
 			const cancelled = several && traveller.status === 'cancelled'

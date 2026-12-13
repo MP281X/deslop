@@ -29,7 +29,11 @@ export function exposureInput(dialog: ExposeDialog) {
 }
 
 // The one sheet that publishes a port: who can reach it, asked once and only when there is a choice, and the address it gets.
-export function exposeSheet(inventory: InventoryRead, dialog: ExposeDialog, state: {readonly pending: boolean}) {
+export function exposeSheet(
+	inventory: InventoryRead,
+	dialog: ExposeDialog,
+	state: {readonly exposable: boolean; readonly pending: boolean}
+) {
 	const input = exposureInput(dialog)
 	// Where the sheet would publish the port: the machine's tailnet name and the port, or the app's own name on its Auth domain.
 	const address =
@@ -42,11 +46,12 @@ export function exposeSheet(inventory: InventoryRead, dialog: ExposeDialog, stat
 				)
 	return {
 		...dialog,
-		disabled:
-			!AsyncResult.isSuccess(inventory) || state.pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
+		disabled: !state.exposable || state.pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
 		kinds: reachKinds(dialog.port),
 		label: `Expose ${Option.getOrElse(dialog.port.process, () => dialog.port.name)}`,
 		pending: state.pending,
-		text: Option.getOrElse(address, Function.constant('No tailnet address'))
+		text: state.exposable
+			? Option.getOrElse(address, Function.constant('No tailnet address'))
+			: 'Waiting for current port ownership'
 	}
 }

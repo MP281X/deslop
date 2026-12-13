@@ -64,10 +64,12 @@ export function detailOf(options: {
 	operation: Option.Option<string>
 	pickedSpan: Option.Option<SpanLocator>
 	read: AsyncResult.AsyncResult<TraceRead, ScopeReadFailure>
+	unavailable: boolean
 }) {
 	const active = Option.getOrUndefined(options.activeTrace)
 	if (active === undefined) {
 		if (options.loading) return {state: 'loading' as const}
+		if (options.unavailable) return {state: 'unavailable' as const}
 		return {state: 'empty' as const}
 	}
 	if (options.failed) return {state: 'problem' as const}
@@ -102,7 +104,12 @@ export function detailOf(options: {
 			Array.join(' · ')
 		),
 		logs: logRows(options.diagnostics.trace),
-		span: Option.map(Option.all({attrs: attributes, span: selected}), found => spanDetail(found.span, found.attrs)),
+		span: Option.map(selected, span =>
+			spanDetail(
+				span,
+				Option.getOrElse(attributes, () => ({}))
+			)
+		),
 		spanLogs: logRows(options.diagnostics.span),
 		spanMissing: Option.exists(spanRead, read =>
 			Option.exists(AsyncResult.value(read), DiagnosticRead.isAnyOf(['Missing']))
@@ -117,7 +124,17 @@ export function detailOf(options: {
 }
 
 // How the chosen operation's pane stands: its trace still on its way, or failed to load.
-export function detailReadOf(detail: ReturnType<typeof detailOf>) {
+export function detailReadOf(
+	detail: ReturnType<typeof detailOf>,
+	overview: {listRead: PaneRead; opened: boolean; stale: boolean}
+) {
+	if (detail.state === 'unavailable') {
+		if (overview.stale) {
+			return {loading: false, problem: Option.some('Connect to Load Traces'), retry: overview.opened} satisfies PaneRead
+		}
+		if (overview.opened) return overview.listRead
+		return {loading: false, problem: Option.none<string>(), retry: false} satisfies PaneRead
+	}
 	if (detail.state === 'loading') {
 		return {loading: true, problem: Option.none<string>(), retry: false} satisfies PaneRead
 	}

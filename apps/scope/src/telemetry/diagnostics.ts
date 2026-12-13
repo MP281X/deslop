@@ -42,7 +42,8 @@ export const UNAVAILABLE = 'The telemetry storage could not be read or written.'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
-		readonly telemetry: never
+		readonly metrics: never
+		readonly traces: never
 		readonly [trace: `trace:${string}`]: never
 	}
 }

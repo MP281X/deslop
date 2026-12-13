@@ -217,7 +217,9 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 		} satisfies ExtractedFlight
 	})
 	if (Option.isSome(typed)) {
-		return BookingSource.cases.typed.make({extraction: {codeOnly: false, flights: [typed.value], trains: []}})
+		return BookingSource.cases.typed.make({
+			extraction: {buses: [], codeOnly: false, flights: [typed.value], trains: []}
+		})
 	}
 	const source = yield* Effect.mapError(
 		TicketSource.cases.text.makeEffect({

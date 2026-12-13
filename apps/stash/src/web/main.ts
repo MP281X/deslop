@@ -1,7 +1,6 @@
 import {Effect, Layer, Option, Predicate, Stream, String} from 'effect'
 import type {Cause} from 'effect'
 
-import {Base64} from 'effect/encoding'
 import {FetchHttpClient, HttpBody, HttpClientRequest} from 'effect/http'
 import type {HttpClient, HttpClientError} from 'effect/http'
 import {Router} from 'effect/ui'
@@ -19,7 +18,7 @@ import {Device, StashRoute, layerStash} from '#reads'
 import {Stash} from '#home/web.ts'
 import {NotesError} from '#notes/contract.ts'
 import type {NoteId} from '#notes/contract.ts'
-import {CaptureInput, Clipboard, atDevice, copiedLink} from '#notes/shared.ts'
+import {CaptureInput, Clipboard, copiedLink} from '#notes/shared.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
 
@@ -30,6 +29,8 @@ function imageReadError(cause: Option.Option<unknown>) {
 const readImage = Effect.fnUntraced(function* (image: Blob) {
 	const jpeg = yield* encodeJpeg(image, {
 		canvasError: () => imageReadError(Option.none()),
+		// The share extension sends photos no larger than this, and a larger canvas only costs memory.
+		maxEdge: 4096,
 		quality: 0.9,
 		readError: imageReadError
 	})
@@ -40,9 +41,7 @@ const readImage = Effect.fnUntraced(function* (image: Blob) {
 			reason: Option.none()
 		})
 	}
-	return Clipboard.cases.Photo.make({
-		jpeg: Base64.encode(new Uint8Array(yield* atDevice(IMAGE_READ_MESSAGE, () => jpeg.arrayBuffer())))
-	})
+	return Clipboard.cases.Photo.make({jpeg})
 })
 
 function unconfirmedPhoto(cause: HttpClientError.HttpClientError | Cause.TimeoutError) {
@@ -54,12 +53,11 @@ function unconfirmedPhoto(cause: HttpClientError.HttpClientError | Cause.Timeout
 }
 
 const savePhoto = Effect.fnUntraced(
-	function* (id: NoteId, jpeg: string) {
-		const bytes = yield* Effect.mapError(Effect.fromResult(Base64.decode(jpeg)), cause =>
-			imageReadError(Option.some(cause))
-		)
+	function* (id: NoteId, jpeg: Blob) {
 		const refusal = yield* fetchDecoded(
-			HttpClientRequest.post(`/api/files/${id}`, {body: HttpBody.uint8Array(bytes, 'image/jpeg')}),
+			HttpClientRequest.post(`/api/files/${id}`, {
+				body: HttpBody.raw(jpeg, {contentLength: jpeg.size, contentType: 'image/jpeg'})
+			}),
 			response => (response.status < 300 ? Effect.succeedNone : Effect.asSome(response.text)),
 			'60 seconds'
 		)
@@ -95,8 +93,10 @@ const layerDevice = Layer.provide(
 				Effect.sync(() => {
 					open(url, '_blank', 'noreferrer')
 				}),
-			savePhoto: Option.some((id: NoteId, jpeg: string) => Effect.provideContext(savePhoto(id, jpeg), client)),
-			settleShares: Effect.succeed([])
+			savePhoto: Option.some((id: NoteId, jpeg: Blob) => Effect.provideContext(savePhoto(id, jpeg), client)),
+			settleShares: Effect.succeed([]),
+			// The browser sends the session with every picture it draws.
+			thumbnail: Option.none()
 		}))
 	),
 	FetchHttpClient.layer
@@ -107,7 +107,7 @@ mountPage(StashRoute, root =>
 		mountWeb(elements => StashApp(elements, Stash), Router.props(StashRoute), root),
 		Layer.provideMerge(
 			layerStash,
-			Layer.merge(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/']}))
+			Layer.merge(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/tags/']}))
 		)
 	)
 )

@@ -6,17 +6,17 @@ import WidgetKit
 struct JourneyActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LiveActivityAttributes.self) { context in
-            if let day = Day(context.state) {
+            if let day = Day(context.state, stale: context.isStale) {
                 day.lockScreen
-                    .padding(16)
+                    .padding(12)
                     // Without a tint iOS draws the card opaque black; a clear one gives the system's glass, as other apps' activities have.
                     .activityBackgroundTint(.clear)
                     .widgetURL(context.attributes.url.flatMap(URL.init(string:)))
             }
         } dynamicIsland: { context in
-            let day = Day(context.state)
+            let day = Day(context.state, stale: context.isStale)
             return DynamicIsland {
-                // Where the leg leaves and arrives sit beside the camera, as Apple's own activities put their two ends; the train or flight between them.
+                // Where the leg leaves and arrives sit beside the camera, as Apple's own activities put their two ends; the service between them.
                 DynamicIslandExpandedRegion(.leading) {
                     day?.from.padding(.leading, 6)
                 }
@@ -52,7 +52,10 @@ private struct Day {
     private typealias Leg = JourneyProps.Leg
     private let props: JourneyProps
 
-    init?(_ state: LiveActivityAttributes.ContentState) {
+    private let stale: Bool
+
+    init?(_ state: LiveActivityAttributes.ContentState, stale: Bool) {
+        self.stale = stale
         guard let props = state.journey else { return nil }
         self.props = props
     }
@@ -60,11 +63,6 @@ private struct Day {
     // When the ring to a step starts draining: the step before it, or for the first three hours before it, when the day's activity opens.
     private func since(_ index: Int) -> Date {
         index > 0 ? min(props.steps[index - 1].at, props.steps[index].at) : props.steps[index].at.addingTimeInterval(-3 * 3600)
-    }
-
-    // A timer stands still before its range starts, so a countdown's range starts a day out: it runs whenever it shows.
-    private func countdown(_ step: Step) -> ClosedRange<Date> {
-        step.at.addingTimeInterval(-86400)...step.at
     }
 
     // Each step while it is the next one on the phone's clock, then the end of the day.
@@ -84,8 +82,18 @@ private struct Day {
     private func tone(_ step: Step) -> Color { step.problem == nil ? plain : Self.warning }
 
     var compactRing: some View {
-        timed(alignment: .center) { index, _ in
-            ring(index, size: 18)
+        timed(alignment: .center) { index, step in
+            if !stale, let compact = step.compact {
+                Text(compact)
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .foregroundStyle(Self.warning)
+                    .accessibilityLabel(Text(step.problem ?? step.detail))
+            } else {
+                ring(index, size: 18)
+            }
         } done: {
             Image(systemName: props.done.glyph).font(.system(size: 13, weight: .semibold)).foregroundStyle(plain)
         }
@@ -150,17 +158,27 @@ private struct Day {
         }
     }
 
-    // The train or flight, and under it the seat and the gate or platform.
+    // Keep the boarding point visible even while the next connection is shown below.
     var service: some View {
         timed(alignment: .top) { _, step in
             VStack(spacing: 2) {
                 Label(leg(step).title, systemImage: leg(step).glyph)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(gray)
-                if !step.detail.isEmpty {
+                if let position = leg(step).position {
+                    let status = stale ? "Out of date" : leg(step).status
+                    Text("Leg \(position)\(status.map { " · \($0)" } ?? "")")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(gray)
+                        .minimumScaleFactor(0.8)
+                }
+                if stale {
+                    Text("Check departure board").font(.caption2).foregroundStyle(Self.warning)
+                } else if !step.detail.isEmpty {
                     Text(step.detail)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(step.detailWarn ? Self.warning : gray)
+                        .font(.system(size: 15, weight: .bold))
+                        .minimumScaleFactor(0.75)
+                        .foregroundStyle(step.detailWarn ? Self.warning : plain)
                 }
             }
             .lineLimit(1)
@@ -176,29 +194,31 @@ private struct Day {
 
     // The day's line, then what the countdown is to and the connection after it, then anything wrong.
     var progress: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            line.frame(height: 20)
+        VStack(alignment: .leading, spacing: 5) {
+            line.frame(height: 16)
             timed { _, step in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        (Text("\(step.verb) ") + Text(step.at, style: .relative))
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(tone(step))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Spacer(minLength: 8)
-                        Text(step.next)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(gray)
-                            .lineLimit(1)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if !step.verb.isEmpty {
+                            (Text("\(step.verb) ") + Text(step.at, style: .relative))
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(plain)
+                        }
+                        if let problem = step.problem, !stale || !step.detailWarn {
+                            Text(problem)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Self.warning)
+                                .layoutPriority(1)
+                        }
                     }
-                    if let problem = step.problem {
-                        Text(problem)
+                    if !step.next.isEmpty && !stale {
+                        Text("Next · \(step.next)")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Self.warning)
-                            .lineLimit(2)
+                            .foregroundStyle(plain)
                     }
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             } done: {
                 Text(props.done.verb)
                     .font(.system(size: 15, weight: .semibold))
@@ -209,7 +229,7 @@ private struct Day {
 
     // The Lock Screen draws the island's expanded layout in one column.
     var lockScreen: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 7) {
             HStack(alignment: .top, spacing: 8) {
                 from
                 service

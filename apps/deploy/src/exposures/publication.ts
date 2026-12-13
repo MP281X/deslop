@@ -1,11 +1,35 @@
 import {HashSet, Array, Effect, Function, Option, Record, Ref, Result, pipe} from 'effect'
 
 import type {Exposure} from './contract.ts'
-import {ownsMapping, servesPort} from './policy.ts'
+import {exposureUrl, ownsMapping, servesPort} from './policy.ts'
 
+import {InventoryItem, ItemId} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 import type {Proxies} from '#proxies/server.ts'
+
+export function exposureItems(
+	current: readonly Exposure[],
+	failing: Readonly<Record<ExposureName, string>>,
+	failure: Option.Option<string>
+) {
+	return Array.map(current, row => {
+		const problem = Option.orElse(failure, () => Record.get(failing, row.name))
+		return InventoryItem.make({
+			detail: `${row.kind} → 127.0.0.1:${row.port}`,
+			failure: Option.map(problem, reason => ({at: Option.none(), reason})),
+			health: Option.isSome(problem) ? ('warning' as const) : ('quiet' as const),
+			id: ItemId.make(`exposure:${row.name}`),
+			kind: 'exposure',
+			name: row.name,
+			owned: Option.some(true),
+			port: Option.some(row.port),
+			publicAccess: Option.some(row.kind === 'public'),
+			state: row.state === 'removing' ? 'removing' : 'configured; check backend',
+			url: Option.some(exposureUrl(row))
+		})
+	})
+}
 
 export function decision(row: Exposure, held: Option.Option<string>, options: {readonly unreadable: boolean}) {
 	return {held, publish: row.state === 'active' && Option.isNone(held), row, unreadable: options.unreadable}
@@ -48,7 +72,7 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 	})
 		? proxies.apply(sites).pipe(
 				Effect.andThen(Ref.set(loaded, Option.some(sites))),
-				Effect.tapError(() => Ref.set(loaded, Option.none())),
+				Effect.onError(() => Ref.set(loaded, Option.none())),
 				Effect.flip,
 				Effect.option
 			)
@@ -76,7 +100,7 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 	)
 })
 
-// Tailscale Serve maps each tailnet row to publish and drops Deploy's own mapping of the rest; a mapping changed outside Deploy is left alone. The status is read right before each row's command and the CLI has no conditional removal, so a change landing during that one command can still be overwritten.
+// Invalidate after every Serve command, including a failed one that may have landed.
 export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(function* (
 	proxies: Proxies['Service'],
 	deleting: (name: ExposureName) => Effect.Effect<void, DeployError>,
@@ -84,6 +108,7 @@ export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(functi
 ) {
 	if (!Array.isReadonlyArrayNonEmpty(rows)) return Record.empty<ExposureName, string>()
 
+	const [status, invalidate] = yield* Effect.cachedInvalidateWithTTL(proxies.serveStatus, '1 second')
 	return Record.fromIterableWith(
 		Array.getSomes(
 			Array.zipWith(
@@ -91,24 +116,33 @@ export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(functi
 				yield* Effect.forEach(
 					rows,
 					Effect.fnUntraced(function* (entry) {
-						const current = yield* proxies.serveStatus
+						const current = yield* status
 						const present = servesPort(current, entry.row.port)
-						if (entry.publish && present && !ownsMapping(current, entry.row)) {
+						const funnel = Option.exists(
+							current.AllowFunnel,
+							grants => grants[`${entry.row.hostname}:${entry.row.port}`] === true
+						)
+						if (entry.publish && (funnel || (present && !ownsMapping(current, entry.row)))) {
 							return yield* DeployError.make({
 								cause: Option.none(),
 								message: 'This Tailscale mapping was changed outside Deploy, so Deploy leaves it alone'
 							})
 						}
 						if (entry.publish && !present) {
-							yield* proxies.serve(entry.row.port)
-							if (!ownsMapping(yield* proxies.serveStatus, entry.row)) {
+							yield* Effect.ensuring(proxies.serve(entry.row.port), invalidate)
+							if (!ownsMapping(yield* status, entry.row)) {
 								return yield* DeployError.make({
 									cause: Option.none(),
 									message: 'Tailscale configured a different hostname or target'
 								})
 							}
 						}
-						if (!entry.publish && present && ownsMapping(current, entry.row)) yield* proxies.unserve(entry.row.port)
+						if (!entry.publish && present && ownsMapping(current, entry.row)) {
+							yield* Effect.ensuring(proxies.unserve(entry.row.port), invalidate)
+							if (ownsMapping(yield* status, entry.row)) {
+								return yield* DeployError.make({cause: Option.none(), message: 'Tailscale still serves this mapping'})
+							}
+						}
 						if (entry.row.state === 'removing') yield* deleting(entry.row.name)
 					}, Effect.result),
 					{concurrency: 1}

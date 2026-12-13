@@ -10,6 +10,7 @@ struct LiveActivityAttributes: ActivityAttributes {
         var props: String?
     }
 
+    var startedAt: Double?
     var url: String?
 }
 
@@ -28,6 +29,7 @@ extension LiveActivityAttributes.ContentState {
 struct JourneyProps: Decodable {
     struct Step: Decodable {
         let at: Date
+        let compact: String?
         let detail: String
         let detailWarn: Bool
         let glyph: String
@@ -47,6 +49,8 @@ struct JourneyProps: Decodable {
         let departs: String
         let from: String
         let glyph: String
+        let position: String?
+        let status: String?
         let title: String
         let to: String
     }
@@ -64,6 +68,7 @@ struct JourneyProps: Decodable {
         let ticks: [Date]
     }
 
+    let freshUntil: Date?
     let done: Done
     let legs: [Leg]
     let line: Line

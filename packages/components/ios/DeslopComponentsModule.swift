@@ -23,9 +23,6 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
       }
-      ViewModifierRegistry.register("pagesIgnoreSafeArea") { params, appContext, _ in
-        try PagesIgnoreSafeArea(from: params, appContext: appContext)
-      }
       ViewModifierRegistry.register("navigationSubtitle") { params, appContext, _ in
         try NavigationSubtitle(from: params, appContext: appContext)
       }
@@ -54,61 +51,6 @@ struct NavigationSubtitle: ViewModifier, Record {
     } else {
       content
     }
-  }
-}
-
-// A paging TabView laid out as if no safe area covered it. Ignoring the safe area reaches only SwiftUI: the UIKit scroll view that turns the pages still insets its ends for the area, so the first and last pages stand off by half of it, such as the Duo's 84-point sidebar beside a folded reader.
-struct PagesIgnoreSafeArea: ViewModifier, Record {
-  func body(content: Content) -> some View {
-    content.background(PagerInsets().accessibilityHidden(true))
-  }
-}
-
-private struct PagerInsets: UIViewRepresentable {
-  func makeUIView(context: Context) -> PagerInsetsView { PagerInsetsView() }
-  func updateUIView(_ view: PagerInsetsView, context: Context) { view.apply() }
-}
-
-final class PagerInsetsView: UIView {
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    isUserInteractionEnabled = false
-  }
-
-  required init?(coder: NSCoder) {
-    nil
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    apply()
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    apply()
-  }
-
-  // The nearest paging scroll view among its ancestors' descendants, the one beside it, which SwiftUI may add after this.
-  func apply() {
-    let pager = sequence(first: self as UIView, next: { $0.superview }).lazy.compactMap(Self.pager(in:)).first
-    guard let pager else { return }
-    // A turn that starts at the screen's edge is the system's back swipe: the pager waits for it to fail.
-    if let navigation = navigationController(containing: pager), let back = navigation.interactivePopGestureRecognizer {
-      pager.panGestureRecognizer.require(toFail: back)
-    }
-    guard pager.contentInsetAdjustmentBehavior != .never else { return }
-    pager.contentInsetAdjustmentBehavior = .never
-    // The pager may already stand where the inset put it, between two pages; settle it on the nearer one.
-    let width = pager.bounds.width
-    if width > 0 {
-      pager.contentOffset.x = (pager.contentOffset.x / width).rounded() * width
-    }
-  }
-
-  fileprivate static func pager(in view: UIView) -> UIScrollView? {
-    if let scroll = view as? UIScrollView, scroll.isPagingEnabled { return scroll }
-    return view.subviews.lazy.compactMap(pager(in:)).first
   }
 }
 
@@ -212,7 +154,15 @@ private final class ReaderBackSwipeView: UIView, UIGestureRecognizerDelegate {
 
   private var paging: UIScrollView? {
     guard let window else { return nil }
-    return PagerInsetsView.pager(in: window)
+    return Self.pager(in: window)
+  }
+
+  private static func pager(in view: UIView) -> UIScrollView? {
+    if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width,
+       scroll.contentSize.height <= scroll.bounds.height + 1, scroll.isScrollEnabled {
+      return scroll
+    }
+    return view.subviews.lazy.compactMap(pager(in:)).first
   }
 
   override func gestureRecognizerShouldBegin(_ pan: UIGestureRecognizer) -> Bool {

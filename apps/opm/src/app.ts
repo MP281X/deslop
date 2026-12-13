@@ -24,13 +24,21 @@ import {
 	refreshArt,
 	revisedArt
 } from '#chapters/screen.ts'
-import type {Direction} from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, coverOf, emptyLibrary, finishedMarks, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
-import {LEAVE_SERIES, Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
-import {NO_RESUMES, denied} from '#offline/screen.ts'
-import {failedSave, imageOf, mountedPages, moved, replaced, rested, shownSeries, visibleSaves} from '#reader/screen.ts'
+import {LEAVE_SERIES, Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
+import {denied} from '#offline/screen.ts'
+import {
+	chapterView,
+	imageOf,
+	mountedPages,
+	replaced,
+	rested,
+	settleTurn,
+	shownSeries,
+	visibleSaves
+} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, RepairChapter | Save>
@@ -52,9 +60,7 @@ const navigation = workspaceNavigation(
 
 // Back closes the chapter.
 function closeChapter($: Step) {
-	return $.run(
-		goBack({...$.model, hasListBehind: !$.model.native && $.model.hasListBehind}, HOME, {chapter: Option.none()})
-	)
+	return $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()}))
 }
 
 // The series the list's selection opens, or none once Back leaves it.
@@ -71,30 +77,26 @@ function chooseSeries($: Step, id: Series | typeof LEAVE_SERIES) {
 	)
 }
 
+function reportPage($: Step, image: {index: number; src: string}) {
+	if (Option.isSome($.model.offline) || HashSet.has($.model.reported, image.src)) return $
+	const page = chapterView($.model)?.pages[image.index]
+	if (page?.src !== image.src) return $
+	const chapter = Option.getOrUndefined(HashMap.get($.model.library.entries, page.chapter))
+	if (chapter === undefined) return $
+	return $.evolve({reported: HashSet.add($.model.reported, image.src)}).run(
+		Command.asNoop(RepairChapter.make({chapter: {number: chapter.number, series: chapter.series}, src: image.src}))
+	)
+}
+
 function recordPage($: Step, model: Model) {
 	const turn = visibleSaves(model)
 	const mounted = mountedPages(turn.model)
 	const next = $.set({
 		...turn.model,
-		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mounted(index, file.src)),
-		nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)
+		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mounted(index, file.src))
 	})
-	const resume = turn.ready ? readyChapter(next.model) : Option.none()
-	if (Option.isNone(resume) && Array.isReadonlyArrayEmpty(turn.updates)) return next
-	return next
-		.evolve({
-			resumes: Option.match(resume, {
-				onNone: () => model.resumes,
-				onSome: chapter => ({...model.resumes, [chapter.series]: Option.some(chapter.number)})
-			})
-		})
-		.run(saveProgress(model, turn.updates, resume))
-}
-
-function movePage($: Step, direction: Direction) {
-	const next = moved($.model, direction)
-	if (next === $.model) return $
-	return recordPage($, next)
+	if (Array.isReadonlyArrayEmpty(turn.updates)) return next
+	return next.run(saveProgress(model, turn.updates))
 }
 
 const Screen = Component.define({
@@ -108,19 +110,15 @@ const Screen = Component.define({
 		account: AsyncResult.initial(),
 		attempts: HashMap.empty(),
 		catalogue: AsyncResult.initial(),
-		coverWindow: Option.none(),
-		covers: HashMap.empty(),
 		failed: HashSet.empty(),
 		generation: 0,
 		hasListBehind: false,
-		height: 0,
 		implicitSeries: Option.none(),
 		library: emptyLibrary,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
 		native: false,
 		nativeFiles: HashMap.empty(),
-		nativeLoaded: HashSet.empty(),
 		nextManifest: AsyncResult.initial(),
 		offline: Option.none(),
 		places: HashMap.empty(),
@@ -129,13 +127,11 @@ const Screen = Component.define({
 		readerSize: {height: 0, width: 0},
 		readerVisit: 0,
 		renderer: 0,
-		resumes: NO_RESUMES,
+		reported: HashSet.empty(),
 		route: $.props.route,
 		seenSave: 0,
 		shapes: HashMap.empty(),
-		spread: false,
 		widePages: HashSet.empty(),
-		width: 0,
 		writes: {count: 0, feedback: 'success'}
 	}),
 	parts: chapterParts,
@@ -147,16 +143,9 @@ const Screen = Component.define({
 				account: next.result,
 				generation: next.generation,
 				native: next.native,
-				offline: next.offline,
-				resumes:
-					next.generation === $.model.generation
-						? {
-								manga: Option.orElse($.model.resumes.manga, () => next.resumes.manga),
-								webcomic: Option.orElse($.model.resumes.webcomic, () => next.resumes.webcomic)
-							}
-						: next.resumes
+				offline: next.offline
 			}
-			if (denied(next.result)) return $.set(newRenderer(forgetChapters({...model, resumes: NO_RESUMES})))
+			if (denied(next.result)) return $.set(newRenderer(forgetChapters(model)))
 			return $.set(model)
 		},
 		Back: closeChapter,
@@ -174,8 +163,6 @@ const Screen = Component.define({
 		},
 		Chosen: ($, next) => {
 			if (next.id === 'back') return closeChapter($)
-			if (next.id === 'next-page') return movePage($, 1)
-			if (next.id === 'previous-page') return movePage($, -1)
 			return chooseSeries($, next.id)
 		},
 		CoverFailed: ($, next) => {
@@ -196,39 +183,40 @@ const Screen = Component.define({
 		},
 		Image: ($, message) => {
 			const file = Option.flatMap(nativeFile($.model, message.index, message.src), found => found.uri)
-			if (
-				Option.exists(message.renderer, renderer => renderer !== $.model.renderer || !Equal.equals(message.uri, file))
-			) {
+			if (message.renderer !== $.model.renderer || !Equal.equals(message.uri, file)) {
 				return $.model
 			}
-			const model = imageOf($.model, message)
-			if (model === $.model) return $.model
+			const loaded = imageOf($.model, message)
+			if (loaded === $.model) return $.model
+			const model =
+				bookOf(loaded.readerSize) && !Equal.equals(loaded.widePages, $.model.widePages) ? replaced(loaded) : loaded
+			const step = message.aspect <= 0 ? reportPage($.set(model), message) : $.set(model)
 			return Option.match(message.uri, {
-				onNone: () => recordPage($, model),
+				onNone: () => recordPage(step, step.model),
 				onSome: uri => {
 					const success = message.aspect > 0
 					// A file that did not decode is downloaded again, a little later each time.
 					const update = success
-						? {
-								...model,
-								attempts: HashMap.remove(model.attempts, message.src),
-								nativeLoaded: HashSet.add(model.nativeLoaded, message.index)
-							}
+						? model
 						: {
-								...model,
-								attempts: HashMap.modifyAt(model.attempts, message.src, count =>
+								...step.model,
+								attempts: HashMap.modifyAt(model.attempts, message.index, count =>
 									Option.some(Option.getOrElse(count, Function.constant(0)) + 1)
 								),
 								nativeFiles: HashMap.remove(model.nativeFiles, message.index)
 							}
-					return recordPage($.run(DecodedPage.make({success, uri})), update)
+					return recordPage(step.run(DecodedPage.make({success, uri})), update)
 				}
 			})
 		},
 		Manifest: ($, next) => {
 			const model = manifested($.model, next.key, next.result)
-			if (model !== $.model && denied(next.result)) return $.set(newRenderer(model))
-			if ($.model.native && targetOf($.model.route) !== undefined && revisedArt($.model.manifest, model.manifest)) {
+			if (denied(next.result)) return $.set(newRenderer(forgetChapters(model)))
+			if (model === $.model && AsyncResult.isSuccess(next.result)) {
+				const refreshed = refreshArt(model, next.result)
+				if (refreshed !== model) return $.set(newRenderer(refreshed))
+			}
+			if (targetOf($.model.route) !== undefined && revisedArt($.model.manifest, model.manifest)) {
 				return $.set(newRenderer(refreshArt(model)))
 			}
 			// A pager waiting at the edge turns into the chapter's first page once its pages come.
@@ -242,17 +230,17 @@ const Screen = Component.define({
 			const mark = markedChapter($.model, next.mark)
 			if (mark === undefined) return $.model
 			return $.set({...mark.model, implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)}).run(
-				saveProgress($.model, [mark.turn], Option.none())
+				saveProgress($.model, [mark.turn])
 			)
 		},
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPages($.model)(next.index, next.src)) return $.model
 			// A page that did not download stays in the window: its stream asks again by itself. A new file is decoded afresh.
-			return $.set({
-				...$.model,
+			const step = $.evolve({
 				failed: Option.isSome(next.uri) ? HashSet.remove($.model.failed, next.src) : $.model.failed,
 				nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)
 			})
+			return Option.isNone(next.uri) && !next.network ? reportPage(step, next) : step
 		},
 		// A web page that failed draws again from a fresh request.
 		PageRetry: ($, next) => {
@@ -275,38 +263,40 @@ const Screen = Component.define({
 			return $.set(model)
 		},
 		ReaderLayout: ($, next) => {
-			if (Equal.equals($.model.readerSize, next.size)) return $.model
-			// The turns reflow with the pane, so the pager comes back to the turn shown.
-			const model = replaced({...$.model, readerSize: next.size})
-			if (bookOf($.model.readerSize) !== bookOf(next.size)) return recordPage($, model)
-			return $.set(model)
+			if (next.size.width <= 0 || next.size.height <= 0 || Equal.equals($.model.readerSize, next.size)) return $.model
+			const resized = {...$.model, readerSize: next.size}
+			if (
+				bookOf($.model.readerSize) !== bookOf(next.size) ||
+				($.model.readerSize.width > 0 && Math.abs($.model.readerSize.width - next.size.width) > 1)
+			) {
+				return recordPage($, replaced(resized))
+			}
+			return $.set(resized)
 		},
 		Route: ($, next) => {
 			const previous = targetOf($.model.route)
 			const target = targetOf(next.route)
-			const changedSeries = seriesOf($.model.route) !== seriesOf(next.route)
+
 			if (previous?.number === target?.number && previous?.series === target?.series) {
 				return $.evolve({route: next.route})
 			}
 			const result = $.evolve({
-				hasListBehind: target !== undefined && !changedSeries && (previous === undefined || $.model.hasListBehind),
+				attempts: HashMap.empty(),
+				hasListBehind: target !== undefined && (previous === undefined || $.model.hasListBehind),
 				loaded: HashSet.empty(),
 				manifest: AsyncResult.initial(),
 				nativeFiles: HashMap.empty(),
-				nativeLoaded: HashSet.empty(),
 				nextManifest: AsyncResult.initial(),
 				reader: readerFor(next.route),
 				readerVisit: $.model.readerVisit + 1,
 				renderer: $.model.renderer + 1,
+				reported: HashSet.empty(),
 				route: next.route
 			})
 			if (previous !== undefined && target !== undefined) return result.viewTransition(['design-layout'])
 			return slide(result, isChapter, $.model.route, next.route)
 		},
-		SaveSeen: $ => {
-			const failure = failedSave($.model, seriesOf($.model.route))
-			return failure === undefined ? $.model : $.evolve({seenSave: failure.sequence})
-		},
+		SaveSeen: ($, next) => $.evolve({seenSave: Number.max($.model.seenSave, next.sequence)}),
 		Select: ($, next) => {
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model
 			return pipe(
@@ -325,7 +315,7 @@ const Screen = Component.define({
 			)
 		},
 		Turned: ($, next) => {
-			const model = rested($.model, next.page)
+			const model = settleTurn($.model, next)
 			if (model === $.model) return $.model
 			return recordPage($, model)
 		}

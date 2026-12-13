@@ -29,7 +29,8 @@ function passRow(
 		link: Option.getOrUndefined(link),
 		name: item.name,
 		subtitle: item.subtitle,
-		value: Option.getOrUndefined(item.value)
+		value: Option.getOrUndefined(item.value),
+		wrap: true
 	})
 }
 
@@ -45,7 +46,7 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				facts: facts.strip,
 				from: {city: endCity(pass, pass.from), code: pass.from.code, time: pass.from.time},
 				hue: 'var(--design-accent-trips)',
-				mark: tile(h, pass.train ? 'train.side.front.car' : 'airplane'),
+				mark: tile(h, pass.symbol),
 				status: Option.getOrUndefined(
 					Option.map(pass.status, state => ({
 						color: stateColor(Option.fromUndefinedOr(state.problem)),
@@ -54,6 +55,24 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				),
 				to: {city: endCity(pass, pass.to), code: pass.to.code, time: pass.to.time}
 			}),
+			...Option.toArray(
+				Option.map(pass.connection, found =>
+					section(
+						h,
+						'connection',
+						'Next connection',
+						// The onward leg opens over this one, so Back returns to it.
+						passRow(
+							h,
+							found,
+							Option.some({
+								href: TripsRoute.print(flightRoute(found.target)),
+								open: link => screen.connect(link, ROW_OPEN, found.target)
+							})
+						)
+					)
+				)
+			),
 			// The page keeps no ticket files, so the saved board offers none.
 			!screen.local &&
 				Array.isReadonlyArrayNonEmpty(pass.documents) &&
@@ -72,6 +91,37 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 						})
 					)
 				),
+			Array.isReadonlyArrayNonEmpty(pass.otherLegs) &&
+				section(
+					h,
+					'day',
+					'Other legs',
+					Array.map(pass.otherLegs, leg =>
+						passRow(
+							h,
+							leg,
+							Option.some({
+								href: TripsRoute.print(flightRoute(leg.id)),
+								open: link => screen.connect(link, ROW_OPEN, leg.id)
+							})
+						)
+					)
+				),
+			section(
+				h,
+				'places',
+				'Journey links',
+				Array.map(pass.links, item =>
+					row(h, {
+						id: item.id,
+						link: {href: item.url, open: link => link},
+						name: item.name,
+						subtitle: item.subtitle,
+						wrap: true
+					})
+				)
+			),
+
 			Array.isReadonlyArrayNonEmpty(facts.details) &&
 				section(
 					h,
@@ -83,27 +133,9 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				section(
 					h,
 					'stops',
-					'Stops',
+					'Intermediate stops',
 					Array.map(pass.stops, stop => passRow(h, stop, Option.none()))
 				),
-			...Option.toArray(
-				Option.map(pass.connection, found =>
-					section(
-						h,
-						'connection',
-						'Connection',
-						// The onward leg opens over this one, so Back returns to it.
-						passRow(
-							h,
-							found,
-							Option.some({
-								href: TripsRoute.print(flightRoute(found.target)),
-								open: link => screen.connect(link, ROW_OPEN, found.target)
-							})
-						)
-					)
-				)
-			),
 			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
 				section(
 					h,
@@ -150,7 +182,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 		onNone: () => {
 			if (screen.loading) return unavailable({line: '', loading: true})
 			if (screen.missing) return unavailable({line: 'Not found', loading: false})
-			return unavailable({line: 'No flights', loading: false})
+			return unavailable({line: 'No bookings', loading: false})
 		},
 		onSome: found =>
 			({

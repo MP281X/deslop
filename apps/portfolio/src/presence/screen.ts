@@ -16,7 +16,6 @@ import {
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
-import {KeyValueStore} from 'effect/persistence'
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Subscription, UiSchema} from 'effect/ui'
@@ -27,6 +26,12 @@ import {addPageTelemetry, layerPageProtocol} from '@deslop/runtime/web/client'
 
 import {Color, GuestKey, MoveVisitor, PresenceError, PresenceRpcs, Scene, Visitors} from './contract.ts'
 import {appendTrails, hasMeaningfulMove} from './shared.ts'
+
+// Where a tab keeps its guest, and the channel its sibling tabs share it on.
+const GUEST = 'portfolio.guest'
+
+type Identity = typeof Identity.Type
+const Identity = Schema.Struct({key: GuestKey, name: Schema.NonEmptyString})
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
 export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
@@ -70,18 +75,59 @@ class RpcClient extends AtomRpc.Service<RpcClient>()('@deslop/portfolio/presence
 	protocol: layerPageProtocol
 }) {}
 
-// The tab's guest key and label, kept through reloads; the key is a secret its tabs share, never shown or broadcast.
-const identityAtom = Atom.keepAlive(
-	Atom.kvs({
-		defaultValue: () => ({
-			key: GuestKey.make(SecureRandom.uuidV4Unsafe()),
-			name: `Guest-${String.slice(SecureRandom.uuidV4Unsafe(), 0, 3)}`
+// A tab without a guest of its own asks the open tabs for theirs, so a new tab joins as the same cursor; none answering in time makes a new guest.
+const askedIdentity = Effect.fnUntraced(function* (channel: Option.Option<BroadcastChannel>) {
+	if (Option.isNone(channel)) return Option.none<Identity>()
+	const open = channel.value
+	return yield* Effect.timeoutOption(
+		Effect.callback<Identity>(resume => {
+			function answered(event: MessageEvent) {
+				Option.map(Schema.decodeUnknownOption(Identity)(event.data), identity => resume(Effect.succeed(identity)))
+			}
+			open.addEventListener('message', answered)
+			// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel reaches only this origin's tabs.
+			open.postMessage('ask')
+			return Effect.sync(() => open.removeEventListener('message', answered))
 		}),
-		key: 'portfolio.guest',
-		mode: 'async',
-		runtime: Atom.runtime(KeyValueStore.layerStorage(() => sessionStorage)),
-		schema: Schema.Struct({key: GuestKey, name: Schema.NonEmptyString})
-	})
+		'250 millis'
+	)
+})
+
+// The tab's guest key and label: kept through reloads in the tab's own storage and shared with its open sibling tabs, never anywhere that outlives them. A browser may refuse that storage, as private windows and blocked storage do, and then the guest lives as long as the page. The key is a secret its tabs share, never shown or broadcast to the room.
+const identityAtom = Atom.keepAlive(
+	Atom.make(
+		Effect.gen(function* () {
+			const channel = Option.liftThrowable(() => new BroadcastChannel(GUEST))()
+			// The guest this tab kept before a reload.
+			const identity = yield* pipe(
+				Option.liftThrowable(() => sessionStorage.getItem(GUEST))(),
+				Option.flatMap(Option.fromNullOr),
+				Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(Identity))),
+				Option.match({
+					onNone: () =>
+						Effect.map(
+							askedIdentity(channel),
+							Option.getOrElse(() => ({
+								key: GuestKey.make(SecureRandom.uuidV4Unsafe()),
+								name: `Guest-${String.slice(SecureRandom.uuidV4Unsafe(), 0, 3)}`
+							}))
+						),
+					onSome: Effect.succeed
+				})
+			)
+			Option.liftThrowable(() =>
+				sessionStorage.setItem(GUEST, Schema.encodeSync(Schema.fromJsonString(Identity))(identity))
+			)()
+			// The page answers every sibling tab that asks for as long as it is open.
+			Option.map(channel, open =>
+				open.addEventListener('message', event => {
+					// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel reaches only this origin's tabs.
+					if (event.data === 'ask') open.postMessage(identity)
+				})
+			)
+			return identity
+		})
+	)
 )
 
 // The guest's colour; the joined scene overwrites the tab's random pick, so tabs of the same guest share it.

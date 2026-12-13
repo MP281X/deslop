@@ -51,6 +51,7 @@ it.effect(
 		const status = {
 			processError: Option.none(),
 			restartError: Option.none(),
+			restartPending: false,
 			restarts: [],
 			time: DateTime.makeUnsafe(0)
 		}

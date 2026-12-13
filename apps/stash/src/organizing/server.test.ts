@@ -157,12 +157,14 @@ it.layer(NodeServices.layer)(test => {
 			yield* server.notes.capture(USER, {id: FIRST, text: POST})
 			const first = yield* server.settled
 			yield* Ref.set(tag, 'growth')
-			yield* server.reader.readWhole(first, (_name, _success, effect) => effect)
+			yield* server.reader.readWhole(first, (_name, _success, effect) => effect, yield* server.notes.revision(FIRST))
 			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).bytes, new Uint8Array([7]))
 			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['interface'])
 			yield* Ref.set(failing, 1)
 			assert.strictEqual(
-				(yield* Effect.flip(server.reader.readWhole(first, (_name, _success, effect) => effect))).message,
+				(yield* Effect.flip(
+					server.reader.readWhole(first, (_name, _success, effect) => effect, yield* server.notes.revision(FIRST))
+				)).message,
 				GONE.message
 			)
 			const kept = yield* server.notes.get(FIRST)

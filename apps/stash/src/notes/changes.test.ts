@@ -11,7 +11,9 @@ const USER = UserId.make('github:1')
 const CAPTURE = {id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01'), text: 'lentils cumin'}
 const NOTE = Note.make({
 	...newNote(USER, CAPTURE, Option.none(), Option.none(), Option.none()),
-	createdAt: DateTime.makeUnsafe(0)
+	createdAt: DateTime.makeUnsafe(0),
+	retries: 0,
+	retryAt: Option.none()
 })
 
 it('uses a shared comment as the title and an uploaded photo as its preview', () => {

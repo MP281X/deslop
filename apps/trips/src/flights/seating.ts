@@ -182,7 +182,8 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 			const candidates = Array.filter(
 				held,
 				match =>
-					match.evidence.ticket ||
+					(match.evidence.ticket &&
+						(isBooked(incoming) || !differ(printed(match.traveller.confirmation), printed(incoming.confirmation)))) ||
 					((match.evidence.code || match.evidence.name) &&
 						!differ(printed(match.traveller.confirmation), printed(incoming.confirmation)) &&
 						!differ(ticketOf(match.traveller), ticketOf(incoming)) &&

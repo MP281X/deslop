@@ -54,16 +54,13 @@ function mean(
 	coverage: (point: Sample, index: number) => Duration.Duration,
 	read: (point: Sample, index: number) => Option.Option<number>
 ) {
-	const known = Array.getSomes(
-		Array.map(bucket, (point, index) =>
-			Option.map(read(point, index), value => ({value, weight: Duration.toMillis(coverage(point, index))}))
-		)
-	)
-	if (Number.sumAll(Array.map(known, entry => entry.weight)) === 0) return Option.none<number>()
-	return Option.some(
-		Number.sumAll(Array.map(known, entry => entry.value * entry.weight)) /
-			Number.sumAll(Array.map(known, entry => entry.weight))
-	)
+	const result = Array.reduce(bucket, {total: 0, weight: 0}, (sum, point, index) => {
+		const value = Option.getOrUndefined(read(point, index))
+		if (value === undefined) return sum
+		const measured = Duration.toMillis(coverage(point, index))
+		return {total: sum.total + value * measured, weight: sum.weight + measured}
+	})
+	return result.weight === 0 ? Option.none<number>() : Option.some(result.total / result.weight)
 }
 
 function coverageSum(bucket: readonly Sample[], coverage: (point: Sample, index: number) => Duration.Duration) {

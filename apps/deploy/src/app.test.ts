@@ -107,6 +107,7 @@ it('opens only the linked unit, keeps its history through a temporary failure, a
 		processError: Option.none(),
 		processes: [],
 		restartError: Option.none(),
+		restartPending: false,
 		restarts: [now],
 		time: now
 	})
@@ -186,7 +187,18 @@ it('says a kept or saved inventory is not current, and nothing of a live one', (
 	const outage = AsyncResult.failure(Cause.fail(DeployError.make({cause: Option.none(), message: 'Unavailable'})), {
 		previousSuccess: Option.some(result)
 	})
-	assert.deepStrictEqual(inventoryStatus(result), Option.none())
-	assert.deepStrictEqual(inventoryStatus(outage), Option.some('Couldn’t refresh apps'))
+	assert.deepStrictEqual(inventoryStatus(result, now), Option.none())
+	assert.deepStrictEqual(inventoryStatus(outage, now), Option.some('Couldn’t refresh apps'))
 	assert.strictEqual(rowsOf(outage).length, 1)
+})
+
+it('names failed sources and calls out a stalled inventory even while the transport stays connected', () => {
+	assert.deepStrictEqual(
+		inventoryStatus(inventory([first], {failed: true}), now),
+		Option.some('Unavailable · User services')
+	)
+	assert.deepStrictEqual(
+		inventoryStatus(inventory([first], {failed: false}), DateTime.add(now, {seconds: 31})),
+		Option.some('Inventory may be out of date')
+	)
 })

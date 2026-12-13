@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, HashMap, HashSet, Option, pipe} from 'effect'
+import {Array, Cause, DateTime, HashMap, HashSet, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -12,7 +12,7 @@ import {catalogued, manifested, markedChapter, readerFor, refreshArt, revisedArt
 import type {ChaptersModel} from './screen.ts'
 
 import {OpmRoute, emptyLibrary} from '#library/screen.ts'
-import {chaptersScreen, imageOf, moved, rested, visibleSaves} from '#reader/screen.ts'
+import {chaptersScreen, imageOf, replaced, rested, settleTurn, visibleSaves} from '#reader/screen.ts'
 
 const TARGET = {number: ChapterNumber.make(253), series: 'manga'} as const
 
@@ -77,6 +77,16 @@ function pageOf(model: ChaptersModel) {
 	return Option.getOrUndefined(Option.flatMap(model.reader, reader => reader.page))
 }
 
+function moved(model: ChaptersModel, direction: number) {
+	const screen = chaptersScreen(model, DateTime.makeUnsafe(0), {shown: Option.none(), viewer: true})
+	const keys = [...Array.map(screen.turns, turn => turn.key), ...Array.fromNullishOr(screen.edge?.key)]
+
+	const target =
+		keys[Option.getOrThrow(Array.findFirstIndex(keys, key => key === screen.reader?.selection)) + direction]
+	if (target === undefined) return model
+	return rested(model, Option.getOrThrow(Number.parse(target)))
+}
+
 it('opens straight from its manifest and only takes a revision the next time it opens', () => {
 	const first = {...manga(253, ['253/1', '253/2', '253/3']), reading: Option.some({done: false, page: 2})}
 	const shortened = {...first, pages: ['253/new-1'] as const}
@@ -114,8 +124,8 @@ it('extends an open strip when an adjacent manifest arrives but never fills a ga
 it('rests on the place of the next chapter past the last turn, and only back leaves it', () => {
 	const first = manga(253, ['253/1', '253/2'])
 	const next = manga(254, ['254/1'])
-	const model = catalogued(open(first), AsyncResult.success(Array.map([next, first], entry)))
-	const last = moved(model, 1)
+
+	const last = moved(catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))), 1)
 	assert.isTrue(Option.exists(last.reader, reader => !reader.edge))
 	const edge = moved(last, 1)
 	assert.isTrue(Option.exists(edge.reader, reader => reader.edge))
@@ -149,7 +159,7 @@ it('takes a rest more than one turn away, or on the next chapter from the middle
 		const lost = rested(model, page)
 		assert.strictEqual(pageOf(lost), 0)
 		assert.isTrue(Option.exists(lost.reader, reader => reader.placed === 1))
-		assert.isTrue(Option.exists(lost.reader, reader => Array.isReadonlyArrayEmpty(reader.pending)))
+		assert.isEmpty(visibleSaves(lost).updates)
 		assert.isTrue(Option.exists(lost.reader, reader => HashSet.isEmpty(reader.finished)))
 	}
 	const turned = rested(model, 1)
@@ -246,6 +256,7 @@ it('opens at the newer saved place when a delayed manifest was sampled before th
 					position: old,
 					problem: Option.none(),
 					readerVisit: 0,
+					saving: false,
 					sequence: 1,
 					stale: Option.none()
 				}
@@ -325,6 +336,7 @@ it('shows a rejected turn only in the reader visit that sent it', () => {
 			position: {...TARGET, done: false, page: 1},
 			problem: Option.some(problem),
 			readerVisit: 0,
+			saving: false,
 			sequence: 1,
 			stale: Option.some(true)
 		}
@@ -377,4 +389,43 @@ it('uses a committed Unread for fresh turns without jumping the open reader', ()
 	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, -1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
 		{base: {epoch: 'server', version: 2}, mark: Option.none(), position: {...position, page: 1}}
 	])
+})
+
+it('settles one page per swipe across chapters and discards stale rests after folding or reopening', () => {
+	const first = manga(253, ['a', 'b'])
+	const next = manga(254, ['c', 'd'])
+	const initial = {
+		...manifested(
+			catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))),
+			keyOf(next),
+			answer(next)
+		),
+		native: true,
+		renderer: 3
+	}
+	const preloaded = imageOf(initial, {aspect: 0.7, index: 2, src: 'c'})
+	assert.isEmpty(visibleSaves(preloaded).updates)
+	const opened = visibleSaves(imageOf(preloaded, {aspect: 0.7, index: 0, src: 'a'}))
+	assert.deepStrictEqual(
+		Array.map(opened.updates, update => update.position),
+		[{...TARGET, done: false, page: 0}]
+	)
+	const forward = {from: '0', page: 1, placed: 0, renderer: 3}
+	const last = settleTurn(opened.model, forward)
+	assert.strictEqual(pageOf(last), 1)
+	assert.strictEqual(settleTurn(last, forward), last)
+	const crossed = settleTurn(last, {...forward, from: '1', page: 2})
+	assert.strictEqual(pageOf(crossed), 2)
+	assert.deepStrictEqual(
+		Array.map(visibleSaves(crossed).updates, update => update.position),
+		[{done: false, number: 254, page: 0, series: 'manga'}]
+	)
+	const folded = replaced({...crossed, readerSize: {height: 678, width: 466}})
+	const back = {...forward, from: '2'}
+	assert.strictEqual(settleTurn(folded, back), folded)
+	assert.strictEqual(settleTurn(folded, {...back, placed: 1, renderer: 2}), folded)
+	assert.strictEqual(pageOf(settleTurn(folded, {...back, placed: 1})), 1)
+	const repaired = refreshArt(crossed, answer(manga(254, ['new'])))
+	assert.strictEqual(pageOf(repaired), 2)
+	assert.deepStrictEqual(artIn(repaired), ['a', 'b', 'new'])
 })

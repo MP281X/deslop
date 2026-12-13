@@ -67,7 +67,7 @@ export const retirements = Effect.gen(function* () {
 					retirement.channel,
 					{
 						'content-state': yield* contentState(retirement.channel, props),
-						'dismissal-date': DateTime.toEpochSeconds(DateTime.addDuration(now, Duration.minutes(10))),
+						'dismissal-date': DateTime.toEpochSeconds(DateTime.subtractDuration(now, Duration.seconds(1))),
 						event: 'end',
 						timestamp: DateTime.toEpochSeconds(now)
 					},

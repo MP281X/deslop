@@ -5,9 +5,9 @@ import {
 	Effect,
 	Function,
 	HashMap,
-	HashSet,
 	Layer,
 	Option,
+	Queue,
 	Random,
 	Schema,
 	Stream,
@@ -36,7 +36,7 @@ const downloadPageFile = Effect.fnUntraced(function* (device: PageDevice['Servic
 				})
 		)).open(page),
 		{
-			duration: '20 seconds',
+			duration: '90 seconds',
 			orElse: () => Effect.fail(PageDeviceError.make({cause: 'The page timed out.', network: true}))
 		}
 	)
@@ -45,44 +45,29 @@ const downloadPageFile = Effect.fnUntraced(function* (device: PageDevice['Servic
 export const PageLocation = {index: Schema.Natural, renderer: Schema.Natural, src: Schema.String}
 
 // A page that did not come is asked for again after this long, twice as long each time up to the longest.
-const FIRST_RETRY = Duration.seconds(2)
+const FIRST_RETRY = Duration.seconds(1)
 const LONGEST_RETRY = Duration.minutes(1)
 
 type Downloaded = PageAddress & {index: number; network: boolean; renderer: number; uri: Option.Option<string>}
 
-function downloaded(
-	device: PageDevice['Service'],
-	page: PageAddress & {index: number; renderer: number},
-	wait: Duration.Duration
-): Stream.Stream<Downloaded> {
-	return Stream.unwrap(
-		downloadPageFile(device, page).pipe(
-			Effect.match({
-				onFailure: error => ({...page, network: error.network, uri: Option.none<string>()}),
-				onSuccess: uri => ({...page, network: false, uri: Option.some(uri)})
-			}),
-			Effect.map(found =>
-				Option.isSome(found.uri)
-					? Stream.concat(Stream.make(found), Stream.never)
-					: Stream.concat(
-							Stream.make(found),
-							Stream.unwrap(
-								Effect.as(
-									Effect.sleep(wait),
-									downloaded(device, page, pipe(wait, Duration.times(2), Duration.min(LONGEST_RETRY)))
-								)
-							)
-						)
+const retries = Stream.iterate(FIRST_RETRY, wait => pipe(wait, Duration.times(2), Duration.min(LONGEST_RETRY)))
+
+// A failed stage closes before the wait. Only a decoded file stays leased to the page.
+function downloaded(device: PageDevice['Service'], page: PageAddress & {index: number; renderer: number}) {
+	return Stream.callback<Downloaded>(queue => {
+		const transfer = downloadPageFile(device, page).pipe(
+			Effect.flatMap(uri => Queue.offer(queue, {...page, network: false, uri: Option.some(uri)})),
+			Effect.andThen(Effect.never),
+			Effect.scoped,
+			Effect.catchTag('PageDeviceError', error =>
+				Queue.offer(queue, {...page, network: error.network, uri: Option.none()})
 			)
 		)
-	)
+		return Stream.runForEach(retries, delay => Effect.andThen(transfer, Effect.sleep(delay)))
+	})
 }
 
-// The web's ticks to ask again for a page that has not drawn, at the same waits.
-export const pageRetries = Stream.mapEffect(
-	Stream.iterate(FIRST_RETRY, wait => pipe(wait, Duration.times(2), Duration.min(LONGEST_RETRY))),
-	Effect.sleep
-)
+export const pageRetries = Stream.mapEffect(retries, Effect.sleep)
 
 // A page's file, downloaded again after a wait when the last one did not decode.
 export function downloadPage(page: PageAddress & {attempt: number; index: number; renderer: number}) {
@@ -93,11 +78,11 @@ export function downloadPage(page: PageAddress & {attempt: number; index: number
 				onNone: () => Stream.empty,
 				onSome: device =>
 					page.attempt === 0
-						? downloaded(device, page, FIRST_RETRY)
+						? downloaded(device, page)
 						: Stream.unwrap(
 								Effect.as(
 									Effect.sleep(pipe(FIRST_RETRY, Duration.times(2 ** (page.attempt - 1)), Duration.min(LONGEST_RETRY))),
-									downloaded(device, page, FIRST_RETRY)
+									downloaded(device, page)
 								)
 							)
 			})
@@ -124,18 +109,18 @@ export const DecodedPage = Command.make(
 type NativeArt = typeof NativeArt.Type
 export const NativeArt = Schema.Struct({
 	// How often each page's file failed to decode, so its next download waits longer.
-	attempts: Schema.HashMap(Schema.String, Schema.Natural),
+	attempts: Schema.HashMap(Schema.Natural, Schema.Natural),
 	native: Schema.Boolean,
 	nativeFiles: Schema.HashMap(
 		Schema.Natural,
 		Schema.Struct({network: Schema.Boolean, src: Schema.String, uri: Schema.OptionFromUndefinedOr(Schema.String)})
 	),
-	nativeLoaded: Schema.HashSet(Schema.Natural),
+
 	renderer: Schema.Natural
 })
 
 export function newRenderer<Model extends NativeArt>(model: Model) {
-	return {...model, nativeFiles: HashMap.empty(), nativeLoaded: HashSet.empty(), renderer: model.renderer + 1}
+	return {...model, attempts: HashMap.empty(), nativeFiles: HashMap.empty(), renderer: model.renderer + 1}
 }
 
 export function nativeFile(model: NativeArt, index: number, src: string) {
@@ -155,7 +140,7 @@ export function pageAspect(width: number, height: number) {
 export function pageImage(aspects: Stream.Stream<number>) {
 	return aspects.pipe(
 		Stream.runHead,
-		Effect.timeoutOrElse({duration: '20 seconds', orElse: Function.constant(Effect.succeedNone)}),
+		Effect.timeoutOrElse({duration: '90 seconds', orElse: Function.constant(Effect.succeedNone)}),
 		Effect.map(Option.getOrElse(Function.constant(0)))
 	)
 }
@@ -174,12 +159,8 @@ const asPageFileError = Effect.mapError((error: CompletedFileError) =>
 	PageDeviceError.make({cause: error.cause, network: error.network})
 )
 
-export function layerPageFiles(
-	files: CompletedFiles,
-	actions: {reopenDefault: PageDevice['Service']['reopenDefault']}
-) {
+export function layerPageFiles(files: CompletedFiles) {
 	const device: PageDevice['Service'] = {
-		...actions,
 		decoded: (uri, options) => asPageFileError(files.decoded(uri, options)),
 		manifest: Effect.fnUntraced(function* (manifest) {
 			if (!Manifest.isAnyOf(['Selected'])(manifest)) {

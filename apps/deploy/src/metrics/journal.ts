@@ -30,21 +30,18 @@ export function watchJournal(
 						const since = DateTime.toEpochMillis(yield* DateTime.now) / 1000
 						return Stream.succeed(undefined).pipe(
 							Stream.concat(
-								Stream.map(
-									followJournal(spawner, [
-										'--quiet',
-										'--no-pager',
-										'--follow',
-										'--no-tail',
-										`--since=@${since}`,
-										'--output=json',
-										`USER_UNIT=${unit}`,
-										`_UID=${uid}`,
-										'_SYSTEMD_USER_UNIT=init.scope',
-										...Array.map(APP_LIFECYCLE_MESSAGES, id => `MESSAGE_ID=${id}`)
-									]),
-									Function.constUndefined
-								)
+								followJournal(spawner, [
+									'--quiet',
+									'--no-pager',
+									'--follow',
+									'--no-tail',
+									`--since=@${since}`,
+									'--output=json',
+									`USER_UNIT=${unit}`,
+									`_UID=${uid}`,
+									'_SYSTEMD_USER_UNIT=init.scope',
+									...Array.map(APP_LIFECYCLE_MESSAGES, id => `MESSAGE_ID=${id}`)
+								]).pipe(Stream.groupedWithin(64, '250 millis'), Stream.map(Function.constUndefined))
 							),
 							Stream.mapError(cause =>
 								DeployError.make({cause: Option.some(cause), message: 'The service journal could not be followed.'})

@@ -2,7 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -330,3 +330,30 @@ it.layer(layer)(test => {
 		})
 	)
 })
+
+it.layer(layer)(test =>
+	test.effect(
+		'moves a retained operation between senders when the root changes, and removes an unrouted correction',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const telemetry = yield* Telemetry
+			const send = Effect.fnUntraced(function* (service: string, name: string, status: number) {
+				yield* ingestion.ingestTraces(
+					yield* Schema.decodeEffect(TracesRequest)({
+						resourceSpans: [
+							{
+								resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]},
+								scopeSpans: [{spans: [run(1, name, status)]}]
+							}
+						]
+					}),
+					'identified'
+				)
+				return Array.map((yield* telemetry.readOverview('24h')).overview.apps, Struct.get('name'))
+			})
+			assert.deepStrictEqual(yield* send('deploy-server', 'run', 2), ['deploy'])
+			assert.deepStrictEqual(yield* send('stash-server', 'corrected', 0), ['stash'])
+			assert.deepStrictEqual(yield* send('stash-server', 'GET (no route)', 0), [])
+		})
+	)
+)

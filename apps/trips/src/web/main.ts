@@ -16,9 +16,9 @@ import {TripsPage} from '#workspace/web.ts'
 // The page opens a link by leaving for it and reads what is pasted itself.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
+	checkDistance: () => Effect.void,
 	drop: Option.some(droppedBookings),
 	keepDocuments: () => Effect.void,
-	notifications: Stream.empty,
 	openDocument: (_id, read) =>
 		Effect.gen(function* () {
 			const document = yield* read

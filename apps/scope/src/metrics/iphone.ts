@@ -3,12 +3,12 @@ import {Array, Function, Option, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {compactCountFormat} from '@deslop/components/format'
+import type {Press} from '@deslop/components/model'
 import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {READY} from '@deslop/components/panes'
 import {drawsChart} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -17,6 +17,8 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import type {MetricDetail, MetricList} from './contract.ts'
 import {chartBars, metricFigures, metricLine, metricValue} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
+
+import {retryRow} from '#list/iphone.ts'
 
 // Every detail chart's height, as the operation's.
 const CHART_HEIGHT = 110
@@ -105,7 +107,12 @@ function chart(detail: MetricDetail, range: TimeFrame, color: string) {
 // A metric's detail on the iPhone: its figures over its chart of the range, then one row per label value. Its kind and unit sit under its name, from the list's row until the metric itself is read.
 export function metricDetail(
 	metric: ScopeMetric,
-	look: {readonly list: Option.Option<MetricList>; readonly range: TimeFrame; readonly scheme: Scheme}
+	look: {
+		readonly list: Option.Option<MetricList>
+		readonly range: TimeFrame
+		readonly retry: Press
+		readonly scheme: Scheme
+	}
 ): ColumnOptions<never> {
 	const palette = palettes[look.scheme]
 	const heading = {
@@ -124,11 +131,7 @@ export function metricDetail(
 		onNone: () => ({
 			// Until the metric is read the pane holds its rows as placeholders; a failed read says so.
 			content: Function.constUndefined,
-			read: {
-				...READY,
-				loading: AsyncResult.isInitial(metric.result),
-				problem: AsyncResult.isFailure(metric.result) ? Option.some('Couldn’t Load This Metric') : Option.none()
-			},
+			read: metric.read,
 			...heading
 		}),
 		onSome: detail => ({
@@ -136,6 +139,7 @@ export function metricDetail(
 				list<never>(system, {
 					key: `metric:${metric.app}:${metric.name}`,
 					rows: [
+						metric.notice !== undefined && retryRow(look.scheme, metric.notice, look.retry),
 						chart(detail, look.range, palette.accent.scope),
 						...Array.map(detail.labels, label =>
 							section<never>(
@@ -155,7 +159,7 @@ export function metricDetail(
 						)
 					]
 				}),
-			read: READY,
+			read: metric.read,
 			...heading
 		})
 	})

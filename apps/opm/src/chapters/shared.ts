@@ -1,18 +1,8 @@
 import type {Effect} from 'effect'
 import {Context, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
-import {
-	ChapterEntry,
-	ChapterIdentity,
-	ChapterKey,
-	ChapterNumber,
-	Manifest,
-	ProgressPoint,
-	ProgressVersion,
-	ReadingTurn,
-	keyOf
-} from './contract.ts'
-import type {ChapterList, ProgressEvent, ReadingChapter} from './contract.ts'
+import {ChapterEntry, ChapterKey, Manifest, ProgressPoint, ProgressVersion, ReadingTurn, keyOf} from './contract.ts'
+import type {ChapterList, ProgressEvent, ReadingChapter, ChapterNumber} from './contract.ts'
 
 // Whether the reader is wide enough to lay two pages side by side, like a book.
 export function bookOf(size: {height: number; width: number}) {
@@ -102,19 +92,11 @@ export function savedPage(chapter: ChapterList[number]) {
 export type Progress = typeof Progress.Type
 export const Progress = Schema.Struct({...ProgressVersion.fields, positions: Schema.HashMap(ChapterKey, ProgressPoint)})
 
-export type SeriesResumes = typeof SeriesResumes.Type
-export const SeriesResumes = Schema.Struct({
-	manga: Schema.OptionFromOptionalKey(ChapterNumber),
-	webcomic: Schema.OptionFromOptionalKey(ChapterNumber)
-})
-
 export type SavedChapters = typeof SavedChapters.Type
 export const SavedChapters = Schema.Struct({
 	catalogue: Schema.OptionFromOptionalKey(Schema.Array(ChapterEntry)),
 	manifests: Schema.Array(Manifest),
-	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress)),
-	resume: Schema.OptionFromOptionalKey(ChapterIdentity),
-	seriesResumes: Schema.OptionFromOptionalKey(SeriesResumes)
+	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress))
 })
 
 type Place = typeof Place.Type
@@ -122,6 +104,7 @@ const Place = Schema.Struct({
 	...ReadingTurn.fields,
 	problem: Schema.OptionFromOptionalKey(Schema.String),
 	readerVisit: Schema.Natural,
+	saving: Schema.Boolean,
 	sequence: Schema.Natural,
 	stale: Schema.OptionFromOptionalKey(Schema.Boolean)
 })
@@ -142,7 +125,7 @@ export function progressWith(previous: Progress, event: ProgressEvent): Progress
 // Even when a write's answer is lost, a newer commit to its chapter supersedes the pending turn.
 export function pendingPlaces(places: Places, progress: Option.Option<Progress>) {
 	return HashMap.filter(places, place => {
-		if (Option.contains(place.stale, true)) return true
+		if (place.saving || Option.contains(place.stale, true)) return true
 		return Option.match(progress, {
 			onNone: Function.constant(true),
 			onSome: saved =>
@@ -166,8 +149,13 @@ export function amendPlace(
 	return HashMap.modifyAt(places, key, current =>
 		Option.flatMap(current, place => {
 			if (place.sequence !== sequence) return current
-			if (Option.contains(place.mark, true)) return Option.none()
-			return Option.some({...place, problem: Option.some(problem), stale: Option.some(options.stale)})
+
+			return Option.some({
+				...place,
+				problem: Option.some(problem),
+				saving: false,
+				stale: Option.some(options.stale || Option.contains(place.mark, true))
+			})
 		})
 	)
 }
@@ -271,7 +259,6 @@ export class PageDevice extends Context.Service<
 	{
 		readonly decoded: (uri: string, options: {readonly success: boolean}) => Effect.Effect<void, PageDeviceError>
 		readonly manifest: (manifest: Manifest) => Effect.Effect<void, PageDeviceError>
-		readonly reopenDefault: Effect.Effect<boolean>
 		readonly stage: (id: number) => {
 			readonly open: (page: PageAddress) => Effect.Effect<string, PageDeviceError>
 			readonly remove: () => void

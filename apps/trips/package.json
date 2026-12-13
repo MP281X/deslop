@@ -75,6 +75,7 @@
 				"deploymentTarget": "26.0",
 				"icon": "./src/iphone/app.icon",
 				"infoPlist": {
+					"NSLocationWhenInUseUsageDescription": "When you tap Check distance during a transfer, Trips uses one location reading on this iPhone to show your distance to the airport.",
 					"NSSupportsLiveActivities": true,
 					"NSSupportsLiveActivitiesFrequentUpdates": true
 				},

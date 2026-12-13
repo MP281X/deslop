@@ -2,8 +2,7 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import {countOf} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
-import {ROW_OPEN} from '@deslop/components/web/menu'
-import type {RowLink} from '@deslop/components/web/menu'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
@@ -16,23 +15,36 @@ import type {ruleSections} from './screen.ts'
 
 import type {noteRow} from '#home/screen.ts'
 
-// A note's mark: its thumbnail, else its link's favicon.
+const QUIET = 'var(--design-secondary)'
+
+// What a note is, drawn here and never fetched from another site: a photo, a note without a link, or its site's initial.
+function fallbackMark(h: WebHost, note: ReturnType<typeof noteRow>) {
+	return Option.match(note.fallback.initial, {
+		onNone: () => LogoTile(h, {symbol: note.fallback.symbol, tint: QUIET}),
+		onSome: initial =>
+			h.span
+				.class('design-tile')
+				.attr('aria-hidden', 'true')
+				.style({'--tile-tint': QUIET, fontSize: '13px', fontWeight: '600'})
+				.children(initial)
+	})
+}
+
+// A note's mark: its picture over what it is, so a picture that can't load, offline among them, leaves the fallback showing rather than a broken image.
 export function noteMark(h: WebHost, note: ReturnType<typeof noteRow>) {
 	return Option.match(note.picture, {
-		onNone: () =>
-			pipe(
-				note.link,
-				Option.flatMap(Option.liftThrowable((found: string) => new URL(found))),
-				Option.match({
-					onNone: () => LogoTile(h, {symbol: 'link', tint: 'var(--design-secondary)'}),
-					onSome: url =>
-						LogoTile(h, {
-							source: `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=128`,
-							tint: 'var(--design-secondary)'
-						})
-				})
-			),
-		onSome: src => h.img.class('split-thumb').attrs({alt: '', referrerpolicy: 'no-referrer', src})
+		onNone: () => fallbackMark(h, note),
+		onSome: src =>
+			h.span
+				.attr('aria-hidden', 'true')
+				.style({display: 'grid', flex: 'none'})
+				.children(
+					h.span.style({display: 'flex', gridArea: '1 / 1'}).children(fallbackMark(h, note)),
+					h.img
+						.class('split-thumb')
+						.style({gridArea: '1 / 1'})
+						.attrs({alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src})
+				)
 	})
 }
 
@@ -63,7 +75,7 @@ function unavailable(screen: StashScreen, line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// A rule as one uniform row: its heading, what it says, and a quiet source line; clicking opens its primary cited note. Every rule would wear the same mark, so none does.
+// A rule as one uniform row: its heading, what it says, and under it each note it cites as its own link. Every rule would wear the same mark, so none does.
 function rules(
 	h: WebHost,
 	screen: StashScreen,
@@ -76,28 +88,38 @@ function rules(
 			h,
 			place.key,
 			place.title,
-			Array.map(lines, line => {
-				const primary = Array.head(line.cited)
-				const citedLine = pipe(
-					line.cited,
-					Array.map(note => note.title),
-					Array.join(' · ')
-				)
-				return row(h, {
-					id: `${place.key}:${line.key}`,
-					link: Option.getOrUndefined(
-						Option.flatMap(primary, note =>
-							Option.map(note.link, href => ({
-								href,
-								open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
-							}))
+			Array.map(lines, line =>
+				h.div
+					.key(`${place.key}:${line.key}`)
+					.class('split-row')
+					.attrs({'data-wrap': '', role: 'listitem'})
+					.children(
+						h.span.class('split-row-label').children(
+							h.span.class('split-labels').children(
+								h.span.class('split-name').children(`${line.title}: ${line.rule}`),
+								Array.isReadonlyArrayNonEmpty(line.cited) &&
+									h.span.class('split-row-line').children(
+										...pipe(
+											line.cited,
+											// Each cited note is its own link to the original post, or its title where it has none.
+											Array.map(note =>
+												Option.match(note.link, {
+													onNone: () => h.span.key(note.id).children(note.title),
+													onSome: href =>
+														screen.openNote(
+															RowLink(h, Option.some(href)).key(note.id).children(note.title),
+															ROW_OPEN,
+															note.id
+														)
+												})
+											),
+											Array.intersperse(' · ')
+										)
+									)
+							)
 						)
-					),
-					name: `${line.title}: ${line.rule}`,
-					subtitle: citedLine === '' ? undefined : citedLine,
-					wrap: true
-				})
-			})
+					)
+			)
 		)
 	)
 }

@@ -147,17 +147,19 @@ export const makeCatalogue = Effect.gen(function* () {
 				) {
 					return ReadingWrite.cases.Stale.make({base})
 				}
-				const page = yield* Option.contains(turn.mark, true)
-					? readManifest(turn.position).pipe(
-							Effect.flatMap(Effect.fromOption),
-							Effect.flatMap(row => Effect.fromOption(Schema.decodeOption(ManifestPages)(row.pages))),
-							Effect.mapBoth({
-								onFailure: cause =>
-									ReadingError.make({cause: Option.some(cause), message: 'The chapter is unavailable.'}),
-								onSuccess: pages => (turn.position.done ? pages.length - 1 : 0)
-							})
-						)
-					: Effect.succeed(turn.position.page)
+				const count = yield* readManifest(turn.position).pipe(
+					Effect.flatMap(Effect.fromOption),
+					Effect.flatMap(row => Effect.fromOption(Schema.decodeOption(ManifestPages)(row.pages))),
+					Effect.mapBoth({
+						onFailure: cause => ReadingError.make({cause: Option.some(cause), message: 'The chapter is unavailable.'}),
+						onSuccess: pages => pages.length
+					})
+				)
+				const end = turn.position.done ? count - 1 : 0
+				const page = Option.contains(turn.mark, true) ? end : turn.position.page
+				if (page >= count || (before?.position.done !== true && turn.position.done && page !== count - 1)) {
+					return ReadingWrite.cases.Stale.make({base})
+				}
 				const position = ReadingPosition.make({...turn.position, page})
 				if (Equal.equals(before?.position, position)) return ReadingWrite.cases.Saved.make({base})
 				yield* Effect.mapError(write(position), cause =>

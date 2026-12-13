@@ -21,9 +21,9 @@ export const makeDocuments = Effect.gen(function* () {
 
 	const findCopy = SqlSchema.findOneOption({
 		Request: Schema.Struct({data: Schema.Uint8Array, mime: DocumentMime}),
-		Result: Schema.Struct({id: DocumentId}),
+		Result: Schema.Struct({addedAt: Schema.DateTimeUtcFromMillis, id: DocumentId}),
 		execute: file =>
-			sql`SELECT id FROM ${sql(StoredDocument.table)} WHERE mime = ${file.mime} AND data = ${file.data} LIMIT 1`
+			sql`SELECT addedAt,id FROM ${sql(StoredDocument.table)} WHERE mime = ${file.mime} AND data = ${file.data} LIMIT 1`
 	})
 
 	return {
@@ -37,7 +37,7 @@ export const makeDocuments = Effect.gen(function* () {
 			Request: Schema.Void,
 			Result: FlightDocument,
 			execute: () => sql`
-				SELECT fd.flightId, d.id, d.mime
+				SELECT fd.flightId, d.id, d.mime, d.addedAt
 				FROM ${sql(FlightDocumentLink.table)} AS fd
 				JOIN ${sql(StoredDocument.table)} AS d ON d.id = fd.documentId
 				ORDER BY d.addedAt DESC, d.id
@@ -52,22 +52,22 @@ export const makeDocuments = Effect.gen(function* () {
 				return Array.empty<FlightDocument>()
 			}
 			const file = attachment.value
-			const id = yield* Option.match(yield* findCopy(file), {
+			const copy = yield* Option.match(yield* findCopy(file), {
 				onNone: Effect.fnUntraced(function* () {
 					const fresh = DocumentId.make(yield* random.uuidV4())
 					const addedAt = DateTime.toEpochMillis(yield* DateTime.now)
 					yield* sql`INSERT INTO ${sql(StoredDocument.table)} (id, mime, data, addedAt) VALUES (${fresh}, ${file.mime}, ${file.data}, ${addedAt})`
-					return fresh
+					return {addedAt: DateTime.makeUnsafe(addedAt), id: fresh}
 				}),
-				onSome: found => Effect.succeed(found.id)
+				onSome: found => Effect.succeed(found)
 			})
 			yield* Effect.forEach(
 				linkedIds,
 				flightId =>
-					sql`INSERT OR IGNORE INTO ${sql(FlightDocumentLink.table)} (flightId, documentId) VALUES (${flightId}, ${id})`,
+					sql`INSERT OR IGNORE INTO ${sql(FlightDocumentLink.table)} (flightId, documentId) VALUES (${flightId}, ${copy.id})`,
 				{concurrency: 1, discard: true}
 			)
-			return Array.map(linkedIds, flightId => ({flightId, id, mime: file.mime}) satisfies FlightDocument)
+			return Array.map(linkedIds, flightId => ({flightId, ...copy, mime: file.mime}) satisfies FlightDocument)
 		})
 	}
 })

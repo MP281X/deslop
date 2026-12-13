@@ -21,6 +21,7 @@ import {
 	Message,
 	Settle,
 	acknowledge,
+	canExpose,
 	canManage,
 	canRetry,
 	execute,
@@ -35,7 +36,7 @@ import {
 import {ReachInput} from '#exposures/contract.ts'
 import {exposureInput} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
-import {logLines, ownerOf, rowsOf} from '#inventory/screen.ts'
+import {ownerOf, rowsOf} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {serviceNotifications} from '#push/screen.ts'
@@ -54,12 +55,14 @@ const Screen = Component.define({
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: DeployRoute}),
 	restore: (model, props) => ({
 		...model,
-		...selectHistory(model, props.route, model.inventory, {implicitDetailVisible: false}),
+		...selectHistory(model, props.route, AsyncResult.initial(), {implicitDetailVisible: false}),
+		admin: false,
+		closed: Option.none(),
 		dialog: Option.none(),
-		executing: false,
+		executing: Option.none(),
 		failure: Option.none(),
-		held: heldOnRoute(model, props.route),
-		metrics: metricsOnRoute(model, props.route),
+		held: Option.none(),
+		metrics: AsyncResult.initial(),
 		requested: [],
 		restart: Option.none(),
 		route: props.route
@@ -72,7 +75,7 @@ const Screen = Component.define({
 		defaultApp: Option.none(),
 		dialog: Option.none(),
 		effectiveApp: Option.none(),
-		executing: false,
+		executing: Option.none(),
 		failure: Option.none(),
 		held: Option.none(),
 		implicitDetailVisible: false,
@@ -94,7 +97,6 @@ const Screen = Component.define({
 					if (action === undefined) return undefined
 					if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
 					if (action === 'close') return Message.ClosedDialog()
-					if (action === 'services') return Message.Services()
 					if (action === 'expose') return Message.Expose()
 					if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
 					const target = splitAction(action)
@@ -203,7 +205,7 @@ const Screen = Component.define({
 			return $.evolve({appHistory: message.result})
 		},
 		AskRestart: ($, message) => {
-			if (!canManage($.model) || $.model.executing) return $.model
+			if (!canManage($.model, $.props.now) || Option.isSome($.model.executing)) return $.model
 			return $.evolve({restart: Option.some({id: message.id})})
 		},
 		Back: $ =>
@@ -223,12 +225,18 @@ const Screen = Component.define({
 		ClosedFailure: $ => $.evolve({failure: Option.none()}),
 		Expose: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
-			if (!canManage($.model) || $.model.executing || dialog === undefined || !Dialog.isAnyOf(['Expose'])(dialog)) {
+			if (
+				!canExpose($.model, $.props.now) ||
+				Option.isSome($.model.executing) ||
+				dialog === undefined ||
+				!Dialog.isAnyOf(['Expose'])(dialog)
+			) {
 				return $.model
 			}
 			const input = exposureInput(dialog)
 			if (!Schema.is(ReachInput)(input)) return $.model
-			return $.evolve({executing: true}).run(execute(Operation.cases.Expose.make({input}), Option.none()))
+			const operation = Operation.cases.Expose.make({input})
+			return $.evolve({executing: Option.some(operation)}).run(execute(operation, Option.none()))
 		},
 		ExposureKind: ($, message) =>
 			$.evolve({
@@ -246,11 +254,7 @@ const Screen = Component.define({
 			return $.evolve({
 				dialog: Option.some({
 					...dialog,
-					lines: pipe(
-						message.text,
-						Option.map(logLines),
-						Option.orElse(() => dialog.lines)
-					),
+					lines: Option.orElse(message.lines, () => dialog.lines),
 					problem: message.problem
 				})
 			})
@@ -260,7 +264,7 @@ const Screen = Component.define({
 			return $.evolve({metrics: message.result})
 		},
 		OpenedExposure: ($, message) => {
-			if (!canManage($.model) || $.model.executing) return $.model
+			if (!canExpose($.model, $.props.now) || Option.isSome($.model.executing)) return $.model
 			return $.evolve({dialog: Option.some(Dialog.cases.Expose.make({kind: 'tailnet', port: message.port}))})
 		},
 		// Logs open while a Restart is in flight too: that is when they are read.
@@ -280,7 +284,7 @@ const Screen = Component.define({
 			const write = $.model.writes.count + 1
 			const done = $.evolve({
 				...(exposed && {closed: $.model.dialog, dialog: Option.none()}),
-				executing: false,
+				executing: Option.none(),
 				requested: Option.match(message.requested, {
 					onNone: () => $.model.requested,
 					onSome: request => acknowledge($.model.requested, request, write)
@@ -292,7 +296,7 @@ const Screen = Component.define({
 		// The sheet the operation came from stays as it was, so the port and reach chosen survive the failure.
 		OperationFailed: ($, message) =>
 			$.evolve({
-				executing: false,
+				executing: Option.none(),
 				failure: Option.some({
 					error: message.error,
 					operation: message.operation,
@@ -317,26 +321,37 @@ const Screen = Component.define({
 			)
 		},
 		Restart: ($, message) => {
-			if (!canManage($.model) || $.model.executing) return $.evolve({restart: Option.none()})
+			if (
+				!Option.exists($.model.restart, asked => asked.id === message.id) ||
+				!canManage($.model, $.props.now) ||
+				Option.isSome($.model.executing)
+			) {
+				return $.evolve({restart: Option.none()})
+			}
 			return pipe(
 				rowsOf($.model.inventory),
 				Array.findFirst(candidate => candidate.item.id === message.id),
 				Option.flatMap(found => ownerOf(found.item)),
 				Option.match({
 					onNone: () => $.evolve({restart: Option.none()}),
-					onSome: id =>
-						$.evolve({executing: true, restart: Option.none()}).run(
-							execute(Operation.cases.Restart.make({id}), Option.some({id: message.id, text: 'Restart requested'}))
+					onSome: id => {
+						const operation = Operation.cases.Restart.make({id})
+						const text = id === 'service:user:deslop-deploy.service' ? 'Restart requested' : 'Restart completed'
+						return $.evolve({executing: Option.some(operation), restart: Option.none()}).run(
+							execute(operation, Option.some({id: message.id, text}))
 						)
+					}
 				})
 			)
 		},
 		RetryFailed: $ => {
 			const failed = Option.getOrUndefined($.model.failure)
-			if (failed === undefined || !canRetry($.model, failed) || $.model.executing) {
+			if (failed === undefined || !canRetry($.model, failed, $.props.now) || Option.isSome($.model.executing)) {
 				return $.evolve({failure: Option.none()})
 			}
-			return $.evolve({executing: true, failure: Option.none()}).run(execute(failed.operation, failed.requested))
+			return $.evolve({executing: Option.some(failed.operation), failure: Option.none()}).run(
+				execute(failed.operation, failed.requested)
+			)
 		},
 		Route: ($, message) => {
 			const next = $.set({
@@ -361,23 +376,6 @@ const Screen = Component.define({
 				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id, rowsOf($.model.inventory)))
 			)
 		},
-		Services: $ => {
-			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
-			// The inventory opens over the home, so Back returns to the home as it was; asked again, it closes.
-			if (Option.contains($.model.route.search.pane, 'apps')) {
-				return $.run(navigation.issue('back', $.model.route, listRoute($.model.route, {missing: true})))
-			}
-			return $.run(
-				Command.asNoop(
-					Router.patchSearch(
-						DeployRoute,
-						$.model.route,
-						{pane: Option.some<'apps'>('apps')},
-						{history: 'push', scroll: false}
-					)
-				)
-			)
-		},
 		Settled: ($, message) => $.evolve({requested: Array.filter($.model.requested, ack => ack.write !== message.write)})
 	}
 })
@@ -385,7 +383,7 @@ const Screen = Component.define({
 export type DeployScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
 export const DeployApp = shellApp({
-	every: '1 minute',
+	every: '15 seconds',
 	name: 'Deploy',
 	props: Schema.Struct({route: DeployRoute}),
 	screen: Screen,

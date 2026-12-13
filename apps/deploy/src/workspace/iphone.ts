@@ -52,7 +52,7 @@ function listSubtitle(screen: DeployScreen) {
 	const errors = Array.countBy(screen.list, app => app.item.health === 'error')
 	const total = `${screen.list.length} ${screen.list.length === 1 ? 'service' : 'services'}`
 	if (errors > 0) return `${errors} failed · ${total}`
-	return total
+	return `${total} · ${screen.inventoryTime}`
 }
 
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.

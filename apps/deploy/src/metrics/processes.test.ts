@@ -94,6 +94,7 @@ it.effect(
 		assert.deepStrictEqual(Option.getOrThrow(frame).status, {
 			processError: Option.some('Samples offline'),
 			restartError: Option.none(),
+			restartPending: false,
 			restarts: [DateTime.makeUnsafe(3000)],
 			time: DateTime.makeUnsafe(4000)
 		})

@@ -13,10 +13,9 @@ export type PushPhone = typeof PushPhone.Type
 
 export const PushPhone = Schema.Struct({bundle: PushBundle, phone: PhoneId})
 
-// The phone's bundle is fixed for this mount. Each Auth generation owns two independent token lanes.
+// The phone's bundle is fixed for this mount. Only register a push-to-start token.
 export function registerPhone<E, R, R2>(
 	source: {
-		readonly alerts: Stream.Stream<{readonly value: unknown}>
 		readonly device: Effect.Effect<PushPhone, FlightsError>
 		readonly starts: Stream.Stream<{readonly value: unknown}>
 	},
@@ -33,22 +32,16 @@ export function registerPhone<E, R, R2>(
 					Stream.unwrap(
 						Effect.gen(function* () {
 							const refused = yield* Deferred.make<void>()
-							function registerKind(phone: PushPhone, kind: Device['kind'], token: ApnsToken) {
-								return Effect.tapError(register(phone, generation, kind, token), error => {
-									if (!Schema.is(AuthError)(error) || !isDenied(error)) return Effect.void
-									return Deferred.succeed(refused, undefined)
-								})
-							}
+							const observe = Effect.fnUntraced(function* (phone: PushPhone, token: ApnsToken) {
+								yield* Effect.tapError(register(phone, generation, 'start', token), error =>
+									Schema.is(AuthError)(error) && isDenied(error) ? Deferred.succeed(refused, undefined) : Effect.void
+								)
+							})
 							return Stream.concat(Stream.make(undefined), recovered).pipe(
 								Stream.mapEffect(() => Effect.option(source.device)),
 								Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
 								Stream.take(1),
-								Stream.flatMap(phone =>
-									Stream.merge(
-										observePushTokens(source.alerts, recovered, token => registerKind(phone, 'alert', token)),
-										observePushTokens(source.starts, recovered, token => registerKind(phone, 'start', token))
-									)
-								),
+								Stream.flatMap(phone => observePushTokens(source.starts, recovered, token => observe(phone, token))),
 								Stream.interruptWhen(Deferred.await(refused))
 							)
 						})

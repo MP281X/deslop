@@ -4,7 +4,7 @@ import {deleteItem} from '@deslop/components/components'
 import type {ToolbarMenuItemOptions} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {list, row, section} from '@deslop/components/native/pane'
+import {fact, list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -59,31 +59,37 @@ export function home(screen: TripsScreen, scheme: Scheme, flights: Itinerary, la
 				system,
 				part.key,
 				part.title,
-				Array.map(part.legs, leg => {
+				Array.flatMap(part.legs, leg => {
 					const ask = Option.filter(asked, dialog => dialog.id === leg.id)
 					const pending = Option.exists(ask, dialog => dialog.pending)
-					return swipeRow(system, {
-						actions: legActions(screen, leg),
-						choose: screen.legAction,
-						confirmation: {
-							action: 'Delete',
-							asked: Option.exists(ask, dialog => !dialog.pending),
-							confirm: (el, event) => screen.confirm(el, event, leg.id),
-							dismiss: screen.dismiss,
-							title: `Delete ${Option.match(ask, {onNone: () => leg.name, onSome: dialog => dialog.name})}?`
-						},
-						content: row<never>(system, {
-							color: stateColor(scheme, leg.status),
+					return [
+						...Option.toArray(
+							Option.map(leg.transfer, text => fact<never>(system, {id: `transfer:${leg.id}`, name: text, wrap: true}))
+						),
+						swipeRow(system, {
+							actions: legActions(screen, leg),
+							choose: screen.legAction,
+							confirmation: {
+								action: 'Delete',
+								asked: Option.exists(ask, dialog => !dialog.pending),
+								confirm: (el, event) => screen.confirm(el, event, leg.id),
+								dismiss: screen.dismiss,
+								title: `Delete ${Option.match(ask, {onNone: () => leg.name, onSome: dialog => dialog.name})}?`
+							},
+							content: row<never>(system, {
+								color: stateColor(scheme, leg.status),
+								id: leg.id,
+								mark: modeMark(scheme, leg),
+								name: leg.name,
+								pending,
+								subtitle: leg.subtitle,
+								wrap: true
+							}),
 							id: leg.id,
-							mark: modeMark(scheme, leg),
-							name: leg.name,
 							pending,
-							subtitle: leg.subtitle
-						}),
-						id: leg.id,
-						pending,
-						tint: palettes[scheme].accent.trips
-					})
+							tint: palettes[scheme].accent.trips
+						})
+					]
 				})
 			)
 		),

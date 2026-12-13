@@ -5,8 +5,6 @@ import {UiSchema} from 'effect/ui'
 
 import {compactCountFormat} from '@deslop/components/format'
 import type {ToolbarActionOptions} from '@deslop/components/model'
-import type {PaneRead} from '@deslop/components/panes'
-import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -160,7 +158,12 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 	)
 	const listed = Option.flatMap(activeOperation, active =>
 		Option.match(requested, {
-			onNone: () => Array.head(active.operation.traces),
+			onNone: () =>
+				pipe(
+					active.operation.traces,
+					Array.findFirst(trace => Option.isSome(trace.failure)),
+					Option.orElse(() => Array.head(active.operation.traces))
+				),
 			onSome: id => Array.findFirst(active.operation.traces, trace => trace.id === id)
 		})
 	)
@@ -225,29 +228,6 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 	)
 }
 
-// What a list pane lists, which names its failed read.
-export type ListNoun = typeof ListNoun.Type
-const ListNoun = Schema.Literals(['Metrics', 'Operations'])
-
-// How a list pane stands, its operations or its metrics: waiting for the first read, failed with nothing kept, or ready. A failed refresh keeps what the pane shows, and the read reopens by itself.
-export function listReadOf(read: AsyncResult.AsyncResult<unknown, unknown>, noun: ListNoun) {
-	const failure = blockingFailure(read)
-	if (Option.exists(failure, needsSignInCause)) {
-		return {loading: false, problem: Option.some('Signing in…'), retry: false} satisfies PaneRead
-	}
-	if (Option.exists(failure, isDeniedCause)) {
-		return {loading: false, problem: Option.some('Access denied'), retry: false} satisfies PaneRead
-	}
-	if (Option.isSome(failure)) {
-		return {loading: false, problem: Option.some(`Couldn’t Load ${noun}`), retry: true} satisfies PaneRead
-	}
-	return {
-		loading: Option.isNone(AsyncResult.value(read)),
-		problem: Option.none<string>(),
-		retry: false
-	} satisfies PaneRead
-}
-
 // What a native list's selection asks for: Back once it holds nothing, else the operation whose row it names.
 export function chosenOperation(id: string, operations: ReturnType<typeof operationRows>) {
 	return pipe(
@@ -286,6 +266,7 @@ export const Model = Schema.Struct({
 	// The range the activity was read for, which stays on the board until the chosen range answers.
 	activityRange: TimeFrame,
 	chartWidth: Schema.Finite,
+	copyFailed: Schema.Option(TraceId),
 	diagnostics: DiagnosticStates,
 	knownSources: Schema.Array(AppName),
 	// The metric the URL names, with the range it was read for.
@@ -306,6 +287,7 @@ export const Message = UiSchema.TaggedEnum({
 	Action: {id: Action},
 	Activity: {range: TimeFrame, result: ActivityRead},
 	Back: {},
+	Copied: {failed: Schema.Boolean, id: TraceId},
 	Diagnostic: DiagnosticUpdate.fields,
 	LogPage: {scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},

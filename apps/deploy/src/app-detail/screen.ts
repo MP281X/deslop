@@ -135,7 +135,7 @@ export function rowMenu(
 		? [{disabled: state.pending, id: actionId('restart', row.item.id), label: 'Restart', symbol: 'arrow.clockwise'}]
 		: Array.empty<ToolbarActionOptions>()
 	const lead: readonly ToolbarActionOptions[] = owned
-		? [{disabled: state.pending, id: actionId('logs', row.item.id), label: 'Logs', symbol: 'doc.text'}]
+		? [{disabled: false, id: actionId('logs', row.item.id), label: 'Logs', symbol: 'doc.text'}]
 		: Array.empty<ToolbarActionOptions>()
 	if (!owned && Array.isReadonlyArrayEmpty(rest)) return Option.none<RowMenu>()
 	return Option.some({lead, rest, restart} satisfies RowMenu)
@@ -184,22 +184,28 @@ function appFacts(
 		// Whether a port nobody can reach yet may be exposed from its row.
 		readonly exposable: boolean
 		readonly now: DateTime.Utc
+		readonly restartPending: boolean
+		readonly restartUnavailable: boolean
 		readonly restarts: readonly DateTime.Utc[]
 	}
 ) {
 	const item = row.item
+	const empty = context.restartPending ? 'Reading…' : 'None in 1 h'
 	const restart = restartReason(context.restarts, context.now)
 	const scheduled = Option.contains(item.scheduled, true)
 	const ports = context.endpoints.ports
 	// An exposure of no port on the list, such as a site served elsewhere, still says who can reach it.
 	const others = Array.filter(row.exposures, site => !Array.some(ports, port => Equal.equals(port.port, site.port)))
 	return [
+		...(Option.isSome(ownerOf(item)) && !context.restartUnavailable && Array.isReadonlyArrayEmpty(context.restarts)
+			? [fact('Restarts', empty)]
+			: []),
 		...(Array.isReadonlyArrayNonEmpty(context.restarts)
 			? [fact('Restarts', restart ?? `${context.restarts.length} in 1 h`)]
 			: []),
 		...pipe(
 			Array.last(context.restarts),
-			Option.filter(() => item.running),
+			Option.filter(() => item.active && item.running && !context.restartUnavailable),
 			Option.map(at => ({...fact('Uptime', durationOf(DateTime.distance(at, context.now))), since: Option.some(at)})),
 			Option.toArray
 		),
@@ -271,6 +277,7 @@ export function appDetail(
 		readonly free: HashMap.HashMap<ItemId, InventoryItem>
 		readonly latest: Option.Option<Sample>
 		readonly now: DateTime.Utc
+		readonly processesCurrent: boolean
 		// A Restart just sent, until the service's own state takes over.
 		readonly request: Option.Option<string>
 	},
@@ -289,21 +296,30 @@ export function appDetail(
 			endpoints,
 			exposable: context.exposable,
 			now: context.now,
+			restartPending: AsyncResult.isInitial(read) || Option.exists(app, hour => hour.restartPending),
+			restartUnavailable: problems.hour || problems.restarts,
 			restarts: Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts})
 		}),
 		hourProblem: problems.hour ? Option.some('Couldn’t read the last hour') : Option.none(),
 		item: row.item,
 		name: workloadName(row.item),
 		processProblem: charted && problems.processes ? Option.some('Couldn’t read process history') : Option.none(),
+		processTitle: Option.match(row.item.processes, {
+			onNone: Function.constant('Processes'),
+			onSome: rows =>
+				context.processesCurrent
+					? `${rows.length} active · CPU / RAM`
+					: `Last read · ${rows.length} processes · CPU / RAM`
+		}),
 		processes: charted ? processRows(row.item, context.now, app) : [],
 		restartProblem: problems.restarts ? Option.some('Couldn’t read restarts') : Option.none(),
 		scheduled,
 		// Only what the facts don't say: the state, why it needs a look when it does, and a Restart just sent. The address is the links' own row, and a restart is the restarts' fact.
 		subtitle: pipe(
 			[
+				...Option.toArray(context.request),
 				String.capitalize(row.item.kind === 'service' || row.item.kind === 'container' ? row.item.state : ''),
-				...Option.toArray(statusLine(row, context.now, Option.none())),
-				...Option.toArray(context.request)
+				...Option.toArray(statusLine(row, context.now, Option.none()))
 			],
 			Array.filter(String.isNonEmpty),
 			Array.join(' · '),

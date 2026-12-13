@@ -207,7 +207,7 @@ export class Sources extends Context.Service<
 	Sources,
 	{
 		readonly extract: (url: string, captured: string) => Effect.Effect<Extraction, NotesError>
-		readonly image: (url: string) => Effect.Effect<Image, NotesError>
+		readonly image: (url: string, remaining: number) => Effect.Effect<Image, NotesError>
 	}
 >()('@deslop/stash/sources/server/Sources') {
 	static readonly layer = Layer.effect(
@@ -251,7 +251,7 @@ export class Sources extends Context.Service<
 					through
 				),
 				image: Effect.fn('Sources.image')(
-					function* (link) {
+					function* (link, remaining) {
 						const image = yield* follow(
 							yield* Effect.try({
 								catch: cause =>
@@ -262,7 +262,7 @@ export class Sources extends Context.Service<
 									}),
 								try: () => new URL(link)
 							}),
-							imageBytes,
+							response => imageBytes(response, remaining),
 							0
 						)
 						const type = yield* pipe(

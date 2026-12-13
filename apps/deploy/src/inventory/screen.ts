@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Match, Array, Function, Hash, HashMap, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {Match, Array, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -9,7 +9,7 @@ import type {ToolbarMenuItemOptions} from '@deslop/components/model'
 import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import {AppId, InventoryWatch, ItemId} from './contract.ts'
+import {AppId, InventoryWatch, ItemId, LogLine} from './contract.ts'
 import type {InventoryItem, Process, Snapshot} from './contract.ts'
 import {healthRank, itemOwner, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
@@ -37,11 +37,6 @@ export const inventoryMessages = {
 	Select: {id: ItemId}
 }
 
-// One line of a log, with an id it keeps while newer lines arrive, so a view adds the new ones and leaves the rest alone.
-export type LogLine = typeof LogLine.Type
-// oxlint-disable-next-line @deslop/lint/typed-id -- a line's id is derived from its own text, and only keys its view.
-const LogLine = Schema.Struct({id: Schema.String, text: Schema.String})
-
 export const inventoryDialogs = {
 	// The lines last read, none until the first read lands, and why the stream stopped, if it has.
 	Logs: {
@@ -59,20 +54,6 @@ const rowOrder = pipe(
 	Order.combine(Order.mapInput(Order.String, (row: Row) => String.toLowerCase(workloadName(row.item)))),
 	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
 )
-
-// A log's text as its lines, each keyed by its own text and how many alike came before it.
-export function logLines(text: string) {
-	if (String.isEmpty(String.trim(text))) return Array.empty<LogLine>()
-	return pipe(
-		String.split(text, '\n'),
-		Array.mapAccum(HashMap.empty<number, number>(), (seen, line) => {
-			const hash = Hash.string(line)
-			const nth = pipe(seen, HashMap.get(hash), Option.getOrElse(Function.constant(0)))
-			return [HashMap.set(seen, hash, nth + 1), {id: `${hash}:${nth}`, text: line} satisfies LogLine]
-		}),
-		accumulated => accumulated[1]
-	)
-}
 
 export function host(url: string) {
 	return pipe(url, String.replace(/^https?:\/\//u, ''), String.split('/'))[0]
@@ -170,17 +151,7 @@ export function logsSheet(dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<t
 			if (Array.isReadonlyArrayEmpty(lines) && Option.isNone(dialog.problem)) {
 				return {...dialog, label, state: 'empty' as const, text: 'No logs'}
 			}
-			return {
-				...dialog,
-				label,
-				rows: lines,
-				state: 'ready' as const,
-				text: pipe(
-					lines,
-					Array.map(line => line.text),
-					Array.join('\n')
-				)
-			}
+			return {...dialog, label, rows: lines, state: 'ready' as const, text: ''}
 		}
 	})
 }

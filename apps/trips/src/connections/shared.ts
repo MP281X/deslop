@@ -8,7 +8,9 @@ import {
 	byDeparture,
 	cancelledOf,
 	departureOf,
-	daysBetween
+	daysBetween,
+	samePlace,
+	cityOf
 } from '#flights/shared.ts'
 import {currentLegIndexOf, legIndexOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
@@ -53,14 +55,14 @@ function indexFlights(flights: FlightList) {
 			}
 			// Any departure ends the ground after the arrivals before it.
 			return pipe(
-				Array.findLast(
-					held.waiting,
-					last => near(last) && Option.exists(last.to.code, code => Option.contains(event.flight.from.code, code))
-				),
+				Array.findLast(held.waiting, last => near(last) && samePlace(last.to, event.flight.from)),
 				Option.orElse(() =>
 					Array.findLast(
 						held.fresh,
-						last => near(last) && daysBetween(last.arrives, last.to.timeZone, at, event.flight.from.timeZone) === 0
+						last =>
+							near(last) &&
+							(daysBetween(last.arrives, last.to.timeZone, at, event.flight.from.timeZone) === 0 ||
+								String.toUpperCase(cityOf(last.to)) === String.toUpperCase(cityOf(event.flight.from)))
 					)
 				),
 				Option.match({

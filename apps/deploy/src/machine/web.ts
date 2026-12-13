@@ -27,13 +27,14 @@ import {
 	indexOf,
 	memoryAt,
 	memoryBarsOf,
+	readingTime,
+	usageAt,
 	usedLabel
 } from './screen.ts'
 import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId, ItemId} from '#inventory/contract.ts'
 import {SECTIONS, shown} from '#inventory/screen.ts'
-import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
@@ -131,7 +132,7 @@ function picking(
 // A chart's unit, and the moment a tap chose when it chose one.
 function unitAt(unit: string, board: Board, screen: DeployScreen, picked: Picked) {
 	return Option.match(picked.at, {
-		onNone: () => unit,
+		onNone: () => `${unit} · ${readingTime(momentOf(board, picked).moment)}`,
 		onSome: at => `${unit} at ${momentLabel(board, screen.historyRange, at)}`
 	})
 }
@@ -182,12 +183,12 @@ export function withChart(
 						chart: boardChart(board, screen, picked, {
 							// The base line needs no unit.
 							format: bytes => (bytes === 0 ? '0' : bytesLabel(bytes)),
-							height: 'clamp(160px, 28dvh, 320px)',
+							height: 'clamp(116px, 20dvh, 216px)',
 							label: options.label,
 							up: memoryBarsOf(board, HUE, options.id)
 						}),
 						total: Option.some({
-							unit: unitAt('Memory', board, screen, picked),
+							unit: unitAt('RAM', board, screen, picked),
 							value: shown(memoryAt(momentOf(board, picked).moment, options.id), bytesLabel)
 						})
 					})
@@ -210,15 +211,16 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 			// A job reads when it runs next, any other service what it held in the moment.
 			const reading = app.job
 				? app.next
-				: shown(
-						Option.flatMap(found, entry => memoryAt(entry.moment, Option.some(itemOwner(app.item)))),
-						bytesLabel
+				: usageAt(
+						Option.flatMap(found, entry => entry.moment),
+						app.item
 					)
 			return row(h, {
 				...opening(screen, app.id),
 				color: colorOf(app.item.health),
 				mark: cover(h, app.item),
 				name: app.title,
+				subtitle: app.reason,
 				value: options.valued ? reading : undefined,
 				wrap: true
 			})
@@ -236,7 +238,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 					chartCell(h, {
 						chart: boardChart(entry.board, screen, picked, {
 							format: cpuLabel,
-							height: '140px',
+							height: '112px',
 							label: 'Machine CPU',
 							up: cpuBarsOf(entry.board, HUE)
 						}),
@@ -250,7 +252,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 					})
 				)
 			),
-			Option.isSome(found) && noticeSection(h, screen, 'history', screen.historyNotice),
+			noticeSection(h, screen, 'history', screen.historyNotice),
 			...Option.toArray(
 				Option.map(screen.machine, machine =>
 					section(
@@ -261,6 +263,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 							...opening(screen, MACHINE),
 							mark: LogoTile(h, {symbol: 'desktopcomputer', tint: 'currentColor'}),
 							name: machine.name,
+							subtitle: 'RAM',
 							value: shown(
 								Option.flatMap(found, entry => memoryAt(entry.moment, Option.none())),
 								used => usedLabel(used, machine.memoryTotal)
@@ -276,7 +279,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 					section(
 						h,
 						title,
-						title,
+						title === 'Jobs' ? 'Jobs · Next run' : `${title} · CPU / RAM`,
 						Array.map(apps, app => appRow(app, {valued: true}))
 					)
 				)
@@ -308,9 +311,9 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 								key: MACHINE,
 								rows: [
 									kpiStrip(h, 'details', [
-										{label: 'Memory', value: machine.memory},
+										{label: 'CPU', value: machine.cpu},
 										{label: 'Disk', value: machine.disk},
-										...Option.toArray(Option.map(screen.load, value => ({label: 'Load', value})))
+										...Option.toArray(Option.map(screen.load, value => ({label: 'Load · 1 / 5 / 15 min', value})))
 									]),
 									chart,
 									chart !== false && noticeSection(h, screen, 'history', screen.historyNotice)

@@ -29,7 +29,7 @@ function chapter(number: number, title = '') {
 }
 
 function device(name: string, bundle = 'xyz.mp281x.opm') {
-	return {bundle, kind: 'start' as const, token: Redacted.make(ApnsToken.make(String.repeat(name, 64)))}
+	return {bundle, kind: 'alert' as const, token: Redacted.make(ApnsToken.make(String.repeat(name, 64)))}
 }
 
 // Apple answers each device by the first character of its token, as a test sets, after the test lets it; each send is recorded.
@@ -46,8 +46,9 @@ function apple() {
 			Layer.provide(
 				Layer.mock(Apns, {
 					enabled: true,
-					sendToDevice: (target, _type, payload) =>
+					sendToDevice: (target, type, payload) =>
 						Effect.gen(function* () {
+							assert.strictEqual(type, 'alert')
 							const name = String.slice(Redacted.value(target.token), 0, 1)
 							MutableRef.update(sent, names => [...names, name])
 							MutableRef.update(payloads, values => [...values, payload])
@@ -153,13 +154,11 @@ it.layer(oversized.layer)(test => {
 			assert.isAtMost(apnsSize(sent), 4096)
 			assert.deepStrictEqual(sent.aps['alert'], {
 				body: '1 page, out now',
-				sound: 'default',
+
 				title: 'One Punch Man · Chapter 261'
 			})
-			assert.deepStrictEqual(sent.aps['attributes'], {
-				cover: 'https://example.com/page.png',
-				url: 'opm-dev://chapter/manga/261'
-			})
+			assert.strictEqual(sent.aps['sound'], 'default')
+			assert.deepStrictEqual(sent['body'], {number: 261, series: 'manga'})
 		})
 	)
 })

@@ -1,17 +1,8 @@
-import {Array, Effect, Filter, HashSet, Layer, MutableRef, Option, Queue, Record, Schema, Stream, String} from 'effect'
+import {Array, Effect, Filter, HashSet, Layer, Option, Queue, Record, Schema, Stream, String} from 'effect'
 
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {Directory, File, Paths} from 'expo-file-system'
-import {
-	addNotificationResponseReceivedListener,
-	addPushTokenListener,
-	clearLastNotificationResponse,
-	getDevicePushTokenAsync,
-	getLastNotificationResponse,
-	requestPermissionsAsync
-} from 'expo-notifications'
-import type {NotificationResponse} from 'expo-notifications'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {AppState, Linking} from 'react-native'
 
@@ -26,14 +17,13 @@ import {layerTrips} from '#reads'
 
 import type {RunningActivities} from '#activities/contract.ts'
 import {Handset} from '#board/screen.ts'
-import type {Tap} from '#board/screen.ts'
-import {nativeCall, decodeReply, modal} from '#capture/screen.ts'
+import {nativeCall, decodeReply} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
-import {FlightId, FlightsError} from '#flights/contract.ts'
+import {FlightsError} from '#flights/contract.ts'
 import type {BookingDocument, DocumentId, DocumentMime} from '#flights/contract.ts'
 import {SettledShares} from '#flights/screen.ts'
 import type {ShareId} from '#flights/screen.ts'
-import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
+import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
@@ -113,12 +103,6 @@ function listen(attach: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
 }
 
-type AlertPermission = typeof AlertPermission.Type
-const AlertPermission = Schema.Struct({granted: Schema.Boolean})
-
-type AlertToken = typeof AlertToken.Type
-const AlertToken = Schema.Struct({data: Schema.String, type: Schema.Literal('ios')})
-
 type ActivityToken = typeof ActivityToken.Type
 const ActivityToken = Schema.Struct({value: Schema.String})
 
@@ -130,41 +114,6 @@ const activation = Stream.callback<void>(queue =>
 	)
 )
 
-const alerts = Stream.callback<{value: string}>(
-	Effect.fnUntraced(function* (queue) {
-		const updates = MutableRef.make(0)
-		const allowed = MutableRef.make(false)
-		yield* listen(() =>
-			addPushTokenListener(reply => {
-				if (!MutableRef.get(allowed)) return
-				const alert = Option.getOrUndefined(Schema.decodeUnknownOption(AlertToken)(reply))
-				if (alert !== undefined) {
-					MutableRef.incrementAndGet(updates)
-					Queue.offerUnsafe(queue, {value: alert.data})
-				}
-			})
-		)
-		const read = Effect.gen(function* () {
-			const permissionError = 'Notifications could not be requested.'
-			const permission = yield* Effect.flatMap(
-				modal.withPermit(nativeCall(requestPermissionsAsync, permissionError)),
-				decodeReply(AlertPermission, permissionError)
-			)
-			MutableRef.set(allowed, permission.granted)
-			if (!permission.granted) return
-			const observed = MutableRef.get(updates)
-			const token = yield* nativeCall(() => getDevicePushTokenAsync(), 'The iPhone could not register for push.')
-			if (observed !== MutableRef.get(updates)) return
-			const alert = Schema.decodeUnknownOption(AlertToken)(token)
-			if (Option.isSome(alert)) yield* Queue.offer(queue, {value: alert.value.data})
-		})
-		yield* Stream.make(undefined).pipe(
-			Stream.concat(activation),
-			Stream.runForEach(() => Effect.ignore(read, {log: 'Warn', message: 'The notification token could not be read'}))
-		)
-	})
-)
-
 const starts = Stream.filterMap(
 	Stream.callback<unknown>(queue =>
 		listen(() =>
@@ -174,31 +123,6 @@ const starts = Stream.filterMap(
 		)
 	),
 	Filter.fromPredicateOption(Schema.decodeUnknownOption(ActivityToken))
-)
-
-type Payload = typeof Payload.Type
-// Expo exposes the APNs userInfo.body dictionary as content.data.
-const Payload = Schema.Struct({flightId: FlightId})
-
-function tapOf(response: NotificationResponse) {
-	return Option.map(Schema.decodeUnknownOption(Payload)(response.notification.request.content.data), item => {
-		clearLastNotificationResponse()
-
-		return {route: flightRoute(item.flightId)} satisfies Tap
-	})
-}
-
-const notifications = Stream.callback<Tap>(
-	Effect.fnUntraced(function* (queue) {
-		yield* listen(() =>
-			addNotificationResponseReceivedListener(response => {
-				const tap = Option.getOrUndefined(tapOf(response))
-				if (tap !== undefined) Queue.offerUnsafe(queue, tap)
-			})
-		)
-		const initial = getLastNotificationResponse()
-		if (initial !== null) Option.map(tapOf(initial), tap => Queue.offerUnsafe(queue, tap))
-	})
 )
 
 const layerShell = layerIPhoneShell({
@@ -221,6 +145,11 @@ const layerShell = layerIPhoneShell({
 
 const layerActions = Layer.succeed(Handset, {
 	activation,
+	checkDistance: point =>
+		nativeCall(
+			() => trips.checkDistance(point.latitude, point.longitude, point.name),
+			'The distance could not be checked.'
+		),
 	drop: Option.none(),
 	keepDocuments: (ids, read) =>
 		Effect.ignore(
@@ -241,7 +170,6 @@ const layerActions = Layer.succeed(Handset, {
 			}),
 			{log: 'Warn', message: TICKET_FAILED}
 		),
-	notifications,
 	openDocument: (id, read) =>
 		Effect.flatMap(keptTicket(id, read), file =>
 			nativeCall(() => trips.openDocument(file.uri), 'The booking file could not be opened.')
@@ -249,7 +177,6 @@ const layerActions = Layer.succeed(Handset, {
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,
 	push: Option.some({
-		alerts,
 		device: Effect.flatMap(
 			nativeCall(() => trips.device(), 'iOS did not name this iPhone.'),
 			decodeReply(PushPhone, 'iOS did not name this iPhone.')

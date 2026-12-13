@@ -173,3 +173,10 @@ it.prop(
 		return true
 	}
 )
+
+it('places overflow at the next merged bound and falls back to max above the last bound', () => {
+	const first = histogramSnapshot([2, 3, 4], [1], 10)
+	const second = histogramSnapshot([9], [5], 20)
+	const merged = histogramState([first, second], 0)
+	assert.deepStrictEqual([merged.p50, merged.p95], [5, 9])
+})

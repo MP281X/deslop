@@ -71,21 +71,21 @@ export function unannouncedDevices(devices: readonly Device[], deliveries: reado
 	)
 }
 
-// The alert tokens of the iPhone and app an activity runs on, the only ones its alerts reach.
-export function activityPhones(devices: readonly Device[], activity: Activity) {
+// Use push-to-start registrations for receipts. An Activity needs no notification permission.
+export function activityPhones(devices: readonly Device[], activity: {bundle: string; phone: Activity['phone']}) {
 	return Array.filter(
 		devices,
-		device => device.kind === 'alert' && device.bundle === activity.bundle && device.phone === activity.phone
+		device => device.kind === 'start' && device.bundle === activity.bundle && device.phone === activity.phone
 	)
 }
 
-// The changes a running activity tells as its own alert: those its iPhone still awaits as a notification. Other phones get them as notifications.
+// A change rides only the Activity on its registered phone.
 export function ridingAlerts(
 	alerts: readonly Alert[],
 	sent: readonly SentAlert[],
 	deliveries: readonly AlertDelivery[],
 	devices: readonly Device[],
-	activity: Activity
+	activity: {bundle: string; phone: Activity['phone']}
 ) {
 	const phones = activityPhones(devices, activity)
 	return Array.filter(
@@ -99,7 +99,7 @@ export function ridingAlerts(
 
 type ActivityWindow = {end: DateTime.Utc; leg: Leg; start: DateTime.Utc}
 
-// The day's activity, from its start to a quarter of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Only a day longer than two activities leaves a time with neither.
+// The day's activity, from its start to a quarter of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Longer journeys keep alternating slots at the same cadence.
 
 export function activeWindow(journey: Journey, now: DateTime.Utc) {
 	function covers(window: ActivityWindow) {
@@ -119,13 +119,14 @@ export function activeWindow(journey: Journey, now: DateTime.Utc) {
 	const latest = DateTime.addDuration(start, ACTIVITY_LIFETIME)
 	const earliest = DateTime.subtractDuration(end, ACTIVITY_LIFETIME)
 	if (DateTime.isGreaterThan(earliest, latest)) {
-		return Array.findFirst(
-			[
-				{end: latest, leg: 'departure', start},
-				{end, leg: 'arrival', start: earliest}
-			] satisfies ActivityWindow[],
-			covers
-		)
+		if (DateTime.isLessThan(now, start) || !DateTime.isLessThan(now, end)) return Option.none<ActivityWindow>()
+		const index = Math.floor(Duration.toMillis(DateTime.distance(start, now)) / Duration.toMillis(ACTIVITY_LIFETIME))
+		const opening = DateTime.addDuration(start, Duration.times(ACTIVITY_LIFETIME, index))
+		return Option.some<ActivityWindow>({
+			end: DateTime.min(end, DateTime.addDuration(opening, ACTIVITY_LIFETIME)),
+			leg: Number.remainder(index, 2) === 0 ? 'departure' : 'arrival',
+			start: opening
+		})
 	}
 	const cut = pipe(
 		journey,

@@ -19,6 +19,7 @@ export type Journey = Array.NonEmptyReadonlyArray<Flight>
 // "45 min", or "1h 15m" from an hour.
 export function spanLabel(span: Duration.Duration) {
 	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
+	if (minutes === 0 && Duration.isPositive(span)) return '<1 min'
 	if (minutes < 60) return `${minutes} min`
 	return `${Math.floor(minutes / 60)}h ${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')}m`
 }
@@ -54,7 +55,7 @@ export function landingDelayOf(flight: Flight) {
 
 // Boarding as the pass prints it, moved by the delay and never earlier; half an hour before departure without a pass. A train is boarded as it departs.
 export function boardsAt(flight: Flight) {
-	if (flight.mode === 'train') return departureOf(flight)
+	if (flight.mode !== 'flight') return departureOf(flight)
 	return Option.match(flight.boardingAt, {
 		onNone: () => DateTime.subtractDuration(departureOf(flight), Duration.minutes(30)),
 		onSome: at => DateTime.addDuration(at, Duration.minutes(Number.max(0, delayOf(flight))))

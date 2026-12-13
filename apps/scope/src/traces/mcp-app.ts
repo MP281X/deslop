@@ -72,7 +72,7 @@ const Waterfall = Schema.Struct({
 export const traceAppTools = Toolkit.make(
 	Tool.make('show_trace', {
 		description:
-			"Read a trace: its duration, span count, the failing span with its error and log lines, and the 3 slowest spans; the user sees every span inline as a waterfall. When the user points at spans there, you're told which ones with their logs; trace_span reads one span whole.",
+			'Read a trace: its duration, span count, the failing span with its error and log lines, and the 3 slowest spans; the user sees every span inline as a waterfall. The user can share a span ID explicitly. Use trace_span for its attributes and logs.',
 		failure: TelemetryError,
 		parameters: TraceInput,
 		success: TraceVerdict

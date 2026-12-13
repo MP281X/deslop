@@ -61,6 +61,14 @@ export const Attributes = Schema.Record(Schema.String, Schema.Json)
 
 // The stored tables: hex ids become blobs, each sender and SQL statement is stored once, and rows name them by id.
 
+export class RetainedOperations extends Model.Class<RetainedOperations>('RetainedOperations')({
+	failures: Schema.Int,
+	resource: Schema.Int,
+	runs: Schema.Int
+}) {
+	static readonly table = 'retained_operations'
+}
+
 // One sender; UNIQUE keeps NULLs apart, so its index compares an absent run or release as a marker no real one takes.
 export class StoredResource extends Model.Class<StoredResource>('StoredResource')({
 	id: Schema.Int,

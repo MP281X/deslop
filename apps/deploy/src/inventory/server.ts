@@ -3,6 +3,7 @@ import {userInfo} from 'node:os'
 import type {Record} from 'effect'
 import {
 	Array,
+	Cache,
 	Context,
 	DateTime,
 	Duration,
@@ -27,12 +28,13 @@ import type {Admin} from '@deslop/runtime/shared/auth'
 
 import {inventorySources} from './collection.ts'
 import {APP_LIFECYCLE_MESSAGES} from './contract.ts'
-import type {AppId, AppRequest, Process, Snapshot, InventoryItem} from './contract.ts'
+import type {AppId, AppRequest, Process, Snapshot, InventoryItem, LogFrame} from './contract.ts'
 import {dockerSource} from './docker.ts'
 import {followLogs} from './journal.ts'
 import {makeListeners} from './listeners.ts'
 import type {PortSources} from './ownership.ts'
 import {appUnit, ownedProcess, restartTimes} from './parse.ts'
+import type {ProcessMeasurement} from './sources.ts'
 import {processReadings, processes, appDetails, commandRunner} from './sources.ts'
 
 import {DeployError} from '#machine/contract.ts'
@@ -48,11 +50,12 @@ export class Inventory extends Context.Service<
 		>
 		readonly changes: Stream.Stream<Snapshot>
 		readonly ensureFresh: Effect.Effect<void>
-		readonly logs: (input: AppRequest, admin: Admin) => Stream.Stream<string, DeployError>
+		readonly logs: (input: AppRequest, admin: Admin) => Stream.Stream<LogFrame, DeployError>
 		readonly portOwnership: Effect.Effect<PortSources, DeployError>
 		readonly refresh: Effect.Effect<void>
 		readonly restart: (input: AppRequest, admin: Admin) => Effect.Effect<void, DeployError>
 		readonly restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<readonly DateTime.Utc[], DeployError>
+		readonly serviceSnapshot: Effect.Effect<Snapshot>
 		readonly snapshot: Effect.Effect<Snapshot>
 	}
 >()('@deslop/deploy/inventory/server/Inventory') {
@@ -81,32 +84,45 @@ export class Inventory extends Context.Service<
 				return name
 			})
 			const listeners = yield* makeListeners(command, fs, http, uid)
-			// This machine's processes from /proc, each owned by its cgroup, and its systemd units, containers and listeners.
-			const processTable = processes(processOwner).pipe(
-				Effect.provideService(FileSystem.FileSystem, fs),
-				Effect.mapError(cause =>
-					DeployError.make({cause: Option.some(cause), message: 'The processes could not be read.'})
-				)
-			)
-			const previousAppProcesses = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
-			// The metrics sampler only labels managed apps' processes and doesn't refresh the inventory.
-			const appProcesses = Effect.gen(function* () {
-				const current = yield* processes(cgroup => ownedProcess(uid, cgroup)).pipe(
+			// A sampler joins the active inventory scan. With no viewer it reads details only for managed apps.
+			function scan(owner: typeof processOwner) {
+				return processes(owner).pipe(
 					Effect.provideService(FileSystem.FileSystem, fs),
-					Effect.timeout(Duration.seconds(3)),
+					Effect.timeout('3 seconds'),
 					Effect.mapError(cause =>
-						DeployError.make({cause: Option.some(cause), message: 'The app processes could not be read.'})
+						DeployError.make({cause: Option.some(cause), message: 'The processes could not be read.'})
 					)
 				)
-
+			}
+			const scans = yield* Cache.make({
+				capacity: 1,
+				lookup: Function.constant(scan(processOwner)),
+				timeToLive: '4 seconds'
+			})
+			function measure(state: typeof processState, current: ProcessMeasurement) {
+				return Ref.modify(state, previous => {
+					const next = processReadings(current, previous)
+					return [next.readings, Option.some(next)]
+				})
+			}
+			const appState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
+			const appProcesses = Effect.gen(function* () {
+				const current = yield* Option.match(yield* Cache.getOption(scans, 'inventory'), {
+					onNone: () => scan(group => ownedProcess(uid, group)),
+					onSome: table =>
+						Effect.succeed({
+							...table,
+							records: Array.flatMap(table.records, reading => {
+								const owner = Option.getOrUndefined(ownedProcess(uid, reading.cgroup))
+								return owner === undefined ? [] : [{...reading, owner}]
+							})
+						})
+				})
 				return {
-					readings: Array.map(
-						(yield* Ref.modify(previousAppProcesses, previous => {
-							const reading = processReadings(current, previous)
-							return [reading, Option.some(reading)]
-						})).readings,
-						reading => ({app: reading.owner, process: reading.process})
-					),
+					readings: Array.map(yield* measure(appState, current), reading => ({
+						app: reading.owner,
+						process: reading.process
+					})),
 					time: current.time
 				}
 			})
@@ -122,14 +138,9 @@ export class Inventory extends Context.Service<
 			)
 			const settled = yield* Ref.make<Readonly<Record<string, InventoryItem[]>>>({})
 			const machineSources = inventorySources(command, listeners.withProbes, settled)
-			const measuredProcesses = processTable.pipe(
-				Effect.flatMap(current =>
-					Ref.modify(processState, previous => {
-						const next = processReadings(current, previous)
-						return [next.readings, Option.some(next)]
-					})
-				),
-				Effect.timeout(Duration.seconds(3)),
+			const [services, invalidateServices] = yield* Effect.cachedInvalidateWithTTL(machineSources.services, '4 seconds')
+			const measuredProcesses = Cache.get(scans, 'inventory').pipe(
+				Effect.flatMap(current => measure(processState, current)),
 				Effect.matchEffect({
 					onFailure: cause =>
 						Effect.map(Ref.get(processState), state => ({
@@ -141,12 +152,13 @@ export class Inventory extends Context.Service<
 			)
 
 			const lifecycleFilters = Array.map(APP_LIFECYCLE_MESSAGES, id => `MESSAGE_ID=${id}`)
-			const collectSnapshot = Effect.withSpan(
+			const collectSnapshot: Effect.Effect<Snapshot> = Effect.withSpan(
 				Effect.scoped(
 					Effect.gen(function* () {
 						// The process table is read while the sources' commands run, not after them.
 						const processing = yield* Effect.forkScoped(measuredProcesses)
-						const sources = yield* Effect.all(machineSources, {concurrency: 'unbounded'})
+						const [units, rest] = yield* Effect.all([services, machineSources.rest], {concurrency: 'unbounded'})
+						const sources = [...units, ...rest]
 						const collected = yield* Fiber.join(processing)
 						const items = attachProcesses(
 							Array.flatMap(sources, source => source.items),
@@ -165,7 +177,7 @@ export class Inventory extends Context.Service<
 				),
 				'Inventory.snapshot'
 			)
-			const snapshot = yield* SubscriptionRef.make(yield* collectSnapshot)
+			const snapshot = yield* SubscriptionRef.make<Snapshot>({items: [], sources: [], time: yield* DateTime.now})
 			const [ensureFresh, invalidate] = yield* Effect.cachedInvalidateWithTTL(
 				pipe(
 					snapshot,
@@ -174,7 +186,49 @@ export class Inventory extends Context.Service<
 				),
 				Duration.seconds(5)
 			)
-			const refresh = Effect.andThen(invalidate, ensureFresh)
+			yield* ensureFresh
+			const reset = Effect.all([Cache.invalidateAll(scans), invalidateServices, invalidate], {
+				concurrency: 1,
+				discard: true
+			})
+			const refresh = Effect.andThen(reset, ensureFresh)
+			// Share a concurrent job, never a completed one. Deploy cannot wait for its own replacement.
+			const restarting = yield* Cache.make({
+				capacity: 64,
+				lookup: Effect.fnUntraced(function* (id: AppId) {
+					const unit = yield* requireOwnedUnit({id})
+					const self = unit === 'deslop-deploy.service'
+					yield* command(
+						'systemctl',
+						['--user', 'restart', ...(self ? ['--no-block'] : []), '--', unit],
+						'20 seconds'
+					).pipe(
+						Effect.mapError(cause =>
+							DeployError.make({
+								cause: Option.some(cause),
+								message: 'Restart could not be confirmed. Check the service and its logs before retrying.'
+							})
+						),
+						Effect.ensuring(reset)
+					)
+					if (self) return
+					yield* ensureFresh
+					const current = yield* SubscriptionRef.get(snapshot)
+					if (
+						!Array.some(current.sources, source => source.name === 'User services' && Option.isNone(source.error)) ||
+						!Array.some(
+							current.items,
+							item => item.name === unit && Option.contains(item.owned, true) && item.active && item.running
+						)
+					) {
+						return yield* DeployError.make({
+							cause: Option.none(),
+							message: 'The restart job finished, but the service could not be confirmed running. Check its logs.'
+						})
+					}
+				}),
+				timeToLive: Duration.zero
+			})
 			return {
 				appProcesses,
 				changes: SubscriptionRef.changes(snapshot),
@@ -189,9 +243,7 @@ export class Inventory extends Context.Service<
 
 				portOwnership,
 				refresh,
-				restart: Effect.fn('Inventory.restart')(function* (input) {
-					yield* command('systemctl', ['--user', 'restart', '--no-block', '--', yield* requireOwnedUnit(input)])
-				}),
+				restart: Effect.fn('Inventory.restart')(input => Cache.get(restarting, input.id)),
 				restarts: Effect.fn('Inventory.restarts')(function* (input, time) {
 					const unit = appUnit(input.id)
 					if (Option.isNone(unit)) return Array.empty<DateTime.Utc>()
@@ -208,6 +260,14 @@ export class Inventory extends Context.Service<
 					])
 					return restartTimes(text, DateTime.subtractDuration(time, Duration.hours(1)), time)
 				}),
+				serviceSnapshot: Effect.gen(function* () {
+					const sources = yield* services
+					return {
+						items: Array.flatMap(sources, source => source.items),
+						sources: Array.map(sources, source => source.source),
+						time: yield* DateTime.now
+					}
+				}),
 				snapshot: SubscriptionRef.get(snapshot)
 			}
 		})
@@ -220,7 +280,7 @@ export function watchInventory(
 	exposureChanges: Stream.Stream<unknown>
 ) {
 	// The canonical snapshot emits only when refreshed; the sampler belongs to the subscribed view.
-	return Stream.merge(
+	const snapshots = Stream.merge(
 		inventory.changes,
 		exposureChanges.pipe(
 			Stream.drop(1),
@@ -228,7 +288,11 @@ export function watchInventory(
 		)
 	).pipe(
 		Stream.mapEffect(view),
-		Stream.drainFork(Stream.fromEffectSchedule(inventory.ensureFresh, Schedule.spaced(Duration.seconds(5)))),
+		Stream.drainFork(Stream.fromEffectSchedule(inventory.ensureFresh, Schedule.spaced(Duration.seconds(5))))
+	)
+	return inventory.ensureFresh.pipe(
+		Effect.as(snapshots),
+		Stream.unwrap,
 		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 	)
 }

@@ -103,6 +103,24 @@ function recordChange(
 	END`
 }
 
+// Only membership changed. Keep the document out of memory and update the folded tags in place.
+export const indexTags = Effect.fn('Notes.indexTags')(function* (
+	sql: SqlClient.SqlClient,
+	condition: Statement.Fragment
+) {
+	yield* Effect.forEach(
+		yield* SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({rowid: Schema.Int, tags: Schema.String}),
+			execute:
+				() => sql`SELECT rowid, coalesce((SELECT group_concat(tag, ' ') FROM note_tags WHERE noteId = notes.id), '') AS tags
+			FROM notes WHERE ${condition}`
+		})(),
+		row => sql`UPDATE note_search SET tags = ${searchable(row.tags)} WHERE rowid = ${row.rowid}`,
+		{concurrency: 1, discard: true}
+	)
+})
+
 // The tables this service owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
 export const migrations = Layer.effectDiscard(
 	Migrator.make({})({
@@ -301,7 +319,25 @@ export const migrations = Layer.effectDiscard(
 			'0010_refreshing_status': Effect.flatMap(
 				SqlClient.SqlClient,
 				sql => sql`UPDATE notes SET status = 'organizing' WHERE status = 'refreshing'`
-			)
+			),
+			'0011_tag_changes': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* recordChange(sql, {event: 'UPDATE', note: 'new.noteId', table: 'note_tags', trigger: 'note_tags_update'})
+				yield* indexTags(sql, sql`1`)
+			}),
+			'0012_read_retries': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE notes ADD COLUMN retries INTEGER NOT NULL DEFAULT 0`
+				yield* sql`ALTER TABLE notes ADD COLUMN retryAt INTEGER`
+				const due = DateTime.add(yield* DateTime.now, {minutes: 10})
+				yield* sql`UPDATE notes SET retryAt = ${DateTime.toEpochMillis(due)} WHERE status = 'failed'`
+			}),
+			'0013_picture_folders': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE note_pictures ADD COLUMN folder TEXT`
+				yield* sql`ALTER TABLE note_pictures ADD COLUMN fingerprint TEXT`
+				yield* sql`CREATE INDEX picture_fingerprints ON note_pictures(fingerprint) WHERE fingerprint IS NOT NULL`
+			})
 		}),
 		table: 'notes_migrations'
 	})

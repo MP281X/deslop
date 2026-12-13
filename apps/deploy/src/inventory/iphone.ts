@@ -116,7 +116,7 @@ export function logsPage(
 				Array.map(dialog.rows, line =>
 					system
 						.Text<never>()
-						.key(line.id)
+						.key(line.key)
 						// An empty line keeps its height.
 						.prop('text', line.text === '' ? ' ' : line.text)
 						.prop('modifiers', [LOG_FONT])

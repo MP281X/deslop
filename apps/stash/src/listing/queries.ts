@@ -9,11 +9,15 @@ import {NoteChangeVersion, NoteId, NoteItem, NotesCursor} from '#notes/contract.
 export type Query = typeof Query.Type
 const Query = Schema.Struct({tags: Schema.Array(Schema.String), terms: Schema.Array(Schema.String)})
 export function listingQueries(sql: SqlClient.SqlClient) {
-	// The list's columns, named by the model, and the note's tags in the order the AI gave them as one JSON array.
+	// Repeated TikTok title slides use the next image when available. Documents keep their original order.
 	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'read'])))},
 			document IS NOT NULL AS read,
-			CASE WHEN EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 0)
-				THEN '/api/notes/' || id || '/pictures/0' END AS picture, (
+			(SELECT '/api/notes/' || id || '/pictures/' ||
+				CASE WHEN first.fingerprint IS NOT NULL AND EXISTS (
+					SELECT 1 FROM note_pictures peer WHERE peer.fingerprint = first.fingerprint AND peer.noteId != first.noteId
+				) AND EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 1)
+				THEN '1' ELSE '0' END || coalesce('?v=' || first.folder, '')
+			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture, (
 			SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`
 

@@ -31,7 +31,7 @@ const RETAINED_BYTES = 4 * 1024 ** 3
 
 function publish(change: {changed: boolean; ids: readonly TraceId[]}) {
 	if (!change.changed) return Effect.void
-	return Reactivity.invalidate(['telemetry', ...Array.map(change.ids, traceKey)])
+	return Reactivity.invalidate(['traces', ...Array.map(change.ids, traceKey)])
 }
 
 export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/ingestion/server/Ingestion', {
@@ -52,12 +52,14 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				yield* store.deleteMetrics(Option.none())
 				state.size = yield* store.retainedSize()
 			}
-			if (evictsMetrics) yield* Reactivity.invalidate(['telemetry'])
+			if (evictsMetrics) yield* Reactivity.invalidate(['metrics'])
+			if (state.size.bytes <= RETAINED_BYTES || !state.size.traces) return
+			// Give each FTS index one incremental merge budget per transaction, even if several batches must go.
+			yield* sql`INSERT INTO span_search (span_search, rank) VALUES ('merge', 64)`
+			yield* sql`INSERT INTO log_search (log_search, rank) VALUES ('merge', 64)`
+			state.size = yield* store.retainedSize()
 			while (state.size.bytes > RETAINED_BYTES && state.size.traces) {
 				yield* publish(yield* store.deleteTraces(Option.none()))
-				// The emergency path merges search deletion markers before remeasuring live pages.
-				yield* sql`INSERT INTO span_search (span_search) VALUES ('optimize')`
-				yield* sql`INSERT INTO log_search (log_search) VALUES ('optimize')`
 				state.size = yield* store.retainedSize()
 			}
 		})
@@ -66,7 +68,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			const change = yield* store.deleteTraces(Option.some(cutoff))
 			yield* publish(change)
 			const metrics = yield* store.deleteMetrics(Option.some(cutoff))
-			if (metrics) yield* Reactivity.invalidate(['telemetry'])
+			if (metrics) yield* Reactivity.invalidate(['metrics'])
 			return change.changed || metrics
 		}, sql.withTransaction)
 		// Thirty days of telemetry cover the longest time frame. Each expiry batch gives the writer back to exporters.
@@ -131,7 +133,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 						if (
 							(yield* store.saveMetrics({identified: origin !== 'anonymous', metrics: storedMetrics(parsed)})).changed
 						) {
-							yield* Reactivity.invalidate(['telemetry'])
+							yield* Reactivity.invalidate(['metrics'])
 						}
 						yield* boundSize
 					})

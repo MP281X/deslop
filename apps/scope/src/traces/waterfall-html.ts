@@ -1,146 +1,111 @@
 import {mcpAppDocument} from '@deslop/runtime/server/mcp-app'
 
 const STYLE = `
-.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding-bottom:8px}
-.head b{font-size:14px;font-weight:600}.head span{color:var(--muted);font:12px var(--mono)}
-.fail{display:flex;gap:8px;align-items:baseline;padding:8px 0;border-top:1px solid var(--rule);color:var(--bad)}
-.fail i{font-style:normal;color:var(--fg);overflow-wrap:anywhere}
-.grid{display:grid;grid-template-columns:minmax(110px,36%) 1fr;column-gap:10px;border-top:1px solid var(--rule)}
-.ax{display:contents}.ax>div{position:relative;height:22px;border-bottom:1px solid var(--rule);font:10.5px/22px var(--mono);color:var(--muted)}
-.ax em{position:absolute;top:0;font-style:normal;transform:translateX(-50%)}.ax em:first-child{transform:none}
-.row{display:contents;cursor:pointer}
-.row>div{min-width:0;height:22px;border-bottom:1px solid color-mix(in oklch,var(--rule) 55%,transparent)}
-.row.on>div{background:color-mix(in oklch,var(--fg) 7%,transparent)}
-@media(hover:hover){.row:hover>div{background:color-mix(in oklch,var(--fg) 4%,transparent)}}
-.name{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;font:12px var(--mono)}
-.name s{text-decoration:none;overflow:hidden;text-overflow:ellipsis}.name u{text-decoration:none;color:var(--muted);flex:none}
-.row.bad .name s{color:var(--bad)}
-.track{position:relative;background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),color-mix(in oklch,var(--rule) 50%,transparent) calc(25% - 1px) 25%)}
-.bar{position:absolute;top:6px;height:10px;min-width:2px;border-radius:2px;background:var(--c)}
-.row.bad .bar{background:var(--bad)}
-.ms{position:absolute;top:0;font:10.5px/22px var(--mono);color:var(--muted);white-space:nowrap}
-.ms.over{top:4px;right:0;padding:0 4px;line-height:14px;border-radius:2px;background:var(--color-background-primary,Canvas)}
-.err,.det{grid-column:1/-1;padding:3px 0 6px;font-size:12px;overflow-wrap:anywhere;border-bottom:1px solid color-mix(in oklch,var(--rule) 55%,transparent)}
-.err{color:var(--bad)}
-.det{display:grid;gap:2px;font:11.5px/1.4 var(--mono)}.det i{font-style:normal;color:var(--muted)}.det .warn{color:var(--bad)}
-@media(max-width:480px){.grid{grid-template-columns:44% 1fr;column-gap:6px}}
+.head{display:flex;align-items:baseline;gap:12px;padding-bottom:8px;flex-wrap:wrap}
+.head b{font-size:14px}.head span,.axis,.ms{color:var(--muted);font:12px var(--mono)}
+.failure,.error{color:var(--bad);overflow-wrap:anywhere;padding-block:6px}
+.failure{border-top:1px solid var(--rule)}.failure div{color:var(--fg)}
+details{border-top:1px solid var(--rule)}
+summary,.axis{display:grid;grid-template-columns:minmax(0,43%) minmax(0,1fr) 64px;gap:8px;align-items:center}
+.axis{min-height:26px;font-size:11px}.axis span{display:flex;justify-content:space-between}
+summary{cursor:pointer;min-height:32px;font:12px var(--mono)}
+summary::-webkit-details-marker{display:none}
+summary:focus-visible,button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+details[open] summary{background:color-mix(in oklch,var(--fg) 7%,transparent)}
+.name{display:flex;min-width:0;gap:4px;padding-left:min(25%,var(--indent))}
+.name::before{content:'▸';color:var(--muted)}details[open] .name::before{content:'▾'}
+.name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.failed .name{color:var(--bad);font-weight:600}.failed .name::before{content:'!';color:inherit}
+.track{height:12px;position:relative;overflow:hidden;background:color-mix(in oklch,var(--fg) 5%,transparent)}
+.track i{position:absolute;height:100%;min-width:2px;border-radius:2px;background:var(--color-text-info,#588bd3)}
+.failed i{background:var(--bad)}.ms{text-align:right;font-size:11px}
+.detail{font:12px/1.5 var(--mono);overflow-wrap:anywhere;padding:4px 0 10px}
+.detail span{color:var(--muted)}.detail .warn{color:var(--bad)}
+button{font:inherit;color:inherit;background:transparent;border:1px solid var(--rule);padding:6px 10px;cursor:pointer;border-radius:6px;margin-block:6px}
+@media(pointer:coarse){summary,button{min-height:44px}}
 `
 
 const SCRIPT = `
 const out = document.getElementById('out')
-const PALETTE = ['oklch(0.68 0.14 250)', 'oklch(0.7 0.13 160)', 'oklch(0.74 0.13 75)', 'oklch(0.66 0.17 320)', 'oklch(0.7 0.12 200)', 'oklch(0.68 0.15 30)']
-const colors = new Map()
-const colorOf = name => colors.get(name) ?? (colors.set(name, PALETTE[colors.size % PALETTE.length]), colors.get(name))
 const esc = text => String(text).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c])
-const ms = value => value >= 1000 ? (value / 1000).toFixed(value >= 10000 ? 0 : 1) + ' s' : value > 0 && value < 0.1 ? '<0.1 ms' : (value >= 10 ? Math.round(value) : value) + ' ms'
-const failed = message => { out.innerHTML = '<div class="note bad">' + esc(message) + '</div>' }
+const ms = n => n >= 1000 ? (n / 1000).toFixed(1) + ' s' : n > 0 && n < 0.1 ? '&lt;0.1 ms' : (n >= 10 ? Math.round(n) : n) + ' ms'
+const failed = message => '<div class="note bad" role="alert">' + esc(message) + '</div>'
+let generation = 0
 
-let traceId, current, head = '', rows = []
-const open = new Map()
-let opens = 0
-
-// The waterfall starts from a successful verdict, so a failed read never turns into a grid.
-app.onResult(result => {
-  if (result?.isError) return failed(app.textOf(result) || 'The trace could not be read.')
+// Each verdict owns its DOM and pending calls, even when the host replays the same trace ID.
+app.onResult(async result => {
+  const request = ++generation
   const v = result?.structuredContent
-  if (typeof v?.id !== 'string' || v.id === traceId) return
-  traceId = v.id
-  const spans = Number(v.spans)
-  head = '<div class="head"><b>' + spans + (spans === 1 ? ' span' : ' spans') + '</b><span>' + ms(Number(v.ms)) + '</span><span>' + esc(v.id.slice(0, 8)) + '</span></div>'
-    + (v.failure ? '<div class="fail">●<span>Failed in <b>' + esc(v.failure.name) + '</b> · ' + esc(v.failure.app) + ' <i>' + esc(v.failure.error) + '</i></span></div>' : '')
-  out.innerHTML = head + '<div class="note">Loading spans…</div>'
-  app.call('trace_waterfall', {id: v.id}).then(draw).catch(error => failed(error.message))
-})
-
-// Spans arrive in tree order with their depth; repeated healthy siblings of one app fold into one row so a retry loop reads as one line.
-function treeOf(spans) {
-  const roots = [], stack = []
-  for (const span of spans) {
-    const node = {...span, kids: []}
-    while (stack.length && stack.at(-1).depth >= span.depth) stack.pop()
-    ;(stack.at(-1)?.kids ?? roots).push(node)
-    stack.push(node)
+  if (result?.isError || typeof v?.id !== 'string') {
+    out.innerHTML = failed(app.textOf(result) || 'The trace could not be read.')
+    return
   }
-  return roots
-}
-const broken = node => node.failed || node.kids.some(broken)
-const size = node => 1 + node.kids.reduce((sum, kid) => sum + size(kid), 0)
-function rowsOf(nodes, level, parentApp, found = []) {
-  for (let i = 0; i < nodes.length;) {
-    let j = i + 1
-    while (j < nodes.length && nodes[j].name === nodes[i].name && nodes[j].app === nodes[i].app && !broken(nodes[i]) && !broken(nodes[j])) j++
-    const group = nodes.slice(i, j), node = group[0]
-    found.push({app: node.app, error: node.kids.some(kid => kid.error === node.error) ? undefined : node.error, failed: node.failed, level, name: node.name, nested: group.length > 1 ? group.reduce((sum, n) => sum + size(n) - 1, 0) : 0, segments: group, showApp: node.app !== parentApp})
-    if (group.length === 1) rowsOf(node.kids, level + 1, node.app, found)
-    i = j
-  }
-  return found
-}
-function ticks(total) {
-  // A sub-millisecond trace would label every tick <0.1 ms.
-  if (total < 1) return [0]
-  const wanted = total / 4, magnitude = 10 ** Math.floor(Math.log10(wanted))
-  const step = [1, 2, 5, 10].map(m => m * magnitude).find(c => c >= wanted)
-  return Array.from({length: Math.floor(total / step) + 1}, (_, i) => i * step)
-}
-const slowest = row => row.segments.reduce((a, b) => (b.ms > a.ms ? b : a))
-
-function draw(trace) {
-  current = trace
-  const total = Math.max(trace.ms, 0.001), pct = value => Math.min(100, (value / total) * 100)
-  rows = rowsOf(treeOf(trace.spans), 0, undefined)
-  const axis = '<div class="ax"><div></div><div>' + ticks(trace.ms).map(t => '<em style="left:' + pct(t) + '%">' + ms(t) + '</em>').join('') + '</div></div>'
-  const body = rows.map((row, index) => {
-    const end = Math.max(...row.segments.map(s => s.at + s.ms))
-    const label = row.segments.length > 1 ? row.segments.length + '× ≤' + ms(slowest(row).ms) : ms(slowest(row).ms)
-    const start = pct(Math.min(...row.segments.map(s => s.at))), pad = 'padding-left:' + row.level * 8 + 'px'
-    // The duration sits after the bar, before it when the bar reaches the end, and on it when the bar fills the track.
-    const place = pct(end) <= 78 ? '" style="left:' + pct(end) + '%;padding-left:6px' : start >= 22 ? '" style="right:' + (100 - start) + '%;padding-right:6px' : ' over'
-    return '<div class="row' + (row.failed ? ' bad' : '') + (open.has(index) ? ' on' : '') + '" data-i="' + index + '" title="' + esc(row.name) + '">'
-      + '<div class="name" style="' + pad + '"><s>' + esc(row.name) + '</s>'
-      + (row.segments.length > 1 ? '<u>×' + row.segments.length + (row.nested ? ' +' + row.nested : '') + '</u>' : '')
-      + (row.showApp ? '<u>' + esc(row.app) + '</u>' : '') + '</div>'
-      + '<div class="track" style="--c:' + colorOf(row.app) + '">'
-      + row.segments.map(s => '<span class="bar" style="left:' + pct(s.at) + '%;width:' + pct(s.ms) + '%"></span>').join('')
-      + '<span class="ms' + place + '">' + label + '</span>'
-      + '</div></div>'
-      + (row.failed && row.error ? '<div class="err" style="' + pad + '">' + esc(row.error) + '</div>' : '')
-      + (open.has(index) ? '<div class="det" style="' + pad + '">' + open.get(index) + '</div>' : '')
-  }).join('')
-  out.innerHTML = head + '<div class="grid">' + axis + body + '</div><div class="note">Tap a span for its attributes and logs; the agent is told which ones you open.</div>'
-}
-
-// Opening a span shows its attributes and logs here and tells the agent which span the user means, with those lines.
-out.addEventListener('click', async event => {
-  const element = event.target.closest('.row')
-  if (!element) return
-  const index = Number(element.dataset.i), row = rows[index], span = slowest(row)
-  const redraw = () => draw(current)
-  if (open.has(index)) { open.delete(index); return redraw() }
-  // Each open carries its own marker, so only the latest read of a row lands.
-  const loading = '<i data-open="' + ++opens + '">Loading…</i>'
-  open.set(index, loading)
-  redraw()
+  out.innerHTML = '<div class="head"><b>' + Number(v.spans) + (v.spans === 1 ? ' span' : ' spans') + '</b><span>' + ms(Number(v.ms)) + '</span><span>' + esc(v.id.slice(0, 8)) + '</span></div>'
+    + (v.failure ? '<div class="failure">Failed in <b>' + esc(v.failure.name) + '</b> · ' + esc(v.failure.app) + '<div>' + esc(v.failure.error) + '</div></div>' : '')
+    + '<div id="rows"><div class="note">Loading spans…</div></div>'
+  const rows = document.getElementById('rows')
   try {
-    const detail = await app.call('trace_span', {id: traceId, spanId: span.spanId})
-    // A row closed or reopened while it loaded keeps its newer state, and the agent is told only once.
-    if (open.get(index) !== loading) return
-    const attributes = Object.entries(detail.attributes).map(([key, value]) => '<div><i>' + esc(key) + '</i> ' + esc(value) + '</div>')
-    const logs = detail.logs.map(log => '<div class="' + (log.level === 'error' || log.level === 'warn' ? 'warn' : '') + '"><i>' + esc(log.level) + '</i> ' + esc(log.message) + '</div>')
-    const rest = detail.more ? '<i>The first ' + detail.logs.length + ' lines; the agent reads the rest with search_logs.</i>' : ''
-    open.set(index, (attributes.join('') + logs.join('') + rest) || '<i>No attributes or logs</i>')
-    app.tell('In trace ' + traceId + ' the user opened ' + span.name + ' (span ' + span.spanId + ', ' + span.app + ', ' + ms(span.ms) + ' at ' + ms(span.at) + ')' + (detail.logs.length ? '; its logs: ' + detail.logs.slice(0, 10).map(log => log.level + ' ' + log.message.slice(0, 200)).join(' | ') : '; it has no logs') + '.')
-      .catch(error => out.insertAdjacentHTML('beforeend', '<div class="note bad">Could not tell the agent: ' + esc(error.message) + '</div>'))
+    const trace = await app.call('trace_waterfall', {id: v.id})
+    if (generation !== request) return
+    if (trace?.id !== v.id) throw new Error('The trace changed. Open the trace again.')
+    if (!trace.spans.length) {
+      rows.innerHTML = '<div class="note">No spans recorded</div>'
+      return
+    }
+    const pct = n => Math.max(0, Math.min(100, n * 100 / Math.max(trace.ms, 0.001)))
+    rows.innerHTML = '<div class="axis">Span<span>0 <b>' + ms(Number(trace.ms)) + '</b></span></div>'
+      + trace.spans.map(span =>
+        '<details' + (span.failed ? ' class="failed"' : '') + '><summary title="' + esc(span.app + ' · ' + span.name) + '">'
+        + '<div class="name" style="--indent:' + Number(span.depth) * 8 + 'px"><span>' + esc(span.name) + '</span></div>'
+        + '<div class="track"><i style="left:min(calc(100% - 2px),' + pct(span.at) + '%);width:' + pct(span.ms) + '%"></i></div>'
+        + '<div class="ms">' + ms(Number(span.ms)) + '</div></summary>'
+        + (span.error && span.error !== v.failure?.error ? '<div class="error">' + esc(span.error) + '</div>' : '')
+        + '<div class="detail"></div></details>'
+      ).join('')
+    rows.querySelectorAll('details').forEach((row, i) => {
+      const span = trace.spans[i]
+      let version = 0
+      row.ontoggle = async () => {
+        const opening = ++version
+        const pane = row.querySelector('.detail')
+        pane.replaceChildren()
+        if (!row.open || generation !== request) return
+        const current = () => generation === request && version === opening && row.open
+        pane.textContent = 'Loading…'
+        try {
+          const detail = await app.call('trace_span', {id: trace.id, spanId: span.spanId})
+          if (!current()) return
+          const attrs = Object.entries(detail.attributes).map(([key, value]) => '<div><span>' + esc(key) + '</span> ' + esc(value) + '</div>')
+          const logs = detail.logs.map(log => '<div class="' + (log.level === 'error' || log.level === 'warn' ? 'warn' : '') + '"><span>' + esc(log.level) + '</span> ' + esc(log.message) + '</div>')
+          pane.innerHTML = '<div>' + esc(span.app) + ' · ' + esc(span.name) + ' · +' + ms(Number(span.at)) + '</div>'
+            + '<button type="button">Share span ID with agent</button>'
+            + (attrs.join('') + logs.join('') || '<div>No attributes or logs</div>')
+            + (detail.more ? '<span>Showing the first ' + logs.length + ' log lines</span>' : '')
+          const share = pane.querySelector('button')
+          share.onclick = async () => {
+            if (!current()) return
+            share.disabled = true
+            try {
+              await app.tell('Trace ' + trace.id + ', span ' + span.spanId)
+              if (current()) share.textContent = 'Span ID shared'
+            } catch {
+              if (!current()) return
+              share.disabled = false
+              share.textContent = 'Couldn’t share span ID. Retry'
+            }
+          }
+        } catch (error) {
+          if (current()) pane.innerHTML = failed(error.message)
+        }
+      }
+    })
   } catch (error) {
-    if (open.get(index) !== loading) return
-    open.set(index, '<span class="warn">' + esc(error.message) + '</span>')
+    if (generation === request) rows.innerHTML = failed(error.message)
   }
-  redraw()
 })
-app.started.catch(error => failed('The host did not start the app: ' + error.message))
+app.started.catch(error => { generation++; out.innerHTML = failed('The host did not start the app. ' + error.message) })
 `
 
-// The page T3 shows beside show_trace: it reads the spans itself, so they never enter the model's context.
 export const WATERFALL_HTML = mcpAppDocument({
 	body: '<div id="out"><div class="note">Loading the trace…</div></div>',
 	script: SCRIPT,

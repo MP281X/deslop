@@ -1,4 +1,4 @@
-import {Array, Context, DateTime, Effect, Layer, Option, Redacted, Schedule, Schema} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, Option, Redacted, Ref, Schedule, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -15,27 +15,31 @@ import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {AlertDevice} from './contract.ts'
 import {migrations} from './migrations.ts'
-import {persistentStops} from './policy.ts'
+import type {Observation} from './policy.ts'
+import {changes, notification, observations} from './policy.ts'
 
+import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
 import {liveHostControls} from '#machine/controls.ts'
-import {Machine} from '#machine/server.ts'
+import {Metrics} from '#metrics/server.ts'
 
 type Registered = typeof Registered.Type
 const Registered = Schema.Struct({...AlertDevice.fields, sessionId: Schema.OptionFromNullOr(SessionId)})
 export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/deploy/push/server/ServiceAlerts', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
-		const machine = yield* Machine
+		const inventory = yield* Inventory
+		const metrics = yield* Metrics
+		const previous = yield* Ref.make<readonly Observation[]>([])
 		const apns = yield* Apns
 		const http = yield* Effect.context<HttpClient.HttpClient>()
 		const issuer = Option.map((yield* Origins).domain, domain => domain.auth)
 		const digest = yield* Digest.Digest
 		const targets = SqlSchema.findAll({
-			Request: Schema.Struct({item: Schema.String, stoppedAt: Schema.DateTimeUtcFromMillis}),
-			Result: Registered,
-			execute: stop => sql`SELECT * FROM alert_devices d WHERE NOT EXISTS (
-				SELECT 1 FROM service_alerts s WHERE s.token = d.token AND s.item = ${stop.item} AND s.stoppedAt = ${stop.stoppedAt})`
+			Request: Schema.Void,
+			Result: Registered.mapFields(fields => ({...fields, open: Schema.fromJsonString(Schema.Array(Schema.String))})),
+			execute: () =>
+				sql`SELECT d.*, (SELECT json_group_array(s.item) FROM service_alerts s WHERE s.token = d.token) AS open FROM alert_devices d`
 		})
 		const save = SqlSchema.void({
 			Request: Registered,
@@ -52,40 +56,41 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 				id
 			)
 		})
-		const deliver = Effect.fnUntraced(function* (device: Registered, stop: ReturnType<typeof persistentStops>[number]) {
+		const deliver = Effect.fnUntraced(function* (device: Registered, events: Array.NonEmptyReadonlyArray<Observation>) {
 			const token = Redacted.value(device.token)
 			const session = Option.getOrUndefined(device.sessionId)
 			if (session !== undefined && !(yield* active(session))) {
 				yield* sql`DELETE FROM alert_devices WHERE token = ${token} AND sessionId = ${session}`
 				return
 			}
-			const answer = yield* apns.sendToDevice(
-				device,
-				'alert',
-				{
-					aps: {
-						alert: {body: 'The service stopped unexpectedly.', title: `${stop.name} is still down`},
-						sound: 'default'
-					},
-					body: {item: stop.id}
-				},
-				10,
-				Option.none()
-			)
+			const answer = yield* apns.sendToDevice(device, 'alert', notification(events), 10, Option.none())
 			if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) {
-				yield* sql`INSERT INTO service_alerts (token, item, stoppedAt) VALUES (${token}, ${stop.id}, ${DateTime.toEpochMillis(stop.stoppedAt)})
-					ON CONFLICT(token, item) DO UPDATE SET stoppedAt = excluded.stoppedAt`
+				yield* sql.withTransaction(
+					Effect.forEach(
+						events,
+						event =>
+							event.recovered
+								? sql`DELETE FROM service_alerts WHERE token = ${token} AND item = ${event.key}`
+								: sql`INSERT INTO service_alerts (token, item, stoppedAt) VALUES (${token}, ${event.key}, ${DateTime.toEpochMillis(event.since)})
+					ON CONFLICT(token, item) DO UPDATE SET stoppedAt = excluded.stoppedAt`,
+						{concurrency: 1, discard: true}
+					)
+				)
 			}
 			if (ApnsAnswer.isAnyOf(['DeadToken'])(answer)) yield* sql`DELETE FROM alert_devices WHERE token = ${token}`
 		})
 		const send = Effect.gen(function* () {
-			if (Array.isReadonlyArrayEmpty(yield* sql`SELECT 1 FROM alert_devices LIMIT 1`)) return
-			for (const stop of persistentStops(yield* machine.snapshot)) {
-				// One device's Auth or APNs failure leaves the others' alerts going.
-				for (const device of yield* targets({item: stop.id, stoppedAt: stop.stoppedAt})) {
-					yield* Effect.ignore(deliver(device, stop), {
+			const devices = yield* targets()
+			if (Array.isArrayEmpty(devices)) return
+			const snapshot = yield* inventory.serviceSnapshot
+			const resources = yield* metrics.recent
+			const readings = yield* Ref.updateAndGet(previous, last => observations(last, snapshot, resources))
+			for (const device of devices) {
+				const events = changes(readings, device.open)
+				if (Array.isArrayNonEmpty(events)) {
+					yield* Effect.ignore(deliver(device, events), {
 						log: 'Warn',
-						message: 'A service alert could not be delivered to one device'
+						message: 'A Deploy alert could not be delivered to one device'
 					})
 				}
 			}

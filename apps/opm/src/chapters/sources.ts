@@ -24,12 +24,13 @@ import {ChapterNumberFromString, Chapter, ChapterKey, ChapterNumber, Post, keyOf
 import type {ChapterIdentity, ChapterState, CubariSeries, DeadLink, Series} from './contract.ts'
 
 const MANGA_RELEASE =
-	/<a data-chapter-group="chapters"[^>]* href="(?<link>https:\/\/mangaberri\.com\/read\/one-punch-man\/\d+)">\s*<strong>Chapter (?<number>\d+(?:\.\d+)?)<\/strong>\s*<span>[^<]* · (?<date>[A-Z][a-z]{2} \d{1,2}, \d{4})/gu
+	/<a\b(?=[^>]*\sdata-chapter-group=["']chapters["'])(?=[^>]*\shref=["'](?<link>(?:https:\/\/mangaberri\.com)?\/read\/one-punch-man\/\d+)["'])[^>]*>\s*<strong>\s*Chapter\s+(?<number>\d+(?:\.\d+)?)\s*<\/strong>\s*<span>[^<]*?·\s*(?<date>[A-Z][a-z]{2} \d{1,2}, \d{4})/gu
 const WEBCOMIC_RELEASE =
-	/<a\b[^>]* href="(?<link>\/read\/(?<number>\d+(?:\.\d+)?))">Chapter [^<]+<\/a>(?:(?!<\/article>)[\s\S])*?<time\b[^>]* dateTime="(?<date>[^"]+)"/gu
+	/<a\b[^>]*\shref=["'](?<link>\/read\/(?<number>\d+(?:\.\d+)?))["'][^>]*>\s*Chapter [^<]+<\/a>(?:(?!<\/article>)[\s\S])*?<time\b[^>]*\sdate[Tt]ime=["'](?<date>[^"']+)["']/gu
 
-const MANGA_PAGE = /<img\b[^>]*\ssrc="(?<link>[^"]+)"[^>]*\sdata-page-image\s*\/?\s*>/gu
-const WEBCOMIC_CHUNK = /<script>self\.__next_f\.push\(\[1,(?<chunk>"(?:[^"\\]|\\.)*")\]\)<\/script>/gu
+const MANGA_PAGE = /<img\b[^>]*\sdata-page-image(?=[\s=/>])[^>]*>/gu
+const WEBCOMIC_CHUNK =
+	/<script\b[^>]*>\s*self\.__next_f\.push\(\[1,\s*(?<chunk>"(?:[^"\\]|\\.)*")\]\)\s*;?\s*<\/script>/gu
 
 // The proxy cubari's community index once used; the link it wraps still loads.
 const WRAPPED = /^https:\/\/services\.f-ck\.me\/v1\/image\/(?<encoded>[\w+/=-]+)$/u
@@ -66,7 +67,7 @@ const JsonString = Schema.fromJsonString(Schema.String)
 type JsonPages = typeof JsonPages.Type
 const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// A new chapter tries the primary reader first, then the oldest fallback. A saved chapter is read again only for a repair, which takes the newest other link, since its saved pages are gone.
+// A new chapter tries the primary reader first, then the oldest fallback. A saved chapter is read again only for a repair, which tries newer alternatives before rechecking the original reader.
 export function revisionCandidates(
 	posts: readonly Post[],
 	current: readonly ChapterState[],
@@ -75,6 +76,13 @@ export function revisionCandidates(
 ) {
 	const known = HashMap.fromIterable(Array.map(current, chapter => [keyOf(chapter), chapter] as const))
 	const dead = HashSet.fromIterable(Array.map(deadLinks, item => `${item.key}\u0000${item.link}`))
+	const sameSourceLast = Order.mapInput(Boolean.Order, (candidate: {links: Post['links']; post: Post}) =>
+		pipe(
+			known,
+			HashMap.get(keyOf(candidate.post)),
+			Option.exists(saved => saved.source === candidate.links[0])
+		)
+	)
 	const byPosted = Order.mapInput(
 		DateTime.Order,
 		(candidate: {links: Post['links']; post: Post}) => candidate.post.postedAt
@@ -90,9 +98,7 @@ export function revisionCandidates(
 			return pipe(
 				post.links,
 				Array.filter(
-					link =>
-						!HashSet.has(dead, `${key}\u0000${link}`) &&
-						(saved === undefined || (HashSet.has(repairing, key) && link !== saved.source))
+					link => !HashSet.has(dead, `${key}\u0000${link}`) && (saved === undefined || HashSet.has(repairing, key))
 				),
 				Array.match({onEmpty: () => Result.failVoid, onNonEmpty: links => Result.succeed({links, post})})
 			)
@@ -105,7 +111,10 @@ export function revisionCandidates(
 					ChapterKey.make(group[0]),
 					Array.sort(
 						group[1],
-						Order.combine(primaryFirst, HashMap.has(known, group[0]) ? Order.flip(byPosted) : byPosted)
+						Order.combine(
+							sameSourceLast,
+							Order.combine(primaryFirst, HashMap.has(known, group[0]) ? Order.flip(byPosted) : byPosted)
+						)
 					)
 				] as const
 		)
@@ -215,30 +224,38 @@ export function pagesFromReader(kind: Series) {
 			return pipe(
 				html,
 				String.matchAll(WEBCOMIC_CHUNK),
-				Array.findFirst(match =>
-					pipe(
-						Schema.decodeUnknownOption(JsonString)(match.groups?.['chunk']),
-						Option.flatMap(String.match(/(?<="urls":)\[[^\]\r\n]+\]/u)),
-						Option.flatMap(pages => Schema.decodeOption(JsonPages)(pages[0])),
-						Option.flatMap(groupPages)
-					)
-				)
+				Array.fromIterable,
+				Array.map(match => Schema.decodeUnknownOption(JsonString)(match.groups?.['chunk'])),
+				Option.all,
+				Option.map(Array.join('')),
+				Option.flatMap(String.match(/"urls"\s*:\s*(?<pages>\[[^\]\r\n]+\])/u)),
+				Option.flatMap(match => Schema.decodeUnknownOption(JsonPages)(match.groups?.['pages'])),
+				Option.flatMap(groupPages)
 			)
 		}
 		return pipe(
 			String.matchAll(html, MANGA_PAGE),
 			Array.fromIterable,
-			Array.map(match => match.groups?.['link'] ?? ''),
+			Array.map(match => {
+				const url = pipe(
+					match[0],
+					String.match(/\ssrc=["'](?<url>[^"']+)["']/u),
+					Option.map(found => found.groups?.['url'] ?? ''),
+					Option.getOrElse(Function.constant('')),
+					String.replaceAll('&amp;', '&')
+				)
+				return String.startsWith(url, '/') ? (URL.parse(url, READERS.manga)?.href ?? '') : url
+			}),
 			groupPages
 		)
 	}
 }
-// The first group with admissible page URLs, raws last, so English translations come first.
+// An untranslated release must leave the number free for the English chapter.
 export function pagesOf(series: CubariSeries, chapter: string) {
 	return Option.flatMap(Option.fromNullishOr(series.chapters[chapter]), found =>
 		pipe(
 			Record.toEntries(found.groups),
-			Array.sort(Order.mapInput(Boolean.Order, (group: readonly [string, unknown]) => RAW_GROUP.test(group[0]))),
+			Array.filter(group => !RAW_GROUP.test(group[0])),
 			Array.map(group => groupPages(group[1])),
 			Array.getSomes,
 			Array.head

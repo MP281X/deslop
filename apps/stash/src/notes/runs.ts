@@ -34,6 +34,7 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 		const signals = yield* Queue.sliding<void>(1)
 		// Claims, starts, stops, removals and a run's writes take turns, so no claim starts a note that is being stopped or deleted.
 		const dispatch = yield* Semaphore.make(1)
+		const reading = yield* Semaphore.make(8)
 		const requests = MutableHashMap.empty<NoteId, Tracer.Span>()
 		// Notes whose last run ended without its outcome stored, because every write failed. No claim starts them again until the person asks again or the server restarts, so a storage failure costs one run per note per server run, which asks until it has one answer, at most twice when the provider answers with an error; kept in memory, not in a table.
 		const unrecorded = MutableHashSet.empty<NoteId>()
@@ -41,7 +42,12 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 		const queued = MutableHashMap.empty<NoteId, Pending>()
 		return {
 			// Request cancellation before giving up the turn, but keep the fiber registered until cleanup ends.
-			cancel: Effect.fn('Runs.cancel')(function* (id: NoteId) {
+			cancel: Effect.fn('Runs.cancel')(function* (id: NoteId, options: {removed?: boolean} = {}) {
+				if (options.removed === true) {
+					MutableHashSet.remove(unrecorded, id)
+					MutableHashMap.remove(requests, id)
+					MutableHashMap.remove(queued, id)
+				}
 				const runningFiber = yield* FiberMap.get(running, id)
 				for (const fiber of Option.toArray(runningFiber)) {
 					fiber.addObserver(() => {
@@ -80,6 +86,8 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 			// Takes the turn of whatever writes while a run could be starting or stopping.
 			exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(dispatch, effect),
 			isUnrecorded: (id: NoteId) => MutableHashSet.has(unrecorded, id),
+			// The cluster also resumes executions independently of the queue.
+			reading: Semaphore.withPermit(reading),
 			// A commit that leaves a note organizing: the claim looks at once and the run links back to the request.
 			requested: Effect.fn('Runs.requested')(function* (id: NoteId, request: Option.Option<Tracer.Span>) {
 				MutableHashSet.remove(unrecorded, id)

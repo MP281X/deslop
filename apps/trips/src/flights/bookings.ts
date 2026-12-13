@@ -3,9 +3,9 @@ import {Array, DateTime, Duration, Equal, Function, HashSet, Option, Order, Resu
 import type {Flight, LocalTime} from './contract.ts'
 import {SavedFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
-import {printed, ticketOf, nameOf, newer, agree, leaversOf, seatTicket} from './seating.ts'
+import {printed, ticketOf, nameOf, newer, leaversOf, seatTicket} from './seating.ts'
 import type {Leaver} from './seating.ts'
-import {HOUR, isBooked, localDate} from './shared.ts'
+import {HOUR, cityOf, isBooked, localDate, samePlace} from './shared.ts'
 
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
 
@@ -48,13 +48,20 @@ export function serviceOf(service: Service) {
 }
 
 function serviceOfFlight(flight: SavedFlight) {
-	return serviceOf({
+	if (flight.mode === 'bus') {
+		const stops = Array.map([flight.from, flight.to], place => String.toUpperCase(`${cityOf(place)} · ${place.name}`))
+		return `FlixBus ${DateTime.toEpochMillis(flight.departs)} ${Array.join(stops, ' → ')}`
+	}
+	return `${flight.mode} ${serviceOf({
 		airlineCode: flight.airlineCode,
 		departs: flight.departs,
 		number: flight.number,
-		origin: Option.getOrElse(flight.from.code, () => flight.from.name),
+		origin:
+			flight.mode === 'train'
+				? String.toUpperCase(flight.from.name)
+				: Option.getOrElse(flight.from.code, () => flight.from.name),
 		timeZone: flight.from.timeZone
-	})
+	})}`
 }
 
 function sameService(existing: SavedFlight, incoming: SavedFlight) {
@@ -70,11 +77,12 @@ function within(held: SavedFlight, incoming: SavedFlight) {
 
 // What says a segment replaces another flight within two days, as a schedule change or a missed connection moves a traveller: it leaves from the same airport or lands at the same one. For a traveller one e-ticket identifies, any airport they share will do while both are in the air at once; otherwise the two are legs of one journey, as a connection or a later rebooked leg before it is, and both stay.
 function replaces(incoming: SavedFlight, held: SavedFlight, options: {readonly identified: boolean}) {
-	const crossed = agree(held.from.code, incoming.to.code) || agree(held.to.code, incoming.from.code)
+	if (held.mode !== incoming.mode) return false
+	const crossed = samePlace(held.from, incoming.to) || samePlace(held.to, incoming.from)
 	return (
 		within(held, incoming) &&
-		(agree(held.from.code, incoming.from.code) ||
-			agree(held.to.code, incoming.to.code) ||
+		(samePlace(held.from, incoming.from) ||
+			samePlace(held.to, incoming.to) ||
 			(options.identified &&
 				crossed &&
 				DateTime.isLessThan(held.departs, incoming.arrives) &&
@@ -157,7 +165,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 								identified: leaver.identified,
 								index: leaver.index,
 								route: Array.countBy(
-									[agree(other.flight.from.code, item.from.code), agree(other.flight.to.code, item.to.code)],
+									[samePlace(other.flight.from, item.from), samePlace(other.flight.to, item.to)],
 									Function.identity
 								),
 								segment
@@ -248,6 +256,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 							Option.filter(found.boardingAt, at => same && DateTime.isLessThanOrEqualTo(at, fields.departs)),
 							Option.filter(item.boardingAt, () => booked)
 						),
+						from: {...fields.from, bay: newer(found.from.bay, fields.from.bay)},
 						id: found.id,
 						live: Option.filter(
 							found.live,
@@ -258,6 +267,8 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 								Equal.equals(found.from.code, fields.from.code) &&
 								Equal.equals(found.to.code, fields.to.code)
 						),
+						number: fields.number === '' ? found.number : fields.number,
+						to: {...fields.to, bay: newer(found.to.bay, fields.to.bay)},
 						travellers: seating.travellers
 					})
 				}

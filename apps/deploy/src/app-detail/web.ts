@@ -11,7 +11,6 @@ import type {DeployScreen} from '#app'
 import {tracesSite} from './screen.ts'
 
 import {itemOwner} from '#inventory/shared.ts'
-import {historyRead} from '#machine/screen.ts'
 import {colorOf, machinePage, noticeSection, problemRow, withChart} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 
@@ -39,17 +38,18 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 			Option.map(tracesSite(app, screen.range, screen.scopeOrigin), site => ({
 				color: undefined,
 				id: 'scope',
+				line: undefined,
 				name: 'Scope',
 				url: site.url
 			}))
 		),
 		...Array.flatMap(app.exposures, site => {
 			const color = site.status === undefined ? undefined : colorOf(site.status)
-			return site.url === undefined ? [] : [{color, id: site.id, name: site.label, url: site.url}]
+			return site.url === undefined ? [] : [{color, id: site.id, line: site.line, name: site.label, url: site.url}]
 		})
 	]
 	return {
-		// A service's page: its CPU over its memory chart, where to open it, the processes it runs by memory, then its facts.
+		// A service's page: its CPU over its memory chart, active processes, links and facts.
 		content: () =>
 			withChart(
 				h,
@@ -62,11 +62,22 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 						columns: true,
 						key: app.item.id,
 						rows: [
-							!app.scheduled && kpiStrip(h, 'kpis', [{label: 'CPU', value: app.cpu}]),
+							!app.scheduled &&
+								kpiStrip(h, 'kpis', [
+									{label: 'CPU', value: app.cpu},
+									{label: 'Inventory', value: screen.inventoryTime}
+								]),
 							app.charted && chart,
-							app.charted && chart !== false && noticeSection(h, screen, 'history', screen.historyNotice),
+							app.charted && noticeSection(h, screen, 'history', screen.historyNotice),
 							Option.isSome(app.hourProblem) &&
 								section(h, 'hour', '', problemRow(h, screen, 'hour-problem', app.hourProblem)),
+							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
+								section(h, 'processes', app.processTitle, [
+									...Array.map(app.processes, process =>
+										row(h, {id: process.key, name: process.label, value: process.value, wrap: true})
+									),
+									problemRow(h, screen, 'processes-problem', app.processProblem)
+								]),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section(
 									h,
@@ -81,17 +92,11 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 												.children('Open'),
 											color: link.color,
 											id: link.id,
-											name: link.name
+											name: link.name,
+											subtitle: link.line
 										})
 									)
 								),
-							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
-								section(h, 'processes', 'Processes', [
-									...Array.map(app.processes, process =>
-										row(h, {id: process.key, name: process.label, value: process.value})
-									),
-									problemRow(h, screen, 'processes-problem', app.processProblem)
-								]),
 							(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
 								section(h, 'facts', 'Details', [
 									problemRow(h, screen, 'restarts-problem', app.restartProblem),
@@ -101,8 +106,11 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 					})
 			),
 		controls,
-		read: app.charted ? historyRead(screen, directory.board) : READY,
-		subtitle: app.subtitle,
+		read: READY,
+		subtitle: Array.join(
+			[...Option.toArray(Option.fromUndefinedOr(app.subtitle)), ...Option.toArray(screen.listStatus)],
+			' · '
+		),
 		title: app.name
 	} satisfies ColumnOptions<never>
 }

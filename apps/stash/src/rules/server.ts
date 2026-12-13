@@ -2,11 +2,9 @@ import {
 	Array,
 	Context,
 	DateTime,
-	Duration,
 	Effect,
 	Function,
 	Layer,
-	Number,
 	Option,
 	Queue,
 	Record,
@@ -21,8 +19,9 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {Balance, TagRow, balanceOf} from './balance.ts'
-import {FOLD_UNDER, pageMarkdown, ruleChanges, tagSpelling} from './shared.ts'
+import type {TagRow} from './balance.ts'
+import {balanceTags} from './rebalance.ts'
+import {pageMarkdown, ruleChanges} from './shared.ts'
 
 import {
 	Lesson,
@@ -60,15 +59,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		const organizer = yield* Organizer
 		const signals = yield* Queue.sliding<void>(1)
 
-		const listTags = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: TagRow,
-			execute: () => sql`
-				SELECT tags.name, tags.definition, tags.symbol, tags.createdAt, tags.writtenAt, count(*) AS count, max(notes.readAt) AS newest
-				FROM tags JOIN note_tags ON note_tags.tag = tags.name JOIN notes ON notes.id = note_tags.noteId
-				GROUP BY tags.name ORDER BY count DESC, tags.name
-			`
-		})
 		// A tag's definition, while a note carries the tag.
 		const definitionOf = SqlSchema.findOneOption({
 			Request: TagName,
@@ -98,19 +88,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				ORDER BY notes.readAt
 			`
 		})
-		const tagNotes = SqlSchema.findAll({
-			Request: TagName,
-			Result: Schema.Struct({
-				id: NoteId,
-				readAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
-				summary: Schema.String,
-				title: Schema.String
-			}),
-			execute: tag => sql`
-				SELECT notes.id, notes.readAt, notes.summary, notes.title FROM notes JOIN note_tags ON note_tags.noteId = notes.id
-				WHERE note_tags.tag = ${tag} ORDER BY notes.createdAt DESC
-			`
-		})
 		const payer = SqlSchema.findOneOption({
 			Request: Schema.Void,
 			Result: Schema.Struct({requester: UserId}),
@@ -132,19 +109,11 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			Request: Schema.Struct({name: TagName, writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 			execute: request => sql`UPDATE tags SET writtenAt = ${request.writtenAt} WHERE name = ${request.name}`
 		})
-		const unread = SqlSchema.findOne({
-			Request: Schema.Void,
-			Result: Schema.Struct({count: Schema.Int}),
-			execute: () =>
-				sql`SELECT count(*) AS count FROM notes WHERE document IS NULL AND rereadIssue IS NULL AND status = 'ready'`
-		})
 		const titlesOf = SqlSchema.findAll({
 			Request: Schema.Array(NoteId),
 			Result: Schema.Struct({id: NoteId, title: Schema.String}),
 			execute: ids => sql`SELECT id, title FROM notes WHERE id IN ${sql.in(ids)}`
 		})
-
-		const tags = asNotesError(listTags())
 
 		// One page rewritten from the lessons read since its last revision, kept with what it changed.
 		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
@@ -186,113 +155,11 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			)
 		}, Effect.withSpan('Pages.write'))
 
-		// A tag past its size splits in two.
-		const split = Effect.fnUntraced(function* (
-			userId: UserId,
-			tag: TagRow,
-			found: readonly TagRow[],
-			now: DateTime.Utc
-		) {
-			const notes = yield* asNotesError(tagNotes(tag.name))
-			const named = Array.map((yield* organizer.split(userId, {notes, tag, tags: found})).tags, half => ({
-				...half,
-				name: tagSpelling(half.name)
-			}))
-			if (named.length !== 2 || Array.some(named, half => !Schema.is(TagName)(half.name) || half.name === tag.name)) {
-				return yield* Effect.logWarning('The organizer did not split the tag in two', {tag: tag.name})
-			}
-			const known = Array.map(notes, note => note.id)
-			const halves = Array.map(named, half => ({...half, notes: Array.intersection(half.notes, known)}))
-			// An answer that leaves notes out or puts almost all in one half is no split.
-			if (
-				Array.some(halves, half => half.notes.length < FOLD_UNDER) ||
-				Number.sumAll(Array.map(halves, half => half.notes.length)) < notes.length * 0.9
-			) {
-				return yield* Effect.logWarning('The organizer split the tag unevenly', {tag: tag.name})
-			}
-			yield* Effect.forEach(
-				halves,
-				Effect.fnUntraced(function* (half) {
-					yield* sql`INSERT INTO tags (name, definition, createdAt) VALUES (${half.name}, ${half.definition}, ${DateTime.toEpochMillis(now)})
-							ON CONFLICT (name) DO UPDATE SET writtenAt = NULL`
-					if (Array.isReadonlyArrayNonEmpty(half.notes)) {
-						yield* sql`UPDATE OR IGNORE note_tags SET tag = ${half.name} WHERE tag = ${tag.name} AND noteId IN ${sql.in(half.notes)}`
-					}
-				}),
-				{concurrency: 1, discard: true}
-			).pipe(
-				// A note the answer left out, one in ten at most, goes with the first half.
-				Effect.andThen(
-					Option.match(Array.head(halves), {
-						onNone: () => Effect.void,
-						onSome: half => sql`UPDATE OR IGNORE note_tags SET tag = ${half.name} WHERE tag = ${tag.name}`
-					})
-				),
-				Effect.andThen(sql`DELETE FROM note_tags WHERE tag = ${tag.name}`),
-				Effect.andThen(sql`DELETE FROM tags WHERE name = ${tag.name}`),
-				sql.withTransaction,
-				asNotesError,
-				Reactivity.mutation(['pages', 'notes'])
-			)
-		})
-
-		// A tag too small for a page of its own, once it had time to grow, folds into its nearest.
-		const fold = Effect.fnUntraced(function* (
-			userId: UserId,
-			tag: TagRow,
-			others: Array.NonEmptyReadonlyArray<TagRow>,
-			now: DateTime.Utc
-		) {
-			const notes = yield* asNotesError(tagNotes(tag.name))
-			const into = yield* organizer.fold(userId, {others, tag, titles: Array.map(notes, note => note.title)})
-			// Just before the earliest note it brings, so its new page takes them all.
-			const before = pipe(
-				notes,
-				Array.reduce(now, (least, note) => DateTime.min(least, Option.getOrElse(note.readAt, Function.constant(now)))),
-				DateTime.subtractDuration(Duration.millis(1))
-			)
-			yield* sql`INSERT OR IGNORE INTO note_tags (noteId, tag, position) SELECT noteId, ${into}, position FROM note_tags WHERE tag = ${tag.name}`.pipe(
-				Effect.andThen(sql`DELETE FROM note_tags WHERE tag = ${tag.name}`),
-				Effect.andThen(sql`DELETE FROM tags WHERE name = ${tag.name}`),
-				// The notes it brings are lessons its new page has not taken yet.
-				Effect.andThen(
-					sql`UPDATE tags SET writtenAt = min(coalesce(writtenAt, ${DateTime.toEpochMillis(before)}), ${DateTime.toEpochMillis(before)}) WHERE name = ${into}`
-				),
-				sql.withTransaction,
-				asNotesError,
-				Reactivity.mutation(['pages', 'notes'])
-			)
-		})
-
-		// One tag weighed against the tags as the last split or fold left them.
-		const balance = Effect.fnUntraced(function* (userId: UserId, name: TagName, now: DateTime.Utc) {
-			const found = yield* tags
-			yield* pipe(
-				Array.findFirst(found, tag => tag.name === name),
-				Option.flatMap(tag => balanceOf(tag, found, now)),
-				Option.match({
-					onNone: () => Effect.void,
-					onSome: Balance.match({
-						Fold: chosen => fold(userId, chosen.tag, chosen.others, now),
-						Split: chosen => split(userId, chosen.tag, found, now)
-					})
-				})
-			)
-		})
-
-		// Tags are balanced once every saved note was read again, so a split weighs what the notes now say.
-		const rebalance = Effect.fnUntraced(function* (userId: UserId) {
-			if ((yield* asNotesError(unread())).count > 0) return
-			const now = yield* DateTime.now
-			yield* Effect.forEach(yield* tags, tag => balance(userId, tag.name, now), {concurrency: 1, discard: true})
-		}, Effect.withSpan('Pages.rebalance'))
-
 		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass.
 		const pass = Effect.gen(function* () {
 			const userId = Option.getOrUndefined(yield* asNotesError(payer()))?.requester
 			if (userId === undefined) return
-			yield* rebalance(userId)
-			for (const tag of yield* tags) {
+			for (const tag of yield* balanceTags(userId)) {
 				if (
 					Option.exists(tag.newest, newest =>
 						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})

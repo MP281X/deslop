@@ -147,7 +147,8 @@ export const atDevice = Effect.fn('Notes.atDevice')(function* <A>(message: strin
 })
 
 export type Clipboard = typeof Clipboard.Type
-export const Clipboard = Schema.TaggedUnion({Link: {text: Schema.String}, Photo: {jpeg: Schema.String}})
+// A dropped photo stays the one JPEG Blob the browser encoded, so no base64 copy of it is held while it uploads.
+export const Clipboard = Schema.TaggedUnion({Link: {text: Schema.String}, Photo: {jpeg: Schema.instanceOf(Blob)}})
 
 export class CaptureInput {
 	readonly read: Effect.Effect<Clipboard, NotesError>

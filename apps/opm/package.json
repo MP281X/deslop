@@ -18,7 +18,6 @@
 	],
 	"main": ".expo/entry.ts",
 	"imports": {
-		"#activities/*": "./src/activities/*",
 		"#app": "./src/app.ts",
 		"#bookshelf/*": "./src/bookshelf/*",
 		"#chapters/*": "./src/chapters/*",
@@ -46,7 +45,6 @@
 		"test": "vp test --config ../../vite.config.ts"
 	},
 	"devDependencies": {
-		"@bacons/apple-targets": "latest",
 		"@deslop/build": "workspace:*",
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
@@ -69,15 +67,7 @@
 			"ios": {
 				"appleTeamId": "99K7MQUK7F",
 				"deploymentTarget": "26.0",
-				"entitlements": {
-					"com.apple.security.application-groups": [
-						"group.xyz.mp281x.opm"
-					]
-				},
 				"icon": "./src/iphone/app.icon",
-				"infoPlist": {
-					"NSSupportsLiveActivities": true
-				},
 				"supportsTablet": false
 			},
 			"name": "OPM",

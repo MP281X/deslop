@@ -1,8 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Option} from 'effect'
+import {Array, DateTime, Option} from 'effect'
 
-import {persistentStops} from './policy.ts'
+import type {Observation} from './policy.ts'
+import {persistentStops, observations, changes, notification} from './policy.ts'
 
 import {InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 
@@ -39,4 +40,71 @@ it('opens an unexpectedly stopped service after five minutes, not a recently fai
 	)
 	assert.deepStrictEqual(observed(300_000, {...service, scheduled: Option.some(true)}, {stale: false}), [])
 	assert.deepStrictEqual(observed(300_000, service, {stale: true}), [])
+})
+
+function series(previous: readonly Observation[], first: number, last: number, use: number) {
+	return Array.reduce(Array.range(first, last), previous, (current, index) => {
+		const time = DateTime.makeUnsafe(index * 15_000)
+		return observations(
+			current,
+			{items: [service], sources: [{error: Option.none(), name: 'User services'}], time},
+			{disks: [], point: Option.some({cpu: Option.some(use), memoryTotal: 100, memoryUsed: use, time})}
+		)
+	})
+}
+
+it('groups sustained failures and pressure per device, silences repeats and quietly rearms after recovery', () => {
+	const brief = series([], 0, 19, 96)
+	assert.isEmpty(changes(brief, []))
+	const high = series(brief, 20, 20, 96)
+	const events = changes(high, [])
+	assert.strictEqual(events.length, 3)
+	if (!Array.isArrayNonEmpty(events)) return assert.fail('Missing alert')
+	const alert = notification(events)
+	assert.include(alert.aps.alert.body, 'CPU 96%')
+	assert.include(alert.aps.alert.body, 'RAM 96%')
+	assert.strictEqual(alert.body.item, service.id)
+	const open = Array.map(events, event => event.key)
+	assert.isEmpty(changes(series(high, 21, 30, 96), open))
+	const cooling = series(high, 21, 28, 69)
+	assert.isEmpty(changes(cooling, open))
+	const recovered = changes(series(cooling, 29, 29, 69), open)
+	assert.strictEqual(recovered.length, 2)
+	assert.isTrue(Array.every(recovered, event => event.recovered))
+	assert.isEmpty(changes(series(high, 21, 60, 85), open))
+})
+
+it('breaks resource windows on a gap or a clock reversal', () => {
+	const high = series([], 0, 19, 95)
+	assert.strictEqual(changes(series(high, 31, 31, 95), []).length, 1)
+	assert.isEmpty(changes(series(high, 1, 1, 95), []))
+})
+
+it('requires two minutes of confirmed running service before closing a delivered failure', () => {
+	const running = {
+		...service,
+		active: true,
+		failure: Option.none(),
+		health: 'quiet' as const,
+		running: true,
+		state: 'running'
+	}
+	function sample(previous: readonly Observation[], index: number, error: Option.Option<string>) {
+		return observations(
+			previous,
+			{items: [running], sources: [{error, name: 'User services'}], time: DateTime.makeUnsafe(index * 15_000)},
+			{disks: [], point: Option.none()}
+		)
+	}
+	const brief = Array.reduce(Array.range(0, 7), Array.empty<Observation>(), (previous, index) =>
+		sample(previous, index, Option.none())
+	)
+	assert.isEmpty(changes(brief, [service.id]))
+	assert.isEmpty(changes(sample(brief, 8, Option.some('unavailable')), [service.id]))
+	const recovered = sample(brief, 8, Option.none())
+	assert.isEmpty(changes(recovered, []))
+	const events = changes(recovered, [service.id])
+	if (!Array.isArrayNonEmpty(events)) return assert.fail('Missing recovery')
+	assert.strictEqual(notification(events).aps.alert.title, 'Recovered')
+	assert.isUndefined(notification(events).aps.sound)
 })

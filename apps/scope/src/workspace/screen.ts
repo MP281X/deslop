@@ -1,4 +1,4 @@
-import {Array, Function, Option, Schema, pipe} from 'effect'
+import {Array, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component} from 'effect/ui'
@@ -11,7 +11,7 @@ import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Action, CopyTrace, ScopeRoute, listedOf, rangeOf, tracePath, type Search} from '#reads'
+import {Action, CopyTrace, ScopeRoute, keptNotice, paneRead, listedOf, rangeOf, tracePath, type Search} from '#reads'
 
 import {activityRead, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {linksOf, operationHeading} from '#directory/screen.ts'
@@ -20,7 +20,6 @@ import {
 	logSearch,
 	appChoices,
 	chosenOperation,
-	listReadOf,
 	directorySource,
 	operationId,
 	operationRows,
@@ -95,6 +94,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			activity: AsyncResult.initial(),
 			activityRange: rangeOf($.props.route.search),
 			chartWidth: 0,
+			copyFailed: Option.none(),
 			diagnostics: {span: Option.none(), trace: Option.none()},
 			knownSources: [],
 			metric: Option.none(),
@@ -122,22 +122,28 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const notFound = depth === undefined
 			const listed = listedOf(model.route.search)
 			const home = depth === 0 && !listed
+			const listRead = paneRead(model.overview, 'Operations')
+			const overviewNotice = keptNotice(model.overview, 'operations')
+			const activityNotice =
+				keptNotice(model.activity, 'runs') ?? Option.getOrUndefined(paneRead(model.activity, 'Runs').problem)
 			const detail = detailOf({
 				activeTrace: traced.selected.activeTrace,
 				chartWidth: model.chartWidth,
 				diagnostics: traced.diagnostics,
 				failed: Option.contains(traceReads.traceState, 'failed'),
-				loading: AsyncResult.isInitial(model.overview),
+				loading: listRead.loading,
 				now: p.props.now,
 				operation: Option.map(traced.selected.activeKey, key => key.name),
 				pickedSpan: traced.selected.pickedSpan,
-				read: traced.read
+				read: traced.read,
+				unavailable: AsyncResult.isFailure(model.overview)
 			})
 			return {
 				activeTrace: Option.getOrUndefined(trace),
 				activity: Option.getOrUndefined(AsyncResult.value(model.activity)),
 				// The last activity read failed: said with Retry beside the range, apart from the board it may still hold.
 				activityFailed: AsyncResult.isFailure(model.activity),
+				activityNotice,
 				activityRange: model.activityRange,
 				// The board held is of another range, or none is read yet; a board a failed refresh kept is still its range's.
 				activityUnread: model.activityRange !== rangeOf(model.route.search) || AsyncResult.isInitial(model.activity),
@@ -169,10 +175,15 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 							)
 					})
 				),
+				copyFailed: Option.exists(model.copyFailed, id => Option.contains(traced.id, id)),
+				copyTrace: p.part((el, event: string) => el.on(event, Message.Action({id: 'copy-trace'}))),
 				defaultId: Option.getOrUndefined(active),
 				depth: depth ?? 0,
 				detail,
-				detailRead: detailReadOf(detail),
+				detailNotice:
+					keptNotice(traced.read, 'this trace') ??
+					(Option.isSome(traced.selected.activeOperation) ? (overviewNotice ?? activityNotice) : undefined),
+				detailRead: detailReadOf(detail, {listRead, opened, stale: overviewNotice !== undefined}),
 				detailToolbar: pipe(
 					timeline,
 					Option.filter(TraceRead.isAnyOf(['Present'])),
@@ -182,12 +193,13 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				directorySource: directory,
 				inspecting: Option.isSome(traced.selected.pickedSpan),
 				links: linksOf(model.route.search, traced.selected.activeKey),
-				listRead: listReadOf(model.overview, 'Operations'),
+				listRead,
 				// The next page of a scope's entries: the web's More, the iPhone's last row coming on screen.
 				logPage: p.part((el, event: string, scope: LogScope) => el.on(event, Message.LogPage({scope}))),
 				logTarget: p.part((el, event: string, id: TraceId, span: Option.Option<SpanId>) =>
 					el.on(event, Message.LogTarget({span, trace: id}))
 				),
+				overviewNotice,
 				...metricStateOf(model),
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
 				openMetric: p.part((el, event: string, key: {app: AppName; name: string}) =>
@@ -236,8 +248,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 							onSome: read =>
 								$.run(
 									Command.match(CopyTrace.make({path: tracePath(read.trace.id)}), {
-										onFailure: Function.constant(Component.noop),
-										onSuccess: Function.constant(Component.noop)
+										onFailure: () => Message.Copied({failed: true, id: read.trace.id}),
+										onSuccess: () => Message.Copied({failed: false, id: read.trace.id})
 									})
 								)
 						})
@@ -261,6 +273,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				return $.evolve(activityRead($.model, message))
 			},
 			Back: $ => back($, {dismissed: false}),
+			Copied: ($, message) => {
+				if (!Option.contains(pickedTraceOf($.model), message.id)) return $.model
+				return $.evolve({copyFailed: message.failed ? Option.some(message.id) : Option.none()})
+			},
 			Diagnostic: ($, message) =>
 				Option.match(recordDiagnostic($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
 					onNone: () => $.model,
@@ -314,7 +330,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			},
 			Route: ($, message) =>
 				slide(
-					$.evolve({...readsOnRoute($.model, message.route), route: message.route}),
+					$.evolve({...readsOnRoute($.model, message.route), copyFailed: Option.none(), route: message.route}),
 					route => (routeDepth(route) ?? 0) > 0,
 					$.model.route,
 					message.route

@@ -2,6 +2,7 @@ import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Rec
 
 import {appName, locatorOf, spanKey} from './contract.ts'
 import type {
+	AppName,
 	CountedOperation,
 	OperationTrace,
 	Overview,
@@ -11,6 +12,8 @@ import type {
 	TraceId,
 	TraceTree
 } from './contract.ts'
+
+import type {Count} from '#activity/contract.ts'
 
 const byStart = Order.mapInput(DateTime.Order, (span: Pick<SpanMetadata, 'start'>) => span.start)
 
@@ -211,4 +214,22 @@ export function overviewOf(
 			}))
 		)
 	} satisfies Overview
+}
+
+export function appTotals(rows: Array.NonEmptyReadonlyArray<Count & {app: AppName}>) {
+	return {
+		name: rows[0].app,
+		slots: pipe(
+			rows,
+			Array.groupBy(row => `${row.at}`),
+			Record.values,
+			Array.map(group => ({
+				app: group[0].app,
+				at: group[0].at,
+				failures: Number.sumAll(Array.map(group, Struct.get('failures'))),
+				runs: Number.sumAll(Array.map(group, Struct.get('runs')))
+			})),
+			Array.sortWith(Struct.get('at'), Number.Order)
+		)
+	}
 }

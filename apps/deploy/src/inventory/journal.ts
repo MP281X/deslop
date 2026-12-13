@@ -1,13 +1,17 @@
-import {Array, DateTime, Effect, Option, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Option, Stream, String, pipe} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
+import {LOG_CHARS, LOG_LINES} from './contract.ts'
 import type {UnitId} from './contract.ts'
 import type {Command} from './sources.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
-const LOG_LINES = 200
+function bounded(text: string) {
+	if (text === '') return []
+	return pipe(text, String.slice(-LOG_CHARS), String.split('\n'), Array.takeRight(LOG_LINES))
+}
 
 export function followJournal(spawner: ChildProcessSpawner.ChildProcessSpawner['Service'], args: string[]) {
 	return Stream.unwrap(
@@ -42,15 +46,14 @@ export const followLogs = Effect.fn('Journal.followLogs')(function* (
 		Stream.mapError(cause =>
 			DeployError.make({cause: Option.some(cause), message: 'Could not follow the journal for this unit.'})
 		),
+		Stream.groupedWithin(64, '150 millis'),
+		Stream.mapAccum(Function.constant(1), (revision, lines) => [
+			revision + 1,
+			[{lines: bounded(Array.join(lines, '\n')), revision}]
+		]),
+		Stream.prepend([{lines: bounded(entries), revision: 0}]),
 		Stream.concat(
 			Stream.fail(DeployError.make({cause: Option.none(), message: 'The journal stopped following this unit.'}))
-		),
-		Stream.scan(
-			() => (entries === '' ? Array.empty<string>() : pipe(entries, String.split('\n'), Array.takeRight(LOG_LINES))),
-			(lines, entry) => pipe(lines, Array.append(entry), Array.takeRight(LOG_LINES))
-		),
-		// Keep the full stream value within the RPC frame even with unusually long entries.
-		Stream.map(lines => pipe(lines, Array.join('\n'), String.slice(-200_000))),
-		Stream.rechunk(1)
+		)
 	)
 })

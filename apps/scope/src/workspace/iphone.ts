@@ -52,7 +52,12 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 									detail: Option.match(screen.metric, {
 										onNone: () => detail(h, screen, scheme),
 										onSome: metric =>
-											metricDetail(metric, {list: Option.fromUndefinedOr(screen.metrics), range: screen.range, scheme})
+											metricDetail(metric, {
+												list: Option.fromUndefinedOr(screen.metrics),
+												range: screen.range,
+												retry: screen.retry,
+												scheme
+											})
 									}),
 									list: {
 										content: layout => home(h, screen, scheme, filter, layout),

@@ -129,8 +129,6 @@ export const Modifier = Schema.TaggedUnion({
 		top: optional(Schema.Finite),
 		trailing: optional(Schema.Finite)
 	},
-	// Deslop's own: the paged reader's pages reach under the bars.
-	pagesIgnoreSafeArea: {},
 	pickerStyle: {style: Schema.Literals(['inline', 'segmented'])},
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
 	readerChrome: {hidden: Schema.Boolean},

@@ -51,6 +51,7 @@ struct ShareQueue: Sendable {
     request.timeoutInterval = 240
     request.httpShouldHandleCookies = false
     request.setValue(type, forHTTPHeaderField: "Content-Type")
+    request.setValue(body.deletingPathExtension().lastPathComponent, forHTTPHeaderField: "Idempotency-Key")
     // Auth names the caller from the session cookie the app saved in the Keychain; a device on the tailnet has none and needs none.
     if server.scheme == "https", let secret = secret() {
       request.setValue("__Secure-deslop-session=\(secret)", forHTTPHeaderField: "Cookie")
@@ -139,11 +140,11 @@ class ShareRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
 // Writes each background upload's answer beside its body.
 final class ShareRecorder: ShareRedirectGuard, URLSessionDataDelegate, @unchecked Sendable {
   private let folder: URL
-  private let finished: (() -> Void)?
+  private let finished: ((URLSession) -> Void)?
   // Each instance belongs to one session, whose default delegate queue is serial.
   private var answers: [Int: Data] = [:]
 
-  init(folder: URL, finished: (() -> Void)? = nil) {
+  init(folder: URL, finished: ((URLSession) -> Void)? = nil) {
     self.folder = folder
     self.finished = finished
   }
@@ -165,6 +166,6 @@ final class ShareRecorder: ShareRedirectGuard, URLSessionDataDelegate, @unchecke
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-    if let finished { DispatchQueue.main.async { finished() } }
+    if let finished { DispatchQueue.main.async { finished(session) } }
   }
 }

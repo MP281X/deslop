@@ -14,13 +14,14 @@ import {
 	pipe
 } from 'effect'
 
-import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Route} from 'effect/ui'
 
-import {liveAtom} from '@deslop/runtime/client/live-stream'
+import type {PaneRead} from '@deslop/components/panes'
+import {blockingFailure, isDeniedCause, needsSignInCause, liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
-import {deviceView} from '@deslop/runtime/client/snapshot'
+import {deviceView, isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -49,6 +50,27 @@ export const ScopeReadFailure = Schema.Union([
 	RpcClientError.RpcClientError,
 	Schema.declare(Cause.isNoSuchElementError)
 ])
+
+// Only a live, successful read can establish that a list is empty.
+export function paneRead(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
+	const failure = blockingFailure(read)
+	if (Option.exists(failure, needsSignInCause)) {
+		return {loading: false, problem: Option.some('Signing in…'), retry: false} satisfies PaneRead
+	}
+	if (Option.exists(failure, isDeniedCause)) {
+		return {loading: false, problem: Option.some('Access denied'), retry: false} satisfies PaneRead
+	}
+	if (Option.isSome(failure)) {
+		return {loading: false, problem: Option.some(`Couldn’t Load ${noun}`), retry: true} satisfies PaneRead
+	}
+	return {loading: AsyncResult.isInitial(read), problem: Option.none<string>(), retry: false} satisfies PaneRead
+}
+
+export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
+	if (isSavedRead(read)) return Option.getOrUndefined(savedNotice(read))
+	if (AsyncResult.isFailure(read) && Option.isNone(blockingFailure(read))) return `Couldn’t refresh ${noun}`
+	return undefined
+}
 
 // What Scope's toolbar and Back name: copying the trace's link, Back from a detail, all apps or one, a range, or a run of the operation.
 export type Action = typeof Action.Type

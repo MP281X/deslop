@@ -64,6 +64,12 @@ export const migrations = {
 				SELECT 1 FROM deliveries WHERE deliveries.series = chapters.series AND deliveries.number = chapters.number
 			)
 		`
+	}),
+	// Activity start tokens cannot address an alert. Never turn outstanding activity starts into new alerts.
+	'0007_chapter_alerts': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DELETE FROM deliveries WHERE token IN (SELECT token FROM devices WHERE kind = 'start')`
+		yield* sql`DELETE FROM devices WHERE kind = 'start'`
 	})
 }
 

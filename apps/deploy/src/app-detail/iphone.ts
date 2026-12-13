@@ -91,7 +91,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 		...app.facts
 	]
 	return {
-		// A service's page: its memory chart with its CPU under the figure, where to open it, the processes it runs, then its facts. All but the chart is drawn from the inventory already held, so the page is whole on the first frame.
+		// A service's page: its memory chart with its CPU under the figure, active processes, links and facts. All but the chart is drawn from the inventory already held, so the page is whole on the first frame.
 		content: () =>
 			withChart(
 				h,
@@ -110,6 +110,19 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 							// The hour's one read failed: one line says so, with the one Retry.
 							Option.isSome(app.hourProblem) &&
 								section<never>(system, 'hour', '', problemRow(screen, directory, 'hour-problem', app.hourProblem)),
+							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
+								section<never>(system, 'processes', app.processTitle, [
+									...Array.map(app.processes, process =>
+										row<never>(system, {
+											// One that stopped within the hour steps back, and says so where its memory was.
+											color: process.stopped ? palette.secondary : undefined,
+											id: process.key,
+											name: process.label,
+											value: process.value
+										})
+									),
+									problemRow(screen, directory, 'processes-problem', app.processProblem)
+								]),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section<never>(
 									system,
@@ -123,19 +136,6 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 										)
 									)
 								),
-							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
-								section<never>(system, 'processes', 'Processes', [
-									...Array.map(app.processes, process =>
-										row<never>(system, {
-											// One that stopped within the hour steps back, and says so where its memory was.
-											color: process.stopped ? palette.secondary : undefined,
-											id: process.key,
-											name: process.label,
-											value: process.value
-										})
-									),
-									problemRow(screen, directory, 'processes-problem', app.processProblem)
-								]),
 							(Array.isReadonlyArrayNonEmpty(facts) || Option.isSome(app.restartProblem)) &&
 								section<never>(system, 'facts', 'Details', [
 									problemRow(screen, directory, 'restarts-problem', app.restartProblem),
@@ -145,7 +145,13 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 					})
 			),
 		read: READY,
-		subtitle: app.subtitle,
+		subtitle: Array.join(
+			[
+				...Option.toArray(Option.fromUndefinedOr(app.subtitle)),
+				Option.getOrElse(screen.listStatus, () => screen.inventoryTime)
+			],
+			' · '
+		),
 		title: app.name,
 		toolbar
 	} satisfies ColumnOptions<never>

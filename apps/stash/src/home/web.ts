@@ -222,6 +222,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							headerActions(h, screen.toolbar)
 						],
 						read: screen.notesRead,
+						subtitle: screen.saved,
 						title: 'Stash'
 					},
 					retry: screen.retry

@@ -146,8 +146,12 @@ struct ShareAnswer: Codable {
     body.appendingPathExtension("outcome")
   }
 
+  // Sign-in, a request that timed out, a locked or early request and rate limits pass with time, so only other 4xx
+  // answers are a final refusal.
+  private static let passing: Set<Int> = [401, 403, 408, 423, 425, 429]
+
   var accepted: Bool { (200..<300).contains(status) || status == 410 }
-  var final: Bool { (400..<500).contains(status) && status != 401 && status != 403 }
+  var final: Bool { (400..<500).contains(status) && !Self.passing.contains(status) }
 }
 
 final class ShareUploadRecorder: StashRedirectGuard, URLSessionDataDelegate, @unchecked Sendable {
