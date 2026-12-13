@@ -69,7 +69,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 									Array.map(label.values, entry => {
 										const title = Row.Title(h, {
 											full: entry.value,
-											text: entry.failing ? `⚠ ${shortHash(entry.value)}` : shortHash(entry.value),
+											text: entry.failing ? `Failed · ${shortHash(entry.value)}` : shortHash(entry.value),
 											tone: entry.failing ? 'error' : undefined
 										})
 										const figure = figureText(entry.figure, detail.unit)

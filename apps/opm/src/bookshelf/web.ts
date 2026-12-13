@@ -42,7 +42,8 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 								press: (el, event) => screen.choose(el, event, () => Option.some(LEAVE_SERIES))
 							})),
 							detail: detail(h, screen, read),
-							detailKey: screen.directory.selection,
+							// Opening the reader clears the native selection. The hidden web list still owns focus and scroll.
+							detailKey: Option.some(screen.series),
 							list: {content: () => home(h, screen), controls: [headerActions(h, toolbar)], read, title: 'OPM'},
 							notice: Option.getOrUndefined(Option.map(screen.saveAlert, issue => `${issue.title}. ${issue.cause}`)),
 							retry: screen.retry,

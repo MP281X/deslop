@@ -1,7 +1,7 @@
 import './split.css'
 import './workspace.css'
 
-import {Array, Function, HashSet, Option} from 'effect'
+import {Array, Function, HashSet, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -98,13 +98,16 @@ export function splitPane<M>(
 		readonly list: ColumnOptions<M>
 		readonly notice?: string | undefined
 		readonly retry: Press
-		readonly workspace: Hue
+		readonly workspace: Hue | {readonly accent: Hue; readonly id: string}
 	}
 ) {
+	const workspace = Predicate.isString(options.workspace)
+		? {accent: options.workspace, id: options.workspace}
+		: options.workspace
 	return h.main
 		.class('split')
-		.attr('data-workspace', options.workspace)
-		.style({'--accent': colors.accent[options.workspace]})
+		.attr('data-workspace', workspace.id)
+		.style({'--accent': colors.accent[workspace.accent]})
 		.onMount(KeepPlace({}))
 		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
 		.children(

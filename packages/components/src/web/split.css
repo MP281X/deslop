@@ -714,27 +714,6 @@
 	width: 20px;
 }
 
-/* A series' glyph where its cover would be, in the cover's box, while the cover waits or after it failed. */
-.split-glyph {
-	align-items: center;
-	border: 1px solid var(--lyra-border);
-	box-sizing: border-box;
-	color: var(--tile-tint);
-	display: inline-flex;
-	flex: none;
-	height: 28px;
-	justify-content: center;
-	width: 20px;
-}
-
-.split-glyph > i {
-	background: currentColor;
-	display: block;
-	height: 13px;
-	mask: var(--split-glyph) center / contain no-repeat;
-	width: 13px;
-}
-
 /* A reader fills the screen: the pane's header with Back, then the pages. */
 .split-reader {
 	background: var(--lyra-canvas);

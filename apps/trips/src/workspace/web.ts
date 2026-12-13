@@ -19,18 +19,21 @@ import {detail} from '#pass/web.ts'
 
 // No bookings yet: the line, and the sheet that takes a file or text, since a phone has no visible place to paste or drop.
 function firstBooking(h: WebHost, screen: TripsScreen) {
-	return h.div.class('split-state').children(
-		h.p.attr('role', 'status').children('No bookings'),
-		screen
-			.addBooking(
-				h.button
-					.class('split-button')
-					.attr('type', 'button')
-					.disabled(screen.pending || screen.local),
-				'click'
-			)
-			.children('Add booking')
-	)
+	return h.div
+		.class('split-state')
+		.attr('data-recovery', '')
+		.children(
+			h.p.attr('role', 'status').children('No bookings'),
+			screen
+				.addBooking(
+					h.button
+						.class('split-button')
+						.attr('type', 'button')
+						.disabled(screen.pending || screen.local),
+					'click'
+				)
+				.children('Add booking')
+		)
 }
 
 // Trips' one screen: the legs beside the one open, and over them what is asked of him.

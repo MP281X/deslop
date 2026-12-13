@@ -1,4 +1,4 @@
-import {Array, HashSet, Number, Option, String, pipe} from 'effect'
+import {Array, HashSet, Number, Option, Schema, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -70,11 +70,16 @@ function spokenRow(chapter: ChapterRow) {
 	)
 }
 
+type Artwork = typeof Artwork.Type
+const Artwork = Schema.Literals(['shelf', 'thumbnail', 'none'])
+
 // A chapter: on a shelf a cover card, in a series' list a row; either way its number and name, its day or the page reached in gold, and its status, which marks it read or unread when pressed. A read chapter recedes.
-function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options: {cover: boolean}) {
+function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, artwork: Artwork) {
 	const mark = chapter.mark
 	const cover: ChapterRow['cover'] = chapter.cover
-	// Without a cover, or once it failed, the series' own tile with the chapter's number stands in for it.
+	const named = chapter.name !== chapter.data.title
+	const shelf = artwork === 'shelf'
+	const glyphSize = shelf ? 22 : 14
 	const art =
 		cover !== undefined && !HashSet.has(screen.failedArt, cover)
 			? screen.coverFailed(
@@ -90,9 +95,9 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options:
 					.class('split-cover opm-cover opm-fallback')
 					.attr('aria-hidden', 'true')
 					.children(
-						Icon(h, SERIES_GLYPHS[chapter.series], 22),
-						h.small.children(SERIES_NAMES[chapter.series]),
-						h.strong.children(chapter.number)
+						Icon(h, SERIES_GLYPHS[chapter.series], glyphSize),
+						shelf && h.small.children(SERIES_NAMES[chapter.series]),
+						shelf && h.strong.children(chapter.number)
 					)
 	const value = chapter.progress?.text ?? chapter.date
 	return Row.Root(h, {key: chapter.data.id})
@@ -109,9 +114,12 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options:
 			})
 				.class('opm-chapter-link')
 				.children(
-					options.cover && art,
-					chapter.name !== chapter.data.title &&
-						h.span.class('opm-number').attr('aria-hidden', 'true').children(chapter.number),
+					artwork !== 'none' && art,
+					(named || !shelf) &&
+						h.span
+							.class('opm-number')
+							.attr('aria-hidden', 'true')
+							.children(named && chapter.number),
 					Row.Title(h, {text: chapter.name}).class('opm-chapter-title'),
 					value !== '' && Row.Value(h, {text: value}).class('opm-chapter-value')
 				),
@@ -167,7 +175,7 @@ export function home(h: WebHost, screen: OpmScreen) {
 							pipe(
 								chapters,
 								Array.take(3),
-								Array.map(chapter => chapterRow(h, screen, chapter, {cover: true}))
+								Array.map(chapter => chapterRow(h, screen, chapter, 'shelf'))
 							)
 						)
 				)
@@ -186,7 +194,7 @@ export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 					h,
 					'chapters',
 					'',
-					Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter, {cover}))
+					Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter, cover ? 'thumbnail' : 'none'))
 				)
 			}).class('opm-catalogue'),
 		read,

@@ -109,7 +109,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 						title: 'Items'
 					},
 					retry: screen.retry,
-					workspace: 'deploy'
+					workspace: {accent: 'deploy', id: 'template-app'}
 				}),
 				// Add's sheet: the title field, and Cancel and Add at its foot; closed, it stays drawn so it can fade out.
 				sheet(

@@ -122,7 +122,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 						String.capitalize(group[0]),
 						Array.map(group[1], metric => {
 							const title = Row.Title(h, {
-								text: metric.failing ? `⚠ ${metric.name}` : metric.name,
+								text: metric.failing ? `Failed · ${metric.name}` : metric.name,
 								tone: metric.failing ? 'error' : undefined
 							})
 							return Row.Root(h, {key: `metric:${metric.app}:${metric.name}`}).children(
