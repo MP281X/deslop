@@ -1,10 +1,10 @@
 # @deslop/lint
 
 ```bash
-vp add -D @deslop/lint@latest vite-plus@latest @effect/tsgo@latest tsrs@latest
+vp add -D @deslop/lint@latest vite-plus@latest @effect/tsgo@latest tsrs@7.1.0-rc.1
 ```
 
-The preset and its plugins are ES modules, so the consuming `package.json` sets `"type": "module"`; the shared tsconfig expects `@types/node` and Vite+'s client types. Use Vite+ 1.9 and `@effect/tsgo` 0.76: Deslop runs on them, and earlier versions the peer ranges admit are unproven.
+The preset and its plugins are ES modules, so the consuming `package.json` sets `"type": "module"`; the shared tsconfig expects `@types/node` and Vite+'s client types. Use Vite+ 1.10 with `@effect/tsgo` 0.78 or newer. Match `tsrs` to the version Vite+ bundles so the patch applies to the compiler that runs lint.
 
 ```ts
 // vite.config.ts

@@ -348,8 +348,17 @@ export const DECLINED = [
 		rules: ['unicorn/prefer-dom-node-dataset', 'unicorn/prefer-query-selector']
 	},
 	{
-		reason: 'The stack builds on unstable and experimental Effect modules by choice.',
-		rules: ['effecttsgo/api-stability-leak', 'effecttsgo/experimental-api-usage', 'effecttsgo/unstable-api-usage']
+		reason:
+			'A static layer matters when a bundle imports the service without its layer. This rule also flags services installed with their layers at startup.',
+		rules: ['effecttsgo/no-static-layer-on-service']
+	},
+	{
+		reason: 'The compiler already checks both against the API lists in the shared tsconfig.',
+		rules: ['effecttsgo/experimental-api-usage', 'effecttsgo/unstable-api-usage']
+	},
+	{
+		reason: 'App services expose Effect UI, RPC and SQL types within the workspace.',
+		rules: ['effecttsgo/api-stability-leak']
 	},
 	{
 		reason:

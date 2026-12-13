@@ -2,7 +2,21 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, FileSystem, Function, Layer, Number, Option, Ref, Stream, String, Struct} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Effect,
+	FileSystem,
+	Function,
+	Layer,
+	Number,
+	Option,
+	Ref,
+	Stream,
+	String,
+	Struct
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -92,20 +106,14 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 		notes,
 		reader: Context.get(context, Reader),
 		reads,
-		// The note once a worker has read it whole, looked at again after each commit.
-		ready: listing.events.pipe(
-			Stream.mapEffect(() => notes.get(FIRST)),
-			Stream.filter(note => note.status === 'ready'),
-			Stream.runHead,
-			Effect.flatMap(Effect.fromOption)
-		),
-		// The note once no worker is reading it, looked at again after each commit.
-		settled: listing.events.pipe(
-			Stream.mapEffect(() => notes.get(FIRST)),
-			Stream.filter(note => note.status !== 'organizing'),
-			Stream.runHead,
-			Effect.flatMap(Effect.fromOption)
-		)
+		// Each automatic retry leaves the same status. Wait for the commit of that attempt.
+		settled: Effect.fnUntraced(function* (retries = 0) {
+			return yield* listing.article(FIRST).pipe(
+				Stream.filter(note => note.status === 'ready' || (note.status === 'failed' && note.retries === retries)),
+				Stream.runHead,
+				Effect.flatMap(Effect.fromOption)
+			)
+		})
 	}
 })
 
@@ -115,7 +123,7 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
 			yield* server.notes.capture(USER, {id: FIRST, text: POST})
-			const note = yield* server.settled
+			const note = yield* server.settled()
 			const document = Option.getOrElse(note.document, Function.constant(''))
 			assert.strictEqual(note.status, 'ready')
 			for (const part of ['# An article', 'Intro', '![Chart](picture:0)', '## Docs page', 'Docs words']) {
@@ -132,10 +140,10 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'))
 			yield* server.notes.capture(USER, {id: FIRST, text: POST})
-			const failed = yield* server.settled
+			const failed = yield* server.settled()
 			assert.deepStrictEqual([failed.status, failed.issue], ['failed', Option.some(GONE.message)])
 			yield* server.notes.retry(USER, FIRST)
-			assert.strictEqual((yield* server.settled).status, 'ready')
+			assert.strictEqual((yield* server.settled()).status, 'ready')
 		})
 	)
 
@@ -144,9 +152,9 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'))
 			yield* server.notes.capture(USER, {id: FIRST, text: POST})
-			assert.strictEqual((yield* server.settled).status, 'failed')
+			assert.strictEqual((yield* server.settled()).status, 'failed')
 			yield* TestClock.adjust('11 minutes')
-			assert.strictEqual((yield* server.ready).status, 'ready')
+			assert.strictEqual((yield* server.settled(1)).status, 'ready')
 		})
 	)
 
@@ -155,17 +163,32 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(4), yield* Ref.make('interface'))
 			yield* server.notes.capture(USER, {id: FIRST, text: POST})
-			assert.strictEqual((yield* server.settled).status, 'failed')
-			yield* TestClock.adjust('69 minutes')
-			assert.deepStrictEqual(yield* server.exhausted, [])
-			yield* TestClock.adjust('2 minutes')
-			assert.strictEqual((yield* server.settled).status, 'failed')
+			for (const step of [
+				{attempt: 0, minutes: 10},
+				{attempt: 1, minutes: 20},
+				{attempt: 2, minutes: 40}
+			]) {
+				const failed = yield* server.settled(step.attempt)
+				assert.strictEqual(failed.status, 'failed')
+				assert.deepStrictEqual(yield* server.exhausted, [])
+				const due = yield* Effect.fromOption(failed.retryAt)
+				// A scan may have fired one tick before the clock reached the end of the last step.
+				const now = yield* DateTime.now
+				assert.isTrue(
+					DateTime.between(due, {
+						maximum: DateTime.add(now, {minutes: step.minutes}),
+						minimum: DateTime.add(now, {minutes: step.minutes - 1})
+					})
+				)
+				yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.add(due, {minutes: 1})))
+			}
+			assert.strictEqual((yield* server.settled(3)).status, 'failed')
 			assert.deepStrictEqual(
 				Array.map(yield* server.exhausted, group => [group.audience.owner, group.keys]),
 				[[USER, [FIRST]]]
 			)
 			yield* server.notes.retry(USER, FIRST)
-			assert.strictEqual((yield* server.ready).status, 'ready')
+			assert.strictEqual((yield* server.settled()).status, 'ready')
 			assert.deepStrictEqual(yield* server.exhausted, [])
 		})
 	)
@@ -177,7 +200,7 @@ it.layer(NodeServices.layer)(test => {
 			const tag = yield* Ref.make('interface')
 			const server = yield* start(failing, tag)
 			yield* server.notes.capture(USER, {id: FIRST, text: POST})
-			const first = yield* server.settled
+			const first = yield* server.settled()
 			yield* Ref.set(tag, 'growth')
 			yield* server.reader.readWhole(first, (_name, _success, effect) => effect, yield* server.notes.revision(FIRST))
 			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).bytes, new Uint8Array([7]))
