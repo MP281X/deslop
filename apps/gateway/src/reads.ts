@@ -107,9 +107,9 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	const aiUsageAtoms = Atom.family((period: TimeFrame) => liveAtom(Client, 'ai-metering.usage', period))
-	const mcpUsageAtoms = Atom.family((period: TimeFrame) => liveAtom(Client, 'connections.usage', period))
-	const servers = liveAtom(Client, 'connections.watch')
+	const aiUsageAtoms = Atom.family((period: TimeFrame) => liveAtom(shell, Client, 'ai-metering.usage', period))
+	const mcpUsageAtoms = Atom.family((period: TimeFrame) => liveAtom(shell, Client, 'connections.usage', period))
+	const servers = liveAtom(shell, Client, 'connections.watch')
 	const saved = yield* deviceView(
 		shell,
 		SavedGateway,
@@ -130,7 +130,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			saved.read(aiUsageAtoms(period), copy => (copy.period === period ? copy.ai : Option.none()))
 		),
 		client: Client,
-		keys: liveAtom(Client, 'ai-proxy.key'),
+		keys: liveAtom(shell, Client, 'ai-proxy.key'),
 		mcpUsage: Atom.family((period: TimeFrame) =>
 			saved.read(mcpUsageAtoms(period), copy => (copy.period === period ? copy.mcp : Option.none()))
 		),

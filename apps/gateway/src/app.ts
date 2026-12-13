@@ -13,7 +13,7 @@ import {observe} from '@deslop/runtime/client/atom'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
-import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
+import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 
 import type {Entry} from './reads.ts'
@@ -125,7 +125,7 @@ const Screen = definition.make({
 				// The list waits until the keys or the servers are read; then a list that failed, or the saved view, says so under its title.
 				lists: {
 					note: pipe(
-						saved ? Option.some(SAVED_VIEW) : servers.problem,
+						saved ? savedNotice(model.servers) : servers.problem,
 						Option.orElse(() => keys.problem),
 						Option.filter(() => listed)
 					),

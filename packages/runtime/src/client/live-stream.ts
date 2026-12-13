@@ -13,6 +13,7 @@ import {
 	Stream,
 	pipe
 } from 'effect'
+import type {Context} from 'effect'
 
 import {HttpClientError} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -20,6 +21,7 @@ import type {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
+import type {Shell} from '#client/shell.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
@@ -183,6 +185,7 @@ export function liveAtom<
 	const Tag extends Extract<Rpcs, {readonly successSchema: {readonly Type: Stream.Stream<unknown, unknown>}}>['_tag'],
 	Answer = RpcClient.RpcClient.Result<Rpc.ExtractTag<Rpcs, Tag>, RpcClientError.RpcClientError, false, false>
 >(
+	shell: Context.Service.Shape<typeof Shell>,
 	client: AtomRpc.AtomRpcClient<Self, Id, Rpcs>,
 	tag: Tag,
 	...rest: [void] extends [Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>]
@@ -192,6 +195,7 @@ export function liveAtom<
 	AsyncResult.AsyncResult<Stream.Success<NoInfer<Answer>>, Stream.Error<NoInfer<Answer>> | Cause.NoSuchElementError>
 >
 export function liveAtom<Self, Id extends string>(
+	shell: Context.Service.Shape<typeof Shell>,
 	client: AtomRpc.AtomRpcClient<
 		Self,
 		Id,
@@ -200,7 +204,7 @@ export function liveAtom<Self, Id extends string>(
 	tag: string,
 	...rest: readonly unknown[]
 ) {
-	return client.runtime.atom(get =>
+	return shell.stream(client.runtime, get =>
 		keepValueThroughOutages(get, Stream.unwrap(Effect.map(client, call => call(tag, rest[0]))), reconnectOnDrop)
 	)
 }

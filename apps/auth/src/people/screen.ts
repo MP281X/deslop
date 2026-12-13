@@ -7,7 +7,7 @@ import {ageOf, inZone} from '@deslop/components/format'
 import type {SymbolName, ToolbarMenuItemOptions} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
+import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId, avatarOf} from '@deslop/runtime/shared/auth'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -90,7 +90,7 @@ export function isPending(admission: Option.Option<Admission>) {
 }
 
 export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Reader) {
-	if (isSavedRead(result)) return [notice(SAVED_VIEW, {retry: true})]
+	if (isSavedRead(result)) return Array.map(Option.toArray(savedNotice(result)), text => notice(text, {retry: true}))
 	return Option.match(blockingFailure(result), {
 		onNone: () => (AsyncResult.isFailure(result) ? [notice(`Couldn’t refresh ${reader}`, {retry: true})] : []),
 		onSome: failure => {

@@ -22,8 +22,8 @@ import {Base64Url} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
-import type {AuthError, IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {CookieSession, ListedSession, RequestCount, SlotRequests} from './contract.ts'
@@ -35,7 +35,7 @@ import type {Machine} from '#tailnet/server.ts'
 const IDLE_DAYS = 30
 // Request counts older than the longest range are dropped.
 const KEPT_DAYS = 30
-// Charts read the counts again this often, as requests do not announce themselves.
+// Slide the window even when there are no new requests.
 const REFRESH = Duration.minutes(1)
 
 function minuteOf(at: DateTime.Utc) {
@@ -125,38 +125,22 @@ export class Sessions extends Context.Service<
 					Effect.repeat(Schedule.spaced(Duration.hours(1))),
 					Effect.forkScoped
 				)
-				const current = Effect.fn('Sessions.current')(
-					function* (secret: string, purpose: IdentifyPurpose) {
-						const id = yield* hash(secret)
-						const at = yield* DateTime.now
-						const now = DateTime.toEpochMillis(at)
-						const since = cutoff(at)
-						const use = purpose === 'use'
-						const touched = yield* SqlSchema.findOneOption({
-							Request: Schema.Void,
-							Result: CookieSession,
-							execute: () =>
-								sql`UPDATE ${table}
-								SET lastSeenAt = ${now},
-									lastActivityAt = CASE WHEN ${use} THEN max(coalesce(lastActivityAt, ${now}), ${now}) ELSE lastActivityAt END
-								WHERE id = ${id} AND lastSeenAt > ${since}
-									AND (lastSeenAt <> ${now} OR (${use} AND (lastActivityAt IS NULL OR lastActivityAt < ${now})))
-								RETURNING *`
-						})()
-						// Matching a row already touched at this instant still verifies the caller.
-						if (Option.isNone(touched)) {
-							return yield* SqlSchema.findOneOption({
-								Request: Schema.Void,
-								Result: CookieSession,
-								execute: () => sql`SELECT * FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
-							})()
-						}
-						yield* changed(touched.value.userId, {identity: false})
-						return touched
-					},
-					sql.withTransaction,
-					asAuthError('Cannot read the session')
-				)
+				const current = Effect.fn('Sessions.current')(function* (secret: string, purpose: IdentifyPurpose) {
+					const id = yield* hash(secret)
+					const at = yield* DateTime.now
+					const now = DateTime.toEpochMillis(at)
+					const since = cutoff(at)
+					// Real requests renew their lease in the same commit as their outcome.
+					return yield* SqlSchema.findOneOption({
+						Request: Schema.Void,
+						Result: CookieSession,
+						execute: () =>
+							purpose === 'use'
+								? sql`SELECT * FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
+								: sql`UPDATE ${table} SET lastSeenAt = max(lastSeenAt, ${now})
+								   WHERE id = ${id} AND lastSeenAt > ${since} RETURNING *`
+					})()
+				}, asAuthError('Cannot read the session'))
 				const list = Effect.fn('Sessions.list')(function* (user: UserId) {
 					const since = cutoff(yield* DateTime.now)
 					return yield* SqlSchema.findAll({
@@ -228,12 +212,33 @@ export class Sessions extends Context.Service<
 							row => row.id
 						)
 					}, asAuthError('Cannot read active sessions')),
-					count: Effect.fn('Sessions.count')(function* (id, allowed) {
-						const minute = minuteOf(yield* DateTime.now)
-						const accepted = allowed ? 1 : 0
-						yield* sql`INSERT INTO ${counts} (sessionId, minute, allowed, denied) VALUES (${id}, ${minute}, ${accepted}, ${1 - accepted})
+					count: Effect.fn('Sessions.count')(
+						function* (id, allowed) {
+							const at = yield* DateTime.now
+							const now = DateTime.toEpochMillis(at)
+							const touched = yield* SqlSchema.findOneOption({
+								Request: Schema.Void,
+								Result: Schema.Struct({userId: UserId}),
+								execute: () => sql`UPDATE ${table} SET lastSeenAt = max(lastSeenAt, ${now}),
+								lastActivityAt = max(coalesce(lastActivityAt, ${now}), ${now})
+								WHERE id = ${id} AND lastSeenAt > ${cutoff(at)} RETURNING userId`
+							})()
+							if (Option.isNone(touched)) {
+								return yield* AuthError.make({
+									cause: Option.none(),
+									message: 'Sign in again.',
+									reason: AuthReason.cases.SignIn.make({})
+								})
+							}
+							const minute = minuteOf(at)
+							const accepted = allowed ? 1 : 0
+							yield* sql`INSERT INTO ${counts} (sessionId, minute, allowed, denied) VALUES (${id}, ${minute}, ${accepted}, ${1 - accepted})
 							ON CONFLICT (sessionId, minute) DO UPDATE SET allowed = allowed + excluded.allowed, denied = denied + excluded.denied`
-					}, asAuthError('Cannot count the request')),
+							yield* changed(touched.value.userId, {identity: false})
+						},
+						sql.withTransaction,
+						asAuthError('Cannot count the request')
+					),
 					create: Effect.fn('Sessions.create')(function* (user, address, browser) {
 						const secret = Base64Url.encode(yield* random.randomBytes(32))
 						const now = yield* DateTime.now

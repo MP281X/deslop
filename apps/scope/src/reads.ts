@@ -182,11 +182,11 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	const activityAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'activity.watch', range))
-	const overviewAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'telemetry.watch', range))
+	const activityAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'activity.watch', range))
+	const overviewAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'telemetry.watch', range))
 	// Scope's metrics are watched per range, and one metric's detail per app and name.
-	const metricAtoms = Atom.family((query: MetricQuery) => liveAtom(Client, 'metrics.read', query))
-	const metricsAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'metrics.watch', range))
+	const metricAtoms = Atom.family((query: MetricQuery) => liveAtom(shell, Client, 'metrics.read', query))
+	const metricsAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'metrics.watch', range))
 	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route) => {
 		if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
 		const range = rangeOf(route.search)
@@ -199,7 +199,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		account: shell.account,
 		activity: activityAtoms,
 		diagnostic: Atom.family((key: string) =>
-			liveAtom(Client, 'telemetry.diagnostic', Schema.decodeSync(Schema.fromJsonString(DiagnosticQuery))(key))
+			liveAtom(shell, Client, 'telemetry.diagnostic', Schema.decodeSync(Schema.fromJsonString(DiagnosticQuery))(key))
 		),
 		metric: metricAtoms,
 		metrics: metricsAtoms,
@@ -211,7 +211,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		savedSignOut: () => registry.get(saved.signOut),
 		sourceLogs: (query: SourceLogQuery) =>
 			Client.runtime.atom(Effect.flatMap(Client, call => call('telemetry.searchLogs', query))),
-		trace: Atom.family((id: TraceId) => liveAtom(Client, 'telemetry.trace', {id}))
+		trace: Atom.family((id: TraceId) => liveAtom(shell, Client, 'telemetry.trace', {id}))
 	}
 })
 

@@ -33,7 +33,7 @@ import {
 	spanOf,
 	totalOf
 } from './screen.ts'
-import type {Board, BoardRow} from './screen.ts'
+import type {Board, BoardRow, Count} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 import {waitingLine} from '#people/screen.ts'
@@ -102,6 +102,7 @@ function boardChart(
 	screen: ListedScreen,
 	picked: Picked,
 	options: {
+		readonly counts: readonly Count[]
 		readonly down: readonly MirrorBar[]
 		readonly height: string
 		readonly label: string
@@ -109,12 +110,16 @@ function boardChart(
 	}
 ) {
 	const index = Option.getOrElse(picked.at, () => board.slots - 1)
+	const count = options.counts[index]
 	return {
 		down: options.down,
 		grid: value => compactCountFormat.format(value),
 		height: options.height,
 		label: `${options.label}, last ${screen.home.range}`,
-		moment: {index, text: momentLabel(board, screen.home.range, index)},
+		moment: {
+			index,
+			text: `${momentLabel(board, screen.home.range, index)}, ${count?.allowed ?? 0} allowed, ${count?.denied ?? 0} denied`
+		},
 		picked: Option.getOrUndefined(picked.at),
 		slots: board.slots,
 		ticks: ticksOf(board, screen.home.range),
@@ -143,7 +148,7 @@ function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, span: r
 		color: sent.denied > 0 ? ERROR : undefined,
 		mark: SessionTile(h, session),
 		name: sessionName(session),
-		subtitle: Option.getOrUndefined(sessionLine(session)),
+		subtitle: Option.getOrUndefined(sessionLine(session, sent)),
 		value: countFormat.format(totalOf(sent))
 	})
 }
@@ -175,7 +180,12 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 			...Option.toArray(
 				Option.map(span, found =>
 					chartCell(h, {
-						chart: boardChart(found.board, screen, picked, {...found.bars, height: '140px', label: 'Requests'}),
+						chart: boardChart(found.board, screen, picked, {
+							...found.bars,
+							counts: found.board.moments,
+							height: '140px',
+							label: 'Requests'
+						}),
 						total: Option.some({
 							unit: Option.match(picked.at, {
 								onNone: Function.constant('requests'),
@@ -249,6 +259,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 						chartCell(h, {
 							chart: boardChart(board, screen, picked, {
 								...bars,
+								counts: session.counts,
 								height: 'clamp(160px, 28dvh, 320px)',
 								label: `${sessionName(session)} requests`
 							}),

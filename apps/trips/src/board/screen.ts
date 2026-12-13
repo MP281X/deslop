@@ -176,10 +176,8 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			Stream.drop(1)
 		)
 		const boardAtoms = Atom.family((account: Account['id']) =>
-			Client.runtime.atom(get => {
+			shell.stream(Client.runtime, (get, generation) => {
 				if (!Option.contains(get(ownerAtom), account) || get(shell.blocked)) return Stream.never
-				const generation = get(shell.credentials)
-
 				return keepValueThroughOutages(
 					get,
 					events,
@@ -272,11 +270,9 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			onNone: () => Stream.empty,
 			onSome: source => registerPhone(source, Atom.toStream(signedInAtom), recovered, registerToken)
 		})
-		function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
-			return pipe(
-				registry,
-				AtomRegistry.getResult(Client.runtime, {suspendOnWaiting: true}),
-				Effect.flatMap(context => writeOutcome(Effect.provideContext(effect, context)))
+		function write<A, E>(effect: Effect.Effect<A, E, Client>) {
+			return Effect.flatMap(shell.writeContext(Client.runtime), context =>
+				writeOutcome(Effect.provideContext(effect, context))
 			)
 		}
 		const runningOn = Effect.fnUntraced(function* (phone: PushPhone) {
@@ -297,17 +293,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					found[1]
 				)
 		})
-		function documentsOf(registry: AtomRegistry.AtomRegistry) {
-			return (id: DocumentId) =>
-				write(
-					registry,
-					Effect.flatMap(Client, call => call('flights.document', {id}))
-				)
+		function document(id: DocumentId) {
+			return write(Effect.flatMap(Client, call => call('flights.document', {id})))
 		}
 		return {
 			account: shell.account,
 			boardAtoms,
-			document: (registry: AtomRegistry.AtomRegistry, id: DocumentId) => documentsOf(registry)(id),
+			document,
 			exclusive,
 			generation: shell.credentials,
 			owner: ownerAtom,
@@ -329,20 +321,15 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 						Stream.tap(result => snapshot.save(generation, Struct.pick(result.value, ['documents', 'flights']))),
 						Stream.mapEffect(result => keptTickets(result.value)),
 						// Every board tries again what is missing, so a ticket a dropped connection cut off arrives later.
-						Stream.mapEffect(ids => device.keepDocuments(ids, documentsOf(registry))),
+						Stream.mapEffect(ids => device.keepDocuments(ids, document)),
 						Stream.drain
 					)
 				})
 			),
-			remove: (registry: AtomRegistry.AtomRegistry, id: FlightId) =>
-				write(
-					registry,
-					Effect.flatMap(Client, call => call('flights.remove', {id}))
-				),
+			remove: (id: FlightId) => write(Effect.flatMap(Client, call => call('flights.remove', {id}))),
 			reopen,
 			save: (registry: AtomRegistry.AtomRegistry, generation: number, ticket: TicketSource) =>
 				write(
-					registry,
 					Effect.flatMap(Client, call => {
 						if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) {
 							return Effect.fail(FlightsError.make({cause: Option.none(), message: 'Sign in to save a booking.'}))

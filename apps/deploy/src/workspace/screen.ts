@@ -9,7 +9,7 @@ import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
 import {WriteError} from '@deslop/runtime/client/protocol'
 import {readState} from '@deslop/runtime/client/shell'
-import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
+import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
@@ -145,7 +145,7 @@ export function logsFrame(id: AppId, result: AsyncResult.AsyncResult<string, unk
 
 // How the inventory stands when it isn't live, said under the list's title: a saved view, or the last read kept through an outage.
 export function inventoryStatus(inventory: InventoryRead) {
-	if (isSavedRead(inventory)) return Option.some(SAVED_VIEW)
+	if (isSavedRead(inventory)) return savedNotice(inventory)
 	return Option.map(readState([inventory]), state => LIST_STATUS[state])
 }
 

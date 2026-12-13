@@ -20,6 +20,9 @@ import type {Context} from 'effect'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 
+import {ageOf} from '@deslop/components/format'
+
+import {clockAtom} from '#client/clock.ts'
 import {isDeniedCause} from '#client/live-stream.ts'
 import type {Shell} from '#client/shell.ts'
 import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
@@ -55,6 +58,7 @@ const Binding = Schema.Struct({
 	epoch: Schema.String,
 	origin: Schema.String,
 	owner: UserId,
+	savedAt: Schema.DateTimeUtcFromMillis,
 	signOut: Schema.Boolean,
 	version: Schema.Literal(1)
 })
@@ -129,6 +133,7 @@ export function deviceSnapshots(host: SnapshotHost) {
 							epoch: stamp,
 							origin: host.origin,
 							owner: account.id,
+							savedAt: yield* DateTime.now,
 							signOut: account.signOut,
 							version: 1
 						},
@@ -146,22 +151,28 @@ export function deviceSnapshots(host: SnapshotHost) {
 	}
 }
 
-export const SAVED_VIEW = 'Saved view · not current'
-const savedRead = Cause.fail(
-	AuthError.make({cause: Option.none(), message: SAVED_VIEW, reason: AuthReason.cases.Unavailable.make({})})
-)
+export const SAVED_VIEW = 'Saved view'
 
 export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return (
 		AsyncResult.isFailure(read) &&
 		Option.exists(
 			Cause.findErrorOption(read.cause),
-			error => Schema.is(AuthError)(error) && error.message === SAVED_VIEW
+			error => Schema.is(AuthError)(error) && String.startsWith(error.message, SAVED_VIEW)
 		)
 	)
 }
 
-// One typed, presentation-only copy per app, shown only in place of a read that failed. The RPC atoms are authoritative and only their successful values earn a write.
+export function savedNotice(read: AsyncResult.AsyncResult<unknown, unknown>) {
+	if (!AsyncResult.isFailure(read) || read.waiting || !isSavedRead(read)) return Option.none<string>()
+	return pipe(
+		Cause.findErrorOption(read.cause),
+		Option.filter(Schema.is(AuthError)),
+		Option.map(error => error.message)
+	)
+}
+
+// One typed, presentation-only copy per app, shown during refresh after admission or when offline. The RPC atoms are authoritative and only their successful values earn a write.
 export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R extends {readonly _tag: string}>(
 	shell: Context.Service.Shape<typeof Shell>,
 	schema: Schema.Codec<A, unknown>,
@@ -178,6 +189,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	const tracked = MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>()
 	const snapshot = shell.snapshot(schema)
 	const copy = Option.getOrUndefined(yield* snapshot.load)
+	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))
 	const refusedAtom = Atom.keepAlive(Atom.make(-1))
 	const availableAtom = Atom.readable(get => {
 		const generation = get(shell.credentials)
@@ -271,11 +283,24 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						return result
 					}
 					const found = get(availableAtom)
-					if (found === undefined || get(shell.reachable)) return result
+					if (found === undefined || (get(shell.reachable) && !AsyncResult.isSuccess(answer))) return result
 					return Option.match(project(found.value, found.signOut), {
 						onNone: () => result,
-						onSome: value =>
-							AsyncResult.failureWithPrevious(savedRead, {previous: Option.some(AsyncResult.success(value))})
+						onSome: value => {
+							const waiting =
+								get(shell.reachable) && AsyncResult.isInitial(result) && AsyncResult.isInitial(get(slowAtom))
+							const age = ageOf(found.savedAt, get(clockAtom('1 minute')))
+							const message = age === 'now' ? SAVED_VIEW : `${SAVED_VIEW} · ${age} ago`
+							return AsyncResult.failureWithPrevious(
+								Cause.fail(
+									AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Unavailable.make({})})
+								),
+								{
+									previous: Option.some(AsyncResult.success(value, {timestamp: DateTime.toEpochMillis(found.savedAt)})),
+									waiting
+								}
+							)
+						}
 					})
 				},
 				() => registry.refresh(live)

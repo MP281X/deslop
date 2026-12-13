@@ -22,7 +22,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 
 	return {
 		create: (input: CreateItem) => Client.use(call => writeOutcome(call('items.create', input))),
-		items: liveAtom(Client, 'items.watch'),
+		items: liveAtom(shell, Client, 'items.watch'),
 		runtime: Client.runtime
 	}
 }

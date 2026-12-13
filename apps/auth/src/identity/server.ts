@@ -1,4 +1,20 @@
-import {Array, Context, Effect, Layer, Metric, Option, Record, Redacted, Result, Schema, Stream, String} from 'effect'
+import {
+	Array,
+	Cache,
+	Context,
+	Effect,
+	Exit,
+	Function,
+	Layer,
+	Metric,
+	Option,
+	Record,
+	Redacted,
+	Result,
+	Schema,
+	Stream,
+	String
+} from 'effect'
 
 import type {Headers} from 'effect/http'
 import {IpNetwork, NetAddress} from 'effect/net'
@@ -78,8 +94,13 @@ export class Identity extends Context.Service<
 			const owners = yield* Tailnet
 			// A tailnet user's first sightings resolve one at a time, so requests that arrive together for it ask GitHub once and are all the account that was bound; another user's never wait for it.
 			const sightings = yield* keyedLock<TailnetUserId>()
+			// An unresolved login must not spend the GitHub quota on every reconnect. Only bindings persist.
+			const logins = yield* Cache.makeWith(github.login, {
+				capacity: 128,
+				timeToLive: Exit.match({onFailure: Function.constant('1 minute'), onSuccess: Function.constant(0)})
+			})
 			const sighted = Effect.fnUntraced(function* (profile: Profile) {
-				const user = yield* github.login(String.slice(profile.LoginName, 0, -7))
+				const user = yield* Cache.get(logins, String.slice(profile.LoginName, 0, -7))
 				const member = yield* people.register({id: UserId.make(`github:${user.id}`), name: user.login}, user.name, true)
 				yield* people.bind(profile.ID, member.id)
 				return member
@@ -161,10 +182,7 @@ export class Identity extends Context.Service<
 				yield* Effect.annotateCurrentSpan('result', Result.isSuccess(outcome) ? 'allowed' : 'refused')
 				// What a session asks the apps for is counted, allowed or refused; a subscription the runtime opens again is not a request.
 				if (request.purpose === 'use' && Option.isSome(session)) {
-					yield* Effect.ignore(sessions.count(session.value.id, Result.isSuccess(outcome)), {
-						log: 'Warn',
-						message: 'A request could not be counted'
-					})
+					yield* sessions.count(session.value.id, Result.isSuccess(outcome))
 				}
 				return {
 					...(yield* Effect.fromResult(outcome)),

@@ -238,3 +238,65 @@ it.layer(
 		})
 	)
 })
+
+it.effect(
+	'a new credential generation cannot inherit a previous stream value or dispatch a waiting write',
+	Effect.fnUntraced(function* () {
+		const services = yield* Layer.build(host)
+		const shell = Context.get(services, Shell)
+		const registry = Context.get(services, AtomRegistry.AtomRegistry)
+		const pendingAtom = Atom.make<AsyncResult.AsyncResult<string>>(AsyncResult.initial(true))
+		const write = yield* Effect.forkChild(shell.writeContext(pendingAtom), {startImmediately: true})
+		const original = registry.get(shell.credentials)
+		const sourceAtom = shell.stream(Atom.runtime(Layer.empty), (get, generation) =>
+			keepValueThroughOutages(
+				get,
+				generation === original
+					? Stream.concat(Stream.succeed('private'), Stream.never)
+					: Stream.fail(FirstReadError.make({}))
+			)
+		)
+		const wrappedAtom = Atom.readable(get => get(sourceAtom))
+		yield* AtomRegistry.mount(registry, wrappedAtom)
+		assert.strictEqual(yield* AtomRegistry.getResult(registry, wrappedAtom), 'private')
+		yield* shell.signOut
+		registry.set(pendingAtom, AsyncResult.success('replacement'))
+		assert.strictEqual((yield* Effect.flip(Fiber.join(write))).reason._tag, 'Refused')
+		const failure = yield* AtomRegistry.toStream(registry, wrappedAtom).pipe(
+			Stream.filter(AsyncResult.isFailure),
+			Stream.runHead
+		)
+		assert.deepStrictEqual(Option.getOrThrow(failure).previousSuccess, Option.none())
+	})
+)
+
+it.effect(
+	'three panes share account checks while their sockets reconnect',
+	Effect.fnUntraced(function* () {
+		const checks = MutableRef.make(0)
+		const services = yield* Layer.build(
+			testHost(
+				Effect.gen(function* () {
+					yield* Effect.yieldNow
+					MutableRef.increment(checks)
+					return {...DEVELOPER, signOut: false}
+				})
+			)
+		)
+		const shell = Context.get(services, Shell)
+		const registry = Context.get(services, AtomRegistry.AtomRegistry)
+		yield* AtomRegistry.getResult(registry, shell.account)
+		yield* TestClock.adjust('1 millis')
+		const original = registry.get(shell.account)
+		const baseline = MutableRef.get(checks)
+		yield* Effect.all([shell.checkDrop, shell.checkDrop, shell.checkDrop], {concurrency: 3})
+		yield* TestClock.adjust('29 seconds')
+		yield* shell.checkDrop
+		assert.strictEqual(MutableRef.get(checks), baseline + 1)
+		yield* TestClock.adjust('2 seconds')
+		yield* shell.checkDrop
+		yield* TestClock.adjust('1 millis')
+		assert.strictEqual(MutableRef.get(checks), baseline + 2)
+		assert.strictEqual(registry.get(shell.account), original)
+	})
+)
