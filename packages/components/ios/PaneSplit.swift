@@ -12,6 +12,14 @@ final class ReadingPosition {
   private weak var list: UICollectionView?
   private var top: (index: IndexPath, fraction: CGFloat)?
 
+  let isSidebar: Bool
+
+  init(isSidebar: Bool) {
+    self.isSidebar = isSidebar
+  }
+
+  var resuming: Bool { top != nil }
+
   // Expo builds a List with a ForEach of its own child identities. The id on
   // a nested label is invisible to ScrollViewReader, so use the visible cell.
   func save() {
@@ -19,10 +27,13 @@ final class ReadingPosition {
     guard let list else { return }
     let edge = list.contentOffset.y + list.adjustedContentInset.top
     guard edge > 1 else { return }
+    // A collapsed cover title scrolls away with the list. Only a fixed bar
+    // obscures the top inset while reading.
+    let visible = isSidebar && list.traitCollection.horizontalSizeClass == .compact ? max(0, list.contentOffset.y) : edge
     guard let index = list.indexPathsForVisibleItems.filter({
-      (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > edge
+      (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > visible
     }).min(), let frame = list.layoutAttributesForItem(at: index)?.frame, frame.height > 0 else { return }
-    top = (index, (edge - frame.minY) / frame.height)
+    top = (index, (visible - frame.minY) / frame.height)
   }
 
   func attach(_ scroll: UIScrollView?) {
@@ -67,8 +78,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
   @State private var bent = false
   @Environment(\.horizontalSizeClass) private var width
   @State private var portrait = false
-  @State private var listPosition = ReadingPosition()
-  @State private var detailPosition = ReadingPosition()
+  @State private var listPosition = ReadingPosition(isSidebar: true)
+  @State private var detailPosition = ReadingPosition(isSidebar: false)
   @FocusState private var searching: Bool
   @State private var refocus = false
 

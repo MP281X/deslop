@@ -5,6 +5,7 @@ import UIKit
 
 // Where a column's toolbar item sits.
 enum PaneToolbarPlacement: String, Enumerable {
+  case largeSubtitle
   case primaryAction
   case principal
   case topBarLeading
@@ -12,6 +13,7 @@ enum PaneToolbarPlacement: String, Enumerable {
 
   var placement: ToolbarItemPlacement {
     switch self {
+    case .largeSubtitle: .largeSubtitle
     case .primaryAction: .primaryAction
     case .principal: .principal
     case .topBarLeading: .topBarLeading
@@ -41,7 +43,6 @@ struct PaneToolbarItemView: ExpoSwiftUI.View {
 
 final class PaneColumnProps: UIBaseViewProps {
   @Field var large = false
-  @Field var subtitle: String?
   @Field var title = ""
 }
 
@@ -49,6 +50,7 @@ final class PaneColumnProps: UIBaseViewProps {
 struct PaneColumnView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneColumnProps
   @StateObject private var hold = TitleHold()
+  @Environment(\.readingPosition) private var position
 
   init(props: PaneColumnProps) {
     self.props = props
@@ -93,8 +95,10 @@ struct PaneColumnView: ExpoSwiftUI.View {
       AnyView(view)
     }
     .navigationTitle(props.title)
-    .navigationSubtitle(props.subtitle ?? "")
-    .navigationBarTitleDisplayMode(hold.large(props.large) ? .large : .inline)
+    .navigationBarTitleDisplayMode(hold.large(props.large, resuming: position?.resuming == true) ? .large : .inline)
+    // The rail remains available when the scrolled list loses its title.
+    // Keep the detail's bar and back button even while it scrolls.
+    .toolbarVisibility(hold.held && position?.isSidebar == true ? .hidden : .automatic, for: .navigationBar)
     .background(ListFinder(hold: hold))
   }
 
@@ -109,25 +113,33 @@ struct PaneColumnView: ExpoSwiftUI.View {
   }
 }
 
-// Whether the column's title may be large now. iOS measures how far a large title has scrolled away from where the list stood when it turned large, and only a finger moves it, so a title that turns large over scrolled rows, as the list's does when the Duo folds closed, stays drawn over them. Over scrolled rows the title stays inline until the list is back at its top, where a large title fits.
+// A restored list can get its title before the list itself attaches. Keep
+// the title collapsed until the user scrolls back to the top, just as on
+// the cover display before the fold.
 @MainActor
 private final class TitleHold: ObservableObject {
-  weak var list: UIScrollView?
+  weak var list: UIScrollView? {
+    didSet { if list !== oldValue { observe() } }
+  }
   private var seen = false
-  private var held = false
+  private(set) var held = false
   private var observation: NSKeyValueObservation?
 
-  func large(_ large: Bool) -> Bool {
+  func large(_ large: Bool, resuming: Bool) -> Bool {
     if large != seen {
       seen = large
-      held = large && list.map(Self.scrolled) == true
-      observation = held
-        ? list?.observe(\.contentOffset) { [weak self] list, _ in
-          MainActor.assumeIsolated { self?.release(list) }
-        }
-        : nil
+      held = large && (resuming || list.map(Self.scrolled) == true)
+      observe()
     }
     return large && !held
+  }
+
+  private func observe() {
+    observation = held
+      ? list?.observe(\.contentOffset) { [weak self] list, _ in
+        MainActor.assumeIsolated { self?.release(list) }
+      }
+      : nil
   }
 
   private func release(_ list: UIScrollView) {

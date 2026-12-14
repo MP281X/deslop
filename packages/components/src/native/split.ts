@@ -41,10 +41,16 @@ export type ColumnOptions<M> = {
 
 // Where a column's toolbar item sits.
 export type ToolbarPlacement = typeof ToolbarPlacement.Type
-export const ToolbarPlacement = Schema.Literals(['primaryAction', 'principal', 'topBarLeading', 'topBarTrailing'])
+export const ToolbarPlacement = Schema.Literals([
+	'largeSubtitle',
+	'primaryAction',
+	'principal',
+	'topBarLeading',
+	'topBarTrailing'
+])
 
-// A column's props as Swift reads them: its title, the line under a large title, and whether the title is large.
-type PaneColumnEncoded = {readonly large: boolean; readonly subtitle?: string; readonly title: string}
+// A column's props as Swift reads them: its title and whether the title is large.
+type PaneColumnEncoded = {readonly large: boolean; readonly title: string}
 type PaneToolbarItemEncoded = {readonly placement: ToolbarPlacement; readonly prominent: boolean}
 
 // A column in Swift: its content under its title and toolbar items, built the same way whatever they are, so a fold, a rotation or an action arriving never rebuilds the list under it.
@@ -90,21 +96,30 @@ function column<M>(
 	const subtitle = Option.orElse(Option.fromUndefinedOr(pane.subtitle), () =>
 		Option.liftPredicate(' ', () => place.beside || (pane.subtitled === true && PaneRead.is('Loading')(pane.read)))
 	)
-	const largeSubtitle = Option.filter(subtitle, () => place.large)
-	const inlineSubtitle = Option.filter(subtitle, () => !place.large)
 	const accessory = Option.liftPredicate(
 		pane.accessory,
 		(found): found is Leaf<M> => Predicate.isNotNullish(found) && found !== false
 	)
 	return paneColumn<M>()
 		.prop('title', pane.title)
-		.prop('subtitle', Option.getOrUndefined(largeSubtitle))
 		.prop('large', place.large)
 		.children(
 			content,
 			...Option.toArray(
-				Option.map(inlineSubtitle, line =>
-					toolbarItem<M>('principal', {placement: 'principal', prominent: false}).children(
+				Option.map(subtitle, line => {
+					// The system's navigationSubtitle ignores the text colour. Both placements use the same legible ink.
+					const caption = ui
+						.Text<M>()
+						.prop('text', line)
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('caption')}),
+							SECONDARY,
+							Modifier.cases.lineLimit.make({limit: 1})
+						])
+					if (place.large) {
+						return toolbarItem<M>('subtitle', {placement: 'largeSubtitle', prominent: false}).children(caption)
+					}
+					return toolbarItem<M>('principal', {placement: 'principal', prominent: false}).children(
 						ui
 							.Column<M>()
 							.prop('spacing', 0)
@@ -117,17 +132,10 @@ function column<M>(
 										Modifier.cases.minimumScaleFactor.make({factor: 0.83}),
 										Modifier.cases.lineLimit.make({limit: 1})
 									]),
-								ui
-									.Text<M>()
-									.prop('text', line)
-									.prop('modifiers', [
-										Modifier.cases.font.make({textStyle: Option.some('caption')}),
-										SECONDARY,
-										Modifier.cases.lineLimit.make({limit: 1})
-									])
+								caption
 							)
 					)
-				)
+				})
 			),
 			...Option.toArray(
 				Option.map(Option.fromUndefinedOr(pane.range), range =>
