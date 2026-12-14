@@ -104,10 +104,7 @@ registerPhone(
 			app,
 			Layer.provideMerge(
 				layerDeploy,
-				Layer.merge(
-					notificationPhone,
-					layerIPhoneShell({keepView: true, name: 'deploy', replace: isDetail, route: DeployRoute})
-				)
+				Layer.merge(notificationPhone, layerIPhoneShell({name: 'deploy', replace: isDetail, route: DeployRoute}))
 			)
 		)
 )

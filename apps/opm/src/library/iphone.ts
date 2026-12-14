@@ -11,7 +11,6 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {OpmScreen} from '#app'
 
@@ -204,7 +203,7 @@ export function detail(screen: OpmScreen, theme: Theme, read: PaneRead) {
 		large: false,
 		// The chapters' failure is the list's to say; the detail only waits with it.
 		read: PaneRead.is('Loading')(read) ? LOADING : READY,
-		subtitle: screen.offline ? SAVED_VIEW : undefined,
+		subtitle: screen.notice,
 		title: screen.chapters.empty ? '' : SERIES_NAMES[screen.series]
 	} satisfies ColumnOptions<never>
 }

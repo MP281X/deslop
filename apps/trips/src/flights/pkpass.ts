@@ -136,7 +136,7 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 	)
 })
 
-// An airline boarding pass whose semantic tags give its flight is saved from them; any other pass sends the AI only its printed fields.
+// An airline boarding pass whose semantic tags give its flight is saved from them; any other pass sends the AI only its printed fields. Either way the pass itself is kept as the ticket.
 export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Uint8Array) {
 	const pass = yield* readPass(bytes)
 	const fields = pipe(
@@ -224,7 +224,8 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 	})
 	if (Option.isSome(typed)) {
 		return BookingSource.cases.typed.make({
-			extraction: FlightExtraction.make({buses: [], codeOnly: false, flights: [typed.value], trains: []})
+			extraction: FlightExtraction.make({buses: [], codeOnly: false, flights: [typed.value], trains: []}),
+			pass: Option.some(bytes)
 		})
 	}
 	const source = yield* Effect.mapError(
@@ -244,5 +245,5 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 		}),
 		cause => FlightsError.make({cause: Option.some(cause), message: 'The Wallet pass prints no booking.'})
 	)
-	return BookingSource.cases.read.make({source, walletPass: Option.isSome(pass.boardingPass)})
+	return BookingSource.cases.read.make({pass: Option.some(bytes), source, walletPass: Option.isSome(pass.boardingPass)})
 })

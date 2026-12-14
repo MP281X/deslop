@@ -151,7 +151,7 @@ function opening(
 export function noteLink(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>, key: string) {
 	const pending = Array.contains(screen.waiting, note.id)
 	return swipeRow<never>(system, {
-		actions: [deleteControl(`remove:${note.id}`)],
+		actions: screen.canCapture ? [deleteControl(`remove:${note.id}`)] : [],
 		choose: screen.rowChoice,
 		content: opening(screen, theme, note, {
 			id: key,
@@ -169,13 +169,14 @@ export function noteLink(screen: StashScreen, theme: Theme, note: ReturnType<typ
 export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof failedNote>) {
 	const key = `failed:${note.id}`
 	const pending = Array.contains(screen.waiting, note.id)
+	const actions = [
+		...(note.canRetry
+			? [Control.cases.Command.make({id: `retry:${note.id}`, label: 'Retry', symbol: Option.some('arrow.clockwise')})]
+			: []),
+		deleteControl(`ask:${note.id}`)
+	]
 	return swipeRow<never>(system, {
-		actions: [
-			...(note.canRetry
-				? [Control.cases.Command.make({id: `retry:${note.id}`, label: 'Retry', symbol: Option.some('arrow.clockwise')})]
-				: []),
-			deleteControl(`ask:${note.id}`)
-		],
+		actions: screen.canCapture ? actions : [],
 		choose: screen.rowChoice,
 		confirmation: {
 			action: 'Delete',
@@ -288,7 +289,7 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 				.prop('modifiers', modifiers)
 				.children(words, art, pending && system.Progress<never>().key('pending'))
 	return swipeRow<never>(system, {
-		actions: [deleteControl(`ask:${note.id}`)],
+		actions: screen.canCapture ? [deleteControl(`ask:${note.id}`)] : [],
 		choose: screen.rowChoice,
 		confirmation: {
 			action: 'Delete',

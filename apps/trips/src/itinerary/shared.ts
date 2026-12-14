@@ -8,6 +8,7 @@ import {
 	cancelledOf,
 	departureOf,
 	gateAt,
+	lastKnownGate,
 	samePlace,
 	postOf,
 	labelled,
@@ -73,12 +74,18 @@ export function stationChange(feeder: Flight, flight: Flight) {
 	return Option.liftPredicate(`${feeder.to.name} → ${flight.from.name}`, () => !samePlace(feeder.to, flight.from))
 }
 
-export function boardingPost(flight: Flight, now: DateTime.Utc) {
+export function boardingPost(flight: Flight, now: DateTime.Utc, options: {readonly current?: boolean} = {}) {
 	const gate = gateAt(flight, now)
-	return Option.match(gate.previous, {
-		onNone: () => labelled(postOf(flight), gate.current),
-		onSome: old => Option.map(gate.current, current => `${postOf(flight)} ${old} → ${current}`)
-	})
+	return pipe(
+		lastKnownGate(flight, now, options),
+		Option.map(last => `${last.label} ${last.value}`),
+		Option.orElse(() =>
+			Option.match(gate.previous, {
+				onNone: () => labelled(postOf(flight), gate.current),
+				onSome: old => Option.map(gate.current, current => `${postOf(flight)} ${old} → ${current}`)
+			})
+		)
+	)
 }
 
 // A seat is only unique within its coach. Never infer a coach for a seat printed without one.

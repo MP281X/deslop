@@ -27,7 +27,6 @@ registerPhone(ScopeIPhoneApp, Router.props(ScopeRoute), app =>
 			Layer.merge(
 				clipboard,
 				layerIPhoneShell({
-					keepView: true,
 					name: 'scope',
 					notifications: true,
 					replace: route => levelOf(route.search) > 0,

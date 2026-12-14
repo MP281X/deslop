@@ -57,6 +57,11 @@ export function registerNotifications<E>(
 		})
 	)
 	const connect = Effect.gen(function* () {
+		// Defer registration until the first frame and cancel it if the account changes first.
+		yield* Effect.callback<void>(resume => {
+			const frame = requestAnimationFrame(() => resume(Effect.void))
+			return Effect.sync(() => cancelAnimationFrame(frame))
+		})
 		const headers = yield* options.headers ?? Effect.succeed(Headers.empty)
 		if (!(yield* fetchDecoded(HttpClientRequest.get(url, {headers}), okJson(Schema.Boolean), '10 seconds'))) {
 			return Stream.empty

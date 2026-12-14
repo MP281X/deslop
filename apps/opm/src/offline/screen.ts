@@ -1,21 +1,19 @@
-import {Cause, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Array} from 'effect'
+import {DateTime, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Array, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {savedRead} from '@deslop/runtime/client/snapshot'
 
-import type {ChapterEntry, Manifest} from '#chapters/contract.ts'
+import {Manifest} from '#chapters/contract.ts'
+import type {ChapterEntry} from '#chapters/contract.ts'
 import {PageDevice, SavedChapters} from '#chapters/shared.ts'
 import type {Progress} from '#chapters/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
 }
-
-const offlineRead = AuthError.make({message: SAVED_VIEW, reason: AuthReason.cases.Unavailable.make({})})
 
 export const NOTHING_SAVED = SavedChapters.make({catalogue: Option.none(), manifests: [], progress: Option.none()})
 
@@ -30,36 +28,47 @@ export const chapterSnapshot = Effect.gen(function* () {
 	const device = Option.getOrUndefined(yield* Effect.serviceOption(PageDevice))
 	const snapshot = shell.snapshot(SavedChapters)
 	const copy = Option.getOrUndefined(yield* snapshot.load)
-	const remembered = MutableRef.make({generation: 0, value: copy?.value ?? NOTHING_SAVED})
+	const launched = yield* DateTime.now
+	const remembered = MutableRef.make({
+		generation: 0,
+		savedAt: copy?.savedAt ?? launched,
+		value: copy?.value ?? NOTHING_SAVED
+	})
 	const permit = Semaphore.makeUnsafe(1)
+	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))
 	const refusedAtom = Atom.keepAlive(Atom.make(Option.none<number>()))
 	const deviceRegistry = yield* AtomRegistry.AtomRegistry
+	// The launch copy stands in until the account is admitted, never for a denied or replaced one.
 	const availableAtom = Atom.readable(get => {
 		if (
 			Predicate.isUndefined(copy) ||
-			get(shell.blocked) ||
+			!get(shell.canReopen) ||
 			Option.contains(get(refusedAtom), 0) ||
 			get(shell.credentials) !== 0
 		) {
 			return undefined
 		}
-		if (!denied(get(shell.account))) return copy
-		return undefined
+		return copy
 	})
+	// Whether the screen is the saved copy rather than an admitted account, and that copy's sign-out marker.
 	const offlineAtom = Atom.readable(get => {
 		const found = get(availableAtom)
-		if (Predicate.isNotUndefined(found) && AsyncResult.isFailure(get(shell.account))) return Option.some(found.signOut)
+		if (Predicate.isNotUndefined(found) && !AsyncResult.isSuccess(get(shell.account))) return Option.some(found.signOut)
 		return Option.none()
 	})
+	// Only page lists the reader can show matter, and restoring them only touches memory.
 	if (Predicate.isNotUndefined(device) && Predicate.isNotUndefined(copy)) {
-		yield* Effect.forEach(
+		yield* pipe(
 			copy.value.manifests,
-			manifest =>
-				Effect.ignore(device.manifest(manifest), {
-					log: 'Warn',
-					message: 'A saved chapter manifest could not be restored'
-				}),
-			{concurrency: 1, discard: true}
+			Array.filter(Manifest.isAnyOf(['Selected'])),
+			Effect.forEach(
+				manifest =>
+					Effect.ignore(device.manifest(manifest), {
+						log: 'Warn',
+						message: 'A saved chapter manifest could not be restored'
+					}),
+				{concurrency: 'unbounded', discard: true}
+			)
 		)
 	}
 
@@ -96,7 +105,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 					if (!same || !Equal.equals(value, base)) {
 						yield* snapshot.save(generation, value)
 						if (!current()) return
-						MutableRef.set(remembered, {generation, value})
+						MutableRef.set(remembered, {generation, savedAt: yield* DateTime.now, value})
 					}
 					if (Option.isSome(revision) && Predicate.isNotUndefined(device)) {
 						yield* Effect.ignore(device.manifest(revision.value), {log: 'Warn'})
@@ -106,32 +115,27 @@ export const chapterSnapshot = Effect.gen(function* () {
 		},
 		remembered,
 		shell,
-		withCopy<A, E>(
-			live: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
-			select: (saved: SavedChapters) => Option.Option<A>,
-			options: {immediate?: boolean} = {}
-		) {
+		// Cache first: the saved copy shows until the live read has a value, and stays readable offline.
+		withCopy<A, E>(live: Atom.Atom<AsyncResult.AsyncResult<A, E>>, select: (saved: SavedChapters) => Option.Option<A>) {
 			return Atom.readable(
 				get => {
 					const result = get(live)
-					if (Option.isSome(AsyncResult.value(result))) return result
+					if (Option.isSome(AsyncResult.value(result)) || denied(result)) return result
 					const generation = get(shell.credentials)
-					if (get(shell.blocked) || Option.contains(get(refusedAtom), generation)) return result
-					if (
-						Option.isNone(get(offlineAtom)) &&
-						(!AsyncResult.isSuccess(get(shell.account)) ||
-							(options.immediate !== true && !AsyncResult.isFailure(result)))
-					) {
-						return result
-					}
-					if (AsyncResult.isFailure(result) && isDeniedCause(result.cause)) return result
+					const account = get(shell.account)
+					if (get(shell.blocked) || denied(account) || Option.contains(get(refusedAtom), generation)) return result
+					if (!AsyncResult.isSuccess(account) && Predicate.isUndefined(get(availableAtom))) return result
 					const cached = MutableRef.get(remembered)
 					if (cached.generation !== generation) return result
 					return Option.match(select(cached.value), {
 						onNone: () => result,
 						onSome: value =>
-							AsyncResult.failureWithPrevious(Cause.fail(offlineRead), {
-								previous: Option.some(AsyncResult.success(value))
+							savedRead(value, cached.savedAt, {
+								waiting:
+									AsyncResult.isInitial(get(slowAtom)) &&
+									get(shell.reachable) &&
+									!AsyncResult.isFailure(result) &&
+									!AsyncResult.isFailure(account)
 							})
 					})
 				},

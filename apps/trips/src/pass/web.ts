@@ -87,13 +87,24 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 					'Ticket',
 					Array.map(pass.documents, doc =>
 						Row.Root(h, {key: `doc:${doc.id}`}).children(
-							Row.Content(h).children(
-								tile(h, doc.mime === 'application/pdf' ? 'doc.text' : 'photo'),
-								Row.Title(h, {text: doc.label})
-							),
+							Row.Content(h).children(tile(h, doc.symbol), Row.Title(h, {text: doc.label})),
 							screen
 								.openDocument(Row.Action(h, {disabled: screen.pending, prominent: 'trips'}), 'click', doc.id)
 								.children('Open')
+						)
+					)
+				),
+			Array.isReadonlyArrayNonEmpty(facts.details) &&
+				section(
+					h,
+					'facts',
+					'Details',
+					Array.map(facts.details, fact =>
+						Row.Root(h, {key: fact.label}).children(
+							Row.Content(h).children(
+								Row.Title(h, {text: fact.label}),
+								!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value})
+							)
 						)
 					)
 				),
@@ -115,20 +126,6 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				)
 			),
 
-			Array.isReadonlyArrayNonEmpty(facts.details) &&
-				section(
-					h,
-					'facts',
-					'Details',
-					Array.map(facts.details, fact =>
-						Row.Root(h, {key: fact.label}).children(
-							Row.Content(h).children(
-								Row.Title(h, {text: fact.label}),
-								!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value})
-							)
-						)
-					)
-				),
 			Array.isReadonlyArrayNonEmpty(pass.stops) &&
 				section(
 					h,

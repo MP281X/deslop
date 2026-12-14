@@ -29,7 +29,9 @@ function progress(h: WebHost, screen: StashScreen, note: ReturnType<typeof libra
 		.children(
 			Icon(h, 'exclamationmark.circle', 16),
 			note.line,
-			note.canRetry && screen.retryNote(h.button.attr('type', 'button'), 'click', note.id).children('Retry')
+			screen.canCapture &&
+				note.canRetry &&
+				screen.retryNote(h.button.attr('type', 'button'), 'click', note.id).children('Retry')
 		)
 }
 
@@ -160,7 +162,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 							.class('stash-remove')
 							.style({...grid, border: '0', height: '44px', placeItems: 'center', width: '44px'})
 							.attrs({'aria-label': 'Delete save', title: 'Delete save', type: 'button'})
-							.disabled(Array.contains(screen.waiting, found.note.id)),
+							.disabled(!screen.canCapture || Array.contains(screen.waiting, found.note.id)),
 						'click',
 						found.note.id
 					)

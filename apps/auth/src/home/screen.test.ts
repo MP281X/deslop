@@ -163,7 +163,7 @@ it('finds the slot of a number', () => {
 	assert.isTrue(Option.isNone(indexOf(board, Number.decrement(board.first))))
 })
 
-it('keeps the list waiting until the requests have arrived, and says when an admin’s people could not be read only on their pages', () => {
+it('draws each section once its own reads arrive, and says where one could not be read', () => {
 	const waiting = homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer))
 	assert.deepStrictEqual([waiting.read, waiting.paneReads.Session], [LOADING, LOADING])
 	assert.deepStrictEqual(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).read, READY)
@@ -180,7 +180,22 @@ it('keeps the list waiting until the requests have arrived, and says when an adm
 		Option.some(admin)
 	)
 	const failed = PaneRead.Failed({message: 'Couldn’t load people', retry: true})
-	assert.deepStrictEqual([home.read, home.paneReads.Person, home.paneReads.Session], [failed, failed, READY])
+	assert.deepStrictEqual([home.read, home.paneReads.Person, home.paneReads.Session], [READY, failed, READY])
+	assert.deepStrictEqual(home.stale, Option.some('Couldn’t load people'))
+	// An admin's people draw while the sessions and their requests are still on their way, with no board of zeroes.
+	const people = homeOf(
+		{
+			...modelOf([phone], AsyncResult.initial(), '24h'),
+			account: AsyncResult.success(Option.some(admin)),
+			people: AsyncResult.success([]),
+			sessions: AsyncResult.initial()
+		},
+		now,
+		Option.some(admin)
+	)
+	assert.deepStrictEqual([people.read, people.paneReads.Person, people.paneReads.Session], [READY, READY, LOADING])
+	assert.isTrue(Option.isNone(people.board))
+	assert.isTrue(Option.isNone(people.stale))
 })
 
 it('keeps the rows of a read that failed to refresh and says the figures may be out of date', () => {

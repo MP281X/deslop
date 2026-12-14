@@ -1,9 +1,12 @@
-import {Array, DateTime, Duration, Effect, HashSet, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashSet, Number, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {Command, Route, Router} from 'effect/ui'
 
 import {Board, FlightId} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
+
+// The most flights a saved board holds.
+const SAVED_FLIGHTS = 1000
 
 const search = {pane: Schema.OptionFromOptionalKey(Schema.Literals(['list', 'detail']))}
 export type TripsRoute = typeof TripsRoute.Type
@@ -55,24 +58,66 @@ export class LocalBoard extends Schema.Class<LocalBoard, {readonly brand: unique
 
 // The whole board, travellers and tickets included, so a pass opens with no connection.
 export class SavedTrips extends Board.extend<SavedTrips>('trips/SavedTrips')({
-	flights: Board.fields.flights.check(Schema.isMaxLength(1000))
+	flights: Board.fields.flights.check(Schema.isMaxLength(SAVED_FLIGHTS))
 }) {}
 
-// Tickets of the flights ahead and those landed within the day; older ones stay on the server.
+// Flights still ahead or landed within the day, which a traveller needs with no connection.
+function currentFlights(board: Pick<Board, keyof typeof Board.fields>, now: DateTime.Utc) {
+	const since = DateTime.subtractDuration(now, Duration.days(1))
+	return Array.filter(board.flights, flight => DateTime.isGreaterThan(flight.arrives, since))
+}
+
+// The board to save: upcoming flights first, then as much recent history as fits, with only the tickets of the flights kept; history never pushes the trips ahead out of the copy.
+export const savedTrips = Effect.fn('Itinerary.savedTrips')(function* (
+	board: Pick<Board, keyof typeof Board.fields>,
+	now: DateTime.Utc
+) {
+	const ahead = pipe(
+		currentFlights(board, now),
+		Array.sortWith(Struct.get('departs'), DateTime.Order),
+		Array.take(SAVED_FLIGHTS)
+	)
+	const aheadIds = HashSet.fromIterable(Array.map(ahead, Struct.get('id')))
+	const history = pipe(
+		board.flights,
+		Array.filter(flight => !HashSet.has(aheadIds, flight.id)),
+		Array.sortWith(Struct.get('arrives'), Order.flip(DateTime.Order)),
+		Array.take(SAVED_FLIGHTS - ahead.length)
+	)
+	const priority = [...ahead, ...history]
+	function keeping(count: number) {
+		const kept = HashSet.fromIterable(pipe(priority, Array.take(count), Array.map(Struct.get('id'))))
+		return Board.make({
+			documents: Array.filter(board.documents, doc => HashSet.has(kept, doc.flightId)),
+			flights: Array.filter(board.flights, flight => HashSet.has(kept, flight.id))
+		})
+	}
+	// Reserve space for the owner and revocation markers in the 1.5 million character limit.
+	function fits(count: number) {
+		return Effect.map(
+			Schema.encodeEffect(Schema.fromJsonString(Board))(keeping(count)),
+			text => text.length <= 1_400_000
+		)
+	}
+	// Keep the earliest departures even when upcoming trips alone exceed the limit.
+	function most(low: number, high: number): Effect.Effect<number, Schema.SchemaError> {
+		if (low >= high) return Effect.succeed(low)
+		const middle = Math.ceil((low + high) / 2)
+		return Effect.flatMap(fits(middle), fit => (fit ? most(middle, high) : most(low, Number.decrement(middle))))
+	}
+	if (yield* fits(priority.length)) return keeping(priority.length)
+	return keeping(yield* most(0, priority.length))
+})
+
+// Tickets of the flights ahead and those landed within the day, each once; older ones stay on the server.
 export const keptTickets = Effect.fn('Itinerary.keptTickets')(function* (
 	board: Pick<Board, keyof typeof Board.fields>
 ) {
-	const since = DateTime.subtractDuration(yield* DateTime.now, Duration.days(1))
-	const current = HashSet.fromIterable(
-		pipe(
-			board.flights,
-			Array.filter(flight => DateTime.isGreaterThan(flight.arrives, since)),
-			Array.map(Struct.get('id'))
-		)
-	)
+	const current = HashSet.fromIterable(Array.map(currentFlights(board, yield* DateTime.now), Struct.get('id')))
 	return pipe(
 		board.documents,
 		Array.filter(doc => HashSet.has(current, doc.flightId)),
-		Array.map(Struct.get('id'))
+		Array.map(Struct.get('id')),
+		Array.dedupe
 	)
 })

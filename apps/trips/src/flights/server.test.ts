@@ -442,6 +442,9 @@ it.layer(flightsLayer)(test =>
 				)
 				// The deflated copy of the same pass reads as the flight already saved.
 				assert.strictEqual(saved.receipt.unchanged.count, method === 'Store' ? 0 : 1)
+				// The pass itself is the leg's ticket, so Wallet opens it with no connection.
+				const kept = yield* flights.document(Option.getOrThrow(Array.head(saved.documents)).id)
+				assert.deepStrictEqual([kept.mime, kept.data], ['application/vnd.apple.pkpass', bytes])
 			}
 			const untyped = yield* Stream.make(
 				Zip.file('pass.json', '{"boardingPass":{"primaryFields":[{"key":"f","label":"Flight","value":"FR 1234"}]}}')

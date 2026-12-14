@@ -21,7 +21,6 @@ import {
 	absenceConfirmed,
 	listItem,
 	logsSheet,
-	ownerOf,
 	restartStatus,
 	rowsOf,
 	inventoryDialogs,
@@ -29,7 +28,7 @@ import {
 	inventoryMessages
 } from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
-import {availablePorts, workloadName} from '#inventory/shared.ts'
+import {availablePorts, ownerOf, workloadName} from '#inventory/shared.ts'
 import {MACHINE, historyNotice, loadAverages, machineDetail} from '#machine/screen.ts'
 import {metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'

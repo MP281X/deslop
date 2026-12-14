@@ -4,19 +4,24 @@ import {Cause, Effect, Number, Option, Ref, Result, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {BoardCut, FlightsError, IMAGE_BYTES, ReadBoard, TicketSource, WalletUpload} from './contract.ts'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+
+import {Board, BoardCut, FlightsError, IMAGE_BYTES, ReadBoard, TicketSource, WalletUpload} from './contract.ts'
 import {
 	BookingCapture,
 	BookingDraft,
 	ImportIntent,
 	bookingFile,
 	PickedBooking,
+	notCurrent,
 	readTicketFile,
 	shownBoard,
 	startBooking
 } from './screen.ts'
 
 import {withAcknowledgement} from '#board/screen.ts'
+import {LocalBoard} from '#itinerary/contract.ts'
 
 const IMAGE_ERROR = 'The booking image is too large.'
 const PDF_TYPE = 'application/pdf'
@@ -83,7 +88,7 @@ it('lets only the reply to the latest import settle the draft, across a reset', 
 it('keeps the live board through an outage and calls it stale, never a saved one', () => {
 	const board = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
 
-	const model = {account: AsyncResult.success({}), copy: Option.none(), reachable: true}
+	const model = {account: AsyncResult.success({}), copy: Option.none(), reachable: true, waited: true}
 	const live = shownBoard({...model, board: AsyncResult.success(board)})
 	assert.deepStrictEqual([live.local, live.stale], [false, false])
 	const outage = shownBoard({
@@ -91,6 +96,40 @@ it('keeps the live board through an outage and calls it stale, never a saved one
 		board: AsyncResult.failure(Cause.fail('Unavailable'), {previousSuccess: Option.some(AsyncResult.success(board))})
 	})
 	assert.deepStrictEqual([outage.local, outage.stale, Option.isSome(outage.snapshot)], [false, true, true])
+})
+
+it('shows the saved board at once, quietly at first, and never over a refusal or a live board', () => {
+	const saved = LocalBoard.make({board: Board.make({documents: [], flights: []}), signOut: false})
+	const live = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
+	const launch = {
+		account: AsyncResult.initial(),
+		board: AsyncResult.initial(),
+		copy: Option.some(saved),
+		reachable: true
+	}
+	// A pending sign-in shows the saved board, with no notice until the first moments pass or the server is out of reach.
+	const pending = shownBoard({...launch, waited: false})
+	assert.deepStrictEqual([pending.local, pending.settling, notCurrent(pending)], [true, true, undefined])
+	assert.strictEqual(notCurrent(shownBoard({...launch, waited: true})), SAVED_VIEW)
+	assert.strictEqual(notCurrent(shownBoard({...launch, reachable: false, waited: false})), SAVED_VIEW)
+	// An outage of the sign-in still shows it, and says so.
+	const outage = shownBoard({...launch, account: AsyncResult.failure(Cause.fail('Unavailable')), waited: false})
+	assert.deepStrictEqual([outage.local, notCurrent(outage), Option.isNone(outage.problem)], [true, SAVED_VIEW, true])
+	// A refusal hides it and is the problem shown.
+	const refused = shownBoard({
+		...launch,
+		account: AsyncResult.failure(
+			Cause.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
+		),
+		waited: true
+	})
+	assert.deepStrictEqual(
+		[refused.local, Option.isSome(refused.problem), Option.isNone(refused.snapshot)],
+		[false, true, true]
+	)
+	// The live board wins over the saved one.
+	const current = shownBoard({...launch, board: AsyncResult.success(live), waited: false})
+	assert.deepStrictEqual([current.local, current.snapshot], [false, Option.some(live)])
 })
 
 it('preserves a newer acknowledgement on a failed read without overriding a new server epoch', () => {

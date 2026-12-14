@@ -23,13 +23,18 @@ class Link extends Schema.Class<Link, {readonly brand: unique symbol}>('portfoli
 	url: Schema.String
 }) {}
 
+// What the system refused: a link it could not open, or the CV it could not print.
+export type Failure = typeof Failure.Type
+export const Failure = Schema.TaggedUnion({Link: Link.fields, Print: {}})
+
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Chosen: {id: EntryId},
 	DismissedProblem: {},
-	OpenFailed: Link.fields,
+	Failed: {failure: Failure},
 	OpenedLink: Link.fields,
+	Printed: {},
 	RetriedOpen: {}
 })
 
@@ -42,20 +47,26 @@ export class OpenLink extends Command.Service<OpenLink>()('Portfolio/OpenLink', 
 	error: OpenLinkError
 }) {}
 
-// The system opens the link; one it refuses comes back as the failure the alert shows.
-function opened(link: typeof Link.Encoded) {
-	return Command.match(OpenLink.make({url: link.url}), {
-		onFailure: () => Message.OpenFailed({name: link.name, url: link.url}),
-		onSuccess: Function.constant(Component.noop)
+export class PrintCvError extends Schema.TaggedError<PrintCvError, {readonly brand: unique symbol}>()('PrintCvError', {
+	cause: Schema.Unknown
+}) {}
+// The CV ships inside the app and prints with no connection.
+export class PrintCv extends Command.Service<PrintCv>()('Portfolio/PrintCv', {args: {}, error: PrintCvError}) {}
+
+// The system opens the link or prints the CV; one it refuses comes back as the failure the alert shows.
+function attempt(failure: Failure) {
+	const settled = {onFailure: () => Message.Failed({failure}), onSuccess: Function.constant(Component.noop)}
+	return Failure.match(failure, {
+		Link: link => Command.match(OpenLink.make({url: link.url}), settled),
+		Print: () => Command.match(PrintCv.make({}), settled)
 	})
 }
 
 const Screen = Component.define({
 	message: Message,
 	// `failed` is the link the system refused, shown until it is dismissed or opens; `failures` counts them, one haptic each.
-	model: Schema.Struct({failed: Schema.Option(Link), failures: Schema.Finite, picked: Schema.Option(EntryId)}),
-	name: 'Portfolio',
-	props: Schema.Struct({printUrl: Schema.String})
+	model: Schema.Struct({failed: Schema.Option(Failure), failures: Schema.Finite, picked: Schema.Option(EntryId)}),
+	name: 'Portfolio'
 }).make({
 	init: () => ({failed: Option.none(), failures: 0, picked: Option.none()}),
 	parts: (p, model) => ({
@@ -67,34 +78,34 @@ const Screen = Component.define({
 		dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 		failures: model.failures,
 		open: p.part((el, event: string, name: string, url: string) => el.on(event, Message.OpenedLink({name, url}))),
-		// A link that did not open, as the alert's title and cause.
-		openProblem: Option.map(model.failed, link => ({
-			cause: `This iPhone could not open ${link.url}.`,
-			title: `Couldn’t Open ${link.name}`
-		})),
+		// A link that did not open, or a CV that did not print, as the alert's title and cause.
+		openProblem: Option.map(
+			model.failed,
+			Failure.match({
+				Link: link => ({cause: `This iPhone could not open ${link.url}.`, title: `Couldn’t Open ${link.name}`}),
+				Print: () => ({cause: 'This iPhone could not print the CV.', title: 'Couldn’t Print CV'})
+			})
+		),
 		picked: model.picked,
 		retryOpen: p.part((el, event: string) => el.on(event, Message.RetriedOpen())),
 		toolbar: {
 			actions: [PRINT],
-			choose: p.part(
-				chooseToolbar(Schema.Literal('print'), () => Message.OpenedLink({name: 'the CV', url: p.props.printUrl}))
-			)
+			choose: p.part(chooseToolbar(Schema.Literal('print'), () => Message.Printed()))
 		} satisfies ToolbarOptions
 	}),
 	update: {
 		Back: $ => $.evolve({picked: Option.none()}),
 		Chosen: ($, message) => $.evolve({picked: Option.some(message.id)}),
 		DismissedProblem: $ => $.evolve({failed: Option.none()}),
-		OpenFailed: ($, message) =>
-			$.evolve({
-				failed: Option.some(Link.make({name: message.name, url: message.url})),
-				failures: Number.increment($.model.failures)
-			}),
-		OpenedLink: ($, message) => $.evolve({failed: Option.none()}).run(opened(message)),
+		Failed: ($, message) =>
+			$.evolve({failed: Option.some(message.failure), failures: Number.increment($.model.failures)}),
+		OpenedLink: ($, message) =>
+			$.evolve({failed: Option.none()}).run(attempt(Failure.cases.Link.make({name: message.name, url: message.url}))),
+		Printed: $ => $.evolve({failed: Option.none()}).run(attempt(Failure.cases.Print.make({}))),
 		RetriedOpen: $ =>
 			Option.match($.model.failed, {
 				onNone: () => $.model,
-				onSome: link => $.evolve({failed: Option.none()}).run(opened(link))
+				onSome: failure => $.evolve({failed: Option.none()}).run(attempt(failure))
 			})
 	}
 })
@@ -105,14 +116,9 @@ export function PortfolioApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,
 	view: (h: View.WithTags<never, unknown, V>, screen: PortfolioScreen) => View.Content<never, R>
 ) {
-	return Component.withElements(elements)({
-		message: Schema.Never,
-		model: Schema.Null,
-		name: 'App',
-		props: Schema.Struct({printUrl: Schema.String})
-	}).make({
+	return Component.withElements(elements)({message: Schema.Never, model: Schema.Null, name: 'App'}).make({
 		init: Function.constNull,
 		update: Function.constNull,
-		view: h => Screen(h, {props: {printUrl: h.props.printUrl}, view: screen => view(h, screen)})
+		view: h => Screen(h, {view: screen => view(h, screen)})
 	})
 }

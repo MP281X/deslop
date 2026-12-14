@@ -37,8 +37,8 @@ import {
 
 import {exposureInput} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
-import {ownerOf, rowsOf} from '#inventory/screen.ts'
-import {workloadName} from '#inventory/shared.ts'
+import {rowsOf} from '#inventory/screen.ts'
+import {ownerOf, workloadName} from '#inventory/shared.ts'
 import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {AskForAlerts, serviceNotifications} from '#push/screen.ts'
 

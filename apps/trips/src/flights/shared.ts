@@ -361,6 +361,18 @@ export function arrived(flight: Flight, now: DateTime.Utc) {
 	return Option.isNone(reported(flight, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(flight))
 }
 
+// The gate last reported and when it was checked, for a leg still to board whose gate is no longer current or whose board is saved or kept through an outage. Expiry still withdraws the current gate, and a report that dropped the gate leaves nothing to show.
+export function lastKnownGate(flight: Flight, now: DateTime.Utc, options: {readonly current?: boolean}) {
+	const gate = gateAt(flight, now)
+	if (flight.mode === 'bus' || cancelledOf(flight) || arrived(flight, now)) return Option.none()
+	if (options.current !== false && !gate.stale) return Option.none()
+	return Option.map(Option.all({checked: gate.checkedAt, value: gate.lastKnown}), found => ({
+		checked: clockIn(found.checked, flight.from.timeZone),
+		label: `Last known ${String.toLowerCase(postOf(flight))}`,
+		value: found.value
+	}))
+}
+
 // A ticket without a live arrival retains the booked/estimated cutover, except when the provider saw it take off.
 export function afterArrival(flight: Flight, now: DateTime.Utc) {
 	return (

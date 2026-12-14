@@ -208,7 +208,7 @@ export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}
 	)
 }
 
-// Opens a saved ticket PDF or image in QuickLook on iPhone or a browser tab on the web.
+// Opens a saved ticket on iPhone or in a browser tab on the web.
 export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDocument', {
 	args: {id: DocumentId},
 	error: WriteFailure

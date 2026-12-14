@@ -1,11 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
+import {Array, DateTime, Duration, Effect, HashSet, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {keptTickets} from './contract.ts'
+import {keptTickets, savedTrips} from './contract.ts'
 import {itinerary, placesOf} from './screen.ts'
+import {boardingPost} from './shared.ts'
 
 import {reduceDocuments} from '#board/shared.ts'
 import {
@@ -18,6 +19,7 @@ import {
 	Place,
 	Traveller
 } from '#flights/contract.ts'
+import {lastKnownGate} from '#flights/shared.ts'
 import {boardingPass} from '#pass/screen.ts'
 
 const BOARDING = {boardingPass: false, status: 'confirmed'} as const
@@ -225,4 +227,121 @@ it('calls a train coach printed without a seat a coach, never a seat, and keeps 
 		Option.some({kind: 'seat', label: 'Seats', value: 'Coach 7 · 9A / Coach 8 · 9A'})
 	)
 	assert.deepStrictEqual(placesOf(train([])), Option.none())
+})
+
+function uuid(index: number) {
+	return `${String.padStart(index.toString(16), 8, '0')}-0d0a-4a5e-9d8f-5b2a1c3d4e5f`
+}
+
+it.effect(
+	'saves every trip ahead and only the recent history that fits, with the tickets of the flights kept',
+	Effect.fnUntraced(function* () {
+		const now = at('12:00')
+		const ahead = leg(FlightId.make(uuid(0)), DateTime.addDuration(now, Duration.days(3)))
+		// Twelve hundred past legs of about two kilobytes each: more than the copy may hold by count and by size.
+		const name = Option.some(String.repeat('x', 2000))
+		const history = Array.makeBy(1200, index => {
+			const arrives = DateTime.subtractDuration(now, Duration.days(Number.sum(index, 2)))
+			return Flight.make({
+				...BOOKED,
+				arrives,
+				departs: DateTime.subtractDuration(arrives, Duration.hours(2)),
+				id: FlightId.make(uuid(Number.increment(index))),
+				live: Option.none(),
+				travellers: [Traveller.make({...BOARDING, name})]
+			})
+		})
+		const board = Board.make({
+			documents: [
+				ticket(ahead.id, uuid(9000)),
+				...Array.map(history, (flight, index) => ticket(flight.id, uuid(10_000 + index)))
+			],
+			flights: [...history, ahead]
+		})
+		const saved = yield* savedTrips(board, now)
+		const kept = HashSet.fromIterable(Array.map(saved.flights, Struct.get('id')))
+		const text = yield* Schema.encodeEffect(Schema.fromJsonString(Board))(saved)
+		assert.isTrue(HashSet.has(kept, ahead.id), 'The trip ahead was dropped')
+		assert.isTrue(text.length <= 1_400_000, `The saved board is ${text.length} characters`)
+		assert.isTrue(saved.flights.length > 1 && saved.flights.length < 1000)
+		// The history kept is the most recent, newest first as it was built.
+		assert.deepStrictEqual(
+			pipe(
+				saved.flights,
+				Array.filter(flight => flight.id !== ahead.id),
+				Array.map(Struct.get('id'))
+			),
+			pipe(history, Array.take(Number.decrement(saved.flights.length)), Array.map(Struct.get('id')))
+		)
+		assert.isTrue(Array.every(saved.documents, doc => HashSet.has(kept, doc.flightId)))
+		assert.isTrue(Array.some(saved.documents, doc => doc.flightId === ahead.id))
+		// Saving the saved board again keeps it whole.
+		assert.deepStrictEqual(yield* savedTrips(saved, now), saved)
+		// With all 1,201 departures still ahead, size wins over count and the first departure takes priority.
+		const future = yield* savedTrips(board, DateTime.subtractDuration(now, Duration.days(1300)))
+		assert.isTrue((yield* Schema.encodeEffect(Schema.fromJsonString(Board))(future)).length <= 1_400_000)
+		assert.deepStrictEqual(
+			Array.map(future.flights, Struct.get('id')),
+			pipe(history, Array.takeRight(future.flights.length), Array.map(Struct.get('id')))
+		)
+	})
+)
+
+it.effect(
+	'keeps a ticket filed under two legs once',
+	Effect.fnUntraced(function* () {
+		yield* TestClock.setTime(DateTime.toEpochMillis(at('12:00')))
+		const first = leg(FlightId.make(uuid(1)), DateTime.addDuration(at('12:00'), Duration.days(1)))
+		const second = leg(FlightId.make(uuid(2)), DateTime.addDuration(at('12:00'), Duration.days(2)))
+		const kept = yield* keptTickets(
+			Board.make({documents: [ticket(first.id, uuid(7)), ticket(second.id, uuid(7))], flights: [first, second]})
+		)
+		assert.deepStrictEqual(kept, [uuid(7)])
+	})
+)
+
+function gated(gate: Option.Option<string>, checked: string) {
+	const live = Schema.decodeSync(FlightTracking)({
+		checkedAt: DateTime.toEpochMillis(at(checked)),
+		state: 'scheduled',
+		...Option.match(gate, {onNone: () => ({}), onSome: departureGate => ({departureGate})})
+	})
+	return Flight.make({...BOOKED, live: Option.some(live)})
+}
+
+it('names the last known gate with its checked time when the gate expired or the board is saved', () => {
+	const fresh = gated(Option.some('B12'), '08:00')
+	const last = {checked: '09:00', label: 'Last known gate', value: 'B12'}
+	// A fresh gate on a live board is the gate; on a saved board it is the last one known.
+	assert.deepStrictEqual(lastKnownGate(fresh, at('08:05'), {current: true}), Option.none())
+	assert.deepStrictEqual(lastKnownGate(fresh, at('08:05'), {current: false}), Option.some(last))
+	const next = Option.getOrThrow(itinerary([fresh], at('08:05'), [], {current: false}).next)
+	assert.isTrue(Option.isNone(next.post))
+	assert.strictEqual(Option.getOrThrow(next.issue).text, 'Last known gate B12 · checked 09:00')
+	const pass = boardingPass(fresh, [fresh], at('08:05'), {current: false})
+	assert.deepStrictEqual(Option.map(pass.status, Struct.get('text')), Option.some('Scheduled'))
+	assert.isFalse(Array.some(pass.facts, fact => fact.label === 'Gate'))
+	assert.deepStrictEqual(
+		Array.findFirst(pass.details, fact => fact.label === 'Last known gate'),
+		Option.some({label: 'Last known gate', value: 'B12 · checked 09:00'})
+	)
+	// An expired gate stops being advertised, and the list names it as the last one known.
+	const expired = gated(Option.some('B12'), '06:00')
+	assert.deepStrictEqual(boardingPost(expired, at('08:40')), Option.some('Last known gate B12'))
+	assert.deepStrictEqual(
+		Option.map(lastKnownGate(expired, at('08:40'), {current: true}), Struct.get('checked')),
+		Option.some('07:00')
+	)
+	// A report that dropped the gate leaves nothing, and a landed leg has no gate to wait at.
+	assert.deepStrictEqual(lastKnownGate(gated(Option.none(), '06:00'), at('08:40'), {current: false}), Option.none())
+	assert.deepStrictEqual(lastKnownGate(fresh, at('12:00'), {current: false}), Option.none())
+})
+
+it('says which tickets this device holds', () => {
+	const flight = leg(FlightId.make(uuid(1)), at('11:00'))
+	const pass = boardingPass(flight, [flight], at('08:00'), {
+		documents: [ticket(flight.id, uuid(5)), ticket(flight.id, uuid(6))],
+		saved: [DocumentId.make(uuid(6))]
+	})
+	assert.deepStrictEqual(Array.map(pass.documents, Struct.get('saved')), [false, true])
 })

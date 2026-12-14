@@ -262,5 +262,9 @@ export const restrictedSyntax = [
 			"Name forceKillAfter in the command's options, such as `forceKillAfter: '5 seconds'`, so a child that ignores SIGTERM cannot hold its scope open forever.",
 		selector:
 			'CallExpression[callee.object.name="ChildProcess"][callee.property.name="make"]:not(:has(Property[key.name="forceKillAfter"])), TaggedTemplateExpression[tag.object.name="ChildProcess"][tag.property.name="make"]'
+	},
+	{
+		message: "Pair the app's liveAtom reads with deviceView so its home screen can open from a saved copy.",
+		selector: 'Program:has(CallExpression[callee.name="liveAtom"]):not(:has(CallExpression[callee.name="deviceView"]))'
 	}
 ]

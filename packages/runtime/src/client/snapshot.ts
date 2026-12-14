@@ -3,6 +3,7 @@ import {
 	Cause,
 	DateTime,
 	Effect,
+	Equal,
 	Function,
 	MutableHashSet,
 	MutableRef,
@@ -22,9 +23,6 @@ import type {Context} from 'effect'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 
-import {ageOf} from '@deslop/components/format'
-
-import {clockAtom} from '#client/clock.ts'
 import {isDeniedCause} from '#client/live-stream.ts'
 import type {Shell} from '#client/shell.ts'
 import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
@@ -45,14 +43,15 @@ export type SnapshotEntry = typeof SnapshotEntry.Type
 export const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'signOut'])
 
 export type SnapshotStorage = {
-	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>>
+	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>, SnapshotError>
 	readonly remove: (entry: SnapshotEntry) => Effect.Effect<void, SnapshotError>
 	readonly write: (entry: SnapshotEntry, text: string) => Effect.Effect<void, SnapshotError>
 }
 
-export type SnapshotHost = {
+export type SnapshotHostOptions = {
 	readonly app: string
-	readonly hasSession: Option.Option<Effect.Effect<boolean>>
+	readonly clearFiles?: Effect.Effect<void, SnapshotError>
+	readonly hasSession: Option.Option<Effect.Effect<boolean, AuthError>>
 	readonly origin: string
 	readonly storage: SnapshotStorage
 }
@@ -67,21 +66,25 @@ class Binding extends Schema.Class<Binding, {readonly brand: unique symbol}>('ru
 	signOut: Schema.Boolean,
 	version: Schema.Literal(1)
 }) {
-	static belongsTo(binding: Binding, host: SnapshotHost, epoch: string) {
+	static belongsTo(binding: Binding, host: SnapshotHostOptions, epoch: string) {
 		return binding.app === host.app && binding.origin === host.origin && binding.epoch === epoch
 	}
 }
 
 // The key on disk is a local revocation marker, not a credential and not evidence of admission.
-export function deviceSnapshots(host: SnapshotHost) {
+export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
 	const signedOut = storage.read('signOut')
 
+	const clear = Effect.map(
+		Effect.all([storage.remove('epoch'), storage.remove('copy'), host.clearFiles ?? Effect.void], {
+			concurrency: 1,
+			mode: 'result'
+		}),
+		Array.every(Result.isSuccess)
+	)
 	return {
-		clear: Effect.map(
-			Effect.all([storage.remove('epoch'), storage.remove('copy')], {concurrency: 1, mode: 'result'}),
-			Array.every(Result.isSuccess)
-		),
+		clear,
 		signOut: <A>(schema: Schema.Codec<A, unknown>) => {
 			const Text = Schema.fromJsonString(
 				Schema.Struct({app: Schema.String, origin: Schema.String, value: schema, version: Schema.Literal(1)})
@@ -102,53 +105,55 @@ export function deviceSnapshots(host: SnapshotHost) {
 					)
 			}
 		},
-		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
+		snapshot: <A>(schema: Schema.Codec<A, unknown>, options: {readonly compact?: (value: A) => A} = {}) => {
 			const Text = Schema.fromJsonString(Schema.Struct({key: Binding, value: schema}))
 
 			return {
 				load: Effect.gen(function* () {
-					if (Option.isSome(yield* signedOut)) return Option.none()
-					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
-					if (Predicate.isUndefined(epoch)) return Option.none()
-					const found = pipe(
-						yield* storage.read('copy'),
-						Option.filter(text => String.length(text) <= LIMIT),
-						Option.flatMap(Schema.decodeOption(Text)),
-						Option.filter(copy => Binding.belongsTo(copy.key, host, epoch))
-					)
-					const session = yield* pipe(
-						found,
-						Option.filter(copy => copy.key.signOut),
-						Option.match({
-							onNone: () => Effect.succeed(true),
-							onSome: () => Option.getOrElse(host.hasSession, () => Effect.succeed(true))
-						})
-					)
-					if (!Option.contains(yield* storage.read('epoch'), epoch)) return Option.none()
-					if (Option.isSome(yield* signedOut)) return Option.none()
-					if (Option.isSome(found) && session) return found
-					yield* Effect.ignore(storage.remove('copy'), {log: 'Warn'})
+					const [marker, first, text] = yield* Effect.all([signedOut, storage.read('epoch'), storage.read('copy')], {
+						concurrency: 'unbounded'
+					})
+					if (
+						Option.isSome(marker) ||
+						Option.isNone(first) ||
+						Option.isNone(text) ||
+						String.length(text.value) > LIMIT
+					) {
+						return Option.none()
+					}
+					const found = Option.getOrUndefined(Schema.decodeOption(Text)(text.value))
+					if (Predicate.isUndefined(found)) return Option.none()
+					const matches = Binding.belongsTo(found.key, host, first.value)
+					const session = yield* matches && found.key.signOut && Option.isSome(host.hasSession)
+						? host.hasSession.value
+						: Effect.succeed(true)
+					const [epoch, last] = yield* Effect.all([storage.read('epoch'), signedOut], {concurrency: 'unbounded'})
+					if (!Option.contains(epoch, first.value) || Option.isSome(last)) return Option.none()
+					if (matches && session) return Option.some(found)
+					yield* clear
 					return Option.none()
-				}),
+				}).pipe(Effect.option, Effect.map(Option.flatten)),
 				save: Effect.fnUntraced(function* (account: Account, value: A) {
 					if (Option.isSome(yield* signedOut)) return
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
 					const stamp = epoch ?? `${DateTime.formatIso(yield* DateTime.now)}:${yield* Random.next}`
-					const text = yield* Schema.encodeEffect(Text)({
-						key: Binding.make({
-							app: host.app,
-							epoch: stamp,
-							origin: host.origin,
-							owner: account.id,
-							savedAt: yield* DateTime.now,
-							signOut: account.signOut,
-							version: 1
-						}),
-						value
+					const key = Binding.make({
+						app: host.app,
+						epoch: stamp,
+						origin: host.origin,
+						owner: account.id,
+						savedAt: yield* DateTime.now,
+						signOut: account.signOut,
+						version: 1
 					})
+					const full = yield* Schema.encodeEffect(Text)({key, value})
+					const text = yield* String.length(full) > LIMIT && Predicate.isNotUndefined(options.compact)
+						? Schema.encodeEffect(Text)({key, value: options.compact(value)})
+						: Effect.succeed(full)
 					if (String.length(text) > LIMIT) {
+						// A newer list may have withdrawn items. Retire only the view, never its independently kept files.
 						yield* storage.remove('copy')
-						return
+						return yield* SnapshotError.make({cause: 'The offline view is too large'})
 					}
 					if (Predicate.isUndefined(epoch)) yield* storage.write('epoch', stamp)
 					if (Option.contains(yield* storage.read('epoch'), stamp)) yield* storage.write('copy', text)
@@ -165,8 +170,25 @@ export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
 		AsyncResult.isFailure(read) &&
 		Option.exists(
 			Cause.findErrorOption(read.cause),
-			error => Schema.is(AuthError)(error) && String.startsWith(error.message, SAVED_VIEW)
+			error => Schema.is(AuthError)(error) && Option.contains(error.cause, SAVED_VIEW)
 		)
+	)
+}
+
+export function savedRead<A>(value: A, savedAt: DateTime.Utc, options: {readonly waiting: boolean}) {
+	// A copy can contain sections refreshed at different times. Only the data itself can date an individual section.
+	return AsyncResult.failureWithPrevious(
+		Cause.fail(
+			AuthError.make({
+				cause: Option.some(SAVED_VIEW),
+				message: SAVED_VIEW,
+				reason: AuthReason.cases.Unavailable.make({})
+			})
+		),
+		{
+			previous: Option.some(AsyncResult.success(value, {timestamp: DateTime.toEpochMillis(savedAt)})),
+			waiting: options.waiting
+		}
 	)
 }
 
@@ -175,34 +197,34 @@ export function savedNotice(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return pipe(Cause.findErrorOption(read.cause), Option.filter(Schema.is(AuthError)), Option.map(Struct.get('message')))
 }
 
-// One typed, presentation-only copy per app, shown during refresh after admission or when offline. The RPC atoms are authoritative and only their successful values earn a write.
+// One typed, presentation-only copy per app, shown while refreshing. The RPC atoms are authoritative and only their successful values earn a write.
 export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R extends {readonly _tag: string}>(
 	shell: Context.Service.Shape<typeof Shell>,
 	schema: Schema.Codec<A, unknown>,
 	routes: {readonly parse: (path: string) => Option.Option<R>},
 	select: (
 		read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => Option.Option<B>,
-		route: R
+		route: R,
+		previous: Option.Option<NoInfer<A>>
 	) => Option.Option<NoInfer<A>>,
-	options: {readonly admin?: true} = {}
+	options: {readonly admin?: true; readonly compact?: (value: NoInfer<A>) => NoInfer<A>} = {}
 ) {
 	const router = yield* Router.Router
 	const registry = yield* AtomRegistry.AtomRegistry
 	const scope = yield* Scope.Scope
 	const tracked = MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>()
-	const snapshot = shell.snapshot(schema)
-	const copyAtom = Atom.keepAlive(Atom.make(yield* snapshot.load))
+	const snapshot = shell.snapshot(schema, options)
+	const copyAtom = Atom.keepAlive(Atom.make(Option.map(yield* snapshot.load, copy => ({...copy, generation: 0}))))
 	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))
 	const refusedAtom = Atom.keepAlive(Atom.make(-1))
 	const availableAtom = Atom.readable(get => {
 		const generation = get(shell.credentials)
 		const account = get(shell.account)
-		if (generation !== 0 || get(shell.blocked) || get(refusedAtom) === generation) {
+		if (!get(shell.canReopen) || get(refusedAtom) === generation) {
 			return undefined
 		}
-		if (AsyncResult.isFailure(account) && isDeniedCause(account.cause)) return undefined
 		if (options.admin && AsyncResult.isSuccess(account) && !account.value.admin) return undefined
-		return Option.getOrUndefined(get(copyAtom))
+		return Option.getOrUndefined(Option.filter(get(copyAtom), copy => copy.generation === generation))
 	})
 
 	yield* router.changes.pipe(
@@ -223,20 +245,28 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 					const route = Option.getOrUndefined(routes.parse(location.url))
 					if (Predicate.isUndefined(route)) return undefined
 					const denied = MutableRef.make(false)
+					const liveValue = MutableRef.make(false)
 					const atoms = MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>()
-					const value = select(atom => {
-						MutableHashSet.add(atoms, atom)
-						const read = get(atom)
-						if (AsyncResult.isFailure(read) && isDeniedCause(read.cause)) MutableRef.set(denied, true)
-						if (AsyncResult.isSuccess(read)) return Option.some(read.value)
-						return Option.none()
-					}, route)
+					const value = select(
+						atom => {
+							MutableHashSet.add(atoms, atom)
+							const read = get(atom)
+							if (AsyncResult.isFailure(read) && isDeniedCause(read.cause)) MutableRef.set(denied, true)
+							if (AsyncResult.isSuccess(read)) {
+								MutableRef.set(liveValue, true)
+								return Option.some(read.value)
+							}
+							return Option.none()
+						},
+						route,
+						Option.map(Option.fromUndefinedOr(get.once(availableAtom)), Struct.get('value'))
+					)
 					if (MutableRef.get(denied)) return {atoms, denied: true, generation, value: Option.none()} as const
 					return {
 						atoms,
 						denied: false,
 						generation,
-						value: Option.filter(value, () => generation !== get(refusedAtom))
+						value: Option.filter(value, () => MutableRef.get(liveValue) && generation !== get(refusedAtom))
 					} as const
 				},
 				Atom.readable,
@@ -262,22 +292,35 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 					yield* shell.refuseSnapshot(current.generation)
 					return
 				}
-				if (Option.isNone(current.value)) return
+				const value = Option.getOrUndefined(current.value)
+				if (Predicate.isUndefined(value)) return
+				if (
+					Option.exists(
+						registry.get(copyAtom),
+						saved => saved.generation === current.generation && Equal.equals(saved.value, value)
+					)
+				) {
+					return
+				}
 				// A remounted read may need the copy before the write to disk finishes. Never roll back to the launch snapshot.
 				const account = registry.get(shell.account)
 				if (
-					current.generation === 0 &&
-					registry.get(shell.credentials) === 0 &&
+					registry.get(shell.credentials) === current.generation &&
 					AsyncResult.isSuccess(account) &&
 					!registry.get(shell.blocked) &&
-					registry.get(refusedAtom) !== 0
+					registry.get(refusedAtom) !== current.generation
 				) {
 					registry.set(
 						copyAtom,
-						Option.some({savedAt: yield* DateTime.now, signOut: account.value.signOut, value: current.value.value})
+						Option.some({
+							generation: current.generation,
+							savedAt: yield* DateTime.now,
+							signOut: account.value.signOut,
+							value
+						})
 					)
 				}
-				yield* snapshot.save(current.generation, current.value.value)
+				yield* snapshot.save(current.generation, value)
 			})
 		),
 		Effect.forkScoped
@@ -301,21 +344,15 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						return result
 					}
 					const found = get(availableAtom)
-					if (Predicate.isUndefined(found) || (get(shell.reachable) && !AsyncResult.isSuccess(answer))) return result
+					if (Predicate.isUndefined(found)) {
+						return result
+					}
 					return Option.match(project(found.value, found.signOut), {
 						onNone: () => result,
 						onSome: value => {
 							const waiting =
 								get(shell.reachable) && AsyncResult.isInitial(result) && AsyncResult.isInitial(get(slowAtom))
-							const age = ageOf(found.savedAt, get(clockAtom('1 minute')))
-							const message = age === 'now' ? SAVED_VIEW : `${SAVED_VIEW} · ${age} ago`
-							return AsyncResult.failureWithPrevious(
-								Cause.fail(AuthError.make({message, reason: AuthReason.cases.Unavailable.make({})})),
-								{
-									previous: Option.some(AsyncResult.success(value, {timestamp: DateTime.toEpochMillis(found.savedAt)})),
-									waiting
-								}
-							)
+							return savedRead(value, found.savedAt, {waiting})
 						}
 					})
 				},

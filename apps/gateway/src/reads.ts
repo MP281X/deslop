@@ -1,4 +1,4 @@
-import {Cause, Context, Effect, Function, Layer, Option, Redacted, Schema, pipe} from 'effect'
+import {Cause, Context, Effect, Function, Layer, Option, Redacted, Schema, Struct, pipe} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -16,7 +16,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import {AiUsageWindow} from '#ai-metering/contract.ts'
-import {AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
+import {AiKeyEntry, AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
 import {McpUsageWindow, ServerId, ServerUrl, WatchedConnection} from '#connections/contract.ts'
 import {ConnectOutcome, ConnectReturn} from '#grants/contract.ts'
 
@@ -92,8 +92,10 @@ export type Entry = typeof Entry.Type
 // What someone pastes or types: a key or a server's address, which the model holds redacted.
 export const Entry = Schema.Redacted(Schema.String)
 
+// What a device keeps to draw offline: servers, each key's provider and last four characters, and one range's usage. Never a secret.
 class SavedGateway extends Schema.Class<SavedGateway, {readonly brand: unique symbol}>('gateway/SavedGateway')({
 	ai: Schema.OptionFromOptionalKey(AiUsageWindow),
+	keys: Schema.Array(AiKeyEntry),
 	mcp: Schema.OptionFromOptionalKey(McpUsageWindow),
 	period: TimeFrame,
 	servers: Schema.Array(WatchedConnection)
@@ -108,18 +110,26 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	const aiUsageAtoms = Atom.family((period: TimeFrame) => liveAtom(shell, Client, 'ai-metering.usage', period))
 	const mcpUsageAtoms = Atom.family((period: TimeFrame) => liveAtom(shell, Client, 'connections.usage', period))
+	const keys = liveAtom(shell, Client, 'ai-proxy.key')
 	const servers = liveAtom(shell, Client, 'connections.watch')
 	const saved = yield* deviceView(
 		shell,
 		SavedGateway,
 		GatewayRoute,
-		(read, route) => {
+		(read, route, previous) => {
 			if (!GatewayRoute.isAnyOf(['Home'])(route)) return Option.none()
 			const period = periodOf(route)
-			const items = read(servers)
-			const ai = read(aiUsageAtoms(period))
-			const mcp = read(mcpUsageAtoms(period))
-			return Option.map(items, found => SavedGateway.make({ai, mcp, period, servers: found}))
+			// A read that has not answered yet keeps what the copy held, and its usage only for the same range.
+			const range = Option.filter(previous, copy => copy.period === period)
+			const ai = Option.orElse(read(aiUsageAtoms(period)), () => Option.flatMap(range, Struct.get('ai')))
+			const mcp = Option.orElse(read(mcpUsageAtoms(period)), () => Option.flatMap(range, Struct.get('mcp')))
+			return Option.map(
+				Option.all({
+					keys: Option.orElse(read(keys), () => Option.map(previous, Struct.get('keys'))),
+					servers: Option.orElse(read(servers), () => Option.map(previous, Struct.get('servers')))
+				}),
+				found => SavedGateway.make({...found, ai, mcp, period})
+			)
 		},
 		{admin: true}
 	)
@@ -129,7 +139,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			saved.read(aiUsageAtoms(period), copy => (copy.period === period ? copy.ai : Option.none()))
 		),
 		client: Client,
-		keys: liveAtom(shell, Client, 'ai-proxy.key'),
+		keys: saved.read(keys, copy => Option.some(copy.keys)),
 		mcpUsage: Atom.family((period: TimeFrame) =>
 			saved.read(mcpUsageAtoms(period), copy => (copy.period === period ? copy.mcp : Option.none()))
 		),

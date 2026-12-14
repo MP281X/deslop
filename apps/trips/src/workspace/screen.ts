@@ -36,7 +36,6 @@ import {
 	SettledShares,
 	ShareId,
 	shownBoard,
-	staleCopy,
 	startBooking
 } from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
@@ -90,9 +89,13 @@ export const Model = Schema.Struct({
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
 	route: TripsRoute,
+	// The tickets this device holds, so a pass says which open with no connection.
+	savedDocuments: Schema.Array(DocumentId),
 	// The bookings shared from other apps that the server has not taken yet.
 	shares: Schema.Array(QueuedShare),
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
+	// The first moments after launch passed, so a saved board says it is saved even while the server still answers.
+	waited: Schema.Boolean,
 	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	writes: Writes
 })
@@ -123,9 +126,11 @@ export const Message = UiSchema.TaggedEnum({
 	Reread: {foreground: Schema.Boolean},
 	RetryShare: {id: ShareId},
 	Route: {route: TripsRoute},
+	SavedDocuments: {ids: Schema.Array(DocumentId)},
 	Select: {id: FlightId},
 	Shares: {settled: SettledShares},
-	TypedBooking: {text: Schema.String}
+	TypedBooking: {text: Schema.String},
+	Waited: {}
 })
 
 export function ownerOf(account: Model['account']) {
@@ -180,7 +185,7 @@ export const update = {
 	Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 	Board: ($, message) => {
 		const board = withAcknowledgement(message.result, AsyncResult.value($.model.board))
-		const step = $.evolve({board, copy: staleCopy(board, $.model.copy)})
+		const step = $.evolve({board})
 		const next = Option.exists(
 			deleting($.model.dialog),
 			dialog => !dialog.pending && (!AsyncResult.isSuccess(board) || !hasFlight(board.value.flights, dialog.id))
@@ -341,6 +346,7 @@ export const update = {
 			$.model.route,
 			message.route
 		),
+	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => $.run(navigateTo($.model.route, flightRoute(message.id))),
 	// A share the server took is a finished write, and so is one that newly failed.
 	Shares: ($, message) => {
@@ -362,7 +368,8 @@ export const update = {
 	TypedBooking: ($, message) => {
 		if (!$.model.paste.open || BookingDraft.importing($.model.paste)) return $.model
 		return $.evolve({paste: BookingDraft.make(Struct.assign($.model.paste, {text: message.text}))})
-	}
+	},
+	Waited: $ => $.evolve({waited: true})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
 
 // The iPhone sheet's ✓, which adds the booking text typed in it.

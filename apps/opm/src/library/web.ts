@@ -9,7 +9,6 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import '@deslop/components/web/opm.css'
 
 import type {OpmScreen} from '#app'
@@ -198,7 +197,7 @@ export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 				)
 			}).class('opm-catalogue'),
 		read,
-		subtitle: screen.offline ? SAVED_VIEW : undefined,
+		subtitle: screen.notice,
 		title: screen.chapters.empty ? '' : SERIES_NAMES[screen.series]
 	} satisfies ColumnOptions<never>
 }

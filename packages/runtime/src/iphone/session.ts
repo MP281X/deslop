@@ -127,7 +127,7 @@ function sessionCookie(value: Option.Option<string>) {
 	})
 }
 
-export function iphoneSession(
+export const iphoneSession = Effect.fn('Session.iphoneSession')(function* (
 	origins: IPhoneOrigins,
 	store: IPhoneSessionStore,
 	openAuthSession: OpenAuthSession,
@@ -149,10 +149,12 @@ export function iphoneSession(
 	}
 
 	const storedSession = Effect.map(store.read, Option.flatMap(Schema.decodeUnknownOption(Session)))
+	// Only overlapping Keychain reads share a result. A credential change detaches even an unfinished read.
+	const [readSession, invalidate] = yield* Effect.cachedInvalidateWithTTL(storedSession, 0)
 	const activeSession = Effect.gen(function* () {
 		if (MutableRef.get(sealed)) return Option.none<string>()
 		const before = MutableRef.get(revision)
-		const value = yield* storedSession
+		const value = yield* readSession
 		if (before !== MutableRef.get(revision)) return Option.none<string>()
 		return value
 	})
@@ -215,6 +217,7 @@ export function iphoneSession(
 					Effect.gen(function* () {
 						const wasSealed = MutableRef.getAndSet(sealed, true)
 						const attempt = MutableRef.incrementAndGet(revision)
+						yield* invalidate
 						yield* closeSockets
 						const saved = yield* Effect.result(store.write(secret))
 						// A failed replacement leaves the old credential intact. Never undo a later sign-out.
@@ -239,6 +242,7 @@ export function iphoneSession(
 				Effect.gen(function* () {
 					MutableRef.set(sealed, true)
 					MutableRef.incrementAndGet(revision)
+					yield* invalidate
 					yield* closeSockets
 					const credential = yield* Effect.result(storedSession)
 					const local = yield* store.clear.pipe(
@@ -280,4 +284,4 @@ export function iphoneSession(
 				})
 			)
 	}
-}
+})

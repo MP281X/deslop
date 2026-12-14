@@ -1,5 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
+import type {SFSymbol} from '@deslop/components/model'
 import {boardingPassHero} from '@deslop/components/native/hero'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
@@ -64,6 +65,15 @@ function passList(
 				symbol: pass.symbol,
 				to: {city: endCity(pass, pass.to), code: pass.to.code, time: pass.to.time}
 			}),
+			Array.isReadonlyArrayNonEmpty(facts.details) &&
+				section<never>(
+					system,
+					'facts',
+					'Details',
+					Array.map(facts.details, fact =>
+						row<never>(system, theme, {id: fact.label, name: fact.label, value: fact.value})
+					)
+				),
 			...Option.toArray(
 				Option.map(pass.connection, found =>
 					section<never>(
@@ -112,15 +122,6 @@ function passList(
 				)
 			),
 
-			Array.isReadonlyArrayNonEmpty(facts.details) &&
-				section<never>(
-					system,
-					'facts',
-					'Details',
-					Array.map(facts.details, fact =>
-						row<never>(system, theme, {id: fact.label, name: fact.label, value: fact.value})
-					)
-				),
 			Array.isReadonlyArrayNonEmpty(pass.stops) &&
 				section<never>(
 					system,
@@ -137,6 +138,15 @@ function passList(
 				)
 		]
 	})
+}
+
+// A ticket kept on this iPhone opens with no connection; one not kept yet is fetched and kept when opened, and says so.
+function ticketLabel(doc: BoardingPass['documents'][number], label: string) {
+	return doc.saved ? label : `Download ${label}`
+}
+
+function ticketSymbol(doc: BoardingPass['documents'][number], symbol: SFSymbol) {
+	return doc.saved ? symbol : ('icloud.and.arrow.down' satisfies SFSymbol)
 }
 
 const TICKET = [
@@ -171,8 +181,8 @@ export function detail(screen: TripsScreen, theme: Theme) {
 									system
 										.Button<never>()
 										.key('ticket')
-										.prop('label', 'Ticket')
-										.prop('systemImage', 'ticket')
+										.prop('label', ticketLabel(documents[0], 'Ticket'))
+										.prop('systemImage', ticketSymbol(documents[0], 'ticket'))
 										.prop('modifiers', [
 											...TICKET,
 											Modifier.cases.tint.make({tint: palettes[theme.scheme].accent.trips})
@@ -192,8 +202,8 @@ export function detail(screen: TripsScreen, theme: Theme) {
 												system
 													.Button<never>()
 													.key(doc.id)
-													.prop('label', doc.label)
-													.prop('systemImage', doc.mime === 'application/pdf' ? 'doc.text' : 'photo'),
+													.prop('label', ticketLabel(doc, doc.label))
+													.prop('systemImage', ticketSymbol(doc, doc.symbol)),
 												'buttonPress',
 												doc.id
 											)

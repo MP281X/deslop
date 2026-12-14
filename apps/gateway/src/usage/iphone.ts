@@ -129,8 +129,10 @@ export function home(
 							Array.map(directory.keys, key =>
 								compactRow(theme, {
 									action: Option.map(key.problem, () =>
-										rowAction<never>(system, {disabled: screen.busy, hue: directory.hue, label: 'Replace'}, el =>
-											screen.replace(el, 'buttonPress', key.provider)
+										rowAction<never>(
+											system,
+											{disabled: screen.busy || !screen.writable, hue: directory.hue, label: 'Replace'},
+											el => screen.replace(el, 'buttonPress', key.provider)
 										)
 									),
 									flag: key.flag,
