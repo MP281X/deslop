@@ -27,8 +27,10 @@ import {
 	routeDepth,
 	select,
 	sourceSearch,
+	COPY_LINK,
 	COPY_MENU,
 	Message,
+	type GroupToggle,
 	Model,
 	pickedTraceOf,
 	searchForRange,
@@ -101,6 +103,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			overview: AsyncResult.initial(),
 			route: $.props.route,
 			savedSignOut: false,
+			toggled: [],
 			trace: Option.none()
 		}),
 		parts: (p, model) => {
@@ -179,6 +182,13 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				defaultId: Option.getOrUndefined(active),
 				depth: depth ?? 0,
 				detail,
+				// The web header's one action on a read trace: Copy link.
+				detailActions: pipe(
+					timeline,
+					Option.filter(TraceRead.isAnyOf(['Present'])),
+					Option.map(() => COPY_LINK),
+					Option.toArray
+				),
 				detailNotice:
 					keptNotice(traced.read, 'this trace') ??
 					(Option.isSome(traced.selected.activeOperation) ? (overviewNotice ?? activityNotice) : undefined),
@@ -234,6 +244,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					)
 				},
 				signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
+				// One app's disclosure, its More row or the waterfall's shorter spans, toggled.
+				toggleGroup: p.part((el, event: string, id: GroupToggle) => el.on(event, Message.Group({id}))),
+				toggled: model.toggled,
 				toolbar: {actions: [], choose: p.part(chooseToolbar(Action, Message.Action))}
 			}
 		},
@@ -283,6 +296,12 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				Option.match(recordDiagnostic($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
 					onNone: () => $.model,
 					onSome: diagnostics => $.evolve({diagnostics})
+				}),
+			Group: ($, message) =>
+				$.evolve({
+					toggled: Array.contains($.model.toggled, message.id)
+						? Array.filter($.model.toggled, id => id !== message.id)
+						: Array.append($.model.toggled, message.id)
 				}),
 			LogPage: ($, message) =>
 				Option.match(changePage($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {

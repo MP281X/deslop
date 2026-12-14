@@ -1,4 +1,19 @@
-import {Array, Equal, Option, Predicate, Schema, String, Struct, pipe, DateTime, Order} from 'effect'
+import {
+	Array,
+	Equal,
+	Filter,
+	HashSet,
+	Number,
+	Option,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe,
+	DateTime,
+	Order
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
@@ -206,7 +221,10 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 			const failed = entry.operation.failures > 0
 			return {
 				app: entry.app.name,
+				// Every run of the range and the failed ones, as numbers for the failed share's bar.
+				count: entry.operation.count,
 				failed,
+				failedCount: entry.operation.failures,
 				failures,
 				id: OperationKey.id(key),
 				key,
@@ -217,11 +235,71 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 					Array.join(', ')
 				),
 				p95,
+				p95Ms: entry.operation.p95Ms,
 				runs,
 				title: entry.operation.name
 			}
 		})
 	)
+}
+
+export type OperationRow = ReturnType<typeof operationRows>[number]
+
+// The range's runs and failed runs, over every operation listed.
+export function operationTotals(rows: readonly OperationRow[]) {
+	return {
+		failed: Number.sumAll(Array.map(rows, Struct.get('failedCount'))),
+		runs: Number.sumAll(Array.map(rows, Struct.get('count')))
+	}
+}
+
+// An open healthy app shows this many operations until its More row shows the rest.
+export const GROUP_SHOWN = 12
+
+// A toggle in the model's `toggled`: an app's disclosure, `all:` and the app for its More row, `spans` for the waterfall's shorter spans.
+export type GroupToggle = typeof GroupToggle.Type
+export const GroupToggle = Schema.Union([AppName, Schema.TemplateLiteral(['all:', AppName]), Schema.Literal('spans')])
+
+// The list as the plan draws it: the failing operations on their own, then the healthy ones folded by app, the busiest first and open. An app also opens when it holds the open operation; a toggle flips either default, and a search opens every app with all it finds.
+export function operationGroups(
+	rows: readonly OperationRow[],
+	options: {
+		readonly active: Option.Option<string>
+		readonly searched: boolean
+		readonly toggled: readonly GroupToggle[]
+	}
+) {
+	const [failing, healthy] = Array.partition(rows, Filter.fromPredicate(Struct.get('failed')))
+	const toggled = HashSet.fromIterable<string>(options.toggled)
+	return {
+		failing,
+		healthy: pipe(
+			Array.groupBy(healthy, Struct.get('app')),
+			Record.toEntries,
+			Array.map(entry => ({app: AppName.make(entry[0]), members: entry[1]})),
+			Array.sortWith(group => Number.sumAll(Array.map(group.members, Struct.get('count'))), Order.flip(Order.Number)),
+			Array.map((group, index) => {
+				const at = Array.findFirstIndex(group.members, row => Option.contains(options.active, row.id))
+				const open = options.searched || (index === 0 || Option.isSome(at)) !== HashSet.has(toggled, group.app)
+				// Every member once the open one lies past the first few, or the More row was pressed.
+				const listed =
+					options.searched ||
+					Option.exists(at, place => place >= GROUP_SHOWN) ||
+					HashSet.has(toggled, `all:${group.app}`)
+						? group.members
+						: Array.take(group.members, GROUP_SHOWN)
+				const shown = open ? listed : []
+				return {
+					app: group.app,
+					count: group.members.length,
+					hidden: open ? group.members.length - shown.length : 0,
+					open,
+					rows: shown
+				}
+			})
+		),
+		healthyCount: healthy.length
+	}
 }
 
 // What a native list's selection asks for: Back once it holds nothing, else the operation whose row it names.
@@ -240,6 +318,14 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 		name => ({active: Option.contains(source, name), id: `app:${name}`, name})
 	)
 }
+
+// The trace's address, copied from the web detail's header.
+export const COPY_LINK = Control.cases.Command.make({
+	id: 'copy-trace',
+	label: 'Copy link',
+	primary: true,
+	symbol: Option.some('link')
+})
 
 export const COPY_MENU = Control.cases.Menu.make({
 	id: 'trace-menu',
@@ -281,6 +367,8 @@ export const Model = Schema.Struct({
 	overview: OverviewRead,
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
+	// The groups opened or closed against their default, the apps showing all their operations, and the waterfall's shorter spans.
+	toggled: Schema.Array(GroupToggle),
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
 })
 
@@ -292,6 +380,7 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Copied: {failed: Schema.Boolean, id: TraceId},
 	Diagnostic: DiagnosticUpdate.fields,
+	Group: {id: GroupToggle},
 	LogPage: {scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
 	Metric: {app: AppName, name: Schema.String},

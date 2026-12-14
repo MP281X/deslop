@@ -98,6 +98,17 @@ function barsOf(board: Board, variant: Variant) {
 				down: Array.flatMap(row.slots, (slot, at) =>
 					bars(at, [{color: palette.error, value: slot.failures}], Number.max(1, failures))
 				),
+				// Each slot's runs as one bar: the failed ones at its foot in red, the passed ones over them in green.
+				stacked: Array.flatMap(row.slots, (slot, at) =>
+					bars(
+						at,
+						[
+							{color: palette.error, value: slot.failures},
+							{color: palette.healthy, value: slot.runs - slot.failures}
+						],
+						Number.max(1, runs)
+					)
+				),
 				up: Array.flatMap(row.slots, (slot, at) =>
 					bars(at, [{color: palette.healthy, value: slot.runs}], Number.max(1, runs))
 				)

@@ -1,73 +1,188 @@
+/* A trace's spans on one grid: the name after its state's mark, its bar along the trace's time, its duration. */
 .design-time-waterfall {
 	container-type: inline-size;
-	--time-columns: minmax(0, 40fr) minmax(0, 60fr) 64px;
-	--time-gap: 8px;
+	min-width: 0;
 }
 
 .design-time-row,
 .design-time-scale {
+	align-items: center;
+	column-gap: 12px;
+	display: grid;
+	grid-template-columns: 176px minmax(0, 1fr) 64px;
+	min-height: 24px;
 	min-width: 0;
 }
 
 .design-time-row {
-	padding: 4px 0;
-	background: transparent;
+	background: none;
+	border: 0;
+	border-radius: 4px;
 	color: var(--ink);
-	font: inherit;
+	font: 400 13px/20px var(--font-sans);
+	padding: 0;
+	text-align: start;
+	width: 100%;
 }
 
 button.design-time-row {
 	cursor: pointer;
 }
 
-button.design-time-row:hover,
+@media (hover: hover) {
+	button.design-time-row:hover {
+		background: var(--hover);
+	}
+}
+
 button.design-time-row[data-inspected] {
-	background: var(--pressed);
+	background: var(--selected);
 }
 
+button.design-time-row:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+.design-time-row[data-short] {
+	display: none;
+}
+
+/* The name in mono after its mark, stepped in by its depth. */
 .design-time-label {
+	align-items: center;
+	display: flex;
+	gap: 4px;
 	min-width: 0;
+	padding-inline-start: calc(var(--depth, 0) * 12px);
 }
 
-.design-time-label > span,
-.design-time-figure {
+.design-time-label > span:last-child {
+	font: 400 12px/16px var(--font-mono);
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.design-time-scale {
-	padding-block: 4px;
+.design-time-mark {
+	display: inline-flex;
+	flex: none;
 }
 
-.design-time-ticks > :nth-child(2) {
-	text-align: center;
+/* The bar: green where the span passed, red where it failed. */
+.design-time-track {
+	height: 4px;
+	min-width: 0;
+	position: relative;
 }
 
-.design-time-ticks > :last-child {
+.design-time-track > i {
+	background: var(--healthy);
+	border-radius: 4px;
+	height: 100%;
+	inset-inline-start: var(--left);
+	min-width: 2px;
+	opacity: 0.75;
+	position: absolute;
+	width: var(--width);
+}
+
+.design-time-row[data-failed] .design-time-track > i {
+	background: var(--error);
+	opacity: 1;
+}
+
+.design-time-row > .design-figure {
+	font: 400 12px/16px var(--font-sans);
 	text-align: end;
 }
 
-.design-time-heading {
-	padding-top: 8px;
+/* The ruler: each figure at its own time, the first and last flush with the track's ends. */
+.design-time-scale {
+	color: var(--ink3);
+	font: 400 12px/16px var(--font-sans);
+	font-variant-numeric: tabular-nums;
+	min-height: 20px;
 }
 
-@container (inline-size <= 680px) {
-	.design-time-row,
-	.design-time-scale {
-		--time-columns: minmax(0, 60fr) minmax(0, 40fr) 46px;
-		--time-gap: 6px;
+.design-time-ticks {
+	height: 16px;
+	position: relative;
+}
+
+.design-time-ticks > span {
+	position: absolute;
+	top: 0;
+	transform: translateX(-50%);
+	white-space: nowrap;
+}
+
+.design-time-ticks > span:first-child {
+	left: 0;
+	transform: none;
+}
+
+.design-time-ticks > span:nth-child(2) {
+	left: 50%;
+}
+
+.design-time-ticks > span:last-child {
+	left: 100%;
+	transform: translateX(-100%);
+}
+
+.design-time-heading {
+	border-block-start: 1px solid var(--hairline);
+	color: var(--ink3);
+	font: 500 12px/16px var(--font-sans);
+	margin-block-start: 4px;
+	padding-block-start: 8px;
+}
+
+/* The shorter spans, folded into one quiet row that opens them. */
+.design-time-fold {
+	align-items: center;
+	background: none;
+	border: 0;
+	color: var(--ink3);
+	display: flex;
+	font: 400 12px/16px var(--font-sans);
+	min-height: 24px;
+	padding: 0;
+}
+
+button.design-time-fold {
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	button.design-time-fold:hover {
+		color: var(--ink2);
 	}
 }
 
-/* The waterfall in a detail section takes the rows' inset, so its spans, errors and figures line up with the runs at every width. */
-.design-time-waterfall[data-inset] :is(.design-time-row, .design-time-scale, .design-time-heading) {
-	box-sizing: border-box;
-	padding-inline: 12px 8px;
-}
-
-.design-time-waterfall[data-inset] .design-time-label > span {
-	overflow-wrap: anywhere;
-	white-space: normal;
+/* Narrow, the bar takes the whole width under its name and duration, so the time axis keeps its resolution. */
+@container (width < 480px) {
+	.design-time-row,
+	.design-time-scale {
+		align-content: center;
+		grid-template-columns: minmax(0, 1fr) auto;
+		min-height: 40px;
+		row-gap: 4px;
+	}
+	.design-time-row > .design-time-track,
+	.design-time-scale > .design-time-ticks {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+	.design-time-scale {
+		min-height: 24px;
+	}
+	.design-time-scale > span:empty {
+		display: none;
+	}
+	.design-time-scale > .design-time-ticks {
+		grid-row: 1;
+	}
 }
