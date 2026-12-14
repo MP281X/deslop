@@ -197,13 +197,15 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							count: Option.some(screen.home.notes.length),
 							current: Option.isNone(shownTag),
 							href: StashRoute.Home.href({search: {range}}),
-							label: 'All saves'
+							label: 'All saves',
+							press: Option.none()
 						},
 						...Array.map(screen.home.tags, tag => ({
 							count: Option.some(tag.count),
 							current: Option.contains(shownTag, tag.name),
 							href: StashRoute.Tag.href({params: {tag: tag.name}, search: {range}}),
-							label: tag.name
+							label: tag.name,
+							press: Option.none()
 						}))
 					],
 					retry: screen.retry

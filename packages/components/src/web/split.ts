@@ -272,42 +272,74 @@ export function PrimaryButton<M>(h: Html.H<M>, options: {readonly disabled?: boo
 		.attrs({'data-prominent': '', form: options.form})
 }
 
+// One segment: a word, or a symbol that its label names.
+export type SegmentOptions = {readonly id: string; readonly label: string; readonly symbol?: SymbolName}
+
+// A segmented control: every choice a segment, the chosen one pressed. A choice drawn as a symbol carries its name for VoiceOver and the pointer.
+export function segments<M>(
+	h: Html.H<M>,
+	options: {
+		readonly choices: readonly SegmentOptions[]
+		readonly choose: ToolbarOptions['choose']
+		readonly label: string
+		readonly selected: string
+	}
+) {
+	return h.div
+		.class('split-segments')
+		.attrs({'aria-label': options.label, role: 'group'})
+		.children(
+			Array.map(options.choices, choice =>
+				options.choose(
+					h.button
+						.key(choice.id)
+						.attrs({
+							'aria-label': Predicate.isUndefined(choice.symbol) ? undefined : choice.label,
+							'aria-pressed': choice.id === options.selected ? 'true' : 'false',
+							'data-symbol': Predicate.isUndefined(choice.symbol) ? undefined : '',
+							title: Predicate.isUndefined(choice.symbol) ? undefined : choice.label,
+							type: 'button'
+						})
+						.children(Predicate.isUndefined(choice.symbol) ? choice.label : Icon(h, choice.symbol, 14)),
+					'click',
+					() => (choice.id === options.selected ? Option.none() : Option.some(choice.id))
+				)
+			)
+		)
+}
+
 // The range: every choice as a segment where the header has room, else a menu whose button names the choice.
 export function rangeControl<M>(
 	h: Html.H<M>,
 	options: {readonly choose: ToolbarOptions['choose']; readonly ranges: readonly string[]; readonly selected: string}
 ) {
 	const id = 'split-range-menu'
-	return h.div.class('split-range').children(
-		h.div.attrs({'aria-label': 'Time range', role: 'group'}).children(
-			Array.map(options.ranges, range =>
-				options.choose(
-					h.button
-						.key(range)
-						.attrs({'aria-pressed': range === options.selected ? 'true' : 'false', type: 'button'})
-						.children(rangeLabel(range)),
-					'click',
-					() => (range === options.selected ? Option.none() : Option.some(range))
-				)
-			)
-		),
-		h.button
-			.attrs({
-				'aria-controls': id,
-				'aria-label': `Time range, ${rangeLabel(options.selected)}`,
-				popovertarget: id,
-				type: 'button'
-			})
-			.children(rangeLabel(options.selected), Icon(h, 'chevron.down', 12)),
-		Menu(h, {
-			choose: options.choose,
-			id,
-			items: Array.map(options.ranges, range =>
-				Control.cases.Choice.make({checked: range === options.selected, id: range, label: rangeLabel(range)})
-			),
-			label: 'Time range'
-		}).attr('popover', 'auto')
-	)
+	return h.div
+		.class('split-range')
+		.children(
+			segments(h, {
+				choices: Array.map(options.ranges, range => ({id: range, label: rangeLabel(range)})),
+				choose: options.choose,
+				label: 'Time range',
+				selected: options.selected
+			}),
+			h.button
+				.attrs({
+					'aria-controls': id,
+					'aria-label': `Time range, ${rangeLabel(options.selected)}`,
+					popovertarget: id,
+					type: 'button'
+				})
+				.children(rangeLabel(options.selected), Icon(h, 'chevron.down', 12)),
+			Menu(h, {
+				choose: options.choose,
+				id,
+				items: Array.map(options.ranges, range =>
+					Control.cases.Choice.make({checked: range === options.selected, id: range, label: rangeLabel(range)})
+				),
+				label: 'Time range'
+			}).attr('popover', 'auto')
+		)
 }
 
 // A choice between a few views drawn as symbols, such as a list or pictures. Folded, one button shows the next view in place of the track.
@@ -323,26 +355,7 @@ export function viewControl<M>(
 	const index = Array.findFirstIndex(options.views, view => view.id === options.selected)
 	const next = options.views[Number.increment(Option.getOrElse(index, Function.constant(0))) % options.views.length]
 	return h.div.class('split-views').children(
-		h.div
-			.class('split-segments')
-			.attrs({'aria-label': options.label, role: 'group'})
-			.children(
-				Array.map(options.views, view =>
-					options.choose(
-						h.button
-							.key(view.id)
-							.attrs({
-								'aria-label': view.label,
-								'aria-pressed': view.id === options.selected ? 'true' : 'false',
-								title: view.label,
-								type: 'button'
-							})
-							.children(Icon(h, view.symbol, 14)),
-						'click',
-						() => (view.id === options.selected ? Option.none() : Option.some(view.id))
-					)
-				)
-			),
+		segments(h, {choices: options.views, choose: options.choose, label: options.label, selected: options.selected}),
 		Predicate.isNotUndefined(next) &&
 			options.choose(
 				h.button
