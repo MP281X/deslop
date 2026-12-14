@@ -113,28 +113,32 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 	const quiet = Predicate.isUndefined(options.subtitleColor)
 		? SECONDARY
 		: Modifier.cases.foregroundStyle.make({style: options.subtitleColor})
-	return ui
-		.Column<M>()
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.children(
-			ui
-				.Text<M>()
-				.prop('text', options.name)
-				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('body')}),
-					...(options.wrap === true ? Array.empty<Modifier>() : lines),
-					...(Predicate.isUndefined(options.color)
-						? Array.empty<Modifier>()
-						: [Modifier.cases.foregroundStyle.make({style: options.color})])
-				]),
-			Predicate.isUndefined(options.subtitle) || String.isEmpty(options.subtitle)
-				? undefined
-				: ui
-						.Text<M>()
-						.prop('text', options.subtitle)
-						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), quiet, ...lines])
-		)
+	return (
+		ui
+			.Column<M>()
+			.prop('alignment', 'leading')
+			.prop('spacing', 2)
+			// VoiceOver reads the name and its line as one, before the row's action, as Settings does.
+			.prop('modifiers', [Modifier.cases.accessibilityElement.make({children: 'combine'})])
+			.children(
+				ui
+					.Text<M>()
+					.prop('text', options.name)
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('body')}),
+						...(options.wrap === true ? Array.empty<Modifier>() : lines),
+						...(Predicate.isUndefined(options.color)
+							? Array.empty<Modifier>()
+							: [Modifier.cases.foregroundStyle.make({style: options.color})])
+					]),
+				Predicate.isUndefined(options.subtitle) || String.isEmpty(options.subtitle)
+					? undefined
+					: ui
+							.Text<M>()
+							.prop('text', options.subtitle)
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), quiet, ...lines])
+			)
+	)
 }
 
 // A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles get two lines except at accessibility sizes; `wrap` keeps a whole sentence. Every row's divider starts at its text, after the mark, as in Settings.
