@@ -30,20 +30,8 @@ const DIGITS = Modifier.cases.monospacedDigit.make({})
 type App = DeployScreen['list'][number]
 type Scale = {readonly cpu: number; readonly memory: number}
 
-function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, peak: Scale, layout: ColumnLayout) {
-	const mark = markOf(app.title, Option.some(app.item))
-	const stopped = !app.job && app.item.kind !== 'port' && !app.item.running
-	const badge = Option.getOrUndefined(app.badge)
-	const tone = badge?.tone ?? app.item.health
-	const normal = stopped ? 'inactive' : 'healthy'
-	const state = tone === 'quiet' ? normal : tone
-	const icon = LogoTile<never>(system, {
-		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
-		scheme: theme.scheme,
-		state,
-		stateLabel: Predicate.isUndefined(badge) && !stopped ? app.item.state : undefined,
-		symbol: symbolOf(app.title)
-	})
+// A service's readings as bars on the scale of the busiest service, or a job's next run.
+function serviceValues(theme: Theme, app: App, usage: Usage, peak: Scale) {
 	function reading(key: keyof Usage, format: (value: number) => string) {
 		const value = usage[key]
 		const label = shown(value, format)
@@ -62,19 +50,36 @@ function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, 
 				})
 		})
 	}
-	const figures = theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>()
-	const next = Option.isSome(app.item.next) ? `Next ${app.next}` : app.next
-	const values = app.job
-		? text(next, [DIGITS, SECONDARY])
-		: figures.prop('spacing', 4).children(reading('cpu', percentOf), reading('memory', bytesLabel))
+	if (app.job) return text(Option.isSome(app.item.next) ? `Next ${app.next}` : app.next, [DIGITS, SECONDARY])
+	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+		.prop('spacing', 4)
+		.children(reading('cpu', percentOf), reading('memory', bytesLabel))
+}
+
+function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, peak: Scale, layout: ColumnLayout) {
+	const mark = markOf(app.title, Option.some(app.item))
+	const stopped = !app.job && app.item.kind !== 'port' && !app.item.running
+	const badge = Option.getOrUndefined(app.badge)
+	const tone = badge?.tone ?? app.item.health
+	const normal = stopped ? 'inactive' : 'healthy'
+	const state = tone === 'quiet' ? normal : tone
+	const icon = LogoTile<never>(system, {
+		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
+		scheme: theme.scheme,
+		state,
+		stateLabel: Predicate.isUndefined(badge) && !stopped ? app.item.state : undefined,
+		symbol: symbolOf(app.title)
+	})
+	const values = serviceValues(theme, app, usage, peak)
 	return swipeRow<never>(system, {
 		actions: app.swipe,
 		choose: screen.choose,
 		content: row<never>(system, theme, {
-			action: system
-				.Stack<never>()
-				.prop('spacing', 8)
-				.children(values, !layout.beside && opensMark<never>(system, 'inside')),
+			// Beside the detail the column is too narrow for the readings and the name on one line, so the readings take the line under it.
+			action: layout.beside
+				? undefined
+				: system.Stack<never>().prop('spacing', 8).children(values, opensMark<never>(system, 'inside')),
+			figures: layout.beside ? values : undefined,
 			id: app.id,
 			mark: icon,
 			name: app.title,
@@ -86,7 +91,7 @@ function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, 
 	})
 }
 
-function gauge(theme: Theme, label: string, value: Option.Option<number>, capacity: number) {
+function gauge(theme: Theme, label: string, value: Option.Option<number>, capacity: number, layout: ColumnLayout) {
 	const fraction = Option.filter(value, () => capacity > 0)
 	const amount = shown(value, label === 'CPU' ? percentOf : bytesLabel)
 	const share = Option.match(fraction, {onNone: Function.constant(0), onSome: used => used / capacity})
@@ -117,10 +122,16 @@ function gauge(theme: Theme, label: string, value: Option.Option<number>, capaci
 						Modifier.cases.minimumScaleFactor.make({factor: 0.7})
 					])
 				),
-			system
-				.Stack<never>()
-				.prop('spacing', 4)
-				.children(text(`${label} ·`, [FOOTNOTE, SECONDARY]), text(amount, [FOOTNOTE, DIGITS]))
+			// The label over its amount beside the detail, where a third of the column cannot hold both on one line; one line otherwise.
+			layout.beside || theme.large
+				? system
+						.Column<never>()
+						.prop('spacing', 0)
+						.children(text(label, [FOOTNOTE, SECONDARY]), text(amount, [FOOTNOTE, DIGITS]))
+				: system
+						.Stack<never>()
+						.prop('spacing', 4)
+						.children(text(`${label} ·`, [FOOTNOTE, SECONDARY]), text(amount, [FOOTNOTE, DIGITS]))
 		)
 }
 
@@ -128,7 +139,8 @@ function machineSection(
 	screen: DeployScreen,
 	machine: Option.Option.Value<DeployScreen['machine']>,
 	usage: Usage,
-	theme: Theme
+	theme: Theme,
+	layout: ColumnLayout
 ) {
 	const online = Option.isNone(screen.listStatus)
 	const gauges = (theme.large ? system.Column<never>() : system.Stack<never>().prop('alignment', 'top'))
@@ -141,9 +153,9 @@ function machineSection(
 			Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})
 		])
 		.children(
-			gauge(theme, 'CPU', usage.cpu, 100),
-			gauge(theme, 'RAM', usage.memory, machine.memoryTotal),
-			gauge(theme, 'Disk', machine.diskUsed, machine.diskTotal)
+			gauge(theme, 'CPU', usage.cpu, 100, layout),
+			gauge(theme, 'RAM', usage.memory, machine.memoryTotal, layout),
+			gauge(theme, 'Disk', machine.diskUsed, machine.diskTotal, layout)
 		)
 	return system
 		.Section<never>()
@@ -199,8 +211,9 @@ function columnsSection(title: string, rows: Content<never>, layout: ColumnLayou
 						.children(
 							text(title),
 							system.Spacer<never>().prop('minLength', 0),
-							unit('CPU', COLUMNS.cpu, 0),
-							unit('RAM', COLUMNS.memory, layout.beside ? 0 : 19)
+							// Beside the detail the readings sit under each name, where their units say which is which.
+							!layout.beside && unit('CPU', COLUMNS.cpu, 0),
+							!layout.beside && unit('RAM', COLUMNS.memory, 19)
 						)
 				),
 			system.Slot<never>().prop('name', 'content').children(rows)
@@ -225,7 +238,7 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 		key: 'home',
 		rows: [
 			...Option.toArray(
-				Option.map(screen.machine, machine => machineSection(screen, machine, means.machine, directory.theme))
+				Option.map(screen.machine, machine => machineSection(screen, machine, means.machine, directory.theme, layout))
 			),
 			PaneRead.is('Failed')(screen.historyRead) &&
 				section<never>(
