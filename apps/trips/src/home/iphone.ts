@@ -80,12 +80,15 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 		]),
 		', '
 	)
+	// The stations and the footer keep one line each, so legs beside each other keep one height; a warning keeps all its words. At accessibility sizes everything wraps.
+	const fit = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 1})]
 	const ends = [
-		text(theme.large ? `${leg.departs}  ${leg.from}` : leg.from, [DIGITS]),
+		text(theme.large ? `${leg.departs}  ${leg.from}` : leg.from, [DIGITS, ...fit]),
 		text(theme.large ? `${leg.arrives}  ${leg.to}` : leg.to, [
 			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
 			SECONDARY,
-			DIGITS
+			DIGITS,
+			...fit
 		])
 	]
 	const times = system
@@ -120,7 +123,7 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 								times
 							)
 					]),
-			text(footer, [FOOTNOTE, SECONDARY, DIGITS]),
+			text(footer, [FOOTNOTE, SECONDARY, DIGITS, ...fit]),
 			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found))),
 			...Option.toArray(Option.map(moved, post => alert(theme.scheme, {status: 'warning', text: post}))),
 			...Option.toArray(Option.map(tight, found => alert(theme.scheme, {status: 'warning', text: found.text}, 'clock')))
