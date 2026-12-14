@@ -6,7 +6,7 @@ import {Control} from '@deslop/components/model'
 import {ICON_SIZE, Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions} from '@deslop/components/web/split'
-import {scopeSearch} from '@deslop/components/web/styles/scope'
+import {muted} from '@deslop/components/web/styles'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {SearchDraft} from './screen.ts'
@@ -113,7 +113,7 @@ export function searchField(h: WebHost, filter: BrowserParts) {
 			h.form
 				.key('search')
 				.class('split-add scope-search')
-				.style(scopeSearch)
+				.style(muted)
 				.attr('role', 'search')
 				.on('submit', Function.constUndefined, {preventDefault: 'always'}),
 			'keydown'

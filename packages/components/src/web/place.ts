@@ -6,19 +6,28 @@ import type {Html} from 'effect/ui/html'
 import {watch} from './layout.ts'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
-import {splitBone, splitBoneRows, splitBones, splitHidden} from '#src/web/styles/split.ts'
+import {row, stack, visuallyHidden} from '#src/web/styles.ts'
 
 // Rows standing where a read's rows will land, at their height. They invent no header, mark or value, and appear only after 300 ms, so an answer that lands sooner replaces nothing that was drawn.
 export function bones<M>(h: Html.H<M>, key: string, rows: number) {
 	return h.div
 		.key(key)
-		.class('split-bone-rows')
-		.style(splitBoneRows)
+		.style({...stack, animation: '1ms linear 300ms backwards split-wait'})
 		.attr('role', 'status')
 		.children(
-			h.span.key('label').class('split-hidden').style(splitHidden).children('Loading'),
+			h.span.key('label').style(visuallyHidden).children('Loading'),
 			Array.makeBy(rows, index =>
-				h.span.key(String.String(index)).class('split-bone').style(splitBone).attr('aria-hidden', 'true')
+				h.span
+					.key(String.String(index))
+					.class('split-bone')
+					.style({
+						...row,
+						borderBlockEnd: '1px solid var(--lyra-border-subtle)',
+						boxSizing: 'border-box',
+						minHeight: '37px',
+						paddingInline: '14px'
+					})
+					.attr('aria-hidden', 'true')
 			)
 		)
 }
@@ -28,7 +37,7 @@ export function skeleton<M>(h: Html.H<M>) {
 	return h.div
 		.key('loading')
 		.class('split-bones')
-		.style(splitBones)
+		.style({...stack, flex: '1', minHeight: '0', overflowY: 'auto', overscrollBehaviorY: 'contain'})
 		.children(bones(h, 'rows', 8))
 }
 

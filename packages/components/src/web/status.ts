@@ -11,7 +11,6 @@ export const ReadStatus = Html.component({message: Schema.Boolean, model: Schema
 	update: ($, online) => $.set(online),
 	view: (h, online) =>
 		h.span
-			.class('design-read-status')
 			.style({
 				alignSelf: 'center',
 				// Portfolio has no house palette variables, so the badge carries its own colours.

@@ -20,7 +20,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {chartCell, headerActions, list} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {authHidden} from '@deslop/components/web/styles/auth'
+import {visuallyHidden} from '@deslop/components/web/styles'
 
 import {AuthRoute} from '#reads'
 
@@ -204,7 +204,7 @@ function sessionRow(h: WebHost, screen: ListedScreen, board: Board, session: Boa
 							.children(
 								Icon(h, 'xmark.octagon', 14),
 								h.span.attr('aria-hidden', 'true').children(countFormat.format(sent.denied)),
-								h.span.class('auth-hidden').style(authHidden).children(deniedLabel(sent))
+								h.span.style(visuallyHidden).children(deniedLabel(sent))
 							),
 					Row.Value(h, {text: countFormat.format(totalOf(sent))}).class('auth-value')
 				),

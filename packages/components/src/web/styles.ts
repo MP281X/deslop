@@ -1,4 +1,4 @@
-// The ordinary declarations every web view composes from: each is one layout or text decision, spread first into an element's one style.
+// The generic declarations every web view composes inline, shadcn-style: spread first into an element's one style, then its own properties.
 import type {Html} from 'effect/ui/html'
 
 // Hidden from sight but read by assistive technology.
@@ -65,3 +65,27 @@ export const clipped = {overflow: 'hidden'} as const satisfies Html.Style
 
 // Lets its children query its inline size.
 export const container = {containerType: 'inline-size'} as const satisfies Html.Style
+
+// A subgrid row of its parent's columns.
+export const subgrid = {...grid, gridColumn: '1 / -1', gridTemplateColumns: 'subgrid'} as const satisfies Html.Style
+
+// A short note under a form or table.
+export const caption = {...muted, fontSize: '13px'} as const satisfies Html.Style
+
+// A pane's empty, failed or waiting message, centred in its place.
+export const statusMessage = {
+	...row,
+	...muted,
+	flexDirection: 'column',
+	fontFamily: 'var(--font-mono)',
+	fontSize: '12px',
+	gap: '12px',
+	justifyContent: 'center',
+	textAlign: 'center'
+} as const satisfies Html.Style
+
+// A sheet's fields stacked over its actions.
+export const form = {flexDirection: 'column', gap: '12px', minHeight: '0'} as const satisfies Html.Style
+
+// A workspace summary's figures over its chart.
+export const summaryPlot = {paddingBlock: '18px 26px'} as const satisfies Html.Style

@@ -250,10 +250,6 @@
 	white-space: normal;
 }
 
-.split-badge {
-	flex: none;
-}
-
 .split-pass-end {
 	min-width: 0;
 }
@@ -567,11 +563,6 @@
 	width: 44px;
 	display: inline-flex;
 	flex: none;
-}
-
-.split-reader-line {
-	flex: 1 1 0;
-	min-width: 0;
 }
 
 .split-page {

@@ -2,19 +2,9 @@ import {Array, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, 
 
 import {Mount} from 'effect/ui'
 
+import {colors} from '@deslop/components/styles'
 import type {WebHost} from '@deslop/components/web/page'
-import {
-	designTimeError,
-	designTimeErrorIcon,
-	designTimeFigure,
-	designTimeHeading,
-	designTimeLabel,
-	designTimeMark,
-	designTimeRow,
-	designTimeScale,
-	designTimeTicks,
-	designTimeTrack
-} from '@deslop/components/web/styles/waterfall'
+import {grid, positioned, row} from '@deslop/components/web/styles'
 
 import type {ScopeScreen} from '#app'
 
@@ -73,35 +63,63 @@ export function waterfall(
 		.attr('data-inset', Predicate.isUndefined(options.screen) ? undefined : '')
 		.attrs({'aria-label': 'Spans', role: 'group'})
 		.children(
-			Array.map(timelineOf(chart.spans, chart.duration), row => {
-				if (TimelineRow.isAnyOf(['Heading'])(row)) {
-					return host.div.key(row.id).class('design-time-heading').style(designTimeHeading).children(row.label)
-				}
-				if (TimelineRow.isAnyOf(['Scale'])(row)) {
+			Array.map(timelineOf(chart.spans, chart.duration), line => {
+				if (TimelineRow.isAnyOf(['Heading'])(line)) {
 					return host.div
-						.key(row.id)
+						.key(line.id)
+						.class('design-time-heading')
+						.style({
+							borderTop: `1px solid ${colors.rule}`,
+							color: colors.secondary,
+							font: '11.5px/1.5 var(--font-mono)',
+							fontVariantNumeric: 'tabular-nums',
+							marginTop: '6px'
+						})
+						.children(line.label)
+				}
+				if (TimelineRow.isAnyOf(['Scale'])(line)) {
+					return host.div
+						.key(line.id)
 						.class('design-time-scale')
-						.style(designTimeScale)
-						.attr('aria-label', `${unit.show(row.start)} to ${unit.show(row.end)} ${unit.label}`)
+						.style({
+							...grid,
+							alignItems: 'center',
+							color: colors.secondary,
+							font: '11.5px/1.5 var(--font-mono)',
+							fontVariantNumeric: 'tabular-nums',
+							gap: '3px var(--time-gap)',
+							gridTemplateColumns: 'var(--time-columns)',
+							textAlign: 'start',
+							width: '100%'
+						})
+						.attr('aria-label', `${unit.show(line.start)} to ${unit.show(line.end)} ${unit.label}`)
 						.children(
 							host.span,
 							host.span
 								.class('design-time-ticks')
-								.style(designTimeTicks)
+								.style({...grid, gridTemplateColumns: 'repeat(3, minmax(0, 1fr))'})
 								.children(
-									host.span.children(unit.show(row.start)),
-									host.span.children(unit.show((row.start + row.end) / 2)),
-									host.span.children(unit.show(row.end))
+									host.span.children(unit.show(line.start)),
+									host.span.children(unit.show((line.start + line.end) / 2)),
+									host.span.children(unit.show(line.end))
 								),
-							host.span.class('design-time-figure').style(designTimeFigure).children(unit.label)
+							host.span
+								.class('design-time-figure')
+								.style({
+									color: colors.secondary,
+									font: '11.5px/1.5 var(--font-mono)',
+									fontVariantNumeric: 'tabular-nums',
+									textAlign: 'end'
+								})
+								.children(unit.label)
 						)
 				}
-				const value = milliseconds(row.ms)
-				const error = inlineError(row.span)
-				const failed = Option.exists(row.span, span => span.status === 'failed')
-				const active = Option.contains(chart.active, row.id)
-				const side = row.side
-				return Option.match(row.span, {
+				const value = milliseconds(line.ms)
+				const error = inlineError(line.span)
+				const failed = Option.exists(line.span, span => span.status === 'failed')
+				const active = Option.contains(chart.active, line.id)
+				const side = line.side
+				return Option.match(line.span, {
 					onNone: () => host.div,
 					onSome: span =>
 						(Predicate.isUndefined(options.screen)
@@ -110,48 +128,79 @@ export function waterfall(
 						).attrs({
 							'aria-current': active ? ('true' as const) : undefined,
 							'aria-label': spanLabel(span, value, error, side),
-							'data-span-key': row.id,
+							'data-span-key': line.id,
 							type: 'button'
 						})
 				})
-					.key(row.id)
+					.key(line.id)
 					.class('design-time-row')
 					.style({
-						...designTimeRow,
-						'--design-time-app': `light-dark(${appColor('light', row.app, options.apps)}, ${appColor('dark', row.app, options.apps)})`
+						...grid,
+						'--time-app': `light-dark(${appColor('light', line.app, options.apps)}, ${appColor('dark', line.app, options.apps)})`,
+						alignItems: 'center',
+						border: '0',
+						gap: '3px var(--time-gap)',
+						gridTemplateColumns: 'var(--time-columns)',
+						minHeight: '32px',
+						textAlign: 'start',
+						width: '100%'
 					})
-					.attrs({
-						'data-app': row.app,
-						'data-inspected': active && options.screen?.inspecting === true ? '' : undefined
-					})
+					.attrs({'data-inspected': active && options.screen?.inspecting === true ? '' : undefined})
 					.children(
 						host.span
 							.class('design-time-label')
-							.style(designTimeLabel)
+							.style({...row, gap: '6px'})
 							.children(
 								failed &&
 									host.span
-										.class('design-time-error-icon')
-										.style(designTimeErrorIcon)
+										.style({
+											border: '1px solid currentColor',
+											borderRadius: '50%',
+											boxSizing: 'border-box',
+											color: colors.error,
+											display: 'inline-grid',
+											flexShrink: '0',
+											font: 'bold 10px/1 var(--font-sans)',
+											height: '13px',
+											placeItems: 'center',
+											width: '13px'
+										})
 										.attr('aria-hidden', 'true')
 										.children('!'),
-								host.span.attr('title', row.label).children(row.label)
+								host.span.attr('title', line.label).children(line.label)
 							),
 						host.span
-							.class('design-time-track')
-							.style(designTimeTrack)
+							.style({...positioned, height: '5px', minWidth: '0'})
 							.attr('aria-hidden', 'true')
 							.children(
-								Array.map(row.tracks, (mark, index) =>
+								Array.map(line.tracks, (mark, index) =>
 									host.span
 										.key(`track:${index}`)
-										.class('design-time-mark')
-										.style({...designTimeMark, '--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
+										.style({
+											'--left': `${mark.left * 100}%`,
+											'--width': `${mark.width * 100}%`,
+											background: '`var(--time-app, ${colors.outline})`',
+											borderRadius: '0',
+											height: '100%',
+											insetInlineStart: 'var(--left)',
+											position: 'absolute',
+											width: 'var(--width)'
+										})
 								)
 							),
-						host.span.class('design-time-figure').style(designTimeFigure).children(unit.show(row.ms)),
+						host.span
+							.class('design-time-figure')
+							.style({
+								color: colors.secondary,
+								font: '11.5px/1.5 var(--font-mono)',
+								fontVariantNumeric: 'tabular-nums',
+								textAlign: 'end'
+							})
+							.children(unit.show(line.ms)),
 						Option.getOrUndefined(
-							Option.map(error, reason => host.span.class('design-time-error').style(designTimeError).children(reason))
+							Option.map(error, reason =>
+								host.span.style({color: colors.error, gridColumn: '1 / -1', overflowWrap: 'anywhere'}).children(reason)
+							)
 						)
 					)
 			})

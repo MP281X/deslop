@@ -133,10 +133,6 @@
 	outline-offset: -2px;
 }
 
-.design-menu {
-	min-inline-size: min(160px, 100dvw - 24px);
-}
-
 .design-toolbar button:has(svg) {
 	gap: 5px;
 }

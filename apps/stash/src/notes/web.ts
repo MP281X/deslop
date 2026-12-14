@@ -2,7 +2,7 @@ import {Option} from 'effect'
 
 import {colors} from '@deslop/components/styles'
 import type {WebHost} from '@deslop/components/web/page'
-import {stashImage} from '@deslop/components/web/styles/library'
+import {clipped, passive} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {StashScreen} from '#app'
@@ -29,7 +29,7 @@ export function image(h: WebHost, screen: StashScreen, note: ReturnType<typeof n
 export function thumbnail(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>) {
 	return h.span
 		.class('stash-image')
-		.style(stashImage)
+		.style({...passive, ...clipped, placeItems: 'center'})
 		.attr('aria-hidden', 'true')
 		.children(sourceIcon(h, note).attr('data-artwork', ''), image(h, screen, note))
 }

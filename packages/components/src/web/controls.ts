@@ -9,8 +9,7 @@ import {ICON_SIZE, Icon} from './style.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'
-import {designMenu, designMenuItem} from '#src/web/styles/design.ts'
-import {splitNotice} from '#src/web/styles/split.ts'
+import {row} from '#src/web/styles.ts'
 
 // A square-edged control at least 44 wide, with the workbench's 28-point rows.
 const BUTTON = {
@@ -40,8 +39,26 @@ export function Menu<M>(
 	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly MenuItem[]; label: string}
 ) {
 	return h.div
-		.class('design-menu')
-		.style(designMenu)
+		.style({
+			background: colors.surface,
+			border: '1px solid var(--design-rule)',
+			borderRadius: '0',
+			boxShadow: '0 6px 22px #0003',
+			boxSizing: 'border-box',
+			color: colors.ink,
+			font: 'inherit',
+			inlineSize: 'max-content',
+			inset: 'auto',
+			margin: '6px 0',
+			maxBlockSize: 'calc(100dvh - 24px)',
+			maxInlineSize: 'calc(100dvw - 24px)',
+			minInlineSize: 'min(160px, 100dvw - 24px)',
+			overflowY: 'auto',
+			overscrollBehaviorY: 'contain',
+			padding: '4px',
+			positionArea: 'block-end span-inline-start',
+			positionTryFallbacks: 'flip-block, flip-inline, flip-block flip-inline'
+		})
 		.attr('data-menu', '')
 		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
 		.onMount(NavigateMenu({}))
@@ -80,7 +97,6 @@ export function Menu<M>(
 								.attr('data-menu-item', '')
 								.attrs({href: item.href, rel: 'noreferrer', target: '_blank'})
 								.style({
-									...designMenuItem,
 									...look,
 									alignItems: 'center',
 									boxSizing: 'border-box',
@@ -94,7 +110,7 @@ export function Menu<M>(
 									.class('design-menu-item')
 									.attr('data-menu-item', '')
 									.attrs({'aria-pressed': Option.getOrUndefined(Option.map(checked, chosen => `${chosen}` as const))})
-									.style({...designMenuItem, ...look, color: ink})
+									.style({...look, color: ink})
 									.children(...content, Option.contains(checked, true) && Icon(h, 'checkmark', ICON_SIZE)),
 								'click',
 								() => (item.disabled ? Option.none() : Option.some(item.id))
@@ -119,14 +135,13 @@ export function readNotice<M>(h: Html.H<M>, text: string) {
 	return h.div
 		.key('notice')
 		.class('split-notice')
-		.style(splitNotice)
+		.style({...row, borderBlockEnd: '1px solid var(--lyra-border)', color: colors.warning, padding: '6px 14px'})
 		.attr('role', 'status')
 		.children(Icon(h, 'exclamationmark.circle', 14), text)
 }
 
 export function Notice<M>(h: Html.H<M>, text: string) {
 	return h.div
-		.class('design-notice')
 		.style({padding: '8px 12px'})
 		.children(
 			h.p

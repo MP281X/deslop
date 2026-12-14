@@ -14,7 +14,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {chartCell, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {summaryPlot} from '@deslop/components/web/styles/workspace'
+import {summaryPlot} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {GatewayScreen} from '#app'

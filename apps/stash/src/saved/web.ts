@@ -4,16 +4,7 @@ import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {
-	stashEntry,
-	stashKept,
-	stashProgress,
-	stashReader,
-	stashRemove,
-	stashSource,
-	stashTags,
-	stashTitle
-} from '@deslop/components/web/styles/library'
+import {breaks, grid, inlineRow, positioned, row, wraps} from '@deslop/components/web/styles'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
@@ -25,11 +16,15 @@ function progress(h: WebHost, screen: StashScreen, note: ReturnType<typeof libra
 	if (note.status === 'ready') return undefined
 	const pending = Array.contains(screen.waiting, note.id)
 	if (note.status === 'organizing' || pending) {
-		return h.div.class('stash-progress').style(stashProgress).attr('role', 'status').children('Reading…')
+		return h.div
+			.class('stash-progress')
+			.style({...row, ...positioned, zIndex: '1'})
+			.attr('role', 'status')
+			.children('Reading…')
 	}
 	return h.div
 		.class('stash-progress')
-		.style(stashProgress)
+		.style({...row, ...positioned, zIndex: '1'})
 		.attr('role', 'status')
 		.children(
 			Icon(h, 'exclamationmark.circle', 16),
@@ -42,11 +37,15 @@ function source(h: WebHost, note: ReturnType<typeof libraryRow>) {
 	const label = Option.getOrElse(note.author, () => (note.status === 'ready' ? note.line : ''))
 	const mark = sourceIcon(h, note)
 	return Option.match(note.link, {
-		onNone: () => h.span.class('stash-source').style(stashSource).children(mark, label),
+		onNone: () =>
+			h.span
+				.class('stash-source')
+				.style({...inlineRow, ...positioned, font: '450 13px/1.35 var(--font-sans)', gap: '6px', zIndex: '1'})
+				.children(mark, label),
 		onSome: href =>
 			h.a
 				.class('stash-source')
-				.style(stashSource)
+				.style({...inlineRow, ...positioned, font: '450 13px/1.35 var(--font-sans)', gap: '6px', zIndex: '1'})
 				.attrs({
 					'aria-label': `Open ${note.title} on ${note.mark.label} ${label}`,
 					href,
@@ -64,7 +63,14 @@ export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof l
 	return h.article
 		.key(note.id)
 		.class('stash-entry')
-		.style(stashEntry)
+		.style({
+			...grid,
+			...breaks,
+			...positioned,
+			alignItems: 'start',
+			containIntrinsicBlockSize: 'auto 120px',
+			contentVisibility: 'auto'
+		})
 		.attr('role', 'listitem')
 		.children(
 			h.div.class('stash-copy').children(
@@ -74,7 +80,7 @@ export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof l
 						.openArticle(
 							RowLink(h, Option.some(href))
 								.class('stash-title')
-								.style(stashTitle)
+								.style({letterSpacing: '-0.02em'})
 								.attr('aria-current', active ? 'page' : undefined),
 							ROW_OPEN,
 							note.id
@@ -96,19 +102,28 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 					h.article
 						.key(found.note.id)
 						.class('stash-reader')
-						.style(stashReader)
+						.style({...breaks, maxWidth: 'var(--stash-measure)', padding: '24px clamp(14px, 4cqw, 32px) 40px'})
 						.children(
 							found.duplicate &&
 								h.div
-									.class('stash-kept')
-									.style(stashKept)
+									.style({
+										...row,
+										color: 'var(--accent, var(--lyra-ink))',
+										font: '500 13px/1.3 var(--font-sans)',
+										gap: '6px',
+										marginBottom: '16px'
+									})
 									.attr('role', 'status')
 									.children(Icon(h, 'checkmark', 15), 'Already saved'),
 							source(h, found.note),
 							h.h2.children(found.note.title),
 							Option.isSome(found.note.picture) && thumbnail(h, screen, found.note),
 							progress(h, screen, found.note),
-							found.summaryOnly && h.div.class('stash-source').style(stashSource).children('Offline · Summary'),
+							found.summaryOnly &&
+								h.div
+									.class('stash-source')
+									.style({...inlineRow, ...positioned, font: '450 13px/1.35 var(--font-sans)', gap: '6px', zIndex: '1'})
+									.children('Offline · Summary'),
 							pipe(
 								found.body,
 								String.split(/\n{2,}/u),
@@ -117,7 +132,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 							),
 							h.div
 								.class('stash-tags')
-								.style(stashTags)
+								.style({...wraps, gap: '8px'})
 								.children(
 									Array.map(found.tags, tag =>
 										screen
@@ -143,7 +158,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 					.askDelete(
 						h.button
 							.class('stash-remove')
-							.style(stashRemove)
+							.style({...grid, border: '0', height: '44px', placeItems: 'center', width: '44px'})
 							.attrs({'aria-label': 'Delete save', title: 'Delete save', type: 'button'})
 							.disabled(Array.contains(screen.waiting, found.note.id)),
 						'click',

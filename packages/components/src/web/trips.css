@@ -210,9 +210,6 @@
 .trips-leg[data-status='error'] :is(.trips-mode, .trips-name) {
 	color: var(--hot);
 }
-.trips-what {
-	min-width: 0;
-}
 
 /* At the largest text the line stacks, so nothing is cut. */
 @container (width < 340px) {

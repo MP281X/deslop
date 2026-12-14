@@ -1,7 +1,7 @@
 .design-time-waterfall {
 	container-type: inline-size;
-	--design-time-columns: minmax(0, 40fr) minmax(0, 60fr) 64px;
-	--design-time-gap: 8px;
+	--time-columns: minmax(0, 40fr) minmax(0, 60fr) 64px;
+	--time-gap: 8px;
 }
 
 .design-time-row,
@@ -37,36 +37,6 @@ button.design-time-row[data-inspected] {
 	white-space: nowrap;
 }
 
-.design-time-error-icon {
-	flex-shrink: 0;
-}
-
-.design-time-track {
-	min-width: 0;
-}
-
-.design-time-row[data-app='auth'] {
-	--design-time-app: var(--design-accent-auth);
-}
-.design-time-row[data-app='deploy'] {
-	--design-time-app: var(--design-accent-deploy);
-}
-.design-time-row[data-app='gateway'] {
-	--design-time-app: var(--design-accent-gateway);
-}
-.design-time-row[data-app='opm'] {
-	--design-time-app: var(--design-accent-opm);
-}
-.design-time-row[data-app='scope'] {
-	--design-time-app: var(--design-accent-scope);
-}
-.design-time-row[data-app='stash'] {
-	--design-time-app: var(--design-accent-stash);
-}
-.design-time-row[data-app='trips'] {
-	--design-time-app: var(--design-accent-trips);
-}
-
 .design-time-scale {
 	padding-block: 3px;
 }
@@ -83,15 +53,11 @@ button.design-time-row[data-inspected] {
 	padding-top: 8px;
 }
 
-.design-time-error {
-	overflow-wrap: anywhere;
-}
-
 @container (inline-size <= 680px) {
 	.design-time-row,
 	.design-time-scale {
-		--design-time-columns: minmax(0, 60fr) minmax(0, 40fr) 46px;
-		--design-time-gap: 6px;
+		--time-columns: minmax(0, 60fr) minmax(0, 40fr) 46px;
+		--time-gap: 6px;
 	}
 }
 

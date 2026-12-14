@@ -5,6 +5,7 @@ import {Mount} from 'effect/ui'
 import {countFormat} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import '@deslop/components/web/library.css'
+import {colors} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {WatchLayout} from '@deslop/components/web/layout'
@@ -13,8 +14,7 @@ import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {headerActions, list, section, sheet, splitPane} from '@deslop/components/web/split'
-import {stashDelete, stashEmpty, stashFailed, stashLibrary, stashPhoto} from '@deslop/components/web/styles/library'
-import {splitState} from '@deslop/components/web/styles/split'
+import {breaks, grid, muted, statusMessage} from '@deslop/components/web/styles'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
@@ -62,10 +62,7 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 					'',
 					Row.Root(h, {key: 'search-failed'}).children(
 						Row.Content(h).children(
-							h.span
-								.class('stash-failed')
-								.style(stashFailed)
-								.children(Icon(h, 'exclamationmark.circle', 14)),
+							h.span.style({color: colors.error}).children(Icon(h, 'exclamationmark.circle', 14)),
 							Row.Title(h, {text: 'Couldn’t search notes', tone: 'error'})
 						),
 						screen.retry(Row.Action(h, {prominent: 'stash'}), 'click').children('Retry')
@@ -77,7 +74,7 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 				h.p
 					.key('state')
 					.class('split-state')
-					.style(splitState)
+					.style(statusMessage)
 					.attr('role', 'status')
 					.children(results.loading ? 'Searching notes…' : `No results for “${String.trim(screen.searchText)}”`)
 		]
@@ -101,7 +98,16 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 					detailKey: screen.selection.id,
 					list: {
 						content: () => [
-							empty && h.p.class('stash-empty').style(stashEmpty).children('Paste a link or drop a photo to save it.'),
+							empty &&
+								h.p
+									.style({
+										...muted,
+										font: '450 16px/1.4 var(--font-sans)',
+										margin: '32px auto',
+										maxWidth: 'var(--stash-measure)',
+										textAlign: 'center'
+									})
+									.children('Paste a link or drop a photo to save it.'),
 							...Option.toArray(
 								Option.map(screen.actionProblem, problem =>
 									Row.Root(h, {key: 'problem'})
@@ -118,28 +124,25 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 									// The days in one reading column, and the topics in a rail beside them once the list is wide.
 									h.div
 										.class('stash-library')
-										.style(stashLibrary)
+										.style({...grid, fontFamily: 'var(--font-sans)', justifyContent: 'center', paddingBottom: '32px'})
 										.children(
-											h.div
-												.key('days')
-												.class('stash-days')
-												.children(
-													Array.map(screen.home.days, day =>
-														h.section
-															.key(day.key)
-															.class('stash-day')
-															.children(
-																h.h2.children(
-																	pipe(
-																		day.label,
-																		String.split(' '),
-																		Array.map(part => h.span.children(part))
-																	)
-																),
-																h.div.attr('role', 'list').children(entries(h, screen, day.rows))
-															)
-													)
-												),
+											h.div.key('days').children(
+												Array.map(screen.home.days, day =>
+													h.section
+														.key(day.key)
+														.class('stash-day')
+														.children(
+															h.h2.children(
+																pipe(
+																	day.label,
+																	String.split(' '),
+																	Array.map(part => h.span.children(part))
+																)
+															),
+															h.div.attr('role', 'list').children(entries(h, screen, day.rows))
+														)
+												)
+											),
 											Array.isReadonlyArrayNonEmpty(tags) &&
 												h.aside
 													.key('topics')
@@ -173,7 +176,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 									.value(screen.searchText),
 							h.label
 								.class('split-file stash-photo')
-								.style(stashPhoto)
+								.style({borderRadius: '8px', color: 'var(--lyra-ink)', justifyContent: 'center', width: '44px'})
 								.attr('title', 'Choose photo')
 								.children(
 									Icon(h, 'photo', 19),
@@ -218,8 +221,8 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 								open: true,
 								pending: false
 							},
-							stashDelete
-						).class('stash-delete')
+							{...breaks}
+						)
 					)
 				),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
