@@ -100,7 +100,9 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 				Array.map(String.trim),
 				Array.filter(block => String.isNonEmpty(block) && block !== note.description)
 			)
-			const tags = Array.map(found.tags, tag =>
+			// Tags read as one line, a quiet dot between each.
+			const tags = Array.flatMap(found.tags, (tag, index) => [
+				index > 0 && h.span.key(`${tag}:dot`).class('stash-dot').attr('aria-hidden', 'true').children('·'),
 				screen
 					.openTag(
 						RowLink(
@@ -113,7 +115,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 						tag
 					)
 					.children(tag)
-			)
+			])
 			const waiting = Array.contains(screen.waiting, note.id)
 			return {
 				content: () =>
@@ -129,7 +131,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 								h.p.class('stash-standfirst').children(state(h, screen, note), retry(h, screen, note)),
 							facts(h, 'facts', [
 								{label: 'Saved', value: note.day},
-								...(Array.isReadonlyArrayNonEmpty(tags) ? [{label: 'Tags', value: tags}] : [])
+								...(Array.isReadonlyArrayNonEmpty(found.tags) ? [{label: 'Tags', value: tags}] : [])
 							]),
 							Array.isReadonlyArrayNonEmpty(paragraphs) &&
 								h.section

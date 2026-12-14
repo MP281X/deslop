@@ -246,3 +246,7 @@ a.stash-citation:is(:hover, :focus-visible) {
 		height: 64px;
 	}
 }
+
+.stash-dot {
+	color: var(--ink3);
+}
