@@ -1,6 +1,6 @@
 import {Array, Duration, Number, Option} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
+import {countFormat, durationOf} from '@deslop/components/format'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {system} from '@deslop/components/native/swift-ui'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -8,7 +8,7 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
-import {inlineError, milliseconds, shownSpans, spanLabel, unitOf, waterfallTicks} from './screen.ts'
+import {inlineError, milliseconds, shownSpans, spanLabel, unitOf} from './screen.ts'
 import type {Chart} from './screen.ts'
 
 import {SpanLocator, sideOf} from '#telemetry/contract.ts'
@@ -16,7 +16,7 @@ import type {TraceSpan} from '#telemetry/contract.ts'
 
 const TRACK = 5
 // The width a tick's label has to itself under the track.
-const TICK = 48
+const TICK = 72
 // The first figure starts at the left edge, the last ends at the right one, the rest stand centred on their place.
 const TICKS = {
 	first: {alignment: 'leading', last: false, shift: 0},
@@ -45,11 +45,10 @@ function spanRow(
 	look: {readonly first: boolean; readonly scheme: Scheme}
 ) {
 	const palette = iphonePalettes[look.scheme]
-	const unit = unitOf(layout.duration)
 	const total = Number.max(1, Duration.toMillis(layout.duration))
 	const failed = span.status === 'failed'
 	const width = Number.max(1, layout.width)
-	const value = `${unit.show(Duration.toMillis(span.durationMs))} ${unit.label}`
+	const value = durationOf(span.durationMs)
 	// Normal spans are quiet; only a failure takes colour.
 	const fill = failed ? palette.error : palette.ink2
 	const label = spanLabel(
@@ -94,8 +93,7 @@ function spanRow(
 					.prop('text', span.name)
 					.prop('modifiers', [
 						Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-						Modifier.cases.lineLimit.make({limit: 2}),
-						...(failed ? [Modifier.cases.foregroundStyle.make({style: palette.error})] : Array.empty())
+						Modifier.cases.lineLimit.make({limit: 2})
 					]),
 				system.Spacer<never>().prop('minLength', 0),
 				system
@@ -126,7 +124,7 @@ function spanRow(
 	)
 }
 
-// The round figures along the foot of the waterfall, each under the place it marks.
+// The figures along the foot of the waterfall, each under the place it marks.
 function placement(index: number, count: number) {
 	if (index === 0) return TICKS.first
 	if (index === Number.decrement(count)) return TICKS.last
@@ -139,7 +137,7 @@ function tick(layout: Chart, at: number, place: ReturnType<typeof placement>) {
 	return system
 		.Text<never>()
 		.key(`tick:${at}`)
-		.prop('text', place.last ? `${unit.show(at)} ${unit.label}` : unit.show(at))
+		.prop('text', place.last ? `${unit.tick(at)} ${unit.label}` : unit.tick(at))
 		.prop('modifiers', [
 			Modifier.cases.font.make({textStyle: Option.some('caption')}),
 			Modifier.cases.monospacedDigit.make({}),
@@ -150,9 +148,10 @@ function tick(layout: Chart, at: number, place: ReturnType<typeof placement>) {
 		])
 }
 
-// The trace's spans in the order they ran, each with its bar, over the round figures of its time. Short and deep spans fold into one row that says how many, as on the web.
+// The trace's spans in the order they ran, each with its bar, over its start, middle and end. Short and deep spans fold into one row that says how many, as on the web.
 export function spanRows(screen: ScopeScreen, layout: Chart, look: {readonly scheme: Scheme}) {
-	const ticks = waterfallTicks(Duration.toMillis(layout.duration))
+	const total = Duration.toMillis(layout.duration)
+	const ticks = [0, total / 2, total]
 	const folded = shownSpans(layout.spans, layout.duration)
 	const open = Array.contains(screen.toggled, 'spans')
 	return [
@@ -160,11 +159,6 @@ export function spanRows(screen: ScopeScreen, layout: Chart, look: {readonly sch
 			open ? layout.spans : Array.filter(layout.spans, span => folded.shown(SpanLocator.key(span))),
 			(span, index) => spanRow(screen, span, layout, {...look, first: index === 0})
 		),
-		folded.hidden > 0 &&
-			screen
-				.toggleGroup(system.Button<never>(), 'buttonPress', 'spans')
-				.key('fold')
-				.prop('label', open ? 'Fewer spans' : `${countFormat.format(folded.hidden)} shorter spans`),
 		system
 			.Overlay<never>()
 			.key('scale')
@@ -177,6 +171,11 @@ export function spanRows(screen: ScopeScreen, layout: Chart, look: {readonly sch
 				}),
 				Modifier.cases.opacity.make({value: layout.width > 0 ? 1 : 0})
 			])
-			.children(Array.map(ticks, (at, index) => tick(layout, at, placement(index, ticks.length))))
+			.children(Array.map(ticks, (at, index) => tick(layout, at, placement(index, ticks.length)))),
+		folded.hidden > 0 &&
+			screen
+				.toggleGroup(system.Button<never>(), 'buttonPress', 'spans')
+				.key('fold')
+				.prop('label', open ? 'Fewer spans' : `${countFormat.format(folded.hidden)} shorter spans`)
 	]
 }

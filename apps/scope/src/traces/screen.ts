@@ -249,20 +249,6 @@ export function unitOf(duration: Duration.Duration) {
 	}
 }
 
-// The round figures a waterfall's time runs along: about four steps of 1, 2 or 5 times a power of ten, from nothing up to the last one inside the trace.
-export function waterfallTicks(total: number) {
-	if (total <= 0) return [0]
-	const wanted = total / 4
-	const magnitude = 10 ** Math.floor(Math.log10(wanted))
-	const step = pipe(
-		[1, 2, 5],
-		Array.map(multiple => multiple * magnitude),
-		Array.findFirst(candidate => candidate >= wanted),
-		Option.getOrElse(() => 10 * magnitude)
-	)
-	return Array.makeBy(Number.increment(Math.floor(total / step)), index => index * step)
-}
-
 export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration) {
 	const whole = {end: Duration.toMillis(duration), start: 0}
 	const sources = pipe(

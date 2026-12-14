@@ -11,7 +11,7 @@ import {listMessage, loadingSection, searching} from '@deslop/components/native/
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, shownItem} from '@deslop/components/panes'
-import {iphonePalettes} from '@deslop/components/tokens'
+import {IPHONE_MARK, iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
@@ -44,6 +44,9 @@ const MODES = [
 const RUNS_WIDTH = 43
 const P95_WIDTH = 58
 const COLUMN_GAP = 8
+
+// The gap between a row's mark and its text, as every system row draws it.
+const MARK_GAP = 12
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
 
@@ -262,7 +265,9 @@ function operationRow(
 	const modifiers = [
 		Modifier.cases.tag.make({tag: operation.id}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.accessibilityLabel.make({label: operation.label})
+		Modifier.cases.accessibilityLabel.make({label: operation.label}),
+		// A nested row starts under its group's name: the mark and the gap after it.
+		...(options.nested ? [Modifier.cases.padding.make({leading: Option.some(IPHONE_MARK.size + MARK_GAP)})] : [])
 	]
 	if (theme.large) {
 		return system
@@ -292,7 +297,7 @@ function operationRow(
 		.children(
 			system
 				.Stack<never>()
-				.prop('spacing', 12)
+				.prop('spacing', MARK_GAP)
 				.children(mark, system.Column<never>().prop('alignment', 'leading').prop('spacing', 2).children(name, app)),
 			system.Spacer<never>().prop('minLength', 0),
 			column(operation.runs, RUNS_WIDTH, {header: false}),
@@ -328,6 +333,7 @@ function healthyRows(
 				.toggleGroup(system.Button<never>(), 'buttonPress', `all:${group.app}`)
 				.key(`more:${group.app}`)
 				.prop('label', `${countFormat.format(group.hidden)} more`)
+				.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(IPHONE_MARK.size + MARK_GAP)})])
 	]
 }
 

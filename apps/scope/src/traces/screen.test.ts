@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Number, Array, DateTime, Duration, Function, Option, String, Struct, pipe} from 'effect'
 
-import {TimelineRow, Track, shownSpans, timelineOf, waterfallTicks} from './screen.ts'
+import {TimelineRow, Track, shownSpans, timelineOf} from './screen.ts'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan} from '#telemetry/contract.ts'
 
@@ -98,13 +98,6 @@ it('keeps a single app and instant spans on the whole request clock', () => {
 			[Option.some(event.spanId), [Track.make({left: 0.6, width: 0})]]
 		]
 	)
-})
-
-it('draws a waterfall along about four round figures', () => {
-	assert.deepStrictEqual(waterfallTicks(100), [0, 50, 100])
-	assert.deepStrictEqual(waterfallTicks(54), [0, 20, 40])
-	assert.deepStrictEqual(waterfallTicks(12_000), [0, 5000, 10_000])
-	assert.deepStrictEqual(waterfallTicks(0), [0])
 })
 
 it('folds short and deep spans behind one row, keeping every failure and the spans above it', () => {

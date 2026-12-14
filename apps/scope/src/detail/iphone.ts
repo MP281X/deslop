@@ -65,20 +65,21 @@ function logs(screen: ScopeScreen, theme: Theme, scope: LogScope, title: string,
 	]
 }
 
-// The runs of the operation, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
+// The operation's slowest runs, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
 function runs(screen: ScopeScreen, theme: Theme) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
 	const palette = iphonePalettes[theme.scheme]
 	return section<never>(
 		system,
 		'runs',
-		'Runs · slowest first',
+		'Slowest runs',
 		Array.map(screen.runs, item =>
 			row<never>(system, theme, {
-				color: Option.isSome(item.problem) ? palette.error : undefined,
 				id: item.id,
 				name: item.title,
 				subtitle: item.line,
+				// Only the line that names the failing span takes the error colour.
+				subtitleColor: Option.isSome(item.problem) ? palette.error : undefined,
 				value: Option.getOrUndefined(item.trailing)
 			})
 		)
