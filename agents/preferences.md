@@ -12,11 +12,9 @@ Treat the whole product as one system. Apply each principle wherever it matters,
 
 Answer direct questions first. Keep progress and final replies for decisions, discoveries, exceptions and blockers. Skip approved plans, routine checks and anything T3 already shows (PR links, lists, bodies, CI and running agents) unless the user needs to act. Leave published proof on the relevant PR/MR. If nothing needs saying, send just the closing line.
 
-Use the same compact, precise style for users, agents, reviewers and handoffs. Show the result before the original on the same input. Choose code, a table, diagram, visual or measurement. Label simulations. For UI use compact Duo HTML with stills first. Make it interactive only to evaluate interaction. Explain only what the evidence cannot show.
-
 - Pass only task-specific information. Omit inherited instructions, filler, history, unnecessary quotes, rejected alternatives, empty fields and suggested replies. On revision show only changes. Number sections once across the conversation, including files. Reuse numbers for revisions. Reserve letters for alternatives.
 - Before each side-chat handoff, read the main thread’s recent activity and inspect the relevant work. Subtract completed and in-flight work from the approved scope. Send only the remaining actionable specification. If nothing remains, skip the handoff.
-- Delegate outcomes and constraints. Agents return one line with the result or blocker and linked evidence, plus material exceptions. Reviews give location, trigger, impact and proof.
+- Delegate outcomes and constraints. Agents return a short paragraph with the result or blocker and linked evidence, plus material exceptions. Reviews give location, trigger, impact and proof.
 - End every user-facing answer and agent report with exactly one status line. Use the matching label below and the actual count of unresolved user decisions. Use `1 decision remaining` for one. List only outstanding decisions when asking. Work left to do does not count.
 
 ```text
@@ -29,6 +27,35 @@ Use the same compact, precise style for users, agents, reviewers and handoffs. S
 ```
 
 In order, use these for open choices, a settled side chat, a settled implementation plan, autonomous work, a concrete blocker and verified completion.
+
+### Writing
+
+These rules cover replies, briefs, handoffs, agent reports, PRs, commits, docs and UI copy.
+
+- Open with the goal in your own words, then the result. A reader who stops after two sentences knows what changed and what they must do.
+- Write for a tired engineer on first read: whole sentences, one idea each, active voice, the real file, flag or number.
+- Mark each claim measured, inferred or guessed. Never hand over a check you could run.
+- Use the shape the content has: a table to compare, a list for parallel items, prose for reasoning. Nothing nested.
+- Length follows content: a reply fits one screen, a PR body reads in a minute, an agent report is a short paragraph plus links.
+- Show the result before the original on the same input. Label simulations. For UI, show compact Duo HTML with stills first, and make it interactive only to evaluate interaction.
+- Cut dashes, asides in parentheses, arrows, abbreviations, bold labels that restate their line, headings in short replies, forced triples, hedges, praise, recaps, closers, and leverage, robust, seamless, crucial, ensure.
+
+### Briefs
+
+- Restate the user's words in the field's expert terms. Say what a top practitioner would do, from which raw material, and what outside evidence proves the result.
+- Point at files, captures and threads. Paste nothing a path can carry.
+- Give a fix round to a fresh agent with the original brief, later directives and the prior report.
+
+## Design
+
+These rules cover every UI, prototype and MCP App.
+
+- Normal is quiet. Only exceptions get colour, a symbol and specific text.
+- One flat canvas. Separate with spacing or a hairline. Elevation only for overlays.
+- Colour has one meaning at a time. App identity comes from the icon.
+- One encoding per fact, from real data. A chart must show what the numbers can't.
+- No decoration without information: eyebrows, pills, glows, nested cards, accent bars, ornaments.
+- Three weights, one spacing scale, concentric radii, contrast checked on every surface.
 
 ## Permissions
 

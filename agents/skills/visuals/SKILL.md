@@ -18,8 +18,7 @@ Use the smallest example from the user's work that makes the decision clear in t
 
 Match the host’s controls, typography, colors, spacing, corners and interaction patterns. Apply this to apps, chat visuals and MCP apps. Keep a mock’s own styling inside the crop.
 
-- One obvious path per task. Keep key information and actions visible. Cut extra taps, labels and controls. No nested cards or colored edge accents. Use spacing and 1px hairlines on the canvas.
-- Align comparable values. Show hierarchy with position and state with contrast and familiar symbols, never color alone.
+- One obvious path per task, with key information and actions in view. Align comparable values.
 - For an unresolved pattern, inspect Mobbin flows for journeys or screens for layout on the target platform. Credit references shown.
 
 ## Visual plans and comparisons
@@ -28,7 +27,7 @@ Use the worktree’s [Duo builder](references/build.py) and [prototype.html](ref
 
 - Lead with the result. Match data, task, scale and viewport. Keep every frame legible: phone frames side by side while each stays 300px wide, otherwise one swipe apart; desktop pages full width, each followed by a zoom of the decisive region. Before always comes last. A new flow needs just its result or a short journey in one row. Show the states needed to decide at a glance. Use working interactions only to evaluate interaction itself.
 - Put the section number at its heading and restart alternative letters in each section. Never repeat the section number by the letter. Keep corresponding steps aligned in one horizontal rail. No pinned reference, switch buttons, filters, tabs, answer forms or autoplay in the presentation.
-- Outline precise targets with thin dashes. Green for an addition or result, red for removal, amber for modification, blue only for the tap target. Anchor mock outlines to elements. Combine color with a familiar symbol, position or a short label. Align type and comparable values. Cut repeated explanations. Keep mock labels visible and real capture provenance discreet, outside headings.
+- Outline precise targets with thin dashes. Green for an addition or result, red for removal, amber for modification, blue only for the tap target. Anchor mock outlines to elements. Combine color with a familiar symbol, position or a short label. Keep mock labels visible and real capture provenance discreet, outside headings.
 - For a real tie give alternatives equal polish and the same states. For blind comparisons shuffle once before building and retain the mapping privately. Reuse the last design and vary only the disputed detail.
 - Preview folded and open Duo and widths 382, 520, 637 and 640. Inspect the last item in each rail. Fix clipped marks, misalignment and warnings. Pass the measured contentHeight at the actual reader layout to html_render. Taking the tallest across widths leaves a gap.
 
