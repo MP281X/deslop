@@ -227,6 +227,35 @@
 	content: none;
 }
 
+/* A quantity: its bar, then its number, which ends on the column's edge. Narrow, the number sits over its bar. */
+.design-quantity {
+	align-items: center;
+	column-gap: 12px;
+	display: grid;
+	grid-template-columns: minmax(16px, 1fr) var(--figure-width, 56px);
+	min-width: 0;
+}
+.design-quantity > :last-child {
+	justify-self: end;
+	text-align: end;
+	white-space: nowrap;
+}
+.design-quantity[data-stacked] {
+	grid-template-columns: minmax(0, 1fr);
+	justify-items: end;
+	row-gap: 4px;
+}
+.design-quantity[data-stacked] > .design-meter {
+	grid-row: 2;
+	height: 3px;
+	width: 100%;
+}
+.design-quantity[data-ring] {
+	grid-template-columns: minmax(16px, 1fr) var(--figure-width, 56px);
+}
+.design-quantity[data-ring] > .design-meter {
+	justify-self: end;
+}
 .design-row-status {
 	font: 500 13px/20px var(--font-sans);
 }
