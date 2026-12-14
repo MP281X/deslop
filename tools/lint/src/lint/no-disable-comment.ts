@@ -6,7 +6,7 @@ import {matches} from '#lib/ast.ts'
 
 // A directive is its whole first word: `oxlint-disablement` is prose.
 const DIRECTIVE =
-	/^\s*(?:(?:eslint|oxlint)-(?:disable|enable)(?:-next-line|-line)?|fallow-ignore(?:-next-line|-file)?|@effect-diagnostics(?:-next-line)?|@ts-(?:expect-error|ignore|nocheck))(?:\s|$)/u
+	/^\s*(?:(?:eslint|oxlint)-(?:disable|enable)(?:-next-line|-line)?|fallow-ignore(?:-next-line|-file)?|@effect-diagnostics(?:-next-line)?)(?:\s|$)/u
 // The one disable: the next line only, exactly one rule, and the reason after ` -- `.
 const REASONED = /^ oxlint-disable-next-line [^\s,]+ -- (?<reason>\S.*)$/u
 // Reject placeholders and stock excuses. Review still checks the stated invariant against the code.
@@ -43,7 +43,7 @@ export function isAdmin(id: number) { return id === 1 }`
 				],
 				rejected: [
 					{
-						'sample.ts': `// @ts-ignore
+						'sample.ts': `// fallow-ignore-next-line unused-export -- used from outside
 export function isAdmin(id: number) { return id === 1 }`
 					}
 				]

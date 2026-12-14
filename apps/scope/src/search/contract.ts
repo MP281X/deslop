@@ -13,7 +13,7 @@ import {
 	SpanId,
 	SpanLocator,
 	Trace,
-	TraceDetail,
+	traceDetailFields,
 	TraceId
 } from '#telemetry/contract.ts'
 
@@ -26,7 +26,7 @@ export const McpToolName = pipe(Schema.String, Schema.brand('ScopeMcpToolName'))
 // A trace as search_traces answers it, with its span count and the MCP relay it went through.
 export class FoundTrace extends Schema.Class<FoundTrace, {readonly brand: unique symbol}>('scope/FoundTrace')({
 	...Struct.pick(Trace.fields, ['duration', 'id', 'name', 'runtime', 'service', 'start']),
-	...Struct.omit(TraceDetail.fields, ['label']),
+	...Struct.omit(traceDetailFields, ['label']),
 	relay: Schema.OptionFromNullOr(Span.fields.attributes),
 	spans: Schema.Int
 }) {}

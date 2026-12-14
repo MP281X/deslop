@@ -177,6 +177,11 @@ export function reconnectOnDrop<A, E, R>(stream: Stream.Stream<A, E, R>) {
 	)
 }
 
+// Each subscription starts empty but only emits after a delta, including on retry.
+export function foldDeltas<A, D, E, R>(source: Stream.Stream<D, E, R>, reduce: (shown: readonly A[], delta: D) => A[]) {
+	return source.pipe(Stream.scan(Array.empty<A>, reduce), Stream.drop(1))
+}
+
 // The answer type is conditional on the tag, so only a generic streaming RPC can open it.
 export function liveAtom<
 	Self,

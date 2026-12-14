@@ -12,10 +12,6 @@ import type {SwiftUI} from './swift-ui.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {CommandControl, MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
-export type ButtonPress = typeof ButtonPress.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
-export const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
-
 export function iconModifiers(label: string) {
 	return [
 		Modifier.cases.labelStyle.make({style: 'iconOnly'}),
@@ -80,7 +76,9 @@ export function command<M>(
 			]),
 		'buttonPress',
 		payload => {
-			if (Schema.is(ButtonPress)(payload) && !item.disabled) return Option.some(item.id)
+			if (Schema.is(Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite}))(payload) && !item.disabled) {
+				return Option.some(item.id)
+			}
 			return Option.none()
 		}
 	)

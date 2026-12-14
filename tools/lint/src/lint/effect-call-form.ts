@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {returnedExpression} from '#lib/ast.ts'
+import {matches, returnedExpression} from '#lib/ast.ts'
 import {dataFirst, inertCallee, stable} from '#lib/call-shape.ts'
 import {
 	argumentListText,
@@ -12,14 +12,13 @@ import {
 	forwardCall,
 	plainForwarding,
 	schemaOperation,
+	stepText,
 	typeArguments,
 	unparenthesized
 } from '#lib/call-text.ts'
 import {dual} from '#lib/effect-modules.ts'
 import {effectImport, importedMember} from '#lib/imports.ts'
 import {normalizePipe} from '#lib/pipe-steps.ts'
-import {pipeline} from '#lib/pipeline.ts'
-import {publicServiceName} from '#lint/service-method-span.ts'
 
 function normalizeForwarding(context: Context, node: ESTree.CallExpression) {
 	const arrow = unparenthesized(node.callee)
@@ -141,20 +140,47 @@ function normalizeCurriedDual(context: Context, node: ESTree.CallExpression) {
 	}
 }
 
+// dataFirst already checked the import. These operators take Pipeable data, unlike Effect.forEach on an iterable.
+const PIPEABLE_MODULE = matches(/^(?:Effect|Option|Result|Stream|Layer|Chunk|HashMap|HashSet)$/u)
+const PIPEABLE_OPERATION = matches(
+	/^(?:andThen|as|catch|drop|filter|flatMap|fromOption|fromResult|getOrElse|ignore|map|mapError|match|merge|provide|take|tap|timeout|zip)$/u
+)
+
+function pipeableStep(call: ESTree.CallExpression) {
+	return (
+		Predicate.isNullish(call.typeArguments) &&
+		call.callee.type === 'MemberExpression' &&
+		call.callee.object.type === 'Identifier' &&
+		call.callee.property.type === 'Identifier' &&
+		PIPEABLE_MODULE(call.callee.object.name) &&
+		PIPEABLE_OPERATION(call.callee.property.name)
+	)
+}
+
 function normalizeNestedSteps(context: Context, node: ESTree.CallExpression) {
 	if (!dataFirst(context, node) || !dataFirst(context, node.arguments[0] ?? node)) return
-	const nested = Option.getOrUndefined(chain(context, node))
+	if (node.parent.type === 'CallExpression' && node.parent.arguments[0] === node && dataFirst(context, node.parent)) {
+		return
+	}
+	const calls = chain(context, node)
+	const subject = calls[0]?.arguments[0]
+	if (Predicate.isUndefined(subject)) return
+	// missed-pipeable-opportunity starts at three calls and suggests subject.pipe(...).
+	if (calls.length >= 3 && Array.every(calls, pipeableStep)) return
 	context.report({
 		fix: fixer => {
-			if (Predicate.isUndefined(nested)) return []
+			const steps = pipe(
+				calls,
+				Array.map(call => stepText(context, call)),
+				Option.all,
+				Option.getOrUndefined
+			)
+			if (Predicate.isUndefined(steps) || Array.isArrayNonEmpty(context.sourceCode.getCommentsInside(node))) return []
 			return pipe(
 				effectImport({context, fixer, name: 'pipe', node}),
 				Option.map(imports => [
 					...imports,
-					fixer.replaceText(
-						node,
-						`pipe(${context.sourceCode.getText(nested.subject)}, ${Array.join(nested.steps, ', ')})`
-					)
+					fixer.replaceText(node, `pipe(${context.sourceCode.getText(subject)}, ${Array.join(steps, ', ')})`)
 				]),
 				Option.getOrElse(() => [])
 			)
@@ -170,24 +196,10 @@ function namedGeneratorBoundary(node: ESTree.Function | ESTree.ArrowFunctionExpr
 		node.generator ||
 		Predicate.isNotNull(node.returnType) ||
 		node.parent.type === 'VariableDeclarator' ||
+		node.parent.type === 'Property' ||
 		node.parent.type === 'PropertyDefinition' ||
 		node.type === 'FunctionDeclaration' ||
 		(node.type === 'FunctionExpression' && Predicate.isNotNull(node.id))
-	)
-}
-
-function effectProperty(context: Context, returned: ESTree.CallExpression) {
-	return (
-		Option.exists(pipeline(context, returned), piped =>
-			Option.exists(
-				Array.last(piped.steps),
-				argument =>
-					importedMember({context, importedName: 'Effect', node: argument}) ||
-					(argument.type === 'CallExpression' &&
-						argument.callee.type !== 'Super' &&
-						importedMember({context, importedName: 'Effect', node: argument.callee}))
-			)
-		) || importedMember({context, importedName: 'Effect', node: returned.callee, propertyName: 'tryPromise'})
 	)
 }
 
@@ -211,20 +223,6 @@ function normalizeGenerator(context: Context, node: ESTree.Function | ESTree.Arr
 	if (namedGeneratorBoundary(node)) return
 	const returned = returnedExpression(node)
 	if (returned?.type !== 'CallExpression') return
-	if (node.parent.type === 'Property') {
-		if (
-			Array.isArrayNonEmpty(node.params) &&
-			effectProperty(context, returned) &&
-			Option.isNone(publicServiceName(context, node.parent))
-		) {
-			context.report({
-				message:
-					'Define the Effect property with Effect.fnUntraced(function* (input) { return yield* work }), or Effect.fn("Service.method")(function* …) for a traced boundary.',
-				node
-			})
-		}
-		return
-	}
 	if (
 		!importedMember({context, importedName: 'Effect', node: returned.callee, propertyName: 'gen'}) ||
 		returned.arguments.length !== 1 ||
@@ -261,16 +259,6 @@ export const effectCallForm = defineRule({
 	create: context => ({
 		ArrowFunctionExpression: node => normalizeGenerator(context, node),
 		CallExpression: node => {
-			const value = node.arguments[0]
-			if (
-				node.arguments.length === 1 &&
-				Predicate.isNotUndefined(value) &&
-				value.type !== 'SpreadElement' &&
-				importedMember({context, importedName: 'Function', node: node.callee, propertyName: 'constant'}) &&
-				importedMember({context, importedName: 'Effect', node: value, propertyName: 'void'})
-			) {
-				context.report({message: 'Write () => Effect.void for this fixed callback.', node})
-			}
 			normalizeForwarding(context, node)
 			normalizeCallee(context, node)
 			normalizeCurriedSchema(context, node)
@@ -294,6 +282,12 @@ export class Flight extends Schema.Class<Flight, {readonly brand: unique symbol}
 					{
 						'sample.ts': `import {Array, Struct, pipe} from 'effect'
 export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[]) { return pipe(notes, Array.filter(Struct.get('pinned')), Array.map(Struct.get('title'))) }`
+					},
+					{
+						'sample.ts': `import {Effect} from 'effect'
+declare const task: Effect.Effect<number>
+export const transformed = task.pipe(Effect.as(1), Effect.as(2), Effect.as(3))
+export const handlers = {check: (value: string) => Effect.isEffect(value)}`
 					}
 				],
 				fixes: [
@@ -304,7 +298,8 @@ export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[])
 					{
 						'sample.ts': `import {Array, pipe} from 'effect'
 export function firstTwo(values: readonly number[]) { return [pipe(values, Array.take(2))] }
-export function lastTwo(values: readonly number[]) { return [Array.takeRight(2)(values)] }`
+export function lastTwo(values: readonly number[]) { return [Array.takeRight(2)(values)] }
+export function middle(values: readonly number[]) { return [Array.take(Array.drop(Array.take(values, 5), 1), 2)] }`
 					},
 					{
 						'sample.ts': `import {Effect, Schema} from 'effect'

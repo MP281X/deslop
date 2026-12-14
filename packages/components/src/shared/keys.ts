@@ -4,12 +4,14 @@ import type {Option} from 'effect'
 import {Command, Renderer} from 'effect/ui'
 import type {Subscription} from 'effect/ui'
 import {HtmlCommand, HtmlKeyboard, HtmlSubscription} from 'effect/ui/html'
-import type {Html} from 'effect/ui/html'
 
-export type KeyFields = typeof KeyFields.Type
-// An element's handler is typed for any event, so it reads only what the web host reports for a key press.
-// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
-export const KeyFields = Schema.Struct({
+export type Offset = typeof Offset.Type
+// oxlint-disable-next-line @deslop/lint/absence-is-option -- HtmlKeyboard reads the host payload directly. Plain inputs report null selection offsets.
+export const Offset = Schema.NullOr(Schema.Finite)
+
+export type KeyPress = typeof KeyPress.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- The web host delivers a plain key payload, which Schema.is must accept without decoding.
+export const KeyPress = Schema.Struct({
 	alt: Schema.Boolean,
 	code: Schema.String,
 	composing: Schema.Boolean,
@@ -18,10 +20,10 @@ export const KeyFields = Schema.Struct({
 	key: Schema.String,
 	meta: Schema.Boolean,
 	repeat: Schema.Boolean,
+	selectionEnd: Offset,
+	selectionStart: Offset,
 	shift: Schema.Boolean
 })
-export type KeyPress = typeof KeyPress.Type
-export const KeyPress = Schema.declare((input: unknown): input is Html.KeyPayload => Schema.is(KeyFields)(input))
 
 // A component's part attaches the ref, since a ref resolves only in the instance whose Command focuses it; the iPhone never issues it.
 export function focusTarget(name: string) {

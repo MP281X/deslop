@@ -23,7 +23,7 @@ import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/tim
 
 import {Action, Entry, Execute, GatewayRoute, completeConnect, periodOf, selectedProvider} from '#reads'
 
-import {aiMeteringFields, aiMeteringMessages} from '#ai-metering/screen.ts'
+import {AiUsageRead} from '#ai-metering/screen.ts'
 import {AiKeySecret, AiProvider} from '#ai-proxy/contract.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {aiProxyFields, aiProxyMessages} from '#ai-proxy/screen.ts'
@@ -113,11 +113,11 @@ export const AccountRead = AsyncResult.Schema({error: AuthError, success: Accoun
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- effect/ui's evolve rebuilds the model as a plain record.
 export const Model = Schema.Struct({
-	...aiMeteringFields,
 	...aiProxyFields,
 	...connectionsFields,
 	...directoryFields,
 	account: AccountRead,
+	aiUsage: AiUsageRead,
 	busy: Schema.Boolean,
 	// Why each server's last connect failed before it reached the server, until the server's read says something newer.
 	connectErrors: Schema.Record(ServerId, Schema.String),
@@ -136,13 +136,13 @@ export const Model = Schema.Struct({
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
-	...aiMeteringMessages,
 	...aiProxyMessages,
 	...connectionsMessages,
 	...directoryMessages,
 	Account: {result: AccountRead},
 	ActionFailed: {action: Schema.Literals(ACTION_NAMES), error: Schema.String},
 	ActionFinished: {action: Schema.Literals(ACTION_NAMES), result: Schema.OptionFromUndefinedOr(ConnectReturn)},
+	AiUsage: {period: TimeFrame, result: AiUsageRead},
 	Back: {},
 	Chosen: {id: Schema.Union([AddChoice, TimeFrame])},
 	ConsumeConnectReturn: {},

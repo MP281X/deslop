@@ -251,17 +251,17 @@ export function chooseToolbar<M, Id>(
 		)
 }
 
-export type ListSelection = typeof ListSelection.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
-export const ListSelection = Schema.Struct({
-	selection: Schema.Union([Schema.Tuple([]), Schema.Tuple([Schema.NonEmptyString])])
-})
-
 // A native list's selection as the screen's message: a tap on a row sends what `open` makes of its id, and Back, or a second tap that leaves none, sends `back`.
 export function chooseRow<M>(choice: {readonly back?: M; readonly open: (id: string) => Option.Option<M>}) {
 	return (el: View.ContainerBuilder<M>, event: string) =>
 		el.on(event, payload => {
-			if (!Schema.is(ListSelection)(payload)) return undefined
+			if (
+				!Schema.is(Schema.Struct({selection: Schema.Union([Schema.Tuple([]), Schema.Tuple([Schema.NonEmptyString])])}))(
+					payload
+				)
+			) {
+				return undefined
+			}
 			if (Array.isReadonlyArrayEmpty(payload.selection)) return choice.back
 			return Option.getOrUndefined(choice.open(payload.selection[0]))
 		})

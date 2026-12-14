@@ -23,8 +23,8 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
-import {uncertainCost} from '#ai-metering/shared.ts'
+import {AiUsageBucket} from '#ai-metering/contract.ts'
+import type {AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiKeyEntry, AiProvider} from '#ai-proxy/contract.ts'
 import {PROVIDER_ORDER} from '#ai-proxy/screen.ts'
 import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '#connections/contract.ts'
@@ -138,7 +138,7 @@ function useOf(rows: readonly AiUsageBucket[]) {
 			row =>
 				({
 					cost: row.costUsd,
-					costUncertain: uncertainCost(row),
+					costUncertain: AiUsageBucket.uncertain(row),
 					missing: row.unknownCostCalls,
 					tokens: Option.getOrElse(row.tokens, Function.constant(0)),
 					// Rows whose token count nobody reported are left out of the sum, which is then a floor.

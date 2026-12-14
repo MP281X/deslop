@@ -16,7 +16,6 @@ import {noDestructuredParameter} from '#lint/no-destructured-parameter.ts'
 import {noDisableComment} from '#lint/no-disable-comment.ts'
 import {noFloatingDerivedType} from '#lint/no-floating-derived-type.ts'
 import {noImportSideEffects} from '#lint/no-import-side-effects.ts'
-import {noMultilineComment} from '#lint/no-multiline-comment.ts'
 import {noNativeMethodCall} from '#lint/no-native-method-call.ts'
 import {noPassThroughName} from '#lint/no-pass-through-name.ts'
 import {noPickedFailure} from '#lint/no-picked-failure.ts'
@@ -26,7 +25,6 @@ import {noReinventedSchema} from '#lint/no-reinvented-schema.ts'
 import {noRenamedImport} from '#lint/no-renamed-import.ts'
 import {noRepeatedGuard} from '#lint/no-repeated-guard.ts'
 import {noRepeatedSearch} from '#lint/no-repeated-search.ts'
-import {noRestatingComment} from '#lint/no-restating-comment.ts'
 import {noRestrictedSyntax} from '#lint/no-restricted-syntax.ts'
 import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
 import {noUnknownParameter} from '#lint/no-unknown-parameter.ts'
@@ -71,7 +69,6 @@ export const RULES = {
 	'no-disable-comment': noDisableComment,
 	'no-floating-derived-type': noFloatingDerivedType,
 	'no-import-side-effects': noImportSideEffects,
-	'no-multiline-comment': noMultilineComment,
 	'no-native-method-call': noNativeMethodCall,
 	'no-pass-through-name': noPassThroughName,
 	'no-picked-failure': noPickedFailure,
@@ -81,7 +78,6 @@ export const RULES = {
 	'no-renamed-import': noRenamedImport,
 	'no-repeated-guard': noRepeatedGuard,
 	'no-repeated-search': noRepeatedSearch,
-	'no-restating-comment': noRestatingComment,
 	'no-restricted-syntax': noRestrictedSyntax,
 	'no-stored-schema-operation': noStoredSchemaOperation,
 	'no-unknown-parameter': noUnknownParameter,

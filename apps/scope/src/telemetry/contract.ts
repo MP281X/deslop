@@ -359,11 +359,11 @@ export class RetainedService extends Schema.Class<RetainedService, {readonly bra
 }
 
 // What a trace's row shows beyond its numbers: its label, and the name and messages of the span where it broke.
-export class TraceDetail extends Schema.Class<TraceDetail, {readonly brand: unique symbol}>('scope/TraceDetail')({
+export const traceDetailFields = {
 	...Struct.pick(Trace.fields, ['id', 'label']),
 	...Struct.pick(Span.fields, ['error', 'exception']),
 	broken: Schema.OptionFromNullOr(Span.fields.name)
-}) {}
+}
 
 // SQL counts the whole range; only the operation's kept traces are decoded separately.
 export class CountedOperation extends Schema.Class<CountedOperation, {readonly brand: unique symbol}>(

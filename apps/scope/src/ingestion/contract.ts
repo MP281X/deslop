@@ -65,50 +65,6 @@ export const Resource = Schema.Struct({attributes: Schema.OptionFromOptionalKey(
 	parseOptions: {onExcessProperty: 'preserve'}
 })
 
-export type SpanDetails = typeof SpanDetails.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
-export const SpanDetails = Schema.Struct({
-	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
-	events: Schema.OptionFromOptionalKey(
-		Schema.Array(
-			Schema.Struct({
-				attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
-				name: Schema.String,
-				timeUnixNano: Nano
-			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-		)
-	),
-	links: Schema.OptionFromOptionalKey(
-		Schema.Array(
-			Schema.Struct({
-				attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
-				spanId: SpanId,
-				traceId: TraceId
-			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-		)
-	)
-})
-
-export type ExportedSpan = typeof ExportedSpan.Type
-// A span as OTLP exports it; Scope reads it once on arrival into a `Span` row.
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
-export const ExportedSpan = Schema.Struct({
-	...SpanDetails.fields,
-	endTimeUnixNano: Schema.OptionFromOptionalKey(Nano),
-	kind: Schema.OptionFromOptionalKey(Schema.Int),
-	name: Schema.OptionFromOptionalKey(Schema.String),
-	parentSpanId: SpanIdFromEmpty,
-	spanId: SpanId,
-	startTimeUnixNano: Nano,
-	status: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			code: Schema.OptionFromOptionalKey(Schema.Int),
-			message: Schema.OptionFromOptionalKey(Schema.Json)
-		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-	),
-	traceId: TraceId
-}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-
 export type ExportedLog = typeof ExportedLog.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const ExportedLog = Schema.Struct({
@@ -146,36 +102,71 @@ function scoped<F extends Schema.Struct.Fields>(fields: F) {
 	}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 }
 
-export type TracesRequest = typeof TracesRequest.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
-export const TracesRequest = Schema.Struct({
-	resourceSpans: Schema.OptionFromOptionalKey(
+// Each resource carries groups of records under a signal-specific scope key.
+function resources<F extends Schema.Struct.Fields>(fields: F) {
+	return Schema.OptionFromOptionalKey(
 		Schema.Array(
 			Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
 				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-				scopeSpans: Schema.OptionFromOptionalKey(
-					Schema.Array(scoped({spans: ExportedSpan.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
-				)
+				...fields
 			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 		)
 	)
+}
+
+export type ExportedSpans = typeof ExportedSpans.Type
+export const ExportedSpans = Schema.Struct({
+	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
+	endTimeUnixNano: Schema.OptionFromOptionalKey(Nano),
+	events: Schema.OptionFromOptionalKey(
+		Schema.Array(
+			Schema.Struct({
+				attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
+				name: Schema.String,
+				timeUnixNano: Nano
+			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+		)
+	),
+	kind: Schema.OptionFromOptionalKey(Schema.Int),
+	links: Schema.OptionFromOptionalKey(
+		Schema.Array(
+			Schema.Struct({
+				attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
+				spanId: SpanId,
+				traceId: TraceId
+			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+		)
+	),
+	name: Schema.OptionFromOptionalKey(Schema.String),
+	parentSpanId: SpanIdFromEmpty,
+	spanId: SpanId,
+	startTimeUnixNano: Nano,
+	status: Schema.OptionFromOptionalKey(
+		Schema.Struct({
+			code: Schema.OptionFromOptionalKey(Schema.Int),
+			message: Schema.OptionFromOptionalKey(Schema.Json)
+		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	),
+	traceId: TraceId
+})
+	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)
+
+export type TracesRequest = typeof TracesRequest.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
+export const TracesRequest = Schema.Struct({
+	resourceSpans: resources({scopeSpans: Schema.OptionFromOptionalKey(Schema.Array(scoped({spans: ExportedSpans})))})
 })
 
 export type LogsRequest = typeof LogsRequest.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const LogsRequest = Schema.Struct({
-	resourceLogs: Schema.OptionFromOptionalKey(
-		Schema.Array(
-			Schema.Struct({
-				resource: Schema.OptionFromOptionalKey(Resource),
-				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-				scopeLogs: Schema.OptionFromOptionalKey(
-					Schema.Array(scoped({logRecords: ExportedLog.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
-				)
-			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	resourceLogs: resources({
+		scopeLogs: Schema.OptionFromOptionalKey(
+			Schema.Array(scoped({logRecords: ExportedLog.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
 		)
-	)
+	})
 })
 
 export type OtlpNumber = typeof OtlpNumber.Type
@@ -254,21 +245,6 @@ function histogramIssue(point: {
 		: true
 }
 
-export type HistogramDataPoint = typeof HistogramDataPoint.Type
-// A histogram's point: finite upper bounds that rise strictly, one count per bucket and one more past the last bound, adding up to its count. OTLP's JSON omits a zero count and empty lists; its min, max and sum are optional.
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
-export const HistogramDataPoint = Schema.Struct({
-	...pointFields,
-	bucketCounts: Schema.Array(OtlpCount).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
-	count: OtlpCount.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-	explicitBounds: Schema.Array(OtlpNumber).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
-	max: Schema.OptionFromOptionalKey(OtlpNumber),
-	min: Schema.OptionFromOptionalKey(OtlpNumber),
-	sum: Schema.OptionFromOptionalKey(OtlpNumber)
-})
-	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
-	.check(pointTimed, Schema.makeFilter(histogramIssue))
-
 export type Temporality = typeof Temporality.Type
 // OTLP's aggregation temporality as its spec encodes it, an integer: 1 delta, 2 cumulative. Unspecified says nothing about how points add up, so its metric is rejected.
 export const Temporality = Schema.Literals([1, 2])
@@ -286,7 +262,19 @@ export const ExportedMetric = Schema.Struct({
 	histogram: Schema.OptionFromOptionalKey(
 		Schema.Struct({
 			aggregationTemporality: Temporality,
-			dataPoints: HistogramDataPoint.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)
+			// A histogram's point: finite upper bounds that rise strictly, one count per bucket and one more past the last bound, adding up to its count. OTLP's JSON omits a zero count and empty lists; its min, max and sum are optional.
+			dataPoints: Schema.Struct({
+				...pointFields,
+				bucketCounts: Schema.Array(OtlpCount).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+				count: OtlpCount.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+				explicitBounds: Schema.Array(OtlpNumber).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+				max: Schema.OptionFromOptionalKey(OtlpNumber),
+				min: Schema.OptionFromOptionalKey(OtlpNumber),
+				sum: Schema.OptionFromOptionalKey(OtlpNumber)
+			})
+				.annotate({parseOptions: {onExcessProperty: 'preserve'}})
+				.check(pointTimed, Schema.makeFilter(histogramIssue))
+				.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)
 		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 	),
 	name: Schema.String,
@@ -324,17 +312,11 @@ export const ExportedMetric = Schema.Struct({
 export type MetricsRequest = typeof MetricsRequest.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
 export const MetricsRequest = Schema.Struct({
-	resourceMetrics: Schema.OptionFromOptionalKey(
-		Schema.Array(
-			Schema.Struct({
-				resource: Schema.OptionFromOptionalKey(Resource),
-				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-				scopeMetrics: Schema.OptionFromOptionalKey(
-					Schema.Array(scoped({metrics: ExportedMetric.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
-				)
-			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	resourceMetrics: resources({
+		scopeMetrics: Schema.OptionFromOptionalKey(
+			Schema.Array(scoped({metrics: ExportedMetric.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
 		)
-	)
+	})
 })
 
 // Who wrote an export: a caller Auth identified by tailnet device or sign-in, or an anonymous OTLP exporter.

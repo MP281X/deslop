@@ -10,7 +10,16 @@ import type {SqlError} from 'effect/sql'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {FailureReason, UpstreamError, UpstreamExchangeError, failureMessage} from './contract.ts'
-import {statusOf} from './status.ts'
+
+// The HTTP status a failed request or MCP call carries, if it carries one.
+function statusOf(failure: HttpClientError.HttpClientError | McpClientError.McpClientError) {
+	if (Predicate.isTagged(failure, 'HttpClientError')) {
+		return failure.reason instanceof HttpClientError.StatusCodeError
+			? Option.some(failure.reason.response.status)
+			: Option.none()
+	}
+	return Schema.is(McpClientError.HttpError)(failure.reason) ? Option.some(failure.reason.status) : Option.none()
+}
 
 // What an upstream session's calls fail with.
 export type ClientError = McpClientError.McpClientError | UpstreamError | Schema.SchemaError | UpstreamExchangeError

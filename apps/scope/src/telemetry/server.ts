@@ -39,7 +39,7 @@ import {
 	ServiceName,
 	Span,
 	TelemetryError,
-	TraceDetail,
+	traceDetailFields,
 	appName
 } from './contract.ts'
 import {diagnosticReads, UNAVAILABLE} from './diagnostics.ts'
@@ -120,7 +120,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			Result: Schema.Struct({
 				...OperationKey.fields,
 				...Struct.pick(OperationTrace.fields, ['id', 'duration', 'start']),
-				...TraceDetail.fields
+				...traceDetailFields
 			}),
 			execute: query => sql`
 				WITH ${sample(query)}, picked AS MATERIALIZED (

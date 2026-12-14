@@ -35,10 +35,6 @@ type Model = Schema.Top & {readonly table: string}
 // A service's migrations need only the app's SqlClient.
 type Migrations = Layer.Layer<never, Migrator.MigrationError | SqlError.SqlError, SqlClient.SqlClient>
 
-export type ColumnInfo = typeof ColumnInfo.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- SQLite's pragma rows are compared field by field with the columns the models encode to
-export const ColumnInfo = Schema.Struct({name: Schema.String, notnull: Schema.BooleanFromBit, type: Schema.String})
-
 // Every service whose class carries its `migrations`, and every model that names its `table`, by app: one app is one database.
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's server, whose migrations it runs.
 const servers = import.meta.glob(['../../../../apps/*/src/server/main.ts', '../../../../apps/*/src/server.ts'])
@@ -139,7 +135,7 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 	})()
 	const tableColumns = SqlSchema.findAll({
 		Request: Schema.String,
-		Result: ColumnInfo,
+		Result: Schema.Struct({name: Schema.String, notnull: Schema.BooleanFromBit, type: Schema.String}),
 		execute: table => sql`SELECT name, type, "notnull" FROM pragma_table_xinfo(${table}) ORDER BY name`
 	})
 	// The runtime's shared Device model describes the table of every app whose push migration creates one, unless the app models it itself.

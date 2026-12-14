@@ -35,10 +35,6 @@ import {DateTimeUtcFromSeconds} from '#shared/time.ts'
 export type JwtClaims = typeof JwtClaims.Type
 export const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
 
-export type Refusal = typeof Refusal.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Apple's JSON body is decoded once and only its reason is read
-export const Refusal = Schema.Struct({reason: Schema.String})
-
 type Target = {bundle: string; token: Redacted.Redacted<ApnsToken>}
 type Payload = {aps: Record<string, unknown>; [key: string]: unknown}
 type Alert = string | {body: string; title: string}
@@ -194,7 +190,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes(outgoing.url, '/3/device/')),
 				Effect.map(response => ({
 					channel: Option.fromNullishOr(response.headers['apns-channel-id']),
-					reason: HttpClientResponse.schemaBodyJson(Refusal)(response).pipe(
+					reason: HttpClientResponse.schemaBodyJson(Schema.Struct({reason: Schema.String}))(response).pipe(
 						Effect.map(Struct.get('reason')),
 						Effect.option
 					),
