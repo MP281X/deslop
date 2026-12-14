@@ -153,7 +153,8 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 								ui.Text<M>().prop('text', options.subtitle).prop('modifiers', [quiet]),
 								Predicate.isNotUndefined(options.subtitleDetail) &&
 									ui.Text<M>().prop('text', options.subtitleDetail).prop('modifiers', [SECONDARY])
-							)
+							),
+				options.figures
 			)
 	)
 }
@@ -168,6 +169,8 @@ export function row<M>(
 	options: {
 		readonly action?: Leaf<M> | undefined
 		readonly color?: string | undefined
+		// Figures on their own line under the name, such as a service's readings in a column too narrow to set them beside it.
+		readonly figures?: Leaf<M> | undefined
 		readonly headline?: boolean
 		readonly id: string
 		readonly label?: string
