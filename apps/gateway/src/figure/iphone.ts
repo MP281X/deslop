@@ -211,7 +211,6 @@ export function compactRow(
 	const modifiers = [
 		Modifier.cases.tag.make({tag: options.id}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 		...(options.pending
 			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
 			: [])

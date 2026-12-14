@@ -20,8 +20,7 @@ export function profileRow(scheme: Scheme) {
 		.key(PROFILE)
 		.prop('modifiers', [
 			Modifier.cases.tag.make({tag: PROFILE}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+			Modifier.cases.contentShape.make({shape: 'rectangle'})
 		])
 		.children(
 			system

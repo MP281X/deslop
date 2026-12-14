@@ -141,8 +141,7 @@ export function home(screen: OpmScreen, theme: Theme, layout: {readonly beside: 
 					.prop('spacing', 8)
 					.prop('modifiers', [
 						Modifier.cases.tag.make({tag: series}),
-						Modifier.cases.contentShape.make({shape: 'rectangle'}),
-						Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+						Modifier.cases.contentShape.make({shape: 'rectangle'})
 					])
 					.children(
 						system
@@ -158,9 +157,9 @@ export function home(screen: OpmScreen, theme: Theme, layout: {readonly beside: 
 						system
 							.Image<never>()
 							.prop('systemName', 'chevron.right')
-							.prop('color', iphonePalettes[theme.scheme].ink)
 							.prop('modifiers', [
 								Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
+								Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].ink}),
 								HIDDEN
 							])
 					),

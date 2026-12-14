@@ -70,8 +70,6 @@ function spanRow(
 				minWidth: Option.some(0)
 			}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			// Every span's divider starts at the same leading edge; only its name is indented by depth.
-			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 			Modifier.cases.accessibilityLabel.make({label}),
 			...(look.first ? [Modifier.cases.onGeometryChange.make({})] : Array.empty())
 		])
@@ -85,9 +83,11 @@ function spanRow(
 				failed &&
 					system
 						.Image<never>()
-						.prop('color', palette.error)
 						.prop('systemName', 'exclamationmark.circle')
-						.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Failed'})]),
+						.prop('modifiers', [
+							Modifier.cases.foregroundStyle.make({style: palette.error}),
+							Modifier.cases.accessibilityLabel.make({label: 'Failed'})
+						]),
 				system
 					.Text<never>()
 					.prop('text', span.name)

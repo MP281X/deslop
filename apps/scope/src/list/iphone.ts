@@ -72,9 +72,11 @@ export function logRow(
 		mark: system
 			.Image<never>()
 			.prop('systemName', LEVELS[log.level])
-			.prop('color', log.level === 'error' || log.level === 'warn' ? tone[log.level] : palette.ink2)
 			.prop('modifiers', [
 				Modifier.cases.font.make({textStyle: Option.some('body')}),
+				Modifier.cases.foregroundStyle.make({
+					style: log.level === 'error' || log.level === 'warn' ? tone[log.level] : palette.ink2
+				}),
 				Modifier.cases.frame.make({width: Option.some(24)}),
 				Modifier.cases.accessibilityLabel.make({label: String.capitalize(log.level)})
 			]),
@@ -243,7 +245,6 @@ function operationRow(theme: Theme, operation: ScopeScreen['operations'][number]
 	const modifiers = [
 		Modifier.cases.tag.make({tag: operation.id}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 		Modifier.cases.accessibilityLabel.make({label: operation.label})
 	]
 	if (theme.large) {

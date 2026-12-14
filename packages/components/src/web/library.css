@@ -1,4 +1,4 @@
-/* Stash reads like a dated magazine on the shared Lyra shell: saves in one reading column grouped by day, topics in a rail beside them when the list is wide enough, and the open save as a long-form article. */
+/* Stash reads like a dated magazine on the shared shell: saves in one reading column grouped by day, topics in a rail beside them when the list is wide enough, and the open save as a long-form article. */
 [data-stash] {
 	--stash-measure: 680px;
 	--stash-rail: 248px;

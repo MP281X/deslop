@@ -121,7 +121,7 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 		)
 }
 
-// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles get two lines except at accessibility sizes; `wrap` keeps a whole sentence. Every row's divider starts at the row content's leading edge, as in Settings.
+// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles get two lines except at accessibility sizes; `wrap` keeps a whole sentence. Every row's divider starts at its text, after the mark, as in Settings.
 export function row<M>(
 	ui: SwiftUI,
 	theme: Theme,
@@ -156,8 +156,6 @@ export function row<M>(
 	const modifiers = [
 		Modifier.cases.tag.make({tag: options.id}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		// Every row's divider starts at the row content's leading edge, as in Settings: under its mark, never past it, however the name wraps.
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 		...(pending
 			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
 			: Array.empty<Modifier>())
@@ -197,9 +195,7 @@ export function row<M>(
 
 // A row that says something and opens nothing, such as a span's attribute or a log line: it carries no selection tag, so a tap in a list that selects leaves the selection where it was.
 export function fact<M>(ui: SwiftUI, theme: Theme, options: Omit<Parameters<typeof row<M>>[2], 'pending'>) {
-	return row<M>(ui, theme, options).prop('modifiers', [
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
-	])
+	return row<M>(ui, theme, options).prop('modifiers', [])
 }
 
 // A row's one action, iOS 26's prominent Liquid Glass pill in the label colour, such as Sign In: the one control the row asks for.
@@ -234,10 +230,7 @@ export function linkRow<M>(
 		ui
 			.Button<M>()
 			.key(options.id)
-			.prop('modifiers', [
-				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-				Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
-			])
+			.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])
 			// The row opens, never selects: it carries no selection tag.
 			.children(
 				row(ui, theme, {

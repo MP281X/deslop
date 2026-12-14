@@ -38,13 +38,9 @@ function figureText(text: string, width: number, options: {readonly accessible: 
 		])
 }
 
-// A row the list selects by its tag, its divider at its content's leading edge as in Settings.
+// A row the list selects by its tag; its divider starts at its name, as in Settings.
 function rowModifiers(id: string) {
-	return [
-		Modifier.cases.tag.make({tag: id}),
-		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
-	]
+	return [Modifier.cases.tag.make({tag: id}), Modifier.cases.contentShape.make({shape: 'rectangle'})]
 }
 
 // One service: its name and badge, then its CPU and RAM in their columns, or when a job runs next; at accessibility sizes the numbers go under the name.
@@ -78,7 +74,13 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 					Modifier.cases.accessibilityLabel.make({label: found.label})
 				])
 				.children(
-					system.Image<never>().prop('systemName', found.symbol).prop('size', 14).prop('color', color),
+					system
+						.Image<never>()
+						.prop('systemName', found.symbol)
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+							Modifier.cases.foregroundStyle.make({style: color})
+						]),
 					system
 						.Text<never>()
 						.prop('text', found.text)
@@ -103,12 +105,12 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 			.prop('alignment', 'leading')
 			.prop('spacing', 6)
 			.prop('modifiers', rowModifiers(app.id))
-			.children(system.Stack<never>().prop('spacing', 10).children(icon, name), badge, ...figures)
+			.children(system.Stack<never>().prop('spacing', 8).children(icon, name), badge, ...figures)
 	}
 	return system
 		.Stack<never>()
 		.key(app.id)
-		.prop('spacing', 10)
+		.prop('spacing', 8)
 		.prop('modifiers', rowModifiers(app.id))
 		.children(
 			icon,
@@ -143,7 +145,13 @@ function metersRow(
 							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY]),
 						system.Spacer<never>().prop('minLength', 0),
 						meter.warning &&
-							system.Image<never>().prop('systemName', 'internaldrive').prop('size', 13).prop('color', palette.warning),
+							system
+								.Image<never>()
+								.prop('systemName', 'internaldrive')
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+									Modifier.cases.foregroundStyle.make({style: palette.warning})
+								]),
 						system
 							.Text<never>()
 							.prop('text', meter.value)

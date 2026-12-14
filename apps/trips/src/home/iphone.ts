@@ -46,7 +46,13 @@ function alert(scheme: Scheme, found: LegNotice, symbol: SFSymbol = 'exclamation
 		.Stack<never>()
 		.prop('spacing', 4)
 		.children(
-			system.Image<never>().prop('systemName', symbol).prop('size', 13).prop('color', color),
+			system
+				.Image<never>()
+				.prop('systemName', symbol)
+				.prop('modifiers', [
+					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+					Modifier.cases.foregroundStyle.make({style: color})
+				]),
 			text(found.text, [
 				Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
 				Modifier.cases.foregroundStyle.make({style: color}),
@@ -60,7 +66,6 @@ function rowModifiers(id: string, options: {readonly pending: boolean}) {
 	return [
 		Modifier.cases.tag.make({tag: id}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 		...(options.pending
 			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
 			: Array.empty<Modifier>())
@@ -113,9 +118,11 @@ function fact(
 				: system
 						.Image<never>()
 						.prop('systemName', label.symbol)
-						.prop('modifiers', [DECORATIVE])
-						.prop('size', 15)
-						.prop('color', options.color ?? iphonePalettes[scheme].ink2),
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+							Modifier.cases.foregroundStyle.make({style: options.color ?? iphonePalettes[scheme].ink2}),
+							DECORATIVE
+						]),
 			...Option.toArray(
 				Option.map(options.was ?? Option.none(), was =>
 					text(was, [FOOTNOTE, SECONDARY, Modifier.cases.strikethrough.make({isActive: true, pattern: 'solid'})])
@@ -210,8 +217,10 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 							system
 								.Image<never>()
 								.prop('systemName', next.symbol)
-								.prop('size', 20)
-								.prop('color', iphonePalettes[theme.scheme].ink),
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('title3')}),
+									Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].ink})
+								]),
 							system.Spacer<never>(),
 							end(theme, next.to, next.arrives, Option.none(), 'trailing')
 						),
@@ -241,13 +250,14 @@ function transferLine(scheme: Scheme, id: string, transfer: NonNullable<Option.O
 		.Stack<never>()
 		.key(`transfer:${id}`)
 		.prop('spacing', 6)
-		.prop('modifiers', [Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})])
 		.children(
 			system
 				.Image<never>()
 				.prop('systemName', transfer.tight ? 'exclamationmark.triangle.fill' : 'clock')
-				.prop('size', 13)
-				.prop('color', color),
+				.prop('modifiers', [
+					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+					Modifier.cases.foregroundStyle.make({style: color})
+				]),
 			text(transfer.text, [
 				Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
 				Modifier.cases.foregroundStyle.make({style: color})
@@ -283,8 +293,10 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 	const mark = system
 		.Image<never>()
 		.prop('systemName', leg.symbol)
-		.prop('size', 17)
-		.prop('color', color ?? iphonePalettes[theme.scheme].ink2)
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('body')}),
+			Modifier.cases.foregroundStyle.make({style: color ?? iphonePalettes[theme.scheme].ink2})
+		])
 	const modifiers = [
 		...rowModifiers(leg.id, options),
 		Modifier.cases.accessibilityLabel.make({

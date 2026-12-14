@@ -9,7 +9,7 @@ export type KpiItemOptions = {readonly color?: string | undefined; readonly labe
 
 export type PassStatusOptions = {readonly color?: string | undefined; readonly text: string}
 
-// Sharp Lyra metric strip directly on the canvas, each figure in Geist Mono under its uppercase label.
+// A metric strip on the canvas, each figure under its label.
 export function kpiStrip<M>(h: Html.H<M>, key: string, items: readonly KpiItemOptions[]) {
 	if (Array.isReadonlyArrayEmpty(items)) return false
 	return h.div

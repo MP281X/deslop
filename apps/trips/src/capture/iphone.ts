@@ -43,8 +43,7 @@ export function shareStatus(screen: TripsScreen, scheme: Scheme) {
 					system
 						.Image<never>()
 						.prop('systemName', 'exclamationmark.triangle.fill')
-						.prop('color', iphonePalettes[scheme].error)
-						.prop('size', 15),
+						.prop('modifiers', [...LINE, error]),
 					system
 						.Text<never>()
 						.prop(

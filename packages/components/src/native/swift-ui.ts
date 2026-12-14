@@ -63,12 +63,8 @@ export type SwiftUIViewsEncoded = {
 		readonly pointerEvents?: Touches
 		readonly seedColor?: ColorValue
 	}
-	Image: {
-		readonly color?: ColorValue
-		readonly size?: number
-		readonly systemName?: SFSymbol
-		readonly uiImage?: string
-	}
+	// Expo's ImageView takes no size or colour: a symbol's point size is a `font` modifier, its colour a `foregroundStyle`.
+	Image: {readonly systemName?: SFSymbol; readonly uiImage?: string}
 	Labeled: {readonly label?: string}
 	List: {readonly selection?: readonly (number | string)[]}
 	Overlay: {readonly alignment?: OverlayAlignment}

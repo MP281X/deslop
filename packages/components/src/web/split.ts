@@ -250,7 +250,7 @@ export function rangeControl<M>(
 	h: Html.H<M>,
 	options: {readonly choose: ToolbarOptions['choose']; readonly ranges: readonly string[]; readonly selected: string}
 ) {
-	const id = 'workspace-range'
+	const id = 'split-range-menu'
 	return h.div.class('split-range').children(
 		h.div.attrs({'aria-label': 'Time range', role: 'group'}).children(
 			Array.map(options.ranges, range =>

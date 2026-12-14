@@ -60,7 +60,6 @@ export const Modifier = Schema.TaggedUnion({
 	accessibilityAddTraits: {traits: Schema.Array(Schema.Literal('isSelected'))},
 	accessibilityHidden: {hidden: Schema.Boolean},
 	accessibilityLabel: {label: Schema.String},
-	alignmentGuide: {guide: Schema.Literal('listRowSeparatorLeading'), value: Schema.Finite},
 	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit'])},
 	autocorrectionDisabled: {disabled: Schema.Boolean},
 	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},

@@ -158,7 +158,13 @@ export function boardingPassHero<M>(
 							.children(
 								passEnd<M>(ui, options.from, 'leading'),
 								ui.Spacer<M>(),
-								ui.Image<M>().prop('color', options.tint).prop('size', 22).prop('systemName', options.symbol),
+								ui
+									.Image<M>()
+									.prop('systemName', options.symbol)
+									.prop('modifiers', [
+										Modifier.cases.font.make({textStyle: Option.some('title2')}),
+										Modifier.cases.foregroundStyle.make({style: options.tint})
+									]),
 								ui.Spacer<M>(),
 								passEnd<M>(ui, options.to, 'trailing')
 							),

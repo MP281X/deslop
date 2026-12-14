@@ -95,7 +95,7 @@ export function swipeRow<M>(
 		readonly content: Leaf<M>
 		readonly id: string
 		readonly pending?: boolean | undefined
-		// The app's accent, which fills each action that isn't destructive.
+		// The fill of each action that isn't destructive.
 		readonly tint?: string | undefined
 	}
 ) {
@@ -105,10 +105,7 @@ export function swipeRow<M>(
 	return ui
 		.Swipe<M>()
 		.key(options.id)
-		.prop('modifiers', [
-			Modifier.cases.tag.make({tag: options.id}),
-			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
-		])
+		.prop('modifiers', [Modifier.cases.tag.make({tag: options.id})])
 		.children(
 			ui.ContextMenu<M>().children(
 				ui

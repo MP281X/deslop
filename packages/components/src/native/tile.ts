@@ -40,9 +40,12 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 				onNone: () =>
 					ui
 						.Image<M>()
-						.prop('color', options.tint)
-						.prop('size', IPHONE_MARK.symbol)
-						.prop('systemName', options.symbol ?? 'questionmark'),
+						.prop('systemName', options.symbol ?? 'questionmark')
+						// A fixed point size: the mark keeps its 28 pt tile at every text size, as Settings does.
+						.prop('modifiers', [
+							Modifier.cases.font.make({size: Option.some(IPHONE_MARK.symbol)}),
+							Modifier.cases.foregroundStyle.make({style: options.tint})
+						]),
 				onSome: source =>
 					ui.sourceImage<M>(source, [Modifier.cases.frame.make({height: Option.some(16), width: Option.some(16)})])
 			})
@@ -64,6 +67,14 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 					}),
 					Modifier.cases.offset.make({x: 3, y: 3})
 				])
-				.children(ui.Image<M>().prop('color', options.tint).prop('size', 9).prop('systemName', options.badge))
+				.children(
+					ui
+						.Image<M>()
+						.prop('systemName', options.badge)
+						.prop('modifiers', [
+							Modifier.cases.font.make({size: Option.some(9)}),
+							Modifier.cases.foregroundStyle.make({style: options.tint})
+						])
+				)
 		)
 }

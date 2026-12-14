@@ -22,7 +22,6 @@ import type {failedNote} from './screen.ts'
 import type {noteRow, shareRow} from '#home/screen.ts'
 import {tagRowId} from '#home/screen.ts'
 
-const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
 export function sourceIcon(scheme: Scheme, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
@@ -50,7 +49,10 @@ function sourceArt(note: ReturnType<typeof noteRow>, side: number) {
 		.children(
 			Predicate.hasProperty(note.mark, 'source')
 				? system.sourceImage<never>(note.mark.source, [square(size)])
-				: system.Image<never>().prop('size', size).prop('systemName', note.mark.symbol).prop('modifiers', [SECONDARY])
+				: system
+						.Image<never>()
+						.prop('systemName', note.mark.symbol)
+						.prop('modifiers', [Modifier.cases.font.make({size: Option.some(size)}), SECONDARY])
 		)
 }
 
@@ -135,7 +137,6 @@ function opening(
 				screen.openNote(
 					el.prop('modifiers', [
 						Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-						SEPARATOR_LEADING,
 						Modifier.cases.accessibilityLabel.make({
 							label: `${options.name}, ${note.mark.label}, ${options.subtitle ?? ''}`
 						})
@@ -266,7 +267,6 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 	const modifiers = [
 		Modifier.cases.tag.make({tag: key}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		SEPARATOR_LEADING,
 		Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)}),
 		...(pending
 			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
@@ -356,10 +356,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 					system
 						.Button<never>()
 						.key(tagRowId(tag))
-						.prop('modifiers', [
-							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-							SEPARATOR_LEADING
-						])
+						.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])
 						.children(row<never>(system, theme, {id: `tag:${tag}`, name: tag})),
 					'buttonPress',
 					tag
