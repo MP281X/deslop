@@ -1,4 +1,4 @@
-import {Array, Function, Option, Order, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
@@ -140,8 +140,33 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 // Keep the diagnostic ahead of the chart and the list of runs. Until the chosen run's trace is read, its chart and runs stay drawn from the operation, and only its spans wait.
 function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Option<Ready>) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
-	const apps = pipe(screen.apps, Array.map(Struct.get('name')), Array.sort(Order.String))
 	const notices = [
+		// The trace's failure, unless the picked span says its own.
+		...Option.toArray(
+			pipe(
+				ready,
+				Option.filter(found => Option.isNone(Option.flatMap(found.span, Struct.get('failure')))),
+				Option.flatMap(Struct.get('failure')),
+				Option.map(found =>
+					section<never>(system, 'trace-failure', '', [
+						fact<never>(system, theme, {
+							color: iphonePalettes[theme.scheme].error,
+							id: 'trace-failure',
+							mark: system
+								.Image<never>()
+								.prop('systemName', 'xmark.octagon')
+								.prop('modifiers', [
+									Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error}),
+									Modifier.cases.accessibilityLabel.make({label: 'Failed'})
+								]),
+							name: found.message,
+							subtitle: String.includes(found.message, found.span) ? undefined : `in ${found.span}`,
+							wrap: true
+						})
+					])
+				)
+			)
+		),
 		screen.copyFailed && retryRow(theme, 'Couldn’t copy trace link', screen.copyTrace),
 		Predicate.isNotUndefined(screen.detailNotice) && retryRow(theme, screen.detailNotice, screen.retry),
 		...Option.toArray(
@@ -183,7 +208,7 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 			onNone: () => loadingSection<never>(system, 'waterfall'),
 			onSome: found =>
 				Array.isReadonlyArrayNonEmpty(found.chart.spans) &&
-				section<never>(system, 'waterfall', 'Spans', spanRows(screen, found.chart, {apps, scheme: theme.scheme}))
+				section<never>(system, 'waterfall', 'Spans', spanRows(screen, found.chart, {scheme: theme.scheme}))
 		}),
 		runs(screen, theme),
 		...Option.match(ready, {onNone: Array.empty, onSome: found => span(screen, theme, found)})

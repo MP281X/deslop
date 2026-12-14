@@ -1,5 +1,6 @@
 import {Array, Duration, Number, Option} from 'effect'
 
+import {countFormat} from '@deslop/components/format'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {system} from '@deslop/components/native/swift-ui'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -7,11 +8,10 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
-import {inlineError, milliseconds, spanLabel, unitOf, waterfallTicks} from './screen.ts'
+import {inlineError, milliseconds, shownSpans, spanLabel, unitOf, waterfallTicks} from './screen.ts'
 import type {Chart} from './screen.ts'
 
-import {appColor} from '#activity/screen.ts'
-import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
+import {SpanLocator, sideOf} from '#telemetry/contract.ts'
 import type {TraceSpan} from '#telemetry/contract.ts'
 
 const TRACK = 5
@@ -42,7 +42,7 @@ function spanRow(
 	screen: ScopeScreen,
 	span: TraceSpan,
 	layout: Chart,
-	look: {readonly apps: readonly string[]; readonly first: boolean; readonly scheme: Scheme}
+	look: {readonly first: boolean; readonly scheme: Scheme}
 ) {
 	const palette = iphonePalettes[look.scheme]
 	const unit = unitOf(layout.duration)
@@ -50,7 +50,8 @@ function spanRow(
 	const failed = span.status === 'failed'
 	const width = Number.max(1, layout.width)
 	const value = `${unit.show(Duration.toMillis(span.durationMs))} ${unit.label}`
-	const fill = failed ? palette.error : appColor(look.scheme, appName(span.service), look.apps)
+	// Normal spans are quiet; only a failure takes colour.
+	const fill = failed ? palette.error : palette.ink2
 	const label = spanLabel(
 		span,
 		milliseconds(Duration.toMillis(span.durationMs)),
@@ -83,7 +84,7 @@ function spanRow(
 				failed &&
 					system
 						.Image<never>()
-						.prop('systemName', 'exclamationmark.circle')
+						.prop('systemName', 'xmark.octagon')
 						.prop('modifiers', [
 							Modifier.cases.foregroundStyle.make({style: palette.error}),
 							Modifier.cases.accessibilityLabel.make({label: 'Failed'})
@@ -149,15 +150,21 @@ function tick(layout: Chart, at: number, place: ReturnType<typeof placement>) {
 		])
 }
 
-// The trace's spans in the order they ran, each with its bar, over the round figures of its time.
-export function spanRows(
-	screen: ScopeScreen,
-	layout: Chart,
-	look: {readonly apps: readonly string[]; readonly scheme: Scheme}
-) {
+// The trace's spans in the order they ran, each with its bar, over the round figures of its time. Short and deep spans fold into one row that says how many, as on the web.
+export function spanRows(screen: ScopeScreen, layout: Chart, look: {readonly scheme: Scheme}) {
 	const ticks = waterfallTicks(Duration.toMillis(layout.duration))
+	const folded = shownSpans(layout.spans, layout.duration)
+	const open = Array.contains(screen.toggled, 'spans')
 	return [
-		...Array.map(layout.spans, (span, index) => spanRow(screen, span, layout, {...look, first: index === 0})),
+		...Array.map(
+			open ? layout.spans : Array.filter(layout.spans, span => folded.shown(SpanLocator.key(span))),
+			(span, index) => spanRow(screen, span, layout, {...look, first: index === 0})
+		),
+		folded.hidden > 0 &&
+			screen
+				.toggleGroup(system.Button<never>(), 'buttonPress', 'spans')
+				.key('fold')
+				.prop('label', open ? 'Fewer spans' : `${countFormat.format(folded.hidden)} shorter spans`),
 		system
 			.Overlay<never>()
 			.key('scale')

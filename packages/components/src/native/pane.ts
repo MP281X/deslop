@@ -252,6 +252,37 @@ export function linkRow<M>(
 	)
 }
 
+// A row that folds a group, such as one app's operations: its name and how many it holds, then the system's chevron in the label colour, pointing down while the group is open. It folds and never selects; VoiceOver hears the label and whether the group is open.
+export function disclosureRow<M>(
+	ui: SwiftUI,
+	theme: Theme,
+	options: Omit<Parameters<typeof row<M>>[2], 'action'> & {readonly label: string; readonly open: boolean},
+	toggle: (el: ButtonElement<M>) => Leaf<M>
+) {
+	return toggle(
+		ui
+			.Button<M>()
+			.key(options.id)
+			.prop('modifiers', [
+				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+				Modifier.cases.accessibilityLabel.make({label: `${options.label}, ${options.open ? 'expanded' : 'collapsed'}`})
+			])
+			.children(
+				row(ui, theme, {
+					...options,
+					action: ui
+						.Image<M>()
+						.prop('systemName', options.open ? 'chevron.down' : 'chevron.forward')
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+							Modifier.cases.frame.make({width: Option.some(16)}),
+							Modifier.cases.accessibilityHidden.make({hidden: true})
+						])
+				}).prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
+			)
+	)
+}
+
 // The one chart over the range, under its figure when it has one: the total large, such as `7.1M tokens`, a line under it when the chart has one more fact, and the range as a small glass pull-down at the row's trailing edge, in the chart's own column. With `figures`, the header is columns, each number over its label, the total's first with its unit as its label, such as Memory · Disk · Load. Upward bars carry the app's tint and downward bars the error colour; only a range selector without a time axis omits the plot.
 export function chartCell<M>(
 	ui: SwiftUI,

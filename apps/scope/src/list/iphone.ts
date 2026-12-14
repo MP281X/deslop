@@ -1,11 +1,12 @@
 import {Array, Function, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {inZone} from '@deslop/components/format'
+import {countFormat, inZone} from '@deslop/components/format'
 import type {Press, SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
+import {disclosureRow, linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
+import type {Content} from '@deslop/components/native/pane'
 import {listMessage, loadingSection, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -19,6 +20,8 @@ import {appTile, failedBadge, homeChart} from '#activity/iphone.ts'
 import {boardOfActivity} from '#activity/screen.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
+import {operationGroups} from '#operations/screen.ts'
+import type {OperationRow} from '#operations/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 
@@ -199,32 +202,45 @@ function column(text: string, width: number, options: {readonly header: boolean}
 		])
 }
 
-// The table's head: Operations, then the Runs and p95 columns over their figures. It carries no tag, so it never selects; at accessibility sizes each row names its own figures instead.
-function operationsHead(theme: Theme) {
-	const title = system
-		.Text<never>()
-		.prop('text', 'Operations')
-		.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('headline')})])
-	if (theme.large) return title.key('head')
+// A group of operations under its name and count, with the Runs and p95 columns over their figures. At accessibility sizes each row names its own figures instead.
+function groupSection(theme: Theme, group: {readonly key: string; readonly title: string}, rows: Content<never>) {
+	const name = system.Text<never>().prop('text', group.title)
 	return system
-		.Stack<never>()
-		.key('head')
-		.prop('spacing', COLUMN_GAP)
+		.Section<never>()
+		.key(group.key)
 		.children(
-			title,
-			system.Spacer<never>().prop('minLength', 0),
-			column('Runs', RUNS_WIDTH, {header: true}).prop('modifiers', [
-				Modifier.cases.accessibilityHidden.make({hidden: true})
-			]),
-			column('p95', P95_WIDTH, {header: true}).prop('modifiers', [
-				Modifier.cases.accessibilityHidden.make({hidden: true})
-			])
+			system
+				.Slot<never>()
+				.prop('name', 'header')
+				.children(
+					theme.large
+						? name
+						: system
+								.Stack<never>()
+								.prop('spacing', COLUMN_GAP)
+								.children(
+									name,
+									system.Spacer<never>().prop('minLength', 0),
+									column('Runs', RUNS_WIDTH, {header: true}).prop('modifiers', [
+										Modifier.cases.accessibilityHidden.make({hidden: true})
+									]),
+									column('p95', P95_WIDTH, {header: true}).prop('modifiers', [
+										Modifier.cases.accessibilityHidden.make({hidden: true})
+									])
+								)
+				),
+			system.Slot<never>().prop('name', 'content').children(rows)
 		)
 }
 
 // One operation, which the list's selection opens: its app's mark, its name with its app and failed runs below, then its runs and p95 in the shared columns. VoiceOver reads every column by name. At accessibility sizes the figures go on their own line under the app.
-function operationRow(theme: Theme, operation: ScopeScreen['operations'][number], apps: readonly string[]) {
-	const mark = appTile(system, theme.scheme, operation.key.app, apps)
+function operationRow(
+	theme: Theme,
+	operation: OperationRow,
+	options: {readonly apps: readonly string[]; readonly nested: boolean}
+) {
+	// Under its app's disclosure a row needs neither the app's mark nor its name.
+	const mark = !options.nested && appTile(system, theme.scheme, operation.key.app, options.apps)
 	const name = system
 		.Text<never>()
 		.prop('text', operation.title)
@@ -236,10 +252,11 @@ function operationRow(theme: Theme, operation: ScopeScreen['operations'][number]
 		.Stack<never>()
 		.prop('spacing', 6)
 		.children(
-			system
-				.Text<never>()
-				.prop('text', operation.app)
-				.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY]),
+			!options.nested &&
+				system
+					.Text<never>()
+					.prop('text', operation.app)
+					.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY]),
 			operation.failed && failedBadge(system, theme.scheme, operation.failures)
 		)
 	const modifiers = [
@@ -283,7 +300,38 @@ function operationRow(theme: Theme, operation: ScopeScreen['operations'][number]
 		)
 }
 
-// Every operation of the chosen app named by the search in one section, failing first, under the head of its columns; `before` and `after` are the rows that stand over and under the chart.
+// One app's healthy operations behind its disclosure, which says how many it holds; an open group lists its first few and a row for the rest.
+function healthyRows(
+	screen: ScopeScreen,
+	theme: Theme,
+	group: ReturnType<typeof operationGroups>['healthy'][number],
+	apps: readonly string[]
+) {
+	const count = countFormat.format(group.count)
+	return [
+		disclosureRow<never>(
+			system,
+			theme,
+			{
+				id: `group:${group.app}`,
+				label: `${group.app}, ${count} operations`,
+				mark: appTile(system, theme.scheme, group.app, apps),
+				name: group.app,
+				open: group.open,
+				value: count
+			},
+			el => screen.toggleGroup(el, 'buttonPress', group.app)
+		),
+		...Array.map(group.rows, operation => operationRow(theme, operation, {apps, nested: true})),
+		group.hidden > 0 &&
+			screen
+				.toggleGroup(system.Button<never>(), 'buttonPress', `all:${group.app}`)
+				.key(`more:${group.app}`)
+				.prop('label', `${countFormat.format(group.hidden)} more`)
+	]
+}
+
+// The operations the search names: the failing ones on their own, then each app's healthy ones behind its disclosure, closed unless it holds the open operation or was opened; `before` and `after` are the rows that stand over and under the chart.
 function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	// Keep search and the chart in place through the first read.
 	if (PaneRead.is('Loading')(screen.listRead)) return {after: [loadingSection<never>(system, 'operations')], before: []}
@@ -293,15 +341,27 @@ function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 	)
 	const apps = pipe(screen.apps, Array.map(Struct.get('name')), Array.sort(Order.String))
 	const searched = String.isNonEmpty(query)
+	const groups = operationGroups(operations, {
+		active: Option.fromUndefinedOr(screen.defaultId),
+		searched,
+		toggled: screen.toggled
+	})
 	const notice = screen.overviewNotice ?? (searched ? undefined : screen.activityNotice)
 	return {
 		// A search lists only the operations it finds, under the range alone.
 		after: [
-			Array.isReadonlyArrayNonEmpty(operations) &&
-				section<never>(system, 'operations', '', [
-					operationsHead(theme),
-					...Array.map(operations, operation => operationRow(theme, operation, apps))
-				]),
+			Array.isReadonlyArrayNonEmpty(groups.failing) &&
+				groupSection(
+					theme,
+					{key: 'failing', title: `Failing · ${countFormat.format(groups.failing.length)}`},
+					Array.map(groups.failing, operation => operationRow(theme, operation, {apps, nested: false}))
+				),
+			Array.isReadonlyArrayNonEmpty(groups.healthy) &&
+				groupSection(
+					theme,
+					{key: 'healthy', title: `Healthy · ${countFormat.format(groups.healthyCount)}`},
+					Array.flatMap(groups.healthy, group => healthyRows(screen, theme, group, apps))
+				),
 			Predicate.isUndefined(notice) &&
 				Array.isReadonlyArrayEmpty(operations) &&
 				listMessage<never>(system, {
@@ -313,7 +373,7 @@ function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 	}
 }
 
-// The home: the range's runs with the range in their header and their chart under them, then every operation in one table, failing first, with its runs and p95. Its search finds operations by name, metrics by name, or log entries by their text, under the range alone. Beside the detail, the row the detail shows is selected from the first frame. The operations never wait for the runs: the chart's place is held, then drawn, with the rows already usable; only what the chosen mode lists is built, and a finger on the chart redraws the chart alone.
+// The home: the range's runs with the range in their header and their chart under them, then the failing operations and each app's healthy ones behind its disclosure, with their runs and p95. Its search finds operations by name, metrics by name, or log entries by their text, under the range alone. Beside the detail, the row the detail shows is selected from the first frame. The operations never wait for the runs: the chart's place is held, then drawn, with the rows already usable; only what the chosen mode lists is built, and a finger on the chart redraws the chart alone.
 export function home(
 	h: PhoneHost,
 	screen: ScopeScreen,
