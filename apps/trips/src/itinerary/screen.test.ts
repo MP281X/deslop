@@ -345,3 +345,103 @@ it('says which tickets this device holds', () => {
 	})
 	assert.deepStrictEqual(Array.map(pass.documents, Struct.get('saved')), [false, true])
 })
+
+function rome(time: string) {
+	return DateTime.makeUnsafe(`2026-12-11T${time}:00+01:00`)
+}
+
+function station(name: string, city: string) {
+	return Schema.decodeSync(Place)({city, name, timeZone: 'Europe/Rome'})
+}
+
+const TORINO = station('Torino Porta Nuova', 'Torino')
+const MILANO = station('Milano Centrale', 'Milano')
+const VERONA = station('Verona Porta Nuova', 'Verona')
+const CHECKED = DateTime.toEpochMillis(rome('16:04'))
+
+// One train of the sample day, numbered by the end of its id.
+function dayTrain(
+	id: string,
+	ends: readonly [Place, Place],
+	times: readonly [string, string],
+	live: Option.Option<FlightTracking>
+) {
+	return Flight.make({
+		airline: 'Trenitalia',
+		airlineCode: 'RV',
+		arrives: rome(times[1]),
+		boardingAt: Option.none(),
+		departs: rome(times[0]),
+		from: ends[0],
+		id: FlightId.make(id),
+		live,
+		mode: 'train',
+		number: String.slice(id, -4),
+		to: ends[1],
+		travellers: [Traveller.make({...BOARDING, name: Option.some('Ada')})]
+	})
+}
+
+// The plan's sample day: Torino → Milano → Verona → Bolzano, the first train arrived at 15:56 on platform 10.
+const SAMPLE_DAY = [
+	dayTrain(
+		'a1000000-0000-4000-8000-000000002018',
+		[TORINO, MILANO],
+		['14:50', '15:56'],
+		Option.some(Schema.decodeSync(FlightTracking)({arrivalPlatform: '10', checkedAt: CHECKED, state: 'arrived'}))
+	),
+	dayTrain(
+		'a1000000-0000-4000-8000-000000009741',
+		[MILANO, VERONA],
+		['16:19', '18:22'],
+		Option.some(Schema.decodeSync(FlightTracking)({checkedAt: CHECKED, departureGate: '9', state: 'scheduled'}))
+	),
+	dayTrain(
+		'a1000000-0000-4000-8000-000000003414',
+		[VERONA, station('Bolzano', 'Bolzano')],
+		['19:16', '20:49'],
+		Option.none()
+	)
+]
+
+it('groups a travel day under its route, with the next departure in progress and the change after each train', () => {
+	const day = itinerary(SAMPLE_DAY, rome('16:05'), []).sections[0]
+	assert.deepStrictEqual(
+		{count: day?.count, duration: day?.duration, route: day?.route, state: day?.state},
+		{
+			count: '3 trains',
+			duration: '5 h 59 min',
+			route: 'Torino → Bolzano',
+			state: {state: 'progress', text: 'In 14 min'}
+		}
+	)
+	assert.deepStrictEqual(
+		Array.map(day?.legs ?? [], found => [found.state, Option.map(found.onward, Struct.get('text')), found.duration]),
+		[
+			[{state: 'healthy', text: 'Arrived 15:56'}, Option.some('change 23 min · platform 10 → 9'), '1 h 06 min'],
+			[{state: 'progress', text: 'In 14 min'}, Option.some('change 54 min'), '2 h 03 min'],
+			[{state: 'inactive', text: 'Scheduled'}, Option.none(), '1 h 33 min']
+		]
+	)
+})
+
+it('draws each train on the day’s clock and completes the day once every train arrived', () => {
+	const during = itinerary(SAMPLE_DAY, rome('17:20'), []).sections[0]
+	assert.deepStrictEqual(
+		Array.map(during?.legs ?? [], found => [
+			Number.round(found.strip.start, 3),
+			Number.round(found.strip.width, 3),
+			Number.round(found.strip.done, 2),
+			Number.round(found.share, 2)
+		]),
+		[
+			[0, 0.184, 1, 0.54],
+			[0.248, 0.343, 0.5, 1],
+			[0.741, 0.259, 0, 0.76]
+		]
+	)
+	assert.deepStrictEqual(itinerary(SAMPLE_DAY, rome('21:00'), []).sections[0]?.state, {
+		state: 'healthy',
+		text: 'Completed'
+	})
+})

@@ -1,14 +1,30 @@
-import {Array, DateTime, Function, HashMap, HashSet, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	HashMap,
+	HashSet,
+	Number,
+	Option,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
+import type {State} from '@deslop/components/tokens'
 
 import {bookedPlaces, boardingPost, changeWords, stationChange, troubleOf} from './shared.ts'
 import type {ProblemStatus} from './shared.ts'
 
 import {comingOf, journeyOf, pastOf} from '#connections/shared.ts'
-import type {Flight, FlightDocument, FlightList, Mode} from '#flights/contract.ts'
+import type {Flight, FlightDocument, FlightId, FlightList, Mode} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
+	arrivalOf,
 	arrived,
 	cancelledOf,
 	cityOf,
@@ -18,13 +34,14 @@ import {
 	gateAt,
 	lastKnownGate,
 	isBooked,
+	labelled,
 	line,
 	mapsLink,
 	postOf,
 	titleOf
 } from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
-import {boardsAt, delayOf, legIndexOf} from '#journey/shared.ts'
+import {boardsAt, changeOf, delayOf, divertedOf, legIndexOf, spanLabel} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
 export type Leg = ReturnType<typeof legOf>
@@ -49,12 +66,24 @@ export function placesOf(flight: Flight) {
 	)
 }
 
+// A leg's or a day's state in the system's colours, with its words: Arrived 15:56, In 14 min, Platform 9 → 11, Cancelled.
+export type LegState = {readonly state: State; readonly text: string}
+
+// How long until a departure: "In 14 min", "In 2 h 05 min", then "Tomorrow" or "In 3 days" from a day out.
+function waitWords(flight: Flight, now: DateTime.Utc) {
+	const wait = DateTime.distance(now, departureOf(flight))
+	const days = daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone)
+	if (days === 1 && Duration.isGreaterThan(wait, Duration.hours(12))) return 'Tomorrow'
+	if (days > 1) return `In ${days} days`
+	return `In ${spanLabel(wait, {spaced: true})}`
+}
+
 function legOf(
 	day: Journey,
 	index: number,
 	now: DateTime.Utc,
 	ticket: Option.Option<FlightDocument['id']>,
-	options: {readonly current?: boolean}
+	options: {readonly current?: boolean; readonly next?: Option.Option<FlightId>}
 ) {
 	const flight = day[index] ?? Array.headNonEmpty(day)
 	const problem = troubleOf(flight, now)
@@ -82,8 +111,51 @@ function legOf(
 			Option.liftPredicate('warning' as const, () => late || changed || Option.exists(transfer, Struct.get('tight')))
 		)
 	)
+	// What needs attention: a problem, else its delay and a platform it moved from, said together.
+	const issue = pipe(
+		problem,
+		Option.map(found => ({status: found.status, text: found.reason}) satisfies LegNotice),
+		Option.orElse(() =>
+			pipe(
+				line([
+					Option.liftPredicate(`+${delayOf(flight)} min`, () => late),
+					Option.flatMap(gate.previous, previous =>
+						pipe(
+							gate.current,
+							Option.filter(() => changed),
+							Option.map(current => `${postOf(flight)} ${previous} → ${current}`)
+						)
+					)
+				]),
+				Option.liftPredicate(String.isNonEmpty),
+				Option.map(text => ({status: 'warning', text}) satisfies LegNotice)
+			)
+		)
+	)
+	const span = DateTime.distance(departureOf(flight), arrivalOf(flight))
+	const arrives = arrivalClockOf(flight)
+	// Where it stands: failed, arrived, needing attention, under way or next, else waiting at its platform.
+	const state = Option.getOrElse(
+		Option.firstSomeOf<LegState>([
+			Option.liftPredicate({state: 'error', text: 'Cancelled'} satisfies LegState, () => cancelledOf(flight)),
+			Option.liftPredicate({state: 'error', text: 'Diverted'} satisfies LegState, () => divertedOf(flight)),
+			Option.liftPredicate({state: 'healthy', text: `Arrived ${arrives}`} satisfies LegState, () => !going),
+			Option.map(issue, found => ({state: found.status, text: found.text}) satisfies LegState),
+			Option.liftPredicate({state: 'progress', text: `Arrives ${arrives}`} satisfies LegState, () =>
+				DateTime.isGreaterThanOrEqualTo(now, departureOf(flight))
+			),
+			Option.liftPredicate({state: 'progress', text: waitWords(flight, now)} satisfies LegState, () =>
+				Option.exists(options.next ?? Option.none(), found => found === flight.id)
+			)
+		]),
+		() =>
+			({
+				state: 'inactive',
+				text: Option.getOrElse(labelled(postOf(flight), gate.current), Function.constant('Scheduled'))
+			}) satisfies LegState
+	)
 	return {
-		arrives: arrivalClockOf(flight),
+		arrives,
 		departs: `${clockIn(departureOf(flight), flight.from.timeZone)}${overnight > 0 ? ` +${overnight}` : ''}`,
 		// Under the route: its number and where it is boarded, once posted.
 		detail: line([
@@ -91,14 +163,57 @@ function legOf(
 			Option.filter(boardingPost(flight, now, options), () => going && !cancelledOf(flight)),
 			Option.liftPredicate('Scheduled', () => flight.mode === 'bus' && !cancelledOf(flight))
 		]),
+		duration: spanLabel(span, {spaced: true}),
 		id: flight.id,
 		// What went wrong with the leg, else its delay, said beside it.
 		issue: Option.firstSomeOf([
-			Option.map(problem, issue => ({status: issue.status, text: issue.reason}) satisfies LegNotice),
+			Option.map(problem, found => ({status: found.status, text: found.reason}) satisfies LegNotice),
 			Option.liftPredicate({status: 'warning', text: `+${delayOf(flight)} min`} satisfies LegNotice, () => late)
 		]),
+		// Its time on board, for its share of the day's longest leg.
+		minutes: Duration.toMinutes(span),
 		mode: flight.mode,
 		name: `${ends.from} → ${ends.to}`,
+		number: titleOf(flight),
+		// The change after it, to the day's next leg: its time, then the platforms it crosses, or the stations when it changes them; tight once it shrank.
+		onward: pipe(
+			day,
+			Array.get(Number.increment(index)),
+			Option.filter(next => !cancelledOf(next) && !cancelledOf(flight)),
+			Option.map(next =>
+				pipe(
+					changeOf(flight, next),
+					Option.filter(change => Duration.isPositive(change.now)),
+					Option.match({
+						onNone: () => ({text: 'Connection at risk', tight: true}),
+						onSome: change => ({
+							text: line([
+								Option.some(`change ${spanLabel(change.now, {spaced: true})}`),
+								Option.orElse(stationChange(flight, next), () =>
+									pipe(
+										Option.all({
+											from: Option.flatMap(flight.live, Struct.get('arrivalPlatform')),
+											// A change already made keeps the platform it was made at.
+											to: DateTime.isGreaterThanOrEqualTo(now, departureOf(next))
+												? gateAt(next, now).lastKnown
+												: gateAt(next, now).current
+										}),
+										Option.filter(() => flight.mode === 'train' && next.mode === 'train' && options.current !== false),
+										Option.map(posts => `platform ${posts.from} → ${posts.to}`)
+									)
+								)
+							]),
+							tight: change.tight
+						})
+					})
+				)
+			)
+		),
+		// Where it is boarded, once posted and while it is still to go: "Platform 9".
+		post: Option.filter(labelled(postOf(flight), gate.current), () => going && !cancelledOf(flight)),
+		// Its two stations by name; a flight's by their codes.
+		route: flight.mode === 'flight' ? `${ends.from} → ${ends.to}` : `${flight.from.name} → ${flight.to.name}`,
+		state,
 		status,
 		symbol: MODE_SYMBOLS[flight.mode],
 		ticket,
@@ -175,6 +290,75 @@ function nextOf(
 	}
 }
 
+// One travel day: its date and route, how many legs and how long, its state, and each leg drawn on the day's own clock.
+function daySection(
+	day: Journey,
+	now: DateTime.Utc,
+	tickets: HashMap.HashMap<FlightId, FlightDocument['id']>,
+	options: {readonly coming: boolean; readonly current?: boolean; readonly next: Option.Option<FlightId>}
+) {
+	const first = Array.headNonEmpty(day)
+	const last = Array.lastNonEmpty(day)
+	const start = departureOf(first)
+	const whole = Number.max(1, Duration.toMillis(DateTime.distance(start, arrivalOf(last))))
+	const legs = Array.map(day, (flight, index) => legOf(day, index, now, HashMap.get(tickets, flight.id), options))
+	const longest = Number.max(
+		1,
+		Array.reduce(legs, 0, (most, leg) => Number.max(most, leg.minutes))
+	)
+	const mode = Array.every(day, flight => flight.mode === first.mode) ? first.mode : 'leg'
+	const plural = mode === 'bus' ? 'buses' : `${mode}s`
+	return {
+		// Still ahead or under way, rather than travelled.
+		coming: options.coming,
+		count: `${day.length} ${day.length === 1 ? mode : plural}`,
+		duration: spanLabel(DateTime.distance(start, arrivalOf(last)), {spaced: true}),
+		key: first.id,
+		legs: Array.map(legs, (leg, index) => {
+			const flight = day[index] ?? first
+			const from = Duration.toMillis(DateTime.distance(start, departureOf(flight)))
+			const span = Duration.toMillis(DateTime.distance(departureOf(flight), arrivalOf(flight)))
+			return {
+				...leg,
+				// Its share of the longest leg, drawn as a bar under its time on board.
+				share: leg.minutes / longest,
+				// Its place on the day's strip, and how much of it has passed.
+				strip: {
+					done:
+						leg.state.state === 'healthy' || leg.state.state === 'error'
+							? 1
+							: Number.clamp(Duration.toMillis(DateTime.distance(departureOf(flight), now)) / Number.max(1, span), {
+									maximum: 1,
+									minimum: 0
+								}),
+					start: from / whole,
+					width: span / whole
+				}
+			}
+		}),
+		// The cities it starts and ends in, or the stations when both are in one city.
+		route:
+			cityOf(first.from) === cityOf(last.to)
+				? `${first.from.name} → ${last.to.name}`
+				: `${cityOf(first.from)} → ${cityOf(last.to)}`,
+		// A failure first, then Completed once every leg arrived, a leg needing attention, the leg under way or next, else when it starts.
+		state: pipe(
+			Array.map(legs, Struct.get('state')),
+			states =>
+				Option.firstSomeOf<LegState>([
+					Array.findFirst(states, found => found.state === 'error'),
+					Option.liftPredicate({state: 'healthy', text: 'Completed'} satisfies LegState, () =>
+						Array.every(states, found => found.state === 'healthy')
+					),
+					Array.findFirst(states, found => found.state === 'warning'),
+					Array.findFirst(states, found => found.state === 'progress')
+				]),
+			Option.getOrElse(() => ({state: 'inactive', text: waitWords(first, now)}) satisfies LegState)
+		),
+		title: dayWords(first, now)
+	}
+}
+
 export function positionOf(flight: Flight, flights: FlightList) {
 	const day = Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)
 	const index = pipe(
@@ -203,19 +387,24 @@ export function itinerary(
 	)
 	const active = HashSet.fromIterable(Array.flatMap(days, day => Array.map(day, Struct.get('id'))))
 	const past = Array.filter(pastOf(flights, now), flight => !HashSet.has(active, flight.id))
+	// The departure the list waits on: the first leg of the coming days still to leave.
+	const nextId = pipe(
+		days,
+		Array.flatten,
+		Array.findFirst(
+			flight => !cancelledOf(flight) && !arrived(flight, now) && DateTime.isLessThan(now, departureOf(flight))
+		),
+		Option.map(Struct.get('id'))
+	)
+	// Each travel day whole, the coming ones first, then the past ones latest first.
+	const history = pipe(
+		past,
+		Array.map(flight => Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)),
+		Array.dedupe
+	)
 	const sections = [
-		...Array.map(days, day => {
-			const first = Array.headNonEmpty(day)
-			const label = dayWords(first, now)
-			return {
-				key: first.id,
-				legs: Array.map(day, (flight, index) => legOf(day, index, now, HashMap.get(tickets, flight.id), options)),
-				title: label
-			}
-		}),
-		...(Array.isArrayNonEmpty(past)
-			? [{key: 'past', legs: Array.map(past, flight => legOf([flight], 0, now, Option.none(), options)), title: 'Past'}]
-			: [])
+		...Array.map(days, day => daySection(day, now, tickets, {...options, coming: true, next: nextId})),
+		...Array.map(history, day => daySection(day, now, tickets, {...options, coming: false, next: nextId}))
 	]
 	// The first day's leg still to arrive, or the one that will not go.
 	const next = pipe(

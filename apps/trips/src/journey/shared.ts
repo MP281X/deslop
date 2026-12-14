@@ -16,12 +16,13 @@ import {
 // A day of flying: each flight leaves from where the one before it lands. One Live Activity follows it, handed from flight to flight at each landing.
 export type Journey = Array.NonEmptyReadonlyArray<Flight>
 
-// "45 min", or "1h 15m" from an hour.
-export function spanLabel(span: Duration.Duration) {
+// "45 min", or "1h 15m" from an hour; spaced as a timetable writes it, "1 h 15 min".
+export function spanLabel(span: Duration.Duration, options: {readonly spaced?: boolean} = {}) {
 	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
 	if (minutes === 0 && Duration.isPositive(span)) return '<1 min'
 	if (minutes < 60) return `${minutes} min`
-	return `${Math.floor(minutes / 60)}h ${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')}m`
+	const rest = String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')
+	return options.spaced === true ? `${Math.floor(minutes / 60)} h ${rest} min` : `${Math.floor(minutes / 60)}h ${rest}m`
 }
 
 export function divertedOf(flight: Flight) {

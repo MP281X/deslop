@@ -14,7 +14,7 @@ import {Flights} from './server.ts'
 import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {directory} from '#home/web.ts'
+import {itineraryReply} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
@@ -161,10 +161,7 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 			}),
 			itinerary_legs: Effect.fnUntraced(function* () {
 				const board = itinerary(yield* flights.list, yield* DateTime.now, [])
-				const sections = Array.filter(board.sections, part => part.key !== 'past')
-				return yield* renderMcp(h =>
-					Array.isReadonlyArrayEmpty(sections) ? h.p.children('Nothing ahead') : directory(h, {...board, sections})
-				)
+				return yield* renderMcp(h => itineraryReply(h, board))
 			}),
 			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf))
 		})

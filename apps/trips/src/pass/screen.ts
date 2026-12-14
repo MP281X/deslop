@@ -27,6 +27,7 @@ import {
 	mapsLink,
 	endsOf,
 	gateAt,
+	isBooked,
 	labelled,
 	lastKnownGate,
 	line,
@@ -277,13 +278,15 @@ export function boardingPass(
 		documents: Array.map(matchingDocs, (doc, index) => {
 			const kind = (
 				{
-					'application/pdf': {label: 'Ticket PDF', symbol: 'doc.text'},
-					'application/vnd.apple.pkpass': {label: 'Wallet pass', symbol: 'ticket'},
-					'image/jpeg': {label: 'Ticket image', symbol: 'photo'}
+					'application/pdf': {kind: 'PDF', label: 'Ticket PDF', symbol: 'doc.text'},
+					'application/vnd.apple.pkpass': {kind: 'Wallet pass', label: 'Wallet pass', symbol: 'ticket'},
+					'image/jpeg': {kind: 'Image', label: 'Ticket image', symbol: 'photo'}
 				} as const
 			)[doc.mime]
 			return {
 				id: doc.id,
+				// What the file is, in a word: PDF, Wallet pass, Image.
+				kind: kind.kind,
 				label: matchingDocs.length === 1 ? kind.label : `${kind.label} ${Number.increment(index)}`,
 				saved: HashSet.has(saved, doc.id),
 				symbol: kind.symbol
@@ -349,6 +352,30 @@ export function boardingPass(
 					}) satisfies PassRow
 			)
 		),
+		// The leg in a line under its route: its date, time on board, stops, operator and place in its day, as "Fri 11 Dec · 1 h 33 min · 7 stops · Trenitalia · train 3 of 3".
+		summary: line([
+			Option.some(
+				DateTime.format(departureOf(flight), {
+					day: 'numeric',
+					locale: 'en-GB',
+					month: 'short',
+					timeZone: flight.from.timeZone,
+					weekday: 'short'
+				})
+			),
+			Option.some(spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)), {spaced: true})),
+			pipe(
+				flight.live,
+				Option.flatMap(Struct.get('stops')),
+				Option.filter(Array.isReadonlyArrayNonEmpty),
+				Option.map(stops => `${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}`)
+			),
+			Option.some(flight.airline),
+			Option.liftPredicate(
+				`${flight.mode} ${Number.increment(position.index)} of ${position.day.length}`,
+				() => position.day.length > 1
+			)
+		]),
 		symbol: MODE_SYMBOLS[flight.mode],
 		// The operator is on the pass's hero, so the title is the number alone.
 		title: titleOf(flight),
@@ -365,6 +392,8 @@ export function boardingPass(
 				)
 			)
 		),
+		// Who travels on it.
+		travellerCount: Array.countBy(flight.travellers, isBooked),
 		// Who sits where. One traveller's seat and group are the pass's own, and their cancellation is the leg's.
 		travellers: Array.flatMap(flight.travellers, (traveller, index) => {
 			const cancelled = several && traveller.status === 'cancelled'
