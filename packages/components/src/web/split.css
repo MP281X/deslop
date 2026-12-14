@@ -736,6 +736,7 @@
 .split-list {
 	display: flex;
 	flex-direction: column;
+	padding-block-end: 24px;
 }
 
 /* Sections share a row at 340 px or more each, and the last ones in a row widen to fill it. */

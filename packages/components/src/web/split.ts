@@ -248,7 +248,6 @@ export function list<M>(
 	return h.div
 		.key(options.key)
 		.class('split-list')
-		.style({paddingBlockEnd: '24px'})
 		.attr('data-columns', options.columns === true ? '' : undefined)
 		.children(options.rows)
 }

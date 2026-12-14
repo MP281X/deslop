@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Function, Match, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Match, Number, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Prompt, Tool, Toolkit} from 'effect/ai'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -100,7 +100,9 @@ class SearchParams extends Schema.Class<SearchParams, {readonly brand: unique sy
 }) {}
 
 class NotesPage extends SearchParams.extend<NotesPage>('stash/NotesPage')({
-	more: Schema.OptionFromOptionalKey(Schema.Boolean)
+	more: Schema.OptionFromOptionalKey(Schema.Boolean),
+	// How many rows the pages before this one listed, so the last row counts what is left.
+	shown: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
 }) {}
 
 export const notesTools = Toolkit.make(
@@ -242,6 +244,7 @@ export const notesToolHandlers = notesTools.toLayer(
 			notes_rows: Effect.fnUntraced(function* (input) {
 				const query = Option.getOrElse(input.query, Function.constant(''))
 				const page = yield* listing.list({cursor: input.cursor, limit: input.limit, query})
+				const shown = input.shown + page.items.length
 				const more = yield* pipe(
 					page.next,
 					Option.map(cursor =>
@@ -250,7 +253,8 @@ export const notesToolHandlers = notesTools.toLayer(
 								cursor: Option.some(cursor),
 								limit: input.limit,
 								more: Option.some(true),
-								query: input.query
+								query: input.query,
+								shown
 							})
 						)
 					),
@@ -258,14 +262,14 @@ export const notesToolHandlers = notesTools.toLayer(
 					asNotesError
 				)
 				const now = yield* DateTime.now
-				const shown = {
+				const rows = {
 					more,
-					notes: Array.map(page.items, note => ({row: noteRow(note, now), status: note.status, tags: note.tags})),
+					notes: Array.map(page.items, note => ({row: noteRow(note, now), status: note.status})),
 					query,
-					total: page.total
+					remaining: Number.max(0, page.total - shown)
 				}
 				return yield* renderMcp(h =>
-					Option.getOrElse(input.more, Function.constFalse) ? pageRows(h, shown) : notesView(h, shown)
+					Option.getOrElse(input.more, Function.constFalse) ? pageRows(h, rows) : notesView(h, rows)
 				)
 			}),
 			read_note: Effect.fnUntraced(function* (input, context) {
