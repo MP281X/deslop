@@ -35,6 +35,12 @@
 	min-width: 0;
 }
 
+/* A long reason ends in an ellipsis rather than running into the readings. */
+.deploy-state > .design-row-status {
+	flex-shrink: 1;
+	min-width: 0;
+}
+
 .deploy-reading {
 	min-width: 0;
 }

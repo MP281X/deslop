@@ -124,6 +124,7 @@ const Screen = Component.define({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dismissFailure: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
+			page: p.part((el, event: string, exposures: boolean) => el.on(event, Message.ShowPage({exposures}))),
 			restartCancel: p.part((el, event: string) => el.on(event, Message.CancelRestart())),
 			restartConfirm: p.part((el, event: string, id: ItemId) => el.on(event, Message.Restart({id}))),
 			retryFailure: p.part((el, event: string) => el.on(event, Message.RetryFailed())),
@@ -388,7 +389,20 @@ const Screen = Component.define({
 				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id, rowsOf($.model.inventory)))
 			)
 		},
-		Settled: ($, message) => $.evolve({requested: Array.filter($.model.requested, ack => ack.write !== message.write)})
+		Settled: ($, message) => $.evolve({requested: Array.filter($.model.requested, ack => ack.write !== message.write)}),
+		ShowPage: ($, message) => {
+			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
+			return $.run(
+				Command.asNoop(
+					Router.patchSearch(
+						DeployRoute,
+						$.model.route,
+						{page: message.exposures ? Option.some('exposures' as const) : Option.none()},
+						{history: 'push', scroll: false}
+					)
+				)
+			)
+		}
 	}
 })
 

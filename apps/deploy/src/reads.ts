@@ -60,6 +60,8 @@ export const DeployRoute = Route.union({
 			app: Schema.OptionFromOptional(ItemId),
 			// The service a job was opened from: Back returns to it.
 			from: Schema.OptionFromOptional(ItemId),
+			// The sidebar page shown: Overview without it.
+			page: Schema.OptionFromOptional(Schema.Literal('exposures')),
 			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process'])),
 			range: Schema.OptionFromOptional(TimeFrame)
 		}

@@ -3,10 +3,14 @@ import {Array, Effect, MutableRef, Match, Option, Predicate, String, pipe} from 
 import {Component, Mount} from 'effect/ui'
 
 import type {WebHost} from '@deslop/components/web/page'
-import {PrimaryButton, sheet} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {PrimaryButton, list, section, sheet} from '@deslop/components/web/split'
 import {caption, form, row} from '@deslop/components/web/styles'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
+
+import {opening} from '#machine/web.ts'
 
 const EXPOSURE = 'deploy-exposure'
 
@@ -161,5 +165,35 @@ export function dialogSheet(h: WebHost, screen: DeployScreen) {
 		label: screen.dialog.label,
 		open: screen.dialog.open,
 		pending: screen.dialog.pending
+	})
+}
+
+// The Exposures page: every HTTPS address under the service it reaches, who reaches it in green, or why the machine does not serve it in its colour. A row opens its service beside the list.
+export function exposuresList(h: WebHost, screen: DeployScreen) {
+	return list(h, {
+		key: 'exposures',
+		rows: [
+			Array.isReadonlyArrayNonEmpty(screen.exposures)
+				? section(
+						h,
+						'https',
+						'HTTPS',
+						Array.map(screen.exposures, site => {
+							const open = opening(screen, site.opens)
+							return Row.Root(h, {key: site.id}).children(
+								Row.Content(h, {current: open.active, target: open.link}).children(
+									LogoTile(h, {symbol: 'globe'}),
+									Row.Labels(h).children(
+										Row.Title(h, {text: site.host}),
+										Option.getOrUndefined(Option.map(site.line, line => Row.Line(h).children(line)))
+									),
+									Row.State(h, site.state.state, site.state.text)
+								)
+							)
+						}),
+						{count: screen.exposures.length}
+					)
+				: Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No exposures'})))
+		]
 	})
 }

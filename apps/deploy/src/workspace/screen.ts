@@ -15,7 +15,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
 import {actionsOf, appDetail, freePorts, routeDepth, rowMenu, selectRoute, swipeOf} from '#app-detail/screen.ts'
-import {exposeSheet, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
+import {exposeSheet, exposureRows, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
 import {AppId, ItemId, LogLine} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
@@ -110,7 +110,8 @@ export const Message = UiSchema.TaggedEnum({
 	RetryFailed: {},
 	Route: {route: DeployRoute},
 	Select: inventoryMessages.Select,
-	Settled: {write: Schema.Finite}
+	Settled: {write: Schema.Finite},
+	ShowPage: {exposures: Schema.Boolean}
 })
 
 export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, write: number) {
@@ -342,6 +343,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			})),
 			Option.getOrUndefined
 		),
+		// Every HTTPS address Deploy owns, for the Exposures page.
+		exposures: exposureRows(rows),
+		// The Exposures page is shown in place of the Overview.
+		exposuresPage: Option.exists(home, route => Option.isSome(route.search.page)),
 		// Why the last operation failed, titled for what it tried, until he answers it.
 		failure: Option.map(model.failure, failed => ({
 			cause: failed.error,
