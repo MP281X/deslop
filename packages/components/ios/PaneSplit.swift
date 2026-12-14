@@ -3,7 +3,9 @@ import ExpoUI
 import SwiftUI
 import UIKit
 
-final class PaneSplitProps: UIBaseViewProps {}
+final class PaneSplitProps: UIBaseViewProps {
+  @Field var scopedSearch = false
+}
 
 // The split owns both reading positions. A rebuilt List can restore the same row
 // even when the new width changes every preceding row's height.
@@ -22,14 +24,14 @@ final class ReadingPosition {
 
   // Expo builds a List with a ForEach of its own child identities. The id on
   // a nested label is invisible to ScrollViewReader, so use the visible cell.
-  func save() {
+  func save(cover: Bool = false) {
     top = nil
     guard let list else { return }
     let edge = list.contentOffset.y + list.adjustedContentInset.top
     guard edge > 1 else { return }
     // A collapsed cover title scrolls away with the list. Only a fixed bar
     // obscures the top inset while reading.
-    let visible = isSidebar && list.traitCollection.horizontalSizeClass == .compact ? max(0, list.contentOffset.y) : edge
+    let visible = cover ? max(0, list.contentOffset.y) : edge
     guard let index = list.indexPathsForVisibleItems.filter({
       (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > visible
     }).min(), let frame = list.layoutAttributesForItem(at: index)?.frame, frame.height > 0 else { return }
@@ -90,8 +92,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    split.onChange(of: width) { _, _ in
-      listPosition.save()
+    split.onChange(of: width) { previous, _ in
+      listPosition.save(cover: previous == .compact)
       detailPosition.save()
       // The outgoing search field can lose focus before the new bar attaches.
       if searching || refocus {
@@ -141,6 +143,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
           ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         layout {
           NavigationStack { list }
+            // Regular-width search scopes extend beyond a narrow column.
+            .environment(\.horizontalSizeClass, props.scopedSearch ? .compact : .regular)
             .frame(width: stacked ? nil : (bent ? halfWidth : 300), height: stacked ? max(0, halfHeight) : nil)
           Divider()
           NavigationStack { detail }

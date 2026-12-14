@@ -73,7 +73,8 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 										waiting: layout => home(h, screen, theme, filter, layout)
 									},
 									presentation: accountAlert<never>(system, screen.accountSignOut),
-									retry: screen.retry
+									retry: screen.retry,
+									scopedSearch: true
 								})
 							),
 						onSome: Function.identity

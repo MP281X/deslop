@@ -175,7 +175,7 @@ function column<M>(
 }
 
 // The system's split in Swift, its first child the list and its second the detail.
-const split = packageView<object>('PaneSplitView', {})
+const split = packageView<{readonly scopedSearch: boolean}>('PaneSplitView', {})
 
 // One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold, and anchors each list across changes in orientation; the screen gives only what each column shows and how its writes ended.
 export function splitPane<M>(
@@ -186,6 +186,7 @@ export function splitPane<M>(
 		readonly list: ColumnOptions<M>
 		readonly presentation?: Leaf<M> | undefined
 		readonly retry: Press
+		readonly scopedSearch?: boolean
 		readonly writes?: Writes | undefined
 	}
 ) {
@@ -218,22 +219,24 @@ export function splitPane<M>(
 					.key('pane')
 					.style({flex: 1})
 					.children(
-						split<M>().children(
-							ui
-								.Group<M>()
-								.key('list')
-								.prop(
-									'modifiers',
-									// The list stays in the hierarchy folded or open, so it plays each write's haptic.
-									Option.toArray(
-										Option.map(Option.fromUndefinedOr(options.writes), writes =>
-											Modifier.cases.writeHaptic.make(writes)
+						split<M>()
+							.prop('scopedSearch', options.scopedSearch === true)
+							.children(
+								ui
+									.Group<M>()
+									.key('list')
+									.prop(
+										'modifiers',
+										// The list stays in the hierarchy folded or open, so it plays each write's haptic.
+										Option.toArray(
+											Option.map(Option.fromUndefinedOr(options.writes), writes =>
+												Modifier.cases.writeHaptic.make(writes)
+											)
 										)
 									)
-								)
-								.children(listColumn),
-							ui.Group<M>().key('detail').children(detailColumn)
-						),
+									.children(listColumn),
+								ui.Group<M>().key('detail').children(detailColumn)
+							),
 						options.presentation
 					)
 			}
