@@ -233,7 +233,8 @@ function legOf(
 	}
 }
 
-function dayWords(flight: Flight, now: DateTime.Utc) {
+// The day a leg leaves, where it leaves, as the list heads it: "Today", "Tomorrow", else "Fri 11 Dec".
+export function dayWords(flight: Flight, now: DateTime.Utc) {
 	const ahead = daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone)
 	if (ahead === 0) return 'Today'
 	if (ahead === 1) return 'Tomorrow'

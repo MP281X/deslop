@@ -57,7 +57,10 @@ function passList(
 				},
 				status: Option.getOrUndefined(
 					Option.map(pass.status, state => ({
-						color: stateColor(theme.scheme, Option.fromUndefinedOr(state.problem)),
+						// Green once the leg is over, as its mark in the list.
+						color: state.arrived
+							? iphonePalettes[theme.scheme].healthy
+							: stateColor(theme.scheme, Option.fromUndefinedOr(state.problem)),
 						text: state.text
 					}))
 				),
@@ -172,7 +175,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 			}) satisfies ColumnOptions<never>,
 		onSome: found =>
 			({
-				// The pass's primary action under the thumb: its ticket as a tinted glass capsule, or a menu of them when the booking printed several.
+				// The pass's primary action in the toolbar: its ticket as a tinted glass capsule, or a menu of them when the booking printed several.
 				accessory: Array.match(found.board.documents, {
 					onEmpty: Function.constUndefined,
 					onNonEmpty: documents =>
@@ -210,7 +213,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 				content: layout => passList(screen, theme, found.id, found.board, {beside: layout.beside}),
 				read: READY,
 				// A saved board, or one kept through an outage, says so on every page it shows, the pass a push away from the list included.
-				subtitle: notCurrent(screen) ?? found.board.line,
+				subtitle: notCurrent(screen) ?? found.board.summary,
 				title: found.board.title,
 				// Delete is the list row's swipe.
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}

@@ -197,7 +197,7 @@ export function inlineError(span: Option.Option<TraceSpan>) {
 
 export function milliseconds(ms: number) {
 	if (ms > 0 && ms < 0.1) return '<0.1'
-	return `${Number.round(ms, 1)}`
+	return fractionFormat.format(ms)
 }
 
 export function spanLabel(span: TraceSpan, value: string, error: Option.Option<string>, side: Option.Option<Side>) {
@@ -256,16 +256,32 @@ function rangeOf(span: TraceSpan) {
 	return {end: start + Duration.toMillis(span.durationMs), start}
 }
 
-// The one unit a waterfall's ruler and rows read in: seconds once it runs past ten, else milliseconds.
+// Choose a unit that keeps at least ten steps on the ruler. A nine-hour run reads in minutes.
 export function unitOf(duration: Duration.Duration) {
-	const seconds = Duration.toMillis(duration) > 10_000
-	return {
-		label: seconds ? 's' : 'ms',
-		show: (ms: number) => (seconds ? `${Number.round(ms / 1000, 1)}` : milliseconds(ms)),
-		// A ruler's figure: whole milliseconds, or seconds to a tenth.
-		tick: (ms: number) =>
-			seconds ? fractionFormat.format(Number.round(ms / 1000, 1)) : countFormat.format(Number.round(ms, 0))
-	}
+	const total = Duration.toMillis(duration)
+	return pipe(
+		[
+			{factor: 3_600_000, label: 'h'},
+			{factor: 60_000, label: 'min'},
+			{factor: 1000, label: 's'}
+		] as const,
+		Array.findFirst(unit => total > 10 * unit.factor),
+		Option.match({
+			// A ruler's figure, `tick`: whole milliseconds, else the unit to a tenth.
+			onNone: () => ({
+				factor: 1,
+				label: 'ms',
+				show: milliseconds,
+				tick: (ms: number) => countFormat.format(Number.round(ms, 0))
+			}),
+			onSome: unit => {
+				function show(ms: number) {
+					return fractionFormat.format(ms / unit.factor)
+				}
+				return {...unit, show, tick: show}
+			}
+		})
+	)
 }
 
 // The round figures a waterfall's time runs along: about four steps of 1, 2 or 5 times a power of ten, from nothing up to the last one inside the trace.

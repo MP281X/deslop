@@ -16,11 +16,11 @@ import {
 
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
 
-import {dateOf} from '#connections/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightList, FlightPhase} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
 	arrivalOf,
+	arrived,
 	cancelledOf,
 	cityOf,
 	departureOf,
@@ -133,9 +133,13 @@ function countdownOf(flight: Flight, now: DateTime.Utc, options: {readonly groun
 
 function statusOf(flight: Flight, now: DateTime.Utc) {
 	const ground = flight.mode !== 'flight'
-	if (Option.isNone(reported(flight, now))) return {problem: undefined, text: 'Scheduled'}
+	const done = {arrived: true, problem: undefined, text: ground ? 'Arrived' : 'Landed'}
+	// A leg nothing reports on is over once its booked arrival passed, as the list says.
+	if (Option.isNone(reported(flight, now))) {
+		return arrived(flight, now) ? done : {arrived: false, problem: undefined, text: 'Scheduled'}
+	}
 	const phase = stepOf([flight], now).phase
-	if (phase === 'landed') return {problem: undefined, text: ground ? 'Arrived' : 'Landed'}
+	if (phase === 'landed') return done
 	const state = Option.fromUndefinedOr((ground ? TRAIN_PHASES : PASS_PHASES)[phase])
 	const minutes = delayOf(flight)
 	const change = pipe(
@@ -145,11 +149,12 @@ function statusOf(flight: Flight, now: DateTime.Utc) {
 	)
 	if (minutes >= 5 || Option.isSome(change)) {
 		return {
+			arrived: false,
 			problem: 'warning' as const,
 			text: line([change, state, Option.liftPredicate(`Delayed ${minutes} min`, () => minutes >= 5)])
 		}
 	}
-	return {problem: undefined, text: Option.getOrElse(state, Function.constant('On time'))}
+	return {arrived: false, problem: undefined, text: Option.getOrElse(state, Function.constant('On time'))}
 }
 
 // Only airports come from a directory with verified coordinates. A station name alone is ambiguous.
@@ -302,7 +307,6 @@ export function boardingPass(
 			was: times.was
 		},
 		ground,
-		line: `${dateOf(flight)} · ${spanOf(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
 		links: [
 			...(flight.mode === 'bus'
 				? [
@@ -328,6 +332,7 @@ export function boardingPass(
 		status: pipe(
 			problem,
 			Option.map(trouble => ({
+				arrived: false,
 				problem: trouble.status,
 				text:
 					trouble.status === 'warning' && delayOf(flight) >= 5

@@ -41,6 +41,7 @@ function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, 
 		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
 		scheme: theme.scheme,
 		state,
+		stateLabel: Predicate.isUndefined(badge) && !stopped ? app.item.state : undefined,
 		symbol: symbolOf(app.title)
 	})
 	function reading(key: keyof Usage, format: (value: number) => string) {
@@ -152,9 +153,11 @@ function machineSection(
 				.Slot<never>()
 				.prop('name', 'header')
 				.children(
+					// A custom header takes the list header's ink itself; the state keeps its own colour.
 					system
 						.Stack<never>()
 						.prop('spacing', 4)
+						.prop('modifiers', [SECONDARY])
 						.children(
 							text(machine.name),
 							system.Spacer<never>().prop('minLength', 0),
@@ -192,6 +195,7 @@ function columnsSection(title: string, rows: Content<never>, layout: ColumnLayou
 						.Stack<never>()
 						.prop('alignment', 'firstTextBaseline')
 						.prop('spacing', 4)
+						.prop('modifiers', [SECONDARY])
 						.children(
 							text(title),
 							system.Spacer<never>().prop('minLength', 0),

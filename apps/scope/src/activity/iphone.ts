@@ -5,7 +5,7 @@ import type {RangeOptions} from '@deslop/components/native/range'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {iphonePalettes} from '@deslop/components/tokens'
-import type {Scheme, State} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -14,11 +14,12 @@ import {runsUnit} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
-export function appTile(system: SwiftUI, scheme: Scheme, app: string, state: State) {
+export function appTile(system: SwiftUI, scheme: Scheme, app: string, options: {readonly failing: boolean}) {
 	return LogoTile<never>(system, {
 		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
 		scheme,
-		state,
+		state: options.failing ? 'error' : 'healthy',
+		stateLabel: options.failing ? 'Failing' : 'Healthy',
 		symbol: 'terminal',
 		tint: iphonePalettes[scheme].ink2
 	})

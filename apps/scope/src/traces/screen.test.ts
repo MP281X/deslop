@@ -2,7 +2,17 @@ import {assert, it} from '@effect/vitest'
 
 import {Number, Array, DateTime, Duration, Function, HashSet, Option, String, Struct, pipe} from 'effect'
 
-import {TimelineRow, Track, brokenSpans, failureOf, shownSpans, timelineOf, waterfallTicks} from './screen.ts'
+import {
+	TimelineRow,
+	Track,
+	brokenSpans,
+	failureOf,
+	milliseconds,
+	shownSpans,
+	timelineOf,
+	unitOf,
+	waterfallTicks
+} from './screen.ts'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan} from '#telemetry/contract.ts'
 
@@ -132,4 +142,11 @@ it('marks where a failure began, says it as an HTTP status from its request, and
 		[true, true, true, true, false, false, false]
 	)
 	assert.isTrue(HashSet.isEmpty(brokenSpans([passed])))
+})
+
+it('labels a long trace in a unit it counts in tens, with grouped digits', () => {
+	const hours = unitOf(Duration.hours(9.7))
+	assert.deepStrictEqual([hours.label, hours.show(12_000_000)], ['min', '200'])
+	assert.deepStrictEqual([unitOf(Duration.hours(30)).label, unitOf(Duration.seconds(30)).label], ['h', 's'])
+	assert.strictEqual(milliseconds(1224.2), '1,224.2')
 })

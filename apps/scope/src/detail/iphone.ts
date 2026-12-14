@@ -2,7 +2,7 @@ import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {chartCell, fact, list, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {loadingSection, unavailable} from '@deslop/components/native/states'
@@ -22,8 +22,6 @@ import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
-
-const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
 function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>

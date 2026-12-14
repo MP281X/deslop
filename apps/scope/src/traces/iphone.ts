@@ -1,7 +1,7 @@
 import {Array, Duration, Number, Option} from 'effect'
 
 import {durationOf} from '@deslop/components/format'
-import {Modifier} from '@deslop/components/native/modifiers'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {stateMark} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -96,7 +96,7 @@ function spanRow(
 					.prop('modifiers', [
 						Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
 						Modifier.cases.monospacedDigit.make({}),
-						Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
+						SECONDARY
 					])
 			),
 		system
@@ -136,7 +136,7 @@ function tick(layout: Chart, at: number, place: ReturnType<typeof placement>) {
 			Modifier.cases.font.make({textStyle: Option.some('caption')}),
 			Modifier.cases.monospacedDigit.make({}),
 			Modifier.cases.lineLimit.make({limit: 1}),
-			Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}}),
+			SECONDARY,
 			Modifier.cases.frame.make({alignment: Option.some(place.alignment), width: Option.some(TICK)}),
 			Modifier.cases.offset.make({x: x + place.shift * TICK, y: 0})
 		])
@@ -144,7 +144,9 @@ function tick(layout: Chart, at: number, place: ReturnType<typeof placement>) {
 
 // The trace's spans in the order they ran, each with its bar, over the round figures of its time.
 export function spanRows(screen: ScopeScreen, layout: Chart, look: {readonly scheme: Scheme}) {
-	const ticks = waterfallTicks(Duration.toMillis(layout.duration))
+	const unit = unitOf(layout.duration)
+	// Round figures in the unit the labels show.
+	const ticks = Array.map(waterfallTicks(Duration.toMillis(layout.duration) / unit.factor), at => at * unit.factor)
 	return [
 		...Array.map(layout.spans, (span, index) => spanRow(screen, span, layout, {...look, first: index === 0})),
 		system

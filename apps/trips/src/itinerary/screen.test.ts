@@ -64,14 +64,28 @@ it('shows the phase and puts a departure delay beside it until landing', () => {
 			status('11:20', 'landed', '09:20')
 		],
 		[
-			Option.some({problem: 'warning', text: 'Delayed 20 min'}),
-			Option.some({problem: 'warning', text: 'Boarding · Delayed 20 min'}),
-			Option.some({problem: undefined, text: 'Taxiing'}),
-			Option.some({problem: 'warning', text: 'Taxiing · Delayed 20 min'}),
-			Option.some({problem: 'warning', text: 'In the air · Delayed 20 min'}),
-			Option.some({problem: undefined, text: 'Landed'})
+			Option.some({arrived: false, problem: 'warning', text: 'Delayed 20 min'}),
+			Option.some({arrived: false, problem: 'warning', text: 'Boarding · Delayed 20 min'}),
+			Option.some({arrived: false, problem: undefined, text: 'Taxiing'}),
+			Option.some({arrived: false, problem: 'warning', text: 'Taxiing · Delayed 20 min'}),
+			Option.some({arrived: false, problem: 'warning', text: 'In the air · Delayed 20 min'}),
+			Option.some({arrived: true, problem: undefined, text: 'Landed'})
 		]
 	)
+})
+
+it('says a leg nothing reports on arrived once its booked arrival passed, and its length as the list does', () => {
+	const ride = Flight.make({...BOOKED, live: Option.none(), mode: 'train'})
+	const before = boardingPass(ride, [ride], at('10:00'))
+	const after = boardingPass(ride, [ride], at('11:05'))
+	assert.deepStrictEqual(
+		[before.status, after.status],
+		[
+			Option.some({arrived: false, problem: undefined, text: 'Scheduled'}),
+			Option.some({arrived: true, problem: undefined, text: 'Arrived'})
+		]
+	)
+	assert.include(after.summary, ' · 2 h 00 min')
 })
 
 function leg(id: FlightId, arrives: DateTime.Utc) {

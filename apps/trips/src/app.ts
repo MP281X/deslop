@@ -32,7 +32,7 @@ import {queuedShares} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
 import {BookingDraft, ImportIntent, bookingFile, shownBoard} from '#flights/screen.ts'
 import type {ShareId, TicketSelection} from '#flights/screen.ts'
-import {mapsLink, isBooked, nextGateExpiry} from '#flights/shared.ts'
+import {arrived, mapsLink, isBooked, nextGateExpiry} from '#flights/shared.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
@@ -119,7 +119,8 @@ const Screen = definition.make({
 		)
 		const detailToolbar = pipe(
 			flight,
-			Option.filter(found => Array.some(found.travellers, isBooked)),
+			// Directions to the departure only while the leg is still ahead of someone booked on it.
+			Option.filter(found => Array.some(found.travellers, isBooked) && !arrived(found, now)),
 			Option.map(found => {
 				const href = mapsLink(found.from, 'directions')
 				return toolbarButton(

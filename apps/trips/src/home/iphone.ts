@@ -31,6 +31,7 @@ export function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>)
 
 const FOOTNOTE = Modifier.cases.font.make({textStyle: Option.some('footnote')})
 const DIGITS = Modifier.cases.monospacedDigit.make({})
+const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 
 function text(value: string, modifiers: readonly Modifier[]) {
 	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
@@ -79,25 +80,14 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 		]),
 		', '
 	)
-	const route = system
-		.Column<never>()
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.prop('modifiers', [
-			Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+	const ends = [
+		text(theme.large ? `${leg.departs}  ${leg.from}` : leg.from, [DIGITS]),
+		text(theme.large ? `${leg.arrives}  ${leg.to}` : leg.to, [
+			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+			SECONDARY,
+			DIGITS
 		])
-		.children(
-			text(theme.large ? `${leg.departs}  ${leg.from}` : leg.from, [DIGITS]),
-			text(theme.large ? `${leg.arrives}  ${leg.to}` : leg.to, [
-				Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-				SECONDARY,
-				DIGITS
-			]),
-			text(footer, [FOOTNOTE, SECONDARY, DIGITS]),
-			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found))),
-			...Option.toArray(Option.map(moved, post => alert(theme.scheme, {status: 'warning', text: post}))),
-			...Option.toArray(Option.map(tight, found => alert(theme.scheme, {status: 'warning', text: found.text}, 'clock')))
-		)
+	]
 	const times = system
 		.Column<never>()
 		.prop('alignment', 'trailing')
@@ -106,6 +96,34 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 		.children(
 			text(leg.departs, [Modifier.cases.font.make({textStyle: Option.some('headline')}), DIGITS]),
 			text(leg.arrives, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY, DIGITS])
+		)
+	// The ends beside their times, then the footer and any warning across both, so the footer keeps one line on the folded width.
+	const route = system
+		.Column<never>()
+		.prop('alignment', 'leading')
+		.prop('spacing', 2)
+		.prop('modifiers', [LEADING])
+		.children(
+			...(theme.large
+				? ends
+				: [
+						system
+							.Stack<never>()
+							.prop('spacing', MARK_GAP)
+							.children(
+								system
+									.Column<never>()
+									.prop('alignment', 'leading')
+									.prop('spacing', 2)
+									.prop('modifiers', [LEADING])
+									.children(...ends),
+								times
+							)
+					]),
+			text(footer, [FOOTNOTE, SECONDARY, DIGITS]),
+			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found))),
+			...Option.toArray(Option.map(moved, post => alert(theme.scheme, {status: 'warning', text: post}))),
+			...Option.toArray(Option.map(tight, found => alert(theme.scheme, {status: 'warning', text: found.text}, 'clock')))
 		)
 	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 		.key(leg.id)
@@ -121,9 +139,14 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 				: Array.empty<Modifier>())
 		])
 		.children(
-			LogoTile<never>(system, {scheme: theme.scheme, state: leg.state.state, symbol: leg.symbol}),
+			LogoTile<never>(system, {
+				scheme: theme.scheme,
+				state: leg.state.state,
+				// The row already spells out a warning or failure.
+				stateLabel: leg.state.state === 'error' || leg.state.state === 'warning' ? undefined : leg.state.text,
+				symbol: leg.symbol
+			}),
 			route,
-			!theme.large && times,
 			options.pending ? system.Progress<never>().key('pending') : opensMark<never>(system, 'inside')
 		)
 }

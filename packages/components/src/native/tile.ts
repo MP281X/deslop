@@ -18,6 +18,8 @@ export type LogoOptions = MarkOptions & {
 	readonly pale?: boolean
 	readonly scheme: Scheme
 	readonly state?: State
+	// Give VoiceOver a label only when the row does not already say what the dot means.
+	readonly stateLabel?: string | undefined
 
 	// An SF Symbol, when there is no logo.
 	readonly symbol?: SFSymbol
@@ -114,7 +116,9 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 						Modifier.cases.padding.make({all: Option.some(2)}),
 						Modifier.cases.background.make({shape: Option.some('circle'), style: palette.group}),
 						Modifier.cases.offset.make({x: 5, y: 5}),
-						Modifier.cases.accessibilityLabel.make({label: options.state})
+						Predicate.isUndefined(options.stateLabel)
+							? HIDDEN
+							: Modifier.cases.accessibilityLabel.make({label: options.stateLabel})
 					])
 					.children(ui.Spacer<M>().prop('minLength', 0))
 			)
