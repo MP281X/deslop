@@ -142,7 +142,7 @@ function column<M>(
 				group =>
 					Array.map(checkedActions(group.found.actions), action =>
 						toolbarItem<M>(`${group.prefix}${action.id}`, {
-							placement: action.primary ? 'primaryAction' : 'topBarTrailing',
+							placement: action.primary && Option.isNone(place.profile) ? 'primaryAction' : 'topBarTrailing',
 							prominent: action.primary
 						}).children(toolbarControl<M>(ui, action, group.found.choose, {neutral: true}))
 					)

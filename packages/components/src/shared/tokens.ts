@@ -92,31 +92,31 @@ export const webPalettes = {
 export const iphonePalettes = {
 	dark: {
 		canvas: '#000000',
-		error: '#ff453a',
+		error: '#ff827a',
 		group: '#1c1c1e',
 		hairline: '#38383b',
 		healthy: '#30d158',
-		inactive: '#98989f',
+		inactive: '#b0b0b7',
 		ink: '#ffffff',
-		ink2: '#98989f',
+		ink2: '#b0b0b7',
 		ink3: '#5a5a5e',
-		progress: '#399aff',
+		progress: '#56aaff',
 		tile: '#2c2c2e',
 		warning: '#ff9f0a'
 	},
 	light: {
 		canvas: '#f2f2f7',
-		error: '#d70015',
+		error: '#b40012',
 		group: '#ffffff',
 		hairline: '#c6c6c8',
-		healthy: '#217538',
-		inactive: '#636367',
+		healthy: '#19652e',
+		inactive: '#555559',
 		ink: '#000000',
-		ink2: '#6c6c70',
+		ink2: '#545459',
 		ink3: '#c4c4c7',
 		progress: '#0040dd',
 		tile: '#e5e5ea',
-		warning: '#c93400'
+		warning: '#a62a00'
 	}
 } as const satisfies Record<Scheme, Record<string, string>>
 

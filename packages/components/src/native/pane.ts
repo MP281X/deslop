@@ -87,7 +87,7 @@ export function countedSection<M>(
 				.Slot<M>()
 				.prop('name', 'header')
 				.children(
-					header.children(
+					header.prop('modifiers', [SECONDARY]).children(
 						ui.Text<M>().prop('text', title),
 						!theme.large && ui.Spacer<M>(),
 						ui
@@ -105,8 +105,14 @@ export function section<M>(ui: SwiftUI, key: string, title: string, rows: Conten
 	return ui
 		.Section<M>()
 		.key(key)
-		.prop('title', String.isEmpty(title) ? undefined : title)
-		.children(ui.Slot<M>().prop('name', 'content').children(rows))
+		.children(
+			!String.isEmpty(title) &&
+				ui
+					.Slot<M>()
+					.prop('name', 'header')
+					.children(ui.Text<M>().prop('text', title).prop('modifiers', [SECONDARY])),
+			ui.Slot<M>().prop('name', 'content').children(rows)
+		)
 }
 
 function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: readonly Modifier[]) {

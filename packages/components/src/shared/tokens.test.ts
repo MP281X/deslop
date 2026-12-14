@@ -72,14 +72,15 @@ it('keeps every web text colour at 4.5:1 on every surface text sits on', () => {
 	)
 })
 
-it('keeps every iPhone text colour at 4.5:1 on its canvas and its groups', () => {
+it('keeps every iPhone text colour at 4.5:1 on its canvas, groups and selected rows', () => {
 	assert.deepStrictEqual(
 		Array.flatMap(Scheme.literals, scheme =>
 			failing(
 				pairs(
-					iphonePalettes[scheme],
+					// The Duo's inset grouped list supplies the selection fill.
+					{...iphonePalettes[scheme], selected: scheme === 'dark' ? '#3a3a3c' : '#d1d1d6'},
 					['ink', 'ink2', 'warning', 'error', 'healthy', 'progress', 'inactive'],
-					['canvas', 'group']
+					['canvas', 'group', 'selected']
 				),
 				iphonePalettes[scheme].canvas
 			)

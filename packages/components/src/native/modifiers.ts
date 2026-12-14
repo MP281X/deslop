@@ -1,6 +1,8 @@
 import {Effect, Predicate, Schema} from 'effect'
 
-import type {NativeColorValue} from 'react-native'
+import {DynamicColorIOS, type NativeColorValue, PlatformColor} from 'react-native'
+
+import {iphonePalettes} from '#src/shared/tokens.ts'
 
 // A colour SwiftUI draws: a CSS-style string or a system colour from PlatformColor.
 export type Color = typeof Color.Type
@@ -153,8 +155,12 @@ export const Modifier = Schema.TaggedUnion({
 	writeHaptic: {count: Schema.Finite, feedback: WriteFeedback}
 })
 
-// Text in the system's secondary label colour.
-export const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
+// Hierarchical secondary compounds the dimming in a List header. Use the same
+// opaque, adaptive ink for the header, row subtitle and trailing figures.
+const secondary = DynamicColorIOS({dark: iphonePalettes.dark.ink2, light: iphonePalettes.light.ink2})
+export const SECONDARY = Modifier.cases.foregroundStyle.make({
+	style: Schema.is(Color)(secondary) ? secondary : PlatformColor('secondaryLabel')
+})
 
 export const LIST_SURFACE = [
 	Modifier.cases.listStyle.make({style: 'insetGrouped'}),
