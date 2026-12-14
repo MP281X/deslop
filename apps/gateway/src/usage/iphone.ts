@@ -72,14 +72,14 @@ export function home(screen: GatewayScreen, theme: Theme, directory: Directory, 
 					'keys',
 					'Keys',
 					'Spend',
-					Array.map(keys, entry => keyRow(screen, theme, entry.key, entry.use, peak))
+					Array.map(keys, entry => keyRow(screen, theme, entry.key, entry.use, peak, layout))
 				),
 			Array.isReadonlyArrayNonEmpty(directory.servers) &&
 				section<never>(
 					system,
 					'servers',
 					'Servers',
-					Array.map(directory.servers, server => serverRow(screen, theme, server))
+					Array.map(directory.servers, server => serverRow(screen, theme, server, layout))
 				),
 			...Option.match(spent, {
 				onNone: Array.empty,

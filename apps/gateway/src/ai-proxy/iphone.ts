@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {fact, linkRow, list, opensMark, readingBar, row, rowAction, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/split'
+import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -29,7 +29,14 @@ function keyTile(scheme: Scheme, provider: AiProvider) {
 }
 
 // Spend shares one scale across keys. A missing read or a wholly unknown cost has no bar.
-export function keyRow(screen: GatewayScreen, theme: Theme, key: KeyRow, use: Option.Option<KeyUse>, peak: number) {
+export function keyRow(
+	screen: GatewayScreen,
+	theme: Theme,
+	key: KeyRow,
+	use: Option.Option<KeyUse>,
+	peak: number,
+	layout: ColumnLayout
+) {
 	const rejected = Option.isSome(key.problem)
 	const spend = Option.getOrUndefined(use)
 	const label = Option.match(use, {onNone: Function.constant('—'), onSome: spendLabel})
@@ -47,7 +54,10 @@ export function keyRow(screen: GatewayScreen, theme: Theme, key: KeyRow, use: Op
 			? rowAction<never>(system, {disabled: screen.busy || !screen.writable, label: 'Replace'}, el =>
 					screen.replace(el, 'buttonPress', key.provider)
 				)
-			: system.Stack<never>().prop('spacing', 8).children(reading, opensMark<never>(system, 'inside')),
+			: system
+					.Stack<never>()
+					.prop('spacing', 8)
+					.children(reading, !layout.beside && opensMark<never>(system, 'inside')),
 		id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
 		mark: keyTile(theme.scheme, key.provider),
 		name: key.name,

@@ -5,7 +5,7 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {list, opensMark, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/split'
+import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -51,9 +51,11 @@ function serverState(server: ServerRow) {
 	})
 }
 
-export function serverRow(screen: GatewayScreen, theme: Theme, server: ServerRow) {
+export function serverRow(screen: GatewayScreen, theme: Theme, server: ServerRow, layout: ColumnLayout) {
 	const state = serverState(server)
 	const fix = serverFix(screen, server)
+	// In the narrow sidebar or beside Reconnect the status fits under the name.
+	const inline = !layout.beside && (state.tone === 'healthy' || state.label === 'Expired')
 	const status = system
 		.Stack<never>()
 		.prop('spacing', 4)
@@ -65,17 +67,22 @@ export function serverRow(screen: GatewayScreen, theme: Theme, server: ServerRow
 		])
 		.children(
 			stateMark<never>(system, theme.scheme, state.tone, state.label),
-			system.Text<never>().prop('text', state.label)
+			inline && system.Text<never>().prop('text', state.label)
 		)
 	return row<never>(system, theme, {
-		action: system
-			.Stack<never>()
-			.prop('spacing', 8)
-			.children(status, fix.action ?? opensMark<never>(system, 'inside')),
+		// The detail already offers Sign In or Reconnect beside the sidebar.
+		action: layout.beside
+			? status
+			: system
+					.Stack<never>()
+					.prop('spacing', 8)
+					.children(status, fix.action ?? opensMark<never>(system, 'inside')),
 		id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
 		mark: serverTile(theme.scheme, server),
 		name: server.name,
-		pending: fix.pending
+		pending: fix.pending,
+		subtitle: inline ? undefined : state.label,
+		subtitleColor: inline ? undefined : iphonePalettes[theme.scheme][state.tone]
 	})
 }
 

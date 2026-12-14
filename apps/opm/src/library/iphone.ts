@@ -1,7 +1,7 @@
 import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {MARK_GAP, list, meter, opensMark, row, section, stateMark} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
@@ -105,7 +105,7 @@ function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 		)
 }
 
-// A chapter: its cover, number and name, its day or the page reached in gold, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
+// A chapter: its cover, number and name, its day or the page reached in blue, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
 function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 	const palette = iphonePalettes[theme.scheme]
 	return swipeRow(system, {
@@ -177,6 +177,9 @@ function readBar(scheme: Scheme, chapter: ChapterRow) {
 // The chapter to pick up, first: a larger cover, its number, its series and the page reached in the progress colour, and how far it is read. The toolbar's Resume opens it too.
 function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 	const palette = iphonePalettes[theme.scheme]
+	const secondary = Modifier.cases.foregroundStyle.make({style: palette.ink2})
+	const position = Predicate.isUndefined(chapter.progress) ? chapter.date : String.uncapitalize(chapter.progress.line)
+	const series = SERIES_NAMES[chapter.series]
 	return homeRow(theme, {
 		// The same chapter can also be the latest release. Keep the two scroll targets distinct.
 		id: RESUME,
@@ -186,13 +189,11 @@ function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 				.Stack<never>()
 				.prop('spacing', 4)
 				.children(
-					line(SERIES_NAMES[chapter.series], [SUBHEADLINE, SECONDARY]),
-					line(chapter.progress?.line ?? chapter.date, [
+					line(String.isNonEmpty(position) ? `${series} ·` : series, [SUBHEADLINE, secondary]),
+					line(position, [
 						SUBHEADLINE,
 						Modifier.cases.monospacedDigit.make({}),
-						Modifier.cases.foregroundStyle.make({
-							style: chapter.state === 'reading' ? palette.progress : {hierarchical: 'secondary'}
-						})
+						Modifier.cases.foregroundStyle.make({style: chapter.state === 'reading' ? palette.progress : palette.ink2})
 					])
 				),
 			readBar(theme.scheme, chapter)
@@ -204,6 +205,7 @@ function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 // A series' newest chapter: its cover, its number over its series and day, how far it is read, and its state. A swipe or a long press marks it read or unread.
 function latestRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 	const palette = iphonePalettes[theme.scheme]
+	const secondary = Modifier.cases.foregroundStyle.make({style: palette.ink2})
 	// The chapter's state as a colour and a word: new, part read, read or not opened.
 	const state = (
 		{new: 'new', read: 'healthy', reading: 'progress', unread: 'inactive'} as const satisfies Record<
@@ -233,11 +235,10 @@ function latestRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 				),
 			id: chapter.data.id,
 			lines: [
-				line(chapter.data.title, chapter.muted ? [SECONDARY] : []),
+				line(chapter.data.title, chapter.muted ? [secondary] : []),
 				line(pipe([SERIES_NAMES[chapter.series], chapter.date], Array.filter(String.isNonEmpty), Array.join(' · ')), [
 					SUBHEADLINE,
-					SECONDARY,
-					Modifier.cases.lineLimit.make({limit: 1})
+					secondary
 				]),
 				readBar(theme.scheme, chapter)
 			],
@@ -254,6 +255,12 @@ export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
 	if (Array.isReadonlyArrayEmpty(listed)) {
 		return unavailable<never>(system, {symbol: 'book.closed', title: 'No Chapters'})
 	}
+	const selected = shownItem<string>({
+		beside: layout.beside,
+		chosen: screen.directory.selection,
+		opensOn: Option.some(screen.series)
+	})
+	const palette = iphonePalettes[theme.scheme]
 	return list<never>(system, {
 		key: 'home',
 		rows: [
@@ -268,8 +275,11 @@ export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
 				Array.map(listed, series => {
 					const chapters = screen.shelves[series]
 					const resume = resumeOf(chapters)
+					const secondary = Modifier.cases.foregroundStyle.make({
+						style: Option.contains(selected, series) ? palette.ink : palette.ink2
+					})
 					return homeRow(theme, {
-						end: line(`${chapters.length}`, [SECONDARY, Modifier.cases.monospacedDigit.make({})]),
+						end: line(`${chapters.length}`, [secondary, Modifier.cases.monospacedDigit.make({})]),
 						id: series,
 						lines: [
 							line(SERIES_NAMES[series]),
@@ -277,16 +287,11 @@ export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
 								Option.map(resume, chapter =>
 									line(
 										pipe(
-											[chapter.data.title, chapter.progress?.line ?? ''],
+											[chapter.data.title, String.uncapitalize(chapter.progress?.line ?? '')],
 											Array.filter(String.isNonEmpty),
 											Array.join(' · ')
 										),
-										[
-											SUBHEADLINE,
-											SECONDARY,
-											Modifier.cases.monospacedDigit.make({}),
-											Modifier.cases.lineLimit.make({limit: 1})
-										]
+										[SUBHEADLINE, secondary, Modifier.cases.monospacedDigit.make({})]
 									)
 								)
 							),
@@ -309,14 +314,7 @@ export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
 				)
 			)
 		],
-		selection: {
-			id: shownItem<string>({
-				beside: layout.beside,
-				chosen: screen.directory.selection,
-				opensOn: Option.some(screen.series)
-			}),
-			select: screen.directory.chosen
-		}
+		selection: {id: selected, select: screen.directory.chosen}
 	})
 }
 

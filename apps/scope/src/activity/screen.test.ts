@@ -54,3 +54,17 @@ it('uses the same failure and run colours across services', () => {
 	}
 	assert.deepStrictEqual(Array.map(chart.total.down, Struct.get('x')), [30])
 })
+
+it('draws only passed runs in green, so a slot whose every run failed has no green bar', () => {
+	const failing = ActivityOverview.make({
+		apps: [{name: stash, slots: [count(10, 9, 9), count(20, 4, 1)]}],
+		first: FIRST,
+		operations: [{app: stash, name: 'sync', runtime: 'server', slots: [count(10, 9, 9), count(20, 4, 1)]}],
+		slot: 1000
+	})
+	const chart = boardOfActivity(failing, 'dark').bars
+	for (const series of [chart.total, ...chart.rows]) {
+		assert.deepStrictEqual(Array.map(series.up, Struct.get('x')), [20])
+		assert.deepStrictEqual(Array.map(series.down, Struct.get('x')), [10, 20])
+	}
+})

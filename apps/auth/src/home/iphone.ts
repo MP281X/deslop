@@ -1,6 +1,8 @@
-import {Array, Filter, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Filter, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
 import {countOf} from '@deslop/components/format'
+import {command, swipeRow} from '@deslop/components/native/commands'
+import {confirmFrom} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {countedSection, fact, list, meter, opensMark, row, section} from '@deslop/components/native/pane'
@@ -18,7 +20,7 @@ import type {Board, BoardRow} from './screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 import {memberEntry, personEntry, personPage} from '#people/iphone.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {sessionDetail} from '#sessions/iphone.ts'
+import {endItem, endQuestion, sessionDetail} from '#sessions/iphone.ts'
 import {deviceSymbol, IDLE_DAYS} from '#sessions/shared.ts'
 
 // What both columns draw from: the board of the viewer's own sessions over the range, and the other people.
@@ -28,7 +30,7 @@ export type Directory = {
 	readonly theme: Theme
 }
 
-function sessionRow(theme: Theme, session: BoardRow, layout: ColumnLayout) {
+function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layout: ColumnLayout) {
 	const days = countOf(session.daysLeft, 'day', 'days')
 	const end = system
 		.Stack<never>()
@@ -45,22 +47,32 @@ function sessionRow(theme: Theme, session: BoardRow, layout: ColumnLayout) {
 				]),
 			!layout.beside && opensMark<never>(system, 'inside')
 		)
-	return row<never>(system, theme, {
-		action: end,
-		id: paneId(Pane.cases.Session.make({id: session.id})),
-		mark: LogoTile<never>(system, {
-			scheme: theme.scheme,
-			state: session.active ? 'healthy' : 'inactive',
-			symbol: deviceSymbol(session.device)
+	const id = paneId(Pane.cases.Session.make({id: session.id}))
+	const pending = HashSet.has(screen.endPending, session.id)
+	return swipeRow<never>(system, {
+		actions: session.current ? [] : [endItem(session, 'list')],
+		choose: screen.chooseSession,
+		confirmation: endQuestion(screen, session, 'list'),
+		content: row<never>(system, theme, {
+			action: end,
+			id,
+			mark: LogoTile<never>(system, {
+				scheme: theme.scheme,
+				state: session.active ? 'healthy' : 'inactive',
+				symbol: deviceSymbol(session.device)
+			}),
+			name: sessionName(session),
+			pending,
+			subtitle: session.active ? 'Active' : 'Idle',
+			subtitleColor: session.active ? iphonePalettes[theme.scheme].healthy : undefined,
+			subtitleDetail: pipe(
+				[...Option.toArray(session.seen), ...(session.current ? ['This browser'] : [])],
+				Array.map(activity => ` · ${activity}`),
+				Array.join('')
+			)
 		}),
-		name: sessionName(session),
-		subtitle: session.active ? 'Active' : 'Idle',
-		subtitleColor: session.active ? iphonePalettes[theme.scheme].healthy : undefined,
-		subtitleDetail: pipe(
-			[...Option.toArray(session.seen), ...(session.current ? ['This browser'] : [])],
-			Array.map(activity => ` · ${activity}`),
-			Array.join('')
-		)
+		id,
+		pending
 	})
 }
 
@@ -87,10 +99,10 @@ export function home(screen: ListedScreen, directory: Directory, layout: ColumnL
 						system,
 						directory.theme,
 						'sessions',
-						'Sessions',
+						countOf(board.rows.length, 'session', 'sessions'),
 						'Ends in',
 						Array.isReadonlyArrayNonEmpty(board.rows)
-							? Array.map(board.rows, session => sessionRow(directory.theme, session, layout))
+							? Array.map(board.rows, session => sessionRow(screen, directory.theme, session, layout))
 							: fact<never>(system, directory.theme, {
 									id: 'no-sessions',
 									name: NO_SESSIONS.title,
@@ -141,6 +153,18 @@ function sessionColumn(h: PhoneHost, screen: ListedScreen, directory: Directory,
 	if (Predicate.isUndefined(session)) return missing()
 
 	return {
+		accessory:
+			!session.current &&
+			confirmFrom<never>(
+				system,
+				command<never>(
+					system,
+					{...endItem(session, 'page'), disabled: HashSet.has(screen.endPending, session.id)},
+					screen.chooseSession,
+					{icon: true}
+				),
+				endQuestion(screen, session, 'page')
+			),
 		content: () => sessionDetail(h, screen, directory.theme, board, session),
 		read: READY,
 		title: sessionName(session)

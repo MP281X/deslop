@@ -146,14 +146,13 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 					? undefined
 					: ui
 							.Text<M>()
-							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-								SECONDARY,
-								...lines
-							])
+							// Expo composes nested Text into a single SwiftUI value. Refresh it when a run changes ink.
+							.key(options.subtitleColor ?? 'secondary')
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), ...lines])
 							.children(
 								ui.Text<M>().prop('text', options.subtitle).prop('modifiers', [quiet]),
-								Predicate.isNotUndefined(options.subtitleDetail) && ui.Text<M>().prop('text', options.subtitleDetail)
+								Predicate.isNotUndefined(options.subtitleDetail) &&
+									ui.Text<M>().prop('text', options.subtitleDetail).prop('modifiers', [SECONDARY])
 							)
 			)
 	)

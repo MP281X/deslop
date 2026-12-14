@@ -150,6 +150,7 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 // Keep the diagnostic ahead of the chart and the list of runs. Until the chosen run's trace is read, its chart and runs stay drawn from the operation, and only its spans wait.
 function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Option<Ready>) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
+	const title = heading?.name ?? Option.match(ready, {onNone: Function.constant(''), onSome: found => found.title})
 	const notices = [
 		// The trace's failure, unless the picked span says its own.
 		...Option.toArray(
@@ -178,7 +179,8 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 				Option.flatMap(Struct.get('span')),
 				Option.flatMap(found =>
 					Option.map(found.failure, error =>
-						section<never>(system, 'failure', found.title, [
+						// The column's title already names the operation, so only a child span's name heads its failure.
+						section<never>(system, 'failure', found.title === title ? '' : found.title, [
 							system
 								.Column<never>()
 								.key('failure')
@@ -217,7 +219,7 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 		...Option.match(ready, {onNone: Array.empty, onSome: found => span(screen, theme, found)})
 	] as const
 	const options = {
-		key: `operation:${heading?.name ?? Option.match(ready, {onNone: Function.constant(''), onSome: found => found.title})}`,
+		key: `operation:${title}`,
 		selection: {
 			id: [
 				...Option.toArray(Option.fromUndefinedOr(screen.activeTrace)),

@@ -3,7 +3,6 @@ import {Array, Option, Struct} from 'effect'
 import type {View} from 'effect/ui'
 
 import {failureAlert} from '@deslop/components/components'
-import {countOf} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -47,10 +46,6 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 		})
 	}
 	const directory = {board: screen.home.board, people: screen.people, theme} satisfies Directory
-	const counts = Option.map(
-		directory.board,
-		board => `${countOf(board.rows.length, 'session', 'sessions')} · idle ones end after ${IDLE_DAYS} days`
-	)
 	return h.view.style(frame(theme.scheme)).children(
 		splitPane<never>(h, system, {
 			detail: detail(h, screen, directory),
@@ -58,9 +53,8 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 				content: layout => home(screen, directory, layout),
 				range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range},
 				read: screen.home.read,
-				// The range and what is listed; a refresh that failed says so instead, since the counts and the people waiting may be out of date.
-				subtitle: Option.getOrElse(screen.home.stale, () => Option.getOrUndefined(counts)),
-				subtitled: true,
+				// A failed refresh takes the place of the idle limit.
+				subtitle: Option.getOrElse(screen.home.stale, () => `${IDLE_DAYS}-day idle limit`),
 				title: 'Auth',
 				toolbar: screen.toolbar
 			},

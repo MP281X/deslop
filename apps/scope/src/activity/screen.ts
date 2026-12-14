@@ -110,7 +110,7 @@ function barsOf(board: Board, variant: Variant) {
 					)
 				),
 				up: Array.flatMap(row.slots, (slot, at) =>
-					bars(at, [{color: palette.healthy, value: slot.runs}], Number.max(1, runs))
+					bars(at, [{color: palette.healthy, value: slot.runs - slot.failures}], Number.max(1, runs))
 				)
 			}
 		}),
@@ -119,7 +119,7 @@ function barsOf(board: Board, variant: Variant) {
 				bars(at, [{color: palette.error, value: moment.failures}], Number.max(1, failuresPeak * HEADROOM))
 			),
 			up: Array.flatMap(board.moments, (moment, at) =>
-				bars(at, [{color: palette.healthy, value: moment.runs}], Number.max(1, runsPeak * HEADROOM))
+				bars(at, [{color: palette.healthy, value: moment.runs - moment.failures}], Number.max(1, runsPeak * HEADROOM))
 			)
 		}
 	}
