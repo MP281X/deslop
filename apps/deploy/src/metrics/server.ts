@@ -37,7 +37,6 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 import {HistoryQuery, HistoryRead, MachineHistoryFrame, ProcessSample} from './contract.ts'
 import type {AppSample, Disk, HistoryMinutes, MetricSource, Sample, Counters, Point} from './contract.ts'
 import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
-import {flushes} from './instruments.ts'
 import {watchJournal} from './journal.ts'
 import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
@@ -49,6 +48,9 @@ import {makeStore} from './storage.ts'
 
 import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
+
+// Metric flushes by how they ended.
+const flushes = Metric.counter('deploy.metric.flushes', {description: 'Metric flushes by outcome'})
 
 const asHistoryError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	DeployError.make({cause: Option.some(cause), message: 'The resource history could not be read or written.'})

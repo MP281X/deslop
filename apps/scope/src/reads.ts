@@ -172,13 +172,15 @@ export class CopyTrace extends Command.Service<CopyTrace>()('Scope/CopyTrace', {
 	error: TelemetryError
 }) {}
 
-export type ListOperation = typeof ListOperation.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- A saved overview drops its traces; the live Overview and the saved one both satisfy this wider shape.
-export const ListOperation = Operation.mapFields(operation => ({...operation, traces: Schema.Array(OperationTrace)}))
 export type ListOverview = typeof ListOverview.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A saved overview drops its traces; the live Overview and the saved one both satisfy this wider shape.
 export const ListOverview = Overview.mapFields(() => ({
-	apps: Schema.Array(Overview.fields.apps.value.mapFields(app => ({...app, operations: Schema.Array(ListOperation)})))
+	apps: Schema.Array(
+		Overview.fields.apps.value.mapFields(app => ({
+			...app,
+			operations: Schema.Array(Operation.mapFields(operation => ({...operation, traces: Schema.Array(OperationTrace)})))
+		}))
+	)
 }))
 
 // The app a plain open lands on: the one whose newest failed trace is newest, else the first tab.
@@ -207,10 +209,6 @@ export function openingApp(overview: ListOverview) {
 	)
 }
 
-export type SavedScope = typeof SavedScope.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- The device view stores and restores this plain record itself.
-export const SavedScope = Schema.Struct({overview: ListOverview, range: TimeFrame})
-
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 	const registry = yield* AtomRegistry.AtomRegistry
@@ -224,14 +222,19 @@ const makeReads = Effect.fnUntraced(function* () {
 	// Scope's metrics are watched per range, and one metric's detail per app and name.
 	const metricAtoms = Atom.family((query: MetricQuery) => liveAtom(shell, Client, 'metrics.read', query))
 	const metricsAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'metrics.watch', range))
-	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route) => {
-		if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
-		const range = rangeOf(route.search)
-		return Option.map(read(overviewAtoms(range)), current => ({
-			overview: {apps: Array.map(current.apps, Struct.evolve({operations: Array.map(Struct.assign({traces: []}))}))},
-			range
-		}))
-	})
+	const saved = yield* deviceView(
+		shell,
+		Schema.Struct({overview: ListOverview, range: TimeFrame}),
+		ScopeRoute,
+		(read, route) => {
+			if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
+			const range = rangeOf(route.search)
+			return Option.map(read(overviewAtoms(range)), current => ({
+				overview: {apps: Array.map(current.apps, Struct.evolve({operations: Array.map(Struct.assign({traces: []}))}))},
+				range
+			}))
+		}
+	)
 	return {
 		account: shell.account,
 		activity: activityAtoms,

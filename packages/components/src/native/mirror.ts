@@ -33,11 +33,6 @@ export function boardAxis(board: Axis, span: string) {
 	}
 }
 
-export type ScrubEvent = typeof ScrubEvent.Type
-// The slot a finger dragging across is on, -1 once it lifts.
-// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
-export const ScrubEvent = Schema.Struct({scrub: Schema.Int})
-
 const chart = packageView<MirrorOptions>('MirrorChartView', {
 	topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload)
 })
@@ -71,7 +66,8 @@ export const BoardState = Component.define({
 	parts: (p, state) => ({
 		pick: p.part(el =>
 			el.on('scrub', payload => {
-				if (!Schema.is(ScrubEvent)(payload)) return undefined
+				// The slot a finger dragging across is on, -1 once it lifts.
+				if (!Schema.is(Schema.Struct({scrub: Schema.Int}))(payload)) return undefined
 				return BoardMessage.Scrubbed({
 					slot: payload.scrub < 0 ? Option.none() : Option.some(p.props.first + payload.scrub)
 				})

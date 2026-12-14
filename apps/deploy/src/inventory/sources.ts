@@ -32,7 +32,9 @@ import {statFields} from './listeners.ts'
 import {appUnitName, jobUnit, ownedUnits, packagedUnits, unitFailures} from './parse.ts'
 
 import {DeployError} from '#machine/contract.ts'
-import {failedUnits} from '#metrics/instruments.ts'
+
+// Units reported failed, by systemd scope.
+const failedUnits = Metric.gauge('deploy.units.failed', {description: 'Failed systemd units now'})
 
 // A command that hangs is killed within its source's ten seconds; optional metadata names a shorter wait so a stall drops only itself.
 export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) {

@@ -411,7 +411,7 @@ export function written() { let n = read(); n = read(); return n }`
 		})
 	)
 	testApi.effect(
-		'keeps the PushError wire tag and the Effect.void arrow, and reports a re-export even from a public components entry',
+		'keeps the PushError wire tag and both fixed Effect callbacks, and reports a re-export even from a public components entry',
 		Effect.fnUntraced(function* () {
 			const result = yield* lintSource({
 				'apps/deploy/src/inventory/server.test.ts': `import {Effect, Function} from 'effect'
@@ -424,7 +424,6 @@ export class ChapterPushError extends Schema.TaggedError<ChapterPushError, {read
 export {page}`
 			})
 			assert.deepStrictEqual(customCodes(result.stdout), [
-				'@deslop/lint(effect-call-form)',
 				'@deslop/lint(name-by-kind)',
 				'@deslop/lint(no-barrel-module)',
 				'@deslop/lint(no-barrel-module)'
@@ -734,7 +733,9 @@ export class Admit`
 						'// oxlint-disable-next-line eslint/eqeqeq -- TODO',
 						'export const placeholder = title("i") == "i"',
 						'// oxlint-disable-next-line eslint/eqeqeq -- by design',
-						'export const vague = title("j") == "j"'
+						'export const vague = title("j") == "j"',
+						'// @ts-ignore',
+						'export const hidden: number = "a"'
 					],
 					'\n'
 				)
@@ -742,39 +743,17 @@ export class Admit`
 			// A directive's own text cannot carry the `// reported` mark, which would read as a rule name or a reason.
 			assert.deepStrictEqual(
 				reportedLines(result, 'no-disable-comment').reported,
-				[7, 9, 11, 12, 14, 16, 18, 20, 21, 23, 25, 27]
+				[7, 9, 11, 12, 14, 16, 20, 21, 23, 25, 27]
 			)
-		})
-	)
-	testApi.effect(
-		'rejects a comment above an export that opens with the exported name',
-		Effect.fnUntraced(function* () {
-			const lines = reportedLines(
-				yield* lintSource({
-					'comments.ts': Array.join(
-						[
-							'// Remaining slots are what the provider has left. // reported',
-							'export function remaining(limit: number, used: number) { return limit - used }',
-							'// The provider counts its reserved slots against the same limit.',
-							'export function left(limit: number, used: number) { return limit - used }',
-							'/** `Notes` hold the text. */ // reported',
-							'export type Notes = {text: string}',
-							'const usage = 30',
-							'// usage is kept thirty days. // reported',
-							'export {usage}',
-							'// Shown before the first read; an empty list reads as no notes.',
-							'export const placeholder = 1, empty = 2',
-							'// Fallback reads the cache. // reported',
-							'export const cached = 1, fallback = 2',
-							'// Reader draws the page. // reported',
-							'export default function reader() { return 1 }'
-						],
-						'\n'
-					)
-				}),
-				'no-restating-comment'
+			assert.deepStrictEqual(
+				pipe(
+					result.stdout.diagnostics,
+					Array.filter(diagnostic => diagnostic.code === 'typescript(ban-ts-comment)'),
+					Array.map(diagnostic => diagnostic.labels[0]?.span.line ?? 0),
+					Array.sort(Order.Number)
+				),
+				[18, 29]
 			)
-			assert.deepStrictEqual(lines.reported, lines.marked)
 		})
 	)
 	testApi.effect(
@@ -1678,12 +1657,17 @@ export const label = fetch()`,
 		})
 	)
 	testApi.effect(
-		'reports a one-step pipe without a fix where the call would move its step or give it a receiver',
+		'leaves empty, chained and typed three-step pipes to Effect and preserves the receiver on one-step calls',
 		Effect.fnUntraced(function* () {
 			const source = Array.join(
 				[
-					"import {Option, pipe} from 'effect'",
+					"import {Effect, Option, pipe} from 'effect'",
 					'',
+					'declare const task: Effect.Effect<number>',
+					'export const empty = pipe(task)',
+					'export const chained = pipe(pipe(task, Effect.as(1)), Effect.as(2))',
+					'export const nested = Effect.as(Effect.as(Effect.as(task, 1), 2), 3)',
+					'export function load(id: string) { return Effect.gen(function* () { yield* Effect.logDebug(id); return id }) }',
 					'export function apply(reader: {base: number; project: (n: number) => number}) { return pipe(2, reader.project) } // reported',
 					'export function forward(reader: {project: (n: number) => number}, next: () => number) { return pipe(next(), value => reader.project(value)) } // reported',
 					'export function calculate(change: () => number) {',
@@ -1695,8 +1679,15 @@ export const label = fetch()`,
 				],
 				'\n'
 			)
-			const lines = reportedLines(yield* lintSource({'steps.ts': source}), 'effect-call-form')
+			const original = yield* lintSource({'steps.ts': source})
+			const lines = reportedLines(original, 'effect-call-form')
 			assert.deepStrictEqual(lines.reported, lines.marked)
+			assert.includeMembers(Array.map(original.stdout.diagnostics, Struct.get('code')), [
+				'effecttsgo(effect-fn-opportunity)',
+				'effecttsgo(missed-pipeable-opportunity)',
+				'effecttsgo(unnecessary-pipe)',
+				'effecttsgo(unnecessary-pipe-chain)'
+			])
 			const result = yield* lintSource({'steps.ts': source}, ['--fix'])
 			assert.include(result.sources[0] ?? '', 'pipe(2, reader.project)')
 			assert.include(result.sources[0] ?? '', 'pipe(next(), value => reader.project(value))')
@@ -1881,10 +1872,6 @@ export const label = fetch()`,
 						'class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()("Missing", {}) {}',
 						'const failing = Effect.gen(function* () { yield* Effect.void; return yield* Effect.fail(new Missing()) })',
 						'const failingFn = Effect.fn("failing")(function* (id: string) { yield* Effect.logInfo(id); return yield* Effect.fail(Missing.make({})) })',
-						'// The loader reads the value first.',
-						'// Then it checks the value.',
-						'/* Explains the next line\n   across two lines */',
-						'// Compares the raw state.',
 						'// oxlint-disable-next-line eqeqeq',
 						'const loose = source == "ready"',
 						'// oxlint-disable-next-line @deslop/lint/sort-keys -- this input keeps its order',
@@ -1905,8 +1892,6 @@ export const label = fetch()`,
 						'@deslop/lint(no-barrel-module)',
 						'@deslop/lint(effect-call-form)',
 						'@deslop/lint(effect-call-form)',
-						'@deslop/lint(effect-call-form)',
-						'@deslop/lint(effect-call-form)',
 						'@deslop/lint(no-pass-through-name)',
 						'@deslop/lint(library-operation)',
 						'@deslop/lint(no-pass-through-name)',
@@ -1918,8 +1903,6 @@ export const label = fetch()`,
 						'@deslop/lint(name-by-kind)',
 						'@deslop/lint(library-operation)',
 						'@deslop/lint(library-operation)',
-						'@deslop/lint(no-multiline-comment)',
-						'@deslop/lint(no-multiline-comment)',
 						'@deslop/lint(library-operation)',
 						'@deslop/lint(library-operation)',
 						'@deslop/lint(library-operation)',

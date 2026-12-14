@@ -50,10 +50,18 @@ function isPipeCall(context: Context, node: ESTree.Node) {
 	return Option.isSome(pipeline(context, node))
 }
 
+// The compiler owns consecutive pipes. Flattening can evaluate a later argument before the first pipe runs.
+function chained(context: Context, piped: Pipeline) {
+	return (
+		isPipeCall(context, piped.subject) ||
+		Option.exists(enclosingPipeline(context, piped.node), outer => outer.subject === piped.node)
+	)
+}
+
 function singleStepReplacement(context: Context, piped: Pipeline) {
 	const subject = piped.subject
 	const step = piped.steps[0]
-	if (piped.steps.length !== 1 || Predicate.isUndefined(step) || isPipeCall(context, subject)) {
+	if (piped.steps.length !== 1 || Predicate.isUndefined(step) || chained(context, piped)) {
 		return Option.none<string>()
 	}
 	const plain = plainForwarding(context, step)
@@ -135,7 +143,9 @@ function singleStepFixes(context: Context, piped: Pipeline, fixer: Fixer) {
 						if (specifier?.type !== 'ImportSpecifier') return []
 						return [
 							...Array.map(plans, plan => fixer.replaceText(plan.node, plan.value)),
-							removeSpecifier({context, fixer, specifier})
+							removeSpecifier({context, fixer, specifier}),
+							// A later rewrite may introduce a new pipe call. Reserve the rest of the file until the import is rechecked.
+							fixer.insertTextAfter(context.sourceCode.ast, '')
 						]
 					}
 				}
@@ -159,8 +169,6 @@ function normalizeSingleStep(context: Context, piped: Pipeline) {
 	if (piped.steps.length !== 1 || Predicate.isUndefined(step) || (piped.method && !effectModuleStep(context, step))) {
 		return
 	}
-	// A pipeline that is another's subject merges into it, so its one step joins the others.
-	if (Option.exists(enclosingPipeline(context, piped.node), outer => outer.subject === piped.node)) return
 	const unfixed = Option.isSome(singleStepReplacement(context, piped))
 		? ''
 		: ' A direct call reads the step before its subject and calls it on its object; check neither changes the result.'
@@ -190,9 +198,7 @@ function normalizeSingleStep(context: Context, piped: Pipeline) {
 
 export function normalizePipe(context: Context, node: ESTree.CallExpression) {
 	const piped = Option.getOrUndefined(pipeline(context, node))
-	if (Predicate.isUndefined(piped) || normalizeBoundary(context, piped)) return
-	// The compiler owns consecutive pipes. Flattening can evaluate a later argument before the first pipe runs.
-	if (isPipeCall(context, piped.subject)) return
+	if (Predicate.isUndefined(piped) || chained(context, piped) || normalizeBoundary(context, piped)) return
 	const steps = piped.steps
 	if (steps.length === 1) {
 		normalizeSingleStep(context, piped)

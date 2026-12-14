@@ -49,10 +49,6 @@ import {Port} from '#shared/schema.ts'
 
 const DEFAULT_HOST = '127.0.0.1'
 
-export type TailnetSelf = typeof TailnetSelf.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Tailscale's status JSON is decoded once and only its DNS name is read
-export const TailnetSelf = Schema.Struct({Self: Schema.Struct({DNSName: Schema.NonEmptyString})})
-
 export type Setting = {
 	readonly description: string
 	readonly flag: string
@@ -72,9 +68,9 @@ const SETTINGS = {
 const deriveOrigins = Effect.fnUntraced(function* (given: Record<string, string>, port: string) {
 	const domain = Option.fromUndefinedOr(given['DOMAIN'])
 	if (Option.isNone(domain)) {
-		const status = yield* Schema.decodeEffect(Schema.fromJsonString(TailnetSelf))(
-			yield* executeProcess('tailscale', ['status', '--json'], {timeout: '5 seconds'})
-		)
+		const status = yield* Schema.decodeEffect(
+			Schema.fromJsonString(Schema.Struct({Self: Schema.Struct({DNSName: Schema.NonEmptyString})}))
+		)(yield* executeProcess('tailscale', ['status', '--json'], {timeout: '5 seconds'}))
 		return Origins.of({
 			app: new URL(`https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`),
 			domain: Option.none()

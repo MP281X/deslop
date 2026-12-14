@@ -21,13 +21,6 @@ class ExpoViewRegistrationError extends Schema.TaggedError<
 	{readonly brand: unique symbol}
 >()('ExpoViewRegistrationError', {message: Schema.String}) {}
 
-export type SearchEdit = typeof SearchEdit.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
-export const SearchEdit = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
-export type ScopeChoice = typeof ScopeChoice.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
-export const ScopeChoice = Schema.Struct({searchScope: Schema.Struct({scope: Schema.String})})
-
 export type Events = NonNullable<Native.ViewKind['events']>
 export type ExpoViewOptions = {
 	readonly events?: Events
@@ -178,10 +171,10 @@ const EXPO_VIEWS = {
 	List: {
 		events: {
 			topGlobalEvent: (node, payload: unknown, host) => {
-				if (Schema.is(SearchEdit)(payload)) {
+				if (Schema.is(Schema.Struct({searchable: Schema.Struct({text: Schema.String})}))(payload)) {
 					nativeEdit(node, payload.searchable.text)
 					host.fire(node, 'searchText', {value: payload.searchable.text})
-				} else if (Schema.is(ScopeChoice)(payload)) {
+				} else if (Schema.is(Schema.Struct({searchScope: Schema.Struct({scope: Schema.String})}))(payload)) {
 					host.fire(node, 'searchScope', {value: payload.searchScope.scope})
 				} else {
 					host.fire(node, 'globalEvent', payload)

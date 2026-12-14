@@ -19,8 +19,7 @@ import {
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route, Router} from 'effect/ui'
 
-import {foldDeltas} from '@deslop/runtime/client/delta-stream'
-import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {foldDeltas, keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'

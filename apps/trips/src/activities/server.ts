@@ -1,5 +1,21 @@
 import type {Record} from 'effect'
-import {Array, Context, DateTime, Effect, HashSet, Layer, Option, Ref, Result, Schema, Struct, pipe} from 'effect'
+import {
+	Array,
+	Cache,
+	Context,
+	DateTime,
+	Effect,
+	Equal,
+	HashSet,
+	Layer,
+	Option,
+	Ref,
+	Result,
+	Schema,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
@@ -23,7 +39,6 @@ import {stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {Device, PhoneId, PushBundle} from '#push/contract.ts'
 import {PushError} from '#push/contract.ts'
-import {payloadFingerprints} from '#push/payload.ts'
 import type {Alert} from '#push/policy.ts'
 import {Push, asPushReadError, asPushSaveError} from '#push/server.ts'
 
@@ -56,7 +71,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const push = yield* Push
 		const apns = yield* Apns
 		const starts = yield* startAnswers
-		const fingerprint = yield* payloadFingerprints
+		const digest = yield* Digest.Digest
 
 		const activities = yield* SqlModel.makeRepository(Activity, {
 			idColumn: 'channel',
@@ -232,8 +247,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		// Keep Apple's last accepted projection. An update and the alerts it carried share one commit.
 		const refresh = Effect.fnUntraced(function* (activity: Activity, showing: Showing, riding: readonly Riding[]) {
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
-			const key = `refresh ${activity.channel}`
-			if (yield* channels.retries.held(key)) return
+			const key = Tuple.make('refresh', activity.channel)
+			if (yield* Cache.has(channels.retries, key)) return
 			const shown = yield* Schema.encodeEffect(ActivityPropsJson)(activity.props)
 			const state = yield* contentState(activity.channel, showing.props)
 			if (state.props === shown && Array.isReadonlyArrayEmpty(riding)) return
@@ -246,7 +261,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					onNonEmpty: alerts => ({alert: {...alertText(Array.headNonEmpty(alerts).alert), sound: 'default'}})
 				})
 			}
-			const payload = yield* asPushSaveError(fingerprint(props))
+			// Keep only the identity of a rejected payload, not a second copy of its text.
+			const payload = yield* asPushSaveError(
+				Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(props).pipe(
+					Effect.map(text => new TextEncoder().encode(text)),
+					Effect.flatMap(bytes => digest.digestHex(Digest.sha256, bytes))
+				)
+			)
 			if (Option.contains(activity.abandonedUpdate, payload)) return
 			// What the phones riding this update are told, recorded only once Apple accepts it.
 			const receipts = receiptsOf(riding, showing.now)
@@ -255,12 +276,12 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					activity.bundle,
 					activity.channel,
 					{...props, timestamp: DateTime.toEpochSeconds(showing.now)},
-					urgencyOf(activity.props) === urgencyOf(showing.props) && Array.isReadonlyArrayEmpty(riding)
+					Equal.equals(urgencyOf(activity.props), urgencyOf(showing.props)) && Array.isReadonlyArrayEmpty(riding)
 						? (5 as const)
 						: (10 as const),
 					showing.now
 				),
-				() => channels.retries.defer(key)
+				() => Cache.set(channels.retries, key, undefined)
 			)
 			yield* ApnsAnswer.match(answer, {
 				Accepted: Effect.fnUntraced(
@@ -273,8 +294,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				),
 				ChannelGone: () => forget(activity),
 				DeadToken: () => finish(activity, showing.now),
-				Refused: () => channels.retries.defer(key),
-				Retry: () => channels.retries.defer(key),
+				Refused: () => Cache.set(channels.retries, key, undefined),
+				Retry: () => Cache.set(channels.retries, key, undefined),
 				TooLarge: () => asPushSaveError(abandonUpdate({channel: activity.channel, payload}))
 			})
 		})

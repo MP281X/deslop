@@ -39,21 +39,24 @@ export function schemaOperation(
 	)
 }
 
-export function chain(context: Context, node: ESTree.Node): Option.Option<{steps: string[]; subject: ESTree.Node}> {
-	if (node.type !== 'CallExpression' || !dataFirst(context, node)) {
-		return Option.some({steps: [], subject: node})
+export function chain(context: Context, node: ESTree.CallExpression) {
+	return Array.reverse(
+		Array.unfold<ESTree.Node, ESTree.CallExpression>(node, call =>
+			dataFirst(context, call) && Predicate.isNotUndefined(call.arguments[0])
+				? Option.some([call, call.arguments[0]])
+				: Option.none()
+		)
+	)
+}
+
+export function stepText(context: Context, call: ESTree.CallExpression) {
+	const args = Array.drop(call.arguments, 1)
+	// A data-last overload can have different type parameters, and a pipe evaluates the arguments up front.
+	if (Predicate.isNotNullish(call.typeArguments) || !Array.every(args, arg => stable(context, arg))) {
+		return Option.none<string>()
 	}
-	const [subject, ...args] = node.arguments
-	if (Predicate.isUndefined(subject) || !Array.every(args, arg => stable(context, arg))) return Option.none()
-	return Option.map(chain(context, subject), inner => ({
-		steps: [
-			...inner.steps,
-			Array.isArrayEmpty(args)
-				? `${context.sourceCode.getText(node.callee)}${typeArguments(context, node)}`
-				: `${context.sourceCode.getText(node.callee)}${typeArguments(context, node)}(${argumentListText(context, args)})`
-		],
-		subject: inner.subject
-	}))
+	const callee = context.sourceCode.getText(call.callee)
+	return Option.some(Array.isArrayEmpty(args) ? callee : `${callee}(${argumentListText(context, args)})`)
 }
 
 // Only a sole read in the first argument is forwarding; a closure that also uses its subject is real work.

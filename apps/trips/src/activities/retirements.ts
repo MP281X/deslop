@@ -1,4 +1,4 @@
-import {DateTime, Duration, Effect, HashSet, Option, Predicate, Queue, Ref, Schema} from 'effect'
+import {Cache, DateTime, Duration, Effect, HashSet, Option, Predicate, Queue, Ref, Schema, Tuple} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -9,16 +9,19 @@ import {ChannelId, Retirement} from './contract.ts'
 import {contentState} from './running.ts'
 
 import {PushError} from '#push/contract.ts'
-import {cooldowns} from '#push/cooldown.ts'
 import {asPushError, asPushReadError, asPushSaveError} from '#push/server.ts'
 
 // A channel written down before its start is sent was never retired, so it carries the epoch where a retired one carries the time it was; that tells it from a started channel whose end Apple took, whose activity may be gone.
 export const UNSTARTED = DateTime.makeUnsafe(0)
 
+export type RetryKey = typeof RetryKey.Type
+export const RetryKey = Schema.Tuple([Schema.Literals(['refresh', 'retire']), ChannelId])
+
 export const retirements = Effect.gen(function* () {
 	const apns = yield* Apns
 	const sql = yield* SqlClient.SqlClient
-	const retries = yield* cooldowns
+	// Push rounds can wake repeatedly for the same flight. A failed target waits from the answer, not the round's start.
+	const retries = yield* Cache.make<RetryKey, void>({capacity: 1024, lookup: () => Effect.void, timeToLive: '1 minute'})
 	const listRetirements = SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Retirement,
@@ -59,7 +62,7 @@ export const retirements = Effect.gen(function* () {
 	// The end goes first; the retirement is forgotten only after Apple deleted the channel or answered that it never will, so a throttled answer or a restart leaves it for the next pass, and an end Apple accepted is sent again when Trips stops before it saved that it was sent.
 	const retire = Effect.fnUntraced(
 		function* (retirement: Retirement, now: DateTime.Utc) {
-			if (yield* retries.held(`retire ${retirement.channel}`)) return
+			if (yield* Cache.has(retries, Tuple.make('retire', retirement.channel))) return
 			const props = Option.getOrUndefined(retirement.props)
 			if (Predicate.isNotUndefined(props)) {
 				const answer = yield* apns.broadcast(
@@ -94,7 +97,8 @@ export const retirements = Effect.gen(function* () {
 			}
 			yield* asPushSaveError(forgetRetirement(retirement.channel))
 		},
-		(effect, retirement) => Effect.tapError(effect, () => retries.defer(`retire ${retirement.channel}`))
+		(effect, retirement) =>
+			Effect.tapError(effect, () => Cache.set(retries, Tuple.make('retire', retirement.channel), undefined))
 	)
 
 	// A channel whose start is in flight is that start's until it saves the activity or fails.

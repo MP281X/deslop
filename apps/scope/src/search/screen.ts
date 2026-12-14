@@ -20,10 +20,6 @@ const PLACEHOLDERS = {
 export type BrowserMode = typeof BrowserMode.Type
 export const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
 
-export type ModeChoice = typeof ModeChoice.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Checks a host event payload with Schema.is, which a class would refuse.
-export const ModeChoice = Schema.Struct({value: BrowserMode})
-
 export type SearchDraft = typeof SearchDraft.Type
 // What a reload restores of the search: its text, which never goes into the URL; the URL keeps the view.
 // oxlint-disable-next-line @deslop/lint/schema-class -- The fields of a draft the page saves and the Resume message carries.
@@ -121,7 +117,7 @@ export const SourceBrowser = Component.define({
 			// The search's scope chosen under the iPhone's field: `operations`, `logs` or `metrics`.
 			chooseMode: p.part((el, event: string) =>
 				el.on(event, payload => {
-					if (Schema.is(ModeChoice)(payload)) return SearchMessage.Mode({mode: payload.value})
+					if (Schema.is(Schema.Struct({value: BrowserMode}))(payload)) return SearchMessage.Mode({mode: payload.value})
 					return undefined
 				})
 			),

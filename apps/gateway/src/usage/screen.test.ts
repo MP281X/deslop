@@ -171,6 +171,14 @@ it('spend splits by app and by model in name order, through one key or all, over
 	assert.deepEqual(Array.map(last.apps, Struct.get('name')), ['stash'])
 })
 
+it('marks a cost uncertain when its payer reports no exact spend or a call was estimated or unpriced', () => {
+	assert.isFalse(AiUsageBucket.uncertain(bucket(0, 'anthropic', 0, 1)))
+	assert.isTrue(AiUsageBucket.uncertain(bucket(0, 'anthropic', 0, 1, {spendSource: 'byok'})))
+	assert.isTrue(AiUsageBucket.uncertain(bucket(0, 'anthropic', 0, 1, {spendSource: 'openai'})))
+	assert.isTrue(AiUsageBucket.uncertain(bucket(0, 'anthropic', 0, 1, {estimatedCalls: 1})))
+	assert.isTrue(AiUsageBucket.uncertain(bucket(0, 'anthropic', 0, 1, {unknownCostCalls: 1})))
+})
+
 it('a token count that leaves out unreported rows is marked, as an uncertain spend is', () => {
 	const partial = AiUsageWindow.make({
 		range: dayRange,

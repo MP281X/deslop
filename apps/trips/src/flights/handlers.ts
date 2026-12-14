@@ -60,14 +60,6 @@ function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 	})
 }
 
-// A refusal is encoded from the failure through these fields, so Share gets its safe copy and never its cause.
-export type FlightsRefusal = typeof FlightsRefusal.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- the share extension encodes this field projection from the original failure instance
-export const FlightsRefusal = Schema.Struct(Struct.pick(FlightsError.fields, ['message']))
-export type ImportRefusal = typeof ImportRefusal.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- the share extension encodes this field projection from the original failure instance
-export const ImportRefusal = Schema.Struct(Struct.pick(ImportError.fields, ['issues', 'message', 'reason']))
-
 const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.Effect<BookingSource, FlightsError>> = {
 	'application/pdf': bytes => ticket(TicketSource.cases.pdf.makeEffect({pdf: bytes})),
 	'application/vnd.apple.pkpass': passBooking,
@@ -100,8 +92,12 @@ export const flightsHttp = layerHttp(
 				return yield* HttpServerResponse.schemaJson(ImportReceipt)(result.receipt)
 			}).pipe(
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
+				// A refusal is encoded from the failure through these fields, so Share gets its safe copy and never its cause.
 				Effect.catchTags({
-					FlightsError: error => HttpServerResponse.schemaJson(FlightsRefusal)(error, {status: 422}),
+					FlightsError: error =>
+						HttpServerResponse.schemaJson(Schema.Struct(Struct.pick(FlightsError.fields, ['message'])))(error, {
+							status: 422
+						}),
 					HttpServerError: error =>
 						Effect.succeed(
 							pipe(
@@ -114,7 +110,9 @@ export const flightsHttp = layerHttp(
 						),
 					// Share keeps a 5xx for Retry and lets a 4xx go as the ticket's own refusal.
 					ImportError: error =>
-						HttpServerResponse.schemaJson(ImportRefusal)(error, {status: retryable(error) ? 503 : 422})
+						HttpServerResponse.schemaJson(
+							Schema.Struct(Struct.pick(ImportError.fields, ['issues', 'message', 'reason']))
+						)(error, {status: retryable(error) ? 503 : 422})
 				}),
 				Effect.catchTag('HttpBodyError', cause =>
 					Effect.as(

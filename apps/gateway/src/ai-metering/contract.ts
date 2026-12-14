@@ -13,21 +13,27 @@ import {UsageRange} from '#usage/contract.ts'
 export type SpendSource = typeof SpendSource.Type
 export const SpendSource = Schema.Literals(['balance', 'byok', 'openai', 'free', 'go', 'go-plus'])
 
-export class AiUsageBreakdown extends Schema.Class<AiUsageBreakdown, {readonly brand: unique symbol}>(
-	'gateway/AiUsageBreakdown'
-)({costUsd: Schema.Finite, estimatedCalls: Schema.Finite, spendSource: SpendSource, unknownCostCalls: Schema.Finite}) {}
-
 export class AiUsageBucket extends Schema.Class<AiUsageBucket, {readonly brand: unique symbol}>(
 	'gateway/AiUsageBucket'
 )({
-	...AiUsageBreakdown.fields,
 	app: Schema.OptionFromNullOr(AiApp),
 	at: DateTimeUtcFromFiniteMillis,
+	costUsd: Schema.Finite,
+	estimatedCalls: Schema.Finite,
 	model: Schema.OptionFromNullOr(AiModelId),
 	provider: Schema.OptionFromNullOr(AiProvider),
+	spendSource: SpendSource,
 	tokens: Schema.OptionFromNullOr(Schema.Finite),
+	unknownCostCalls: Schema.Finite,
 	unknownTokenRows: Schema.Finite
-}) {}
+}) {
+	// `~` marks a figure that is estimated or missing a call's cost.
+	static uncertain(row: AiUsageBucket) {
+		return (
+			row.spendSource === 'byok' || row.spendSource === 'openai' || row.estimatedCalls > 0 || row.unknownCostCalls > 0
+		)
+	}
+}
 export class AiUsageReport extends Schema.Class<AiUsageReport, {readonly brand: unique symbol}>(
 	'gateway/AiUsageReport'
 )({series: Schema.Array(AiUsageBucket)}) {}

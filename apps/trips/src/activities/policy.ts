@@ -207,5 +207,10 @@ export function startAlert(flight: Flight, now: DateTime.Utc) {
 
 // A new phase, gate, problem or five more minutes of delay comes at once; anything else may wait for the phone.
 export function urgencyOf(props: ActivityProps) {
-	return `${props.phase}|${Option.getOrElse(props.gate, Function.constant(''))}|${Number.round(Duration.toMinutes(props.delay) / 5, 0)}|${Array.join(Array.getSomes(Array.map(props.steps, Struct.get('problem'))), '|')}`
+	return {
+		delay: Number.round(Duration.toMinutes(props.delay) / 5, 0),
+		gate: props.gate,
+		phase: props.phase,
+		problems: Array.getSomes(Array.map(props.steps, Struct.get('problem')))
+	}
 }
