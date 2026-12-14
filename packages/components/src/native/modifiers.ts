@@ -112,7 +112,6 @@ export const Modifier = Schema.TaggedUnion({
 	minimumScaleFactor: {factor: Schema.Finite},
 	monospacedDigit: {},
 	navigationBarTitleDisplayMode: {displayMode: Schema.Literals(['inline', 'large'])},
-	navigationSplitViewColumnWidth: {ideal: Schema.Finite, max: Schema.Finite, min: Schema.Finite},
 	navigationSubtitle: {subtitle: Schema.String},
 	navigationTitle: {title: Schema.String},
 	offset: {x: Schema.Finite, y: Schema.Finite},

@@ -165,9 +165,9 @@ function column<M>(
 }
 
 // The system's split in Swift, its first child the list and its second the detail.
-const split = packageView<{beside: boolean}>('PaneSplitView', {})
+const split = packageView<object>('PaneSplitView', {})
 
-// One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold; the screen gives only what each column shows and how its writes ended.
+// One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold, and stays the same split across a fold so neither column is rebuilt; the screen gives only what each column shows and how its writes ended.
 export function splitPane<M>(
 	h: Native.H<M>,
 	ui: SwiftUI,
@@ -208,24 +208,22 @@ export function splitPane<M>(
 					.key('pane')
 					.style({flex: 1})
 					.children(
-						split<M>()
-							.prop('beside', beside.beside)
-							.children(
-								ui
-									.Group<M>()
-									.key('list')
-									.prop('modifiers', [
-										Modifier.cases.navigationSplitViewColumnWidth.make({ideal: 320, max: 400, min: 280}),
-										// The list stays in the hierarchy folded or open, so it plays each write's haptic.
-										...Option.toArray(
-											Option.map(Option.fromUndefinedOr(options.writes), writes =>
-												Modifier.cases.writeHaptic.make(writes)
-											)
+						split<M>().children(
+							ui
+								.Group<M>()
+								.key('list')
+								.prop(
+									'modifiers',
+									// The list stays in the hierarchy folded or open, so it plays each write's haptic.
+									Option.toArray(
+										Option.map(Option.fromUndefinedOr(options.writes), writes =>
+											Modifier.cases.writeHaptic.make(writes)
 										)
-									])
-									.children(listColumn),
-								ui.Group<M>().key('detail').children(detailColumn)
-							),
+									)
+								)
+								.children(listColumn),
+							ui.Group<M>().key('detail').children(detailColumn)
+						),
 						options.presentation
 					)
 			}
