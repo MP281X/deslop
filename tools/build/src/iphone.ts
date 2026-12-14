@@ -12,6 +12,7 @@ import {configureIPhone} from './iphone-files.ts'
 // Release reads it to decide which apps need a new TestFlight build.
 const IPHONE_FINGERPRINT = '.expo/iphone-fingerprint'
 const IPHONE_EMBED = '.expo/embed'
+const PREBUILD = ['prebuild', '--platform', 'ios', '--no-install']
 
 class ExpoError extends Schema.TaggedError<ExpoError, {readonly brand: unique symbol}>()('ExpoError', {
 	message: Schema.String
@@ -33,9 +34,7 @@ const prepare = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* fs.readFileString('package.json')
 	// Expo adds its build dependencies to the package the server ships. Keep them as devDependencies.
-	yield* Effect.onExit(expo(['prebuild', '--platform', 'ios', '--no-install']), () =>
-		fs.writeFileString('package.json', manifest)
-	)
+	yield* Effect.onExit(expo(PREBUILD), () => fs.writeFileString('package.json', manifest))
 })
 
 // What Xcode compiles: native modules, generated targets and resolved Expo config.
@@ -52,22 +51,20 @@ const nativeFingerprint = Effect.gen(function* () {
 const recipe = Effect.fnUntraced(function* (build: string) {
 	const script = (yield* Path.Path).resolve(import.meta.dirname, '../../../.github/iphone.sh')
 	const text = yield* FileSystem.FileSystem.use(fs => fs.readFileString(script))
-	return Array.join(
-		yield* Effect.forEach(
-			['prepare_iphone', build],
-			name =>
-				pipe(
-					text,
-					String.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'mu')),
-					Option.match({
-						onNone: () => ExpoError.make({message: `${script} defines no ${name}`}),
-						onSome: definition => Effect.succeed(`${definition[0]}\n`)
-					})
-				),
-			{concurrency: 1}
-		),
-		''
+	const functions = yield* Effect.forEach(
+		['prepare_iphone', build],
+		name =>
+			pipe(
+				text,
+				String.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'mu')),
+				Option.match({
+					onNone: () => ExpoError.make({message: `${script} defines no ${name}`}),
+					onSome: definition => Effect.succeed(`${definition[0]}\n`)
+				})
+			),
+		{concurrency: 1}
 	)
+	return `expo ${Array.join(PREBUILD, ' ')}\n${Array.join(functions, '')}`
 })
 
 // What Xcode would place from Metro: one line per file under the embed folder, in byte order, as `.github/simulator.sh` hashes a built app.
