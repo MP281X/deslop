@@ -486,7 +486,7 @@
 	margin-inline: 4px;
 }
 
-@container (width < 560px) {
+@container (width < 480px) {
 	.split-head:has(.split-range) {
 		flex-wrap: wrap;
 		row-gap: 0;

@@ -38,12 +38,15 @@ export function LinePlot<M>(h: Html.H<M>, options: PlotOptions) {
 	const line = pipe(
 		runs,
 		Array.map(
-			run =>
-				`M${pipe(
-					run,
-					Array.map(point => `${point.index} ${point.y.toFixed(2)}`),
-					Array.join('L')
-				)}`
+			Array.match({
+				onEmpty: Function.constant(''),
+				onNonEmpty: run =>
+					`M${pipe(
+						run,
+						Array.map(point => `${point.index} ${point.y.toFixed(2)}`),
+						Array.join('L')
+					)}`
+			})
 		),
 		Array.join('')
 	)

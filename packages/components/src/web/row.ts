@@ -5,18 +5,41 @@ import {Number, Option, Predicate, String} from 'effect'
 import type {Html} from 'effect/ui/html'
 
 import {RowLink} from './menu.ts'
-import {Icon} from './style.ts'
+import errorGlyph from './states/error.svg'
+import healthyGlyph from './states/healthy.svg'
+import inactiveGlyph from './states/inactive.svg'
+import newGlyph from './states/new.svg'
+import progressGlyph from './states/progress.svg'
+import warningGlyph from './states/warning.svg'
+import {embedded} from './style.ts'
 import {visuallyHidden} from './styles.ts'
 
 import type {Figure} from '#src/shared/format.ts'
-import {STATE_SYMBOLS} from '#src/shared/model.ts'
 import type {State, Tone} from '#src/shared/tokens.ts'
 import {colors, stateTone} from '#src/shared/tokens.ts'
 
+// Each state's glyph: a tinted shape under its stroke, so the colour never stands alone. The iPhone draws the same states with `STATE_SYMBOLS`.
+const STATE_GLYPHS = {
+	error: errorGlyph,
+	healthy: healthyGlyph,
+	inactive: inactiveGlyph,
+	new: newGlyph,
+	progress: progressGlyph,
+	warning: warningGlyph
+} satisfies Record<State, string>
+
 export function stateMark<M>(h: Html.H<M>, state: State) {
 	return h.span
-		.style({color: colors[stateTone(state)], display: 'inline-flex', flex: 'none'})
-		.children(Icon(h, STATE_SYMBOLS[state], 14))
+		.attr('aria-hidden', 'true')
+		.style({
+			backgroundColor: 'currentColor',
+			color: colors[stateTone(state)],
+			display: 'inline-block',
+			flex: 'none',
+			height: '14px',
+			mask: `url("${embedded(STATE_GLYPHS[state])}") center / contain no-repeat`,
+			width: '14px'
+		})
 }
 function toneStyle(tone: Tone) {
 	return {color: colors[tone]}

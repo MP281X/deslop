@@ -142,6 +142,7 @@ export const SymbolName = Schema.Literals([
 	'ticket',
 	'train.side.front.car',
 	'trash',
+	'waveform.path.ecg',
 	'xmark.octagon',
 	'xmark'
 ])

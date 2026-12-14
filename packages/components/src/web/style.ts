@@ -58,13 +58,14 @@ import terminalMask from './symbols/terminal.svg'
 import ticketMask from './symbols/ticket.png'
 import trainSideFrontCarMask from './symbols/train.side.front.car.svg'
 import trashMask from './symbols/trash.png'
+import waveformMask from './symbols/waveform.path.ecg.svg'
 import error from './symbols/xmark.octagon.svg'
 import xmarkMask from './symbols/xmark.png'
 
 import type {SymbolName} from '#src/shared/model.ts'
 
 // An MCP view renders on the server. Its host cannot load a mask relative to the server bundle.
-function embedded(svg: string) {
+export function embedded(svg: string) {
 	return String.startsWith(svg, '<') ? `data:image/svg+xml,${encodeURIComponent(svg)}` : svg
 }
 
@@ -125,6 +126,7 @@ const images = {
 	ticket: ticketMask,
 	'train.side.front.car': embedded(trainSideFrontCarMask),
 	trash: trashMask,
+	'waveform.path.ecg': embedded(waveformMask),
 	xmark: xmarkMask,
 	'xmark.octagon': embedded(error)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
