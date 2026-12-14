@@ -84,6 +84,8 @@ export function dockerSource(command: Command) {
 						Option.some
 					),
 					name: row.Names,
+					// A restarting container is between runs, as an activating unit is.
+					running: Array.contains(['running', 'restarting'], row.State),
 					state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State,
 					url: Option.none()
 				})

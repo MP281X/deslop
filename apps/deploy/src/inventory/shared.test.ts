@@ -30,6 +30,7 @@ const SERVICE = InventoryItem.make({
 	id: ItemId.make('user:app.service'),
 	kind: 'service',
 	name: UnitId.make('app.service'),
+	running: true,
 	scope: Option.some('user'),
 	state: 'active',
 	url: Option.none()
@@ -66,6 +67,7 @@ function service(name: string, scope: ServiceScope) {
 		id: ItemId.make(`${scope}:${name}`),
 		kind: 'service',
 		name: UnitId.make(name),
+		running: true,
 		scope: Option.some(scope),
 		state: 'active',
 		url: Option.none()
@@ -166,6 +168,7 @@ it('matches published container routes only to host TCP bindings', () => {
 		id: ItemId.make('container'),
 		kind: 'container',
 		name: 'web',
+		running: true,
 		state: 'running',
 		url: Option.none()
 	})

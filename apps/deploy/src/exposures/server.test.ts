@@ -91,6 +91,7 @@ const worker = Effect.fnUntraced(function* () {
 						id: ItemId.make(`docker:${name}`),
 						kind: 'container',
 						name,
+						running: true,
 						state: 'running',
 						url: Option.none()
 					})

@@ -19,6 +19,7 @@ const SERVICE = InventoryItem.make({
 	id: ItemId.make('user:app.service'),
 	kind: 'service',
 	name: UnitId.make('app.service'),
+	running: true,
 	scope: Option.some('user'),
 	state: 'active',
 	url: Option.none()
@@ -101,6 +102,7 @@ it('shows one port, which its row exposes for an admin, and reaches its proxyabl
 			id: ItemId.make('container:app'),
 			kind: 'container',
 			name: 'app',
+			running: true,
 			state: 'running',
 			url: Option.none()
 		}),
@@ -175,6 +177,7 @@ function unit(name: string, health: InventoryItem['health'], memory: number) {
 		processes: Option.some([
 			Schema.decodeSync(Process)({label: {detail: '', name: 'node'}, memory, name: 'node', parent: 0, pid: 1})
 		]),
+		running: true,
 		scope: Option.some('user'),
 		state: 'active',
 		url: Option.none()

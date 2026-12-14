@@ -113,6 +113,7 @@ export const InventoryFields = Schema.Struct({
 	publicAccess: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	// Where Public would serve a listener: its Deslop app's own name on the Auth domain, only for an app with Auth.
 	publicHost: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
+	// Only services and containers run; each of their sources says whether they do.
 	running: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
 	scheduled: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	scope: pipe(Schema.OptionFromOptionalKey(ServiceScope), Schema.withConstructorDefault(Effect.succeedNone)),
@@ -129,9 +130,15 @@ export const InventoryFields = Schema.Struct({
 
 export type NonPortItem = typeof NonPortItem.Type
 export const NonPortItem = Schema.Union([
-	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('service'), name: UnitId})),
+	InventoryFields.mapFields(fields => ({
+		...fields,
+		kind: Schema.Literal('service'),
+		name: UnitId,
+		running: Schema.Boolean
+	})),
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('exposure'), name: ExposureName})),
-	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literals(['container', 'peer'])}))
+	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('container'), running: Schema.Boolean})),
+	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('peer')}))
 ])
 
 // Socket collectors always emit the process text, including an empty string when unavailable.

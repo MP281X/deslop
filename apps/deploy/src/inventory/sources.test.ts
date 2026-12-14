@@ -112,6 +112,7 @@ it.effect(
 					id: ItemId.make('user:fixture.service'),
 					kind: 'service',
 					name: UnitId.make('fixture.service'),
+					running: true,
 					scope: Option.some('user'),
 					state: 'running',
 					url: Option.none()

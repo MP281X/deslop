@@ -15,6 +15,7 @@ const service = InventoryItem.make({
 	id: ItemId.make('user:deslop-deploy-caddy.service'),
 	kind: 'service',
 	name: UnitId.make('deslop-deploy-caddy.service'),
+	running: false,
 	scope: Option.some('user'),
 	state: 'failed',
 	url: Option.none()

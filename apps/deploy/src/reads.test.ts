@@ -40,6 +40,7 @@ const watch = InventoryWatch.make({
 					pid: ProcessId.make(2)
 				})
 			]),
+			running: true,
 			scope: Option.some('user'),
 			state: 'running',
 			url: Option.none()

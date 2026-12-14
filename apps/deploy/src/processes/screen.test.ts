@@ -15,6 +15,7 @@ const service = InventoryItem.make({
 	id: ItemId.make('user:proof.service'),
 	kind: 'service',
 	name: UnitId.make('proof.service'),
+	running: true,
 	state: 'running',
 	url: Option.none()
 })

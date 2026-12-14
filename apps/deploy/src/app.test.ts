@@ -29,6 +29,7 @@ function unitItem(id: ItemId) {
 		kind: 'service',
 		name: UnitId.make(String.slice(id, 5)),
 		owned: Option.some(true),
+		running: true,
 		scope: Option.some('user'),
 		state: 'running',
 		url: Option.none()
