@@ -166,11 +166,6 @@ function personRow(person: Person, now: DateTime.Utc) {
 	} satisfies AuthRow
 }
 
-// Under a waiting person's name: that they ask to join.
-export function waitingLine(person: AuthRow) {
-	return Option.getOrUndefined(Option.map(person.item.problem, Struct.get('reason')))
-}
-
 // The sheet that asks before a waiting person is denied, for as long as they are still waiting.
 export function denialOf(people: PeopleRead, target: Option.Option<AdmissionTarget>) {
 	return Option.flatMap(target, asked =>

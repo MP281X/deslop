@@ -16,6 +16,7 @@ import {RpcContracts} from '#contracts'
 
 import {SignedAccount} from '#identity/contract.ts'
 import {Account, AdmitParams, PeopleReadError, Person} from '#people/contract.ts'
+import {EndIdleParams, type SessionWindow} from '#sessions/contract.ts'
 
 export type AuthReadFailure = typeof AuthReadFailure.Type
 export const AuthReadFailure = Schema.Union([
@@ -25,7 +26,7 @@ export const AuthReadFailure = Schema.Union([
 ])
 
 export type Reader = typeof Reader.Type
-export const Reader = Schema.Literals(['account', 'people', 'requests', 'sessions'])
+export const Reader = Schema.Literals(['account', 'people', 'sessions'])
 
 export type AuthRoute = typeof AuthRoute.Type
 export const AuthRoute = Route.union({
@@ -33,6 +34,7 @@ export const AuthRoute = Route.union({
 		search: {
 			error: Schema.OptionFromOptional(Schema.String),
 			next: Schema.OptionFromOptional(Schema.String),
+			page: Schema.OptionFromOptional(Schema.Literal('people')),
 			person: Schema.OptionFromOptional(UserId),
 			range: Schema.OptionFromOptional(TimeFrame),
 			session: Schema.OptionFromOptional(SessionId)
@@ -125,6 +127,9 @@ const makeReads = Effect.fnUntraced(function* () {
 			// A write uses one client snapshot, so rebuilding the RPC runtime cannot send it again.
 			yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('people.admit', args)
 		}),
+		endIdle: Effect.fnUntraced(function* (input: EndIdleParams) {
+			yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.endIdle', input)
+		}),
 		endSession: Effect.fnUntraced(function* (id: SessionId) {
 			yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.end', {id})
 		}),
@@ -136,8 +141,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				'afterAdmission'
 			)
 		),
-		requests: Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'sessions.requests', {range})),
-		sessions: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'sessions.watch')),
+		sessions: Atom.family((window: SessionWindow) => liveAtom(shell, Client, 'sessions.watch', {range: window.range})),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome)))
 	}
@@ -159,6 +163,13 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {
 			return args => reads.admit(AdmitParams.make(args))
 		})
 	)
+}
+
+export class EndIdle extends Command.Service<EndIdle>()('Auth/EndIdle', {
+	args: {...EndIdleParams.fields},
+	error: AuthReadFailure
+}) {
+	static readonly layer = this.toLayer(Effect.map(AuthReads, reads => args => reads.endIdle(EndIdleParams.make(args))))
 }
 
 export class EndSession extends Command.Service<EndSession>()('Auth/EndSession', {
@@ -183,4 +194,8 @@ export class StartSignIn extends Command.Service<StartSignIn>()('Auth/StartSignI
 export class ReturnTo extends Command.Service<ReturnTo>()('Auth/ReturnTo', {args: {next: Schema.String}}) {}
 
 // Auth's own part of what a host mounts on: its reads, and the commands that run on them.
-export const layerAuth = Admit.layer.pipe(Layer.merge(EndSession.layer), Layer.provideMerge(AuthReads.layer))
+export const layerAuth = Admit.layer.pipe(
+	Layer.merge(EndSession.layer),
+	Layer.merge(EndIdle.layer),
+	Layer.provideMerge(AuthReads.layer)
+)

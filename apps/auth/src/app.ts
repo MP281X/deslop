@@ -4,7 +4,6 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
-import {PaneRead} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observeRead} from '@deslop/runtime/client/shell'
@@ -13,7 +12,7 @@ import {slide} from '@deslop/runtime/client/workspace'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {AuthReads, AuthRoute, EndSession, StartSignIn, navigation, isDetail, isHome, rangeOf} from './reads.ts'
+import {AuthReads, AuthRoute, EndSession, EndIdle, StartSignIn, navigation, isDetail, isHome, rangeOf} from './reads.ts'
 
 import {Pane, homeOf, openId, paneFromId, shownPane} from '#home/screen.ts'
 import {
@@ -42,6 +41,7 @@ import {
 } from '#identity/screen.ts'
 import {Admission, AdmissionTarget, Choice, answersTo, denialOf, othersOf, problem} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
+import {SessionWindow} from '#sessions/contract.ts'
 import {EndAsk, Ending, endingOf, isListed} from '#sessions/screen.ts'
 
 const Screen = Component.define({
@@ -58,8 +58,9 @@ const Screen = Component.define({
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),
+		idleFailed: false,
+		idleQuestion: Option.none(),
 		people: AsyncResult.initial(),
-		requests: AsyncResult.initial(),
 		route: $.props.route,
 		sessions: AsyncResult.initial(),
 		signInError: Option.none(),
@@ -119,19 +120,30 @@ const Screen = Component.define({
 			prompt: denialOf(model.people, model.denying)
 		}
 		const home = homeOf(model, p.props.now, viewer)
+		const idle = pipe(
+			model.idleQuestion,
+			Option.orElse(() => home.idle),
+			Option.map(question => ({
+				action: question.action,
+				ask: p.part((el, event: string) => el.on(event, Message.AskIdle({question}))),
+				asked: Option.isSome(model.idleQuestion),
+				confirm: p.part((el, event: string) => el.on(event, Message.EndIdle({input: question.input}))),
+				description: question.description,
+				label: question.label,
+				pending: p.isRunning(EndIdle),
+				title: question.title
+			}))
+		)
 		// The list's rows beside the viewer's own sessions, and the item the detail shows.
 		function listedWith(people: readonly AuthRow[]) {
 			return {
 				...answered,
 				ending,
 				home,
+				idle,
+				idleFailed: model.idleFailed,
 				people,
-				// While a live account's sessions are on their way the detail waits for them, rather than open on a person and then move. A saved view opens on its people at once.
-				shown: shownPane(
-					answered.directory.selected,
-					home.board,
-					PaneRead.is('Loading')(home.paneReads.Session) && !isSavedRead(model.account) ? [] : people
-				),
+				shown: shownPane(answered.directory.selected, home, people),
 				toolbar: {actions: showSignOut(viewer), choose}
 			}
 		}
@@ -208,23 +220,10 @@ const Screen = Component.define({
 				pipe(
 					member,
 					Option.map(found =>
-						Subscription.make('requests', [found.id, rangeOf($.model.route)] as const, deps =>
+						Subscription.make('sessions', [found.id, rangeOf($.model.route)] as const, key =>
 							observeRead(
-								AuthReads.useSync(reads => reads.requests(deps[1])),
-								result => Message.Requests({range: deps[1], result, viewer: deps[0]})
-							)
-						)
-					),
-					Option.getOrUndefined
-				),
-			home &&
-				pipe(
-					member,
-					Option.map(found =>
-						Subscription.make('sessions', found.id, id =>
-							observeRead(
-								AuthReads.useSync(reads => reads.sessions(id)),
-								result => Message.Sessions({result, viewer: id})
+								AuthReads.useSync(reads => reads.sessions(SessionWindow.make({range: key[1], viewer: key[0]}))),
+								result => Message.Sessions({range: key[1], result, viewer: key[0]})
 							)
 						)
 					),
@@ -245,8 +244,9 @@ const Screen = Component.define({
 				endFailed: Option.none(),
 				endPending: HashSet.empty(),
 				ending: Option.none(),
+				idleFailed: false,
+				idleQuestion: Option.none(),
 				people: AsyncResult.initial(),
-				requests: AsyncResult.initial(),
 				sessions: sameSessionOwner(previous, next) ? $.model.sessions : AsyncResult.initial(),
 				signInError: Option.none()
 			}).run(...returning)
@@ -274,10 +274,11 @@ const Screen = Component.define({
 				}
 			}),
 		AskEndSession: ($, message) => $.evolve({ending: Option.some(Ending.make({from: message.from, id: message.id}))}),
+		AskIdle: ($, message) => $.evolve({idleFailed: false, idleQuestion: Option.some(message.question)}),
 		// Only the missing page has a Back, which leads to the home.
 		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: AuthRoute.Home({search: {}})}))),
 		CancelDeny: $ => $.evolve({denying: Option.none()}),
-		CancelEndSession: $ => $.evolve({ending: Option.none()}),
+		CancelEndSession: $ => $.evolve({ending: Option.none(), idleQuestion: Option.none()}),
 		Choose: ($, message) => {
 			if (!isHome($.model.route) || Option.isNone(memberOf($.model.account))) return $.model
 			return $.run(
@@ -300,7 +301,22 @@ const Screen = Component.define({
 					)
 			}),
 		DismissFailure: $ =>
-			$.evolve({admission: Option.filter($.model.admission, Struct.get('pending')), endFailed: Option.none()}),
+			$.evolve({
+				admission: Option.filter($.model.admission, Struct.get('pending')),
+				endFailed: Option.none(),
+				idleFailed: false
+			}),
+		EndIdle: ($, message) =>
+			Option.match(memberOf($.model.account), {
+				onNone: () => $.model,
+				onSome: viewer =>
+					$.evolve({idleFailed: false, idleQuestion: Option.none()}).run(
+						Command.match(EndIdle.make(message.input), {
+							onFailure: () => Message.IdleEndFailed({viewer: viewer.id}),
+							onSuccess: () => Message.SessionEnded({viewer: viewer.id})
+						})
+					)
+			}),
 		EndSession: ($, message) =>
 			pipe(
 				signed($.model.account),
@@ -321,6 +337,10 @@ const Screen = Component.define({
 						)
 				})
 			),
+		IdleEndFailed: ($, message) =>
+			isViewer($.model.account, message.viewer)
+				? $.evolve({idleFailed: true, writes: Writes.next($.model.writes, 'error')})
+				: $.model,
 		People: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
 			return $.evolve({
@@ -330,18 +350,15 @@ const Screen = Component.define({
 		},
 		Pick: ($, message) =>
 			Option.match(pickStep($.model, message.pane), {onNone: () => $.model, onSome: step => $.run(step)}),
-		Requests: ($, message) => {
-			if (!isMember($.model.account, message.viewer) || message.range !== rangeOf($.model.route)) return $.model
-			return $.evolve({requests: message.result})
-		},
 		Route: ($, message) => {
 			const moved = !Equal.equals(openId($.model.route), openId(message.route))
 			const next = $.evolve({
 				// What failed on an item is said on its page until another opens.
 				admission: moved ? Option.filter($.model.admission, Struct.get('pending')) : $.model.admission,
 				endFailed: moved ? Option.none() : $.model.endFailed,
-				requests: rangeOf(message.route) === rangeOf($.model.route) ? $.model.requests : AsyncResult.initial(),
-				route: message.route
+				idleQuestion: Option.none(),
+				route: message.route,
+				sessions: rangeOf(message.route) === rangeOf($.model.route) ? $.model.sessions : AsyncResult.initial()
 			})
 			if (isDetail($.model.route) !== isDetail(message.route)) {
 				return slide(next, isDetail, $.model.route, message.route)
@@ -362,7 +379,7 @@ const Screen = Component.define({
 			return $.evolve({writes: Writes.next($.model.writes, 'success')})
 		},
 		Sessions: ($, message) => {
-			if (!isMember($.model.account, message.viewer)) return $.model
+			if (!isMember($.model.account, message.viewer) || message.range !== rangeOf($.model.route)) return $.model
 			return $.evolve({
 				endPending: HashSet.filter($.model.endPending, id => isListed(message.result, id)),
 				sessions: message.result

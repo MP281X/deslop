@@ -218,7 +218,7 @@
 		width: 32px;
 	}
 	.split-side:popover-open > .split-nav[data-page] {
-		display: none;
+		padding-inline-start: calc(8px + 32px + 12px);
 	}
 }
 
@@ -627,6 +627,13 @@
 .split-facts > dd {
 	flex-wrap: wrap;
 	gap: 0 8px;
+	overflow-wrap: anywhere;
+}
+
+@media (width < 640px) {
+	.split-facts > :is(dt, dd) {
+		min-height: 32px;
+	}
 }
 
 /* The folded web reads at arm's length: body 16 / 24, label 13 / 18, rows 48, every control a 44 px target. */
@@ -1215,4 +1222,59 @@
 
 .split-leaf[data-side='right'] img {
 	object-position: left center;
+}
+
+/* Folded, the list stands alone: the default item it opens on is not chosen yet. */
+@media (width < 640px) {
+	.split[data-beside]:not([data-open]) .design-row:has(> [aria-current]) {
+		background: none;
+	}
+}
+
+/* A small button where a pointer is fine: 28 px, for an action that sits on a heading's line. */
+@media (width >= 640px) and (pointer: fine) {
+	.split-small {
+		font: 500 12px/16px var(--font-sans);
+		min-height: 28px;
+		padding-inline: 8px;
+	}
+}
+
+.split-sheet[data-confirmation] > p {
+	color: var(--ink2);
+	text-wrap: pretty;
+}
+@media (width < 640px) {
+	.split-sheet[data-confirmation] {
+		inset: auto 0 0;
+		margin: 0;
+		min-width: 100%;
+		border-radius: 10px 10px 0 0;
+		gap: 4px;
+		padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+	}
+	.split-sheet[data-confirmation]::before {
+		content: '';
+		width: 32px;
+		height: 4px;
+		background: var(--pressed);
+		border-radius: 4px;
+		margin: 0 auto 4px;
+	}
+	.split-sheet[data-confirmation] > h2 {
+		font: 600 16px/24px var(--font-sans);
+	}
+	.split-sheet[data-confirmation] .split-sheet-actions {
+		flex-direction: column-reverse;
+	}
+	.split-sheet[data-confirmation] .split-button {
+		min-height: 44px;
+		font-size: 16px;
+	}
+	.split-sheet[data-confirmation] .split-button::after {
+		display: none;
+	}
+	.split-sheet[data-confirmation] .split-button:not([data-danger]) {
+		border-color: transparent;
+	}
 }

@@ -7,17 +7,15 @@ import type {TextStyle} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {systemColor} from '@deslop/components/system-colors'
-import {iphonePalettes} from '@deslop/components/tokens'
+import {iphonePalettes, IPHONE_MARK} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
 import {answerId} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 
-import {DENIED_COLOR, Pane, paneId} from '#home/screen.ts'
+import {Pane, paneId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
-const PORTRAITS = {dark: '#2c2c2e', light: '#e5e5ea'}
 // A portrait's size and its initial's text style: small beside a row's name, large heading the person's page.
 type Face = {readonly initial: TextStyle; readonly size: number}
 
@@ -28,7 +26,7 @@ function portrait(scheme: Scheme, person: AuthRow, face: Face) {
 		.Stack<never>()
 		.prop('modifiers', [
 			frame,
-			Modifier.cases.background.make({style: PORTRAITS[scheme]}),
+			Modifier.cases.background.make({style: iphonePalettes[scheme].tile}),
 			Modifier.cases.clipShape.make({shape: 'circle'}),
 			Modifier.cases.accessibilityHidden.make({hidden: true})
 		])
@@ -91,12 +89,12 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow)
 							system
 								.Stack<never>()
 								.key('answers')
-								.prop('spacing', 10)
+								.prop('spacing', 8)
 								.children(
 									confirmFrom<never>(
 										system,
 										answerButton(screen, {
-											color: systemColor(theme.scheme, DENIED_COLOR),
+											color: iphonePalettes[theme.scheme].error,
 											disabled,
 											id: answerId('deny', person.item.id),
 											label: `Deny ${person.item.title}`,
@@ -125,7 +123,7 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow)
 					)
 				: undefined,
 		id: paneId(Pane.cases.Person.make({id: person.item.id})),
-		mark: portrait(theme.scheme, person, {initial: 'subheadline', size: 40}),
+		mark: portrait(theme.scheme, person, {initial: 'subheadline', size: IPHONE_MARK.size}),
 		name: person.item.title,
 		pending: Option.contains(screen.answering, person.item.id),
 		subtitle: Option.getOrElse(person.asked, () => person.item.line)

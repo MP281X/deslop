@@ -11,26 +11,30 @@ export class ListedSession extends Model.Class<ListedSession>('ListedSession')({
 	address: Model.FieldOption(Schema.String),
 	browser: Schema.String,
 	current: Schema.Boolean,
+	denied: Schema.Int,
 	id: SessionId,
-	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
+	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
+	requests: Schema.Int
 }) {}
 
-// What one session sent in one slot of a range, counted as the apps asked Auth who the caller was; `at` is the slot's start.
-export class SlotRequests extends Schema.Class<SlotRequests, {readonly brand: unique symbol}>('auth/SlotRequests')({
-	allowed: Schema.Int,
-	at: Schema.DateTimeUtcFromMillis,
-	denied: Schema.Int,
-	session: SessionId
+export class SessionWindow extends Schema.Class<SessionWindow, {readonly brand: unique symbol}>('auth/SessionWindow')({
+	range: TimeFrame,
+	viewer: UserId
+}) {}
+
+export class EndIdleParams extends Schema.Class<EndIdleParams, {readonly brand: unique symbol}>('auth/EndIdleParams')({
+	ids: Schema.NonEmptyArray(SessionId),
+	range: TimeFrame
 }) {}
 
 export const SessionsRpcs = RpcGroup.make(
 	Rpc.make('sessions.end', {error: AuthError, payload: {id: SessionId}, success: Schema.Void}),
-	Rpc.make('sessions.watch', {error: AuthError, stream: true, success: Schema.Array(ListedSession)}),
-	Rpc.make('sessions.requests', {
+	Rpc.make('sessions.endIdle', {error: AuthError, payload: EndIdleParams, success: Schema.Void}),
+	Rpc.make('sessions.watch', {
 		error: AuthError,
 		payload: {range: TimeFrame},
 		stream: true,
-		success: Schema.Array(SlotRequests)
+		success: Schema.Array(ListedSession)
 	})
 ).middleware(RpcMember)
 

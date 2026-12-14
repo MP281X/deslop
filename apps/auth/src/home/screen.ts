@@ -1,12 +1,13 @@
-import {Array, DateTime, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Filter, Function, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
 
-import type {AsyncResult} from 'effect/reactivity'
+import {AsyncResult} from 'effect/reactivity'
 
-import {HEADROOM, bars} from '@deslop/components/board'
-import {ageOf, countFormat} from '@deslop/components/format'
+import {countOf, rangeLabel} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {isHome, rangeOf, readValue} from '#reads'
 import type {AuthRoute, Reader} from '#reads'
@@ -15,96 +16,59 @@ import type {SignedAccount} from '#identity/contract.ts'
 import type {ListedScreen, Model} from '#identity/screen.ts'
 import {problem} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {activityOf} from '#sessions/screen.ts'
-import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
+import {EndIdleParams} from '#sessions/contract.ts'
+import {IdleQuestion, activityOf} from '#sessions/screen.ts'
+import {browserOf, deviceOf} from '#sessions/shared.ts'
 
-// A device's colour, kept the same whichever devices a person has: Apple's full system colours, by index.
-const DEVICE_COLORS: Readonly<Record<string, number>> = {Android: 7, Linux: 10, Mac: 3, Windows: 8, iPad: 4, iPhone: 0}
-const NONE = {allowed: 0, denied: 0}
-
-// What the refused half of every chart is drawn in.
-export const DENIED_COLOR = 9
-
-export type Count = {readonly allowed: number; readonly denied: number}
-
-export type BoardRow = {
+export type SessionRow = {
 	readonly address: string
-	// How long ago it last did anything, as short as the list's line: `8m`, `2h`.
-	readonly age: Option.Option<string>
 	readonly browser: ReturnType<typeof browserOf>
-	readonly color: number
-	readonly counts: readonly Count[]
 	readonly current: boolean
+	readonly denied: number
 	readonly device: string
 	readonly id: SessionId
+	readonly requests: number
 	readonly seen: Option.Option<string>
 }
 
-// A session leads with its browser and the device it runs on.
-export function sessionName(session: BoardRow) {
-	if (session.device === 'Browser') return session.browser
-	return `${session.browser} · ${session.device}`
+export function sessionName(session: SessionRow) {
+	return session.device === 'Browser' ? session.browser : `${session.browser} · ${session.device}`
 }
 
-// Under its name: where it is from and, unless it is the device in hand, how long ago it last did anything, such as `100.64.0.31 · 8m`. The device in hand is marked live beside its count instead.
-export function sessionLine(session: BoardRow) {
-	return Array.join([session.address, ...Option.toArray(Option.filter(session.age, () => !session.current))], ' · ')
-}
-
-// The refused requests beside a session's name, as a screen reader says them.
-export function deniedLabel(sent: Count) {
-	return `${countFormat.format(sent.denied)} denied`
-}
-
-export type Board = {
-	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
-	readonly first: number
-	readonly moments: readonly Count[]
-	readonly rows: readonly BoardRow[]
-	// One slot's length in milliseconds, for the time axis.
-	readonly slot: number
-	readonly slots: number
-}
-
-function sum(counts: readonly Count[]) {
-	return {
-		allowed: Number.sumAll(Array.map(counts, Struct.get('allowed'))),
-		denied: Number.sumAll(Array.map(counts, Struct.get('denied')))
-	}
-}
-
-export function totalOf(count: Count) {
-	return count.allowed + count.denied
-}
-
-// The index of a slot number; a slot that has left the window has none.
-export function indexOf(board: Board, slot: number) {
-	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < board.slots)
-}
-
-// One request count over a span of slots: those a finger is on, else the whole range.
-export function spanOf(board: Board, at: Option.Option<number>) {
-	return Option.match(at, {onNone: () => Array.makeBy(board.slots, Function.identity), onSome: Array.of})
-}
-
-export function countOver(counts: readonly Count[], span: readonly number[]) {
-	return sum(Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(counts[at]))))
-}
-
-// The list shows all requests. A detail uses its own counts at the common session scale.
-export function sessionBars(board: Board, row: Option.Option<BoardRow>, allowed: string, denied: string) {
-	const counts = Option.match(row, {onNone: () => board.moments, onSome: found => found.counts})
-	const samples = Option.isNone(row) ? [counts] : Array.map(board.rows, Struct.get('counts'))
-	const rowAllowed = Array.reduce(samples, 1, (peak, series) =>
-		Array.reduce(series, peak, (best, count) => Number.max(best, count.allowed))
+export function idleQuestion(rows: readonly SessionRow[], range: TimeFrame) {
+	const [idle, kept] = Array.partition(
+		rows,
+		Filter.fromPredicate((row: SessionRow) => !row.current && row.requests === 0)
 	)
-	const rowDenied = Array.reduce(samples, 1, (peak, series) =>
-		Array.reduce(series, peak, (best, count) => Number.max(best, count.denied))
+	if (!Array.isReadonlyArrayNonEmpty(idle)) return Option.none<IdleQuestion>()
+	const groups = pipe(
+		idle,
+		Array.groupBy(Struct.get('device')),
+		Record.toEntries,
+		Array.map(entry => countOf(entry[1].length, `${entry[0]} session`, `${entry[0]} sessions`)),
+		Array.join(' and ')
 	)
-	return {
-		down: Array.flatMap(counts, (count, at) => bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM)),
-		up: Array.flatMap(counts, (count, at) => bars(at, [{color: allowed, value: count.allowed}], rowAllowed * HEADROOM))
-	}
+	const number = countOf(idle.length, 'session', 'sessions')
+	const remaining = Option.match(Array.head(kept), {
+		onNone: Function.constant(''),
+		onSome: row => {
+			if (kept.length > 1) return ` The other ${countOf(kept.length, 'session', 'sessions')} stay signed in.`
+			if (row.current) return ' This browser stays signed in.'
+			return Option.match(row.seen, {
+				onNone: Function.constant(' The other session stays signed in.'),
+				onSome: seen => ` The session active ${String.toLowerCase(seen)} stays signed in.`
+			})
+		}
+	})
+	return Option.some(
+		IdleQuestion.make({
+			action: `End ${number}`,
+			description: `${groups} with no requests in ${rangeLabel(range)}.${remaining}`,
+			input: EndIdleParams.make({ids: Array.map(idle, Struct.get('id')), range}),
+			label: `End ${idle.length} idle…`,
+			title: `End ${countOf(idle.length, 'idle session', 'idle sessions')}?`
+		})
+	)
 }
 
 // What a row of the list opens beside it: a person to answer, or a browser session.
@@ -149,44 +113,6 @@ export function openId(route: AuthRoute) {
 	return Option.map(paneOfRoute(route), paneId)
 }
 
-// The requests of a range as slots, newest last, and what each session and device sent in them; none until a signed-in person's sessions and their requests are both read, so no count is drawn as zero while it is still on its way.
-function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
-	const listed = readValue(model.sessions)
-	const sent = readValue(model.requests)
-	if (Option.isNone(viewer) || Option.isNone(listed) || Option.isNone(sent)) return Option.none<Board>()
-	const sessions = Option.getOrElse(listed, Array.empty)
-	const requests = Option.getOrElse(sent, Array.empty)
-	const range = rangeOf(model.route)
-	const slots = SLOTS[range]
-	const slot = SLOT_MINUTES[range] * 60_000
-	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(slots)
-	const bySession = Array.groupBy(requests, Struct.get('session'))
-	const rows = Array.map(sessions, session => {
-		const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
-			String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
-		)
-		const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
-		return {
-			address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
-			age: Option.map(session.lastActivityAt, at => ageOf(at, now)),
-			browser: browserOf(session.browser),
-			color: pipe(DEVICE_COLORS, Record.get(device), Option.getOrElse(Function.constant(11))),
-			counts: Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? [])),
-			current: session.current,
-			device,
-			id: session.id,
-			seen: Option.map(session.lastActivityAt, at => activityOf(at, now))
-		} satisfies BoardRow
-	})
-	return Option.some({
-		first,
-		moments: Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE))),
-		rows,
-		slot,
-		slots
-	} satisfies Board)
-}
-
 function readState(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Reader) {
 	return {missing: Option.isNone(readValue(result)), notices: problem(result, reader)}
 }
@@ -210,10 +136,7 @@ function listOf(sections: readonly (readonly ReturnType<typeof readState>[])[]) 
 
 // The home's states: the sessions with their requests and, for an admin, the people each draw on their own; a session's page waits only for the first, a person's only for the last. A saved view reads no sessions, so it draws the saved people.
 function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
-	const sessions =
-		isSavedRead(model.account) && !model.account.waiting
-			? []
-			: [readState(model.sessions, 'sessions'), readState(model.requests, 'requests')]
+	const sessions = isSavedRead(model.account) && !model.account.waiting ? [] : [readState(model.sessions, 'sessions')]
 	const people = Option.exists(viewer, found => found.role === 'Admin') ? [readState(model.people, 'people')] : []
 	const list = listOf([sessions, people])
 	return {
@@ -230,14 +153,43 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	}
 }
 
-// What the home draws: the board of a signed-in person's sessions and what they asked for, and the list's and each page's state.
+// What the home draws: the signed-in person's sessions, and the list's and each page's state.
 export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
 	const reads = readsOf(model, viewer)
+	const sessions = pipe(
+		readValue(model.sessions),
+		Option.map(listed =>
+			Array.map(
+				listed,
+				session =>
+					({
+						address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
+						browser: browserOf(session.browser),
+						current: session.current,
+						denied: session.denied,
+						device: Option.getOrElse(deviceOf(session.browser), Function.constant('Browser')),
+						id: session.id,
+						requests: session.requests,
+						seen: Option.map(session.lastActivityAt, at => activityOf(at, now))
+					}) satisfies SessionRow
+			)
+		),
+		Option.filter(() => Option.isSome(viewer))
+	)
+	const range = rangeOf(model.route)
 	return {
-		board: boardOf(model, now, viewer),
+		idle:
+			AsyncResult.isSuccess(model.account) && AsyncResult.isSuccess(model.sessions)
+				? Option.flatMap(sessions, rows => idleQuestion(rows, range))
+				: Option.none<IdleQuestion>(),
 		paneReads: reads.pane,
-		range: rangeOf(model.route),
+		peoplePage:
+			Option.exists(viewer, found => found.role === 'Admin') &&
+			(isSavedRead(model.account) ||
+				(isHome(model.route) && (Option.isSome(model.route.search.page) || Option.isSome(model.route.search.person)))),
+		range,
 		read: reads.list,
+		sessions,
 		stale: isSavedRead(model.account) ? savedNotice(model.account) : reads.stale
 	}
 }
@@ -256,20 +208,23 @@ export function itemRead(screen: ListedScreen, pane: Pane): PaneRead {
 	)
 }
 
-// The pane the detail shows: the one chosen, else this browser's session, else the first session, else the first person.
-export function shownPane(selected: Option.Option<string>, board: Option.Option<Board>, people: readonly AuthRow[]) {
-	const rows = Option.match(board, {onNone: Array.empty<BoardRow>, onSome: found => found.rows})
+// A wide screen opens on the newest session or the first person in People.
+export function shownPane(
+	selected: Option.Option<string>,
+	home: ReturnType<typeof homeOf>,
+	people: readonly AuthRow[]
+) {
 	return pipe(
 		selected,
 		Option.flatMap(paneFromId),
 		Option.orElse(() =>
-			pipe(
-				rows,
-				Array.findFirst(Struct.get('current')),
-				Option.orElse(() => Array.head(rows)),
-				Option.map(session => Pane.cases.Session.make({id: session.id}))
-			)
-		),
-		Option.orElse(() => Option.map(Array.head(people), person => Pane.cases.Person.make({id: person.item.id})))
+			home.peoplePage
+				? Option.map<AuthRow, Pane>(Array.head(people), person => Pane.cases.Person.make({id: person.item.id}))
+				: pipe(
+						home.sessions,
+						Option.flatMap(Array.head),
+						Option.map(session => Pane.cases.Session.make({id: session.id}))
+					)
+		)
 	)
 }

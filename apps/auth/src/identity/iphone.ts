@@ -3,7 +3,7 @@ import {String, Array, Function, Option, Struct, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {failureAlert} from '@deslop/components/components'
-import {countPart} from '@deslop/components/format'
+import {countPart, rangeLabel} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -44,12 +44,12 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 			)
 		})
 	}
-	const directory = {board: screen.home.board, people: screen.people, theme} satisfies Directory
+	const directory = {people: screen.people, sessions: screen.home.sessions, theme} satisfies Directory
 	const counts = pipe(
 		[
-			`Last ${screen.home.range}`,
+			`Last ${rangeLabel(screen.home.range)}`,
 			countPart(
-				Option.match(directory.board, {onNone: Function.constant(0), onSome: board => board.rows.length}),
+				Option.match(directory.sessions, {onNone: Function.constant(0), onSome: sessions => sessions.length}),
 				'session',
 				'sessions'
 			),
@@ -62,9 +62,9 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 	)
 	return h.view.style(frame(theme.scheme)).children(
 		splitPane<never>(h, system, {
-			detail: detail(h, screen, directory),
+			detail: detail(screen, directory),
 			list: {
-				content: layout => home(h, screen, directory, layout),
+				content: layout => home(screen, directory, layout),
 				read: screen.home.read,
 				// The range and what is listed; a refresh that failed says so instead, since the counts and the people waiting may be out of date.
 				subtitle: Option.getOrElse(screen.home.stale, () => counts),
@@ -74,11 +74,13 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 			},
 			presentation:
 				overlay(h, system, {
-					sheet: Option.getOrUndefined(
-						Option.map(screen.failure, found =>
-							failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
-						)
-					)
+					sheet: screen.idleFailed
+						? failureAlert({cause: 'Try again.', dismiss: screen.failureDismiss, title: 'Couldn’t End Idle Sessions'})
+						: Option.getOrUndefined(
+								Option.map(screen.failure, found =>
+									failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
+								)
+							)
 				}) ??
 				accountAlert<never>(system, {
 					acknowledge: screen.accountSignOut.acknowledge,

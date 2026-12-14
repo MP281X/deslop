@@ -252,11 +252,14 @@ function homeWith(route: Extract<AuthRoute, {_tag: 'Home'}>, item: Option.Option
 		search: {
 			...route.search,
 			...Option.match(item, {
-				onNone: () => none,
+				onNone: () => ({
+					...none,
+					page: Option.isSome(route.search.person) ? Option.some('people' as const) : route.search.page
+				}),
 				onSome: pane =>
 					Pane.match(pane, {
-						Person: found => ({...none, person: Option.some(found.id)}),
-						Session: found => ({...none, session: Option.some(found.id)})
+						Person: found => ({...none, page: Option.some('people' as const), person: Option.some(found.id)}),
+						Session: found => ({...none, page: Option.none<'people'>(), session: Option.some(found.id)})
 					})
 			})
 		}

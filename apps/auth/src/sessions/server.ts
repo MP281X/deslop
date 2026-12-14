@@ -25,11 +25,10 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {AuthError, AuthReason, SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS, type TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, ListedSession, RequestCount, SlotRequests} from './contract.ts'
+import {CookieSession, ListedSession, RequestCount, SessionWindow, type EndIdleParams} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
-import {SLOTS, SLOT_MINUTES} from './shared.ts'
 
 import type {Machine} from '#tailnet/server.ts'
 
@@ -42,6 +41,17 @@ const REFRESH = Duration.minutes(1)
 function minuteOf(at: DateTime.Utc) {
 	return Math.floor(DateTime.toEpochMillis(at) / Duration.toMillis(Duration.minutes(1)))
 }
+
+// Read and revoke against the same rolling window, including the partial minute at its start.
+function firstMinute(now: DateTime.Utc, range: TimeFrame) {
+	return minuteOf(now) - Duration.toMinutes(TIME_FRAME_DURATIONS[range])
+}
+
+class CountedSession extends Schema.Class<CountedSession, {readonly brand: unique symbol}>('auth/CountedSession')({
+	...CookieSession.fields,
+	denied: Schema.Int,
+	requests: Schema.Int
+}) {}
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -71,12 +81,20 @@ export class Sessions extends Context.Service<
 			secret: string,
 			purpose: IdentifyPurpose
 		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
+		readonly endIdle: (
+			input: EndIdleParams,
+			user: UserId,
+			secret: Option.Option<string>
+		) => Effect.Effect<void, AuthError>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
 		readonly forgetPerson: (user: UserId) => Effect.Effect<void, AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
 		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
-		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
-		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
+		readonly watch: (
+			user: UserId,
+			secret: Option.Option<string>,
+			range: TimeFrame
+		) => Stream.Stream<readonly ListedSession[], AuthError>
 	}
 >()('@deslop/auth/sessions/server/Sessions') {
 	static readonly migrations = sessionsMigrations
@@ -160,25 +178,22 @@ export class Sessions extends Context.Service<
 								ORDER BY lastActivityAt DESC, createdAt DESC`
 					})()
 				}, asAuthError('Cannot list sessions'))
-				// The minutes of the range's newest slots, summed into its slots, which are whole multiples of the slot length.
-				const counted = Effect.fnUntraced(function* (user: UserId, range: TimeFrame) {
+				// A single snapshot keeps a new session from looking idle while counts are still loading.
+				const counted = Effect.fnUntraced(function* (window: SessionWindow) {
 					const now = yield* DateTime.now
-					const slot = SLOT_MINUTES[range]
-					const first = (Math.floor(minuteOf(now) / slot) - Number.decrement(SLOTS[range])) * slot
 					return yield* SqlSchema.findAll({
 						Request: Schema.Void,
-						Result: SlotRequests,
+						Result: CountedSession,
 						execute: () =>
-							sql`SELECT r.sessionId AS session, (r.minute / ${sql.literal(`${slot}`)}) * ${sql.literal(`${slot * 60_000}`)} AS at, SUM(r.allowed) AS allowed, SUM(r.denied) AS denied
-								FROM ${counts} r JOIN ${table} s ON s.id = r.sessionId
-								WHERE s.userId = ${user} AND s.lastSeenAt > ${cutoff(now)} AND r.minute >= ${first}
-								GROUP BY r.sessionId, r.minute / ${sql.literal(`${slot}`)}
-								ORDER BY at, r.sessionId`
+							sql`SELECT s.*, coalesce(sum(r.allowed + r.denied), 0) AS requests, coalesce(sum(r.denied), 0) AS denied
+								FROM ${table} s LEFT JOIN ${counts} r ON s.id = r.sessionId AND r.minute >= ${firstMinute(now, window.range)}
+								WHERE s.userId = ${window.viewer} AND s.lastSeenAt > ${cutoff(now)}
+								GROUP BY s.id ORDER BY s.lastActivityAt DESC, s.createdAt DESC, s.id`
 					})()
-				}, asAuthError('Cannot list requests'))
+				}, asAuthError('Cannot list sessions'))
 				const liveRows = yield* RcMap.make({
-					lookup: (user: UserId) =>
-						sql.reactive([sessionRows(user)], list(user)).pipe(
+					lookup: (window: SessionWindow) =>
+						sql.reactive([sessionRows(window.viewer)], counted(window)).pipe(
 							Stream.switchMap(rows =>
 								Stream.concat(
 									Stream.succeed(rows),
@@ -188,18 +203,18 @@ export class Sessions extends Context.Service<
 											if (!Array.isReadonlyArrayNonEmpty(live)) return undefined
 
 											yield* Effect.sleep(
-												Number.max(
-													0,
+												Number.clamp(
 													pipe(
 														live,
 														Array.map(Struct.get('lastSeenAt')),
 														Array.min(DateTime.Order),
 														DateTime.add({days: IDLE_DAYS}),
 														DateTime.toEpochMillis
-													) - (yield* Clock.currentTimeMillis)
+													) - (yield* Clock.currentTimeMillis),
+													{maximum: Duration.toMillis(REFRESH), minimum: 0}
 												)
 											)
-											const next = yield* list(user)
+											const next = yield* counted(window)
 											return Tuple.make(next, next)
 										})
 									)
@@ -260,6 +275,18 @@ export class Sessions extends Context.Service<
 						return secret
 					}, asAuthError('Cannot create the session')),
 					current,
+					// Only sessions named in the confirmation are candidates. A request that arrived since then wins.
+					endIdle: Effect.fn('Sessions.endIdle')(function* (input, user, secret) {
+						const excludeCaller = yield* Option.match(secret, {
+							onNone: () => Effect.succeed(sql``),
+							onSome: value => Effect.map(hash(value), id => sql`AND id <> ${id}`)
+						})
+						const now = yield* DateTime.now
+						yield* sql`DELETE FROM ${table} WHERE userId = ${user} AND id IN ${sql.in(input.ids)}
+							${excludeCaller} AND lastSeenAt > ${cutoff(now)}
+							AND NOT EXISTS (SELECT 1 FROM ${counts} WHERE sessionId = ${table}.id AND minute >= ${firstMinute(now, input.range)})`
+						yield* changed(user, {identity: true})
+					}, asAuthError('Cannot end idle sessions')),
 					forget: Effect.fn('Sessions.forget')(function* (secret) {
 						const id = yield* hash(secret)
 
@@ -279,33 +306,24 @@ export class Sessions extends Context.Service<
 						yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user}`
 						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the session; no changes committed')),
-					requests: (user, range) =>
-						sql.reactive([sessionRows(user)], counted(user, range)).pipe(
-							Stream.merge(
-								Stream.tick(REFRESH).pipe(
-									Stream.drop(1),
-									Stream.mapEffect(() => counted(user, range))
-								)
-							),
-							Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
-							Stream.buffer({capacity: 1, strategy: 'sliding'})
-						),
-					watch: (user, secret) =>
+					watch: (user, secret, range) =>
 						Stream.unwrap(
 							Effect.gen(function* () {
 								const own = yield* Option.match(secret, {
 									onNone: () => Effect.succeedNone,
 									onSome: value => Effect.asSome(hash(value))
 								})
-								return (yield* RcMap.get(liveRows, user)).pipe(
+								return (yield* RcMap.get(liveRows, SessionWindow.make({range, viewer: user}))).pipe(
 									Stream.map(
 										Array.map(row =>
 											ListedSession.make({
 												address: row.address,
 												browser: row.browser,
 												current: Option.contains(own, row.id),
+												denied: row.denied,
 												id: row.id,
-												lastActivityAt: row.lastActivityAt
+												lastActivityAt: row.lastActivityAt,
+												requests: row.requests
 											})
 										)
 									),

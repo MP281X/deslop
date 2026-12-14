@@ -38,12 +38,21 @@ export const sessionsHandlers = SessionsRpcs.toLayer(
 		'sessions.end': Effect.fnUntraced(function* (input) {
 			yield* sessions.remove(input.id, (yield* CurrentUser).id)
 		}),
-		'sessions.requests': input =>
-			Stream.unwrap(Effect.map(CurrentUser, user => sessions.requests(user.id, input.range))),
-		'sessions.watch': (_, options) =>
+		'sessions.endIdle': Effect.fnUntraced(function* (input, options) {
+			yield* sessions.endIdle(
+				input,
+				(yield* CurrentUser).id,
+				Option.map(identifyRequestOf(options.headers, 'verify').session, Redacted.value)
+			)
+		}),
+		'sessions.watch': (input, options) =>
 			Stream.unwrap(
 				Effect.map(CurrentUser, user =>
-					sessions.watch(user.id, Option.map(identifyRequestOf(options.headers, 'verify').session, Redacted.value))
+					sessions.watch(
+						user.id,
+						Option.map(identifyRequestOf(options.headers, 'verify').session, Redacted.value),
+						input.range
+					)
 				)
 			)
 	}))

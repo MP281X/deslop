@@ -1,13 +1,13 @@
-import {Option} from 'effect'
+import {Array, Option} from 'effect'
 
+import {inZone} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
-import {list} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
 import {caption} from '@deslop/components/web/styles'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
-import type {AuthRow} from './screen.ts'
-import {peopleSections, personRow} from './web.ts'
+import type {Person} from './contract.ts'
 
 // Each answer is the user's own tap; Auth still proves the caller an admin. Deny and Remove ask first, and every write ends in a fresh read of the people.
 const SCRIPT = `
@@ -35,47 +35,56 @@ function button(h: WebHost, options: {readonly act: string; readonly danger?: bo
 }
 
 // A person's answers: Approve or Deny while they wait, Remove for a member after a second tap, none for an admin.
-function answers(h: WebHost, person: AuthRow) {
-	if (!person.waiting && person.facts.role === 'Admin') return undefined
-	const action = person.waiting ? 'Deny' : 'Remove'
+function answers(h: WebHost, person: Person) {
+	if (person.role === 'Admin') return undefined
+	const waiting = person.role === 'Waiting'
+	const action = waiting ? 'Deny' : 'Remove'
 	return h.span
-		.attr('data-person', person.item.id)
+		.attr('data-person', person.id)
 		.children(
 			h.span
 				.attr('data-step', 'ask')
-				.children(
-					button(h, {act: 'ask', label: `${action}…`}),
-					person.waiting && button(h, {act: 'allow', label: 'Approve'})
-				),
+				.children(button(h, {act: 'ask', label: `${action}…`}), waiting && button(h, {act: 'allow', label: 'Approve'})),
 			h.span
 				.attrs({'data-step': 'confirm', hidden: ''})
 				.children(
 					button(h, {act: 'keep', label: 'Keep'}),
 					' ',
-					button(h, {
-						act: person.waiting ? 'deny' : 'remove',
-						danger: true,
-						label: `${action} ${person.facts.username}`
-					})
+					button(h, {act: waiting ? 'deny' : 'remove', danger: true, label: `${action} @${person.name}`})
 				)
 		)
 }
 
-// The people as the web app lists them, waiting first, with no pictures, since the page loads nothing remote, and no links out of it.
-export function peopleView(h: WebHost, people: readonly AuthRow[]) {
-	const sections = peopleSections(h, people, person =>
-		personRow(h, {...person, mark: {...person.mark, url: Option.none()}}, answers(h, person))
+export function peopleView(h: WebHost, people: readonly Person[]) {
+	if (Array.isReadonlyArrayEmpty(people)) return h.p.style(caption).children('Nobody yet')
+	return h.div.attr('role', 'list').children(
+		Array.map(people, person => {
+			const waiting = person.role === 'Waiting'
+			return Row.Root(h, {key: person.id})
+				.class('auth-person')
+				.children(
+					Row.Content(h).children(
+						h.span.children(person.name),
+						Row.Value(h, {
+							text: waiting ? 'Waiting for approval' : person.role,
+							tone: waiting ? 'warning' : 'secondary'
+						}),
+						...Option.toArray(
+							Option.map(waiting ? person.requestedAt : person.since, at =>
+								Row.Value(h, {
+									text: `${waiting ? 'Requested' : 'Since'} ${inZone(at, 'day')}`,
+									tone: 'secondary'
+								}).class('auth-since')
+							)
+						)
+					),
+					answers(h, person)
+				)
+		})
 	)
-	return list(h, {
-		key: 'people',
-		rows:
-			sections.waiting === false && sections.members === false
-				? h.p.style(caption).children('Nobody else yet')
-				: [sections.waiting, sections.members]
-	})
 }
 
-// The page T3 shows beside list_people: the web app's people rows, answered with one tap.
+// The directory beside list_people keeps approvals and revocations in the host.
 export const peopleResource = layerMcpView({
 	name: 'People',
 	read: 'people_rows',

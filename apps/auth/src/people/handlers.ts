@@ -1,7 +1,6 @@
-import {DateTime, Effect, Schema, Stream} from 'effect'
+import {Effect, Schema, Stream} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
-import {AsyncResult} from 'effect/reactivity'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
@@ -9,7 +8,6 @@ import {AuthError, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shar
 
 import {AdmitParams, PeopleReadError, Person, PeopleRpcs} from './contract.ts'
 import {PEOPLE, peopleView} from './mcp-app.ts'
-import {othersOf} from './screen.ts'
 import {People} from './server.ts'
 
 export const peopleTools = Toolkit.make(
@@ -73,8 +71,7 @@ export const peopleToolHandlers = peopleTools.toLayer(
 		people_rows: Effect.fnUntraced(function* () {
 			const admin = yield* peopleAdmin
 			const listed = yield* people.list(admin)
-			const others = othersOf(AsyncResult.success(listed), admin.id, yield* DateTime.now)
-			return yield* renderMcp(h => peopleView(h, others))
+			return yield* renderMcp(h => peopleView(h, listed))
 		}),
 		remove_person: input => Effect.flatMap(peopleAdmin, admin => people.remove(input.id, admin))
 	}))

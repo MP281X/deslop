@@ -24,7 +24,7 @@ import {layerDataStore} from '@deslop/runtime/server/store'
 import {CLIENT_HEADER, UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import type {ListedSession} from './contract.ts'
+import {EndIdleParams, type ListedSession} from './contract.ts'
 import {Sessions} from './server.ts'
 
 import {machineCaller} from '#tailnet/server.ts'
@@ -39,11 +39,11 @@ function order(rows: readonly ListedSession[]) {
 }
 
 function counts(sessions: typeof Sessions.Service, user: UserId, range: TimeFrame) {
-	return Effect.map(Stream.runHead(sessions.requests(user, range)), found =>
+	return Effect.map(Stream.runHead(sessions.watch(user, Option.none(), range)), found =>
 		found.pipe(
 			Option.toArray,
 			Array.flatten,
-			Array.map(row => [row.allowed, row.denied])
+			Array.map(row => [row.requests, row.denied])
 		)
 	)
 }
@@ -115,11 +115,11 @@ it.layer(layer)(test =>
 			const second = yield* sessions.create(user, Option.none(), 'Safari')
 			const a = yield* Queue.unbounded<readonly ListedSession[]>()
 			const b = yield* Queue.unbounded<readonly ListedSession[]>()
-			yield* sessions.watch(user, Option.some(first)).pipe(
+			yield* sessions.watch(user, Option.some(first), '24h').pipe(
 				Stream.runForEach(rows => Queue.offer(a, rows)),
 				Effect.forkScoped
 			)
-			yield* sessions.watch(user, Option.some(second)).pipe(
+			yield* sessions.watch(user, Option.some(second), '24h').pipe(
 				Stream.runForEach(rows => Queue.offer(b, rows)),
 				Effect.forkScoped
 			)
@@ -155,6 +155,10 @@ it.layer(layer)(test =>
 			yield* sessions.forget(second)
 			assert.deepStrictEqual(order(yield* Queue.take(a)), [['Firefox', true]])
 			assert.deepStrictEqual(order(yield* Queue.take(b)), [['Firefox', false]])
+			yield* TestClock.adjust('24 hours')
+			yield* TestClock.adjust('1 minute')
+			assert.strictEqual((yield* Queue.take(a))[0]?.requests, 0)
+			assert.strictEqual((yield* Queue.take(b))[0]?.requests, 0)
 			yield* TestClock.setTime(
 				Number.decrement(
 					DateTime.toEpochMillis(Option.getOrThrow(active.lastActivityAt)) + Duration.toMillis(Duration.days(30))
@@ -171,7 +175,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'requests are counted per session and minute, summed into the slots of a range, and leave with their session',
+		'counts requests per browser over the selected range until the session ends',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
 			const user = UserId.make('github:6')
@@ -189,58 +193,47 @@ it.layer(layer)(test =>
 			yield* sessions.count(mine.id, false)
 			yield* TestClock.setTime(Duration.toMillis(Duration.hours(5)))
 			yield* sessions.count(mine.id, true)
-			const day = Array.flatten(Option.toArray(yield* Stream.runHead(sessions.requests(user, '24h'))))
-			const week = Array.flatten(Option.toArray(yield* Stream.runHead(sessions.requests(user, '7d'))))
-			const month = Array.flatten(Option.toArray(yield* Stream.runHead(sessions.requests(user, '30d'))))
-			assert.deepStrictEqual(
-				Array.map(day, row => [row.allowed, row.denied]),
-				[[1, 0]]
-			)
-			assert.deepStrictEqual(
-				Array.map(week, row => [row.allowed, row.denied]),
-				[
-					[1, 1],
-					[1, 0]
-				]
-			)
-			assert.deepStrictEqual(
-				Array.map(month, row => [row.allowed, row.denied]),
-				[
-					[1, 0],
-					[1, 1],
-					[1, 0]
-				]
-			)
+			assert.deepStrictEqual(yield* counts(sessions, user, '24h'), [[1, 0]])
+			assert.deepStrictEqual(yield* counts(sessions, user, '7d'), [[3, 1]])
+			assert.deepStrictEqual(yield* counts(sessions, user, '30d'), [[4, 1]])
 			yield* sessions.remove(mine.id, user)
 			assert.strictEqual((yield* Effect.flip(sessions.count(mine.id, true))).reason._tag, 'SignIn')
-			assert.deepStrictEqual(Array.flatten(Option.toArray(yield* Stream.runHead(sessions.requests(user, '30d')))), [])
+			assert.deepStrictEqual(yield* counts(sessions, user, '30d'), [])
 		})
 	)
 )
 
 it.layer(layer)(test =>
 	test.effect(
-		'minutes of an hour stay apart over the last hour and add up over the last day',
+		'ending idle sessions protects the caller, other accounts, new sessions and intervening requests',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
 			const user = UserId.make('github:8')
-			yield* TestClock.setTime(Duration.toMillis(Duration.hours(5)))
-			yield* sessions.create(user, Option.none(), 'Safari')
-			const [mine] = yield* sessions.list(user)
-			if (Predicate.isUndefined(mine)) return assert.fail('Expected a session')
-			yield* sessions.count(mine.id, true)
-			yield* TestClock.adjust('3 minutes')
-			yield* sessions.count(mine.id, true)
-			yield* sessions.count(mine.id, false)
-			assert.deepStrictEqual(yield* counts(sessions, user, '10m'), [
-				[1, 0],
-				[1, 1]
-			])
-			assert.deepStrictEqual(yield* counts(sessions, user, '1h'), [
-				[1, 0],
-				[1, 1]
-			])
-			assert.deepStrictEqual(yield* counts(sessions, user, '24h'), [[2, 1]])
+			const other = UserId.make('github:9')
+			const secret = yield* sessions.create(user, Option.none(), 'current')
+			const own = yield* Effect.flatMap(sessions.current(secret, 'verify'), Effect.fromOption)
+			const create = Effect.fnUntraced(function* (owner: UserId, name: string) {
+				const key = yield* sessions.create(owner, Option.none(), name)
+				return yield* Effect.flatMap(sessions.current(key, 'verify'), Effect.fromOption)
+			})
+			const idle = yield* create(user, 'idle')
+			const busy = yield* create(user, 'busy')
+			const theirs = yield* create(other, 'theirs')
+			yield* sessions.count(idle.id, true)
+			yield* TestClock.adjust('10 minutes')
+			const input = EndIdleParams.make({ids: [own.id, idle.id, theirs.id], range: '10m'})
+			yield* sessions.endIdle(input, user, Option.some(secret))
+			assert.lengthOf(yield* sessions.list(user), 3)
+			yield* TestClock.adjust('1 minute')
+			yield* create(user, 'new')
+			yield* sessions.count(busy.id, false)
+			yield* sessions.endIdle(
+				EndIdleParams.make({ids: [...input.ids, busy.id], range: input.range}),
+				user,
+				Option.some(secret)
+			)
+			assert.sameMembers(Array.map(yield* sessions.list(user), Struct.get('browser')), ['current', 'busy', 'new'])
+			assert.lengthOf(yield* sessions.list(other), 1)
 		})
 	)
 )

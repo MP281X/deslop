@@ -1,42 +1,32 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, Cause, DateTime, HashSet, Option} from 'effect'
+import {Array, Cause, DateTime, HashSet, Option, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {AuthError, AuthReason, SessionId, UserId} from '@deslop/runtime/shared/auth'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthRoute} from '#reads'
 
-import {homeOf, indexOf, totalOf} from './screen.ts'
+import {homeOf} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
 import {Writes} from '#identity/screen.ts'
 import type {Role} from '#people/contract.ts'
-import {ListedSession, SlotRequests} from '#sessions/contract.ts'
+import {ListedSession} from '#sessions/contract.ts'
 
-const HOUR = 3_600_000
-const MINUTE = 60_000
-const now = DateTime.makeUnsafe(40 * 24 * HOUR + 30 * 60_000)
+const now = DateTime.makeUnsafe(40 * 24 * 3_600_000 + 30 * 60_000)
 
-function session(id: string, browser: string) {
+function session(id: string, browser: string, options: {readonly current?: boolean; readonly requests?: number} = {}) {
 	return ListedSession.make({
 		address: Option.some('10.0.0.1'),
 		browser,
-		current: false,
+		current: options.current ?? false,
+		denied: options.requests ?? 0,
 		id: SessionId.make(id),
-		lastActivityAt: Option.none()
-	})
-}
-
-function sent(id: string, hoursAgo: number, allowed: number, denied: number) {
-	return SlotRequests.make({
-		allowed,
-		at: DateTime.makeUnsafe(DateTime.toEpochMillis(now) - (DateTime.toEpochMillis(now) % HOUR) - hoursAgo * HOUR),
-		denied,
-		session: SessionId.make(id)
+		lastActivityAt: (options.requests ?? 0) > 0 ? Option.some(DateTime.subtract(now, {hours: 3})) : Option.none(),
+		requests: options.requests ?? 0
 	})
 }
 
@@ -53,11 +43,7 @@ function accountOf(role: Role) {
 
 const viewer = accountOf('Member')
 
-function modelOf(
-	sessions: readonly ListedSession[],
-	requests: AsyncResult.AsyncResult<readonly SlotRequests[]>,
-	range: TimeFrame
-) {
+function modelOf(sessions: readonly ListedSession[]) {
 	return {
 		account: AsyncResult.success(Option.some(viewer)),
 		admission: Option.none(),
@@ -65,112 +51,50 @@ function modelOf(
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),
+		idleFailed: false,
+		idleQuestion: Option.none(),
 		people: AsyncResult.initial(),
-		requests,
-		route: AuthRoute.Home({search: {range: Option.some(range)}}),
+		route: AuthRoute.Home({search: {}}),
 		sessions: AsyncResult.success(sessions),
 		signInError: Option.none(),
 		writes: Writes.make({count: 0, feedback: 'success'})
 	}
 }
 
-// What the home draws from these sessions and requests, as a signed-in person's screen.
-function boardOf(
-	sessions: readonly ListedSession[],
-	requests: readonly SlotRequests[],
-	range: TimeFrame,
-	at: DateTime.Utc
-) {
-	return Option.getOrThrow(
-		homeOf(modelOf(sessions, AsyncResult.success(requests), range), at, Option.some(viewer)).board
-	)
-}
+const phone = session('phone', 'iPhone Safari/604.1')
 
-const phone = session('phone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7) Safari/604.1')
-const mac = session('mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130.0')
-
-it('puts each hour in its slot, the current hour last, and leaves hours without requests at zero', () => {
-	const board = boardOf([phone], [sent('phone', 0, 4, 0), sent('phone', 2, 1, 1)], '24h', now)
-	assert.strictEqual(board.slots, 24)
-	assert.deepStrictEqual(board.moments[23], {allowed: 4, denied: 0})
-	assert.deepStrictEqual(board.moments[21], {allowed: 1, denied: 1})
-	assert.deepStrictEqual(board.moments[22], {allowed: 0, denied: 0})
-})
-
-it('groups the hours of a longer range into slots of a few hours, and drops requests older than the range', () => {
-	const board = boardOf(
-		[phone],
-		[sent('phone', 0, 2, 0), sent('phone', 1, 3, 0), sent('phone', 24 * 8, 9, 0)],
-		'7d',
-		now
-	)
-	assert.strictEqual(board.slots, 56)
+it('names only idle sessions and keeps the selected window and exact ids with the question', () => {
+	const idle = Array.makeBy(10, index => session(`phone-${index}`, 'iPhone Safari/604.1'))
+	const mac = session('mac', 'Macintosh Safari/604.1')
+	const active = session('active', 'iPhone Safari/604.1', {requests: 1})
+	const question = Option.getOrThrow(homeOf(modelOf([active, ...idle, mac]), now, Option.some(viewer)).idle)
 	assert.strictEqual(
-		totalOf(
-			Array.reduce(board.moments, {allowed: 0, denied: 0}, (sum, moment) => ({
-				allowed: sum.allowed + moment.allowed,
-				denied: sum.denied + moment.denied
-			}))
-		),
-		5
+		question.description,
+		'10 iPhone sessions and 1 Mac session with no requests in 24 h. The session active 3 h ago stays signed in.'
 	)
-})
-
-function minuteSent(id: string, minutesAgo: number, allowed: number) {
-	return SlotRequests.make({
-		allowed,
-		at: DateTime.makeUnsafe(DateTime.toEpochMillis(now) - (DateTime.toEpochMillis(now) % MINUTE) - minutesAgo * MINUTE),
-		denied: 0,
-		session: SessionId.make(id)
-	})
-}
-
-it('draws one slot per minute over the last hour and ten over the last ten minutes', () => {
-	const hour = boardOf(
-		[phone],
-		[minuteSent('phone', 0, 4), minuteSent('phone', 59, 2), minuteSent('phone', 60, 9)],
-		'1h',
-		now
+	assert.strictEqual(question.action, 'End 11 sessions')
+	assert.deepStrictEqual([...question.input.ids], Array.map([...idle, mac], Struct.get('id')))
+	const current = session('current', 'Safari', {current: true})
+	const single = homeOf(
+		{...modelOf([current, mac]), route: AuthRoute.Home({search: {range: Option.some('10m')}})},
+		now,
+		Option.some(viewer)
 	)
-	assert.strictEqual(hour.slots, 60)
-	assert.deepStrictEqual(hour.moments[59], {allowed: 4, denied: 0})
-	assert.deepStrictEqual(hour.moments[0], {allowed: 2, denied: 0})
-	const ten = boardOf([phone], [minuteSent('phone', 3, 7), minuteSent('phone', 10, 9)], '10m', now)
-	assert.strictEqual(ten.slots, 10)
-	assert.deepStrictEqual(ten.moments[6], {allowed: 7, denied: 0})
-})
-
-it('splits the requests by session and device, and ignores sessions that are gone', () => {
-	const board = boardOf(
-		[phone, mac],
-		[sent('phone', 3, 5, 0), sent('mac', 3, 2, 3), sent('mac', 1, 1, 0), sent('gone', 1, 99, 0)],
-		'24h',
-		now
+	assert.strictEqual(
+		Option.getOrThrow(single.idle).description,
+		'1 Mac session with no requests in 10 min. This browser stays signed in.'
 	)
-	assert.deepStrictEqual(
-		Array.map(board.rows, row => [row.device, row.counts[20]?.allowed]),
-		[
-			['iPhone', 5],
-			['Mac', 2]
-		]
-	)
-	assert.deepStrictEqual(board.moments[20], {allowed: 7, denied: 3})
-})
-
-it('finds the slot of a number', () => {
-	const board = boardOf([phone], [], '24h', now)
-	assert.deepStrictEqual(indexOf(board, board.first + 5), Option.some(5))
-	assert.isTrue(Option.isNone(indexOf(board, Number.decrement(board.first))))
+	assert.isTrue(Option.isNone(homeOf(modelOf([current]), now, Option.some(viewer)).idle))
 })
 
 it('draws each section once its own reads arrive, and says where one could not be read', () => {
-	const waiting = homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer))
+	const waiting = homeOf({...modelOf([]), sessions: AsyncResult.initial()}, now, Option.some(viewer))
 	assert.deepStrictEqual([waiting.read, waiting.paneReads.Session], [LOADING, LOADING])
-	assert.deepStrictEqual(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).read, READY)
+	assert.deepStrictEqual(homeOf(modelOf([phone]), now, Option.some(viewer)).read, READY)
 	const admin = accountOf('Admin')
 	const home = homeOf(
 		{
-			...modelOf([phone], AsyncResult.success([]), '24h'),
+			...modelOf([phone]),
 			account: AsyncResult.success(Option.some(admin)),
 			people: AsyncResult.failure(
 				Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})}))
@@ -182,10 +106,10 @@ it('draws each section once its own reads arrive, and says where one could not b
 	const failed = PaneRead.Failed({message: 'Couldn’t load people', retry: true})
 	assert.deepStrictEqual([home.read, home.paneReads.Person, home.paneReads.Session], [READY, failed, READY])
 	assert.deepStrictEqual(home.stale, Option.some('Couldn’t load people'))
-	// An admin's people draw while the sessions and their requests are still on their way, with no board of zeroes.
+	// An admin can answer people before the first session snapshot arrives.
 	const people = homeOf(
 		{
-			...modelOf([phone], AsyncResult.initial(), '24h'),
+			...modelOf([]),
 			account: AsyncResult.success(Option.some(admin)),
 			people: AsyncResult.success([]),
 			sessions: AsyncResult.initial()
@@ -194,17 +118,18 @@ it('draws each section once its own reads arrive, and says where one could not b
 		Option.some(admin)
 	)
 	assert.deepStrictEqual([people.read, people.paneReads.Person, people.paneReads.Session], [READY, READY, LOADING])
-	assert.isTrue(Option.isNone(people.board))
+	assert.isTrue(Option.isNone(people.sessions))
 	assert.isTrue(Option.isNone(people.stale))
 })
 
 it('keeps the rows of a read that failed to refresh and says the figures may be out of date', () => {
 	const stale = AsyncResult.failure(
 		Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})),
-		{previousSuccess: Option.some(AsyncResult.success([]))}
+		{previousSuccess: Option.some(AsyncResult.success([phone]))}
 	)
-	const home = homeOf({...modelOf([phone], AsyncResult.success([]), '24h'), requests: stale}, now, Option.some(viewer))
+	const home = homeOf({...modelOf([phone]), sessions: stale}, now, Option.some(viewer))
 	assert.deepStrictEqual(home.read, READY)
-	assert.deepStrictEqual(home.stale, Option.some('Couldn’t refresh requests'))
-	assert.isTrue(Option.isNone(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).stale))
+	assert.deepStrictEqual(home.stale, Option.some('Couldn’t refresh sessions'))
+	assert.isTrue(Option.isNone(home.idle))
+	assert.isTrue(Option.isNone(homeOf(modelOf([phone]), now, Option.some(viewer)).stale))
 })

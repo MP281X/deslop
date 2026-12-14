@@ -1,4 +1,4 @@
-import {Array, Option, Struct} from 'effect'
+import {Array, Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -14,7 +14,6 @@ import type {AuthScreen} from '#app'
 import {accessProblem} from './screen.ts'
 
 import {detail, home, listHref} from '#home/web.ts'
-import type {Directory} from '#home/web.ts'
 import {DenySheet} from '#people/web.ts'
 import {EndingSheet} from '#sessions/web.ts'
 
@@ -45,29 +44,57 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 			)
 		})
 	}
-	const directory = {board: screen.home.board, people: screen.people} satisfies Directory
+
+	const waiting = Array.countBy(screen.people, Struct.get('waiting'))
+	const pages =
+		screen.kind === 'directory'
+			? [
+					{
+						count: Option.none<number>(),
+						current: !screen.home.peoplePage,
+						href: listHref(screen, false),
+						label: 'Sessions',
+						press: Option.none()
+					},
+					{
+						count: Option.liftPredicate(waiting, count => count > 0),
+						current: screen.home.peoplePage,
+						href: listHref(screen, true),
+						label: 'People',
+						press: Option.none()
+					}
+				]
+			: []
 	return h.div.children(
 		splitPane(h, {
 			app: 'auth',
 			back: Option.map(screen.directory.selected, () => ({href: listHref(screen), press: screen.directory.back})),
-			detail: detail(h, screen, directory),
+			beside: Option.isSome(screen.shown),
+			detail: detail(h, screen),
 			detailKey: screen.directory.selected,
 			list: {
-				content: () => home(h, screen, directory),
+				content: () => home(h, screen),
 				controls: [
-					rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range}),
+					...pipe(
+						pages,
+						Array.filter(page => !page.current),
+						Array.map(page => h.a.class('split-button auth-page').attr('href', page.href).children(page.label))
+					),
+					!screen.home.peoplePage &&
+						rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range}),
 					headerActions(h, screen.toolbar)
 				],
-				read: screen.home.read,
+				read: screen.home.peoplePage ? screen.home.paneReads.Person : screen.home.paneReads.Session,
 				title: 'Auth'
 			},
 			notice: Option.getOrUndefined(screen.home.stale),
+			pages,
 			retry: screen.retry
 		}),
 		sheet(
 			h,
 			Option.getOrElse(screen.kind === 'directory' ? DenySheet(h, screen) : Option.none(), () => EndingSheet(h, screen))
-		),
+		).attr('data-confirmation', ''),
 		...Option.toArray(
 			accountNotice(
 				h,
