@@ -1,36 +1,17 @@
-import {
-	Array,
-	Boolean,
-	DateTime,
-	Duration,
-	Function,
-	HashSet,
-	Number,
-	Option,
-	Order,
-	Record,
-	Reducer,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Boolean, DateTime, Function, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {bars} from '@deslop/components/board'
-import {compactCountFormat, usdOf} from '@deslop/components/format'
+import {compactCountFormat, countFormat, figureText, inZone, usdFigure} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
+
+import type {UsageRange} from './contract.ts'
 
 import {AiUsageBucket} from '#ai-metering/contract.ts'
 import type {AiUsageWindow} from '#ai-metering/contract.ts'
-import type {AiKeyEntry, AiProvider} from '#ai-proxy/contract.ts'
-import {PROVIDER_ORDER} from '#ai-proxy/screen.ts'
-import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '#connections/contract.ts'
-
-// A slot holds this many of a range's buckets: the buckets of a day or a week would crowd a chart.
-const MERGED: Readonly<Record<TimeFrame, number>> = {'1h': 1, '7d': 3, '10m': 1, '24h': 4, '30d': 1}
+import type {AiProvider} from '#ai-proxy/contract.ts'
+import type {McpUsageBucket, McpUsageWindow, ServerId} from '#connections/contract.ts'
 
 // A list's read and what it holds: a failed refresh keeps the value it had, Ready under its stale line.
 export type ListRead<A> = {
@@ -94,27 +75,8 @@ export type KeyUse = {
 	readonly tokensUncertain: boolean
 }
 
-// One slot's readings: what each key spent and counted, what every call did, a known key's or not, and each server's calls.
-export type Moment = {
-	readonly calls: Readonly<Record<string, number>>
-	readonly keys: Readonly<Record<string, KeyUse>>
-	readonly total: KeyUse
-}
-
 // What one app or one model spent and counted over a span.
 export type Part = {readonly name: string; readonly use: KeyUse}
-
-export type Board = {
-	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
-	readonly cost: number
-	readonly first: number
-	readonly keys: readonly AiProvider[]
-	readonly length: number
-	readonly moments: readonly Moment[]
-	readonly servers: readonly ServerId[]
-	// One slot's length in milliseconds.
-	readonly slot: number
-}
 
 // Sums the figures; a total is uncertain when any part is.
 const KeyUseSum = Struct.makeReducer<KeyUse>({
@@ -124,13 +86,6 @@ const KeyUseSum = Struct.makeReducer<KeyUse>({
 	tokens: Number.ReducerSum,
 	tokensUncertain: Boolean.ReducerOr
 })
-const NONE = KeyUseSum.initialValue
-
-// The largest value, never below the floor a chart scales against.
-function peakOf(floor: number, values: readonly number[]) {
-	return Reducer.make<number>(Number.max, floor).combineAll(values)
-}
-
 function useOf(rows: readonly AiUsageBucket[]) {
 	return KeyUseSum.combineAll(
 		Array.map(
@@ -148,125 +103,6 @@ function useOf(rows: readonly AiUsageBucket[]) {
 	)
 }
 
-// One slot's readings: the AI buckets and server calls grouped under its index.
-function momentAt(
-	series: Readonly<Record<string, readonly AiUsageBucket[]>>,
-	calls: Readonly<Record<string, readonly {readonly calls: number; readonly id: ServerId}[]>>,
-	at: number
-) {
-	const found: readonly AiUsageBucket[] = series[`${at}`] ?? []
-	return {
-		calls: pipe(
-			calls[`${at}`] ?? [],
-			Array.groupBy(Struct.get('id')),
-			Record.map(entries => Number.sumAll(Array.map(entries, Struct.get('calls'))))
-		),
-		keys: pipe(
-			Array.getSomes(Array.map(found, row => Option.map(row.provider, provider => ({provider, row})))),
-			Array.groupBy(entry => String.String(entry.provider)),
-			Record.map(entries => useOf(Array.map(entries, Struct.get('row'))))
-		),
-		total: useOf(found)
-	} satisfies Moment
-}
-
-// The slots of the range's windows, and which keys and servers they hold.
-export function boardOf(
-	range: TimeFrame,
-	reads: {
-		readonly ai: Option.Option<AiUsageWindow>
-		readonly keys: Option.Option<readonly AiKeyEntry[]>
-		readonly mcp: Option.Option<McpUsageWindow>
-		readonly servers: Option.Option<readonly WatchedConnection[]>
-	}
-) {
-	return pipe(
-		reads.ai,
-		Option.map(Struct.get('range')),
-		Option.orElse(() => Option.map(reads.mcp, Struct.get('range'))),
-		Option.map(window => {
-			const slotMillis = Duration.toMillis(window.size) * MERGED[range]
-			const end = DateTime.toEpochMillis(window.to)
-			// Slots are calendar boundaries, so the first and last may hold only part of the range: every call in it lands in a slot.
-			const first = Math.floor(DateTime.toEpochMillis(window.from) / slotMillis)
-			const length = Number.increment(Math.floor(Number.decrement(end) / slotMillis) - first)
-			function index(at: DateTime.Utc) {
-				return Math.floor(DateTime.toEpochMillis(at) / slotMillis) - first
-			}
-			const report: readonly McpUsageServer[] = Option.match(reads.mcp, {
-				onNone: Array.empty,
-				onSome: mcp => mcp.report
-			})
-			const series = pipe(
-				reads.ai,
-				Option.match({onNone: Array.empty<AiUsageBucket>, onSome: ai => ai.report.series}),
-				Array.groupBy(bucket => `${index(bucket.at)}`)
-			)
-			const calls = pipe(
-				report,
-				Array.flatMap(server =>
-					Array.map(server.series, bucket => ({calls: bucket.calls, id: server.id, index: index(bucket.at)}))
-				),
-				Array.groupBy(entry => `${entry.index}`)
-			)
-			const moments = Array.makeBy(length, at => momentAt(series, calls, at))
-			const named = pipe(
-				reads.keys,
-				Option.getOrElse(Array.empty<AiKeyEntry>),
-				Record.fromIterableWith(key => [key.provider, true])
-			)
-			const seen = pipe(
-				moments,
-				Array.flatMap(moment => Record.keys(moment.keys)),
-				Record.fromIterableWith(provider => [provider, true])
-			)
-			return {
-				cost: peakOf(
-					0,
-					Array.map(moments, moment => moment.total.cost)
-				),
-				first,
-				keys: Array.filter(PROVIDER_ORDER, provider => Record.has(named, provider) || Record.has(seen, provider)),
-				length,
-				moments,
-				servers: pipe(
-					Option.match(reads.servers, {
-						onNone: () => Array.map(report, Struct.get('id')),
-						onSome: servers => Array.map(servers, Struct.get('id'))
-					}),
-					Array.dedupe,
-					Array.sort(Order.String)
-				),
-				slot: slotMillis
-			} satisfies Board
-		})
-	)
-}
-
-// The index of a slot number; a slot that has left the window has none.
-export function indexOf(board: Board, slot: number) {
-	return Option.liftPredicate(slot - board.first, at => at >= 0 && at < board.length)
-}
-
-// The slots a figure spans: the one the finger chose, else the whole range.
-export function spanOf(board: Board, at: Option.Option<number>) {
-	return Option.match(at, {onNone: () => Array.makeBy(board.length, Function.identity), onSome: Array.of})
-}
-
-export function keyOver(board: Board, span: readonly number[], provider: AiProvider) {
-	return KeyUseSum.combineAll(Array.map(span, at => board.moments[at]?.keys[provider] ?? NONE))
-}
-
-export function callsOver(board: Board, span: readonly number[], id: ServerId) {
-	return Number.sumAll(Array.map(span, at => board.moments[at]?.calls[id] ?? 0))
-}
-
-// What every call over the span spent and counted, a known key's or not.
-export function totalOver(board: Board, span: readonly number[]) {
-	return KeyUseSum.combineAll(Array.map(span, at => board.moments[at]?.total ?? NONE))
-}
-
-// What each name some calls carry spent and counted, by name, so a row keeps its place as the figures change under a finger.
 function partsOf(buckets: readonly AiUsageBucket[], name: (bucket: AiUsageBucket) => Option.Option<string>) {
 	return pipe(
 		Array.flatMap(buckets, bucket => Option.toArray(Option.map(name(bucket), found => ({bucket, name: found})))),
@@ -277,58 +113,58 @@ function partsOf(buckets: readonly AiUsageBucket[], name: (bucket: AiUsageBucket
 	)
 }
 
-// What each app and each model spent and counted over the span, through one key or through all of them.
-export function spendParts(
-	usage: Option.Option<AiUsageWindow>,
-	board: Board,
-	span: readonly number[],
-	provider: Option.Option<AiProvider>
-) {
-	const within = HashSet.fromIterable(span)
-	const buckets = pipe(
-		usage,
-		Option.match({onNone: Array.empty<AiUsageBucket>, onSome: window => window.report.series}),
-		Array.filter(
-			bucket =>
-				HashSet.has(within, Math.floor(DateTime.toEpochMillis(bucket.at) / board.slot) - board.first) &&
-				Option.match(provider, {onNone: Function.constTrue, onSome: found => Option.contains(bucket.provider, found)})
-		)
+export function spendLabel(use: KeyUse, digits = 2) {
+	if (use.missing > 0 && use.cost === 0) return '~Unknown'
+	// Grouping the same calls by slot or by app introduces sub-nanodollar roundoff at half cents.
+	const amount = figureText(
+		usdFigure(use.cost < 10 ** -digits ? use.cost : pipe(use.cost, Number.round(10), Number.round(digits)), digits)
 	)
-	return {apps: partsOf(buckets, bucket => bucket.app), models: partsOf(buckets, bucket => bucket.model)}
+	return use.costUncertain ? `~${amount}` : amount
 }
 
-// The bars of the home's spend and of each key's and server's own, all on one scale per kind.
-export function barsOf(board: Board, color: string) {
-	const keyMost = peakOf(
-		1e-6,
-		Array.flatMap(board.moments, moment => Array.map(board.keys, provider => moment.keys[provider]?.cost ?? 0))
-	)
-	const callsMost = peakOf(
-		1e-6,
-		Array.flatMap(board.moments, moment => Array.map(board.servers, id => moment.calls[id] ?? 0))
-	)
+export type Interval = {readonly id: string; readonly name: string; readonly value: string}
+// The report sets the interval boundaries. Only intervals with activity get a row.
+function interval(at: DateTime.Utc, range: UsageRange) {
+	const end = DateTime.addDuration(at, range.size)
 	return {
-		keys: Record.fromIterableWith(board.keys, provider => [
-			provider,
-			Array.flatMap(board.moments, (moment, at) =>
-				bars(at, [{color, value: moment.keys[provider]?.cost ?? 0}], keyMost)
-			)
-		]),
-		servers: Record.fromIterableWith(board.servers, id => [
-			id,
-			Array.flatMap(board.moments, (moment, at) => bars(at, [{color, value: moment.calls[id] ?? 0}], callsMost))
-		]),
-		up: Array.flatMap(board.moments, (moment, at) =>
-			bars(at, [{color, value: moment.total.cost}], Number.max(1e-6, board.cost))
-		)
+		id: String.String(DateTime.toEpochMillis(at)),
+		name: `${inZone(at, 'weekday')} · ${inZone(at, 'minute')}–${inZone(end, 'minute')}`
 	}
 }
 
-export function spendLabel(use: KeyUse) {
-	if (use.missing > 0 && use.cost === 0) return '~Unknown'
-	// Grouping the same calls by slot or by app introduces sub-nanodollar roundoff at half cents.
-	const amount = usdOf(use.cost < 0.01 ? use.cost : pipe(use.cost, Number.round(10), Number.round(2)))
-	return use.costUncertain ? `~${amount}` : amount
+export function spendOf(usage: AiUsageWindow, provider: Option.Option<AiProvider> = Option.none()) {
+	const rows = Array.filter(usage.report.series, row =>
+		Option.match(provider, {onNone: Function.constTrue, onSome: found => Option.contains(row.provider, found)})
+	)
+	return {
+		apps: partsOf(rows, row => row.app),
+		intervals: pipe(
+			rows,
+			Array.groupBy(row => String.String(DateTime.toEpochMillis(row.at))),
+			Record.values,
+			Array.sortWith(group => group[0].at, DateTime.Order),
+			Array.map(group => ({...interval(group[0].at, usage.range), value: spendLabel(useOf(group), 3)}))
+		),
+		models: partsOf(rows, row => row.model),
+		total: useOf(rows)
+	}
+}
+
+export function callsOf(usage: McpUsageWindow, id: ServerId) {
+	const rows = pipe(
+		usage.report,
+		Array.findFirst(server => server.id === id),
+		Option.match({onNone: Array.empty<McpUsageBucket>, onSome: server => server.series})
+	)
+	return {
+		intervals: pipe(
+			rows,
+			Array.filter(row => row.calls > 0),
+			Array.sortWith(Struct.get('at'), DateTime.Order),
+			Array.map(row => ({...interval(row.at, usage.range), value: countFormat.format(row.calls)}))
+		),
+		total: countFormat.format(Number.sumAll(Array.map(rows, Struct.get('calls'))))
+	}
 }
 
 // A token count, compacted; `~` marks one that leaves out calls whose count nobody reported.
@@ -337,9 +173,8 @@ export function tokensLabel(use: {readonly tokens: number; readonly tokensUncert
 	return compactCountFormat.format(use.tokens)
 }
 
-export function spendDetail(use: KeyUse) {
-	const tokens = `${tokensLabel(use)} tokens`
-	if (use.missing > 0) return `${tokens} · ${use.missing} incomplete`
-	if (use.costUncertain) return `${tokens} · estimated`
-	return tokens
+export function spendSummary(use: KeyUse) {
+	const estimated = use.costUncertain ? ' estimated' : ''
+	const estimate = use.missing > 0 ? ` · ${use.missing} incomplete` : estimated
+	return `${spendLabel(use)}${estimate} · ${tokensLabel(use)} tokens`
 }

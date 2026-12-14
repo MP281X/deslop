@@ -8,8 +8,6 @@ import {GatewayReadFailure} from '#reads'
 import {AiKeyEntry} from './contract.ts'
 import type {AiProvider} from './contract.ts'
 
-import {Flag} from '#gateway/shared.ts'
-
 const REFUSED_STATUSES = [401, 403]
 // Our own apps whose name is not its id's one plain word.
 const APP_NAMES: Readonly<Record<string, string>> = {opm: 'OPM'}
@@ -19,7 +17,7 @@ export const PROVIDERS = {
 	openai: {name: 'OpenAI', prefix: 'sk-'},
 	opencode: {name: 'OpenCode', prefix: 'oc_sk_'}
 } satisfies Record<AiProvider, {name: string; prefix: string}>
-// The order keys are listed and charted in.
+// The order keys are listed in.
 export const PROVIDER_ORDER: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
 
 export type KeysRead = typeof KeysRead.Type
@@ -30,8 +28,6 @@ export const aiProxyMessages = {Keys: {result: KeysRead}}
 
 export type KeyRow = {
 	readonly addedAt: DateTime.Utc
-	// Why the key needs replacing, in a word beside its name.
-	readonly flag: Option.Option<Flag>
 	// The key as shown anywhere: its provider's prefix and last four characters.
 	readonly masked: string
 	readonly name: string
@@ -49,7 +45,6 @@ export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 			const refused = Option.filter(key.lastStatus, status => Array.contains(REFUSED_STATUSES, status))
 			const row = {
 				addedAt: key.addedAt,
-				flag: Option.map(refused, () => Flag.error('Rejected')),
 				masked: `${PROVIDERS[key.provider].prefix}…${key.last4}`,
 				name: PROVIDERS[key.provider].name,
 				problem: Option.map(refused, status => `Key refused (${status})`),

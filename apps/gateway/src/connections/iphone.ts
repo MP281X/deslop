@@ -1,9 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
-import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState} from '@deslop/components/native/mirror'
-import {list, row, rowAction, section} from '@deslop/components/native/pane'
+import {fact, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -16,9 +13,12 @@ import type {GatewayScreen} from '#app'
 
 import type {ServerRow} from './screen.ts'
 
-import {spanned, usageCell} from '#figure/iphone.ts'
-import type {Directory} from '#figure/iphone.ts'
-import {callsOver} from '#usage/screen.ts'
+import {failures, intervals} from '#figure/iphone.ts'
+import type {DirectoryData} from '#gateway/screen.ts'
+
+export function serverTone(scheme: Scheme, server: ServerRow) {
+	return iphonePalettes[scheme][Option.getOrElse(server.tone, Function.constant('ink2' as const))]
+}
 
 // A server's logo, or a link symbol for one nobody has a logo for.
 export function serverTile(scheme: Scheme, server: ServerRow) {
@@ -42,72 +42,51 @@ export function serverFix(screen: GatewayScreen, server: ServerRow) {
 	}
 }
 
-// A server's page, drawn at once from the servers held: why it needs him with the action that answers it, its calls over the range, which alone wait on the calls' read, then each tool it lists, by the name its discovery gave.
-export function serverColumn(
-	h: PhoneHost,
-	screen: GatewayScreen,
-	theme: Theme,
-	directory: Directory,
-	server: ServerRow
-) {
+export function serverColumn(screen: GatewayScreen, theme: Theme, server: DirectoryData['servers'][number]) {
 	return {
 		content: () =>
-			BoardState(h, {
-				key: `detail:server:${server.id}`,
-				props: {
-					first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-					span: screen.directory.usagePeriod
-				},
-				view: state => {
-					const called = Option.filter(spanned(directory, state.slot), () => Option.isSome(screen.mcpUsage.value))
-					return list<never>(system, {
-						key: `server:${server.id}`,
-						rows: [
-							...Option.toArray(
-								Option.map(server.problem, problem =>
-									section<never>(
-										system,
-										'attention',
-										'',
-										row<never>(system, theme, {
-											...serverFix(screen, server),
-											color: iphonePalettes[theme.scheme].error,
-											id: 'attention',
-											name: problem,
-											wrap: true
-										})
-									)
-								)
+			list<never>(system, {
+				key: `server:${server.id}`,
+				rows: [
+					...Option.toArray(
+						Option.map(server.problem, problem =>
+							section<never>(
+								system,
+								'attention',
+								'',
+								row<never>(system, theme, {
+									...serverFix(screen, server),
+									color: serverTone(theme.scheme, server),
+									id: 'attention',
+									name: problem,
+									wrap: true
+								})
+							)
+						)
+					),
+					failures(screen, theme, [screen.servers, screen.mcpUsage]),
+					...Option.match(server.calls, {
+						onNone: Array.empty,
+						onSome: called => [
+							section<never>(
+								system,
+								'calls',
+								'',
+								fact<never>(system, theme, {id: 'calls', name: 'Calls', value: called.total})
 							),
-							...usageCell(screen, theme, {
-								drawn: Option.map(called, found => ({
-									axis: found.drawing.axis,
-									figure: {
-										detail: Option.none(),
-										unit: 'calls',
-										value: countFormat.format(callsOver(found.board, found.slots, server.id))
-									},
-									up: found.drawing.bars.servers[server.id] ?? []
-								})),
-								failed: 'Couldn’t Load Calls',
-								pick: state.pick,
-								ranged: true,
-								read: screen.mcpUsage,
-								reserved: {detail: Option.none(), unit: 'calls', value: '000'}
-							}),
-							Array.isReadonlyArrayNonEmpty(server.names) &&
-								section<never>(
-									system,
-									'tools',
-									'Tools',
-									Array.map(server.names, name => row<never>(system, theme, {id: `tool:${name}`, name, wrap: true}))
-								)
+							intervals(theme, 'Calls by Interval', called.intervals)
 						]
-					})
-				}
+					}),
+					Array.isReadonlyArrayNonEmpty(server.names) &&
+						section<never>(
+							system,
+							'tools',
+							'Tools',
+							Array.map(server.names, name => fact<never>(system, theme, {id: name, name, wrap: true}))
+						)
+				]
 			}),
 		read: READY,
-		// Where it answers stays under its name; why it needs him is on the page, with its action.
 		subtitle: server.host,
 		title: server.name
 	} satisfies ColumnOptions<never>

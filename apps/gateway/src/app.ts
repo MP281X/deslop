@@ -23,6 +23,7 @@ import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {serverRows} from '#connections/screen.ts'
+import {addMenu} from '#entry/screen.ts'
 import {
 	connectionFeedback,
 	definition,
@@ -262,7 +263,10 @@ export function GatewayApp<V extends View.Elements, R>(
 			...screen,
 			signOutProblem: screen.accountSignOut.problem,
 			toolbar: {
-				actions: accountMenu({account: screen.signOutAccount, app: 'Gateway', pending: screen.accountSignOut.pending}),
+				actions: [
+					addMenu({writable: screen.writable && !screen.busy}),
+					...accountMenu({account: screen.signOutAccount, app: 'Gateway', pending: screen.accountSignOut.pending})
+				],
 				choose: signOutChoice(screen.toolbarChoose, screen.accountSignOut.pressWhen)
 			}
 		})

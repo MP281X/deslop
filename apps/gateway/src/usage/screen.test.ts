@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, Cause, DateTime, Duration, Option, Struct} from 'effect'
+import {Array, Cause, DateTime, Duration, Option, Struct} from 'effect'
 import type {Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -9,18 +9,7 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {
-	boardOf,
-	indexOf,
-	lookupRead,
-	problemOf,
-	readPane,
-	spanOf,
-	spendLabel,
-	spendParts,
-	tokensLabel,
-	totalOver
-} from './screen.ts'
+import {callsOf, lookupRead, problemOf, readPane, spendLabel, spendOf, tokensLabel} from './screen.ts'
 
 import {AiUsageBucket, AiUsageReport, AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -34,7 +23,7 @@ const refusal = Cause.fail(
 const inventory = AsyncResult.success(['server'])
 const usage = AsyncResult.success(3)
 
-it('a chart outage or refusal never withholds an authorized directory', () => {
+it('a usage outage or refusal never withholds an authorized directory', () => {
 	assert.deepEqual(readPane(inventory, 'MCP servers').value, Option.some(['server']))
 	assert.deepEqual(readPane(AsyncResult.failure(outage), 'MCP usage'), {
 		read: PaneRead.Failed({message: 'Couldn’t load MCP usage', retry: true}),
@@ -105,30 +94,16 @@ const mcp = McpUsageWindow.make({
 	]
 })
 
-function dayBoard() {
-	return Option.getOrThrowWith(
-		boardOf('24h', {ai: Option.some(ai), keys: Option.none(), mcp: Option.some(mcp), servers: Option.none()}),
-		() => new TypeError('A board')
-	)
-}
-
-it('a day is 24 hourly slots that hold every bucket', () => {
-	const board = dayBoard()
-	assert.strictEqual(board.length, 24)
-	assert.strictEqual(board.cost, 3)
-	assert.deepEqual(board.keys, ['openai', 'anthropic'])
-	assert.deepEqual(board.servers, ['scope'])
+it('groups spend by provider and active interval without dropping calls or rounding before summing', () => {
+	const spent = spendOf(ai, Option.some('anthropic'))
+	assert.strictEqual(spent.total.cost, 3)
+	assert.deepEqual(Array.map(spent.intervals, Struct.get('value')), ['$2.000', '$1.000'])
+	assert.strictEqual(spendOf(ai, Option.some('opencode')).intervals.length, 0)
+	assert.deepEqual(Array.map(callsOf(mcp, scope).intervals, Struct.get('value')), ['4'])
+	assert.strictEqual(callsOf(mcp, ServerId.make('unused')).total, '0')
 })
 
-it('a slot keeps its number as the window slides, and a slot that left has no index', () => {
-	const board = dayBoard()
-	assert.isTrue(Option.isNone(indexOf(board, Number.decrement(board.first))))
-	assert.deepEqual(indexOf(board, board.first + 3), Option.some(3))
-	assert.isTrue(Option.isNone(indexOf(board, board.first + board.length)))
-})
-
-it('spend splits by app and by model in name order, through one key or all, over the slots asked', () => {
-	const board = dayBoard()
+it('spend splits by app and by model in name order, through one key or all', () => {
 	const calls = AiUsageWindow.make({
 		range: dayRange,
 		report: AiUsageReport.make({
@@ -139,7 +114,7 @@ it('spend splits by app and by model in name order, through one key or all, over
 			]
 		})
 	})
-	const whole = spendParts(Option.some(calls), board, spanOf(board, Option.none()), Option.none())
+	const whole = spendOf(calls)
 	assert.deepEqual(
 		Array.map(whole.apps, part => [part.name, part.use.cost]),
 		[
@@ -154,7 +129,7 @@ it('spend splits by app and by model in name order, through one key or all, over
 			['opus', 400]
 		]
 	)
-	const anthropic = spendParts(Option.some(calls), board, spanOf(board, Option.none()), Option.some('anthropic'))
+	const anthropic = spendOf(calls, Option.some('anthropic'))
 	assert.deepEqual(
 		Array.map(anthropic.apps, part => [part.name, part.use.cost]),
 		[
@@ -162,13 +137,6 @@ it('spend splits by app and by model in name order, through one key or all, over
 			['stash', 1]
 		]
 	)
-	const last = spendParts(
-		Option.some(calls),
-		board,
-		spanOf(board, Option.some(Number.decrement(board.length))),
-		Option.none()
-	)
-	assert.deepEqual(Array.map(last.apps, Struct.get('name')), ['stash'])
 })
 
 it('marks a cost uncertain when its payer reports no exact spend or a call was estimated or unpriced', () => {
@@ -186,12 +154,8 @@ it('a token count that leaves out unreported rows is marked, as an uncertain spe
 			series: [bucket(30, 'anthropic', 100, 1), bucket(150, 'anthropic', 300, 2, {unknownTokenRows: 1})]
 		})
 	})
-	const board = Option.getOrThrowWith(
-		boardOf('24h', {ai: Option.some(partial), keys: Option.none(), mcp: Option.none(), servers: Option.none()}),
-		() => new TypeError('A board')
-	)
-	assert.strictEqual(tokensLabel(totalOver(board, spanOf(board, Option.none()))), '~400')
-	assert.strictEqual(tokensLabel(totalOver(board, spanOf(board, Option.some(Number.decrement(board.length))))), '100')
+	assert.strictEqual(tokensLabel(spendOf(partial).total), '~400')
+	assert.strictEqual(tokensLabel(spendOf(ai).total), '450')
 })
 
 it('shows the same half-cent total whichever way the calls are grouped', () => {

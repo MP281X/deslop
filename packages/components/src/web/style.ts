@@ -1,10 +1,18 @@
 import './base.css'
 
-import type {Record} from 'effect'
+import {String, type Record} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
+import warning from './symbols/exclamationmark.triangle.svg'
+import error from './symbols/xmark.octagon.svg'
+
 import type {SymbolName} from '#src/shared/model.ts'
+
+// An MCP view renders on the server. Its host cannot load a mask relative to the server bundle.
+function embedded(svg: string) {
+	return String.startsWith(svg, '<') ? `data:image/svg+xml,${encodeURIComponent(svg)}` : svg
+}
 
 export const ICON_SIZE = 18
 
@@ -16,6 +24,7 @@ const images = {
 	app: new URL('./symbols/app.svg', import.meta.url).href,
 	'arrow.clockwise': new URL('./symbols/arrow.clockwise.png', import.meta.url).href,
 	'arrow.up.right': new URL('./symbols/arrow.up.right.svg', import.meta.url).href,
+	bolt: new URL('./symbols/bolt.svg', import.meta.url).href,
 	'book.closed.fill': new URL('./symbols/book.closed.fill.svg', import.meta.url).href,
 	bus: new URL('./symbols/bus.svg', import.meta.url).href,
 	chair: new URL('./symbols/chair.svg', import.meta.url).href,
@@ -31,12 +40,13 @@ const images = {
 	'door.left.hand.open': new URL('./symbols/door.left.hand.open.svg', import.meta.url).href,
 	ellipsis: new URL('./symbols/ellipsis.png', import.meta.url).href,
 	'exclamationmark.circle': new URL('./symbols/exclamationmark.circle.png', import.meta.url).href,
-	'exclamationmark.triangle': new URL('./symbols/exclamationmark.triangle.svg', import.meta.url).href,
+	'exclamationmark.triangle': embedded(warning),
 	globe: new URL('./symbols/globe.svg', import.meta.url).href,
 	'info.circle': new URL('./symbols/info.circle.svg', import.meta.url).href,
 	internaldrive: new URL('./symbols/internaldrive.svg', import.meta.url).href,
 	ipad: new URL('./symbols/ipad.svg', import.meta.url).href,
 	iphone: new URL('./symbols/iphone.svg', import.meta.url).href,
+	key: new URL('./symbols/key.svg', import.meta.url).href,
 	laptopcomputer: new URL('./symbols/laptopcomputer.svg', import.meta.url).href,
 	'line.3.horizontal.decrease': new URL('./symbols/line.3.horizontal.decrease.png', import.meta.url).href,
 	link: new URL('./symbols/link.png', import.meta.url).href,
@@ -64,7 +74,7 @@ const images = {
 	'train.side.front.car': new URL('./symbols/train.side.front.car.svg', import.meta.url).href,
 	trash: new URL('./symbols/trash.png', import.meta.url).href,
 	xmark: new URL('./symbols/xmark.png', import.meta.url).href,
-	'xmark.octagon': new URL('./symbols/xmark.octagon.svg', import.meta.url).href
+	'xmark.octagon': embedded(error)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
 export function Icon<M>(h: Html.H<M>, name: SymbolName, size: number) {

@@ -1,6 +1,5 @@
-import {Array, Filter, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
-import {countOf} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
@@ -9,8 +8,8 @@ import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import type {ServerRow} from './screen.ts'
-import {serverRow} from './web.ts'
 
+import {problemLabel} from '#figure/web.ts'
 import {GATEWAY_PAGE_ID} from '#gateway/pages.ts'
 
 // A server's instructions open under its row and close again, each a fresh read of the list; the button waits while it reads.
@@ -18,9 +17,10 @@ const SCRIPT = `
 out.addEventListener('click', async event => {
   const button = event.target.closest('[data-instructions]')
   if (!button || button.disabled) return
+  const id = button.dataset.instructions
   button.disabled = true
   await refresh(button.getAttribute('aria-expanded') === 'true' ? undefined : {open: button.dataset.instructions})
-  button.disabled = false
+  if (document.activeElement === document.body) out.querySelector('[data-instructions="' + CSS.escape(id) + '"]')?.focus({preventScroll:true})
 })
 `
 
@@ -33,44 +33,49 @@ export type ConnectionsView = {
 	readonly single: boolean
 }
 
-function rowsOf(h: WebHost, view: ConnectionsView, servers: ConnectionsView['servers']) {
-	return Array.flatMap(servers, server => {
-		const expanded = Option.isSome(server.instructions) ? 'true' : 'false'
-		const tools = countOf(server.row.names.length, 'tool', 'tools')
-		return [
-			serverRow(h, server.row, {
-				action:
-					!view.single &&
-					Row.Action(h).attrs({'aria-expanded': expanded, 'data-instructions': server.row.id}).children('Instructions'),
-				id: server.row.id,
-				value: Option.isNone(server.row.problem) ? tools : undefined
-			}),
-			// A server's instructions come from that server, so they are drawn as text only.
-			...Option.toArray(
-				Option.map(server.instructions, text =>
-					Row.Root(h, {key: `instructions:${server.row.id}`})
-						.attr('data-instructions-text', '')
-						.children(Row.Content(h).children(Row.Title(h, {text, wrap: true})))
-				)
-			)
-		]
-	})
-}
-
-// The servers as the Gateway lists them: those needing him first, each with why, then the rest with their tool counts.
 export function connectionsView(h: WebHost, view: ConnectionsView) {
-	const [calm, needs] = Array.partition(
-		view.servers,
-		Filter.fromPredicate(server => Option.isNone(server.row.problem))
-	)
 	return list(h, {
 		key: 'connections',
 		rows: Array.isReadonlyArrayEmpty(view.servers)
 			? h.p.style(caption).children('No servers')
-			: [
-					Array.isReadonlyArrayNonEmpty(needs) && section(h, 'answer', '', rowsOf(h, view, needs)),
-					Array.isReadonlyArrayNonEmpty(calm) && section(h, 'servers', 'Servers', rowsOf(h, view, calm))
-				]
+			: section(
+					h,
+					'servers',
+					'',
+					Array.flatMap(view.servers, server => {
+						const expanded = Option.isSome(server.instructions) ? 'true' : 'false'
+						const content = [
+							Row.Title(h, {text: server.row.name}),
+							Option.getOrUndefined(
+								Option.map(server.row.problem, text =>
+									problemLabel(h, text, Option.getOrElse(server.row.tone, Function.constant('secondary' as const)))
+								)
+							)
+						]
+						return [
+							Row.Root(h, {key: server.row.id}).children(
+								view.single
+									? Row.Content(h).children(content)
+									: h.button
+											.class('design-row-content gateway-connection')
+											.attrs({
+												'aria-expanded': expanded,
+												'data-instructions': server.row.id,
+												title: `Instructions for ${server.row.name}`,
+												type: 'button'
+											})
+											.children(content)
+							),
+							...Option.toArray(
+								Option.map(server.instructions, text =>
+									Row.Root(h, {key: `instructions:${server.row.id}`})
+										.attr('data-instructions-text', '')
+										.children(Row.Content(h).children(Row.Title(h, {text, wrap: true})))
+								)
+							)
+						]
+					})
+				)
 	})
 }
 

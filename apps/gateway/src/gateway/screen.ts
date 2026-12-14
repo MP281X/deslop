@@ -22,6 +22,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
+import type {GatewayScreen} from '#app'
 import {Action, Entry, Execute, GatewayRoute, completeConnect, periodOf, selectedProvider} from '#reads'
 
 import {AiUsageRead} from '#ai-metering/screen.ts'
@@ -33,23 +34,33 @@ import type {ServerRow} from '#connections/screen.ts'
 import {connectionsFields, connectionsMessages, reasonOf} from '#connections/screen.ts'
 import {AddChoice, EntrySheet, PASTED_LENGTH, entryOutcome} from '#entry/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
-import type {Board} from '#usage/screen.ts'
-import {keyOver, spanOf} from '#usage/screen.ts'
+import {callsOf, spendOf} from '#usage/screen.ts'
 
 const ACTION_NAMES = ['AddServer', 'Connect', 'SaveKey'] as const
 
 export type DirectoryPane = typeof DirectoryPane.Type
 export const DirectoryPane = Schema.TaggedUnion({Key: {provider: AiProvider}, Server: {id: ServerId}})
 
-// A deliberate selection survives updates. Otherwise show a repair first, then the busiest key.
-export function shownPane(
-	chosen: Option.Option<DirectoryPane>,
-	directory: {
-		readonly board: Option.Option<Board>
-		readonly keys: readonly KeyRow[]
-		readonly servers: readonly ServerRow[]
+export function directoryOf(screen: GatewayScreen) {
+	const keys = Option.getOrElse(screen.keys.rows, Array.empty<KeyRow>)
+	const servers = Option.getOrElse(screen.servers.rows, Array.empty<ServerRow>)
+	return {
+		keys: Array.map(keys, key => ({
+			...key,
+			spend: Option.map(screen.aiUsage.value, usage => spendOf(usage, Option.some(key.provider)))
+		})),
+		servers: Array.map(servers, server => ({
+			...server,
+			calls: Option.map(screen.mcpUsage.value, usage => callsOf(usage, server.id))
+		})),
+		spend: Option.map(screen.aiUsage.value, usage => spendOf(usage))
 	}
-) {
+}
+
+export type DirectoryData = ReturnType<typeof directoryOf>
+
+// A deliberate selection survives updates. Otherwise show a repair first, then the busiest key.
+export function shownPane(chosen: Option.Option<DirectoryPane>, directory: DirectoryData) {
 	if (Option.isSome(chosen)) return chosen
 	const server = Option.getOrUndefined(Array.findFirst(directory.servers, row => Option.isSome(row.problem)))
 	if (Predicate.isNotUndefined(server)) return Option.some(DirectoryPane.cases.Server.make({id: server.id}))
@@ -58,14 +69,10 @@ export function shownPane(
 	if (!Array.isReadonlyArrayNonEmpty(directory.keys)) {
 		return Option.map(Array.last(directory.servers), row => DirectoryPane.cases.Server.make({id: row.id}))
 	}
-	const span = Option.map(directory.board, board => ({board, slots: spanOf(board, Option.none())}))
 	const busiest = Array.max(
 		directory.keys,
-		Order.mapInput(Order.Number, (key: KeyRow) =>
-			Option.match(span, {
-				onNone: Function.constant(0),
-				onSome: found => keyOver(found.board, found.slots, key.provider).cost
-			})
+		Order.mapInput(Order.Number, (key: DirectoryData['keys'][number]) =>
+			Option.match(key.spend, {onNone: Function.constant(0), onSome: spent => spent.total.cost})
 		)
 	)
 	return Option.some(DirectoryPane.cases.Key.make({provider: busiest.provider}))
@@ -346,21 +353,17 @@ export const update = definition.update({
 		),
 	EntryEdited: ($, message) => {
 		if ($.model.busy) return $.model
+		const sheet = Option.getOrUndefined($.model.entrySheet)
 		const edited = $.evolve({entryDraft: Option.some(message.entry), fieldError: Option.none()})
 		const value = String.trim(Redacted.value(message.entry))
 		const grown =
 			value.length -
 			Option.match($.model.entryDraft, {onNone: Function.constant(0), onSome: draft => Redacted.value(draft).length})
 		// In a sheet, a key pasted whole is saved as it lands: the paste is the submit.
-		if (
-			Option.isNone($.model.entrySheet) ||
-			grown < PASTED_LENGTH ||
-			!Schema.is(AiKeySecret)(value) ||
-			!writable($.model)
-		) {
+		if (Predicate.isUndefined(sheet) || grown < PASTED_LENGTH || !Schema.is(AiKeySecret)(value) || !writable($.model)) {
 			return edited
 		}
-		return Result.match(entryOutcome({period: periodOf($.model.route), sheet: $.model.entrySheet}, value), {
+		return Result.match(entryOutcome({period: periodOf($.model.route), sheet}, value), {
 			// A pasted key for another provider can never be submitted here. Leave the field ready for the next paste.
 			onFailure: error =>
 				$.evolve({
@@ -424,10 +427,11 @@ export const update = definition.update({
 			servers: message.result
 		}),
 	SubmitField: ($, message) => {
-		if ($.model.busy || !writable($.model)) return $.model
+		const sheet = Option.getOrUndefined($.model.entrySheet)
+		if ($.model.busy || !writable($.model) || Predicate.isUndefined(sheet)) return $.model
 		const value = String.trim(Redacted.value(message.entry))
 		if (String.isEmpty(value)) return $.model
-		return Result.match(entryOutcome({period: periodOf($.model.route), sheet: $.model.entrySheet}, value), {
+		return Result.match(entryOutcome({period: periodOf($.model.route), sheet}, value), {
 			onFailure: error => $.evolve({fieldError: Option.some(error)}),
 			onSuccess: action => $.evolve({busy: true, fieldError: Option.none()}).run(runAction(action))
 		})

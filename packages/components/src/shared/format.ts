@@ -213,7 +213,3 @@ export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 export function percentOf(value: number) {
 	return figureText(percentFigure(value))
 }
-
-export function usdOf(value: number) {
-	return figureText(usdFigure(value))
-}

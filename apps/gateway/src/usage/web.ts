@@ -1,128 +1,36 @@
-import {Number, Array, Function, Option, Predicate, Tuple, pipe} from 'effect'
+import {Array, Function, Option, Predicate, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
-
-import {momentLabel, ticksOf} from '@deslop/components/board'
-import {countFormat, usdOf} from '@deslop/components/format'
+import {countFormat} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
-import type {MirrorBar} from '@deslop/components/slots'
-import {colors} from '@deslop/components/tokens'
+import {Icon} from '@deslop/components/web'
 import {kpiStrip} from '@deslop/components/web/hero'
-import {BoardState} from '@deslop/components/web/mirror'
-import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {chartCell, list, section} from '@deslop/components/web/split'
+import type {Tone} from '@deslop/components/web/row'
+import {list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {summaryPlot} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {GatewayScreen} from '#app'
 
-import {
-	barsOf,
-	callsOver,
-	indexOf,
-	keyOver,
-	lookupRead,
-	problemOf,
-	spanOf,
-	spendDetail,
-	spendLabel,
-	spendParts,
-	tokensLabel,
-	totalOver
-} from './screen.ts'
-import type {Board, ListRead} from './screen.ts'
+import {lookupRead, problemOf, spendLabel, tokensLabel} from './screen.ts'
+import type {ListRead, Interval} from './screen.ts'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {spendSections} from '#ai-proxy/web.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {serverDetail} from '#connections/web.ts'
-import {compactRow, counted, inlineAction, keyMark} from '#figure/web.ts'
+import {compactRow, counted, problemLabel} from '#figure/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
-
-// What both columns draw from: the board over the range, and the keys and servers as rows.
-export type Directory = {
-	readonly board: Option.Option<Board>
-	readonly keys: readonly KeyRow[]
-	readonly servers: readonly ServerRow[]
-}
-
-type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
-
-// The board's slot a tap chose, kept by the chart's state, around a column's content.
-function picking(
-	h: WebHost,
-	key: string,
-	screen: GatewayScreen,
-	board: Board,
-	view: (picked: Picked) => View.Content<never>
-) {
-	return BoardState(h, {
-		key,
-		props: {first: board.first, range: screen.directory.usagePeriod},
-		view: state =>
-			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)), watch: state.watch})
-	})
-}
-
-// Bars over the board's slots under round gridlines, time along the foot; a tap or the arrow keys choose a slot, and a second tap on it the whole range again.
-function boardChart(
-	board: Board,
-	screen: GatewayScreen,
-	picked: Picked,
-	options: {
-		readonly format: (value: number) => string
-		readonly height: MirrorOptions['height']
-		readonly label: string
-		readonly up: readonly MirrorBar[]
-	}
-) {
-	const index = Option.getOrElse(picked.at, () => Number.decrement(board.length))
-	return {
-		down: [],
-		grid: options.format,
-		height: options.height,
-		label: `${options.label}, last ${screen.directory.usagePeriod}`,
-		moment: {index, text: momentLabel(board, screen.directory.usagePeriod, index)},
-		picked: Option.getOrUndefined(picked.at),
-		slots: board.length,
-		ticks: ticksOf(board, screen.directory.usagePeriod),
-		up: options.up,
-		...(Predicate.isNotUndefined(picked.watch) && {watch: picked.watch})
-	} satisfies MirrorOptions
-}
-
-// The shared grid measures integer steps, so give it millionths of a dollar.
-function spendChart(
-	board: Board,
-	screen: GatewayScreen,
-	picked: Picked,
-	bars: readonly MirrorBar[],
-	title: string,
-	height: MirrorOptions['height']
-) {
-	return boardChart(board, screen, picked, {
-		format: value => (value > 0 && value < 10_000 ? `$${value / 1_000_000}` : usdOf(value / 1_000_000)),
-		height,
-		label: `${title} spend`,
-		up: Array.map(bars, bar => ({...bar, value: bar.value * 1_000_000}))
-	})
-}
+import type {DirectoryData} from '#gateway/screen.ts'
 
 function retryRows(h: WebHost, screen: GatewayScreen, reads: readonly ListRead<unknown>[]) {
 	const failures = Array.getSomes(
 		Array.map(reads, read =>
 			Option.map(problemOf(read), problem =>
-				Row.Root(h, {key: problem.text})
-					.class('gateway-line')
-					.children(
-						Row.Content(h)
-							.class('gateway-line-content')
-							.children(Row.Title(h, {text: problem.text, tone: 'error', wrap: true}).class('gateway-line-title')),
-						problem.retry && screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
-					)
+				Row.Root(h, {key: problem.text}).children(
+					Row.Content(h).children(Row.Title(h, {text: problem.text, tone: 'error', wrap: true})),
+					problem.retry && screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
+				)
 			)
 		)
 	)
@@ -131,50 +39,47 @@ function retryRows(h: WebHost, screen: GatewayScreen, reads: readonly ListRead<u
 
 function reconnect(h: WebHost, screen: GatewayScreen, server: ServerRow) {
 	return Option.getOrUndefined(
-		Option.map(server.action, label =>
-			inlineAction(h, {disabled: screen.busy, label, name: server.name, symbol: 'arrow.clockwise'}, (el, event) =>
-				screen.connect(el, event, server.id)
-			)
-		)
+		Option.map(server.action, action => {
+			const label = action === 'Sign In' ? 'Sign in' : action
+			return screen
+				.connect(
+					Row.Action(h, {disabled: screen.busy, prominent: true}).attr('aria-label', `${label} ${server.name}`),
+					'click',
+					server.id
+				)
+				.children(label)
+		})
 	)
 }
 
 function replaceKey(h: WebHost, screen: GatewayScreen, key: KeyRow) {
-	return inlineAction(
-		h,
-		{disabled: screen.busy || !screen.writable, label: 'Replace', name: key.name, symbol: 'lock'},
-		(el, event) => screen.replace(el, event, key.provider)
-	)
+	return screen
+		.replace(
+			Row.Action(h, {disabled: screen.busy || !screen.writable, prominent: Option.isSome(key.problem)}).attr(
+				'aria-label',
+				`Replace ${key.name} key`
+			),
+			'click',
+			key.provider
+		)
+		.children('Replace')
 }
 
-// The home: a list read that failed, the spend beside its bars, every key and server on one line with its number or, where it needs him, a word why and the action that answers it, then the same spend by app and by model.
-export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
-	function rows(picked: Picked) {
-		const span = Option.map(directory.board, board => ({board, slots: spanOf(board, picked.at)}))
-		// Each figure is drawn only from its own read: an AI read that failed leaves the keys at —, not at nothing spent.
-		const spent = Option.filter(span, () => Option.isSome(screen.aiUsage.value))
-		const called = Option.filter(span, () => Option.isSome(screen.mcpUsage.value))
-		return [
+function serverMark(h: WebHost, server: ServerRow) {
+	return LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'})
+}
+
+export function home(h: WebHost, screen: GatewayScreen, directory: DirectoryData, subtitle: Option.Option<string>) {
+	return list(h, {
+		key: 'home',
+		rows: [
+			Option.getOrUndefined(Option.map(subtitle, text => h.div.class('gateway-summary').children(text))),
 			retryRows(h, screen, [screen.servers, screen.keys, screen.aiUsage, screen.mcpUsage]),
-			...Option.toArray(
-				Option.map(spent, found => {
-					const use = totalOver(found.board, found.slots)
-					return h.div
-						.key('summary')
-						.class('summary-plot')
-						.style(summaryPlot)
-						.children(
-							h.div.children(h.strong.children(spendLabel(use)), h.small.children(spendDetail(use))),
-							chartCell(h, {
-								chart: {
-									...spendChart(found.board, screen, picked, barsOf(found.board, colors.ink2).up, 'AI', '52px'),
-									summary: true
-								},
-								total: Option.none()
-							})
-						)
-				})
-			),
+			Array.isReadonlyArrayEmpty(directory.keys) &&
+				Array.isReadonlyArrayEmpty(directory.servers) &&
+				PaneRead.is('Ready')(screen.keys.read) &&
+				PaneRead.is('Ready')(screen.servers.read) &&
+				h.p.children('No keys or servers'),
 			Array.isReadonlyArrayNonEmpty(directory.keys) &&
 				counted(
 					h,
@@ -183,16 +88,13 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 					'Spend',
 					Array.map(directory.keys, key =>
 						compactRow(h, screen, DirectoryPane.cases.Key.make({provider: key.provider}), {
-							action: Option.map(key.problem, () => replaceKey(h, screen, key)),
-							flag: key.flag,
-							mark: keyMark(h),
+							action: Option.isSome(key.problem) && replaceKey(h, screen, key),
+							mark: Icon(h, 'key', 16),
 							name: key.name,
-							note: Option.some(key.tail),
+							note: key.tail,
 							problem: key.problem,
-							value: Option.match(spent, {
-								onNone: Function.constant('—'),
-								onSome: found => spendLabel(keyOver(found.board, found.slots, key.provider))
-							})
+							tone: 'error',
+							value: Option.match(key.spend, {onNone: Function.constant('—'), onSome: spent => spendLabel(spent.total)})
 						})
 					)
 				),
@@ -204,34 +106,20 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 					'Calls',
 					Array.map(directory.servers, server =>
 						compactRow(h, screen, DirectoryPane.cases.Server.make({id: server.id}), {
-							action: Option.fromUndefinedOr(reconnect(h, screen, server)),
-							flag: server.flag,
-							mark: LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'}).class(
-								'gateway-mark'
-							),
+							action: reconnect(h, screen, server),
+							mark: serverMark(h, server),
 							name: server.name,
-							note: Option.none(),
 							problem: server.problem,
-							value: Option.match(called, {
-								onNone: Function.constant('—'),
-								onSome: found => countFormat.format(callsOver(found.board, found.slots, server.id))
-							})
+							tone: Option.getOrElse(server.tone, Function.constant('secondary' as const)),
+							value: Option.match(server.calls, {onNone: Function.constant('—'), onSome: called => called.total})
 						})
 					)
 				),
-			...Option.match(spent, {
-				onNone: Array.empty,
-				onSome: found => spendSections(h, spendParts(screen.aiUsage.value, found.board, found.slots, Option.none()))
-			})
+			...Option.match(directory.spend, {onNone: Array.empty, onSome: spent => spendSections(h, spent)})
 		]
-	}
-	return Option.match(directory.board, {
-		onNone: () => list(h, {key: 'home', rows: rows({at: Option.none(), watch: undefined})}),
-		onSome: board => picking(h, 'home', screen, board, picked => list(h, {key: 'home', rows: rows(picked)}))
 	})
 }
 
-// A detail with nothing to show: one centred line once the lists it is looked up in answered; until then it waits, and a failed one says so with Retry.
 function unavailable(lists: readonly ListRead<unknown>[], line: string) {
 	return {
 		content: Function.constUndefined,
@@ -240,131 +128,116 @@ function unavailable(lists: readonly ListRead<unknown>[], line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// A chart failure leaves the credential or connection repair available, along with the last known tools.
-function usageRows(
-	h: WebHost,
-	screen: GatewayScreen,
-	directory: Directory,
-	pane: DirectoryPane,
-	title: string,
-	picked: Picked
-) {
-	const board = Option.getOrUndefined(directory.board)
-	if (Predicate.isUndefined(board)) return []
-	const bars = barsOf(board, colors.ink2)
-	const slots = spanOf(board, picked.at)
-	const height = 'clamp(140px, 24dvh, 280px)'
-	return DirectoryPane.match(pane, {
-		Key: key => {
-			if (Option.isNone(screen.aiUsage.value)) return []
-			const use = keyOver(board, slots, key.provider)
-			return [
-				kpiStrip(h, 'kpis', [
-					{label: use.costUncertain ? 'Est. spend' : 'Spend', value: spendLabel(use)},
-					{label: 'Tokens', value: tokensLabel(use)},
-					...(use.missing > 0 ? [{label: 'Incomplete', value: countFormat.format(use.missing)}] : [])
-				]),
-				chartCell(h, {
-					chart: spendChart(board, screen, picked, bars.keys[key.provider] ?? [], title, height),
-					total: Option.none()
-				}),
-				...spendSections(h, spendParts(screen.aiUsage.value, board, slots, Option.some(key.provider)))
-			] as const
-		},
-		Server: server => {
-			if (Option.isNone(screen.mcpUsage.value)) return []
-			return Tuple.make(
-				kpiStrip(h, 'kpis', [{label: 'Calls', value: countFormat.format(callsOver(board, slots, server.id))}]),
-				chartCell(h, {
-					chart: boardChart(board, screen, picked, {
-						format: value => countFormat.format(value),
-						height,
-						label: `${title} calls`,
-						up: bars.servers[server.id] ?? []
-					}),
-					total: Option.none()
-				})
-			)
-		}
-	})
-}
-
-export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) {
-	const pane = Option.getOrUndefined(shownPane(screen.directory.pane, directory))
-	if (Predicate.isUndefined(pane)) return unavailable([screen.keys, screen.servers], 'No keys or servers')
-	const item = Option.getOrUndefined(
-		DirectoryPane.match(pane, {
-			Key: target =>
-				pipe(
-					directory.keys,
-					Array.findFirst(key => key.provider === target.provider),
-					Option.map(key => ({
-						action: replaceKey(h, screen, key),
-						names: [],
-						problem: key.problem,
-						reads: [screen.keys, screen.aiUsage],
-						subtitle: key.masked,
-						title: key.name
-					}))
-				),
-			Server: target =>
-				pipe(
-					directory.servers,
-					Array.findFirst(server => server.id === target.id),
-					Option.map(server => ({
-						action: reconnect(h, screen, server),
-						names: server.names,
-						problem: server.problem,
-						reads: [screen.servers, screen.mcpUsage],
-						subtitle: server.host,
-						title: server.name
-					}))
-				)
-		})
-	)
-	if (Predicate.isUndefined(item)) {
-		return unavailable(
-			DirectoryPane.match(pane, {Key: () => [screen.keys], Server: () => [screen.servers]}),
-			'Not found'
-		)
-	}
-	const selected = {item, pane}
-	function rows(picked: Picked) {
-		return list(h, {
-			columns: true,
-			key: paneId(selected.pane),
-			rows: [
-				Option.getOrUndefined(
-					Option.map(selected.item.problem, problem =>
-						section(
-							h,
-							'attention',
-							'',
-							Row.Root(h, {key: 'attention'})
-								.class('gateway-line')
-								.children(
-									Row.Content(h)
-										.class('gateway-line-content')
-										.children(Row.Title(h, {text: problem, tone: 'error', wrap: true}).class('gateway-line-title'))
-								)
+function intervals(h: WebHost, title: string, rows: readonly Interval[]) {
+	return (
+		Array.isReadonlyArrayNonEmpty(rows) &&
+		h.details
+			.key(title)
+			.class('gateway-intervals')
+			.attr('open', '')
+			.children(
+				h.summary.children(Icon(h, 'chevron.right', 16), title, h.span.children(countFormat.format(rows.length))),
+				h.div
+					.attr('role', 'list')
+					.children(
+						Array.map(rows, row =>
+							Row.Root(h, {key: row.id}).children(
+								Row.Content(h).children(Row.Title(h, {text: row.name, wrap: true}), Row.Value(h, {text: row.value}))
+							)
 						)
 					)
-				),
-				retryRows(h, screen, selected.item.reads),
-				...usageRows(h, screen, directory, selected.pane, selected.item.title, picked),
-				...serverDetail(h, selected.item.names)
-			] as const
-		})
+			)
+	)
+}
+
+export function detail(h: WebHost, screen: GatewayScreen, directory: DirectoryData) {
+	const pane = Option.getOrUndefined(shownPane(screen.directory.pane, directory))
+	if (Predicate.isUndefined(pane)) return unavailable([screen.keys, screen.servers], 'No keys or servers')
+	function attention(problem: Option.Option<string>, tone: Tone) {
+		return Option.getOrUndefined(Option.map(problem, text => problemLabel(h, text, tone)))
 	}
-	return {
-		content: () =>
-			Option.match(directory.board, {
-				onNone: () => rows({at: Option.none(), watch: undefined}),
-				onSome: board => picking(h, `detail:${paneId(pane)}`, screen, board, rows)
-			}),
-		controls: item.action,
-		read: READY,
-		subtitle: item.subtitle,
-		title: item.title
-	} satisfies ColumnOptions<never>
+	return DirectoryPane.match(pane, {
+		Key: target =>
+			pipe(
+				directory.keys,
+				Array.findFirst(key => key.provider === target.provider),
+				Option.match({
+					onNone: () => unavailable([screen.keys], 'Key not found'),
+					onSome: key =>
+						({
+							content: () =>
+								list(h, {
+									key: paneId(pane),
+									rows: [
+										attention(key.problem, 'error'),
+										retryRows(h, screen, [screen.keys, screen.aiUsage]),
+										...Option.match(key.spend, {
+											onNone: Array.empty,
+											onSome: spent => [
+												kpiStrip(h, 'spend', [
+													{
+														label: spent.total.costUncertain ? 'Estimated spend' : 'Spend',
+														value: spendLabel(spent.total)
+													},
+													{label: 'Tokens', value: tokensLabel(spent.total)},
+													...(spent.total.missing > 0
+														? [{label: 'Incomplete', value: countFormat.format(spent.total.missing)}]
+														: [])
+												]),
+												intervals(h, 'Spend by interval', spent.intervals)
+											]
+										})
+									]
+								}),
+							controls: replaceKey(h, screen, key),
+							lead: Icon(h, 'key', 16),
+							read: READY,
+							subtitle: key.masked,
+							title: key.name
+						}) satisfies ColumnOptions<never>
+				})
+			),
+		Server: target =>
+			pipe(
+				directory.servers,
+				Array.findFirst(server => server.id === target.id),
+				Option.match({
+					onNone: () => unavailable([screen.servers], 'Server not found'),
+					onSome: server =>
+						({
+							content: () =>
+								list(h, {
+									key: paneId(pane),
+									rows: [
+										attention(server.problem, Option.getOrElse(server.tone, Function.constant('secondary' as const))),
+										retryRows(h, screen, [screen.servers, screen.mcpUsage]),
+										...Option.match(server.calls, {
+											onNone: Array.empty,
+											onSome: called => [
+												kpiStrip(h, 'calls', [{label: 'Calls', value: called.total}]),
+												intervals(h, 'Calls by interval', called.intervals)
+											]
+										}),
+										Array.isReadonlyArrayNonEmpty(server.names) &&
+											section(
+												h,
+												'tools',
+												'Tools',
+												Array.map(server.names, name =>
+													Row.Root(h, {code: true, key: name}).children(
+														Row.Content(h).children(Row.Title(h, {text: name, wrap: true}))
+													)
+												)
+											)
+									]
+								}),
+							controls: reconnect(h, screen, server),
+							lead: serverMark(h, server),
+							read: READY,
+							subtitle: server.host,
+							title: server.name
+						}) satisfies ColumnOptions<never>
+				})
+			)
+	})
 }

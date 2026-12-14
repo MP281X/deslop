@@ -17,7 +17,7 @@ export type PassStatusOptions = {readonly color?: string | undefined; readonly t
 
 // Figures straight on the canvas, each under its label, side by side.
 export function kpiStrip<M>(h: Html.H<M>, key: string, items: readonly KpiItemOptions[]) {
-	if (Array.isReadonlyArrayEmpty(items)) return false
+	if (Array.isReadonlyArrayEmpty(items)) return false as const
 	return h.div
 		.key(key)
 		.class('split-kpis')

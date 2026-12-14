@@ -1,4 +1,4 @@
-import {Option, Redacted, Result, Schema, String} from 'effect'
+import {Option, Redacted, Result, Schema} from 'effect'
 
 import {Url} from 'effect/http'
 
@@ -21,57 +21,61 @@ export const ADD_ITEMS = [
 	Control.cases.Command.make({id: 'add-server', label: 'Add Server'})
 ]
 
-// Native fields keep the same keyboard and masking for the entire edit. The web's inline field accepts either.
+export function addMenu(options: {readonly writable: boolean}) {
+	return Control.cases.Menu.make({
+		disabled: !options.writable,
+		id: 'add',
+		items: ADD_ITEMS,
+		label: 'Add',
+		primary: true,
+		symbol: Option.some('plus')
+	})
+}
+
 export type EntrySheet = typeof EntrySheet.Type
 export const EntrySheet = Schema.TaggedUnion({Key: {}, Replace: {provider: AiProvider}, Server: {}})
 
-// How the field draws its draft: masked as a key, or plainly as an address so a refused one can be corrected. A key's Replace takes a key alone; the Add field shows its draft only once it has a character no key has and does not begin as one, so a mistyped or refused key stays masked.
-export type EntryContent = typeof EntryContent.Type
-export const EntryContent = Schema.Literals(['key', 'url'])
-export function entryContent(sheet: Option.Option<EntrySheet>, draft: string): EntryContent {
-	if (Option.isSome(sheet)) return Option.exists(sheet, EntrySheet.isAnyOf(['Server'])) ? 'url' : 'key'
-	const value = String.trim(draft)
-	if (Option.isSome(String.match(value, /^(?:oc_|sk-|sk_)/iu)) || Option.isNone(String.match(value, /[./:]/u))) {
-		return 'key'
-	}
-	return 'url'
+// A refused key stays masked. A server address stays visible for correction.
+export function entryContent(sheet: EntrySheet) {
+	return EntrySheet.isAnyOf(['Server'])(sheet) ? 'url' : 'key'
 }
 
-// What a submitted entry does: the action it runs, or why it is refused. A key's Replace refuses a server's address and another provider's key, which would leave the refused key in place.
 export function entryOutcome(
-	open: {readonly period: TimeFrame; readonly sheet: Option.Option<EntrySheet>},
+	open: {readonly period: TimeFrame; readonly sheet: EntrySheet},
 	value: string
 ): Result.Result<Action, string> {
 	const entry = Redacted.make(value)
-	const replaced = Option.flatMap(open.sheet, sheet =>
-		EntrySheet.match(sheet, {
-			Key: () => Option.none<AiProvider>(),
-			Replace: found => Option.some(found.provider),
-			Server: () => Option.none<AiProvider>()
-		})
-	)
 	const key = Option.liftPredicate(value, Schema.is(AiKeySecret))
-	return Option.match(replaced, {
-		onNone: () => {
-			if (Option.exists(open.sheet, EntrySheet.isAnyOf(['Server'])) && Option.isSome(key)) {
-				return Result.fail('Enter an HTTPS MCP server URL.')
-			}
-			if (Option.exists(open.sheet, EntrySheet.isAnyOf(['Key'])) && Option.isNone(key)) {
-				return Result.fail('Enter an OpenCode, Anthropic or OpenAI key.')
-			}
-			if (Option.isSome(key)) return Result.succeed(Action.cases.SaveKey.make({input: AiSetKey.make({secret: entry})}))
-			if (Result.isFailure(Url.fromString(value))) {
-				return Result.fail(
-					'Enter a full HTTPS MCP URL, an OpenCode key (oc_sk_), an Anthropic key (sk-ant-), or an OpenAI key (sk-).'
-				)
-			}
-			return Result.succeed(Action.cases.AddServer.make({period: open.period, url: entry}))
-		},
-		onSome: provider => {
-			if (Option.exists(key, secret => keyProvider(secret) === provider)) {
-				return Result.succeed(Action.cases.SaveKey.make({input: AiSetKey.make({secret: entry})}))
-			}
+	if (EntrySheet.isAnyOf(['Server'])(open.sheet)) {
+		const url = Url.fromString(value)
+		if (Option.isSome(key) || Result.isFailure(url) || url.success.protocol !== 'https:') {
+			return Result.fail('Enter an HTTPS MCP server URL.')
+		}
+		return Result.succeed(Action.cases.AddServer.make({period: open.period, url: entry}))
+	}
+	if (EntrySheet.isAnyOf(['Replace'])(open.sheet)) {
+		const provider = open.sheet.provider
+		if (!Option.exists(key, secret => keyProvider(secret) === provider)) {
 			return Result.fail(`Paste an ${PROVIDERS[provider].name} key (${PROVIDERS[provider].prefix}).`)
 		}
+	} else if (Option.isNone(key)) {
+		return Result.fail('Enter an OpenCode, Anthropic or OpenAI key.')
+	}
+	return Result.succeed(Action.cases.SaveKey.make({input: AiSetKey.make({secret: entry})}))
+}
+
+export function entryWords(sheet: EntrySheet) {
+	return EntrySheet.match(sheet, {
+		Key: () => ({field: 'Provider key', hint: 'Paste an AI provider key', submit: 'Add', title: 'Add Key'}),
+		Replace: found => {
+			const provider = PROVIDERS[found.provider]
+			return {
+				field: `New ${provider.name} key`,
+				hint: `Paste a key starting with ${provider.prefix}`,
+				submit: 'Replace',
+				title: `Replace ${provider.name} Key`
+			}
+		},
+		Server: () => ({field: 'MCP server URL', hint: 'https://example.com/mcp', submit: 'Add', title: 'Add Server'})
 	})
 }

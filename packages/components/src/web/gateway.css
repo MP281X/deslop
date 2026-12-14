@@ -1,180 +1,183 @@
-/* Gateway's dashboard: the spend beside its bars, then keys and servers as aligned rows under one heading each: a 28 px logo column, the name and its tail or flag, and one trailing column for the number or the action that answers what is wrong. */
 [data-app='gateway'] {
-	--gateway-end: 104px;
-}
-
-[data-app='gateway'] [data-pane='list'] [data-slot='section'] + [data-slot='section'] {
-	border-block-start: 1px solid var(--hairline);
-	margin-block-start: 12px;
-}
-
-[data-app='gateway'] [data-pane='list'] [data-slot='heading'] {
-	align-items: center;
-	border: 0;
-	color: var(--ink);
-	display: flex;
-	font: 600 16px/1.2 var(--font-sans);
-	gap: 8px;
-	justify-content: space-between;
-	letter-spacing: -0.02em;
-	margin: 0;
-	min-height: 44px;
-	padding: 12px 0 4px;
-	text-transform: none;
-}
-
-/* What the numbers count, over their column. */
-[data-app='gateway'] .gateway-section > h2 > small {
-	color: var(--ink3);
-	font: 400 13px/1.2 var(--font-sans);
-	letter-spacing: normal;
-	min-width: var(--gateway-end);
-	text-align: end;
-}
-
-[data-app='gateway'] .gateway-row {
-	border: 0;
-	gap: 0;
-	min-height: 52px;
-	padding: 0;
-}
-
-[data-app='gateway'] .gateway-row-content {
-	align-items: center;
-	gap: 12px;
-	padding: 4px 0;
-}
-
-[data-app='gateway'] .gateway-row-title {
-	flex: 0 1 auto;
-	font: 500 16px/1.3 var(--font-sans);
-	letter-spacing: -0.01em;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-[data-app='gateway'] .gateway-tail {
-	color: var(--ink3);
-	flex: none;
-	font: 400 13px/1.2 var(--font-mono);
-}
-
-[data-app='gateway'] .gateway-value {
-	color: var(--ink);
-	flex: none;
-	font: 400 14px/1.2 var(--font-sans);
-	font-variant-numeric: tabular-nums;
-	margin-inline-start: auto;
-	min-width: var(--gateway-end);
-	text-align: end;
-	white-space: nowrap;
-}
-
-[data-app='gateway'] .gateway-flag {
-	align-items: center;
-	display: inline-flex;
-	flex: none;
-	font: 600 13px/1.2 var(--font-sans);
-	gap: 4px;
-}
-
-[data-app='gateway'] .gateway-hidden {
-	clip-path: inset(50%);
-	height: 1px;
-	overflow: hidden;
-	position: absolute;
-	white-space: nowrap;
-	width: 1px;
-}
-
-/* The action takes the number's column: its trailing edge is the row's, past the 8 px it pads its hover by. */
-[data-app='gateway'] .gateway-act {
-	align-items: center;
-	background: transparent;
-	border: 0;
-	border-radius: 6px;
-	box-sizing: content-box;
-	color: var(--ink2);
-	cursor: pointer;
-	display: inline-flex;
-	flex: none;
-	font: 600 14px/1.2 var(--font-sans);
-	gap: 4px;
-	justify-content: flex-end;
-	margin-inline-end: -8px;
-	min-height: 44px;
-	min-width: var(--gateway-end);
-	padding-inline: 8px;
-}
-
-[data-app='gateway'] .gateway-act:focus-visible {
-	outline: 2px solid var(--ink2);
-	outline-offset: -2px;
-}
-
-[data-app='gateway'] .gateway-act:disabled {
-	cursor: default;
-	opacity: 0.45;
-}
-
-@media (hover: hover) {
-	[data-app='gateway'] .gateway-act:hover:not(:disabled) {
-		background: var(--hover);
+	.gateway-section > h2 {
+		justify-content: space-between;
+		> span {
+			font-weight: 400;
+		}
+	}
+	.gateway-row {
+		gap: 0;
+		position: relative;
+		> a::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+		}
+		> button {
+			position: relative;
+		}
+		> .design-row-value {
+			flex: none;
+			min-width: 64px;
+			margin-inline: 8px;
+		}
+	}
+	.design-row-content > [aria-hidden],
+	.split-head > .split-lead {
+		color: var(--ink2);
+	}
+	.design-row-value {
+		color: var(--ink);
+	}
+	.gateway-name {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	.gateway-code,
+	.gateway-tail,
+	[data-pane='detail'] .split-subtitle {
+		font: 400 13px/20px var(--font-mono);
+		letter-spacing: -0.02em;
+	}
+	.gateway-tail {
+		color: var(--ink3);
+	}
+	.gateway-summary {
+		display: none;
+	}
+	.gateway-intervals {
+		summary {
+			display: flex;
+			align-items: center;
+			cursor: pointer;
+			list-style: none;
+			min-height: 32px;
+			gap: 8px;
+			> span {
+				color: var(--ink3);
+			}
+		}
+		summary::-webkit-details-marker {
+			display: none;
+		}
+		&[open] summary > [aria-hidden] {
+			transform: rotate(90deg);
+		}
+		.design-row-title {
+			color: var(--ink2);
+		}
+	}
+	[data-pane='detail'] .split-head:has(.split-subtitle) {
+		display: flex;
+		gap: 8px;
+	}
+	[data-pane='detail'] .split-head > :is(h1, .split-subtitle) {
+		align-self: center;
+	}
+	[data-pane='detail'] .split-head > h1 {
+		max-width: 50%;
 	}
 }
-
-/* Apps and models by spend, and a server's tools: the same rows, the numbers in the same column. */
-[data-app='gateway'] [data-pane='list'] .gateway-add,
-[data-app='gateway'] [data-pane='list'] :is(.gateway-line, .gateway-line-content) {
+.gateway-problem {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.gateway-connection {
+	background: transparent;
 	border: 0;
-	padding-inline: 0;
+	color: inherit;
+	cursor: pointer;
+	font: inherit;
+	padding: 0;
+	text-align: start;
 }
-
-[data-app='gateway'] .gateway-line {
-	min-height: 52px;
-}
-
-[data-app='gateway'] .gateway-line-content {
-	gap: 12px;
-}
-
-[data-app='gateway'] .gateway-line-title {
-	font: 500 16px/1.3 var(--font-sans);
-	letter-spacing: -0.01em;
-}
-
-[data-app='gateway'] .gateway-line-code {
-	font: 400 14px/1.3 var(--font-mono);
-	letter-spacing: normal;
-}
-
-[data-app='gateway'] .gateway-line-value {
-	font: 400 14px/1.2 var(--font-sans);
-	font-variant-numeric: tabular-nums;
-	min-width: var(--gateway-end);
-	text-align: end;
+#out .gateway-connection {
+	.gateway-problem {
+		max-width: 64%;
+	}
+	flex-wrap: nowrap;
+	.design-row-title {
+		flex: 1;
+	}
 }
 @container (width < 560px) {
-	[data-app='gateway'] .gateway-row-content:has(.gateway-flag, .gateway-tail) {
+	[data-app='gateway'] .gateway-row {
+		> .design-row-value {
+			min-width: 0;
+		}
+		.gateway-name:has(.gateway-problem) {
+			display: grid;
+			gap: 0;
+			padding-block: 4px;
+		}
+		.gateway-problem {
+			font: 400 13px/18px var(--font-sans);
+			letter-spacing: 0;
+		}
+	}
+}
+@media (width >= 640px) {
+	[data-app='gateway'] .split-button,
+	[data-app='gateway'] .split-head .design-toolbar .design-control:has(.split-action-label) {
+		font: 500 12px/16px var(--font-sans);
+		letter-spacing: 0;
+		min-height: 28px;
+		height: 28px;
+		gap: 4px;
+		padding: 0 8px;
+	}
+}
+@media (width >= 1100px) {
+	[data-app='gateway'] [data-pane='list'] .split-head {
+		gap: 8px;
+		.split-subtitle {
+			font: 400 13px/18px var(--font-sans);
+			letter-spacing: 0;
+		}
+	}
+	[data-app='gateway'] .gateway-summary + .gateway-section {
+		padding-block-start: 0;
+	}
+	[data-app='gateway'] .split-back {
+		display: none;
+	}
+	[data-app='gateway'] .gateway-row:has(.gateway-problem) {
+		> .design-row-content {
+			flex: 0 1 auto;
+		}
+		> .design-row-value {
+			margin-inline-start: auto;
+		}
+	}
+}
+@media (width < 1100px) {
+	[data-app='gateway'] [data-pane='list'] .split-subtitle {
+		display: none;
+	}
+	[data-app='gateway'] .gateway-summary {
+		display: block;
+		color: var(--ink3);
+		font: 400 13px/18px var(--font-sans);
+		letter-spacing: 0;
+	}
+	[data-app='gateway'] [data-pane='detail'] .split-head > .split-lead {
+		display: none;
+	}
+	[data-app='gateway'] [data-pane='detail'] .split-head:has(.split-subtitle) {
 		display: grid;
-		grid-template-columns: 28px minmax(0, 1fr) auto;
-		gap: 0 12px;
-		.gateway-mark {
-			grid-row: 1 / 3;
-		}
-		:is(.gateway-flag, .gateway-tail) {
-			grid-row: 2;
-			grid-column: 2;
-		}
-		.gateway-value {
-			grid-row: 1 / 3;
-			grid-column: 3;
-		}
-		.gateway-row-title {
-			white-space: normal;
-			overflow-wrap: anywhere;
-		}
+		gap: 0 8px;
+	}
+	[data-app='gateway'] [data-pane='detail'] .split-head > h1 {
+		max-width: none;
+	}
+}
+@media (width < 640px) {
+	[data-app='gateway'] .gateway-summary {
+		padding-block: 8px;
+	}
+	[data-app='gateway'] .gateway-intervals summary {
+		min-height: 48px;
 	}
 }

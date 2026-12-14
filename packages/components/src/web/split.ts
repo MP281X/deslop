@@ -29,7 +29,7 @@ export type ColumnOptions<M> = {
 	readonly content: () => View.Input<M>
 	// Controls at the end of the column's header, such as the range or the account menu.
 	readonly controls?: View.Input<M>
-	// A mark before the title, such as the open item's or the app's icon.
+	// A mark before the title, such as the open item's or the app's icon. The title names it, so VoiceOver skips it.
 	readonly lead?: View.Input<M> | undefined
 	readonly read: PaneRead
 	// The column's search field, from `searchField`: before the controls while the header has room, on its own line under the title when it does not.
@@ -98,7 +98,8 @@ function column<M>(
 							)
 						)
 					),
-					Predicate.isNotUndefined(pane.lead) && h.span.class('split-lead').children(pane.lead),
+					Predicate.isNotUndefined(pane.lead) &&
+						h.span.class('split-lead').attr('aria-hidden', 'true').children(pane.lead),
 					Predicate.isNotUndefined(heading) &&
 						h.h1
 							.attrs({'data-code': pane.code === true ? '' : undefined, id: heading, tabindex: '-1'})

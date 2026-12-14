@@ -4,6 +4,7 @@ import {Array, Option, Order, Record, Schema, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {appMarks} from '@deslop/components/marks'
+import type {Tone} from '@deslop/components/tokens'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
@@ -11,8 +12,6 @@ import {GatewayReadFailure} from '#reads'
 import {artwork} from './artwork.gen.ts'
 import {FailureReason, McpUsageWindow, ServerId, WatchedConnection, callable, failureMessage} from './contract.ts'
 import type {ConnectionItem} from './contract.ts'
-
-import {Flag} from '#gateway/shared.ts'
 
 export type ServersRead = typeof ServersRead.Type
 export const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(WatchedConnection)})
@@ -51,8 +50,6 @@ export type ServerRow = {
 	// The button a server that needs him answers with: Reconnect one that connected before, else Sign In; none in a saved view.
 	readonly action: Option.Option<ServerAction>
 	readonly addedAt: DateTime.Utc
-	// Why the server needs him, in a word or two beside its name.
-	readonly flag: Option.Option<Flag>
 	// What the server's page says under its name while it answers.
 	readonly host: string
 	readonly id: ServerId
@@ -62,6 +59,7 @@ export type ServerRow = {
 	readonly names: readonly string[]
 	// Why the server needs him, said beside it, or what the connect it started last says.
 	readonly problem: Option.Option<string>
+	readonly tone: Option.Option<Tone>
 }
 
 // Why a server needs him, as its read says: its authorization expired, its last failure, or it never connected.
@@ -94,45 +92,26 @@ export function serverRows(
 			return {
 				action: Option.map(problem, () => (callable(server) ? 'Reconnect' : 'Sign In')),
 				addedAt: server.addedAt,
-				flag: Option.match(note, {
-					onNone: () => {
-						if (server.status === 'Expired') return Option.some(Flag.warning('Expired'))
-						if (server.status === 'Renewal unconfirmed') return Option.some(Flag.warning('Unconfirmed'))
-						return pipe(
-							server.error,
-							// A failure in the words that fit beside a name.
-							Option.map(
-								FailureReason.match({
-									AuthorizationDeclined: () => Flag.error('Declined'),
-									AwaitingDiscovery: () => Flag.quiet('Checking tools…'),
-									HttpStatus: value => Flag.error(`HTTP ${value.code}`),
-									InvalidCallback: () => Flag.error('Sign-in mismatch'),
-									InvalidResponse: () => Flag.error('Invalid response'),
-									Refused: () => Flag.error('Refused'),
-									RenewalUnconfirmed: () => Flag.warning('Unconfirmed'),
-									Timeout: () => Flag.error('Timed out'),
-									Unauthorized: () => Flag.error('Unauthorized'),
-									Unavailable: () => Flag.error('Unavailable'),
-									Unknown: () => Flag.error('Failed')
-								})
-							),
-							Option.orElse(() =>
-								pipe(
-									server.status,
-									Option.liftPredicate(status => status === 'Not connected'),
-									Option.map(() => Flag.warning('Not connected'))
-								)
-							)
-						)
-					},
-					onSome: text => Option.some(text === 'Connecting…' ? Flag.quiet(text) : Flag.error(text))
-				}),
 				host: server.host,
 				id: server.id,
 				mark: markOf(Option.some(server)),
 				name: server.name,
 				names: server.names,
-				problem
+				problem,
+				tone: Option.match(note, {
+					onNone: () => {
+						if (
+							server.status === 'Expired' ||
+							server.status === 'Renewal unconfirmed' ||
+							Option.exists(server.error, FailureReason.isAnyOf(['RenewalUnconfirmed']))
+						) {
+							return Option.some('warning' as const)
+						}
+						if (Option.exists(server.error, FailureReason.isAnyOf(['AwaitingDiscovery']))) return Option.none<Tone>()
+						return Option.some<Tone>(Option.isSome(server.error) ? 'error' : 'warning')
+					},
+					onSome: text => (text === 'Connecting…' ? Option.none<Tone>() : Option.some('error' as const))
+				})
 			}
 		})
 	)
