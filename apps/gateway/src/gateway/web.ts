@@ -99,7 +99,7 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 					detail: detail(h, screen, directory),
 					detailKey: screen.directory.selection.id,
 					list: {
-						content: () => home(h, screen, directory, subtitle),
+						content: () => home(h, screen, directory),
 						controls: [
 							rangeControl(h, {
 								choose: screen.toolbar.choose,

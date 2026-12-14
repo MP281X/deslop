@@ -69,11 +69,10 @@ function serverMark(h: WebHost, server: ServerRow) {
 	return LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'})
 }
 
-export function home(h: WebHost, screen: GatewayScreen, directory: DirectoryData, subtitle: Option.Option<string>) {
+export function home(h: WebHost, screen: GatewayScreen, directory: DirectoryData) {
 	return list(h, {
 		key: 'home',
 		rows: [
-			Option.getOrUndefined(Option.map(subtitle, text => h.div.class('gateway-summary').children(text))),
 			retryRows(h, screen, [screen.servers, screen.keys, screen.aiUsage, screen.mcpUsage]),
 			Array.isReadonlyArrayEmpty(directory.keys) &&
 				Array.isReadonlyArrayEmpty(directory.servers) &&
