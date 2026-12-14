@@ -10,6 +10,7 @@ import airplaneMask from './symbols/airplane.png'
 import antMask from './symbols/ant.svg'
 import appMask from './symbols/app.svg'
 import arrowClockwiseMask from './symbols/arrow.clockwise.png'
+import arrowDownCircleMask from './symbols/arrow.down.circle.svg'
 import arrowUpRightMask from './symbols/arrow.up.right.svg'
 import boltMask from './symbols/bolt.svg'
 import bookClosedFillMask from './symbols/book.closed.fill.svg'
@@ -54,6 +55,7 @@ import serverRackMask from './symbols/server.rack.svg'
 import squareAndArrowUpMask from './symbols/square.and.arrow.up.png'
 import squareGrid2x2Mask from './symbols/square.grid.2x2.svg'
 import stopMask from './symbols/stop.svg'
+import tagMask from './symbols/tag.svg'
 import terminalMask from './symbols/terminal.svg'
 import ticketMask from './symbols/ticket.png'
 import trainSideFrontCarMask from './symbols/train.side.front.car.svg'
@@ -78,6 +80,7 @@ const images = {
 	ant: embedded(antMask),
 	app: embedded(appMask),
 	'arrow.clockwise': arrowClockwiseMask,
+	'arrow.down.circle': embedded(arrowDownCircleMask),
 	'arrow.up.right': embedded(arrowUpRightMask),
 	bolt: embedded(boltMask),
 	'book.closed.fill': embedded(bookClosedFillMask),
@@ -122,6 +125,7 @@ const images = {
 	'square.and.arrow.up': squareAndArrowUpMask,
 	'square.grid.2x2': embedded(squareGrid2x2Mask),
 	stop: embedded(stopMask),
+	tag: embedded(tagMask),
 	terminal: embedded(terminalMask),
 	ticket: ticketMask,
 	'train.side.front.car': embedded(trainSideFrontCarMask),

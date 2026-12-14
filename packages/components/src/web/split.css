@@ -133,6 +133,23 @@
 	padding-inline-start: calc(8px + 16px + 8px);
 }
 
+.split-nav > .split-nav-mark {
+	border-radius: 4px;
+	flex: none;
+	object-fit: cover;
+}
+
+/* A page's share: a short bar before its count, 28 × 4. */
+.split-nav > .split-nav-share {
+	flex: none;
+	margin-inline-start: auto;
+	width: 28px;
+}
+
+.split-nav > .split-nav-share + .split-count {
+	margin-inline-start: 0;
+}
+
 .split-nav > .split-count {
 	color: var(--ink3);
 	font: 400 12px/16px var(--font-sans);
@@ -528,13 +545,13 @@
 	display: flex;
 }
 
-@container (width >= 560px) {
+@container (width >= 440px) {
 	.split-head .split-views > .design-control.design-toolbar-symbol {
 		display: none;
 	}
 }
 
-@container (width < 560px) {
+@container (width < 440px) {
 	.split-views > .split-segments {
 		display: none;
 	}
@@ -605,7 +622,7 @@
 	}
 }
 
-@container (width < 560px) {
+@container (width < 440px) {
 	/* The first line keeps the header's own centring: (48 − 32) / 2 above its controls. */
 	.split-head:has(> .split-search) {
 		flex-wrap: wrap;
@@ -630,7 +647,7 @@
 		font-size: 16px;
 		line-height: 24px;
 	}
-	@container (width < 560px) {
+	@container (width < 440px) {
 		.split-head:has(> .split-search) {
 			padding-block-start: calc((48px + 8px - 44px) / 2);
 		}

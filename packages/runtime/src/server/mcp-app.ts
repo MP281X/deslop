@@ -1,6 +1,6 @@
 import {Array, Effect, FileSystem, Function, Layer, Option, Path, Record, Schema, String, pipe} from 'effect'
 
-import {McpServer} from 'effect/ai'
+import {McpSchema, McpServer} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
@@ -167,7 +167,7 @@ html,body{margin:0;background:transparent;color:var(--ink);font:400 13px/20px va
 @container view (width < 560px){
 #out .design-row,#out .split-button{min-height:32px}
 #out .design-row-content{flex-wrap:wrap}
-#out .design-row-title{flex:1 1 12em}
+#out .design-row-content>.design-row-title{flex:1 1 12em}
 #out .split-list[data-columns]>*{flex-basis:100%}
 }
 `
@@ -189,6 +189,8 @@ const stylesheet = Effect.gen(function* () {
 export function layerMcpView(options: {
 	name: string
 	read: ToolName
+	// Origins the view loads pictures from, such as a series' cover host; the host's sandbox blocks any other.
+	resourceDomains?: readonly string[]
 	script?: string
 	style?: string
 	tool: ToolName
@@ -266,7 +268,18 @@ app.started.catch(error => failed(error.message))
 ${options.script ?? ''}
 </script></body></html>`
 			return McpServer.resource({
-				content: Effect.succeed(document),
+				content: Effect.succeed(
+					McpSchema.ReadResourceResult.make({
+						contents: [
+							McpSchema.TextResourceContents.make({
+								_meta: {ui: {csp: {resourceDomains: options.resourceDomains ?? []}}},
+								mimeType: 'text/html;profile=mcp-app',
+								text: document,
+								uri: options.uri
+							})
+						]
+					})
+				),
 				mimeType: 'text/html;profile=mcp-app',
 				name: options.name,
 				uri: options.uri

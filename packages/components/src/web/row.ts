@@ -15,8 +15,8 @@ import {embedded} from './style.ts'
 import {visuallyHidden} from './styles.ts'
 
 import type {Figure} from '#src/shared/format.ts'
-import type {State, Tone} from '#src/shared/tokens.ts'
-import {colors, stateTone} from '#src/shared/tokens.ts'
+import type {InkedBrand, State, Tone} from '#src/shared/tokens.ts'
+import {brandInk, colors, stateTone} from '#src/shared/tokens.ts'
 
 // Each state's glyph: a tinted shape under its stroke, so the colour never stands alone. The iPhone draws the same states with `STATE_SYMBOLS`.
 const STATE_GLYPHS = {
@@ -166,6 +166,8 @@ export const Row = {
 }
 
 export type MeterOptions = {
+	// A provider's share in its own colour, in place of a tone.
+	readonly brand?: InkedBrand
 	readonly label?: string
 	// A circle this many pixels wide in place of the bar, for a share of a capacity.
 	readonly ring?: number
@@ -189,7 +191,7 @@ export function meter<M>(h: Html.H<M>, fraction: number, options: MeterOptions =
 			'--amount': `${ratio * 100}%`,
 			'--hole': Predicate.isUndefined(options.thickness) ? undefined : `${(1 - options.thickness) * 100}%`,
 			'--sliver': ratio > 0 ? '2px' : undefined,
-			color: colors[options.tone ?? 'ink2'],
+			color: Predicate.isUndefined(options.brand) ? colors[options.tone ?? 'ink2'] : brandInk(options.brand),
 			width: Predicate.isUndefined(options.ring) ? undefined : `${options.ring}px`
 		})
 }

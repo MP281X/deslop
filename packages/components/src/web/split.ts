@@ -11,6 +11,7 @@ import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {DetailDrawn, KeepPlace, skeleton} from './place.ts'
+import {meter} from './row.ts'
 import {ICON_SIZE, Icon} from './style.ts'
 
 import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
@@ -19,6 +20,7 @@ import {Control, checkedActions} from '#src/shared/model.ts'
 import type {Press, SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
+import {colors} from '#src/shared/tokens.ts'
 import {container, muted, shrinks, statusMessage, wraps} from '#src/web/styles.ts'
 
 const SIDEBAR = 'split-apps'
@@ -53,8 +55,12 @@ export type NavPage = {
 	readonly current: boolean
 	readonly href: string
 	readonly label: string
+	// A picture before the label, such as a series' cover.
+	readonly mark: Option.Option<string>
 	// Opens the page in place on a plain click, as a row link does; without it the link loads the page.
 	readonly press: Option.Option<Press>
+	// The page's part of the busiest page, drawn as a short bar before its count, such as a tag's saves.
+	readonly share: Option.Option<number>
 }
 
 // Another app's address: this page's host with its first label swapped, as `scope.example.com` from `deploy.example.com`. A host without a parent domain, such as a local preview, reaches no other app.
@@ -231,7 +237,13 @@ export function splitPane<M>(
 										.class('split-nav')
 										.attrs({'aria-current': page.current ? 'page' : undefined, 'data-page': ''})
 										.children(
+											Option.getOrUndefined(
+												Option.map(page.mark, source =>
+													h.img.class('split-nav-mark').attrs({alt: '', height: '16', src: source, width: '12'})
+												)
+											),
 											h.span.children(page.label),
+											Option.getOrUndefined(Option.map(page.share, share => meter(h, share).class('split-nav-share'))),
 											Option.getOrUndefined(
 												Option.map(page.count, count => h.span.class('split-count').children(`${count}`))
 											)
@@ -265,13 +277,17 @@ export function list<M>(
 		.children(options.rows)
 }
 
-// A group of rows under its name, its count and, at its end, what holds for all of it, such as All passing; a hairline parts it from the group before.
+// A group of rows under its name, its count, a caption that reads its marks, such as per 1 h, and, at its end, what holds for all of it, such as All passing; a hairline parts it from the group before.
 export function section<M>(
 	h: Html.H<M>,
 	key: string,
 	title: string,
 	rows: View.Input<M>,
-	options: {readonly count?: number | undefined; readonly trailing?: View.Input<M>} = {}
+	options: {
+		readonly caption?: string | undefined
+		readonly count?: number | undefined
+		readonly trailing?: View.Input<M>
+	} = {}
 ) {
 	return h.div
 		.key(key)
@@ -285,6 +301,7 @@ export function section<M>(
 						h.span.children(title),
 						Predicate.isNotUndefined(options.count) &&
 							h.span.class('split-count').children(countFormat.format(options.count)),
+						Predicate.isNotUndefined(options.caption) && h.span.class('split-count').children(options.caption),
 						Predicate.isNotUndefined(options.trailing) && h.span.class('split-trailing').children(options.trailing)
 					),
 			h.div.attr('role', 'list').children(rows)
@@ -448,6 +465,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 				}
 				const button = Button(h, {props: {disabled: action.disabled}})
 					.class('design-control design-icon-control', Option.isSome(action.symbol) && 'design-toolbar-symbol')
+					.style(Control.isAnyOf(['Command'])(action) && action.destructive ? {color: colors.error} : {})
 					.attrs({'aria-label': label, title: label})
 					.children(content)
 				if (!Control.isAnyOf(['Menu'])(action)) {

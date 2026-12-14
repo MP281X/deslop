@@ -1,5 +1,7 @@
 import {Array, Record, Schema, Tuple} from 'effect'
 
+import type {Brand} from './marks.ts'
+
 // The one design token set's colours. The web, the iPhone and the MCP Apps draw from these roles. The size, weight, radius and spacing scale is the one `deslop-lint` enforces, in tools/lint/src/lib/design-scale.ts.
 
 export type Scheme = typeof Scheme.Type
@@ -126,4 +128,21 @@ export const colors = Record.map(webPalettes.dark, (_value, role) => `var(--${ro
 
 export function designVariables(scheme: Scheme) {
 	return Array.map(Record.toEntries(webPalettes[scheme]), entry => Tuple.make(`--${entry[0]}` as const, entry[1]))
+}
+
+// The providers with a colour of their own.
+export type InkedBrand = typeof InkedBrand.Type
+export const InkedBrand = Schema.Literals(['anthropic', 'claude', 'openai', 'opencode'])
+
+// A provider's own colour for its share of a quantity, such as spend: Anthropic's and Claude's clay, OpenAI's and OpenCode's ink.
+export const brandInks = {
+	anthropic: {dark: '#d97757', light: '#d97757'},
+	claude: {dark: '#d97757', light: '#d97757'},
+	openai: {dark: '#f4f4f5', light: '#0b0b0d'},
+	opencode: {dark: '#f4f4f5', light: '#0b0b0d'}
+} as const satisfies Record<InkedBrand & Brand, Record<Scheme, string>>
+
+// The web's colour for a provider, which follows the page's scheme.
+export function brandInk(brand: InkedBrand) {
+	return `light-dark(${brandInks[brand].light}, ${brandInks[brand].dark})` as const
 }
