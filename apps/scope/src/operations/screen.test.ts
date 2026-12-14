@@ -11,6 +11,7 @@ import {
 	operationGroups,
 	operationRows,
 	operationTotals,
+	operationsMatching,
 	parentSearch,
 	select,
 	selectionOf,
@@ -182,4 +183,39 @@ it('lists failing operations alone and folds the healthy ones by app, the busies
 			[false, 0]
 		]
 	)
+})
+
+it('keeps failures out of each app’s healthy group and finds operations by app or name', () => {
+	const passed = {
+		count: 8,
+		failures: 0,
+		name: 'read',
+		p50Ms: Duration.zero,
+		p95Ms: Duration.zero,
+		runtime: 'server' as const,
+		traces: []
+	}
+	const rows = operationRows(
+		Option.some({
+			apps: [
+				{name: source, operations: [{...passed, failures: 2, name: 'save'}, passed, {...passed, name: 'open'}]},
+				{name: other, operations: [passed]}
+			]
+		}),
+		Option.none()
+	)
+	function groupsOf(query: string) {
+		return operationGroups(operationsMatching(rows, query), {active: Option.none(), searched: true, toggled: []})
+	}
+	const groups = groupsOf('')
+	assert.deepStrictEqual(Array.map(groups.failing, Struct.get('failureShare')), [0.25])
+	assert.deepStrictEqual(
+		Array.map(groups.healthy, group => [group.app, Array.map(group.rows, Struct.get('title'))]),
+		[
+			[source, ['read', 'open']],
+			[other, ['read']]
+		]
+	)
+	assert.deepStrictEqual(groupsOf(' SAVE ').failing, groups.failing)
+	assert.deepStrictEqual(Array.map(groupsOf('mirror').healthy, Struct.get('app')), [other])
 })

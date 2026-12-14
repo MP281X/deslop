@@ -200,6 +200,16 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					Option.toArray
 				),
 				directorySource: directory,
+				// A native disclosure's own open state, toggled in the same `toggled` as the web's disclosure when it differs from what the list drew.
+				expand: p.part((el, event: string, app: AppName, open: boolean) =>
+					el.on(event, payload =>
+						Predicate.hasProperty(payload, 'isExpanded') &&
+						Predicate.isBoolean(payload.isExpanded) &&
+						payload.isExpanded !== open
+							? Message.Group({id: app})
+							: undefined
+					)
+				),
 				inspecting: Option.isSome(traced.selected.pickedSpan),
 				links: linksOf(model.route.search, traced.selected.activeKey),
 				listRead,

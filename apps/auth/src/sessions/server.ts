@@ -139,7 +139,7 @@ export class Sessions extends Context.Service<
 					const now = DateTime.toEpochMillis(at)
 					const since = cutoff(at)
 					// Real requests renew their lease in the same commit as their outcome.
-					return yield* SqlSchema.findOneOption({
+					const result = yield* SqlSchema.findOneOption({
 						Request: Schema.Void,
 						Result: CookieSession,
 						execute: () =>
@@ -148,6 +148,10 @@ export class Sessions extends Context.Service<
 								: sql`UPDATE ${table} SET lastSeenAt = max(lastSeenAt, ${now})
 								   WHERE id = ${id} AND lastSeenAt > ${since} RETURNING *`
 					})()
+					if (purpose === 'verify' && Option.isSome(result)) {
+						yield* changed(result.value.userId, {identity: false})
+					}
+					return result
 				}, asAuthError('Cannot read the session'))
 				const list = Effect.fn('Sessions.list')(function* (user: UserId) {
 					const since = cutoff(yield* DateTime.now)

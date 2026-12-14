@@ -16,7 +16,6 @@ import type {AuthRow} from './screen.ts'
 import {Pane, paneId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
-const PORTRAITS = {dark: '#2c2c2e', light: '#e5e5ea'}
 // A portrait's size and its initial's text style: small beside a row's name, large heading the person's page.
 type Face = {readonly initial: TextStyle; readonly size: number}
 
@@ -27,7 +26,7 @@ function portrait(scheme: Scheme, person: AuthRow, face: Face) {
 		.Stack<never>()
 		.prop('modifiers', [
 			frame,
-			Modifier.cases.background.make({style: PORTRAITS[scheme]}),
+			Modifier.cases.background.make({style: iphonePalettes[scheme].tile}),
 			Modifier.cases.clipShape.make({shape: 'circle'}),
 			Modifier.cases.accessibilityHidden.make({hidden: true})
 		])
@@ -135,6 +134,7 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow)
 export function memberEntry(theme: Theme, person: AuthRow) {
 	return row<never>(system, theme, {
 		id: paneId(Pane.cases.Person.make({id: person.item.id})),
+		mark: portrait(theme.scheme, person, {initial: 'subheadline', size: 40}),
 		name: person.item.title,
 		value: Option.getOrUndefined(person.item.trailing)
 	})

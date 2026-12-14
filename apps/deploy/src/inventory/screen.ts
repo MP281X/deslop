@@ -50,9 +50,13 @@ export type InventoryRead = typeof InventoryRead.Type
 export const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: InventoryWatch})
 
 // This part of the screen's model, the messages that fill it, and the sheets that act on an app.
-export const inventoryFields = {inventory: InventoryRead}
+export type Foldable = typeof Foldable.Type
+export const Foldable = Schema.Literals(['Containers', 'Jobs'])
+
+export const inventoryFields = {expanded: Schema.Record(Schema.String, Schema.Boolean), inventory: InventoryRead}
 
 export const inventoryMessages = {
+	Expanded: {group: Foldable, open: Schema.Boolean},
 	Inventory: {result: InventoryRead},
 	OpenedLogs: {id: AppId, name: Schema.String},
 	Select: {id: ItemId}

@@ -131,7 +131,7 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 					.Text<M>()
 					.prop('text', options.name)
 					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('body')}),
+						Modifier.cases.font.make({textStyle: Option.some(options.headline === true ? 'headline' : 'body')}),
 						...(options.wrap === true ? Array.empty<Modifier>() : lines),
 						...(Predicate.isUndefined(options.color)
 							? Array.empty<Modifier>()
@@ -157,6 +157,7 @@ export function row<M>(
 	options: {
 		readonly action?: Leaf<M> | undefined
 		readonly color?: string | undefined
+		readonly headline?: boolean
 		readonly id: string
 		readonly mark?: Leaf<M> | undefined
 		readonly name: string
@@ -409,6 +410,7 @@ export function disclosure<M>(
 			.Disclosure<M>()
 			.key(options.key)
 			.prop('isExpanded', options.open)
+			.prop('modifiers', [Modifier.cases.rowAnchor.make({key: options.key})])
 			.children(
 				ui
 					.Slot<M>()
@@ -488,3 +490,50 @@ export function meter<M>(
 			Modifier.cases.accessibilityLabel.make({label: options.label})
 		])
 }
+
+// A column in a list of comparable quantities. The number gives the exact value and the bar shares its scale with the other rows.
+export function readingBar<M>(
+	ui: SwiftUI,
+	scheme: Scheme,
+	options: {
+		readonly fraction: number
+		readonly tint?: string
+		readonly tone?: Tone
+		readonly value: string
+		readonly width: number
+	}
+) {
+	return ui
+		.Column<M>()
+		.prop('alignment', 'trailing')
+		.prop('spacing', 4)
+		.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(options.width)})])
+		.children(
+			ui
+				.Text<M>()
+				.prop('text', options.value)
+				.prop('modifiers', [
+					Modifier.cases.monospacedDigit.make({}),
+					Modifier.cases.lineLimit.make({limit: 1}),
+					Modifier.cases.minimumScaleFactor.make({factor: 0.75}),
+					Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][options.tone ?? 'ink2']})
+				]),
+			ui
+				.Progress<M>()
+				.prop('value', Number.clamp(options.fraction, {maximum: 1, minimum: 0}))
+				.prop('modifiers', [
+					Modifier.cases.tint.make({tint: options.tint ?? iphonePalettes[scheme][options.tone ?? 'ink2']}),
+					Modifier.cases.accessibilityHidden.make({hidden: true})
+				])
+		)
+}
+
+// A timeline with gaps. Its rows carry the same times and states for VoiceOver.
+export const segmentedMeter = packageView<{
+	readonly segments: readonly {
+		readonly end: number
+		readonly start: number
+		readonly tint: string
+		readonly value: number
+	}[]
+}>('SegmentedMeterView', {})

@@ -46,17 +46,6 @@ function restartQuestion(screen: DeployScreen) {
 		)
 }
 
-// The count of services, or that the list isn't live, which takes its place so a saved or stale list never reads as current.
-function listSubtitle(screen: DeployScreen) {
-	const status = Option.getOrUndefined(screen.listStatus)
-	if (Predicate.isNotUndefined(status)) return status
-	if (Array.isReadonlyArrayEmpty(screen.list)) return undefined
-	const errors = Array.countBy(screen.list, app => app.item.health === 'error')
-	const total = `${screen.list.length} ${screen.list.length === 1 ? 'service' : 'services'}`
-	if (errors > 0) return `${errors} failed · ${total}`
-	return `${total} · ${screen.inventoryTime}`
-}
-
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, theme => {
@@ -69,11 +58,10 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 						detail: detail(h, screen, directory),
 						list: {
 							accessory: historyStatus(screen, directory),
-							content: layout => home(h, screen, directory, layout),
+							content: layout => home(screen, directory, layout),
 							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range},
 							read: screen.inventoryRead,
-							subtitle: listSubtitle(screen),
-							subtitled: true,
+							subtitle: Option.getOrUndefined(screen.listStatus),
 							title: 'Deploy',
 							// Who is signed in and the way out, which the list's profile picture takes over.
 							toolbar: {

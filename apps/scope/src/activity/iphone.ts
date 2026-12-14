@@ -1,30 +1,24 @@
-import {Array, Number, Option, Schema, Struct, pipe} from 'effect'
-
-import type {View} from 'effect/ui'
+import {Option, Schema, pipe} from 'effect'
 
 import {compactCountFormat} from '@deslop/components/format'
-import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {chartCell} from '@deslop/components/native/pane'
 import type {RangeOptions} from '@deslop/components/native/range'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
-import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {iphonePalettes} from '@deslop/components/tokens'
-import type {Scheme} from '@deslop/components/tokens'
+import type {Scheme, State} from '@deslop/components/tokens'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
-import {indexOf, runsUnit} from './screen.ts'
-import type {Board} from './screen.ts'
+import {runsUnit} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
-export function appTile(system: SwiftUI, scheme: Scheme, app: string) {
+export function appTile(system: SwiftUI, scheme: Scheme, app: string, state: State) {
 	return LogoTile<never>(system, {
 		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
 		scheme,
+		state,
 		symbol: 'terminal',
 		tint: iphonePalettes[scheme].ink2
 	})
@@ -41,22 +35,6 @@ export function runFigure(scheme: Scheme, moment: {readonly failures: number; re
 	}
 }
 
-// Failed runs beside what failed: the octagon and the count in the error colour, said as `3 failed` to VoiceOver.
-export function failedBadge(system: SwiftUI, scheme: Scheme, count: string) {
-	return system
-		.Stack<never>()
-		.key('failed')
-		.prop('spacing', 3)
-		.prop('modifiers', [
-			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].error}),
-			Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-			Modifier.cases.monospacedDigit.make({}),
-			Modifier.cases.fixedSize.make({horizontal: true}),
-			Modifier.cases.accessibilityLabel.make({label: `${count} failed`})
-		])
-		.children(system.Image<never>().prop('systemName', 'xmark.octagon'), system.Text<never>().prop('text', count))
-}
-
 export function rangeOf(screen: ScopeScreen) {
 	// The range every mode reads over; the toolbar's choice carries it as `range:`.
 	return {
@@ -71,47 +49,4 @@ export function rangeOf(screen: ScopeScreen) {
 		ranges: TimeFrame.literals,
 		selected: screen.range
 	} satisfies RangeOptions
-}
-
-export function homeChart(
-	system: SwiftUI,
-	screen: ScopeScreen,
-	theme: Theme,
-	options: {
-		readonly drawn: Option.Option<{readonly board: Board; readonly chart: MirrorOptions}>
-		readonly shown: boolean
-		readonly state: {readonly pick: View.Part<string, []>; readonly slot: Option.Option<number>}
-	}
-) {
-	if (!options.shown || screen.activityFailed) return false
-	return Option.match(options.drawn, {
-		onNone: () =>
-			chartCell<never>(system, theme, {
-				...runFigure(theme.scheme, {failures: 0, runs: 0}),
-				pick: options.state.pick,
-
-				total: Option.some({unit: 'runs', value: '0000'})
-			}),
-		onSome: drawn => {
-			// The moment a finger is on, else the whole range; a held chart is the range left at full strength, its figure a placeholder until the range chosen answers.
-			const held = screen.activityUnread
-			const moment = pipe(
-				Option.filter(options.state.slot, () => !held),
-				Option.flatMap(slot => indexOf(drawn.board, slot)),
-				Option.match({
-					onNone: () => ({
-						failures: Number.sumAll(Array.map(drawn.board.moments, Struct.get('failures'))),
-						runs: Number.sumAll(Array.map(drawn.board.moments, Struct.get('runs')))
-					}),
-					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
-				})
-			)
-			return chartCell<never>(system, theme, {
-				...runFigure(theme.scheme, moment),
-				chart: {...drawn.chart, label: 'Runs', ...(held && {readouts: []})},
-				held,
-				pick: options.state.pick
-			})
-		}
-	})
 }

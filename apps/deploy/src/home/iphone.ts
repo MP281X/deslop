@@ -1,276 +1,276 @@
-import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
+import {percentOf} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
-import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState, boardAxis} from '@deslop/components/native/mirror'
+import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {meter, chartCell, disclosure, list, section} from '@deslop/components/native/pane'
+import {disclosure, list, meter, opensMark, readingBar, row, section, stateMark} from '@deslop/components/native/pane'
+import type {Content} from '@deslop/components/native/pane'
+import type {ColumnLayout} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {shownItem} from '@deslop/components/panes'
+import {PaneRead, shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
 import {SECTIONS, markOf, shown, symbolOf} from '#inventory/screen.ts'
-import {historyCells, momentAt} from '#machine/iphone.ts'
+import {itemOwner} from '#inventory/shared.ts'
+import {noticeRow} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
-import {MACHINE, cpuBarsOf, cpuLabel, metersOf, readingTime, usageOf} from '#machine/screen.ts'
-import type {Moment} from '#machine/screen.ts'
+import {MACHINE, NEARLY_FULL} from '#machine/screen.ts'
+import {NO_USAGE, bytesLabel, meansOf} from '#metrics/screen.ts'
+import type {Usage} from '#metrics/screen.ts'
 
-const COLUMNS = {cpu: 52, ram: 78} as const
+const COLUMNS = {cpu: 54, memory: 62} as const
+const FOOTNOTE = Modifier.cases.font.make({textStyle: Option.some('footnote')})
+const DIGITS = Modifier.cases.monospacedDigit.make({})
 
-function figureText(text: string, width: number, options: {readonly accessible: boolean}) {
-	return system
-		.Text<never>()
-		.prop('text', text)
-		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-			Modifier.cases.monospacedDigit.make({}),
-			...(options.accessible
-				? [SECONDARY]
-				: [
-						Modifier.cases.fixedSize.make({horizontal: true}),
-						Modifier.cases.frame.make({alignment: Option.some('trailing'), minWidth: Option.some(width)})
-					])
-		])
-}
+type App = DeployScreen['list'][number]
+type Scale = {readonly cpu: number; readonly memory: number}
 
-// A row the list selects by its tag; its divider starts at its name, as in Settings.
-function rowModifiers(id: string) {
-	return [
-		Modifier.cases.rowAnchor.make({key: id}),
-		Modifier.cases.tag.make({tag: id}),
-		Modifier.cases.contentShape.make({shape: 'rectangle'})
-	]
-}
-
-// One service: its name and badge, then its CPU and RAM in their columns, or when a job runs next; at accessibility sizes the numbers go under the name.
-function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Moment>, theme: Theme) {
-	const usage = usageOf(moment, app.item)
+function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, peak: Scale, layout: ColumnLayout) {
 	const mark = markOf(app.title, Option.some(app.item))
+	const stopped = !app.job && app.item.kind !== 'port' && !app.item.running
+	const badge = Option.getOrUndefined(app.badge)
+	const tone = badge?.tone ?? app.item.health
+	const normal = stopped ? 'inactive' : 'healthy'
+	const state = tone === 'quiet' ? normal : tone
 	const icon = LogoTile<never>(system, {
 		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
 		scheme: theme.scheme,
-		symbol: symbolOf(app.title),
-		tint: iphonePalettes[theme.scheme].ink2
+		state,
+		symbol: symbolOf(app.title)
 	})
-	const name = system
-		.Text<never>()
-		.prop('text', app.title)
-		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('medium')}),
-			...(theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})])
-		])
-	const palette = iphonePalettes[theme.scheme]
-	// The badge: an SF Symbol and a word or two in the colour of its state, read whole by VoiceOver.
-	const badge = Option.getOrUndefined(
-		Option.map(app.badge, found => {
-			const color = {error: palette.error, quiet: palette.ink2, warning: palette.warning}[found.tone]
-			return system
-				.Stack<never>()
-				.key('badge')
-				.prop('spacing', 4)
-				.prop('modifiers', [
-					Modifier.cases.foregroundStyle.make({style: color}),
-					Modifier.cases.accessibilityLabel.make({label: found.label})
-				])
-				.children(
-					system
-						.Image<never>()
-						.prop('systemName', found.symbol)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-							Modifier.cases.foregroundStyle.make({style: color})
-						]),
-					system
-						.Text<never>()
-						.prop('text', found.text)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-							Modifier.cases.lineLimit.make({limit: 1})
-						])
-				)
+	function reading(key: keyof Usage, format: (value: number) => string) {
+		const value = usage[key]
+		const label = shown(value, format)
+		if (theme.large) return text(`${key === 'cpu' ? 'CPU' : 'RAM'} ${label}`, [DIGITS, SECONDARY])
+		return Option.match(value, {
+			onNone: () =>
+				text(label, [
+					SECONDARY,
+					Modifier.cases.frame.make({alignment: Option.some('trailing'), width: Option.some(COLUMNS[key])})
+				]),
+			onSome: found =>
+				readingBar<never>(system, theme.scheme, {
+					fraction: peak[key] > 0 ? found / peak[key] : 0,
+					value: label,
+					width: COLUMNS[key]
+				})
 		})
-	)
-	const used = theme.large
-		? [figureText(`CPU ${usage.cpu} · RAM ${usage.memory}`, 0, {accessible: true})]
-		: [
-				figureText(usage.cpu, COLUMNS.cpu, {accessible: false}),
-				figureText(usage.memory, COLUMNS.ram, {accessible: false})
-			]
-	const figures = app.job ? [figureText(app.next, COLUMNS.ram, {accessible: theme.large})] : used
-	if (theme.large) {
-		return system
-			.Column<never>()
-			.key(app.id)
-			.prop('alignment', 'leading')
-			.prop('spacing', 6)
-			.prop('modifiers', rowModifiers(app.id))
-			.children(system.Stack<never>().prop('spacing', 8).children(icon, name), badge, ...figures)
 	}
+	const figures = theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>()
+	const values = app.job
+		? text(`Next ${app.next}`, [DIGITS, SECONDARY])
+		: figures.prop('spacing', 4).children(reading('cpu', percentOf), reading('memory', bytesLabel))
+	return swipeRow<never>(system, {
+		actions: app.swipe,
+		choose: screen.choose,
+		content: row<never>(system, theme, {
+			action: system
+				.Stack<never>()
+				.prop('spacing', 8)
+				.children(values, !layout.beside && opensMark<never>(system, 'inside')),
+			id: app.id,
+			mark: icon,
+			name: app.title,
+			subtitle: badge?.label ?? (stopped ? 'Stopped' : undefined),
+			subtitleColor: tone === 'quiet' ? undefined : iphonePalettes[theme.scheme][tone]
+		}),
+		id: app.id,
+		tint: iphonePalettes[theme.scheme].ink
+	})
+}
+
+function gauge(theme: Theme, label: string, value: Option.Option<number>, capacity: number) {
+	const fraction = Option.filter(value, () => capacity > 0)
+	const amount = shown(value, label === 'CPU' ? percentOf : bytesLabel)
+	const share = Option.match(fraction, {onNone: Function.constant(0), onSome: used => used / capacity})
+	const tone = share >= NEARLY_FULL ? 'warning' : 'healthy'
+	const percent = Option.isSome(fraction) ? `${Number.round(share * 100, 0)}%` : '—'
 	return system
-		.Stack<never>()
-		.key(app.id)
-		.prop('spacing', 8)
-		.prop('modifiers', rowModifiers(app.id))
+		.Column<never>()
+		.key(label)
+		.prop('spacing', 6)
+		.prop('modifiers', [
+			Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+			Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+			Modifier.cases.accessibilityLabel.make({label: `${label} ${amount}${label === 'CPU' ? '' : `, ${percent}`}`})
+		])
 		.children(
-			icon,
-			system.Column<never>().prop('alignment', 'leading').prop('spacing', 3).children(name, badge),
-			system.Spacer<never>().prop('minLength', 0),
-			...figures
+			system
+				.Overlay<never>()
+				.prop('alignment', 'center')
+				.children(
+					meter<never>(system, theme.scheme, share, {
+						label,
+						ring: 56,
+						tone: Option.isNone(fraction) ? 'inactive' : tone
+					}),
+					text(percent, [
+						DIGITS,
+						Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
+						Modifier.cases.minimumScaleFactor.make({factor: 0.7})
+					])
+				),
+			system
+				.Stack<never>()
+				.prop('spacing', 4)
+				.children(text(`${label} ·`, [FOOTNOTE, SECONDARY]), text(amount, [FOOTNOTE, DIGITS]))
 		)
 }
 
-// The machine's RAM and disks as two meters, which open the machine's page.
-function metersRow(
-	machine: NonNullable<Option.Option.Value<DeployScreen['machine']>>,
-	moment: Option.Option<Moment>,
-	directory: Directory
+function machineSection(
+	screen: DeployScreen,
+	machine: Option.Option.Value<DeployScreen['machine']>,
+	usage: Usage,
+	theme: Theme
 ) {
-	const palette = iphonePalettes[directory.theme.scheme]
-	const readings = metersOf(machine, moment)
-	const meters = Array.map(readings, reading =>
-		system
-			.Column<never>()
-			.key(reading.label)
-			.prop('alignment', 'leading')
-			.prop('spacing', 6)
-			.children(
-				system
-					.Stack<never>()
-					.prop('spacing', 6)
-					.children(
-						system
-							.Text<never>()
-							.prop('text', reading.label)
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY]),
-						system.Spacer<never>().prop('minLength', 0),
-						reading.warning &&
-							system
-								.Image<never>()
-								.prop('systemName', 'internaldrive')
-								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-									Modifier.cases.foregroundStyle.make({style: palette.warning})
-								]),
-						system
-							.Text<never>()
-							.prop('text', reading.value)
-							.prop('modifiers', [
-								Modifier.cases.font.make({
-									textStyle: Option.some('footnote'),
-									weight: Option.some(reading.warning ? 'semibold' : 'regular')
-								}),
-								Modifier.cases.monospacedDigit.make({}),
-								...(reading.warning
-									? [Modifier.cases.foregroundStyle.make({style: palette.warning})]
-									: Array.empty<Modifier>())
-							])
-					),
-				meter<never>(system, directory.theme.scheme, reading.fraction, {
-					label: reading.value,
-					tone: reading.warning ? 'warning' : 'healthy'
-				})
-			)
-	)
-	const label = `${machine.name}: ${pipe(
-		readings,
-		Array.map(reading => `${reading.label} ${reading.value}`),
-		Array.join(', ')
-	)}`
-	const modifiers = [...rowModifiers(MACHINE), Modifier.cases.accessibilityLabel.make({label})]
-	return directory.theme.large
-		? system
-				.Column<never>()
-				.key(MACHINE)
-				.prop('alignment', 'leading')
-				.prop('spacing', 12)
-				.prop('modifiers', modifiers)
-				.children(meters)
-		: system
-				.Stack<never>()
-				.key(MACHINE)
-				.prop('alignment', 'top')
-				.prop('spacing', 22)
-				.prop('modifiers', modifiers)
-				.children(meters)
+	const online = Option.isNone(screen.listStatus)
+	const gauges = (theme.large ? system.Column<never>() : system.Stack<never>().prop('alignment', 'top'))
+		.key(MACHINE)
+		.prop('spacing', 4)
+		.prop('modifiers', [
+			Modifier.cases.rowAnchor.make({key: MACHINE}),
+			Modifier.cases.tag.make({tag: MACHINE}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})
+		])
+		.children(
+			gauge(theme, 'CPU', usage.cpu, 100),
+			gauge(theme, 'RAM', usage.memory, machine.memoryTotal),
+			gauge(theme, 'Disk', machine.diskUsed, machine.diskTotal)
+		)
+	return system
+		.Section<never>()
+		.key('machine')
+		.children(
+			system
+				.Slot<never>()
+				.prop('name', 'header')
+				.children(
+					system
+						.Stack<never>()
+						.prop('spacing', 4)
+						.children(
+							text(machine.name),
+							system.Spacer<never>().prop('minLength', 0),
+							online && stateMark<never>(system, theme.scheme, 'healthy', 'Online'),
+							online &&
+								text('Online', [
+									FOOTNOTE,
+									Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].healthy})
+								])
+						)
+				),
+			system.Slot<never>().prop('name', 'content').children(gauges)
+		)
 }
 
-// The home: the range and the machine's CPU over it, its RAM and disks, then every service with its CPU and RAM in the moment under a finger.
-export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, layout: {readonly beside: boolean}) {
-	const drawing = Option.map(directory.board, board => ({
-		...boardAxis(board, directory.range),
-		down: [],
-		up: cpuBarsOf(board, directory.ink)
-	}))
-	const sections = Array.groupBy(screen.list, Struct.get('section'))
-	const name = Option.match(screen.machine, {
-		onNone: Function.constant('CPU'),
-		onSome: machine => `CPU · ${machine.name}`
-	})
-	return BoardState(h, {
-		key: 'board',
-		props: {
-			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-			span: directory.range
-		},
-		view: state => {
-			const moment = Option.flatMap(directory.board, board => momentAt(board, state.slot))
-			return list<never>(system, {
-				key: 'home',
-				rows: [
-					...historyCells(screen, directory, {inlineNotice: false}, () =>
-						chartCell<never>(system, directory.theme, {
-							chart: Option.getOrUndefined(drawing),
-							pick: state.pick,
-							total: Option.some({
-								unit: Option.isSome(state.slot) ? `${name} · ${readingTime(moment)}` : name,
-								value: shown(Option.flatMap(moment, Struct.get('cpu')), cpuLabel)
-							})
-						})
-					),
-					...Option.toArray(
-						Option.map(screen.machine, machine =>
-							section<never>(system, 'machine', '', metersRow(machine, moment, directory))
+function unit(label: string, width: number, trailing: number) {
+	return text(label, [
+		FOOTNOTE,
+		SECONDARY,
+		Modifier.cases.frame.make({alignment: Option.some('trailing'), width: Option.some(width)}),
+		Modifier.cases.padding.make({trailing: Option.some(trailing)})
+	])
+}
+
+function columnsSection(title: string, rows: Content<never>, layout: ColumnLayout) {
+	return system
+		.Section<never>()
+		.key(title)
+		.children(
+			system
+				.Slot<never>()
+				.prop('name', 'header')
+				.children(
+					system
+						.Stack<never>()
+						.prop('alignment', 'firstTextBaseline')
+						.prop('spacing', 4)
+						.children(
+							text(title),
+							system.Spacer<never>().prop('minLength', 0),
+							unit('CPU', COLUMNS.cpu, 0),
+							unit('RAM', COLUMNS.memory, layout.beside ? 0 : 19)
 						)
-					),
-					...Array.map(SECTIONS, title => {
-						const apps = sections[title] ?? []
-						if (Array.isReadonlyArrayEmpty(apps)) return false
-						const rows = Array.map(apps, app =>
-							swipeRow<never>(system, {
-								actions: app.swipe,
-								choose: screen.choose,
-								content: serviceRow(app, moment, directory.theme),
-								id: app.id,
-								tint: iphonePalettes[directory.theme.scheme].ink
-							})
-						)
-						if (title === 'Jobs' || title === 'Containers') {
-							return section<never>(
-								system,
-								title,
-								'',
-								disclosure<never>(system, {
-									key: title,
-									open: Array.some(apps, app => Option.contains(screen.id, app.id)),
-									rows,
-									title,
-									value: `${apps.length}`
-								})
-							)
-						}
-						return section<never>(system, title, `${title} · CPU / RAM`, rows)
-					})
-				],
-				// Beside the open detail, the service it shows is selected before any tap.
-				selection: {
-					id: shownItem<string>({beside: layout.beside, chosen: screen.selection.id, opensOn: screen.id}),
-					select: screen.chosen
+				),
+			system.Slot<never>().prop('name', 'content').children(rows)
+		)
+}
+
+export function home(screen: DeployScreen, directory: Directory, layout: ColumnLayout) {
+	const history = Option.flatMap(screen.machine, Struct.get('history'))
+	const means = meansOf(Option.getOrUndefined(history)?.samples ?? [])
+	const apps = Array.map(screen.list, app => ({app, usage: means.apps[itemOwner(app.item)] ?? NO_USAGE}))
+	const sections = Array.groupBy(apps, entry => entry.app.section)
+	const first = Array.findFirst(SECTIONS, title => Predicate.isNotUndefined(sections[title]))
+	const peak = Array.reduce(apps, {cpu: 0, memory: 0}, (best, entry) =>
+		entry.app.job
+			? best
+			: {
+					cpu: Number.max(best.cpu, Option.getOrElse(entry.usage.cpu, Function.constant(0))),
+					memory: Number.max(best.memory, Option.getOrElse(entry.usage.memory, Function.constant(0)))
 				}
+	)
+	return list<never>(system, {
+		key: 'home',
+		rows: [
+			...Option.toArray(
+				Option.map(screen.machine, machine => machineSection(screen, machine, means.machine, directory.theme))
+			),
+			PaneRead.is('Failed')(screen.historyRead) &&
+				section<never>(
+					system,
+					'history',
+					'',
+					noticeRow(screen, directory, 'history', {line: screen.historyRead.message, retry: screen.historyRead.retry})
+				),
+			...Array.map(SECTIONS, title => {
+				const group = sections[title] ?? []
+				if (Array.isReadonlyArrayEmpty(group)) return false
+				const foldable = title === 'Jobs' || title === 'Containers'
+				const open = foldable
+					? Option.getOrElse(screen.expanded(title), () =>
+							Array.some(group, entry => Option.contains(screen.selection.id, entry.app.id))
+						)
+					: true
+				const rows = open
+					? Array.map(group, entry => serviceRow(screen, directory.theme, entry.app, entry.usage, peak, layout))
+					: []
+				if (foldable) {
+					return section<never>(
+						system,
+						title,
+						'',
+						disclosure<never>(
+							system,
+							{
+								key: title,
+								mark: LogoTile<never>(system, {
+									scheme: directory.theme.scheme,
+									symbol: title === 'Jobs' ? 'clock' : 'cube'
+								}),
+								open,
+								rows,
+								title,
+								value: `${group.length}`
+							},
+							el => screen.expand(el, 'isExpandedChange', title)
+						)
+					)
+				}
+				return Option.contains(first, title) && !directory.theme.large
+					? columnsSection(title, rows, layout)
+					: section<never>(system, title, title, rows)
 			})
+		],
+		selection: {
+			id: shownItem<string>({beside: layout.beside, chosen: screen.selection.id, opensOn: Option.some(MACHINE)}),
+			select: screen.chosen
 		}
 	})
 }

@@ -42,7 +42,7 @@ export function directoryOf(screen: DeployScreen, theme: Theme) {
 }
 
 // A history problem: red with Retry when asking again can help, else amber.
-function noticeRow(screen: DeployScreen, directory: Directory, id: string, notice: HistoryNotice) {
+export function noticeRow(screen: DeployScreen, directory: Directory, id: string, notice: HistoryNotice) {
 	const palette = iphonePalettes[directory.theme.scheme]
 	return row<never>(system, directory.theme, {
 		action: notice.retry
@@ -72,21 +72,15 @@ export function historyStatus(screen: DeployScreen, directory: Directory) {
 }
 
 // Only the plot waits for history. A detail carries its own notice when the list is out of sight.
-export function historyCells(
-	screen: DeployScreen,
-	directory: Directory,
-	place: {readonly inlineNotice: boolean},
-	chart: () => ReturnType<typeof chartCell<never>>
-) {
+function historyCells(screen: DeployScreen, directory: Directory, chart: () => ReturnType<typeof chartCell<never>>) {
 	if (Option.isSome(directory.board)) {
 		return [
 			chart(),
-			place.inlineNotice &&
-				Option.getOrUndefined(
-					Option.map(screen.historyNotice, found =>
-						section<never>(system, 'history', '', noticeRow(screen, directory, 'history', found))
-					)
+			Option.getOrUndefined(
+				Option.map(screen.historyNotice, found =>
+					section<never>(system, 'history', '', noticeRow(screen, directory, 'history', found))
 				)
+			)
 		]
 	}
 	if (PaneRead.is('Failed')(screen.historyRead)) {
@@ -144,7 +138,7 @@ export function withChart(
 		},
 		view: state =>
 			rows(
-				historyCells(screen, directory, {inlineNotice: true}, () =>
+				historyCells(screen, directory, () =>
 					chartCell<never>(system, directory.theme, {
 						chart: Option.getOrUndefined(drawing),
 						figures: options.figures,

@@ -1,9 +1,9 @@
-import {String, Array, Function, Option, Struct, pipe} from 'effect'
+import {Array, Option, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {failureAlert} from '@deslop/components/components'
-import {countPart} from '@deslop/components/format'
+import {countOf} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -21,6 +21,7 @@ import {accessProblem} from './screen.ts'
 
 import {detail, home} from '#home/iphone.ts'
 import type {Directory} from '#home/iphone.ts'
+import {IDLE_DAYS} from '#sessions/shared.ts'
 
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
 export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.Content<never> {
@@ -46,30 +47,19 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 		})
 	}
 	const directory = {board: screen.home.board, people: screen.people, theme} satisfies Directory
-	const counts = pipe(
-		[
-			`Last ${screen.home.range}`,
-			countPart(
-				Option.match(directory.board, {onNone: Function.constant(0), onSome: board => board.rows.length}),
-				'session',
-				'sessions'
-			),
-			countPart(directory.people.length, 'person', 'people')
-		],
-		Array.filter(part => !String.isEmpty(part)),
-		Array.join(' · '),
-		Option.liftPredicate(text => !String.isEmpty(text)),
-		Option.getOrUndefined
+	const counts = Option.map(
+		directory.board,
+		board => `${countOf(board.rows.length, 'session', 'sessions')} · idle ones end after ${IDLE_DAYS} days`
 	)
 	return h.view.style(frame(theme.scheme)).children(
 		splitPane<never>(h, system, {
 			detail: detail(h, screen, directory),
 			list: {
-				content: layout => home(h, screen, directory, layout),
+				content: layout => home(screen, directory, layout),
 				range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range},
 				read: screen.home.read,
 				// The range and what is listed; a refresh that failed says so instead, since the counts and the people waiting may be out of date.
-				subtitle: Option.getOrElse(screen.home.stale, () => counts),
+				subtitle: Option.getOrElse(screen.home.stale, () => Option.getOrUndefined(counts)),
 				subtitled: true,
 				title: 'Auth',
 				toolbar: screen.toolbar

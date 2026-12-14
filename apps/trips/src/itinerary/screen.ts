@@ -78,6 +78,11 @@ function waitWords(flight: Flight, now: DateTime.Utc) {
 	return `In ${spanOf(wait)}`
 }
 
+// A leg's end in full: an airport's code, else the station or stop's name.
+function endpoint(flight: Flight, place: Flight['from']) {
+	return flight.mode === 'flight' ? Option.getOrElse(place.code, () => place.name) : place.name
+}
+
 function legOf(
 	day: Journey,
 	index: number,
@@ -156,6 +161,8 @@ function legOf(
 	)
 	return {
 		arrives,
+		// Its post moved since it was first posted.
+		changed,
 		departs: `${clockIn(departureOf(flight), flight.from.timeZone)}${overnight > 0 ? ` +${overnight}` : ''}`,
 		// Under the route: its number and where it is boarded, once posted.
 		detail: line([
@@ -164,6 +171,7 @@ function legOf(
 			Option.liftPredicate('Scheduled', () => flight.mode === 'bus' && !cancelledOf(flight))
 		]),
 		duration: spanOf(span),
+		from: endpoint(flight, flight.from),
 		id: flight.id,
 		// What went wrong with the leg, else its delay, said beside it.
 		issue: Option.firstSomeOf([
@@ -217,6 +225,7 @@ function legOf(
 		status,
 		symbol: MODE_SYMBOLS[flight.mode],
 		ticket,
+		to: endpoint(flight, flight.to),
 		transfer: Option.map(transfer, change => ({
 			text: line([Option.some(change.label), Option.flatMap(feeder, before => stationChange(before, flight))]),
 			tight: change.tight
@@ -232,8 +241,6 @@ function dayWords(flight: Flight, now: DateTime.Utc) {
 }
 
 // The leg the day waits on, told large: its two ends with their times and any delay, then boarding, where it is boarded with the post it moved from, and where the travellers sit.
-export type Next = ReturnType<typeof nextOf>
-
 function nextOf(
 	flight: Flight,
 	now: DateTime.Utc,

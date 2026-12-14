@@ -1,8 +1,8 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {fact, linkRow, list, section} from '@deslop/components/native/pane'
+import {fact, linkRow, list, opensMark, readingBar, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -20,11 +20,48 @@ import type {KeyRow} from './screen.ts'
 import {markOf} from '#connections/screen.ts'
 import {RESERVED_SPEND, spanned, spendFigure, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
+import {DirectoryPane, paneId} from '#gateway/screen.ts'
 import {keyOver, spendLabel, spendParts} from '#usage/screen.ts'
-import type {Part} from '#usage/screen.ts'
+import type {KeyUse, Part} from '#usage/screen.ts'
 
-export function keyTile(scheme: Scheme, provider: AiProvider) {
-	return LogoTile<never>(system, {brand: provider, scheme, tint: iphonePalettes[scheme].ink2})
+function keyTile(scheme: Scheme, provider: AiProvider) {
+	return LogoTile<never>(system, {brand: provider, scheme})
+}
+
+// Spend shares one scale across keys. A missing read or a wholly unknown cost has no bar.
+export function keyRow(screen: GatewayScreen, theme: Theme, key: KeyRow, use: Option.Option<KeyUse>, peak: number) {
+	const rejected = Option.isSome(key.problem)
+	const spend = Option.getOrUndefined(use)
+	const label = Option.match(use, {onNone: Function.constant('—'), onSome: spendLabel})
+	const bar = !rejected && Predicate.isNotUndefined(spend) && (spend.cost > 0 || spend.missing === 0)
+	const reading =
+		bar &&
+		readingBar<never>(system, theme.scheme, {
+			fraction: peak > 0 ? spend.cost / peak : 0,
+			tint: key.provider === 'anthropic' ? '#d97757' : iphonePalettes[theme.scheme].ink,
+			value: label,
+			width: theme.large ? 144 : 64
+		})
+	return row<never>(system, theme, {
+		action: rejected
+			? rowAction<never>(system, {disabled: screen.busy || !screen.writable, label: 'Replace'}, el =>
+					screen.replace(el, 'buttonPress', key.provider)
+				)
+			: system.Stack<never>().prop('spacing', 8).children(reading, opensMark<never>(system, 'inside')),
+		id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
+		mark: keyTile(theme.scheme, key.provider),
+		name: key.name,
+		subtitle: Option.match(key.problem, {onNone: () => key.tail, onSome: problem => `${key.tail} · ${problem}`}),
+		subtitleColor: rejected ? iphonePalettes[theme.scheme].error : undefined,
+		value: rejected || bar ? undefined : label
+	})
+}
+
+function modelTile(scheme: Scheme, name: string) {
+	const id = String.toLowerCase(name)
+	if (String.startsWith(id, 'claude-')) return LogoTile<never>(system, {brand: 'claude', scheme})
+	if (String.startsWith(id, 'gpt-')) return LogoTile<never>(system, {brand: 'openai', scheme})
+	return LogoTile<never>(system, {scheme, symbol: 'cpu'})
 }
 
 // What was spent by app and by model, each row ending in its spend: the home's over every key, a key's page over its own.
@@ -58,6 +95,7 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 				Array.map(parts.models, model =>
 					fact<never>(system, theme, {
 						id: `model:${model.name}`,
+						mark: modelTile(theme.scheme, model.name),
 						name: model.name,
 						value: spendLabel(model.use),
 						// A model id's dated suffix is what tells two apart.
@@ -70,6 +108,18 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 
 // A key's page, drawn at once from the keys held: the key itself, masked, which a tap replaces and which says why it was refused; its spend over the range, which alone waits on the spend's read; then what each app and each model spent through it.
 export function keyColumn(h: PhoneHost, screen: GatewayScreen, theme: Theme, directory: Directory, key: KeyRow) {
+	const masked = {
+		id: 'key',
+		mark: keyTile(theme.scheme, key.provider),
+		subtitle: Option.getOrUndefined(key.problem),
+		subtitleColor: iphonePalettes[theme.scheme].error,
+		value: key.masked
+	}
+	const credential = screen.writable
+		? linkRow<never>(system, theme, {...masked, name: 'Replace Key', opens: 'inside'}, el =>
+				screen.replace(el, 'buttonPress', key.provider)
+			)
+		: fact<never>(system, theme, {...masked, name: 'Key'})
 	return {
 		content: () =>
 			BoardState(h, {
@@ -83,24 +133,7 @@ export function keyColumn(h: PhoneHost, screen: GatewayScreen, theme: Theme, dir
 					return list<never>(system, {
 						key: `key:${key.provider}`,
 						rows: [
-							section<never>(
-								system,
-								'key',
-								'',
-								linkRow<never>(
-									system,
-									theme,
-									{
-										id: 'key',
-										name: 'Key',
-										opens: 'inside',
-										subtitle: Option.getOrUndefined(key.problem),
-										subtitleColor: iphonePalettes[theme.scheme].error,
-										value: key.masked
-									},
-									el => screen.replace(el, 'buttonPress', key.provider)
-								)
-							),
+							section<never>(system, 'key', '', credential),
 							...usageCell(screen, theme, {
 								drawn: Option.map(spent, found => ({
 									axis: found.drawing.axis,
@@ -109,18 +142,21 @@ export function keyColumn(h: PhoneHost, screen: GatewayScreen, theme: Theme, dir
 								})),
 								failed: 'Couldn’t Load Spend',
 								pick: state.pick,
-
 								read: screen.aiUsage,
 								reserved: RESERVED_SPEND
 							}),
-							...Option.match(spent, {
-								onNone: Array.empty,
-								onSome: found =>
-									spendSections(
-										theme,
-										spendParts(screen.aiUsage.value, found.board, found.slots, Option.some(key.provider))
-									)
-							})
+							...pipe(
+								spent,
+								Option.filter(() => screen.directory.usagePeriod === screen.directory.period),
+								Option.match({
+									onNone: Array.empty,
+									onSome: found =>
+										spendSections(
+											theme,
+											spendParts(screen.aiUsage.value, found.board, found.slots, Option.some(key.provider))
+										)
+								})
+							)
 						]
 					})
 				}

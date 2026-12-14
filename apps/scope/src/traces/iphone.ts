@@ -1,6 +1,8 @@
 import {Array, Duration, Number, Option} from 'effect'
 
+import {durationOf} from '@deslop/components/format'
 import {Modifier} from '@deslop/components/native/modifiers'
+import {stateMark} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
@@ -13,6 +15,7 @@ import type {Chart} from './screen.ts'
 import {SpanLocator, sideOf} from '#telemetry/contract.ts'
 import type {TraceSpan} from '#telemetry/contract.ts'
 
+const SPAN_TONE = {denied: 'warning', failed: 'error', ok: 'healthy'} as const
 const TRACK = 5
 // The width a tick's label has to itself under the track.
 const TICK = 48
@@ -44,12 +47,10 @@ function spanRow(
 	look: {readonly first: boolean; readonly scheme: Scheme}
 ) {
 	const palette = iphonePalettes[look.scheme]
-	const unit = unitOf(layout.duration)
 	const total = Number.max(1, Duration.toMillis(layout.duration))
-	const failed = span.status === 'failed'
+	const tone = SPAN_TONE[span.status]
 	const width = Number.max(1, layout.width)
-	const value = `${unit.show(Duration.toMillis(span.durationMs))} ${unit.label}`
-	const fill = failed ? palette.error : palette.healthy
+	const value = durationOf(span.durationMs)
 	const label = spanLabel(
 		span,
 		milliseconds(Duration.toMillis(span.durationMs)),
@@ -80,21 +81,13 @@ function spanRow(
 			.prop('spacing', 6)
 			.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(Number.min(span.depth, 4) * 12)})])
 			.children(
-				failed &&
-					system
-						.Image<never>()
-						.prop('systemName', 'exclamationmark.circle')
-						.prop('modifiers', [
-							Modifier.cases.foregroundStyle.make({style: palette.error}),
-							Modifier.cases.accessibilityLabel.make({label: 'Failed'})
-						]),
+				stateMark<never>(system, look.scheme, tone, span.status),
 				system
 					.Text<never>()
 					.prop('text', span.name)
 					.prop('modifiers', [
 						Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-						Modifier.cases.lineLimit.make({limit: 2}),
-						...(failed ? [Modifier.cases.foregroundStyle.make({style: palette.error})] : Array.empty())
+						Modifier.cases.lineLimit.make({limit: 2})
 					]),
 				system.Spacer<never>().prop('minLength', 0),
 				system
@@ -120,7 +113,7 @@ function spanRow(
 					.prop('modifiers', [
 						Modifier.cases.offset.make({x: (Duration.toMillis(span.offsetMs) / total) * width, y: 0})
 					])
-					.children(rule(Number.max(2, (Duration.toMillis(span.durationMs) / total) * width), fill))
+					.children(rule(Number.max(2, (Duration.toMillis(span.durationMs) / total) * width), palette[tone]))
 			)
 	)
 }

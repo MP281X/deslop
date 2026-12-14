@@ -1,11 +1,9 @@
-import {Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {boardAxis} from '@deslop/components/native/mirror'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {chartCell, row, rowAction, section} from '@deslop/components/native/pane'
-import type {Leaf} from '@deslop/components/native/pane'
+import {chartCell, fact, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import type {MirrorBar} from '@deslop/components/slots'
@@ -16,12 +14,8 @@ import type {GatewayScreen} from '#app'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import type {Flag} from '#gateway/shared.ts'
 import {problemOf, barsOf, indexOf, spanOf, spendDetail, spendLabel} from '#usage/screen.ts'
 import type {Board, KeyUse, ListRead} from '#usage/screen.ts'
-
-// The palette colour each flag's tone draws in.
-const TONES = {error: 'error', quiet: 'ink2', warning: 'warning'} as const
 
 // Reserve the height of the spend and its caption while they load.
 export const RESERVED_SPEND = {detail: Option.some('0.0M tokens'), unit: '', value: '$00.00'}
@@ -29,11 +23,10 @@ export const RESERVED_SPEND = {detail: Option.some('0.0M tokens'), unit: '', val
 // What every scrub frame reuses: the time axis and the bars, drawn once from the board, not on every slot a finger crosses.
 export type Drawing = {readonly axis: ReturnType<typeof boardAxis>; readonly bars: ReturnType<typeof barsOf>}
 
-// What both columns draw from: the board over the range with its drawing, the label colour, and the keys and servers as rows.
+// What both columns draw from: the board over the range with its drawing, and the keys and servers as rows.
 export type Directory = {
 	readonly board: Option.Option<Board>
 	readonly drawing: Option.Option<Drawing>
-	readonly ink: string
 	readonly keys: readonly KeyRow[]
 	readonly servers: readonly ServerRow[]
 }
@@ -89,7 +82,6 @@ export function usageCell(
 					chartCell<never>(system, theme, {
 						detail: Option.getOrUndefined(Option.map(options.reserved.detail, quiet)),
 						pick: options.pick,
-
 						total: Option.some(options.reserved)
 					})
 				],
@@ -104,6 +96,7 @@ export function usageCell(
 								: undefined,
 							color: iphonePalettes[theme.scheme].error,
 							id: 'chart-failure',
+							mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
 							name: problem.retry ? options.failed : problem.text,
 							wrap: true
 						})
@@ -120,107 +113,30 @@ export function usageCell(
 					Option.orElse(() => Option.map(found.figure.detail, quiet)),
 					Option.getOrUndefined
 				),
+				held: screen.directory.usagePeriod !== screen.directory.period,
 				pick: options.pick,
-
 				total: Option.some(found.figure)
 			})
 		]
 	})
 }
 
-// A key or server as one line: its mark, its name, then its tail or why it needs him, then its number or the one action that answers it. At accessibility sizes the parts stack so each keeps its whole text.
-export function compactRow(
-	theme: Theme,
-	options: {
-		readonly action: Option.Option<Leaf<never>>
-		readonly flag: Option.Option<Flag>
-		readonly id: string
-		// Its provider's or server's logo on the shared tile.
-		readonly mark: Leaf<never>
-		readonly name: string
-		readonly note: Option.Option<string>
-		readonly pending: boolean
-		readonly problem: Option.Option<string>
-		readonly value: string
-	}
-) {
-	const name = system
-		.Text<never>()
-		.key('name')
-		.prop('text', options.name)
-		.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('medium')})])
-	const font = Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')})
-	const aside = Option.match(options.flag, {
-		onNone: () =>
-			Option.map(options.note, note =>
-				system
-					.Text<never>()
-					.key('note')
-					.prop('text', note)
-					.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY])
-			),
-		// Why it needs him, in a word with its glyph, in the colour of how much; VoiceOver reads the whole reason.
-		onSome: flag =>
-			Option.some(
-				system
-					.Stack<never>()
-					.key('flag')
-					.prop('spacing', 4)
-					.prop('modifiers', [
-						Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][TONES[flag.tone]]}),
-						...Option.toArray(
-							Option.map(options.problem, problem =>
-								Modifier.cases.accessibilityLabel.make({label: `${flag.label}, ${problem}`})
-							)
-						)
-					])
-					.children(
-						...Option.toArray(
-							Option.map(flag.symbol, symbol =>
-								system
-									.Image<never>()
-									.prop('systemName', symbol)
-									.prop('modifiers', [font, Modifier.cases.accessibilityHidden.make({hidden: true})])
-							)
-						),
-						system.Text<never>().prop('text', flag.label).prop('modifiers', [font])
-					)
+export function failures(screen: GatewayScreen, theme: Theme, reads: readonly ListRead<unknown>[]) {
+	const rows = Array.getSomes(
+		Array.map(reads, read =>
+			Option.map(problemOf(read), problem =>
+				fact<never>(system, theme, {
+					action: problem.retry
+						? rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retry(el, 'buttonPress'))
+						: undefined,
+					color: iphonePalettes[theme.scheme].error,
+					id: problem.text,
+					mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
+					name: problem.text,
+					wrap: true
+				})
 			)
-	})
-	const settled = Option.getOrElse(options.action, () =>
-		system
-			.Text<never>()
-			.key('value')
-			.prop('text', options.value)
-			.prop('modifiers', [Modifier.cases.monospacedDigit.make({})])
-	)
-	const trailing = options.pending ? system.Progress<never>().key('pending') : settled
-	const modifiers = [
-		Modifier.cases.rowAnchor.make({key: options.id}),
-		Modifier.cases.tag.make({tag: options.id}),
-		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		...(options.pending
-			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
-			: [])
-	]
-	if (theme.large) {
-		return system
-			.Column<never>()
-			.key(options.id)
-			.prop('alignment', 'leading')
-			.prop('spacing', 6)
-			.prop('modifiers', modifiers)
-			.children(options.mark, name, Option.getOrUndefined(aside), trailing)
-	}
-	return system
-		.Stack<never>()
-		.key(options.id)
-		.prop('spacing', 10)
-		.prop('modifiers', modifiers)
-		.children(
-			system.Stack<never>().prop('spacing', 12).children(options.mark, name),
-			Option.getOrUndefined(aside),
-			system.Spacer<never>().prop('minLength', 0),
-			trailing
 		)
+	)
+	return Array.isReadonlyArrayNonEmpty(rows) && section<never>(system, 'failures', '', rows)
 }

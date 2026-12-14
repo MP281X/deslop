@@ -188,6 +188,75 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 	assert.isTrue(Option.isNone(boardingPass(inbound, all, at('17:00')).transfer))
 })
 
+it('keeps an overnight flight and coach as one travel day, with the station change after the flight, past ones whole', () => {
+	const inbound = Flight.make({
+		...BOOKED,
+		arrives: at('23:30'),
+		departs: at('21:00'),
+		live: Option.none(),
+		to: Schema.decodeSync(Place)({
+			city: 'London',
+			code: 'STN',
+			latitude: 51.88,
+			longitude: 0.23,
+			name: 'Stansted',
+			timeZone: 'Europe/London'
+		})
+	})
+	const coach = Flight.make({
+		...BOOKED,
+		airline: 'FlixBus',
+		airlineCode: 'FlixBus',
+		arrives: DateTime.addDuration(at('01:55'), Duration.days(1)),
+		boardingAt: Option.none(),
+		departs: DateTime.addDuration(at('00:25'), Duration.days(1)),
+		from: Schema.decodeSync(Place)({bay: 'B5', city: 'London', name: 'Victoria', timeZone: 'Europe/London'}),
+		id: FlightId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		live: Option.none(),
+		mode: 'bus',
+		number: 'N542',
+		to: Schema.decodeSync(Place)({city: 'Oxford', name: 'Gloucester Green', timeZone: 'Europe/London'})
+	})
+	function journeys(now: DateTime.Utc) {
+		return Array.map(itinerary([inbound, coach], now, []).sections, part => ({
+			duration: part.duration,
+			legs: Array.map(part.legs, found => ({done: found.strip.done, onward: found.onward, state: found.state.state})),
+			route: part.route
+		}))
+	}
+	const part = Array.head(itinerary([inbound, coach], at('22:15'), []).sections)
+	assert.deepStrictEqual(
+		Array.map(Option.getOrThrow(part).legs, found => [found.strip.start, found.strip.start + found.strip.width]),
+		[
+			[0, 150 / 295],
+			[205 / 295, 1]
+		]
+	)
+	const change = Option.some({text: 'change 55 min · Stansted → Victoria', tight: false})
+	// The coach is the next departure, so it is in progress before it leaves.
+	assert.deepStrictEqual(journeys(at('22:15')), [
+		{
+			duration: '4 h 55 min',
+			legs: [
+				{done: 0.5, onward: change, state: 'progress'},
+				{done: 0, onward: Option.none(), state: 'progress'}
+			],
+			route: 'Milan Bergamo → Oxford'
+		}
+	])
+	// Once both legs are behind, the journey stays whole among the past ones.
+	assert.deepStrictEqual(journeys(DateTime.addDuration(at('10:00'), Duration.days(1))), [
+		{
+			duration: '4 h 55 min',
+			legs: [
+				{done: 1, onward: change, state: 'healthy'},
+				{done: 1, onward: Option.none(), state: 'healthy'}
+			],
+			route: 'Milan Bergamo → Oxford'
+		}
+	])
+})
+
 // A train booked for the travellers, each with what their ticket prints.
 function train(travellers: readonly (typeof Traveller.Encoded)[]) {
 	return Flight.make({

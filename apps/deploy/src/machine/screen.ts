@@ -23,9 +23,8 @@ import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ItemId} from '#inventory/contract.ts'
-import type {AppId, InventoryWatch, InventoryItem} from '#inventory/contract.ts'
+import type {AppId, InventoryWatch} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
-import {itemOwner} from '#inventory/shared.ts'
 import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {MetricsRead} from '#metrics/screen.ts'
@@ -217,14 +216,6 @@ export function readingTime(moment: Option.Option<Moment>) {
 	return shown(moment, value => inZone(value.time, 'second'))
 }
 
-// A service's CPU and memory in a moment, each for its own column; a dash for what the moment didn't read.
-export function usageOf(moment: Option.Option<Moment>, item: InventoryItem) {
-	const app = Option.getOrUndefined(moment)?.apps[itemOwner(item)]
-	if (Predicate.isUndefined(app)) return {cpu: '—', memory: '—'}
-	const cpu = Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))
-	return {cpu: shown(cpu, percentOf), memory: bytesLabel(app.memory)}
-}
-
 // The machine's memory, or one service's, over the range as bars drawn upward in one colour, for a chart that holds just that.
 export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppId>) {
 	const readings = Array.map(board.moments, moment => memoryAt(moment, id))
@@ -236,35 +227,6 @@ export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppI
 			onNone: Array.empty<ReturnType<typeof bars>[number]>,
 			onSome: memory => bars(at, [{color, value: memory}], peak * HEADROOM)
 		})
-	)
-}
-
-// RAM in the moment and the disks now, each as used of the whole and the share a meter fills.
-export type Meter = {
-	readonly fraction: number
-	readonly label: string
-	readonly value: string
-	readonly warning: boolean
-}
-
-function meterOf(label: string, used: Option.Option<number>, total: number) {
-	return pipe(
-		used,
-		Option.filter(() => total > 0),
-		Option.match({
-			onNone: () => ({fraction: 0, label, value: '—', warning: false}) satisfies Meter,
-			onSome: found => {
-				const fraction = Number.clamp(found / total, {maximum: 1, minimum: 0})
-				return {fraction, label, value: usedLabel(found, total), warning: fraction >= NEARLY_FULL} satisfies Meter
-			}
-		})
-	)
-}
-
-export function metersOf(machine: ReturnType<typeof machineDetail>, moment: Option.Option<Moment>) {
-	return Tuple.make(
-		meterOf('RAM', memoryAt(moment, Option.none()), machine.memoryTotal),
-		meterOf('Disk', machine.diskUsed, machine.diskTotal)
 	)
 }
 

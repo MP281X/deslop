@@ -1,23 +1,25 @@
 import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {list, row, section, stateMark, meter} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/split'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {MARK_GAP, list, meter, opensMark, row, section, stateMark} from '@deslop/components/native/pane'
+import type {Leaf} from '@deslop/components/native/pane'
+import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile, thumbnail} from '@deslop/components/native/tile'
 import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
-import {iphonePalettes} from '@deslop/components/tokens'
-import type {Scheme} from '@deslop/components/tokens'
+import {iphonePalettes, stateTone} from '@deslop/components/tokens'
+import type {Scheme, State} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {shelfOrder} from './screen.ts'
+import {listedSeries, resumeOf} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
+import {RESUME} from '#navigation/screen.ts'
 
 // A glyph for each series when it has no cover: a book for the manga and a globe for the web.
 const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
@@ -28,6 +30,8 @@ const CHAPTER_COVER = {height: 42, width: 30}
 // A read chapter recedes: its cover dims and its title turns secondary.
 const RECEDED = Modifier.cases.opacity.make({value: 0.45})
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
+
+const SUBHEADLINE = Modifier.cases.font.make({textStyle: Option.some('subheadline')})
 
 // A chapter's cover at its row's size, or the series' glyph in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again.
 function coverMark(
@@ -119,54 +123,192 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 	})
 }
 
-// Each series under its name, which opens all of it, and its newest three chapters, which open directly.
-export function home(screen: OpmScreen, theme: Theme, layout: {readonly beside: boolean}) {
-	const order = shelfOrder(screen.shelves)
-	if (Array.isReadonlyArrayEmpty(order)) {
+// A home row that opens what it names: its cover, its lines over how far it is read, anything it reports, and the system's chevron. At accessibility sizes the parts stack so the text keeps the full width.
+function homeRow(
+	theme: Theme,
+	options: {
+		readonly end?: Leaf<never>
+		readonly id: string
+		readonly lines: readonly Leaf<never>[]
+		readonly mark: Leaf<never>
+	}
+) {
+	const text = system
+		.Column<never>()
+		.prop('alignment', 'leading')
+		.prop('spacing', 2)
+		.prop('modifiers', [
+			Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+			// VoiceOver reads the lines and the bar as one, as a Settings row.
+			Modifier.cases.accessibilityElement.make({children: 'combine'})
+		])
+		.children(...options.lines)
+	return (
+		theme.large
+			? system.Column<never>().prop('alignment', 'leading').prop('spacing', 8)
+			: system.Stack<never>().prop('spacing', MARK_GAP)
+	)
+		.key(options.id)
+		.prop('modifiers', [
+			Modifier.cases.rowAnchor.make({key: options.id}),
+			Modifier.cases.tag.make({tag: options.id}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'})
+		])
+		.children(options.mark, text, options.end, opensMark<never>(system, 'inside'))
+}
+
+function line(value: string, modifiers: readonly Modifier[] = []) {
+	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
+}
+
+// How far a chapter is read, on the scale every chapter shares: empty until opened, full once read.
+function readBar(scheme: Scheme, chapter: ChapterRow) {
+	return system
+		.Stack<never>()
+		.prop('modifiers', [Modifier.cases.padding.make({top: Option.some(6)})])
+		.children(
+			meter<never>(system, scheme, chapter.ratio, {
+				label: chapter.status,
+				tone: chapter.state === 'read' ? 'healthy' : 'progress'
+			})
+		)
+}
+
+// The chapter to pick up, first: a larger cover, its number, its series and the page reached in the progress colour, and how far it is read. The toolbar's Resume opens it too.
+function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
+	const palette = iphonePalettes[theme.scheme]
+	return homeRow(theme, {
+		// The same chapter can also be the latest release. Keep the two scroll targets distinct.
+		id: RESUME,
+		lines: [
+			line(chapter.data.title, [Modifier.cases.font.make({textStyle: Option.some('headline')})]),
+			system
+				.Stack<never>()
+				.prop('spacing', 4)
+				.children(
+					line(SERIES_NAMES[chapter.series], [SUBHEADLINE, SECONDARY]),
+					line(chapter.progress?.line ?? chapter.date, [
+						SUBHEADLINE,
+						Modifier.cases.monospacedDigit.make({}),
+						Modifier.cases.foregroundStyle.make({
+							style: chapter.state === 'reading' ? palette.progress : {hierarchical: 'secondary'}
+						})
+					])
+				),
+			readBar(theme.scheme, chapter)
+		],
+		mark: coverMark(screen, theme.scheme, chapter, {quiet: false, size: {height: 77, width: 54}})
+	})
+}
+
+// A series' newest chapter: its cover, its number over its series and day, how far it is read, and its state. A swipe or a long press marks it read or unread.
+function latestRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
+	const palette = iphonePalettes[theme.scheme]
+	// The chapter's state as a colour and a word: new, part read, read or not opened.
+	const state = (
+		{new: 'new', read: 'healthy', reading: 'progress', unread: 'inactive'} as const satisfies Record<
+			ChapterRow['state'],
+			State
+		>
+	)[chapter.state]
+	return swipeRow(system, {
+		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
+		choose: screen.choose,
+		content: homeRow(theme, {
+			// The chapter's state in its colour: its symbol and its word, read once.
+			end: system
+				.Stack<never>()
+				.prop('spacing', 4)
+				.prop('modifiers', [
+					Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+					Modifier.cases.accessibilityLabel.make({label: chapter.status}),
+					Modifier.cases.fixedSize.make({horizontal: true})
+				])
+				.children(
+					stateMark<never>(system, theme.scheme, state, chapter.status).prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('caption2')}),
+						Modifier.cases.foregroundStyle.make({style: palette[stateTone(state)]})
+					]),
+					line(chapter.status, [SUBHEADLINE, Modifier.cases.foregroundStyle.make({style: palette[stateTone(state)]})])
+				),
+			id: chapter.data.id,
+			lines: [
+				line(chapter.data.title, chapter.muted ? [SECONDARY] : []),
+				line(pipe([SERIES_NAMES[chapter.series], chapter.date], Array.filter(String.isNonEmpty), Array.join(' · ')), [
+					SUBHEADLINE,
+					SECONDARY,
+					Modifier.cases.lineLimit.make({limit: 1})
+				]),
+				readBar(theme.scheme, chapter)
+			],
+			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER})
+		}),
+		id: chapter.data.id,
+		tint: palette.ink
+	})
+}
+
+// The home: the chapter to pick up, then each series, which opens all of it, then each series' newest chapter.
+export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
+	const listed = listedSeries(screen.shelves)
+	if (Array.isReadonlyArrayEmpty(listed)) {
 		return unavailable<never>(system, {symbol: 'book.closed', title: 'No Chapters'})
 	}
 	return list<never>(system, {
 		key: 'home',
-		rows: Array.map(order, series => {
-			const chapters = screen.shelves[series]
-			return section<never>(system, series, '', [
-				// The series' name with a gold chevron: choosing it opens every chapter of the series.
-				system
-					.Stack<never>()
-					.key(series)
-					.prop('spacing', 8)
-					.prop('modifiers', [
-						Modifier.cases.rowAnchor.make({key: series}),
-						Modifier.cases.tag.make({tag: series}),
-						Modifier.cases.contentShape.make({shape: 'rectangle'})
-					])
-					.children(
-						system
-							.Text<never>()
-							.prop('text', SERIES_NAMES[series])
-							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('semibold')}),
-								Modifier.cases.accessibilityLabel.make({
-									label: `All ${chapters.length} ${SERIES_NAMES[series]} chapters`
-								})
-							]),
-						system.Spacer<never>().prop('minLength', 0),
-						system
-							.Image<never>()
-							.prop('systemName', 'chevron.right')
-							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
-								Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].ink}),
-								HIDDEN
-							])
-					),
-				...pipe(
-					chapters,
-					Array.take(3),
-					Array.map(chapter => chapterRow(screen, theme, chapter))
+		rows: [
+			...Option.toArray(
+				Option.map(screen.resume, chapter => section<never>(system, 'resume', '', [resumeRow(screen, theme, chapter)]))
+			),
+			section<never>(
+				system,
+				'series',
+				'Series',
+				// A series: the cover of the chapter to pick up in it, that chapter and its page, how far it is read, and how many chapters the series holds.
+				Array.map(listed, series => {
+					const chapters = screen.shelves[series]
+					const resume = resumeOf(chapters)
+					return homeRow(theme, {
+						end: line(`${chapters.length}`, [SECONDARY, Modifier.cases.monospacedDigit.make({})]),
+						id: series,
+						lines: [
+							line(SERIES_NAMES[series]),
+							...Option.toArray(
+								Option.map(resume, chapter =>
+									line(
+										pipe(
+											[chapter.data.title, chapter.progress?.line ?? ''],
+											Array.filter(String.isNonEmpty),
+											Array.join(' · ')
+										),
+										[
+											SUBHEADLINE,
+											SECONDARY,
+											Modifier.cases.monospacedDigit.make({}),
+											Modifier.cases.lineLimit.make({limit: 1})
+										]
+									)
+								)
+							),
+							...Option.toArray(Option.map(resume, chapter => readBar(theme.scheme, chapter)))
+						],
+						mark: Option.getOrUndefined(
+							Option.map(resume, chapter =>
+								coverMark(screen, theme.scheme, chapter, {quiet: false, size: CHAPTER_COVER})
+							)
+						)
+					})
+				})
+			),
+			section<never>(
+				system,
+				'latest',
+				'Latest',
+				Array.flatMap(listed, series =>
+					Option.toArray(Option.map(Array.head(screen.shelves[series]), chapter => latestRow(screen, theme, chapter)))
 				)
-			])
-		}),
+			)
+		],
 		selection: {
 			id: shownItem<string>({
 				beside: layout.beside,

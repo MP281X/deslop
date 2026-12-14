@@ -3,11 +3,12 @@ import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {chartCell, fact, list, row, rowAction, section} from '@deslop/components/native/pane'
+import {chartCell, fact, list, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {loadingSection, unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
@@ -59,26 +60,31 @@ function logs(screen: ScopeScreen, theme: Theme, scope: LogScope, title: string,
 					action: rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retry(el, 'buttonPress')),
 					color: iphonePalettes[theme.scheme].error,
 					id: `failed:${page.pages}`,
+					mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
 					name: 'Couldn’t load logs'
 				})
 		])
 	]
 }
 
-// The runs of the operation, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
+// The operation's slowest runs, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
 function runs(screen: ScopeScreen, theme: Theme) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
 	const palette = iphonePalettes[theme.scheme]
 	return section<never>(
 		system,
 		'runs',
-		'Runs · slowest first',
+		'Slowest runs',
 		Array.map(screen.runs, item =>
 			row<never>(system, theme, {
-				color: Option.isSome(item.problem) ? palette.error : undefined,
 				id: item.id,
+				mark: Option.isSome(item.problem)
+					? stateMark<never>(system, theme.scheme, 'error', 'Failed')
+					: stateMark<never>(system, theme.scheme, 'healthy', 'Passed'),
 				name: item.title,
 				subtitle: item.line,
+				// Only the line that names the failing span takes the error colour.
+				subtitleColor: Option.isSome(item.problem) ? palette.error : undefined,
 				value: Option.getOrUndefined(item.trailing)
 			})
 		)
@@ -113,6 +119,10 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 										)
 								}),
 								id: field.id,
+								mark: LogoTile<never>(system, {
+									scheme: theme.scheme,
+									symbol: Predicate.isUndefined(field.url) ? 'tag' : 'link'
+								}),
 								name: field.label,
 								value: Predicate.isUndefined(field.url) ? field.value : undefined
 							})
@@ -140,8 +150,26 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 // Keep the diagnostic ahead of the chart and the list of runs. Until the chosen run's trace is read, its chart and runs stay drawn from the operation, and only its spans wait.
 function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Option<Ready>) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
-
 	const notices = [
+		// The trace's failure, unless the picked span says its own.
+		...Option.toArray(
+			pipe(
+				ready,
+				Option.filter(found => Option.isNone(Option.flatMap(found.span, Struct.get('failure')))),
+				Option.flatMap(Struct.get('failure')),
+				Option.map(found =>
+					section<never>(system, 'trace-failure', '', [
+						fact<never>(system, theme, {
+							color: iphonePalettes[theme.scheme].error,
+							id: 'trace-failure',
+							mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
+							name: `${found.text} ${found.code}`,
+							wrap: true
+						})
+					])
+				)
+			)
+		),
 		screen.copyFailed && retryRow(theme, 'Couldn’t copy trace link', screen.copyTrace),
 		Predicate.isNotUndefined(screen.detailNotice) && retryRow(theme, screen.detailNotice, screen.retry),
 		...Option.toArray(

@@ -3,6 +3,7 @@ import {Option, Predicate} from 'effect'
 import type {AtomRegistry} from 'effect/reactivity'
 
 import {failureAlert} from '@deslop/components/components'
+import {Control} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -17,7 +18,7 @@ import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
 import {detail, home} from '#library/iphone.ts'
-import {toolbarOf} from '#navigation/screen.ts'
+import {RESUME, toolbarOf} from '#navigation/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
 // OPM's one screen: the series beside the chapters of the one chosen, and a chapter pushed over them, where the edge swipe goes back.
@@ -45,7 +46,24 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					content: layout => home(screen, theme, layout),
 					read,
 					title: 'OPM',
-					toolbar: {actions: toolbarOf(screen), choose: screen.choose}
+					toolbar: {
+						// Resume leads the toolbar as its primary action and opens the chapter to pick up.
+						actions: [
+							...toolbarOf(screen),
+							...Option.toArray(
+								Option.map(screen.resume, chapter =>
+									Control.cases.Command.make({
+										id: RESUME,
+										label: chapter.state === 'reading' ? 'Resume' : 'Read',
+										nativeSymbol: Option.some('play.fill'),
+										primary: true,
+										symbol: Option.some('play')
+									})
+								)
+							)
+						],
+						choose: screen.choose
+					}
 				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
 				retry: screen.retry,

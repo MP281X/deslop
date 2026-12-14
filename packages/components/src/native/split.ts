@@ -17,12 +17,14 @@ import {checkedActions} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 
+export type ColumnLayout = {readonly beside: boolean}
+
 // One column of the split: its title, its toolbar, and its read state or content.
 export type ColumnOptions<M> = {
 	// An extra toolbar item, such as a ticket or the status of an import.
 	readonly accessory?: Leaf<M> | undefined
 	// The column's rows, told whether the detail stands beside the list, so the list can select the item the detail shows.
-	readonly content: (layout: {readonly beside: boolean}) => Leaf<M>
+	readonly content: (layout: ColumnLayout) => Leaf<M>
 	// A detail titled large, as a list is, when its title names all its rows, such as a series over its chapters.
 	readonly large?: boolean | undefined
 	// What the column lists, such as `Notes`: a failed read is then titled “Couldn’t Load Notes”, its problem the cause under it. Without one, the problem is the title.
@@ -36,7 +38,7 @@ export type ColumnOptions<M> = {
 	readonly title: string
 	readonly toolbar?: ToolbarOptions | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its search, static rows and what it already holds, with progress only where data is still on its way. The same list as its content, so search keeps the keyboard when the read lands.
-	readonly waiting?: ((layout: {readonly beside: boolean}) => Leaf<M>) | undefined
+	readonly waiting?: ((layout: ColumnLayout) => Leaf<M>) | undefined
 }
 
 // Where a column's toolbar item sits.

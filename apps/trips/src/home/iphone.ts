@@ -1,21 +1,23 @@
-import {String, Array, Function, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Option, Struct, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import {Control} from '@deslop/components/model'
 import type {SFSymbol} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {list, section} from '@deslop/components/native/pane'
+import {MARK_GAP, countedSection, fact, list, segmentedMeter, opensMark, section} from '@deslop/components/native/pane'
+import type {ColumnLayout} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import type {ColumnAlignment} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import type {LegNotice, Itinerary, Leg, Next} from '#itinerary/screen.ts'
+import {line} from '#flights/shared.ts'
+import type {LegNotice, Itinerary, Leg} from '#itinerary/screen.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
 import {Dialog} from '#workspace/screen.ts'
 
@@ -28,20 +30,15 @@ export function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>)
 }
 
 const FOOTNOTE = Modifier.cases.font.make({textStyle: Option.some('footnote')})
-const DECORATIVE = Modifier.cases.accessibilityHidden.make({hidden: true})
 const DIGITS = Modifier.cases.monospacedDigit.make({})
 
 function text(value: string, modifiers: readonly Modifier[]) {
 	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
 }
 
-function tone(scheme: Scheme, status: ProblemStatus) {
-	return status === 'error' ? iphonePalettes[scheme].error : iphonePalettes[scheme].warning
-}
-
 // A warning beside what it is about: its glyph and words in the colour of how bad it is.
 function alert(scheme: Scheme, found: LegNotice, symbol: SFSymbol = 'exclamationmark.triangle.fill') {
-	const color = tone(scheme, found.status)
+	const color = found.status === 'error' ? iphonePalettes[scheme].error : iphonePalettes[scheme].warning
 	return system
 		.Stack<never>()
 		.prop('spacing', 4)
@@ -49,10 +46,7 @@ function alert(scheme: Scheme, found: LegNotice, symbol: SFSymbol = 'exclamation
 			system
 				.Image<never>()
 				.prop('systemName', symbol)
-				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-					Modifier.cases.foregroundStyle.make({style: color})
-				]),
+				.prop('modifiers', [FOOTNOTE, Modifier.cases.foregroundStyle.make({style: color})]),
 			text(found.text, [
 				Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
 				Modifier.cases.foregroundStyle.make({style: color}),
@@ -61,279 +55,76 @@ function alert(scheme: Scheme, found: LegNotice, symbol: SFSymbol = 'exclamation
 		)
 }
 
-// Every leg row is selected by its leg, and dims with a spinner while its delete is on its way.
-function rowModifiers(id: string, options: {readonly pending: boolean}) {
-	return [
-		Modifier.cases.rowAnchor.make({key: id}),
-		Modifier.cases.tag.make({tag: id}),
-		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		...(options.pending
-			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
-			: Array.empty<Modifier>())
-	]
-}
-
-// One end of the next leg: its code large, then its time with any delay beside it.
-function end(theme: Theme, code: string, time: string, delay: Option.Option<string>, alignment: ColumnAlignment) {
-	return system
-		.Column<never>()
-		.prop('alignment', alignment)
-		.prop('spacing', 2)
-		.children(
-			text(code, [
-				Modifier.cases.font.make({
-					textStyle: Option.some(code.length > 4 ? 'title2' : 'largeTitle'),
-					weight: Option.some('bold')
-				}),
-				Modifier.cases.fixedSize.make({horizontal: false})
-			]),
-			(theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
-				.prop('spacing', 6)
-				.children(
-					text(time, [
-						Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('semibold')}),
-						DIGITS,
-						Modifier.cases.contentTransition.make({transitionType: 'numericText'})
-					]),
-					...Option.toArray(Option.map(delay, late => alert(theme.scheme, {status: 'warning', text: late}, 'clock')))
-				)
-		)
-}
-
-// A fact of the next leg on its strip: its glyph or word, then its value; a moved post shows the one it left struck through.
-function fact(
-	scheme: Scheme,
-	key: string,
-	label: {spoken: string; symbol?: SFSymbol; word?: string},
-	value: string,
-	options: {color?: string; was?: Option.Option<string>} = {}
-) {
-	return system
-		.Stack<never>()
-		.key(key)
-		.prop('spacing', 5)
-
-		.children(
-			Predicate.isUndefined(label.symbol)
-				? text(label.word ?? label.spoken, [FOOTNOTE, SECONDARY, DECORATIVE])
-				: system
-						.Image<never>()
-						.prop('systemName', label.symbol)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-							Modifier.cases.foregroundStyle.make({style: options.color ?? iphonePalettes[scheme].ink2}),
-							DECORATIVE
-						]),
-			...Option.toArray(
-				Option.map(options.was ?? Option.none(), was =>
-					text(was, [FOOTNOTE, SECONDARY, Modifier.cases.strikethrough.make({isActive: true, pattern: 'solid'})])
-				)
-			),
-			text(value, [
-				Modifier.cases.accessibilityLabel.make({label: `${label.spoken} ${value}`}),
-				Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
-				DIGITS,
-				...(Predicate.isUndefined(options.color)
-					? Array.empty<Modifier>()
-					: [Modifier.cases.foregroundStyle.make({style: options.color})])
-			])
-		)
-}
-
-// The next leg told large: the day, number and carrier, the two ends with their times and any delay, a problem with it, then boarding, where it is boarded with the post it moved from, and where the travellers sit.
-function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}) {
-	const facts = [
-		...Option.toArray(
-			Option.map(next.boarding, time => fact(theme.scheme, 'boarding', {spoken: 'Boarding', word: 'Board'}, time))
-		),
-		...Option.toArray(
-			Option.map(next.post, post =>
-				fact(theme.scheme, 'post', {spoken: post.label, symbol: 'door.left.hand.open'}, post.value, {
-					...(Option.isSome(post.was) && {color: iphonePalettes[theme.scheme].warning}),
-					was: post.was
-				})
-			)
-		),
-		...Option.toArray(
-			Option.map(next.places, places =>
-				fact(
-					theme.scheme,
-					'places',
-					{spoken: places.label, symbol: places.kind === 'seat' ? 'chair' : next.symbol},
-					places.value
-				)
-			)
-		)
-	]
-	return system
-		.Column<never>()
-		.key(`next:${next.id}`)
-		.prop('alignment', 'leading')
-		.prop('spacing', 12)
-		.prop('modifiers', [
-			Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-			Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)}),
-			...rowModifiers(next.id, options)
-		])
-		.children(
-			theme.large
-				? text(`${next.when} · ${next.number} · ${next.carrier}`, [
-						FOOTNOTE,
-						SECONDARY,
-						Modifier.cases.fixedSize.make({horizontal: false})
-					])
-				: system
-						.Stack<never>()
-						.prop('spacing', 8)
-						.children(
-							text(next.when, [
-								FOOTNOTE,
-								SECONDARY,
-								Modifier.cases.accessibilityLabel.make({
-									label: `${next.when}, ${next.carrier} ${next.number}, ${next.from} to ${next.to}`
-								})
-							]),
-							system.Spacer<never>().prop('minLength', 0),
-							text(next.number, [
-								DECORATIVE,
-								Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')})
-							]),
-							text(next.carrier, [FOOTNOTE, SECONDARY, DECORATIVE, Modifier.cases.lineLimit.make({limit: 1})])
-						),
-			theme.large
-				? system
-						.Column<never>()
-						.prop('alignment', 'leading')
-						.prop('spacing', 10)
-						.children(
-							end(theme, next.from, next.departs, next.delay, 'leading'),
-							end(theme, next.to, next.arrives, Option.none(), 'leading')
-						)
-				: system
-						.Stack<never>()
-						.prop('spacing', 10)
-						.children(
-							end(theme, next.from, next.departs, next.delay, 'leading'),
-							system.Spacer<never>(),
-							system
-								.Image<never>()
-								.prop('systemName', next.symbol)
-								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('title3')}),
-									Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].ink})
-								]),
-							system.Spacer<never>(),
-							end(theme, next.to, next.arrives, Option.none(), 'trailing')
-						),
-			...Option.toArray(Option.map(next.issue, found => alert(theme.scheme, found))),
-			Array.isReadonlyArrayNonEmpty(facts) &&
-				(theme.large
-					? system.Column<never>().prop('alignment', 'leading').prop('spacing', 8)
-					: system.Stack<never>().prop('spacing', 14)
-				)
-					.prop('modifiers', [
-						Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-						Modifier.cases.padding.make({all: Option.some(12)}),
-						Modifier.cases.background.make({
-							cornerRadius: Option.some(12),
-							shape: Option.some('roundedRectangle'),
-							style: iphonePalettes[theme.scheme].tile
-						})
-					])
-					.children(facts)
-		)
-}
-
-// The change before a leg, in the warning colour when it shrank; it opens nothing.
-function transferLine(scheme: Scheme, id: string, transfer: NonNullable<Option.Option.Value<Leg['transfer']>>) {
-	const color = transfer.tight ? iphonePalettes[scheme].warning : iphonePalettes[scheme].ink2
-	return system
-		.Stack<never>()
-		.key(`transfer:${id}`)
-		.prop('spacing', 6)
-		.children(
-			system
-				.Image<never>()
-				.prop('systemName', transfer.tight ? 'exclamationmark.triangle.fill' : 'clock')
-				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-					Modifier.cases.foregroundStyle.make({style: color})
-				]),
-			text(transfer.text, [
-				Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-				Modifier.cases.foregroundStyle.make({style: color})
-			])
-		)
-}
-
-function clock(value: string) {
-	return text(value, [
-		Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('medium')}),
-		DIGITS
-	])
-}
-
-// A coming or past leg in one line: when it leaves, how it travels, where it goes with its number and post, any problem, and when it arrives; at the largest sizes the parts stack.
+// A leg: its mode's mark carrying its state, where it leaves from and goes to, when it leaves and arrives, then its number, where it is boarded, how long it takes and the change after it. A problem, a moved post or a change that shrank is said under it in its colour.
 function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
-	const color = stateColor(theme.scheme, leg.status)
-	const what = system
+	const moved = Option.filter(leg.post, () => leg.changed)
+	const tight = Option.filter(leg.onward, Struct.get('tight'))
+	const footer = line([
+		Option.some(leg.number),
+		Option.filter(leg.post, () => !leg.changed),
+		Option.some(leg.duration),
+		pipe(
+			leg.onward,
+			Option.filter(found => !found.tight),
+			Option.map(Struct.get('text'))
+		)
+	])
+	const label = Array.join(
+		Array.getSomes([
+			Option.some(`${leg.departs} ${leg.from}, ${leg.arrives} ${leg.to}, ${leg.number}`),
+			leg.post,
+			Option.some(leg.duration),
+			Option.map(leg.issue, Struct.get('text')),
+			Option.map(leg.onward, Struct.get('text'))
+		]),
+		', '
+	)
+	const route = system
 		.Column<never>()
 		.prop('alignment', 'leading')
 		.prop('spacing', 2)
-		.children(
-			text(leg.name, [
-				Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
-				...(Predicate.isUndefined(color)
-					? Array.empty<Modifier>()
-					: [Modifier.cases.foregroundStyle.make({style: color})])
-			]),
-			!String.isEmpty(leg.detail) &&
-				text(leg.detail, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
-			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found)))
-		)
-	const mark = system
-		.Image<never>()
-		.prop('systemName', leg.symbol)
 		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some('body')}),
-			Modifier.cases.foregroundStyle.make({style: color ?? iphonePalettes[theme.scheme].ink2})
+			Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 		])
-	const modifiers = [
-		...rowModifiers(leg.id, options),
-		Modifier.cases.accessibilityLabel.make({
-			label: `${leg.name}, ${leg.departs} to ${leg.arrives}${String.isEmpty(leg.detail) ? '' : `, ${leg.detail}`}${Option.match(leg.issue, {onNone: Function.constant(''), onSome: found => `, ${found.text}`})}`
-		})
-	]
-	if (theme.large) {
-		return system
-			.Column<never>()
-			.key(leg.id)
-			.prop('alignment', 'leading')
-			.prop('spacing', 6)
-			.prop('modifiers', modifiers)
-			.children(
-				system
-					.Stack<never>()
-					.prop('spacing', 8)
-					.children(mark, clock(`${leg.departs}–${leg.arrives}`)),
-				what
-			)
-	}
-	return system
-		.Stack<never>()
-		.key(leg.id)
-		.prop('spacing', 12)
-		.prop('modifiers', modifiers)
 		.children(
-			system
-				.Column<never>()
-				.prop('alignment', 'leading')
-				.prop('modifiers', [Modifier.cases.frame.make({alignment: Option.some('leading'), minWidth: Option.some(52)})])
-				.children(clock(leg.departs)),
-			mark,
-			what,
-			system.Spacer<never>().prop('minLength', 4),
-			options.pending ? system.Progress<never>().key('pending') : text(leg.arrives, [SECONDARY, DIGITS])
+			text(theme.large ? `${leg.departs}  ${leg.from}` : leg.from, [DIGITS]),
+			text(theme.large ? `${leg.arrives}  ${leg.to}` : leg.to, [
+				Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+				SECONDARY,
+				DIGITS
+			]),
+			text(footer, [FOOTNOTE, SECONDARY, DIGITS]),
+			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found))),
+			...Option.toArray(Option.map(moved, post => alert(theme.scheme, {status: 'warning', text: post}))),
+			...Option.toArray(Option.map(tight, found => alert(theme.scheme, {status: 'warning', text: found.text}, 'clock')))
+		)
+	const times = system
+		.Column<never>()
+		.prop('alignment', 'trailing')
+		.prop('spacing', 2)
+		.prop('modifiers', [Modifier.cases.fixedSize.make({horizontal: true})])
+		.children(
+			text(leg.departs, [Modifier.cases.font.make({textStyle: Option.some('headline')}), DIGITS]),
+			text(leg.arrives, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY, DIGITS])
+		)
+	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+		.key(leg.id)
+		.prop('spacing', MARK_GAP)
+		.prop('modifiers', [
+			Modifier.cases.rowAnchor.make({key: leg.id}),
+			Modifier.cases.tag.make({tag: leg.id}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			Modifier.cases.accessibilityElement.make({children: 'combine'}),
+			Modifier.cases.accessibilityLabel.make({label}),
+			...(options.pending
+				? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
+				: Array.empty<Modifier>())
+		])
+		.children(
+			LogoTile<never>(system, {scheme: theme.scheme, state: leg.state.state, symbol: leg.symbol}),
+			route,
+			!theme.large && times,
+			options.pending ? system.Progress<never>().key('pending') : opensMark<never>(system, 'inside')
 		)
 }
 
@@ -350,32 +141,42 @@ function legActions(screen: TripsScreen, leg: Leg) {
 	]
 }
 
-// The trips list: the next leg large with the rest of its day under it, each change before its leg, then each later day's legs and the past ones in a line each. A swipe opens a leg's ticket or deletes it.
-export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: {readonly beside: boolean}) {
+// The trips list: a quiet line when nothing is ahead, then every journey under its day, route and length, coming ones first. Each journey is drawn once as a strip, then its legs, each with the change after it. A swipe opens a leg's ticket or deletes it.
+export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: ColumnLayout) {
 	// The leg a delete asks about, from its own row, then waits on: it dims in place with a spinner until it goes.
 	const asked = Option.filter(screen.dialog, Dialog.isAnyOf(['Delete']))
 	return list<never>(system, {
 		key: 'home',
-		rows: Array.map(flights.sections, part => {
-			const next = Option.filter(flights.next, found => Array.some(part.legs, leg => leg.id === found.id))
-			return section<never>(
-				system,
-				part.key,
-				Option.isSome(next) ? '' : part.title,
-				Array.flatMap(part.legs, leg => {
-					const ask = Option.filter(asked, dialog => dialog.id === leg.id)
-					const pending = Option.exists(ask, Struct.get('pending'))
-					const content = pipe(
-						next,
-						Option.filter(found => found.id === leg.id),
-						Option.match({
-							onNone: () => legRow(theme, leg, {pending}),
-							onSome: found => nextCard(theme, found, {pending})
-						})
-					)
-					return [
-						...Option.toArray(Option.map(leg.transfer, transfer => transferLine(theme.scheme, leg.id, transfer))),
-						swipeRow(system, {
+		rows: [
+			flights.coming === 0 &&
+				section<never>(
+					system,
+					'empty',
+					'',
+					fact<never>(system, theme, {
+						id: 'empty',
+						mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'calendar'}),
+						name: 'No upcoming trips'
+					})
+				),
+			...Array.map(flights.sections, part =>
+				countedSection<never>(system, theme, part.key, part.title, `${part.route} · ${part.duration}`, [
+					segmentedMeter<never>()
+						.key(`strip:${part.key}`)
+						.prop('modifiers', [Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})])
+						.prop(
+							'segments',
+							Array.map(part.legs, leg => ({
+								end: leg.strip.start + leg.strip.width,
+								start: leg.strip.start,
+								tint: iphonePalettes[theme.scheme][leg.strip.done >= 1 ? 'healthy' : 'progress'],
+								value: leg.strip.done
+							}))
+						),
+					...Array.map(part.legs, leg => {
+						const ask = Option.filter(asked, dialog => dialog.id === leg.id)
+						const pending = Option.exists(ask, Struct.get('pending'))
+						return swipeRow(system, {
 							actions: legActions(screen, leg),
 							choose: screen.legAction,
 							confirmation: {
@@ -385,15 +186,15 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 								dismiss: screen.dismiss,
 								title: `Delete ${Option.match(ask, {onNone: () => leg.name, onSome: dialog => dialog.name})}?`
 							},
-							content,
+							content: legRow(theme, leg, {pending}),
 							id: leg.id,
 							pending,
 							tint: iphonePalettes[theme.scheme].ink
 						})
-					]
-				})
+					})
+				])
 			)
-		}),
+		],
 		// Beside the open detail, the leg it shows is selected before any tap.
 		selection: {
 			id: shownItem<string>({beside: layout.beside, chosen: screen.selection.id, opensOn: screen.defaultId}),

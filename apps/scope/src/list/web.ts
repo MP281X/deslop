@@ -18,7 +18,7 @@ import type {ScopeScreen} from '#app'
 import {runsUnit} from '#activity/screen.ts'
 import {appTile} from '#activity/web.ts'
 import {metricRows} from '#metrics/screen.ts'
-import {operationGroups, operationTotals} from '#operations/screen.ts'
+import {operationGroups, operationTotals, operationsMatching} from '#operations/screen.ts'
 import type {OperationRow} from '#operations/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
@@ -166,7 +166,6 @@ function totals(h: WebHost, operations: readonly OperationRow[]) {
 // One operation on the table's four columns: its mark and name, its failed share as a red bar before the failed count, its runs and its p95. Folded, its runs and p95 move under its name and its failed share stands over its bar.
 function operationRow(h: WebHost, screen: ScopeScreen, operation: OperationRow, options: {readonly nested: boolean}) {
 	const active = Option.isSome(screen.selection.id) && screen.defaultId === operation.id
-	const share = operation.failedCount / Number.max(1, operation.count)
 	return h.div
 		.key(operation.id)
 		.class('scope-op')
@@ -207,12 +206,17 @@ function operationRow(h: WebHost, screen: ScopeScreen, operation: OperationRow, 
 					h.span
 						.class('scope-op-failed')
 						.children(
-							quantity(h, share, Figure.make({prefix: '', slot: 'none', unit: '', value: operation.failures}), {
-								tone: 'error',
-								width: 24
-							}),
+							quantity(
+								h,
+								operation.failureShare,
+								Figure.make({prefix: '', slot: 'none', unit: '', value: operation.failures}),
+								{tone: 'error', width: 24}
+							),
 							operation.failed &&
-								quantity(h, share, percentFigure(share * 100), {stacked: true, tone: 'error'}).attr('data-folded', '')
+								quantity(h, operation.failureShare, percentFigure(operation.failureShare * 100), {
+									stacked: true,
+									tone: 'error'
+								}).attr('data-folded', '')
 						),
 					h.span.class('scope-op-runs').children(operation.runs),
 					Row.Figure(h, durationFigure(operation.p95Ms))
@@ -300,10 +304,8 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.mode === 'metrics') return metricResults(h, screen, filter)
 	// The operations' first read: bones where the operations will be.
 	if (PaneRead.is('Loading')(screen.listRead)) return list(h, {key: 'home', rows: bones(h, 'operations', 8)})
-	const query = pipe(filter.value, String.trim, String.toLowerCase)
-	const operations = Array.filter(screen.operations, operation =>
-		String.includes(String.toLowerCase(`${operation.app} ${operation.title}`), query)
-	)
+	const query = String.trim(filter.value)
+	const operations = operationsMatching(screen.operations, query)
 	const notice = screen.overviewNotice ?? (String.isEmpty(query) ? screen.activityNotice : undefined)
 	return list(h, {
 		key: 'home',

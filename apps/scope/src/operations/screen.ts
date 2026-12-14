@@ -226,6 +226,8 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 				count: entry.operation.count,
 				failed,
 				failedCount: entry.operation.failures,
+				// The failed runs as a fraction of every run, for the failed share's bar.
+				failureShare: entry.operation.count > 0 ? entry.operation.failures / entry.operation.count : 0,
 				failures,
 				id: OperationKey.id(key),
 				key,
@@ -252,6 +254,12 @@ export function operationTotals(rows: readonly OperationRow[]) {
 		failed: Number.sumAll(Array.map(rows, Struct.get('failedCount'))),
 		runs: Number.sumAll(Array.map(rows, Struct.get('count')))
 	}
+}
+
+// The operations a search finds, by app or operation name, ignoring case and outer spaces.
+export function operationsMatching(rows: readonly OperationRow[], query: string) {
+	const text = pipe(query, String.trim, String.toLowerCase)
+	return Array.filter(rows, row => String.includes(String.toLowerCase(`${row.app} ${row.title}`), text))
 }
 
 // An open healthy app shows this many operations until its More row shows the rest.

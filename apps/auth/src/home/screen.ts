@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, Schema, Stri
 import type {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {ageOf, countFormat} from '@deslop/components/format'
+import {ageOf} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -65,16 +65,6 @@ const sessionOrder = pipe(
 export function sessionName(session: BoardRow) {
 	if (session.device === 'Browser') return session.browser
 	return `${session.browser} · ${session.device}`
-}
-
-// Under its name: where it is from and, unless it is the device in hand, how long ago it last did anything, such as `100.64.0.31 · 8m`. The device in hand is marked live beside its count instead.
-export function sessionLine(session: BoardRow) {
-	return Array.join([session.address, ...Option.toArray(Option.filter(session.age, () => !session.current))], ' · ')
-}
-
-// The refused requests beside a session's name, as a screen reader says them.
-export function deniedLabel(sent: Count) {
-	return `${countFormat.format(sent.denied)} denied`
 }
 
 export type Board = {

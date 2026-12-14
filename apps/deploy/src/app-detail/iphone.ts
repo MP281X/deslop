@@ -49,11 +49,11 @@ function factRow(screen: DeployScreen, theme: Theme, fact: NonNullable<DeployScr
 	)
 }
 
-// The detail beside or over the list: the machine or the service chosen, else the first service. Its toolbar is what the service can do.
+// The detail beside or over the list: the machine or the service chosen, else the machine. Its toolbar is what the service can do.
 export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	const toolbar = {actions: screen.actions, choose: screen.choose}
 	const app = screen.detail
-	if (screen.machineSelected) return {...machinePage(h, screen, directory), toolbar}
+	if (screen.machineSelected || Option.isNone(screen.selection.id)) return machinePage(h, screen, directory)
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
 		if (Option.isSome(screen.id) && screen.routeMissing) {
