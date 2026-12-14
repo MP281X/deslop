@@ -6,6 +6,22 @@ import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {chartCell, list} from '@deslop/components/web/split'
+import {
+	deployBoard,
+	deployCpu,
+	deployHead,
+	deployHidden,
+	deployMeters,
+	deployMetersContent,
+	deployName,
+	deployRow,
+	deployRowContent,
+	deployState,
+	deployTable,
+	deployTotals,
+	deployTrend,
+	deployValue
+} from '@deslop/components/web/styles/deploy'
 
 import type {DeployScreen} from '#app'
 
@@ -23,13 +39,16 @@ type App = DeployScreen['list'][number]
 function trendCell(h: WebHost, board: Board, app: App, picked: Picked) {
 	const id = Option.some(itemOwner(app.item))
 	const readings = Array.map(board.moments, moment => memoryAt(moment, id))
-	if (!Array.some(readings, Option.isSome)) return h.span.class('deploy-trend').attr('aria-hidden', 'true')
+	if (!Array.some(readings, Option.isSome)) {
+		return h.span.class('deploy-trend').style(deployTrend).attr('aria-hidden', 'true')
+	}
 	const peak = Array.reduce(readings, 1e-6, (most, reading) =>
 		Number.max(most, Option.getOrElse(reading, Function.constant(0)))
 	)
 	const chosen = Option.getOrUndefined(picked.at)
 	return h.span
 		.class('deploy-trend')
+		.style(deployTrend)
 		.attrs({'aria-hidden': 'true', 'data-picking': Predicate.isUndefined(chosen) ? undefined : ''})
 		.children(
 			Array.map(readings, (reading, index) =>
@@ -55,26 +74,34 @@ function serviceRow(
 	const idle = app.job ? 'Waiting' : 'Stopped'
 	const usage = usageOf(moment, app.item)
 	const cells = app.job
-		? [h.span.class('deploy-value').attr('data-wide', '').children(app.next)]
+		? [h.span.class('deploy-value').style(deployValue).attr('data-wide', '').children(app.next)]
 		: [
-				h.span.class('deploy-value').children(h.span.class('deploy-hidden').children('CPU '), usage.cpu),
-				h.span.class('deploy-value').children(h.span.class('deploy-hidden').children('RAM '), usage.memory),
+				h.span
+					.class('deploy-value')
+					.style(deployValue)
+					.children(h.span.class('deploy-hidden').style(deployHidden).children('CPU '), usage.cpu),
+				h.span
+					.class('deploy-value')
+					.style(deployValue)
+					.children(h.span.class('deploy-hidden').style(deployHidden).children('RAM '), usage.memory),
 				...Option.toArray(Option.map(trend, found => trendCell(h, found.board, app, found.picked)))
 			]
 	const label = [
 		h.span
 			.class('deploy-name')
+			.style(deployName)
 			.children(cover(h, app.item), Row.Title(h, {text: app.title}).class('deploy-name-title')),
 		// What it is doing: its badge in the colour of its state when it has one, else whether it runs.
 		Option.match(app.badge, {
 			onNone: () =>
 				h.span
 					.class('deploy-state')
+					.style(deployState)
 					.attr('data-quiet', app.item.running ? 'running' : '')
 					.children(h.i.attr('aria-hidden', 'true'), app.item.running ? 'Running' : idle),
 			// A word or two in the row, and the whole of it for VoiceOver and a hover.
 			onSome: found =>
-				Row.Status(h, {tone: found.tone === 'quiet' ? undefined : found.tone})
+				Row.Status(h, {style: deployState, tone: found.tone === 'quiet' ? undefined : found.tone})
 					.class('deploy-state deploy-badge')
 					.attr('title', found.label)
 					.children(
@@ -84,7 +111,7 @@ function serviceRow(
 							.children(
 								found.symbol === 'xmark.octagon' && found.text !== 'Failed' ? `Failed · ${found.text}` : found.text
 							),
-						h.span.class('deploy-hidden').children(found.label)
+						h.span.class('deploy-hidden').style(deployHidden).children(found.label)
 					)
 		}),
 		...cells,
@@ -92,7 +119,13 @@ function serviceRow(
 	]
 	return Row.Root(h, {key: app.id})
 		.class('deploy-row')
-		.children(Row.Content(h, {current: open.active, target: open.link}).class('deploy-row-content').children(label))
+		.style(deployRow)
+		.children(
+			Row.Content(h, {current: open.active, target: open.link})
+				.class('deploy-row-content')
+				.style(deployRowContent)
+				.children(label)
+		)
 }
 
 // The list: the machine's CPU over the range beside its RAM and disks, then every service with its state, its CPU and RAM in the moment a tap chose, and its memory over the range.
@@ -110,6 +143,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 			h.div
 				.key('cpu')
 				.class('deploy-cpu')
+				.style(deployCpu)
 				.children(
 					h.div.children(
 						h.small.children(
@@ -165,6 +199,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 			)
 			return Row.Root(h, {key: 'machine'})
 				.class('deploy-meters')
+				.style(deployMeters)
 				.children(
 					Row.Content(h, {
 						current: open.active,
@@ -176,17 +211,20 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 						target: open.link
 					})
 						.class('deploy-meters-content')
+						.style(deployMetersContent)
 						.children(content)
 				)
 		})
 		return h.div
 			.key('board')
 			.class('deploy-board')
+			.style(deployBoard)
 			.children(
 				(Option.isSome(cpu) || Option.isSome(meters)) &&
 					h.div
 						.key('totals')
 						.class('deploy-totals')
+						.style(deployTotals)
 						.children(...Option.toArray(cpu), ...Option.toArray(meters)),
 				noticeSection(h, screen, 'history', screen.historyNotice),
 				...Array.map(SECTIONS, title => {
@@ -196,10 +234,12 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 						h.div
 							.key(title)
 							.class('deploy-table')
+							.style(deployTable)
 							.attr('data-trend', Option.isSome(trend) ? '' : undefined)
 							.children(
 								h.div
 									.class('deploy-head')
+									.style(deployHead)
 									.children(
 										h.h2.children(title),
 										h.span.attrs({'aria-hidden': 'true', 'data-state': ''}).children('State'),

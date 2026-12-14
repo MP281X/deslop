@@ -76,36 +76,15 @@
 	opacity: 0.45;
 	cursor: default;
 }
-/* A chart's scrubber is a native range laid over its plot: it takes the pointer and the arrow keys, and the plot draws the sample it holds. */
-.design-scrub {
-	appearance: none;
-	background: transparent;
-	block-size: 100%;
-	cursor: crosshair;
-	inline-size: 100%;
-	inset: 0;
-	margin: 0;
-	opacity: 0;
-	position: absolute;
-	touch-action: pan-y;
-	z-index: 2;
-}
+
 .design-mirror-plot:has(> .design-scrub:focus-visible) {
 	outline: 2px solid var(--design-ink);
 	outline-offset: 2px;
 }
 .design-pane-title {
-	align-items: center;
-	display: flex;
-	gap: 12px;
 	min-width: 0;
-	overflow-wrap: anywhere;
 }
-.design-workspace-title {
-	font-size: 14px;
-	line-height: 20px;
-	margin: 0;
-}
+
 .design-icon-control {
 	background: transparent;
 	border: 0;
@@ -125,13 +104,7 @@
 	cursor: default;
 }
 .design-dock {
-	order: -1;
 	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 6px;
-	padding: 6px 12px;
-	border-bottom: 1px solid var(--design-rule);
 }
 .design-dock:empty {
 	display: none;
@@ -139,14 +112,10 @@
 .design-list-dock > .design-pane-title {
 	margin-inline-end: auto;
 }
-.design-list-dock {
-	container-type: inline-size;
-	container-name: design-dock;
-}
+
 .design-toolbar {
 	display: flex;
 	align-items: center;
-	flex-wrap: wrap;
 	gap: 4px;
 	min-width: 0;
 }
@@ -165,38 +134,13 @@
 }
 
 .design-menu {
-	background: var(--design-surface);
-	border: 1px solid var(--design-rule);
-	border-radius: 0;
-	box-shadow: 0 6px 22px #0003;
-	inset: auto;
-	inline-size: max-content;
-	margin: 6px 0;
-	overscroll-behavior-y: contain;
-	box-sizing: border-box;
-	color: var(--design-ink);
-	font: inherit;
-	max-inline-size: calc(100dvw - 24px);
-	max-block-size: calc(100dvh - 24px);
 	min-inline-size: min(160px, 100dvw - 24px);
-	overflow-y: auto;
-	padding: 4px;
-	position-area: block-end span-inline-start;
-	position-try-fallbacks:
-		flip-block,
-		flip-inline,
-		flip-block flip-inline;
 }
-.design-menu-item {
-	min-height: 44px;
-}
+
 .design-toolbar button:has(svg) {
 	gap: 5px;
 }
-.design-workspace-bar {
-	min-height: 44px;
-	box-sizing: border-box;
-}
+
 .design-workspace-bar > .design-pane-title {
 	margin-inline-end: 0;
 }

@@ -3,6 +3,7 @@ import type {DateTime} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {list, section} from '@deslop/components/web/split'
+import {splitCaption} from '@deslop/components/web/styles/split'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
@@ -70,7 +71,7 @@ export function latestView(
 						)
 					)
 				)
-			: h.p.class('split-caption').children('No chapters yet')
+			: h.p.class('split-caption').style(splitCaption).children('No chapters yet')
 	})
 }
 

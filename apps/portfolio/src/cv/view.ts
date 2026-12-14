@@ -4,6 +4,7 @@ import type {View} from 'effect/ui'
 
 import '@deslop/components/web/portfolio-cv.css'
 import type {WebHost} from '@deslop/components/web/page'
+import {cvEntry, cvRole, portfolioCv, portfolioCvBar} from '@deslop/components/web/styles/portfolio-cv'
 
 import {CvScreen} from './screen.ts'
 
@@ -31,6 +32,7 @@ function Entry(
 	return h.div
 		.key(input.title)
 		.class('cv-entry')
+		.style(cvEntry)
 		.children(
 			h.div.children(
 				h.h3.children(
@@ -47,15 +49,19 @@ export function WebCv(h: WebHost<'Print'>) {
 	return h.main
 		.attrs({tabindex: '0'})
 		.class('portfolio-cv')
+		.style(portfolioCv)
 		.children(
-			h.header.class('portfolio-cv-bar').children(
-				// The whole bar's height is the link's target.
-				h.a.attr('href', CvScreen.homePath).children('← Portfolio'),
-				h.button
-					.attrs({'aria-label': 'Print or save as PDF', type: 'button'})
-					.on('click', 'Print')
-					.children(Icon(h, 'printer'), 'Print')
-			),
+			h.header
+				.class('portfolio-cv-bar')
+				.style(portfolioCvBar)
+				.children(
+					// The whole bar's height is the link's target.
+					h.a.attr('href', CvScreen.homePath).children('← Portfolio'),
+					h.button
+						.attrs({'aria-label': 'Print or save as PDF', type: 'button'})
+						.on('click', 'Print')
+						.children(Icon(h, 'printer'), 'Print')
+				),
 			h.article.attr('lang', 'en').children(
 				h.header.children(
 					h
@@ -92,7 +98,10 @@ export function WebCv(h: WebHost<'Print'>) {
 					h.div
 						.class('cv-intro')
 						.children(
-							h.div.children(h.p.class('cv-role').children(CvScreen.profile.title), h.p.children(CvScreen.summary)),
+							h.div.children(
+								h.p.class('cv-role').style(cvRole).children(CvScreen.profile.title),
+								h.p.children(CvScreen.summary)
+							),
 							h.address.children(
 								`${CvScreen.profile.location} · `,
 								h.span.class('cv-number').children(WebLink(h, CvScreen.contacts.phone)),

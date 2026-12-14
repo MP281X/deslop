@@ -8,6 +8,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
+import {designTile} from '@deslop/components/web/styles/tile'
 
 import type {GatewayScreen} from '#app'
 
@@ -46,6 +47,7 @@ export function counted(h: WebHost, key: string, title: string, unit: string, ro
 export function keyMark(h: WebHost) {
 	return h.span
 		.class('design-tile gateway-mark')
+		.style(designTile)
 		.attr('aria-hidden', 'true')
 
 		.children(Icon(h, 'lock', 16))

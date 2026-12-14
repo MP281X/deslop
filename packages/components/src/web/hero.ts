@@ -3,6 +3,22 @@ import {String, Array, Predicate} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {
+	splitBadge,
+	splitKpi,
+	splitKpis,
+	splitPass,
+	splitPassCarrier,
+	splitPassCity,
+	splitPassCode,
+	splitPassEnd,
+	splitPassHead,
+	splitPassMid,
+	splitPassRoute,
+	splitPassStrip,
+	splitPassTime
+} from '#src/web/styles/split.ts'
+
 export type KpiItemOptions = {readonly color?: string | undefined; readonly label: string; readonly value: string}
 
 export type PassStatusOptions = {readonly color?: string | undefined; readonly text: string}
@@ -13,11 +29,13 @@ export function kpiStrip<M>(h: Html.H<M>, key: string, items: readonly KpiItemOp
 	return h.div
 		.key(key)
 		.class('split-kpis')
+		.style(splitKpis)
 		.children(
 			Array.map(items, item =>
 				h.div
 					.key(item.label)
 					.class('split-kpi')
+					.style(splitKpi)
 					.children(
 						h.small.children(item.label),
 						h.strong.style(Predicate.isUndefined(item.color) ? {} : {color: item.color}).children(item.value)
@@ -42,49 +60,72 @@ export function boardingPassHero<M>(
 	return h.div
 		.key('pass-hero')
 		.class('split-pass')
-		.style({'--split-hue': options.hue})
+		.style({...splitPass, '--split-hue': options.hue})
 		.children(
-			h.div.class('split-pass-head').children(
-				h.span.class('split-pass-carrier').children(options.carrier),
-				Predicate.isNotUndefined(options.status) &&
-					h.span
-						.class('split-badge')
-						.style(Predicate.isUndefined(options.status.color) ? {} : {'--badge-tone': options.status.color})
-						.children(options.status.text)
-			),
-			h.div.class('split-pass-route').children(
-				h.div.class('split-pass-end').children(
-					h.span
-						.class('split-pass-code')
-						.attr('data-name', options.from.code.length > 4 ? '' : undefined)
-						.children(options.from.code),
-					!String.isEmpty(options.from.city) && h.span.class('split-pass-city').children(options.from.city),
-					!String.isEmpty(options.from.time) && h.span.class('split-pass-time').children(options.from.time)
-				),
-				h.span.class('split-pass-mid').attr('aria-hidden', 'true').children(options.mark),
-				h.div
-					.class('split-pass-end')
-					.attr('data-align', 'end')
-					.children(
+			h.div
+				.class('split-pass-head')
+				.style(splitPassHead)
+				.children(
+					h.span.class('split-pass-carrier').style(splitPassCarrier).children(options.carrier),
+					Predicate.isNotUndefined(options.status) &&
 						h.span
-							.class('split-pass-code')
-							.attr('data-name', options.to.code.length > 4 ? '' : undefined)
-							.children(options.to.code),
-						!String.isEmpty(options.to.city) && h.span.class('split-pass-city').children(options.to.city),
-						!String.isEmpty(options.to.time) && h.span.class('split-pass-time').children(options.to.time)
-					)
-			),
+							.class('split-badge')
+							.style({
+								...splitBadge,
+								...(Predicate.isUndefined(options.status.color) ? {} : {'--badge-tone': options.status.color})
+							})
+							.children(options.status.text)
+				),
+			h.div
+				.class('split-pass-route')
+				.style(splitPassRoute)
+				.children(
+					h.div
+						.class('split-pass-end')
+						.style(splitPassEnd)
+						.children(
+							h.span
+								.class('split-pass-code')
+								.style(splitPassCode)
+								.attr('data-name', options.from.code.length > 4 ? '' : undefined)
+								.children(options.from.code),
+							!String.isEmpty(options.from.city) &&
+								h.span.class('split-pass-city').style(splitPassCity).children(options.from.city),
+							!String.isEmpty(options.from.time) &&
+								h.span.class('split-pass-time').style(splitPassTime).children(options.from.time)
+						),
+					h.span.class('split-pass-mid').style(splitPassMid).attr('aria-hidden', 'true').children(options.mark),
+					h.div
+						.class('split-pass-end')
+						.style(splitPassEnd)
+						.attr('data-align', 'end')
+						.children(
+							h.span
+								.class('split-pass-code')
+								.style(splitPassCode)
+								.attr('data-name', options.to.code.length > 4 ? '' : undefined)
+								.children(options.to.code),
+							!String.isEmpty(options.to.city) &&
+								h.span.class('split-pass-city').style(splitPassCity).children(options.to.city),
+							!String.isEmpty(options.to.time) &&
+								h.span.class('split-pass-time').style(splitPassTime).children(options.to.time)
+						)
+				),
 			Array.isReadonlyArrayNonEmpty(options.facts) &&
-				h.div.class('split-pass-strip').children(
-					Array.map(options.facts, fact =>
-						h.div
-							.key(fact.label)
-							.class('split-kpi')
-							.children(
-								h.small.children(fact.label),
-								h.strong.style(Predicate.isUndefined(fact.color) ? {} : {color: fact.color}).children(fact.value)
-							)
+				h.div
+					.class('split-pass-strip')
+					.style(splitPassStrip)
+					.children(
+						Array.map(options.facts, fact =>
+							h.div
+								.key(fact.label)
+								.class('split-kpi')
+								.style(splitKpi)
+								.children(
+									h.small.children(fact.label),
+									h.strong.style(Predicate.isUndefined(fact.color) ? {} : {color: fact.color}).children(fact.value)
+								)
+						)
 					)
-				)
 		)
 }

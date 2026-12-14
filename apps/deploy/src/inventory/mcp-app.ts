@@ -9,6 +9,8 @@ import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {chartCell, list, section} from '@deslop/components/web/split'
+import {deployProcesses} from '@deslop/components/web/styles/deploy'
+import {splitHead} from '@deslop/components/web/styles/split'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
@@ -76,7 +78,9 @@ function processes(h: WebHost, nodes: readonly ProcessSummary[]): View.Input<nev
 					)
 				),
 				Option.getOrUndefined(
-					Option.map(node.children, children => h.div.class('deploy-processes').children(processes(h, children)))
+					Option.map(node.children, children =>
+						h.div.class('deploy-processes').style(deployProcesses).children(processes(h, children))
+					)
 				)
 			)
 	)
@@ -190,19 +194,22 @@ export function healthView(
 					)
 				)
 			),
-			h.header.class('split-head').children(
-				h.div
-					.class('split-range')
-					.attrs({'aria-label': 'Range', role: 'group'})
-					.children(
-						Array.map(TimeFrame.literals, frame =>
-							h.button
-								.key(frame)
-								.attrs({'aria-pressed': frame === range ? 'true' : 'false', 'data-range': frame, type: 'button'})
-								.children(frame)
+			h.header
+				.class('split-head')
+				.style(splitHead)
+				.children(
+					h.div
+						.class('split-range')
+						.attrs({'aria-label': 'Range', role: 'group'})
+						.children(
+							Array.map(TimeFrame.literals, frame =>
+								h.button
+									.key(frame)
+									.attrs({'aria-pressed': frame === range ? 'true' : 'false', 'data-range': frame, type: 'button'})
+									.children(frame)
+							)
 						)
-					)
-			),
+				),
 			...Result.match(history, {
 				onFailure: error => [
 					Row.Root(h, {key: 'history'}).children(

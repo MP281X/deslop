@@ -6,6 +6,18 @@ import {Icon} from '@deslop/components/web'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
+import {
+	splitHead,
+	splitLeaf,
+	splitPage,
+	splitPageStatus,
+	splitPageWait,
+	splitPaper,
+	splitReader,
+	splitReaderLine,
+	splitState,
+	splitStrip
+} from '@deslop/components/web/styles/split'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {OpmScreen} from '#app'
@@ -136,8 +148,9 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 
 // A turn's pages laid out as a spread, or alone.
 function paper<M>(h: WebHost<M>, screen: OpmScreen, pages: readonly {aspect: number}[]) {
-	if (pages.length === 1) return h.div.class('split-paper')
+	if (pages.length === 1) return h.div.class('split-paper').style(splitPaper)
 	return h.div.class('split-paper').style({
+		...splitPaper,
 		'--spread-columns': Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(spreadFrame(pages, screen.readerSize)), found => {
 				const width = found.left.width + found.right.width
@@ -155,13 +168,18 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		.onMount(ReaderFocus({}))
 		.key(reader.id)
 		.class('split-page')
+		.style(splitPage)
 		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
 		.children(
 			!reader.ready &&
 				(reader.waiting
-					? h.div.class('split-page-wait').attrs({'aria-busy': 'true', 'aria-label': 'Loading', role: 'status'})
+					? h.div
+							.class('split-page-wait')
+							.style(splitPageWait)
+							.attrs({'aria-busy': 'true', 'aria-label': 'Loading', role: 'status'})
 					: h.div
 							.class('split-state')
+							.style(splitState)
 							.children(
 								h.p.attr('role', 'status').children('Chapter unavailable'),
 								screen.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
@@ -177,6 +195,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 					)
 					.key(`strip:${screen.renderer}`)
 					.class('split-strip')
+					.style(splitStrip)
 					.attr('aria-label', 'Pages')
 					.children(
 						Array.map(screen.turns, turn =>
@@ -192,11 +211,13 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 													h.div
 														.key(`${page.index}`)
 														.class('split-leaf')
+														.style(splitLeaf)
 														.attr('data-side', page.side)
 														.children(
 															page.failed
 																? h.p
 																		.class('split-page-status')
+																		.style(splitPageStatus)
 																		.children(`Page ${Number.increment(page.page)} unavailable`)
 																: screen
 																		.watch(
@@ -222,6 +243,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							h.p
 								.key('edge')
 								.class('split-page-status')
+								.style(splitPageStatus)
 								.attrs({'data-turn': screen.edge.key, role: 'status'})
 								.children(
 									screen.edge.failed ? `Chapter ${screen.edge.number} unavailable` : `Chapter ${screen.edge.number}`
@@ -236,16 +258,22 @@ export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNulla
 	const line =
 		screen.saveProblem ??
 		pipe([screen.offline ? SAVED_VIEW : '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
-	return h.main.class('split-reader').children(
-		h.header.class('split-head').children(
-			screen.selection
-				.back(RowLink(h, Option.some(OpmRoute.print(OpmRoute.Library({params: {}, search: {}})))), ROW_OPEN)
-				.class('split-back')
-				.attr('aria-label', 'Back')
-				.children(Icon(h, 'chevron.left', 16)),
-			h.h1.children(reader.title),
-			!String.isEmpty(line) && h.span.class('split-reader-line').children(line)
-		),
-		strip(h, screen, reader)
-	)
+	return h.main
+		.class('split-reader')
+		.style(splitReader)
+		.children(
+			h.header
+				.class('split-head')
+				.style(splitHead)
+				.children(
+					screen.selection
+						.back(RowLink(h, Option.some(OpmRoute.print(OpmRoute.Library({params: {}, search: {}})))), ROW_OPEN)
+						.class('split-back')
+						.attr('aria-label', 'Back')
+						.children(Icon(h, 'chevron.left', 16)),
+					h.h1.children(reader.title),
+					!String.isEmpty(line) && h.span.class('split-reader-line').style(splitReaderLine).children(line)
+				),
+			strip(h, screen, reader)
+		)
 }

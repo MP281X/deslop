@@ -1,15 +1,10 @@
 .design-tile {
-	align-items: center;
 	background: var(--design-control);
 	border: 1px solid var(--design-rule);
 	border-radius: 6px;
-	box-sizing: border-box;
-	color: var(--tile-tint, var(--design-secondary));
 	display: inline-flex;
 	flex: none;
 	height: 24px;
-	justify-content: center;
-	position: relative;
 	width: 24px;
 }
 
@@ -31,18 +26,6 @@
 	height: 100%;
 }
 
-.design-tile-badge {
-	align-items: center;
-	background: var(--design-surface);
-	border-radius: 4px;
-	bottom: -3px;
-	display: inline-flex;
-	height: 14px;
-	justify-content: center;
-	position: absolute;
-	right: -3px;
-	width: 14px;
-}
 .design-tile:has(> img[data-pixel]) {
 	background: transparent;
 	border: 0;

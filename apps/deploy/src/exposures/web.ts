@@ -4,6 +4,7 @@ import {Component, Mount} from 'effect/ui'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {PrimaryButton, sheet} from '@deslop/components/web/split'
+import {splitCaption, splitField, splitForm} from '@deslop/components/web/styles/split'
 
 import type {DeployScreen} from '#app'
 
@@ -47,15 +48,17 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 			.submit(h.form)
 			.attr('id', EXPOSURE)
 			.class('split-form')
+			.style(splitForm)
 			.children(
 				dialog.kinds.length === 1
-					? h.div.class('split-field').children('Access', h.span.children('Tailnet only'))
+					? h.div.class('split-field').style(splitField).children('Access', h.span.children('Tailnet only'))
 					: h.fieldset.disabled(dialog.pending).children(
 							h.legend.children('Who can reach it'),
 							Array.map(dialog.kinds, kind =>
 								h.label
 									.key(kind)
 									.class('split-field')
+									.style(splitField)
 									.children(
 										screen
 											.choose(h.input, 'change', event => {
@@ -70,7 +73,7 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 									)
 							)
 						),
-				h.p.class('split-caption').children(dialog.text)
+				h.p.class('split-caption').style(splitCaption).children(dialog.text)
 			)
 	}
 	if (Predicate.isTagged(dialog, 'Logs')) {
@@ -78,7 +81,7 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 			Match.value(dialog.state),
 			Match.when('loading', () => h.progress.attr('aria-label', dialog.text)),
 			Match.when('failed', () => h.p.attr('role', 'alert').children(dialog.text)),
-			Match.when('empty', () => h.p.class('split-caption').children(dialog.text)),
+			Match.when('empty', () => h.p.class('split-caption').style(splitCaption).children(dialog.text)),
 			// The lines kept through a drop, then why they stopped arriving.
 			Match.orElse(() => [
 				h.pre
@@ -94,7 +97,11 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 					),
 				...Option.toArray(
 					Option.map(dialog.problem, cause =>
-						h.p.class('split-caption').attr('role', 'status').children(`Stopped updating · ${cause}`)
+						h.p
+							.class('split-caption')
+							.style(splitCaption)
+							.attr('role', 'status')
+							.children(`Stopped updating · ${cause}`)
 					)
 				)
 			])
@@ -125,7 +132,7 @@ function restartSheet(h: WebHost, screen: DeployScreen) {
 			screen.restartCancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
 			screen.restartConfirm(PrimaryButton(h, {accent: 'deploy'}), 'click', asked.id).children('Restart')
 		),
-		body: h.p.class('split-caption').children('It stops, then starts again.'),
+		body: h.p.class('split-caption').style(splitCaption).children('It stops, then starts again.'),
 		dismiss: screen.restartCancel,
 		label: `Restart ${asked.name}?`,
 		open: true,

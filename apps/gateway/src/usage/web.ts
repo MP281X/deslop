@@ -14,6 +14,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {chartCell, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
+import {summaryPlot} from '@deslop/components/web/styles/workspace'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {GatewayScreen} from '#app'
@@ -159,6 +160,7 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 					return h.div
 						.key('summary')
 						.class('summary-plot')
+						.style(summaryPlot)
 						.children(
 							h.div.children(h.strong.children(spendLabel(use)), h.small.children(spendDetail(use))),
 							chartCell(h, {

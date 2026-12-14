@@ -7,6 +7,7 @@ import type {Html} from 'effect/ui/html'
 import {Icon} from './style.ts'
 
 import type {SymbolName} from '#src/shared/model.ts'
+import {designTile, designTileBadge} from '#src/web/styles/tile.ts'
 
 export type TileOptions = {
 	// A small secondary glyph placed at the bottom-trailing corner, such as a device icon beside a browser mark.
@@ -26,12 +27,16 @@ export function LogoTile<M>(h: Html.H<M>, options: TileOptions) {
 	return h.span
 		.class('design-tile')
 		.attrs({'aria-hidden': 'true', 'data-pale': options.pale === true ? '' : undefined})
-		.style({'--tile-tint': options.tint})
+		.style({...designTile, '--tile-tint': options.tint})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.source), {
 				onNone: () => Icon(h, options.symbol, 14),
 				onSome: source => h.img.attrs({alt: '', 'data-pixel': options.pixel === true ? '' : undefined, src: source})
 			}),
-			Predicate.isNotUndefined(options.badge) && h.span.class('design-tile-badge').children(Icon(h, options.badge, 10))
+			Predicate.isNotUndefined(options.badge) &&
+				h.span
+					.class('design-tile-badge')
+					.style(designTileBadge)
+					.children(Icon(h, options.badge, 10))
 		)
 }

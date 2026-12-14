@@ -5,6 +5,13 @@ import {Component} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
 import type {WebVocabulary} from '@deslop/components/web/page'
+import {
+	portfolioConnecting,
+	portfolioCount,
+	portfolioDot,
+	portfolioLegal,
+	portfolioPresence
+} from '@deslop/components/web/styles/portfolio'
 
 import {Visitor, VisitorId} from './contract.ts'
 import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
@@ -41,14 +48,18 @@ export function ProfilePage(
 				const noun = visitors === 1 ? 'visitor' : 'visitors'
 				const presence = h.span
 					.class('portfolio-presence')
+					.style(portfolioPresence)
 					.children(
 						AsyncResult.isSuccess(model.count)
 							? [
-									h.span.class('portfolio-dot').style({'--identity-color': model.color}),
-									h.span.class('portfolio-count').children(`${visitors}`),
+									h.span.class('portfolio-dot').style({...portfolioDot, '--identity-color': model.color}),
+									h.span.class('portfolio-count').style(portfolioCount).children(`${visitors}`),
 									h.span.children(noun)
 								]
-							: [h.span.class('portfolio-dot'), h.span.class('portfolio-connecting').children(connecting)]
+							: [
+									h.span.class('portfolio-dot').style(portfolioDot),
+									h.span.class('portfolio-connecting').style(portfolioConnecting).children(connecting)
+								]
 					)
 				return h.main
 					.id('portfolio-page')
@@ -83,6 +94,7 @@ export function ProfilePage(
 								presence,
 								h.span
 									.class('portfolio-legal')
+									.style(portfolioLegal)
 									.children(h.span.children(LEGAL_LINE), h.span.children(LEGAL_LINE_NARROW))
 							)
 						)

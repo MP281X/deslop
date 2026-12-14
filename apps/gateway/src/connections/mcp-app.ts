@@ -4,6 +4,7 @@ import {countOf} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
+import {splitCaption} from '@deslop/components/web/styles/split'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
@@ -65,7 +66,7 @@ export function connectionsView(h: WebHost, view: ConnectionsView) {
 	return list(h, {
 		key: 'connections',
 		rows: Array.isReadonlyArrayEmpty(view.servers)
-			? h.p.class('split-caption').children('No servers')
+			? h.p.class('split-caption').style(splitCaption).children('No servers')
 			: [
 					Array.isReadonlyArrayNonEmpty(needs) && section(h, 'answer', '', rowsOf(h, view, needs)),
 					Array.isReadonlyArrayNonEmpty(calm) && section(h, 'servers', 'Servers', rowsOf(h, view, calm))

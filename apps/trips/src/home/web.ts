@@ -7,6 +7,27 @@ import {colors} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
+import {
+	tripsActions,
+	tripsAlert,
+	tripsBoard,
+	tripsBy,
+	tripsClock,
+	tripsDetail,
+	tripsEnd,
+	tripsFacts,
+	tripsHidden,
+	tripsIssue,
+	tripsLeg,
+	tripsMain,
+	tripsMode,
+	tripsName,
+	tripsRoute,
+	tripsTime,
+	tripsTrack,
+	tripsTransfer,
+	tripsWhat
+} from '@deslop/components/web/styles/trips'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
@@ -46,6 +67,7 @@ function legLink(h: WebHost, screen: Option.Option<TripsScreen>, id: FlightId) {
 function alert(h: WebHost, found: LegNotice, symbol: SymbolName = 'exclamationmark.triangle') {
 	return h.span
 		.class('trips-alert')
+		.style(tripsAlert)
 		.attr('data-tone', found.status)
 		.children(Icon(h, symbol, 15), found.text)
 }
@@ -66,31 +88,34 @@ function fact(
 // Keep the featured departure's actions when another leg opens beside it.
 function nextActions(h: WebHost, screen: TripsScreen, next: Next) {
 	const ticket = next.tickets[0]
-	return h.div.class('trips-actions').children(
-		!screen.local &&
-			next.tickets.length === 1 &&
-			Predicate.isNotUndefined(ticket) &&
-			screen
-				.openDocument(
-					h.button.class('split-button trips-action').attr('type', 'button').disabled(screen.pending),
-					'click',
-					ticket
-				)
-				.children(Icon(h, 'ticket', 18), 'Open ticket'),
-		!screen.local &&
-			next.tickets.length > 1 &&
-			legLink(h, Option.some(screen), next.id)
-				.class('split-button trips-action')
-				.children(Icon(h, 'ticket', 18), 'View tickets'),
-		Option.getOrUndefined(
-			Option.map(next.directions, href =>
-				h.a
+	return h.div
+		.class('trips-actions')
+		.style(tripsActions)
+		.children(
+			!screen.local &&
+				next.tickets.length === 1 &&
+				Predicate.isNotUndefined(ticket) &&
+				screen
+					.openDocument(
+						h.button.class('split-button trips-action').attr('type', 'button').disabled(screen.pending),
+						'click',
+						ticket
+					)
+					.children(Icon(h, 'ticket', 18), 'Open ticket'),
+			!screen.local &&
+				next.tickets.length > 1 &&
+				legLink(h, Option.some(screen), next.id)
 					.class('split-button trips-action')
-					.attrs({href, rel: 'noreferrer', target: '_blank'})
-					.children(Icon(h, 'location', 16), 'Directions')
+					.children(Icon(h, 'ticket', 18), 'View tickets'),
+			Option.getOrUndefined(
+				Option.map(next.directions, href =>
+					h.a
+						.class('split-button trips-action')
+						.attrs({href, rel: 'noreferrer', target: '_blank'})
+						.children(Icon(h, 'location', 16), 'Directions')
+				)
 			)
 		)
-	)
 }
 
 function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
@@ -105,9 +130,11 @@ function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
 					'door.left.hand.open',
 					[
 						...Option.toArray(
-							Option.map(post.was, was => h.s.children(h.span.class('trips-hidden').children('was '), was))
+							Option.map(post.was, was =>
+								h.s.children(h.span.class('trips-hidden').style(tripsHidden).children('was '), was)
+							)
 						),
-						changed && h.span.class('trips-hidden').children(', now '),
+						changed && h.span.class('trips-hidden').style(tripsHidden).children(', now '),
 						post.value
 					],
 					{changed}
@@ -122,6 +149,7 @@ function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
 	]
 	return h.div
 		.class('trips-main')
+		.style(tripsMain)
 		.key(next.id)
 		.children(
 			legLink(h, screen, next.id)
@@ -130,6 +158,7 @@ function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
 					h.h2.children(next.when),
 					h.p
 						.class('trips-by')
+						.style(tripsBy)
 						.children(
 							h.b.children(next.carrier),
 							next.number,
@@ -137,38 +166,53 @@ function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
 						),
 					h.div
 						.class('trips-route')
+						.style(tripsRoute)
 						.attr('data-mode', next.mode)
 						.children(
-							h.div.class('trips-end').children(
-								h.strong.children(next.from),
-								next.fromCity !== next.from && h.span.class('trips-city').children(next.fromCity),
-								h.span.class('trips-time').children(
-									h.span.class('trips-hidden').children('Departs '),
-									next.departs,
-									...Option.toArray(
-										Option.map(next.delay, delay =>
-											h.span
-												.class('trips-alert')
-												.attr('data-tone', 'warning')
-												.children(Icon(h, 'clock', 15), delay)
+							h.div
+								.class('trips-end')
+								.style(tripsEnd)
+								.children(
+									h.strong.children(next.from),
+									next.fromCity !== next.from && h.span.class('trips-city').children(next.fromCity),
+									h.span
+										.class('trips-time')
+										.style(tripsTime)
+										.children(
+											h.span.class('trips-hidden').style(tripsHidden).children('Departs '),
+											next.departs,
+											...Option.toArray(
+												Option.map(next.delay, delay =>
+													h.span
+														.class('trips-alert')
+														.style(tripsAlert)
+														.attr('data-tone', 'warning')
+														.children(Icon(h, 'clock', 15), delay)
+												)
+											)
 										)
-									)
-								)
-							),
+								),
 							h.span
 								.class('trips-track')
+								.style(tripsTrack)
 								.attr('aria-hidden', 'true')
 								.children(Icon(h, next.symbol, 26)),
 							h.div
 								.class('trips-end')
+								.style(tripsEnd)
 								.children(
 									h.strong.children(next.to),
 									next.toCity !== next.to && h.span.class('trips-city').children(next.toCity),
-									h.span.class('trips-time').children(h.span.class('trips-hidden').children('Arrives '), next.arrives)
+									h.span
+										.class('trips-time')
+										.style(tripsTime)
+										.children(h.span.class('trips-hidden').style(tripsHidden).children('Arrives '), next.arrives)
 								)
 						),
-					...Option.toArray(Option.map(next.issue, found => h.p.class('trips-issue').children(alert(h, found)))),
-					Array.isReadonlyArrayNonEmpty(facts) && h.dl.class('trips-facts').children(facts)
+					...Option.toArray(
+						Option.map(next.issue, found => h.p.class('trips-issue').style(tripsIssue).children(alert(h, found)))
+					),
+					Array.isReadonlyArrayNonEmpty(facts) && h.dl.class('trips-facts').style(tripsFacts).children(facts)
 				),
 			Option.getOrUndefined(Option.map(screen, found => nextActions(h, found, next)))
 		)
@@ -179,6 +223,7 @@ function transferLine(h: WebHost, id: string, transfer: NonNullable<Option.Optio
 	return h.p
 		.key(`transfer:${id}`)
 		.class('trips-transfer')
+		.style(tripsTransfer)
 		.attr('data-tight', transfer.tight ? '' : undefined)
 		.children(Icon(h, transfer.tight ? 'exclamationmark.triangle' : 'clock', 15), transfer.text)
 }
@@ -201,18 +246,29 @@ export function directory(h: WebHost, flights: Itinerary, options: {screen?: Tri
 						legLink(h, screen, leg.id)
 							.key(leg.id)
 							.class('trips-leg')
+							.style(tripsLeg)
 							.attrs({'data-status': Option.getOrUndefined(leg.status)})
 							.children(
-								h.span.class('trips-clock').children(h.span.class('trips-hidden').children('Departs '), leg.departs),
-								h.span.class('trips-mode').children(Icon(h, leg.symbol, 18)),
+								h.span
+									.class('trips-clock')
+									.style(tripsClock)
+									.children(h.span.class('trips-hidden').style(tripsHidden).children('Departs '), leg.departs),
+								h.span
+									.class('trips-mode')
+									.style(tripsMode)
+									.children(Icon(h, leg.symbol, 18)),
 								h.span
 									.class('trips-what')
+									.style(tripsWhat)
 									.children(
-										h.span.class('trips-name').children(leg.name),
-										h.span.class('trips-detail').children(leg.detail),
+										h.span.class('trips-name').style(tripsName).children(leg.name),
+										h.span.class('trips-detail').style(tripsDetail).children(leg.detail),
 										...Option.toArray(Option.map(leg.issue, found => alert(h, found)))
 									),
-								h.span.class('trips-clock').children(h.span.class('trips-hidden').children('Arrives '), leg.arrives)
+								h.span
+									.class('trips-clock')
+									.style(tripsClock)
+									.children(h.span.class('trips-hidden').style(tripsHidden).children('Arrives '), leg.arrives)
 							)
 					])
 				)
@@ -221,6 +277,7 @@ export function directory(h: WebHost, flights: Itinerary, options: {screen?: Tri
 	return h.div
 		.key('home')
 		.class('trips-board')
+		.style(tripsBoard)
 		.children(
 			Option.getOrUndefined(
 				Option.map(next, found => {

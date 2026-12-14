@@ -1,34 +1,9 @@
-/* Scope's dashboard: the runs beside their chart, then one table of operations with a logo column and aligned Runs and p95 columns, and log entries behind their level's mark. */
-
-.scope-hidden {
-	clip-path: inset(50%);
-	height: 1px;
-	overflow: hidden;
-	position: absolute;
-	white-space: nowrap;
-	width: 1px;
-}
-
-/* Failed runs beside what failed: the octagon and the count. */
-.scope-failed {
-	align-items: center;
-	color: var(--hot);
-	display: inline-flex;
-	font-size: 13px;
-	font-variant-numeric: tabular-nums;
-	font-weight: 560;
-	gap: 4px;
-	vertical-align: middle;
-	white-space: nowrap;
-}
-
 .summary-plot .scope-failed {
 	margin-inline-start: 6px;
 }
 
 /* The search opened from the header, over the list. */
 .scope-search {
-	color: var(--lyra-muted);
 	flex-wrap: nowrap;
 	gap: 8px;
 }
@@ -39,30 +14,9 @@
 	height: 36px;
 }
 
-/* One grid for the head and every row, so the logos, names, Runs and p95 columns align at any type size. */
-.scope-ops {
-	column-gap: clamp(6px, 2cqw, 12px);
-	display: grid;
-	font-variant-numeric: tabular-nums;
-	grid-template-columns: 28px minmax(0, 1fr) minmax(min(12cqw, 64px), max-content) minmax(min(17cqw, 72px), max-content);
-	margin-block-start: 12px;
-}
-
-.scope-ops-head,
-.scope-ops-rows,
-.scope-op,
-.scope-op-link {
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-columns: subgrid;
-}
-
 .scope-ops-head {
-	align-items: baseline;
 	color: var(--lyra-muted);
 	font: 450 13px/1.2 var(--font-sans);
-	min-height: 44px;
-	padding-block: 12px 4px;
 	text-align: end;
 }
 
@@ -78,9 +32,7 @@
 .scope-op-link {
 	align-items: center;
 	color: inherit;
-	min-height: 52px;
 	padding-block: 6px;
-	text-decoration: none;
 }
 
 .scope-op-name {
@@ -102,12 +54,6 @@
 .scope-op-name code {
 	font: 500 15px / 1.3 var(--font-mono, ui-monospace, monospace);
 	overflow-wrap: anywhere;
-}
-
-.scope-num {
-	font: 450 15px/1.2 var(--font-sans);
-	text-align: end;
-	white-space: nowrap;
 }
 
 .scope-op[data-active] > .scope-op-link {
@@ -135,12 +81,8 @@
 
 /* A log entry's level: its mark in a 24 px column, red for an error, amber for a warning, quiet otherwise. */
 .scope-level {
-	align-items: center;
 	color: var(--lyra-muted);
-	display: inline-flex;
 	flex: none;
-	justify-content: center;
-	width: 24px;
 }
 
 .scope-level[data-level='error'] {
@@ -149,10 +91,6 @@
 
 .scope-level[data-level='warn'] {
 	color: var(--gold);
-}
-
-.scope-chart-bone {
-	height: 52px;
 }
 
 [data-workspace='scope'] [data-pane='detail'] {

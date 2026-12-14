@@ -10,6 +10,14 @@ import {watch} from './layout.ts'
 
 import {mirrorSpans} from '#src/shared/slots.ts'
 import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
+import {designScrub} from '#src/web/styles/design.ts'
+import {
+	designMirror,
+	designMirrorGrid,
+	designMirrorPicked,
+	designMirrorPlot,
+	designMirrorTicks
+} from '#src/web/styles/mirror.ts'
 
 // A bar fills this much of its slot, leaving the rest as the gap to the next.
 const BAR = 0.62
@@ -168,6 +176,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 				h.div
 					.key('grid')
 					.class('design-mirror-grid')
+					.style(designMirrorGrid)
 					.attr('aria-hidden', 'true')
 					.children(
 						// Each line carries its label, out in the gutter at the plot's end.
@@ -190,6 +199,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 					h.div
 						.key('down-grid')
 						.class('design-mirror-grid')
+						.style(designMirrorGrid)
 						.attr('aria-hidden', 'true')
 						.children(
 							h.span
@@ -204,6 +214,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 	const held = options.held === true
 	const plot = h.div
 		.class('design-mirror-plot')
+		.style(designMirrorPlot)
 		.attrs({
 			'data-slots': String.String(options.slots),
 			...Option.match(Option.fromUndefinedOr(options.moment), {
@@ -217,7 +228,11 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 					.key('picked')
 					.class('design-mirror-picked')
 					.attr('aria-hidden', 'true')
-					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
+					.style({
+						...designMirrorPicked,
+						'--at': String.String(options.picked / options.slots),
+						'--width': String.String(1 / options.slots)
+					}),
 			upperHalf,
 			lowerHalf,
 			// A held chart keeps its slider in place, so focus on it survives the next read; it reads as updating and moves no more.
@@ -225,6 +240,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 				h.input
 					.key('scrub')
 					.class('design-scrub')
+					.style(designScrub)
 					.attrs({
 						'aria-disabled': held ? 'true' : undefined,
 						'aria-label': options.label,
@@ -241,7 +257,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		.attr('data-summary', options.summary === true ? '' : undefined)
 		.attr('data-held', held ? '' : undefined)
 		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
-		.style({'--mirror-height': options.height})
+		.style({...designMirror, '--mirror-height': options.height})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.watch), {
 				onNone: Function.constant(plot),
@@ -252,6 +268,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 					h.div
 						.key('ticks')
 						.class('design-mirror-ticks')
+						.style(designMirrorTicks)
 						.attr('aria-hidden', 'true')
 						.children(
 							Array.map(options.ticks, tick =>

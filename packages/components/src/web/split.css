@@ -38,6 +38,10 @@
 	overflow: hidden;
 }
 
+.split-column {
+	display: flex;
+}
+
 /* Keep both panes mounted across resizes. Only an explicit selection opens the inspector. */
 .split:not([data-open]) > [data-pane='detail'] {
 	display: none;
@@ -48,27 +52,14 @@
 }
 
 .split-notice {
-	align-items: center;
-	border-block-end: 1px solid var(--lyra-border);
-	color: var(--design-warning);
-	display: flex;
 	gap: 6px;
 	grid-column: 1 / -1;
-	padding: 6px 14px;
-}
-
-.split-column {
-	display: flex;
-	flex-direction: column;
-	min-height: 0;
-	min-width: 0;
 }
 
 .split-head {
 	align-items: center;
 	border-block-end: 1px solid var(--lyra-border);
 	box-sizing: border-box;
-	container-type: inline-size;
 	display: flex;
 	gap: 8px;
 	min-height: var(--header-height, 60px);
@@ -88,19 +79,10 @@
 	text-overflow: ellipsis;
 }
 .split-subtitle {
-	color: var(--lyra-muted);
-	flex: 1 1 0;
-	font-size: 13px;
-	min-width: 0;
 	overflow: hidden;
-	text-overflow: ellipsis;
 }
 .split-controls {
-	align-items: center;
-	display: flex;
-	flex: none;
 	gap: 6px;
-	margin-inline-start: auto;
 }
 .split-back,
 .split-head .design-toolbar .design-control,
@@ -174,26 +156,6 @@
 	opacity: 0.45;
 }
 
-.split-content,
-.split-bones {
-	flex: 1;
-	min-height: 0;
-	overflow-y: auto;
-	overscroll-behavior-y: contain;
-}
-
-/* Bones stand at the height of the rows they hold the place of, so what replaces them lands where they stood. They wait 300 ms before showing, so a fast answer never flashes them. */
-.split-bones {
-	display: flex;
-	flex-direction: column;
-}
-
-.split-bone-rows {
-	animation: 1ms linear 300ms backwards split-wait;
-	display: flex;
-	flex-direction: column;
-}
-
 @keyframes split-wait {
 	from {
 		opacity: 0;
@@ -201,13 +163,7 @@
 }
 
 .split-bone {
-	align-items: center;
-	border-block-end: 1px solid var(--lyra-border-subtle);
-	box-sizing: border-box;
-	display: flex;
 	flex: none;
-	min-height: 37px;
-	padding-inline: 14px;
 }
 
 .split-bone::before {
@@ -221,28 +177,9 @@
 	width: 44%;
 }
 
-/* Read by a screen reader, never drawn. */
-.split-hidden {
-	clip-path: inset(50%);
-	height: 1px;
-	overflow: hidden;
-	position: absolute;
-	white-space: nowrap;
-	width: 1px;
-}
-
 .split-state {
-	align-items: center;
-	color: var(--lyra-muted);
-	display: flex;
 	flex: 1;
-	flex-direction: column;
-	font-family: var(--font-mono);
-	font-size: 12px;
-	gap: 12px;
-	justify-content: center;
 	padding: 20px;
-	text-align: center;
 }
 
 .split-state > p {
@@ -254,7 +191,6 @@
 .split-list {
 	display: flex;
 	flex-direction: column;
-	padding-block-end: 20px;
 }
 
 /* Sections share a row at 340px or more each and the last ones in a row widen to fill it, so no empty column trails them. */
@@ -274,23 +210,8 @@
 	flex-basis: 100%;
 }
 
-.split-kpis {
-	border-block-end: 1px solid var(--lyra-border);
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
-	overflow: hidden;
-}
-
 .split-kpi {
-	border-block-end: 1px solid var(--lyra-border-subtle);
-	border-inline-end: 1px solid var(--lyra-border-subtle);
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-	margin-block-end: -1px;
-	margin-inline-end: -1px;
 	min-width: 0;
-	padding: 10px 14px;
 }
 
 .split-kpi > small {
@@ -314,51 +235,10 @@
 }
 
 .split-badge {
-	border: 1px solid color-mix(in oklch, var(--badge-tone, var(--lyra-border)) 45%, var(--lyra-border));
-	background: color-mix(in oklch, var(--badge-tone, var(--lyra-muted)) 10%, transparent);
-	color: var(--badge-tone, var(--lyra-muted));
-	display: inline-flex;
 	flex: none;
-	font-size: 13px;
-	font-weight: 600;
-	line-height: 1.35;
-	padding: 2px 6px;
-}
-
-/* Trips Lyra boarding-pass hero: display IATA route over a hairline metadata strip. */
-.split-pass {
-	border-block-end: 1px solid var(--lyra-border);
-	display: flex;
-	flex-direction: column;
-}
-
-.split-pass-head {
-	align-items: center;
-	border-block-end: 1px solid var(--lyra-border-subtle);
-	display: flex;
-	gap: 8px;
-	justify-content: space-between;
-	padding: 10px 14px;
-}
-
-.split-pass-carrier {
-	color: var(--lyra-muted);
-	font-size: 15px;
-	font-weight: 600;
-}
-
-.split-pass-route {
-	align-items: center;
-	display: grid;
-	gap: 12px;
-	grid-template-columns: minmax(0, auto) minmax(44px, 1fr) minmax(0, auto);
-	padding: 14px;
 }
 
 .split-pass-end {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
 	min-width: 0;
 }
 
@@ -371,8 +251,6 @@
 	font-size: 26px;
 	font-weight: 700;
 	line-height: 1.35;
-	max-width: 100%;
-	overflow-wrap: anywhere;
 }
 
 .split-pass-code[data-name] {
@@ -381,24 +259,7 @@
 	line-height: 21px;
 }
 
-.split-pass-city {
-	color: var(--lyra-muted);
-	font-size: 13px;
-	max-width: 100%;
-	overflow-wrap: anywhere;
-}
-
-.split-pass-time {
-	font-size: 15px;
-	font-variant-numeric: tabular-nums;
-	font-weight: 500;
-}
-
 .split-pass-mid {
-	align-items: center;
-	color: var(--split-hue, var(--lyra-muted));
-	display: flex;
-	gap: 10px;
 	min-width: 0;
 }
 
@@ -408,13 +269,6 @@
 	content: '';
 	flex: 1;
 	height: 1px;
-}
-
-.split-pass-strip {
-	border-block-start: 1px solid var(--lyra-border-subtle);
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
-	overflow: hidden;
 }
 
 .split-thumb {
@@ -480,19 +334,8 @@
 	}
 }
 
-.split-chart-caption {
-	display: block;
-	color: var(--lyra-muted);
-	margin-top: 8px;
-	font-size: 13px;
-}
 .split-total {
-	align-items: baseline;
-	display: flex;
-	flex-wrap: wrap;
 	font-variant-numeric: tabular-nums;
-	gap: 6px;
-	margin: 0 0 10px;
 }
 
 .split-total > b {
@@ -550,17 +393,13 @@
 	background: var(--lyra-surface);
 	border: 1px solid var(--lyra-border);
 	border-radius: 12px;
-	box-shadow: 0 12px 36px rgb(0 0 0 / 28%);
-	box-sizing: border-box;
 	color: var(--lyra-ink);
 	flex-direction: column;
 	font-family: var(--font-sans);
 	font-size: 16px;
 	gap: 12px;
 	line-height: 1.35;
-	max-height: calc(100dvh - 32px);
 	padding: 20px;
-	width: min(calc(100% - 32px), 480px);
 }
 
 .split-sheet[open] {
@@ -616,33 +455,18 @@
 }
 
 .split-sheet-actions {
-	border-block-start: 1px solid var(--lyra-border-subtle);
 	display: flex;
-	gap: 6px;
-	justify-content: flex-end;
-	padding-block-start: 10px;
 }
 
 .split-sheet-actions:empty {
 	display: none;
 }
 
-.split-caption {
-	color: var(--lyra-muted);
-	font-size: 13px;
-}
-
 .split-form {
 	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	min-height: 0;
 }
 
 .split-field {
-	align-items: center;
-	display: flex;
-	gap: 8px;
 	justify-content: space-between;
 }
 
@@ -716,16 +540,9 @@
 
 /* A reader fills the screen: the pane's header with Back, then the pages. */
 .split-reader {
-	background: var(--lyra-canvas);
-	color: var(--lyra-ink);
 	display: flex;
-	flex-direction: column;
-	font-family: var(--font-sans);
-	font-size: 13px;
 	/* The root pads the viewport by its safe areas. */
 	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-	line-height: 19px;
-	overflow: hidden;
 }
 
 .split-reader > .split-head > .split-back {
@@ -737,54 +554,24 @@
 }
 
 .split-reader-line {
-	color: var(--lyra-muted);
 	flex: 1 1 0;
-	font-family: var(--font-mono);
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .split-page {
 	display: grid;
 	flex: 1;
-	min-height: 0;
 	min-width: 0;
 	outline: none;
-	overflow: hidden;
 	place-items: center;
-	position: relative;
-	touch-action: none;
-	user-select: none;
-}
-
-.split-page-wait {
-	background: var(--lyra-border);
-	height: 100%;
-	opacity: 0.4;
-	width: min(100%, 70dvh);
-}
-
-.split-page-status {
-	color: var(--lyra-muted);
-	font-family: var(--font-mono);
-	margin: 0;
-	text-align: center;
 }
 
 /* The strip scrolls right to left and snaps, a slot to a page or spread. */
 .split-strip {
 	direction: rtl;
 	display: flex;
-	inset: 0;
-	overflow-x: auto;
-	overscroll-behavior-x: contain;
 	position: absolute;
 	scroll-snap-type: x mandatory;
-	scrollbar-width: none;
-	touch-action: pan-x;
 }
 
 .split-strip > [data-turn] {
@@ -803,14 +590,6 @@
 
 .split-paper {
 	--reader-seam: 0px;
-	column-gap: var(--reader-seam);
-	display: grid;
-	grid-template-columns: var(--spread-columns, minmax(0, 1fr) minmax(0, 1fr));
-	grid-template-rows: minmax(0, 1fr);
-	inset: 0;
-	justify-content: center;
-	pointer-events: none;
-	position: absolute;
 }
 
 @media (horizontal-viewport-segments: 2) {
@@ -822,9 +601,7 @@
 .split-leaf {
 	display: grid;
 	grid-row: 1;
-	min-height: 0;
 	min-width: 0;
-	place-items: center;
 	position: relative;
 }
 

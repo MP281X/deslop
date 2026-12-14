@@ -4,6 +4,7 @@ import {Control} from '@deslop/components/model'
 import type {Press} from '@deslop/components/model'
 import type {WebHost} from '@deslop/components/web/page'
 import type {Sheet} from '@deslop/components/web/split'
+import {splitCaption} from '@deslop/components/web/styles/split'
 
 import {endId} from './screen.ts'
 
@@ -34,7 +35,7 @@ export function EndingSheet(h: WebHost, screen: ListedScreen) {
 			)
 		],
 		body: Option.getOrUndefined(
-			Option.map(screen.ending, asked => h.p.class('split-caption').children(asked.description))
+			Option.map(screen.ending, asked => h.p.class('split-caption').style(splitCaption).children(asked.description))
 		),
 		dismiss: screen.endingCancel,
 		label: 'End session?',
