@@ -3,7 +3,7 @@ import {Array, Function, Option, String, Struct} from 'effect'
 import {figureText} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {list, opensMark, section} from '@deslop/components/native/pane'
+import {disclosure, list, opensMark, section} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -230,39 +230,6 @@ function columnsSection(
 		)
 }
 
-// A group that folds, as the system's disclosure group: its count and the one thing worth knowing beside its name.
-function disclosure(options: {
-	readonly key: string
-	readonly open: boolean
-	readonly rows: Content<never>
-	readonly title: string
-	readonly value: string
-}) {
-	return system
-		.Disclosure<never>()
-		.key(options.key)
-		.prop('isExpanded', options.open)
-		.children(
-			system
-				.Slot<never>()
-				.prop('name', 'label')
-				.children(
-					system
-						.Stack<never>()
-						.prop('spacing', 8)
-						.children(
-							system.Text<never>().prop('text', options.title),
-							system.Spacer<never>().prop('minLength', 0),
-							system
-								.Text<never>()
-								.prop('text', options.value)
-								.prop('modifiers', [SECONDARY, Modifier.cases.monospacedDigit.make({})])
-						)
-				),
-			options.rows
-		)
-}
-
 // The home: the machine, then every service and app with its mean CPU and RAM over the range, then containers and jobs folded.
 export function home(screen: DeployScreen, theme: Theme, layout: {readonly beside: boolean}) {
 	const groups = Array.groupBy(screen.list, Struct.get('section'))
@@ -308,7 +275,7 @@ export function home(screen: DeployScreen, theme: Theme, layout: {readonly besid
 			(Array.isReadonlyArrayNonEmpty(containers) || Array.isReadonlyArrayNonEmpty(jobs)) &&
 				section<never>(system, 'folded', '', [
 					Array.isReadonlyArrayNonEmpty(containers) &&
-						disclosure({
+						disclosure<never>(system, {
 							key: 'containers',
 							open: chosen(containers),
 							rows: Array.map(containers, app =>
@@ -318,7 +285,7 @@ export function home(screen: DeployScreen, theme: Theme, layout: {readonly besid
 							value: allStopped ? `${containers.length} stopped` : `${containers.length}`
 						}),
 					Array.isReadonlyArrayNonEmpty(jobs) &&
-						disclosure({
+						disclosure<never>(system, {
 							key: 'jobs',
 							open: chosen(jobs),
 							rows: Array.map(jobs, app => appRow(screen, theme, app, {chevron: !layout.beside, quietStop: true})),

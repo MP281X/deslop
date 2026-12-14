@@ -353,6 +353,42 @@ export function chartCell<M>(
 	)
 }
 
+// A group that folds, as the system's disclosure group: its name, then its count or the one thing worth knowing about it in the secondary colour, over its rows. It opens first when it holds what the screen shows and keeps whether it is open itself after that.
+export function disclosure<M>(
+	ui: SwiftUI,
+	options: {
+		readonly key: string
+		readonly open: boolean
+		readonly rows: Content<M>
+		readonly title: string
+		readonly value: string
+	}
+) {
+	return ui
+		.Disclosure<M>()
+		.key(options.key)
+		.prop('isExpanded', options.open)
+		.children(
+			ui
+				.Slot<M>()
+				.prop('name', 'label')
+				.children(
+					ui
+						.Stack<M>()
+						.prop('spacing', 8)
+						.children(
+							ui.Text<M>().prop('text', options.title),
+							ui.Spacer<M>().prop('minLength', 0),
+							ui
+								.Text<M>()
+								.prop('text', options.value)
+								.prop('modifiers', [SECONDARY, Modifier.cases.monospacedDigit.make({})])
+						)
+				),
+			options.rows
+		)
+}
+
 // The grouped list a column scrolls, in the inset style of Settings; `selection` names the row whose detail is shown, or the rows, such as a run and the span under it. A tap selects its row alone.
 export function list<M>(
 	ui: SwiftUI,
