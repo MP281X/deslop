@@ -77,6 +77,3 @@ export const statusMessage = {
 
 // A sheet's fields stacked over its actions.
 export const form = {flexDirection: 'column', gap: '12px', minHeight: '0'} as const satisfies Html.Style
-
-// A workspace summary's figures over its chart.
-export const summaryPlot = {paddingBlock: '16px 24px'} as const satisfies Html.Style
