@@ -9,7 +9,7 @@ import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import type {Scheme} from '@deslop/components/tokens'
-import {iphonePalettes} from '@deslop/components/tokens'
+import {brandInks, iphonePalettes} from '@deslop/components/tokens'
 
 import type {GatewayScreen} from '#app'
 
@@ -38,7 +38,7 @@ export function keyRow(screen: GatewayScreen, theme: Theme, key: KeyRow, use: Op
 		bar &&
 		readingBar<never>(system, theme.scheme, {
 			fraction: peak > 0 ? spend.cost / peak : 0,
-			tint: key.provider === 'anthropic' ? '#d97757' : iphonePalettes[theme.scheme].ink,
+			tint: brandInks[key.provider][theme.scheme],
 			value: label,
 			width: theme.large ? 144 : 64
 		})
