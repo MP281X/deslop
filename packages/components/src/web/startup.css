@@ -9,8 +9,8 @@ html[data-design='house'] #root {
 	inset: clamp(60px, 7vw, 72px) 12px auto;
 	width: min(45%, 160px);
 	height: 96px;
-	background: var(--design-control);
-	mask: repeating-linear-gradient(to bottom, transparent 0 8px, #000 8px 17px, transparent 17px 32px);
+	background: var(--pressed);
+	mask: repeating-linear-gradient(to bottom, transparent 0 8px, currentColor 8px 17px, transparent 17px 32px);
 	animation: startup 0s 300ms backwards;
 }
 #root:not(:empty) + .design-startup {

@@ -4,7 +4,6 @@ import {deleteItem} from '@deslop/components/components'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {colors} from '@deslop/components/styles'
 import {boardingPassHero} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -50,7 +49,6 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				carrier: pass.airline,
 				facts: facts.strip,
 				from: {city: endCity(pass, pass.from), code: pass.from.code, time: pass.from.time},
-				hue: colors.accent.trips,
 				mark: tile(h, pass.symbol),
 				status: Option.getOrUndefined(
 					Option.map(pass.status, state => ({
@@ -89,7 +87,7 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 						Row.Root(h, {key: `doc:${doc.id}`}).children(
 							Row.Content(h).children(tile(h, doc.symbol), Row.Title(h, {text: doc.label})),
 							screen
-								.openDocument(Row.Action(h, {disabled: screen.pending, prominent: 'trips'}), 'click', doc.id)
+								.openDocument(Row.Action(h, {disabled: screen.pending, prominent: true}), 'click', doc.id)
 								.children('Open')
 						)
 					)

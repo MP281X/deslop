@@ -2,15 +2,15 @@ import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {list, row, section} from '@deslop/components/native/pane'
+import {list, row, section, stateMark, meter} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
-import {packageView, system} from '@deslop/components/native/swift-ui'
+import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LogoTile} from '@deslop/components/native/tile'
+import {LogoTile, thumbnail} from '@deslop/components/native/tile'
 import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
@@ -51,11 +51,11 @@ function coverMark(
 					.Stack<never>()
 					.prop('modifiers', [frame, ...quiet])
 					.children(
-						LogoTile<never>(system, {scheme, symbol: GLYPHS[chapter.series], tint: palettes[scheme].secondary})
+						LogoTile<never>(system, {scheme, symbol: GLYPHS[chapter.series], tint: iphonePalettes[scheme].ink2})
 					),
 			onSome: src =>
 				screen.coverFailed(
-					system.sourceImage<never>(src, [frame, Modifier.cases.cornerRadius.make({radius: 6}), ...quiet]),
+					thumbnail<never>(system, src, {...options.size, dim: options.quiet}),
 					'error',
 					chapter.identity,
 					src
@@ -64,16 +64,19 @@ function coverMark(
 	)
 }
 
-// The chapter's status in one glyph, drawn by OPM's own SwiftUI view at the size of a row's mark.
-const ring = packageView<{label: string; size: number; state: ChapterRow['state']; tint: string; value: number}>(
-	'ChapterRingView',
-	{},
-	'OpmReader'
-)
+function chapterMark(scheme: Scheme, chapter: ChapterRow) {
+	if (chapter.state === 'new' || chapter.state === 'read') {
+		return stateMark<never>(system, scheme, chapter.state === 'new' ? 'new' : 'healthy', chapter.status)
+	}
+	return meter<never>(system, scheme, chapter.state === 'unread' ? 0 : chapter.ratio, {
+		label: chapter.status,
+		ring: 18,
+		tone: 'progress'
+	})
+}
 
-// The row's trailing day, or the page reached in gold, beside its status.
 function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
-	const palette = palettes[scheme]
+	const palette = iphonePalettes[scheme]
 	const reading = chapter.state === 'reading'
 	const text = chapter.progress?.text ?? chapter.date
 	return system
@@ -90,36 +93,29 @@ function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 							weight: Option.some(reading ? 'semibold' : 'regular')
 						}),
 						Modifier.cases.monospacedDigit.make({}),
-						Modifier.cases.foregroundStyle.make({style: reading ? palette.accent.opm : palette.secondary}),
+						Modifier.cases.foregroundStyle.make({style: reading ? palette.progress : palette.ink2}),
 						Modifier.cases.lineLimit.make({limit: 1}),
 						...(reading ? [Modifier.cases.accessibilityLabel.make({label: chapter.progress?.line ?? text})] : [])
 					]),
-			// The ring fills as pages are read; a new chapter is a gold dot, an unopened one an empty ring, a read one a check.
-			ring<never>()
-				.key('ring')
-				.prop('value', chapter.ratio)
-				.prop('state', chapter.state)
-				.prop('tint', palette.accent.opm)
-				.prop('size', 18)
-				.prop('label', chapter.status)
+			chapterMark(scheme, chapter)
 		)
 }
 
 // A chapter: its cover, number and name, its day or the page reached in gold, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
 function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
-	const palette = palettes[theme.scheme]
+	const palette = iphonePalettes[theme.scheme]
 	return swipeRow(system, {
 		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
 		choose: screen.choose,
 		content: row<never>(system, theme, {
 			action: chapterEnd(theme.scheme, chapter),
-			color: chapter.muted ? palette.secondary : undefined,
+			color: chapter.muted ? palette.ink2 : undefined,
 			id: chapter.data.id,
 			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
 			name: chapter.display
 		}),
 		id: chapter.data.id,
-		tint: palette.accent.opm
+		tint: palette.ink
 	})
 }
 
@@ -140,9 +136,9 @@ export function home(screen: OpmScreen, theme: Theme, layout: {readonly beside: 
 					.key(series)
 					.prop('spacing', 8)
 					.prop('modifiers', [
+						Modifier.cases.rowAnchor.make({key: series}),
 						Modifier.cases.tag.make({tag: series}),
-						Modifier.cases.contentShape.make({shape: 'rectangle'}),
-						Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+						Modifier.cases.contentShape.make({shape: 'rectangle'})
 					])
 					.children(
 						system
@@ -158,9 +154,9 @@ export function home(screen: OpmScreen, theme: Theme, layout: {readonly beside: 
 						system
 							.Image<never>()
 							.prop('systemName', 'chevron.right')
-							.prop('color', palettes[theme.scheme].accent.opm)
 							.prop('modifiers', [
 								Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
+								Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].ink}),
 								HIDDEN
 							])
 					),

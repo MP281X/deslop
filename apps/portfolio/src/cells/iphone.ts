@@ -4,7 +4,7 @@ import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {section} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
-import type {Scheme} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/tokens'
 
 import {ProfileScreen} from '#profile/shared.ts'
 
@@ -19,9 +19,9 @@ export function profileRow(scheme: Scheme) {
 		.Labeled<never>()
 		.key(PROFILE)
 		.prop('modifiers', [
+			Modifier.cases.rowAnchor.make({key: PROFILE}),
 			Modifier.cases.tag.make({tag: PROFILE}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+			Modifier.cases.contentShape.make({shape: 'rectangle'})
 		])
 		.children(
 			system
@@ -95,7 +95,7 @@ export function head(options: {
 			.prop('spacing', 4)
 			.prop('modifiers', [
 				Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-				Modifier.cases.listRowBackground.make({color: '#00000000'})
+				Modifier.cases.listRowBackground.make({color: 'transparent'})
 			])
 			.children(
 				system

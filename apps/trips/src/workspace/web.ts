@@ -94,6 +94,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 
 			return h.div.children(
 				splitPane(h, {
+					app: 'trips',
 					back: Option.map(screen.selection.id, () => ({
 						href: TripsRoute.print(TripsRoute.Home({search: {pane: Option.some('list' as const)}})),
 						press: screen.selection.back
@@ -111,8 +112,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						title: 'Trips'
 					},
 					notice: notCurrent(screen),
-					retry: screen.reload,
-					workspace: 'trips'
+					retry: screen.reload
 				}),
 				sheet(h, asked),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))

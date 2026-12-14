@@ -1,66 +1,132 @@
 import './base.css'
 
-import type {Record} from 'effect'
+import {String, type Record} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
+import airplaneArrivalMask from './symbols/airplane.arrival.png'
+import airplaneDepartureMask from './symbols/airplane.departure.png'
+import airplaneMask from './symbols/airplane.png'
+import antMask from './symbols/ant.svg'
+import appMask from './symbols/app.svg'
+import arrowClockwiseMask from './symbols/arrow.clockwise.png'
+import arrowUpRightMask from './symbols/arrow.up.right.svg'
+import boltMask from './symbols/bolt.svg'
+import bookClosedFillMask from './symbols/book.closed.fill.svg'
+import busMask from './symbols/bus.svg'
+import chairMask from './symbols/chair.svg'
+import checkmarkMask from './symbols/checkmark.png'
+import chevronDownMask from './symbols/chevron.down.png'
+import chevronLeftMask from './symbols/chevron.left.png'
+import chevronRightMask from './symbols/chevron.right.png'
+import dot from './symbols/circle.fill.svg'
+import clockMask from './symbols/clock.png'
+import cpuMask from './symbols/cpu.png'
+import cubeMask from './symbols/cube.svg'
+import desktopcomputerMask from './symbols/desktopcomputer.svg'
+import docTextMask from './symbols/doc.text.png'
+import doorLeftHandOpenMask from './symbols/door.left.hand.open.svg'
+import ellipsisMask from './symbols/ellipsis.png'
+import exclamationmarkCircleMask from './symbols/exclamationmark.circle.png'
+import warning from './symbols/exclamationmark.triangle.svg'
+import globeMask from './symbols/globe.svg'
+import infoCircleMask from './symbols/info.circle.svg'
+import internaldriveMask from './symbols/internaldrive.svg'
+import ipadMask from './symbols/ipad.svg'
+import iphoneMask from './symbols/iphone.svg'
+import keyMask from './symbols/key.svg'
+import laptopcomputerMask from './symbols/laptopcomputer.svg'
+import line3HorizontalDecreaseMask from './symbols/line.3.horizontal.decrease.png'
+import linkMask from './symbols/link.png'
+import listBulletMask from './symbols/list.bullet.svg'
+import locationMask from './symbols/location.png'
+import lockMask from './symbols/lock.svg'
+import magnifyingglassMask from './symbols/magnifyingglass.svg'
+import mappinMask from './symbols/mappin.svg'
+import memorychipMask from './symbols/memorychip.svg'
+import photoMask from './symbols/photo.png'
+import playMask from './symbols/play.svg'
+import plusMask from './symbols/plus.png'
+import pointTopleftDownToPointBottomrightCurvepathMask from './symbols/point.topleft.down.to.point.bottomright.curvepath.svg'
+import rectangleOnRectangleMask from './symbols/rectangle.on.rectangle.svg'
+import rectanglePortraitAndArrowRightMask from './symbols/rectangle.portrait.and.arrow.right.png'
+import serverRackMask from './symbols/server.rack.svg'
+import squareAndArrowUpMask from './symbols/square.and.arrow.up.png'
+import squareGrid2x2Mask from './symbols/square.grid.2x2.svg'
+import stopMask from './symbols/stop.svg'
+import terminalMask from './symbols/terminal.svg'
+import ticketMask from './symbols/ticket.png'
+import trainSideFrontCarMask from './symbols/train.side.front.car.svg'
+import trashMask from './symbols/trash.png'
+import error from './symbols/xmark.octagon.svg'
+import xmarkMask from './symbols/xmark.png'
+
 import type {SymbolName} from '#src/shared/model.ts'
+
+// An MCP view renders on the server. Its host cannot load a mask relative to the server bundle.
+function embedded(svg: string) {
+	return String.startsWith(svg, '<') ? `data:image/svg+xml,${encodeURIComponent(svg)}` : svg
+}
 
 export const ICON_SIZE = 18
 
 const images = {
-	airplane: new URL('./symbols/airplane.png', import.meta.url).href,
-	'airplane.arrival': new URL('./symbols/airplane.arrival.png', import.meta.url).href,
-	'airplane.departure': new URL('./symbols/airplane.departure.png', import.meta.url).href,
-	ant: new URL('./symbols/ant.svg', import.meta.url).href,
-	app: new URL('./symbols/app.svg', import.meta.url).href,
-	'arrow.clockwise': new URL('./symbols/arrow.clockwise.png', import.meta.url).href,
-	'arrow.up.right': new URL('./symbols/arrow.up.right.svg', import.meta.url).href,
-	'book.closed.fill': new URL('./symbols/book.closed.fill.svg', import.meta.url).href,
-	bus: new URL('./symbols/bus.svg', import.meta.url).href,
-	chair: new URL('./symbols/chair.svg', import.meta.url).href,
-	checkmark: new URL('./symbols/checkmark.png', import.meta.url).href,
-	'chevron.down': new URL('./symbols/chevron.down.png', import.meta.url).href,
-	'chevron.left': new URL('./symbols/chevron.left.png', import.meta.url).href,
-	'chevron.right': new URL('./symbols/chevron.right.png', import.meta.url).href,
-	clock: new URL('./symbols/clock.png', import.meta.url).href,
-	cpu: new URL('./symbols/cpu.png', import.meta.url).href,
-	'cube.fill': new URL('./symbols/cube.fill.svg', import.meta.url).href,
-	desktopcomputer: new URL('./symbols/desktopcomputer.svg', import.meta.url).href,
-	'doc.text': new URL('./symbols/doc.text.png', import.meta.url).href,
-	'door.left.hand.open': new URL('./symbols/door.left.hand.open.svg', import.meta.url).href,
-	ellipsis: new URL('./symbols/ellipsis.png', import.meta.url).href,
-	'exclamationmark.circle': new URL('./symbols/exclamationmark.circle.png', import.meta.url).href,
-	'exclamationmark.triangle': new URL('./symbols/exclamationmark.triangle.svg', import.meta.url).href,
-	globe: new URL('./symbols/globe.svg', import.meta.url).href,
-	'info.circle': new URL('./symbols/info.circle.svg', import.meta.url).href,
-	internaldrive: new URL('./symbols/internaldrive.svg', import.meta.url).href,
-	ipad: new URL('./symbols/ipad.svg', import.meta.url).href,
-	iphone: new URL('./symbols/iphone.svg', import.meta.url).href,
-	laptopcomputer: new URL('./symbols/laptopcomputer.svg', import.meta.url).href,
-	'line.3.horizontal.decrease': new URL('./symbols/line.3.horizontal.decrease.png', import.meta.url).href,
-	link: new URL('./symbols/link.png', import.meta.url).href,
-	location: new URL('./symbols/location.png', import.meta.url).href,
-	lock: new URL('./symbols/lock.svg', import.meta.url).href,
-	magnifyingglass: new URL('./symbols/magnifyingglass.svg', import.meta.url).href,
-	mappin: new URL('./symbols/mappin.svg', import.meta.url).href,
-	memorychip: new URL('./symbols/memorychip.svg', import.meta.url).href,
-	photo: new URL('./symbols/photo.png', import.meta.url).href,
-	plus: new URL('./symbols/plus.png', import.meta.url).href,
-	'point.topleft.down.to.point.bottomright.curvepath': new URL(
-		'./symbols/point.topleft.down.to.point.bottomright.curvepath.svg',
-		import.meta.url
-	).href,
-	'rectangle.on.rectangle': new URL('./symbols/rectangle.on.rectangle.svg', import.meta.url).href,
-	'rectangle.portrait.and.arrow.right': new URL('./symbols/rectangle.portrait.and.arrow.right.png', import.meta.url)
-		.href,
-	'square.and.arrow.up': new URL('./symbols/square.and.arrow.up.png', import.meta.url).href,
-	terminal: new URL('./symbols/terminal.svg', import.meta.url).href,
-	ticket: new URL('./symbols/ticket.png', import.meta.url).href,
-	'train.side.front.car': new URL('./symbols/train.side.front.car.svg', import.meta.url).href,
-	trash: new URL('./symbols/trash.png', import.meta.url).href,
-	xmark: new URL('./symbols/xmark.png', import.meta.url).href,
-	'xmark.octagon': new URL('./symbols/xmark.octagon.svg', import.meta.url).href
+	airplane: airplaneMask,
+	'airplane.arrival': airplaneArrivalMask,
+	'airplane.departure': airplaneDepartureMask,
+	ant: embedded(antMask),
+	app: embedded(appMask),
+	'arrow.clockwise': arrowClockwiseMask,
+	'arrow.up.right': embedded(arrowUpRightMask),
+	bolt: embedded(boltMask),
+	'book.closed.fill': embedded(bookClosedFillMask),
+	bus: embedded(busMask),
+	chair: embedded(chairMask),
+	checkmark: checkmarkMask,
+	'chevron.down': chevronDownMask,
+	'chevron.left': chevronLeftMask,
+	'chevron.right': chevronRightMask,
+	'circle.fill': embedded(dot),
+	clock: clockMask,
+	cpu: cpuMask,
+	cube: embedded(cubeMask),
+	desktopcomputer: embedded(desktopcomputerMask),
+	'doc.text': docTextMask,
+	'door.left.hand.open': embedded(doorLeftHandOpenMask),
+	ellipsis: ellipsisMask,
+	'exclamationmark.circle': exclamationmarkCircleMask,
+	'exclamationmark.triangle': embedded(warning),
+	globe: embedded(globeMask),
+	'info.circle': embedded(infoCircleMask),
+	internaldrive: embedded(internaldriveMask),
+	ipad: embedded(ipadMask),
+	iphone: embedded(iphoneMask),
+	key: embedded(keyMask),
+	laptopcomputer: embedded(laptopcomputerMask),
+	'line.3.horizontal.decrease': line3HorizontalDecreaseMask,
+	link: linkMask,
+	'list.bullet': embedded(listBulletMask),
+	location: locationMask,
+	lock: embedded(lockMask),
+	magnifyingglass: embedded(magnifyingglassMask),
+	mappin: embedded(mappinMask),
+	memorychip: embedded(memorychipMask),
+	photo: photoMask,
+	play: embedded(playMask),
+	plus: plusMask,
+	'point.topleft.down.to.point.bottomright.curvepath': embedded(pointTopleftDownToPointBottomrightCurvepathMask),
+	'rectangle.on.rectangle': embedded(rectangleOnRectangleMask),
+	'rectangle.portrait.and.arrow.right': rectanglePortraitAndArrowRightMask,
+	'server.rack': embedded(serverRackMask),
+	'square.and.arrow.up': squareAndArrowUpMask,
+	'square.grid.2x2': embedded(squareGrid2x2Mask),
+	stop: embedded(stopMask),
+	terminal: embedded(terminalMask),
+	ticket: ticketMask,
+	'train.side.front.car': embedded(trainSideFrontCarMask),
+	trash: trashMask,
+	xmark: xmarkMask,
+	'xmark.octagon': embedded(error)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
 export function Icon<M>(h: Html.H<M>, name: SymbolName, size: number) {

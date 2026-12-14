@@ -41,7 +41,10 @@ public class DeslopComponentsModule: Module {
 
     ExpoUIView(RemoteImageView.self)
     ExpoUIView(MirrorChartView.self)
+    ExpoUIView(MeterRingView.self)
     ExpoUIView(PaneSplitView.self)
+    ExpoUIView(PaneColumnView.self)
+    ExpoUIView(PaneToolbarItemView.self)
 
     // Never unregistered: after an update reload the old module is destroyed after the new one registered, and would remove it.
     OnCreate {
@@ -57,8 +60,8 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
       }
-      ViewModifierRegistry.register("navigationSubtitle") { params, appContext, _ in
-        try NavigationSubtitle(from: params, appContext: appContext)
+      ViewModifierRegistry.register("rowAnchor") { params, appContext, _ in
+        try RowAnchor(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register("fittedSheet") { params, appContext, _ in
         try FittedSheet(from: params, appContext: appContext)
@@ -66,24 +69,6 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("writeHaptic") { params, appContext, _ in
         try WriteHaptic(from: params, appContext: appContext)
       }
-    }
-  }
-}
-
-// Native iOS 26 large-title subtitle directly beneath the navigation title, as in Mail and Notes.
-struct NavigationSubtitle: ViewModifier, Record {
-  @Field var subtitle: String = ""
-
-  @ViewBuilder
-  func body(content: Content) -> some View {
-    if #available(iOS 26.0, *), !subtitle.isEmpty {
-#if compiler(>=6.2)
-      content.navigationSubtitle(subtitle)
-#else
-      content
-#endif
-    } else {
-      content
     }
   }
 }

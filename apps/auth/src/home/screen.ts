@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import type {AsyncResult} from 'effect/reactivity'
 
@@ -18,12 +18,7 @@ import type {AuthRow} from '#people/screen.ts'
 import {activityOf} from '#sessions/screen.ts'
 import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
 
-// A device's colour, kept the same whichever devices a person has: Apple's full system colours, by index.
-const DEVICE_COLORS: Readonly<Record<string, number>> = {Android: 7, Linux: 10, Mac: 3, Windows: 8, iPad: 4, iPhone: 0}
 const NONE = {allowed: 0, denied: 0}
-
-// What the refused half of every chart is drawn in.
-export const DENIED_COLOR = 9
 
 export type Count = {readonly allowed: number; readonly denied: number}
 
@@ -32,7 +27,6 @@ export type BoardRow = {
 	// How long ago it last did anything, as short as the list's line: `8m`, `2h`.
 	readonly age: Option.Option<string>
 	readonly browser: ReturnType<typeof browserOf>
-	readonly color: number
 	readonly counts: readonly Count[]
 	readonly current: boolean
 	readonly device: string
@@ -170,7 +164,6 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 			address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
 			age: Option.map(session.lastActivityAt, at => ageOf(at, now)),
 			browser: browserOf(session.browser),
-			color: pipe(DEVICE_COLORS, Record.get(device), Option.getOrElse(Function.constant(11))),
 			counts: Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? [])),
 			current: session.current,
 			device,

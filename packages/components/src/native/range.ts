@@ -1,8 +1,10 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
 import {Modifier} from './modifiers.ts'
+import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
+import {rangeLabel} from '#src/shared/format.ts'
 import type {ToolbarOptions} from '#src/shared/model.ts'
 
 // The range a screen draws over, drawn from the screen's own state with the chart it scopes, so it is there on the first render.
@@ -10,43 +12,62 @@ export type RangeOptions = {
 	readonly choose: ToolbarOptions['choose']
 	readonly ranges: readonly string[]
 	readonly selected: string
-	readonly tint: string
 }
 
-// The range's pull-down: a glass capsule in the app's tint, the chosen range as its label beside the system's up-down chevron, over a stock inline picker that checks it.
-export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
+export function segments<M>(
+	ui: SwiftUI,
+	options: {
+		readonly choices: readonly {readonly id: string; readonly label: string}[]
+		readonly choose: ToolbarOptions['choose']
+		readonly disabled?: boolean
+		readonly inline?: boolean
+		readonly key: string
+		readonly label: string
+		readonly selected: string
+	}
+) {
 	const picker = ui
 		.Picker<M>()
-		.key('range')
-		.prop('label', 'Range')
+		.key(options.key)
+		.prop('label', options.label)
 		.prop('selection', options.selected)
-		.prop('modifiers', [Modifier.cases.pickerStyle.make({style: 'inline'}), Modifier.cases.labelsHidden.make({})])
+		.prop('modifiers', [
+			Modifier.cases.pickerStyle.make({style: options.inline === true ? 'inline' : 'segmented'}),
+			Modifier.cases.labelsHidden.make({}),
+			Modifier.cases.disabled.make({disabled: options.disabled === true})
+		])
 		.children(
 			ui
 				.Slot<M>()
 				.prop('name', 'content')
 				.children(
-					Array.map(options.ranges, range =>
+					Array.map(options.choices, choice =>
 						ui
 							.Text<M>()
-							.key(range)
-							.prop('text', range)
-							.prop('modifiers', [Modifier.cases.tag.make({tag: range})])
+							.key(choice.id)
+							.prop('text', choice.label)
+							.prop('modifiers', [Modifier.cases.tag.make({tag: choice.id})])
 					)
 				)
 		)
+	return options.choose(picker, 'selectionChange', event =>
+		Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)
+			? Option.some(event.selection)
+			: Option.none()
+	)
+}
+
+// The toolbar shows the compact range. The menu and VoiceOver use the full label.
+export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 	return ui
 		.Menu<M>()
 		.key('range')
 		.prop('modifiers', [
-			Modifier.cases.buttonStyle.make({style: 'glass'}),
-			Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
-			Modifier.cases.controlSize.make({size: 'small'}),
-			Modifier.cases.tint.make({tint: options.tint}),
+			neutralTint,
 			Modifier.cases.fixedSize.make({horizontal: true}),
 			Modifier.cases.frame.make({minHeight: Option.some(44), minWidth: Option.some(44)}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.accessibilityLabel.make({label: `Range: ${options.selected}`})
+			Modifier.cases.accessibilityLabel.make({label: `Range, ${rangeLabel(options.selected)}`})
 		])
 		.children(
 			ui
@@ -54,28 +75,20 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 				.prop('name', 'label')
 				.children(
 					ui
-						.Stack<M>()
-						.prop('spacing', 3)
-						.children(
-							ui
-								.Text<M>()
-								.prop('text', options.selected)
-								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-									Modifier.cases.monospacedDigit.make({})
-								]),
-							ui
-								.Image<M>()
-								.prop('systemName', 'chevron.up.chevron.down')
-								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('caption2'), weight: Option.some('semibold')})
-								])
-						)
+						.Text<M>()
+						.prop('text', String.replace(rangeLabel(options.selected), ' ', ''))
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
+							Modifier.cases.monospacedDigit.make({})
+						])
 				),
-			options.choose(picker, 'selectionChange', event =>
-				Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)
-					? Option.some(event.selection)
-					: Option.none()
-			)
+			segments<M>(ui, {
+				choices: Array.map(options.ranges, id => ({id, label: rangeLabel(id)})),
+				choose: options.choose,
+				inline: true,
+				key: 'range',
+				label: 'Range',
+				selected: options.selected
+			})
 		)
 }

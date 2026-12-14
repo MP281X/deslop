@@ -4,7 +4,6 @@ import Foundation
 
 final class OpmReader: Module {
   func definition() -> ModuleDefinition {
-    ExpoUIView(ChapterRingView.self)
     ExpoUIView(ChapterPagerView.self)
     Constant("bundle") { () -> String? in
       #if targetEnvironment(simulator)

@@ -7,14 +7,13 @@ import type {TextStyle} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
-import {systemColor} from '@deslop/components/system-colors'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import {answerId} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 
-import {DENIED_COLOR, Pane, paneId} from '#home/screen.ts'
+import {Pane, paneId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 const PORTRAITS = {dark: '#2c2c2e', light: '#e5e5ea'}
@@ -96,7 +95,7 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow)
 									confirmFrom<never>(
 										system,
 										answerButton(screen, {
-											color: systemColor(theme.scheme, DENIED_COLOR),
+											color: iphonePalettes[theme.scheme].error,
 											disabled,
 											id: answerId('deny', person.item.id),
 											label: `Deny ${person.item.title}`,
@@ -112,7 +111,7 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow)
 										}
 									),
 									answerButton(screen, {
-										color: palettes[theme.scheme].accent.auth,
+										color: iphonePalettes[theme.scheme].ink,
 										disabled,
 										id: answerId('approve', person.item.id),
 										label: `Approve ${person.item.title}`,
@@ -149,7 +148,7 @@ export function personPage(theme: Theme, person: AuthRow) {
 			system
 				.Section<never>()
 				.key('face')
-				.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
+				.prop('modifiers', [Modifier.cases.listRowBackground.make({color: 'transparent'})])
 				.children(
 					system
 						.Slot<never>()

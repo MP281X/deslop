@@ -10,23 +10,23 @@ import type {RangeOptions} from '@deslop/components/native/range'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
-import {appColor, indexOf, runsUnit} from './screen.ts'
+import {indexOf, runsUnit} from './screen.ts'
 import type {Board} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
-export function appTile(system: SwiftUI, scheme: Scheme, app: string, apps: readonly string[]) {
+export function appTile(system: SwiftUI, scheme: Scheme, app: string) {
 	return LogoTile<never>(system, {
 		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
 		scheme,
 		symbol: 'terminal',
-		tint: appColor(scheme, app, apps)
+		tint: iphonePalettes[scheme].ink2
 	})
 }
 
@@ -34,7 +34,7 @@ export function appTile(system: SwiftUI, scheme: Scheme, app: string, apps: read
 export function runFigure(scheme: Scheme, moment: {readonly failures: number; readonly runs: number}) {
 	return {
 		detail: {
-			color: moment.failures > 0 ? palettes[scheme].error : palettes[scheme].secondary,
+			color: moment.failures > 0 ? iphonePalettes[scheme].error : iphonePalettes[scheme].ink2,
 			text: `${compactCountFormat.format(moment.failures)} failed`
 		},
 		total: Option.some({unit: runsUnit(moment.runs), value: compactCountFormat.format(moment.runs)})
@@ -48,7 +48,7 @@ export function failedBadge(system: SwiftUI, scheme: Scheme, count: string) {
 		.key('failed')
 		.prop('spacing', 3)
 		.prop('modifiers', [
-			Modifier.cases.foregroundStyle.make({style: palettes[scheme].error}),
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].error}),
 			Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
 			Modifier.cases.monospacedDigit.make({}),
 			Modifier.cases.fixedSize.make({horizontal: true}),
@@ -57,7 +57,22 @@ export function failedBadge(system: SwiftUI, scheme: Scheme, count: string) {
 		.children(system.Image<never>().prop('systemName', 'xmark.octagon'), system.Text<never>().prop('text', count))
 }
 
-// The home's one chart over the range: the runs large with the failed under them and the range's pull-down in its header, the chart across the row under it. While the runs are read the figure is a placeholder over the chart's reserved height, so the rows under it never move; a first read that failed keeps only the pull-down, so another range can be asked for. Without a chart to show, such as while searching or in another mode, only the pull-down is drawn.
+export function rangeOf(screen: ScopeScreen) {
+	// The range every mode reads over; the toolbar's choice carries it as `range:`.
+	return {
+		choose: ((el, event, idOf) =>
+			screen.toolbar.choose(el, event, payload =>
+				pipe(
+					idOf(payload),
+					Option.filter(Schema.is(TimeFrame)),
+					Option.map(id => `range:${id}`)
+				)
+			)) satisfies ScopeScreen['toolbar']['choose'],
+		ranges: TimeFrame.literals,
+		selected: screen.range
+	} satisfies RangeOptions
+}
+
 export function homeChart(
 	system: SwiftUI,
 	screen: ScopeScreen,
@@ -68,30 +83,13 @@ export function homeChart(
 		readonly state: {readonly pick: View.Part<string, []>; readonly slot: Option.Option<number>}
 	}
 ) {
-	// The range every mode reads over; the toolbar's choice carries it as `range:`.
-	const range = {
-		choose: ((el, event, idOf) =>
-			screen.toolbar.choose(el, event, payload =>
-				pipe(
-					idOf(payload),
-					Option.filter(Schema.is(TimeFrame)),
-					Option.map(id => `range:${id}`)
-				)
-			)) satisfies ScopeScreen['toolbar']['choose'],
-		ranges: TimeFrame.literals,
-		selected: screen.range,
-		tint: palettes[theme.scheme].accent.scope
-	} satisfies RangeOptions
-	const empty = {down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []}
-	if (!options.shown || screen.activityFailed) {
-		return chartCell<never>(system, theme, {chart: empty, pick: options.state.pick, range, total: Option.none()})
-	}
+	if (!options.shown || screen.activityFailed) return false
 	return Option.match(options.drawn, {
 		onNone: () =>
 			chartCell<never>(system, theme, {
 				...runFigure(theme.scheme, {failures: 0, runs: 0}),
 				pick: options.state.pick,
-				range,
+
 				total: Option.some({unit: 'runs', value: '0000'})
 			}),
 		onSome: drawn => {
@@ -112,8 +110,7 @@ export function homeChart(
 				...runFigure(theme.scheme, moment),
 				chart: {...drawn.chart, label: 'Runs', ...(held && {readouts: []})},
 				held,
-				pick: options.state.pick,
-				range
+				pick: options.state.pick
 			})
 		}
 	})

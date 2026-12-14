@@ -10,7 +10,7 @@ import {expoView, registeredView} from './expo-ui.ts'
 import {Color, Modifier} from './modifiers.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
-import type {Scheme} from '#src/shared/styles.ts'
+import type {Scheme} from '#src/shared/tokens.ts'
 
 // What a prop a view does not name carries to Swift: plain data, so an Option, a Schema or a function does not compile.
 export type PropValueEncoded = Schema.Json | undefined
@@ -49,6 +49,8 @@ export type SwiftUIViewsEncoded = {
 	Column: {readonly alignment?: ColumnAlignment; readonly spacing?: number}
 	Confirmation: {readonly isPresented?: boolean; readonly title?: string; readonly titleVisibility?: 'visible'}
 	// A field's text is the object id of the shared state that holds it.
+	// Open on its first frame when `isExpanded`; a tap folds it after that.
+	Disclosure: {readonly isExpanded?: boolean}
 	Field: {
 		readonly autoFocus?: boolean
 		readonly axis?: FieldAxis
@@ -63,12 +65,8 @@ export type SwiftUIViewsEncoded = {
 		readonly pointerEvents?: Touches
 		readonly seedColor?: ColorValue
 	}
-	Image: {
-		readonly color?: ColorValue
-		readonly size?: number
-		readonly systemName?: SFSymbol
-		readonly uiImage?: string
-	}
+	// Expo's ImageView takes no size or colour: a symbol's point size is a `font` modifier, its colour a `foregroundStyle`.
+	Image: {readonly systemName?: SFSymbol; readonly uiImage?: string}
 	Labeled: {readonly label?: string}
 	List: {readonly selection?: readonly (number | string)[]}
 	Overlay: {readonly alignment?: OverlayAlignment}
@@ -115,7 +113,7 @@ const remoteImage = packageView<RemoteImageEncoded>('RemoteImageView', {
 const image = expoView<SwiftUIViewEncoded<'Image'>>('Image')
 const hostView = expoView<SwiftUIViewEncoded<'Host'>>('Host')
 
-// Every host draws its controls in the label colour, white in the dark theme, never the app's hue: colour belongs to state and identity, whose marks set it themselves; a row seeds its hue for its swipe. A hierarchical tint falls back to the system's blue.
+// Every host draws its controls in the label colour, white in the dark theme,: colour belongs to state and identity, whose marks set it themselves; a row seeds its swipe tint. A hierarchical tint falls back to the system's blue.
 const CONTROL_TINT = PlatformColor('label')
 export const neutralTint = Modifier.cases.tint.make({tint: CONTROL_TINT})
 
@@ -127,6 +125,7 @@ export const system = {
 	// The system's confirmation dialog, which iOS grows out of its trigger, the button or row that asked.
 	Confirmation: expoView<SwiftUIViewEncoded<'Confirmation'>>('Confirmation'),
 	ContextMenu: expoView<SwiftUIPropsEncoded<object>>('ContextMenu'),
+	Disclosure: expoView<SwiftUIViewEncoded<'Disclosure'>>('Disclosure'),
 	Field: expoView<SwiftUIViewEncoded<'Field'>>('Field'),
 	Group: expoView<SwiftUIPropsEncoded<object>>('Group'),
 	Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),

@@ -22,10 +22,10 @@ export function bones<M>(h: Html.H<M>, key: string, rows: number) {
 					.class('split-bone')
 					.style({
 						...row,
-						borderBlockEnd: '1px solid var(--lyra-border-subtle)',
+						borderBlockEnd: '1px solid var(--hairline)',
 						boxSizing: 'border-box',
 						minHeight: '37px',
-						paddingInline: '14px'
+						paddingInline: '12px'
 					})
 					.attr('aria-hidden', 'true')
 			)

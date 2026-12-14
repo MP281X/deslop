@@ -1,10 +1,10 @@
 import {Array, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import {colors} from '@deslop/components/styles'
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
+import {Row, meter} from '@deslop/components/web/row'
 import {chartCell, list} from '@deslop/components/web/split'
 import {grid, row, tabular, visuallyHidden} from '@deslop/components/web/styles'
 
@@ -25,7 +25,7 @@ function trendCell(h: WebHost, board: Board, app: App, picked: Picked) {
 	const id = Option.some(itemOwner(app.item))
 	const readings = Array.map(board.moments, moment => memoryAt(moment, id))
 	if (!Array.some(readings, Option.isSome)) {
-		return h.span.class('deploy-trend').style({alignItems: 'flex-end', gap: '1px'}).attr('aria-hidden', 'true')
+		return h.span.class('deploy-trend').style({alignItems: 'flex-end', gap: '0'}).attr('aria-hidden', 'true')
 	}
 	const peak = Array.reduce(readings, 1e-6, (most, reading) =>
 		Number.max(most, Option.getOrElse(reading, Function.constant(0)))
@@ -33,7 +33,7 @@ function trendCell(h: WebHost, board: Board, app: App, picked: Picked) {
 	const chosen = Option.getOrUndefined(picked.at)
 	return h.span
 		.class('deploy-trend')
-		.style({alignItems: 'flex-end', gap: '1px'})
+		.style({alignItems: 'flex-end', gap: '0'})
 		.attrs({'aria-hidden': 'true', 'data-picking': Predicate.isUndefined(chosen) ? undefined : ''})
 		.children(
 			Array.map(readings, (reading, index) =>
@@ -62,8 +62,8 @@ function serviceRow(
 		? [
 				h.span
 					.style({
-						color: 'var(--lyra-ink)',
-						fontSize: '15px',
+						color: colors.ink,
+						fontSize: '14px',
 						letterSpacing: '-0.02em',
 						textAlign: 'end',
 						whiteSpace: 'nowrap'
@@ -74,8 +74,8 @@ function serviceRow(
 		: [
 				h.span
 					.style({
-						color: 'var(--lyra-ink)',
-						fontSize: '15px',
+						color: colors.ink,
+						fontSize: '14px',
 						letterSpacing: '-0.02em',
 						textAlign: 'end',
 						whiteSpace: 'nowrap'
@@ -83,8 +83,8 @@ function serviceRow(
 					.children(h.span.style(visuallyHidden).children('CPU '), usage.cpu),
 				h.span
 					.style({
-						color: 'var(--lyra-ink)',
-						fontSize: '15px',
+						color: colors.ink,
+						fontSize: '14px',
 						letterSpacing: '-0.02em',
 						textAlign: 'end',
 						whiteSpace: 'nowrap'
@@ -99,11 +99,9 @@ function serviceRow(
 		// What it is doing: its badge in the colour of its state when it has one, else whether it runs.
 		Option.match(app.badge, {
 			onNone: () =>
-				h.span
-					.class('deploy-state')
-					.style({letterSpacing: '-0.01em', whiteSpace: 'nowrap'})
-					.attr('data-quiet', app.item.running ? 'running' : '')
-					.children(h.i.attr('aria-hidden', 'true'), app.item.running ? 'Running' : idle),
+				Row.State(h, app.item.running ? 'healthy' : 'inactive', app.item.running ? 'Running' : idle).class(
+					'deploy-state'
+				),
 			// A word or two in the row, and the whole of it for VoiceOver and a hover.
 			onSome: found =>
 				Row.Status(h, {
@@ -131,7 +129,7 @@ function serviceRow(
 		.children(
 			Row.Content(h, {current: open.active, target: open.link})
 				.class('deploy-row-content')
-				.style({boxSizing: 'border-box', minHeight: '48px', padding: '7px var(--gutter)'})
+				.style({boxSizing: 'border-box', minHeight: '48px', padding: '8px var(--gutter)'})
 				.children(label)
 		)
 }
@@ -151,7 +149,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 			h.div
 				.key('cpu')
 				.class('deploy-cpu')
-				.style({paddingBlock: '2px 8px'})
+				.style({paddingBlock: '0 8px'})
 				.children(
 					h.div.children(
 						h.small.children(
@@ -169,7 +167,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 								format: cpuLabel,
 								height: '52px',
 								label: 'Machine CPU',
-								up: cpuBarsOf(entry.board, colors.accent.deploy)
+								up: cpuBarsOf(entry.board, colors.ink2)
 							}),
 							summary: true
 						},
@@ -181,19 +179,19 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 		const meters = Option.map(screen.machine, machine => {
 			const open = opening(screen, MACHINE)
 			const readings = metersOf(machine, moment)
-			const content = Array.map(readings, meter =>
+			const content = Array.map(readings, reading =>
 				h.span
-					.key(meter.label)
+					.key(reading.label)
 					.class('deploy-meter')
-					.attr('data-tone', meter.warning ? 'warning' : undefined)
-					.style({'--fill': `${Number.round(meter.fraction * 100, 1)}%`})
+					.attr('data-tone', reading.warning ? 'warning' : undefined)
+
 					.children(
-						h.span.children(Icon(h, meter.label === 'RAM' ? 'memorychip' : 'internaldrive', 16), meter.label),
+						h.span.children(Icon(h, reading.label === 'RAM' ? 'memorychip' : 'internaldrive', 16), reading.label),
 						// The used figure large, what there is beside it small.
 						h.strong.children(
-							Array.headNonEmpty(String.split(meter.value, ' / ')),
+							Array.headNonEmpty(String.split(reading.value, ' / ')),
 							pipe(
-								meter.value,
+								reading.value,
 								String.split(' / '),
 								Array.drop(1),
 								Array.match({
@@ -202,7 +200,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 								})
 							)
 						),
-						h.i.attr('aria-hidden', 'true')
+						meter(h, reading.fraction, {tone: reading.warning ? 'warning' : 'healthy'})
 					)
 			)
 			return Row.Root(h, {key: 'machine'})
@@ -213,13 +211,13 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 						current: open.active,
 						label: `${machine.name}: ${pipe(
 							readings,
-							Array.map(meter => `${meter.label} ${meter.value}`),
+							Array.map(reading => `${reading.label} ${reading.value}`),
 							Array.join(', ')
 						)}`,
 						target: open.link
 					})
 						.class('deploy-meters-content')
-						.style({padding: '10px var(--gutter) 8px'})
+						.style({padding: '8px var(--gutter) 8px'})
 						.children(content)
 				)
 		})
@@ -231,7 +229,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 					h.div
 						.key('totals')
 						.class('deploy-totals')
-						.style({...grid, paddingBlock: '14px 18px'})
+						.style({...grid, paddingBlock: '12px 16px'})
 						.children(...Option.toArray(cpu), ...Option.toArray(meters)),
 				noticeSection(h, screen, 'history', screen.historyNotice),
 				...Array.map(SECTIONS, title => {
@@ -241,12 +239,12 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 						h.div
 							.key(title)
 							.class('deploy-table')
-							.style({marginTop: '14px'})
+							.style({marginTop: '12px'})
 							.attr('data-trend', Option.isSome(trend) ? '' : undefined)
 							.children(
 								h.div
 									.class('deploy-head')
-									.style({borderBottom: '1px solid var(--lyra-border)', minHeight: '38px'})
+									.style({borderBottom: '1px solid var(--hairline)', minHeight: '38px'})
 									.children(
 										h.h2.children(title),
 										h.span.attrs({'aria-hidden': 'true', 'data-state': ''}).children('State'),

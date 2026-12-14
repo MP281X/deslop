@@ -9,7 +9,7 @@ import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, READY} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
@@ -20,10 +20,10 @@ import type {AppId} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
-// What both columns draw from: the history as a board over the range, the app's hue, and the scheme.
+// What both columns draw from: the history as a board over the range, the label colour, and the scheme.
 export type Directory = {
 	readonly board: Option.Option<Board>
-	readonly hue: string
+	readonly ink: string
 	readonly range: DeployScreen['historyRange']
 	readonly theme: Theme
 }
@@ -35,7 +35,7 @@ export function directoryOf(screen: DeployScreen, theme: Theme) {
 			Option.flatMap(Struct.get('history')),
 			Option.map(history => boardOfHistory(history, screen.historyRange))
 		),
-		hue: palettes[theme.scheme].accent.deploy,
+		ink: iphonePalettes[theme.scheme].ink,
 		range: screen.historyRange,
 		theme
 	} satisfies Directory
@@ -43,12 +43,10 @@ export function directoryOf(screen: DeployScreen, theme: Theme) {
 
 // A history problem: red with Retry when asking again can help, else amber.
 function noticeRow(screen: DeployScreen, directory: Directory, id: string, notice: HistoryNotice) {
-	const palette = palettes[directory.theme.scheme]
+	const palette = iphonePalettes[directory.theme.scheme]
 	return row<never>(system, directory.theme, {
 		action: notice.retry
-			? rowAction<never>(system, {disabled: false, hue: directory.hue, label: 'Retry'}, el =>
-					screen.retry(el, 'buttonPress')
-				)
+			? rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retry(el, 'buttonPress'))
 			: undefined,
 		color: notice.retry ? palette.error : palette.warning,
 		id,
@@ -135,7 +133,8 @@ export function withChart(
 	const drawing = Option.map(directory.board, board => ({
 		...boardAxis(board, directory.range),
 		down: [],
-		up: memoryBarsOf(board, directory.hue, options.id)
+		unit: 'bytes' as const,
+		up: memoryBarsOf(board, directory.ink, options.id)
 	}))
 	return BoardState(h, {
 		key: options.key,

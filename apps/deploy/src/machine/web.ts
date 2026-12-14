@@ -6,7 +6,7 @@ import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import type {MirrorBar} from '@deslop/components/slots'
-import {colors} from '@deslop/components/styles'
+import {colors} from '@deslop/components/tokens'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -38,7 +38,7 @@ export function toneOf(health: string) {
 function noticeRow(h: WebHost, screen: DeployScreen, id: string, notice: HistoryNotice) {
 	return Row.Root(h, {key: id}).children(
 		Row.Content(h).children(Row.Title(h, {text: notice.line, tone: notice.retry ? 'error' : 'warning'})),
-		notice.retry && screen.retry(Row.Action(h, {prominent: 'deploy'}), 'click').children('Retry')
+		notice.retry && screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
 	)
 }
 
@@ -164,7 +164,7 @@ export function withChart(
 							format: bytes => (bytes === 0 ? '0' : bytesLabel(bytes)),
 							height: 'clamp(116px, 20dvh, 216px)',
 							label: options.label,
-							up: memoryBarsOf(board, colors.accent.deploy, options.id)
+							up: memoryBarsOf(board, colors.ink2, options.id)
 						}),
 						total: Option.some({
 							unit: Option.match(picked.at, {

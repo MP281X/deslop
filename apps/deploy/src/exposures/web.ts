@@ -116,9 +116,7 @@ function exposeActions(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 		screen
 			.dismiss(h.button.class('split-button').attr('type', 'button').disabled(dialog.pending), 'click')
 			.children('Cancel'),
-		PrimaryButton(h, {accent: 'deploy', disabled: dialog.disabled, form: EXPOSURE}).children(
-			dialog.pending ? 'Exposing…' : 'Expose'
-		)
+		PrimaryButton(h, {disabled: dialog.disabled, form: EXPOSURE}).children(dialog.pending ? 'Exposing…' : 'Expose')
 	]
 }
 
@@ -129,7 +127,7 @@ function restartSheet(h: WebHost, screen: DeployScreen) {
 	return sheet(h, {
 		actions: h.div.children(
 			screen.restartCancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
-			screen.restartConfirm(PrimaryButton(h, {accent: 'deploy'}), 'click', asked.id).children('Restart')
+			screen.restartConfirm(PrimaryButton(h, {}), 'click', asked.id).children('Restart')
 		),
 		body: h.p.style(caption).children('It stops, then starts again.'),
 		dismiss: screen.restartCancel,

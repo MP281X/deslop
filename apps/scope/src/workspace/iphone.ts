@@ -13,6 +13,7 @@ import {shellProblem} from '@deslop/components/shell'
 import {scopeApp} from '#app'
 import type {ScopeScreen} from '#app'
 
+import {rangeOf} from '#activity/iphone.ts'
 import {detail} from '#detail/iphone.ts'
 import {toolbarOf} from '#directory/screen.ts'
 import {home} from '#list/iphone.ts'
@@ -62,6 +63,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 									list: {
 										content: layout => home(h, screen, theme, filter, layout),
 										// The log search draws its own state in the list, under the field; the operations never wait for their chart, which holds its place while it is read.
+										range: rangeOf(screen),
 										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 										subtitle: listSubtitle(screen, filter.mode),
 										subtitled: filter.mode !== 'logs',

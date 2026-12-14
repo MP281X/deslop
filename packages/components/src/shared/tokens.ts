@@ -1,0 +1,129 @@
+import {Array, Record, Schema, Tuple} from 'effect'
+
+// The one design token set's colours. The web, the iPhone and the MCP Apps draw from these roles. The size, weight, radius and spacing scale is the one `deslop-lint` enforces, in tools/lint/src/lib/design-scale.ts.
+
+export type Scheme = typeof Scheme.Type
+export const Scheme = Schema.Literals(['light', 'dark'])
+
+export type Tone = typeof Tone.Type
+export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive'])
+
+export type State = typeof State.Type
+export const State = Schema.Literals([...Tone.literals, 'new'])
+
+export function stateTone(state: State) {
+	return state === 'new' ? 'progress' : state
+}
+
+export type Role = typeof Role.Type
+export const Role = Schema.Literals([
+	'canvas',
+	'edge',
+	'error',
+	'hairline',
+	'healthy',
+	'hover',
+	'inactive',
+	'ink',
+	'ink2',
+	'ink3',
+	'mark',
+	'overlay',
+	'pressed',
+	'progress',
+	'scrim',
+	'selected',
+	'tile',
+	'track',
+	'warning'
+])
+
+// The web's surfaces and inks. One canvas carries the sidebar, list and detail; only an overlay is elevated. Every state has one tone.
+export const webPalettes = {
+	dark: {
+		canvas: '#0b0b0d',
+		// A control's edge.
+		edge: 'rgba(255,255,255,.16)',
+		error: '#ff645f',
+		hairline: 'rgba(255,255,255,.08)',
+		healthy: '#3ecf8e',
+		hover: 'rgba(255,255,255,.03)',
+		inactive: '#8b8b94',
+		ink: '#ededef',
+		ink2: '#b4b4bc',
+		ink3: '#8b8b94',
+		// The strike through an unavailable option or a disabled edge. Never text.
+		mark: '#4b4b52',
+		overlay: '#17171a',
+		pressed: 'rgba(255,255,255,.1)',
+		progress: '#5b9dff',
+		scrim: 'rgba(0,0,0,.5)',
+		selected: 'rgba(255,255,255,.06)',
+		tile: '#1e1e22',
+		track: 'rgba(255,255,255,.09)',
+		warning: '#f5ae39'
+	},
+	light: {
+		canvas: '#ffffff',
+		edge: 'rgba(0,0,0,.16)',
+		error: '#c4302b',
+		hairline: 'rgba(0,0,0,.08)',
+		healthy: '#146c44',
+		hover: 'rgba(0,0,0,.03)',
+		inactive: '#6b6b74',
+		ink: '#17171a',
+		ink2: '#4b4b52',
+		ink3: '#6b6b74',
+		mark: '#c4c4cc',
+		overlay: '#ffffff',
+		pressed: 'rgba(0,0,0,.08)',
+		progress: '#1558b6',
+		scrim: 'rgba(0,0,0,.5)',
+		selected: 'rgba(0,0,0,.05)',
+		tile: '#f1f1f3',
+		track: 'rgba(0,0,0,.09)',
+		warning: '#945800'
+	}
+} as const satisfies Record<Scheme, Record<Role, string>>
+
+// The iPhone's grouped list, as iOS draws it, under the same names where the role is the same.
+export const iphonePalettes = {
+	dark: {
+		canvas: '#000000',
+		error: '#ff453a',
+		group: '#1c1c1e',
+		hairline: '#38383b',
+		healthy: '#30d158',
+		inactive: '#98989f',
+		ink: '#ffffff',
+		ink2: '#98989f',
+		ink3: '#5a5a5e',
+		progress: '#399aff',
+		tile: '#2c2c2e',
+		warning: '#ff9f0a'
+	},
+	light: {
+		canvas: '#f2f2f7',
+		error: '#d70015',
+		group: '#ffffff',
+		hairline: '#c6c6c8',
+		healthy: '#217538',
+		inactive: '#636367',
+		ink: '#000000',
+		ink2: '#6c6c70',
+		ink3: '#c4c4c7',
+		progress: '#0040dd',
+		tile: '#e5e5ea',
+		warning: '#c93400'
+	}
+} as const satisfies Record<Scheme, Record<string, string>>
+
+// A 28 pt mark leads an iPhone row, as in Settings; its symbol is 18 pt, a letter 15 pt, and an app's pixel icon keeps its own 16.
+export const IPHONE_MARK = {letter: 15, radius: 7, size: 28, symbol: 18} as const
+
+// The web's references to the variables `designVariables` sets, named for their roles, such as `var(--ink2)`.
+export const colors = Record.map(webPalettes.dark, (_value, role) => `var(--${role})` as const)
+
+export function designVariables(scheme: Scheme) {
+	return Array.map(Record.toEntries(webPalettes[scheme]), entry => Tuple.make(`--${entry[0]}` as const, entry[1]))
+}

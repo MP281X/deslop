@@ -1,9 +1,10 @@
-import {Array, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, Struct} from 'effect'
+import {Array, Effect, Function, MutableRef, Option, Predicate, Schema, Stream} from 'effect'
 
 import {Mount} from 'effect/ui'
 
-import {colors} from '@deslop/components/styles'
+import {colors} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
+import {stateMark} from '@deslop/components/web/row'
 import {grid, positioned, row} from '@deslop/components/web/styles'
 
 import type {ScopeScreen} from '#app'
@@ -12,7 +13,6 @@ import {TimelineRow, inlineError, milliseconds, spanLabel, timelineOf, unitOf} f
 import type {Chart} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
-import {appColor} from '#activity/screen.ts'
 import {SpanLocator} from '#telemetry/contract.ts'
 
 const NavigateSpans = Mount.makeStream(
@@ -51,11 +51,7 @@ const NavigateSpans = Mount.makeStream(
 )
 
 // The MCP view delegates presses to its host bridge and needs no live navigation mount.
-export function waterfall(
-	host: WebHost,
-	chart: Omit<Chart, 'width'>,
-	options: {apps: readonly string[]; screen?: ScopeScreen}
-) {
+export function waterfall(host: WebHost, chart: Omit<Chart, 'width'>, options: {screen?: ScopeScreen}) {
 	const unit = unitOf(chart.duration)
 
 	return (Predicate.isUndefined(options.screen) ? host.div : host.div.onMount(NavigateSpans({spans: chart.spans})))
@@ -69,11 +65,11 @@ export function waterfall(
 						.key(line.id)
 						.class('design-time-heading')
 						.style({
-							borderTop: `1px solid ${colors.rule}`,
-							color: colors.secondary,
-							font: '11.5px/1.5 var(--font-mono)',
+							borderTop: `1px solid ${colors.hairline}`,
+							color: colors.ink3,
+							font: '12px/1.5 var(--font-mono)',
 							fontVariantNumeric: 'tabular-nums',
-							marginTop: '6px'
+							marginTop: '4px'
 						})
 						.children(line.label)
 				}
@@ -84,10 +80,10 @@ export function waterfall(
 						.style({
 							...grid,
 							alignItems: 'center',
-							color: colors.secondary,
-							font: '11.5px/1.5 var(--font-mono)',
+							color: colors.ink3,
+							font: '12px/1.5 var(--font-mono)',
 							fontVariantNumeric: 'tabular-nums',
-							gap: '3px var(--time-gap)',
+							gap: '4px var(--time-gap)',
 							gridTemplateColumns: 'var(--time-columns)',
 							textAlign: 'start',
 							width: '100%'
@@ -106,8 +102,8 @@ export function waterfall(
 							host.span
 								.class('design-time-figure')
 								.style({
-									color: colors.secondary,
-									font: '11.5px/1.5 var(--font-mono)',
+									color: colors.ink3,
+									font: '12px/1.5 var(--font-mono)',
 									fontVariantNumeric: 'tabular-nums',
 									textAlign: 'end'
 								})
@@ -136,10 +132,10 @@ export function waterfall(
 					.class('design-time-row')
 					.style({
 						...grid,
-						'--time-app': `light-dark(${appColor('light', line.app, options.apps)}, ${appColor('dark', line.app, options.apps)})`,
+
 						alignItems: 'center',
 						border: '0',
-						gap: '3px var(--time-gap)',
+						gap: '4px var(--time-gap)',
 						gridTemplateColumns: 'var(--time-columns)',
 						minHeight: '32px',
 						textAlign: 'start',
@@ -149,24 +145,9 @@ export function waterfall(
 					.children(
 						host.span
 							.class('design-time-label')
-							.style({...row, gap: '6px'})
+							.style({...row, gap: '4px'})
 							.children(
-								failed &&
-									host.span
-										.style({
-											border: '1px solid currentColor',
-											borderRadius: '50%',
-											boxSizing: 'border-box',
-											color: colors.error,
-											display: 'inline-grid',
-											flexShrink: '0',
-											font: 'bold 10px/1 var(--font-sans)',
-											height: '13px',
-											placeItems: 'center',
-											width: '13px'
-										})
-										.attr('aria-hidden', 'true')
-										.children('!'),
+								stateMark(host, failed ? 'error' : 'healthy'),
 								host.span.attr('title', line.label).children(line.label)
 							),
 						host.span
@@ -179,7 +160,7 @@ export function waterfall(
 										.style({
 											'--left': `${mark.left * 100}%`,
 											'--width': `${mark.width * 100}%`,
-											background: '`var(--time-app, ${colors.outline})`',
+											background: failed ? colors.error : colors.healthy,
 											borderRadius: '0',
 											height: '100%',
 											insetInlineStart: 'var(--left)',
@@ -191,8 +172,8 @@ export function waterfall(
 						host.span
 							.class('design-time-figure')
 							.style({
-								color: colors.secondary,
-								font: '11.5px/1.5 var(--font-mono)',
+								color: colors.ink3,
+								font: '12px/1.5 var(--font-mono)',
 								fontVariantNumeric: 'tabular-nums',
 								textAlign: 'end'
 							})
@@ -209,5 +190,5 @@ export function waterfall(
 
 // The chosen trace's waterfall, its spans reachable by the arrow keys.
 export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
-	return waterfall(host, chart, {apps: Array.map(screen.apps, Struct.get('name')), screen})
+	return waterfall(host, chart, {screen})
 }

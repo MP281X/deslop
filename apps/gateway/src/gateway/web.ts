@@ -103,6 +103,7 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 			}
 			return h.div.children(
 				splitPane(h, {
+					app: 'gateway',
 					back: Option.map(screen.directory.pane, () => ({
 						href: GatewayRoute.print(GatewayRoute.Home({search: {period: Option.some(screen.directory.period)}})),
 						press: screen.directory.selection.back
@@ -126,8 +127,7 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 						subtitle: Option.getOrUndefined(screen.directory.lists.note),
 						title: 'Gateway'
 					},
-					retry: screen.retry,
-					workspace: 'gateway'
+					retry: screen.retry
 				}),
 				...Option.toArray(
 					Option.map(screen.directory.entrySheet, entry =>

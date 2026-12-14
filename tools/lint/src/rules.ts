@@ -2,6 +2,7 @@ import {absenceIsOption} from '#lint/absence-is-option.ts'
 import {appLayout} from '#lint/app-layout.ts'
 import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
+import {designScale} from '#lint/design-scale.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
 import {effectOperators} from '#lint/effect-operators.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
@@ -55,6 +56,7 @@ export const RULES = {
 	'app-layout': appLayout,
 	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,
+	'design-scale': designScale,
 	'effect-call-form': effectCallForm,
 	'effect-operators': effectOperators,
 	'feature-rpc': featureRpc,

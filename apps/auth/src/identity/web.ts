@@ -48,6 +48,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 	const directory = {board: screen.home.board, people: screen.people} satisfies Directory
 	return h.div.children(
 		splitPane(h, {
+			app: 'auth',
 			back: Option.map(screen.directory.selected, () => ({href: listHref(screen), press: screen.directory.back})),
 			detail: detail(h, screen, directory),
 			detailKey: screen.directory.selected,
@@ -61,8 +62,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 				title: 'Auth'
 			},
 			notice: Option.getOrUndefined(screen.home.stale),
-			retry: screen.retry,
-			workspace: 'auth'
+			retry: screen.retry
 		}),
 		sheet(
 			h,

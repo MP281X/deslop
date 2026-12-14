@@ -9,6 +9,7 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
@@ -67,8 +68,9 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, directory),
 						list: {
-							bottom: historyStatus(screen, directory),
+							accessory: historyStatus(screen, directory),
 							content: layout => home(h, screen, directory, layout),
+							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range},
 							read: screen.inventoryRead,
 							subtitle: listSubtitle(screen),
 							subtitled: true,

@@ -3,12 +3,11 @@ import {Array, Option, Order, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {appMarks} from '@deslop/components/marks'
+import {appMarks, type MarkOptions} from '@deslop/components/marks'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
 
-import {artwork} from './artwork.gen.ts'
 import {FailureReason, McpUsageWindow, ServerId, WatchedConnection, callable, failureMessage} from './contract.ts'
 import type {ConnectionItem} from './contract.ts'
 
@@ -26,17 +25,14 @@ export const connectionsMessages = {
 }
 
 // What stands for each server by the host it really answers on: our own app's icon at its `<app>.mp281x.xyz`, else the official logo of the service at its own host. The icons are small pixel art.
-const MARKS: Readonly<Record<string, {readonly pale: boolean; readonly pixel: boolean; readonly source: string}>> = {
-	'api.mobbin.com': {pale: false, pixel: false, source: artwork.mobbin},
-	'app.dualos.ai': {pale: true, pixel: false, source: artwork.dual},
-	'auth.mp281x.xyz': {pale: false, pixel: true, source: appMarks.auth},
-	'deploy.mp281x.xyz': {pale: false, pixel: true, source: appMarks.deploy},
-	'gateway.mp281x.xyz': {pale: false, pixel: true, source: appMarks.gateway},
-	'opm.mp281x.xyz': {pale: false, pixel: true, source: appMarks.opm},
-	'portfolio.mp281x.xyz': {pale: false, pixel: true, source: appMarks.portfolio},
-	'scope.mp281x.xyz': {pale: false, pixel: true, source: appMarks.scope},
-	'stash.mp281x.xyz': {pale: false, pixel: true, source: appMarks.stash},
-	'trips.mp281x.xyz': {pale: false, pixel: true, source: appMarks.trips}
+const MARKS: Readonly<Record<string, MarkOptions>> = {
+	'api.mobbin.com': {brand: 'mobbin'},
+	'app.dualos.ai': {brand: 'dual'},
+	...pipe(
+		appMarks,
+		Record.map(source => ({pixel: true, source})),
+		Record.mapKeys(app => `${app}.mp281x.xyz`)
+	)
 }
 
 // A server's logo, or none for a server nobody has a logo for or one still unread.

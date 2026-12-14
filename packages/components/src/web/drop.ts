@@ -1,8 +1,5 @@
 import {Array, Effect, MutableRef, Option, Predicate, Queue, Stream, String, pipe} from 'effect'
 
-import {colors} from '#src/shared/styles.ts'
-import type {Hue} from '#src/shared/styles.ts'
-
 const URI = 'text/uri-list'
 const TEXT = 'text/plain'
 const ONE_FILE = 'Drop one file at a time.'
@@ -34,7 +31,7 @@ function several(payload: DataTransfer) {
 }
 
 // Catch the browser's default navigation even over a sheet or a signed-out page. One file or link at a time: a drag of several says so and reads none of them.
-export function dropTarget(label: string, accent: Hue, options: {available: boolean}) {
+export function dropTarget(label: string, options: {available: boolean}) {
 	function over(event: DragEvent) {
 		const payload = transfer(event)
 		if (Predicate.isUndefined(payload)) return
@@ -48,7 +45,6 @@ export function dropTarget(label: string, accent: Hue, options: {available: bool
 			target.popover = 'manual'
 			target.setAttribute('role', 'status')
 			target.className = 'design-drop'
-			target.style.setProperty('--drop-accent', colors.accent[accent])
 			target.textContent = label
 			document.body.append(target)
 			const depth = MutableRef.make(0)

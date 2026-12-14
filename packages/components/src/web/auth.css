@@ -1,18 +1,18 @@
 /* Auth's list: the requests to answer, then sessions and people as aligned rows under one heading each: a 28 px mark column, the name over its caption, the count, and a 44 px action column. */
-[data-workspace='auth'] [data-pane='list'] {
+[data-app='auth'] [data-pane='list'] {
 	--measure: 860px;
 	.auth-group + .auth-group {
-		border-block-start: 1px solid var(--lyra-border);
+		border-block-start: 1px solid var(--hairline);
 		margin-block-start: 12px;
 	}
 
 	.auth-group > h2 {
 		align-items: baseline;
 		border: 0;
-		color: var(--lyra-muted);
+		color: var(--ink3);
 		display: flex;
 		flex-wrap: wrap;
-		font: 450 13px/1.2 var(--font-sans);
+		font: 400 13px/1.2 var(--font-sans);
 		gap: 12px;
 		justify-content: space-between;
 		letter-spacing: normal;
@@ -24,15 +24,15 @@
 	}
 
 	.auth-group > h2 > :first-child {
-		color: var(--lyra-ink);
-		font-size: 18px;
+		color: var(--ink);
+		font-size: 16px;
 		font-weight: 600;
 		letter-spacing: -0.02em;
 	}
 
-	/* The column title sits over the counts, clear of the action column. */
+	/* The column title sits over the counts, clear of the action column: one 44 px target. */
 	.auth-group > h2 > .auth-column {
-		margin-inline-end: 44px;
+		margin-inline-end: calc(44px);
 		min-width: 64px;
 		text-align: end;
 	}
@@ -61,13 +61,13 @@
 	}
 
 	.auth-line {
-		color: var(--lyra-muted);
+		color: var(--ink3);
 		font: 400 13px/1.3 var(--font-sans);
 	}
 
 	.auth-value {
-		color: var(--lyra-ink);
-		font: 450 15px/1.2 var(--font-sans);
+		color: var(--ink);
+		font: 400 14px/1.2 var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		margin-inline-start: auto;
 		min-width: 64px;
@@ -76,20 +76,21 @@
 
 	/* Members have no action, so their dates keep the action column's place and line up with the counts above. */
 	.auth-row:not(:has(> .auth-live, > .auth-end, > .auth-answers)) > .auth-row-content {
-		padding-inline-end: 52px;
+		/* The action column: a 44 px control and the 8 px gap before it. */
+		padding-inline-end: calc(44px + 8px);
 	}
 
 	/* A request: a large face and name, and Deny and Approve as round buttons. */
 	.auth-request {
-		gap: 10px;
+		gap: 8px;
 		min-height: 72px;
 	}
 
 	.auth-request .auth-avatar {
-		background: color-mix(in srgb, var(--accent) 18%, var(--lyra-surface));
+		background: var(--selected);
 		border: 0;
-		color: var(--accent);
-		font: 560 15px/1 var(--font-sans);
+		color: var(--ink2);
+		font: 600 14px/1 var(--font-sans);
 		height: 40px;
 		width: 40px;
 	}
@@ -97,7 +98,7 @@
 	.auth-request .auth-title {
 		white-space: normal;
 		overflow-wrap: anywhere;
-		font-size: 18px;
+		font-size: 16px;
 		font-weight: 600;
 		letter-spacing: -0.02em;
 	}
@@ -105,15 +106,15 @@
 	.auth-answers {
 		display: flex;
 		flex: none;
-		gap: 6px;
+		gap: 4px;
 	}
 
 	.auth-answer {
 		align-items: center;
-		background: color-mix(in srgb, var(--hot) 14%, var(--lyra-surface));
+		background: color-mix(in srgb, var(--error) 14%, var(--canvas));
 		border: 0;
 		border-radius: 50%;
-		color: var(--hot);
+		color: var(--error);
 		cursor: pointer;
 		display: inline-flex;
 		height: 44px;
@@ -123,8 +124,8 @@
 	}
 
 	.auth-answer[data-answer='approve'] {
-		background: var(--accent);
-		color: var(--lyra-canvas);
+		background: var(--ink2);
+		color: var(--canvas);
 	}
 
 	.auth-answer:disabled {
@@ -135,7 +136,7 @@
 	/* A session: its device glyph, its name over where it is from, the refused requests, its count and the live dot or the red trash. */
 	.auth-glyph {
 		align-items: center;
-		color: var(--lyra-muted);
+		color: var(--ink3);
 		display: inline-flex;
 		flex: none;
 		justify-content: center;
@@ -143,15 +144,15 @@
 	}
 
 	.auth-session .auth-labels {
-		gap: 2px;
+		gap: 0;
 	}
 
 	.auth-denied {
 		align-items: center;
-		color: var(--hot);
+		color: var(--error);
 		display: inline-flex;
 		flex: none;
-		font: 560 13px/1.2 var(--font-sans);
+		font: 600 13px/1.2 var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		gap: 4px;
 		white-space: nowrap;
@@ -168,7 +169,7 @@
 	}
 
 	.auth-live::before {
-		background: light-dark(#1f8a5b, #89dab5);
+		background: var(--healthy);
 		border-radius: 50%;
 		content: '';
 		height: 7px;
@@ -178,15 +179,15 @@
 	.auth-end {
 		background: none;
 		border: 0;
-		border-radius: 8px;
-		color: var(--hot);
+		border-radius: 6px;
+		color: var(--error);
 		cursor: pointer;
 		padding: 0;
 	}
 
 	.auth-end:focus-visible,
 	.auth-answer:focus-visible {
-		outline: 2px solid var(--accent);
+		outline: 2px solid var(--ink2);
 		outline-offset: 2px;
 	}
 
@@ -201,7 +202,7 @@
 		}
 
 		.auth-end:hover:not(:disabled) {
-			background: color-mix(in srgb, var(--hot) 12%, transparent);
+			background: color-mix(in srgb, var(--error) 12%, transparent);
 		}
 	}
 }

@@ -11,7 +11,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
@@ -20,8 +20,6 @@ import type {TagName} from '#notes/contract.ts'
 import {noteLink, sourceIcon} from '#notes/iphone.ts'
 import {absenceConfirmed} from '#rules/screen.ts'
 import type {ruleSections} from '#rules/screen.ts'
-
-const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 
 // Keep each source independently tappable in a list row, with the destination named for VoiceOver.
 function citation(screen: StashScreen, theme: Theme, note: ReturnType<typeof ruleSections>['notes'][number]) {
@@ -87,8 +85,7 @@ function rules(
 					.prop('alignment', 'leading')
 					.prop('spacing', 3)
 					.prop('modifiers', [
-						Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-						SEPARATOR_LEADING
+						Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 					])
 					.children(
 						text(line.title, [Modifier.cases.font.make({textStyle: Option.some('headline')})]),

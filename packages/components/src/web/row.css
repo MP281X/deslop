@@ -1,62 +1,62 @@
-/* The row's own look sits in a layer, so an app's class on a part it composes always outweighs it. */
+/* The row's own look sits in a layer, so an app's class on a part it composes always outweighs it.
+   Text sits on the gutter; the hover and selection fill reaches 8 px past it. No rule between rows: spacing and the fill separate them. */
 @layer design-row {
 	.design-row {
 		align-items: center;
-		border-block-end: 1px solid var(--lyra-border-subtle);
-		border-radius: 0;
+		border-radius: 6px;
 		display: flex;
 		gap: 8px;
-		min-height: 44px;
-		padding-inline-end: 10px;
-		transition: background-color 80ms ease;
+		margin-inline: -8px;
+		min-height: 36px;
+		min-width: 0;
 	}
 
 	/* A disclosure's summary row fills the summary beside its marker. */
 	summary > .design-row {
 		flex: 1;
+		margin-inline: 0;
 		min-width: 0;
 	}
 
-	.design-row:last-child {
-		border-block-end: 0;
-	}
-
 	.design-row:has(> [aria-current='true']) {
-		background: var(--split-selected);
+		background: var(--selected);
 	}
 
 	@media (hover: hover) {
 		.design-row:not(:has(> [aria-current='true'])):has(> a:hover) {
-			background: var(--split-hover);
+			background: var(--hover);
 		}
 	}
 
 	.design-row[aria-busy='true'] > .design-row-content {
-		opacity: 0.45;
+		color: var(--ink3);
 	}
 
 	.design-row-content {
 		align-items: center;
 		align-self: stretch;
-		border-radius: 0;
+		border-radius: 6px;
 		color: inherit;
 		display: flex;
 		flex: 1;
-		gap: 10px;
+		gap: 8px;
 		min-width: 0;
-		padding-inline: 14px 4px;
+		padding-inline: 8px;
 		text-decoration: none;
 	}
 
+	.design-row > .split-button {
+		margin-inline-end: 8px;
+	}
+
 	.design-row-content:focus-visible {
-		outline: 1px solid var(--lyra-ink);
-		outline-offset: -1px;
+		outline: 2px solid var(--ink);
+		outline-offset: -2px;
 	}
 
 	/* The name fills the row and the value trails it; both shrink and ellipsise, the longer the more. */
 	.design-row-title {
 		flex: 1 1 auto;
-		font-weight: 450;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -67,9 +67,8 @@
 		display: flex;
 		flex: 1 1 auto;
 		flex-direction: column;
-		gap: 1px;
 		min-width: 0;
-		padding-block: 5px;
+		padding-block: 4px;
 	}
 
 	.design-row-labels > .design-row-title {
@@ -77,17 +76,18 @@
 	}
 
 	.design-row-line {
-		color: var(--lyra-muted);
-		font-size: 13px;
+		color: var(--ink3);
+		font: 400 12px/16px var(--font-sans);
+		letter-spacing: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
+	/* A value in ink, so a column of numbers reads; its unit, where it has one, is the dimmer part. */
 	.design-row-value {
-		color: var(--lyra-muted);
+		color: var(--ink2);
 		flex: 0 1 auto;
-		font-size: 15px;
 		font-variant-numeric: tabular-nums;
 		min-width: 0;
 		overflow: hidden;
@@ -98,15 +98,16 @@
 
 	.design-row-status {
 		align-items: center;
+		color: var(--ink2);
 		display: inline-flex;
 		flex: none;
-		gap: 5px;
+		gap: 4px;
 		min-width: 0;
 	}
 
 	.design-row[data-code] :is(.design-row-title, .design-row-value) {
-		font-family: var(--font-mono);
-		font-size: 12px;
+		font: 400 13px/20px var(--font-mono);
+		letter-spacing: -0.02em;
 	}
 
 	/* A sentence wraps whole: the name over its lines, or the value beside the name. */
@@ -120,7 +121,7 @@
 
 	.design-row:has([data-wrap]) > .design-row-content {
 		align-items: flex-start;
-		padding-block: 8px;
+		padding-block: 4px;
 	}
 
 	:is(.design-row-title, .design-row-line, .design-row-value)[data-wrap] {
@@ -138,18 +139,17 @@
 
 	.design-row-avatar {
 		align-items: center;
-		background: var(--lyra-surface);
-		border: 1px solid var(--lyra-border);
+		background: var(--pressed);
 		border-radius: 50%;
+		color: var(--ink2);
 		display: flex;
 		flex: none;
-		font-family: var(--font-mono);
-		font-size: 10px;
-		font-weight: 700;
-		height: 20px;
+		font: 500 12px/16px var(--font-sans);
+		height: 24px;
 		justify-content: center;
+		letter-spacing: 0;
 		overflow: hidden;
-		width: 20px;
+		width: 24px;
 	}
 
 	.design-row-avatar > img {
@@ -157,4 +157,66 @@
 		object-fit: cover;
 		width: 100%;
 	}
+
+	/* Folded: 48 px rows, 13 / 18 lines under the name. */
+	@media (width < 640px) {
+		.design-row {
+			min-height: 48px;
+		}
+		.design-row-line {
+			font-size: 13px;
+			line-height: 18px;
+		}
+	}
+}
+
+/* A number: its digits, then its unit one step dimmer in a slot as wide as the column's widest unit, so the digits end on one edge. */
+.design-figure {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.design-figure > i {
+	color: var(--ink3);
+	display: inline-block;
+	font-style: normal;
+	margin-inline-start: 0.22em;
+	min-width: var(--unit, 0);
+	text-align: start;
+}
+
+.design-figure[data-slot='percent'] {
+	--unit: 0.86em;
+}
+
+.design-figure[data-slot='memory'] {
+	--unit: 1.52em;
+}
+
+.design-figure[data-slot='duration'] {
+	--unit: 1.72em;
+}
+
+.design-meter {
+	display: block;
+	min-width: 0;
+	height: 4px;
+	border-radius: 4px;
+	background: linear-gradient(to right, currentColor var(--amount), var(--track) var(--amount));
+}
+.design-meter[data-ring] {
+	height: auto;
+	aspect-ratio: 1;
+	flex: none;
+	border-radius: 50%;
+	background: conic-gradient(currentColor var(--amount), var(--track) var(--amount));
+	mask: radial-gradient(closest-side, transparent 68%, currentColor 72%);
+}
+.design-row-status {
+	font: 500 13px/20px var(--font-sans);
+}
+.design-row-status > span:last-child {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }

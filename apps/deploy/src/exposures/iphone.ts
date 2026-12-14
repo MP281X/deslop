@@ -3,8 +3,8 @@ import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 import {failureAlert} from '@deslop/components/components'
 import {Control, SheetKind} from '@deslop/components/model'
 import type {SheetOptions} from '@deslop/components/model'
-import {Modifier} from '@deslop/components/native/modifiers'
 import {row} from '@deslop/components/native/pane'
+import {segments} from '@deslop/components/native/range'
 import {systemText} from '@deslop/components/native/recycled'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -21,37 +21,14 @@ function exposeSheet(
 	dialog: Extract<NonNullable<DeployScreen['dialog']>, {readonly _tag: 'Expose'}>,
 	common: SheetCommon
 ) {
-	const kinds = screen
-		.choose(
-			system
-				.Picker<never>()
-				.key('reach')
-				.prop('label', 'Who can reach it')
-				.prop('selection', dialog.kind)
-				.prop('modifiers', [
-					Modifier.cases.pickerStyle.make({style: 'segmented'}),
-					Modifier.cases.disabled.make({disabled: dialog.pending})
-				]),
-			'selectionChange',
-			event => {
-				if (Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)) {
-					return Option.some(event.selection)
-				}
-				return Option.none()
-			}
-		)
-		.children(
-			system
-				.Slot<never>()
-				.prop('name', 'content')
-				.children(
-					Array.map(dialog.kinds, kind =>
-						systemText<never>(system, String.capitalize(kind), 'body').prop('modifiers', [
-							Modifier.cases.tag.make({tag: kind})
-						])
-					)
-				)
-		)
+	const kinds = segments<never>(system, {
+		choices: Array.map(dialog.kinds, id => ({id, label: String.capitalize(id)})),
+		choose: screen.choose,
+		disabled: dialog.pending,
+		key: 'reach',
+		label: 'Who can reach it',
+		selected: dialog.kind
+	})
 	return {
 		...common,
 		body: system

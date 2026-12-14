@@ -8,6 +8,10 @@ import {momentLabel, ticksOf} from '#src/shared/board.ts'
 import type {Axis} from '#src/shared/board.ts'
 import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 
+// What a chart's bars count, which its axis labels and VoiceOver name: things, as "20K", or bytes, as "20 GB".
+export type MirrorUnit = typeof MirrorUnit.Type
+export const MirrorUnit = Schema.Literals(['bytes', 'count'])
+
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
 	readonly down: readonly MirrorBar[]
@@ -20,6 +24,8 @@ export type MirrorOptions = {
 	readonly span: string
 	// Labels under chosen slots; none leaves the time axis out.
 	readonly ticks: readonly MirrorTick[]
+	// Things by default.
+	readonly unit?: MirrorUnit | undefined
 	readonly up: readonly MirrorBar[]
 }
 
@@ -47,6 +53,7 @@ export function MirrorChart<M>(options: MirrorOptions) {
 		.prop('readouts', options.readouts)
 		.prop('span', options.span)
 		.prop('label', options.label ?? '')
+		.prop('unit', options.unit ?? 'count')
 }
 
 export type BoardMessage = typeof BoardMessage.Type

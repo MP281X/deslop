@@ -1,7 +1,7 @@
 import {DateTime, Schema, pipe} from 'effect'
 import type {Redacted} from 'effect'
 
-import {SIGN_IN_APPS} from '@deslop/runtime/shared/apps.gen'
+import {SIGN_IN_APPS} from '@deslop/components/apps'
 import {GitHubId} from '@deslop/runtime/shared/auth'
 
 export type GitHubOAuthState = typeof GitHubOAuthState.Type

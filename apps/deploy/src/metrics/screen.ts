@@ -4,7 +4,7 @@ import {Array, Number, Option, Predicate, Record, Schema, Struct, pipe} from 'ef
 import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition} from '@deslop/components/chart'
-import {countFormat, fractionFormat, percentOf} from '@deslop/components/format'
+import {countFormat, fractionFormat} from '@deslop/components/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployReadFailure, rangeOf} from '#reads'
@@ -12,7 +12,6 @@ import type {DeployRoute} from '#reads'
 
 import {AppHour, MachineHistory} from './contract.ts'
 import type {AppSample, Sample} from './contract.ts'
-import {roundedPercent} from './shared.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
@@ -92,10 +91,4 @@ export function restartReason(restarts: readonly DateTime.Utc[], now: DateTime.U
 	if (Array.isArrayEmpty(recent)) return undefined
 	if (recent.length === 1) return 'Restarted once in 10 min'
 	return `Restarted ${recent.length} times in 10 min`
-}
-
-export function cpuPercentOf(value: number) {
-	const rounded = roundedPercent(value)
-	if (rounded !== 0 && Math.abs(rounded) < 0.1) return `${rounded.toPrecision(2)}%`
-	return percentOf(rounded)
 }

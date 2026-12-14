@@ -1,5 +1,5 @@
 /* Deploy's dashboard: the machine's CPU beside its RAM and disk, then every service with its state, CPU, RAM and memory over the range in aligned columns. */
-[data-workspace='deploy'] {
+[data-app='deploy'] {
 	--deploy-cpu: 4.2em;
 	--deploy-ram: 5.4em;
 	--deploy-trend: minmax(96px, 168px);
@@ -9,7 +9,7 @@
 .deploy-totals {
 	grid-template-columns: minmax(0, 1fr);
 	gap: 0;
-	border-bottom: 1px solid var(--lyra-border);
+	border-bottom: 1px solid var(--hairline);
 }
 
 @container deploy (width >= 560px) {
@@ -22,7 +22,7 @@
 		gap: 12px clamp(12px, 3cqw, 24px);
 	}
 	.deploy-totals > .deploy-meters {
-		border-inline-start: 1px solid var(--lyra-border);
+		border-inline-start: 1px solid var(--hairline);
 	}
 }
 
@@ -36,8 +36,8 @@
 .deploy-meter > span {
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	color: var(--lyra-muted);
+	gap: 4px;
+	color: var(--ink3);
 	font-size: 13px;
 	letter-spacing: -0.01em;
 	white-space: nowrap;
@@ -49,9 +49,9 @@
 }
 .deploy-cpu > div:first-child > strong {
 	display: block;
-	color: var(--lyra-ink);
-	font-size: clamp(30px, 7cqw, 44px);
-	font-weight: 660;
+	color: var(--ink);
+	font-size: 20px;
+	font-weight: 600;
 	letter-spacing: -0.06em;
 	line-height: 1;
 	overflow-wrap: anywhere;
@@ -76,8 +76,8 @@
 	min-width: 0;
 }
 .deploy-meter > strong {
-	color: var(--lyra-ink);
-	font-size: clamp(20px, 3.4cqw, 26px);
+	color: var(--ink);
+	font-size: 20px;
 	font-weight: 600;
 	white-space: nowrap;
 	letter-spacing: -0.04em;
@@ -85,29 +85,13 @@
 	overflow-wrap: anywhere;
 }
 .deploy-meter > strong > small {
-	color: var(--lyra-muted);
+	color: var(--ink3);
 	font-size: 13px;
-	font-weight: 440;
+	font-weight: 400;
 	letter-spacing: -0.01em;
 }
-.deploy-meter > i {
-	height: 8px;
-	background: linear-gradient(
-		90deg,
-		var(--accent) var(--fill),
-		color-mix(in srgb, var(--lyra-border) 90%, var(--lyra-muted)) var(--fill)
-	);
-	mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px);
-}
 .deploy-meter[data-tone='warning'] > strong {
-	color: var(--gold);
-}
-.deploy-meter[data-tone='warning'] > i {
-	background: linear-gradient(
-		90deg,
-		var(--gold) var(--fill),
-		color-mix(in srgb, var(--lyra-border) 90%, var(--lyra-muted)) var(--fill)
-	);
+	color: var(--warning);
 }
 
 .deploy-head,
@@ -115,34 +99,34 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram);
 	align-items: center;
-	gap: 2px 14px;
+	gap: 0 12px;
 }
 .deploy-head {
 	align-items: baseline;
-	color: var(--lyra-muted);
+	color: var(--ink3);
 	font-size: 13px;
-	font-weight: 440;
+	font-weight: 400;
 	text-align: end;
 }
 .deploy-head > h2 {
 	margin: 0;
-	color: var(--lyra-ink);
-	font-size: 18px;
-	font-weight: 635;
+	color: var(--ink);
+	font-size: 16px;
+	font-weight: 600;
 	letter-spacing: -0.045em;
 	text-align: start;
 }
 .deploy-head > [data-state],
 .deploy-head > [data-trend],
 .deploy-row .deploy-trend,
-.deploy-row .deploy-go,
-.deploy-row .deploy-state[data-quiet] {
+.deploy-row .deploy-go {
 	display: none;
 }
 .deploy-row .deploy-state {
 	grid-column: 1 / -1;
 	grid-row: 2;
-	padding-inline-start: 40px;
+	/* Under the name: past the 32 px mark and the 8 px gap after it. */
+	padding-inline-start: calc(32px + 8px);
 }
 :is(.deploy-head, .deploy-row) [data-wide] {
 	grid-column: 2 / -1;
@@ -157,8 +141,7 @@
 		display: block;
 		text-align: start;
 	}
-	.deploy-row .deploy-state,
-	.deploy-row .deploy-state[data-quiet] {
+	.deploy-row .deploy-state {
 		display: inline-flex;
 		grid-column: auto;
 		grid-row: auto;
@@ -167,7 +150,7 @@
 	.deploy-row .deploy-go {
 		display: inline-flex;
 		grid-column: -2;
-		color: var(--lyra-muted);
+		color: var(--ink3);
 	}
 	:is(.deploy-head, .deploy-row) [data-wide] {
 		grid-column: 3 / span 2;
@@ -198,37 +181,27 @@
 	position: absolute;
 	inset: 0 var(--gutter) auto;
 	height: 1px;
-	background: var(--lyra-border);
+	background: var(--hairline);
 }
 
 .deploy-name-title {
 	flex: 0 1 auto;
-	color: var(--lyra-ink);
-	font-weight: 560;
+	color: var(--ink);
+	font-weight: 600;
 }
 
 /* What a service is doing: running or stopped, quietly, else a restart, failure or warning in the colour of its state. */
 .deploy-state {
 	align-items: center;
-	gap: 7px;
+	gap: 8px;
 	min-width: 0;
-	color: var(--lyra-muted);
+	color: var(--ink3);
 	font-size: 14px;
-}
-.deploy-state[data-quiet] > i {
-	flex: none;
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: var(--lyra-border);
-}
-.deploy-state[data-quiet='running'] > i {
-	background: var(--accent);
 }
 .deploy-badge {
 	display: inline-flex;
-	gap: 5px;
-	font-weight: 560;
+	gap: 4px;
+	font-weight: 600;
 }
 .deploy-badge > span[aria-hidden] {
 	white-space: normal;
@@ -245,7 +218,7 @@
 	flex: 1 1 0;
 	min-width: 0;
 	height: var(--fill);
-	background: var(--accent);
+	background: var(--ink2);
 	opacity: 0.7;
 }
 .deploy-trend[data-picking] > i {

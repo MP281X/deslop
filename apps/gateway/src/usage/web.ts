@@ -6,7 +6,7 @@ import {momentLabel, ticksOf} from '@deslop/components/board'
 import {countFormat, usdOf} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
-import {colors} from '@deslop/components/styles'
+import {colors} from '@deslop/components/tokens'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
@@ -39,7 +39,7 @@ import type {KeyRow} from '#ai-proxy/screen.ts'
 import {spendSections} from '#ai-proxy/web.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {serverDetail} from '#connections/web.ts'
-import {compactRow, counted, inlineAction, keyMark} from '#figure/web.ts'
+import {compactRow, counted, inlineAction} from '#figure/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
 // What both columns draw from: the board over the range, and the keys and servers as rows.
@@ -121,7 +121,7 @@ function retryRows(h: WebHost, screen: GatewayScreen, reads: readonly ListRead<u
 						Row.Content(h)
 							.class('gateway-line-content')
 							.children(Row.Title(h, {text: problem.text, tone: 'error', wrap: true}).class('gateway-line-title')),
-						problem.retry && screen.retry(Row.Action(h, {prominent: 'gateway'}), 'click').children('Retry')
+						problem.retry && screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
 					)
 			)
 		)
@@ -167,14 +167,7 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 							h.div.children(h.strong.children(spendLabel(use)), h.small.children(spendDetail(use))),
 							chartCell(h, {
 								chart: {
-									...spendChart(
-										found.board,
-										screen,
-										picked,
-										barsOf(found.board, colors.accent.gateway).up,
-										'AI',
-										'52px'
-									),
+									...spendChart(found.board, screen, picked, barsOf(found.board, colors.ink2).up, 'AI', '52px'),
 									summary: true
 								},
 								total: Option.none()
@@ -192,7 +185,7 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 						compactRow(h, screen, DirectoryPane.cases.Key.make({provider: key.provider}), {
 							action: Option.map(key.problem, () => replaceKey(h, screen, key)),
 							flag: key.flag,
-							mark: keyMark(h),
+							mark: LogoTile(h, {brand: key.provider}).class('gateway-mark'),
 							name: key.name,
 							note: Option.some(key.tail),
 							problem: key.problem,
@@ -258,7 +251,7 @@ function usageRows(
 ) {
 	const board = Option.getOrUndefined(directory.board)
 	if (Predicate.isUndefined(board)) return []
-	const bars = barsOf(board, colors.accent.gateway)
+	const bars = barsOf(board, colors.ink2)
 	const slots = spanOf(board, picked.at)
 	const height = 'clamp(140px, 24dvh, 280px)'
 	return DirectoryPane.match(pane, {

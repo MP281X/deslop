@@ -48,7 +48,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 					splitPane<never>(host, system, {
 						detail: detail(screen, theme),
 						list: {
-							bottom: shareStatus(screen, theme.scheme),
+							accessory: shareStatus(screen, theme.scheme),
 							content: layout =>
 								pipe(
 									screen.itinerary,

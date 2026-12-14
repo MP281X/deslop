@@ -63,12 +63,6 @@ export const compactCountFormat = {
 			})
 		)
 }
-const usd = new Intl.NumberFormat(NUMBERS, {
-	currency: 'USD',
-	maximumFractionDigits: 2,
-	minimumFractionDigits: 2,
-	style: 'currency'
-})
 
 // A UTC instant reads in this device's zone; a zoned one in its own, such as a station's.
 function dateFormat(at: DateTime.DateTime, kind: DateKind) {
@@ -105,14 +99,95 @@ export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 	return `${Math.floor(minutes / 1440)}d`
 }
 
+// A number as the system shows it: the digits in ink, then the unit one step dimmer in a slot as wide as the column's widest unit, so a column's digits end on one edge. `prefix` sits before the digits with no gap, as `$`.
+export class Figure extends Schema.Class<Figure, {readonly brand: unique symbol}>('components/Figure')({
+	prefix: Schema.String,
+	slot: Schema.Literals(['duration', 'memory', 'none', 'percent']),
+	unit: Schema.String,
+	value: Schema.String
+}) {}
+
+// The figure as plain text, for a surface that sets its own colours: a space before the unit, none after a prefix.
+export function figureText(figure: Figure) {
+	return `${figure.prefix}${figure.value}${String.isEmpty(figure.unit) ? '' : ` ${figure.unit}`}`
+}
+
+// A share of a whole, to a tenth: "6.6 %", and "<0.1 %" for a share too small to read as more than nothing.
+export function percentFigure(value: number) {
+	return Figure.make({
+		prefix: '',
+		slot: 'percent',
+		unit: '%',
+		value: value > 0 && value < 0.05 ? '<0.1' : Number.round(value, 1).toFixed(1)
+	})
+}
+
+// Memory in megabytes: "86 MB", "<1 MB", then gigabytes to a tenth from 1,000 MB: "5.4 GB".
+export function memoryFigure(megabytes: number) {
+	if (megabytes > 0 && megabytes < 1) return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: '<1'})
+	if (megabytes < 999.5) {
+		return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: countFormat.format(megabytes)})
+	}
+	return Figure.make({prefix: '', slot: 'memory', unit: 'GB', value: (megabytes / 1000).toFixed(1)})
+}
+
+// A capacity in gigabytes: to a tenth below 100, whole and grouped above, "433 GB".
+export function capacityFigure(gigabytes: number) {
+	return Figure.make({
+		prefix: '',
+		slot: 'memory',
+		unit: 'GB',
+		value: gigabytes < 99.95 ? gigabytes.toFixed(1) : countFormat.format(gigabytes)
+	})
+}
+
 // A measured span: "120 ms", "1.5 s", "42 s", "3 min", "1.2 h". Each bound sits where rounding would reach the next unit, so 59.6 s reads 1 min, not 60 s.
-export function durationOf(duration: Duration.Duration) {
+export function durationFigure(duration: Duration.Duration) {
 	const ms = Duration.toMillis(duration)
-	if (ms < 999.5) return `${Number.round(ms, 0)} ms`
-	if (ms < 9950) return `${Number.round(ms / 1000, 1)} s`
-	if (ms < 59_500) return `${Number.round(ms / 1000, 0)} s`
-	if (ms < 3_570_000) return `${Number.round(ms / 60_000, 0)} min`
-	return `${Number.round(ms / 3_600_000, 1)} h`
+	function figure(value: number, unit: string) {
+		return Figure.make({prefix: '', slot: 'duration', unit, value: fractionFormat.format(value)})
+	}
+	if (ms > 0 && ms < 0.5) return Figure.make({prefix: '', slot: 'duration', unit: 'ms', value: '<1'})
+	if (ms < 999.5) return figure(Number.round(ms, 0), 'ms')
+	if (ms < 9950) return figure(Number.round(ms / 1000, 1), 's')
+	if (ms < 59_500) return figure(Number.round(ms / 1000, 0), 's')
+	if (ms < 3_570_000) return figure(Number.round(ms / 60_000, 0), 'min')
+	return figure(Number.round(ms / 3_600_000, 1), 'h')
+}
+
+export function durationOf(duration: Duration.Duration) {
+	return figureText(durationFigure(duration))
+}
+
+// Dollars to the cent, or to `digits` places; a cost too small to round still reads as more than nothing.
+export function usdFigure(value: number, digits = 2) {
+	const smallest = 10 ** -digits
+	return Figure.make({
+		prefix: value > 0 && value < smallest ? '<$' : '$',
+		slot: 'none',
+		unit: '',
+		value: value > 0 && value < smallest ? smallest.toFixed(digits) : value.toFixed(digits)
+	})
+}
+
+// A long identifier keeps both ends: the start says what it is, the end says which. `keep` counts the ellipsis.
+export function middle(text: string, keep: number) {
+	if (text.length <= keep) return text
+	const head = Math.ceil(Number.decrement(keep) * 0.55)
+	return `${String.slice(text, 0, head)}…${String.slice(text, text.length - (Number.decrement(keep) - head))}`
+}
+
+// A range as every surface names it: "10 min", "1 h", "24 h", "7 d", "30 d".
+export function rangeLabel(range: string) {
+	return pipe(
+		range,
+		String.match(/^(?<count>\d+)(?<unit>[mhd])$/u),
+		Option.match({
+			onNone: () => range,
+			onSome: found =>
+				`${found.groups?.['count'] ?? ''} ${found.groups?.['unit'] === 'm' ? 'min' : (found.groups?.['unit'] ?? '')}`
+		})
+	)
 }
 
 // The time of day at a place, by its IANA zone: "15:28" at a station.
@@ -136,11 +211,9 @@ export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 }
 
 export function percentOf(value: number) {
-	return `${fractionFormat.format(value)}%`
+	return figureText(percentFigure(value))
 }
 
-// Dollars to the cent; a cost too small to round to a cent still reads as more than nothing.
 export function usdOf(value: number) {
-	if (value > 0 && value < 0.01) return '<$0.01'
-	return usd.format(value)
+	return figureText(usdFigure(value))
 }
