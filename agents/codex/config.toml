@@ -1,3 +1,4 @@
+model_reasoning_effort = "high"
 web_search = "live"
 
 [agents]
