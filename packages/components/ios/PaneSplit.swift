@@ -10,7 +10,7 @@ final class PaneSplitProps: UIBaseViewProps {}
 @MainActor
 final class ReadingPosition {
   private weak var list: UICollectionView?
-  private var top: IndexPath?
+  private var top: (index: IndexPath, fraction: CGFloat)?
 
   // Expo builds a List with a ForEach of its own child identities. The id on
   // a nested label is invisible to ScrollViewReader, so use the visible cell.
@@ -19,21 +19,32 @@ final class ReadingPosition {
     guard let list else { return }
     let edge = list.contentOffset.y + list.adjustedContentInset.top
     guard edge > 1 else { return }
-    top = list.indexPathsForVisibleItems.filter {
+    guard let index = list.indexPathsForVisibleItems.filter({
       (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > edge
-    }.min()
+    }).min(), let frame = list.layoutAttributesForItem(at: index)?.frame, frame.height > 0 else { return }
+    top = (index, (edge - frame.minY) / frame.height)
   }
 
   func attach(_ scroll: UIScrollView?) {
     guard let view = scroll as? UICollectionView, view !== list else { return }
     list = view
-    guard let top else { return }
+    restore()
+  }
+
+  func restore() {
+    guard let top, let view = list else { return }
     self.top = nil
-    // The new List has its final section counts after its first layout.
+    // Read the new cell sizes after layout. Never interrupt a drag or its momentum.
     DispatchQueue.main.async { [weak self, weak view] in
-      guard let view, self?.list === view, !view.isTracking, top.section < view.numberOfSections,
-        top.item < view.numberOfItems(inSection: top.section) else { return }
-      view.scrollToItem(at: top, at: .top, animated: false)
+      guard let view, self?.list === view, !view.isTracking, !view.isDecelerating,
+        top.index.section < view.numberOfSections,
+        top.index.item < view.numberOfItems(inSection: top.index.section) else { return }
+      view.layoutIfNeeded()
+      guard let frame = view.layoutAttributesForItem(at: top.index)?.frame else { return }
+      let inset = view.adjustedContentInset
+      let offset = frame.minY + frame.height * top.fraction - inset.top
+      let end = view.contentSize.height + inset.bottom - view.bounds.height
+      view.contentOffset.y = max(-inset.top, min(offset, end))
     }
   }
 }
@@ -74,7 +85,15 @@ struct PaneSplitView: ExpoSwiftUI.View {
 #if canImport(SwiftUICore, _version: 8.0.85)
     if #available(iOS 27.1, *) {
       columns.onHingeChange { _, context in
-        bent = context.hinge?.status == .partiallyOpen
+        let next = context.hinge?.status == .partiallyOpen
+        guard next != bent else { return }
+        listPosition.save()
+        detailPosition.save()
+        bent = next
+      }
+      .onChange(of: bent) {
+        listPosition.restore()
+        detailPosition.restore()
       }
     } else {
       columns
