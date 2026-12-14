@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import ExpoUI
 import SwiftUI
+import UIKit
 
 // Where a column's toolbar item sits.
 enum PaneToolbarPlacement: String, Enumerable {
@@ -49,6 +50,7 @@ final class PaneColumnProps: UIBaseViewProps {
 // One column of the split: its content under its title and toolbar. The structure is the same whatever the column's title and items, so a fold, a rotation or an action arriving never rebuilds the list under it, which would send it back to the top.
 struct PaneColumnView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneColumnProps
+  @StateObject private var hold = TitleHold()
 
   init(props: PaneColumnProps) {
     self.props = props
@@ -94,7 +96,8 @@ struct PaneColumnView: ExpoSwiftUI.View {
     }
     .navigationTitle(props.title)
     .navigationSubtitle(props.subtitle ?? "")
-    .navigationBarTitleDisplayMode(props.large ? .large : .inline)
+    .navigationBarTitleDisplayMode(hold.large(props.large) ? .large : .inline)
+    .background(ListFinder(hold: hold))
   }
 
   private var content: [any ExpoSwiftUI.AnyChild] {
@@ -105,5 +108,80 @@ struct PaneColumnView: ExpoSwiftUI.View {
     (props.children ?? []).compactMap { child in
       (child.childView as? ItemView).map { Item(id: child.childIdentity, view: $0) }
     }
+  }
+}
+
+// Whether the column's title may be large now. iOS measures how far a large title has scrolled away from where the list stood when it turned large, and only a finger moves it, so a title that turns large over scrolled rows, as the list's does when the Duo folds closed, stays drawn over them. Over scrolled rows the title stays inline until the list is back at its top, where a large title fits.
+@MainActor
+private final class TitleHold: ObservableObject {
+  weak var list: UIScrollView?
+  private var seen = false
+  private var held = false
+  private var observation: NSKeyValueObservation?
+
+  func large(_ large: Bool) -> Bool {
+    if large != seen {
+      seen = large
+      held = large && list.map(Self.scrolled) == true
+      observation = held
+        ? list?.observe(\.contentOffset) { [weak self] list, _ in
+          MainActor.assumeIsolated { self?.release(list) }
+        }
+        : nil
+    }
+    return large && !held
+  }
+
+  private func release(_ list: UIScrollView) {
+    guard held, !Self.scrolled(list) else { return }
+    held = false
+    observation = nil
+    objectWillChange.send()
+  }
+
+  private static func scrolled(_ list: UIScrollView) -> Bool {
+    list.contentOffset.y > 1 - list.adjustedContentInset.top
+  }
+}
+
+// Hands the column's list to its title hold whenever the column lays out.
+private struct ListFinder: UIViewRepresentable {
+  let hold: TitleHold
+
+  final class Probe: UIView {
+    weak var hold: TitleHold?
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      hold?.list = columnScrollView
+    }
+  }
+
+  func makeUIView(context: Context) -> Probe {
+    let view = Probe()
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  func updateUIView(_ view: Probe, context: Context) {
+    view.hold = hold
+  }
+}
+
+private extension UIView {
+  // The first scroll view in the column that holds this view: its list.
+  var columnScrollView: UIScrollView? {
+    var responder: UIResponder? = self
+    while let current = responder, !(current is UIViewController) {
+      responder = current.next
+    }
+    guard let root = (responder as? UIViewController)?.view else { return nil }
+    var queue = [root]
+    while !queue.isEmpty {
+      let node = queue.removeFirst()
+      if let scroll = node as? UIScrollView { return scroll }
+      queue.append(contentsOf: node.subviews)
+    }
+    return nil
   }
 }
