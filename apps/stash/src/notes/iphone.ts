@@ -32,15 +32,20 @@ function square(side: number) {
 	return Modifier.cases.frame.make({height: Option.some(side), width: Option.some(side)})
 }
 
+// A list's picture is 56 pt with an 8 pt corner, as in Photos' rows; a smaller mark and the reader's picture keep 10.
+function cornerOf(side: number) {
+	return side === 56 ? 8 : 10
+}
+
 // The mark stays put while the file is requested and decoded, including after a failed read.
 function sourceArt(note: ReturnType<typeof noteRow>, side: number) {
-	const size = side === 72 ? 28 : 18
+	const size = side > 40 ? 28 : 18
 	return system
 		.Stack<never>()
 		.prop('modifiers', [
 			square(side),
 			Modifier.cases.background.make({
-				cornerRadius: Option.some(10),
+				cornerRadius: Option.some(cornerOf(side)),
 				shape: Option.some('roundedRectangle'),
 				style: Predicate.hasProperty(note.mark, 'pale') && note.mark.pale ? '#1c1c1e' : PlatformColor('systemGray5')
 			}),
@@ -86,9 +91,11 @@ function noteMark(
 				onSome: file => {
 					const image = screen.pictureFailed(
 						system
-							.sourceImage<never>(file, [...frame, Modifier.cases.cornerRadius.make({radius: 10}), HIDDEN], {
-								fill: !reader
-							})
+							.sourceImage<never>(
+								file,
+								[...frame, Modifier.cases.cornerRadius.make({radius: cornerOf(options.side)}), HIDDEN],
+								{fill: !reader}
+							)
 							.key(key),
 						'error',
 						key
@@ -189,7 +196,6 @@ export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<ty
 		content: opening(screen, theme, note, {
 			color: iphonePalettes[theme.scheme].error,
 			id: key,
-			mark: noteMark(screen, note, {side: 40}),
 			name: note.title,
 			pending,
 			subtitle: note.line
@@ -201,12 +207,11 @@ export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<ty
 }
 
 // A note still being read: its title quiet, its author under it, and the system's spinner where its ↗ will be.
-export function readingRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>) {
+export function readingRow(theme: Theme, note: ReturnType<typeof noteRow>) {
 	return row<never>(system, theme, {
 		action: system.Progress<never>().key('reading'),
 		color: iphonePalettes[theme.scheme].ink2,
 		id: `reading:${note.id}`,
-		mark: noteMark(screen, note, {side: 40}),
 		name: note.title,
 		subtitle: Option.getOrUndefined(note.author)
 	})
@@ -240,7 +245,7 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 }
 
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
-// A save as the reader lists it: its source over its title, the organizer's summary under them and its picture trailing. The row selects the save, so beside the list its article opens in the detail and folded it is pushed; a swipe or a long press deletes it, and it waits in place until it goes.
+// A save as the list shows it: its title on two lines over where it is from, its picture trailing when it has one. The row selects the save, so beside the list its article opens in the detail and folded it is pushed; a swipe or a long press deletes it, and it waits in place until it goes.
 export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>) {
 	const key = `save:${note.id}`
 	const pending = Array.contains(screen.waiting, note.id)
@@ -250,24 +255,16 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 	const words = system
 		.Column<never>()
 		.prop('alignment', 'leading')
-		.prop('spacing', 4)
+		.prop('spacing', 2)
 		.prop('modifiers', [LEADING])
 		.children(
-			byline(theme, note),
-			text(note.title, [Modifier.cases.font.make({textStyle: Option.some('headline')}), ...lines(3)]),
-			note.title !== note.description &&
-				String.isNonEmpty(String.trim(note.description)) &&
-				text(note.description, [
-					Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-					SECONDARY,
-					...lines(3)
-				])
+			text(note.title, [Modifier.cases.font.make({textStyle: Option.some('headline')}), ...lines(2)]),
+			text(note.byline, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY, ...lines(1)])
 		)
-	const art = Option.isSome(note.picture) && noteMark(screen, note, {side: 72})
+	const art = Option.isSome(note.picture) && noteMark(screen, note, {side: 56})
 	const modifiers = [
 		Modifier.cases.tag.make({tag: key}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)}),
 		...(pending
 			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
 			: Array.empty<Modifier>())
@@ -284,7 +281,6 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 		: system
 				.Stack<never>()
 				.key(key)
-				.prop('alignment', 'top')
 				.prop('spacing', 12)
 				.prop('modifiers', modifiers)
 				.children(words, art, pending && system.Progress<never>().key('pending'))

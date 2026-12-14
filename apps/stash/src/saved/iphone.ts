@@ -20,7 +20,7 @@ type Home = StashScreen['home']
 
 function entry(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>) {
 	if (note.status === 'failed') return failedRow(screen, theme, note)
-	if (note.status === 'organizing') return readingRow(screen, theme, note)
+	if (note.status === 'organizing') return readingRow(theme, note)
 	return saveRow(screen, theme, note)
 }
 
