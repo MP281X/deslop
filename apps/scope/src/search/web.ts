@@ -2,19 +2,22 @@ import {String, Array, Effect, Function, MutableRef, Option, Schema, Stream, pip
 
 import {Mount} from 'effect/ui'
 
+import type {Press} from '@deslop/components/model'
 import {ICON_SIZE, Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {viewControl} from '@deslop/components/web/split'
+import type {NavPage} from '@deslop/components/web/split'
 import {muted} from '@deslop/components/web/styles'
 import {UserId} from '@deslop/runtime/shared/auth'
+
+import {ScopeRoute, viewSearch} from '#reads'
 
 import {SearchDraft} from './screen.ts'
 import type {BrowserParts} from './screen.ts'
 
 const MODES = [
-	{id: 'operations', label: 'Operations', symbol: 'list.bullet'},
-	{id: 'metrics', label: 'Metrics', symbol: 'server.rack'},
-	{id: 'logs', label: 'Logs', symbol: 'terminal'}
+	{id: 'operations', label: 'Operations'},
+	{id: 'logs', label: 'Logs'},
+	{id: 'metrics', label: 'Metrics'}
 ] as const
 
 const KEY = 'scope.search'
@@ -88,9 +91,19 @@ export function searchButton(h: WebHost, filter: BrowserParts) {
 		.children(Icon(h, 'magnifyingglass', ICON_SIZE))
 }
 
-// The three views share a segmented control, which folds into a single button.
-export function viewControlFor(h: WebHost, filter: BrowserParts) {
-	return viewControl(h, {choose: filter.chooseView, label: 'View', selected: filter.mode, views: MODES})
+// The app's pages in the sidebar: each view of the list, the open one current, opened in place.
+export function viewPages(route: ScopeRoute, filter: BrowserParts) {
+	return Array.map(
+		MODES,
+		mode =>
+			({
+				count: Option.none(),
+				current: filter.mode === mode.id,
+				href: ScopeRoute.print(ScopeRoute.Home({search: viewSearch(route.search, mode.id)})),
+				label: mode.label,
+				press: Option.some(((el, event) => filter.changeMode(el, event, mode.id)) satisfies Press)
+			}) satisfies NavPage
+	)
 }
 
 // The search field, opened from the header, and its close button, which clears it and returns to the operations. Escape closes it too.

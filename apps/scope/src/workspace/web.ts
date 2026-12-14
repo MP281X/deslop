@@ -17,7 +17,7 @@ import {home} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
 import {parentSearch} from '#operations/screen.ts'
 import {SourceBrowser} from '#search/screen.ts'
-import {reloadSearch, SaveSearch, searchButton, searchField, viewControlFor} from '#search/web.ts'
+import {reloadSearch, SaveSearch, searchButton, searchField, viewPages} from '#search/web.ts'
 
 const ui = webComponents<never>()
 
@@ -70,7 +70,6 @@ export function ScopeWebApp(elements: WebVocabulary) {
 											selected: screen.range
 										}),
 										!filter.searching && searchButton(h, filter),
-										viewControlFor(h, filter),
 										headerActions(h, toolbarOf(screen))
 									],
 									// The log search draws its own state under the field, which stays while it reads.
@@ -79,6 +78,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									// An opened field stays while a mode's first read lands; only its rows wait.
 									waiting: () => [filter.searching && searchField(h, filter), home(h, screen, filter)]
 								},
+								pages: viewPages(screen.route, filter),
 								retry: screen.retry
 							}),
 							...Option.toArray(accountNotice(h, screen.accountSignOut.problem))

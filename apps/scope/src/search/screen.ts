@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
@@ -120,18 +120,6 @@ export const SourceBrowser = Component.define({
 					if (Schema.is(Schema.Struct({value: BrowserMode}))(payload)) return SearchMessage.Mode({mode: payload.value})
 					return undefined
 				})
-			),
-			// The web header's View menu: the item it names is the mode, `operations`, `metrics` or `logs`.
-			chooseView: p.part((el, event: string, idOf: (payload: unknown) => Option.Option<string>) =>
-				el.on(event, payload =>
-					Option.getOrUndefined(
-						pipe(
-							idOf(payload),
-							Option.filter(Schema.is(BrowserMode)),
-							Option.map(mode => SearchMessage.Mode({mode}))
-						)
-					)
-				)
 			),
 			close: p.part((el, event: string) => el.on(event, SearchMessage.Closed())),
 			// The search form's keydown: Escape closes it from the field or its buttons.
