@@ -75,7 +75,7 @@ Keep small jobs local. Delegate coherent features. Use literal IDs for tasks and
 | Design and prototypes                    | Fable 5.2, Opus 5.5                    |
 | Implementation and investigation         | Gemini 4 Neon, Opus 5.5, Astra         |
 | Independent review                       | Astra, Opus 5.5, Neon — not the author |
-| Swarms of narrow, independent reads only | Sonnet 5.5, OpenCode Go                |
+| Swarms of narrow, independent reads only | DeepSeek V4.1 Flash                    |
 
 Use only these models, always at high reasoning effort. Spread work across subscriptions with session and weekly quota left. Count shared pools once. When unknown, use table order.
 
