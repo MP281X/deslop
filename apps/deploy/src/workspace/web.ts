@@ -29,6 +29,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						href: DeployRoute.print(DeployRoute.Home({search: {range: Option.some(screen.range)}})),
 						press: screen.selection.back
 					})),
+					beside: true,
 					detail: detail(h, screen, directory),
 					detailKey: screen.selection.id,
 					list: {

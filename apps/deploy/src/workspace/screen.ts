@@ -194,17 +194,8 @@ export function selectHistory(
 	layout: {readonly implicitDetailVisible: boolean}
 ) {
 	const rows = rowsOf(inventory)
-	const defaultApp = pipe(
-		current.defaultApp,
-		Option.filter(id => !absenceConfirmed(inventory, id)),
-		Option.orElse(() =>
-			pipe(
-				rows,
-				Array.findFirst(row => !Option.contains(row.item.scheduled, true)),
-				Option.map(row => row.item.id)
-			)
-		)
-	)
+	// The machine is shown until a service is chosen, as soon as there is an inventory to show it from.
+	const defaultApp = Option.liftPredicate(MACHINE, () => Option.isSome(AsyncResult.value(inventory)))
 	const target = Option.orElse(appOf(route), () => defaultApp)
 	const effectiveApp =
 		Option.isSome(routeDepth(route)) && (layout.implicitDetailVisible || isDetail(route))

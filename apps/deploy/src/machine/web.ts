@@ -1,30 +1,42 @@
-import {String, Number, Predicate, Array, Function, Option, Struct, pipe} from 'effect'
+import {Number, Order, Predicate, Array, Function, Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
+import {capacityTicks} from '@deslop/components/chart'
+import {Figure, capacityFigure, countFormat, fractionFormat, percentFigure, rangeLabel} from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
-import {kpiStrip} from '@deslop/components/web/hero'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import {chartCell, list, section} from '@deslop/components/web/split'
-import type {ColumnOptions} from '@deslop/components/web/split'
+import {LinePlot} from '@deslop/components/web/plot'
+import {Row, meter, quantity} from '@deslop/components/web/row'
+import {chartCell, section} from '@deslop/components/web/split'
+import type {ColumnOptions, list} from '@deslop/components/web/split'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, boardOfHistory, indexOf, memoryAt, memoryBarsOf, readingTime, usageAt} from './screen.ts'
-import type {Board, HistoryNotice, Moment} from './screen.ts'
+import {
+	MACHINE,
+	NEARLY_FULL,
+	boardOfHistory,
+	cpuAt,
+	indexOf,
+	meanUsage,
+	memoryAt,
+	memoryBarsOf,
+	readingTime
+} from './screen.ts'
+import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId, ItemId} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
-import {cover} from '#inventory/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
 // Colour is for state only: a quiet row has none.
@@ -179,54 +191,148 @@ export function withChart(
 	})
 }
 
-// A job reads when it runs next, any other service what it held in the moment.
-export function workloadRow(
+// One reading of the machine: a ring of its capacity, its figure and what it is, then its range across the pane.
+function band(
 	h: WebHost,
-	app: DeployScreen['list'][number],
-	options: {readonly moment: Option.Option<Moment>; readonly valued: boolean}
+	key: string,
+	options: {
+		readonly chart: View.Input<never>
+		readonly fraction: number
+		readonly mark?: View.Input<never>
+		readonly note: string
+		readonly value: Figure
+	}
 ) {
-	const reading = app.job ? app.next : usageAt(options.moment, app.item)
-	const title = Row.Title(h, {text: app.title, tone: toneOf(app.item.health), wrap: true})
-	return Row.Root(h, {key: app.id}).children(
-		Row.Content(h).children(
-			cover(h, app.item),
-			Predicate.isUndefined(app.reason) || String.isEmpty(app.reason)
-				? title
-				: Row.Labels(h).children(title, Row.Line(h, {wrap: true}).children(app.reason)),
-			options.valued && !String.isEmpty(reading) && Row.Value(h, {text: reading, wrap: true})
+	const tone = options.fraction >= NEARLY_FULL ? 'warning' : 'healthy'
+	return h.div
+		.key(key)
+		.class('deploy-band')
+		.children(
+			h.div
+				.class('deploy-band-sum')
+				.children(
+					options.mark ?? meter(h, options.fraction, {ring: 44, thickness: 0.24, tone}),
+					h.div.children(h.b.children(Row.Figure(h, options.value)), h.small.children(options.note))
+				),
+			options.chart
 		)
-	)
 }
 
-// The machine's page: its memory over the range, its disk and its load.
+// The machine's page: CPU, RAM and disk, each a ring of what it has beside its range, then its load.
 export function machinePage(h: WebHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
-		onNone: () => ({content: Function.constUndefined, read: screen.inventoryRead, title: ''}),
+		onNone: () => ({content: Function.constUndefined, controls: undefined, read: screen.inventoryRead, title: ''}),
 		onSome: machine =>
 			({
 				content: () =>
-					withChart(
-						h,
-						screen,
-						directory,
-						`detail:${MACHINE}`,
-						{id: Option.none(), label: `${machine.name} memory`},
-						chart =>
-							list(h, {
-								columns: true,
-								key: MACHINE,
-								rows: [
-									kpiStrip(h, 'details', [
-										{label: 'CPU', value: machine.cpu},
-										{label: 'Disk', value: machine.disk},
-										...Option.toArray(Option.map(screen.load, value => ({label: 'Load · 1 / 5 / 15 min', value})))
-									]),
-									chart,
-									chart !== false && noticeSection(h, screen, 'history', screen.historyNotice)
-								]
-							})
-					),
+					Option.match(directory.board, {
+						onNone: () => noticeSection(h, screen, 'history', screen.historyNotice),
+						onSome: board => {
+							const last = Number.decrement(board.moments.length)
+							const times = [
+								momentLabel(board, screen.historyRange, 0),
+								momentLabel(board, screen.historyRange, Number.round(last / 2, 0)),
+								'now'
+							]
+							const cpus = Array.map(board.moments, moment => cpuAt(moment, Option.none()))
+							const usage = meanUsage(board, Option.none())
+							const cpu = Option.getOrElse(usage.cpu, Function.constant(0))
+							const ram = Option.getOrElse(usage.memory, Function.constant(0)) / 1e9
+							const ramTotal = machine.memoryTotal / 1e9
+							const diskTotal = machine.diskTotal / 1e9
+							const disk = Option.getOrElse(machine.diskUsed, Function.constant(0)) / 1e9
+							const seen = Array.getSomes(cpus)
+							const spread = Array.isReadonlyArrayNonEmpty(seen)
+								? ` · ${fractionFormat.format(Array.min(seen, Order.Number))}–${fractionFormat.format(Array.max(seen, Order.Number))} %`
+								: ''
+							const loads = pipe(machine.history, Option.map(Struct.get('load')), Option.getOrElse(Array.empty<number>))
+							const loadTop = Number.max(2, Array.reduce(loads, 0, Number.max))
+							return h.div.key(MACHINE).children(
+								noticeSection(h, screen, 'history', screen.historyNotice),
+								band(h, 'cpu', {
+									chart: LinePlot(h, {
+										label: `CPU, last ${rangeLabel(screen.historyRange)}`,
+										points: cpus,
+										tickLabel: value => countFormat.format(value),
+										ticks: [0, 50, 100],
+										times
+									}),
+									fraction: cpu / 100,
+									note: `CPU${spread}`,
+									value: percentFigure(cpu)
+								}),
+								ramTotal > 0 &&
+									band(h, 'ram', {
+										chart: LinePlot(h, {
+											label: `RAM in GB, last ${rangeLabel(screen.historyRange)}`,
+											points: Array.map(board.moments, moment =>
+												Option.map(memoryAt(moment, Option.none()), bytes => bytes / 1e9)
+											),
+											tickLabel: value => fractionFormat.format(value),
+											ticks: capacityTicks(ramTotal),
+											times
+										}),
+										fraction: ram / ramTotal,
+										note: `RAM · of ${fractionFormat.format(ramTotal)} GB`,
+										value: capacityFigure(ram)
+									}),
+								diskTotal > 0 &&
+									band(h, 'disk', {
+										chart: LinePlot(h, {
+											label: `Disk in GB, last ${rangeLabel(screen.historyRange)}`,
+											points: Array.map(board.moments, moment =>
+												pipe(
+													moment,
+													Option.flatMap(Struct.get('storage')),
+													Option.map(bytes => bytes / 1e9)
+												)
+											),
+											tickLabel: value => countFormat.format(value),
+											ticks: capacityTicks(diskTotal),
+											times
+										}),
+										fraction: disk / diskTotal,
+										note: `Disk · of ${countFormat.format(diskTotal)} GB`,
+										value: capacityFigure(disk)
+									}),
+								Array.isReadonlyArrayNonEmpty(loads) &&
+									band(h, 'load', {
+										chart: h.div.class('deploy-loads').children(
+											pipe(
+												loads,
+												Array.zip(['1 min', '5 min', '15 min']),
+												Array.map(average =>
+													h.div
+														.key(average[1])
+														.children(
+															h.small.children(average[1]),
+															quantity(
+																h,
+																average[0] / loadTop,
+																Figure.make({prefix: '', slot: 'none', unit: '', value: average[0].toFixed(2)}),
+																{tone: 'healthy', width: 40}
+															)
+														)
+												)
+											)
+										),
+										fraction: 0,
+										mark: LogoTile(h, {symbol: 'waveform.path.ecg'}),
+										note: 'Load · 1 min',
+										value: Figure.make({
+											prefix: '',
+											slot: 'none',
+											unit: '',
+											value: Array.headNonEmpty(loads).toFixed(2)
+										})
+									})
+							)
+						}
+					}),
+				controls: h.span.class('deploy-last').children(`Last ${rangeLabel(screen.historyRange)}`),
+				lead: LogoTile(h, {symbol: 'server.rack'}),
 				read: screen.historyRead,
+				status: Row.State(h, 'healthy', 'Online'),
 				title: machine.name
 			}) satisfies ColumnOptions<never>
 	})

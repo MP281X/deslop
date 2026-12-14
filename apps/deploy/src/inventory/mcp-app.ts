@@ -1,147 +1,94 @@
-import {Array, Option, Predicate, Record, Result, String, Struct, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {Array, DateTime, Function, Number, Option, Predicate, Record, Result, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {bars} from '@deslop/components/board'
-import {percentOf, rangeLabel} from '@deslop/components/format'
-import {colors} from '@deslop/components/tokens'
-import {kpiStrip} from '@deslop/components/web/hero'
+import {inZone, rangeLabel} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {chartCell, list, section} from '@deslop/components/web/split'
-import {container} from '@deslop/components/web/styles'
+import {list, section} from '@deslop/components/web/split'
+import {LogoTile} from '@deslop/components/web/tile'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
-import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import type {ProcessSummary, Snapshot} from './contract.ts'
+import type {Snapshot} from './contract.ts'
 import type {inventoryPage} from './page.ts'
-import {SECTIONS, listItem, shown} from './screen.ts'
+import {listItem} from './screen.ts'
+import {itemOwner} from './shared.ts'
+import {cover} from './web.ts'
 
+import {DrawnGroup, appState, usageRow} from '#home/web.ts'
+import type {Usage} from '#home/web.ts'
 import type {DeployError} from '#machine/contract.ts'
-import {boardOfHistory, cpuLabel, historyWarning} from '#machine/screen.ts'
-import type {Moment} from '#machine/screen.ts'
-import {boardChart, momentOf, workloadRow} from '#machine/web.ts'
-import type {HistoryRead, MetricSeries} from '#metrics/contract.ts'
-import {MetricSummary, resourceHistory} from '#metrics/handlers.ts'
+import {boardOfHistory, historyWarning, machineHost, meanUsage} from '#machine/screen.ts'
+import type {HistoryRead} from '#metrics/contract.ts'
 
 export const HEALTH: AppUri = 'ui://deploy/health'
 
-const latest = {at: Option.none<number>(), watch: undefined}
+const NONE: Usage = {cpu: Option.none(), memory: Option.none()}
 
-// The same bars, scale and ticks as the machine, without the live screen's slider.
-function chart(h: WebHost, history: HistoryRead, range: TimeFrame, label: string, series: MetricSeries) {
-	const board = boardOfHistory(history, range)
-	const summary = MetricSummary.of(series)
-	const bounds =
-		summary.samples === 0 ? 'No samples' : `min ${shown(summary.min, cpuLabel)} · max ${shown(summary.max, cpuLabel)}`
-
-	return h.div
-		.key(label)
-		.children(
-			chartCell(h, {
-				chart: boardChart(board, {historyRange: range}, latest, {
-					format: cpuLabel,
-					height: '112px',
-					label,
-					up: Array.flatMap(series, (value, at) =>
-						Option.match(value, {onNone: Array.empty, onSome: pct => bars(at, [{color: colors.ink2, value: pct}], 100)})
-					)
-				}),
-				total: Option.some({unit: `${label} · ${bounds}`, value: shown(summary.last, cpuLabel)})
-			})
-		)
-}
-
-// Keep the page's ancestor paths but never put a PID in markup.
-function processes(h: WebHost, nodes: readonly ProcessSummary[]): View.Input<never> {
-	return Array.map(nodes, (node, index) =>
-		h.div
-			.key(`${index}`)
-			.children(
-				Row.Root(h, {key: 'process'}).children(
-					Row.Content(h).children(
-						Option.match(node.detail, {
-							onNone: () => Row.Title(h, {text: node.name, wrap: true}),
-							onSome: detail =>
-								Row.Labels(h).children(
-									Row.Title(h, {text: node.name, wrap: true}),
-									Row.Line(h, {wrap: true}).children(detail)
-								)
-						}),
-						Row.Value(h, {text: `${shown(node.cpu, percentOf)} · ${node.mib} MiB`, wrap: true})
-					)
-				),
-				Option.getOrUndefined(
-					Option.map(node.children, children =>
-						h.div.style({paddingInlineStart: '12px'}).children(processes(h, children))
-					)
-				)
-			)
-	)
-}
-
-function workload(
+// A group's one line: its mark, its name and count, and what holds for all of it.
+function summaryRow(
 	h: WebHost,
-	app: ReturnType<typeof listItem>,
-	moment: Option.Option<Moment>,
-	entry: Option.Option<ReturnType<typeof inventoryPage>['apps'][number]>
+	key: string,
+	options: {
+		readonly count: number
+		readonly state: View.Input<never>
+		readonly symbol: SymbolName
+		readonly title: string
+	}
 ) {
-	const job = app.item.running ? 'Running' : 'Idle'
-	const status = app.job ? job : String.capitalize(app.item.state)
-	return h.details
-		.key(app.id)
-		.attr('data-item', app.id)
+	return Row.Root(h, {key})
+		.class('deploy-summary')
 		.children(
-			h.summary.children(workloadRow(h, app, {moment, valued: true})),
-			Row.Root(h, {key: 'state'}).children(
-				Row.Content(h).children(
-					Row.Title(h, {text: status, wrap: true}),
-					Row.Value(h, {text: app.item.name, wrap: true})
-				)
-			),
-			Option.getOrUndefined(
-				Option.map(entry, service =>
-					h.div.children(
-						Option.getOrUndefined(
-							Option.map(service.ports, ports =>
-								Row.Root(h, {key: 'ports'}).children(
-									Row.Content(h).children(
-										Row.Title(h, {text: 'Ports', wrap: true}),
-										Row.Value(h, {text: pipe(ports, Array.map(String.String), Array.join(', ')), wrap: true})
-									)
-								)
-							)
-						),
-						Option.getOrUndefined(
-							Option.map(service.url, url =>
-								Row.Root(h, {key: 'url'}).children(
-									Row.Content(h).children(
-										Row.Title(h, {text: 'HTTPS', wrap: true}),
-										Row.Value(h, {text: url, wrap: true})
-									)
-								)
-							)
-						),
-						Option.match(service.processes, {
-							onNone: () =>
-								Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No processes'}))),
-							onSome: nodes => section(h, 'processes', 'Processes · CPU / RAM', processes(h, nodes))
-						}),
-						Option.getOrUndefined(
-							Option.map(service.processesOmitted, count =>
-								Row.Root(h, {key: 'omitted'}).children(
-									Row.Content(h).children(Row.Title(h, {text: `${count} processes outside this page`}))
-								)
-							)
-						)
-					)
-				)
+			Row.Content(h).children(
+				LogoTile(h, {symbol: options.symbol}),
+				Row.Title(h, {text: options.title}).style({flex: 'none'}),
+				h.span.class('deploy-fold-count').children(`${options.count}`),
+				h.span.class('deploy-fold-state').children(options.state)
 			)
 		)
 }
 
+// Containers and jobs, one line each: how many, and whether any runs or when the next job does.
+function folds(
+	h: WebHost,
+	containers: readonly ReturnType<typeof listItem>[],
+	jobs: readonly ReturnType<typeof listItem>[]
+) {
+	if (Array.isReadonlyArrayEmpty(containers) && Array.isReadonlyArrayEmpty(jobs)) return undefined
+	const running = Array.countBy(containers, app => app.item.running)
+	const next = pipe(
+		jobs,
+		Array.flatMap(app => Option.toArray(app.item.next)),
+		Array.match({
+			onEmpty: () => Option.none<DateTime.Utc>(),
+			onNonEmpty: found => Option.some(Array.min(found, DateTime.Order))
+		})
+	)
+	return section(h, 'folds', '', [
+		Array.isReadonlyArrayNonEmpty(containers) &&
+			summaryRow(h, 'containers', {
+				count: containers.length,
+				state: running === 0 ? Row.State(h, 'inactive', 'All stopped') : Row.State(h, 'healthy', `${running} running`),
+				symbol: 'cube',
+				title: 'Containers'
+			}),
+		Array.isReadonlyArrayNonEmpty(jobs) &&
+			summaryRow(h, 'jobs', {
+				count: jobs.length,
+				state: Option.match(next, {
+					onNone: () => Row.State(h, 'inactive', 'None scheduled'),
+					onSome: at => Row.State(h, 'progress', `Next ${inZone(at, 'minute')}`)
+				}),
+				symbol: 'arrow.clockwise',
+				title: 'Jobs'
+			})
+	])
+}
+
+// The machine and every workload as the web's list draws them: the range's mean CPU and RAM, each state in its colour, containers and jobs on one line each.
 export function healthView(
 	h: WebHost,
 	snapshot: Snapshot,
@@ -152,108 +99,92 @@ export function healthView(
 ) {
 	const jobs = Option.getOrElse(page.jobs, Array.empty)
 	const sites = Option.getOrElse(page.exposures, Array.empty)
-	const all = [...page.apps, ...jobs, ...sites]
-	const failures = Array.countBy(all, item => Option.isSome(item.failure))
-	const moment = pipe(
+	const board = pipe(
 		history,
 		Result.getSuccess,
-		Option.flatMap(value => momentOf(boardOfHistory(value, range), latest).moment)
+		Option.map(value => boardOfHistory(value, range))
 	)
 	const items = Record.fromIterableBy(snapshot.items, Struct.get('id'))
-	const services = Record.fromIterableBy(page.apps, Struct.get('id'))
-	const groups = pipe(
-		[...page.apps, ...jobs],
-		Array.flatMap(entry => {
-			const item = items[entry.id]
-			return Predicate.isUndefined(item)
-				? []
-				: [listItem({item}, snapshot.time, [], {request: Option.none(), restarts: []})]
-		}),
-		Array.groupBy(app => (app.item.health === 'error' ? 'Needs attention' : app.section))
+	const apps = Array.flatMap([...page.apps, ...jobs], entry => {
+		const item = items[entry.id]
+		return Predicate.isUndefined(item)
+			? []
+			: [listItem({item}, snapshot.time, [], {request: Option.none(), restarts: []})]
+	})
+	const groups = Array.groupBy(apps, Struct.get('section'))
+	function usageOf(app: ReturnType<typeof listItem>) {
+		return Option.match(board, {
+			onNone: Function.constant(NONE),
+			onSome: found => meanUsage(found, Option.some(itemOwner(app.item)))
+		})
+	}
+	const drawn = pipe(
+		DrawnGroup.literals,
+		Array.flatMap(title => groups[title] ?? []),
+		Array.map(usageOf)
 	)
-
+	function peakOf(read: (usage: Usage) => Option.Option<number>) {
+		return pipe(
+			drawn,
+			Array.flatMap(found => Option.toArray(read(found))),
+			Array.reduce(1e-9, Number.max)
+		)
+	}
+	const scale = {cpu: peakOf(Struct.get('cpu')), memory: peakOf(Struct.get('memory')), ring: false}
+	const memoryTotal = pipe(
+		history,
+		Result.getSuccess,
+		Option.flatMap(value => Array.last(value.samples)),
+		Option.match({onNone: Function.constant(0), onSome: Struct.get('memoryTotal')})
+	)
 	return list(h, {
 		key: 'health',
 		rows: [
-			kpiStrip(h, 'inventory', [
-				{color: failures > 0 ? colors.error : undefined, label: 'Failing', value: `${failures}`},
-				{label: 'Apps', value: `${page.apps.length}`},
-				{label: 'Jobs', value: `${jobs.length}`},
-				{label: 'HTTPS', value: `${sites.length}`}
-			]),
+			h.div
+				.key('head')
+				.class('deploy-head')
+				.attr('aria-hidden', 'true')
+				.children(
+					h.span.children(`${rangeLabel(range)} mean`),
+					h.span.attr('data-state', '').children('State'),
+					h.span.children('CPU'),
+					h.span.children('RAM')
+				),
+			usageRow(
+				h,
+				{
+					key: 'machine',
+					mark: LogoTile(h, {symbol: 'server.rack'}),
+					state: Row.State(h, 'healthy', 'Online'),
+					title: Option.match(machineHost(snapshot), {
+						onNone: Function.constant('Machine'),
+						onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
+					})
+				},
+				Option.match(board, {onNone: Function.constant(NONE), onSome: found => meanUsage(found, Option.none())}),
+				{cpu: 100, memory: Number.max(1, memoryTotal), ring: true}
+			),
 			...pipe(
 				page.errors,
 				Option.getOrElse(Array.empty),
 				Array.map(message =>
-					Row.Root(h, {key: message}).children(
-						Row.Content(h).children(Row.Title(h, {text: message, tone: 'error', wrap: true}))
-					)
+					Row.Root(h, {key: message}).children(Row.Content(h).children(Row.State(h, 'error', message)))
 				)
 			),
-			h.header
-				.class('split-head')
-				.style(container)
-				.children(
-					h.div.class('split-range').children(
-						h.div.attrs({'aria-label': 'Range', role: 'group'}).children(
-							Array.map(TimeFrame.literals, frame =>
-								h.button
-									.key(frame)
-									.attrs({'aria-pressed': frame === range ? 'true' : 'false', 'data-range': frame, type: 'button'})
-									.children(rangeLabel(frame))
+			...Result.match(history, {
+				onFailure: error => [
+					Row.Root(h, {key: 'history'}).children(Row.Content(h).children(Row.State(h, 'error', error.message)))
+				],
+				onSuccess: value =>
+					Option.toArray(
+						Option.map(historyWarning(value, now), notice =>
+							Row.Root(h, {key: 'history'}).children(
+								Row.Content(h).children(Row.State(h, Option.isSome(value.error) ? 'error' : 'warning', notice.line))
 							)
 						)
 					)
-				),
-			...Result.match(history, {
-				onFailure: error => [
-					Row.Root(h, {key: 'history'}).children(
-						Row.Content(h).children(Row.Title(h, {text: error.message, tone: 'error', wrap: true}))
-					)
-				],
-				onSuccess: value => {
-					const historyPage = resourceHistory({history: value, snapshot}, TIME_FRAME_DURATIONS[range])
-					return [
-						...Option.toArray(
-							Option.map(historyWarning(value, now), notice =>
-								Row.Root(h, {key: 'history'}).children(
-									Row.Content(h).children(
-										Row.Title(h, {
-											text: notice.line,
-											tone: Option.isSome(value.error) ? 'error' : 'warning',
-											wrap: true
-										})
-									)
-								)
-							)
-						),
-						chart(h, value, range, 'CPU', historyPage.cpuPct),
-						chart(h, value, range, 'Memory', historyPage.memoryPct),
-						chart(h, value, range, 'Disk', historyPage.diskPct),
-						Array.isReadonlyArrayNonEmpty(historyPage.apps) &&
-							h.details.attr('data-item', 'memory').children(
-								h.summary.children(
-									Row.Root(h, {key: 'top'}).children(
-										Row.Content(h).children(Row.Title(h, {text: 'Highest memory use'}))
-									)
-								),
-								pipe(
-									historyPage.apps,
-									Array.take(6),
-									Array.map((app, index) =>
-										Row.Root(h, {key: `usage:${index}`}).children(
-											Row.Content(h).children(
-												Row.Title(h, {text: app.name, wrap: true}),
-												Row.Value(h, {text: `${shown(app.cpu, percentOf)} · ${app.mib} MiB`, wrap: true})
-											)
-										)
-									)
-								)
-							)
-					]
-				}
 			}),
-			...Array.map(['Needs attention', ...SECTIONS], title => {
+			...Array.map(DrawnGroup.literals, title => {
 				const group = groups[title] ?? []
 				return (
 					Array.isReadonlyArrayNonEmpty(group) &&
@@ -261,46 +192,37 @@ export function healthView(
 						h,
 						title,
 						title,
-						Array.map(group, app => workload(h, app, moment, Record.get(services, app.id)))
+						Array.map(group, app =>
+							usageRow(
+								h,
+								{key: app.id, mark: cover(h, app.item), state: appState(h, app), title: app.title},
+								usageOf(app),
+								scale
+							)
+						)
 					)
 				)
 			}),
+			folds(h, groups['Containers'] ?? [], groups['Jobs'] ?? []),
 			Array.isReadonlyArrayNonEmpty(sites) &&
 				section(
 					h,
 					'https',
 					'HTTPS',
 					Array.map(sites, site =>
-						h.details
-							.key(site.id)
-							.attr('data-item', site.id)
-							.children(
-								h.summary.children(
-									Row.Root(h, {key: site.id}).children(
-										Row.Content(h).children(
-											Option.match(site.failure, {
-												onNone: () => Row.Title(h, {text: site.name, wrap: true}),
-												onSome: failure =>
-													Row.Labels(h).children(
-														Row.Title(h, {text: site.name, tone: 'error', wrap: true}),
-														Row.Line(h, {wrap: true}).children(failure)
-													)
-											}),
-											Row.Value(h, {
-												text: Option.match(site.port, {
-													onNone: () => site.access,
-													onSome: port => `${site.access} → :${port}`
-												}),
-												wrap: true
-											})
-										)
-									)
-								),
-								Row.Root(h, {key: 'url'}).children(Row.Content(h).children(Row.Title(h, {text: site.url, wrap: true})))
+						Row.Root(h, {key: site.id}).children(
+							Row.Content(h).children(
+								LogoTile(h, {symbol: 'globe'}),
+								Row.Title(h, {text: site.name}),
+								Option.match(site.failure, {
+									onNone: () => Row.State(h, 'healthy', site.access),
+									onSome: failure => Row.State(h, 'error', failure)
+								})
 							)
+						)
 					)
 				),
-			Array.isReadonlyArrayEmpty(all) &&
+			Array.isReadonlyArrayEmpty(apps) &&
 				Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No matching items'}))),
 			Option.isSome(page.nextCursor) &&
 				Row.Root(h, {key: 'more'}).children(Row.Content(h).children(Row.Title(h, {text: 'More rows on the next page'})))
@@ -311,21 +233,11 @@ export function healthView(
 export const healthResource = layerMcpView({
 	name: 'Deploy health',
 	read: 'deploy_health',
-	script: `
-let change = 0
-out.addEventListener('click', async event => {
-  const button = event.target.closest('[data-range]')
-  if (!button) return
-  const request = ++change, previous = out.querySelectorAll('details')
-  await refresh({...original, range: button.dataset.range})
-  if (change !== request) return
-  if (document.activeElement === document.body) out.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
-  const opened = new Set([...previous].filter(item => item.open).map(item => item.dataset.item))
-  for (const item of out.querySelectorAll('details')) if (opened.has(item.dataset.item)) item.open = true
-})
-`,
+	// The reply is wider than the web's list column, so the bars take more of it.
 	style: `
-#out[aria-busy=true] .split-chart{opacity:.5}
+@container view (width >= 440px){#out .deploy-head,#out .deploy-row-content{--deploy-columns:minmax(0,1.1fr) 92px minmax(96px,1fr) minmax(104px,1fr)}}
+#out .deploy-name>.design-row-title{flex:1 1 auto}
+#out .deploy-summary .design-row-content{gap:8px}
 `,
 	tool: 'list_apps',
 	uri: HEALTH

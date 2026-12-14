@@ -17,7 +17,6 @@ import {AppHour} from '#metrics/contract.ts'
 const now = DateTime.makeUnsafe(0)
 const first = ItemId.make('user:deslop-first.service')
 const second = ItemId.make('user:deslop-second.service')
-const firstKey = AppId.make('service:user:deslop-first.service')
 const secondKey = AppId.make('service:user:deslop-second.service')
 const home = DeployRoute.Home({search: {}})
 const empty = {appHistory: AsyncResult.initial(), defaultApp: Option.none(), effectiveApp: Option.none()}
@@ -58,19 +57,16 @@ it('maps only owned app units to their exact Scope source at the selected range'
 	assert.deepStrictEqual(scopePath(unitItem(ItemId.make('user:preview-stash.service')), '10m'), Option.none())
 })
 
-it('folded list keeps the default target without asking for its process history', () => {
+it('shows the machine until a service is chosen, without asking for any process history', () => {
 	const result = inventory([first, second], {failed: false})
 	const folded = selectHistory(empty, home, result, {implicitDetailVisible: false})
-	assert.deepStrictEqual(folded.defaultApp, Option.some(first))
+	assert.deepStrictEqual(folded.defaultApp, Option.some(MACHINE))
 	assert.isTrue(Option.isNone(folded.effectiveApp))
 	const wide = selectHistory(folded, home, result, {implicitDetailVisible: true})
-	assert.deepStrictEqual(wide.effectiveApp, Option.some(firstKey))
-	const foldedAgain = selectHistory(wide, home, result, {implicitDetailVisible: false})
-	assert.deepStrictEqual(foldedAgain.defaultApp, folded.defaultApp)
-	assert.isTrue(Option.isNone(foldedAgain.effectiveApp))
-	assert.deepStrictEqual(
-		selectHistory(foldedAgain, home, result, {implicitDetailVisible: true}).effectiveApp,
-		wide.effectiveApp
+	assert.deepStrictEqual(wide.defaultApp, Option.some(MACHINE))
+	assert.isTrue(Option.isNone(wide.effectiveApp))
+	assert.isTrue(
+		Option.isNone(selectHistory(empty, home, AsyncResult.initial(), {implicitDetailVisible: true}).defaultApp)
 	)
 })
 
@@ -83,7 +79,7 @@ it('returning from a folded detail never selects the implicit history', () => {
 	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
 	// The route reaches Deploy before the layout receives its new props.
 	const back = selectHistory(detail, home, result, {implicitDetailVisible: detail.implicitDetailVisible})
-	assert.deepStrictEqual(back.defaultApp, Option.some(first))
+	assert.deepStrictEqual(back.defaultApp, Option.some(MACHINE))
 	assert.isTrue(Option.isNone(back.effectiveApp))
 })
 
@@ -133,17 +129,15 @@ it('opens only the linked unit, keeps its history through a temporary failure, a
 	)
 })
 
-it('replaces an implicit target only after its source confirms absence', () => {
+it('keeps the machine as the default through a degraded inventory', () => {
 	const degraded = selectHistory(
 		selectHistory(empty, home, inventory([first, second], {failed: false}), {implicitDetailVisible: true}),
 		home,
 		inventory([second], {failed: true}),
 		{implicitDetailVisible: true}
 	)
-	assert.deepStrictEqual(degraded.defaultApp, Option.some(first))
-	const confirmed = selectHistory(degraded, home, inventory([second], {failed: false}), {implicitDetailVisible: true})
-	assert.deepStrictEqual(confirmed.defaultApp, Option.some(second))
-	assert.deepStrictEqual(confirmed.effectiveApp, Option.some(secondKey))
+	assert.deepStrictEqual(degraded.defaultApp, Option.some(MACHINE))
+	assert.isTrue(Option.isNone(degraded.effectiveApp))
 })
 
 it('acknowledges each exact target without replacing another request, and a repeat replaces its own', () => {

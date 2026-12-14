@@ -33,9 +33,9 @@ import type {MetricsRead} from '#metrics/screen.ts'
 export const MACHINE = ItemId.make('machine')
 
 // Past this share of what there is, a meter turns amber.
-const NEARLY_FULL = 0.9
+export const NEARLY_FULL = 0.9
 
-export function machineHost(snapshot: InventoryWatch) {
+export function machineHost(snapshot: Pick<InventoryWatch, 'items'>) {
 	return pipe(
 		snapshot.items,
 		Array.findFirst(item => Option.contains(item.self, true)),
@@ -93,6 +93,8 @@ export type Moment = {
 	readonly apps: Readonly<Record<AppId, AppSample>>
 	readonly cpu: Option.Option<number>
 	readonly memory: Option.Option<number>
+	// The space used on the machine's disks, in bytes.
+	readonly storage: Option.Option<number>
 	readonly time: DateTime.Utc
 }
 
@@ -134,6 +136,7 @@ export function boardOf(history: HistoryFields, range: TimeFrame) {
 					sample.memoryUsed,
 					() => Duration.isPositive(sample.memoryCoverage) && sample.memoryTotal > 0
 				),
+				storage: Option.filter(sample.storageUsed, () => Duration.isPositive(sample.storageCoverage)),
 				time: sample.time
 			} satisfies Moment
 		)
@@ -222,11 +225,6 @@ export function usageOf(moment: Option.Option<Moment>, item: InventoryItem) {
 	return {cpu: shown(cpu, percentOf), memory: bytesLabel(app.memory)}
 }
 
-export function usageAt(moment: Option.Option<Moment>, item: InventoryItem) {
-	const usage = usageOf(moment, item)
-	return usage.cpu === '—' && usage.memory === '—' ? '—' : `${usage.cpu} · ${usage.memory}`
-}
-
 // The machine's memory, or one service's, over the range as bars drawn upward in one colour, for a chart that holds just that.
 export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppId>) {
 	const readings = Array.map(board.moments, moment => memoryAt(moment, id))
@@ -268,4 +266,34 @@ export function metersOf(machine: ReturnType<typeof machineDetail>, moment: Opti
 		meterOf('RAM', memoryAt(moment, Option.none()), machine.memoryTotal),
 		meterOf('Disk', machine.diskUsed, machine.diskTotal)
 	)
+}
+
+// The mean of the slots that were read; none when no slot was.
+export function meanOf(readings: readonly Option.Option<number>[]) {
+	return pipe(
+		Array.getSomes(readings),
+		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
+		Option.map(found => Number.sumAll(found) / found.length)
+	)
+}
+
+// The share of the machine's CPU a service, or the whole machine, used in a moment; none for a moment that didn't read it.
+export function cpuAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
+	return Option.match(id, {
+		onNone: () => Option.flatMap(moment, Struct.get('cpu')),
+		onSome: app =>
+			pipe(
+				moment,
+				Option.flatMapNullishOr(found => found.apps[app]),
+				Option.flatMap(sample => Option.filter(sample.cpu, () => !Option.exists(sample.cpuCoverage, Duration.isZero)))
+			)
+	})
+}
+
+// What a service, or the whole machine, used on average over the range: its CPU share and its memory in bytes.
+export function meanUsage(board: Board, id: Option.Option<AppId>) {
+	return {
+		cpu: meanOf(Array.map(board.moments, moment => cpuAt(moment, id))),
+		memory: meanOf(Array.map(board.moments, moment => memoryAt(moment, id)))
+	}
 }

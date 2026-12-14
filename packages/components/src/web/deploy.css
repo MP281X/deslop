@@ -1,232 +1,241 @@
-/* Deploy's dashboard: the machine's CPU beside its RAM and disk, then every service with its state, CPU, RAM and memory over the range in aligned columns. */
-[data-app='deploy'] {
-	--deploy-cpu: 4.2em;
-	--deploy-ram: 5.4em;
-	--deploy-trend: minmax(96px, 168px);
-}
-
-/* The machine: CPU with its chart, then RAM and disk as meters; side by side when there is room. */
-.deploy-totals {
-	grid-template-columns: minmax(0, 1fr);
-	gap: 0;
-	border-bottom: 1px solid var(--hairline);
-}
-
-@container deploy (width >= 560px) {
-	.deploy-totals {
-		grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-		align-items: end;
-	}
-	.deploy-totals .deploy-meters-content {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 12px clamp(12px, 3cqw, 24px);
-	}
-	.deploy-totals > .deploy-meters {
-		border-inline-start: 1px solid var(--hairline);
-	}
-}
-
-.deploy-cpu {
-	display: grid;
-	grid-template-columns: fit-content(40%) minmax(0, 1fr);
-	align-items: end;
-	gap: 16px;
-}
-.deploy-cpu > div:first-child > small,
-.deploy-meter > span {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	color: var(--ink3);
-	font-size: 13px;
-	letter-spacing: -0.01em;
-	white-space: nowrap;
-}
-.deploy-cpu > div:first-child > small {
-	margin-bottom: 8px;
-	flex-wrap: wrap;
-	white-space: normal;
-}
-.deploy-cpu > div:first-child > strong {
-	display: block;
-	color: var(--ink);
-	font-size: 20px;
-	font-weight: 600;
-	letter-spacing: -0.06em;
-	line-height: 1;
-	overflow-wrap: anywhere;
-}
-/* RAM and disk, each its figure over a ticked meter; the pair opens the machine. */
-.deploy-meters {
-	border: 0;
-}
-.deploy-meters-content {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5em), 1fr));
-	gap: 12px 24px;
-}
-@container deploy (width < 560px) {
-	.deploy-meters {
-		margin-inline: calc(-1 * var(--gutter));
-	}
-}
-.deploy-meter {
-	display: grid;
-	gap: 8px;
-	min-width: 0;
-}
-.deploy-meter > strong {
-	color: var(--ink);
-	font-size: 20px;
-	font-weight: 600;
-	white-space: nowrap;
-	letter-spacing: -0.04em;
-	line-height: 1;
-	overflow-wrap: anywhere;
-}
-.deploy-meter > strong > small {
-	color: var(--ink3);
-	font-size: 13px;
-	font-weight: 400;
-	letter-spacing: -0.01em;
-}
-.deploy-meter[data-tone='warning'] > strong {
-	color: var(--warning);
-}
-
+/* Deploy: the machine, then every service with its state and its CPU and RAM as bars against the heaviest, in aligned columns; containers and jobs fold away below. */
 .deploy-head,
 .deploy-row-content {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram);
+	--deploy-columns: minmax(0, 1fr) 84px minmax(92px, 0.6fr) minmax(100px, 0.65fr);
 	align-items: center;
-	gap: 0 12px;
+	column-gap: 12px;
+	display: grid;
+	grid-template-columns: var(--deploy-columns);
 }
+
 .deploy-head {
-	align-items: baseline;
 	color: var(--ink3);
-	font-size: 13px;
-	font-weight: 400;
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
+	min-height: 28px;
+}
+
+.deploy-head > :nth-child(n + 3) {
 	text-align: end;
-}
-.deploy-head > h2 {
-	margin: 0;
-	color: var(--ink);
-	font-size: 16px;
-	font-weight: 600;
-	letter-spacing: -0.045em;
-	text-align: start;
-}
-.deploy-head > [data-state],
-.deploy-head > [data-trend],
-.deploy-row .deploy-trend,
-.deploy-row .deploy-go {
-	display: none;
-}
-.deploy-row .deploy-state {
-	grid-column: 1 / -1;
-	grid-row: 2;
-	/* Under the name: past the 32 px mark and the 8 px gap after it. */
-	padding-inline-start: calc(32px + 8px);
-}
-:is(.deploy-head, .deploy-row) [data-wide] {
-	grid-column: 2 / -1;
-}
-
-@container deploy (width >= 560px) {
-	.deploy-head,
-	.deploy-row-content {
-		grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram) 12px;
-	}
-	.deploy-head > [data-state] {
-		display: block;
-		text-align: start;
-	}
-	.deploy-row .deploy-state {
-		display: inline-flex;
-		grid-column: auto;
-		grid-row: auto;
-		padding-inline-start: 0;
-	}
-	.deploy-row .deploy-go {
-		display: inline-flex;
-		grid-column: -2;
-		color: var(--ink3);
-	}
-	:is(.deploy-head, .deploy-row) [data-wide] {
-		grid-column: 3 / span 2;
-	}
-}
-
-@container deploy (width >= 860px) {
-	.deploy-table[data-trend] :is(.deploy-head, .deploy-row-content) {
-		grid-template-columns:
-			minmax(0, 1.3fr) minmax(0, 1fr) var(--deploy-cpu) var(--deploy-ram)
-			var(--deploy-trend) 12px;
-	}
-	.deploy-table[data-trend] .deploy-head > [data-trend] {
-		display: block;
-	}
-	.deploy-table[data-trend] .deploy-row .deploy-trend {
-		display: flex;
-	}
 }
 
 .deploy-row {
-	position: relative;
-	margin-inline: calc(-1 * var(--gutter));
-	padding: 0;
-}
-.deploy-row + .deploy-row::before {
-	content: '';
-	position: absolute;
-	inset: 0 var(--gutter) auto;
-	height: 1px;
-	background: var(--hairline);
+	min-height: 36px;
 }
 
-.deploy-name-title {
-	flex: 0 1 auto;
-	color: var(--ink);
-	font-weight: 600;
-}
-
-/* What a service is doing: running or stopped, quietly, else a restart, failure or warning in the colour of its state. */
-.deploy-state {
+.deploy-name {
 	align-items: center;
-	gap: 8px;
+	display: flex;
+	gap: 12px;
 	min-width: 0;
-	color: var(--ink3);
-	font-size: 14px;
-}
-.deploy-badge {
-	display: inline-flex;
-	gap: 4px;
-	font-weight: 600;
-}
-.deploy-badge > span[aria-hidden] {
-	white-space: normal;
-	overflow-wrap: anywhere;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
-/* One service's memory over the range, a bar per slot like the CPU chart; the slot a tap chose stays full. */
-.deploy-trend {
-	height: 22px;
-}
-.deploy-trend > i {
-	flex: 1 1 0;
+.deploy-state {
+	display: flex;
 	min-width: 0;
-	height: var(--fill);
-	background: var(--ink2);
-	opacity: 0.7;
 }
-.deploy-trend[data-picking] > i {
-	opacity: 0.3;
+
+.deploy-reading {
+	min-width: 0;
 }
-.deploy-trend[data-picking] > i[data-picked] {
-	opacity: 1;
+
+/* Folded, the list stands alone, so the machine shown beside it on a wider screen is not marked. */
+@media (width < 640px) {
+	.deploy-machine.design-row:has(> [aria-current='true']) {
+		background: none;
+	}
 }
+
+/* Containers and jobs: a line each under a hairline, opening to their rows. */
+.deploy-folds {
+	border-block-start: 1px solid var(--hairline);
+	margin-block-start: 8px;
+	padding-block-start: 8px;
+}
+
+.deploy-fold > summary {
+	align-items: center;
+	border-radius: 6px;
+	cursor: pointer;
+	display: flex;
+	gap: 8px;
+	list-style: none;
+	margin-inline: -8px;
+	min-height: 36px;
+	padding-inline: 8px;
+}
+
+.deploy-fold > summary::-webkit-details-marker {
+	display: none;
+}
+
+@media (hover: hover) {
+	.deploy-fold > summary:hover {
+		background: var(--hover);
+	}
+}
+
+.deploy-chevron {
+	color: var(--ink3);
+	display: inline-flex;
+	transition: transform 0.15s;
+}
+
+.deploy-fold[open] .deploy-chevron {
+	transform: rotate(90deg);
+}
+
+.deploy-fold-count {
+	color: var(--ink3);
+}
+
+.deploy-fold-state {
+	display: flex;
+	margin-inline-start: auto;
+	min-width: 0;
+}
+
+.deploy-fold > [role='list'] .deploy-name {
+	padding-inline-start: 24px;
+}
+
+/* Narrow, the state goes under the name and each number sits over its bar. */
+@container (width < 440px) {
+	.deploy-head,
+	.deploy-row-content {
+		--deploy-columns: minmax(0, 1fr) 56px 64px;
+	}
+
+	.deploy-head > [data-state] {
+		display: none;
+	}
+
+	.deploy-row-content {
+		grid-template-areas: 'name cpu ram' 'state cpu ram';
+		padding-block: 8px;
+		row-gap: 0;
+	}
+
+	.deploy-name {
+		grid-area: name;
+	}
+
+	.deploy-state {
+		grid-area: state;
+		padding-inline-start: calc(24px + 12px); /* the mark and its gap */
+	}
+
+	.deploy-row-content > .deploy-reading:nth-of-type(3) {
+		grid-area: cpu;
+	}
+
+	.deploy-row-content > .deploy-reading:nth-of-type(4) {
+		grid-area: ram;
+	}
+
+	.deploy-reading > .design-quantity {
+		grid-template-columns: minmax(0, 1fr);
+		justify-items: end;
+		row-gap: 4px;
+	}
+
+	.deploy-reading > .design-quantity:not([data-ring]) > .design-meter {
+		grid-row: 2;
+		height: 3px;
+		width: 100%;
+	}
+
+	/* The machine's rings become bars under their numbers, in the same colour. */
+	.deploy-reading > .design-quantity[data-ring] > .design-meter {
+		aspect-ratio: auto;
+		background: linear-gradient(to right, currentColor var(--amount), var(--track) var(--amount));
+		border-radius: 4px;
+		grid-row: 2;
+		height: 3px;
+		justify-self: stretch;
+		mask: none;
+		width: 100% !important;
+	}
+}
+
+/* The machine's pane: each reading a ring of its capacity with its figure, then its range across the rest of the pane. */
+.deploy-last {
+	color: var(--ink3);
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
+	white-space: nowrap;
+}
+
+.deploy-band {
+	align-items: center;
+	border-block-start: 1px solid var(--hairline);
+	column-gap: 16px;
+	display: grid;
+	grid-template-columns: 148px minmax(0, 1fr);
+	padding-block: 16px;
+}
+
+.deploy-band:first-child {
+	border-block-start: 0;
+	padding-block-start: 4px;
+}
+
+.deploy-band-sum {
+	align-items: center;
+	column-gap: 12px;
+	display: grid;
+	grid-template-columns: 44px minmax(0, 1fr);
+}
+
+.deploy-band-sum b {
+	display: block;
+	font: 600 20px/24px var(--font-sans);
+	letter-spacing: -0.02em;
+	white-space: nowrap;
+}
+
+.deploy-band-sum b .design-figure > i {
+	font: 400 13px/18px var(--font-sans);
+	letter-spacing: 0;
+}
+
+.deploy-band-sum small {
+	color: var(--ink3);
+	display: block;
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
+	white-space: nowrap;
+}
+
+.deploy-band-sum > .design-tile {
+	justify-self: center;
+}
+
+.deploy-loads {
+	column-gap: 24px;
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.deploy-loads small {
+	color: var(--ink3);
+	display: block;
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
+}
+
+[data-app='deploy'] .design-plot {
+	--plot-height: clamp(84px, 13dvh, 132px);
+}
+
+/* Narrow, a band's figure sits over its chart. */
+@container (width < 440px) {
+	.deploy-band {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: 12px;
+	}
+}
+
 .deploy-logs > span {
 	display: block;
 }
