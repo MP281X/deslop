@@ -32,6 +32,8 @@ const RECEDED = Modifier.cases.opacity.make({value: 0.45})
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
 const SUBHEADLINE = Modifier.cases.font.make({textStyle: Option.some('subheadline')})
+// A row's name shrinks a little before it gives up its end, where a chapter keeps its number.
+const NAME_FIT = Modifier.cases.minimumScaleFactor.make({factor: 0.83})
 
 // A chapter's cover at its row's size, or the series' glyph in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again.
 function coverMark(
@@ -157,8 +159,12 @@ function homeRow(
 		.children(options.mark, text, options.end, opensMark<never>(system, 'inside'))
 }
 
-function line(value: string, modifiers: readonly Modifier[] = []) {
-	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
+// One line of a home row, ending in an ellipsis so the rows beside it keep their height. At accessibility sizes it keeps the whole text.
+function line(theme: Theme, value: string, modifiers: readonly Modifier[] = []) {
+	return system
+		.Text<never>()
+		.prop('text', value)
+		.prop('modifiers', theme.large ? modifiers : [...modifiers, Modifier.cases.lineLimit.make({limit: 1})])
 }
 
 // How far a chapter is read, on the scale every chapter shares: empty until opened, full once read.
@@ -184,13 +190,13 @@ function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 		// The same chapter can also be the latest release. Keep the two scroll targets distinct.
 		id: RESUME,
 		lines: [
-			line(chapter.data.title, [Modifier.cases.font.make({textStyle: Option.some('headline')})]),
+			line(theme, chapter.data.title, [Modifier.cases.font.make({textStyle: Option.some('headline')}), NAME_FIT]),
 			system
 				.Stack<never>()
 				.prop('spacing', 4)
 				.children(
-					line(String.isNonEmpty(position) ? `${series} ·` : series, [SUBHEADLINE, secondary]),
-					line(position, [
+					line(theme, String.isNonEmpty(position) ? `${series} ·` : series, [SUBHEADLINE, secondary]),
+					line(theme, position, [
 						SUBHEADLINE,
 						Modifier.cases.monospacedDigit.make({}),
 						Modifier.cases.foregroundStyle.make({style: chapter.state === 'reading' ? palette.progress : palette.ink2})
@@ -231,15 +237,19 @@ function latestRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 						Modifier.cases.font.make({textStyle: Option.some('caption2')}),
 						Modifier.cases.foregroundStyle.make({style: palette[stateTone(state)]})
 					]),
-					line(chapter.status, [SUBHEADLINE, Modifier.cases.foregroundStyle.make({style: palette[stateTone(state)]})])
+					line(theme, chapter.status, [
+						SUBHEADLINE,
+						Modifier.cases.foregroundStyle.make({style: palette[stateTone(state)]})
+					])
 				),
 			id: chapter.data.id,
 			lines: [
-				line(chapter.data.title, chapter.muted ? [secondary] : []),
-				line(pipe([SERIES_NAMES[chapter.series], chapter.date], Array.filter(String.isNonEmpty), Array.join(' · ')), [
-					SUBHEADLINE,
-					secondary
-				]),
+				line(theme, chapter.data.title, chapter.muted ? [secondary, NAME_FIT] : [NAME_FIT]),
+				line(
+					theme,
+					pipe([SERIES_NAMES[chapter.series], chapter.date], Array.filter(String.isNonEmpty), Array.join(' · ')),
+					[SUBHEADLINE, secondary]
+				),
 				readBar(theme.scheme, chapter)
 			],
 			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER})
@@ -279,13 +289,14 @@ export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
 						style: Option.contains(selected, series) ? palette.ink : palette.ink2
 					})
 					return homeRow(theme, {
-						end: line(`${chapters.length}`, [secondary, Modifier.cases.monospacedDigit.make({})]),
+						end: line(theme, `${chapters.length}`, [secondary, Modifier.cases.monospacedDigit.make({})]),
 						id: series,
 						lines: [
-							line(SERIES_NAMES[series]),
+							line(theme, SERIES_NAMES[series], [NAME_FIT]),
 							...Option.toArray(
 								Option.map(resume, chapter =>
 									line(
+										theme,
 										pipe(
 											[chapter.data.title, String.uncapitalize(chapter.progress?.line ?? '')],
 											Array.filter(String.isNonEmpty),
