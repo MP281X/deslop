@@ -111,6 +111,7 @@ export const Modifier = Schema.TaggedUnion({
 	listRowBackground: {color: Color},
 	listRowSeparator: {visibility: Schema.Literal('hidden')},
 	listStyle: {style: Schema.Literal('insetGrouped')},
+	meterRows: {},
 	minimumScaleFactor: {factor: Schema.Finite},
 	monospacedDigit: {},
 	navigationBarTitleDisplayMode: {displayMode: Schema.Literals(['inline', 'large'])},

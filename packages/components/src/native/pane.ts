@@ -453,12 +453,14 @@ export function list<M>(
 	ui: SwiftUI,
 	options: {
 		readonly key: string
+		readonly meterRows?: boolean
 		readonly rows: Content<M>
 		readonly search?: SearchOptions<M> | undefined
 		readonly selection?: {readonly id: Option.Option<string> | readonly string[]; readonly select: Press} | undefined
 	}
 ) {
-	const base = ui.List<M>().key(options.key).prop('modifiers', LIST_SURFACE)
+	const surface = options.meterRows === true ? [...LIST_SURFACE, Modifier.cases.meterRows.make({})] : LIST_SURFACE
+	const base = ui.List<M>().key(options.key).prop('modifiers', surface)
 	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,
 		onSome: selection =>

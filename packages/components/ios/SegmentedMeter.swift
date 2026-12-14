@@ -2,6 +2,13 @@ import ExpoModulesCore
 import ExpoUI
 import SwiftUI
 
+// Set the minimum on the list. SwiftUI ignores it on the meter alone.
+struct MeterRows: ViewModifier {
+  func body(content: Content) -> some View {
+    content.environment(\.defaultMinListRowHeight, 32)
+  }
+}
+
 struct MeterSegment: Record {
   @Field var start: Double = 0
   @Field var end: Double = 0
@@ -39,6 +46,7 @@ struct SegmentedMeterView: ExpoSwiftUI.View {
       }
     }
     .frame(height: 6)
+    .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 12, trailing: 20))
     .accessibilityHidden(true)
   }
 }

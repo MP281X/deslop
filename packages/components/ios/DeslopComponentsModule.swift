@@ -62,6 +62,9 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("meterRows") { _, _, _ in
+        MeterRows()
+      }
       ViewModifierRegistry.register("rowAnchor") { params, appContext, _ in
         try RowAnchor(from: params, appContext: appContext)
       }

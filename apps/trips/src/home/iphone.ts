@@ -170,6 +170,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 	const asked = Option.filter(screen.dialog, Dialog.isAnyOf(['Delete']))
 	return list<never>(system, {
 		key: 'home',
+		meterRows: true,
 		rows: [
 			flights.coming === 0 &&
 				section<never>(
@@ -186,7 +187,6 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 				countedSection<never>(system, theme, part.key, part.title, `${part.route} · ${part.duration}`, [
 					segmentedMeter<never>()
 						.key(`strip:${part.key}`)
-						.prop('modifiers', [Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})])
 						.prop(
 							'segments',
 							Array.map(part.legs, leg => ({
