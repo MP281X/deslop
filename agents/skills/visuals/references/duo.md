@@ -6,7 +6,7 @@ Write trusted local panels in a scratch JS file. A sibling CSS file is optional.
 python3 agents/skills/visuals/references/build.py /tmp/read.js /tmp/new.png /tmp/old.png --issue read
 ```
 
-Reuse the issue key to rebuild. Choose a new key for new sections. Start each `panel(...)` call on its own line, once per section. The builder counts them. Optionally check with `--count N`. T3 supplies a session ID. Else pass `--session NAME`. A temporary SQLite counter shares the sequence across deliveries on this host. Set `--previous N` to the last number shown when resuming elsewhere. Keys and session IDs stay out of HTML.
+Reuse the issue key to rebuild. Choose a new key for new sections. Start each `panel(...)` call on its own line, once per section. The builder counts them. Optionally check with `--count N`. T3 supplies a session ID. Else pass `--session NAME`. A temporary SQLite counter shares the sequence across deliveries on this host. Always set `--previous N` to the highest number shown in the thread, including decisions and approval items in chat, so sections continue that sequence. Keys and session IDs stay out of HTML.
 
 ```js
 const still = (path, label, mark) => media(path, label, 382, 678, null, mark)
