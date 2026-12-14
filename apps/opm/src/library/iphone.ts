@@ -2,10 +2,10 @@ import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {list, row, section} from '@deslop/components/native/pane'
+import {list, opensMark, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
-import {packageView, system} from '@deslop/components/native/swift-ui'
+import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
@@ -14,7 +14,7 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {shelfOrder} from './screen.ts'
+import {listedSeries} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
@@ -22,26 +22,14 @@ import {SERIES_NAMES} from '#chapters/contract.ts'
 // A glyph for each series when it has no cover: a book for the manga and a globe for the web.
 const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
-// A cover's size in every chapter row.
-const CHAPTER_COVER = {height: 42, width: 30}
+// A cover's size in a row of the home.
+const COVER = {height: 42, width: 30}
 
-// A read chapter recedes: its cover dims and its title turns secondary.
-const RECEDED = Modifier.cases.opacity.make({value: 0.45})
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
-// A chapter's cover at its row's size, or the series' glyph in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again.
-function coverMark(
-	screen: OpmScreen,
-	scheme: Scheme,
-	chapter: ChapterRow,
-	options: {readonly quiet: boolean; readonly size: typeof CHAPTER_COVER}
-) {
-	const frame = Modifier.cases.frame.make({
-		height: Option.some(options.size.height),
-		width: Option.some(options.size.width)
-	})
-	// The row says its chapter once; its cover only decorates.
-	const quiet = options.quiet ? [RECEDED, HIDDEN] : [HIDDEN]
+// A chapter's cover at a row's size, or the series' glyph in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again.
+function coverMark(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
+	const frame = Modifier.cases.frame.make({height: Option.some(COVER.height), width: Option.some(COVER.width)})
 	return pipe(
 		Option.fromUndefinedOr(chapter.cover),
 		Option.filter(src => !HashSet.has(screen.failedArt, src)),
@@ -49,13 +37,13 @@ function coverMark(
 			onNone: () =>
 				system
 					.Stack<never>()
-					.prop('modifiers', [frame, ...quiet])
+					.prop('modifiers', [frame, HIDDEN])
 					.children(
 						LogoTile<never>(system, {scheme, symbol: GLYPHS[chapter.series], tint: iphonePalettes[scheme].ink2})
 					),
 			onSome: src =>
 				screen.coverFailed(
-					system.sourceImage<never>(src, [frame, Modifier.cases.cornerRadius.make({radius: 6}), ...quiet]),
+					system.sourceImage<never>(src, [frame, Modifier.cases.cornerRadius.make({radius: 6}), HIDDEN]),
 					'error',
 					chapter.identity,
 					src
@@ -64,112 +52,89 @@ function coverMark(
 	)
 }
 
-// The chapter's status in one glyph, drawn by OPM's own SwiftUI view at the size of a row's mark.
-const ring = packageView<{label: string; size: number; state: ChapterRow['state']; tint: string; value: number}>(
-	'ChapterRingView',
-	{},
-	'OpmReader'
-)
-
-// The row's trailing day, or the page reached in gold, beside its status.
-function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
-	const palette = iphonePalettes[scheme]
-	const reading = chapter.state === 'reading'
-	const text = chapter.progress?.text ?? chapter.date
-	return system
-		.Stack<never>()
-		.prop('spacing', 10)
-		.children(
-			String.isNonEmpty(text) &&
-				system
-					.Text<never>()
-					.prop('text', text)
-					.prop('modifiers', [
-						Modifier.cases.font.make({
-							textStyle: Option.some('subheadline'),
-							weight: Option.some(reading ? 'semibold' : 'regular')
-						}),
-						Modifier.cases.monospacedDigit.make({}),
-						Modifier.cases.foregroundStyle.make({style: reading ? palette.ink : palette.ink2}),
-						Modifier.cases.lineLimit.make({limit: 1}),
-						...(reading ? [Modifier.cases.accessibilityLabel.make({label: chapter.progress?.line ?? text})] : [])
-					]),
-			// The ring fills as pages are read; a new chapter is a gold dot, an unopened one an empty ring, a read one a check.
-			ring<never>()
-				.key('ring')
-				.prop('value', chapter.ratio)
-				.prop('state', chapter.state)
-				.prop('tint', palette.ink)
-				.prop('size', 18)
-				.prop('label', chapter.status)
-		)
+// What a row says after its number: the page reached while part read, else the day it came out.
+function stateOf(chapter: ChapterRow) {
+	return chapter.progress?.line ?? chapter.date
 }
 
-// A chapter: its cover, number and name, its day or the page reached in gold, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
-function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
-	const palette = iphonePalettes[theme.scheme]
-	return swipeRow(system, {
-		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
-		choose: screen.choose,
-		content: row<never>(system, theme, {
-			action: chapterEnd(theme.scheme, chapter),
-			color: chapter.muted ? palette.ink2 : undefined,
-			id: chapter.data.id,
-			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
-			name: chapter.display
-		}),
+// A chapter newer than any opened: a gold dot after its day.
+function freshMark(scheme: Scheme) {
+	return system
+		.Image<never>()
+		.prop('systemName', 'circle.fill')
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('caption2')}),
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].warning}),
+			Modifier.cases.accessibilityLabel.make({label: 'New'})
+		])
+}
+
+// The chapter to pick up, first: its cover, number, series and page, and the one button into it.
+function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
+	const label = chapter.state === 'reading' ? 'Resume' : 'Read'
+	return row<never>(system, theme, {
+		action: rowAction<never>(system, {disabled: false, label}, el =>
+			screen.selection.select(el, 'buttonPress', chapter.data.id)
+		),
 		id: chapter.data.id,
-		tint: palette.ink
+		mark: coverMark(screen, theme.scheme, chapter),
+		name: chapter.data.title,
+		subtitle: pipe([SERIES_NAMES[chapter.series], stateOf(chapter)], Array.filter(String.isNonEmpty), Array.join(' · '))
 	})
 }
 
-// Each series under its name, which opens all of it, and its newest three chapters, which open directly.
+// A series' newest chapter: its number over its series, its day, and the reader a tap away.
+function latestRow(theme: Theme, chapter: ChapterRow) {
+	return row<never>(system, theme, {
+		action: chapter.fresh ? freshMark(theme.scheme) : opensMark<never>(system, 'inside'),
+		id: chapter.data.id,
+		name: chapter.data.title,
+		subtitle: SERIES_NAMES[chapter.series],
+		value: stateOf(chapter)
+	})
+}
+
+// The home: the chapter to pick up, then each series, which opens all of it, then each series' newest chapter.
 export function home(screen: OpmScreen, theme: Theme, layout: {readonly beside: boolean}) {
-	const order = shelfOrder(screen.shelves)
-	if (Array.isReadonlyArrayEmpty(order)) {
+	const listed = listedSeries(screen.shelves)
+	if (Array.isReadonlyArrayEmpty(listed)) {
 		return unavailable<never>(system, {symbol: 'book.closed', title: 'No Chapters'})
 	}
 	return list<never>(system, {
 		key: 'home',
-		rows: Array.map(order, series => {
-			const chapters = screen.shelves[series]
-			return section<never>(system, series, '', [
-				// The series' name with a gold chevron: choosing it opens every chapter of the series.
-				system
-					.Stack<never>()
-					.key(series)
-					.prop('spacing', 8)
-					.prop('modifiers', [
-						Modifier.cases.tag.make({tag: series}),
-						Modifier.cases.contentShape.make({shape: 'rectangle'})
-					])
-					.children(
-						system
-							.Text<never>()
-							.prop('text', SERIES_NAMES[series])
-							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('semibold')}),
-								Modifier.cases.accessibilityLabel.make({
-									label: `All ${chapters.length} ${SERIES_NAMES[series]} chapters`
-								})
-							]),
-						system.Spacer<never>().prop('minLength', 0),
-						system
-							.Image<never>()
-							.prop('systemName', 'chevron.right')
-							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
-								Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].ink}),
-								HIDDEN
-							])
-					),
-				...pipe(
-					chapters,
-					Array.take(3),
-					Array.map(chapter => chapterRow(screen, theme, chapter))
+		rows: [
+			...Option.toArray(
+				Option.map(screen.resume, chapter => section<never>(system, 'resume', '', [resumeRow(screen, theme, chapter)]))
+			),
+			section<never>(
+				system,
+				'series',
+				'Series',
+				// A series: the cover of its newest chapter, its name and how many chapters its list holds.
+				Array.map(listed, series =>
+					row<never>(system, theme, {
+						action: opensMark<never>(system, 'inside'),
+						id: series,
+						mark: pipe(
+							Array.findFirst(screen.shelves[series], chapter => Predicate.isNotUndefined(chapter.cover)),
+							Option.orElse(() => Array.head(screen.shelves[series])),
+							Option.map(chapter => coverMark(screen, theme.scheme, chapter)),
+							Option.getOrUndefined
+						),
+						name: SERIES_NAMES[series],
+						value: `${screen.shelves[series].length}`
+					})
 				)
-			])
-		}),
+			),
+			section<never>(
+				system,
+				'latest',
+				'Latest',
+				Array.flatMap(listed, series =>
+					Option.toArray(Option.map(Array.head(screen.shelves[series]), chapter => latestRow(theme, chapter)))
+				)
+			)
+		],
 		selection: {
 			id: shownItem<string>({
 				beside: layout.beside,
@@ -181,7 +146,25 @@ export function home(screen: OpmScreen, theme: Theme, layout: {readonly beside: 
 	})
 }
 
-// The series chosen, else the one the home lists first: its name, large, titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits in place and is otherwise empty.
+// A chapter in its series' list: its number and name, the page reached or its day, and a gold dot when new. A swipe or a long press marks it read or unread.
+function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
+	const palette = iphonePalettes[theme.scheme]
+	return swipeRow(system, {
+		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
+		choose: screen.choose,
+		content: row<never>(system, theme, {
+			action: chapter.fresh ? freshMark(theme.scheme) : undefined,
+			id: chapter.data.id,
+			name: chapter.data.title,
+			subtitle: chapter.name === chapter.data.title ? undefined : chapter.name,
+			value: stateOf(chapter)
+		}),
+		id: chapter.data.id,
+		tint: palette.ink
+	})
+}
+
+// The series chosen, else the one holding the chapter to pick up: every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits in place and is otherwise empty.
 export function detail(screen: OpmScreen, theme: Theme, read: PaneRead) {
 	return {
 		content: () =>

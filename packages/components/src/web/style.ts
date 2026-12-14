@@ -57,6 +57,7 @@ const images = {
 	mappin: new URL('./symbols/mappin.svg', import.meta.url).href,
 	memorychip: new URL('./symbols/memorychip.svg', import.meta.url).href,
 	photo: new URL('./symbols/photo.png', import.meta.url).href,
+	play: new URL('./symbols/play.svg', import.meta.url).href,
 	plus: new URL('./symbols/plus.png', import.meta.url).href,
 	'point.topleft.down.to.point.bottomright.curvepath': new URL(
 		'./symbols/point.topleft.down.to.point.bottomright.curvepath.svg',

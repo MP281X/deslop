@@ -18,10 +18,11 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {Control, chooseRow, chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
+import {accountMenu, chooseRow, chooseToolbar} from '@deslop/components/model'
+import type {SignOutAccount} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
+import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -34,7 +35,8 @@ import {ChapterKey, ChapterIdentity, ReadingIntent, Series, keyOf} from '#chapte
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {MarkChoice, OpmRoute, libraryOf, targetOf} from '#library/screen.ts'
+import {MarkChoice, OpmRoute, libraryOf, resumeOf, resumeSeries, targetOf} from '#library/screen.ts'
+import type {ChapterRow} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
@@ -67,9 +69,12 @@ export const Model = Schema.Struct({
 // What a series' Back chooses: the home again.
 export const LEAVE_SERIES = 'leave-series'
 
+// What the web detail's Back chooses: the list again.
+export const LEAVE_CHAPTER = 'leave-chapter'
+
 export type Step = typeof Step.Type
-// What OPM's controls name besides a chapter's Read or Unread: a series or the way back from one, Back out of a chapter, or a page turn.
-export const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, 'back'])])
+// What OPM's controls name besides a chapter's Read or Unread: a series or the way back from one or from a chapter's detail, or Back out of a chapter.
+export const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, LEAVE_CHAPTER, 'back'])])
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
@@ -86,6 +91,7 @@ export const Message = UiSchema.TaggedEnum({
 	Mark: {mark: MarkChoice},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
 	PageRetry: {src: Schema.String},
+	Preview: {chapter: ChapterKey},
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
 	SaveSeen: {sequence: Schema.Natural},
@@ -204,6 +210,10 @@ export function chapterParts(
 				)
 		})
 	)
+	const picked = Option.flatMap(libraryOf(model.route).search.selected, number =>
+		Array.findFirst(chapters.chapters.rows, row => row.data.number === number)
+	)
+	const overall = resumeSeries(chapters.shelves)
 	return {
 		...chapters,
 		// The chapter a native list's selection opens.
@@ -264,6 +274,17 @@ export function chapterParts(
 		),
 		// The chapters on screen are the copy saved on this device, as the account is not admitted.
 		offline: Option.isSome(model.offline),
+		// The chapter the web's detail shows: the one chosen in the list, else the one to pick up, shown beside the list where there is room.
+		preview: {chapter: Option.orElse(picked, () => resumeOf(chapters.chapters.rows)), chosen: Option.isSome(picked)},
+		// Where a chapter's row in the web list leads: its detail.
+		previewHref: (row: ChapterRow) =>
+			OpmRoute.print(
+				OpmRoute.Library({
+					params: {},
+					search: {chapter: Option.none(), selected: Option.some(row.data.number), series: Option.some(chapters.series)}
+				})
+			),
+		previewed: p.part((el, event: string, id: ChapterKey) => el.on(event, Message.Preview({chapter: id}))),
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
 		readerBack: p.part((el, event: string) =>
 			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Chosen({id: 'back'}) : undefined))
@@ -289,6 +310,8 @@ export function chapterParts(
 		reads,
 
 		renderer: model.renderer,
+		// The chapter to pick up first, of every series, for the iPhone's home.
+		resume: Option.flatMap(overall, series => resumeOf(chapters.shelves[series])),
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
 		saveAlert: Option.map(issue, place => ({
@@ -333,7 +356,11 @@ export function chapterParts(
 				)
 			})
 		),
-		signOut: Option.getOrElse(model.offline, () => Option.exists(viewer, Struct.get('signOut'))),
+		// Who the account menu signs out: the account read, or the saved session that shows the chapters offline.
+		signOutAccount: Option.match(model.offline, {
+			onNone: () => signOutAccount({account: model.account, saved: false}),
+			onSome: saved => signOutAccount({account: model.account, saved})
+		}),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
 				pipe(Schema.decodeUnknownOption(PagerSelection)(payload), Option.map(Message.Turned), Option.getOrUndefined)
@@ -357,18 +384,9 @@ export function chapterParts(
 	}
 }
 
-// Sign out wherever it is available.
-export function toolbarOf(screen: {readonly busy: boolean; readonly signOut: boolean}) {
-	return screen.signOut
-		? [
-				Control.cases.Command.make({
-					disabled: screen.busy,
-					id: 'sign-out',
-					label: 'Sign out',
-					symbol: Option.some('rectangle.portrait.and.arrow.right')
-				})
-			]
-		: Array.empty<ToolbarAction>()
+// The account menu wherever the session can end.
+export function toolbarOf(screen: {readonly busy: boolean; readonly signOutAccount: Option.Option<SignOutAccount>}) {
+	return accountMenu({account: screen.signOutAccount, app: 'OPM', pending: screen.busy})
 }
 
 // The reader measures its own size, which decides whether it pairs pages into spreads.

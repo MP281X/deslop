@@ -26,6 +26,8 @@ const SIDEBAR = 'split-apps'
 export type ColumnOptions<M> = {
 	// The title is an identifier, drawn in mono, such as an operation's name.
 	readonly code?: boolean | undefined
+	// The title where the sidebar's pages are hidden, folded and on the rail, such as the app's name over a page's own title; the subtitle goes with the wide title.
+	readonly compactTitle?: string | undefined
 	readonly content: () => View.Input<M>
 	// Controls at the end of the column's header, such as the range or the account menu.
 	readonly controls?: View.Input<M>
@@ -103,7 +105,14 @@ function column<M>(
 					Predicate.isNotUndefined(heading) &&
 						h.h1
 							.attrs({'data-code': pane.code === true ? '' : undefined, id: heading, tabindex: '-1'})
-							.children(pane.title),
+							.children(
+								Predicate.isUndefined(pane.compactTitle)
+									? pane.title
+									: [
+											h.span.key('wide').attr('data-wide', '').children(pane.title),
+											h.span.key('compact').attr('data-compact', '').children(pane.compactTitle)
+										]
+							),
 					Predicate.isNotUndefined(pane.subtitle) &&
 						!String.isEmpty(pane.subtitle) &&
 						h.span

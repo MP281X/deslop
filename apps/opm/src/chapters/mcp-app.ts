@@ -1,8 +1,9 @@
-import {Array, HashMap, Predicate, String, pipe} from 'effect'
+import {Array, HashMap, Option, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
-import {list, section} from '@deslop/components/web/split'
+import {Row} from '@deslop/components/web/row'
+import {list} from '@deslop/components/web/split'
 import {caption} from '@deslop/components/web/styles'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
@@ -10,37 +11,19 @@ import type {AppUri} from '@deslop/runtime/server/mcp-app'
 import {SERIES_NAMES} from './contract.ts'
 import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
 
-import {indexLibrary, libraryRows, shelfOrder} from '#library/screen.ts'
-import type {ChapterRow} from '#library/screen.ts'
-import {chapterLine, markButton} from '#library/web.ts'
-
-// The page lists this many of each series' newest chapters.
-const RECENT = 12
-
-// A mark is the user's own tap; OPM saves it against the position it read, like the reader does, and the page then reads the chapters again.
-const SCRIPT = `
-out.addEventListener('click', async event => {
-  const button = event.target.closest('[data-series]')
-  if (!button || button.disabled) return
-  const {number, read, series} = button.dataset
-  await write(app.call('mark_chapter', {number: Number(number), read: read === 'true', series}), '[data-series="' + series + '"][data-number="' + number + '"]')
-})
-`
+import {indexLibrary, libraryRows, listedSeries, resumeOf} from '#library/screen.ts'
 
 export const LATEST: AppUri = 'ui://opm/latest'
 
-function markOf(h: WebHost, chapter: ChapterRow) {
-	if (Predicate.isUndefined(chapter.mark)) return undefined
-	return markButton(h, chapter, chapter.mark)
-		.attrs({
-			'data-number': chapter.number,
-			'data-read': String.startsWith(chapter.mark.id, 'read:') ? 'true' : 'false',
-			'data-series': chapter.series
-		})
-		.children(`Mark ${String.toLowerCase(chapter.mark.label)}`)
-}
+// Series, chapter and state keep one line at both reply widths: the series in a fixed column, the state trailing.
+const STYLE = `
+#out .opm-latest .design-row-content{flex-wrap:nowrap}
+#out .opm-latest .design-row-title{flex:1 1 auto}
+#out .opm-series-name{flex:none;width:88px;color:var(--ink3)}
+#out .opm-reached{color:var(--ink)}
+`
 
-// Each series' newest chapters as the web app's shelf lists them, new ones first, with no covers or links, since the page loads nothing remote.
+// Each series' newest chapter and the one to pick up, as the web app shows them: the page reached in ink, else the day in grey. No covers or links, since the page loads nothing remote.
 export function latestView(
 	h: WebHost,
 	catalogue: {
@@ -50,36 +33,43 @@ export function latestView(
 	}
 ) {
 	const library = indexLibrary(catalogue.entries)
-	const selection = {canMark: true, places: HashMap.empty(), positions: catalogue.positions}
+	const selection = {canMark: false, places: HashMap.empty(), positions: catalogue.positions}
 	const shelves = {
 		manga: libraryRows(library, 'manga', catalogue.now, selection),
 		webcomic: libraryRows(library, 'webcomic', catalogue.now, selection)
 	}
-	const order = shelfOrder(shelves)
-	return list(h, {
-		key: 'latest',
-		rows: Array.isReadonlyArrayNonEmpty(order)
-			? Array.map(order, series =>
-					section(
-						h,
-						series,
-						SERIES_NAMES[series],
-						pipe(
-							shelves[series],
-							Array.take(RECENT),
-							Array.map(chapter => chapterLine(h, chapter, markOf(h, chapter)))
-						)
+	const rows = Array.flatMap(listedSeries(shelves), series =>
+		pipe(
+			[Array.head(shelves[series]), resumeOf(shelves[series])],
+			Array.getSomes,
+			Array.dedupeWith((left, right) => left.data.id === right.data.id),
+			Array.map(chapter =>
+				Row.Root(h, {key: chapter.data.id}).children(
+					Row.Content(h).children(
+						h.span.class('opm-series-name').children(SERIES_NAMES[series]),
+						Row.Title(h, {text: chapter.data.title}),
+						Option.match(Option.fromUndefinedOr(chapter.progress), {
+							onNone: () => Row.Value(h, {text: chapter.date, tone: 'secondary'}),
+							onSome: progress => Row.Value(h, {text: progress.line}).class('opm-reached')
+						})
 					)
 				)
+			)
+		)
+	)
+	return list(h, {
+		key: 'latest',
+		rows: Array.isReadonlyArrayNonEmpty(rows)
+			? h.div.class('opm-latest').attr('role', 'list').children(rows)
 			: h.p.style(caption).children('No chapters yet')
 	})
 }
 
-// The page T3 shows beside latest_chapters: the web app's chapter rows, marked read or unread with one tap.
+// The page T3 shows beside latest_chapters: where each series stands.
 export const latestResource = layerMcpView({
 	name: 'Latest chapters',
 	read: 'recent_chapters',
-	script: SCRIPT,
+	style: STYLE,
 	tool: 'latest_chapters',
 	uri: LATEST
 })

@@ -164,6 +164,20 @@
 	}
 }
 
+/* With its pages out of sight, a header names the app instead of the page, and the page's facts go with the page's name. */
+.split-head > h1 > [data-compact] {
+	display: none;
+}
+@media (width < 1100px) {
+	.split-head > h1 > [data-wide],
+	.split-head:has(> h1 > [data-compact]) > .split-subtitle {
+		display: none;
+	}
+	.split-head > h1 > [data-compact] {
+		display: inline;
+	}
+}
+
 /* The app switcher: the folded header's icon and title open every app as a sheet from the bottom. */
 .split-switch {
 	align-items: center;

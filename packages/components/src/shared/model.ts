@@ -117,6 +117,7 @@ export const SymbolName = Schema.Literals([
 	'mappin',
 	'memorychip',
 	'photo',
+	'play',
 	'plus',
 	'point.topleft.down.to.point.bottomright.curvepath',
 	'rectangle.on.rectangle',

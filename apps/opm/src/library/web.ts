@@ -1,191 +1,103 @@
-import {Array, HashSet, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
-
+import {Control} from '@deslop/components/model'
 import type {PaneRead} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {list, section} from '@deslop/components/web/split'
-import type {ColumnOptions} from '@deslop/components/web/split'
+import {headerActions, list, section, segments} from '@deslop/components/web/split'
+import type {ColumnOptions, NavPage} from '@deslop/components/web/split'
 import '@deslop/components/web/opm.css'
 
 import type {OpmScreen} from '#app'
 
-import {OpmRoute, shelfOrder} from './screen.ts'
+import {OpmRoute, listedSeries} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
+import {toolbarOf} from '#navigation/screen.ts'
 
-// The series as glyphs where a cover is missing or failed: a book for the manga and a globe for the web.
+// The series as a glyph where a cover is missing or failed: a book for the manga and a globe for the web.
 const SERIES_GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
-// A chapter's Read or Unread button before it is bound, named with its series and chapter.
-export function markButton(h: WebHost, chapter: ChapterRow, mark: NonNullable<ChapterRow['mark']>) {
-	return Row.Action(h).attrs({
-		'aria-disabled': mark.disabled ? 'true' : 'false',
-		'aria-label': `Mark ${SERIES_NAMES[chapter.series]} ${chapter.data.title} ${mark.label}`
-	})
+// What a row says after its number: the page reached while part read, else the day it came out.
+function stateOf(chapter: ChapterRow) {
+	return chapter.progress?.line ?? chapter.date
 }
 
-// A chapter's row as the MCP view lists it: its number and name, its day, and how far reading went or that it is new.
-export function chapterLine(h: WebHost, chapter: ChapterRow, action: View.Input<never>) {
-	const quiet = chapter.muted ? 'secondary' : undefined
-	const value = chapter.progress?.text ?? (chapter.fresh ? 'New' : '')
-	return Row.Root(h, {key: chapter.data.id}).children(
-		Row.Content(h).children(
-			Row.Labels(h).children(
-				Row.Title(h, {text: chapter.display, tone: chapter.fresh ? undefined : quiet}),
-				!String.isEmpty(chapter.date) && Row.Line(h).children(chapter.date)
-			),
-			!String.isEmpty(value) && Row.Value(h, {text: value})
-		),
-		action
-	)
-}
-
-// The chapter's status as one glyph: a gold dot when new, an empty ring before it is opened, a gold ring filling with the pages read, and a check once read.
-function stateGlyph(h: WebHost, chapter: ChapterRow) {
-	return h.span
-		.class('opm-state')
-		.attrs({'aria-hidden': 'true', 'data-state': chapter.state})
-		.style({'--opm-ratio': `${Number.round(chapter.ratio * 100, 0)}%`})
-		.children(chapter.state === 'read' && Icon(h, 'checkmark', 16))
-}
-
-// The row's link says the chapter once, with its status, where the glyphs only decorate.
+// The row's link says the chapter once, with its status, where the dot only decorates.
 function spokenRow(chapter: ChapterRow) {
-	const reached = chapter.progress?.line
 	return pipe(
 		[
-			`Chapter ${chapter.number}`,
+			chapter.data.title,
 			chapter.name === chapter.data.title ? '' : chapter.name,
-			reached ?? chapter.date,
-			chapter.state === 'new' ? 'New' : ''
+			stateOf(chapter),
+			chapter.fresh ? 'New' : ''
 		],
 		Array.filter(String.isNonEmpty),
 		Array.join(', ')
 	)
 }
 
-export type Artwork = typeof Artwork.Type
-export const Artwork = Schema.Literals(['shelf', 'thumbnail', 'none'])
+// The one way into the reader: Resume where a page was saved, else Read.
+function readLink(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
+	const href = screen.href(chapter.identity)
+	const label = chapter.state === 'reading' ? 'Resume' : 'Read'
+	return screen.selection
+		.select(RowLink(h, Option.fromUndefinedOr(href)), ROW_OPEN, chapter.data.id)
+		.class('split-button opm-read')
+		.attrs({'aria-label': `${label} ${chapter.data.title}`, 'data-prominent': ''})
+		.children(Icon(h, 'play', 14), label)
+}
 
-// A chapter: on a shelf a cover card, in a series' list a row; either way its number and name, its day or the page reached in gold, and its status, which marks it read or unread when pressed. A read chapter recedes.
-function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, artwork: Artwork) {
-	const mark = chapter.mark
-	const cover: ChapterRow['cover'] = chapter.cover
-	const named = chapter.name !== chapter.data.title
-	const shelf = artwork === 'shelf'
-	const glyphSize = shelf ? 22 : 14
-	const art =
-		Predicate.isNotUndefined(cover) && !HashSet.has(screen.failedArt, cover)
-			? screen.coverFailed(
-					h.img
-						.key(cover)
-						.class('split-cover opm-cover')
-						.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: cover}),
-					'error',
-					chapter.identity,
-					cover
-				)
-			: h.span
-					.class('split-cover opm-cover opm-fallback')
-					.attr('aria-hidden', 'true')
-					.children(
-						Icon(h, SERIES_GLYPHS[chapter.series], glyphSize),
-						shelf && h.small.children(SERIES_NAMES[chapter.series]),
-						shelf && h.strong.children(chapter.number)
-					)
-	const value = chapter.progress?.text ?? chapter.date
+// A chapter: its number and name, then the page reached in ink or its day in grey, and a gold dot when it is new. The chapter to pick up carries its own Resume where the detail is out of sight.
+function chapterRow(
+	h: WebHost,
+	screen: OpmScreen,
+	chapter: ChapterRow,
+	place: {readonly resume: boolean; readonly shown: boolean}
+) {
 	return Row.Root(h, {key: chapter.data.id})
 		.class('opm-chapter')
 		.children(
 			Row.Content(h, {
+				current: place.shown,
 				label: spokenRow(chapter),
-				target: Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(screen.href(chapter.identity)), href => ({
-						href,
-						open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, chapter.data.id)
-					}))
+				target: {href: screen.previewHref(chapter), open: link => screen.previewed(link, ROW_OPEN, chapter.identity)}
+			}).children(
+				h.span
+					.class('design-row-title opm-name')
+					.children(
+						h.span.children(chapter.data.title),
+						chapter.name !== chapter.data.title && h.span.class('opm-quiet').children(chapter.name)
+					),
+				chapter.fresh && h.span.class('opm-new').attr('aria-hidden', 'true'),
+				Row.Value(h, {text: stateOf(chapter), tone: chapter.state === 'reading' ? undefined : 'secondary'}).class(
+					chapter.state === 'reading' && 'opm-reached'
 				)
-			})
-				.class('opm-chapter-link')
-				.children(
-					artwork !== 'none' && art,
-					(named || !shelf) &&
-						h.span
-							.class('opm-number')
-							.attr('aria-hidden', 'true')
-							.children(named && chapter.number),
-					Row.Title(h, {text: chapter.name}).class('opm-chapter-title'),
-					!String.isEmpty(value) && Row.Value(h, {text: value}).class('opm-chapter-value')
-				),
-			Predicate.isUndefined(mark)
-				? h.span
-						.class('opm-mark')
-						.attr('role', 'img')
-						.attr('aria-label', chapter.status)
-						.children(stateGlyph(h, chapter))
-				: screen
-						.choose(markButton(h, chapter, mark).class('opm-mark'), 'click', () =>
-							mark.disabled ? Option.none() : Option.some(mark.id)
-						)
-						.attr('title', `Mark ${String.toLowerCase(mark.label)}`)
-						.children(stateGlyph(h, chapter))
+			),
+			place.resume && readLink(h, screen, chapter)
 		)
 }
 
-// Each series under its name, its newest three chapters as covers, and a chevron to every chapter of it.
-export function home(h: WebHost, screen: OpmScreen) {
-	const chosen = Option.isSome(screen.directory.selection)
-	return list(h, {
-		key: 'home',
-		rows: Array.map(shelfOrder(screen.shelves), series => {
-			const chapters = screen.shelves[series]
-			const active = chosen && screen.series === series
-			return h.div
-				.key(series)
-				.class('split-section opm-shelf')
-				.attrs({'data-active': active ? '' : undefined, 'data-series': series})
-				.children(
-					h.h2.children(
-						screen
-							.choose(
-								RowLink(
-									h,
-									Option.some(OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(series)}})))
-								),
-								ROW_OPEN,
-								() => Option.some(series)
-							)
-							.class('opm-shelf-link')
-							.attrs({
-								'aria-current': active ? 'true' : undefined,
-								'aria-label': `All ${chapters.length} ${SERIES_NAMES[series]} chapters`
-							})
-							.children(h.span.children(SERIES_NAMES[series]), Icon(h, 'chevron.right', 16))
-					),
-					h.div
-						.class('opm-covers')
-						.attr('role', 'list')
-						.children(
-							pipe(
-								chapters,
-								Array.take(3),
-								Array.map(chapter => chapterRow(h, screen, chapter, 'shelf'))
-							)
-						)
-				)
-		})
-	}).class('opm-catalogue')
+// The series as the sidebar's pages under OPM, each with as many chapters as its list shows.
+export function seriesPages(screen: OpmScreen): readonly NavPage[] {
+	return Array.map(listedSeries(screen.shelves), series => ({
+		count: Option.some(screen.shelves[series].length),
+		current: series === screen.series,
+		href: OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(series)}})),
+		label: SERIES_NAMES[series],
+		press: Option.none()
+	}))
 }
 
-export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
-	// A series with no cover at all lists its chapters without an empty column where covers would stand.
-	const cover = Array.some(screen.chapters.rows, chapter => Predicate.isNotUndefined(chapter.cover))
+// Every chapter of the series shown, newest first, under its name and count; folded, the series are segments in the header.
+export function chapterList(h: WebHost, screen: OpmScreen, read: PaneRead) {
+	const shown = Option.getOrUndefined(screen.preview.chapter)
+	const listed = listedSeries(screen.shelves)
 	return {
+		compactTitle: 'OPM',
 		content: () =>
 			list(h, {
 				key: `chapters:${screen.series}`,
@@ -193,11 +105,85 @@ export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 					h,
 					'chapters',
 					'',
-					Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter, cover ? 'thumbnail' : 'none'))
+					Array.map(screen.chapters.rows, chapter =>
+						chapterRow(h, screen, chapter, {
+							resume: !screen.preview.chosen && chapter === shown,
+							shown: chapter === shown
+						})
+					)
 				)
-			}).class('opm-catalogue'),
+			}).class('opm-list'),
+		controls: [
+			listed.length > 1 &&
+				segments(h, {
+					choices: Array.map(listed, series => ({id: series, label: SERIES_NAMES[series]})),
+					choose: screen.choose,
+					label: 'Series',
+					selected: screen.series
+				}).class('opm-series'),
+			headerActions(h, {actions: toolbarOf(screen), choose: screen.choose})
+		],
 		read,
-		subtitle: screen.notice,
-		title: screen.chapters.empty ? '' : SERIES_NAMES[screen.series]
+		subtitle: screen.chapters.empty ? undefined : `${screen.chapters.rows.length} chapters`,
+		title: SERIES_NAMES[screen.series]
+	} satisfies ColumnOptions<never>
+}
+
+// The chapter's cover at reading size, or the series' glyph in its place.
+function cover(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
+	const src: ChapterRow['cover'] = chapter.cover
+	if (Predicate.isUndefined(src) || HashSet.has(screen.failedArt, src)) {
+		return h.span
+			.key(`none:${chapter.data.id}`)
+			.class('opm-cover')
+			.attr('data-missing', '')
+			.attr('aria-hidden', 'true')
+			.children(Icon(h, SERIES_GLYPHS[chapter.series], 24))
+	}
+	return screen.coverFailed(
+		h.img.key(src).class('opm-cover').attrs({alt: '', referrerpolicy: 'no-referrer', src}),
+		'error',
+		chapter.identity,
+		src
+	)
+}
+
+// The chapter shown: its cover, the way into it and how far it was read; its More marks it read or unread.
+export function chapterDetail(h: WebHost, screen: OpmScreen, read: PaneRead) {
+	const chapter = Option.getOrUndefined(screen.preview.chapter)
+	if (Predicate.isUndefined(chapter)) {
+		return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
+	}
+	const mark: ChapterRow['mark'] = chapter.mark
+	const facts = pipe(
+		[chapter.name === chapter.data.title ? '' : chapter.name, SERIES_NAMES[chapter.series]],
+		Array.filter(String.isNonEmpty),
+		Array.join(' · ')
+	)
+	return {
+		content: () =>
+			h.div
+				.key(chapter.data.id)
+				.class('opm-detail')
+				.children(
+					cover(h, screen, chapter),
+					h.div.class('opm-actions').children(readLink(h, screen, chapter), h.span.children(stateOf(chapter)))
+				),
+		controls: headerActions(h, {
+			actions: Predicate.isUndefined(mark)
+				? []
+				: [
+						Control.cases.Menu.make({
+							id: 'chapter',
+							items: [{...mark, label: `Mark ${String.toLowerCase(mark.label)}`}],
+							label: 'More',
+							symbol: Option.some('ellipsis')
+						})
+					],
+			choose: screen.choose
+		}),
+		read,
+		subtitle: facts,
+		title: chapter.data.title
 	} satisfies ColumnOptions<never>
 }

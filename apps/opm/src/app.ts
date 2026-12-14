@@ -28,7 +28,7 @@ import {
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, coverOf, finishedMarks, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
-import {LEAVE_SERIES, Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
+import {LEAVE_CHAPTER, LEAVE_SERIES, Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
 import {
 	chapterView,
@@ -65,17 +65,23 @@ function closeChapter($: Step) {
 	return $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()}))
 }
 
-// The series the list's selection opens, or none once Back leaves it.
-function chooseSeries($: Step, id: Series | typeof LEAVE_SERIES) {
+// The series the list's selection opens, or none once Back leaves it; Back from the web's detail leaves the chapter chosen there.
+function chooseSeries($: Step, id: Series | typeof LEAVE_SERIES | typeof LEAVE_CHAPTER) {
 	const route = libraryOf($.model.route)
-	if (id === LEAVE_SERIES) {
-		return $.run(
-			Command.asNoop(Router.patchSearch(OpmRoute, route, {series: Option.none()}, {history: 'replace', ...SCROLL}))
-		)
+	if (id === LEAVE_SERIES || id === LEAVE_CHAPTER) {
+		const patch = id === LEAVE_SERIES ? {selected: Option.none(), series: Option.none()} : {selected: Option.none()}
+		return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, patch, {history: 'replace', ...SCROLL})))
 	}
-	if (Option.contains(route.search.series, id)) return $.model
+	if (seriesOf(route) === id && Option.isSome(route.search.series)) return $.model
 	return $.run(
-		Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter: Option.none(), series: Option.some(id)}, SCROLL))
+		Command.asNoop(
+			Router.patchSearch(
+				OpmRoute,
+				route,
+				{chapter: Option.none(), selected: Option.none(), series: Option.some(id)},
+				SCROLL
+			)
+		)
 	)
 }
 
@@ -222,11 +228,28 @@ const Screen = Component.define({
 			})
 			return Option.isNone(next.uri) && !next.network ? reportPage(step, next) : step
 		},
-		// A web page that failed draws again from a fresh request.
 		PageRetry: ($, next) => {
 			if (!HashSet.has($.model.failed, next.src)) return $.model
 			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
 		},
+		// A web page that failed draws again from a fresh request.
+		// The web list's chapter, shown in the detail: the first choice pushes a page, another replaces it.
+		Preview: ($, next) =>
+			pipe(
+				$.model.library.entries,
+				HashMap.get(next.chapter),
+				Option.match({
+					onNone: () => $.model,
+					onSome: chapter =>
+						$.run(
+							openItem($.model.route, route => Option.isSome(libraryOf(route).search.selected), {
+								chapter: Option.none(),
+								selected: Option.some(chapter.number),
+								series: Option.some(chapter.series)
+							})
+						)
+				})
+			),
 		Progress: ($, next) => {
 			const marks = finishedMarks($.model.places, next.places, AsyncResult.value(next.progress))
 			const feedback = Array.every(marks, Function.identity) ? ('success' as const) : ('error' as const)

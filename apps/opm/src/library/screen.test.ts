@@ -13,7 +13,7 @@ import {
 	keyOf
 } from '#chapters/contract.ts'
 import {Place, Progress, PlaceState} from '#chapters/shared.ts'
-import {finishedMarks, indexLibrary, libraryRows, shelfOrder} from '#library/screen.ts'
+import {finishedMarks, indexLibrary, libraryRows, listedSeries, resumeOf, resumeSeries} from '#library/screen.ts'
 
 const library = indexLibrary(
 	Array.map([245, 244, 243, 242], number =>
@@ -67,13 +67,42 @@ it('marks no chapter new before any is opened', () => {
 	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [false, false, false, false])
 })
 
-it('lists the series with a new chapter first and leaves out a series with none', () => {
+it('lists the series in the catalogue order and leaves out a series with none', () => {
 	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(2), saved([{done: false, number: 244, page: 3}]))
-	assert.deepStrictEqual(shelfOrder({manga: rows, webcomic: []}), ['manga'])
-	assert.deepStrictEqual(shelfOrder({manga: Array.map(rows, row => ({...row, fresh: false})), webcomic: rows}), [
-		'webcomic',
-		'manga'
-	])
+	assert.deepStrictEqual(listedSeries({manga: rows, webcomic: []}), ['manga'])
+	assert.deepStrictEqual(listedSeries({manga: rows, webcomic: rows}), ['manga', 'webcomic'])
+	assert.deepStrictEqual(listedSeries({manga: [], webcomic: rows}), ['webcomic'])
+})
+
+function numberOf(rows: ReturnType<typeof libraryRows>) {
+	return Option.map(resumeOf(rows), Struct.get('number'))
+}
+
+it('picks up the newest chapter part read, else the one after the newest opened, else the newest', () => {
+	const at = DateTime.makeUnsafe(4)
+	const reading = libraryRows(
+		library,
+		'manga',
+		at,
+		saved([
+			{done: false, number: 243, page: 2},
+			{done: false, number: 242, page: 5}
+		])
+	)
+	assert.deepStrictEqual(numberOf(reading), Option.some('243'))
+	const finished = libraryRows(library, 'manga', at, saved([{done: true, number: 243, page: 9}]))
+	assert.deepStrictEqual(numberOf(finished), Option.some('244'))
+	const caughtUp = libraryRows(library, 'manga', at, saved([{done: true, number: 245, page: 9}]))
+	assert.deepStrictEqual(numberOf(caughtUp), Option.some('245'))
+	assert.deepStrictEqual(numberOf([]), Option.none())
+})
+
+it('picks up first the series holding a chapter part read', () => {
+	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(5), saved([{done: true, number: 245, page: 9}]))
+	const reading = libraryRows(library, 'manga', DateTime.makeUnsafe(6), saved([{done: false, number: 244, page: 3}]))
+	assert.deepStrictEqual(resumeSeries({manga: rows, webcomic: reading}), Option.some('webcomic'))
+	assert.deepStrictEqual(resumeSeries({manga: rows, webcomic: rows}), Option.some('manga'))
+	assert.deepStrictEqual(resumeSeries({manga: [], webcomic: []}), Option.none())
 })
 
 it('counts a chapter opened at its first page as opened, so older releases are not new', () => {
