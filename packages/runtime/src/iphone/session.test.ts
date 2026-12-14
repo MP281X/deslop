@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, FiberSet, Layer, Number, Option, Ref, pipe} from 'effect'
+import {Array, Context, Effect, FiberSet, Deferred, Fiber, Layer, Number, Option, Ref, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 
@@ -19,7 +19,7 @@ it.effect(
 		const locked = Effect.fail(
 			AuthError.make({message: 'Keychain is locked', reason: AuthReason.cases.Unavailable.make({})})
 		)
-		const session = iphoneSession(
+		const session = yield* iphoneSession(
 			ORIGINS,
 			{
 				clear: locked,
@@ -63,5 +63,41 @@ it.effect(
 		assert.isTrue(yield* Effect.isFailure(save))
 		assert.isFalse(yield* session.hasSession)
 		assert.strictEqual(yield* Ref.get(reads), 2)
+	})
+)
+
+it.effect(
+	'concurrent consumers share a Keychain read and a replacement detaches the old read',
+	Effect.fnUntraced(function* () {
+		const reads = yield* Ref.make(0)
+		const pending = yield* Deferred.make<void>()
+		const finish = yield* FiberSet.makeRuntimePromise()
+		const session = yield* iphoneSession(
+			ORIGINS,
+			{
+				clear: Effect.void,
+				read: Effect.gen(function* () {
+					if ((yield* Ref.updateAndGet(reads, Number.increment)) === 1) yield* Deferred.await(pending)
+					return Option.some(SECRET)
+				}),
+				write: () => Effect.void
+			},
+			(_start, callback) => finish(Effect.succeed({type: 'success' as const, url: `${callback}?session=${SECRET}`})),
+			class extends WebSocket {
+				constructor(url: string, protocols: readonly string[]) {
+					super(url, Array.fromIterable(protocols))
+				}
+			}
+		)
+		const a = yield* Effect.forkChild(session.hasSession, {startImmediately: true})
+		const b = yield* Effect.forkChild(session.hasSession, {startImmediately: true})
+		assert.strictEqual(yield* Ref.get(reads), 1)
+		yield* Option.getOrThrow(yield* session.acceptSignIn)
+		assert.isTrue(yield* session.hasSession)
+		yield* Deferred.succeed(pending, undefined)
+		assert.isFalse(yield* Fiber.join(a))
+		assert.isFalse(yield* Fiber.join(b))
+		assert.isTrue(yield* session.hasSession)
+		assert.strictEqual(yield* Ref.get(reads), 3)
 	})
 )

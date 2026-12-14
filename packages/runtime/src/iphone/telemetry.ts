@@ -23,6 +23,7 @@ import type {Tracer} from 'effect'
 import {Atom} from 'effect/reactivity'
 import {Renderer, Router} from 'effect/ui'
 
+import {activation} from '#iphone/notifications.ts'
 import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RUNTIME_PATH} from '#shared/schema.ts'
 import {FirstValueSink, makeClientTelemetry, readRuntimeConfig} from '#shared/telemetry.ts'
@@ -110,13 +111,14 @@ function emit(tracer: Tracer.Tracer, app: string, device: {readonly simulator: b
 const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string; readonly device: IPhoneDevice}) {
 	const clock = yield* Clock.Clock
 	const router = yield* Router.Router
+	const started = clock.currentTimeNanosUnsafe()
 	const visit = MutableRef.make<Visit>({
 		marks: [],
 		open: true,
 		read: Option.none(),
 		screen: router.location().route._tag,
 		seq: router.location().seq,
-		start: clock.currentTimeNanosUnsafe()
+		start: started
 	})
 	const tracer = MutableRef.make(Option.none<Tracer.Tracer>())
 	// Reports wait here, bounded, until the config says where they go; none says they go nowhere.
@@ -124,6 +126,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 	const updated = MutableRef.make(Option.none<bigint>())
 	const paints = MutableRef.make<readonly bigint[]>([])
 	const framed = MutableRef.make(false)
+	const firstFrame = MutableRef.make(true)
 
 	function report(next: Report) {
 		const active = Option.getOrUndefined(MutableRef.get(tracer))
@@ -223,6 +226,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 			if (!MutableRef.getAndSet(framed, true)) {
 				options.device.frame(() => {
 					const at = clock.currentTimeNanosUnsafe()
+					if (MutableRef.getAndSet(firstFrame, false)) mark('First frame', started, at, 0n)
 					const starts = MutableRef.get(paints)
 					MutableRef.set(paints, [])
 					MutableRef.set(framed, false)
@@ -239,9 +243,27 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 		},
 		read(value: FirstValue) {
 			const current = MutableRef.get(visit)
-			if (current.open && value.end >= current.start) MutableRef.set(visit, {...current, read: Option.some(value.end)})
-			mark('Read', value.start, value.end, 0n, value.method)
+			// The first read wins even if a second read arrives between the commit and its frame.
+			if (
+				current.open &&
+				Option.isNone(current.read) &&
+				value.end >= current.start &&
+				!Option.contains(value.method, 'account.read')
+			) {
+				MutableRef.set(visit, {...current, read: Option.some(value.end)})
+			}
+			if (Option.contains(value.method, 'snapshot.load')) mark('Saved view', value.start, value.end, 0n)
+			else mark('Read', value.start, value.end, 0n, value.method)
 		},
+		resume: activation.pipe(
+			Stream.drop(1),
+			Stream.runForEach(
+				Effect.fnUntraced(function* () {
+					const start = yield* Clock.currentTimeNanos
+					options.device.frame(() => mark('Resume', start, clock.currentTimeNanosUnsafe(), 0n))
+				})
+			)
+		),
 		// Nothing was said about where reports go.
 		settle() {
 			MutableRef.set(waiting, Option.none())
@@ -294,6 +316,7 @@ export function layerIPhoneTelemetry(options: {
 					Effect.gen(function* () {
 						yield* Effect.forkScoped(connect)
 						yield* Effect.forkScoped(record.follow)
+						yield* Effect.forkScoped(record.resume)
 						yield* record.beat.pipe(Effect.forever, Effect.forkScoped)
 					})
 				)

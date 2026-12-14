@@ -19,6 +19,7 @@ import {instantOf} from './bookings.ts'
 import {
 	FlightExtraction,
 	FlightId,
+	absent,
 	ImportError,
 	Place,
 	PlaceCode,
@@ -32,11 +33,11 @@ import {SavedFlight, SavedTraveller} from './saved.ts'
 // Italian trains run on Rome's clock.
 const ROME = 'Europe/Rome'
 
-// A ticket the AI reads, or a Wallet pass whose issuer typed its flight.
+// A ticket the AI reads, or a Wallet pass whose issuer typed its flight. A booking read from a Wallet pass keeps the pass itself as its ticket.
 export type BookingSource = typeof BookingSource.Type
 export const BookingSource = Schema.TaggedUnion({
-	read: {source: TicketSource, walletPass: Schema.Boolean},
-	typed: {extraction: FlightExtraction}
+	read: {pass: absent(Schema.Uint8Array), source: TicketSource, walletPass: Schema.Boolean},
+	typed: {extraction: FlightExtraction, pass: absent(Schema.Uint8Array)}
 })
 
 // Resolve each field in its own airport's zone and check the resulting instants, not the printed clock times.
@@ -196,7 +197,12 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 export type TicketAttachment = {readonly data: Uint8Array; readonly mime: DocumentMime}
 
 function attachmentOf(booking: BookingSource) {
-	if (!BookingSource.isAnyOf(['read'])(booking)) return Option.none<TicketAttachment>()
+	if (!BookingSource.isAnyOf(['read'])(booking) || Option.isSome(booking.pass)) {
+		return Option.map(
+			booking.pass,
+			pass => ({data: pass, mime: 'application/vnd.apple.pkpass'}) satisfies TicketAttachment
+		)
+	}
 	return TicketSource.match(booking.source, {
 		image: found => Option.some<TicketAttachment>({data: found.image, mime: 'image/jpeg'}),
 		pdf: found => Option.some<TicketAttachment>({data: found.pdf, mime: 'application/pdf'}),

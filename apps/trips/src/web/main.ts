@@ -37,6 +37,8 @@ const layerActions = Layer.succeed(Handset, {
 	paste: pastedBookings,
 	push: Option.none(),
 	restoreActivities: Option.none(),
+	// The page keeps no tickets of its own.
+	savedDocuments: Stream.empty,
 	shares: Option.none()
 })
 

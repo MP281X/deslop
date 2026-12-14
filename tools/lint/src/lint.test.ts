@@ -3024,6 +3024,40 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 	)
 
 	testApi.effect(
+		'pairs liveAtom reads with a saved view',
+		Effect.fnUntraced(function* () {
+			const rejected = yield* lintSource(
+				{'reads.ts': `export const items = liveAtom(shell, Client, 'items.watch')`},
+				[],
+				{presetOnly: true}
+			)
+			assert.lengthOf(
+				Array.filter(
+					rejected.stdout.diagnostics,
+					diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+				),
+				1
+			)
+			const accepted = yield* lintSource(
+				{
+					'reads.ts': `const items = liveAtom(shell, Client, 'items.watch')
+const saved = deviceView(shell, SavedItems, AppRoute, read => read(items))
+export const list = saved.read(items, copy => Option.some(copy.items))`
+				},
+				[],
+				{presetOnly: true}
+			)
+			assert.deepStrictEqual(
+				Array.filter(
+					accepted.stdout.diagnostics,
+					diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+				),
+				[]
+			)
+		})
+	)
+
+	testApi.effect(
 		'keeps labeled tuples without opening object bypasses',
 		Effect.fnUntraced(function* () {
 			const result = yield* lintSource({

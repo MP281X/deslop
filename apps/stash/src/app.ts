@@ -12,7 +12,7 @@ import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
-import {savedNotice} from '@deslop/runtime/client/snapshot'
+import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -88,7 +88,7 @@ const Screen = Component.define({
 			...reading(model, p.props.now),
 			actionProblem: model.problem,
 			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({id}))),
-			canCapture: admittedToStash(model.account),
+			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
 			choosePhoto: p.part((el, event: string, offer: (file: Blob) => CaptureOffer) =>
 				el.on(event, payload => {
 					if (!Schema.is(Schema.Struct({files: Schema.Tuple([Schema.instanceOf(Blob)])}))(payload)) {
@@ -195,6 +195,8 @@ const Screen = Component.define({
 	},
 	subscriptions: $ => {
 		const admitted = admittedToStash($.model.account)
+		// A saved copy is read before Auth answers and while it cannot be reached, so the feed, pages and articles it kept open offline.
+		const readable = admitted || isSavedRead($.model.notes)
 		const query = String.trim($.model.search.text)
 		const tag = shownTag($.model)
 		// The web draws the search over saved notes or a search in progress, and Back while a tag or save is open.
@@ -231,7 +233,7 @@ const Screen = Component.define({
 					result => Message.Tags({result})
 				)
 			),
-			admitted &&
+			readable &&
 				Subscription.make(
 					'feed',
 					observeRead(
@@ -241,7 +243,7 @@ const Screen = Component.define({
 				),
 			...pipe(
 				articleOf($.model.route),
-				Option.filter(() => admitted),
+				Option.filter(() => readable),
 				Option.map(id =>
 					Subscription.make('article', id, found =>
 						observeRead(
@@ -254,7 +256,7 @@ const Screen = Component.define({
 			),
 			...pipe(
 				tag,
-				Option.filter(() => admitted),
+				Option.filter(() => readable),
 				Option.map(shown =>
 					Subscription.make('page', shown, found =>
 						observeRead(

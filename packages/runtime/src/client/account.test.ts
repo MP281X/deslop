@@ -337,6 +337,9 @@ it.effect(
 		const answer = yield* Deferred.make<typeof github>()
 		const reopening = yield* mount(Layer.succeed(Host, {...host, read: Deferred.await(answer)}))
 		const copy = reopening.lifecycle.snapshot(Schema.String)
+		assert.isTrue(reopening.registry.get(reopening.lifecycle.canReopen))
+		const page = yield* mount(Layer.succeed(Host, {...host, leavesForSignIn: true, read: Deferred.await(answer)}))
+		assert.isFalse(page.registry.get(page.lifecycle.canReopen))
 		assert.deepStrictEqual(
 			yield* copy.load,
 			Option.some({savedAt: yield* DateTime.now, signOut: true, value: 'Own flight'})

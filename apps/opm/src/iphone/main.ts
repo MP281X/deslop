@@ -16,19 +16,21 @@ import {OpmRoute, chapterLink, targetOf} from '#library/screen.ts'
 import {notifications} from '#push/iphone.ts'
 import {variant} from '#push/shared.ts'
 
+const root = new Directory(Paths.document, 'opm-offline')
 const files = completedFiles(
-	{Directory, File, folder: 'pages', root: new Directory(Paths.cache, 'opm-offline')},
+	{Directory, File, epoch: new File(Paths.document, 'opm.snapshot.epoch'), folder: 'pages', root},
 	{bytes: 512 * 1024 * 1024, fileBytes: 32 * 1024 * 1024, files: 512}
 )
 const layerPages = layerPageFiles(files)
 
 const layerShell = layerIPhoneShell({
+	files: {clear: files.clear, folder: root.name},
+
 	link: chapterLink(variant.scheme),
 	linkScheme: variant.scheme,
 	name: 'opm',
 	replace: route => Predicate.isNotUndefined(targetOf(route)),
-	route: OpmRoute,
-	snapshots: files.storage
+	route: OpmRoute
 })
 
 registerPhone(

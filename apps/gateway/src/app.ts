@@ -32,7 +32,8 @@ import {
 	paneFromId,
 	paneId,
 	paneOf,
-	update
+	update,
+	writable
 } from '#gateway/screen.ts'
 import {readPane} from '#usage/screen.ts'
 
@@ -73,6 +74,7 @@ const Screen = definition.make({
 		)
 		const pane = paneOf(model.route)
 		const saved = isSavedRead(model.servers)
+		const live = writable(model)
 		const listed = Option.isSome(keys.value) || Option.isSome(servers.value)
 
 		return {
@@ -168,12 +170,14 @@ const Screen = definition.make({
 				...servers,
 				rows: Option.map(servers.value, items => {
 					const rows = serverRows(items, connectionFeedback(model))
-					// A saved view's servers cannot be signed in to from here.
-					return saved ? Array.map(rows, row => ({...row, action: Option.none()})) : rows
+					// Without live access a server cannot be signed in to from here.
+					return live ? rows : Array.map(rows, row => ({...row, action: Option.none()}))
 				})
 			},
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
 			toolbarChoose: choose,
+			// Adding, replacing and connecting wait for live access.
+			writable: live,
 			writes: model.writes
 		}
 	},

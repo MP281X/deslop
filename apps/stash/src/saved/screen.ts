@@ -1,4 +1,5 @@
-import {Array, DateTime, Equal, Option, Order, Schema, String, pipe} from 'effect'
+import {Array, Equal, Option, Schema, String} from 'effect'
+import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import type {Component} from 'effect/ui'
@@ -7,7 +8,7 @@ import {Command, Router} from 'effect/ui'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {Action, StashRoute, articleOf, homeOf, tagOf} from '#reads'
+import {Action, StashRoute, articleOf, homeOf, newestTag, tagOf} from '#reads'
 
 import {Message, paneOf, settle, tagOfRowId, valueOf} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
@@ -21,21 +22,23 @@ export function selected(id: string): Option.Option<Message> {
 	}
 	return Option.map(tagOfRowId(id), tag => Message.Open({tag}))
 }
+// An opened save shows its summary at once and its body in place when it lands; the summary is all there is only when the body will not come.
 export function reading(model: Model, now: DateTime.Utc) {
 	const id = articleOf(model.route)
 	const item = Array.findFirst(valueOf(model.notes), note => Option.contains(id, note.id))
 	const read = paneOf(model.notes)
+	const body = AsyncResult.value(model.article)
+	const offline = isSavedRead(model.notes) || isSavedRead(model.article)
 	const loaded = Option.match(item, {
 		onNone: () => (PaneRead.is('Ready')(read) ? PaneRead.Failed({message: 'Save unavailable', retry: false}) : read),
-		onSome: () => (isSavedRead(model.notes) ? READY : paneOf(model.article))
+		onSome: () => (offline || AsyncResult.isInitial(model.article) ? READY : paneOf(model.article))
 	})
 	return {
 		article: Option.map(item, note => ({
-			body: note.status === 'ready' ? Option.getOrElse(AsyncResult.value(model.article), () => note.summary) : '',
+			body: note.status === 'ready' ? Option.getOrElse(body, () => note.summary) : '',
 			duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
 			note: libraryRow(note, now),
-			summaryOnly:
-				note.status === 'ready' && isSavedRead(model.notes) && Option.isNone(AsyncResult.value(model.article)),
+			summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
 			tags: note.tags
 		})),
 		articleOpen: Option.isSome(id),
@@ -58,23 +61,7 @@ export function shownRead(model: Model) {
 // The tag whose page the detail pane shows: the one chosen, else the one the feed changed last, else the newest note's, so the open Duo's second screen is never empty.
 export function shownTag(model: Model) {
 	if (Option.isSome(articleOf(model.route)) || feedPending(model)) return Option.none<TagName>()
-	return Option.orElse(tagOf(model.route), () =>
-		Array.match(valueOf(model.feed), {
-			onEmpty: () =>
-				pipe(
-					valueOf(model.notes),
-					Array.findFirst(note => Array.isReadonlyArrayNonEmpty(note.tags)),
-					Option.flatMap(note => Array.head(note.tags))
-				),
-			onNonEmpty: changes =>
-				Option.some(
-					Array.max(
-						changes,
-						Order.mapInput(DateTime.Order, change => change.createdAt)
-					).tag
-				)
-		})
-	)
+	return Option.orElse(tagOf(model.route), () => newestTag(valueOf(model.feed), valueOf(model.notes)))
 }
 
 // A different tag's page starts unread.

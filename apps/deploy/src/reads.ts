@@ -7,6 +7,8 @@ import {
 	Layer,
 	Number,
 	Option,
+	Predicate,
+	Record,
 	Redacted,
 	Schema,
 	Stream,
@@ -34,9 +36,9 @@ import {RpcContracts} from '#contracts'
 import {ReachInput} from '#exposures/contract.ts'
 import {AppId, AppRequest, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
 import type {InventoryItem, LogLine} from '#inventory/contract.ts'
-import {logLines} from '#inventory/shared.ts'
+import {logLines, ownerOf} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
-import {HistoryQuery, MachineHistory} from '#metrics/contract.ts'
+import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 import {AlertDevice} from '#push/contract.ts'
 
@@ -87,27 +89,78 @@ export function rangeOf(route: DeployRoute): TimeFrame {
 	return Option.getOrElse(selectedRange(route), Function.constant('24h' as const))
 }
 
-// What the device keeps of the list and chart for the next launch: no failures, processes or errors that could be stale.
-class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: unique symbol}>('deploy/SavedDeploy')({
+// What the device keeps for the next launch: the list, the chart of the last range read and the newest twenty restarts of the last app opened. No failures, processes, logs or errors that could be stale.
+export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: unique symbol}>('deploy/SavedDeploy')({
+	app: Schema.OptionFromOptionalKey(Schema.Struct({hour: AppHour, id: AppId})),
 	inventory: InventoryWatch,
-	machine: Schema.OptionFromOptionalKey(MachineHistory),
-	range: TimeFrame
+	machine: Schema.OptionFromOptionalKey(Schema.Struct({history: MachineHistory, range: TimeFrame}))
 }) {
-	static keep(watch: InventoryWatch, history: Option.Option<MachineHistory>, range: TimeFrame) {
+	// The live reads of the route; a chart or app the route doesn't read yet stays as the copy before held it.
+	static keep(
+		watch: InventoryWatch,
+		current: {
+			readonly app: Option.Option<{readonly hour: AppHour; readonly id: AppId}>
+			readonly machine: Option.Option<MachineHistory>
+			readonly range: TimeFrame
+		},
+		previous: Option.Option<SavedDeploy>
+	) {
 		return SavedDeploy.make({
+			app: pipe(
+				current.app,
+				Option.map(found => ({
+					hour: AppHour.make({
+						processError: Option.none(),
+						processes: [],
+						restartError: Option.none(),
+						restartPending: false,
+						restarts: Array.takeRight(found.hour.restarts, 20),
+						time: found.hour.time
+					}),
+					id: found.id
+				})),
+				Option.orElse(() => Option.flatMap(previous, Struct.get('app')))
+			),
 			inventory: InventoryWatch.make(
 				Struct.assign(watch, {
 					items: Array.map(watch.items, item => ({...item, failure: Option.none(), processes: Option.none()})),
 					sources: Array.map(watch.sources, source => SourceRead.make({error: Option.none(), name: source.name}))
 				})
 			),
-			machine: Option.map(history, found =>
-				MachineHistory.make(
-					Struct.assign(found, {error: Option.none(), samples: Array.takeRight(found.samples, 1), stale: true})
-				)
-			),
-			range
+			machine: pipe(
+				current.machine,
+				Option.map(found => ({
+					history: MachineHistory.make(
+						Struct.assign(found, {
+							error: Option.none(),
+							// A range's chart holds about sixty points; twice that bounds the copy whatever a series holds.
+							samples: Array.takeRight(found.samples, 120),
+							stale: true
+						})
+					),
+					range: current.range
+				})),
+				Option.orElse(() => Option.flatMap(previous, Struct.get('machine')))
+			)
 		})
+	}
+
+	// The hour of an app, when it is the one the copy holds.
+	static appOf(copy: SavedDeploy, id: AppId) {
+		return pipe(
+			copy.app,
+			Option.filter(found => found.id === id),
+			Option.map(Struct.get('hour'))
+		)
+	}
+
+	// The chart of a range, when it is the one the copy holds.
+	static machineOf(copy: SavedDeploy, range: TimeFrame) {
+		return pipe(
+			copy.machine,
+			Option.filter(found => found.range === range),
+			Option.map(Struct.get('history'))
+		)
 	}
 }
 
@@ -154,21 +207,43 @@ const makeReads = Effect.fnUntraced(function* () {
 			})
 		)
 	)
-	const saved = yield* deviceView(shell, SavedDeploy, DeployRoute, (read, route) => {
+	// Only reads the route watches: an app's hour only while its detail is open.
+	const saved = yield* deviceView(shell, SavedDeploy, DeployRoute, (read, route, previous) => {
 		if (!DeployRoute.isAnyOf(['Home'])(route)) return Option.none()
+		const watch = Option.getOrUndefined(read(inventoryAtom))
+		if (Predicate.isUndefined(watch)) return Option.none()
+		// The app whose detail the route opens, which alone reads an hour.
+		const items = Record.fromIterableBy(watch.items, Struct.get('id'))
+		const id = pipe(
+			Option.liftPredicate(route, isDetail),
+			Option.flatMap(appOf),
+			Option.flatMap(item => Record.get(items, item)),
+			Option.flatMap(ownerOf),
+			Option.getOrUndefined
+		)
 		const range = rangeOf(route)
-		return Option.map(read(inventoryAtom), watch => SavedDeploy.keep(watch, read(metricsAtoms(range)), range))
+		return Option.some(
+			SavedDeploy.keep(
+				watch,
+				{
+					app: Predicate.isUndefined(id) ? Option.none() : Option.all({hour: read(appAtoms(id)), id: Option.some(id)}),
+					machine: read(metricsAtoms(range)),
+					range
+				},
+				previous
+			)
+		)
 	})
 	const signedInAtom = Atom.readable(get =>
 		Option.liftPredicate(get(shell.credentials), () => !get(shell.blocked) && AsyncResult.isSuccess(get(shell.account)))
 	)
 	return {
 		account: shell.account,
-		app: appAtoms,
+		app: Atom.family((id: AppId) => saved.read(appAtoms(id), copy => SavedDeploy.appOf(copy, id))),
 		inventory: saved.read(inventoryAtom, copy => Option.some(copy.inventory)),
 		logs: logsAtoms,
 		metrics: Atom.family((range: TimeFrame) =>
-			saved.read(metricsAtoms(range), copy => (copy.range === range ? copy.machine : Option.none()))
+			saved.read(metricsAtoms(range), copy => SavedDeploy.machineOf(copy, range))
 		),
 		operation: operationAtom,
 		registerToken: Effect.fnUntraced(function* (token: ApnsToken, generation: number) {

@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Option} from 'effect'
+import {Array, DateTime, Option, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {dayOf, inZone} from '@deslop/components/format'
 
-import {Action, StashRoute} from '#reads'
+import {Action, SavedArticle, SavedStash, StashRoute} from '#reads'
 
 import {
 	availablePicture,
@@ -22,7 +22,7 @@ import {
 } from './screen.ts'
 import type {Model} from './screen.ts'
 
-import {NoteId, NoteItem, TagName} from '#notes/contract.ts'
+import {NoteId, NoteItem, Page, TagItem, TagName} from '#notes/contract.ts'
 import {failedNote} from '#notes/screen.ts'
 import {reading, showing} from '#saved/screen.ts'
 
@@ -193,4 +193,59 @@ it('tries the saved cover when a picture fails and keeps a fresh revision indepe
 	assert.deepStrictEqual(availablePicture({...warm, [path]: 'failed'}, row), Option.some(cover))
 	assert.deepStrictEqual(keptFile(warm, cover), Option.some('file:///original.jpg'))
 	assert.deepStrictEqual(availablePicture({[cover]: 'failed', [path]: 'failed'}, row), Option.none())
+})
+
+it('shows the summary while the body loads, and calls it a summary only when the body will not come', () => {
+	const ready = {...note('ready'), summary: 'The summary'}
+	const model = {...listing(AsyncResult.success([ready])), route: StashRoute.Article({params: {id: ID}})}
+	const loading = reading(model, ready.createdAt)
+	assert.strictEqual(loading.articleRead._tag, 'Ready')
+	assert.strictEqual(Option.getOrThrow(loading.article).body, 'The summary')
+	assert.isFalse(Option.getOrThrow(loading.article).summaryOnly)
+	const shown = reading({...model, article: AsyncResult.success('The body')}, ready.createdAt)
+	assert.strictEqual(Option.getOrThrow(shown.article).body, 'The body')
+})
+
+it('keeps the bodies and pages read last for saves and tags that still exist, newest first', () => {
+	const ready = note('ready')
+	const other = NoteId.make('00000000-0000-4000-8000-000000000002')
+	const tag = TagName.make('Design')
+	const page = Page.make({definition: Option.none(), revision: 1, rules: [], tag, updatedAt: Option.none()})
+	const first = SavedStash.keep(
+		{
+			article: Option.some(SavedArticle.make({body: 'Old body', id: ID})),
+			feed: Option.some([]),
+			notes: [ready],
+			page: Option.some(page),
+			tags: [TagItem.make({count: 1, name: tag, symbol: Option.none()})]
+		},
+		Option.none()
+	)
+	// The next read is of another save, while the feed and page are still loading.
+	const next = SavedStash.keep(
+		{
+			article: Option.some(SavedArticle.make({body: 'New body', id: other})),
+			feed: Option.none(),
+			notes: [ready, {...ready, id: other}],
+			page: Option.none(),
+			tags: first.tags
+		},
+		Option.some(first)
+	)
+	assert.deepStrictEqual(Array.map(next.articles, Struct.get('body')), ['New body', 'Old body'])
+	assert.deepStrictEqual(next.feed, Option.some([]))
+	assert.deepStrictEqual(next.pages, [page])
+	// A deleted save and tag let go of what was kept for them, and one body past the budget is never kept.
+	const pruned = SavedStash.keep(
+		{
+			article: Option.some(SavedArticle.make({body: String.repeat('x', 400_001), id: other})),
+			feed: Option.none(),
+			notes: [{...ready, id: other}],
+			page: Option.none(),
+			tags: []
+		},
+		Option.some(next)
+	)
+	assert.deepStrictEqual(pruned.articles, [])
+	assert.deepStrictEqual(pruned.pages, [])
 })

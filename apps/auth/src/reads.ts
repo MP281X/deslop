@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Function, Layer, Option, Schedule, Schema, Stream, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -99,15 +99,18 @@ const makeReads = Effect.fnUntraced(function* () {
 		shell,
 		SavedDirectory,
 		AuthRoute,
-		(read, route) => {
+		(read, route, previous) => {
 			if (!isHome(route)) return Option.none()
 			const viewer = Option.filter(read(account), found => found.role === 'Admin')
+			const id = Option.map(viewer, Struct.get('id'))
+			// Until the people answer, the same admin keeps the people the copy held.
+			const kept = Option.filter(previous, copy => Option.contains(id, copy.viewer.id))
 			return Option.map(
 				Option.all({
 					people: pipe(
-						viewer,
-						Option.flatMap(found => read(peopleAtoms(found.id))),
-						Option.map(Array.filter(person => person.role !== 'Waiting'))
+						Option.flatMap(id, found => read(peopleAtoms(found))),
+						Option.map(Array.filter(person => person.role !== 'Waiting')),
+						Option.orElse(() => Option.map(kept, Struct.get('people')))
 					),
 					viewer: Option.map(viewer, signed => SignedAccount.account(signed))
 				}),
@@ -125,6 +128,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		endSession: Effect.fnUntraced(function* (id: SessionId) {
 			yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.end', {id})
 		}),
+		// The saved directory draws before Auth answers; answering a request still waits for a live admin and list.
 		people: Atom.family((viewer: UserId) =>
 			saved.read(
 				peopleAtoms(viewer),

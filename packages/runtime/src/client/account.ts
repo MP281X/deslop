@@ -8,7 +8,7 @@ import type {AtomRegistry} from 'effect/reactivity'
 import {accountState} from '#client/account-state.ts'
 import {isOutOfReach} from '#client/live-stream.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
-import type {SnapshotHost} from '#client/snapshot.ts'
+import type {SnapshotHostOptions} from '#client/snapshot.ts'
 import {AuthError, AuthReason, isDenied, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
@@ -42,7 +42,7 @@ export type AccountHost<R = never> = {
 	readonly leavesForSignIn: boolean
 	readonly read: Effect.Effect<Account, AuthError, R>
 	readonly recordFirstValue: Option.Option<(value: FirstValue) => Effect.Effect<void>>
-	readonly snapshot: Option.Option<SnapshotHost>
+	readonly snapshot: Option.Option<SnapshotHostOptions>
 }
 
 const unavailable = AuthError.make({
@@ -154,7 +154,21 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	})
 
 	const checkAccount = Effect.fnUntraced(function* (expected: number) {
-		yield* restoreSignOut(expected)
+		if (yield* Effect.isFailure(restoreSignOut(expected))) {
+			if (!state.isCurrent(expected)) return false
+			registry.set(
+				state.currentAtom,
+				AsyncResult.failure(
+					Cause.fail(
+						AuthError.make({
+							message: 'Could not check the local sign-out',
+							reason: AuthReason.cases.Unavailable.make({})
+						})
+					)
+				)
+			)
+			return true
+		}
 		const start = yield* Clock.currentTimeNanos
 		const answer = yield* Effect.result(host.read)
 		const end = yield* Clock.currentTimeNanos
@@ -284,6 +298,15 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			)
 		}),
 		blocked: state.blockedAtom,
+		// Only an iPhone can check a stored credential locally. A page must wait for its HttpOnly cookie to be checked or for an outage.
+		canReopen: Atom.readable(get => {
+			const account = get(accountAtom)
+			return (
+				!get(state.blockedAtom) &&
+				!Option.exists(AsyncResult.error(account), isDenied) &&
+				(!host.leavesForSignIn || !get(state.reachableAtom) || AsyncResult.isSuccess(account))
+			)
+		}),
 		check,
 		commit: state.commit,
 		credentials: state.credentialsAtom,

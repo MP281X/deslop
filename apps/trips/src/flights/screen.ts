@@ -164,34 +164,31 @@ export function importButton(options: {retry: boolean}, otherwise: string) {
 	return options.retry ? 'Retry import' : otherwise
 }
 
-export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, copy: Option.Option<LocalBoard>) {
-	if (AsyncResult.isSuccess(board) || (AsyncResult.isFailure(board) && isDeniedCause(board.cause))) return Option.none()
-	return copy
-}
-
-// What a title says when its board isn't current: a saved copy, or the live one kept through an outage; nothing when it is.
-export function notCurrent(screen: {readonly local: boolean; readonly stale: boolean}) {
-	if (screen.local) return SAVED_VIEW
+// What a title says when its board isn't current: a saved copy, or the live one kept through an outage; nothing when it is, or while a saved copy waits a moment for the live one.
+export function notCurrent(screen: {readonly local: boolean; readonly settling: boolean; readonly stale: boolean}) {
+	if (screen.local) return screen.settling ? undefined : SAVED_VIEW
 	if (screen.stale) return 'Couldn’t refresh Trips'
 	return undefined
 }
 
-// The local board is readable through a dropped connection, but cannot offer any writes. It stands in only for a read that failed because the server can't be reached, never one still on its way or one that failed while it answers.
+// The saved board shows at once in place of a live one not yet read, through a pending sign-in, a stall and an outage, but never after a refusal; the reads layer withholds the copy once credentials change or the account is blocked. It takes no writes, and it says it is saved only once the live read failed, the server is out of reach or the first moments passed.
 export function shownBoard(model: {
 	account: AsyncResult.AsyncResult<unknown, unknown>
 	board: AsyncResult.AsyncResult<ReadBoard, unknown>
 	copy: Option.Option<LocalBoard>
 	reachable: boolean
+	waited: boolean
 }) {
 	const problem = Option.orElse(blockingFailure(model.account), () => blockingFailure(model.board))
 	const live = AsyncResult.value(model.board)
 	const local = Option.filter(
 		model.copy,
-		() => Option.isNone(live) && !model.reachable && !isDeniedCause(Option.getOrElse(problem, () => Cause.empty))
+		() => Option.isNone(live) && !isDeniedCause(Option.getOrElse(problem, () => Cause.empty))
 	)
 	return {
 		local: Option.isSome(local),
 		problem: Option.filter(problem, () => Option.isNone(local)),
+		settling: Option.isSome(local) && model.reachable && !model.waited && Option.isNone(problem),
 		signOut: Option.exists(local, Struct.get('signOut')),
 		// The live board kept through an outage: its legs stay, but it may not be current and takes no writes.
 		snapshot: pipe(

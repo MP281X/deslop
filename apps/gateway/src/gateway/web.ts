@@ -67,7 +67,7 @@ function addField(h: WebHost, screen: GatewayScreen) {
 					enterkeyhint: 'go',
 					name: 'entry',
 					placeholder: Predicate.isUndefined(replacing) ? ADD_PLACEHOLDER : `Paste ${replacing.prefix}…`,
-					readonly: screen.busy ? '' : undefined,
+					readonly: screen.busy || !screen.writable ? '' : undefined,
 					spellcheck: 'false',
 					// Masked as a key, shown as an address so a refused one can be corrected; the input keeps its text and focus as it turns.
 					type: entryContent(screen.directory.entrySheet, screen.directory.draft) === 'key' ? 'password' : 'url'
@@ -76,7 +76,7 @@ function addField(h: WebHost, screen: GatewayScreen) {
 			h.button
 				.class('split-button')
 				.attrs({form: ADD, type: 'submit'})
-				.disabled(screen.busy || String.isEmpty(screen.directory.draft))
+				.disabled(screen.busy || !screen.writable || String.isEmpty(screen.directory.draft))
 				.children(screen.adding ? 'Saving…' : label),
 			...pipe(
 				screen.fieldError,

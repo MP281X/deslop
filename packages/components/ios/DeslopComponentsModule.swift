@@ -1,12 +1,43 @@
 import ExpoModulesCore
 import ExpoUI
+import Network
 internal import React
 import SwiftUI
 import UIKit
 
 public class DeslopComponentsModule: Module {
+  private var monitor: NWPathMonitor?
+  private var offline = false
+
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
+    AsyncFunction("prepareOfflineFiles") { (folder: String) throws in
+      try Snapshot.prepare(folder)
+    }.runOnQueue(Snapshot.queue)
+    AsyncFunction("readSnapshot") { (app: String, entry: String) throws -> String? in
+      try Snapshot(app, entry).read()
+    }.runOnQueue(Snapshot.queue)
+    AsyncFunction("writeSnapshot") { (app: String, entry: String, value: String?) throws in
+      try Snapshot(app, entry).write(value)
+    }.runOnQueue(Snapshot.queue)
+
+    Events("reconnected")
+    OnStartObserving("reconnected") {
+      let monitor = NWPathMonitor()
+      self.monitor = monitor
+      monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+        guard let self, let monitor, monitor === self.monitor else { return }
+        let unavailable = path.status != .satisfied
+        if self.offline && !unavailable { self.sendEvent("reconnected") }
+        self.offline = unavailable
+      }
+      monitor.start(queue: .main)
+    }
+    OnStopObserving("reconnected") {
+      self.monitor?.cancel()
+      self.monitor = nil
+      self.offline = false
+    }
 
     ExpoUIView(RemoteImageView.self)
     ExpoUIView(MirrorChartView.self)

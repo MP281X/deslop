@@ -17,6 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -207,6 +208,11 @@ function usageArrives(
 	)
 }
 
+// A write needs live access: an admitted account and lists read now, never a saved view.
+export function writable(model: Model) {
+	return AsyncResult.isSuccess(model.account) && !isSavedRead(model.keys) && !isSavedRead(model.servers)
+}
+
 function ended(model: Model, feedback: Model['writes']['feedback']) {
 	return {count: Number.increment(model.writes.count), feedback}
 }
@@ -266,6 +272,7 @@ export const update = definition.update({
 	Back: $ => $.run(Command.asNoop(Router.replace(GatewayRoute, GatewayRoute.Home({search: {}})))),
 	Chosen: ($, message) => {
 		if (message.id === 'add-key' || message.id === 'add-server') {
+			if (!writable($.model)) return $.model
 			return $.evolve({
 				entryDraft: Option.none(),
 				entrySheet: Option.some(
@@ -345,7 +352,14 @@ export const update = definition.update({
 			value.length -
 			Option.match($.model.entryDraft, {onNone: Function.constant(0), onSome: draft => Redacted.value(draft).length})
 		// In a sheet, a key pasted whole is saved as it lands: the paste is the submit.
-		if (Option.isNone($.model.entrySheet) || grown < PASTED_LENGTH || !Schema.is(AiKeySecret)(value)) return edited
+		if (
+			Option.isNone($.model.entrySheet) ||
+			grown < PASTED_LENGTH ||
+			!Schema.is(AiKeySecret)(value) ||
+			!writable($.model)
+		) {
+			return edited
+		}
 		return Result.match(entryOutcome({period: periodOf($.model.route), sheet: $.model.entrySheet}, value), {
 			// A pasted key for another provider can never be submitted here. Leave the field ready for the next paste.
 			onFailure: error =>
@@ -367,7 +381,7 @@ export const update = definition.update({
 		return $.evolve({aiUsage: AsyncResult.initial(), mcpUsage: message.result, usagePeriod: message.period})
 	},
 	Perform: ($, message) => {
-		if ($.model.busy) return $.model
+		if ($.model.busy || !writable($.model)) return $.model
 		return $.evolve({
 			busy: true,
 			connectErrors: Record.remove($.model.connectErrors, message.id),
@@ -375,13 +389,15 @@ export const update = definition.update({
 			fieldError: Option.none()
 		}).run(runAction(Action.cases.Connect.make({id: message.id, period: periodOf($.model.route)})))
 	},
-	ReplaceKey: ($, message) =>
-		$.evolve({
+	ReplaceKey: ($, message) => {
+		if (!writable($.model)) return $.model
+		return $.evolve({
 			entryDraft: Option.none(),
 			entrySheet: Option.some(EntrySheet.cases.Replace.make({provider: message.provider})),
 			fieldError: Option.none(),
 			fieldVersion: Number.increment($.model.fieldVersion)
-		}),
+		})
+	},
 	Route: ($, message) => {
 		const periodChanged = periodOf(message.route) !== periodOf($.model.route)
 		return $.evolve({
@@ -408,7 +424,7 @@ export const update = definition.update({
 			servers: message.result
 		}),
 	SubmitField: ($, message) => {
-		if ($.model.busy) return $.model
+		if ($.model.busy || !writable($.model)) return $.model
 		const value = String.trim(Redacted.value(message.entry))
 		if (String.isEmpty(value)) return $.model
 		return Result.match(entryOutcome({period: periodOf($.model.route), sheet: $.model.entrySheet}, value), {

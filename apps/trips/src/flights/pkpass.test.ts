@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import {it} from '@effect/vitest'
 
-import {Effect, Stream, String} from 'effect'
+import {Effect, Option, Stream, String} from 'effect'
 
 import {Zip} from 'effect/encoding'
 
@@ -14,27 +14,28 @@ function archive(...entries: readonly (Zip.Entry | Zip.ContentEntry)[]) {
 	return Stream.fromIterable(entries).pipe(Stream.pipeThroughChannel(Zip.encode()), Stream.mkUint8Array)
 }
 
+function printed(pass: Uint8Array) {
+	return BookingSource.cases.read.make({
+		pass: Option.some(pass),
+		source: TicketSource.cases.text.make({text: 'Boarding pass\nRoute: Milano → Roma'}),
+		walletPass: true
+	})
+}
+
 it.effect(
 	'reads the Wallet pass JSON from stored, deflated and streamed archives and refuses invalid passes',
 	Effect.fnUntraced(function* () {
 		const text =
 			'{"description":"Boarding pass","authenticationToken":"secret","boardingPass":{"primaryFields":[{"key":"route","label":"Route","value":"Milano → Roma"}]}}'
-		// Only the printed fields reach the AI, never the archive's other keys.
-		const printed = BookingSource.cases.read.make({
-			source: TicketSource.cases.text.make({text: 'Boarding pass\nRoute: Milano → Roma'}),
-			walletPass: true
-		})
+		// Only the printed fields reach the AI, never the archive's other keys; the pass itself is kept whole as the ticket.
 		const icon = Zip.file('icon.png', new Uint8Array(64), {method: 'Store'})
-		assert.deepStrictEqual(
-			yield* passBooking(yield* archive(icon, Zip.file('pass.json', text, {method: 'Store'}))),
-			printed
-		)
-		assert.deepStrictEqual(yield* passBooking(yield* archive(icon, Zip.file('pass.json', text))), printed)
+		const stored = yield* archive(icon, Zip.file('pass.json', text, {method: 'Store'}))
+		assert.deepStrictEqual(yield* passBooking(stored), printed(stored))
+		const deflated = yield* archive(icon, Zip.file('pass.json', text))
+		assert.deepStrictEqual(yield* passBooking(deflated), printed(deflated))
 		// A streaming writer puts the sizes of a deflated entry after its data.
-		assert.deepStrictEqual(
-			yield* passBooking(yield* archive(Zip.fileStream('pass.json', Stream.make(new TextEncoder().encode(text))))),
-			printed
-		)
+		const streamed = yield* archive(Zip.fileStream('pass.json', Stream.make(new TextEncoder().encode(text))))
+		assert.deepStrictEqual(yield* passBooking(streamed), printed(streamed))
 		assert.match(
 			(yield* Effect.flip(passBooking(yield* archive(Zip.file('pass.json', '{"generic":{}}'))))).message,
 			/prints no booking/u

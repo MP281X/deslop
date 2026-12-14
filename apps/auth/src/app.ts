@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
+import {PaneRead} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observeRead} from '@deslop/runtime/client/shell'
@@ -125,7 +126,12 @@ const Screen = Component.define({
 				ending,
 				home,
 				people,
-				shown: shownPane(answered.directory.selected, home.board, people),
+				// While a live account's sessions are on their way the detail waits for them, rather than open on a person and then move. A saved view opens on its people at once.
+				shown: shownPane(
+					answered.directory.selected,
+					home.board,
+					PaneRead.is('Loading')(home.paneReads.Session) && !isSavedRead(model.account) ? [] : people
+				),
 				toolbar: {actions: showSignOut(viewer), choose}
 			}
 		}

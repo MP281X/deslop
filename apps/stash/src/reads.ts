@@ -1,4 +1,5 @@
 import {
+	Array,
 	Cache,
 	Cause,
 	Context,
@@ -12,7 +13,9 @@ import {
 	Semaphore,
 	Schema,
 	Stream,
+	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -27,7 +30,7 @@ import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {NoteId, NotesError, NotesRpcs, NoteItem, TagItem, TagName} from '#notes/contract.ts'
+import {NoteId, NotesError, NotesRpcs, NoteItem, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
 import {CaptureOffer, Clipboard} from '#notes/shared.ts'
 
 export type StashRoute = typeof StashRoute.Type
@@ -82,10 +85,105 @@ const newestFirst = listReducer(
 	Order.String
 )
 
-class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique symbol}>('stash/SavedStash')({
-	notes: Schema.Array(NoteItem.json),
-	tags: Schema.Array(TagItem)
+// The tag a detail opens on without one chosen: the one the feed changed last, else the newest note's first.
+export function newestTag(feed: readonly RuleChange[], notes: readonly NoteItem[]) {
+	return Array.match(feed, {
+		onEmpty: () =>
+			pipe(
+				notes,
+				Array.findFirst(note => Array.isReadonlyArrayNonEmpty(note.tags)),
+				Option.flatMap(note => Array.head(note.tags))
+			),
+		onNonEmpty: changes =>
+			Option.some(
+				Array.max(
+					changes,
+					Order.mapInput(DateTime.Order, change => change.createdAt)
+				).tag
+			)
+	})
+}
+
+export class SavedArticle extends Schema.Class<SavedArticle, {readonly brand: unique symbol}>('stash/SavedArticle')({
+	body: Schema.String,
+	id: NoteId
 }) {}
+
+// The one just read first, then the ones read before that still exist, at most twenty.
+function retained<A>(
+	fresh: Option.Option<A>,
+	previous: readonly A[],
+	options: {readonly exists: (item: A) => boolean; readonly key: (item: A) => string}
+) {
+	return pipe(
+		Option.toArray(fresh),
+		Array.appendAll(previous),
+		Array.dedupeWith((one, other) => options.key(one) === options.key(other)),
+		Array.filter(options.exists),
+		Array.take(20)
+	)
+}
+
+// What this device shows offline: the list, the tags, the feed, and the articles and pages read last, newest first.
+export class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique symbol}>('stash/SavedStash')({
+	articles: Schema.Array(SavedArticle),
+	feed: Schema.OptionFromOptionalKey(Schema.Array(RuleChange.json)),
+	notes: Schema.Array(NoteItem.json),
+	pages: Schema.Array(Schema.toCodecJson(Page)),
+	tags: Schema.Array(TagItem)
+}) {
+	// The copy to save from what is read now and what the last copy kept: a feed or detail still loading keeps the last one, and a deleted save or tag lets go of its body or page. Bound the bodies so that the list and tags have room.
+	static keep(
+		current: {
+			readonly article: Option.Option<SavedArticle>
+			readonly feed: SavedStash['feed']
+			readonly notes: SavedStash['notes']
+			readonly page: Option.Option<Page>
+			readonly tags: SavedStash['tags']
+		},
+		previous: Option.Option<SavedStash>
+	) {
+		const articles = retained(
+			current.article,
+			Option.match(previous, {onNone: Array.empty, onSome: Struct.get('articles')}),
+			{
+				exists: saved => Array.some(current.notes, note => note.id === saved.id && note.status === 'ready'),
+				key: Struct.get('id')
+			}
+		)
+		return SavedStash.make({
+			articles: Array.getSomes(
+				Array.mapAccum(articles, 0, (used, article) => {
+					const next = used + String.length(article.body)
+					return Tuple.make(
+						next,
+						Option.liftPredicate(article, () => next <= 400_000)
+					)
+				})[1]
+			),
+			feed: Option.orElse(current.feed, () => Option.flatMap(previous, Struct.get('feed'))),
+			notes: current.notes,
+			pages: retained(current.page, Option.match(previous, {onNone: Array.empty, onSome: Struct.get('pages')}), {
+				exists: saved => Array.some(current.tags, tag => tag.name === saved.tag),
+				key: Struct.get('tag')
+			}),
+			tags: current.tags
+		})
+	}
+
+	static body(id: NoteId) {
+		return (copy: SavedStash) =>
+			pipe(
+				copy.articles,
+				Array.findFirst(found => found.id === id),
+				Option.map(Struct.get('body'))
+			)
+	}
+
+	static page(tag: TagName) {
+		return (copy: SavedStash) => Array.findFirst(copy.pages, found => found.tag === tag)
+	}
+}
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
@@ -109,13 +207,45 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	const notes = notesAtom(Option.none())
 	const tags = liveAtom(shell, Client, 'tags.list')
-	const saved = yield* deviceView(shell, SavedStash, StashRoute, read =>
-		Option.map(Option.all({notes: read(notes), tags: read(tags)}), found => SavedStash.make(found))
+	const feedAtom = liveAtom(shell, Client, 'pages.feed')
+	const articleAtoms = Atom.family((id: NoteId) => liveAtom(shell, Client, 'notes.article', {id}))
+	const pageAtoms = Atom.family((tag: TagName) => liveAtom(shell, Client, 'pages.page', {tag}))
+	// The detail open now joins what the copy kept: a home's page is the one its detail opens on.
+	const saved = yield* deviceView(
+		shell,
+		SavedStash,
+		StashRoute,
+		(read, route, previous) => {
+			const listed = read(notes)
+			const feed = Option.orElse(read(feedAtom), () => Option.flatMap(previous, Struct.get('feed')))
+			const shown = StashRoute.isAnyOf(['Home'])(route)
+				? newestTag(Option.getOrElse(feed, Array.empty), Option.getOrElse(listed, Array.empty))
+				: tagOf(route)
+			const article = Option.map(
+				Option.all({body: Option.flatMap(articleOf(route), id => read(articleAtoms(id))), id: articleOf(route)}),
+				found => SavedArticle.make(found)
+			)
+			const page = Option.flatMap(shown, tag => read(pageAtoms(tag)))
+			return Option.map(Option.all({notes: listed, tags: read(tags)}), found =>
+				SavedStash.keep({...found, article, feed, page}, previous)
+			)
+		},
+		{
+			// If long articles or a large library overflow the copy, still reopen the newest summaries.
+			compact: copy =>
+				SavedStash.make({
+					articles: [],
+					feed: Option.map(copy.feed, Array.take(50)),
+					notes: Array.take(copy.notes, 250),
+					pages: [],
+					tags: Array.take(copy.tags, 250)
+				})
+		}
 	)
 
 	return {
 		account: shell.account,
-		article: Atom.family((id: NoteId) => liveAtom(shell, Client, 'notes.article', {id})),
+		article: Atom.family((id: NoteId) => saved.read(articleAtoms(id), SavedStash.body(id))),
 		capture: Effect.fnUntraced(function* (id: NoteId, text: string) {
 			const context = yield* shell.writeContext(Client.runtime)
 			return yield* Effect.flatMap(Client, call => call('notes.capture', {id, text})).pipe(
@@ -123,9 +253,11 @@ const makeReads = Effect.fnUntraced(function* () {
 				writeOutcome
 			)
 		}),
-		feed: liveAtom(shell, Client, 'pages.feed'),
+		feed: saved.read(feedAtom, Struct.get('feed')),
 		notes: saved.read(notes, copy => Option.some(copy.notes)),
-		page: Atom.family((tag: TagName) => liveAtom(shell, Client, 'pages.page', {tag})),
+		page: Atom.family((tag: TagName) => saved.read(pageAtoms(tag), SavedStash.page(tag))),
+		// Asks Auth again unless a check for this account is already on its way, as on every activation.
+		recheck: shell.recheck,
 		remove: Effect.fnUntraced(function* (id: NoteId) {
 			const context = yield* shell.writeContext(Client.runtime)
 			return yield* Effect.flatMap(Client, call => call('notes.remove', {id})).pipe(
@@ -281,7 +413,7 @@ export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
 	static readonly layer = this.toLayer(Effect.succeed(request => Effect.matchCause(request.offer.read, pasted)))
 }
 
-// The saves the share extension queued, once the account answers: the failed ones stay for Retry. None when the queue could not be read, so the last look stands.
+// The saves the share extension queued, once the account answers: the failed ones stay for Retry. None when the queue could not be read, so the last look stands. The account check joins one already on its way, so an activation reads it once.
 export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 	args: {},
 	success: Schema.Option(Schema.Array(Refused))
@@ -289,7 +421,7 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 	static readonly layer = this.toLayer(
 		Effect.map(services, use =>
 			Effect.fnUntraced(function* () {
-				use.registry.refresh(use.reads.account)
+				use.reads.recheck()
 				if (
 					Option.isNone(
 						yield* Effect.option(AtomRegistry.getResult(use.registry, use.reads.account, {suspendOnWaiting: true}))

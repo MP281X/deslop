@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict'
+
+import {it} from '@effect/vitest'
+
+import {Array, Deferred, Effect, Fiber, MutableHashMap, MutableRef, Option, Stream, String, pipe} from 'effect'
+
+import {TestClock} from 'effect/testing'
+
+import {makeTickets} from './screen.ts'
+import type {TicketDisk} from './screen.ts'
+
+import {BookingDocument, DocumentId} from '#flights/contract.ts'
+import type {DocumentMime} from '#flights/contract.ts'
+
+const PDF = DocumentId.make('0f6a3b1e-4c1d-4a8e-9b3a-2f1e6d7c8b9a')
+const PASS = DocumentId.make('1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d')
+const GONE = DocumentId.make('2b3c4d5e-6f7a-4b2c-9d3e-4f5a6b7c8d9e')
+
+function memoryDisk(options: {readonly short?: true} = {}) {
+	const files = MutableHashMap.empty<string, Uint8Array>()
+	return {
+		disk: {
+			clear: () => {
+				MutableHashMap.clear(files)
+			},
+			list: () => Array.fromIterable(MutableHashMap.keys(files)),
+			remove: name => {
+				MutableHashMap.remove(files, name)
+			},
+			rename: (from, to) => {
+				MutableHashMap.set(files, to, Option.getOrThrow(MutableHashMap.get(files, from)))
+				MutableHashMap.remove(files, from)
+			},
+			size: name =>
+				pipe(
+					files,
+					MutableHashMap.get(name),
+					Option.map(bytes => bytes.length)
+				),
+			uri: name => `file:///tickets/${name}`,
+			// A full disk can cut a write short without an error.
+			write: (name, bytes) => {
+				MutableHashMap.set(files, name, options.short === true ? bytes.subarray(1) : bytes)
+			}
+		} satisfies TicketDisk,
+		files
+	}
+}
+
+function document(id: DocumentId, mime: DocumentMime) {
+	return BookingDocument.make({data: new Uint8Array([1, 2, 3]), id, mime})
+}
+
+function saved(tickets: ReturnType<typeof makeTickets>) {
+	return Effect.map(Stream.runHead(tickets.saved), Option.getOrThrow)
+}
+
+it.effect(
+	'shows the whole tickets on launch without reading them and drops a write a crash cut off',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		MutableHashMap.set(memory.files, `${PDF}.pdf`, new Uint8Array([1]))
+		MutableHashMap.set(memory.files, `${PASS}.pkpass.partial`, new Uint8Array([1]))
+		MutableHashMap.set(memory.files, `${GONE}.jpg`, new Uint8Array())
+		MutableHashMap.set(memory.files, 'notes.txt', new Uint8Array([1]))
+		const tickets = makeTickets(memory.disk)
+		yield* tickets.scan
+		assert.deepStrictEqual(yield* saved(tickets), [PDF])
+		assert.strictEqual(MutableHashMap.has(memory.files, `${PASS}.pkpass.partial`), false)
+		// The kept file opens without the server.
+		assert.strictEqual(yield* tickets.open(PDF, Effect.die('read')), `file:///tickets/${PDF}.pdf`)
+	})
+)
+
+it.effect(
+	'keeps the tickets of the board, Wallet passes whole, drops the rest and never keeps a short write',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		MutableHashMap.set(memory.files, `${GONE}.pdf`, new Uint8Array([1]))
+		const tickets = makeTickets(memory.disk)
+		yield* tickets.keep([PDF, PASS], id =>
+			Effect.succeed(document(id, id === PASS ? 'application/vnd.apple.pkpass' : 'application/pdf'))
+		)
+		assert.deepStrictEqual(yield* saved(tickets), Array.sort([PDF, PASS], String.Order))
+		assert.deepStrictEqual(
+			Array.sort(MutableHashMap.keys(memory.files), String.Order),
+			Array.sort([`${PASS}.pkpass`, `${PDF}.pdf`], String.Order)
+		)
+
+		const short = memoryDisk({short: true})
+		const cut = makeTickets(short.disk)
+		assert.strictEqual(
+			(yield* Effect.flip(cut.open(PDF, Effect.succeed(document(PDF, 'application/pdf'))))).message,
+			'The ticket could not be kept on this iPhone.'
+		)
+		assert.strictEqual(MutableHashMap.size(short.files), 0)
+		assert.deepStrictEqual(yield* saved(cut), [])
+	})
+)
+
+it.effect(
+	'a sign-out during a download writes nothing for the old account',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const tickets = makeTickets(memory.disk)
+		const reading = yield* Deferred.make<void>()
+		const release = yield* Deferred.make<void>()
+		const fiber = yield* Effect.forkChild(
+			tickets.keep([PDF], id =>
+				Effect.andThen(
+					Deferred.succeed(reading, undefined),
+					Effect.as(Deferred.await(release), document(id, 'application/pdf'))
+				)
+			)
+		)
+		yield* Deferred.await(reading)
+		yield* tickets.clear
+		yield* Deferred.succeed(release, undefined)
+		yield* Fiber.join(fiber)
+		assert.strictEqual(MutableHashMap.size(memory.files), 0)
+		assert.deepStrictEqual(yield* saved(tickets), [])
+	})
+)
+
+it.effect(
+	'tries a failed ticket again and tells the board when it lands',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const tickets = makeTickets(memory.disk)
+		const attempts = MutableRef.make(0)
+		const changes = yield* tickets.saved.pipe(Stream.take(2), Stream.runCollect, Effect.forkChild)
+		const fiber = yield* Effect.forkChild(
+			tickets.keep([PDF], id =>
+				Effect.suspend(() =>
+					MutableRef.incrementAndGet(attempts) < 3
+						? Effect.fail('offline')
+						: Effect.succeed(document(id, 'application/pdf'))
+				)
+			)
+		)
+		yield* TestClock.adjust('1 minute')
+		yield* Fiber.join(fiber)
+		assert.strictEqual(MutableRef.get(attempts), 3)
+		assert.deepStrictEqual(yield* Fiber.join(changes), [[], [PDF]])
+	})
+)

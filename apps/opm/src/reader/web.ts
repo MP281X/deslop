@@ -17,7 +17,6 @@ import {
 	positioned,
 	statusMessage
 } from '@deslop/components/web/styles'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {OpmScreen} from '#app'
 
@@ -263,8 +262,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const place = Predicate.isUndefined(screen.reading) ? '' : `${screen.reading.page} of ${screen.reading.count}`
 	const line =
-		screen.saveProblem ??
-		pipe([screen.offline ? SAVED_VIEW : '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
+		screen.saveProblem ?? pipe([screen.notice ?? '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
 	return h.main
 		.class('split-reader')
 		.style({

@@ -38,6 +38,7 @@
 		"#push/*": "./src/push/*",
 		"#reads": "./src/reads.ts",
 		"#rounds/*": "./src/rounds/*",
+		"#tickets/*": "./src/tickets/*",
 		"#tracking/*": "./src/tracking/*",
 		"#web/*": "./src/web/*",
 		"#workspace/*": "./src/workspace/*"

@@ -1,0 +1,121 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, DateTime, Duration, Effect, Option, Schema, String, Struct} from 'effect'
+
+import {SavedScope} from './reads.ts'
+
+import {ActivityOverview} from '#activity/contract.ts'
+import {MetricDetail, MetricLabel, MetricLabelValue, MetricList} from '#metrics/contract.ts'
+import {AppName, OperationTrace, TraceId} from '#telemetry/contract.ts'
+
+const app = AppName.make('stash')
+const start = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
+
+// Even rows failed; each row starts a minute after the one before.
+const traces = Array.makeBy(8, index =>
+	OperationTrace.make({
+		duration: Duration.millis(8 - index),
+		failure: index % 2 === 0 ? Option.some({error: Option.some('token=secret'), span: 'SELECT'}) : Option.none(),
+		id: TraceId.make(String.padStart(index.toString(16), 32, '0')),
+		label: Option.some('note title'),
+		start: DateTime.add(start, {minutes: index})
+	})
+)
+
+const overview = {
+	apps: [
+		{
+			name: app,
+			operations: [
+				{
+					count: 8,
+					failures: 8,
+					name: 'ListNotes',
+					p50Ms: Duration.zero,
+					p95Ms: Duration.zero,
+					runtime: 'server' as const,
+					traces
+				}
+			]
+		}
+	]
+}
+
+const activity = ActivityOverview.make({apps: [], first: 0, operations: [], slot: 60_000})
+const metrics = MetricList.make({metrics: []})
+const metric = MetricDetail.make({
+	app,
+	count: 0,
+	first: 0,
+	kind: 'counter',
+	labels: Array.makeBy(12, key =>
+		MetricLabel.make({
+			key: `key${key}`,
+			values: Array.makeBy(30, value =>
+				MetricLabelValue.make({count: 1, failing: false, figure: Option.none(), value: `${value}`})
+			)
+		})
+	),
+	latest: Option.none(),
+	max: Option.none(),
+	min: Option.none(),
+	monotonic: true,
+	name: 'rpc.requests',
+	p50: Option.none(),
+	p95: Option.none(),
+	points: [],
+	slot: 60_000,
+	total: Option.none(),
+	unit: ''
+})
+
+it.effect(
+	'keeps a few trace rows without messages or labels, bounded labels, and survives the trip to disk',
+	Effect.fnUntraced(function* () {
+		const saved = SavedScope.keep(
+			{
+				activity: Option.some(activity),
+				metric: Option.some(metric),
+				metrics: Option.some(metrics),
+				overview,
+				range: '1h'
+			},
+			Option.none()
+		)
+		const kept = saved.overview.apps[0]?.operations[0]?.traces ?? []
+		// The failures, then the newest other row, in the order the server sent them.
+		assert.deepStrictEqual(
+			Array.map(kept, Struct.get('id')),
+			Array.map([0, 2, 4, 6, 7], index => traces[index]?.id)
+		)
+		assert.deepStrictEqual(
+			Array.map(kept, trace => [trace.label, Option.flatMap(trace.failure, Struct.get('error'))]),
+			Array.makeBy(5, () => [Option.none(), Option.none()])
+		)
+		const labels = Option.getOrThrow(saved.metric).labels
+		assert.deepStrictEqual([labels.length, labels[0]?.values.length], [10, 20])
+		const Text = Schema.fromJsonString(SavedScope)
+		assert.deepStrictEqual(yield* Schema.decodeEffect(Text)(yield* Schema.encodeEffect(Text)(saved)), saved)
+	})
+)
+
+it('holds the runs and metrics of the same range only', () => {
+	const previous = SavedScope.keep(
+		{
+			activity: Option.some(activity),
+			metric: Option.some(metric),
+			metrics: Option.some(metrics),
+			overview,
+			range: '1h'
+		},
+		Option.none()
+	)
+	const unread = {activity: Option.none(), metric: Option.none(), metrics: Option.none(), overview}
+	const same = SavedScope.keep({...unread, range: '1h'}, Option.some(previous))
+	assert.deepStrictEqual(
+		[same.activity, same.metrics, same.metric],
+		[previous.activity, previous.metrics, previous.metric]
+	)
+	const other = SavedScope.keep({...unread, range: '24h'}, Option.some(previous))
+	assert.deepStrictEqual([other.activity, other.metrics, other.metric], [Option.none(), Option.none(), Option.none()])
+})

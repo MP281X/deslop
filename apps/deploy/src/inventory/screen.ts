@@ -27,7 +27,7 @@ import {DeployReadFailure, Operation} from '#reads'
 import {artwork} from './artwork.gen.ts'
 import {AppId, InventoryItem, InventoryWatch, ItemId, LogLine} from './contract.ts'
 import type {Process} from './contract.ts'
-import {healthRank, itemOwner, workloadName, workloads} from './shared.ts'
+import {healthRank, ownerOf, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
 const RESTART_TEXT: Readonly<Record<string, string>> = {
@@ -185,11 +185,6 @@ export function listItem(
 		swipe,
 		title: workloadName(row.item)
 	}
-}
-
-export function ownerOf(item: InventoryItem) {
-	if (item.kind !== 'service' || !Option.contains(item.owned, true)) return Option.none()
-	return Option.some(itemOwner(item))
 }
 
 const snapshotRows = new WeakMap<InventoryWatch, readonly Row[]>()

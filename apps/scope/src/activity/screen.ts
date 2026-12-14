@@ -10,7 +10,7 @@ import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ScopeReads, ScopeRoute, rangeOf} from '#reads'
+import {ScopeReads, ScopeRoute, rangeOf, viewOf} from '#reads'
 
 import {Count, SLOTS} from './contract.ts'
 import type {ActivityOverview, Use} from './contract.ts'
@@ -192,7 +192,7 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 	return {activity: AsyncResult.failureWithPrevious(message.result.cause, {previous})}
 }
 
-// What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.
+// What the screen reads: the account, the overview and the home's activity of the range, the metrics while shown, the picked trace and its diagnostics, and the route.
 export function subscriptionsOf(model: Model) {
 	const traced = traceReadsOf(model)
 	const trace = Option.getOrUndefined(traced.id)
@@ -221,7 +221,9 @@ export function subscriptionsOf(model: Model) {
 					result => Message.Activity({range, result})
 				)
 			),
+		// The metrics are watched only while their view shows them, so a launch on the operations starts no metric work.
 		watching &&
+			viewOf(model.route.search) === 'metrics' &&
 			Subscription.make('Scope/Metrics', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.metrics(range)),

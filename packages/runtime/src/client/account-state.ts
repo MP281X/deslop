@@ -1,4 +1,4 @@
-import {Number, Effect, Equal, Function, MutableRef, Option, Predicate, Semaphore, pipe} from 'effect'
+import {Number, Clock, Effect, Equal, Function, MutableRef, Option, Predicate, Semaphore, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -10,6 +10,7 @@ import type {SignOutOutcome} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
 import {AuthError, AuthReason} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
+import {FirstValueSink} from '#shared/telemetry.ts'
 
 type AccountResult = AsyncResult.AsyncResult<Account, AuthError>
 
@@ -127,8 +128,8 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		sealedAtom,
 		signingOutAtom,
 		// The device copy of a view, which only the account that saved it may reopen.
-		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
-			const codec = Option.map(snapshots, cache => cache.snapshot(schema))
+		snapshot: <A>(schema: Schema.Codec<A, unknown>, options: {readonly compact?: (value: A) => A} = {}) => {
+			const codec = Option.map(snapshots, cache => cache.snapshot(schema, options))
 
 			return {
 				load: Effect.gen(function* () {
@@ -136,7 +137,8 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(cache)) {
 						return Option.none()
 					}
-					const found = yield* Effect.map(cache.load, Option.getOrUndefined)
+					const start = yield* Clock.currentTimeNanos
+					const found = yield* Effect.map(commits.withPermit(cache.load), Option.getOrUndefined)
 					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(found)) {
 						return Option.none()
 					}
@@ -148,6 +150,11 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						return Option.none()
 					}
 					MutableRef.set(copiedFrom, Option.some(found.key.owner))
+					yield* (yield* FirstValueSink)({
+						end: yield* Clock.currentTimeNanos,
+						method: Option.some('snapshot.load'),
+						start
+					})
 					return Option.some({savedAt: found.key.savedAt, signOut: found.key.signOut, value: found.value})
 				}),
 				save: (expected: number, value: A) =>

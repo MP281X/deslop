@@ -149,13 +149,14 @@ export function openId(route: AuthRoute) {
 	return Option.map(paneOfRoute(route), paneId)
 }
 
-// The requests of a range as slots, newest last, and what each session and device sent in them; none until a signed-in person's sessions are read.
+// The requests of a range as slots, newest last, and what each session and device sent in them; none until a signed-in person's sessions and their requests are both read, so no count is drawn as zero while it is still on its way.
 function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
-	const read = readValue(model.sessions)
-	if (Option.isNone(viewer) || Option.isNone(read)) return Option.none<Board>()
-	const sessions = Option.getOrElse(read, Array.empty)
+	const listed = readValue(model.sessions)
+	const sent = readValue(model.requests)
+	if (Option.isNone(viewer) || Option.isNone(listed) || Option.isNone(sent)) return Option.none<Board>()
+	const sessions = Option.getOrElse(listed, Array.empty)
+	const requests = Option.getOrElse(sent, Array.empty)
 	const range = rangeOf(model.route)
-	const requests = Option.getOrElse(readValue(model.requests), Array.empty)
 	const slots = SLOTS[range]
 	const slot = SLOT_MINUTES[range] * 60_000
 	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(slots)
@@ -200,20 +201,28 @@ function readOf(reads: readonly ReturnType<typeof readState>[]) {
 	})
 }
 
-// The home's states: the list waits for the sessions, their requests and, for an admin, the people; a session's page only for the first two, a person's only for the last. A saved view reads no sessions, so it draws the saved people.
+// The list's state over its sections: ready once any section has all its rows, each drawn as it arrives; until then it waits, or says why the first one failed.
+function listOf(sections: readonly (readonly ReturnType<typeof readState>[])[]) {
+	const read = Array.filter(sections, Array.isReadonlyArrayNonEmpty)
+	if (Array.some(read, reads => Array.every(reads, found => !found.missing))) return READY
+	return readOf(Array.flatten(read))
+}
+
+// The home's states: the sessions with their requests and, for an admin, the people each draw on their own; a session's page waits only for the first, a person's only for the last. A saved view reads no sessions, so it draws the saved people.
 function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const sessions =
 		isSavedRead(model.account) && !model.account.waiting
 			? []
 			: [readState(model.sessions, 'sessions'), readState(model.requests, 'requests')]
 	const people = Option.exists(viewer, found => found.role === 'Admin') ? [readState(model.people, 'people')] : []
+	const list = listOf([sessions, people])
 	return {
-		list: readOf([...sessions, ...people]),
+		list,
 		pane: {Person: readOf(people), Session: readOf(sessions)} satisfies Record<Pane['_tag'], PaneRead>,
-		// What a read that failed to refresh says while its older rows stay drawn: the chart, the sessions or the waiting people may be out of date.
+		// What a read says while the list is drawn: one that failed to refresh keeps its older rows, one that failed outright leaves its section out.
 		stale: pipe(
 			[...sessions, ...people],
-			Array.filter(read => !read.missing),
+			Array.filter(found => !found.missing || PaneRead.is('Ready')(list)),
 			Array.flatMap(Struct.get('notices')),
 			Array.head,
 			Option.map(Struct.get('text'))

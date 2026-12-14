@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, HashMap, Option, Schema, Stream, String, pipe, Struct, Function} from 'effect'
+import {Array, Boolean, DateTime, Effect, HashMap, Option, Schema, Stream, String, pipe, Struct, Function} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -13,7 +13,16 @@ import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {selection} from '@deslop/runtime/client/workspace'
 
-import {TripsReads, activated, bookingDrops, keepBoard, pasted, registering, reopenBoard} from './board/screen.ts'
+import {
+	TripsReads,
+	activated,
+	bookingDrops,
+	keepBoard,
+	pasted,
+	registering,
+	reopenBoard,
+	savedDocuments
+} from './board/screen.ts'
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
@@ -27,6 +36,9 @@ import {mapsLink, isBooked, nextGateExpiry} from '#flights/shared.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
+
+// How long a saved board stands in quietly while the server still answers, so a normal launch never flashes a saved notice.
+const SETTLE = '2 seconds'
 
 // A leg row's ticket action is named by the ticket it opens.
 const TICKET = 'ticket:'
@@ -56,7 +68,9 @@ const Screen = definition.make({
 		paste: BookingDraft.empty,
 		reachable: true,
 		route: $.props.route,
+		savedDocuments: [],
 		shares: [],
+		waited: false,
 		woke: Option.none(),
 		writes: Writes.none
 	}),
@@ -79,7 +93,7 @@ const Screen = definition.make({
 		const listed = pipe(
 			flights,
 			Option.filter(() => loaded),
-			Option.map(rows => itinerary(rows, now, documents))
+			Option.map(rows => itinerary(rows, now, documents, {current: !read.local && !read.stale}))
 		)
 		const flight = Option.match(id, {
 			// A past-only list still has a pass to show in the other pane. Never substitute it for a missing link.
@@ -95,7 +109,13 @@ const Screen = definition.make({
 		const board = pipe(
 			Option.all({flight, flights}),
 			Option.filter(() => loaded),
-			Option.map(found => boardingPass(found.flight, found.flights, now, {documents}))
+			Option.map(found =>
+				boardingPass(found.flight, found.flights, now, {
+					current: !read.local && !read.stale,
+					documents,
+					saved: model.savedDocuments
+				})
+			)
 		)
 		const detailToolbar = pipe(
 			flight,
@@ -235,6 +255,7 @@ const Screen = definition.make({
 				select: (rowId: FlightId) => Message.Select({id: rowId})
 			}),
 			// The share the list's status speaks for: a failure first, since it asks for a tap, else the ones on their way.
+			settling: read.settling,
 			shares: {
 				failed: Array.findFirst(model.shares, share => share.state !== 'sending'),
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
@@ -283,7 +304,8 @@ const Screen = definition.make({
 			$.props.now,
 			Option.getOrElse($.model.woke, () => $.props.now)
 		)
-		const expires = Option.flatMap(AsyncResult.value($.model.board), board => nextGateExpiry(board.flights, now))
+		// The board on show, saved or live, so a gate it shows stops being advertised on time.
+		const expires = Option.flatMap(shownBoard($.model).snapshot, board => nextGateExpiry(board.flights, now))
 		return [
 			reopenBoard(copy => Message.Reopened({copy})),
 			keepBoard({ready: $.model.copyReady}),
@@ -314,6 +336,13 @@ const Screen = definition.make({
 				)
 			),
 			Subscription.make('push', registering),
+			Subscription.make(
+				'saved-documents',
+				Stream.map(savedDocuments, ids => Message.SavedDocuments({ids}))
+			),
+			$.model.waited
+				? undefined
+				: Subscription.make('waited', Stream.fromEffect(Effect.as(Effect.sleep(SETTLE), Message.Waited()))),
 			gateCutover(expires, at => Message.GateExpired({now: at})),
 			Subscription.make(
 				'foreground',

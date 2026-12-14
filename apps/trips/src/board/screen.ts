@@ -2,7 +2,9 @@ import {
 	Array,
 	Cause,
 	Context,
+	DateTime,
 	Effect,
+	Equivalence,
 	Function,
 	Layer,
 	Option,
@@ -35,12 +37,23 @@ import {Board, FlightDocument, FlightsError, ReadBoard} from '#flights/contract.
 import type {BoardEvent, BookingDocument, DocumentId, FlightId, BookingUpload, ImportId} from '#flights/contract.ts'
 import type {BookingCapture, ImportIntent, SettledShares, ShareId} from '#flights/screen.ts'
 import {bookingPastes} from '#flights/screen.ts'
-import {LocalBoard, SavedTrips, keptTickets} from '#itinerary/contract.ts'
+import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contract.ts'
 import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
 import {registerPhone, restoreActivities} from '#push/screen.ts'
 
 const EMPTY = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
+
+// The same board again: the same object, or the same revision the server cut.
+function sameRevision(before: ReadBoard, after: ReadBoard) {
+	return (
+		before === after ||
+		Option.exists(
+			Option.all([before.cut, after.cut]),
+			cuts => cuts[0].epoch === cuts[1].epoch && cuts[0].revision === cuts[1].revision
+		)
+	)
+}
 
 // A failed subscription can carry the board seen before a save. Keep the error and the newer acknowledgement together.
 export function withAcknowledgement(
@@ -80,7 +93,7 @@ export class Handset extends Context.Service<
 			name: string
 		}) => Effect.Effect<void, FlightsError>
 		readonly drop: Option.Option<(options: {available: boolean}) => Stream.Stream<ImportIntent>>
-		// Keeps a copy of each ticket on the iPhone and drops the rest, so a pass opens with no connection.
+		// Keeps a copy of each ticket on the iPhone and drops the rest, so a pass opens with no connection. Tickets have their own files: saving or losing the board never touches them.
 		readonly keepDocuments: <E>(
 			ids: readonly DocumentId[],
 			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>
@@ -97,6 +110,8 @@ export class Handset extends Context.Service<
 		readonly restoreActivities: Option.Option<
 			(running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
 		>
+		// The tickets kept on the device, at once and after each change.
+		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>
 		readonly shares: Option.Option<ShareQueue>
 	}
 >()('@deslop/trips/board/screen/Handset') {}
@@ -114,6 +129,9 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 
 		const ownerAtom = Atom.map(shell.account, result => Option.map(AsyncResult.value(result), Struct.get('id')))
 		const snapshot = shell.snapshot(SavedTrips)
+		// The saved board on hand, from disk at launch and from each live board saved since, and the sign-in whose board was refused.
+		const copyAtom = Atom.keepAlive(Atom.make(Option.none<LocalBoard>()))
+		const refusedAtom = Atom.keepAlive(Atom.make(-1))
 		const events = Client.pipe(
 			Effect.map(call => call('flights.events', undefined)),
 			Stream.unwrap,
@@ -147,7 +165,14 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 							Function.flow(
 								Function.identity<Cause.Cause<FlightsReadFailure>>,
 								Option.liftPredicate(isDeniedCause),
-								Option.match({onNone: () => Effect.void, onSome: Function.constant(shell.refuseSnapshot(generation))})
+								// A refused board withdraws the saved one for this sign-in, on screen at once and on disk.
+								Option.match({
+									onNone: () => Effect.void,
+									onSome: () => {
+										get.set(refusedAtom, generation)
+										return shell.refuseSnapshot(generation)
+									}
+								})
 							)
 						),
 						reconnectOnDrop
@@ -168,14 +193,34 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				)
 			})
 		)
-		// The saved board shows only in place of a read that failed; the app always opens on its home.
-		const reopen = Effect.gen(function* () {
-			const registry = yield* AtomRegistry.AtomRegistry
-			const generation = registry.get(shell.credentials)
-			const copy = yield* snapshot.load
-			if (Option.isNone(copy) || registry.get(shell.credentials) !== generation) return Option.none<LocalBoard>()
-			return Option.some(LocalBoard.make({board: Board.make(copy.value.value), signOut: copy.value.signOut}))
+		// The saved board belongs to the launch sign-in alone: a refusal, new credentials or a block withdraw it at once.
+		const localAtom = Atom.readable(get => {
+			const generation = get(shell.credentials)
+			if (generation !== 0 || !get(shell.canReopen) || get(refusedAtom) === generation) return Option.none<LocalBoard>()
+			return get(copyAtom)
 		})
+		// Disk is read once; a board saved since is newer, so the launch copy never replaces it.
+		const reopen = Stream.concat(
+			Stream.fromEffectDrain(
+				yield* Effect.cached(
+					Effect.gen(function* () {
+						const registry = yield* AtomRegistry.AtomRegistry
+						const generation = registry.get(shell.credentials)
+						const copy = yield* snapshot.load
+						if (Option.isNone(copy) || registry.get(shell.credentials) !== generation) return
+						if (Option.isSome(registry.get(copyAtom))) return
+						registry.set(
+							copyAtom,
+							Option.some(LocalBoard.make({board: Board.make(copy.value.value), signOut: copy.value.signOut}))
+						)
+					})
+				)
+			),
+			Stream.changesWith(
+				Atom.toStream(localAtom),
+				(before, after) => Option.getOrUndefined(before) === Option.getOrUndefined(after)
+			)
+		)
 
 		const signedInAtom = Atom.readable(get => {
 			const account = get(shell.account)
@@ -280,27 +325,51 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				Option.map(registry.get(ownerAtom), account => registry.refresh(streamAtoms(account)))
 			},
 			register: Stream.merge(register, restore),
-			// The generation is the sign-in a copy is saved under; a copy never outlives it. The tickets of the flights ahead are kept beside it.
+			// The generation is the sign-in a copy is saved under; a copy never outlives it. Only a board the server sent or acknowledged is saved, once per revision, never one a dropped read left behind.
 			remember: Stream.unwrap(
 				Effect.map(AtomRegistry.AtomRegistry, registry => {
 					const generation = registry.get(shell.credentials)
-					return Atom.toStream(ownerAtom).pipe(
+					const live = Atom.toStream(ownerAtom).pipe(
 						Stream.changes,
 						Stream.switchMap(
 							Option.match({onNone: () => Stream.empty, onSome: account => Atom.toStream(boardAtoms(account))})
 						),
-						Stream.filter(
-							result =>
-								AsyncResult.isSuccess(result) ||
-								(AsyncResult.isFailure(result) && Option.exists(Cause.findErrorOption(result.cause), isDropped))
+						Stream.filter(AsyncResult.isSuccess),
+						Stream.map(Struct.get('value')),
+						Stream.changesWith(sameRevision)
+					)
+					// Tickets follow the live board on their own: each new set once, and again on a foreground or a recovered connection, so one a dropped connection cut off arrives later.
+					return pipe(
+						live,
+						Stream.mapEffect(
+							Effect.fnUntraced(
+								function* (board) {
+									const saved = SavedTrips.make(yield* savedTrips(board, yield* DateTime.now))
+									const account = Option.getOrUndefined(AsyncResult.value(registry.get(shell.account)))
+									if (generation === 0 && registry.get(shell.credentials) === 0 && Predicate.isNotUndefined(account)) {
+										registry.set(
+											copyAtom,
+											Option.some(LocalBoard.make({board: Board.make(saved), signOut: account.signOut}))
+										)
+									}
+									yield* snapshot.save(generation, saved)
+								},
+								Effect.ignore({log: 'Warn', message: 'The board could not be saved on this device'})
+							)
 						),
-						Stream.flatMap(result => result.pipe(AsyncResult.value, Option.toArray, Stream.fromIterable)),
-						Stream.tap(result =>
-							snapshot.save(generation, SavedTrips.make(Struct.pick(result, ['documents', 'flights'])))
+						Stream.merge(
+							live.pipe(
+								Stream.mapEffect(keptTickets),
+								Stream.changesWith(Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())),
+								Stream.switchMap(ids =>
+									pipe(
+										Stream.merge(device.activation, recovered),
+										Stream.prepend([undefined]),
+										Stream.mapEffect(Function.constant(device.keepDocuments(ids, document)))
+									)
+								)
+							)
 						),
-						Stream.mapEffect(result => keptTickets(result)),
-						// Every board tries again what is missing, so a ticket a dropped connection cut off arrives later.
-						Stream.mapEffect(ids => device.keepDocuments(ids, document)),
 						Stream.drain
 					)
 				})
@@ -335,16 +404,10 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 }
 
 export function reopenBoard<M>(show: (copy: Option.Option<LocalBoard>) => M) {
-	return Subscription.make(
-		'reopen',
-		Stream.fromEffect(
-			Effect.map(
-				TripsReads.use(reads => reads.reopen),
-				show
-			)
-		)
-	)
+	return Subscription.make('reopen', Stream.map(Stream.unwrap(TripsReads.useSync(reads => reads.reopen)), show))
 }
+
+export const savedDocuments = Stream.unwrap(Effect.map(Handset, Struct.get('savedDocuments')))
 
 export function keepBoard(options: {ready: boolean}) {
 	if (!options.ready) return undefined

@@ -126,7 +126,11 @@ const makeReads = Effect.fnUntraced(function* () {
 						if (generation !== get.once(snapshot.shell.credentials) || !isDeniedCause(cause)) return Effect.void
 						get.set(placesAtom, HashMap.empty())
 						get.set(snapshot.refusedAtom, Option.some(generation))
-						MutableRef.set(snapshot.remembered, {generation, value: NOTHING_SAVED})
+						MutableRef.set(snapshot.remembered, {
+							...MutableRef.get(snapshot.remembered),
+							generation,
+							value: NOTHING_SAVED
+						})
 						return snapshot.shell.refuseSnapshot(generation)
 					})
 				),
@@ -163,8 +167,8 @@ const makeReads = Effect.fnUntraced(function* () {
 			saved => savedManifest(saved, key)
 		)
 	})
-	const chaptersViewAtom = snapshot.withCopy(chaptersAtom, saved => saved.catalogue, {immediate: true})
-	const progressView = snapshot.withCopy(progressAtom, saved => saved.progress, {immediate: true})
+	const chaptersViewAtom = snapshot.withCopy(chaptersAtom, saved => saved.catalogue)
+	const progressView = snapshot.withCopy(progressAtom, saved => saved.progress)
 	const progressViewAtom = Atom.make(get => {
 		const progress = get(progressView)
 		return {places: pendingPlaces(get(placesAtom), AsyncResult.value(progress)), progress}
@@ -174,10 +178,12 @@ const makeReads = Effect.fnUntraced(function* () {
 	const save = progressWrites(
 		owner,
 		{
+			// Writes need an admitted account that is in reach; nothing is written offline.
 			active: generation =>
 				generation === owner.get(snapshot.shell.credentials) &&
 				!owner.get(snapshot.shell.blocked) &&
-				Option.isSome(AsyncResult.value(owner.get(snapshot.shell.account))),
+				owner.get(snapshot.shell.reachable) &&
+				AsyncResult.isSuccess(owner.get(snapshot.shell.account)),
 			recheck: snapshot.shell.recheck
 		},
 		placesAtom,

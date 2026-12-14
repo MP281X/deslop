@@ -17,7 +17,7 @@ import {
 import {clockIn} from '@deslop/components/format'
 
 import {dateOf} from '#connections/shared.ts'
-import type {Flight, FlightDocument, FlightList, FlightPhase} from '#flights/contract.ts'
+import type {DocumentId, Flight, FlightDocument, FlightList, FlightPhase} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
 	arrivalOf,
@@ -28,6 +28,7 @@ import {
 	endsOf,
 	gateAt,
 	labelled,
+	lastKnownGate,
 	line,
 	reported,
 	postOf,
@@ -180,12 +181,27 @@ export function boardingPass(
 	flight: Flight,
 	flights: FlightList,
 	now: DateTime.Utc,
-	options: {readonly documents?: readonly FlightDocument[]} = {}
+	options: {
+		// Whether the board is live; a saved one, or one kept through an outage, names its gate as last known with when it was checked.
+		readonly current?: boolean
+		readonly documents?: readonly FlightDocument[]
+		// The tickets kept on this device, which open with no connection.
+		readonly saved?: readonly DocumentId[]
+	} = {}
 ) {
+	const current = options.current ?? true
+	const gate = gateAt(flight, now)
+	const lastGate = lastKnownGate(flight, now, {current})
+	const saved = HashSet.fromIterable(options.saved ?? [])
 	const ground = flight.mode !== 'flight'
 	const position = positionOf(flight, flights)
 	const ends = endsOf(flight)
-	const problem = troubleOf(flight, now)
+	// The gate row already dates the report. Keep the booked status visible without claiming a saved flight is on time.
+
+	const problem =
+		Option.isSome(lastGate) && Option.exists(flight.live, live => live.state === 'scheduled')
+			? Option.some({reason: 'Scheduled', status: 'warning' as const})
+			: troubleOf(flight, now)
 	const several = flight.travellers.length > 1
 	const seats = travellersLine(flight, traveller => placeLabel(traveller, flight.mode))
 	// What is known about the leg, each once and each a single value: the short ones on the pass's strip, the rest under it. Boarding is the printed time moved by any delay; a train has none of its own.
@@ -206,7 +222,10 @@ export function boardingPass(
 				Option.filter(() => !ground)
 			)
 		),
-		fact(postOf(flight), gateAt(flight, now).current),
+		fact(
+			postOf(flight),
+			Option.filter(gate.current, () => current)
+		),
 		fact(Option.exists(seats, String.includes(',')) ? 'Seats' : 'Seat', seats),
 		fact(
 			'Group',
@@ -234,7 +253,7 @@ export function boardingPass(
 				id: 'connection',
 				name: line([
 					Option.some(`${titleOf(to)} to ${cityOf(to.to)}`),
-					Option.filter(boardingPost(to, now), () => !cancelledOf(to))
+					Option.filter(boardingPost(to, now, {current}), () => !cancelledOf(to))
 				]),
 				status: pipe(
 					trouble,
@@ -251,13 +270,23 @@ export function boardingPass(
 		}),
 		// What the pass counts down to, under its status.
 		countdown: countdownOf(flight, now, {ground}),
-		details: Option.toArray(fact('Aircraft', Option.flatMap(flight.live, Struct.get('aircraft')))),
+		details: Array.getSomes([
+			Option.map(lastGate, last => ({label: last.label, value: `${last.value} · checked ${last.checked}`})),
+			fact('Aircraft', Option.flatMap(flight.live, Struct.get('aircraft')))
+		]),
 		documents: Array.map(matchingDocs, (doc, index) => {
-			const kind = doc.mime === 'application/pdf' ? 'Ticket PDF' : 'Ticket image'
+			const kind = (
+				{
+					'application/pdf': {label: 'Ticket PDF', symbol: 'doc.text'},
+					'application/vnd.apple.pkpass': {label: 'Wallet pass', symbol: 'ticket'},
+					'image/jpeg': {label: 'Ticket image', symbol: 'photo'}
+				} as const
+			)[doc.mime]
 			return {
 				id: doc.id,
-				label: matchingDocs.length === 1 ? kind : `${kind} ${Number.increment(index)}`,
-				mime: doc.mime
+				label: matchingDocs.length === 1 ? kind.label : `${kind.label} ${Number.increment(index)}`,
+				saved: HashSet.has(saved, doc.id),
+				symbol: kind.symbol
 			}
 		}),
 		facts: known,

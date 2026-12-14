@@ -29,7 +29,7 @@ export function nonBlank<S extends Schema.Codec<Option.Option<string>, unknown>>
 }
 
 // An optional field that a constructor leaves absent unless given.
-function absent<S extends Schema.Top>(schema: S) {
+export function absent<S extends Schema.Top>(schema: S) {
 	return Schema.OptionFromOptionalKey(schema).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }
 
@@ -91,7 +91,7 @@ export type DocumentId = typeof DocumentId.Type
 export const DocumentId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('DocumentId'))
 
 export type DocumentMime = typeof DocumentMime.Type
-export const DocumentMime = Schema.Literals(['application/pdf', 'image/jpeg'])
+export const DocumentMime = Schema.Literals(['application/pdf', 'application/vnd.apple.pkpass', 'image/jpeg'])
 
 // One saved ticket file attached to a leg, carried on the board without its bytes.
 export class FlightDocument extends Schema.Class<FlightDocument, {readonly brand: unique symbol}>(

@@ -264,7 +264,11 @@ export function metricReadOf(
 	return {metric: Option.some({app: message.app, name: message.name, range: message.range, result: message.result})}
 }
 
-// The metrics read a subscription answers, kept only while the URL still names its range.
+// The metrics read a subscription answers, kept only while the URL still names its range. Returning to the view keeps the list held, waiting, while its watch starts again, so its rows and position stay.
 export function metricsUpdate(model: Model, range: TimeFrame, result: Model['metrics']) {
-	return range === rangeOf(model.route.search) ? {metrics: result} : undefined
+	if (range !== rangeOf(model.route.search)) return undefined
+	if (AsyncResult.isInitial(result) && Option.isSome(AsyncResult.value(model.metrics))) {
+		return {metrics: AsyncResult.waiting(model.metrics)}
+	}
+	return {metrics: result}
 }

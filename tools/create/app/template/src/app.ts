@@ -8,6 +8,7 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {readState} from '@deslop/runtime/client/shell'
+import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {goBack, openItem, selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -42,9 +43,13 @@ const Screen = Component.define({
 		const explicitId = itemOf(model.route)
 		const id = Option.orElse(explicitId, () => Option.map(Array.head(items), Struct.get('id')))
 		const item = Array.findFirst(items, candidate => Option.contains(id, candidate.id))
-		const state = readState([model.items])
+		// A saved view says how old it is; an outage or failure says the list may be out of date.
+		const listProblem = isSavedRead(model.items)
+			? Option.map(savedNotice(model.items), text => ({state: 'stale' as const, text}))
+			: Option.map(readState([model.items]), value => ({state: value, text: LIST_STATUS[value]}))
 		return {
 			add: p.part((el, event: string) => el.on(event, Message.Add(), {preventDefault: 'always'})),
+			// Writes need the live list: a saved view or a failed read offers no Add.
 			canAdd: AppRoute.isAnyOf(['Home'])(model.route) && AsyncResult.isSuccess(model.items),
 			canSubmit:
 				AsyncResult.isSuccess(model.items) && Option.exists(model.draft, draft => Option.isSome(Draft.item(draft))),
@@ -73,7 +78,7 @@ const Screen = Component.define({
 			),
 			id,
 			list: items,
-			listProblem: Option.map(state, value => ({state: value, text: LIST_STATUS[value]})),
+			listProblem,
 			loading: AsyncResult.isInitial(model.items),
 			missing: Option.isSome(explicitId) && Option.isNone(item),
 			reads: [model.items],

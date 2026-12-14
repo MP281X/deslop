@@ -5,9 +5,11 @@ import {
 	DateTime,
 	Effect,
 	Function,
+	HashSet,
 	Layer,
 	Option,
 	Order,
+	Predicate,
 	Schema,
 	Struct,
 	SchemaGetter,
@@ -29,7 +31,8 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import type {MetricQuery} from '#metrics/contract.ts'
+import {ActivityOverview} from '#activity/contract.ts'
+import {MetricDetail, MetricLabel, MetricList, MetricQuery} from '#metrics/contract.ts'
 import type {DiagnosticQuery, SourceLogQuery} from '#telemetry/contract.ts'
 import {
 	AppName,
@@ -209,6 +212,96 @@ export function openingApp(overview: ListOverview) {
 	)
 }
 
+// The order an operation's rows are kept in: failures first, then the newest.
+const recentFirst = pipe(
+	Order.flip(Order.Boolean),
+	Order.mapInput((trace: OperationTrace) => Option.isSome(trace.failure)),
+	Order.combine(Order.mapInput(Order.flip(DateTime.Order), (trace: OperationTrace) => trace.start))
+)
+
+// What the device keeps for the next launch, all of one range: the operations with a few safe trace rows, the runs, and the metrics and one metric's chart once read. No logs, spans, failure messages or trace labels.
+export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique symbol}>('scope/SavedScope')({
+	activity: Schema.OptionFromOptionalKey(ActivityOverview),
+	metric: Schema.OptionFromOptionalKey(MetricDetail),
+	metrics: Schema.OptionFromOptionalKey(MetricList),
+	overview: ListOverview,
+	range: TimeFrame
+}) {
+	// The live reads of the route, each read the route doesn't watch kept from the copy before when it is of the same range.
+	static keep(
+		current: {
+			readonly activity: Option.Option<ActivityOverview>
+			readonly metric: Option.Option<MetricDetail>
+			readonly metrics: Option.Option<MetricList>
+			readonly overview: ListOverview
+			readonly range: TimeFrame
+		},
+		previous: Option.Option<SavedScope>
+	) {
+		const kept = Option.filter(previous, copy => copy.range === current.range)
+		return SavedScope.make({
+			activity: Option.orElse(current.activity, () => Option.flatMap(kept, Struct.get('activity'))),
+			metric: pipe(
+				current.metric,
+				Option.orElse(() => Option.flatMap(kept, Struct.get('metric'))),
+				// Its first ten labels of twenty values each, so one wide metric can't push the copy past its size.
+				Option.map(detail =>
+					MetricDetail.make(
+						Struct.assign(detail, {
+							labels: pipe(
+								detail.labels,
+								Array.take(10),
+								Array.map(label => MetricLabel.make({key: label.key, values: Array.take(label.values, 20)}))
+							)
+						})
+					)
+				)
+			),
+			// The first two hundred metrics, failing first as the server orders them.
+			metrics: pipe(
+				current.metrics,
+				Option.orElse(() => Option.flatMap(kept, Struct.get('metrics'))),
+				Option.map(list => MetricList.make({metrics: Array.take(list.metrics, 200)}))
+			),
+			overview: {
+				apps: Array.map(
+					current.overview.apps,
+					Struct.evolve({
+						operations: Array.map(
+							Struct.evolve({
+								// Each operation's five most telling rows, failures then the newest, in the order the server sent them, with the timing and the span it broke at but not the failure's message or the trace's label.
+								traces: traces => {
+									const telling = HashSet.fromIterable(pipe(traces, Array.sort(recentFirst), Array.take(5)))
+									return pipe(
+										traces,
+										Array.filter(trace => HashSet.has(telling, trace)),
+										Array.map(trace =>
+											OperationTrace.make({
+												...Struct.pick(trace, ['duration', 'id', 'start']),
+												failure: Option.map(trace.failure, failure => ({error: Option.none(), span: failure.span})),
+												label: Option.none()
+											})
+										)
+									)
+								}
+							})
+						)
+					})
+				)
+			},
+			range: current.range
+		})
+	}
+
+	// The metric a query names, when the copy is of its range.
+	static metricOf(copy: SavedScope, query: MetricQuery) {
+		return Option.filter(
+			copy.metric,
+			detail => copy.range === query.range && detail.app === query.app && detail.name === query.name
+		)
+	}
+}
+
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 	const registry = yield* AtomRegistry.AtomRegistry
@@ -222,25 +315,40 @@ const makeReads = Effect.fnUntraced(function* () {
 	// Scope's metrics are watched per range, and one metric's detail per app and name.
 	const metricAtoms = Atom.family((query: MetricQuery) => liveAtom(shell, Client, 'metrics.read', query))
 	const metricsAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'metrics.watch', range))
-	const saved = yield* deviceView(
-		shell,
-		Schema.Struct({overview: ListOverview, range: TimeFrame}),
-		ScopeRoute,
-		(read, route) => {
-			if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
-			const range = rangeOf(route.search)
-			return Option.map(read(overviewAtoms(range)), current => ({
-				overview: {apps: Array.map(current.apps, Struct.evolve({operations: Array.map(Struct.assign({traces: []}))}))},
-				range
-			}))
-		}
-	)
+	// Only reads the route watches: the metrics are read only while their view or one metric is open.
+	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route, previous) => {
+		if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
+		const range = rangeOf(route.search)
+		const overview = Option.getOrUndefined(read(overviewAtoms(range)))
+		if (Predicate.isUndefined(overview)) return Option.none()
+		const metric = Option.getOrUndefined(Option.all({app: route.search.source, name: route.search.metric}))
+		return Option.some(
+			SavedScope.keep(
+				{
+					activity: read(activityAtoms(range)),
+					metric: Predicate.isUndefined(metric)
+						? Option.none()
+						: read(metricAtoms(MetricQuery.make({...metric, range}))),
+					metrics: viewOf(route.search) === 'metrics' ? read(metricsAtoms(range)) : Option.none(),
+					overview,
+					range
+				},
+				previous
+			)
+		)
+	})
 	return {
 		account: shell.account,
-		activity: activityAtoms,
+		activity: Atom.family((range: TimeFrame) =>
+			saved.read(activityAtoms(range), copy => (copy.range === range ? copy.activity : Option.none()))
+		),
 		diagnostic: Atom.family((query: DiagnosticQuery) => liveAtom(shell, Client, 'telemetry.diagnostic', query)),
-		metric: metricAtoms,
-		metrics: metricsAtoms,
+		metric: Atom.family((query: MetricQuery) =>
+			saved.read(metricAtoms(query), copy => SavedScope.metricOf(copy, query))
+		),
+		metrics: Atom.family((range: TimeFrame) =>
+			saved.read(metricsAtoms(range), copy => (copy.range === range ? copy.metrics : Option.none()))
+		),
 		overview: Atom.family((range: TimeFrame) =>
 			saved.read<ListOverview, ScopeReadFailure>(overviewAtoms(range), copy =>
 				copy.range === range ? Option.some(copy.overview) : Option.none()

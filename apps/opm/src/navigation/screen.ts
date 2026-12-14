@@ -22,6 +22,7 @@ import {Control, chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
+import {savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -255,7 +256,13 @@ export function chapterParts(
 				),
 				Option.getOrUndefined
 			),
-		// The chapters on screen are the copy saved on this device, as the account cannot be reached.
+		// What the saved copy on screen says about its age, once the live read stopped waiting.
+		notice: pipe(
+			[model.catalogue, model.manifest, model.progress],
+			Array.findFirst(savedNotice),
+			Option.getOrUndefined
+		),
+		// The chapters on screen are the copy saved on this device, as the account is not admitted.
 		offline: Option.isSome(model.offline),
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
 		readerBack: p.part((el, event: string) =>

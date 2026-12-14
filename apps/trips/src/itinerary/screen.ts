@@ -16,6 +16,7 @@ import {
 	departureOf,
 	endsOf,
 	gateAt,
+	lastKnownGate,
 	isBooked,
 	line,
 	mapsLink,
@@ -48,7 +49,13 @@ export function placesOf(flight: Flight) {
 	)
 }
 
-function legOf(day: Journey, index: number, now: DateTime.Utc, ticket: Option.Option<FlightDocument['id']>) {
+function legOf(
+	day: Journey,
+	index: number,
+	now: DateTime.Utc,
+	ticket: Option.Option<FlightDocument['id']>,
+	options: {readonly current?: boolean}
+) {
 	const flight = day[index] ?? Array.headNonEmpty(day)
 	const problem = troubleOf(flight, now)
 	const going = !arrived(flight, now)
@@ -81,7 +88,7 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, ticket: Option.Op
 		// Under the route: its number and where it is boarded, once posted.
 		detail: line([
 			Option.some(titleOf(flight)),
-			Option.filter(boardingPost(flight, now), () => going && !cancelledOf(flight)),
+			Option.filter(boardingPost(flight, now, options), () => going && !cancelledOf(flight)),
 			Option.liftPredicate('Scheduled', () => flight.mode === 'bus' && !cancelledOf(flight))
 		]),
 		id: flight.id,
@@ -118,7 +125,13 @@ function dayWords(flight: Flight, now: DateTime.Utc) {
 // The leg the day waits on, told large: its two ends with their times and any delay, then boarding, where it is boarded with the post it moved from, and where the travellers sit.
 export type Next = ReturnType<typeof nextOf>
 
-function nextOf(flight: Flight, now: DateTime.Utc, documents: readonly FlightDocument[]) {
+function nextOf(
+	flight: Flight,
+	now: DateTime.Utc,
+	documents: readonly FlightDocument[],
+	options: {readonly current?: boolean}
+) {
+	const last = lastKnownGate(flight, now, options)
 	const tickets = Array.filter(documents, doc => doc.flightId === flight.id)
 	const ends = endsOf(flight)
 	const gate = gateAt(flight, now)
@@ -140,16 +153,18 @@ function nextOf(flight: Flight, now: DateTime.Utc, documents: readonly FlightDoc
 		from: ends.from,
 		fromCity: flight.mode === 'flight' ? cityOf(flight.from) : flight.from.name,
 		id: flight.id,
-		issue: Option.map(
-			troubleOf(flight, now),
-			issue => ({status: issue.status, text: issue.reason}) satisfies LegNotice
-		),
+		issue: Option.match(last, {
+			onNone: () =>
+				Option.map(troubleOf(flight, now), issue => ({status: issue.status, text: issue.reason}) satisfies LegNotice),
+			onSome: found =>
+				Option.some<LegNotice>({status: 'warning', text: `${found.label} ${found.value} · checked ${found.checked}`})
+		}),
 		mode: flight.mode satisfies Mode,
 		number: titleOf(flight),
 		places: Option.filter(placesOf(flight), () => going),
 		post: pipe(
 			gate.current,
-			Option.filter(() => going),
+			Option.filter(() => going && Option.isNone(last)),
 			Option.map(current => ({label: postOf(flight), value: current, was: gate.previous}))
 		),
 		symbol: MODE_SYMBOLS[flight.mode],
@@ -173,7 +188,12 @@ export function positionOf(flight: Flight, flights: FlightList) {
 export type Itinerary = ReturnType<typeof itinerary>
 
 // Keep the complete connection, including legs already travelled, until the last leg moves into Past.
-export function itinerary(flights: FlightList, now: DateTime.Utc, documents: readonly FlightDocument[]) {
+export function itinerary(
+	flights: FlightList,
+	now: DateTime.Utc,
+	documents: readonly FlightDocument[],
+	options: {readonly current?: boolean} = {}
+) {
 	const coming = comingOf(flights, now)
 	const tickets = HashMap.fromIterable(Array.map(Array.reverse(documents), doc => Tuple.make(doc.flightId, doc.id)))
 	const days = pipe(
@@ -189,19 +209,19 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, documents: rea
 			const label = dayWords(first, now)
 			return {
 				key: first.id,
-				legs: Array.map(day, (flight, index) => legOf(day, index, now, HashMap.get(tickets, flight.id))),
+				legs: Array.map(day, (flight, index) => legOf(day, index, now, HashMap.get(tickets, flight.id), options)),
 				title: label
 			}
 		}),
 		...(Array.isArrayNonEmpty(past)
-			? [{key: 'past', legs: Array.map(past, flight => legOf([flight], 0, now, Option.none())), title: 'Past'}]
+			? [{key: 'past', legs: Array.map(past, flight => legOf([flight], 0, now, Option.none(), options)), title: 'Past'}]
 			: [])
 	]
 	// The first day's leg still to arrive, or the one that will not go.
 	const next = pipe(
 		Array.head(days),
 		Option.map(day => day[legIndexOf(day, now)] ?? Array.headNonEmpty(day)),
-		Option.map(flight => nextOf(flight, now, documents))
+		Option.map(flight => nextOf(flight, now, documents, options))
 	)
 	return {
 		coming: coming.length,

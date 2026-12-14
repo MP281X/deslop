@@ -28,6 +28,7 @@ export function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>)
 }
 
 const FOOTNOTE = Modifier.cases.font.make({textStyle: Option.some('footnote')})
+const DECORATIVE = Modifier.cases.accessibilityHidden.make({hidden: true})
 const DIGITS = Modifier.cases.monospacedDigit.make({})
 
 function text(value: string, modifiers: readonly Modifier[]) {
@@ -105,13 +106,14 @@ function fact(
 		.Stack<never>()
 		.key(key)
 		.prop('spacing', 5)
-		.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: `${label.spoken} ${value}`})])
+
 		.children(
 			Predicate.isUndefined(label.symbol)
-				? text(label.word ?? label.spoken, [FOOTNOTE, SECONDARY])
+				? text(label.word ?? label.spoken, [FOOTNOTE, SECONDARY, DECORATIVE])
 				: system
 						.Image<never>()
 						.prop('systemName', label.symbol)
+						.prop('modifiers', [DECORATIVE])
 						.prop('size', 15)
 						.prop('color', options.color ?? palettes[scheme].secondary),
 			...Option.toArray(
@@ -120,6 +122,7 @@ function fact(
 				)
 			),
 			text(value, [
+				Modifier.cases.accessibilityLabel.make({label: `${label.spoken} ${value}`}),
 				Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
 				DIGITS,
 				...(Predicate.isUndefined(options.color)
@@ -175,12 +178,19 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 						.Stack<never>()
 						.prop('spacing', 8)
 						.children(
-							text(next.when, [FOOTNOTE, SECONDARY]),
+							text(next.when, [
+								FOOTNOTE,
+								SECONDARY,
+								Modifier.cases.accessibilityLabel.make({
+									label: `${next.when}, ${next.carrier} ${next.number}, ${next.from} to ${next.to}`
+								})
+							]),
 							system.Spacer<never>().prop('minLength', 0),
 							text(next.number, [
+								DECORATIVE,
 								Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')})
 							]),
-							text(next.carrier, [FOOTNOTE, SECONDARY, Modifier.cases.lineLimit.make({limit: 1})])
+							text(next.carrier, [FOOTNOTE, SECONDARY, DECORATIVE, Modifier.cases.lineLimit.make({limit: 1})])
 						),
 			theme.large
 				? system

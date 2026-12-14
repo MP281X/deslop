@@ -1,6 +1,6 @@
 import {Dimensions} from '@effect/ui-native/kit'
 
-import {Number, Schema} from 'effect'
+import {Number, Equal, Schema} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import {Dimensions as Window} from 'react-native'
@@ -33,5 +33,5 @@ export const Beside = Component.define({
 		Dimensions.onChange(size => BesideMessage.Arranged({layout: Layout.of(size.window)})),
 		$.model.beside && Subscription.make('detail-pane', reportDetailPane)
 	],
-	update: {Arranged: ($, event) => $.set(event.layout)}
+	update: {Arranged: ($, event) => (Equal.equals($.model, event.layout) ? $ : $.set(event.layout))}
 })

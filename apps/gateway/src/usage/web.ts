@@ -140,8 +140,10 @@ function reconnect(h: WebHost, screen: GatewayScreen, server: ServerRow) {
 }
 
 function replaceKey(h: WebHost, screen: GatewayScreen, key: KeyRow) {
-	return inlineAction(h, {disabled: screen.busy, label: 'Replace', name: key.name, symbol: 'lock'}, (el, event) =>
-		screen.replace(el, event, key.provider)
+	return inlineAction(
+		h,
+		{disabled: screen.busy || !screen.writable, label: 'Replace', name: key.name, symbol: 'lock'},
+		(el, event) => screen.replace(el, event, key.provider)
 	)
 }
 

@@ -71,6 +71,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 								actions: [
 									...screen.toolbar.actions,
 									Control.cases.Menu.make({
+										disabled: !screen.writable,
 										id: 'add',
 										items: ADD_ITEMS,
 										label: 'Add',

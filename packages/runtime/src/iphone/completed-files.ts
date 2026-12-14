@@ -1,9 +1,11 @@
 import {
 	Array,
+	DateTime,
 	Effect,
 	Function,
 	HashSet,
 	MutableHashMap,
+	MutableHashSet,
 	MutableRef,
 	Option,
 	Order,
@@ -12,13 +14,13 @@ import {
 	Stream,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
 import {fetch} from 'expo/fetch'
 
 import {SnapshotError} from '#client/snapshot.ts'
-import type {SnapshotStorage} from '#client/snapshot.ts'
 
 export type Writer = {readonly close: () => void; readonly writeBytes: (bytes: Uint8Array) => PromiseLike<void>}
 // Expo's File, as its own declarations type it.
@@ -44,6 +46,7 @@ export type DirectoryTree<F, D> = {
 	readonly exists: boolean
 	readonly list: () => (F | D)[]
 	readonly name: string
+	readonly parentDirectory: D
 }
 export type FileHost<F, D> = {
 	readonly Directory: new (root: D, ...parts: string[]) => D
@@ -52,7 +55,7 @@ export type FileHost<F, D> = {
 	readonly root: D
 }
 export type Limits = {readonly bytes: number; readonly fileBytes: number; readonly files: number}
-type Revision = {readonly accepts: (slot: number, src: string) => boolean; readonly stamp: string}
+export type Revision = {readonly accepts: (slot: number, src: string) => boolean; readonly stamp: string}
 export type FileRequest = {
 	readonly group: string
 	readonly name: (type: string) => string
@@ -143,56 +146,101 @@ function access<A>(use: () => A) {
 	return Effect.try({catch: cause => SnapshotError.make({cause}), try: use})
 }
 
-// The companion files have no separate credentials: removing either snapshot entry retires the files as well.
+// What retention knows about one published file, so a new page never rescans the folder.
+type Indexed<D> = {
+	readonly dir: D
+	readonly group: string
+	readonly modified: number
+	readonly size: number
+	readonly uri: string
+}
+
+// The files belong to the snapshot epoch they were saved under: a new epoch drops them, and `clear` drops them on revocation.
 export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTree<F, D>>(
-	host: FileHost<F, D>,
+	host: FileHost<F, D> & {readonly epoch: F},
 	limits: Limits
 ) {
 	const files = new host.Directory(host.root, host.folder)
 	const stages = new host.Directory(host.root, 'stages')
+	const binding = new host.File(host.root, 'epoch')
 	function write(file: F, text: string) {
 		if (!file.exists) file.create({intermediates: true})
 		file.writeSync(text)
 	}
 	function epoch() {
-		const file = new host.File(host.root, 'epoch')
-		if (file.exists) return file.textSync()
+		if (host.epoch.exists) return host.epoch.textSync()
 		return undefined
 	}
 	const active = MutableHashMap.empty<string, OpenFile<F>>()
 	const groups = MutableHashMap.empty<string, Revision>()
+	// Page lists whose folder was checked against their stamp on disk, which happens on first open rather than at launch.
+	const checked = MutableHashSet.empty<string>()
+	// Built on the first published page rather than at launch.
+	const index = MutableRef.make(Option.none<MutableHashMap.MutableHashMap<string, Indexed<D>>>())
+	const bound = MutableRef.make(Option.none<string>())
 
-	const storage: SnapshotStorage = {
-		read: Effect.fnUntraced(function* (entry) {
-			return yield* access(() => {
-				const file = new host.File(host.root, entry)
-				if (file.exists && file.size <= 6_000_000) return Option.some(file.textSync())
-				return Option.none<string>()
-			}).pipe(Effect.option, Effect.map(Option.flatten))
-		}),
-		remove: entry =>
-			access(() => {
-				erase(new host.File(host.root, entry))
-				// Clearing the sign-out marker after a good account read keeps the saved pages; only a new copy or epoch drops them.
-				if (entry === 'signOut') return
-				MutableHashMap.clear(groups)
-				MutableHashMap.clear(active)
-				erase(files)
-				erase(stages)
-			}),
-		write: (entry, text) => access(() => write(new host.File(host.root, entry), text))
+	function unindex(drop: (entry: Indexed<D>) => boolean) {
+		const saved = Option.getOrUndefined(MutableRef.get(index))
+		if (Predicate.isUndefined(saved)) return
+		pipe(
+			MutableHashMap.values(saved),
+			Array.fromIterable,
+			Array.forEach(entry => {
+				if (drop(entry)) MutableHashMap.remove(saved, entry.uri)
+			})
+		)
+	}
+	function eraseGroup(name: string) {
+		unindex(entry => entry.group === name)
+		erase(new host.Directory(files, name))
+	}
+	function eraseAll() {
+		erase(files)
+		erase(stages)
+		erase(binding)
+		MutableRef.set(index, Option.some(MutableHashMap.empty()))
+		MutableRef.set(bound, Option.none())
+		MutableHashSet.clear(checked)
+	}
+	// One read per epoch: a folder saved under another epoch is dropped before anything is served from or added to it.
+	function bind(stamp: string) {
+		if (Option.contains(MutableRef.get(bound), stamp)) return
+		if (!binding.exists || binding.textSync() !== stamp) {
+			eraseAll()
+			write(binding, stamp)
+		}
+		MutableRef.set(bound, Option.some(stamp))
 	}
 
-	function savedFiles(dir: D, prefix: string) {
-		return pipe(
-			list(dir),
-			Array.filter((entry): entry is D => entry instanceof host.Directory && String.startsWith(entry.name, prefix)),
-			Array.flatMap(entry => Array.filter(list(entry), (file): file is F => file instanceof host.File))
-		)
+	// A published file's entry: its own folder, inside its page list's folder.
+	function indexed(now: number) {
+		return (file: F) => {
+			const entry: Indexed<D> = {
+				dir: file.parentDirectory,
+				group: file.parentDirectory.parentDirectory.name,
+				modified: file.lastModified ?? now,
+				size: file.size,
+				uri: file.uri
+			}
+			return Tuple.make(file.uri, entry)
+		}
+	}
+	function folders(prefix: string) {
+		return (dir: D) =>
+			Array.filter(
+				list(dir),
+				(entry): entry is D => entry instanceof host.Directory && String.startsWith(entry.name, prefix)
+			)
+	}
+	function savedFiles(prefix: string) {
+		return (dir: D) =>
+			Array.flatMap(folders(prefix)(dir), entry =>
+				Array.filter(list(entry), (file): file is F => file instanceof host.File)
+			)
 	}
 
 	const existing = Effect.fnUntraced(function* (dir: D, prefix: string) {
-		const file = yield* fileDisk(() => savedFiles(dir, prefix)[0])
+		const file = yield* fileDisk(() => savedFiles(prefix)(dir)[0])
 		if (Predicate.isUndefined(file)) return Option.none<F>()
 		const digest = yield* Effect.option(Effect.tryPromise({catch: fileError, try: () => file.digest('MD5')}))
 		if (
@@ -202,22 +250,41 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		) {
 			return Option.some(file)
 		}
-		yield* fileDisk(() => erase(file.parentDirectory))
+		yield* fileDisk(() => {
+			unindex(entry => entry.uri === file.uri)
+			erase(file.parentDirectory)
+		})
 		return Option.none<F>()
 	})
 
 	const decoded = Effect.fnUntraced(function* (uri: string, options: {readonly success: boolean}) {
+		const now = DateTime.toEpochMillis(yield* DateTime.now)
 		yield* fileDisk(() => {
-			const file = Option.getOrUndefined(MutableHashMap.get(active, uri))
-			if (Predicate.isUndefined(file) || !file.current()) return
+			const opened = Option.getOrUndefined(MutableHashMap.get(active, uri))
+			if (Predicate.isUndefined(opened) || !opened.current()) return
 			if (!options.success) {
-				erase(file.stored.parentDirectory)
+				unindex(entry => entry.uri === opened.stored.uri)
+				erase(opened.stored.parentDirectory)
 				return
 			}
-			if (file.source.uri === file.stored.uri || file.stored.exists) return
+			if (opened.source.uri === opened.stored.uri || opened.stored.exists) return
+			const stamp = epoch()
+			if (Predicate.isUndefined(stamp)) return
+			bind(stamp)
+			const saved = Option.getOrElse(MutableRef.get(index), () => {
+				const built = pipe(
+					folders('')(files),
+					Array.flatMap(savedFiles('')),
+					Array.map(indexed(0)),
+					MutableHashMap.fromIterable
+				)
+				MutableRef.set(index, Option.some(built))
+				return built
+			})
 			// Publish only after transfer EOF and acceptance by the caller.
-			file.stored.parentDirectory.create({idempotent: true, intermediates: true})
-			file.source.copySync(file.stored)
+			opened.stored.parentDirectory.create({idempotent: true, intermediates: true})
+			opened.source.copySync(opened.stored)
+			MutableHashMap.set(saved, ...indexed(now)(opened.stored))
 
 			const pinned = pipe(
 				MutableHashMap.values(active),
@@ -226,15 +293,13 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 				HashSet.fromIterable
 			)
 			pipe(
-				list(files),
-				Array.filter((entry): entry is D => entry instanceof host.Directory),
-				Array.flatMap(entry => savedFiles(entry, '')),
-				Array.map(candidate => ({candidate, modified: candidate.lastModified ?? 0})),
+				Array.fromIterable(MutableHashMap.values(saved)),
 				Array.sortWith(Struct.get('modified'), Order.flip(Order.Number)),
-				Array.reduce(0, (size, entry, index) => {
-					const total = size + entry.candidate.size
-					if ((total > limits.bytes || index >= limits.files) && !HashSet.has(pinned, entry.candidate.uri)) {
-						erase(entry.candidate.parentDirectory)
+				Array.reduce(0, (size, entry, position) => {
+					const total = size + entry.size
+					if ((total > limits.bytes || position >= limits.files) && !HashSet.has(pinned, entry.uri)) {
+						MutableHashMap.remove(saved, entry.uri)
+						erase(entry.dir)
 					}
 					return total
 				})
@@ -242,37 +307,42 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		})
 	})
 
-	const revise = Effect.fnUntraced(function* (key: string, revised: Option.Option<Revision>) {
-		const dir = new host.Directory(files, encodeURIComponent(key))
-		if (Option.isNone(revised)) {
-			MutableHashMap.remove(groups, key)
-			yield* fileDisk(() => erase(dir))
-			return
-		}
-		const revision = revised.value
-		yield* fileDisk(() => {
-			const marker = new host.File(dir, 'manifest')
-			if (!marker.exists || marker.textSync() !== revision.stamp) {
-				MutableHashMap.set(groups, key, revision)
-				erase(dir)
-				if (Predicate.isNotUndefined(epoch())) write(marker, revision.stamp)
-			} else if (!MutableHashMap.has(groups, key)) {
-				MutableHashMap.set(groups, key, revision)
-			}
-		})
-	})
-
 	return {
+		clear: access(() => {
+			MutableHashMap.clear(groups)
+			MutableHashMap.clear(active)
+			eraseAll()
+		}),
 		decoded,
 		prepare: Effect.ignore(
 			access(() => {
 				erase(stages)
-				if (Predicate.isUndefined(epoch()) || !new host.File(host.root, 'copy').exists) erase(files)
+				const stamp = epoch()
+				if (Predicate.isUndefined(stamp)) eraseAll()
+				else bind(stamp)
 			}),
 			{log: 'Warn'}
 		),
 		read: (uri: string) => new host.File(uri).base64(),
-		revise,
+		// Page lists only change memory here, so restoring the saved ones costs nothing before the first screen.
+		revise: (key: string, revised: Option.Option<Revision>) =>
+			Option.match(revised, {
+				onNone: () => {
+					MutableHashMap.remove(groups, key)
+					MutableHashSet.remove(checked, key)
+					return fileDisk(() => eraseGroup(encodeURIComponent(key)))
+				},
+				onSome: revision =>
+					Effect.sync(() => {
+						if (
+							pipe(MutableHashMap.get(groups, key), Option.map(Struct.get('stamp')), Option.contains(revision.stamp))
+						) {
+							return
+						}
+						MutableHashMap.set(groups, key, revision)
+						MutableHashSet.remove(checked, key)
+					})
+			}),
 		stage: (id: number) => {
 			const dir = new host.Directory(stages, `${id}`)
 			const mounted = MutableRef.make(true)
@@ -291,9 +361,21 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 					if (Predicate.isNotUndefined(group) && !group.accepts(request.slot, request.src)) {
 						return yield* fileError('The file group changed.')
 					}
-					const collection = new host.Directory(files, encodeURIComponent(request.group))
+					const name = encodeURIComponent(request.group)
+					const collection = new host.Directory(files, name)
 					const prefix = `p-${request.slot}-`
 					if (Predicate.isNotUndefined(stamp) && Predicate.isNotUndefined(group)) {
+						// The first open of a page list drops pages saved for another revision of it.
+						yield* fileDisk(() => {
+							bind(stamp)
+							if (MutableHashSet.has(checked, request.group)) return
+							const marker = new host.File(collection, 'manifest')
+							if (!marker.exists || marker.textSync() !== group.stamp) {
+								eraseGroup(name)
+								write(marker, group.stamp)
+							}
+							MutableHashSet.add(checked, request.group)
+						})
 						const cached = yield* Effect.map(existing(collection, prefix), Option.getOrUndefined)
 						if (!(yield* fileDisk(current))) return yield* fileError('The file group changed.')
 						if (Predicate.isNotUndefined(cached)) {
@@ -329,8 +411,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 					erase(dir)
 				}
 			}
-		},
-		storage
+		}
 	}
 }
 
