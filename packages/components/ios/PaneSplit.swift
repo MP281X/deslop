@@ -39,6 +39,8 @@ final class ReadingPosition {
       guard let view, self?.list === view, !view.isTracking, !view.isDecelerating,
         top.index.section < view.numberOfSections,
         top.index.item < view.numberOfItems(inSection: top.index.section) else { return }
+      // Resolve estimated heights up to the saved cell before reading its frame.
+      view.scrollToItem(at: top.index, at: .top, animated: false)
       view.layoutIfNeeded()
       guard let frame = view.layoutAttributesForItem(at: top.index)?.frame else { return }
       let inset = view.adjustedContentInset
@@ -68,6 +70,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
   @State private var listPosition = ReadingPosition()
   @State private var detailPosition = ReadingPosition()
   @FocusState private var searching: Bool
+  @State private var refocus = false
 
   init(props: PaneSplitProps) {
     self.props = props
@@ -77,6 +80,14 @@ struct PaneSplitView: ExpoSwiftUI.View {
     split.onChange(of: width) { _, _ in
       listPosition.save()
       detailPosition.save()
+      // The outgoing search field can lose focus before the new bar attaches.
+      if searching || refocus {
+        refocus = true
+        DispatchQueue.main.async { searching = true }
+      }
+    }
+    .onChange(of: searching) { _, focused in
+      refocus = focused
     }
   }
 
@@ -86,7 +97,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
     if #available(iOS 27.1, *) {
       columns.onHingeChange { _, context in
         let next = context.hinge?.status == .partiallyOpen
-        guard next != bent else { return }
+        guard width == .regular, next != bent else { return }
         listPosition.save()
         detailPosition.save()
         bent = next
