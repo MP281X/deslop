@@ -21,13 +21,14 @@ const HOUR = 3_600_000
 const MINUTE = 60_000
 const now = DateTime.makeUnsafe(40 * 24 * HOUR + 30 * 60_000)
 
-function session(id: string, browser: string) {
+function session(id: string, browser: string, seenHoursAgo = 0) {
 	return ListedSession.make({
 		address: Option.some('10.0.0.1'),
 		browser,
 		current: false,
 		id: SessionId.make(id),
-		lastActivityAt: Option.none()
+		lastActivityAt: Option.none(),
+		lastSeenAt: DateTime.makeUnsafe(DateTime.toEpochMillis(now) - seenHoursAgo * HOUR)
 	})
 }
 
@@ -155,6 +156,28 @@ it('splits the requests by session and device, and ignores sessions that are gon
 		]
 	)
 	assert.deepStrictEqual(board.moments[20], {allowed: 7, denied: 3})
+})
+
+it('lists sessions with requests in the range first, then the newest lease, each with the whole days it has left', () => {
+	const phoneAgent = 'Mozilla/5.0 (iPhone) Safari/604.1'
+	const board = boardOf(
+		[session('old', phoneAgent, 649), session('fresh', phoneAgent, 1), session('busy', phoneAgent, 72)],
+		[sent('busy', 2, 1, 0)],
+		'24h',
+		now
+	)
+	assert.deepStrictEqual(
+		Array.map(board.rows, row => [row.id, row.active, row.daysLeft]),
+		[
+			['busy', true, 27],
+			['fresh', false, 30],
+			['old', false, 3]
+		]
+	)
+	assert.strictEqual(
+		DateTime.toEpochMillis(board.rows[1]?.endsAt ?? now),
+		DateTime.toEpochMillis(now) - HOUR + 30 * 24 * HOUR
+	)
 })
 
 it('finds the slot of a number', () => {

@@ -29,11 +29,10 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {CookieSession, ListedSession, RequestCount, SlotRequests} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
-import {SLOTS, SLOT_MINUTES} from './shared.ts'
+import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from './shared.ts'
 
 import type {Machine} from '#tailnet/server.ts'
 
-const IDLE_DAYS = 30
 // Request counts older than the longest range are dropped.
 const KEPT_DAYS = 30
 // Slide the window even when there are no new requests.
@@ -305,7 +304,8 @@ export class Sessions extends Context.Service<
 												browser: row.browser,
 												current: Option.contains(own, row.id),
 												id: row.id,
-												lastActivityAt: row.lastActivityAt
+												lastActivityAt: row.lastActivityAt,
+												lastSeenAt: row.lastSeenAt
 											})
 										)
 									),

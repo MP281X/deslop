@@ -13,7 +13,17 @@ import {slide} from '@deslop/runtime/client/workspace'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {AuthReads, AuthRoute, EndSession, StartSignIn, navigation, isDetail, isHome, rangeOf} from './reads.ts'
+import {
+	AuthReads,
+	AuthRoute,
+	EndSession,
+	StartSignIn,
+	navigation,
+	isDetail,
+	isHome,
+	isPeoplePage,
+	rangeOf
+} from './reads.ts'
 
 import {Pane, homeOf, openId, paneFromId, shownPane} from '#home/screen.ts'
 import {
@@ -101,6 +111,8 @@ const Screen = Component.define({
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
 			failure: failureOf(model),
 			failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
+			// The web sidebar's link to the People page, or back to the sessions, in place.
+			page: p.part((el, event: string, people: boolean) => el.on(event, Message.ShowPage({people}))),
 			reads: [],
 			routeMissing: false,
 			writes: model.writes
@@ -119,19 +131,19 @@ const Screen = Component.define({
 			prompt: denialOf(model.people, model.denying)
 		}
 		const home = homeOf(model, p.props.now, viewer)
+		// While a live account's sessions are on their way the detail waits for them, rather than open on a person and then move. A saved view opens on its people at once.
+		const sessionsFirst = PaneRead.is('Loading')(home.paneReads.Session) && !isSavedRead(model.account)
 		// The list's rows beside the viewer's own sessions, and the item the detail shows.
 		function listedWith(people: readonly AuthRow[]) {
+			const defaults = sessionsFirst ? [] : people
 			return {
 				...answered,
 				ending,
 				home,
 				people,
-				// While a live account's sessions are on their way the detail waits for them, rather than open on a person and then move. A saved view opens on its people at once.
-				shown: shownPane(
-					answered.directory.selected,
-					home.board,
-					PaneRead.is('Loading')(home.paneReads.Session) && !isSavedRead(model.account) ? [] : people
-				),
+				shown: isPeoplePage(route)
+					? shownPane(answered.directory.selected, Option.none(), people)
+					: shownPane(answered.directory.selected, home.board, defaults),
 				toolbar: {actions: showSignOut(viewer), choose}
 			}
 		}
@@ -367,6 +379,23 @@ const Screen = Component.define({
 				endPending: HashSet.filter($.model.endPending, id => isListed(message.result, id)),
 				sessions: message.result
 			}).run(...leaveGone($.model.route, {sessions: message.result}, message.viewer))
+		},
+		ShowPage: ($, message) => {
+			if (!isHome($.model.route)) return $.model
+			return $.run(
+				Command.asNoop(
+					Router.patchSearch(
+						AuthRoute,
+						$.model.route,
+						{
+							page: message.people ? Option.some('people' as const) : Option.none(),
+							person: Option.none(),
+							session: Option.none()
+						},
+						{history: 'push', scroll: false}
+					)
+				)
+			)
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model
