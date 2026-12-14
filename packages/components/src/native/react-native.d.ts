@@ -1,1 +1,1 @@
-declare module 'react-native/Libraries/Core/setUpTimers' {}
+declare module 'react-native/setup-env' {}

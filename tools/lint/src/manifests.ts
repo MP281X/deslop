@@ -4,12 +4,18 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {APP_CATALOG, appCatalog, writeAppCatalog} from '@deslop/create/app-catalog'
 
+import {PHONE_ENTRY, appWorkspace, entryPoints} from '#lib/side-effects.ts'
+
+// Bin locators under tools/create and native module metadata do not own any JavaScript.
+const WORKSPACE = /^(?:(?:apps|packages|tools)\/[^/]+|tools\/create\/(?:app|package)\/template)$/u
+
 export type Workspace = typeof Workspace.Type
 export const Workspace = Schema.fromJsonString(
 	Schema.Struct({
 		dependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		devDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
-		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String))
+		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
+		sideEffects: Schema.OptionFromOptionalKey(Schema.Union([Schema.Boolean, Schema.Array(Schema.String)]))
 	})
 )
 export type Installed = typeof Installed.Type
@@ -77,6 +83,22 @@ const offExpoLine = Effect.fnUntraced(function* (manifest: string, dependencies:
 	)
 })
 
+function sideEffects(folder: string) {
+	const entries = entryPoints(folder)
+	if (appWorkspace(folder)) return [...entries, './dist/server.js', './dist/client/**/*.js', './dist/**/*.css']
+	if (folder === 'packages/components') return ['**/*.css', PHONE_ENTRY]
+	if (folder === 'tools/lint') return [...entries, './dist/main.cli.js']
+	return Array.isArrayNonEmpty(entries) ? entries : false
+}
+
+export function sideEffectFindings(folder: string, workspace: Workspace) {
+	if (Option.isNone(String.match(folder, WORKSPACE))) return []
+	const expected = sideEffects(folder)
+	if (Option.contains(workspace.sideEffects, expected)) return []
+	const value = expected === false ? 'false' : `["${Array.join(expected, '", "')}"]`
+	return [`${folder}/package.json: set sideEffects to ${value}.`]
+}
+
 const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	const workspace: Workspace = yield* readJson(Workspace, manifest)
 	const imports = yield* missingImports(manifest, Option.getOrElse(workspace.imports, Record.empty))
@@ -92,7 +114,7 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 			onSome: dependencies => offExpoLine(manifest, dependencies)
 		})
 	)
-	return [...imports, ...expo]
+	return [...sideEffectFindings((yield* Path.Path).dirname(manifest), workspace), ...imports, ...expo]
 })
 
 // The checked-in catalog matches what the manifests write.

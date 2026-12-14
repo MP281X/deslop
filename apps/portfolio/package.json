@@ -14,7 +14,12 @@
 	],
 	"type": "module",
 	"sideEffects": [
-		"./src/iphone/main.ts"
+		"./src/iphone/main.ts",
+		"./src/server.ts",
+		"./src/web/main.ts",
+		"./dist/server.js",
+		"./dist/client/**/*.js",
+		"./dist/**/*.css"
 	],
 	"main": "src/iphone/main.ts",
 	"imports": {
@@ -29,12 +34,8 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "vp run build:server && vp run build:iphone",
-		"build:iphone": "deslop-iphone",
-		"build:server": "deslop-web",
-		"iphone:prepare": "deslop-iphone prepare",
-		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
-		"test": "vp test --config ../../vite.config.ts"
+		"build": "deslop-web && deslop-iphone",
+		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@deslop/build": "workspace:*",
@@ -60,7 +61,6 @@
 		},
 		"port": 5105,
 		"web": {
-			"icon": "src/web/apple-touch-icon.png",
 			"title": "Portfolio",
 			"document": "profile"
 		}

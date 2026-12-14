@@ -1,4 +1,4 @@
-import {Number, Schema} from 'effect'
+import {Schema} from 'effect'
 
 export type AssetList = typeof AssetList.Type
 export const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
@@ -14,7 +14,8 @@ export function nextActivation(
 		if (release.sequence > newest.sequence) newest.sequence = release.sequence
 		if (release.name !== current && release.sequence > newest.previous.sequence) newest.previous = release
 	}
-	return {previous: newest.previous.name, sequence: Number.increment(newest.sequence)}
+	// oxlint-disable-next-line @deslop/lint/effect-operators -- The offline worker embeds this function without Effect imports.
+	return {previous: newest.previous.name, sequence: newest.sequence + 1}
 }
 
 // The generated worker precaches only build artifacts, without credentials, and never stores a navigation response.

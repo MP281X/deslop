@@ -154,12 +154,10 @@ export const restrictedImports = {
 			message:
 				'Draw SwiftUI with the views in @deslop/components/native/swift-ui and the Modifier union in @deslop/components/native/modifiers.'
 		},
-		// The root exports React Native's public API; a Libraries path is for a setup or module it does not export, each typed in a react-native.d.ts.
+		// The root exports React Native's public API; a Libraries path is for a module it does not export, each typed in a react-native.d.ts.
 		{
 			group: [
 				'react-native/Libraries/**',
-				'!react-native/Libraries/Core/setUpTimers',
-				'!react-native/Libraries/Core/setUpXHR',
 				'!react-native/Libraries/Components/Clipboard/Clipboard',
 				'!react-native/Libraries/NativeModules/specs/NativeSourceCode',
 				'!react-native/Libraries/WebSocket/WebSocket'
@@ -177,11 +175,10 @@ export const appUiImports = {
 			message: 'Type a web view with WebHost and mount it with mountWeb from @deslop/components/web/page.',
 			name: 'effect/ui/html'
 		},
-		...Array.map(['setUpTimers', 'setUpXHR'], setup => ({
-			message:
-				"React Native's setup runs once in @deslop/runtime's iPhone shell and @deslop/components; an app entry provides its layers.",
-			name: `react-native/Libraries/Core/${setup}`
-		}))
+		{
+			message: "React Native's setup runs once in @deslop/components/native/app when the phone imports registerPhone.",
+			name: 'react-native/setup-env'
+		}
 	],
 	patterns: [
 		{

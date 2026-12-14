@@ -8,9 +8,7 @@
 		"tools/create/src/{app,package}.cli.ts",
 		"tools/create/app/template/src/server.ts",
 		"tools/create/package/template/src/shared/schema.ts",
-		"apps/portfolio/src/profile/document.ts",
-		// The app manifests select these sheets for the generated first-load HTML.
-		"packages/components/src/web/{key-list,startup,waterfall}.css"
+		"apps/portfolio/src/profile/document.ts"
 	],
 	"includeEntryExports": true,
 	// Domain schemas and their inferred types are exported together even when only their defining module uses them.

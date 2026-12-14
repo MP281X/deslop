@@ -247,22 +247,12 @@ export const testflight = Effect.gen(function* () {
 
 export class SimulatorBuild extends Schema.Class<SimulatorBuild, {readonly brand: unique symbol}>(
 	'build/SimulatorBuild'
-)({app: Schema.String, artifact: Schema.String, javascript: Schema.String, native: Schema.String}) {}
+)({app: Schema.String, javascript: Schema.String, native: Schema.String}) {}
 
 const simulatorSkipReason = Effect.fnUntraced(function* (root: string, build: SimulatorBuild) {
 	const result = yield* capture(
 		'bash',
-		[
-			'-eo',
-			'pipefail',
-			'-c',
-			`${SOURCE_SCRIPTS}; "\${call[@]}"`,
-			'bash',
-			'simulator_skip_reason',
-			build.app,
-			build.native,
-			build.javascript
-		],
+		['-eo', 'pipefail', '-c', `${SOURCE_SCRIPTS}; "\${call[@]}"`, 'bash', 'simulator_skip_reason', build.native],
 		root
 	)
 	if (result.code !== 0) {
@@ -272,7 +262,7 @@ const simulatorSkipReason = Effect.fnUntraced(function* (root: string, build: Si
 	return Option.liftPredicate(String.trim(result.stdout), String.isNonEmpty)
 })
 
-// Full builds staged with their bases for the publishing job, unless a newer push, another run or a new base made them unnecessary.
+// Only completed and verified bases reach the batch upload.
 export const simulator = Effect.gen(function* () {
 	const root = yield* repositoryRoot
 	const builds = yield* buildsFrom(SimulatorBuild)
@@ -288,5 +278,5 @@ export const simulator = Effect.gen(function* () {
 		finishers: 1,
 		recheck: build => simulatorSkipReason(root, build)
 	})
-	yield* report(outcomes, 'built in full')
+	yield* report(outcomes, 'verified for Simulator reuse')
 })

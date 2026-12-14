@@ -1,6 +1,3 @@
-// oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its timers itself.
-import 'react-native/Libraries/Core/setUpTimers'
-
 import type {Native} from '@effect/ui-native'
 
 import {Array, Option, Predicate} from 'effect'

@@ -3,7 +3,7 @@
 	"type": "module",
 	"sideEffects": [
 		"**/*.css",
-		"./src/native/design.ts"
+		"./src/native/app.ts"
 	],
 	"imports": {
 		"#src/*": "./src/*"
@@ -49,9 +49,6 @@
 		"./web/styles/*": "./src/web/styles/*.ts",
 		"./web/tile": "./src/web/tile.ts",
 		"./web/trips.css": "./src/web/trips.css"
-	},
-	"scripts": {
-		"test": "vp test --config ../../vite.config.ts"
 	},
 	"dependencies": {
 		"@effect/ui-native": "latest",

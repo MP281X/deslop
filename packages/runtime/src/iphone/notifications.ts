@@ -1,6 +1,3 @@
-// oxlint-disable-next-line import/no-unassigned-import -- Standalone phones need XHR globals before Expo fetch loads, even without the iPhone shell.
-import 'react-native/Libraries/Core/setUpXHR'
-
 import {Effect, Function, Option, Queue, Redacted, Schema, Stream, String} from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientRequest, HttpClientResponse} from 'effect/http'

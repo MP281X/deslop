@@ -1,16 +1,17 @@
-name: iPhone builds
+name: Simulator bases
 
-# Linux keys each app's native inputs apart from its Metro bundle and assets. An app whose keys already have a build, or whose native key
-# has a verified base, starts no Mac: the preview Mac swaps the commit's JavaScript into the base. One Mac builds the rest in full.
-# A testflight/* push already builds its apps for TestFlight in Release.
 on:
-  push:
-    branches-ignore: [main, 'testflight/**']
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: App folders, comma-separated (e.g. stash,trips)
+        type: string
+        required: true
 
-env:
-  APPLE_TEAM_ID: 99K7MQUK7F
+permissions:
+  actions: read
+  contents: read
 
-# bash -eo pipefail: a failed command inside a pipeline or an assignment fails its step.
 defaults:
   run:
     shell: bash
@@ -20,43 +21,21 @@ jobs:
     name: Plan
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    # A newer push decides for the branch; a run that already decided keeps its builds.
-    concurrency:
-      group: fingerprint-${{ github.ref }}
-      cancel-in-progress: true
     outputs:
-      builds: ${{ steps.plan.outputs.builds || '[]' }}
-      minutes: ${{ steps.plan.outputs.minutes || '15' }}
+      builds: ${{ steps.plan.outputs.builds }}
+      minutes: ${{ steps.plan.outputs.minutes }}
     steps:
-      # Stack checks need branch history.
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - name: Check whether this commit tops its stack
-        id: stack
-        run: |
-          source .github/iphone.sh
-          stack_top
-          echo "top=$top" >> "$GITHUB_OUTPUT"
       - uses: voidzero-dev/setup-vp@v1.22.1
-        if: steps.stack.outputs.top == 'true'
         with:
           node-version: '26'
           run-install: true
-      # The same export Release keys TestFlight with; it also writes each app's native and Metro keys.
-      - name: Key each app's native inputs and Metro output
-        if: steps.stack.outputs.top == 'true'
-        run: |
-          TIMEFORMAT='Keys: %3Rs'
-          time vp run --filter "./apps/*" build:iphone
-      - name: Find apps without a build or a base
+      - name: Export only requested apps without a base
         id: plan
-        if: steps.stack.outputs.top == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          APPS: ${{ inputs.apps }}
         run: |
-          source .github/iphone.sh
           source .github/simulator.sh
           plan_simulator_builds
 
@@ -64,136 +43,45 @@ jobs:
     name: Simulator
     needs: plan
     if: needs.plan.outputs.builds != '[]'
-    # One Mac at a time across branches: a queued batch rechecks each app, so a native key another run just built becomes a swap, never a second build.
-    # Never cancel a build the next push would have to repeat.
+    # Recheck on the Mac after earlier batches have uploaded their bases.
     concurrency:
       group: simulator-mac
       queue: max
-    outputs:
-      staged: ${{ steps.stage.outputs.artifact-id || steps.retry.outputs.artifact-id }}
     runs-on: xcode-27
-    # Each app's build is bounded by tools/build/src/mac-batch.ts; this bounds the batch.
     timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      # A batch whose commit a newer push or a layer above replaced while it queued stops before it installs anything.
-      - name: Check whether this commit still tops its stack
-        id: stack
-        run: |
-          source .github/iphone.sh
-          stack_top
-          if [[ $top != true ]]; then echo "- Replaced by a newer push or a layer above" >> "$GITHUB_STEP_SUMMARY"; fi
-          echo "top=$top" >> "$GITHUB_OUTPUT"
       - uses: voidzero-dev/setup-vp@v1.22.1
-        if: steps.stack.outputs.top == 'true'
         with:
           node-version: '26'
           run-install: true
-      # Apps build one after another on this Mac, sharing its checkout, install and CocoaPods downloads; one app's failure leaves the others.
-      - name: Build the Simulator apps
-        if: steps.stack.outputs.top == 'true'
+      - name: Build and verify the bases
         env:
+          APPLE_TEAM_ID: 99K7MQUK7F
           GH_TOKEN: ${{ github.token }}
           BUILDS: ${{ needs.plan.outputs.builds }}
         run: node tools/build/src/release.ts simulator
-      # A stalled upload once held a Mac for 50 minutes. Give it minutes, then one fresh attempt.
-      - name: Stage the builds
-        id: stage
-        if: always() && steps.stack.outputs.top == 'true'
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: actions/upload-artifact@v7
-        with:
-          name: simulator-builds-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/builds
-          retention-days: 1
-          if-no-files-found: ignore
-      - name: Stage the builds again
-        id: retry
-        if: always() && steps.stage.outcome == 'failure'
-        timeout-minutes: 5
-        uses: actions/upload-artifact@v7
-        with:
-          name: simulator-builds-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/builds
-          retention-days: 1
-          if-no-files-found: ignore
-          overwrite: true
-
-  # Each staged app becomes its own artifact on Linux: the name lookups need one per app, and one job can upload only one per step.
-  publish:
-    name: Publish ${{ matrix.app }}
-    needs: [plan, simulator]
-    if: always() && needs.simulator.outputs.staged != ''
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.builds) }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/download-artifact@v7
-        timeout-minutes: 5
-        with:
-          artifact-ids: ${{ needs.simulator.outputs.staged }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/builds
-      - name: Find this app's build
-        id: find
-        env:
-          APP: ${{ matrix.app }}
-          ARTIFACT: ${{ matrix.artifact }}
-          NATIVE: ${{ matrix.native }}
+      # Keep completed bases even when a sibling failed. One archive per attempt, no redistribution.
+      - name: Index completed bases
+        id: bases
+        if: always()
         run: |
-          app=$(test -f "$RUNNER_TEMP/builds/$ARTIFACT/simulator.tar.gz" && echo true || echo false)
-          base=$(test -f "$RUNNER_TEMP/builds/$APP-simulator-base-$NATIVE/native" && echo true || echo false)
-          echo "app=$app" >> "$GITHUB_OUTPUT"
-          echo "base=$base" >> "$GITHUB_OUTPUT"
-          if [[ $app != true ]]; then echo "- $APP has no staged build" >> "$GITHUB_STEP_SUMMARY"; fi
-      - name: Upload the Simulator app
-        id: app
-        if: steps.find.outputs.app == 'true'
+          source .github/simulator.sh
+          index_simulator_bases
+      - name: Upload the bases
+        id: upload
+        if: always() && steps.bases.outputs.name != ''
         continue-on-error: true
-        timeout-minutes: 3
+        timeout-minutes: 5
         uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ runner.temp }}/builds/${{ matrix.artifact }}/simulator.tar.gz
-          retention-days: 90
-          if-no-files-found: error
-      - name: Upload the Simulator app again
-        id: app-again
-        if: steps.app.outcome == 'failure'
-        timeout-minutes: 3
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ runner.temp }}/builds/${{ matrix.artifact }}/simulator.tar.gz
-          retention-days: 90
-          if-no-files-found: error
+        with: &bases
+          name: ${{ steps.bases.outputs.name }}
+          path: ${{ runner.temp }}/builds/*.tar.gz
+          compression-level: 0
           overwrite: true
-      # After the app, so a base's marker never outlives or precedes its app.
-      - name: Offer the full build as a base
-        id: base
-        if: steps.find.outputs.base == 'true' && (steps.app.outcome == 'success' || steps.app-again.outcome == 'success')
-        continue-on-error: true
-        timeout-minutes: 3
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.app }}-simulator-base-${{ matrix.native }}
-          path: ${{ runner.temp }}/builds/${{ matrix.app }}-simulator-base-${{ matrix.native }}
-          retention-days: 90
           if-no-files-found: error
-      - name: Offer the full build as a base again
-        if: steps.base.outcome == 'failure'
-        timeout-minutes: 3
+      - name: Retry the upload
+        if: always() && steps.upload.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.app }}-simulator-base-${{ matrix.native }}
-          path: ${{ runner.temp }}/builds/${{ matrix.app }}-simulator-base-${{ matrix.native }}
-          retention-days: 90
-          if-no-files-found: error
-          overwrite: true
+        with: *bases

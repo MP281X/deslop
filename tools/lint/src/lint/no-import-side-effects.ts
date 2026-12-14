@@ -1,24 +1,20 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
-import type {Context, ESTree} from 'vite-plus/lint/plugins'
+import type {ESTree} from 'vite-plus/lint/plugins'
 
-import {appSource} from '#lib/app-file.ts'
 import {isFunction, matches, memberName, outermost, variableOf} from '#lib/ast.ts'
+import {PHONE_ENTRY, appWorkspace, entryPoints} from '#lib/side-effects.ts'
 import {isTestFile, isTimerCall} from '#lib/test-api.ts'
 
-const SOURCE = /\/(?:(?:packages|tools)\/[^/]+|tools\/create\/package\/template)\/src\//u
-const CLI =
-	/\/tools\/(?:build\/src\/(?:web|iphone|release)|create\/src\/(?:app|package)\.cli|lint\/src\/main\.cli)\.ts$/u
+const SOURCE =
+	/\/(?<folder>(?:apps|packages|tools)\/[^/]+|tools\/create\/(?:app|package)\/template)\/(?<file>src\/.*)$/u
 
-function reusable(context: Context) {
-	if (isTestFile(context)) return false
-	const app = appSource(context.filename)
-	if (Predicate.isNotUndefined(app)) {
-		return !Array.contains(['src/server.ts', 'src/web/main.ts', 'src/iphone/main.ts'], app)
-	}
-	const file = String.replaceAll(context.filename, '\\', '/')
-	return matches(SOURCE)(file) && !matches(CLI)(file)
+function allowedImport(folder: string, file: string, source: string) {
+	if (appWorkspace(folder)) return matches(/^@deslop\/components\/web\/[\w-]+\.css$/u)(source)
+	if (folder !== 'packages/components') return false
+	if (file === PHONE_ENTRY) return source === 'react-native/setup-env'
+	return String.startsWith(file, './src/web/') && matches(/^\.\/[\w-]+\.css$/u)(source)
 }
 
 // Static blocks and immediately invoked functions run with the module. Instance fields and callbacks run later.
@@ -41,7 +37,12 @@ function discarded(node: ESTree.Node): boolean {
 
 export const noImportSideEffects = defineRule({
 	create: context => {
-		if (!reusable(context)) return {}
+		if (isTestFile(context)) return {}
+		const source = Option.getOrUndefined(pipe(context.filename, String.replaceAll('\\', '/'), String.match(SOURCE)))
+		const folder = source?.groups?.['folder']
+		if (Predicate.isUndefined(folder)) return {}
+		const file = `./${source?.groups?.['file']}`
+		if (Array.contains(entryPoints(folder), file)) return {}
 		function report(node: ESTree.Node) {
 			if (onImport(node)) {
 				context.report({
@@ -75,6 +76,19 @@ export const noImportSideEffects = defineRule({
 					report(node)
 				}
 			},
+			// Oxlint rejects other bare imports. A local exception must still agree with the manifest.
+			ImportDeclaration: node => {
+				if (node.importKind === 'type' || Array.isArrayNonEmpty(node.specifiers)) return
+				if (allowedImport(folder, file, node.source.value)) return
+				if (
+					String.endsWith(node.source.value, '.css') ||
+					Array.some(context.sourceCode.getCommentsBefore(node), comment =>
+						String.includes(comment.value, 'oxlint-disable-next-line import/no-unassigned-import')
+					)
+				) {
+					report(node)
+				}
+			},
 			ImportExpression: report,
 			NewExpression: node => {
 				if (globalApi(node.callee, ['BroadcastChannel', 'EventSource', 'SharedWorker', 'WebSocket', 'Worker'])) {
@@ -101,6 +115,13 @@ export const openChannel = Effect.sync(() => new BroadcastChannel('notes'))`
 					}
 				],
 				rejected: [
+					{
+						'packages/runtime/src/iphone/shell.ts': `// oxlint-disable-next-line import/no-unassigned-import -- Register the handler before the first request.
+import './setup.ts'`
+					},
+					{'packages/components/src/native/design.ts': "import './base.css'"},
+					{'tools/create/package/template/src/shared/schema.ts': "import './base.css'"},
+					{'tools/create/app/template/src/items/web.ts': "import './theme.css'"},
 					{
 						'apps/notes/src/notes/screen.ts': `declare function addPageTelemetry(): void
 addPageTelemetry()`

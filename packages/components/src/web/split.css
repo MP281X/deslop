@@ -47,6 +47,22 @@
 	display: none;
 }
 
+.split[data-open] > [data-pane='list'] {
+	display: none;
+}
+@media (width >= 1100px) {
+	.split[data-open] {
+		grid-template-columns: minmax(0, 1fr) minmax(480px, 42%);
+	}
+	.split[data-open] > [data-pane='list'] {
+		display: flex;
+	}
+	.split[data-open] > [data-pane='detail'] {
+		border-inline-start: 1px solid var(--design-rule);
+		background: var(--lyra-rail);
+	}
+}
+
 .split:has(> .split-notice) {
 	grid-template-rows: auto minmax(0, 1fr);
 }

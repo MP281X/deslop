@@ -7,9 +7,11 @@
 		"deslop-web": "./src/web.ts"
 	},
 	"type": "module",
-	"scripts": {
-		"test": "vp test --config ../../vite.config.ts"
-	},
+	"sideEffects": [
+		"./src/iphone.ts",
+		"./src/release.ts",
+		"./src/web.ts"
+	],
 	"dependencies": {
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",

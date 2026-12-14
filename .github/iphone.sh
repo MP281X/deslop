@@ -1,20 +1,10 @@
-# Sourced by the two workflows and tools/build/src/mac-batch.ts with bash -eo pipefail. tools/build/src/release-steps.ts plans the TestFlight builds.
-
-# Branch ancestry is available before GitHub moves the stack's PR bases.
-stack_top() {
-  local head newest tips
-  head=$(git rev-parse HEAD)
-  newest=$(git rev-parse --verify "refs/remotes/origin/$GITHUB_REF_NAME")
-  tips=$(git for-each-ref --contains HEAD --format='%(objectname)' refs/remotes/origin)
-  top=true
-  if [[ $newest != "$head" ]] || grep -qvx "$head" <<< "$tips"; then top=false; fi
-}
+# Sourced by tools/build/src/mac-batch.ts with bash -eo pipefail.
 
 # From an app's folder: generate its Xcode project and install its pods, then name its workspace and scheme.
 prepare_iphone() {
   local workspaces
   TIMEFORMAT='Expo prebuild: %3Rs'
-  time vp run iphone:prepare
+  time vp exec deslop-iphone prepare
   TIMEFORMAT='CocoaPods install: %3Rs'
   time (cd ios && pod install)
   workspaces=(ios/*.xcworkspace)

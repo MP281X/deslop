@@ -4,58 +4,20 @@ html[data-design='house'] {
 html[data-design='house'] #root {
 	height: 100dvh;
 }
-.design-startup {
+#root:empty + .design-startup {
 	position: fixed;
-	inset: clamp(60px, 7vw, 72px) 0 0;
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	background: var(--design-canvas);
-	overflow: hidden;
-}
-html[data-design-first-load='waiting'] .design-startup {
-	visibility: hidden;
+	inset: clamp(60px, 7vw, 72px) 12px auto;
+	width: min(45%, 160px);
+	height: 96px;
+	background: var(--design-control);
+	mask: repeating-linear-gradient(to bottom, transparent 0 8px, #000 8px 17px, transparent 17px 32px);
+	animation: startup 0s 300ms backwards;
 }
 #root:not(:empty) + .design-startup {
 	display: none;
 }
-.design-start-list,
-.design-start-detail {
-	margin: 12px;
-}
-.design-start-list {
-	width: min(45%, 160px);
-	background: var(--design-control);
-	mask: repeating-linear-gradient(to bottom, transparent 0 8px, #000 8px 17px, transparent 17px 32px);
-}
-.design-start-detail {
-	display: none;
-	background:
-		linear-gradient(var(--design-control) 0 0) 0 0 / 48% 16px no-repeat,
-		linear-gradient(var(--design-control) 0 0) 0 36px / 64% 10px no-repeat;
-}
-
-/* The first paint and the mounted workspace share one split. A selected item takes the whole screen until both panes fit. */
-.design-startup[data-detail] .design-start-detail {
-	display: block;
-}
-.design-startup[data-detail] .design-start-list,
-.split[data-open] > [data-pane='list'] {
-	display: none;
-}
-@media (width >= 1100px) {
-	.design-startup[data-detail],
-	.split[data-open] {
-		grid-template-columns: minmax(0, 1fr) minmax(480px, 42%);
-	}
-	.design-startup[data-detail] .design-start-list,
-	.split[data-open] > [data-pane='list'] {
-		display: flex;
-	}
-	.design-startup[data-detail] .design-start-detail,
-	.split[data-open] > [data-pane='detail'] {
-		border-inline-start: 1px solid var(--design-rule);
-	}
-	.split[data-open] > [data-pane='detail'] {
-		background: var(--lyra-rail);
+@keyframes startup {
+	from {
+		visibility: hidden;
 	}
 }

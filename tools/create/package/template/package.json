@@ -8,9 +8,6 @@
 	"exports": {
 		"./shared/*": "./src/shared/*.ts"
 	},
-	"scripts": {
-		"test": "vp test --config ../../vite.config.ts"
-	},
 	"dependencies": {
 		"effect": "latest"
 	}

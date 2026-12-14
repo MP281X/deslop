@@ -63,22 +63,18 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         uses: actions/upload-artifact@v7
-        with:
-          name: testflight-receipts-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/receipts
-          retention-days: 1
-          if-no-files-found: ignore
-      - name: Record Apple's acceptance again
-        id: retry
-        if: always() && steps.record.outcome == 'failure'
-        timeout-minutes: 3
-        uses: actions/upload-artifact@v7
-        with:
+        with: &attempt
           name: testflight-receipts-${{ github.run_attempt }}
           path: ${{ runner.temp }}/receipts
           retention-days: 1
           if-no-files-found: ignore
           overwrite: true
+      - name: Record Apple's acceptance again
+        id: retry
+        if: always() && steps.record.outcome == 'failure'
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v7
+        with: *attempt
 
   # Each accepted app gets its own receipt, named by its fingerprint as the planner and the recheck look it up; one job uploads one per step.
   receipts:
@@ -109,18 +105,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         uses: actions/upload-artifact@v7
-        with:
+        with: &receipt
           name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/receipts/${{ matrix.artifact }}.json
-          retention-days: 80
+          retention-days: 15
           if-no-files-found: error
+          overwrite: true
       - name: Record the receipt again
         if: steps.receipt.outcome == 'failure'
         timeout-minutes: 3
         uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ runner.temp }}/receipts/${{ matrix.artifact }}.json
-          retention-days: 80
-          if-no-files-found: error
-          overwrite: true
+        with: *receipt

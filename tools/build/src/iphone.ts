@@ -2,7 +2,7 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Console, Effect, FileSystem, Match, Option, Order, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Console, Effect, FileSystem, Match, Option, Order, Path, Schema, String, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
@@ -11,13 +11,8 @@ import {configureIPhone} from './iphone-files.ts'
 
 // Release reads it to decide which apps need a new TestFlight build.
 const IPHONE_FINGERPRINT = '.expo/iphone-fingerprint'
-// Simulator builds read these: what Xcode compiles, and Metro's bundle and assets with their key.
-const IPHONE_NATIVE = '.expo/iphone-native'
-const IPHONE_JAVASCRIPT = '.expo/iphone-javascript'
 const IPHONE_EMBED = '.expo/embed'
-// The Mac's full Simulator build: the shell functions that prepare and compile it, and the one architecture it targets.
-const SIMULATOR_RECIPE = 'Release iphonesimulator arm64'
-const SIMULATOR_FUNCTIONS = ['prepare_iphone', 'build_simulator_app'] as const
+const PREBUILD = ['prebuild', '--platform', 'ios', '--no-install']
 
 class ExpoError extends Schema.TaggedError<ExpoError, {readonly brand: unique symbol}>()('ExpoError', {
 	message: Schema.String
@@ -39,12 +34,10 @@ const prepare = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* fs.readFileString('package.json')
 	// Expo adds its build dependencies to the package the server ships. Keep them as devDependencies.
-	yield* Effect.onExit(expo(['prebuild', '--platform', 'ios', '--no-install']), () =>
-		fs.writeFileString('package.json', manifest)
-	)
+	yield* Effect.onExit(expo(PREBUILD), () => fs.writeFileString('package.json', manifest))
 })
 
-// What Xcode compiles: native modules, targets, the generated config and the generator itself.
+// What Xcode compiles: native modules, generated targets and resolved Expo config.
 const nativeFingerprint = Effect.gen(function* () {
 	const output = yield* ChildProcessSpawner.ChildProcessSpawner.use(spawner =>
 		spawner.string(
@@ -55,25 +48,23 @@ const nativeFingerprint = Effect.gen(function* () {
 })
 
 // Each function's text from its opening line to its closing brace, so the key reads the same on every shell.
-const simulatorScript = Effect.gen(function* () {
+const recipe = Effect.fnUntraced(function* (build: string) {
 	const script = (yield* Path.Path).resolve(import.meta.dirname, '../../../.github/iphone.sh')
 	const text = yield* FileSystem.FileSystem.use(fs => fs.readFileString(script))
-	return Array.join(
-		yield* Effect.forEach(
-			SIMULATOR_FUNCTIONS,
-			name =>
-				pipe(
-					text,
-					String.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'mu')),
-					Option.match({
-						onNone: () => ExpoError.make({message: `${script} defines no ${name}`}),
-						onSome: definition => Effect.succeed(`${definition[0]}\n`)
-					})
-				),
-			{concurrency: 1}
-		),
-		''
+	const functions = yield* Effect.forEach(
+		['prepare_iphone', build],
+		name =>
+			pipe(
+				text,
+				String.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'mu')),
+				Option.match({
+					onNone: () => ExpoError.make({message: `${script} defines no ${name}`}),
+					onSome: definition => Effect.succeed(`${definition[0]}\n`)
+				})
+			),
+		{concurrency: 1}
 	)
+	return `expo ${Array.join(PREBUILD, ' ')}\n${Array.join(functions, '')}`
 })
 
 // What Xcode would place from Metro: one line per file under the embed folder, in byte order, as `.github/simulator.sh` hashes a built app.
@@ -103,26 +94,18 @@ function sha256Text(text: string) {
 	return Digest.Digest.use(digest => digest.digestHex(Digest.sha256, new TextEncoder().encode(text)))
 }
 
-// The Simulator's native key: the Expo fingerprint with the full build's recipe, script and generator.
-const simulatorKey = Effect.fnUntraced(function* (native: string) {
-	const fs = yield* FileSystem.FileSystem
-	const digest = yield* Digest.Digest
-	const generator = yield* Effect.flatMap(fs.readFile(import.meta.filename), bytes =>
-		digest.digestHex(Digest.sha256, bytes)
-	)
-	const script = yield* Effect.flatMap(simulatorScript, sha256Text)
-	return yield* sha256Text(`expo ${native}\nrecipe ${SIMULATOR_RECIPE}\ngenerator ${generator}\nscript ${script}\n`)
+// Local swaps and CI use the same production native inputs, even when the preview bundle points elsewhere.
+const native = Effect.gen(function* () {
+	const key = yield* sha256Text(`expo ${yield* nativeFingerprint}\n${yield* recipe('build_simulator_app')}`)
+	yield* Console.log(key)
 })
 
-// TestFlight keys the native fingerprint with the bundle; the Simulator keys them apart, so an unchanged native key reuses a full build's app.
-const build = Effect.gen(function* () {
+const embed = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	const digest = yield* Digest.Digest
-	// A failed export leaves no keys behind for an older bundle.
-	for (const stale of [IPHONE_FINGERPRINT, IPHONE_NATIVE, IPHONE_JAVASCRIPT, IPHONE_EMBED]) {
-		yield* fs.remove(stale, {force: true, recursive: true})
-	}
+	// A failed export leaves no receipt key or assets from an older bundle.
+	yield* fs.remove(IPHONE_FINGERPRINT, {force: true})
+	yield* fs.remove(IPHONE_EMBED, {force: true, recursive: true})
 	yield* fs.makeDirectory(IPHONE_EMBED, {recursive: true})
 	const bundle = path.join(IPHONE_EMBED, 'main.jsbundle')
 	// Xcode's bundle phase passes the same options and its build folder as the assets destination.
@@ -140,23 +123,18 @@ const build = Effect.gen(function* () {
 		'--assets-dest',
 		IPHONE_EMBED
 	])
-	const native = yield* nativeFingerprint
-	const javascript = yield* Effect.flatMap(fs.readFile(bundle), bytes => digest.digestHex(Digest.sha256, bytes))
-	const keys = yield* Effect.all(
-		{
-			[IPHONE_FINGERPRINT]: sha256Text(`${native}\n${javascript}\n`),
-			[IPHONE_NATIVE]: simulatorKey(native),
-			[IPHONE_JAVASCRIPT]: embedKey(IPHONE_EMBED)
-		},
-		{concurrency: 3}
-	)
-	for (const file of Record.keys(keys)) {
-		yield* fs.writeFileString(file, `${keys[file]}\n`)
-	}
+	yield* fs.access(bundle)
 })
 
-// Only the Simulator's native key, for the local loop's production configuration before it bundles for another origin.
-const native = nativeFingerprint.pipe(Effect.flatMap(simulatorKey), Effect.flatMap(Console.log))
+// TestFlight ships the archive with its JavaScript and assets. A Simulator swap needs only the export.
+const build = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	yield* embed
+	const key = yield* sha256Text(
+		`expo ${yield* nativeFingerprint}\nmetro ${yield* embedKey(IPHONE_EMBED)}\n${yield* recipe('archive_iphone')}`
+	)
+	yield* fs.writeFileString(IPHONE_FINGERPRINT, `${key}\n`)
+})
 
 NodeRuntime.runMain(
 	configureIPhone.pipe(
@@ -165,6 +143,7 @@ NodeRuntime.runMain(
 				Match.value(process.argv[2]),
 				Match.when('prepare', () => prepare),
 				Match.when('native', () => native),
+				Match.when('embed', () => embed),
 				Match.when(undefined, () => build),
 				Match.orElse(command => ExpoError.make({message: `Unknown iPhone build command: ${command}`}))
 			)
