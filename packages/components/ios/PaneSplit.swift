@@ -11,42 +11,79 @@ final class PaneSplitProps: UIBaseViewProps {
 // even when the new width changes every preceding row's height.
 @MainActor
 final class ReadingPosition {
+  typealias Place = (index: IndexPath, fraction: CGFloat)
+
   private weak var list: UICollectionView?
-  private var top: (index: IndexPath, fraction: CGFloat)?
+  private var top: Place?
+  // Where the reader last left the list. By the time a replaced split
+  // disappears its list has already left the window and reset to the top.
+  private var read: Place?
+  private var observation: NSKeyValueObservation?
 
   let isSidebar: Bool
 
+  // React mounts a new split when the tree above it changes, such as OPM
+  // pushing its reader. The old split hands its place to a list already
+  // showing, or leaves it for the next list to attach.
+  private static let live = NSHashTable<ReadingPosition>.weakObjects()
+  private static var carried: [Bool: Place] = [:]
+
   init(isSidebar: Bool) {
     self.isSidebar = isSidebar
+    Self.live.add(self)
+  }
+
+  // Give this split's place to the split that replaces it.
+  func handOff() {
+    guard let read else { return }
+    let shown = Self.live.allObjects.filter { $0 !== self && $0.isSidebar == isSidebar && $0.list != nil }
+    if shown.isEmpty { Self.carried[isSidebar] = read }
+    for next in shown {
+      next.top = read
+      next.restore()
+    }
   }
 
   var resuming: Bool { top != nil }
 
+  func save(cover: Bool = false) {
+    top = list.flatMap { Self.place(of: $0, cover: cover) }
+  }
+
   // Expo builds a List with a ForEach of its own child identities. The id on
   // a nested label is invisible to ScrollViewReader, so use the visible cell.
-  func save(cover: Bool = false) {
-    top = nil
-    guard let list else { return }
+  private static func place(of list: UICollectionView, cover: Bool) -> Place? {
     let edge = list.contentOffset.y + list.adjustedContentInset.top
-    guard edge > 1 else { return }
+    guard edge > 1 else { return nil }
     // A collapsed cover title scrolls away with the list. Only a fixed bar
     // obscures the top inset while reading.
     let visible = cover ? max(0, list.contentOffset.y) : edge
     guard let index = list.indexPathsForVisibleItems.filter({
       (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > visible
-    }).min(), let frame = list.layoutAttributesForItem(at: index)?.frame, frame.height > 0 else { return }
-    top = (index, (visible - frame.minY) / frame.height)
+    }).min(), let frame = list.layoutAttributesForItem(at: index)?.frame, frame.height > 0 else { return nil }
+    return (index, (visible - frame.minY) / frame.height)
   }
 
   func attach(_ scroll: UIScrollView?) {
     guard let view = scroll as? UICollectionView, view !== list else { return }
     list = view
+    read = nil
+    if top == nil { top = Self.carried.removeValue(forKey: isSidebar) }
+    // Only the reader's own scrolling moves the place; a list torn down or
+    // rebuilt moves its offset without being read there.
+    observation = view.observe(\.contentOffset) { [weak self] list, _ in
+      MainActor.assumeIsolated {
+        guard list.isTracking || list.isDecelerating else { return }
+        self?.read = Self.place(of: list, cover: false)
+      }
+    }
     restore()
   }
 
   func restore() {
     guard let top, let view = list else { return }
     self.top = nil
+    read = top
     // Read the new cell sizes after layout. Never interrupt a drag or its momentum.
     DispatchQueue.main.async { [weak self, weak view] in
       guard let view, self?.list === view, !view.isTracking, !view.isDecelerating,
@@ -103,6 +140,10 @@ struct PaneSplitView: ExpoSwiftUI.View {
     }
     .onChange(of: searching) { _, focused in
       refocus = focused
+    }
+    .onDisappear {
+      listPosition.handOff()
+      detailPosition.handOff()
     }
   }
 
