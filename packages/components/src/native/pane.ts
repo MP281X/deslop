@@ -147,7 +147,7 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 	)
 }
 
-// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles get two lines except at accessibility sizes; `wrap` keeps a whole sentence. Every row's divider starts at its text, after the mark, as in Settings.
+// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles keep one line, so comparable rows keep one height, and end in an ellipsis; accessibility sizes and `wrap` keep the whole text. Every row's divider starts at its text, after the mark, as in Settings.
 export function row<M>(
 	ui: SwiftUI,
 	theme: Theme,
@@ -169,7 +169,7 @@ export function row<M>(
 	}
 ) {
 	// At accessibility sizes two lines can cut off even the first word. Stack the mark and action so text can take the full width.
-	const lines = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})]
+	const lines = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 1})]
 	const pending = options.pending === true
 	const value =
 		pending || Predicate.isUndefined(options.value) || String.isEmpty(options.value)
