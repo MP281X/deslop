@@ -10,11 +10,6 @@ on:
     branches: [main, 'testflight/**']
   workflow_dispatch:
 
-# A newer push replaces the older run: a pull request's ref is its merge ref, and each release ships everything since the last one.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.merged && 'refs/heads/main' || github.ref }}
-  cancel-in-progress: true
-
 # bash -eo pipefail: a failed command inside a pipeline or an assignment fails its step.
 defaults:
   run:
@@ -32,12 +27,18 @@ jobs:
     if: github.event.action != 'closed' || github.event.pull_request.merged
     runs-on: ubuntu-26.04
     timeout-minutes: 40
+    # A newer push replaces the older verification: a pull request's ref is its merge ref, and each release ships everything since the last one.
+    # Only this job cancels: an upload already under way finishes, and the next run skips what it shipped.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.merged && 'refs/heads/main' || github.ref }}
+      cancel-in-progress: true
     permissions:
       actions: write
       contents: read
       id-token: write
     outputs:
-      app-store: ${{ steps.native.outputs.builds }}
+      builds: ${{ steps.native.outputs.builds || '[]' }}
+      minutes: ${{ steps.native.outputs.minutes || '35' }}
       commit: ${{ steps.native.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
@@ -71,7 +72,6 @@ jobs:
           TSRS_FAST=1 vp exec effect-tsgo --tsrs-lint vp lint --type-aware --type-check apps/smoke-app packages/smoke-package
           vp run --filter @deslop/smoke-app --filter @deslop/smoke-package test
 
-      # 80-day receipts expire ten days before the corresponding TestFlight builds.
       - name: Find iPhone builds without a TestFlight receipt
         id: native
         if: github.event_name == 'push' || github.ref == 'refs/heads/main' || github.event.pull_request.merged
@@ -95,110 +95,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node tools/build/src/release.ts prune-runs
 
-  app-store:
-    name: App Store ${{ matrix.app }}
+  testflight:
     needs: verify
-    if: needs.verify.outputs.app-store && needs.verify.outputs.app-store != '[]'
-    concurrency: ios-${{ matrix.app }}
-    # One app's failed build leaves the other apps to ship.
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.verify.outputs.app-store) }}
-    runs-on: xcode-27
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-        working-directory: apps/${{ matrix.app }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.verify.outputs.commit }}
-      - uses: voidzero-dev/setup-vp@v1.22.1
-        with:
-          node-version: '26'
-          run-install: true
-      # Another run can upload while this job waits for the app's concurrency lock.
-      - name: Check TestFlight receipts
-        id: receipt
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APP: ${{ matrix.app }}
-          ARTIFACT: ${{ matrix.artifact }}
-        run: node "$GITHUB_WORKSPACE/tools/build/src/release.ts" testflight-receipt
-      - name: Prepare the iPhone app
-        if: steps.receipt.outputs.skip != 'true'
-        id: prepare
-        run: |
-          source "$GITHUB_WORKSPACE/.github/iphone.sh"
-          prepare_iphone
-          # Prebuild writes the config's version into Info.plist. The archive's version settings apply to the app and its extensions alike.
-          plutil -replace CFBundleShortVersionString -string '$(MARKETING_VERSION)' ios/*/Info.plist
-          plutil -replace CFBundleVersion -string '$(CURRENT_PROJECT_VERSION)' ios/*/Info.plist
-          echo "workspace=$workspace" >> "$GITHUB_OUTPUT"
-          echo "scheme=$scheme" >> "$GITHUB_OUTPUT"
-      - name: Sign and upload to TestFlight
-        if: steps.receipt.outputs.skip != 'true'
-        id: upload
-        env:
-          APP: ${{ matrix.app }}
-          workspace: ${{ steps.prepare.outputs.workspace }}
-          scheme: ${{ steps.prepare.outputs.scheme }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          COMMIT: ${{ needs.verify.outputs.commit }}
-          ARTIFACT: ${{ matrix.artifact }}
-        run: |
-          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          trap 'rm -f "$key"' EXIT
-          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$key")
-          unset ASC_KEY_P8
-
-          sign_with_xcode() {
-            if ! xcodebuild "$@" -allowProvisioningUpdates \
-              -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-              2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"; then
-              if grep -Eiq '(^|[^[:alnum:]])403([^[:alnum:]]|$)|cloud signing permission|access to cloud-managed distribution certificates' "$RUNNER_TEMP/xcodebuild.log"; then
-                echo "::error::Apple denied signing access. The App Store Connect team API key (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) must have the Admin role for cloud signing."
-              fi
-              return 1
-            fi
-          }
-
-          # Ad hoc signing preserves entitlements without a device profile. Export applies the App Store signature.
-          TIMEFORMAT='Xcode archive: %3Rs'
-          time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/App.xcarchive" "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" \
-            CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES \
-            "MARKETING_VERSION=0.1.$RELEASE_NUMBER" "CURRENT_PROJECT_VERSION=$RELEASE_NUMBER" archive
-
-          cat > "$RUNNER_TEMP/export.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>teamID</key><string>$APPLE_TEAM_ID</string>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-          </dict>
-          </plist>
-          EOF
-          TIMEFORMAT='Xcode sign and upload: %3Rs'
-          time sign_with_xcode -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export"
-          jq -n --arg app "$APP" --arg build "$RELEASE_NUMBER" --arg fingerprint "${ARTIFACT##*-}" --arg commit "$COMMIT" \
-            '{app: $app, version: "0.1.\($build)", build: $build, fingerprint: $fingerprint, commit: $commit}' > "$RUNNER_TEMP/receipt.json"
-          echo "- $APP uploaded to TestFlight" >> "$GITHUB_STEP_SUMMARY"
-      # Even on cancellation, record accepted uploads so a rerun skips them.
-      - name: Record Apple's acceptance
-        if: always() && steps.upload.outcome == 'success'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ runner.temp }}/receipt.json
-          if-no-files-found: error
-          retention-days: 80
+    if: needs.verify.outputs.builds != '[]'
+    # Keep the whole handoff under one lock, including the Linux jobs that publish the receipts.
+    concurrency:
+      group: testflight
+      queue: max
+    uses: ./.github/workflows/testflight.yaml
+    with:
+      builds: ${{ needs.verify.outputs.builds }}
+      commit: ${{ needs.verify.outputs.commit }}
+      minutes: ${{ needs.verify.outputs.minutes }}
+    secrets:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}

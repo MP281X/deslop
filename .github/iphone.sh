@@ -1,4 +1,4 @@
-# Sourced by the two workflows with bash -eo pipefail. tools/build/src/release-steps.ts plans the TestFlight builds.
+# Sourced by the two workflows and tools/build/src/mac-batch.ts with bash -eo pipefail. tools/build/src/release-steps.ts plans the TestFlight builds.
 
 # Branch ancestry is available before GitHub moves the stack's PR bases.
 stack_top() {
@@ -29,4 +29,44 @@ build_simulator_app() {
   time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "$1" ARCHS=arm64 CODE_SIGN_IDENTITY=- "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" build
   products="$1/Build/Products/Release-iphonesimulator"
+}
+
+# From an app's folder: the Release archive TestFlight receives at $1. Ad hoc signing keeps the entitlements without a device profile.
+archive_iphone() {
+  prepare_iphone
+  # Prebuild writes the config's version into Info.plist. The archive's version settings apply to the app and its extensions alike.
+  plutil -replace CFBundleShortVersionString -string '$(MARKETING_VERSION)' ios/*/Info.plist
+  plutil -replace CFBundleVersion -string '$(CURRENT_PROJECT_VERSION)' ios/*/Info.plist
+  TIMEFORMAT='Xcode archive: %3Rs'
+  time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
+    -archivePath "$1" "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES \
+    "MARKETING_VERSION=0.1.$RELEASE_NUMBER" "CURRENT_PROJECT_VERSION=$RELEASE_NUMBER" archive
+}
+
+# Export applies the App Store signature: Xcode provisions, cloud signs and uploads the archive at $1 with the team key at ASC_KEY_PATH.
+export_iphone() {
+  local archive=$1 out=$2
+  mkdir -p "$out"
+  cat > "$out/export.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>destination</key><string>upload</string>
+  <key>signingStyle</key><string>automatic</string>
+  <key>teamID</key><string>$APPLE_TEAM_ID</string>
+  <key>manageAppVersionAndBuildNumber</key><false/>
+</dict>
+</plist>
+PLIST
+  TIMEFORMAT='Xcode sign and upload: %3Rs'
+  if ! time xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$out/export.plist" -exportPath "$out" \
+    -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" \
+    -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee "$out/xcodebuild.log"; then
+    if grep -Eiq '(^|[^[:alnum:]])403([^[:alnum:]]|$)|cloud signing permission|access to cloud-managed distribution certificates' "$out/xcodebuild.log"; then
+      echo "::error::Apple denied signing access. The App Store Connect team API key (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) must have the Admin role for cloud signing."
+    fi
+    return 1
+  fi
 }

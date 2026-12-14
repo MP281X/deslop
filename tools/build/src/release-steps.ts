@@ -30,14 +30,14 @@ export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly bra
 // Receipts last 80 days and keep their runs; the job token's budget caps the deletions.
 const RUN_RETENTION_DAYS = 14
 
-const repositoryRoot = Path.Path.useSync(path => path.resolve(import.meta.dirname, '../../..'))
+export const repositoryRoot = Path.Path.useSync(path => path.resolve(import.meta.dirname, '../../..'))
 
 function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) {
 	return Stream.mkString(Stream.decodeText(stream))
 }
 
 // Both streams captured: the caller decides what reaches the log.
-const capture = Effect.fnUntraced(function* (command: string, args: string[], cwd: string) {
+export const capture = Effect.fn('ReleaseSteps.capture')(function* (command: string, args: string[], cwd: string) {
 	const process = yield* ChildProcess.make(command, args, {
 		cwd,
 		forceKillAfter: '5 seconds',
@@ -63,10 +63,10 @@ const run = Effect.fnUntraced(function* (command: string, args: string[], cwd: s
 })
 
 // Files the runner reads after the step.
-type GitHubFile = typeof GitHubFile.Type
+export type GitHubFile = typeof GitHubFile.Type
 const GitHubFile = Schema.Literals(['GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'])
 
-const appendTo = Effect.fnUntraced(function* (variable: GitHubFile, line: string) {
+export const appendTo = Effect.fn('ReleaseSteps.appendTo')(function* (variable: GitHubFile, line: string) {
 	const fs = yield* FileSystem.FileSystem
 	const file = yield* Config.String(variable)
 	yield* fs.writeFileString(file, `${line}\n`, {flag: 'a'})
@@ -241,8 +241,8 @@ const ArtifactList = Schema.Struct({artifacts: Schema.Array(Artifact)})
 
 const RunList = Schema.Struct({workflow_runs: Schema.Array(Schema.Struct({id: Schema.Int}))})
 
-type Build = typeof Build.Type
-const Build = Schema.Struct({app: Schema.String, artifact: Schema.String})
+export type Build = typeof Build.Type
+export const Build = Schema.Struct({app: Schema.String, artifact: Schema.String})
 
 const gh = Effect.fnUntraced(function* (endpoint: string, options: string[]) {
 	const result = yield* capture('gh', ['api', ...options, endpoint], yield* repositoryRoot)
@@ -267,64 +267,65 @@ function runIds(artifacts: readonly Artifact[]) {
 	return Array.getSomes(Array.map(artifacts, artifact => Option.map(artifact.workflow_run, workflow => workflow.id)))
 }
 
-// The receipt the App Store job uploads once Apple accepts a build.
-function testflightArtifact(app: string, fingerprint: string) {
+// The receipt the Receipts job uploads once Apple accepts a build.
+export function testflightArtifact(app: string, fingerprint: string) {
 	return `${app}-testflight-${fingerprint}`
 }
 
-// Apps without Apple's upload receipt, which is named by the app's fingerprint: the App Store job's matrix.
+// Apps without Apple's upload receipt, which is named by the app's fingerprint: the TestFlight job's batch.
 export const missingBuilds = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const root = yield* repositoryRoot
 	const repository = yield* Config.String('GITHUB_REPOSITORY')
 	const apps = yield* releaseApps(root)
-	const builds = yield* Effect.forEach(
-		apps,
-		Effect.fnUntraced(function* (app) {
-			const fingerprint = String.trimEnd(
-				yield* fs.readFileString(path.join(root, 'apps', app, '.expo/iphone-fingerprint'))
-			)
-			if (Option.isNone(String.match(fingerprint, /^[0-9a-f]{64}$/u))) {
-				return yield* ReleaseError.make({message: `Invalid ${app} fingerprint`})
-			}
-			const artifact = testflightArtifact(app, fingerprint)
-			const held = (yield* Schema.decodeEffect(Schema.fromJsonString(ArtifactList))(
-				yield* gh(`repos/${repository}/actions/artifacts?name=${artifact}`, [])
-			)).artifacts
-			if (Array.some(held, receipt => !receipt.expired)) return Option.none<Build>()
-			return Option.some({app, artifact})
-		}),
-		{concurrency: 1}
+	const missing = Array.getSomes(
+		yield* Effect.forEach(
+			apps,
+			Effect.fnUntraced(function* (app) {
+				const fingerprint = String.trimEnd(
+					yield* fs.readFileString(path.join(root, 'apps', app, '.expo/iphone-fingerprint'))
+				)
+				if (Option.isNone(String.match(fingerprint, /^[0-9a-f]{64}$/u))) {
+					return yield* ReleaseError.make({message: `Invalid ${app} fingerprint`})
+				}
+				const artifact = testflightArtifact(app, fingerprint)
+				const held = (yield* Schema.decodeEffect(Schema.fromJsonString(ArtifactList))(
+					yield* gh(`repos/${repository}/actions/artifacts?name=${artifact}`, [])
+				)).artifacts
+				if (Array.some(held, receipt => !receipt.expired)) return Option.none<Build>()
+				return Option.some({app, artifact})
+			}),
+			{concurrency: 1}
+		)
 	)
 	yield* appendTo(
 		'GITHUB_OUTPUT',
-		`builds=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Build)))(Array.getSomes(builds))}`
+		`builds=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Build)))(missing)}`
 	)
+	// Expressions cannot count: setup and the last upload, plus each archive's bound in mac-batch.ts.
+	yield* appendTo('GITHUB_OUTPUT', `minutes=${35 + 25 * missing.length}`)
 })
 
-// The App Store job waits on the app's lock, so another run may have uploaded this build or a newer one meanwhile.
-export const checkReceipt = Effect.gen(function* () {
-	const repository = yield* Config.String('GITHUB_REPOSITORY')
-	const app = yield* Config.String('APP')
-	const artifact = yield* Config.String('ARTIFACT')
-	const release = yield* Config.Int('RELEASE_NUMBER')
+// The TestFlight job waits on its lock and works through apps in turn, so another run may have uploaded this build or a newer one meanwhile.
+export const receiptBlocker = Effect.fn('ReleaseSteps.receiptBlocker')(function* (
+	repository: string,
+	build: Build,
+	release: number
+) {
 	const receipts = Array.filter(yield* liveArtifacts(repository), receipt =>
-		String.startsWith(receipt.name, testflightArtifact(app, ''))
+		String.startsWith(receipt.name, testflightArtifact(build.app, ''))
 	)
-	const skip = Effect.fnUntraced(function* (reason: string) {
-		yield* appendTo('GITHUB_STEP_SUMMARY', `- ${app} ${reason}; skipping ${release}`)
-		yield* appendTo('GITHUB_OUTPUT', 'skip=true')
-	})
-	if (Array.some(receipts, receipt => receipt.name === artifact)) {
-		return yield* skip('already has this build in TestFlight')
+	if (Array.some(receipts, receipt => receipt.name === build.artifact)) {
+		return Option.some('already has this build in TestFlight')
 	}
 	for (const id of Array.sort(Array.dedupe(runIds(receipts)), Order.Number)) {
 		const workflow = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({run_number: Schema.Int})))(
 			yield* gh(`repos/${repository}/actions/runs/${id}`, [])
 		)
-		if (workflow.run_number >= release) return yield* skip(`has a TestFlight receipt for ${workflow.run_number}`)
+		if (workflow.run_number >= release) return Option.some(`has a TestFlight receipt for ${workflow.run_number}`)
 	}
+	return Option.none<string>()
 })
 
 // Completed runs past retention that hold no live artifact, oldest first, within the deletion budget.

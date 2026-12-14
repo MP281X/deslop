@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Simulator builds that keep a full build's native app and swap in a commit's JavaScript and assets.
-# simulator.yaml sources it with bash -eo pipefail. The Mac runs it with macOS's bash 3.2.
+# simulator.yaml and tools/build/src/mac-batch.ts source it with bash -eo pipefail. The Mac runs it with macOS's bash 3.2.
 #
-# Local loop, from a worktree on Linux or the Mac:  .github/simulator.sh <app> [--quick] [--origin <url>]
-# It prints the path of a re-signed scratch app on the Mac. Installing and launching it stay with the device tools.
+# Local loop, from a worktree on Linux or the Mac:  .github/simulator.sh <app> [--quick] [--origin <url> | --release]
+# It prints the path of a re-signed app on the Mac: a scratch copy, or with --release the app's own ids and entitlements as a full build has them.
+# Installing and launching it stay with the device tools.
 
 SIMULATOR_WORKFLOW=.github/workflows/simulator.yaml
 SIMULATOR_MAC=${SIMULATOR_MAC:-matteopaludgnach@macbook-pro}
@@ -52,10 +53,10 @@ find_base() {
   [[ -n $base_artifact ]]
 }
 
-# From the repository root after `vp run --filter "./apps/*" build:iphone`: each app without a build of its keys,
-# as a swap onto a base or a full build. A swap's Metro output is staged under $RUNNER_TEMP/embeds.
+# From the repository root after `vp run --filter "./apps/*" build:iphone`: each app the Mac must build in full.
+# An app whose keys already have a build, or whose native key has a base, needs no Mac: the preview Mac swaps its JavaScript in.
 plan_simulator_builds() {
-  local apps app native javascript artifact held
+  local apps app native javascript artifact held builds
   apps=$(git ls-tree -d --name-only HEAD:apps)
   [[ -n $apps ]] || return 1
   for app in $apps; do
@@ -65,18 +66,54 @@ plan_simulator_builds() {
     artifact="$app-simulator-$native-$javascript"
     held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not)] | length')
     [[ $held =~ ^[0-9]+$ ]] || return 1
-    [[ $held == 0 ]] || continue
-    if find_base "$app" "$native" "$GITHUB_REPOSITORY"; then
-      mkdir -p "$RUNNER_TEMP/embeds"
-      cp -R "apps/$app/.expo/embed" "$RUNNER_TEMP/embeds/$app"
-      jq -cn --arg app "$app" --arg artifact "$artifact" --arg native "$native" --arg javascript "$javascript" \
-        --arg base_run "$base_run" --arg base_artifact "$base_artifact" \
-        '{$app, $artifact, $native, $javascript, mode: "swap", $base_run, $base_artifact}'
+    if [[ $held != 0 ]]; then
+      echo "- $app already built" >> "$GITHUB_STEP_SUMMARY"
+    elif find_base "$app" "$native" "$GITHUB_REPOSITORY"; then
+      echo "- $app has a base: \`.github/simulator.sh $app --release\` swaps it on the preview Mac" >> "$GITHUB_STEP_SUMMARY"
     else
       jq -cn --arg app "$app" --arg artifact "$artifact" --arg native "$native" --arg javascript "$javascript" \
-        '{$app, $artifact, $native, $javascript, mode: "full", base_run: "", base_artifact: ""}'
+        '{$app, $artifact, $native, $javascript}'
     fi
-  done | jq -rsc '"builds=\(.)"' >> "$GITHUB_OUTPUT"
+  done > "$RUNNER_TEMP/simulator-builds.jsonl"
+  builds=$(jq -sc . "$RUNNER_TEMP/simulator-builds.jsonl")
+  # Expressions cannot count, so the batch's time limit comes from here: each build may take 30 minutes.
+  { echo "builds=$builds"; echo "minutes=$((15 + 30 * $(jq length <<< "$builds")))"; } >> "$GITHUB_OUTPUT"
+}
+
+# On the CI Mac, before each app's turn: why a planned full build is no longer needed, or nothing.
+# A newer push or a layer above replaced the commit, another run built the same keys, or a full build of the native key became a base.
+simulator_skip_reason() {
+  local app=$1 native=$2 javascript=$3 held
+  git fetch --quiet --prune origin
+  stack_top
+  if [[ $top != true ]]; then echo 'was replaced by a newer push or a layer above'; return; fi
+  held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$app-simulator-$native-$javascript" --jq '[.artifacts[] | select(.expired | not)] | length')
+  [[ $held =~ ^[0-9]+$ ]] || return 1
+  if [[ $held != 0 ]]; then echo 'was built by another run'; return; fi
+  if find_base "$app" "$native" "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+    echo "gained a base from another run: \`.github/simulator.sh $app --release\` swaps it on the preview Mac"
+  fi
+}
+
+# From an app's folder on the CI Mac: a full build staged under $4 as its artifact, with its base once package_base reproduces it.
+# The publishing job uploads the app before the base, so a base's marker never outlives or precedes its app.
+stage_simulator_app() {
+  local app=$1 native=$2 javascript=$3 staged=$4 apps artifact
+  artifact="$staged/$app-simulator-$native-$javascript"
+  prepare_iphone
+  build_simulator_app "$RUNNER_TEMP/derived-$app"
+  apps=("$products"/*.app)
+  if ! package_base "${apps[0]}" "$native" "$javascript" "$staged/$app-simulator-base-$native"; then
+    rm -rf "$staged/$app-simulator-base-$native"
+    echo "- $app is not offered as a base for JavaScript-only builds" >> "$GITHUB_STEP_SUMMARY"
+  fi
+  mkdir -p "$artifact"
+  rm -rf "$RUNNER_TEMP/${app}dev.app"
+  mv "${apps[0]}" "$RUNNER_TEMP/${app}dev.app"
+  TIMEFORMAT='Pack Simulator app: %3Rs'
+  time tar -czf "$RUNNER_TEMP/$app.tar.gz" -C "$RUNNER_TEMP" "${app}dev.app" || return 1
+  mv "$RUNNER_TEMP/$app.tar.gz" "$artifact/simulator.tar.gz"
+  rm -rf "$RUNNER_TEMP/derived-$app" "$RUNNER_TEMP/${app}dev.app"
 }
 
 # From an app's folder after build_simulator_app: offer the build as a base only once a swap reproduces it,
@@ -183,17 +220,20 @@ valid_simulator_args() {
 
 # shellcheck disable=SC2029 # Values reaching the Mac pass valid_simulator_args, and the swap call quotes them.
 simulator_loop() {
-  local app=$1 optimize=-O origin='' root native embed base work have
+  local app=$1 optimize=-O origin='' scratch_ids=1 root native embed base work have result
   local control=(-o ControlMaster=auto -o "ControlPath=$HOME/.ssh/deslop-simulator-%C" -o ControlPersist=300)
   shift
   while (($#)); do
     case $1 in
       --quick) optimize=-Og ;;
       --origin) [[ $# -ge 2 ]] || { echo '--origin needs a URL' >&2; return 2; }; origin=$2; shift ;;
+      --release) scratch_ids=0 ;;
       *) echo "Unknown option $1" >&2; return 2 ;;
     esac
     shift
   done
+  # A release copy keeps the production server it was bundled for.
+  [[ $scratch_ids == 1 || -z $origin ]] || { echo '--release takes no --origin' >&2; return 2; }
   root=$(git rev-parse --show-toplevel)
   valid_simulator_args "$app" "$(printf '%064d' 0)" "$optimize" "$origin"
   [[ -f $root/apps/$app/package.json && -d $root/apps/$app/src/iphone ]] || { echo "No iPhone app at apps/$app" >&2; return 1; }
@@ -209,6 +249,8 @@ simulator_loop() {
   valid_simulator_args "$app" "$native" "$optimize" "$origin"
   embed="$root/apps/$app/.expo/embed"
   base="$SIMULATOR_CACHE/$app-$native"
+  result=$app-scratch.app
+  [[ $scratch_ids == 1 ]] || result=${app}dev.app
 
   # Each invocation owns its upload, signing directory and result. Only the complete base is shared.
   local scratch
@@ -222,8 +264,8 @@ simulator_loop() {
       test -f "$base/ready" || mv "$scratch/base" "$base"
     fi
     ditto "$embed" "$scratch/embed"
-    simulator_remote_swap "$app" "$native" "$optimize" "$origin" "${scratch##*/}"
-    echo "$scratch/$app-scratch.app"
+    simulator_remote_swap "$app" "$native" "$optimize" "$origin" "${scratch##*/}" "$scratch_ids"
+    echo "$scratch/$result"
     return
   fi
   # One multiplexed connection; the base crosses once per native key and is marked ready only once complete.
@@ -238,14 +280,16 @@ simulator_loop() {
     ssh "${control[@]}" "$SIMULATOR_MAC" "touch $scratch/base/ready && (test -f $base/ready || mv $scratch/base $base)"
   fi
   tar -C "$embed" -czf - . | ssh "${control[@]}" "$SIMULATOR_MAC" "mkdir $scratch/embed && tar -C $scratch/embed -xzf -"
-  ssh "${control[@]}" "$SIMULATOR_MAC" "bash -s -- swap $(printf '%q ' "$app" "$native" "$optimize" "$origin" "${scratch##*/}")" < "$root/.github/simulator.sh"
-  echo "$SIMULATOR_MAC:$scratch/$app-scratch.app"
+  ssh "${control[@]}" "$SIMULATOR_MAC" "bash -s -- swap $(printf '%q ' "$app" "$native" "$optimize" "$origin" "${scratch##*/}" "$scratch_ids")" < "$root/.github/simulator.sh"
+  echo "$SIMULATOR_MAC:$scratch/$result"
 }
 
 # On the Mac, from its home folder: the local loop's swap of the cached base and the copied Metro output.
 simulator_remote_swap() {
-  local app=$1 native=$2 optimize=$3 origin=$4 base apps scratch=$5
-  [[ $scratch =~ ^[a-z0-9-]+[.][A-Za-z0-9]{8}$ ]] || return 1
+  local app=$1 native=$2 optimize=$3 origin=$4 base apps scratch=$5 scratch_ids=$6 result
+  [[ $scratch =~ ^[a-z0-9-]+[.][A-Za-z0-9]{8}$ && ($scratch_ids == 0 || $scratch_ids == 1) ]] || return 1
+  result=$app-scratch.app
+  [[ $scratch_ids == 1 ]] || result=${app}dev.app
   valid_simulator_args "$app" "$native" "$optimize" "$origin"
   cd "$HOME"
   base="$SIMULATOR_CACHE/$app-$native"
@@ -253,7 +297,7 @@ simulator_remote_swap() {
   apps=("$base"/app/*.app)
   [[ ${#apps[@]} == 1 && -d ${apps[0]} ]] || { echo "The base holds no single app" >&2; return 1; }
   swap_simulator_app "${apps[0]}" "$base/meta" "$SIMULATOR_CACHE/$scratch/embed" \
-    "$SIMULATOR_CACHE/$scratch/$app-scratch.app" "$optimize" "$native" 1 "$origin"
+    "$SIMULATOR_CACHE/$scratch/$result" "$optimize" "$native" "$scratch_ids" "$origin"
 }
 
 # Sourcing defines the functions; arguments run the local loop, or its Mac half after `swap`.
