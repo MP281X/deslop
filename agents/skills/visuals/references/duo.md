@@ -1,36 +1,53 @@
 # Duo
 
-Write trusted local panels in a scratch JS file. A sibling CSS file is optional. Build from the worktree. The output is one offline HTML file beside the script.
+Write trusted local panels in a scratch JS file. A sibling CSS file styles the mocks and reaches nothing outside a crop. Build from the worktree. The output is one offline HTML file beside the script.
 
 ```sh
-python3 agents/skills/visuals/references/build.py /tmp/read.js /tmp/new.png /tmp/old.png --issue read
+python3 agents/skills/visuals/references/build.py /tmp/read.js /tmp/new.png /tmp/old.png --issue read --previous 51
 ```
 
 Reuse the issue key to rebuild. Choose a new key for new sections. Start each `panel(...)` call on its own line, once per section. The builder counts them. Optionally check with `--count N`. T3 supplies a session ID. Else pass `--session NAME`. A temporary SQLite counter shares the sequence across deliveries on this host. Always set `--previous N` to the highest number shown in the thread, including decisions and approval items in chat, so sections continue that sequence. Keys and session IDs stay out of HTML.
 
+A section is `panel(title, columns, note)`. A column is `[label, cell]`. The labels and cells choose one of four patterns.
+
 ```js
-const still = (path, label, mark) => media(path, label, 382, 678, null, mark)
+// Before and After: side by side at every width, After first.
+panel('Find a save', [
+	['After', shot('new.png', 'Article title', 382, 678, ['add', 14, 120, 225, 42])],
+	['Before', shot('old.png', 'Time filters', 382, 678, ['del', 190, 8, 177, 32])]
+])
+// Variants: any other labels get letters and share one snap rail.
+const server = action => crop(320, `<div class="row">Dualos ${action}</div>`)
 panel(
-	'Find a save',
+	'Expired server',
 	[
-		['After', still('new.png', 'Article title', ['new', 14, 120, 225, 42])],
-		['Before', still('old.png', 'Time filters', ['old', 190, 8, 177, 32])]
+		['Button in the row', server('<span class="button" data-mark="chg">Sign in</span>')],
+		['Text link', server('<a data-mark="chg">Sign in</a>')]
 	],
-	{meta: 'Web'}
+	'Mockup'
 )
-const item = (tone, label) =>
-	frame(200, 80, `<div style="padding:24px"><span data-outline="${tone}">${label}</span></div>`)
-panel(
-	'Open a saved copy',
+// Journey: a column is [label, [step, cell], …]. Steps run down with arrows, one column per variant.
+panel('Sign in again', [
 	[
-		['Select', item('tap', 'Nine Seconds')],
-		['Read', item('new', 'Page 14')]
+		'Button in the row',
+		['Tap Sign in', server('<span class="button" data-mark="tap">Sign in</span>')],
+		['Back in the list', server('<b data-mark="add">Connected</b>')]
 	],
-	{journey: true, meta: 'Mockup'}
-)
+	[
+		'Row opens a page',
+		['Tap the row', crop(320, '<div class="row" data-mark="tap">Dualos</div>')],
+		['Connected', server('<b data-mark="add">Connected</b>')]
+	]
+])
+// Video proof: two clips. The heading gets one Play both control.
+panel('Row stays put', [
+	['After', clip('after.mp4', 'after.png', 'Row stays put', 466, 678)],
+	['Before', clip('before.mp4', 'before.png', 'Row jumps', 466, 678)]
+])
 ```
 
-- A column is `[caption, firstFrame, secondFrame, …]`. Use equal frame sizes for matching steps. Short journeys fit in one row. Alternatives share a swipe rail across all steps. For example, `panel('Chapters', [['List', a, b], ['Grid', c, d], ['Before', e, f]])`. Use `blind:true` to hide variant names. An approved handoff can select just its frames with `?v=12A,13B`.
-- Use `data-outline="new|old|change|tap"` on the real mock element, or a tight wrapper around an input or picture. Leave space for the dashes. Captures take rectangles in source coordinates, measured against the supplied width and height. Provide images and clips as local arguments and refer to them by basename.
-- Draw mocks at their real size with `page(w, h, html)`; the frame scales them. `page(w, h, html, [x, y, cw, ch], ...marks)` zooms into a region, with marks in page coordinates. `image(key, alt)` puts a capture in a page. A landscape frame stacks its alternatives full width, so give each desktop page a zoom of the decisive region. A crop about 480px wide stays near real size in both the 728px column and the folded reader: `['Sidebar', page(1512, 982, html), page(1512, 982, html, [0, 0, 480, 312])]`. Landscape means at least 640px wide; smaller steps stay in one row.
-- For meaningful motion use `media('after.mp4', 'Row stays put', 720, 974, 'result.png')` with `{seconds:4}` on the panel. Match start, duration and viewport across recordings. One play control drives all clips. A joined cut already labels both sides, so put it in a single column. Put verified builds in a footer. Inspect posters and playback before sharing.
+- **Columns.** After always leads and Before closes. A journey may compare After with Before or lettered variants. Give variants empty labels for a blind comparison. The optional `note` labels a mockup beside the heading.
+- **Mocks.** `crop(width, html)` draws a mock at `width` px, the narrowest it holds. A narrower column scales it down and a wider one lets it grow, so write it fluid. Give a journey's steps equal sizes, because every step takes the tallest one's height. In the sibling CSS, `:scope` is the mock's root: set the app's background, colour and padding there.
+- **Captures.** `shot(key, alt, w, h, ...marks)` shows an image of `w` by `h` with marks as `[tone, x, y, width, height]` in those coordinates. `clip(key, poster, alt, w, h)` shows a recording that rests on a poster of its end state. Match start, duration and viewport across clips. Pass images and clips as arguments to the builder and name them by basename. `file(key)` gives a mock the URL of one.
+- **Marks.** Put `data-mark="add|chg|del|tap"` on the changed element itself. Its dashes reach 4px past it on screen, which is 8px of a mock drawn at twice its column. Where a crop or the mock's own clipping would cut them, the mark turns inward at `outline-offset: -2px` and keeps all four sides.
+- **Theme.** The chrome uses T3's theme variables only and follows T3's light and dark. A mock keeps its own app's colours in both.
