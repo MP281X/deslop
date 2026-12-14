@@ -7,7 +7,7 @@ description: 'PR/MR stacks, CI, releases, Worker, MacBook, previews and maintena
 
 ## Delivery
 
-Start with one draft. Split broad changes by review topic, usually two or three layers, at most five unless asked. Keep related edits, tests and lint rules together. Fix the owning layer and restack above it. Pushing reordered heads against old targets can close PRs and delete branches.
+Start with one draft. Split broad changes by review topic into a native stack of at most three layers. Keep related edits, tests and lint rules together. Fix the owning layer and restack above it. Pushing reordered heads against old targets can close PRs and delete branches.
 
 Use T3’s `pull_request_*` and CI tools first. Use host APIs for missing capabilities. CLI alternatives below require permission and local version support. Push only your branches, with `--force-with-lease=refs/heads/BRANCH:EXPECTED_SHA` on each rewritten head. Open drafts bottom first, each targeting its parent.
 
