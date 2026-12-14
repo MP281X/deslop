@@ -1,4 +1,18 @@
-import {Array, Equal, Option, Predicate, Schema, String, Struct, pipe, DateTime, Order} from 'effect'
+import {
+	Array,
+	Equal,
+	Filter,
+	HashSet,
+	Option,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe,
+	DateTime,
+	Order
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
@@ -206,7 +220,9 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 			const failed = entry.operation.failures > 0
 			return {
 				app: entry.app.name,
+				count: entry.operation.count,
 				failed,
+				failedCount: entry.operation.failures,
 				failures,
 				id: OperationKey.id(key),
 				key,
@@ -217,11 +233,60 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 					Array.join(', ')
 				),
 				p95,
+				p95Ms: entry.operation.p95Ms,
 				runs,
 				title: entry.operation.name
 			}
 		})
 	)
+}
+
+// A healthy app's group shows this many operations until its More row shows the rest.
+export const GROUP_SHOWN = 8
+
+export type OperationRow = ReturnType<typeof operationRows>[number]
+
+// A group's id in the model's `toggled`: the app for its disclosure, `all:` and the app for its More row, `spans` for the waterfall's short spans.
+export type GroupToggle = typeof GroupToggle.Type
+export const GroupToggle = Schema.Union([AppName, Schema.TemplateLiteral(['all:', AppName]), Schema.Literal('spans')])
+
+// The list as the design draws it: the failing operations on their own, then each app's healthy ones behind its disclosure, closed unless it holds the open operation or was toggled. A search opens every group and shows all it finds.
+export function operationGroups(
+	rows: readonly OperationRow[],
+	options: {
+		readonly active: Option.Option<string>
+		readonly searched: boolean
+		readonly toggled: readonly GroupToggle[]
+	}
+) {
+	const [failing, healthy] = Array.partition(rows, Filter.fromPredicate(Struct.get('failed')))
+	const toggled = HashSet.fromIterable<string>(options.toggled)
+	return {
+		failing,
+		healthy: pipe(
+			Array.groupBy(healthy, Struct.get('app')),
+			Record.toEntries,
+			Array.map(entry => {
+				const [app, members] = entry
+				const index = Array.findFirstIndex(members, row => Option.contains(options.active, row.id))
+				const open = options.searched || Option.isSome(index) !== HashSet.has(toggled, app)
+
+				const listed =
+					options.searched || Option.exists(index, at => at >= GROUP_SHOWN) || HashSet.has(toggled, `all:${app}`)
+						? members
+						: Array.take(members, GROUP_SHOWN)
+				const shown = open ? listed : []
+				return {
+					app: AppName.make(app),
+					count: members.length,
+					hidden: open ? members.length - shown.length : 0,
+					open,
+					rows: shown
+				}
+			})
+		),
+		healthyCount: healthy.length
+	}
 }
 
 // What a native list's selection asks for: Back once it holds nothing, else the operation whose row it names.
@@ -241,11 +306,13 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 	)
 }
 
-export const COPY_MENU = Control.cases.Menu.make({
-	id: 'trace-menu',
-	items: [Control.cases.Command.make({id: 'copy-trace', label: 'Copy trace link'})],
-	label: 'Trace options',
-	symbol: Option.some('ellipsis')
+// The trace's address, copied from the detail's header.
+export const COPY_LINK = Control.cases.Command.make({
+	id: 'copy-trace',
+	label: 'Copy link',
+	nativeSymbol: Option.some('link'),
+	primary: true,
+	symbol: Option.some('link')
 })
 
 export type AccountRead = typeof AccountRead.Type
@@ -281,6 +348,8 @@ export const Model = Schema.Struct({
 	overview: OverviewRead,
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
+	// The groups opened or closed against their default, and the ones showing all their operations.
+	toggled: Schema.Array(GroupToggle),
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
 })
 
@@ -292,6 +361,7 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Copied: {failed: Schema.Boolean, id: TraceId},
 	Diagnostic: DiagnosticUpdate.fields,
+	Group: {id: GroupToggle},
 	LogPage: {scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
 	Metric: {app: AppName, name: Schema.String},

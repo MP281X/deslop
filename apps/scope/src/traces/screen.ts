@@ -4,20 +4,31 @@ import {
 	Array,
 	Duration,
 	Function,
+	HashSet,
 	MutableList,
 	Number,
 	Option,
 	Order,
 	Record,
+	Result,
 	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {ageOf, durationOf, shortHash} from '@deslop/components/format'
+import {
+	ageOf,
+	countFormat,
+	countOf,
+	durationFigure,
+	durationOf,
+	fractionFormat,
+	shortHash
+} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
 
@@ -32,19 +43,28 @@ import {diagnosis} from '#telemetry/shared.ts'
 
 const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
 
+// How long ago something began: `Just now`, or `1h ago`.
+function agoOf(start: DateTime.Utc, now: DateTime.Utc) {
+	const age = ageOf(start, now)
+	return age === 'now' ? 'Just now' : `${age} ago`
+}
+
 // A run's row: its age leads, the duration closes the line and a failed run names its failing span beneath; a run that did not fail has no line.
 export function runRow(trace: OperationTrace, now: DateTime.Utc) {
-	const age = ageOf(trace.start, now)
 	const reason = Option.map(trace.failure, failure => `Failed in ${failure.span}`)
 	return {
-		id: `trace:${trace.id}`,
-		line: Option.getOrElse(reason, Function.constant('')),
-		overline: Option.none(),
-		problem: problemDot(Option.getOrElse(reason, Function.constant('')), {failed: Option.isSome(reason)}),
-		summary: Option.none(),
-		title: age === 'now' ? 'Just now' : `${age} ago`,
-		trailing: Option.some(durationOf(trace.duration))
-	} satisfies RowData<`trace:${TraceId}`>
+		...({
+			id: `trace:${trace.id}`,
+			line: Option.getOrElse(reason, Function.constant('')),
+			overline: Option.none(),
+			problem: problemDot(Option.getOrElse(reason, Function.constant('')), {failed: Option.isSome(reason)}),
+			summary: Option.none(),
+			title: agoOf(trace.start, now),
+			trailing: Option.some(durationOf(trace.duration))
+		} satisfies RowData<`trace:${TraceId}`>),
+		// The duration with its unit dimmed, for the web's column.
+		figure: durationFigure(trace.duration)
+	}
 }
 
 export type Chart = {
@@ -99,8 +119,18 @@ export function detailOf(options: {
 			spans: trace.spans,
 			width: options.chartWidth
 		} satisfies Chart,
+		// Why the trace failed: the span where it broke and its diagnosis.
+		failure: pipe(
+			trace.failure,
+			Option.flatMap(locator => Array.findFirst(trace.spans, span => SpanLocator.same(span, locator))),
+			Option.map(span => ({
+				message: Option.getOrElse(diagnosis(span), Function.constant('Failed without a message')),
+				span: span.name
+			}))
+		),
+		// The trace's name, its age and how many spans it kept, such as `8a24724 · 1h ago · 36 spans`.
 		line: pipe(
-			[label, ageOf(start, options.now), durationOf(trace.durationMs)],
+			[label, agoOf(start, options.now), countOf(trace.spans.length, 'span', 'spans')],
 			Array.filter(String.isNonEmpty),
 			Array.join(' · ')
 		),
@@ -212,7 +242,10 @@ export function unitOf(duration: Duration.Duration) {
 	const seconds = Duration.toMillis(duration) > 10_000
 	return {
 		label: seconds ? 's' : 'ms',
-		show: (ms: number) => (seconds ? `${Number.round(ms / 1000, 1)}` : milliseconds(ms))
+		show: (ms: number) => (seconds ? `${Number.round(ms / 1000, 1)}` : milliseconds(ms)),
+		// A ruler's figure: whole milliseconds, or seconds to a tenth.
+		tick: (ms: number) =>
+			seconds ? fractionFormat.format(Number.round(ms / 1000, 1)) : countFormat.format(Number.round(ms, 0))
 	}
 }
 
@@ -340,4 +373,35 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 			})
 		)
 	] satisfies readonly TimelineRow[]
+}
+
+// The spans a waterfall draws: each that failed or holds a failure, and each within two levels of the root that lasts at least a thousandth of the trace. The rest fold into one row that says how many, unless only one would.
+export function shownSpans(spans: readonly TraceSpan[], duration: Duration.Duration) {
+	const total = Duration.toMillis(duration)
+	const parents = Record.fromIterableWith(spans, span => [
+		SpanLocator.key(span),
+		Option.map(span.parent, SpanLocator.key)
+	])
+	// A failure and every span above it.
+	const failing = pipe(
+		spans,
+		Array.filter(span => span.status === 'failed'),
+		Array.flatMap(span =>
+			Array.unfold(Option.some(SpanLocator.key(span)), current =>
+				Option.map(current, key => Tuple.make(key, Option.flatten(Record.get(parents, key))))
+			)
+		),
+		HashSet.fromIterable
+	)
+	const kept = HashSet.fromIterable(
+		Array.filterMap(spans, span =>
+			HashSet.has(failing, SpanLocator.key(span)) ||
+			(span.depth <= 2 && Duration.toMillis(span.durationMs) >= total / 1000)
+				? Result.succeed(SpanLocator.key(span))
+				: Result.failVoid
+		)
+	)
+	const hidden = spans.length - HashSet.size(kept)
+	if (hidden < 2) return {hidden: 0, shown: (_key: string) => true}
+	return {hidden, shown: (key: string) => HashSet.has(kept, key)}
 }

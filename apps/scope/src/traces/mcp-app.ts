@@ -129,7 +129,6 @@ function traceView(h: WebHost, tree: TraceTree) {
 	const failed = Option.flatMap(tree.failure, failure =>
 		Array.findFirst(tree.spans, span => SpanLocator.same(span, failure))
 	)
-	const apps = Array.dedupe(Array.map(tree.spans, span => appName(span.service)))
 	return list(h, {
 		key: tree.id,
 		rows: [
@@ -159,7 +158,7 @@ function traceView(h: WebHost, tree: TraceTree) {
 				'',
 				Array.isReadonlyArrayEmpty(tree.spans)
 					? Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No spans recorded'})))
-					: waterfall(h, {active: Option.none(), duration: tree.durationMs, spans: tree.spans}, {apps}).attr(
+					: waterfall(h, {active: Option.none(), duration: tree.durationMs, spans: tree.spans}, {open: false}).attr(
 							'data-trace',
 							tree.id
 						)
@@ -313,6 +312,14 @@ out.addEventListener('click', async event => {
       share.disabled = false
       share.textContent = 'Couldn’t share span ID. Retry'
     }
+    return
+  }
+  const fold = event.target.closest('[data-fold]')
+  if (fold) {
+    const open = fold.getAttribute('aria-expanded') !== 'true'
+    fold.setAttribute('aria-expanded', String(open))
+    fold.closest('.design-time-waterfall').toggleAttribute('data-open', open)
+    fold.textContent = open ? 'Fewer spans' : fold.dataset.fold
     return
   }
   const button = event.target.closest('[data-span-key]')

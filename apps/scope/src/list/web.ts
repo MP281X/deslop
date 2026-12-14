@@ -1,36 +1,25 @@
 import {Array, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {momentLabel} from '@deslop/components/board'
-import {compactCountFormat, countFormat, inZone} from '@deslop/components/format'
+import {countFormat, durationFigure, inZone} from '@deslop/components/format'
 import '@deslop/components/web/scope.css'
 import type {Press, SymbolName} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
-import {drawsChart} from '@deslop/components/slots'
-import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
-import {MirrorChart} from '@deslop/components/web/mirror'
-import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
 import {Row} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
-import {
-	grid,
-	inlineRow,
-	statusMessage,
-	subgrid,
-	summaryPlot,
-	tabular,
-	visuallyHidden
-} from '@deslop/components/web/styles'
+import {inlineRow, statusMessage} from '@deslop/components/web/styles'
 
 import type {ScopeScreen} from '#app'
 
-import {boardOfActivity, runsUnit} from '#activity/screen.ts'
-import {appTile, boardChart, picking} from '#activity/web.ts'
-import type {Picked} from '#activity/web.ts'
+import {runsUnit} from '#activity/screen.ts'
+import {sourceMark} from '#activity/shared.ts'
+import {appTile} from '#activity/web.ts'
 import {metricRows} from '#metrics/screen.ts'
+import {operationGroups} from '#operations/screen.ts'
+import type {OperationRow} from '#operations/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 
@@ -42,9 +31,6 @@ const LEVELS = {
 	trace: 'point.topleft.down.to.point.bottomright.curvepath',
 	warn: 'exclamationmark.triangle'
 } as const satisfies Record<LogLevel, SymbolName>
-
-// The summary chart's plot height, which its place holds while the runs are read.
-const CHART_HEIGHT = '52px'
 
 export function retryRow(h: WebHost, message: string, press: Press) {
 	return section(
@@ -154,184 +140,164 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	})
 }
 
-// Failed runs beside what failed: the octagon and the count in the error colour, said in words to a screen reader.
-function failedMark(h: WebHost, count: string) {
-	return h.span
-		.class('scope-failed')
-		.style({
-			...inlineRow,
-			color: colors.error,
-			fontSize: '13px',
-			fontVariantNumeric: 'tabular-nums',
-			fontWeight: '600',
-			gap: '4px',
-			verticalAlign: 'middle',
-			whiteSpace: 'nowrap'
-		})
-		.children(Icon(h, 'xmark.octagon', 15), count, h.span.style(visuallyHidden).children(' failed'))
+// An app's pixel mark at 16 px, a whole multiple of its art.
+export function appMark(h: WebHost, app: string) {
+	return Option.match(Option.fromUndefinedOr(sourceMark(app)), {
+		onNone: () =>
+			h.span
+				.class('scope-mark')
+				.attr('aria-hidden', 'true')
+				.children(Icon(h, 'terminal', 16)),
+		onSome: source => h.img.class('scope-mark').attrs({alt: '', height: '16', src: source, width: '16'})
+	})
 }
 
-// The range's figure at left, a dash while its runs are read, its runs and failed runs, beside the chart of runs over the range.
-function summary(
-	h: WebHost,
-	options: {
-		readonly chart: Option.Option<MirrorOptions>
-		readonly failed: number
-		readonly runs: string
-		readonly unit: string
-	}
-) {
+// A group's label and how many it holds, spanning the table.
+function groupHeading(h: WebHost, key: string, label: string, count: number) {
+	return h.h2
+		.key(key)
+		.class('scope-group')
+		.children(label, h.span.children(countFormat.format(count)))
+}
+
+// One operation in the table's four columns: its app's mark unless its group names the app, its name, the failed runs, the runs and the p95.
+function operationRow(h: WebHost, screen: ScopeScreen, operation: OperationRow, options: {readonly nested: boolean}) {
+	const active = Option.isSome(screen.selection.id) && screen.defaultId === operation.id
 	return h.div
-		.key('summary')
-		.class('summary-plot')
-		.style(summaryPlot)
+		.key(operation.id)
+		.class('scope-op')
+		.attrs({'data-active': active ? '' : undefined, 'data-nested': options.nested ? '' : undefined, role: 'listitem'})
 		.children(
-			h.div.children(
-				h.strong.children(options.runs),
-				h.small.children(options.unit, options.failed > 0 && failedMark(h, compactCountFormat.format(options.failed)))
-			),
-			// Keep the plot height through the first read.
-			Option.match(options.chart, {
-				onNone: () => h.div.style({height: '52px'}).attr('aria-hidden', 'true'),
-				onSome: chart => drawsChart(chart) && MirrorChart(h, chart)
-			})
+			screen
+				.openOperation(
+					RowLink(h, Option.some(screen.links.operation(operation.key)))
+						.class('scope-op-link')
+						.attrs({'aria-current': active ? 'true' : undefined, 'aria-label': operation.label}),
+					ROW_OPEN,
+					operation.key
+				)
+				.children(
+					h.span.class('scope-op-name').children(
+						!options.nested && appMark(h, operation.app),
+						h.span.children(
+							h.code.children(operation.title),
+							h.small
+								.class('scope-op-line')
+								.attr('aria-hidden', 'true')
+								.children(
+									...(operation.failed
+										? [h.b.children(operation.failures), ` of ${operation.runs} failed`]
+										: [`${operation.runs} ${runsUnit(operation.count)}`]),
+									` · p95 ${operation.p95}`
+								)
+						)
+					),
+					h.b.children(operation.failed ? operation.failures : ''),
+					h.span.class('scope-runs').children(operation.runs),
+					Row.Figure(h, durationFigure(operation.p95Ms))
+				)
 		)
 }
 
-// The list: the range's runs beside their chart, then every operation in one table, failing first. The search finds operations by name or app, metrics by name, or log entries by their text.
+// The operations' table: its column heads, the failing ones on their own, then each app's healthy ones behind a disclosure that says how many it holds; an open group shows its first few and a row for the rest.
+function operationsTable(
+	h: WebHost,
+	screen: ScopeScreen,
+	operations: readonly OperationRow[],
+	options: {readonly searched: boolean}
+) {
+	const groups = operationGroups(operations, {
+		active: Option.fromUndefinedOr(screen.defaultId),
+		searched: options.searched,
+		toggled: screen.toggled
+	})
+	return h.section
+		.key('operations')
+		.class('scope-ops')
+		.attr('aria-label', 'Operations')
+		.children(
+			h.div
+				.class('scope-ops-head')
+				.attr('aria-hidden', 'true')
+				.children(
+					h.span.children('Operation'),
+					h.span.children('Failed'),
+					h.span.children('Runs'),
+					h.span.children('p95')
+				),
+			...(Array.isReadonlyArrayEmpty(groups.failing)
+				? []
+				: [
+						groupHeading(h, 'failing', 'Failing', groups.failing.length),
+						h.div
+							.key('failing-rows')
+							.class('scope-rows')
+							.attr('role', 'list')
+							.children(Array.map(groups.failing, operation => operationRow(h, screen, operation, {nested: false})))
+					]),
+			...(Array.isReadonlyArrayEmpty(groups.healthy)
+				? []
+				: [
+						groupHeading(h, 'healthy', 'Healthy', groups.healthyCount),
+						...Array.map(groups.healthy, group =>
+							h.div
+								.key(`group:${group.app}`)
+								.class('scope-rows')
+								.children(
+									screen
+										.toggleGroup(h.button, 'click', group.app)
+										.class('scope-app')
+										.attrs({'aria-expanded': group.open ? 'true' : 'false', type: 'button'})
+										.children(
+											Icon(h, group.open ? 'chevron.down' : 'chevron.right', 14),
+											appMark(h, group.app),
+											h.span.children(group.app),
+											h.span.class('scope-count').children(countFormat.format(group.count))
+										),
+									h.div
+										.class('scope-rows')
+										.attr('role', 'list')
+										.attr('aria-label', group.app)
+										.children(Array.map(group.rows, operation => operationRow(h, screen, operation, {nested: true}))),
+									group.hidden > 0 &&
+										screen
+											.toggleGroup(h.button, 'click', `all:${group.app}`)
+											.class('scope-more')
+											.attr('type', 'button')
+											.children(`${countFormat.format(group.hidden)} more`)
+								)
+						)
+					])
+		)
+}
+
+// The list: every operation of the range, failing first, then each app's healthy ones in a group. The search finds operations by name or app, metrics by name, or log entries by their text.
 export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.mode === 'logs') return list(h, {key: 'home', rows: logResults(h, screen, filter)})
 	if (filter.mode === 'metrics') return metricResults(h, screen, filter)
+	// The operations' first read: bones where the operations will be.
+	if (PaneRead.is('Loading')(screen.listRead)) return list(h, {key: 'home', rows: bones(h, 'operations', 8)})
 	const query = pipe(filter.value, String.trim, String.toLowerCase)
 	const operations = Array.filter(screen.operations, operation =>
 		String.includes(String.toLowerCase(`${operation.app} ${operation.title}`), query)
 	)
-	const selected = Option.isSome(screen.selection.id)
-	const apps = pipe(screen.operations, Array.map(Struct.get('app')), Array.dedupe, Array.sort(Order.String))
-	const table =
-		Array.isReadonlyArrayNonEmpty(operations) &&
-		h.section
-			.key('operations')
-			.style({
-				...grid,
-				...tabular,
-				columnGap: '12px',
-				gridTemplateColumns:
-					'28px minmax(0, 1fr) minmax(min(12cqw, 64px), max-content) minmax(min(17cqw, 72px), max-content)',
-				marginBlockStart: '12px'
-			})
-			.attr('aria-labelledby', 'scope-ops-title')
-			.children(
-				h.div
-					.class('scope-ops-head')
-					.style({...subgrid, alignItems: 'baseline', minHeight: '44px', paddingBlock: '12px 4px'})
-					.children(
-						h.h2.attr('id', 'scope-ops-title').children('Operations'),
-						h.span.attr('aria-hidden', 'true').children('Runs'),
-						h.span.attr('aria-hidden', 'true').children('p95')
-					),
-				h.div
-					.style(subgrid)
-					.attr('role', 'list')
-					.children(
-						Array.map(operations, operation => {
-							const active = selected && screen.defaultId === operation.id
-							return h.div
-								.key(operation.id)
-								.class('scope-op')
-								.style(subgrid)
-								.attrs({'data-active': active ? '' : undefined, role: 'listitem'})
-								.children(
-									screen
-										.openOperation(
-											RowLink(h, Option.some(screen.links.operation(operation.key)))
-												.class('scope-op-link')
-												.style({...subgrid, minHeight: '52px', textDecoration: 'none'})
-												.attrs({'aria-current': active ? 'true' : undefined, 'aria-label': operation.label}),
-											ROW_OPEN,
-											operation.key
-										)
-										.children(
-											appTile(h, operation.app, apps),
-											h.span.class('scope-op-name').children(
-												h.code.children(
-													pipe(
-														operation.title,
-														String.split('/'),
-														Array.flatMap((part, index) => (index === 0 ? [part] : [h.wbr, '/', part]))
-													)
-												),
-												h.small.children(operation.app, operation.failed && failedMark(h, operation.failures))
-											),
-											h.span
-												.style({font: '400 14px/1.2 var(--font-sans)', textAlign: 'end', whiteSpace: 'nowrap'})
-												.children(operation.runs),
-											h.span
-												.style({font: '400 14px/1.2 var(--font-sans)', textAlign: 'end', whiteSpace: 'nowrap'})
-												.children(operation.p95)
-										)
-								)
-						})
-					)
-			)
-	function rows(figures: Option.Option<Parameters<typeof summary>[1]>) {
-		const figure = String.isEmpty(query) && Option.getOrUndefined(Option.map(figures, found => summary(h, found)))
-		// The operations' first read: the figure, or its place, over bones where the operations will be.
-		if (PaneRead.is('Loading')(screen.listRead)) return [figure, bones(h, 'operations', 8)]
-		const notice = screen.overviewNotice ?? (String.isEmpty(query) ? screen.activityNotice : undefined)
-		return [
+	const notice = screen.overviewNotice ?? (String.isEmpty(query) ? screen.activityNotice : undefined)
+	return list(h, {
+		key: 'home',
+		rows: [
 			Predicate.isNotUndefined(notice) && retryRow(h, notice, screen.retry),
-			// A search lists only the operations it finds, without the figure.
-			figure,
-			table,
+			Array.isReadonlyArrayNonEmpty(operations) &&
+				operationsTable(h, screen, operations, {searched: String.isNonEmpty(query)}),
 			Predicate.isUndefined(notice) &&
 				Array.isReadonlyArrayEmpty(operations) &&
 				none(h, String.isEmpty(query) ? 'No runs in this range' : 'No matching operations')
 		]
-	}
-	return Option.match(Option.fromUndefinedOr(screen.activity), {
-		// Until the runs are read the figure's place is held, unless their read failed, which the notice says.
-		onNone: () =>
-			list(h, {
-				key: 'home',
-				rows: rows(
-					Option.liftPredicate(
-						{chart: Option.none(), failed: 0, runs: '—', unit: runsUnit(0)},
-						() => !screen.activityFailed
-					)
-				)
-			}),
-		onSome: activity => {
-			const drawn = boardOfActivity(activity, 'web')
-			return picking(h, 'home', screen, drawn.board, (picked: Picked) => {
-				const moment = Option.match(picked.at, {
-					onNone: () => ({
-						failures: Number.sumAll(Array.map(drawn.board.moments, Struct.get('failures'))),
-						runs: Number.sumAll(Array.map(drawn.board.moments, Struct.get('runs')))
-					}),
-					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
-				})
-				const chart = boardChart(drawn.board, screen, picked, {
-					down: drawn.bars.total.down,
-					height: CHART_HEIGHT,
-					label: 'Runs',
-					up: drawn.bars.total.up
-				})
-				return list(h, {
-					key: 'home',
-					rows: rows(
-						Option.some({
-							chart: Option.some({...Struct.omit(chart, ['grid']), summary: true, ticks: []}),
-							failed: screen.activityUnread ? 0 : moment.failures,
-							runs: screen.activityUnread ? '—' : countFormat.format(moment.runs),
-							unit: Option.match(picked.at, {
-								onNone: () => runsUnit(moment.runs),
-								onSome: index => `${runsUnit(moment.runs)} at ${momentLabel(drawn.board, screen.activityRange, index)}`
-							})
-						})
-					)
-				})
-			})
-		}
 	})
+}
+
+// The range's runs and failed runs, said once in the list's header.
+export function operationsLine(operations: readonly OperationRow[]) {
+	const runs = Number.sumAll(Array.map(operations, Struct.get('count')))
+	const failed = Number.sumAll(Array.map(operations, Struct.get('failedCount')))
+	return `${countFormat.format(runs)} ${runsUnit(runs)} · ${countFormat.format(failed)} failed`
 }

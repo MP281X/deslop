@@ -5,7 +5,7 @@ import {Router, Subscription} from 'effect/ui'
 
 import {HEADROOM, bars} from '@deslop/components/board'
 import {systemColor} from '@deslop/components/system-colors'
-import {Scheme, iphonePalettes} from '@deslop/components/tokens'
+import {Scheme, colors, iphonePalettes} from '@deslop/components/tokens'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -139,6 +139,17 @@ function barsOf(board: Board, variant: Variant) {
 			return {
 				down: Array.flatMap(row.slots, (slot, at) =>
 					bars(at, [{color: palette?.error ?? color, value: slot.failures}], Number.max(1, failures))
+				),
+				// Each slot's runs as one bar, its failed runs at the foot in the error colour and the rest neutral.
+				stacked: Array.flatMap(row.slots, (slot, at) =>
+					bars(
+						at,
+						[
+							{color: palette?.error ?? colors.error, value: slot.failures},
+							{color: palette?.ink2 ?? colors.ink3, value: slot.runs - slot.failures}
+						],
+						Number.max(1, runs)
+					)
 				),
 				up: Array.flatMap(row.slots, (slot, at) => bars(at, [{color, value: slot.runs}], Number.max(1, runs)))
 			}

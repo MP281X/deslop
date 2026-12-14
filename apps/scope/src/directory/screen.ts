@@ -46,6 +46,7 @@ export function operationHeading(active: Option.Option<ActiveOperation>) {
 		failures: found.operation.failures,
 		key: {app: found.app.name, name: found.operation.name, runtime: found.operation.runtime},
 		name: found.operation.name,
+		p95: found.operation.p95Ms,
 		runs: found.operation.count,
 		side: SIDES[found.operation.runtime]
 	}))

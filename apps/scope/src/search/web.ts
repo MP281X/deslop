@@ -2,20 +2,22 @@ import {String, Array, Effect, Function, MutableRef, Option, Schema, Stream, pip
 
 import {Mount} from 'effect/ui'
 
-import {Control} from '@deslop/components/model'
+import type {Press} from '@deslop/components/model'
 import {ICON_SIZE, Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions} from '@deslop/components/web/split'
+import type {NavPage} from '@deslop/components/web/split'
 import {muted} from '@deslop/components/web/styles'
 import {UserId} from '@deslop/runtime/shared/auth'
+
+import {ScopeRoute, viewSearch} from '#reads'
 
 import {SearchDraft} from './screen.ts'
 import type {BrowserParts} from './screen.ts'
 
 const MODES = [
 	{id: 'operations', label: 'Operations'},
-	{id: 'metrics', label: 'Metrics'},
-	{id: 'logs', label: 'Logs'}
+	{id: 'logs', label: 'Logs'},
+	{id: 'metrics', label: 'Metrics'}
 ] as const
 
 const KEY = 'scope.search'
@@ -89,21 +91,19 @@ export function searchButton(h: WebHost, filter: BrowserParts) {
 		.children(Icon(h, 'magnifyingglass', ICON_SIZE))
 }
 
-// The compact menu that reaches the metrics and the logs, the one shown checked.
-export function viewMenu(h: WebHost, filter: BrowserParts) {
-	return headerActions(h, {
-		actions: [
-			Control.cases.Menu.make({
-				id: 'view',
-				items: Array.map(MODES, mode =>
-					Control.cases.Choice.make({checked: filter.mode === mode.id, id: mode.id, label: mode.label})
-				),
-				label: 'View',
-				symbol: Option.some('ellipsis')
-			})
-		],
-		choose: filter.chooseView
-	})
+// The app's pages in the sidebar: each view of the list, the open one current, opened in place.
+export function viewPages(route: ScopeRoute, filter: BrowserParts) {
+	return Array.map(
+		MODES,
+		mode =>
+			({
+				count: Option.none(),
+				current: filter.mode === mode.id,
+				href: ScopeRoute.print(ScopeRoute.Home({search: viewSearch(route.search, mode.id)})),
+				label: mode.label,
+				press: Option.some(((el, event) => filter.changeMode(el, event, mode.id)) satisfies Press)
+			}) satisfies NavPage
+	)
 }
 
 // The search field, opened from the header, and its close button, which clears it and returns to the operations. Escape closes it too.

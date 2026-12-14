@@ -24,11 +24,13 @@ import {container, muted, rigid, row, shrinks, statusMessage, wraps} from '#src/
 const SIDEBAR = 'split-apps'
 
 export type ColumnOptions<M> = {
+	// The title is an identifier, drawn in mono, such as an operation's name.
+	readonly code?: boolean | undefined
 	readonly content: () => View.Input<M>
 	// Controls at the end of the column's header, such as the range or the account menu.
 	readonly controls?: View.Input<M>
-	// A mark before the title, such as the open item's icon.
-	readonly lead?: View.Input<M>
+	// A mark before the title, such as the open item's or the app's icon.
+	readonly lead?: View.Input<M> | undefined
 	readonly read: PaneRead
 	readonly subtitle?: string | undefined
 	readonly title: string
@@ -45,6 +47,8 @@ export type NavPage = {
 	readonly current: boolean
 	readonly href: string
 	readonly label: string
+	// Opens the page in place on a plain click, as a row link does; without it the link loads the page.
+	readonly press: Option.Option<Press>
 }
 
 // Another app's address: this page's host with its first label swapped, as `scope.example.com` from `deploy.example.com`. A host without a parent domain, such as a local preview, reaches no other app.
@@ -93,7 +97,10 @@ function column<M>(
 						)
 					),
 					Predicate.isNotUndefined(pane.lead) && h.span.class('split-lead').children(pane.lead),
-					Predicate.isNotUndefined(heading) && h.h1.attrs({id: heading, tabindex: '-1'}).children(pane.title),
+					Predicate.isNotUndefined(heading) &&
+						h.h1
+							.attrs({'data-code': pane.code === true ? '' : undefined, id: heading, tabindex: '-1'})
+							.children(pane.title),
 					Predicate.isNotUndefined(pane.subtitle) &&
 						!String.isEmpty(pane.subtitle) &&
 						h.span
@@ -133,7 +140,14 @@ function column<M>(
 						.class('split-content')
 						.style({flex: '1', minHeight: '0', overflowY: 'auto', overscrollBehaviorY: 'contain'})
 						.attr('data-scroll', '')
-						.children(pane.content())
+						.children(
+							// Folded, the list's quiet facts leave the header for a line over its rows.
+							place.name === 'list' &&
+								Predicate.isNotUndefined(pane.subtitle) &&
+								!String.isEmpty(pane.subtitle) &&
+								h.p.key('note').class('split-note').children(pane.subtitle),
+							pane.content()
+						)
 			})
 		)
 }
@@ -193,10 +207,13 @@ export function splitPane<M>(
 										h.span.children(APP_TITLES[app])
 									),
 								...Array.map(pages, page =>
-									h.a
+									Option.match(page.press, {
+										onNone: () => h.a.attr('href', page.href),
+										onSome: press => press(RowLink(h, Option.some(page.href)), ROW_OPEN)
+									})
 										.key(`page:${page.href}`)
 										.class('split-nav')
-										.attrs({'aria-current': page.current ? 'page' : undefined, 'data-page': '', href: page.href})
+										.attrs({'aria-current': page.current ? 'page' : undefined, 'data-page': ''})
 										.children(
 											h.span.children(page.label),
 											Option.getOrUndefined(

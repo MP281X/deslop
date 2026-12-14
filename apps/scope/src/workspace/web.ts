@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
@@ -13,11 +13,11 @@ import {ScopeRoute} from '#reads'
 
 import {detail} from '#detail/web.ts'
 import {toolbarOf} from '#directory/screen.ts'
-import {home} from '#list/web.ts'
+import {home, operationsLine} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
 import {parentSearch} from '#operations/screen.ts'
 import {SourceBrowser} from '#search/screen.ts'
-import {reloadSearch, SaveSearch, searchButton, searchField, viewMenu} from '#search/web.ts'
+import {reloadSearch, SaveSearch, searchButton, searchField, viewPages} from '#search/web.ts'
 
 const ui = webComponents<never>()
 
@@ -70,15 +70,19 @@ export function ScopeWebApp(elements: WebVocabulary) {
 											selected: screen.range
 										}),
 										!filter.searching && searchButton(h, filter),
-										viewMenu(h, filter),
 										headerActions(h, toolbarOf(screen))
 									],
 									// The log search draws its own state under the field, which stays while it reads.
 									read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
+									subtitle:
+										filter.mode === 'operations' && Array.isReadonlyArrayNonEmpty(screen.operations)
+											? operationsLine(screen.operations)
+											: undefined,
 									title: 'Scope',
 									// An opened field stays while a mode's first read lands; only its rows wait.
 									waiting: () => [filter.searching && searchField(h, filter), home(h, screen, filter)]
 								},
+								pages: viewPages(screen.route, filter),
 								retry: screen.retry
 							}),
 							...Option.toArray(accountNotice(h, screen.accountSignOut.problem))

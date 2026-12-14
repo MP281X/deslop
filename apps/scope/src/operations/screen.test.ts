@@ -1,10 +1,20 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Option} from 'effect'
+import {Array, Duration, Option, Struct} from 'effect'
 
 import {ScopeRoute, viewOf, viewSearch} from '#reads'
 
-import {appChoices, directorySource, operationRows, parentSearch, select, selectionOf, sourceSearch} from './screen.ts'
+import {
+	GROUP_SHOWN,
+	appChoices,
+	directorySource,
+	operationGroups,
+	operationRows,
+	parentSearch,
+	select,
+	selectionOf,
+	sourceSearch
+} from './screen.ts'
 
 import {metricSearch} from '#metrics/screen.ts'
 import {AppName, OperationKey} from '#telemetry/contract.ts'
@@ -113,4 +123,57 @@ it('puts the list’s view in the URL and returns to it from a metric or a log�
 	const linked = Option.getOrThrow(ScopeRoute.parse('/?source=stash&metric=rpc.requests')).search
 	assert.strictEqual(viewOf(linked), 'metrics')
 	assert.strictEqual(print(parentSearch(linked, {dismissed: true})), '/?source=stash&view=metrics')
+})
+
+function opRow(app: string, name: string, options: {readonly failed: boolean}) {
+	const key = OperationKey.make({app: AppName.make(app), name, runtime: 'server'})
+	return {
+		app: AppName.make(app),
+		count: 1,
+		failed: options.failed,
+		failedCount: options.failed ? 1 : 0,
+		failures: options.failed ? '1' : '0',
+		id: OperationKey.id(key),
+		key,
+		label: name,
+		p95: '1 ms',
+		p95Ms: Duration.millis(1),
+		runs: '1',
+		title: name
+	}
+}
+
+it('lists failing operations alone and each app’s healthy ones closed behind its group', () => {
+	const rows = [
+		opRow('gateway', 'Gateway.discover', {failed: true}),
+		...Array.makeBy(10, index => opRow('trips', `Trains.round${index}`, {failed: false})),
+		opRow('auth', 'Sessions.verify', {failed: false})
+	]
+	const closed = operationGroups(rows, {active: Option.none(), searched: false, toggled: []})
+	assert.deepStrictEqual(Array.map(closed.failing, Struct.get('title')), ['Gateway.discover'])
+	assert.strictEqual(closed.healthyCount, 11)
+	assert.deepStrictEqual(
+		Array.map(closed.healthy, group => [group.app, group.count, group.open, group.rows.length]),
+		[
+			['trips', 10, false, 0],
+			['auth', 1, false, 0]
+		]
+	)
+	const opened = operationGroups(rows, {active: Option.none(), searched: false, toggled: [AppName.make('trips')]})
+	assert.deepStrictEqual([opened.healthy[0]?.rows.length, opened.healthy[0]?.hidden], [GROUP_SHOWN, 2])
+	const all = operationGroups(rows, {
+		active: Option.none(),
+		searched: false,
+		toggled: [AppName.make('trips'), `all:${AppName.make('trips')}`]
+	})
+	assert.deepStrictEqual([all.healthy[0]?.rows.length, all.healthy[0]?.hidden], [10, 0])
+})
+
+it('opens the group that holds the open operation, showing it even past the first rows, until toggled shut', () => {
+	const rows = Array.makeBy(10, index => opRow('trips', `Trains.round${index}`, {failed: false}))
+	const active = Option.some(rows[9]?.id ?? '')
+	const shown = operationGroups(rows, {active, searched: false, toggled: []})
+	assert.deepStrictEqual([shown.healthy[0]?.open, shown.healthy[0]?.rows.length], [true, 10])
+	const shut = operationGroups(rows, {active, searched: false, toggled: [AppName.make('trips')]})
+	assert.deepStrictEqual([shut.healthy[0]?.open, shut.healthy[0]?.rows.length], [false, 0])
 })

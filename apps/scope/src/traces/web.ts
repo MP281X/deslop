@@ -1,18 +1,18 @@
-import {Array, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, Struct} from 'effect'
+import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, Struct} from 'effect'
 
 import {Mount} from 'effect/ui'
 
-import {colors} from '@deslop/components/tokens'
+import {countFormat, durationFigure} from '@deslop/components/format'
+import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {grid, positioned, row} from '@deslop/components/web/styles'
+import {Row} from '@deslop/components/web/row'
 
 import type {ScopeScreen} from '#app'
 
-import {TimelineRow, inlineError, milliseconds, spanLabel, timelineOf, unitOf} from './screen.ts'
+import {TimelineRow, inlineError, milliseconds, shownSpans, spanLabel, timelineOf, unitOf} from './screen.ts'
 import type {Chart} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
-import {appColor} from '#activity/screen.ts'
 import {SpanLocator} from '#telemetry/contract.ts'
 
 const NavigateSpans = Mount.makeStream(
@@ -50,75 +50,46 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// The MCP view delegates presses to its host bridge and needs no live navigation mount.
+// A trace's spans on one grid with their ruler: each name indented by its depth, its bar along the trace's time and its duration with the unit dimmed. A failed span's name carries the failure's mark and its bar the failure's colour. Short spans fold into one row that opens them; the MCP view opens it through its script.
 export function waterfall(
 	host: WebHost,
 	chart: Omit<Chart, 'width'>,
-	options: {apps: readonly string[]; screen?: ScopeScreen}
+	options: {readonly open: boolean; readonly screen?: ScopeScreen}
 ) {
 	const unit = unitOf(chart.duration)
-
+	const folded = shownSpans(chart.spans, chart.duration)
+	const lines = timelineOf(chart.spans, chart.duration)
 	return (Predicate.isUndefined(options.screen) ? host.div : host.div.onMount(NavigateSpans({spans: chart.spans})))
 		.class('design-time-waterfall')
-		.attr('data-inset', Predicate.isUndefined(options.screen) ? undefined : '')
-		.attrs({'aria-label': 'Spans', role: 'group'})
+		.attrs({'aria-label': 'Spans', 'data-open': options.open ? '' : undefined, role: 'group'})
 		.children(
-			Array.map(timelineOf(chart.spans, chart.duration), line => {
+			Array.map(lines, line => {
 				if (TimelineRow.isAnyOf(['Heading'])(line)) {
-					return host.div
-						.key(line.id)
-						.class('design-time-heading')
-						.style({
-							borderTop: `1px solid ${colors.hairline}`,
-							color: colors.ink3,
-							font: '12px/1.5 var(--font-mono)',
-							fontVariantNumeric: 'tabular-nums',
-							marginTop: '4px'
-						})
-						.children(line.label)
+					return host.div.key(line.id).class('design-time-heading').children(line.label)
 				}
+				// A ruler: each figure at its own time, the first and last flush with the track's ends, the last carrying the unit.
 				if (TimelineRow.isAnyOf(['Scale'])(line)) {
 					return host.div
 						.key(line.id)
 						.class('design-time-scale')
-						.style({
-							...grid,
-							alignItems: 'center',
-							color: colors.ink3,
-							font: '12px/1.5 var(--font-mono)',
-							fontVariantNumeric: 'tabular-nums',
-							gap: '4px var(--time-gap)',
-							gridTemplateColumns: 'var(--time-columns)',
-							textAlign: 'start',
-							width: '100%'
-						})
 						.attr('aria-label', `${unit.show(line.start)} to ${unit.show(line.end)} ${unit.label}`)
 						.children(
 							host.span,
 							host.span
 								.class('design-time-ticks')
-								.style({...grid, gridTemplateColumns: 'repeat(3, minmax(0, 1fr))'})
+								.attr('aria-hidden', 'true')
 								.children(
-									host.span.children(unit.show(line.start)),
-									host.span.children(unit.show((line.start + line.end) / 2)),
-									host.span.children(unit.show(line.end))
+									host.span.style({'--at': '0'}).children(unit.tick(line.start)),
+									host.span.style({'--at': '0.5'}).children(unit.tick((line.start + line.end) / 2)),
+									host.span.style({'--at': '1'}).children(`${unit.tick(line.end)} ${unit.label}`)
 								),
 							host.span
-								.class('design-time-figure')
-								.style({
-									color: colors.ink3,
-									font: '12px/1.5 var(--font-mono)',
-									fontVariantNumeric: 'tabular-nums',
-									textAlign: 'end'
-								})
-								.children(unit.label)
 						)
 				}
-				const value = milliseconds(line.ms)
 				const error = inlineError(line.span)
 				const failed = Option.exists(line.span, span => span.status === 'failed')
 				const active = Option.contains(chart.active, line.id)
-				const side = line.side
+				const depth = Option.match(line.span, {onNone: Function.constant(0), onSome: Struct.get('depth')})
 				return Option.match(line.span, {
 					onNone: () => host.div,
 					onSome: span =>
@@ -127,87 +98,53 @@ export function waterfall(
 							: options.screen.selectSpan(host.button, 'click', SpanLocator.of(span))
 						).attrs({
 							'aria-current': active ? ('true' as const) : undefined,
-							'aria-label': spanLabel(span, value, error, side),
+							'aria-label': spanLabel(span, milliseconds(line.ms), error, line.side),
 							'data-span-key': line.id,
 							type: 'button'
 						})
 				})
 					.key(line.id)
 					.class('design-time-row')
-					.style({
-						...grid,
-						'--time-app': `light-dark(${appColor('light', line.app, options.apps)}, ${appColor('dark', line.app, options.apps)})`,
-						alignItems: 'center',
-						border: '0',
-						gap: '4px var(--time-gap)',
-						gridTemplateColumns: 'var(--time-columns)',
-						minHeight: '32px',
-						textAlign: 'start',
-						width: '100%'
+					.style({'--depth': `${depth}`})
+					.attrs({
+						'data-failed': failed ? '' : undefined,
+						'data-inspected': active && options.screen?.inspecting === true ? '' : undefined,
+						// A short span waits behind the fold row until it opens.
+						'data-short': folded.shown(line.id) ? undefined : ''
 					})
-					.attrs({'data-inspected': active && options.screen?.inspecting === true ? '' : undefined})
 					.children(
 						host.span
 							.class('design-time-label')
-							.style({...row, gap: '4px'})
 							.children(
-								failed &&
-									host.span
-										.style({
-											border: '1px solid currentColor',
-											borderRadius: '50%',
-											boxSizing: 'border-box',
-											color: colors.error,
-											display: 'inline-grid',
-											flexShrink: '0',
-											font: '600 12px/1 var(--font-sans)',
-											height: '13px',
-											placeItems: 'center',
-											width: '13px'
-										})
-										.attr('aria-hidden', 'true')
-										.children('!'),
-								host.span.attr('title', line.label).children(line.label)
+								host.span.attr('title', line.label).children(line.label),
+								failed && Icon(host, 'xmark.octagon', 14)
 							),
 						host.span
-							.style({...positioned, height: '5px', minWidth: '0'})
+							.class('design-time-track')
 							.attr('aria-hidden', 'true')
 							.children(
 								Array.map(line.tracks, (mark, index) =>
-									host.span
+									host.i
 										.key(`track:${index}`)
-										.style({
-											'--left': `${mark.left * 100}%`,
-											'--width': `${mark.width * 100}%`,
-											background: '`var(--time-app, ${colors.edge})`',
-											borderRadius: '0',
-											height: '100%',
-											insetInlineStart: 'var(--left)',
-											position: 'absolute',
-											width: 'var(--width)'
-										})
+										.style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
 								)
 							),
-						host.span
-							.class('design-time-figure')
-							.style({
-								color: colors.ink3,
-								font: '12px/1.5 var(--font-mono)',
-								fontVariantNumeric: 'tabular-nums',
-								textAlign: 'end'
-							})
-							.children(unit.show(line.ms)),
-						Option.getOrUndefined(
-							Option.map(error, reason =>
-								host.span.style({color: colors.error, gridColumn: '1 / -1', overflowWrap: 'anywhere'}).children(reason)
-							)
-						)
+						Row.Figure(host, durationFigure(Duration.millis(line.ms)))
 					)
-			})
+			}),
+			folded.hidden > 0 &&
+				(Predicate.isUndefined(options.screen)
+					? host.button.attr('data-fold', `${countFormat.format(folded.hidden)} shorter spans`)
+					: options.screen.toggleGroup(host.button, 'click', 'spans')
+				)
+					.key('fold')
+					.class('design-time-fold')
+					.attrs({'aria-expanded': options.open ? 'true' : 'false', type: 'button'})
+					.children(options.open ? 'Fewer spans' : `${countFormat.format(folded.hidden)} shorter spans`)
 		)
 }
 
 // The chosen trace's waterfall, its spans reachable by the arrow keys.
 export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
-	return waterfall(host, chart, {apps: Array.map(screen.apps, Struct.get('name')), screen})
+	return waterfall(host, chart, {open: Array.contains(screen.toggled, 'spans'), screen})
 }

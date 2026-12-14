@@ -1,73 +1,171 @@
+/* A trace waterfall: the ruler and every span share one grid, so a bar's edges read against the ticks. */
 .design-time-waterfall {
 	container-type: inline-size;
-	--time-columns: minmax(0, 40fr) minmax(0, 60fr) 64px;
-	--time-gap: 8px;
+	--time-columns: 176px minmax(0, 1fr) 64px;
 }
 
 .design-time-row,
-.design-time-scale {
+.design-time-scale,
+.design-time-heading,
+.design-time-fold {
+	align-items: center;
+	box-sizing: border-box;
+	column-gap: 12px;
+	display: grid;
+	grid-template-columns: var(--time-columns);
 	min-width: 0;
+	width: 100%;
 }
 
 .design-time-row {
-	padding: 4px 0;
 	background: transparent;
+	border: 0;
+	border-radius: 6px;
 	color: var(--ink);
 	font: inherit;
+	margin: 0;
+	min-height: 24px;
+	padding: 0;
+	text-align: start;
 }
 
 button.design-time-row {
 	cursor: pointer;
 }
 
-button.design-time-row:hover,
-button.design-time-row[data-inspected] {
-	background: var(--pressed);
+@media (hover: hover) {
+	button.design-time-row:hover {
+		background: var(--hover);
+	}
 }
 
+button.design-time-row[data-inspected],
+button.design-time-row[aria-expanded='true'] {
+	background: var(--selected);
+}
+
+.design-time-row:focus-visible,
+.design-time-fold:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+/* A span's name, indented 12 px a level, in mono at the label size; a failure's mark follows it. */
 .design-time-label {
+	align-items: center;
+	display: flex;
+	gap: 4px;
 	min-width: 0;
+	padding-inline-start: calc(var(--depth, 0) * 12px);
 }
 
-.design-time-label > span,
-.design-time-figure {
+.design-time-label > span:first-child {
+	font: 400 12px/16px var(--font-mono);
+	letter-spacing: -0.02em;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.design-time-scale {
-	padding-block: 4px;
+.design-time-row[data-failed] .design-time-label > [aria-hidden] {
+	color: var(--error);
 }
 
-.design-time-ticks > :nth-child(2) {
-	text-align: center;
+.design-time-track {
+	height: 4px;
+	min-width: 0;
+	position: relative;
 }
 
-.design-time-ticks > :last-child {
+.design-time-track > i {
+	background: var(--ink3);
+	border-radius: 1px;
+	height: 4px;
+	inset-inline-start: var(--left);
+	min-width: 2px;
+	position: absolute;
+	top: 0;
+	width: var(--width);
+}
+
+.design-time-row[data-failed] .design-time-track > i {
+	background: var(--error);
+}
+
+.design-time-row > .design-figure {
+	font: 400 12px/16px var(--font-sans);
 	text-align: end;
 }
 
-.design-time-heading {
-	padding-top: 8px;
+/* The ruler: each figure anchored at its own time, the first and last flush with the track's ends. */
+.design-time-scale {
+	color: var(--ink3);
+	font: 400 12px/16px var(--font-sans);
+	min-height: 20px;
 }
 
-@container (inline-size <= 680px) {
-	.design-time-row,
-	.design-time-scale {
-		--time-columns: minmax(0, 60fr) minmax(0, 40fr) 46px;
-		--time-gap: 6px;
+.design-time-ticks {
+	height: 16px;
+	position: relative;
+}
+
+.design-time-ticks > span {
+	left: calc(var(--at) * 100%);
+	position: absolute;
+	top: 0;
+	transform: translateX(calc(var(--at) * -100%));
+	white-space: nowrap;
+}
+
+.design-time-heading {
+	color: var(--ink3);
+	display: block;
+	font: 500 12px/16px var(--font-sans);
+	padding-block: 8px 4px;
+}
+
+.design-time-row[data-short] {
+	display: none;
+}
+
+.design-time-waterfall[data-open] .design-time-row[data-short] {
+	display: grid;
+}
+
+.design-time-fold {
+	background: none;
+	border: 0;
+	border-radius: 6px;
+	color: var(--ink3);
+	cursor: pointer;
+	display: block;
+	font: 400 12px/16px var(--font-sans);
+	min-height: 24px;
+	padding: 0;
+	text-align: start;
+}
+
+@media (hover: hover) {
+	.design-time-fold:hover {
+		color: var(--ink2);
 	}
 }
 
-/* The waterfall in a detail section takes the rows' inset, so its spans, errors and figures line up with the runs at every width. */
-.design-time-waterfall[data-inset] :is(.design-time-row, .design-time-scale, .design-time-heading) {
-	box-sizing: border-box;
-	padding-inline: 12px 8px;
+/* Narrow, the names take more of the row and the figures less. */
+@container (inline-size < 480px) {
+	.design-time-waterfall {
+		--time-columns: minmax(0, 1fr) minmax(0, 0.8fr) 56px;
+	}
+
+	/* The track is too short for three figures: the ends say its span. */
+	.design-time-ticks > :nth-child(2) {
+		display: none;
+	}
 }
 
-.design-time-waterfall[data-inset] .design-time-label > span {
-	overflow-wrap: anywhere;
-	white-space: normal;
+@media (width < 640px) {
+	.design-time-row {
+		min-height: 32px;
+	}
 }

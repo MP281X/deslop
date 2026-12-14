@@ -3,41 +3,44 @@ import {String, Array, Predicate} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {breaks, clipped, grid, muted, row, stack} from '#src/web/styles.ts'
+import type {Figure} from '#src/shared/format.ts'
+import {breaks, clipped, grid, muted, row, stack, wraps} from '#src/web/styles.ts'
 
-export type KpiItemOptions = {readonly color?: string | undefined; readonly label: string; readonly value: string}
+export type KpiItemOptions = {
+	readonly color?: string | undefined
+	readonly label: string
+	// A figure draws its unit one step dimmer, as "492 ms".
+	readonly value: string | Figure
+}
 
 export type PassStatusOptions = {readonly color?: string | undefined; readonly text: string}
 
-// A metric strip on the canvas, each figure under its label.
+// Figures straight on the canvas, each under its label, side by side.
 export function kpiStrip<M>(h: Html.H<M>, key: string, items: readonly KpiItemOptions[]) {
 	if (Array.isReadonlyArrayEmpty(items)) return false
 	return h.div
 		.key(key)
 		.class('split-kpis')
-		.style({
-			...grid,
-			...clipped,
-			borderBlockEnd: '1px solid var(--hairline)',
-			gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 116px), 1fr))'
-		})
+		.style({...row, ...wraps, alignItems: 'start', gap: '8px 24px'})
 		.children(
 			Array.map(items, item =>
 				h.div
 					.key(item.label)
 					.class('split-kpi')
-					.style({
-						...stack,
-						borderBlockEnd: '1px solid var(--hairline)',
-						borderInlineEnd: '1px solid var(--hairline)',
-						gap: '4px',
-						marginBlockEnd: '0',
-						marginInlineEnd: '0',
-						padding: '8px 12px'
-					})
+					.style({...stack, gap: '4px'})
 					.children(
 						h.small.children(item.label),
-						h.strong.style(Predicate.isUndefined(item.color) ? {} : {color: item.color}).children(item.value)
+						h.strong
+							.style(Predicate.isUndefined(item.color) ? {} : {color: item.color})
+							.children(
+								Predicate.isString(item.value)
+									? item.value
+									: [
+											item.value.prefix,
+											item.value.value,
+											!String.isEmpty(item.value.unit) && h.i.children(item.value.unit)
+										]
+							)
 					)
 			)
 		)
@@ -48,7 +51,7 @@ export function boardingPassHero<M>(
 	h: Html.H<M>,
 	options: {
 		readonly carrier: string
-		readonly facts: readonly KpiItemOptions[]
+		readonly facts: readonly (KpiItemOptions & {readonly value: string})[]
 		readonly from: {readonly city: string; readonly code: string; readonly time: string}
 		readonly mark: View.Input<M>
 		readonly status?: PassStatusOptions | undefined

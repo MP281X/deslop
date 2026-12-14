@@ -1,9 +1,5 @@
 @import './waterfall.css';
 
-.summary-plot .scope-failed {
-	margin-inline-start: 4px;
-}
-
 /* The search opened from the header, over the list. */
 .scope-search {
 	flex-wrap: nowrap;
@@ -16,69 +12,308 @@
 	height: 36px;
 }
 
+/* The operations' table: one grid for the head, the groups and every row, so each column's figures end on one edge. Text sits on the gutter; a row's fill reaches 8 px past it. */
+.scope-ops {
+	column-gap: 16px;
+	display: grid;
+	font-variant-numeric: tabular-nums;
+	grid-template-columns: minmax(0, 1fr) 48px 56px 72px;
+}
+
+.scope-ops-head,
+.scope-rows,
+.scope-op,
+.scope-op-link {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+}
+
 .scope-ops-head {
+	align-items: center;
 	color: var(--ink3);
-	font: 400 13px/1.2 var(--font-sans);
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
+	min-height: 28px;
 	text-align: end;
 }
 
-.scope-ops-head > h2 {
-	color: var(--ink);
-	font: 600 16px/1.2 var(--font-sans);
-	grid-column: span 2;
-	letter-spacing: -0.02em;
-	margin: 0;
+.scope-ops-head > :first-child {
 	text-align: start;
 }
 
-.scope-op-link {
+/* A group's label says what its rows are and how many. */
+.scope-group {
 	align-items: center;
-	color: inherit;
-	padding-block: 4px;
+	color: var(--ink3);
+	display: flex;
+	font: 500 12px/16px var(--font-sans);
+	gap: 8px;
+	grid-column: 1 / -1;
+	letter-spacing: 0;
+	margin: 12px 0 0;
+	min-height: 28px;
+}
+
+.scope-group > span {
+	font-weight: 400;
+}
+
+.scope-op-link,
+.scope-app,
+.scope-more {
+	align-items: center;
+	border-radius: 6px;
+	color: var(--ink);
+	margin-inline: -8px;
+	min-height: 32px;
+	padding-inline: 8px;
+	text-decoration: none;
+}
+
+.scope-op-link > b {
+	font-weight: 600;
+	text-align: end;
+}
+
+.scope-op-link > .scope-runs {
+	color: var(--ink2);
+	text-align: end;
+}
+
+.scope-op-link > .design-figure {
+	text-align: end;
 }
 
 .scope-op-name {
-	display: grid;
-	gap: 0;
-	min-width: 0;
-}
-
-.scope-op-name > small {
 	align-items: center;
 	display: flex;
-	flex-wrap: wrap;
-	gap: 4px 8px;
-	color: var(--ink3);
-	font: 400 13px/1.3 var(--font-sans);
+	gap: 8px;
 	min-width: 0;
 }
 
-.scope-op-name code {
-	font: 500 14px / 1.3 var(--font-mono, ui-monospace, monospace);
-	overflow-wrap: anywhere;
+.scope-op-name > span > code {
+	font: 400 13px/20px var(--font-mono);
+	letter-spacing: -0.02em;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scope-op-name > span {
+	display: grid;
+	min-width: 0;
+}
+
+/* Inside its app's group a row drops the mark and starts under the group's name: the chevron's 16 px and the mark's 16 px, each with its 8 px gap. */
+.scope-op[data-nested] .scope-op-name {
+	padding-inline-start: 48px;
+}
+
+.scope-mark {
+	display: block;
+	flex: none;
+	height: 16px;
+	image-rendering: pixelated;
+	width: 16px;
+}
+
+/* A disclosure: its chevron takes the icon's slot, so its label starts where every row's name starts. */
+.scope-app,
+.scope-more {
+	background: none;
+	border: 0;
+	display: flex;
+	font: inherit;
+	gap: 8px;
+	grid-column: 1 / -1;
+	text-align: start;
+}
+
+.scope-app > :first-child {
+	color: var(--ink3);
+}
+
+.scope-app > .scope-count {
+	color: var(--ink3);
+}
+
+.scope-more {
+	color: var(--ink2);
+	padding-inline-start: 56px;
+}
+
+.scope-op-line {
+	display: none;
 }
 
 .scope-op[data-active] > .scope-op-link {
 	background: var(--selected);
-	margin-inline: -16px;
-	padding-inline: 16px;
 }
 
 @media (hover: hover) {
-	.scope-op:not([data-active]) > .scope-op-link:hover {
+	.scope-op:not([data-active]) > .scope-op-link:hover,
+	.scope-app:hover,
+	.scope-more:hover {
 		background: var(--hover);
-		margin-inline: -16px;
-		padding-inline: 16px;
 	}
 }
 
-.scope-op-link:focus-visible {
-	outline: 2px solid var(--ink2);
+:is(.scope-op-link, .scope-app, .scope-more):focus-visible {
+	outline: 2px solid var(--ink);
 	outline-offset: -2px;
 }
 
-.scope-op-link[aria-current='true'] code {
+/* Narrow, each row says its figures in a line under its name, beside a 32 px mark, as the folded web draws a row. */
+@container (width < 480px) {
+	.scope-ops {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.scope-ops-head,
+	.scope-op-link > :not(.scope-op-name) {
+		display: none;
+	}
+
+	.scope-op-link {
+		min-height: 64px;
+	}
+
+	.scope-op-name > .scope-mark {
+		height: 32px;
+		width: 32px;
+	}
+
+	.scope-op-line {
+		color: var(--ink2);
+		display: block;
+		font: 400 13px/18px var(--font-sans);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.scope-op-line > b {
+		color: var(--ink);
+		font-weight: 400;
+	}
+
+	.scope-op[data-nested] .scope-op-name {
+		padding-inline-start: 56px;
+	}
+
+	.scope-app,
+	.scope-more {
+		min-height: 48px;
+	}
+
+	.scope-group {
+		min-height: 32px;
+		margin-block-start: 8px;
+	}
+}
+
+@media (width < 640px) {
+	.scope-group,
+	.scope-ops-head {
+		font-size: 13px;
+		line-height: 18px;
+	}
+}
+
+/* Why the trace failed: the failure's mark in its colour, the words in ink. */
+.scope-failure {
+	align-items: center;
+	display: flex;
+	gap: 8px;
+	margin: 0 0 12px;
+	min-height: 32px;
+}
+
+.scope-failure > [aria-hidden] {
+	color: var(--error);
+}
+
+.scope-failure > span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.scope-failure code,
+.scope-run-where > code {
+	font: 400 13px/20px var(--font-mono);
+	letter-spacing: -0.02em;
+}
+
+/* A detail section: its heading and quiet facts share a baseline. */
+.scope-part {
+	margin-block-start: 24px;
+	min-width: 0;
+}
+
+.scope-part-head {
+	align-items: baseline;
+	color: var(--ink3);
+	display: flex;
+	font: 400 12px/16px var(--font-sans);
+	gap: 8px;
+	letter-spacing: 0;
+	min-width: 0;
+	padding-block: 4px;
+}
+
+.scope-part-head > h2 {
+	color: var(--ink);
+	font: 600 14px/20px var(--font-sans);
+	letter-spacing: -0.01em;
+	margin: 0;
+	white-space: nowrap;
+}
+
+.scope-part-end {
+	margin-inline-start: auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scope-part .split-chart {
+	padding-block: 8px 0;
+}
+
+.scope-key {
+	align-items: center;
+	display: inline-flex;
+	gap: 4px;
+}
+
+.scope-key > i {
+	background: var(--error);
+	border-radius: 1px;
+	height: 8px;
+	width: 8px;
+}
+
+/* A run: its age, where it failed and its duration, on one grid down the section. */
+.scope-run {
+	display: grid;
+	gap: 16px;
+	grid-template-columns: 72px minmax(0, 1fr) 72px;
+}
+
+.scope-run-age,
+.scope-run-where {
 	color: var(--ink2);
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scope-run > .design-figure {
+	text-align: end;
 }
 
 /* A log entry's level: its mark in a 24 px column, red for an error, amber for a warning, quiet otherwise. */

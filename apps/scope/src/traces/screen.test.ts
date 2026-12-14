@@ -2,11 +2,18 @@ import {assert, it} from '@effect/vitest'
 
 import {Number, Array, DateTime, Duration, Function, Option, String, Struct, pipe} from 'effect'
 
-import {TimelineRow, Track, timelineOf, waterfallTicks} from './screen.ts'
+import {TimelineRow, Track, shownSpans, timelineOf, waterfallTicks} from './screen.ts'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan} from '#telemetry/contract.ts'
 
-function span(id: number, service: string, start: number, duration: number, parent: Option.Option<TraceSpan>) {
+function span(
+	id: number,
+	service: string,
+	start: number,
+	duration: number,
+	parent: Option.Option<TraceSpan>,
+	status: TraceSpan['status'] = 'ok'
+) {
 	const time = Duration.millis(duration)
 	return TraceSpan.make({
 		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => Number.increment(current.depth)}),
@@ -22,7 +29,7 @@ function span(id: number, service: string, start: number, duration: number, pare
 		service: ServiceName.make(service),
 		spanId: SpanId.make(String.padStart(`${id}`, 16, '0')),
 		start: DateTime.makeUnsafe(start),
-		status: 'ok',
+		status,
 		traceId: TraceId.make('00000000000000000000000000000150'),
 		version: Option.none()
 	})
@@ -98,4 +105,22 @@ it('draws a waterfall along about four round figures', () => {
 	assert.deepStrictEqual(waterfallTicks(54), [0, 20, 40])
 	assert.deepStrictEqual(waterfallTicks(12_000), [0, 5000, 10_000])
 	assert.deepStrictEqual(waterfallTicks(0), [0])
+})
+
+it('folds short and deep spans behind one row, keeping every failure and the spans above it', () => {
+	const root = span(1, '@deslop/gateway-server', 0, 1000, Option.none())
+	const use = span(2, '@deslop/gateway-server', 10, 900, Option.some(root))
+	const call = span(3, '@deslop/gateway-server', 20, 200, Option.some(use))
+	const failed = span(4, '@deslop/gateway-server', 30, 0.1, Option.some(call), 'failed')
+	const quick = Array.makeBy(3, index => span(10 + index, '@deslop/gateway-server', 40, 0.2, Option.some(use)))
+
+	const spans = [root, use, call, failed, span(20, '@deslop/gateway-server', 50, 100, Option.some(call)), ...quick]
+	const folded = shownSpans(spans, root.durationMs)
+	assert.strictEqual(folded.hidden, 4)
+	assert.deepStrictEqual(
+		Array.filter(spans, item => folded.shown(SpanLocator.key(item))),
+		[root, use, call, failed]
+	)
+	// One short span alone is drawn rather than folded.
+	assert.strictEqual(shownSpans([root, use, ...Array.take(quick, 1)], root.durationMs).hidden, 0)
 })
