@@ -115,7 +115,7 @@ function rowOf(
 	const state = stateOf({done, fresh: options.fresh, reading: Predicate.isNotUndefined(progress)})
 	return {
 		cover: Option.getOrUndefined(entry.cover),
-		data: {id: ChapterIdentity.format(entry), title},
+		data: {id: ChapterIdentity.format(entry), number: entry.number, title},
 		date,
 		display: named ? `${entry.number}  ${name}` : title,
 		// A chapter newer than any opened and not opened itself.
@@ -126,6 +126,8 @@ function rowOf(
 		// The chapter's own name, or its number alone where the source gives none.
 		name: named ? name : title,
 		number: `${entry.number}`,
+		// How many pages the chapter has, none where its source lists none yet.
+		pages: entry.pageCount,
 		progress,
 		// How far into the chapter the saved page is: none before it was opened, all of it once read.
 		ratio: done ? 1 : (progress?.ratio ?? 0),
@@ -149,6 +151,30 @@ export function shelfOrder(shelves: Record<Series, readonly ChapterRow[]>): read
 		Series.literals,
 		Array.filter(series => Array.isReadonlyArrayNonEmpty(shelves[series])),
 		Array.sortWith(series => !Array.some(shelves[series], Struct.get('fresh')), Order.Boolean)
+	)
+}
+
+// The series with chapters, in the catalogue's one order: the manga first.
+export function listedSeries(shelves: Record<Series, readonly ChapterRow[]>): readonly Series[] {
+	return Array.filter(Series.literals, series => Array.isReadonlyArrayNonEmpty(shelves[series]))
+}
+
+// The chapter to pick up in a series: the newest one part read, else the one after the newest opened, else the newest.
+export function resumeOf(rows: readonly ChapterRow[]) {
+	return pipe(
+		Array.findFirst(rows, row => row.state === 'reading'),
+		Option.orElse(() => Array.findLast(rows, Struct.get('fresh'))),
+		Option.orElse(() => Array.head(rows))
+	)
+}
+
+// The series to pick up first: the first with a chapter part read, else the first listed.
+export function resumeSeries(shelves: Record<Series, readonly ChapterRow[]>) {
+	const listed = listedSeries(shelves)
+	return pipe(
+		listed,
+		Array.findFirst(series => Array.some(shelves[series], row => row.state === 'reading')),
+		Option.orElse(() => Array.head(listed))
 	)
 }
 
@@ -262,7 +288,13 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 export type OpmRoute = typeof OpmRoute.Type
 export const OpmRoute = Route.union({
 	Library: Route.make('/', {
-		search: {chapter: Schema.OptionFromOptional(ChapterNumberFromString), series: Schema.OptionFromOptional(Series)}
+		search: {
+			// The chapter open in the reader.
+			chapter: Schema.OptionFromOptional(ChapterNumberFromString),
+			// The chapter the web's detail shows while none is open in the reader; none shows the chapter to pick up.
+			selected: Schema.OptionFromOptional(ChapterNumberFromString),
+			series: Schema.OptionFromOptional(Series)
+		}
 	}),
 	NotFound: Route.make('/*')
 })
