@@ -3,6 +3,7 @@ import type {Native} from '@effect/ui-native'
 import {String, Array, Function, Option, Predicate, Schema, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
+import {PlatformColor} from 'react-native'
 
 import {figureColumn, figureValue} from './figures.ts'
 import type {FigureOptions} from './figures.ts'
@@ -225,6 +226,7 @@ export function rowAction<M>(
 			.prop('label', options.label)
 			.prop('modifiers', [
 				Modifier.cases.disabled.make({disabled: options.disabled}),
+				Modifier.cases.foregroundStyle.make({style: PlatformColor('systemBackground')}),
 				Modifier.cases.buttonStyle.make({style: 'glassProminent'}),
 				Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
 				Modifier.cases.controlSize.make({size: 'small'}),
