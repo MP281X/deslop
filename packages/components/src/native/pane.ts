@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {String, Array, Option, Predicate, Schema, Struct} from 'effect'
+import {String, Array, Function, Option, Predicate, Schema, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -23,6 +23,9 @@ import {drawsChart} from '#src/shared/slots.ts'
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
 
 export const CHART_HEIGHT = 110
+
+// The gap between a row's mark and its text, as Settings draws it.
+export const MARK_GAP = 12
 
 // The trailing mark of a row that opens something, which VoiceOver skips: the row's name already says where it goes.
 export function opensMark<M>(ui: SwiftUI, opens: Opens) {
@@ -182,7 +185,7 @@ export function row<M>(
 			.prop('modifiers', modifiers)
 			.children(options.mark, text, value, action)
 	}
-	const label = ui.Stack<M>().prop('spacing', 12).children(options.mark, text)
+	const label = ui.Stack<M>().prop('spacing', MARK_GAP).children(options.mark, text)
 	// A disclosure or ring must stay trailing, even when LabeledContent would move it below the name.
 	if (Predicate.isNotUndefined(action) && Predicate.isUndefined(value)) {
 		return ui
@@ -248,37 +251,6 @@ export function linkRow<M>(
 				row(ui, theme, {...options, action: opensMark<M>(ui, options.opens)}).prop('modifiers', [
 					Modifier.cases.contentShape.make({shape: 'rectangle'})
 				])
-			)
-	)
-}
-
-// A row that folds a group, such as one app's operations: its name and how many it holds, then the system's chevron in the label colour, pointing down while the group is open. It folds and never selects; VoiceOver hears the label and whether the group is open.
-export function disclosureRow<M>(
-	ui: SwiftUI,
-	theme: Theme,
-	options: Omit<Parameters<typeof row<M>>[2], 'action'> & {readonly label: string; readonly open: boolean},
-	toggle: (el: ButtonElement<M>) => Leaf<M>
-) {
-	return toggle(
-		ui
-			.Button<M>()
-			.key(options.id)
-			.prop('modifiers', [
-				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-				Modifier.cases.accessibilityLabel.make({label: `${options.label}, ${options.open ? 'expanded' : 'collapsed'}`})
-			])
-			.children(
-				row(ui, theme, {
-					...options,
-					action: ui
-						.Image<M>()
-						.prop('systemName', options.open ? 'chevron.down' : 'chevron.forward')
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-							Modifier.cases.frame.make({width: Option.some(16)}),
-							Modifier.cases.accessibilityHidden.make({hidden: true})
-						])
-				}).prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
 			)
 	)
 }
@@ -384,40 +356,54 @@ export function chartCell<M>(
 	)
 }
 
-// A group that folds, as the system's disclosure group: its name, then its count or the one thing worth knowing about it in the secondary colour, over its rows. It opens first when it holds what the screen shows and keeps whether it is open itself after that.
+// A disclosure group's element, for a screen that keeps whether the group is open in its own state.
+export type DisclosureElement<M> = Native.ViewElement<
+	M,
+	never,
+	Record<string, unknown>,
+	string,
+	SwiftUIViewEncoded<'Disclosure'>
+>
+
+// A group that folds, as the system's disclosure group: its mark and name, then its count or the one thing worth knowing about it in the secondary colour, over its rows. It opens first when `open`; a tap opens or closes it in place, and `toggle` hears it as `isExpandedChange` when the screen keeps the state, so the group stays open through a fold.
 export function disclosure<M>(
 	ui: SwiftUI,
 	options: {
 		readonly key: string
+		readonly mark?: Leaf<M> | undefined
 		readonly open: boolean
 		readonly rows: Content<M>
 		readonly title: string
 		readonly value: string
-	}
+	},
+	toggle: (el: DisclosureElement<M>) => Leaf<M> = Function.identity
 ) {
-	return ui
-		.Disclosure<M>()
-		.key(options.key)
-		.prop('isExpanded', options.open)
-		.children(
-			ui
-				.Slot<M>()
-				.prop('name', 'label')
-				.children(
-					ui
-						.Stack<M>()
-						.prop('spacing', 8)
-						.children(
-							ui.Text<M>().prop('text', options.title),
-							ui.Spacer<M>().prop('minLength', 0),
-							ui
-								.Text<M>()
-								.prop('text', options.value)
-								.prop('modifiers', [SECONDARY, Modifier.cases.monospacedDigit.make({})])
-						)
-				),
-			options.rows
-		)
+	return toggle(
+		ui
+			.Disclosure<M>()
+			.key(options.key)
+			.prop('isExpanded', options.open)
+			.children(
+				ui
+					.Slot<M>()
+					.prop('name', 'label')
+					.children(
+						ui
+							.Stack<M>()
+							.prop('spacing', MARK_GAP)
+							.children(
+								options.mark,
+								ui.Text<M>().prop('text', options.title),
+								ui.Spacer<M>().prop('minLength', 0),
+								ui
+									.Text<M>()
+									.prop('text', options.value)
+									.prop('modifiers', [SECONDARY, Modifier.cases.monospacedDigit.make({})])
+							)
+					),
+				options.rows
+			)
+	)
 }
 
 // The grouped list a column scrolls, in the inset style of Settings; `selection` names the row whose detail is shown, or the rows, such as a run and the span under it. A tap selects its row alone.

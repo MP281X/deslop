@@ -5,7 +5,7 @@ import type {Press, SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {disclosureRow, linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
+import {MARK_GAP, disclosure, linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
 import {listMessage, loadingSection, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -44,9 +44,6 @@ const MODES = [
 const RUNS_WIDTH = 43
 const P95_WIDTH = 58
 const COLUMN_GAP = 8
-
-// The gap between a row's mark and its text, as every system row draws it.
-const MARK_GAP = 12
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
 
@@ -305,7 +302,7 @@ function operationRow(
 		)
 }
 
-// One app's healthy operations behind its disclosure, which says how many it holds; an open group lists its first few and a row for the rest.
+// One app's healthy operations under the system's disclosure group, which says how many it holds; an open group lists its first few and a row for the rest.
 function healthyRows(
 	screen: ScopeScreen,
 	theme: Theme,
@@ -313,28 +310,26 @@ function healthyRows(
 	apps: readonly string[]
 ) {
 	const count = countFormat.format(group.count)
-	return [
-		disclosureRow<never>(
-			system,
-			theme,
-			{
-				id: `group:${group.app}`,
-				label: `${group.app}, ${count} operations`,
-				mark: appTile(system, theme.scheme, group.app, apps),
-				name: group.app,
-				open: group.open,
-				value: count
-			},
-			el => screen.toggleGroup(el, 'buttonPress', group.app)
-		),
-		...Array.map(group.rows, operation => operationRow(theme, operation, {apps, nested: true})),
-		group.hidden > 0 &&
-			screen
-				.toggleGroup(system.Button<never>(), 'buttonPress', `all:${group.app}`)
-				.key(`more:${group.app}`)
-				.prop('label', `${countFormat.format(group.hidden)} more`)
-				.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(IPHONE_MARK.size + MARK_GAP)})])
-	]
+	return disclosure<never>(
+		system,
+		{
+			key: `group:${group.app}`,
+			mark: appTile(system, theme.scheme, group.app, apps),
+			open: group.open,
+			rows: [
+				...Array.map(group.rows, operation => operationRow(theme, operation, {apps, nested: true})),
+				group.hidden > 0 &&
+					screen
+						.toggleGroup(system.Button<never>(), 'buttonPress', `all:${group.app}`)
+						.key(`more:${group.app}`)
+						.prop('label', `${countFormat.format(group.hidden)} more`)
+						.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(IPHONE_MARK.size + MARK_GAP)})])
+			],
+			title: group.app,
+			value: count
+		},
+		el => screen.toggleGroup(el, 'isExpandedChange', group.app)
+	)
 }
 
 // The operations the search names: the failing ones on their own, then each app's healthy ones behind its disclosure, closed unless it holds the open operation or was opened; `before` and `after` are the rows that stand over and under the chart.
@@ -366,7 +361,7 @@ function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 				groupSection(
 					theme,
 					{key: 'healthy', title: `Healthy · ${countFormat.format(groups.healthyCount)}`},
-					Array.flatMap(groups.healthy, group => healthyRows(screen, theme, group, apps))
+					Array.map(groups.healthy, group => healthyRows(screen, theme, group, apps))
 				),
 			Predicate.isUndefined(notice) &&
 				Array.isReadonlyArrayEmpty(operations) &&
