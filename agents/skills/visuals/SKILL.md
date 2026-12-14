@@ -22,7 +22,7 @@ Match the host’s controls, typography, colors, spacing, corners and interactio
 - Align comparable values. Show hierarchy with position and state with contrast and familiar symbols, never color alone.
 - For an unresolved pattern, inspect Mobbin flows for journeys or screens for layout on the target platform. Credit references shown.
 
-## Visual plans and proof
+## Visual plans and comparisons
 
 Use the worktree’s [Duo builder](references/build.py) and [prototype.html](references/prototype.html) for visual comparisons, journeys and proposals. [Examples and input](references/duo.md). Keep the product’s design inside each frame. Dark by default unless evaluating light mode. Preserve the appearance of genuine captures.
 
@@ -44,7 +44,9 @@ Link fresh captures to the build and flag gaps. The lead inspects them against t
 
 ## Evidence
 
-Show proof in the thread and the intended PR: actual captures you inspected, same task, data and crop on identified builds, After first and Before last. Prefer stills. Record only when timing, motion or interruption matters. Synchronize playback through the result in matched, fixed full viewports. No zooms, pans or camera-follow crops. Never instructions or click paths in their place. Never fabricate captures; label mocks and stand-ins as such. Reopen the published PR and check each capture loads, matches its build and plays through the result.
+Publish inspected real-build proof on the relevant PR/MR. For visual changes, match screenshots by task, data, viewport and crop. Identify builds and mark changed controls. Show After first and Before last, or just the result for a new flow. For interaction changes include both screenshots and video through the result, even for a single click. Synchronize comparisons in fixed full viewports without zooms or pans.
+
+Reopen the rendered body. Check that screenshots load and match the builds and play every hosted video through the outcome. A local file, upload receipt or link alone proves none of this. Flag missing proof without repeating published evidence in chat.
 
 ## Recording
 
