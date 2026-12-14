@@ -2,12 +2,22 @@
 * {
 	box-sizing: border-box;
 }
+/* Safari enlarges small text in scaled mocks unless told not to. */
+html {
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
 body,
 h2,
 p {
 	margin: 0;
 }
+/* Change colours resolve here, outside the mocks, so an app theme that defines its own --success cannot recolour a mark. */
 section {
+	--mark-add: var(--success);
+	--mark-chg: var(--warning);
+	--mark-del: var(--destructive);
+	--mark-tap: var(--info);
 	--gap: 12px;
 	padding: 20px 0;
 }
@@ -158,16 +168,16 @@ button svg {
 	border-radius: 5px;
 }
 [data-mark='add'] {
-	outline-color: var(--success);
+	outline-color: var(--mark-add);
 }
 [data-mark='chg'] {
-	outline-color: var(--warning);
+	outline-color: var(--mark-chg);
 }
 [data-mark='del'] {
-	outline-color: var(--destructive);
+	outline-color: var(--mark-del);
 }
 [data-mark='tap'] {
-	outline-color: var(--info);
+	outline-color: var(--mark-tap);
 }
 
 @media (width < 640px) {

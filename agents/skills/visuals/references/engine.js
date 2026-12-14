@@ -64,36 +64,47 @@ function clip(key, poster, alt, w, h) {
 
 // A mark's offset plus its stroke: how far its dashes reach past the element.
 const REACH = 3.5
-// Turn inward every mark that a clip between it and the crop would cut.
-function keepMarks(edge, reach) {
+// Turn inward every mark that a clip between it and the crop would cut. In a rounded clip's corner the mark takes that radius, so its dashed corner stays inside the curve.
+function keepMarks(edge, scale) {
+	const reach = REACH / scale
 	for (const mark of edge.querySelectorAll('[data-mark]')) {
 		const box = mark.getBoundingClientRect()
-		let cut = false
+		let cut = false,
+			radius = 0
 		for (let el = mark.parentElement; !cut; el = el.parentElement) {
 			if (el === edge || getComputedStyle(el).overflow !== 'visible') {
 				const r = el.getBoundingClientRect(),
 					left = r.left + el.clientLeft,
-					top = r.top + el.clientTop
+					top = r.top + el.clientTop,
+					right = left + el.clientWidth,
+					bottom = top + el.clientHeight
 				cut =
-					box.left - reach < left ||
-					box.top - reach < top ||
-					box.right + reach > left + el.clientWidth ||
-					box.bottom + reach > top + el.clientHeight
+					box.left - reach < left || box.top - reach < top || box.right + reach > right || box.bottom + reach > bottom
+				// The crop's own corners clip the mock, and the crop is not scaled.
+				const round =
+					el === edge
+						? parseFloat(getComputedStyle(edge.parentElement).borderTopLeftRadius) / scale
+						: parseFloat(getComputedStyle(el).borderTopLeftRadius)
+				const corner =
+					(box.left - left < round || right - box.right < round) &&
+					(box.top - top < round || bottom - box.bottom < round)
+				if (cut && corner) radius = round
 			}
 			if (el === edge) break
 		}
 		mark.toggleAttribute('data-inset', cut)
+		mark.style.borderRadius = radius ? radius + 'px' : ''
 	}
 }
 // Scale a mock to its column. Marks are measured unscaled, where every browser reports the same boxes.
 function fit(frame) {
 	const inner = frame.firstElementChild
-	if (!inner.dataset.w) return keepMarks(inner, REACH)
+	if (!inner.dataset.w) return keepMarks(inner, 1)
 	const scale = Math.min(1, frame.clientWidth / inner.dataset.w)
 	inner.style.zoom = ''
 	inner.style.width = scale < 1 ? inner.dataset.w + 'px' : ''
 	inner.style.setProperty('--z', scale)
-	keepMarks(inner, REACH / scale)
+	keepMarks(inner, scale)
 	inner.style.zoom = scale
 }
 // Crop widths follow the viewport, and a late image can move a mark.
@@ -163,11 +174,21 @@ function panel(title, columns, note = '') {
 		const button = document.createElement('button')
 		button.type = 'button'
 		button.innerHTML = playIcon + (videos.length === 2 ? 'Play both' : 'Play')
-		button.onclick = () =>
-			videos.forEach(video => {
+		// Both clips play or neither does, so a failed clip never leaves the other running alone.
+		button.onclick = async () => {
+			button.innerHTML = playIcon + (videos.length === 2 ? 'Play both' : 'Play')
+			for (const video of videos) {
+				video.pause()
 				video.currentTime = 0
-				video.play()
-			})
+			}
+			const failed = (await Promise.allSettled([...videos].map(video => video.play()))).find(
+				result => result.status === 'rejected'
+			)
+			if (!failed) return
+			for (const video of videos) video.pause()
+			button.innerHTML = playIcon + 'Playback failed'
+			console.error(failed.reason)
+		}
 		section.firstElementChild.append(button)
 	}
 	document.body.append(section)
