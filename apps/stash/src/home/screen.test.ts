@@ -23,7 +23,7 @@ import {
 import type {Model} from './screen.ts'
 
 import {NoteId, NoteItem, Page, TagItem, TagName} from '#notes/contract.ts'
-import {failedNote} from '#notes/screen.ts'
+import {daysOf, failedNote} from '#notes/screen.ts'
 import {reading, showing} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
@@ -248,4 +248,37 @@ it('keeps the bodies and pages read last for saves and tags that still exist, ne
 	)
 	assert.deepStrictEqual(pruned.articles, [])
 	assert.deepStrictEqual(pruned.pages, [])
+})
+
+it('heads a day with its weekday this year and its year before', () => {
+	const now = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
+	const days = daysOf(
+		[
+			NoteItem.make({...note('ready'), createdAt: DateTime.makeUnsafe('2026-12-13T12:00:00Z')}),
+			NoteItem.make({...note('ready'), createdAt: DateTime.makeUnsafe('2025-12-13T12:00:00Z')})
+		],
+		now
+	)
+	assert.deepStrictEqual(Array.map(days, Struct.get('label')), [
+		inZone(DateTime.makeUnsafe('2026-12-13T12:00:00Z'), 'weekday'),
+		dayOf(DateTime.makeUnsafe('2025-12-13T12:00:00Z'), now)
+	])
+})
+
+it('marks a save new for its first day and names where it is from', () => {
+	const now = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
+	function row(at: string) {
+		return noteRow(
+			NoteItem.make({
+				...note('ready'),
+				author: Option.some('Lena Ruiz'),
+				createdAt: DateTime.makeUnsafe(at),
+				url: Option.some('https://www.tiktok.com/@lena.makes/video/1')
+			}),
+			now
+		)
+	}
+	assert.isTrue(row('2026-12-14T02:00:00Z').fresh)
+	assert.isFalse(row('2026-12-13T11:00:00Z').fresh)
+	assert.strictEqual(row('2026-12-14T02:00:00Z').byline, 'TikTok · Lena Ruiz')
 })

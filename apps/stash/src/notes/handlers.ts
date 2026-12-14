@@ -1,6 +1,7 @@
-import {Array, DateTime, Effect, Function, Match, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Match, Number, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Prompt, Tool, Toolkit} from 'effect/ai'
+import {Base64} from 'effect/encoding'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
@@ -29,6 +30,7 @@ import {asNotesError} from './writes.ts'
 
 import {noteRow} from '#home/screen.ts'
 import {Listing} from '#listing/server.ts'
+import {Media} from '#media/server.ts'
 import {Reader} from '#organizing/read.ts'
 import {Pages} from '#rules/server.ts'
 import {DocumentPart, documentParts} from '#sources/document.ts'
@@ -100,7 +102,9 @@ class SearchParams extends Schema.Class<SearchParams, {readonly brand: unique sy
 }) {}
 
 class NotesPage extends SearchParams.extend<NotesPage>('stash/NotesPage')({
-	more: Schema.OptionFromOptionalKey(Schema.Boolean)
+	more: Schema.OptionFromOptionalKey(Schema.Boolean),
+	// How many rows the pages before this one listed, so the last row counts what is left.
+	shown: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
 }) {}
 
 export const notesTools = Toolkit.make(
@@ -225,12 +229,44 @@ const answer = Effect.fnUntraced(function* (
 	})
 })
 
+// A note's picture inside the notes page, which loads nothing itself: a document's picture by its place, else the cover, shrunk to its mark. Without one, or when it cannot be read, the row shows its source's mark.
+const inlinePicture = Effect.fnUntraced(function* (
+	notes: Notes['Service'],
+	media: Media['Service'],
+	note: NoteItem,
+	row: ReturnType<typeof noteRow>
+) {
+	const stored = pipe(
+		row.picture,
+		Option.flatMap(String.match(/\/pictures\/(?<position>\d{1,4})(?:\?v=(?<revision>[^&]+))?$/u)),
+		Option.match({
+			onNone: () =>
+				pipe(
+					note.coverRevision,
+					Option.filter(() => Option.isSome(row.picture)),
+					Option.map(revision => notes.image(note.id, revision))
+				),
+			onSome: found =>
+				Option.map(Number.parse(found.groups?.['position'] ?? ''), position =>
+					notes.picture(note.id, position, Option.fromUndefinedOr(found.groups?.['revision']))
+				)
+		})
+	)
+	if (Option.isNone(stored)) return yield* Effect.succeedNone
+	return yield* stored.value.pipe(
+		Effect.flatMap(media.thumbnail),
+		Effect.map(bytes => Option.some(`data:image/jpeg;base64,${Base64.encode(bytes)}`)),
+		Effect.catchTags({MediaError: () => Effect.succeedNone, NotesError: () => Effect.succeedNone})
+	)
+})
+
 export const notesToolHandlers = notesTools.toLayer(
 	Effect.gen(function* () {
 		const notes = yield* Notes
 		const listing = yield* Listing
 		const pages = yield* Pages
 		const reader = yield* Reader
+		const media = yield* Media
 		return notesTools.of({
 			note_text: Effect.fnUntraced(function* (input) {
 				const note = yield* notes.get(input.id)
@@ -242,6 +278,7 @@ export const notesToolHandlers = notesTools.toLayer(
 			notes_rows: Effect.fnUntraced(function* (input) {
 				const query = Option.getOrElse(input.query, Function.constant(''))
 				const page = yield* listing.list({cursor: input.cursor, limit: input.limit, query})
+				const shown = input.shown + page.items.length
 				const more = yield* pipe(
 					page.next,
 					Option.map(cursor =>
@@ -250,7 +287,8 @@ export const notesToolHandlers = notesTools.toLayer(
 								cursor: Option.some(cursor),
 								limit: input.limit,
 								more: Option.some(true),
-								query: input.query
+								query: input.query,
+								shown
 							})
 						)
 					),
@@ -258,14 +296,27 @@ export const notesToolHandlers = notesTools.toLayer(
 					asNotesError
 				)
 				const now = yield* DateTime.now
-				const shown = {
+				const rows = {
 					more,
-					notes: Array.map(page.items, note => ({row: noteRow(note, now), status: note.status, tags: note.tags})),
+					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- inlinePicture recovers each note's own failure as its source mark, so no row fails.
+					notes: yield* Effect.forEach(
+						page.items,
+						Effect.fnUntraced(function* (note) {
+							const row = noteRow(note, now)
+							return {
+								picture: yield* inlinePicture(notes, media, note, row),
+								retryable: !Option.contains(note.failure, 'Permanent'),
+								row,
+								status: note.status
+							}
+						}),
+						{concurrency: 4}
+					),
 					query,
-					total: page.total
+					remaining: Number.max(0, page.total - shown)
 				}
 				return yield* renderMcp(h =>
-					Option.getOrElse(input.more, Function.constFalse) ? pageRows(h, shown) : notesView(h, shown)
+					Option.getOrElse(input.more, Function.constFalse) ? pageRows(h, rows) : notesView(h, rows)
 				)
 			}),
 			read_note: Effect.fnUntraced(function* (input, context) {

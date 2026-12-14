@@ -33,6 +33,7 @@ import {
 import {
 	Message,
 	Model,
+	SavesView,
 	SearchField,
 	availablePicture,
 	begin,
@@ -187,6 +188,9 @@ const Screen = Component.define({
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toolbarChoose: p.part(chooseToolbar(TimeFrame, Message.Choose)),
+			// Rows or pictures, which the web's header switches between.
+			view: model.view,
+			viewChoose: p.part(chooseToolbar(SavesView, input => Message.ShowAs({view: input.id}))),
 			// The notes whose rows wait on a write.
 			waiting: waitingNotes(model),
 			// Each ended write, for its haptic.
@@ -358,6 +362,7 @@ const Screen = Component.define({
 		SearchVisible: ($, input) =>
 			input.visible === $.model.searchVisible ? $.model : $.evolve({searchVisible: input.visible}),
 		Settled: settled,
+		ShowAs: ($, input) => $.evolve({view: input.view}),
 		Tags: ($, input) => $.evolve({tags: input.result}),
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
 		Wake: $ =>

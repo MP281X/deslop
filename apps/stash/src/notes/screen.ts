@@ -11,7 +11,7 @@ import {Action, ShareId} from '#reads'
 import {NoteId} from './contract.ts'
 import type {NoteItem} from './contract.ts'
 
-import {Message, noteRow} from '#home/screen.ts'
+import {Message, noteRow, savedDay} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 
 // The picker and the drop target take saves under the same signed-in account.
@@ -51,9 +51,12 @@ export function libraryRow(note: NoteItem, now: DateTime.Utc) {
 export function daysOf(notes: readonly NoteItem[], now: DateTime.Utc) {
 	return pipe(
 		notes,
-
 		Array.groupBy(note => dayOf(note.createdAt, now)),
 		Record.toEntries,
-		Array.map(entry => ({key: entry[0], label: entry[0], rows: Array.map(entry[1], note => libraryRow(note, now))}))
+		Array.map(entry => ({
+			key: entry[0],
+			label: savedDay(Array.headNonEmpty(entry[1]).createdAt, now),
+			rows: Array.map(entry[1], note => libraryRow(note, now))
+		}))
 	)
 }
