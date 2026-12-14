@@ -28,6 +28,8 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						href: DeployRoute.print(DeployRoute.Home({search: {range: Option.some(screen.range)}})),
 						press: screen.selection.back
 					})),
+					// The machine is the default detail, so wherever the list has room the machine stands beside it.
+					beside: true,
 					detail: detail(h, screen),
 					detailKey: screen.selection.id,
 					list: {
@@ -40,8 +42,6 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						title: 'Deploy'
 					},
 					notice: PaneRead.is('Failed')(screen.inventoryRead) ? undefined : Option.getOrUndefined(screen.listStatus),
-					// The machine is the default detail, so a wide screen always draws it beside the list.
-					overview: true,
 					retry: screen.retry
 				}),
 				dialogSheet(h, screen),

@@ -12,7 +12,7 @@
 
 /* Duo open: the list beside the detail is 316 px. */
 @media (640px <= width < 1100px) {
-	[data-app='deploy'][data-open] {
+	[data-app='deploy']:is([data-open], [data-beside]) {
 		--deploy-cols: minmax(0, 1fr) 52px 66px;
 	}
 }
@@ -121,9 +121,9 @@
 	white-space: nowrap;
 }
 
-/* Beside the list on a wide screen, the machine is the detail before any row is chosen. */
-@media (width >= 1100px) {
-	.split[data-overview]:not([data-open]) .deploy-row[data-default] {
+/* Beside the list, the machine is the detail before any row is chosen. */
+@media (width >= 640px) {
+	.split[data-beside]:not([data-open]) .deploy-row[data-default] {
 		background: var(--selected);
 	}
 }

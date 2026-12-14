@@ -145,13 +145,13 @@ export function splitPane<M>(
 		readonly app: string
 		// Where Back leads while an item is chosen; none shows the overview alone.
 		readonly back: Option.Option<Back>
+		// The detail has a default, such as the machine or the chapter in progress, so wherever the list has room the detail draws it beside the list before any item is chosen. Folded, the list stands alone.
+		readonly beside?: boolean | undefined
 		readonly detail: ColumnOptions<M>
 		// A fold retains the element and scroll offset. A different selection starts at the top.
 		readonly detailKey: Option.Option<string>
 		readonly list: ColumnOptions<M>
 		readonly notice?: string | undefined
-		// The detail has a default, such as the machine, so a wide screen draws it beside the list before any item is chosen.
-		readonly overview?: boolean | undefined
 		// The app's own pages, under its name in the sidebar.
 		readonly pages?: readonly NavPage[] | undefined
 		readonly retry: Press
@@ -162,8 +162,8 @@ export function splitPane<M>(
 		.attr('data-app', options.app)
 		.onMount(KeepPlace({}))
 		.attrs({
-			'data-open': Option.isSome(options.back) ? '' : undefined,
-			'data-overview': options.overview === true ? '' : undefined
+			'data-beside': options.beside === true ? '' : undefined,
+			'data-open': Option.isSome(options.back) ? '' : undefined
 		})
 		.children(
 			Predicate.isNotUndefined(options.notice) && readNotice(h, options.notice),

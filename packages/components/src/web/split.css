@@ -34,11 +34,12 @@
 	.split {
 		grid-template-columns: 48px minmax(0, 1fr);
 	}
-	.split[data-open] {
+	.split:is([data-open], [data-beside]) {
 		grid-template-columns: 48px minmax(0, 316px) minmax(0, 1fr);
 	}
 	.split > .split-side,
-	.split[data-open] > [data-pane='list'] {
+	.split[data-open] > [data-pane='list'],
+	.split[data-beside] > [data-pane='detail'] {
 		display: flex;
 	}
 	/* The sidebar is the folded sheet's popover; open, it is a column of the grid, not a layer over it. */
@@ -53,11 +54,11 @@
 		position: static;
 		width: auto;
 	}
-	.split[data-open] > [data-pane='detail'] {
+	.split:is([data-open], [data-beside]) > [data-pane='detail'] {
 		border-inline-start: 1px solid var(--hairline);
 	}
 	/* The list stays beside the open item, so Back has nowhere to go. */
-	.split[data-open] .split-back {
+	.split:is([data-open], [data-beside]) .split-back {
 		display: none;
 	}
 }
@@ -67,14 +68,8 @@
 	.split {
 		grid-template-columns: 216px minmax(0, 1fr);
 	}
-	.split:is([data-open], [data-overview]) {
+	.split:is([data-open], [data-beside]) {
 		grid-template-columns: 216px minmax(0, 608px) minmax(0, 1fr);
-	}
-	.split[data-overview] > :is([data-pane='list'], [data-pane='detail']) {
-		display: flex;
-	}
-	.split[data-overview] > [data-pane='detail'] {
-		border-inline-start: 1px solid var(--hairline);
 	}
 }
 
