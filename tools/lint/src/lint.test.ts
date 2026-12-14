@@ -451,12 +451,19 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 		})
 	)
 	testApi.effect(
-		'keeps inline web styles in components except measured variables',
+		'accepts inline styles on their element and reports spreads that set one declaration twice',
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(
 				yield* lintSource({
-					'apps/scope/src/web/main.ts':
-						"declare const span: {style(value: unknown): unknown}\nexport function chevron() { return span.style({display: 'flex'}) } // reported\nexport function size(width: number) { return span.style({'--width': `${width}px`}) }"
+					'apps/scope/src/web/main.ts': `declare const span: {style(value: object): {style(value: object): unknown}}
+const row = {alignItems: 'center', display: 'flex'} as const
+const stack = {display: 'flex', flexDirection: 'column'} as const
+const tight = {...row, gap: '4px'} as const
+export function chevron() { return span.style({...row, gap: '8px'}) }
+export function size(width: number) { return span.style({...row, display: 'grid', '--width': \`\${width}px\`}) }
+export function column() { return span.style({...row, ...stack}) } // reported
+export function nested() { return span.style({...tight, ...stack}) } // reported
+export function chained() { return span.style(row).style(stack) } // reported`
 				}),
 				'app-styles'
 			)

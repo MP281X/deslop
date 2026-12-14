@@ -2,7 +2,7 @@ import {Option} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {list} from '@deslop/components/web/split'
-import {splitCaption} from '@deslop/components/web/styles/split'
+import {caption} from '@deslop/components/web/styles'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
@@ -70,7 +70,7 @@ export function peopleView(h: WebHost, people: readonly AuthRow[]) {
 		key: 'people',
 		rows:
 			sections.waiting === false && sections.members === false
-				? h.p.class('split-caption').style(splitCaption).children('Nobody else yet')
+				? h.p.style(caption).children('Nobody else yet')
 				: [sections.waiting, sections.members]
 	})
 }

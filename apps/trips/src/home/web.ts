@@ -8,26 +8,16 @@ import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {
-	tripsActions,
-	tripsAlert,
-	tripsBoard,
-	tripsBy,
-	tripsClock,
-	tripsDetail,
-	tripsEnd,
-	tripsFacts,
-	tripsHidden,
-	tripsIssue,
-	tripsLeg,
-	tripsMain,
-	tripsMode,
-	tripsName,
-	tripsRoute,
-	tripsTime,
-	tripsTrack,
-	tripsTransfer,
-	tripsWhat
-} from '@deslop/components/web/styles/trips'
+	breaks,
+	container,
+	grid,
+	inlineRow,
+	muted,
+	row,
+	stack,
+	visuallyHidden,
+	wraps
+} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
@@ -67,7 +57,15 @@ function legLink(h: WebHost, screen: Option.Option<TripsScreen>, id: FlightId) {
 function alert(h: WebHost, found: LegNotice, symbol: SymbolName = 'exclamationmark.triangle') {
 	return h.span
 		.class('trips-alert')
-		.style(tripsAlert)
+		.style({
+			...inlineRow,
+			...breaks,
+			fontSize: '0.875rem',
+			fontWeight: '590',
+			gap: '4px',
+			letterSpacing: '-0.01em',
+			verticalAlign: 'middle'
+		})
 		.attr('data-tone', found.status)
 		.children(Icon(h, symbol, 15), found.text)
 }
@@ -90,7 +88,7 @@ function nextActions(h: WebHost, screen: TripsScreen, next: Next) {
 	const ticket = next.tickets[0]
 	return h.div
 		.class('trips-actions')
-		.style(tripsActions)
+		.style({...wraps, gap: '10px', marginTop: '24px'})
 		.children(
 			!screen.local &&
 				next.tickets.length === 1 &&
@@ -130,11 +128,9 @@ function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
 					'door.left.hand.open',
 					[
 						...Option.toArray(
-							Option.map(post.was, was =>
-								h.s.children(h.span.class('trips-hidden').style(tripsHidden).children('was '), was)
-							)
+							Option.map(post.was, was => h.s.children(h.span.style(visuallyHidden).children('was '), was))
 						),
-						changed && h.span.class('trips-hidden').style(tripsHidden).children(', now '),
+						changed && h.span.style(visuallyHidden).children(', now '),
 						post.value
 					],
 					{changed}
@@ -148,8 +144,7 @@ function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
 		)
 	]
 	return h.div
-		.class('trips-main')
-		.style(tripsMain)
+		.style(container)
 		.key(next.id)
 		.children(
 			legLink(h, screen, next.id)
@@ -158,7 +153,7 @@ function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
 					h.h2.children(next.when),
 					h.p
 						.class('trips-by')
-						.style(tripsBy)
+						.style(wraps)
 						.children(
 							h.b.children(next.carrier),
 							next.number,
@@ -166,26 +161,33 @@ function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
 						),
 					h.div
 						.class('trips-route')
-						.style(tripsRoute)
+						.style(grid)
 						.attr('data-mode', next.mode)
 						.children(
 							h.div
 								.class('trips-end')
-								.style(tripsEnd)
+								.style({...stack, ...breaks, gap: '6px'})
 								.children(
 									h.strong.children(next.from),
 									next.fromCity !== next.from && h.span.class('trips-city').children(next.fromCity),
 									h.span
-										.class('trips-time')
-										.style(tripsTime)
+										.style({...row, ...wraps, fontSize: 'clamp(19px, 4cqw, 26px)', fontWeight: '550', gap: '6px'})
 										.children(
-											h.span.class('trips-hidden').style(tripsHidden).children('Departs '),
+											h.span.style(visuallyHidden).children('Departs '),
 											next.departs,
 											...Option.toArray(
 												Option.map(next.delay, delay =>
 													h.span
 														.class('trips-alert')
-														.style(tripsAlert)
+														.style({
+															...inlineRow,
+															...breaks,
+															fontSize: '0.875rem',
+															fontWeight: '590',
+															gap: '4px',
+															letterSpacing: '-0.01em',
+															verticalAlign: 'middle'
+														})
 														.attr('data-tone', 'warning')
 														.children(Icon(h, 'clock', 15), delay)
 												)
@@ -194,25 +196,33 @@ function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
 								),
 							h.span
 								.class('trips-track')
-								.style(tripsTrack)
+								.style({alignContent: 'start', justifyItems: 'center'})
 								.attr('aria-hidden', 'true')
 								.children(Icon(h, next.symbol, 26)),
 							h.div
 								.class('trips-end')
-								.style(tripsEnd)
+								.style({...stack, ...breaks, gap: '6px'})
 								.children(
 									h.strong.children(next.to),
 									next.toCity !== next.to && h.span.class('trips-city').children(next.toCity),
 									h.span
-										.class('trips-time')
-										.style(tripsTime)
-										.children(h.span.class('trips-hidden').style(tripsHidden).children('Arrives '), next.arrives)
+										.style({...row, ...wraps, fontSize: 'clamp(19px, 4cqw, 26px)', fontWeight: '550', gap: '6px'})
+										.children(h.span.style(visuallyHidden).children('Arrives '), next.arrives)
 								)
 						),
-					...Option.toArray(
-						Option.map(next.issue, found => h.p.class('trips-issue').style(tripsIssue).children(alert(h, found)))
-					),
-					Array.isReadonlyArrayNonEmpty(facts) && h.dl.class('trips-facts').style(tripsFacts).children(facts)
+					...Option.toArray(Option.map(next.issue, found => h.p.style({margin: '12px 0 0'}).children(alert(h, found)))),
+					Array.isReadonlyArrayNonEmpty(facts) &&
+						h.dl
+							.style({
+								...wraps,
+								borderTop: '1px solid var(--lyra-border)',
+								display: 'flex',
+								gap: '16px',
+								justifyContent: 'space-between',
+								margin: '24px 0 0',
+								paddingTop: '18px'
+							})
+							.children(facts)
 				),
 			Option.getOrUndefined(Option.map(screen, found => nextActions(h, found, next)))
 		)
@@ -223,7 +233,7 @@ function transferLine(h: WebHost, id: string, transfer: NonNullable<Option.Optio
 	return h.p
 		.key(`transfer:${id}`)
 		.class('trips-transfer')
-		.style(tripsTransfer)
+		.style({...row, fontSize: '0.8125rem', fontWeight: '590', gap: '7px', margin: '14px 0 6px'})
 		.attr('data-tight', transfer.tight ? '' : undefined)
 		.children(Icon(h, transfer.tight ? 'exclamationmark.triangle' : 'clock', 15), transfer.text)
 }
@@ -246,29 +256,30 @@ export function directory(h: WebHost, flights: Itinerary, options: {screen?: Tri
 						legLink(h, screen, leg.id)
 							.key(leg.id)
 							.class('trips-leg')
-							.style(tripsLeg)
+							.style({borderRadius: '6px', minHeight: '66px', paddingBlock: '8px'})
 							.attrs({'data-status': Option.getOrUndefined(leg.status)})
 							.children(
 								h.span
 									.class('trips-clock')
-									.style(tripsClock)
-									.children(h.span.class('trips-hidden').style(tripsHidden).children('Departs '), leg.departs),
+									.style({fontWeight: '560', whiteSpace: 'nowrap'})
+									.children(h.span.style(visuallyHidden).children('Departs '), leg.departs),
 								h.span
 									.class('trips-mode')
-									.style(tripsMode)
+									.style({display: 'flex'})
 									.children(Icon(h, leg.symbol, 18)),
 								h.span
-									.class('trips-what')
-									.style(tripsWhat)
+									.style({...stack, alignItems: 'start', gap: '4px', minWidth: '0'})
 									.children(
-										h.span.class('trips-name').style(tripsName).children(leg.name),
-										h.span.class('trips-detail').style(tripsDetail).children(leg.detail),
+										h.span.class('trips-name').style({fontWeight: '560'}).children(leg.name),
+										h.span
+											.style({...muted, fontSize: '0.8125rem', fontWeight: '450', letterSpacing: '-0.01em'})
+											.children(leg.detail),
 										...Option.toArray(Option.map(leg.issue, found => alert(h, found)))
 									),
 								h.span
 									.class('trips-clock')
-									.style(tripsClock)
-									.children(h.span.class('trips-hidden').style(tripsHidden).children('Arrives '), leg.arrives)
+									.style({fontWeight: '560', whiteSpace: 'nowrap'})
+									.children(h.span.style(visuallyHidden).children('Arrives '), leg.arrives)
 							)
 					])
 				)
@@ -277,7 +288,7 @@ export function directory(h: WebHost, flights: Itinerary, options: {screen?: Tri
 	return h.div
 		.key('home')
 		.class('trips-board')
-		.style(tripsBoard)
+		.style({...grid, paddingBlock: '14px 36px'})
 		.children(
 			Option.getOrUndefined(
 				Option.map(next, found => {

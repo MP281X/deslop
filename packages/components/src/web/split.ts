@@ -20,20 +20,7 @@ import {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
 import {colors} from '#src/shared/styles.ts'
 import type {Hue} from '#src/shared/styles.ts'
-import {designToolbar} from '#src/web/styles/design.ts'
-import {
-	splitChartCaption,
-	splitColumn,
-	splitContent,
-	splitControls,
-	splitHead,
-	splitList,
-	splitSheet,
-	splitSheetActions,
-	splitState,
-	splitSubtitle,
-	splitTotal
-} from '#src/web/styles/split.ts'
+import {container, muted, rigid, row, shrinks, statusMessage, wraps} from '#src/web/styles.ts'
 
 export type ColumnOptions<M> = {
 	readonly content: () => View.Input<M>
@@ -58,7 +45,7 @@ function column<M>(
 	return h.section
 		.key(place.name)
 		.class('split-column')
-		.style(splitColumn)
+		.style({...shrinks, flexDirection: 'column', minHeight: '0'})
 		.attrs({
 			'aria-busy': PaneRead.is('Loading')(pane.read) ? 'true' : undefined,
 			'aria-labelledby': heading,
@@ -67,7 +54,7 @@ function column<M>(
 		.children(
 			h.header
 				.class('split-head')
-				.style(splitHead)
+				.style(container)
 				.children(
 					Option.getOrUndefined(
 						Option.map(place.back, back =>
@@ -84,16 +71,22 @@ function column<M>(
 					Predicate.isNotUndefined(heading) && h.h1.attrs({id: heading, tabindex: '-1'}).children(pane.title),
 					Predicate.isNotUndefined(pane.subtitle) &&
 						!String.isEmpty(pane.subtitle) &&
-						h.span.class('split-subtitle').style(splitSubtitle).children(pane.subtitle),
+						h.span
+							.class('split-subtitle')
+							.style({...shrinks, ...muted, flex: '1 1 0', fontSize: '13px', textOverflow: 'ellipsis'})
+							.children(pane.subtitle),
 					Predicate.isNotUndefined(pane.controls) &&
-						h.div.class('split-controls').style(splitControls).children(pane.controls)
+						h.div
+							.class('split-controls')
+							.style({...row, ...rigid, marginInlineStart: 'auto'})
+							.children(pane.controls)
 				),
 			PaneRead.match(pane.read, {
 				Failed: failed =>
 					h.div
 						.key('problem')
 						.class('split-state')
-						.style(splitState)
+						.style(statusMessage)
 						.attr('data-recovery', '')
 						.children(
 							h.p.attr('role', 'status').children(failed.message),
@@ -106,14 +99,14 @@ function column<M>(
 						: h.div
 								.key(place.contentKey)
 								.class('split-content')
-								.style(splitContent)
+								.style({flex: '1', minHeight: '0', overflowY: 'auto', overscrollBehaviorY: 'contain'})
 								.attr('data-scroll', '')
 								.children(pane.waiting()),
 				Ready: () =>
 					h.div
 						.key(place.contentKey)
 						.class('split-content')
-						.style(splitContent)
+						.style({flex: '1', minHeight: '0', overflowY: 'auto', overscrollBehaviorY: 'contain'})
 						.attr('data-scroll', '')
 						.children(pane.content())
 			})
@@ -165,7 +158,7 @@ export function list<M>(
 	return h.div
 		.key(options.key)
 		.class('split-list')
-		.style(splitList)
+		.style({paddingBlockEnd: '20px'})
 		.attr('data-columns', options.columns === true ? '' : undefined)
 		.children(options.rows)
 }
@@ -228,7 +221,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	const narrowId = `design-menu-split-${narrow.id}`
 	return h.div
 		.class('design-toolbar')
-		.style(designToolbar)
+		.style(wraps)
 		.attrs({
 			'aria-label': toolbar.actions.length > 1 ? 'Actions' : undefined,
 			role: toolbar.actions.length > 1 ? 'group' : undefined
@@ -303,12 +296,26 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>, style: Html.Style = {}
 		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
 	return (options.pending ? dialog : options.dismiss(dialog, 'cancel'))
 		.class('split-sheet')
-		.style({...splitSheet, ...style})
+		.style({
+			boxShadow: '0 12px 36px rgb(0 0 0 / 28%)',
+			boxSizing: 'border-box',
+			maxHeight: 'calc(100dvh - 32px)',
+			width: 'min(calc(100% - 32px), 480px)',
+			...style
+		})
 		.attr('aria-label', options.label)
 		.children(
 			h.h2.children(options.label),
 			options.body,
-			h.div.class('split-sheet-actions').style(splitSheetActions).children(options.actions)
+			h.div
+				.class('split-sheet-actions')
+				.style({
+					borderBlockStart: '1px solid var(--lyra-border-subtle)',
+					gap: '6px',
+					justifyContent: 'flex-end',
+					paddingBlockStart: '10px'
+				})
+				.children(options.actions)
 		)
 }
 
@@ -332,13 +339,13 @@ export function chartCell<M>(
 				Option.map(options.total, total =>
 					h.p
 						.class('split-total')
-						.style(splitTotal)
+						.style({...wraps, alignItems: 'baseline', display: 'flex', gap: '6px', margin: '0 0 10px'})
 						.children(h.b.children(total.value), ' ', h.span.children(total.unit))
 				)
 			),
 			drawn && MirrorChart(h, options.chart),
 			drawn &&
 				Predicate.isNotUndefined(options.caption) &&
-				h.small.class('split-chart-caption').style(splitChartCaption).children(options.caption)
+				h.small.style({...muted, display: 'block', fontSize: '13px', marginTop: '8px'}).children(options.caption)
 		)
 }

@@ -4,7 +4,7 @@ import type {View} from 'effect/ui'
 
 import '@deslop/components/web/portfolio-cv.css'
 import type {WebHost} from '@deslop/components/web/page'
-import {cvEntry, cvRole, portfolioCv, portfolioCvBar} from '@deslop/components/web/styles/portfolio-cv'
+import {row} from '@deslop/components/web/styles'
 
 import {CvScreen} from './screen.ts'
 
@@ -32,7 +32,7 @@ function Entry(
 	return h.div
 		.key(input.title)
 		.class('cv-entry')
-		.style(cvEntry)
+		.style({breakInside: 'avoid'})
 		.children(
 			h.div.children(
 				h.h3.children(
@@ -49,11 +49,11 @@ export function WebCv(h: WebHost<'Print'>) {
 	return h.main
 		.attrs({tabindex: '0'})
 		.class('portfolio-cv')
-		.style(portfolioCv)
+		.style({userSelect: 'text'})
 		.children(
 			h.header
 				.class('portfolio-cv-bar')
-				.style(portfolioCvBar)
+				.style({zIndex: '30'})
 				.children(
 					// The whole bar's height is the link's target.
 					h.a.attr('href', CvScreen.homePath).children('← Portfolio'),
@@ -81,43 +81,44 @@ export function WebCv(h: WebHost<'Print'>) {
 										y2: '100%'
 									})
 							),
-							Array.makeBy(11, row =>
+							Array.makeBy(11, line =>
 								h
 									.el('line')
-									.key(`row-${row}`)
+									.key(`row-${line}`)
 									.attrs({
 										stroke: 'currentColor',
 										x1: '0',
 										x2: '100%',
-										y1: `${row * 26 + 0.5}`,
-										y2: `${row * 26 + 0.5}`
+										y1: `${line * 26 + 0.5}`,
+										y2: `${line * 26 + 0.5}`
 									})
 							)
 						),
 					h.h1.children(`${CvScreen.profile.firstName} `, h.span.children(CvScreen.profile.lastName)),
-					h.div
-						.class('cv-intro')
-						.children(
-							h.div.children(
-								h.p.class('cv-role').style(cvRole).children(CvScreen.profile.title),
-								h.p.children(CvScreen.summary)
-							),
-							h.address.children(
-								`${CvScreen.profile.location} · `,
-								h.span.class('cv-number').children(WebLink(h, CvScreen.contacts.phone)),
-								h.br,
-								WebLink(h, CvScreen.contacts.email),
-								' · ',
-								WebLink(h, CvScreen.contacts.github),
-								h.br,
-								'PEC ',
-								WebLink(h, CvScreen.contacts.pec),
-								h.br,
-								WebLink(h, CvScreen.website),
-								' · VAT ',
-								h.span.class('cv-number').children(CvScreen.profile.vat)
-							)
+					h.div.class('cv-intro').children(
+						h.div.children(
+							h.p
+								.class('cv-role')
+								.style({...row, gap: '0.5rem', whiteSpace: 'nowrap'})
+								.children(CvScreen.profile.title),
+							h.p.children(CvScreen.summary)
+						),
+						h.address.children(
+							`${CvScreen.profile.location} · `,
+							h.span.class('cv-number').children(WebLink(h, CvScreen.contacts.phone)),
+							h.br,
+							WebLink(h, CvScreen.contacts.email),
+							' · ',
+							WebLink(h, CvScreen.contacts.github),
+							h.br,
+							'PEC ',
+							WebLink(h, CvScreen.contacts.pec),
+							h.br,
+							WebLink(h, CvScreen.website),
+							' · VAT ',
+							h.span.class('cv-number').children(CvScreen.profile.vat)
 						)
+					)
 				),
 				WebSection(
 					h,

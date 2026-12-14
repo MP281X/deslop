@@ -6,7 +6,7 @@ import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
-import {splitState} from '@deslop/components/web/styles/split'
+import {statusMessage} from '@deslop/components/web/styles'
 
 import type {TripsScreen} from '#app'
 
@@ -22,7 +22,7 @@ import {detail} from '#pass/web.ts'
 function firstBooking(h: WebHost, screen: TripsScreen) {
 	return h.div
 		.class('split-state')
-		.style(splitState)
+		.style(statusMessage)
 		.attr('data-recovery', '')
 		.children(
 			h.p.attr('role', 'status').children('No bookings'),

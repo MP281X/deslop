@@ -15,18 +15,14 @@ import {bones} from '@deslop/components/web/place'
 import {Row} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
 import {
-	scopeChartBone,
-	scopeFailed,
-	scopeHidden,
-	scopeLevel,
-	scopeNum,
-	scopeOpLink,
-	scopeOps,
-	scopeOpsHead,
-	scopeSubgrid
-} from '@deslop/components/web/styles/scope'
-import {splitState} from '@deslop/components/web/styles/split'
-import {summaryPlot} from '@deslop/components/web/styles/workspace'
+	grid,
+	inlineRow,
+	statusMessage,
+	subgrid,
+	summaryPlot,
+	tabular,
+	visuallyHidden
+} from '@deslop/components/web/styles'
 
 import type {ScopeScreen} from '#app'
 
@@ -65,14 +61,14 @@ export function retryRow(h: WebHost, message: string, press: Press) {
 export function levelMark(h: WebHost, level: LogLevel) {
 	return h.span
 		.class('scope-level')
-		.style(scopeLevel)
+		.style({...inlineRow, justifyContent: 'center', width: '24px'})
 		.attrs({'aria-label': String.capitalize(level), 'data-level': level, role: 'img', title: String.capitalize(level)})
 		.children(Icon(h, LEVELS[level], 18))
 }
 
 // One line in the middle of the list, for a search in progress or one that found nothing.
 function none(h: WebHost, text: string) {
-	return h.div.key('none').class('split-state').style(splitState).attr('role', 'status').children(h.p.children(text))
+	return h.div.key('none').class('split-state').style(statusMessage).attr('role', 'status').children(h.p.children(text))
 }
 
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row.
@@ -161,8 +157,17 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 function failedMark(h: WebHost, count: string) {
 	return h.span
 		.class('scope-failed')
-		.style(scopeFailed)
-		.children(Icon(h, 'xmark.octagon', 15), count, h.span.class('scope-hidden').style(scopeHidden).children(' failed'))
+		.style({
+			...inlineRow,
+			color: 'var(--hot)',
+			fontSize: '13px',
+			fontVariantNumeric: 'tabular-nums',
+			fontWeight: '560',
+			gap: '4px',
+			verticalAlign: 'middle',
+			whiteSpace: 'nowrap'
+		})
+		.children(Icon(h, 'xmark.octagon', 15), count, h.span.style(visuallyHidden).children(' failed'))
 }
 
 // The range's figure at left, a dash while its runs are read, its runs and failed runs, beside the chart of runs over the range.
@@ -186,8 +191,7 @@ function summary(
 			),
 			// Keep the plot height through the first read.
 			Option.match(options.chart, {
-				onNone: () =>
-					h.div.class('split-chart-bone scope-chart-bone').style(scopeChartBone).attr('aria-hidden', 'true'),
+				onNone: () => h.div.style({height: '52px'}).attr('aria-hidden', 'true'),
 				onSome: chart => drawsChart(chart) && MirrorChart(h, chart)
 			})
 		)
@@ -207,21 +211,26 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		Array.isReadonlyArrayNonEmpty(operations) &&
 		h.section
 			.key('operations')
-			.class('scope-ops')
-			.style(scopeOps)
+			.style({
+				...grid,
+				...tabular,
+				columnGap: 'clamp(6px, 2cqw, 12px)',
+				gridTemplateColumns:
+					'28px minmax(0, 1fr) minmax(min(12cqw, 64px), max-content) minmax(min(17cqw, 72px), max-content)',
+				marginBlockStart: '12px'
+			})
 			.attr('aria-labelledby', 'scope-ops-title')
 			.children(
 				h.div
 					.class('scope-ops-head')
-					.style(scopeOpsHead)
+					.style({...subgrid, alignItems: 'baseline', minHeight: '44px', paddingBlock: '12px 4px'})
 					.children(
 						h.h2.attr('id', 'scope-ops-title').children('Operations'),
 						h.span.attr('aria-hidden', 'true').children('Runs'),
 						h.span.attr('aria-hidden', 'true').children('p95')
 					),
 				h.div
-					.class('scope-ops-rows')
-					.style(scopeSubgrid)
+					.style(subgrid)
 					.attr('role', 'list')
 					.children(
 						Array.map(operations, operation => {
@@ -229,14 +238,14 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 							return h.div
 								.key(operation.id)
 								.class('scope-op')
-								.style(scopeSubgrid)
+								.style(subgrid)
 								.attrs({'data-active': active ? '' : undefined, role: 'listitem'})
 								.children(
 									screen
 										.openOperation(
 											RowLink(h, Option.some(screen.links.operation(operation.key)))
 												.class('scope-op-link')
-												.style(scopeOpLink)
+												.style({...subgrid, minHeight: '52px', textDecoration: 'none'})
 												.attrs({'aria-current': active ? 'true' : undefined, 'aria-label': operation.label}),
 											ROW_OPEN,
 											operation.key
@@ -253,8 +262,12 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 												),
 												h.small.children(operation.app, operation.failed && failedMark(h, operation.failures))
 											),
-											h.span.class('scope-num').style(scopeNum).children(operation.runs),
-											h.span.class('scope-num').style(scopeNum).children(operation.p95)
+											h.span
+												.style({font: '450 15px/1.2 var(--font-sans)', textAlign: 'end', whiteSpace: 'nowrap'})
+												.children(operation.runs),
+											h.span
+												.style({font: '450 15px/1.2 var(--font-sans)', textAlign: 'end', whiteSpace: 'nowrap'})
+												.children(operation.p95)
 										)
 								)
 						})

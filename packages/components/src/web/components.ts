@@ -21,7 +21,6 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 		// A message with nothing to press is one the screen waits on, such as a sign-in; failed and empty states sit centred in their pane.
 		message: (h, options, actions) =>
 			h.div
-				.class('design-message')
 				.style({
 					alignItems: 'center',
 					boxSizing: 'border-box',

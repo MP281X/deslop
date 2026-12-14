@@ -1,7 +1,7 @@
 import {Array, Option, Predicate, Schema, pipe} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
-import {portfolioCursor, portfolioGrid} from '@deslop/components/web/styles/portfolio'
+import {passive} from '@deslop/components/web/styles'
 
 import type {Visitor} from '#presence/contract.ts'
 import type {PresenceModel, Viewport} from '#presence/screen.ts'
@@ -30,11 +30,15 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size
 		.attr('aria-hidden', 'true')
 		.class('portfolio-cursor', kind, flipped && 'flipped', over && 'over-column')
 		.style({
-			...portfolioCursor,
+			...passive,
 			'--cursor-color': cursor.color,
 			'--cursor-drift':
 				kind === 'bot' ? `translate(${(cursor.x - 0.5) * 1.5}rem, ${(cursor.y - 0.5) * 0.5}rem)` : undefined,
-			'--cursor-transform': transform
+			'--cursor-transform': transform,
+			alignItems: 'center',
+			gap: '0.25rem',
+			left: '0',
+			top: '0'
 		})
 		.children(Icon(h, 'cursor'), (!over || kind === 'bot') && h.span.children(label))
 }
@@ -46,7 +50,7 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 	const scene = Option.getOrUndefined(read)
 	if (Predicate.isUndefined(scene)) return stage
 	return stage.children(
-		draw.div.class('portfolio-grid').style(portfolioGrid),
+		draw.div.class('portfolio-grid').style({isolation: 'isolate'}),
 		draw
 			.el('svg')
 			.attrs({'aria-hidden': 'true', class: 'portfolio-trails', 'shape-rendering': 'crispEdges'})

@@ -10,14 +10,8 @@ import {watch} from './layout.ts'
 
 import {mirrorSpans} from '#src/shared/slots.ts'
 import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
-import {designScrub} from '#src/web/styles/design.ts'
-import {
-	designMirror,
-	designMirrorGrid,
-	designMirrorPicked,
-	designMirrorPlot,
-	designMirrorTicks
-} from '#src/web/styles/mirror.ts'
+import {colors} from '#src/shared/styles.ts'
+import {fill, passive, positioned, stack} from '#src/web/styles.ts'
 
 // A bar fills this much of its slot, leaving the rest as the gap to the next.
 const BAR = 0.62
@@ -136,7 +130,7 @@ function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, m
 		pipe(
 			Array.groupBy(bars, bar => String.String(bar.x)),
 			Record.values,
-			Array.map(stack => Number.sumAll(Array.map(stack, Struct.get('value')))),
+			Array.map(column => Number.sumAll(Array.map(column, Struct.get('value')))),
 			Array.reduce(0, Number.max)
 		)
 	)
@@ -176,7 +170,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 				h.div
 					.key('grid')
 					.class('design-mirror-grid')
-					.style(designMirrorGrid)
+					.style(passive)
 					.attr('aria-hidden', 'true')
 					.children(
 						// Each line carries its label, out in the gutter at the plot's end.
@@ -199,7 +193,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 					h.div
 						.key('down-grid')
 						.class('design-mirror-grid')
-						.style(designMirrorGrid)
+						.style(passive)
 						.attr('aria-hidden', 'true')
 						.children(
 							h.span
@@ -214,7 +208,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 	const held = options.held === true
 	const plot = h.div
 		.class('design-mirror-plot')
-		.style(designMirrorPlot)
+		.style({...stack, ...positioned, gap: '0', gridColumn: '-2', gridRow: '1'})
 		.attrs({
 			'data-slots': String.String(options.slots),
 			...Option.match(Option.fromUndefinedOr(options.moment), {
@@ -226,12 +220,17 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 			Predicate.isNotUndefined(options.picked) &&
 				h.span
 					.key('picked')
-					.class('design-mirror-picked')
 					.attr('aria-hidden', 'true')
 					.style({
-						...designMirrorPicked,
+						...passive,
 						'--at': String.String(options.picked / options.slots),
-						'--width': String.String(1 / options.slots)
+						'--width': String.String(1 / options.slots),
+						background: 'color-mix(in srgb, var(--design-ink) 10%, transparent)',
+						borderRadius: '0',
+						insetBlock: '0',
+						left: 'calc(var(--at) * 100%)',
+						position: 'absolute',
+						width: 'calc(var(--width) * 100%)'
 					}),
 			upperHalf,
 			lowerHalf,
@@ -240,7 +239,18 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 				h.input
 					.key('scrub')
 					.class('design-scrub')
-					.style(designScrub)
+					.style({
+						...fill,
+						appearance: 'none',
+						background: 'transparent',
+						blockSize: '100%',
+						cursor: 'crosshair',
+						inlineSize: '100%',
+						margin: '0',
+						opacity: '0',
+						touchAction: 'pan-y',
+						zIndex: '2'
+					})
 					.attrs({
 						'aria-disabled': held ? 'true' : undefined,
 						'aria-label': options.label,
@@ -257,7 +267,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		.attr('data-summary', options.summary === true ? '' : undefined)
 		.attr('data-held', held ? '' : undefined)
 		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
-		.style({...designMirror, '--mirror-height': options.height})
+		.style({'--mirror-height': options.height, color: colors.secondary, font: '11px/14px var(--font-mono)'})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.watch), {
 				onNone: Function.constant(plot),
@@ -268,7 +278,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 					h.div
 						.key('ticks')
 						.class('design-mirror-ticks')
-						.style(designMirrorTicks)
+						.style({gridColumn: '-2', gridRow: '2', height: '22px'})
 						.attr('aria-hidden', 'true')
 						.children(
 							Array.map(options.ticks, tick =>

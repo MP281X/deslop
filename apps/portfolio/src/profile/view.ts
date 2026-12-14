@@ -4,14 +4,7 @@ import type {View} from 'effect/ui'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {ReadStatus} from '@deslop/components/web/status'
-import {
-	portfolioColumn,
-	portfolioContact,
-	portfolioEducation,
-	portfolioLanguages,
-	portfolioPeriod,
-	portfolioRole
-} from '@deslop/components/web/styles/portfolio'
+import {row, wraps} from '@deslop/components/web/styles'
 
 import {ProfileScreen, SectionName} from './shared.ts'
 
@@ -77,7 +70,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 							...(String.startsWith(item.href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {})
 						})
 						.class('portfolio-contact')
-						.style(portfolioContact)
+						.style({...row, gap: '0.5rem', height: '1.75rem'})
 						.children(Icon(h, item.icon), h.span.children(item.label), h.span.children(item.value))
 				)
 			),
@@ -86,16 +79,18 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 				...Array.map(ProfileScreen.education, entry =>
 					h.div
 						.key(entry.title)
-						.class('portfolio-education')
-						.style(portfolioEducation)
+						.style({...wraps, alignItems: 'baseline', gap: '0.25rem 1rem', justifyContent: 'space-between'})
 						.children(
 							Heading(h, entry.title, Array.join(entry.details, ' · ')),
-							h.span.class('portfolio-period').style(portfolioPeriod).children(entry.period)
+							h.span
+								.class('portfolio-period')
+								.style({fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums'})
+								.children(entry.period)
 						)
 				),
 				h.div
 					.class('portfolio-languages')
-					.style(portfolioLanguages)
+					.style({...wraps, gap: '0.25rem 1.5rem'})
 					.children(
 						Array.map(ProfileScreen.languages, lang =>
 							h.span.key(lang.language).children(h.span.children(lang.language), h.span.children(lang.level))
@@ -113,7 +108,10 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 						.children(
 							h.div.children(
 								Heading(h, job.company, Array.join(job.details, ' · ')),
-								h.p.class('portfolio-period').style(portfolioPeriod).children(job.period)
+								h.p
+									.class('portfolio-period')
+									.style({fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums'})
+									.children(job.period)
 							),
 							h.ul.children(Array.map(job.highlights, highlight => h.li.key(highlight).children(highlight)))
 						)
@@ -123,7 +121,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 		profile: () =>
 			h.header.children(
 				h.h1.children(ProfileScreen.name, Predicate.isUndefined(options.sections) && ReadStatus(h, {})),
-				h.span.class('portfolio-role').style(portfolioRole).children(ProfileScreen.profile.title),
+				h.span.style({color: 'var(--primary)'}).children(ProfileScreen.profile.title),
 				h.p.children(ProfileScreen.summary),
 				h.p.children(ProfileScreen.profile.location)
 			),
@@ -168,6 +166,6 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 	} satisfies Record<SectionName, () => View.Input<M>>
 	return h.div
 		.class('portfolio-column')
-		.style(portfolioColumn)
+		.style({'--edge-gap': '1.5rem', '--visitor-bar': 'calc(2.5rem + 1px)', alignItems: 'center', zIndex: '10'})
 		.children(Array.map(options.sections ?? SectionName.literals, name => sections[name]()))
 }

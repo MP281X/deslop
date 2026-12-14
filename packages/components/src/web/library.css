@@ -72,9 +72,6 @@
 		top: 0;
 	}
 }
-.stash-empty {
-	margin: 32px auto;
-}
 
 /* A day: its date as a dateline in the margin, then its saves. */
 .stash-day {
@@ -345,9 +342,6 @@ a.stash-citation:is(:hover, :focus-visible) {
 .stash-tags a:focus-visible {
 	outline: 2px solid var(--accent, var(--lyra-ink));
 	outline-offset: -2px;
-}
-.stash-kept {
-	margin-bottom: 16px;
 }
 .stash-remove {
 	background: none;

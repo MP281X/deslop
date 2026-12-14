@@ -5,13 +5,7 @@ import {Component} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
 import type {WebVocabulary} from '@deslop/components/web/page'
-import {
-	portfolioConnecting,
-	portfolioCount,
-	portfolioDot,
-	portfolioLegal,
-	portfolioPresence
-} from '@deslop/components/web/styles/portfolio'
+import {row, truncate} from '@deslop/components/web/styles'
 
 import {Visitor, VisitorId} from './contract.ts'
 import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
@@ -48,17 +42,34 @@ export function ProfilePage(
 				const noun = visitors === 1 ? 'visitor' : 'visitors'
 				const presence = h.span
 					.class('portfolio-presence')
-					.style(portfolioPresence)
+					.style({...row, gap: '0.5rem'})
 					.children(
 						AsyncResult.isSuccess(model.count)
 							? [
-									h.span.class('portfolio-dot').style({...portfolioDot, '--identity-color': model.color}),
-									h.span.class('portfolio-count').style(portfolioCount).children(`${visitors}`),
+									h.span.style({
+										'--identity-color': model.color,
+										background: 'var(--identity-color, color-mix(in oklab, var(--muted-foreground) 50%, transparent))',
+										borderRadius: '50%',
+										height: '0.375rem',
+										width: '0.375rem'
+									}),
+									h.span
+										.style({
+											color: 'var(--foreground)',
+											fontFamily: 'var(--font-mono)',
+											fontVariantNumeric: 'tabular-nums'
+										})
+										.children(`${visitors}`),
 									h.span.children(noun)
 								]
 							: [
-									h.span.class('portfolio-dot').style(portfolioDot),
-									h.span.class('portfolio-connecting').style(portfolioConnecting).children(connecting)
+									h.span.style({
+										background: 'var(--identity-color, color-mix(in oklab, var(--muted-foreground) 50%, transparent))',
+										borderRadius: '50%',
+										height: '0.375rem',
+										width: '0.375rem'
+									}),
+									h.span.style(truncate).children(connecting)
 								]
 					)
 				return h.main
@@ -94,7 +105,7 @@ export function ProfilePage(
 								presence,
 								h.span
 									.class('portfolio-legal')
-									.style(portfolioLegal)
+									.style({whiteSpace: 'nowrap'})
 									.children(h.span.children(LEGAL_LINE), h.span.children(LEGAL_LINE_NARROW))
 							)
 						)

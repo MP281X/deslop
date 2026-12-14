@@ -6,7 +6,7 @@ import {dropTarget, editsText} from '@deslop/components/web/drop'
 import type {WebHost} from '@deslop/components/web/page'
 import {PrimaryButton} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
-import {splitCaption, splitForm} from '@deslop/components/web/styles/split'
+import {caption, form} from '@deslop/components/web/styles'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 
 import type {TripsScreen} from '#app'
@@ -113,9 +113,9 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 			)
 			.attr('id', BOOKING)
 			.class('split-form')
-			.style(splitForm)
+			.style(form)
 			.children(
-				h.p.class('split-caption').style(splitCaption).children(bookingInstructions),
+				h.p.style(caption).children(bookingInstructions),
 				...Option.toArray(Option.map(screen.error, text => h.p.attr('role', 'alert').children(text))),
 				screen.pasteRefused &&
 					h.p.attr('role', 'alert').children('A booking was already being added. Paste it again once it finishes.'),

@@ -201,9 +201,6 @@
 	background: var(--lyra-border);
 }
 
-.deploy-name {
-	min-width: 0;
-}
 .deploy-name-title {
 	flex: 0 1 auto;
 	color: var(--lyra-ink);

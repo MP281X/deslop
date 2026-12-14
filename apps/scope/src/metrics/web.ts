@@ -11,7 +11,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {chartCell, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {splitState} from '@deslop/components/web/styles/split'
+import {statusMessage} from '@deslop/components/web/styles'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {chartBars, metricFacts, metricHeadline, metricKpis, figureText} from './screen.ts'
@@ -34,7 +34,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 						rows: [
 							Predicate.isNotUndefined(metric.notice) && retryRow(h, metric.notice, retry),
 							detail.count === 0
-								? h.p.class('split-state').style(splitState).children('No samples in this range')
+								? h.p.class('split-state').style(statusMessage).children('No samples in this range')
 								: kpiStrip(h, 'kpis', metricKpis(detail)),
 							detail.count > 0 &&
 								chartCell(h, {

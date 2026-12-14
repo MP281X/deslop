@@ -1,15 +1,13 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Function, Option, Predicate, Record, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {appSource} from '#lib/app-file.ts'
-import {memberName, resolveBinding, variableFromScope} from '#lib/ast.ts'
+import {matches, memberName, propertyKey, resolveBinding} from '#lib/ast.ts'
 
 // A web component module or stylesheet: a file importing one draws web views.
 const WEB_MODULE = /^@deslop\/components\/web(?:\/|$)/u
-// The typed styles @deslop/components/web draws with, which an app composes by name.
-const SHARED_STYLES = /^@deslop\/components\/web\/styles\//u
 
 // Follow only the receiver. A styled child passed to .children() has its own style.
 function styled(context: Context, receiver: ESTree.Node, seen: readonly ESTree.Node[] = []): boolean {
@@ -24,34 +22,16 @@ function styled(context: Context, receiver: ESTree.Node, seen: readonly ESTree.N
 	return Option.contains(memberName(node.callee), 'style') || styled(context, node.callee.object, [...seen, node])
 }
 
-function shared(context: Context, value: ESTree.Node) {
-	return (
-		value.type === 'Identifier' &&
-		Option.exists(variableFromScope({name: value.name, scope: context.sourceCode.getScope(value)}), variable => {
-			const definition = variable.defs[0]
-			return (
-				definition?.type === 'ImportBinding' &&
-				definition.parent?.type === 'ImportDeclaration' &&
-				SHARED_STYLES.test(definition.parent.source.value)
-			)
-		})
-	)
-}
-
-// An app's style: shared typed styles by name, with only measured CSS variables of its own.
-function measured(context: Context, value: ESTree.Node) {
+// The declarations a style sets, where this file spells them out: its own keys and those of the objects it spreads.
+function declared(context: Context, value: ESTree.Node, seen: readonly ESTree.Node[] = []): readonly string[] {
 	const style = resolveBinding(context, value)
-	return (
-		shared(context, style) ||
-		(style.type === 'ObjectExpression' &&
-			Array.every(style.properties, prop =>
-				prop.type === 'SpreadElement'
-					? shared(context, prop.argument)
-					: prop.key.type === 'Literal' &&
-						Predicate.isString(prop.key.value) &&
-						String.startsWith(prop.key.value, '--') &&
-						prop.value.type !== 'Literal'
-			))
+	if (style.type !== 'ObjectExpression' || Array.some(seen, previous => previous === style)) return []
+	return Array.dedupe(
+		Array.flatMap(style.properties, prop =>
+			prop.type === 'SpreadElement'
+				? declared(context, prop.argument, [...seen, style])
+				: Option.toArray(propertyKey(prop))
+		)
 	)
 }
 
@@ -76,18 +56,27 @@ export const appStyles = defineRule({
 				const value = node.arguments[0]
 				if (Predicate.isUndefined(method) || Predicate.isUndefined(value)) return
 				if (method === 'style') {
-					if (Predicate.isNotUndefined(file) && !measured(context, value)) {
-						context.report({
-							message:
-								'Draw web styles in @deslop/components/web/styles. From an app, pass those typed styles by name with only measured CSS variables of its own.',
-							node
-						})
-					} else if (styled(context, node.callee.object)) {
+					if (styled(context, node.callee.object)) {
 						context.report({
 							message: 'HTML replaces a previous style. Compose the base and variant in one .style() call.',
 							node
 						})
+						return
 					}
+					const style = resolveBinding(context, value)
+					if (style.type !== 'ObjectExpression') return
+					pipe(
+						style.properties,
+						Array.flatMap(prop => (prop.type === 'SpreadElement' ? declared(context, prop.argument) : [])),
+						Array.groupBy(Function.identity),
+						Record.findFirst(keys => keys.length > 1),
+						Option.map(entry => {
+							context.report({
+								message: `Two spreads both set ${entry[0]}. Spread one and set the property once after it.`,
+								node: style
+							})
+						})
+					)
 					return
 				}
 				if (Array.contains(['closest', 'matches', 'querySelector', 'querySelectorAll'], method)) {
@@ -109,7 +98,11 @@ export const appStyles = defineRule({
 				if (
 					Predicate.isNotUndefined(file) &&
 					Predicate.isString(node.value) &&
-					Option.isSome(String.match(node.value, /^var\(--design-(?:accent-)?[a-z-]+\)$/u))
+					(Option.isSome(String.match(node.value, /^var\(--design-(?:accent-)?[a-z-]+\)$/u)) ||
+						(node.parent.type === 'Property' &&
+							node.parent.value === node &&
+							Option.exists(propertyKey(node.parent), matches(/^(?:background|color|fill|stroke|.*Color)$/u)) &&
+							matches(/^(?:#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$|(?:rgba?|hsla?|oklch|oklab)\()/iu)(node.value)))
 				) {
 					context.report({message: 'Use the typed colors from @deslop/components/styles.', node})
 				}
@@ -120,14 +113,18 @@ export const appStyles = defineRule({
 		docs: {
 			examples: {
 				accepted: [
-					{'apps/auth/src/web/main.ts': "export function mark(size: number) { return {'--size': `${size}px`} }"},
 					{
-						'apps/scope/src/list/web.ts': `import {splitState} from '@deslop/components/web/styles/split'
-declare const state: {style: (value: object) => object}
-export function empty(at: number) { return state.style({...splitState, '--at': \`\${at}\`}) }`,
-						'styles.d.ts': `declare module '@deslop/components/web/styles/split' {
-	export const splitState: {readonly textAlign: string}
+						'apps/scope/src/list/web.ts': `import {row} from '@deslop/components/web/styles'
+declare const title: {style: (value: object) => object}
+export function heading() { return title.style({...row, gap: '8px'}) }`,
+						'styles.d.ts': `declare module '@deslop/components/web/styles' {
+	export const row: {readonly alignItems: 'center'; readonly display: 'flex'}
 }`
+					},
+					{
+						'packages/components/src/web/read.ts': `import type {Html} from 'effect/ui/html'
+const BASE = {alignItems: 'center', display: 'flex'} as const
+export function line(h: Html.H<never>, at: number) {return h.span.style({...BASE, '--at': \`\${at}\`, display: 'grid'})}`
 					},
 					{
 						'apps/stash/src/home/iphone.ts': `declare const view: {style: (value: object) => object}
@@ -141,22 +138,12 @@ export function line(h: Html.H<never>) {return h.span.style({gap:'8px'}).class('
 					},
 					{'apps/stash/src/web/main.ts': "export function open() {return document.querySelector('.stash-search')}"},
 					{'apps/auth/src/web/main.ts': "export const color = 'var(--design-accent-auth)'"},
-
-					{
-						'apps/auth/src/web/main.ts': `declare const span: {style(value: object): object}
-export function chevron() { return span.style({display: 'flex'}) }`
-					},
+					{'apps/auth/src/web/main.ts': "export const style = {color: '#141414'}"},
 					{
 						'apps/stash/src/home/web.ts': `import type {WebHost} from '@deslop/components/web/page'
-export function failed(h: WebHost) { return h.span.style({color: 'red'}) }`
-					},
-					{
-						'apps/stash/src/home/web.ts': `import {splitState} from '@deslop/components/web/styles/split'
-declare const state: {style: (value: object) => object}
-export function failed() { return state.style({...splitState, color: 'red'}) }`,
-						'styles.d.ts': `declare module '@deslop/components/web/styles/split' {
-	export const splitState: {readonly textAlign: string}
-}`
+const row = {alignItems: 'center', display: 'flex'} as const
+const stack = {display: 'flex', flexDirection: 'column'} as const
+export function failed(h: WebHost) { return h.span.style({...row, ...stack}) }`
 					}
 				]
 			}
