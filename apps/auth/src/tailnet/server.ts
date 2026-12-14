@@ -1,6 +1,6 @@
 import {networkInterfaces} from 'node:os'
 
-import {Array, Cache, Context, Effect, Exit, Function, Layer, Option, Record, Schema, String} from 'effect'
+import {Array, Cache, Context, Effect, Exit, Function, Layer, Option, Predicate, Record, Schema, String} from 'effect'
 
 import type {Headers} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
@@ -14,7 +14,7 @@ import type {Status, Whois} from './contract.ts'
 export function isMachine(address: string) {
 	return Array.some(
 		Record.values(networkInterfaces()),
-		entries => entries !== undefined && Array.some(entries, entry => entry.address === address)
+		entries => Predicate.isNotUndefined(entries) && Array.some(entries, entry => entry.address === address)
 	)
 }
 

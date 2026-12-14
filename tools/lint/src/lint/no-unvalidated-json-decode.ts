@@ -1,4 +1,4 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -21,7 +21,7 @@ function unknownJsonSchema(context: Context, node: ESTree.Node) {
 		schema.type === 'CallExpression' &&
 		schema.callee.type !== 'Super' &&
 		importedMember({context, importedName: 'Schema', node: schema.callee, propertyName: 'fromJsonString'}) &&
-		schema.arguments[0] !== undefined &&
+		Predicate.isNotUndefined(schema.arguments[0]) &&
 		unknownSchema(context, schema.arguments[0])
 	)
 }
@@ -39,7 +39,7 @@ function protocolDecoder(context: Context, node: ESTree.Node) {
 	return (
 		decoder.type === 'CallExpression' &&
 		schemaDecoder(context, resolveBinding(context, decoder.callee)) &&
-		decoder.arguments[0] !== undefined &&
+		Predicate.isNotUndefined(decoder.arguments[0]) &&
 		!unknownSchema(context, decoder.arguments[0]) &&
 		!unknownJsonSchema(context, decoder.arguments[0])
 	)
@@ -51,7 +51,7 @@ function composedValidation(context: Context, next: ESTree.Node) {
 		next.type === 'CallExpression' &&
 		next.callee.type !== 'Super' &&
 		importedMember({context, importedName: 'Effect', node: next.callee, propertyName: 'flatMap'}) &&
-		next.arguments[0] !== undefined &&
+		Predicate.isNotUndefined(next.arguments[0]) &&
 		protocolDecoder(context, next.arguments[0])
 	)
 }
@@ -64,7 +64,7 @@ function validatesResult(context: Context, node: ESTree.CallExpression) {
 		Option.getOrElse(() => node)
 	)
 	const next = Option.getOrUndefined(Array.head(laterSteps(context, applied)))
-	if (next !== undefined) return composedValidation(context, next)
+	if (Predicate.isNotUndefined(next)) return composedValidation(context, next)
 	if (applied.parent?.type !== 'CallExpression') return false
 	if (applied.parent.callee.type === 'CallExpression' && applied.parent.arguments[0] === applied) {
 		return protocolDecoder(context, applied.parent.callee)
@@ -72,7 +72,7 @@ function validatesResult(context: Context, node: ESTree.CallExpression) {
 	if (applied.parent.callee.type === 'Super' || applied.parent.arguments[0] !== applied) return false
 	return (
 		importedMember({context, importedName: 'Effect', node: applied.parent.callee, propertyName: 'flatMap'}) &&
-		applied.parent.arguments[1] !== undefined &&
+		Predicate.isNotUndefined(applied.parent.arguments[1]) &&
 		protocolDecoder(context, applied.parent.arguments[1])
 	)
 }
@@ -98,7 +98,7 @@ export const noUnvalidatedJsonDecode = defineRule({
 		return {
 			CallExpression: node => {
 				const schema = node.arguments[0]
-				if (schema === undefined || node.callee.type === 'Super') return
+				if (Predicate.isUndefined(schema) || node.callee.type === 'Super') return
 				const callee = resolveBinding(context, node.callee)
 				if (
 					!(

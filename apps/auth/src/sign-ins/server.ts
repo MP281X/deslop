@@ -1,4 +1,4 @@
-import {Context, DateTime, Effect, Layer, Option, Record, Redacted, Schema, pipe} from 'effect'
+import {String, Context, DateTime, Effect, Layer, Option, Predicate, Record, Redacted, Schema, pipe} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -17,7 +17,7 @@ import {
 
 import {returnTarget} from './shared.ts'
 
-import {AppSignIn, CallbackParams, GitHubOAuthState, WaitingSignIn} from '#github/contract.ts'
+import {AppSignIn, CallbackParams, GitHubOAuthState, SignInParams, WaitingSignIn} from '#github/contract.ts'
 import {GitHub} from '#github/server.ts'
 import {Identity} from '#identity/server.ts'
 import {People} from '#people/server.ts'
@@ -55,7 +55,10 @@ function finishedAt(
 	} satisfies FinishedSignIn
 }
 
-const WaitingQuery = Schema.Struct({...AppSignIn.fields, state: GitHubOAuthState})
+class WaitingQuery extends Schema.Class<WaitingQuery, {readonly brand: unique symbol}>('auth/WaitingQuery')({
+	...AppSignIn.fields,
+	state: GitHubOAuthState
+}) {}
 
 function sealedBy(headers: Headers.Headers, state: GitHubOAuthState) {
 	return Cookies.parseHeader(headers['cookie'] ?? '')[loginCookie(state)] ?? ''
@@ -137,7 +140,7 @@ export class SignIns extends Context.Service<
 						Effect.flatMap(
 							Effect.fnUntraced(function* (signed) {
 								const app = Option.getOrUndefined(pending.app)?.app
-								if (app === undefined) {
+								if (Predicate.isUndefined(app)) {
 									return finishedAt(
 										state,
 										signed.role === 'Waiting' ? `/?${new URLSearchParams({next: pending.next})}` : pending.next,
@@ -182,7 +185,7 @@ export class SignIns extends Context.Service<
 					}
 					const next = yield* nextOf(query)
 					const secret = Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE] ?? ''
-					if (secret !== '') yield* sessions.forget(secret)
+					if (!String.isEmpty(secret)) yield* sessions.forget(secret)
 					return next
 				}),
 				start: Effect.fn('SignIns.start')(function* (query) {
@@ -198,10 +201,12 @@ export class SignIns extends Context.Service<
 								)
 							)
 						: Effect.succeedNone
-					return yield* github.start({
-						app,
-						next: yield* Option.match(app, {onNone: () => nextOf(query), onSome: () => Effect.succeed(canonical)})
-					})
+					return yield* github.start(
+						SignInParams.make({
+							app,
+							next: yield* Option.match(app, {onNone: () => nextOf(query), onSome: () => Effect.succeed(canonical)})
+						})
+					)
 				}),
 				wait: Effect.fn('SignIns.wait')(function* (query, headers) {
 					const flow = yield* Effect.mapError(
@@ -219,7 +224,7 @@ export class SignIns extends Context.Service<
 					const pending = Option.getOrUndefined(
 						yield* Effect.option(github.openWaiting(flow.state, sealedBy(headers, flow.state)))
 					)
-					if (pending === undefined) return ended('The sign-in expired; sign in again')
+					if (Predicate.isUndefined(pending)) return ended('The sign-in expired; sign in again')
 					if (pending.app !== flow.app) {
 						return yield* AuthError.make({
 							message: 'Invalid waiting sign-in',

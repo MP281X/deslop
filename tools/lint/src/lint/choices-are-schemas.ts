@@ -1,4 +1,4 @@
-import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
+import {Array, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -30,7 +30,7 @@ function overriddenLiteral(types: HashSet.HashSet<string>, literal: ESTree.TSLit
 }
 
 function nativeUnion(context: Context, node: ESTree.TSUnionType) {
-	const types = HashSet.fromIterable<string>(Array.map(node.types, member => member.type))
+	const types = HashSet.fromIterable<string>(Array.map(node.types, Struct.get('type')))
 	return (
 		Array.some(['TSAnyKeyword', 'TSUnknownKeyword', 'TSNeverKeyword'], type => HashSet.has(types, type)) ||
 		Array.dedupe(Array.map(node.types, member => constituentKey(context, member))).length !== node.types.length ||
@@ -48,7 +48,11 @@ function discardedReturnType(context: Context, node: ESTree.Node): boolean {
 	) {
 		return redundantReturnAnnotation(context, node.parent.parent)
 	}
-	return node.parent !== null && String.startsWith(node.parent.type, 'TS') && discardedReturnType(context, node.parent)
+	return (
+		Predicate.isNotNull(node.parent) &&
+		String.startsWith(node.parent.type, 'TS') &&
+		discardedReturnType(context, node.parent)
+	)
 }
 
 // A schema's own members describe its type, so `typeof X.Type` and `typeof X.literals` stay.

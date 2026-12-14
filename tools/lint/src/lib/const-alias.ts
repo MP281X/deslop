@@ -12,7 +12,7 @@ export function redundantConstAlias(input: {context: Context; node: ESTree.Varia
 		input.node.parent.type !== 'VariableDeclaration' ||
 		input.node.parent.kind !== 'const' ||
 		input.node.id.type !== 'Identifier' ||
-		input.node.id.typeAnnotation !== null ||
+		Predicate.isNotNull(input.node.id.typeAnnotation) ||
 		input.node.init?.type !== 'Identifier' ||
 		!Option.exists(variableOf(input.context, input.node.init), variable => {
 			if (Array.some(variable.references, reference => reference.isWrite() && !reference.init)) return false
@@ -62,7 +62,7 @@ function privateConstReads(input: {context: Context; node: ESTree.VariableDeclar
 		input.node.parent.kind !== 'const' ||
 		isExport(input.node.parent.parent) ||
 		input.node.id.type !== 'Identifier' ||
-		input.node.id.typeAnnotation !== null
+		Predicate.isNotNull(input.node.id.typeAnnotation)
 	) {
 		return Option.none()
 	}
@@ -86,7 +86,7 @@ export function singleUseLiteral(input: {context: Context; node: ESTree.Variable
 export function singleUseLayerPart(input: {context: Context; node: ESTree.VariableDeclarator}) {
 	const init = input.node.init
 	if (
-		init === null ||
+		Predicate.isNull(init) ||
 		// Only a `.layer` read or an `Effect.gen` call can be a layer part; checking that first skips scope analysis.
 		!(
 			(init.type === 'MemberExpression' && Option.contains(memberName(init), 'layer')) ||

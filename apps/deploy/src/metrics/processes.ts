@@ -13,20 +13,21 @@ import {
 	Result,
 	Stream,
 	String,
+	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
-import type {AppHour, ProcessSample, ProcessTracks} from './contract.ts'
+import type {AppHistoryFrame, AppHour, ProcessSample, ProcessTracks} from './contract.ts'
 import {historyFrames, packAppHistory, sameHistoryInfo} from './shared.ts'
 import type {HistoryRows, HistorySnapshot} from './shared.ts'
 
-import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
-import type {AppRequest} from '#inventory/contract.ts'
+import {AppRequest, EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
 import type {DeployError} from '#machine/contract.ts'
 
 const HOUR = Duration.hours(1)
 
-type Status = Omit<AppHour, 'processes'>
+type Status = AppHistoryFrame['status']
 type Snapshot = HistorySnapshot<ProcessTracks, Status>
 
 export type ProcessUpdate = {readonly error: Option.Option<string>; readonly rows: readonly ProcessSample[]}
@@ -98,7 +99,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 							: Effect.succeed(state)
 						const incoming = pipe(
 							update,
-							Option.map(value => value.rows),
+							Option.map(Struct.get('rows')),
 							Option.getOrElse(Array.empty<ProcessSample>),
 							Array.filter(row => row.app === id)
 						)
@@ -115,16 +116,15 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 							: rows
 						const sampleError = pipe(
 							update,
-							Option.map(value => value.error),
+							Option.map(Struct.get('error')),
 							Option.getOrElse(() => next.sampleError)
 						)
-						return [
-							{...next, readTime: Option.map(next.readTime, () => time), rows, sampleError},
-							[{error: Option.orElse(next.error, () => sampleError), rows: visible, time}]
-						] as const
+						return Tuple.make({...next, readTime: Option.map(next.readTime, () => time), rows, sampleError}, [
+							{error: Option.orElse(next.error, () => sampleError), rows: visible, time}
+						])
 					})
 				)
-				const restartRows = Stream.mapEffect(restarts({id}), result =>
+				const restartRows = Stream.mapEffect(restarts(AppRequest.make({id})), result =>
 					Effect.map(DateTime.now, time => ({result, time}))
 				)
 				type AppState = Snapshot & {readonly ready: boolean}
@@ -151,7 +151,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 								...previous,
 								status: {
 									...previous.status,
-									restartError: Option.map(Result.getFailure(restart.result), error => error.message),
+									restartError: Option.map(Result.getFailure(restart.result), Struct.get('message')),
 									restartPending: false,
 									restarts: Result.getOrElse(restart.result, () => previous.status.restarts),
 									time: DateTime.max(previous.status.time, restart.time)
@@ -162,7 +162,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 							() => empty,
 							(previous, update) => {
 								const next = update(previous)
-								if (!next.ready) return [next, []] as const
+								if (!next.ready) return Tuple.make(next, [])
 								const start = DateTime.subtractDuration(next.status.time, HOUR)
 								const snapshot = {
 									...next,

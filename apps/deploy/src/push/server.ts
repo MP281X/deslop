@@ -1,4 +1,17 @@
-import {Array, Context, DateTime, Effect, Layer, Option, Redacted, Ref, Schedule, Schema} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Option,
+	Predicate,
+	Redacted,
+	Ref,
+	Schedule,
+	Schema,
+	Struct
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -23,8 +36,16 @@ import {DeployError} from '#machine/contract.ts'
 import {liveHostControls} from '#machine/controls.ts'
 import {Metrics} from '#metrics/server.ts'
 
-type Registered = typeof Registered.Type
-const Registered = Schema.Struct({...AlertDevice.fields, sessionId: Schema.OptionFromNullOr(SessionId)})
+// A device row, tied to the session that registered it so a sign-out stops its alerts.
+class Registered extends AlertDevice.extend<Registered>('deploy/Registered')({
+	sessionId: Schema.OptionFromNullOr(SessionId)
+}) {}
+
+// A device with the services it was last told are failing.
+class Target extends Registered.extend<Target>('deploy/AlertTarget')({
+	open: Schema.fromJsonString(Schema.Array(Schema.String))
+}) {}
+
 export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/deploy/push/server/ServiceAlerts', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
@@ -33,11 +54,11 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 		const previous = yield* Ref.make<readonly Observation[]>([])
 		const apns = yield* Apns
 		const http = yield* Effect.context<HttpClient.HttpClient>()
-		const issuer = Option.map((yield* Origins).domain, domain => domain.auth)
+		const issuer = Option.map((yield* Origins).domain, Struct.get('auth'))
 		const digest = yield* Digest.Digest
 		const targets = SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: Registered.mapFields(fields => ({...fields, open: Schema.fromJsonString(Schema.Array(Schema.String))})),
+			Result: Target,
 			execute: () =>
 				sql`SELECT d.*, (SELECT json_group_array(s.item) FROM service_alerts s WHERE s.token = d.token) AS open FROM alert_devices d`
 		})
@@ -56,10 +77,10 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 				id
 			)
 		})
-		const deliver = Effect.fnUntraced(function* (device: Registered, events: Array.NonEmptyReadonlyArray<Observation>) {
+		const deliver = Effect.fnUntraced(function* (device: Target, events: Array.NonEmptyReadonlyArray<Observation>) {
 			const token = Redacted.value(device.token)
 			const session = Option.getOrUndefined(device.sessionId)
-			if (session !== undefined && !(yield* active(session))) {
+			if (Predicate.isNotUndefined(session) && !(yield* active(session))) {
 				yield* sql`DELETE FROM alert_devices WHERE token = ${token} AND sessionId = ${session}`
 				return
 			}
@@ -118,10 +139,10 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 							)
 					})
 					const id = Option.getOrUndefined(sessionId)
-					if (id !== undefined && !(yield* active(id))) {
+					if (Predicate.isNotUndefined(id) && !(yield* active(id))) {
 						return yield* DeployError.make({message: 'Sign in again to register this device.'})
 					}
-					yield* save({...device, sessionId})
+					yield* save(Registered.make(Struct.assign(device, {sessionId})))
 				},
 				Effect.mapError(cause =>
 					DeployError.make({cause: Option.some(cause), message: 'Service alerts could not be updated'})

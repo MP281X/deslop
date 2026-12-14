@@ -1,4 +1,4 @@
-import {Function, Option, pipe} from 'effect'
+import {String, Function, Option, pipe} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {countPart} from '@deslop/components/format'
@@ -69,7 +69,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 								notCurrent(screen) ??
 								Option.getOrUndefined(
 									Option.flatMap(screen.itinerary, flights =>
-										Option.liftPredicate(countPart(flights.coming, 'leg', 'legs'), part => part !== '')
+										Option.liftPredicate(countPart(flights.coming, 'leg', 'legs'), part => !String.isEmpty(part))
 									)
 								),
 							subtitled: true,

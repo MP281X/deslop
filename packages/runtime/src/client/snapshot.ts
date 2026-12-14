@@ -7,12 +7,14 @@ import {
 	MutableHashSet,
 	MutableRef,
 	Option,
+	Predicate,
 	Random,
 	Result,
 	Schema,
 	Scope,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 import type {Context} from 'effect'
@@ -37,10 +39,10 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly b
 
 // When a saved read may show the live one: at once, or only after the account is admitted.
 export type ReadStart = typeof ReadStart.Type
-const ReadStart = Schema.Literals(['immediately', 'afterAdmission'])
+export const ReadStart = Schema.Literals(['immediately', 'afterAdmission'])
 
 export type SnapshotEntry = typeof SnapshotEntry.Type
-const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'signOut'])
+export const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'signOut'])
 
 export type SnapshotStorage = {
 	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>>
@@ -55,7 +57,8 @@ export type SnapshotHost = {
 	readonly storage: SnapshotStorage
 }
 
-const Binding = Schema.Struct({
+// Which app, origin and epoch a saved copy belongs to, and whose account it was saved under.
+class Binding extends Schema.Class<Binding, {readonly brand: unique symbol}>('runtime/Binding')({
 	app: Schema.String,
 	epoch: Schema.String,
 	origin: Schema.String,
@@ -63,7 +66,11 @@ const Binding = Schema.Struct({
 	savedAt: Schema.DateTimeUtcFromMillis,
 	signOut: Schema.Boolean,
 	version: Schema.Literal(1)
-})
+}) {
+	static belongsTo(binding: Binding, host: SnapshotHost, epoch: string) {
+		return binding.app === host.app && binding.origin === host.origin && binding.epoch === epoch
+	}
+}
 
 // The key on disk is a local revocation marker, not a credential and not evidence of admission.
 export function deviceSnapshots(host: SnapshotHost) {
@@ -85,7 +92,7 @@ export function deviceSnapshots(host: SnapshotHost) {
 						found,
 						Option.flatMap(Schema.decodeOption(Text)),
 						Option.filter(entry => entry.app === host.app && entry.origin === host.origin),
-						Option.map(entry => entry.value)
+						Option.map(Struct.get('value'))
 					)
 				),
 				remove: storage.remove('signOut'),
@@ -102,14 +109,12 @@ export function deviceSnapshots(host: SnapshotHost) {
 				load: Effect.gen(function* () {
 					if (Option.isSome(yield* signedOut)) return Option.none()
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
-					if (epoch === undefined) return Option.none()
+					if (Predicate.isUndefined(epoch)) return Option.none()
 					const found = pipe(
 						yield* storage.read('copy'),
 						Option.filter(text => String.length(text) <= LIMIT),
 						Option.flatMap(Schema.decodeOption(Text)),
-						Option.filter(
-							copy => copy.key.app === host.app && copy.key.origin === host.origin && copy.key.epoch === epoch
-						)
+						Option.filter(copy => Binding.belongsTo(copy.key, host, epoch))
 					)
 					const session = yield* pipe(
 						found,
@@ -130,7 +135,7 @@ export function deviceSnapshots(host: SnapshotHost) {
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
 					const stamp = epoch ?? `${DateTime.formatIso(yield* DateTime.now)}:${yield* Random.next}`
 					const text = yield* Schema.encodeEffect(Text)({
-						key: {
+						key: Binding.make({
 							app: host.app,
 							epoch: stamp,
 							origin: host.origin,
@@ -138,14 +143,14 @@ export function deviceSnapshots(host: SnapshotHost) {
 							savedAt: yield* DateTime.now,
 							signOut: account.signOut,
 							version: 1
-						},
+						}),
 						value
 					})
 					if (String.length(text) > LIMIT) {
 						yield* storage.remove('copy')
 						return
 					}
-					if (epoch === undefined) yield* storage.write('epoch', stamp)
+					if (Predicate.isUndefined(epoch)) yield* storage.write('epoch', stamp)
 					if (Option.contains(yield* storage.read('epoch'), stamp)) yield* storage.write('copy', text)
 				})
 			}
@@ -167,11 +172,7 @@ export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
 
 export function savedNotice(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	if (!AsyncResult.isFailure(read) || read.waiting || !isSavedRead(read)) return Option.none<string>()
-	return pipe(
-		Cause.findErrorOption(read.cause),
-		Option.filter(Schema.is(AuthError)),
-		Option.map(error => error.message)
-	)
+	return pipe(Cause.findErrorOption(read.cause), Option.filter(Schema.is(AuthError)), Option.map(Struct.get('message')))
 }
 
 // One typed, presentation-only copy per app, shown during refresh after admission or when offline. The RPC atoms are authoritative and only their successful values earn a write.
@@ -182,7 +183,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	select: (
 		read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => Option.Option<B>,
 		route: R
-	) => Option.Option<A>,
+	) => Option.Option<NoInfer<A>>,
 	options: {readonly admin?: true} = {}
 ) {
 	const router = yield* Router.Router
@@ -220,7 +221,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						} as const
 					}
 					const route = Option.getOrUndefined(routes.parse(location.url))
-					if (route === undefined) return undefined
+					if (Predicate.isUndefined(route)) return undefined
 					const denied = MutableRef.make(false)
 					const atoms = MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>()
 					const value = select(atom => {
@@ -245,7 +246,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 		Stream.changes,
 		Stream.runForEach(
 			Effect.fnUntraced(function* (current) {
-				if (current === undefined || current.generation !== registry.get(shell.credentials)) return
+				if (Predicate.isUndefined(current) || current.generation !== registry.get(shell.credentials)) return
 				yield* Effect.forEach(
 					current.atoms,
 					atom => {
@@ -300,7 +301,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						return result
 					}
 					const found = get(availableAtom)
-					if (found === undefined || (get(shell.reachable) && !AsyncResult.isSuccess(answer))) return result
+					if (Predicate.isUndefined(found) || (get(shell.reachable) && !AsyncResult.isSuccess(answer))) return result
 					return Option.match(project(found.value, found.signOut), {
 						onNone: () => result,
 						onSome: value => {

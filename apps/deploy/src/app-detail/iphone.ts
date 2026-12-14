@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Option} from 'effect'
+import {Array, DateTime, Function, Option, Predicate} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -26,7 +26,7 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 function factRow(screen: DeployScreen, theme: Theme, fact: NonNullable<DeployScreen['detail']>['facts'][number]) {
 	const action = Option.getOrUndefined(fact.action)
 	const since = Option.getOrUndefined(fact.since)
-	if (since !== undefined) {
+	if (Predicate.isNotUndefined(since)) {
 		return row<never>(system, theme, {
 			action: system
 				.Text<never>()
@@ -41,7 +41,9 @@ function factRow(screen: DeployScreen, theme: Theme, fact: NonNullable<DeployScr
 			name: fact.label
 		})
 	}
-	if (action === undefined) return row<never>(system, theme, {id: fact.id, name: fact.label, value: fact.value})
+	if (Predicate.isUndefined(action)) {
+		return row<never>(system, theme, {id: fact.id, name: fact.label, value: fact.value})
+	}
 	return linkRow<never>(system, theme, {id: fact.id, name: fact.label, opens: 'inside', value: fact.value}, el =>
 		screen.choose(el, 'buttonPress', () => Option.some(action))
 	)
@@ -52,7 +54,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 	const toolbar = {actions: screen.actions, choose: screen.choose}
 	const app = screen.detail
 	if (screen.machineSelected) return {...machinePage(h, screen, directory), toolbar}
-	if (app === undefined) {
+	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
 		if (Option.isSome(screen.id) && screen.routeMissing) {
 			return unavailableColumn({
@@ -78,9 +80,11 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 			}))
 		),
 		...Array.flatMap(app.exposures, site => {
-			const color = site.status === undefined ? undefined : palettes[directory.theme.scheme][site.status]
+			const color = Predicate.isUndefined(site.status) ? undefined : palettes[directory.theme.scheme][site.status]
 			// A failing address says why under its host, as a failing service does in the list.
-			return site.url === undefined ? [] : [{color, id: site.id, line: site.line, name: site.label, url: site.url}]
+			return Predicate.isUndefined(site.url)
+				? []
+				: [{color, id: site.id, line: site.line, name: site.label, url: site.url}]
 		})
 	]
 	const palette = palettes[directory.theme.scheme]

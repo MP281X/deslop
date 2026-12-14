@@ -1,7 +1,7 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, MutableRef, Option, pipe} from 'effect'
+import {Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -9,8 +9,9 @@ import {TestClock} from 'effect/testing'
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {User, UserId} from '@deslop/runtime/shared/auth'
 
+import {AdmitParams} from './contract.ts'
 import {People} from './server.ts'
 
 import {Sessions} from '#sessions/server.ts'
@@ -53,9 +54,12 @@ it.layer(layer())(test =>
 		Effect.fnUntraced(function* () {
 			const people = yield* People
 			const user = {id: UserId.make('github:2'), name: 'person'}
-			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+			const admin = yield* requireAdmin(
+				User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}),
+				'Admin required'
+			)
 			assert.deepStrictEqual((yield* people.register(user, Option.none(), false)).status, Option.some('Waiting'))
-			assert.equal((yield* people.admit({allow: true, id: user.id}, admin)).role, 'Member')
+			assert.equal((yield* people.admit(AdmitParams.make({allow: true, id: user.id}), admin)).role, 'Member')
 			assert.deepStrictEqual(
 				(yield* people.register({...user, name: 'renamed'}, Option.none(), false)).status,
 				Option.some('Allowed')
@@ -64,7 +68,7 @@ it.layer(layer())(test =>
 			assert.deepStrictEqual([signedIn.status, signedIn.requestedAt], [Option.none(), Option.none()])
 			const declined = {id: UserId.make('github:4'), name: 'declined'}
 			yield* people.register(declined, Option.none(), false)
-			yield* people.admit({allow: false, id: declined.id}, admin)
+			yield* people.admit(AdmitParams.make({allow: false, id: declined.id}), admin)
 			assert.isTrue(Option.isNone(yield* people.find(declined.id)))
 		})
 	)
@@ -77,7 +81,10 @@ it.layer(layer(forgotten))(test =>
 		'a tailnet sighting is a member there but asks nothing for the browser, and leaves its answer alone',
 		Effect.fnUntraced(function* () {
 			const people = yield* People
-			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+			const admin = yield* requireAdmin(
+				User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}),
+				'Admin required'
+			)
 			const user = {id: UserId.make('github:3'), name: 'tailnet'}
 			yield* TestClock.setTime(0)
 			const seen = yield* people.register(user, Option.none(), true)
@@ -107,7 +114,7 @@ it.layer(layer(forgotten))(test =>
 			yield* TestClock.adjust('1 day')
 			const sightedAgain = yield* people.register({...user, name: 'renamed'}, Option.none(), true)
 			assert.deepStrictEqual([sightedAgain.status, sightedAgain.requestedAt], [Option.some('Waiting'), requestedAt])
-			const answer = yield* people.admit({allow: false, id: user.id}, admin)
+			const answer = yield* people.admit(AdmitParams.make({allow: false, id: user.id}), admin)
 			assert.deepStrictEqual([answer.role, answer.requestedAt, answer.since], ['Member', Option.none(), seen.since])
 			assert.deepStrictEqual(MutableRef.get(forgotten), [user.id])
 			const declined = yield* Effect.fromOption(yield* people.find(user.id))
@@ -127,7 +134,10 @@ it.layer(layer())(test =>
 		'waiting order follows the request rather than the tailnet sighting, with stable ties',
 		Effect.fnUntraced(function* () {
 			const people = yield* People
-			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+			const admin = yield* requireAdmin(
+				User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}),
+				'Admin required'
+			)
 			const older = {id: UserId.make('github:2'), name: 'older-sighting'}
 			const first = {id: UserId.make('github:3'), name: 'first-request'}
 			const tied = {id: UserId.make('github:4'), name: 'same-request-time'}
@@ -141,7 +151,7 @@ it.layer(layer())(test =>
 				pipe(
 					yield* people.list(admin),
 					Array.filter(person => person.role === 'Waiting'),
-					Array.map(person => person.id)
+					Array.map(Struct.get('id'))
 				),
 				[tied.id, older.id, first.id]
 			)
@@ -173,7 +183,10 @@ it.layer(layer())(test =>
 		'a tailnet user keeps its first account, a removed person loses it, and declining keeps it',
 		Effect.fnUntraced(function* () {
 			const people = yield* People
-			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+			const admin = yield* requireAdmin(
+				User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}),
+				'Admin required'
+			)
 			const tailnetId = TailnetUserId.make('9007199254740993')
 			const user = {id: UserId.make('github:6'), name: 'person'}
 			const other = {id: UserId.make('github:7'), name: 'other'}
@@ -184,23 +197,14 @@ it.layer(layer())(test =>
 			yield* people.register(other, Option.none(), true)
 			yield* people.bind(tailnetId, user.id)
 			yield* people.bind(tailnetId, other.id)
-			assert.deepStrictEqual(
-				Option.map(yield* people.bound(tailnetId), member => member.id),
-				Option.some(user.id)
-			)
+			assert.deepStrictEqual(Option.map(yield* people.bound(tailnetId), Struct.get('id')), Option.some(user.id))
 			yield* people.register(user, Option.none(), false)
-			yield* people.admit({allow: false, id: user.id}, admin)
-			assert.deepStrictEqual(
-				Option.map(yield* people.bound(tailnetId), member => member.id),
-				Option.some(user.id)
-			)
+			yield* people.admit(AdmitParams.make({allow: false, id: user.id}), admin)
+			assert.deepStrictEqual(Option.map(yield* people.bound(tailnetId), Struct.get('id')), Option.some(user.id))
 			yield* people.remove(user.id, admin)
 			assert.isTrue(Option.isNone(yield* people.bound(tailnetId)))
 			yield* people.bind(tailnetId, other.id)
-			assert.deepStrictEqual(
-				Option.map(yield* people.bound(tailnetId), member => member.id),
-				Option.some(other.id)
-			)
+			assert.deepStrictEqual(Option.map(yield* people.bound(tailnetId), Struct.get('id')), Option.some(other.id))
 		})
 	)
 )
@@ -210,10 +214,13 @@ it.layer(layer())(test =>
 		'an approval given before someone became an admin is kept; an admin’s earlier request is withdrawn',
 		Effect.fnUntraced(function* () {
 			const people = yield* People
-			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+			const admin = yield* requireAdmin(
+				User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}),
+				'Admin required'
+			)
 			const approved = {id: UserId.make('github:5'), name: 'approved'}
 			yield* people.register(approved, Option.none(), false)
-			yield* people.admit({allow: true, id: approved.id}, admin)
+			yield* people.admit(AdmitParams.make({allow: true, id: approved.id}), admin)
 			// The same person signing in again keeps the answer an admin gave, whatever GITHUB_ADMINS says.
 			assert.deepStrictEqual((yield* people.register(approved, Option.none(), false)).status, Option.some('Allowed'))
 			assert.deepStrictEqual((yield* people.register(approved, Option.none(), true)).status, Option.some('Allowed'))

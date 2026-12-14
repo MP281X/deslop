@@ -11,7 +11,7 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AiCall, AiCallId, AiUsageBucket} from './contract.ts'
+import {AiCall, AiCallId, AiUsageBucket, AiUsageReport, AiUsageWindow} from './contract.ts'
 import type {AiUsageEntry, SpendSource} from './contract.ts'
 import {observation} from './observation.ts'
 
@@ -98,10 +98,13 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			})
 		)
 		const report = Effect.fnUntraced(function* (owner: UserId, range: UsageRange) {
-			return {series: yield* listBuckets({...range, owner})}
+			return AiUsageReport.make({series: yield* listBuckets({from: range.from, owner, size: range.size, to: range.to})})
 		}, asUsageError)
 		const reports = yield* shareUsageWindows((scope: {readonly id: UserId; readonly period: TimeFrame}) =>
-			usageWindow(scope.period, {aiUsage: [scope.id]}, range => report(scope.id, range))
+			Stream.map(
+				usageWindow(scope.period, {aiUsage: [scope.id]}, range => report(scope.id, range)),
+				window => AiUsageWindow.make(window)
+			)
 		)
 		return {
 			// `accepted`: the provider took the request (2xx), so a direct key's payer is known even if its usage never arrives.

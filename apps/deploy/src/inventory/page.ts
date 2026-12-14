@@ -1,17 +1,8 @@
-import {Array, DateTime, Filter, HashSet, Number, Option, Order, String, Struct, pipe} from 'effect'
+import type {Schema} from 'effect'
+import {Array, DateTime, Filter, HashSet, Number, Option, Order, Predicate, String, Struct, pipe} from 'effect'
 
-import {ExposureName, JobName} from './contract.ts'
-import type {
-	HttpsExposure,
-	InventoryItem,
-	Job,
-	ProcessSummary,
-	Snapshot,
-	AppList,
-	InventoryCursor,
-	InventoryQuery,
-	ManagedApp
-} from './contract.ts'
+import {ExposureName, HttpsExposure, Job, JobName, ManagedApp, ProcessSummary} from './contract.ts'
+import type {InventoryItem, Snapshot, InventoryCursor, InventoryQuery} from './contract.ts'
 import {healthRank, important, rowUsageOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
@@ -32,12 +23,12 @@ function failureOf(item: InventoryItem) {
 				onSome: stop => stop.reason
 			})
 		),
-		since: Option.flatMap(item.failure, failure => failure.at)
+		since: Option.flatMap(item.failure, Struct.get('at'))
 	}
 }
 
 function summaryOf(node: ProcessNode): ProcessSummary {
-	return {
+	return ProcessSummary.make({
 		children: pipe(
 			node.children,
 			Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
@@ -47,7 +38,7 @@ function summaryOf(node: ProcessNode): ProcessSummary {
 		detail: Option.liftPredicate(node.label.detail, String.isNonEmpty),
 		mib: Number.round(node.memory / 1024 ** 2, 0),
 		name: node.label.name
-	}
+	})
 }
 
 const appOrder = pipe(Order.Number, Order.mapInput(healthRank), Order.combine(rowUsageOrder))
@@ -70,7 +61,7 @@ const cursorOrder: Order.Order<InventoryCursor> = Order.Tuple([Order.String, Ord
 // The page's list its apps and scheduled jobs, the URLs it owns or can reach, and only the failures it would mark.
 export function inventoryPage(
 	snapshot: Snapshot,
-	input: InventoryQuery & {
+	input: Schema.Struct.Type<typeof InventoryQuery.fields> & {
 		cursor: Option.Option<InventoryCursor>
 		limit: number
 		processLimit: number
@@ -88,7 +79,7 @@ export function inventoryPage(
 			row =>
 				(row.item.kind === 'service' || row.item.kind === 'container') &&
 				!Option.contains(row.item.scheduled, true) &&
-				(query === undefined ||
+				(Predicate.isUndefined(query) ||
 					Array.some([workloadName(row.item), row.item.name, ...Option.toArray(row.item.unit)], name =>
 						String.includes(String.toLowerCase(name), query)
 					)) &&
@@ -99,13 +90,13 @@ export function inventoryPage(
 			const reachable = pipe(
 				[...row.listeners, ...row.exposures],
 				Array.filter(item => !Option.contains(item.address, 'container')),
-				Array.map(item => item.port),
+				Array.map(Struct.get('port')),
 				Array.getSomes,
 				Array.dedupe,
 				Array.sort(Order.Number)
 			)
-			const url = Option.flatMap(Array.head(row.exposures), exposure => exposure.url)
-			return {
+			const url = Option.flatMap(Array.head(row.exposures), Struct.get('url'))
+			return ManagedApp.make({
 				...failureOf(row.item),
 				id: row.item.id,
 				name: workloadName(row.item),
@@ -119,7 +110,7 @@ export function inventoryPage(
 				),
 				state: row.item.state,
 				url
-			} satisfies ManagedApp
+			})
 		})
 	)
 	const jobs = pipe(
@@ -128,15 +119,14 @@ export function inventoryPage(
 			row => Option.contains(row.item.scheduled, true) && (!onlyFailing || row.item.health !== 'quiet')
 		),
 		Array.sort(jobOrder),
-		Array.map(
-			row =>
-				({
-					...failureOf(row.item),
-					id: row.item.id,
-					name: JobName.make(workloadName(row.item)),
-					next: row.item.next,
-					running: row.item.running
-				}) satisfies Job
+		Array.map(row =>
+			Job.make({
+				...failureOf(row.item),
+				id: row.item.id,
+				name: JobName.make(workloadName(row.item)),
+				next: row.item.next,
+				running: row.item.running
+			})
 		)
 	)
 	// Every exposure the machine owns or opens to the public, whether or not an app row shows it, so remove_exposure can find it by name.
@@ -145,21 +135,19 @@ export function inventoryPage(
 		Array.flatMap(item => {
 			if (item.kind !== 'exposure' || (onlyFailing && item.health === 'quiet') || !important(item)) return []
 			return Option.toArray(
-				Option.map(
-					item.url,
-					url =>
-						({
-							access: Option.contains(item.publicAccess, true) ? ('public' as const) : ('tailnet' as const),
-							failure: failureOf(item).failure,
-							id: item.id,
-							name: ExposureName.make(item.name),
-							port: item.port,
-							url
-						}) satisfies HttpsExposure
+				Option.map(item.url, url =>
+					HttpsExposure.make({
+						access: Option.contains(item.publicAccess, true) ? 'public' : 'tailnet',
+						failure: failureOf(item).failure,
+						id: item.id,
+						name: ExposureName.make(item.name),
+						port: item.port,
+						url
+					})
 				)
 			)
 		}),
-		Array.sort(Order.mapInput(Order.String, (exposure: HttpsExposure) => exposure.url))
+		Array.sortWith(Struct.get('url'), Order.String)
 	)
 	const complete = {
 		apps,
@@ -172,7 +160,7 @@ export function inventoryPage(
 		),
 		exposures: Option.liftPredicate(exposures, Array.isReadonlyArrayNonEmpty),
 		jobs: Option.liftPredicate(jobs, Array.isReadonlyArrayNonEmpty)
-	} satisfies AppList
+	}
 	const list = Option.match(input.app, {
 		onNone: () => complete,
 		onSome: queryText => {
@@ -220,7 +208,8 @@ export function inventoryPage(
 			Array.filter(row => HashSet.has(selected, ['apps', row.id])),
 			Array.map(row =>
 				Option.match(row.processes, {
-					onNone: () => ({...row, nextProcessOffset: Option.none<number>(), processesOmitted: Option.none<number>()}),
+					onNone: () =>
+						Struct.assign(row, {nextProcessOffset: Option.none<number>(), processesOmitted: Option.none<number>()}),
 					onSome: processes => {
 						const all = processPaths(processes, '')
 						const processSelection = pipe(
@@ -243,23 +232,21 @@ export function inventoryPage(
 								if (!HashSet.has(processSelection, `${path}.`)) return []
 								const children = visit(Option.getOrElse(node.children, Array.empty), `${path}.`)
 								return [
-									{
-										...Struct.omit(node, ['children']),
-										children: Option.liftPredicate(children, Array.isReadonlyArrayNonEmpty)
-									}
+									ProcessSummary.make(
+										Struct.assign(node, {children: Option.liftPredicate(children, Array.isReadonlyArrayNonEmpty)})
+									)
 								]
 							})
 						}
 
-						const result = {
+						return Struct.assign(row, {
 							nextProcessOffset: Option.liftPredicate(
 								input.processOffset + input.processLimit,
 								next => all.length > next
 							),
-							processes: visit(processes, ''),
+							processes: Option.some(visit(processes, '')),
 							processesOmitted: Option.liftPredicate(all.length - HashSet.size(processSelection), count => count > 0)
-						}
-						return {...row, ...result, processes: Option.some(result.processes)}
+						})
 					}
 				})
 			)

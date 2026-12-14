@@ -11,7 +11,21 @@ import {AuthRoute} from '#reads'
 import {accessState, returnAfter, sameSessionOwner, signed} from './screen.ts'
 import type {AccountRead} from './screen.ts'
 
-const viewer = {...DEVELOPER, fullName: Option.none(), role: 'Admin', signOut: true} as const
+import {SignedAccount} from '#identity/contract.ts'
+import type {Role} from '#people/contract.ts'
+
+function accountOf(role: Role, id = DEVELOPER.id) {
+	return SignedAccount.make({
+		admin: DEVELOPER.admin,
+		fullName: Option.none(),
+		id,
+		name: DEVELOPER.name,
+		role,
+		signOut: true
+	})
+}
+
+const viewer = accountOf('Admin')
 const permitted: AccountRead = AsyncResult.success(Option.some(viewer))
 
 it('keeps the signed-in account on an outage but returns to sign-in on refusal', () => {
@@ -30,18 +44,18 @@ it('keeps the signed-in account on an outage but returns to sign-in on refusal',
 })
 
 it('keeps the sessions read for the same person only while both reads let them in', () => {
-	const waiting = {...viewer, role: 'Waiting'} as const
+	const waiting = accountOf('Waiting')
 	assert.isTrue(sameSessionOwner(Option.some(viewer), Option.some(viewer)))
 	assert.isFalse(sameSessionOwner(Option.some(viewer), Option.some(waiting)))
 	assert.isFalse(sameSessionOwner(Option.some(waiting), Option.some(viewer)))
-	assert.isFalse(sameSessionOwner(Option.some(viewer), Option.some({...viewer, id: UserId.make('github:2')})))
+	assert.isFalse(sameSessionOwner(Option.some(viewer), Option.some(accountOf('Admin', UserId.make('github:2')))))
 	assert.isFalse(sameSessionOwner(Option.none(), Option.some(viewer)))
 })
 
 it('sends him back to the app that asked only once he is in', () => {
 	const asked = AuthRoute.Home({search: {next: Option.some('https://stash.example.test/')}})
 	assert.lengthOf(returnAfter(asked, permitted), 1)
-	assert.deepStrictEqual(returnAfter(asked, AsyncResult.success(Option.some({...viewer, role: 'Waiting'}))), [])
+	assert.deepStrictEqual(returnAfter(asked, AsyncResult.success(Option.some(accountOf('Waiting')))), [])
 	assert.deepStrictEqual(returnAfter(asked, AsyncResult.success(Option.none())), [])
 	assert.deepStrictEqual(returnAfter(AuthRoute.Home({search: {}}), permitted), [])
 })

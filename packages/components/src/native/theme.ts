@@ -20,24 +20,34 @@ function largeText(scale: number) {
 }
 
 // What every native renderer draws from: the colour scheme and whether text is at an accessibility size, both following the system.
-export type Theme = typeof Theme.Type
-const Theme = Schema.Struct({large: Schema.Boolean, scheme: Scheme})
+export class Theme extends Schema.Class<Theme, {readonly brand: unique symbol}>('components/Theme')({
+	large: Schema.Boolean,
+	scheme: Scheme
+}) {
+	// What the system shows now: its colour scheme and text size.
+	static current(this: void) {
+		return Theme.make({
+			large: largeText(PixelRatio.getFontScale()),
+			scheme: SystemAppearance.getColorScheme() === 'dark' ? 'dark' : 'light'
+		})
+	}
+}
 
-const ThemeMessage = UiSchema.TaggedEnum({Changed: {scheme: Scheme}, Resized: {large: Schema.Boolean}})
+export type ThemeMessage = typeof ThemeMessage.Type
+export const ThemeMessage = UiSchema.TaggedEnum({Changed: {scheme: Scheme}, Resized: {large: Schema.Boolean}})
 const Themed = Component.define({message: ThemeMessage, model: Theme, name: 'NativeTheme', restore: false}).make({
 	// The first render reads the system synchronously; the subscriptions follow it from there.
-	init: () => ({
-		large: largeText(PixelRatio.getFontScale()),
-		scheme: SystemAppearance.getColorScheme() === 'dark' ? 'dark' : 'light'
-	}),
+	init: Theme.current,
 	parts: (_p, model) => model,
 	subscriptions: () => [
 		Appearance.onChange(scheme => ThemeMessage.Changed({scheme})),
 		Dimensions.onChange(size => ThemeMessage.Resized({large: largeText(size.window.fontScale)}))
 	],
 	update: {
-		Changed: ($, message) => ($.model.scheme === message.scheme ? $ : $.evolve({scheme: message.scheme})),
-		Resized: ($, message) => ($.model.large === message.large ? $ : $.evolve({large: message.large}))
+		Changed: ($, message) =>
+			$.model.scheme === message.scheme ? $ : $.set(Theme.make({large: $.model.large, scheme: message.scheme})),
+		Resized: ($, message) =>
+			$.model.large === message.large ? $ : $.set(Theme.make({large: message.large, scheme: $.model.scheme}))
 	}
 })
 

@@ -1,4 +1,18 @@
-import {Array, DateTime, Duration, Effect, Fiber, FiberMap, Match, Option, Redacted, Schema, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	Fiber,
+	FiberMap,
+	Match,
+	Option,
+	Predicate,
+	Redacted,
+	Schema,
+	Struct,
+	pipe
+} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 import type {HttpClient, HttpClientResponse} from 'effect/http'
@@ -10,8 +24,8 @@ import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import type {ConnectionIssuer, IssuedGrant, TokenExchange} from './contract.ts'
-import {ClaimedGrant, ConnectionAddress, ConnectionGrant, Token} from './contract.ts'
+import type {ConnectionIssuer, TokenExchange} from './contract.ts'
+import {ClaimedGrant, ConnectionAddress, ConnectionGrant, IssuedGrant, Token} from './contract.ts'
 
 import {FailureReason} from '#connections/contract.ts'
 import type {ConnectionGeneration, ServerId} from '#connections/contract.ts'
@@ -19,10 +33,12 @@ import {asStorageAuthError, connectionFailure} from '#connections/failure.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
 import {removedServer} from '#connections/storage.ts'
 
-const TokenRejection = Schema.Struct({error: Schema.Literal('invalid_grant')})
+class TokenRejection extends Schema.Class<TokenRejection, {readonly brand: unique symbol}>('gateway/TokenRejection')({
+	error: Schema.Literal('invalid_grant')
+}) {}
 
 export function invalidRefresh(status: number, rejected: unknown) {
-	return Array.contains([400, 401], status) && Schema.is(TokenRejection)(rejected)
+	return Array.contains([400, 401], status) && Option.isSome(Schema.decodeUnknownOption(TokenRejection)(rejected))
 }
 
 // Rotations past their claim, owned by the service rather than the call that started one: a caller giving up cannot strand a spent refresh token, and a caller arriving meanwhile awaits the same answer. The claim and the handoff run without interruption between them.
@@ -183,18 +199,24 @@ export const makeTokens = Effect.gen(function* () {
 			),
 			http
 		)
-		return {
+		return IssuedGrant.make({
 			accessToken: token.access_token,
 			clientId: issued.clientId,
 			expiresAt: Option.map(token.expires_in, lifetime => DateTime.addDuration(issuedAt, lifetime)),
 			// A refresh answer may leave the refresh token out, which keeps the one it spent.
 			refreshToken: Option.orElse(token.refresh_token, () => spent),
 			tokenEndpoint: issued.tokenEndpoint
-		} satisfies IssuedGrant
+		})
 	})
 	// The rotation a claimed refresh token starts: the bounded exchange, then the save or the refusal, each only on the grant it claimed.
 	function renew(connection: ConnectionAddress, held: ClaimedGrant, refreshToken: Redacted.Redacted) {
-		const claimed = {...held, generation: connection.generation}
+		const claimed = {
+			accessToken: held.accessToken,
+			clientId: held.clientId,
+			generation: connection.generation,
+			serverId: held.serverId,
+			tokenEndpoint: held.tokenEndpoint
+		}
 		return exchange(connection, held, {grant_type: 'refresh_token', refresh_token: refreshToken}).pipe(
 			Effect.flatMap(renewed =>
 				asStorageAuthError(
@@ -232,10 +254,10 @@ export const makeTokens = Effect.gen(function* () {
 		const running = yield* renewals.running(generation)
 		if (Option.isSome(running)) return {wait: running.value}
 		const grant = Option.getOrUndefined(yield* asStorageAuthError(writes.find(id)))
-		if (grant === undefined || grant.renewalPending) {
+		if (Predicate.isUndefined(grant) || grant.renewalPending) {
 			return yield* AuthError.make({
 				cause: Option.some(
-					grant === undefined
+					Predicate.isUndefined(grant)
 						? FailureReason.cases.Unauthorized.make({})
 						: FailureReason.cases.RenewalUnconfirmed.make({})
 				),
@@ -250,7 +272,7 @@ export const makeTokens = Effect.gen(function* () {
 			return {wait: Effect.succeed(access)}
 		}
 		const refreshToken = Option.getOrUndefined(grant.refreshToken)
-		if (refreshToken === undefined) {
+		if (Predicate.isUndefined(refreshToken)) {
 			if (refused) yield* expire(id, generation, grant.accessToken)
 			return yield* AuthError.make({
 				cause: Option.some(FailureReason.cases.Unauthorized.make({})),
@@ -266,7 +288,11 @@ export const makeTokens = Effect.gen(function* () {
 					Option.isSome(claimed) ? Effect.void : removedServer
 				),
 				() =>
-					renew(connection, Struct.pick(grant, ['accessToken', 'clientId', 'serverId', 'tokenEndpoint']), refreshToken)
+					renew(
+						connection,
+						ClaimedGrant.make(Struct.pick(grant, ['accessToken', 'clientId', 'serverId', 'tokenEndpoint'])),
+						refreshToken
+					)
 			)
 		}
 	})

@@ -10,7 +10,7 @@ import {createApp} from './app.ts'
 import {createPackage} from './package.ts'
 
 export type Mode = typeof Mode.Type
-const Mode = Schema.Literals(['app', 'package'])
+export const Mode = Schema.Literals(['app', 'package'])
 
 const generators = {
 	app: {create: createApp, description: 'Create a full-stack Deslop application.', name: 'Unscoped application name'},

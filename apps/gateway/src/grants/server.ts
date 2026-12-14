@@ -8,6 +8,7 @@ import {
 	Layer,
 	Match,
 	Option,
+	Predicate,
 	Redacted,
 	Ref,
 	Result,
@@ -23,9 +24,8 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import type {Callback, ConnectParams, ConnectionOAuthState, OAuthCode, ServerMetadata} from './contract.ts'
-import {OAuthClient} from './contract.ts'
-import {destination, flowLifetime, makeFlow} from './flow.ts'
-import type {Destination} from './flow.ts'
+import {GrantOwner, OAuthClient} from './contract.ts'
+import {Destination, destination, flowLifetime, makeFlow} from './flow.ts'
 import {currentMetadata, registration, startFlow} from './provider.ts'
 import {makeTokens} from './tokens.ts'
 
@@ -39,14 +39,14 @@ import {Connections, gatewayUrl} from '#connections/server.ts'
 export type CallbackFlow = {client: OAuthClient; id: ServerId; metadata: ServerMetadata}
 
 // A provider sign-in in progress, for ten minutes and in memory: a restart asks to connect again.
-type Pending = CallbackFlow &
-	Destination & {
-		generation: ConnectionGeneration
-		issuer: ServerUrl
-		scope: string
-		userId: UserId
-		verifier: Redacted.Redacted
-	}
+type Pending = CallbackFlow & {
+	back: Destination
+	generation: ConnectionGeneration
+	issuer: ServerUrl
+	scope: string
+	userId: UserId
+	verifier: Redacted.Redacted
+}
 
 type Commit = (publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>
 type Discover = (target: ServerIdentity, commit: Commit) => Effect.Effect<boolean, AuthError>
@@ -235,13 +235,17 @@ export class Grants extends Context.Service<
 		return Grants.of({
 			begin: Effect.fn('Grants.begin')(
 				function* (params: ConnectParams, user: Admin, discover: Discover) {
-					const back = {id: params.id, native: Option.contains(params.native, '1'), period: params.period}
-					const signed = yield* signIns.start(params.id, browser.seal({...back, userId: user.id}))
+					const back = Destination.make({
+						id: params.id,
+						native: Option.contains(params.native, '1'),
+						period: params.period
+					})
+					const signed = yield* signIns.start(params.id, browser.seal(back, user.id))
 					const connection = Option.getOrUndefined(yield* Effect.option(connections.get(params.id)))
-					if (connection === undefined) return {flow: Option.none(), url: destination(back, 'failed')}
+					if (Predicate.isUndefined(connection)) return {flow: Option.none(), url: destination(back, 'failed')}
 					const commit = commitFor(connection, signed.state)
 					const oauth = Option.getOrUndefined(Option.all({issuer: connection.issuer, scope: connection.scope}))
-					if (oauth === undefined) {
+					if (Predicate.isUndefined(oauth)) {
 						const outcome = yield* discoverOutcome(connection, commit, discover)
 						return {flow: Option.none(), url: destination(back, outcome)}
 					}
@@ -264,11 +268,13 @@ export class Grants extends Context.Service<
 						if (
 							!(yield* commit(
 								Cache.set(pending, signed.state, {
-									...back,
-									...oauth,
+									back,
 									client,
 									generation: connection.generation,
+									id: params.id,
+									issuer: oauth.issuer,
 									metadata,
+									scope: oauth.scope,
 									userId: user.id,
 									verifier: Redacted.make(authorization.codeVerifier)
 								})
@@ -286,30 +292,30 @@ export class Grants extends Context.Service<
 			complete: Effect.fn('Grants.complete')(
 				function* (params: Callback, route: Option.Option<ServerId>, user: Admin, cookie: string, discover: Discover) {
 					const target = Option.getOrUndefined(yield* browser.verify(params.state, cookie, user.id, route))
-					if (target === undefined) return yield* expired
+					if (Predicate.isUndefined(target)) return yield* expired
 					// Only the owner can take the flow, once, whatever the provider answered.
 					const flow = yield* Effect.gen(function* () {
 						const found = Option.getOrUndefined(yield* Cache.getOption(pending, params.state))
-						if (found === undefined) return undefined
+						if (Predicate.isUndefined(found)) return undefined
 						if (found.userId !== user.id) return yield* expired
 						yield* Cache.invalidate(pending, params.state)
 						return found
 					}).pipe(Effect.uninterruptible, Semaphore.withPermit(callbacks))
-					if (flow === undefined) {
+					if (Predicate.isUndefined(flow)) {
 						// The browser's return never reconstructs an authorization exchange.
 						if (yield* signIns.isSuperseded(target.id, params.state)) return destination(target, 'superseded')
 						return destination(target, 'failed')
 					}
 					const connection = Option.getOrUndefined(yield* Effect.option(connections.get(flow.id)))
 					if (
-						connection === undefined ||
+						Predicate.isUndefined(connection) ||
 						flow.generation !== connection.generation ||
 						connection.mode !== 'oauth' ||
 						!Option.contains(connection.issuer, flow.issuer) ||
 						!Option.contains(connection.scope, flow.scope) ||
 						!(yield* signIns.isNewest(flow.id, params.state))
 					) {
-						return destination(flow, 'superseded')
+						return destination(flow.back, 'superseded')
 					}
 					const commit = commitFor(connection, params.state)
 					const grant = yield* Effect.result(
@@ -334,7 +340,12 @@ export class Grants extends Context.Service<
 										connection.id,
 										commit(
 											connections.connect(
-												{generation: connection.generation, id: connection.id, issuer: flow.issuer, scope: flow.scope},
+												GrantOwner.make({
+													generation: connection.generation,
+													id: connection.id,
+													issuer: flow.issuer,
+													scope: flow.scope
+												}),
 												renewed
 											)
 										)
@@ -345,10 +356,10 @@ export class Grants extends Context.Service<
 						)
 					)
 					if (Result.isFailure(grant)) {
-						return destination(flow, yield* failAttempt(connection, commit, grant.failure))
+						return destination(flow.back, yield* failAttempt(connection, commit, grant.failure))
 					}
-					if (!grant.success) return destination(flow, 'superseded')
-					return destination(flow, yield* discoverOutcome(connection, commit, discover))
+					if (!grant.success) return destination(flow.back, 'superseded')
+					return destination(flow.back, yield* discoverOutcome(connection, commit, discover))
 				},
 				Effect.mapError(connectionFailure('Cannot finish the connection'))
 			),

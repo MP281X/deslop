@@ -5,7 +5,7 @@ import type {ButtonOptions, FailureAlertOptions, PaneLeaf, Press} from '#src/sha
 
 // What a whole-screen message is about, which picks its symbol: a sign-in to make, a wait on someone else, a refusal, a link that leads nowhere, a failure, or work under way.
 export type MessageKind = typeof MessageKind.Type
-const MessageKind = Schema.Literals(['busy', 'failure', 'missing', 'refused', 'sign-in', 'waiting'])
+export const MessageKind = Schema.Literals(['busy', 'failure', 'missing', 'refused', 'sign-in', 'waiting'])
 
 // A whole-screen message: a short title, and the one-line cause under it.
 export type MessageOptions = {cause?: string | undefined; kind: MessageKind; title: string}

@@ -1,4 +1,4 @@
-import {Option} from 'effect'
+import {String, Option} from 'effect'
 
 import {Control, SheetKind} from '@deslop/components/model'
 import type {SheetOptions} from '@deslop/components/model'
@@ -69,7 +69,7 @@ export function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, 
 			toolbar: {
 				actions: [
 					Control.cases.Command.make({
-						disabled: screen.busy || screen.directory.draft === '',
+						disabled: screen.busy || String.isEmpty(screen.directory.draft),
 						id: 'submit-entry',
 						label: words.submit,
 						symbol: Option.some('checkmark')

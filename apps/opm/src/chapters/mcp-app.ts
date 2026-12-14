@@ -1,4 +1,4 @@
-import {Array, HashMap, String, pipe} from 'effect'
+import {Array, HashMap, Predicate, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
@@ -29,7 +29,7 @@ out.addEventListener('click', async event => {
 export const LATEST: AppUri = 'ui://opm/latest'
 
 function markOf(h: WebHost, chapter: ChapterRow) {
-	if (chapter.mark === undefined) return undefined
+	if (Predicate.isUndefined(chapter.mark)) return undefined
 	return markButton(h, chapter, chapter.mark)
 		.attrs({
 			'data-number': chapter.number,

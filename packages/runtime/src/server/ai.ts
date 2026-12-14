@@ -20,7 +20,8 @@ export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {
 	}
 ) {}
 
-const Refusal = Schema.fromJsonString(Schema.Struct({error: Schema.Struct({message: Schema.String})}))
+export type Refusal = typeof Refusal.Type
+export const Refusal = Schema.fromJsonString(Schema.Struct({error: Schema.Struct({message: Schema.String})}))
 
 // Gateway's instruction reaches the person even when a provider client keeps it in an unknown error's body.
 export function aiFailure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError) {
@@ -29,7 +30,7 @@ export function aiFailure(cause: AiError.AiError | AiUnavailableError | Cause.Ti
 	if (Schema.is(AiError.NetworkError)(cause.reason)) {
 		return Option.some(cause.reason.description ?? cause.reason.message)
 	}
-	if (Schema.is(AiError.UnknownError)(cause.reason) && cause.reason.http?.body !== undefined) {
+	if (Schema.is(AiError.UnknownError)(cause.reason) && Predicate.isNotUndefined(cause.reason.http?.body)) {
 		return pipe(
 			Schema.decodeOption(Refusal)(cause.reason.http.body),
 			Option.map(body => body.error.message),

@@ -1,4 +1,4 @@
-import {Option} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -36,7 +36,7 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 				})
 				.children(
 					h.p.attr('role', 'status').style({fontWeight: '600', margin: '0'}).children(options.title),
-					options.cause !== undefined && h.p.style({margin: '0'}).children(options.cause),
+					Predicate.isNotUndefined(options.cause) && h.p.style({margin: '0'}).children(options.cause),
 					options.kind === 'busy' && h.progress.attr('aria-label', options.title),
 					...actions
 				),

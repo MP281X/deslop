@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Ref, Result} from 'effect'
+import {Number, Array, Effect, Option, Ref, Result} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
@@ -45,7 +45,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(seen, [
 			Option.none(),
-			...Array.makeBy(cases.length - 1, () => Option.some('ReaderPrivate' as const))
+			...Array.makeBy(Number.decrement(cases.length), () => Option.some('ReaderPrivate' as const))
 		])
 		assert.deepStrictEqual(yield* Ref.get(requests), [`https://r.jina.ai/${ARTICLE}`])
 	})

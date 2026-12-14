@@ -1,4 +1,4 @@
-import {Array, Option, String} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -14,14 +14,16 @@ const CLI =
 function reusable(context: Context) {
 	if (isTestFile(context)) return false
 	const app = appSource(context.filename)
-	if (app !== undefined) return !Array.contains(['src/server.ts', 'src/web/main.ts', 'src/iphone/main.ts'], app)
+	if (Predicate.isNotUndefined(app)) {
+		return !Array.contains(['src/server.ts', 'src/web/main.ts', 'src/iphone/main.ts'], app)
+	}
 	const file = String.replaceAll(context.filename, '\\', '/')
 	return matches(SOURCE)(file) && !matches(CLI)(file)
 }
 
 // Static blocks and immediately invoked functions run with the module. Instance fields and callbacks run later.
 function onImport(node: ESTree.Node): boolean {
-	if (node.parent === null) return true
+	if (Predicate.isNull(node.parent)) return true
 	if (node.parent.type === 'PropertyDefinition' && !node.parent.static && node.parent.value === node) return false
 	if (node.type === 'FunctionExpression' && node.generator) return false
 	if (isFunction(node) && !(node.parent.type === 'CallExpression' && node.parent.callee === node)) return false

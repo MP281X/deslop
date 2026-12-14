@@ -1,4 +1,4 @@
-import {Array, Function, Option, Order, pipe} from 'effect'
+import {Array, Function, Option, Order, Predicate, Struct, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
@@ -118,7 +118,7 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 								}),
 								id: field.id,
 								name: field.label,
-								value: field.url === undefined ? field.value : undefined
+								value: Predicate.isUndefined(field.url) ? field.value : undefined
 							})
 						)
 					)
@@ -144,18 +144,14 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 // Keep the diagnostic ahead of the chart and the list of runs. Until the chosen run's trace is read, its chart and runs stay drawn from the operation, and only its spans wait.
 function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Option<Ready>) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
-	const apps = pipe(
-		screen.apps,
-		Array.map(app => app.name),
-		Array.sort(Order.String)
-	)
+	const apps = pipe(screen.apps, Array.map(Struct.get('name')), Array.sort(Order.String))
 	const notices = [
 		screen.copyFailed && retryRow(theme, 'Couldn’t copy trace link', screen.copyTrace),
-		screen.detailNotice !== undefined && retryRow(theme, screen.detailNotice, screen.retry),
+		Predicate.isNotUndefined(screen.detailNotice) && retryRow(theme, screen.detailNotice, screen.retry),
 		...Option.toArray(
 			pipe(
 				ready,
-				Option.flatMap(found => found.span),
+				Option.flatMap(Struct.get('span')),
 				Option.flatMap(found =>
 					Option.map(found.failure, error =>
 						section<never>(system, 'failure', found.title, [
@@ -206,7 +202,7 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 			select: screen.chosenTrace
 		}
 	}
-	if (heading === undefined) return list<never>(system, {...options, rows: [...notices, ...rows]})
+	if (Predicate.isUndefined(heading)) return list<never>(system, {...options, rows: [...notices, ...rows]})
 	// Only the figure follows a scrub. The waterfall, logs and chart geometry stay put.
 	const drawn = Option.map(Option.fromUndefinedOr(screen.activity), activity => boardOfActivity(activity, theme.scheme))
 	const index = Option.flatMap(drawn, found =>
@@ -260,7 +256,7 @@ export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnO
 		return {
 			content: () => body(h, screen, theme, Option.some(found)),
 			read: screen.detailRead,
-			subtitle: heading === undefined ? found.line : operationLine(heading),
+			subtitle: Predicate.isUndefined(heading) ? found.line : operationLine(heading),
 			title: heading?.name ?? found.title,
 			toolbar: Array.isReadonlyArrayNonEmpty(screen.detailToolbar)
 				? {actions: screen.detailToolbar, choose: screen.toolbar.choose}
@@ -272,12 +268,12 @@ export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnO
 		return {
 			content: Function.constUndefined,
 			read: screen.detailRead,
-			subtitle: heading === undefined ? undefined : operationLine(heading),
+			subtitle: Predicate.isUndefined(heading) ? undefined : operationLine(heading),
 			title: heading?.name ?? '',
-			waiting: heading === undefined ? undefined : () => body(h, screen, theme, Option.none())
+			waiting: Predicate.isUndefined(heading) ? undefined : () => body(h, screen, theme, Option.none())
 		}
 	}
-	if (heading !== undefined) {
+	if (Predicate.isNotUndefined(heading)) {
 		return unavailableColumn({
 			cause: 'Choose a longer range to see older runs.',
 			symbol: 'list.bullet',

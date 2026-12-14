@@ -1,4 +1,4 @@
-import {DateTime, Effect, Function, Option, Schema, Stream, pipe} from 'effect'
+import {DateTime, Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -7,27 +7,29 @@ import {Origins} from '@deslop/runtime/server/origins'
 import {CurrentAdmin} from '@deslop/runtime/shared/auth'
 import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, ManagedApp} from './contract.ts'
+import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, InventoryWatch, ManagedApp} from './contract.ts'
 import {HEALTH, healthView} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
 import {Inventory} from './server.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
+import {HistoryQuery} from '#metrics/contract.ts'
 import {Metrics} from '#metrics/server.ts'
 
-const PageLimit = pipe(
+export type PageLimit = typeof PageLimit.Type
+export const PageLimit = pipe(
 	Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
 	Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
 )
 
-const PageInput = Schema.Struct({
-	...InventoryQuery.fields,
+// A page of list_apps: where the last one ended, how many rows, and which part of a focused app's process tree.
+class PageInput extends InventoryQuery.extend<PageInput>('deploy/PageInput')({
 	cursor: Schema.OptionFromOptionalKey(InventoryCursor),
 	limit: PageLimit,
 	processLimit: PageLimit,
 	processOffset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
-})
+}) {}
 
 export const inventoryTools = Toolkit.make(
 	Tool.make('list_apps', {
@@ -72,7 +74,7 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 			deploy_health: Effect.fnUntraced(function* (input) {
 				const read = yield* Effect.all(
 					{
-						history: Effect.result(metrics.read({minutes: TIME_FRAME_DURATIONS[input.range]})),
+						history: Effect.result(metrics.read(HistoryQuery.make({minutes: TIME_FRAME_DURATIONS[input.range]}))),
 						snapshot: machine.snapshot
 					},
 					{concurrency: 'unbounded'}
@@ -94,7 +96,7 @@ export const inventoryHandlers = InventoryRpcs.toLayer(
 		const inventory = yield* Inventory
 		const machine = yield* Machine
 		const scopeOrigin = Option.map((yield* Origins).domain, domain => domain.traces.origin)
-		const watch = Stream.map(machine.watch, snapshot => ({...snapshot, scopeOrigin}))
+		const watch = Stream.map(machine.watch, snapshot => InventoryWatch.make(Struct.assign(snapshot, {scopeOrigin})))
 		return InventoryRpcs.of({
 			'inventory.logs': input => Stream.unwrap(Effect.map(CurrentAdmin, admin => inventory.logs(input, admin))),
 			'inventory.restart': input => Effect.flatMap(CurrentAdmin, admin => inventory.restart(input, admin)),

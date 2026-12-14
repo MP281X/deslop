@@ -1,11 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, String} from 'effect'
+import {Number, Array, DateTime, Duration, Function, Option, String, Struct} from 'effect'
 
 import {verdictOf} from './mcp-app.ts'
 
-import {AppName, ServiceName, SpanId, TraceId, locatorOf} from '#telemetry/contract.ts'
-import type {TraceSpan} from '#telemetry/contract.ts'
+import {AppName, ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 
 function span(
 	id: number,
@@ -15,15 +14,15 @@ function span(
 	error = Option.none<string>()
 ) {
 	const time = Duration.millis(duration)
-	return {
-		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => current.depth + 1}),
+	return TraceSpan.make({
+		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => Number.increment(current.depth)}),
 		duration: Option.some(time),
 		durationMs: time,
 		error,
 		exception: Option.none(),
 		name: `Span ${id}`,
 		offsetMs: Duration.millis(start),
-		parent: Option.map(parent, locatorOf),
+		parent: Option.map(parent, SpanLocator.of),
 		run: Option.none(),
 		runtime: 'unknown',
 		service: ServiceName.make('@deslop/deploy-server'),
@@ -32,20 +31,20 @@ function span(
 		status: Option.isSome(error) ? 'failed' : 'ok',
 		traceId: TraceId.make('00000000000000000000000000000150'),
 		version: Option.none()
-	} satisfies TraceSpan
+	})
 }
 
 const root = span(1, 0, 900, Option.none())
 const slow = span(2, 10, 600, Option.some(root))
 const broken = span(3, 20, 2, Option.some(slow), Option.some('Could not verify the port\nat stack'))
 const quick = span(4, 700, 5, Option.some(root))
-const tree = {
+const tree = TraceTree.make({
 	durationMs: root.durationMs,
-	failure: Option.some(locatorOf(broken)),
+	failure: Option.some(SpanLocator.of(broken)),
 	id: root.traceId,
 	spans: [root, slow, broken, quick],
 	start: DateTime.makeUnsafe(0)
-}
+})
 
 it('gives the model the failing span, its first error line and the slowest spans below the root', () => {
 	const verdict = verdictOf(tree, [])
@@ -60,9 +59,6 @@ it('gives the model the failing span, its first error line and the slowest spans
 			spanId: broken.spanId
 		})
 	)
-	assert.deepEqual(
-		Array.map(verdict.slowest, current => current.name),
-		['Span 2', 'Span 4', 'Span 3']
-	)
+	assert.deepEqual(Array.map(verdict.slowest, Struct.get('name')), ['Span 2', 'Span 4', 'Span 3'])
 	assert.strictEqual(verdict.spans, 4)
 })

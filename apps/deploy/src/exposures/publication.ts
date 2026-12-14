@@ -1,4 +1,4 @@
-import {HashSet, Array, Effect, Function, Option, Record, Ref, Result, pipe} from 'effect'
+import {HashSet, Array, Effect, Function, Option, Record, Ref, Result, Struct, Tuple, pipe} from 'effect'
 
 import type {Exposure} from './contract.ts'
 import {exposureUrl, ownsMapping, servesPort} from './policy.ts'
@@ -44,26 +44,24 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 ) {
 	const previous = yield* Ref.get(loaded)
 	// Without a known complete configuration, a partial replacement could take a live site down.
-	if (Option.isNone(previous) && Array.some(rows, entry => entry.unreadable)) {
-		return Record.fromIterableWith(
-			rows,
-			entry =>
-				[
-					entry.row.name,
-					Option.getOrElse(entry.held, Function.constant('Caddy is unchanged until listener ownership can be read'))
-				] as const
+	if (Option.isNone(previous) && Array.some(rows, Struct.get('unreadable'))) {
+		return Record.fromIterableWith(rows, entry =>
+			Tuple.make(
+				entry.row.name,
+				Option.getOrElse(entry.held, Function.constant('Caddy is unchanged until listener ownership can be read'))
+			)
 		)
 	}
 	const priorNames = pipe(
 		previous,
 		Option.getOrElse(Array.empty<Exposure>),
-		Array.map(row => row.name),
+		Array.map(Struct.get('name')),
 		HashSet.fromIterable
 	)
 	const sites = pipe(
 		rows,
 		Array.filter(entry => entry.publish || (entry.unreadable && HashSet.has(priorNames, entry.row.name))),
-		Array.map(entry => entry.row)
+		Array.map(Struct.get('row'))
 	)
 	const failure = yield* Option.match(previous, {
 		onNone: () => Array.isReadonlyArrayNonEmpty(rows),
@@ -87,16 +85,14 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 	// After a failed load Caddy still holds what it last loaded, so a held row's reason also says its withdrawal has not reached Caddy.
 	if (Option.isNone(failure)) return Record.empty<ExposureName, string>()
 	const problem = failure.value.message
-	return Record.fromIterableWith(
-		rows,
-		entry =>
-			[
-				entry.row.name,
-				Option.match(entry.held, {
-					onNone: () => problem,
-					onSome: reason => `${reason}. Caddy has not loaded this yet: ${problem}`
-				})
-			] as const
+	return Record.fromIterableWith(rows, entry =>
+		Tuple.make(
+			entry.row.name,
+			Option.match(entry.held, {
+				onNone: () => problem,
+				onSome: reason => `${reason}. Caddy has not loaded this yet: ${problem}`
+			})
+		)
 	)
 })
 
@@ -143,7 +139,7 @@ export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(functi
 					}, Effect.result),
 					{concurrency: 1}
 				),
-				(entry, outcome) => Option.map(Result.getFailure(outcome), cause => [entry.row.name, cause.message] as const)
+				(entry, outcome) => Option.map(Result.getFailure(outcome), cause => Tuple.make(entry.row.name, cause.message))
 			)
 		),
 		Function.identity

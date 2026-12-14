@@ -9,15 +9,26 @@ import {ProfileScreen} from './shared.ts'
 import {ReadingSections} from './view.ts'
 
 // The public profile only: who, what they build, where they worked and how to reach them. The room's visitors never appear.
-type Summary = typeof Summary.Type
-const Summary = Schema.Struct({
+class Summary extends Schema.Class<Summary, {readonly brand: unique symbol}>('portfolio/Summary')({
 	current: Schema.String,
 	cv: Schema.String,
 	name: Schema.String,
 	projects: Schema.Array(Schema.String),
 	summary: Schema.String,
 	title: Schema.String
-})
+}) {
+	static readonly profile = Summary.make({
+		current: Array.match(ProfileScreen.experience, {
+			onEmpty: Function.constant(''),
+			onNonEmpty: jobs => `${jobs[0].role}, ${jobs[0].company} (${jobs[0].period})`
+		}),
+		cv: `https://${ProfileScreen.profile.portfolio}${ProfileScreen.cvPath}`,
+		name: ProfileScreen.name,
+		projects: Array.map(ProfileScreen.projects, project => project.name),
+		summary: ProfileScreen.summary,
+		title: ProfileScreen.profile.title
+	})
+}
 
 export const profileTools = Toolkit.make(
 	Tool.make('show_profile', {
@@ -39,20 +50,6 @@ export const profileTools = Toolkit.make(
 		.annotate(Tool.Meta, appOnly(PROFILE))
 )
 
-const site = `https://${ProfileScreen.profile.portfolio}`
-
-const profileSummary = {
-	current: Array.match(ProfileScreen.experience, {
-		onEmpty: Function.constant(''),
-		onNonEmpty: jobs => `${jobs[0].role}, ${jobs[0].company} (${jobs[0].period})`
-	}),
-	cv: `${site}${ProfileScreen.cvPath}`,
-	name: ProfileScreen.name,
-	projects: Array.map(ProfileScreen.projects, project => project.name),
-	summary: ProfileScreen.summary,
-	title: ProfileScreen.profile.title
-} satisfies Summary
-
 export const profileToolHandlers = profileTools.toLayer(
 	Effect.succeed(
 		profileTools.of({
@@ -60,7 +57,7 @@ export const profileToolHandlers = profileTools.toLayer(
 				renderMcp(h =>
 					ReadingSections(h, {sections: ['profile', 'projects', 'experience', 'skills', 'education', 'contact']})
 				),
-			show_profile: () => Effect.succeed(profileSummary)
+			show_profile: () => Effect.succeed(Summary.profile)
 		})
 	)
 )

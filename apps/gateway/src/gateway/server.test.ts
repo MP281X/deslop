@@ -26,7 +26,7 @@ import {Headers} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
-import {AuthError, AuthReason, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, User, UserId} from '@deslop/runtime/shared/auth'
 
 import {Gateway} from './server.ts'
 
@@ -123,7 +123,9 @@ const setup = Effect.fnUntraced(function* (
 				Layer.mergeAll(
 					clients,
 					storage,
-					Layer.mock(Auth, {user: () => Effect.succeed({admin: true, id: UserId.make('github:1'), name: 'owner'})}),
+					Layer.mock(Auth, {
+						user: () => Effect.succeed(User.make({admin: true, id: UserId.make('github:1'), name: 'owner'}))
+					}),
 					Layer.mock(Grants, {}),
 					NodeCrypto.layer
 				)

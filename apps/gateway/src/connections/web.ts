@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {String, Array, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -32,7 +32,9 @@ export function serverRow(
 						Row.Line(h, {wrap: true}).children(problem)
 					)
 			}),
-			options.value !== undefined && options.value !== '' && Row.Value(h, {text: options.value, wrap: true})
+			Predicate.isNotUndefined(options.value) &&
+				!String.isEmpty(options.value) &&
+				Row.Value(h, {text: options.value, wrap: true})
 		),
 		options.action
 	)

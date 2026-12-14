@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Deferred, Duration, Effect, Fiber, Layer, Number, Option, Ref} from 'effect'
+import {Array, Context, Deferred, Duration, Effect, Fiber, Layer, Number, Option, Ref, Struct} from 'effect'
 import type {Scope} from 'effect'
 
 import {McpClientError, McpSchema} from 'effect/ai'
@@ -22,7 +22,7 @@ class Handshake extends Context.Service<Handshake, {connect: Effect.Effect<strin
 const makeBorrower = Effect.fnUntraced(function* (layer: Layer.Layer<Handshake>) {
 	const handshake = Context.get(yield* Layer.build(layer), Handshake)
 	const pool = yield* Upstreams.makePool(() => handshake.connect)
-	return () => Effect.scoped(Effect.map(pool.acquire('https://upstream.example.test/mcp'), result => result.session))
+	return () => Effect.scoped(Effect.map(pool.acquire('https://upstream.example.test/mcp'), Struct.get('session')))
 })
 
 it.effect(

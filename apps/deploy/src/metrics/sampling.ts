@@ -1,7 +1,21 @@
-import {Array, DateTime, Duration, Effect, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Number,
+	Option,
+	Record,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
-import {CpuCounters, LoadAverages} from './contract.ts'
-import type {CgroupPath, Counters, Disk, Point} from './contract.ts'
+import {AppMeasurement, Counters, CpuCounters, Disk, LoadAverages, Point} from './contract.ts'
+import type {CgroupPath} from './contract.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
@@ -21,13 +35,20 @@ export const counters = Effect.fn('Sampling.counters')(function* (stat: string, 
 		)
 	)
 	const seconds = yield* Schema.decodeEffect(Schema.FiniteFromString)(String.split(uptime, ' ')[0])
-	return {
+	return Counters.make({
 		cpuIdle: Duration.millis((values[3] + values[4]) * 10),
 		cpuTotal: Duration.millis(Number.sumAll(values) * 10),
 		time,
 		uptime: Duration.seconds(seconds)
-	} satisfies Counters
+	})
 })
+
+// A row of `df -B1`, in bytes.
+export type DfDisk = typeof DfDisk.Type
+export const DfDisk = pipe(
+	Schema.Struct({mount: Schema.String, total: Schema.FiniteFromString, used: Schema.FiniteFromString}),
+	Schema.decodeTo(Disk)
+)
 
 // Disks from `df -B1 --output=target,size,used`, each nonempty row after its header: the two numbers end the row, so a mount point may hold spaces; a row without them fails the whole reading.
 export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: string) {
@@ -40,9 +61,7 @@ export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: stri
 				Effect.fromOption,
 				Effect.mapError(() => DeployError.make({message: `df wrote a row without a size and use: ${line}`}))
 			)
-			return yield* Schema.decodeUnknownEffect(
-				Schema.Struct({mount: Schema.String, total: Schema.FiniteFromString, used: Schema.FiniteFromString})
-			)(fields.groups)
+			return yield* Schema.decodeUnknownEffect(DfDisk)(fields.groups)
 		}),
 		{concurrency: 1}
 	)
@@ -69,7 +88,7 @@ export const sample = Effect.fn('Sampling.sample')(function* (
 			String.split('\n'),
 			Record.fromIterableWith(line => {
 				const fields = String.split(line, /\s+/u)
-				return [fields[0], fields[1]] as const
+				return Tuple.make(fields[0], fields[1])
 			})
 		)
 	)
@@ -97,9 +116,9 @@ export const sample = Effect.fn('Sampling.sample')(function* (
 	})
 	const storageUsed = Array.match(disks, {
 		onEmpty: () => Option.none<number>(),
-		onNonEmpty: () => Option.some(Number.sumAll(Array.map(disks, entry => entry.used)))
+		onNonEmpty: () => Option.some(Number.sumAll(Array.map(disks, Struct.get('used'))))
 	})
-	const point: Point = {
+	const point = Point.make({
 		apps: Option.none(),
 		appsCoverage: Duration.zero,
 		cpu,
@@ -110,7 +129,7 @@ export const sample = Effect.fn('Sampling.sample')(function* (
 		storageCoverage: coverageOf(storageUsed),
 		storageUsed,
 		time: current.time
-	}
+	})
 	return {
 		disks,
 		load: yield* Schema.decodeEffect(LoadAverages)(
@@ -194,7 +213,7 @@ export function appShares(current: AppReading, previous: Option.Option<AppReadin
 					)
 				)
 			)
-			return {
+			return AppMeasurement.make({
 				cpu: pipe(
 					(Number.sumAll(deltas) / 1000 / Duration.toMillis(elapsed)) * 100,
 					Number.clamp({maximum: 100, minimum: 0}),
@@ -202,7 +221,7 @@ export function appShares(current: AppReading, previous: Option.Option<AppReadin
 				),
 				id,
 				memory: Number.round(Number.sumAll(Array.map(cgroups, cgroup => cgroup[1].memory)) / 1024, 0) * 1024
-			}
+			})
 		})
 	)
 }

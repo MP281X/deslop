@@ -1,8 +1,8 @@
-import {Array, Clock, Effect, Function, Schema, Stream, pipe} from 'effect'
+import {Array, Clock, Effect, Function, Schema, Stream, Struct, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {layerNotifications} from '@deslop/runtime/server/notifications'
+import {Notice, layerNotifications} from '@deslop/runtime/server/notifications'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 // Compare the last hour to the previous day's hourly average. Use only priced calls, including final provider estimates.
@@ -40,21 +40,23 @@ export const gatewayNotifications = layerNotifications({
 				AND costKnown AND spendSource IN ('balance', 'byok', 'openai') GROUP BY owner`
 		})()
 		return [
-			{
-				audience: 'admin' as const,
+			Notice.make({
+				audience: 'admin',
 				body: 'Reconnect an expired server.',
-				keys: Array.map(expired, row => row.generation),
+				keys: Array.map(expired, Struct.get('generation')),
 				title: 'Authorization expired'
-			},
+			}),
 			...pipe(
 				spend,
 				Array.filter(row => unusualSpend(row.recent, row.previous)),
-				Array.map(row => ({
-					audience: {owner: row.owner},
-					body: 'Check the last hour of AI usage.',
-					keys: ['spend'],
-					title: row.estimated ? 'Unusually high estimated spending' : 'Unusually high spending'
-				}))
+				Array.map(row =>
+					Notice.make({
+						audience: {owner: row.owner},
+						body: 'Check the last hour of AI usage.',
+						keys: ['spend'],
+						title: row.estimated ? 'Unusually high estimated spending' : 'Unusually high spending'
+					})
+				)
 			)
 		]
 	})

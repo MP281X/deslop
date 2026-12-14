@@ -1,7 +1,7 @@
 import './split.css'
 import './workspace.css'
 
-import {Array, Function, HashSet, Option, Predicate} from 'effect'
+import {Array, Function, HashSet, Option, Predicate, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -40,7 +40,7 @@ function column<M>(
 	pane: ColumnOptions<M>,
 	place: {readonly back: Option.Option<Back>; readonly contentKey: string; readonly name: string; readonly retry: Press}
 ) {
-	const heading = pane.title === '' ? undefined : `split-title-${place.name}`
+	const heading = String.isEmpty(pane.title) ? undefined : `split-title-${place.name}`
 	return h.section
 		.key(place.name)
 		.class('split-column')
@@ -63,9 +63,11 @@ function column<M>(
 						)
 					)
 				),
-				heading !== undefined && h.h1.attrs({id: heading, tabindex: '-1'}).children(pane.title),
-				pane.subtitle !== undefined && pane.subtitle !== '' && h.span.class('split-subtitle').children(pane.subtitle),
-				pane.controls !== undefined && h.div.class('split-controls').children(pane.controls)
+				Predicate.isNotUndefined(heading) && h.h1.attrs({id: heading, tabindex: '-1'}).children(pane.title),
+				Predicate.isNotUndefined(pane.subtitle) &&
+					!String.isEmpty(pane.subtitle) &&
+					h.span.class('split-subtitle').children(pane.subtitle),
+				Predicate.isNotUndefined(pane.controls) && h.div.class('split-controls').children(pane.controls)
 			),
 			PaneRead.match(pane.read, {
 				Failed: failed =>
@@ -79,7 +81,7 @@ function column<M>(
 								place.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
 						),
 				Loading: () =>
-					pane.waiting === undefined
+					Predicate.isUndefined(pane.waiting)
 						? skeleton(h)
 						: h.div.key(place.contentKey).class('split-content').attr('data-scroll', '').children(pane.waiting()),
 				Ready: () => h.div.key(place.contentKey).class('split-content').attr('data-scroll', '').children(pane.content())
@@ -111,7 +113,7 @@ export function splitPane<M>(
 		.onMount(KeepPlace({}))
 		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
 		.children(
-			options.notice !== undefined && readNotice(h, options.notice),
+			Predicate.isNotUndefined(options.notice) && readNotice(h, options.notice),
 			column(h, options.list, {back: Option.none(), contentKey: 'content', name: 'list', retry: options.retry}),
 			column(h, options.detail, {
 				back: options.back,
@@ -142,7 +144,7 @@ export function section<M>(h: Html.H<M>, key: string, title: string, rows: View.
 		.class('split-section')
 		.attr('data-slot', 'section')
 		.children(
-			title !== '' && h.h2.attr('data-slot', 'heading').children(title),
+			!String.isEmpty(title) && h.h2.attr('data-slot', 'heading').children(title),
 			h.div.attr('role', 'list').children(rows)
 		)
 }
@@ -153,7 +155,7 @@ export function PrimaryButton<M>(
 	options: {readonly accent: Hue; readonly disabled?: boolean; readonly form?: string}
 ) {
 	return Button(h, {
-		props: {disabled: options.disabled === true, type: options.form === undefined ? 'button' : 'submit'}
+		props: {disabled: options.disabled === true, type: Predicate.isUndefined(options.form) ? 'button' : 'submit'}
 	})
 		.class('split-button')
 		.attrs({'data-prominent': '', form: options.form})
@@ -190,7 +192,7 @@ export function rangeControl<M>(
 export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	if (Array.isReadonlyArrayEmpty(toolbar.actions)) return undefined
 	const narrow = narrowOverflow(checkedActions(toolbar.actions))
-	const folded = HashSet.fromIterable(Array.map(narrow.folded, action => action.id))
+	const folded = HashSet.fromIterable(Array.map(narrow.folded, Struct.get('id')))
 	const narrowId = `design-menu-split-${narrow.id}`
 	return h.div
 		.class('design-toolbar')
@@ -294,6 +296,8 @@ export function chartCell<M>(
 				)
 			),
 			drawn && MirrorChart(h, options.chart),
-			drawn && options.caption !== undefined && h.small.class('split-chart-caption').children(options.caption)
+			drawn &&
+				Predicate.isNotUndefined(options.caption) &&
+				h.small.class('split-chart-caption').children(options.caption)
 		)
 }

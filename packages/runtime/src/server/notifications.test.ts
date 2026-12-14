@@ -1,24 +1,24 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, Layer, Number, Option, Redacted, Ref, String} from 'effect'
+import {Array, Deferred, Effect, Fiber, Layer, Number, Option, Predicate, Redacted, Ref, String, Struct} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
 import {Apns} from './apns.ts'
 import {notificationMigrations} from './notification-migrations.ts'
-import {notificationStore} from './notifications.ts'
+import {Notice, notificationStore} from './notifications.ts'
 import {layerMemoryStore} from './store.ts'
 
 import {ApnsToken, apnsAnswer} from '#shared/apns.ts'
 import {SessionId, UserId} from '#shared/auth.ts'
 
 const OPTIONS = {app: 'gateway', cooldown: '15 minutes', quiet: false} as const
-const EXPIRED = {audience: 'admin' as const, body: 'Reconnect.', keys: ['connection'], title: 'Expired'}
+const EXPIRED = Notice.make({audience: 'admin', body: 'Reconnect.', keys: ['connection'], title: 'Expired'})
 const owner = UserId.make('github:1')
 const other = UserId.make('github:2')
 const token = Redacted.make(ApnsToken.make(String.repeat('a', 64)))
 const session = Option.some(SessionId.make('original'))
-const SPEND = {audience: {owner}, body: 'Check spending.', keys: ['spend'], title: 'High spend'}
+const SPEND = Notice.make({audience: {owner}, body: 'Check spending.', keys: ['spend'], title: 'High spend'})
 const database = Layer.provideMerge(notificationMigrations, layerMemoryStore)
 
 it.layer(database)(test => {
@@ -38,7 +38,7 @@ it.layer(database)(test => {
 			const store = yield* Effect.provideContext(notificationStore, yield* Layer.build(apns))
 			yield* store.register({owner, session, token})
 			const [phone] = yield* store.targets()
-			if (phone === undefined) return assert.fail('Expected a phone')
+			if (Predicate.isUndefined(phone)) return assert.fail('Expected a phone')
 			const delivery = yield* Effect.forkScoped(store.deliver(phone, [SPEND], 'member', OPTIONS))
 			yield* Deferred.await(sending)
 			const next = Option.some(SessionId.make('next'))
@@ -46,7 +46,7 @@ it.layer(database)(test => {
 			yield* Deferred.succeed(sent, undefined)
 			yield* Fiber.join(delivery)
 			const [updated] = yield* store.targets()
-			if (updated === undefined) return assert.fail('Expected a phone')
+			if (Predicate.isUndefined(updated)) return assert.fail('Expected a phone')
 			assert.deepStrictEqual(updated.session, next)
 			assert.deepStrictEqual(updated.delivered, ['spend'])
 			assert.isTrue(Option.isSome(updated.sentAt))
@@ -70,15 +70,12 @@ it.layer(database)(test => {
 			yield* store.register({owner, session, token})
 			yield* store.register({owner, session, token: Redacted.make(ApnsToken.make(String.repeat('b', 64)))})
 			const [first, second] = yield* store.targets()
-			if (first === undefined || second === undefined) return assert.fail('Expected two phones')
+			if (Predicate.isUndefined(first) || Predicate.isUndefined(second)) return assert.fail('Expected two phones')
 			yield* store.deliver(first, [EXPIRED, SPEND], 'member', OPTIONS)
 			yield* Ref.set(result, 200)
 			yield* store.deliver(second, [EXPIRED, SPEND], 'admin', OPTIONS)
-			assert.deepStrictEqual(
-				Array.map(yield* store.targets(), row => row.delivered),
-				[[], ['connection', 'spend']]
-			)
-			const deliver = Effect.fnUntraced(function* (notices: readonly (typeof SPEND | typeof EXPIRED)[]) {
+			assert.deepStrictEqual(Array.map(yield* store.targets(), Struct.get('delivered')), [[], ['connection', 'spend']])
+			const deliver = Effect.fnUntraced(function* (notices: readonly (typeof SPEND)[]) {
 				for (const row of yield* store.targets()) yield* store.deliver(row, notices, 'member', OPTIONS)
 			})
 			yield* deliver([EXPIRED, SPEND])
@@ -106,12 +103,12 @@ it.layer(database)(test => {
 			)
 			yield* store.register({owner, session, token})
 			const [previous] = yield* store.targets()
-			if (previous === undefined) return assert.fail('Expected a phone')
+			if (Predicate.isUndefined(previous)) return assert.fail('Expected a phone')
 			yield* store.register({owner: other, session: Option.none(), token})
 			yield* store.deliver(previous, [EXPIRED, SPEND], 'admin', OPTIONS)
 			yield* store.deliver(previous, [EXPIRED, SPEND], 'denied', OPTIONS)
 			const [current] = yield* store.targets()
-			if (current === undefined) return assert.fail('Expected a new registration')
+			if (Predicate.isUndefined(current)) return assert.fail('Expected a new registration')
 			yield* store.deliver(current, [EXPIRED, SPEND], 'member', OPTIONS)
 			assert.deepStrictEqual(current.delivered, [])
 			yield* store.deliver(current, [EXPIRED, SPEND], 'denied', OPTIONS)
@@ -144,10 +141,10 @@ it.layer(database)(test => {
 			const store = yield* Effect.provideContext(notificationStore, yield* Layer.build(apns))
 			yield* store.register({owner, session: Option.none(), token})
 			const [phone] = yield* store.targets()
-			if (phone === undefined) return assert.fail('Expected a phone')
+			if (Predicate.isUndefined(phone)) return assert.fail('Expected a phone')
 			yield* store.deliver(
 				phone,
-				[{audience: {owner}, body: 'Someone visited.', keys: ['visit'], title: 'Visitor'}],
+				[Notice.make({audience: {owner}, body: 'Someone visited.', keys: ['visit'], title: 'Visitor'})],
 				'member',
 				{app: 'portfolio', cooldown: '0 seconds', quiet: true}
 			)

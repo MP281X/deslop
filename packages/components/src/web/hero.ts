@@ -1,4 +1,4 @@
-import {Array} from 'effect'
+import {String, Array, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -20,7 +20,7 @@ export function kpiStrip<M>(h: Html.H<M>, key: string, items: readonly KpiItemOp
 					.class('split-kpi')
 					.children(
 						h.small.children(item.label),
-						h.strong.style(item.color === undefined ? {} : {color: item.color}).children(item.value)
+						h.strong.style(Predicate.isUndefined(item.color) ? {} : {color: item.color}).children(item.value)
 					)
 			)
 		)
@@ -46,10 +46,10 @@ export function boardingPassHero<M>(
 		.children(
 			h.div.class('split-pass-head').children(
 				h.span.class('split-pass-carrier').children(options.carrier),
-				options.status !== undefined &&
+				Predicate.isNotUndefined(options.status) &&
 					h.span
 						.class('split-badge')
-						.style(options.status.color === undefined ? {} : {'--badge-tone': options.status.color})
+						.style(Predicate.isUndefined(options.status.color) ? {} : {'--badge-tone': options.status.color})
 						.children(options.status.text)
 			),
 			h.div.class('split-pass-route').children(
@@ -58,8 +58,8 @@ export function boardingPassHero<M>(
 						.class('split-pass-code')
 						.attr('data-name', options.from.code.length > 4 ? '' : undefined)
 						.children(options.from.code),
-					options.from.city !== '' && h.span.class('split-pass-city').children(options.from.city),
-					options.from.time !== '' && h.span.class('split-pass-time').children(options.from.time)
+					!String.isEmpty(options.from.city) && h.span.class('split-pass-city').children(options.from.city),
+					!String.isEmpty(options.from.time) && h.span.class('split-pass-time').children(options.from.time)
 				),
 				h.span.class('split-pass-mid').attr('aria-hidden', 'true').children(options.mark),
 				h.div
@@ -70,8 +70,8 @@ export function boardingPassHero<M>(
 							.class('split-pass-code')
 							.attr('data-name', options.to.code.length > 4 ? '' : undefined)
 							.children(options.to.code),
-						options.to.city !== '' && h.span.class('split-pass-city').children(options.to.city),
-						options.to.time !== '' && h.span.class('split-pass-time').children(options.to.time)
+						!String.isEmpty(options.to.city) && h.span.class('split-pass-city').children(options.to.city),
+						!String.isEmpty(options.to.time) && h.span.class('split-pass-time').children(options.to.time)
 					)
 			),
 			Array.isReadonlyArrayNonEmpty(options.facts) &&
@@ -82,7 +82,7 @@ export function boardingPassHero<M>(
 							.class('split-kpi')
 							.children(
 								h.small.children(fact.label),
-								h.strong.style(fact.color === undefined ? {} : {color: fact.color}).children(fact.value)
+								h.strong.style(Predicate.isUndefined(fact.color) ? {} : {color: fact.color}).children(fact.value)
 							)
 					)
 				)

@@ -1,4 +1,5 @@
 import {
+	Number,
 	Array,
 	Context,
 	Effect,
@@ -8,11 +9,13 @@ import {
 	Layer,
 	Option,
 	Path,
+	Predicate,
 	Record,
 	Result,
 	Schema,
 	Semaphore,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -26,7 +29,7 @@ import {pictureReader} from './pictures.ts'
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {fitPictures, hasVideo} from '#notes/content.ts'
-import {NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
+import {Extraction, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
 import type {Note} from '#notes/contract.ts'
 import {coverName} from '#notes/cover.ts'
 import {Notes} from '#notes/server.ts'
@@ -37,7 +40,7 @@ import {Linked, PictureSource, appended, canonicalOf, linksOf, section} from '#s
 import type {Draft, Found} from '#sources/document.ts'
 import {timeLimit} from '#sources/http.ts'
 import {Sources} from '#sources/server.ts'
-import {Organizer, Spent, dollarsOf, nothingSpent, spentBoth} from '#tags/server.ts'
+import {Organizer, Spent} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
 // A note reads at most this many pages: its own and the ones it leads to.
@@ -47,12 +50,21 @@ const READS = 30
 export type Step = <A, I>(
 	name: string,
 	success: Schema.Codec<A, I>,
-	effect: Effect.Effect<A, NotesError>
+	effect: Effect.Effect<NoInfer<A>, NotesError>
 ) => Effect.Effect<A, NotesError>
 
-const Heard = Schema.Struct({info: Schema.String, transcript: Schema.String})
-const Chosen = Schema.Struct({chosen: Schema.Array(Linked), spent: Spent})
-const Organized = Schema.Struct({organization: Organization, spent: Spent})
+class Heard extends Schema.Class<Heard, {readonly brand: unique symbol}>('stash/Heard')({
+	info: Schema.String,
+	transcript: Schema.String
+}) {}
+class Chosen extends Schema.Class<Chosen, {readonly brand: unique symbol}>('stash/Chosen')({
+	chosen: Schema.Array(Linked),
+	spent: Spent
+}) {}
+class Organized extends Schema.Class<Organized, {readonly brand: unique symbol}>('stash/Organized')({
+	organization: Organization,
+	spent: Spent
+}) {}
 
 // Where following a note's links stands: its document so far, the pages read last, and what it read and spent.
 type Following = {
@@ -95,7 +107,7 @@ function* makeReader() {
 					Effect.flatMap(found =>
 						Effect.map(
 							found.transcript(() => Effect.void),
-							answer => ({info: found.info, transcript: Option.getOrElse(answer.text, Function.constant(''))})
+							answer => Heard.make({info: found.info, transcript: Option.getOrElse(answer.text, Function.constant(''))})
 						)
 					),
 					Effect.mapError(cause =>
@@ -114,7 +126,7 @@ function* makeReader() {
 			],
 			{concurrency: 2}
 		)
-		return {...details, stills}
+		return {info: details.info, stills, transcript: details.transcript}
 	}, Effect.scoped)
 
 	// One link through its extractor; a video is watched only for the note's own link, which is worth its time.
@@ -153,14 +165,14 @@ function* makeReader() {
 					onNone: () => Effect.fail(error),
 					onSome: seen =>
 						Effect.succeed<Found>({
-							extraction: {
+							extraction: Extraction.make({
 								author: Option.none(),
 								image: Option.none(),
 								text: '',
 								title: link,
 								url: canonical(new URL(link)),
 								video: Option.none()
-							},
+							}),
 							video: Option.some(seen)
 						})
 				}),
@@ -187,7 +199,7 @@ function* makeReader() {
 				...Array.flatMap(links, link => [link.url, link.text])
 			]),
 			Chosen,
-			organizer.choose(userId, {budget: READS - state.reads, links, title})
+			Effect.map(organizer.choose(userId, {budget: READS - state.reads, links, title}), found => Chosen.make(found))
 		)
 		const read = Array.getSomes(
 			yield* Effect.forEach(
@@ -211,7 +223,7 @@ function* makeReader() {
 			),
 			reads: state.reads + asked.chosen.length,
 			seen: Array.reduce(asked.chosen, state.seen, (known, link) => HashSet.add(known, canonicalOf(link.url))),
-			spent: spentBoth(state.spent, asked.spent)
+			spent: Spent.sum(state.spent, asked.spent)
 		} satisfies Following
 	})
 
@@ -240,12 +252,12 @@ function* makeReader() {
 					),
 					sources: [PictureSource.cases.Made.make({bytes: photo, type: 'image/jpeg'})]
 				},
-				spent: nothingSpent
+				spent: Spent.none
 			}
 		}
 		const link = Option.getOrUndefined(note.url)
-		if (link === undefined) {
-			return {author: Option.none<string>(), draft: appended({markdown: '', sources: []}, comment), spent: nothingSpent}
+		if (Predicate.isUndefined(link)) {
+			return {author: Option.none<string>(), draft: appended({markdown: '', sources: []}, comment), spent: Spent.none}
 		}
 		const main = yield* readLink(
 			note.requester,
@@ -274,7 +286,7 @@ function* makeReader() {
 				last: start.markdown,
 				reads: 1,
 				seen: HashSet.fromIterable([canonicalOf(link), canonicalOf(main.extraction.url)]),
-				spent: nothingSpent
+				spent: Spent.none
 			},
 			{name: 'choose links', step}
 		)
@@ -319,14 +331,17 @@ function* makeReader() {
 				Record.fromIterableWith(match => [match.groups?.['position'] ?? '', match.groups?.['label'] ?? ''])
 			)
 			const pictures = fitPictures(
-				Array.map(document.pictures, (picture, position) => ({
-					...picture,
-					label: pipe(
-						Record.get(labels, `${position}`),
-						Option.filter(String.isNonEmpty),
-						Option.getOrElse(() => `Picture ${position + 1}`)
-					)
-				}))
+				Array.map(document.pictures, (picture, position) =>
+					Picture.make({
+						bytes: picture.bytes,
+						label: pipe(
+							Record.get(labels, `${position}`),
+							Option.filter(String.isNonEmpty),
+							Option.getOrElse(() => `Picture ${Number.increment(position)}`)
+						),
+						type: picture.type
+					})
+				)
 			)
 			const hashes = yield* Effect.forEach(pictures, picture => digest.digestHex(Digest.sha256, picture.bytes), {
 				concurrency: 1
@@ -334,9 +349,11 @@ function* makeReader() {
 			const organized = yield* step(
 				yield* activityName('organize', [document.markdown, ...hashes]),
 				Organized,
-				organizer.organize(note.requester, {document: document.markdown, pictures, tags})
+				Effect.map(organizer.organize(note.requester, {document: document.markdown, pictures, tags}), answer =>
+					Organized.make(answer)
+				)
 			)
-			const spent = spentBoth(found.spent, organized.spent)
+			const spent = Spent.sum(found.spent, organized.spent)
 			yield* step(
 				'save',
 				Schema.Void,
@@ -347,10 +364,15 @@ function* makeReader() {
 						// A note read again keeps the tags it was filed under; only a new save is filed by the organizer.
 						organization: pipe(
 							yield* asNotesError(filedUnder(note.id)),
-							Array.map(row => row.tag),
+							Array.map(Struct.get('tag')),
 							Array.match({
 								onEmpty: () => organized.organization,
-								onNonEmpty: kept => ({...organized.organization, definitions: [], tags: kept})
+								onNonEmpty: kept =>
+									Organization.make({
+										...Struct.omit(organized.organization, ['definitions', 'tags']),
+										definitions: [],
+										tags: kept
+									})
 							})
 						),
 						pictures: document.pictures,
@@ -359,13 +381,13 @@ function* makeReader() {
 				})
 			)
 			yield* Effect.annotateCurrentSpan({
-				dollars: dollarsOf(spent),
+				dollars: Spent.dollars(spent),
 				inputTokens: spent.input,
 				outputTokens: spent.output,
 				pictures: document.pictures.length
 			})
 			yield* Effect.annotateLogs(Effect.logInfo('Note read whole'), {
-				dollars: dollarsOf(spent).toFixed(4),
+				dollars: Spent.dollars(spent).toFixed(4),
 				inputTokens: spent.input,
 				note: note.id,
 				outputTokens: spent.output,

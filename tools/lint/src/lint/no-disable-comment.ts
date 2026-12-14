@@ -1,4 +1,4 @@
-import {Option, String} from 'effect'
+import {Option, Predicate, String} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 
@@ -15,7 +15,7 @@ const GENERIC =
 
 function justified(comment: string) {
 	const reason = Option.getOrUndefined(String.match(comment, REASONED))?.groups?.['reason']
-	return reason !== undefined && matches(/\p{L}.*\s+.*\p{L}/u)(reason) && !matches(GENERIC)(reason)
+	return Predicate.isNotUndefined(reason) && matches(/\p{L}.*\s+.*\p{L}/u)(reason) && !matches(GENERIC)(reason)
 }
 
 export const noDisableComment = defineRule({

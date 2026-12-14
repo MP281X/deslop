@@ -79,7 +79,7 @@ it.layer(layer)(test =>
 				assert.deepStrictEqual(
 					TraceRead.match(yield* Queue.take(view), {
 						Missing: Array.empty,
-						Present: row => Array.map(row.trace.spans, span => span.name)
+						Present: row => Array.map(row.trace.spans, Struct.get('name'))
 					}),
 					['late child', 'root']
 				)

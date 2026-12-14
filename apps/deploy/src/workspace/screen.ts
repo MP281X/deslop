@@ -1,4 +1,4 @@
-import {Array, Cause, DateTime, Duration, Effect, Equal, Function, Option, Schema, pipe} from 'effect'
+import {Array, Cause, DateTime, Duration, Effect, Equal, Function, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
@@ -36,30 +36,36 @@ import type {AppRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Couldn’t refresh apps'} as const
 
-type Dialog = typeof Dialog.Type
-
+export type Dialog = typeof Dialog.Type
 export const Dialog = Schema.TaggedUnion({...exposuresDialogs, ...inventoryDialogs})
 
-export type Requested = typeof Requested.Type
-
-const Requested = Schema.Struct({id: ItemId, text: Schema.Literals(['Restart requested', 'Restart completed'])})
-
-export type Acknowledgment = typeof Acknowledgment.Type
+// A Restart asked of a row, and what its row says once it lands.
+export class Requested extends Schema.Class<Requested, {readonly brand: unique symbol}>('deploy/Requested')({
+	id: ItemId,
+	text: Schema.Literals(['Restart requested', 'Restart completed'])
+}) {
+	// Deploy restarting itself can only say it was asked: the reply that would confirm it ends with the old process.
+	static restart(row: ItemId, app: AppId) {
+		return Requested.make({
+			id: row,
+			text: app === 'service:user:deslop-deploy.service' ? 'Restart requested' : 'Restart completed'
+		})
+	}
+}
 
 // A Restart that landed, said under its service's name until Settled takes it down; `write` tells it from an earlier one on the same service.
-const Acknowledgment = Requested.mapFields(fields => ({...fields, write: Schema.Finite}))
+export class Acknowledgment extends Requested.extend<Acknowledgment>('deploy/Acknowledgment')({write: Schema.Finite}) {}
 
-export type Failed = typeof Failed.Type
 // An operation that failed, kept with what it asked so Retry can ask again, offered only when the operation surely changed nothing; the sheet it came from stays as it was.
-const Failed = Schema.Struct({
+export class Failed extends Schema.Class<Failed, {readonly brand: unique symbol}>('deploy/Failed')({
 	error: Schema.String,
 	operation: Operation,
 	requested: Schema.Option(Requested),
 	retry: Schema.Boolean
-})
+}) {}
 
 export type Model = typeof Model.Type
-
+// oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve and restore copy field by field.
 export const Model = Schema.Struct({
 	...inventoryFields,
 	...metricsFields,
@@ -109,7 +115,10 @@ export const Message = UiSchema.TaggedEnum({
 })
 
 export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, write: number) {
-	return [...Array.filter(previous, ack => ack.id !== requested.id), {...requested, write}]
+	return [
+		...Array.filter(previous, ack => ack.id !== requested.id),
+		Acknowledgment.make(Struct.assign(requested, {write}))
+	]
 }
 
 // A landed Restart is said for eight seconds, timed by itself rather than by a clock that would redraw the whole screen.
@@ -139,7 +148,7 @@ export function logsFrame(id: AppId, result: AsyncResult.AsyncResult<readonly Lo
 	const problem = AsyncResult.isFailure(result)
 		? pipe(
 				Array.head(Cause.prettyErrors(result.cause)),
-				Option.map(error => error.message),
+				Option.map(Struct.get('message')),
 				Option.orElseSome(Function.constant('The logs could not be read'))
 			)
 		: Option.none<string>()
@@ -161,7 +170,7 @@ export function inventoryStatus(inventory: InventoryRead, now: DateTime.Utc) {
 	const failed = pipe(
 		inventory.value.sources,
 		Array.filter(source => Option.isSome(source.error)),
-		Array.map(source => source.name)
+		Array.map(Struct.get('name'))
 	)
 	return Array.isArrayEmpty(failed) ? Option.none<string>() : Option.some(`Unavailable · ${Array.join(failed, ', ')}`)
 }
@@ -293,7 +302,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const read = Option.isSome(failure) ? Option.none() : AsyncResult.value(model.metrics)
 	// While a range just chosen loads, the history of the range left stays on the board.
 	const held = AsyncResult.isInitial(model.metrics) ? model.held : Option.none()
-	const history = Option.orElse(read, () => Option.map(held, found => found.history))
+	const history = Option.orElse(read, () => Option.map(held, Struct.get('history')))
 	const rows = rowsOf(model.inventory)
 	const range = rangeOf(model.route)
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
@@ -402,7 +411,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		restart: restartAsk,
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,
-		scopeOrigin: Option.flatMap(snapshot, value => value.scopeOrigin),
+		scopeOrigin: Option.flatMap(snapshot, Struct.get('scopeOrigin')),
 		writes: model.writes
 	}
 }

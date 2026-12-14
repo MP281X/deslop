@@ -11,6 +11,7 @@ import {
 	Schema,
 	Struct,
 	SchemaGetter,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -65,6 +66,7 @@ export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun
 	return undefined
 }
 
+export type Action = typeof Action.Type
 // What Scope's toolbar and Back name: copying the trace's link, Back from a detail, all apps or one, a range, or a run of the operation.
 export const Action = Schema.Union([
 	Schema.Literals(['copy-trace', 'dismissed', 'all-apps']),
@@ -73,11 +75,12 @@ export const Action = Schema.Union([
 	Schema.TemplateLiteralParser(['trace:', TraceId])
 ])
 
-const RouteSpan = pipe(
+export type RouteSpan = typeof RouteSpan.Type
+export const RouteSpan = pipe(
 	Schema.TemplateLiteralParser([TraceId, ':', SpanId]),
 	Schema.decodeTo(Schema.toType(SpanLocator), {
-		decode: SchemaGetter.transform(parts => ({spanId: parts[2], traceId: parts[0]})),
-		encode: SchemaGetter.transform(span => [span.traceId, ':', span.spanId] as const)
+		decode: SchemaGetter.transform(parts => SpanLocator.make({spanId: parts[2], traceId: parts[0]})),
+		encode: SchemaGetter.transform(span => Tuple.make(span.traceId, ':', span.spanId))
 	})
 )
 
@@ -169,8 +172,11 @@ export class CopyTrace extends Command.Service<CopyTrace>()('Scope/CopyTrace', {
 	error: TelemetryError
 }) {}
 
-const ListOperation = Operation.mapFields(operation => ({...operation, traces: Schema.Array(OperationTrace)}))
+export type ListOperation = typeof ListOperation.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- A saved overview drops its traces; the live Overview and the saved one both satisfy this wider shape.
+export const ListOperation = Operation.mapFields(operation => ({...operation, traces: Schema.Array(OperationTrace)}))
 export type ListOverview = typeof ListOverview.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- A saved overview drops its traces; the live Overview and the saved one both satisfy this wider shape.
 export const ListOverview = Overview.mapFields(() => ({
 	apps: Schema.Array(Overview.fields.apps.value.mapFields(app => ({...app, operations: Schema.Array(ListOperation)})))
 }))
@@ -196,12 +202,14 @@ export function openingApp(overview: ListOverview) {
 					)
 				)
 		}),
-		Option.map(entry => entry.app),
-		Option.orElse(() => Option.map(Array.head(overview.apps), app => app.name))
+		Option.map(Struct.get('app')),
+		Option.orElse(() => Option.map(Array.head(overview.apps), Struct.get('name')))
 	)
 }
 
-const SavedScope = Schema.Struct({overview: ListOverview, range: TimeFrame})
+export type SavedScope = typeof SavedScope.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- The device view stores and restores this plain record itself.
+export const SavedScope = Schema.Struct({overview: ListOverview, range: TimeFrame})
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell

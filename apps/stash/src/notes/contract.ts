@@ -1,4 +1,4 @@
-import {Array, Function, Schema, String, Struct, pipe, Option} from 'effect'
+import {Result, Array, Function, Schema, String, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -43,13 +43,16 @@ export function failureOf(error: NotesError): Failure {
 export type NoteId = typeof NoteId.Type
 export const NoteId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('NoteId'))
 
-const CaptureOrder = Schema.Tuple([Schema.DateTimeUtcFromMillis, NoteId])
-export type CaptureLocation = typeof CaptureLocation.Type
-const CaptureLocation = Schema.Struct({order: CaptureOrder, url: Schema.String})
+export type CaptureOrder = typeof CaptureOrder.Type
+export const CaptureOrder = Schema.Tuple([Schema.DateTimeUtcFromMillis, NoteId])
+export class CaptureLocation extends Schema.Class<CaptureLocation, {readonly brand: unique symbol}>(
+	'stash/CaptureLocation'
+)({order: CaptureOrder, url: Schema.String}) {}
 
 export type TagName = typeof TagName.Type
 export const TagName = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(40)), Schema.brand('TagName'))
 
+export type Source = typeof Source.Type
 export const Source = Schema.Literals(['TikTok', 'X', 'Website', 'Note'])
 
 export type ImageType = typeof ImageType.Type
@@ -68,11 +71,18 @@ export const unsupportedUpload = NotesError.make({
 })
 
 // A rule a note teaches, under the short heading a page groups it by.
-export class Lesson extends Schema.Opaque<Lesson, {readonly brand: unique symbol}>()(
-	Schema.Struct({heading: Schema.String, rule: Schema.String})
-) {}
+export class Lesson extends Schema.Class<Lesson, {readonly brand: unique symbol}>('stash/Lesson')({
+	heading: Schema.String,
+	rule: Schema.String
+}) {
+	// A rule's words under its heading, equal by value, so pages and their changes compare rules without composed keys.
+	static of(rule: {readonly heading: string; readonly rule: string}) {
+		return Lesson.make({heading: rule.heading, rule: rule.rule})
+	}
+}
 
-const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
+export type NoteStatus = typeof NoteStatus.Type
+export const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
 
 // One row of `notes`, and what the server, the web and the phone know a note by: absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Note extends Model.Class<Note>('Note')({
@@ -146,17 +156,19 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
 
+export type NoteDestination = typeof NoteDestination.Type
 export const NoteDestination = Schema.TaggedUnion({Joined: {into: NoteId}, Missing: {}, Removed: {}})
 
-export type NotesEvent = typeof NotesEvent.Type
-const NotesEvent = Schema.Struct({
+export class NotesEvent extends Schema.Class<NotesEvent, {readonly brand: unique symbol}>('stash/NotesEvent')({
 	removed: Schema.Array(NoteId),
 	reset: Schema.Boolean,
 	upserted: Schema.Array(NoteItem.json)
-})
+}) {}
 
-export type Capture = typeof Capture.Type
-export const Capture = Schema.Struct({id: NoteId, text: Schema.NonEmptyString.check(Schema.isMaxLength(20_000))})
+export class Capture extends Schema.Class<Capture, {readonly brand: unique symbol}>('stash/Capture')({
+	id: NoteId,
+	text: Schema.NonEmptyString.check(Schema.isMaxLength(20_000))
+}) {}
 
 // Latest committed change per id, including tombstones, for incremental list readers.
 export class NoteChangeVersion extends Model.Class<NoteChangeVersion>('NoteChangeVersion')({
@@ -199,6 +211,7 @@ export const TAG_SYMBOLS = [
 	'wrench.and.screwdriver'
 ] as const
 
+export type TagSymbol = typeof TagSymbol.Type
 export const TagSymbol = Schema.Literals(TAG_SYMBOLS)
 
 // A tag's mark, stable for its name when the tag was made before symbols and never given one.
@@ -216,16 +229,20 @@ export function tagSymbolOf(name: string) {
 }
 
 // A tag and what belongs under it, as the AI defines it, and the symbol it wears.
-export class TagDefinition extends Schema.Opaque<TagDefinition, {readonly brand: unique symbol}>()(
-	Schema.Struct({definition: Schema.NonEmptyString.check(Schema.isMaxLength(240)), symbol: TagSymbol, tag: TagName})
-) {}
+export class TagDefinition extends Schema.Class<TagDefinition, {readonly brand: unique symbol}>('stash/TagDefinition')({
+	definition: Schema.NonEmptyString.check(Schema.isMaxLength(240)),
+	symbol: TagSymbol,
+	tag: TagName
+}) {}
 
-export type Image = typeof Image.Type
-export const Image = Schema.Struct({bytes: Schema.Uint8Array, type: ImageType})
+export class Image extends Schema.Class<Image, {readonly brand: unique symbol}>('stash/Image')({
+	bytes: Schema.Uint8Array,
+	type: ImageType
+}) {}
 
-export type Picture = typeof Picture.Type
-export const Picture = Schema.Struct({...Image.fields, label: Schema.String})
+export class Picture extends Image.extend<Picture>('stash/Picture')({label: Schema.String}) {}
 
+export type NoteChangeResult = typeof NoteChangeResult.Type
 export const NoteChangeResult = Schema.TaggedUnion({
 	Changed: {note: Schema.Struct(Note.fields)},
 	Removed: {},
@@ -246,9 +263,10 @@ export class Tag extends Model.Class<Tag>('Tag')({
 	static readonly table = 'tags'
 }
 
-export type NamedTag = typeof NamedTag.Type
 // A tag as the organizer names and defines it.
-export const NamedTag = Schema.Struct(Struct.pick(Tag.fields, ['definition', 'name', 'symbol']))
+export class NamedTag extends Schema.Class<NamedTag, {readonly brand: unique symbol}>('stash/NamedTag')(
+	Struct.pick(Tag.fields, ['definition', 'name', 'symbol'])
+) {}
 
 // A picture of a note's document, by its place there.
 export class NotePicture extends Model.Class<NotePicture>('NotePicture')({
@@ -267,13 +285,12 @@ export class NoteTag extends Model.Class<NoteTag>('NoteTag')({noteId: NoteId, po
 }
 
 // Where a page of notes, newest first, continues.
-export class NotesCursor extends Schema.Opaque<NotesCursor, {readonly brand: unique symbol}>()(
-	Schema.Struct(Struct.pick(Note.json.fields, ['createdAt', 'id']))
+export class NotesCursor extends Schema.Class<NotesCursor, {readonly brand: unique symbol}>('stash/NotesCursor')(
+	Struct.pick(Note.json.fields, ['createdAt', 'id'])
 ) {}
 
-export type Extraction = typeof Extraction.Type
 // What a link holds, as Markdown with its pictures inline at their web addresses.
-export const Extraction = Schema.Struct({
+export class Extraction extends Schema.Class<Extraction, {readonly brand: unique symbol}>('stash/Extraction')({
 	author: Schema.Option(Schema.String),
 	// The picture that stands for the post where its Markdown holds none.
 	image: Schema.Option(Schema.String),
@@ -281,25 +298,25 @@ export const Extraction = Schema.Struct({
 	title: Schema.String,
 	url: Schema.String,
 	video: Schema.OptionFromOptionalKey(Schema.String)
-})
+}) {}
 
 // A tag in use and how many notes carry it, so the AI reuses tags by meaning instead of by name.
-export type TagEntry = typeof TagEntry.Type
-export const TagEntry = Schema.Struct({...NamedTag.fields, count: Schema.Int})
+export class TagEntry extends NamedTag.extend<TagEntry>('stash/TagEntry')({count: Schema.Int}) {}
 
 // A tag as the phone's home lists it: its symbol as stored, and how many notes carry it.
-export class TagItem extends Schema.Opaque<TagItem, {readonly brand: unique symbol}>()(
-	Schema.Struct({count: Schema.Int, name: TagName, symbol: Schema.OptionFromNullOr(Schema.String)})
-) {}
+export class TagItem extends Schema.Class<TagItem, {readonly brand: unique symbol}>('stash/TagItem')({
+	count: Schema.Int,
+	name: TagName,
+	symbol: Schema.OptionFromNullOr(Schema.String)
+}) {}
 
-export type Organization = typeof Organization.Type
-export const Organization = Schema.Struct({
+export class Organization extends Schema.Class<Organization, {readonly brand: unique symbol}>('stash/Organization')({
 	definitions: Schema.Array(TagDefinition),
 	lessons: Schema.Array(Lesson).check(Schema.isMaxLength(6)),
 	summary: Schema.String.check(Schema.isMaxLength(400)),
 	tags: Schema.Array(TagName).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
 	title: Schema.NonEmptyString.check(Schema.isMaxLength(90))
-})
+}) {}
 
 export type NoteChange = typeof NoteChange.Type
 export const NoteChange = Schema.TaggedUnion({
@@ -323,8 +340,17 @@ export const NoteChange = Schema.TaggedUnion({
 })
 
 // One rule of a tag's page, and the notes it was distilled from.
-export type Rule = typeof Rule.Type
-export const Rule = Schema.Struct({heading: Schema.String, notes: Schema.Array(NoteId), rule: Schema.String})
+export class Rule extends Schema.Class<Rule, {readonly brand: unique symbol}>('stash/Rule')({
+	heading: Schema.String,
+	notes: Schema.Array(NoteId),
+	rule: Schema.String
+}) {
+	static citing(rule: {readonly heading: string; readonly rule: string}, notes: readonly NoteId[]) {
+		return Array.isReadonlyArrayNonEmpty(notes)
+			? Result.succeed(Rule.make({heading: rule.heading, notes, rule: rule.rule}))
+			: Result.failVoid
+	}
+}
 
 export type RuleChangeKind = typeof RuleChangeKind.Type
 export const RuleChangeKind = Schema.Literals(['added', 'changed', 'removed'])
@@ -353,14 +379,13 @@ export class PageRevision extends Model.Class<PageRevision>('PageRevision')({
 }
 
 // A tag's page as it stands: its rules, newest revision first kept in `page_revisions`.
-export type Page = typeof Page.Type
-export const Page = Schema.Struct({
+export class Page extends Schema.Class<Page, {readonly brand: unique symbol}>('stash/Page')({
 	definition: Schema.Option(Schema.String),
 	revision: Schema.Int,
 	rules: Schema.Array(Rule),
 	tag: TagName,
 	updatedAt: Schema.Option(Schema.DateTimeUtcFromMillis)
-})
+}) {}
 
 export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.article', {error: NotesError, payload: {id: NoteId}, stream: true, success: Schema.String}),

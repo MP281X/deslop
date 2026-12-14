@@ -1,4 +1,4 @@
-import {Array, Number, Option, Schema, pipe} from 'effect'
+import {Array, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -102,8 +102,8 @@ export function homeChart(
 				Option.flatMap(slot => indexOf(drawn.board, slot)),
 				Option.match({
 					onNone: () => ({
-						failures: Number.sumAll(Array.map(drawn.board.moments, found => found.failures)),
-						runs: Number.sumAll(Array.map(drawn.board.moments, found => found.runs))
+						failures: Number.sumAll(Array.map(drawn.board.moments, Struct.get('failures'))),
+						runs: Number.sumAll(Array.map(drawn.board.moments, Struct.get('runs')))
 					}),
 					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
 				})

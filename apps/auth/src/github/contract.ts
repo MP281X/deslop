@@ -1,45 +1,69 @@
-import {Schema, pipe} from 'effect'
+import {DateTime, Schema, pipe} from 'effect'
+import type {Redacted} from 'effect'
 
 import {SIGN_IN_APPS} from '@deslop/runtime/shared/apps.gen'
 import {GitHubId} from '@deslop/runtime/shared/auth'
 
 export type GitHubOAuthState = typeof GitHubOAuthState.Type
 export const GitHubOAuthState = pipe(Schema.NonEmptyString, Schema.brand('OAuthState'))
+export type GitHubClientId = typeof GitHubClientId.Type
 export const GitHubClientId = pipe(Schema.String, Schema.brand('GitHubClientId'))
-export class AppSignIn extends Schema.Opaque<AppSignIn, {readonly brand: unique symbol}>()(
-	Schema.Struct({app: Schema.Literals(SIGN_IN_APPS)})
-) {}
-export type SignInParams = typeof SignInParams.Type
-export const SignInParams = Schema.Struct({app: Schema.OptionFromOptionalKey(AppSignIn), next: Schema.NonEmptyString})
+
+export class AppSignIn extends Schema.Class<AppSignIn, {readonly brand: unique symbol}>('auth/AppSignIn')({
+	app: Schema.Literals(SIGN_IN_APPS)
+}) {}
+
+export class SignInParams extends Schema.Class<SignInParams, {readonly brand: unique symbol}>('auth/SignInParams')({
+	app: Schema.OptionFromOptionalKey(AppSignIn),
+	next: Schema.NonEmptyString
+}) {}
+
 // A started sign-in, sealed into its browser's login cookie until GitHub returns.
-export type PendingSignIn = typeof PendingSignIn.Type
-export const PendingSignIn = Schema.Struct({
+export class PendingSignIn extends Schema.Class<PendingSignIn, {readonly brand: unique symbol}>('auth/PendingSignIn')({
 	...SignInParams.fields,
 	expires: Schema.DateTimeUtcFromMillis,
 	verifier: Schema.RedactedFromValue(Schema.NonEmptyString)
-})
-export const PendingSignInJson = Schema.fromJsonString(PendingSignIn)
-export class WaitingSignIn extends Schema.Opaque<WaitingSignIn, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		...AppSignIn.fields,
-		expires: Schema.DateTimeUtcFromMillis,
-		session: Schema.RedactedFromValue(Schema.NonEmptyString)
-	})
-) {}
-export const WaitingSignInJson = Schema.fromJsonString(WaitingSignIn)
-export const CallbackParams = Schema.Struct({code: Schema.NonEmptyString, state: GitHubOAuthState})
-export type GitHubRefusal = typeof GitHubRefusal.Type
-// GitHub answers a refused exchange with 200 and an error code.
-export const GitHubRefusal = Schema.Struct({error: Schema.String})
-export type GitHubToken = typeof GitHubToken.Type
-export const GitHubToken = Schema.Union([
-	Schema.Struct({access_token: Schema.RedactedFromValue(Schema.NonEmptyString)}),
-	GitHubRefusal
-])
+}) {
+	// A sign-in stays open for ten minutes from its start.
+	static start(flow: SignInParams, verifier: Redacted.Redacted, now: DateTime.Utc) {
+		return PendingSignIn.make({app: flow.app, expires: DateTime.add(now, {minutes: 10}), next: flow.next, verifier})
+	}
 
-export type GitHubUser = typeof GitHubUser.Type
-export const GitHubUser = Schema.Struct({
+	static isOpen(pending: PendingSignIn, now: DateTime.Utc) {
+		return DateTime.isGreaterThan(pending.expires, now)
+	}
+}
+
+export type PendingSignInJson = typeof PendingSignInJson.Type
+export const PendingSignInJson = Schema.fromJsonString(PendingSignIn)
+
+export class WaitingSignIn extends Schema.Class<WaitingSignIn, {readonly brand: unique symbol}>('auth/WaitingSignIn')({
+	...AppSignIn.fields,
+	expires: Schema.DateTimeUtcFromMillis,
+	session: Schema.RedactedFromValue(Schema.NonEmptyString)
+}) {}
+
+export type WaitingSignInJson = typeof WaitingSignInJson.Type
+export const WaitingSignInJson = Schema.fromJsonString(WaitingSignIn)
+
+export class CallbackParams extends Schema.Class<CallbackParams, {readonly brand: unique symbol}>(
+	'auth/CallbackParams'
+)({code: Schema.NonEmptyString, state: GitHubOAuthState}) {}
+
+// GitHub answers a refused exchange with 200 and an error code.
+export class GitHubRefusal extends Schema.Class<GitHubRefusal, {readonly brand: unique symbol}>('auth/GitHubRefusal')({
+	error: Schema.String
+}) {}
+
+export class GitHubGrant extends Schema.Class<GitHubGrant, {readonly brand: unique symbol}>('auth/GitHubGrant')({
+	access_token: Schema.RedactedFromValue(Schema.NonEmptyString)
+}) {}
+
+export type GitHubToken = typeof GitHubToken.Type
+export const GitHubToken = Schema.Union([GitHubGrant, GitHubRefusal])
+
+export class GitHubUser extends Schema.Class<GitHubUser, {readonly brand: unique symbol}>('auth/GitHubUser')({
 	id: GitHubId,
 	login: Schema.NonEmptyString,
 	name: Schema.OptionFromOptionalNullOr(Schema.String)
-})
+}) {}

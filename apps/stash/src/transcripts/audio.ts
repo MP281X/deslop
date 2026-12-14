@@ -6,6 +6,7 @@ import {
 	Effect,
 	Function,
 	Option,
+	Predicate,
 	Redacted,
 	Result,
 	Schema,
@@ -42,12 +43,12 @@ const transcriptOf = Effect.fnUntraced(function* (
 	const answer = yield* pipe(
 		candidate,
 		Option.filter(value => Option.contains(value.finishReason, 'STOP')),
-		Option.flatMap(value => value.content),
+		Option.flatMap(Struct.get('content')),
 		Option.map(value =>
 			pipe(
 				value.parts,
 				Array.filter(part => !Option.contains(part.thought, true)),
-				Array.map(part => part.text),
+				Array.map(Struct.get('text')),
 				Array.join('')
 			)
 		),
@@ -57,7 +58,7 @@ const transcriptOf = Effect.fnUntraced(function* (
 				MediaError.make({
 					message: `Audio chunk has no usable answer (${pipe(
 						candidate,
-						Option.flatMap(value => value.finishReason),
+						Option.flatMap(Struct.get('finishReason')),
 						Option.getOrElse(Function.constant('missing or blocked'))
 					)})`,
 					reason: Option.none()
@@ -131,7 +132,7 @@ export function audioReader(
 			),
 			Option.getOrUndefined
 		)
-		if (limit === undefined) return NO_SPEECH
+		if (Predicate.isUndefined(limit)) return NO_SPEECH
 		const speech = yield* Effect.mapError(
 			Effect.all({authorize: gateway.authorize(userId), url: gateway.apiUrl}, {concurrency: 'unbounded'}),
 			cause =>

@@ -1,4 +1,4 @@
-import {Array, Filter, Function, HashSet, Option, String, pipe} from 'effect'
+import {Number, Array, Filter, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -103,7 +103,7 @@ function boardChart(
 		readonly up: readonly MirrorBar[]
 	}
 ) {
-	const index = Option.getOrElse(picked.at, () => board.slots - 1)
+	const index = Option.getOrElse(picked.at, () => Number.decrement(board.slots))
 	const count = options.counts[index]
 	return {
 		down: options.down,
@@ -118,7 +118,7 @@ function boardChart(
 		slots: board.slots,
 		ticks: ticksOf(board, screen.home.range),
 		up: options.up,
-		...(picked.watch !== undefined && {watch: picked.watch})
+		...(Predicate.isNotUndefined(picked.watch) && {watch: picked.watch})
 	} satisfies MirrorOptions
 }
 

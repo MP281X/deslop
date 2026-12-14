@@ -7,6 +7,7 @@ import {RpcMiddleware} from 'effect/rpc'
 import {LocalCause} from '#shared/cause.ts'
 
 // Why there is no answer, each its own case: the caller must sign in, Auth named the caller and refused them, Auth or its storage cannot answer now, or the request failed on its own terms. Only `SignIn` asks for a sign-in.
+export type AuthReason = typeof AuthReason.Type
 export const AuthReason = Schema.TaggedUnion({Failed: {}, Refused: {}, SignIn: {}, Unavailable: {}})
 
 export class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {
@@ -41,10 +42,19 @@ export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 export type GitHubId = typeof GitHubId.Type
 export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
 
+export type GitHubIdFromString = typeof GitHubIdFromString.Type
 export const GitHubIdFromString = pipe(Schema.FiniteFromString, Schema.decodeTo(GitHubId))
 
-export type User = typeof User.Type
-export const User = Schema.Struct({admin: Schema.Boolean, id: UserId, name: Schema.NonEmptyString})
+export class User extends Schema.Class<User, {readonly brand: unique symbol}>('runtime/User')({
+	admin: Schema.Boolean,
+	id: UserId,
+	name: Schema.NonEmptyString
+}) {
+	// The same person with the same access; a new display name changes neither.
+	static sameAccess(self: User, that: User) {
+		return self.id === that.id && self.admin === that.admin
+	}
+}
 
 export type Admin = User & Brand.Brand<'Admin'>
 
@@ -76,18 +86,19 @@ export function upgradeOnlyHeaders(headers: readonly [string, string][]) {
 export const IDENTIFY_PATH = '/api/identify'
 
 export type IdentifyPurpose = typeof IdentifyPurpose.Type
-const IdentifyPurpose = Schema.Literals(['use', 'verify'])
+export const IdentifyPurpose = Schema.Literals(['use', 'verify'])
 
 // What an app forwards for Auth to name the caller.
-export type IdentifyRequest = typeof IdentifyRequest.Type
-export const IdentifyRequest = Schema.Struct({
+export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly brand: unique symbol}>(
+	'runtime/IdentifyRequest'
+)({
 	address: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
 	onBehalfOf: Schema.OptionFromOptionalKey(UserId),
 	purpose: IdentifyPurpose,
 	session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))
-})
+}) {}
 
-export const DEVELOPER = {admin: true, id: UserId.make('github:0'), name: 'dev'} satisfies User
+export const DEVELOPER = User.make({admin: true, id: UserId.make('github:0'), name: 'dev'})
 
 // The app's own route, which hands the browser to Auth and back.
 export function signInUrl(next: string) {
@@ -151,7 +162,7 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 				)
 		}),
 		Effect.filterOrFail(
-			next => next.id === found.id && next.admin === found.admin,
+			next => User.sameAccess(next, found),
 			() =>
 				AuthError.make({
 					message: 'The account changed; reconnect the socket',

@@ -8,7 +8,16 @@ import {keptTickets} from './contract.ts'
 import {itinerary, placesOf} from './screen.ts'
 
 import {reduceDocuments} from '#board/shared.ts'
-import {DocumentId, FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
+import {
+	Board,
+	DocumentId,
+	FlightDocument,
+	FlightId,
+	Flight,
+	FlightTracking,
+	Place,
+	Traveller
+} from '#flights/contract.ts'
 import {boardingPass} from '#pass/screen.ts'
 
 const BOARDING = {boardingPass: false, status: 'confirmed'} as const
@@ -73,8 +82,8 @@ function leg(id: FlightId, arrives: DateTime.Utc) {
 	})
 }
 
-function ticket(flightId: FlightId, id: string) {
-	return {addedAt: at('08:00'), flightId, id: DocumentId.make(id), mime: 'application/pdf' as const}
+function ticket(flightId: FlightId, id: string, addedAt = at('08:00')) {
+	return FlightDocument.make({addedAt, flightId, id: DocumentId.make(id), mime: 'application/pdf'})
 }
 
 it.effect(
@@ -84,18 +93,20 @@ it.effect(
 		const landed = FlightId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 		const old = FlightId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 		const ahead = FlightId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
-		const kept = yield* keptTickets({
-			documents: [
-				ticket(landed, 'aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
-				ticket(old, 'bbbbbbbb-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
-				ticket(ahead, 'cccccccc-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
-			],
-			flights: [
-				leg(landed, at('09:00')),
-				leg(old, DateTime.subtractDuration(at('09:00'), Duration.days(2))),
-				leg(ahead, DateTime.addDuration(at('09:00'), Duration.days(3)))
-			]
-		})
+		const kept = yield* keptTickets(
+			Board.make({
+				documents: [
+					ticket(landed, 'aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+					ticket(old, 'bbbbbbbb-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+					ticket(ahead, 'cccccccc-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+				],
+				flights: [
+					leg(landed, at('09:00')),
+					leg(old, DateTime.subtractDuration(at('09:00'), Duration.days(2))),
+					leg(ahead, DateTime.addDuration(at('09:00'), Duration.days(3)))
+				]
+			})
+		)
 		assert.deepStrictEqual(kept, ['aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f', 'cccccccc-0d0a-4a5e-9d8f-5b2a1c3d4e5f'])
 	})
 )
@@ -160,7 +171,7 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 		to: Schema.decodeSync(Place)({city: 'Oxford', name: 'Gloucester Green', timeZone: 'Europe/London'})
 	})
 	const old = ticket(inbound.id, 'aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
-	const latest = {...ticket(inbound.id, 'bbbbbbbb-0d0a-4a5e-9d8f-5b2a1c3d4e5f'), addedAt: at('10:30')}
+	const latest = ticket(inbound.id, 'bbbbbbbb-0d0a-4a5e-9d8f-5b2a1c3d4e5f', at('10:30'))
 	const documents = reduceDocuments([], {removed: [], reset: true, upserted: [old, latest]})
 	const all = [inbound, coach]
 	const list = itinerary(all, at('23:40'), documents)

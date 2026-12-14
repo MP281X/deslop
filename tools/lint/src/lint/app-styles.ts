@@ -48,7 +48,7 @@ export const appStyles = defineRule({
 					node.type === 'ImportDeclaration' &&
 					(node.source.value === 'effect/ui/html' || WEB_MODULE.test(node.source.value))
 			) &&
-			!(file !== undefined && String.startsWith(file, 'src/web/'))
+			!(Predicate.isNotUndefined(file) && String.startsWith(file, 'src/web/'))
 		) {
 			return {}
 		}
@@ -57,9 +57,9 @@ export const appStyles = defineRule({
 				if (node.callee.type !== 'MemberExpression') return
 				const method = Option.getOrUndefined(memberName(node.callee))
 				const value = node.arguments[0]
-				if (method === undefined || value === undefined) return
+				if (Predicate.isUndefined(method) || Predicate.isUndefined(value)) return
 				if (method === 'style') {
-					if (file !== undefined && !measured(context, value)) {
+					if (Predicate.isNotUndefined(file) && !measured(context, value)) {
 						context.report({
 							message: 'Draw web styles in @deslop/components/web. Pass only measured CSS variables from an app.',
 							node
@@ -89,7 +89,7 @@ export const appStyles = defineRule({
 			},
 			Literal: node => {
 				if (
-					file !== undefined &&
+					Predicate.isNotUndefined(file) &&
 					Predicate.isString(node.value) &&
 					Option.isSome(String.match(node.value, /^var\(--design-(?:accent-)?[a-z-]+\)$/u))
 				) {

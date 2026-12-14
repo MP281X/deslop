@@ -1,9 +1,9 @@
 import {Array, Option, String, pipe} from 'effect'
 
-import type {LogLevel, SpanFailure} from './contract.ts'
+import type {LogLevel} from './contract.ts'
 
 // The diagnostic a failed span is remembered by: its exception's message or its status line, first line only, no stack trace.
-export function diagnosis(span: SpanFailure) {
+export function diagnosis(span: {readonly error: Option.Option<string>; readonly exception: Option.Option<string>}) {
 	return pipe(
 		span.exception,
 		Option.orElse(() => span.error),

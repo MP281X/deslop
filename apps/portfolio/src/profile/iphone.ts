@@ -1,4 +1,4 @@
-import {Array, Option, Record, pipe} from 'effect'
+import {Array, Option, Record, Struct, pipe} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import type {SFSymbol} from '@deslop/components/model'
@@ -52,7 +52,7 @@ const NOT_FOUND = {
 const CONTACTS = Array.filter(ProfileScreen.contactRows, contact => contact.href !== ProfileScreen.cvPath)
 
 // The list's sections, each with its entries.
-const SECTIONS = Record.toEntries(Array.groupBy(ProfileScreen.items, entry => entry.section))
+const SECTIONS = Record.toEntries(Array.groupBy(ProfileScreen.items, Struct.get('section')))
 
 // Portfolio's one screen: the person, jobs, projects and skill areas in a list, each by its name, its role and, where it has one, its period, beside the one chosen, the person until another is. A detail names itself in its content, so its bar carries no title.
 export function Directory(h: PhoneHost, screen: PortfolioScreen) {

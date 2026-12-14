@@ -18,18 +18,21 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
-import {FoundTrace, LatencyAnswer, LatencyQuery, LogQuery, TraceQuery} from './contract.ts'
-import type {
-	FindTracesParams,
-	ListOperationsParams,
+import {
+	FoundTrace,
+	LatencyAnswer,
+	LatencyQuery,
+	LogQuery,
+	LogRow,
 	LogsAnswer,
-	MeasureLatencyParams,
-	SearchLogsParams,
+	TraceCursor,
+	TraceQuery,
 	TracesAnswer
 } from './contract.ts'
+import type {FindTracesParams, ListOperationsParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
 import {LEVELS, attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
 
-import {SourceLog, Log, Span, TraceId, appName, sideOf} from '#telemetry/contract.ts'
+import {Log, LogCursor, SourceLog, Span, appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {logLevelOf} from '#telemetry/shared.ts'
@@ -95,7 +98,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						])
 					])} AND ${after}
 					ORDER BY ${query.slowest ? sql`traces.duration DESC` : sql`traces.start DESC`}, traces.traceId DESC
-					LIMIT ${query.limit + 1}
+					LIMIT ${Number.increment(query.limit)}
 				`
 			}
 		})
@@ -122,7 +125,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						])
 					])} AND ${after}
 					ORDER BY logs.time DESC, logs.id
-					LIMIT ${query.limit + 1}
+					LIMIT ${Number.increment(query.limit)}
 				`
 			}
 		})
@@ -148,7 +151,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			return Option.some(
 				pipe(
 					yield* listServices(),
-					Array.map(row => row.service),
+					Array.map(Struct.get('service')),
 					Array.filter(service => Option.contains(app, appName(service)))
 				)
 			)
@@ -192,13 +195,13 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						slowest: input.sort === 'slowest',
 						span: input.span,
 						text: Option.map(input.text, String.toLowerCase)
-					} satisfies TraceQuery),
+					}),
 					input.limit
 				)
-				return {
-					nextCursor: Option.map(page.last, Struct.pick(['duration', 'id', 'start'])),
+				return TracesAnswer.make({
+					nextCursor: Option.map(page.last, TraceCursor.after),
 					traces: Array.map(page.items, traceRow)
-				} satisfies TracesAnswer
+				})
 			}, asTelemetryError),
 			listOperations: Effect.fn('Search.listOperations')(function* (input: ListOperationsParams) {
 				const page = yield* telemetry.readOverview(
@@ -214,14 +217,14 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since])
 				const services = yield* servicesOf(input.app)
 				const measured = yield* readLatency({cutoff, name: input.name, services})
-				return {
-					...measured,
+				return LatencyAnswer.make({
+					...Struct.pick(measured, ['count', 'failedSpans']),
 					...pipe(
 						measured,
 						Struct.pick(['maxMs', 'p50Ms', 'p95Ms']),
 						Record.map(duration => duration.pipe(Duration.toMillis, Number.round(1), Duration.millis))
 					)
-				}
+				})
 			}, asTelemetryError),
 			searchLogs: Effect.fn('Search.searchLogs')(function* (input: SearchLogsParams) {
 				const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since])
@@ -234,28 +237,26 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						minimum: Option.map(input.level, level => LEVELS[level]),
 						services,
 						text: Option.map(input.text, String.toLowerCase),
-						traceId: Option.map(input.trace, id => TraceId.make(String.toLowerCase(id)))
-					} satisfies LogQuery),
+						traceId: input.trace
+					}),
 					input.limit
 				)
-				return {
-					logs: Array.map(page.items, log => {
-						const attrs = attributesFlat(log.attributes, '', {failedSpan: false})
-						const side = sideOf(log.service, log.runtime)
-						return {
+				return LogsAnswer.make({
+					logs: Array.map(page.items, log =>
+						LogRow.make({
 							app: appName(log.service),
 							at: log.time,
-							attrs,
+							attrs: attributesFlat(log.attributes, '', {failedSpan: false}),
 							id: log.id,
+							...Struct.pick(log, ['message']),
 							level: logLevelOf(log.severity),
-							message: log.message,
-							side,
+							side: sideOf(log.service, log.runtime),
 							span: log.spanId,
 							trace: log.traceId
-						}
-					}),
-					nextCursor: Option.map(page.last, Struct.pick(['id', 'time']))
-				} satisfies LogsAnswer
+						})
+					),
+					nextCursor: Option.map(page.last, LogCursor.after)
+				})
 			}, asTelemetryError),
 			sourceLogs: Effect.fn('Search.sourceLogs')(function* (input: SourceLogQuery) {
 				const services = yield* servicesOf(input.app)
@@ -266,7 +267,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						services,
 						text: input.text
 					}),
-					row => ({...row, level: logLevelOf(row.severity)})
+					row => SourceLog.make({...Struct.omit(row, ['severity']), level: logLevelOf(row.severity)})
 				)
 			}, asTelemetryError)
 		}

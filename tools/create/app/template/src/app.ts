@@ -1,4 +1,4 @@
-import {Array, Function, Layer, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Effect, Function, Layer, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
@@ -14,15 +14,21 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {AddItem, AppRoute, isDetail, itemOf, readItems} from './reads.ts'
 
 import {ItemId} from '#items/contract.ts'
-import {ADD, SUBMIT, itemsFields, itemsMessages, rowsOf, titleToAdd} from '#items/screen.ts'
+import {ADD, Draft, SUBMIT, itemsFields, itemsMessages, rowsOf} from '#items/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load items', stale: 'Items may be out of date'} as const
 
+export type Model = typeof Model.Type
 // The screen's model and messages: each feature's part, and the route's. The shell owns the session, the clock and the retry.
-const Model = Schema.Struct({...itemsFields, hasListBehind: Schema.Boolean, route: AppRoute})
+// oxlint-disable-next-line @deslop/lint/schema-class -- the screen's model, which UiStruct.evolve copies as a plain struct
+export const Model = Schema.Struct({
+	...itemsFields,
+	hasListBehind: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+	route: AppRoute
+})
 
-type Message = typeof Message.Type
-const Message = UiSchema.TaggedEnum({...itemsMessages, Back: {}, Route: {route: AppRoute}})
+export type Message = typeof Message.Type
+export const Message = UiSchema.TaggedEnum({...itemsMessages, Back: {}, Route: {route: AppRoute}})
 
 const Screen = Component.define({
 	message: Message,
@@ -30,18 +36,18 @@ const Screen = Component.define({
 	name: 'Items',
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: AppRoute})
 }).make({
-	init: $ => ({draft: Option.none(), hasListBehind: false, items: AsyncResult.initial(), route: $.props.route}),
+	init: $ => Model.make({route: $.props.route}),
 	parts: (p, model) => {
 		const items = rowsOf(model.items)
 		const explicitId = itemOf(model.route)
-		const id = Option.orElse(explicitId, () => Option.map(Array.head(items), item => item.id))
+		const id = Option.orElse(explicitId, () => Option.map(Array.head(items), Struct.get('id')))
 		const item = Array.findFirst(items, candidate => Option.contains(id, candidate.id))
 		const state = readState([model.items])
 		return {
 			add: p.part((el, event: string) => el.on(event, Message.Add(), {preventDefault: 'always'})),
 			canAdd: AppRoute.isAnyOf(['Home'])(model.route) && AsyncResult.isSuccess(model.items),
 			canSubmit:
-				AsyncResult.isSuccess(model.items) && Option.exists(model.draft, draft => Option.isSome(titleToAdd(draft))),
+				AsyncResult.isSuccess(model.items) && Option.exists(model.draft, draft => Option.isSome(Draft.item(draft))),
 			cancelAdd: p.part((el, event: string) => el.on(event, Message.CancelAdd())),
 			// The list's Add opens the sheet; the iPhone sheet's own Add submits it.
 			choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -99,11 +105,11 @@ const Screen = Component.define({
 				Option.match({
 					onNone: () => $.model,
 					onSome: draft =>
-						Option.match(titleToAdd(draft), {
+						Option.match(Draft.item(draft), {
 							onNone: () => $.model,
-							onSome: title =>
-								$.evolve({draft: Option.some({...draft, pending: true, problem: Option.none()})}).run(
-									Command.match(AddItem.make({title}), {
+							onSome: item =>
+								$.evolve({draft: Option.some(Draft.send(draft))}).run(
+									Command.match(AddItem.make({item}), {
 										onFailure: error => Message.AddFailed({problem: error.message}),
 										onSuccess: Function.constant(Message.Added())
 									})
@@ -114,13 +120,12 @@ const Screen = Component.define({
 		AddFailed: ($, message) =>
 			Option.match($.model.draft, {
 				onNone: () => $.model,
-				onSome: draft =>
-					$.evolve({draft: Option.some({...draft, pending: false, problem: Option.some(message.problem)})})
+				onSome: draft => $.evolve({draft: Option.some(Draft.fail(draft, message.problem))})
 			}),
 		Added: $ => $.evolve({draft: Option.none()}),
 		Back: $ => $.run(goBack($.model, AppRoute.Home({search: {}}), {pane: Option.some('items')})),
 		CancelAdd: $ => {
-			if (Option.exists($.model.draft, draft => draft.pending)) return $.model
+			if (Option.exists($.model.draft, Struct.get('pending'))) return $.model
 			return $.evolve({draft: Option.none()})
 		},
 		EditTitle: ($, message) =>
@@ -129,7 +134,7 @@ const Screen = Component.define({
 				Option.filter(draft => !draft.pending),
 				Option.match({
 					onNone: () => $.model,
-					onSome: draft => $.evolve({draft: Option.some({...draft, problem: Option.none(), title: message.title})})
+					onSome: draft => $.evolve({draft: Option.some(Draft.edit(draft, message.title))})
 				})
 			),
 		Items: ($, message) => $.evolve({items: message.result}),
@@ -141,7 +146,7 @@ const Screen = Component.define({
 			) {
 				return $.model
 			}
-			return $.evolve({draft: Option.some({pending: false, problem: Option.none(), title: ''})})
+			return $.evolve({draft: Option.some(Draft.make({}))})
 		},
 		Route: ($, message) => {
 			const step = slide(

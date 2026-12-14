@@ -179,25 +179,27 @@ function buildsFrom<S extends Schema.Top>(schema: S) {
 
 // TestFlight
 
-const Receipt = Schema.Struct({
+export class Receipt extends Schema.Class<Receipt, {readonly brand: unique symbol}>('build/Receipt')({
 	app: Schema.String,
 	build: Schema.String,
 	commit: Schema.String,
 	fingerprint: Schema.String,
 	version: Schema.String
-})
+}) {}
 
 // Apple's acceptance, recorded the moment the upload ends so a cancelled job still keeps it.
 const writeReceipt = Effect.fnUntraced(function* (folder: string, build: Build, release: number, commit: string) {
 	const fs = yield* FileSystem.FileSystem
 	yield* fs.makeDirectory(folder, {recursive: true})
-	const receipt = yield* Schema.encodeEffect(Schema.fromJsonString(Receipt))({
-		app: build.app,
-		build: `${release}`,
-		commit,
-		fingerprint: String.slice(build.artifact, testflightArtifact(build.app, '').length),
-		version: `0.1.${release}`
-	})
+	const receipt = yield* Schema.encodeEffect(Schema.fromJsonString(Receipt))(
+		Receipt.make({
+			app: build.app,
+			build: `${release}`,
+			commit,
+			fingerprint: String.slice(build.artifact, testflightArtifact(build.app, '').length),
+			version: `0.1.${release}`
+		})
+	)
 	yield* fs.writeFileString((yield* Path.Path).join(folder, `${build.artifact}.json`), `${receipt}\n`)
 })
 
@@ -243,13 +245,9 @@ export const testflight = Effect.gen(function* () {
 
 // Simulator
 
-type SimulatorBuild = typeof SimulatorBuild.Type
-const SimulatorBuild = Schema.Struct({
-	app: Schema.String,
-	artifact: Schema.String,
-	javascript: Schema.String,
-	native: Schema.String
-})
+export class SimulatorBuild extends Schema.Class<SimulatorBuild, {readonly brand: unique symbol}>(
+	'build/SimulatorBuild'
+)({app: Schema.String, artifact: Schema.String, javascript: Schema.String, native: Schema.String}) {}
 
 const simulatorSkipReason = Effect.fnUntraced(function* (root: string, build: SimulatorBuild) {
 	const result = yield* capture(

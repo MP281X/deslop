@@ -2,7 +2,21 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Effect, FileSystem, Function, Hash, Match, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	FileSystem,
+	Function,
+	Hash,
+	Match,
+	Option,
+	Path,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {build} from 'vite-plus'
 import type {Plugin, PluginOption} from 'vite-plus'
@@ -55,7 +69,7 @@ const checkProject = Effect.fnUntraced(function* (app: string) {
 		? `${root}/package.json (<style> or style=)`
 		: Option.match(badLink, {onNone: Function.constUndefined, onSome: link => `${root}/package.json (${link[0]})`})
 	const offender = Option.match(cssFile, {onNone: () => htmlOffender, onSome: file => path.join(root, 'src', file)})
-	if (offender !== undefined) {
+	if (Predicate.isNotUndefined(offender)) {
 		return yield* Effect.fail(
 			`${offender}: move web styles to packages/components/src/web/*.css; apps cannot define stylesheets or inline HTML styles.`
 		)

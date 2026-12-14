@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, Order, Schema, pipe} from 'effect'
+import {Array, Number, Option, Order, Schema, Struct, pipe} from 'effect'
 
-import {ExposureName, InventoryItem, ItemId, Process, UnitId} from './contract.ts'
+import {ExposureName, InventoryItem, ItemId, Process, ProcessLabel, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
 import {availablePorts, workloads} from './shared.ts'
 
@@ -54,7 +54,7 @@ function joined(...exposures: InventoryItem[]) {
 			{...LISTENER, scope: Option.some('user' as const), unit: Option.some(UnitId.make('app.service'))},
 			...exposures
 		]),
-		row => Array.map(row.exposures, exposure => exposure.id)
+		row => Array.map(row.exposures, Struct.get('id'))
 	)
 }
 
@@ -73,7 +73,7 @@ function service(name: string, scope: ServiceScope) {
 }
 
 function label(name: string, detail = '') {
-	return {detail, name}
+	return ProcessLabel.make({detail, name})
 }
 
 function pids(nodes: readonly ProcessNode[]): number[] {
@@ -83,7 +83,7 @@ function pids(nodes: readonly ProcessNode[]): number[] {
 function reads(parent: number) {
 	return Schema.decodeSync(Schema.Array(Process))([
 		{label: label('server'), memory: 5, name: 'server', parent: 0, pid: parent},
-		{label: label('worker'), memory: 3, name: 'worker', parent, pid: parent + 1},
+		{label: label('worker'), memory: 3, name: 'worker', parent, pid: Number.increment(parent)},
 		{label: label('worker'), memory: 2, name: 'worker', parent, pid: parent + 2}
 	])
 }
@@ -99,10 +99,7 @@ it('attributes nested agent slices to their owning service', () => {
 })
 
 it('offers only usable local HTTP listeners for publication', () => {
-	assert.deepStrictEqual(
-		Array.map(availablePorts(workloads([LISTENER])), item => item.id),
-		[LISTENER.id]
-	)
+	assert.deepStrictEqual(Array.map(availablePorts(workloads([LISTENER])), Struct.get('id')), [LISTENER.id])
 	assert.isEmpty(
 		availablePorts(
 			workloads([
@@ -131,10 +128,7 @@ it('offers only unexposed frontends', () => {
 		unit: Option.some(UnitId.make('app.service'))
 	}
 	assert.isEmpty(availablePorts(workloads([SERVICE, endpoint, EXPOSURE])))
-	assert.deepStrictEqual(
-		Array.map(availablePorts(workloads([SERVICE, endpoint])), item => item.id),
-		[endpoint.id]
-	)
+	assert.deepStrictEqual(Array.map(availablePorts(workloads([SERVICE, endpoint])), Struct.get('id')), [endpoint.id])
 })
 
 it('joins a service with its listener and exposure', () => {
@@ -145,11 +139,7 @@ it('joins a service with its listener and exposure', () => {
 				{...LISTENER, scope: Option.some('user' as const), unit: Option.some(UnitId.make('app.service'))},
 				EXPOSURE
 			]),
-			row => [
-				row.item.id,
-				Array.map(row.listeners, listener => listener.id),
-				Array.map(row.exposures, exposure => exposure.id)
-			]
+			row => [row.item.id, Array.map(row.listeners, Struct.get('id')), Array.map(row.exposures, Struct.get('id'))]
 		),
 		[[SERVICE.id, [LISTENER.id], [EXPOSURE.id]]]
 	)
@@ -182,7 +172,7 @@ it('matches published container routes only to host TCP bindings', () => {
 	assert.deepStrictEqual(
 		Array.map(workloads([container, LISTENER, EXPOSURE]), row => [
 			row.item.id,
-			Array.map(row.exposures, exposure => exposure.id)
+			Array.map(row.exposures, Struct.get('id'))
 		]),
 		[[container.id, [EXPOSURE.id]]]
 	)
@@ -193,7 +183,7 @@ it('matches published container routes only to host TCP bindings', () => {
 				LISTENER,
 				EXPOSURE
 			]),
-			row => Array.map(row.exposures, exposure => exposure.id)
+			row => Array.map(row.exposures, Struct.get('id'))
 		),
 		[[], [EXPOSURE.id]]
 	)
@@ -209,7 +199,7 @@ it('keeps a user and a system unit of one name apart', () => {
 				system,
 				{...LISTENER, scope: Option.some('user' as const), unit: Option.some(UnitId.make('deslop-app.service'))}
 			]),
-			row => [row.item.id, Array.map(row.listeners, item => item.id)]
+			row => [row.item.id, Array.map(row.listeners, Struct.get('id'))]
 		),
 		[
 			[user.id, [LISTENER.id]],
@@ -316,7 +306,7 @@ it('tracks process roles across a restart without inventing identities for match
 		pipe(
 			before,
 			Array.findFirst(track => track.label.name === 'worker'),
-			Option.map(track => track.memory)
+			Option.map(Struct.get('memory'))
 		),
 		Option.some(5)
 	)

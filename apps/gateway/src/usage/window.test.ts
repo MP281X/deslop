@@ -77,7 +77,10 @@ it.layer(Reactivity.layer)(test => {
 				Effect.fnUntraced(function* (range) {
 					return Array.countBy(
 						(yield* Ref.get(changed)) ? [atMinute(15 - 24 * 60), atMinute(12)] : [atMinute(15 - 24 * 60)],
-						Number.between({maximum: DateTime.toEpochMillis(range.to) - 1, minimum: DateTime.toEpochMillis(range.from)})
+						Number.between({
+							maximum: Number.decrement(DateTime.toEpochMillis(range.to)),
+							minimum: DateTime.toEpochMillis(range.from)
+						})
 					)
 				})
 			).pipe(
@@ -98,7 +101,7 @@ it.layer(Reactivity.layer)(test => {
 			yield* Reactivity.invalidate(TEST_USAGE)
 			yield* Deferred.await(updated)
 			assert.deepEqual(yield* Ref.get(counts), [1, 2])
-			yield* TestClock.setTime(atMinute(15) + 1)
+			yield* TestClock.setTime(Number.increment(atMinute(15)))
 			yield* Deferred.await(rolled)
 			assert.deepEqual(yield* Ref.get(counts), [1, 2, 1])
 		})

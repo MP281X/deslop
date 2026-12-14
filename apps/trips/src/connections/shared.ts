@@ -8,8 +8,10 @@ import {
 	HashMap,
 	Option,
 	Order,
+	Predicate,
 	Result,
 	String,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -57,10 +59,10 @@ function indexFlights(flights: FlightList) {
 		Array.sort(BY_EVENT),
 		Array.mapAccum({fresh: Chunk.empty<Flight>(), waiting: Chunk.empty<Flight>()}, (held, event) => {
 			if (event.landing) {
-				return [
+				return Tuple.make(
 					{fresh: Chunk.append(held.fresh, event.flight), waiting: Chunk.append(held.waiting, event.flight)},
 					Option.none<Connection>()
-				] as const
+				)
 			}
 			const at = event.at
 			function near(last: Flight) {
@@ -79,12 +81,12 @@ function indexFlights(flights: FlightList) {
 					)
 				),
 				Option.match({
-					onNone: () => [{fresh: Chunk.empty<Flight>(), waiting: held.waiting}, Option.none<Connection>()] as const,
+					onNone: () => Tuple.make({fresh: Chunk.empty<Flight>(), waiting: held.waiting}, Option.none<Connection>()),
 					onSome: last =>
-						[
+						Tuple.make(
 							{fresh: Chunk.empty<Flight>(), waiting: Chunk.filter(held.waiting, found => found.id !== last.id)},
 							Option.some({feeder: last, onward: event.flight})
-						] as const
+						)
 				})
 			)
 		}),
@@ -92,12 +94,12 @@ function indexFlights(flights: FlightList) {
 	)
 	const feeders = pipe(
 		links,
-		Array.map(link => [link.onward.id, link.feeder] as const),
+		Array.map(link => Tuple.make(link.onward.id, link.feeder)),
 		HashMap.fromIterable
 	)
 	const onward = pipe(
 		links,
-		Array.map(link => [link.feeder.id, link.onward] as const),
+		Array.map(link => Tuple.make(link.feeder.id, link.onward)),
 		HashMap.fromIterable
 	)
 	const ordered = Array.sort(flights, BY_FLIGHT)
@@ -108,7 +110,7 @@ function indexFlights(flights: FlightList) {
 			flight =>
 				Array.prepend(
 					Array.unfold(HashMap.get(onward, flight.id), next =>
-						Option.map(next, leg => [leg, HashMap.get(onward, leg.id)] as const)
+						Option.map(next, leg => Tuple.make(leg, HashMap.get(onward, leg.id)))
 					),
 					flight
 				) satisfies Journey
@@ -117,14 +119,14 @@ function indexFlights(flights: FlightList) {
 	return {
 		byId: pipe(
 			flights,
-			Array.map(flight => [flight.id, flight] as const),
+			Array.map(flight => Tuple.make(flight.id, flight)),
 			HashMap.fromIterable
 		),
 		feeders,
 		journeys,
 		members: pipe(
 			journeys,
-			Array.flatMap(journey => Array.map(journey, leg => [leg.id, journey] as const)),
+			Array.flatMap(journey => Array.map(journey, leg => Tuple.make(leg.id, journey))),
 			HashMap.fromIterable
 		),
 		ordered
@@ -135,7 +137,7 @@ const indexes = new WeakMap<FlightList, ReturnType<typeof indexFlights>>()
 
 export function flightIndex(flights: FlightList) {
 	const cached = indexes.get(flights)
-	if (cached !== undefined) return cached
+	if (Predicate.isNotUndefined(cached)) return cached
 	const indexed = indexFlights(flights)
 	indexes.set(flights, indexed)
 	return indexed
@@ -201,7 +203,7 @@ export function comingOf(flights: FlightList, now: DateTime.Utc) {
 function nextJourney(flights: FlightList, now: DateTime.Utc) {
 	const coming = upcomingOf(flights, now)
 	const first = coming[0]
-	if (first === undefined) return Option.none<Journey>()
+	if (Predicate.isUndefined(first)) return Option.none<Journey>()
 	const journey = journeyOf(flights, first)
 	if (
 		!airborneReportExpired(first, now) &&

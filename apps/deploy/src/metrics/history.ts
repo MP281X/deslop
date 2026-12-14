@@ -8,13 +8,15 @@ import {
 	Number,
 	Option,
 	Order,
+	Predicate,
 	Record,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
-import {HistoryMinutes, Sample} from './contract.ts'
-import type {AppSample, Point} from './contract.ts'
+import {AppSample, HistoryMinutes, Sample} from './contract.ts'
+import type {Point} from './contract.ts'
 import {chartWindow} from './shared.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -56,7 +58,7 @@ function mean(
 ) {
 	const result = Array.reduce(bucket, {total: 0, weight: 0}, (sum, point, index) => {
 		const value = Option.getOrUndefined(read(point, index))
-		if (value === undefined) return sum
+		if (Predicate.isUndefined(value)) return sum
 		const measured = Duration.toMillis(coverage(point, index))
 		return {total: sum.total + value * measured, weight: sum.weight + measured}
 	})
@@ -72,11 +74,7 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 	if (bucket.length === 1) return bucket[0]
 	const reported = Array.filter(bucket, point => Option.isSome(point.apps))
 	const appsById = Array.map(reported, point =>
-		pipe(
-			point.apps,
-			Option.getOrElse(Array.empty<AppSample>),
-			Record.fromIterableBy(app => app.id)
-		)
+		pipe(point.apps, Option.getOrElse(Array.empty<AppSample>), Record.fromIterableBy(Struct.get('id')))
 	)
 	// An app missing from a point that measured apps used nothing then, for as long as the point measured; one just started has no CPU reading yet, so its CPU average counts only the time it was read.
 	function appMean(
@@ -98,11 +96,7 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 					Array.map(
 						Array.dedupe(
 							Array.flatMap(reported, point =>
-								pipe(
-									point.apps,
-									Option.getOrElse(Array.empty),
-									Array.map(app => app.id)
-								)
+								pipe(point.apps, Option.getOrElse(Array.empty), Array.map(Struct.get('id')))
 							)
 						),
 						id => {
@@ -114,7 +108,7 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 									})
 								)
 							)
-							return {
+							return AppSample.make({
 								cpu: Option.flatMap(durations, weights =>
 									appMean(
 										id,
@@ -133,7 +127,7 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 									Option.getOrElse(Function.constant(0)),
 									Number.round(0)
 								)
-							}
+							})
 						}
 					)
 				)
@@ -168,20 +162,16 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 export function rollup(point: Point, stored: readonly Sample[]) {
 	return Array.map([SERIES[10], SERIES[60], SERIES[1440], SERIES[10_080], SERIES[43_200]] as const, step => {
 		// A reading covers the whole second its CPU was read, or none when it wasn't.
-		const fresh = Sample.make({
-			...point,
-			apps: Option.map(
-				point.apps,
-				Array.map(app => ({
-					...app,
-					cpuCoverage: Option.some(
-						Option.match(app.cpu, {onNone: () => Duration.zero, onSome: () => point.appsCoverage})
-					)
-				}))
-			),
-			since: point.time,
-			step
-		})
+		const fresh = Sample.make(
+			Struct.assign(point, {
+				apps: Option.map(
+					point.apps,
+					Array.map(app => AppSample.measured(app, point.appsCoverage))
+				),
+				since: point.time,
+				step
+			})
+		)
 		return pipe(
 			stored,
 			Array.findFirst(row => Duration.equals(row.step, step)),
@@ -210,7 +200,7 @@ export function updateHistory(
 	function index(next: typeof start, row: Sample, id: number) {
 		const old = Option.getOrUndefined(HashMap.get(next.raw, id))
 		if (DateTime.isLessThanOrEqualTo(row.time, window.start)) {
-			if (old === undefined) return next
+			if (Predicate.isUndefined(old)) return next
 			return {dirty: HashSet.add(next.dirty, old.key), raw: HashMap.remove(next.raw, id)}
 		}
 		// The fraction of a slot at the left of the rolling window belongs in its first slot.
@@ -240,7 +230,7 @@ export function updateHistory(
 		Array.fromIterable,
 		Array.filter(bucket => HashSet.has(projected.dirty, bucket.key)),
 		Array.filter(bucket => DateTime.isLessThanOrEqualTo(bucket.row.time, now)),
-		Array.sort(Order.mapInput(DateTime.Order, (bucket: {readonly row: Sample}) => bucket.row.since)),
+		Array.sortWith(bucket => bucket.row.since, DateTime.Order),
 		Array.groupBy(bucket => `${bucket.key}`),
 		Record.values
 	)
@@ -250,7 +240,7 @@ export function updateHistory(
 			previous.slots,
 			HashMap.removeMany(projected.dirty),
 			HashMap.setMany(
-				Array.map(affected, bucket => [bucket[0].key, merge(Array.map(bucket, point => point.row))] as const)
+				Array.map(affected, bucket => Tuple.make(bucket[0].key, merge(Array.map(bucket, Struct.get('row')))))
 			)
 		),
 		time: Option.some(now)
@@ -260,7 +250,7 @@ export function updateHistory(
 export function historySamples(slots: HashMap.HashMap<number, Sample>) {
 	return pipe(
 		HashMap.toEntries(slots),
-		Array.sort(Order.mapInput(Order.Number, (entry: readonly [number, Sample]) => entry[0])),
+		Array.sortWith(entry => entry[0], Order.Number),
 		Array.map(entry => entry[1])
 	)
 }

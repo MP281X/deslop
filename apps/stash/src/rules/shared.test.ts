@@ -4,13 +4,13 @@ import {Array, HashSet} from 'effect'
 
 import {citingLive, ruleChanges} from './shared.ts'
 
-import {NoteId} from '#notes/contract.ts'
+import {NoteId, Rule} from '#notes/contract.ts'
 
 const FIRST = NoteId.make('00000000-0000-4000-8000-000000000001')
 const SECOND = NoteId.make('00000000-0000-4000-8000-000000000002')
 
 function rule(heading: string, words: string, notes = [FIRST]) {
-	return {heading, notes, rule: words}
+	return Rule.make({heading, notes, rule: words})
 }
 
 it('counts an added and a removed rule under one heading as one changed rule', () => {

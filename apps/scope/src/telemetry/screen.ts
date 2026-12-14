@@ -1,4 +1,17 @@
-import {Array, DateTime, Equal, Formatter, Function, Option, Predicate, Record, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Equal,
+	Formatter,
+	Function,
+	Option,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
@@ -9,8 +22,8 @@ import {observeRead, readState} from '@deslop/runtime/client/shell'
 
 import {ScopeReadFailure, ScopeReads} from '#reads'
 
-import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, TraceRead, locatorOf, spanKey} from './contract.ts'
-import type {Attributes, SpanLocator, TraceId, TraceSpan, TraceTree} from './contract.ts'
+import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, SpanLocator, TraceRead} from './contract.ts'
+import type {Attributes, TraceId, TraceSpan, TraceTree} from './contract.ts'
 import {logLevelOf} from './shared.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
@@ -39,12 +52,14 @@ const STATUS: Record<string, string> = {
 	504: 'Gateway Timeout'
 }
 
-const DiagnosticResult = AsyncResult.Schema({error: ScopeReadFailure, success: DiagnosticRead})
+export type DiagnosticResult = typeof DiagnosticResult.Type
+export const DiagnosticResult = AsyncResult.Schema({error: ScopeReadFailure, success: DiagnosticRead})
 export type LogScope = typeof LogScope.Type
 export const LogScope = Schema.Literals(['span', 'trace'])
 
 export type DiagnosticState = typeof DiagnosticState.Type
-const DiagnosticState = Schema.Struct({
+// oxlint-disable-next-line @deslop/lint/schema-class -- Screen state inside the Effect UI model, which updates it by spreading records.
+export const DiagnosticState = Schema.Struct({
 	// The entries of the pages already read past, kept above the page the cursor reads.
 	earlier: Schema.Array(DiagnosticLog),
 	history: Schema.Array(LogCursor),
@@ -52,13 +67,15 @@ const DiagnosticState = Schema.Struct({
 	value: Schema.OptionFromOptionalKey(Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult}))
 })
 
-type DiagnosticStates = typeof DiagnosticStates.Type
+export type DiagnosticStates = typeof DiagnosticStates.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Screen state inside the Effect UI model, which updates it by spreading records.
 export const DiagnosticStates = Schema.Struct({
 	span: Schema.OptionFromOptionalKey(DiagnosticState),
 	trace: Schema.OptionFromOptionalKey(DiagnosticState)
 })
 
-type DiagnosticUpdate = typeof DiagnosticUpdate.Type
+export type DiagnosticUpdate = typeof DiagnosticUpdate.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- The fields of the Diagnostic message, which Effect UI builds as its own tagged record.
 export const DiagnosticUpdate = Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult, scope: LogScope})
 
 export type DiagnosticSelection = {
@@ -67,12 +84,12 @@ export type DiagnosticSelection = {
 }
 
 function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state: Option.Option<DiagnosticState>) {
-	const scope = Option.match(span, {onNone: () => id, onSome: locator => `${id}:${spanKey(locator)}`})
+	const scope = Option.match(span, {onNone: () => id, onSome: locator => `${id}:${SpanLocator.key(locator)}`})
 	const current = Option.filter(state, saved => saved.scope === scope)
 	const history = Option.match(current, {onNone: () => [], onSome: saved => saved.history})
 	const earlier = Option.match(current, {onNone: () => [], onSome: saved => saved.earlier})
-	const key = {after: Array.last(history), id, span}
-	const value = Option.flatMap(current, saved => saved.value)
+	const key = DiagnosticQuery.make({after: Array.last(history), id, span})
+	const value = Option.flatMap(current, Struct.get('value'))
 	const result = pipe(
 		value,
 		Option.filter(read => Equal.equals(read.key, key)),
@@ -85,12 +102,12 @@ function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state: Opti
 			value,
 			Option.flatMap(read => AsyncResult.value(read.result)),
 			Option.filter(DiagnosticRead.isAnyOf(['Present'])),
-			Option.flatMap(page => page.attributes)
+			Option.flatMap(Struct.get('attributes'))
 		),
 		earlier,
 		history,
 		key,
-		next: Option.flatMap(present, page => page.next),
+		next: Option.flatMap(present, Struct.get('next')),
 		present,
 		result,
 		scope,
@@ -130,7 +147,7 @@ export function spanOf(trace: TraceTree, picked: Option.Option<SpanLocator>) {
 			pipe(
 				trace.spans,
 				Array.findFirst(span => span.depth === 0),
-				Option.map(locatorOf)
+				Option.map(SpanLocator.of)
 			)
 		)
 	)
@@ -162,7 +179,7 @@ export function traceReadState(
 	diagnostics: DiagnosticSelection
 ) {
 	const reads = Array.getSomes(
-		Array.map([diagnostics.span, diagnostics.trace], item => Option.map(item, value => value.result))
+		Array.map([diagnostics.span, diagnostics.trace], item => Option.map(item, Struct.get('result')))
 	)
 	return {
 		diagnosticState: readState(reads),
@@ -250,7 +267,8 @@ export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 	}
 }
 
-const Wrapped = Schema.Record(Schema.String, Schema.Json)
+export type Wrapped = typeof Wrapped.Type
+export const Wrapped = Schema.Record(Schema.String, Schema.Json)
 
 function urlLabel(url: URL) {
 	return `${url.host}${url.pathname}`
@@ -332,7 +350,7 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 			Array.map(attribute => {
 				if (attribute.key === 'url.full') {
 					const url = httpUrl(attribute.value)
-					if (url !== undefined) {
+					if (Predicate.isNotUndefined(url)) {
 						return {full: url.href, id: 'attribute:url.full', label: 'URL', url: url.href, value: urlLabel(url)}
 					}
 				}

@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {AsyncResult} from 'effect/reactivity'
 
@@ -68,8 +68,8 @@ export type Board = {
 
 function sum(counts: readonly Count[]) {
 	return {
-		allowed: Number.sumAll(Array.map(counts, count => count.allowed)),
-		denied: Number.sumAll(Array.map(counts, count => count.denied))
+		allowed: Number.sumAll(Array.map(counts, Struct.get('allowed'))),
+		denied: Number.sumAll(Array.map(counts, Struct.get('denied')))
 	}
 }
 
@@ -94,7 +94,7 @@ export function countOver(counts: readonly Count[], span: readonly number[]) {
 // The list shows all requests. A detail uses its own counts at the common session scale.
 export function sessionBars(board: Board, row: Option.Option<BoardRow>, allowed: string, denied: string) {
 	const counts = Option.match(row, {onNone: () => board.moments, onSome: found => found.counts})
-	const samples = Option.isNone(row) ? [counts] : Array.map(board.rows, session => session.counts)
+	const samples = Option.isNone(row) ? [counts] : Array.map(board.rows, Struct.get('counts'))
 	const rowAllowed = Array.reduce(samples, 1, (peak, series) =>
 		Array.reduce(series, peak, (best, count) => Number.max(best, count.allowed))
 	)
@@ -158,8 +158,8 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 	const requests = Option.getOrElse(readValue(model.requests), Array.empty)
 	const slots = SLOTS[range]
 	const slot = SLOT_MINUTES[range] * 60_000
-	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (slots - 1)
-	const bySession = Array.groupBy(requests, request => request.session)
+	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(slots)
+	const bySession = Array.groupBy(requests, Struct.get('session'))
 	const rows = Array.map(sessions, session => {
 		const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
 			String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
@@ -192,9 +192,9 @@ function readState(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Re
 
 // One state over some reads: it waits for any without rows, and a failed one says so with Retry where asking again can help.
 function readOf(reads: readonly ReturnType<typeof readState>[]) {
-	const missing = Array.filter(reads, read => read.missing)
+	const missing = Array.filter(reads, Struct.get('missing'))
 	if (Array.isReadonlyArrayEmpty(missing)) return READY
-	return Option.match(Array.head(Array.flatMap(missing, read => read.notices)), {
+	return Option.match(Array.head(Array.flatMap(missing, Struct.get('notices'))), {
 		onNone: () => LOADING,
 		onSome: found => PaneRead.Failed({message: found.text, retry: found.retry})
 	})
@@ -214,9 +214,9 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 		stale: pipe(
 			[...sessions, ...people],
 			Array.filter(read => !read.missing),
-			Array.flatMap(read => read.notices),
+			Array.flatMap(Struct.get('notices')),
 			Array.head,
-			Option.map(found => found.text)
+			Option.map(Struct.get('text'))
 		)
 	}
 }
@@ -256,7 +256,7 @@ export function shownPane(selected: Option.Option<string>, board: Option.Option<
 		Option.orElse(() =>
 			pipe(
 				rows,
-				Array.findFirst(session => session.current),
+				Array.findFirst(Struct.get('current')),
 				Option.orElse(() => Array.head(rows)),
 				Option.map(session => Pane.cases.Session.make({id: session.id}))
 			)

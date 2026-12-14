@@ -1,14 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Number, Option} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {historyNotice, boardOf, cpuBarsOf, cpuLabel, indexOf, memoryBarsOf, usedLabel} from './screen.ts'
 
 import {AppId} from '#inventory/contract.ts'
-import {Sample} from '#metrics/contract.ts'
-import type {AppSample, MachineHistory} from '#metrics/contract.ts'
+import {AppSample, Disk, MachineHistory, Sample} from '#metrics/contract.ts'
 
 const GB = 1e9
 const now = DateTime.makeUnsafe(86_400_000)
@@ -17,7 +16,7 @@ const build = AppId.make('service:user:build.service')
 const web = AppId.make('service:user:web.service')
 
 function app(id: AppId, cpu: number, memory: number) {
-	return {cpu: Option.some(cpu), cpuCoverage: Option.some(second), id, memory: memory * GB} satisfies AppSample
+	return AppSample.make({cpu: Option.some(cpu), cpuCoverage: Option.some(second), id, memory: memory * GB})
 }
 
 // The sample that closes the slot `ago` slots before the newest; a slot of a day lasts 24 minutes.
@@ -39,8 +38,8 @@ function sample(ago: number, cpu: number, apps: readonly AppSample[]) {
 	})
 }
 
-const history = {
-	disks: [{mount: '/', total: 400 * GB, used: 100 * GB}],
+const history = MachineHistory.make({
+	disks: [Disk.make({mount: '/', total: 400 * GB, used: 100 * GB})],
 	error: Option.none(),
 	latestCpu: Option.none(),
 	load: [],
@@ -51,11 +50,11 @@ const history = {
 	],
 	stale: false,
 	time: now
-} satisfies MachineHistory
+})
 const board = boardOf(history, '24h')
 
 function cpuAt(index: number) {
-	return Option.flatMap(board.moments[index] ?? Option.none(), moment => moment.cpu)
+	return Option.flatMap(board.moments[index] ?? Option.none(), Struct.get('cpu'))
 }
 
 it('puts each sample in the slot its time lies in, the newest last, and leaves unread slots empty', () => {
@@ -69,13 +68,13 @@ it('puts each sample in the slot its time lies in, the newest last, and leaves u
 
 it('keeps a chosen moment by its calendar slot, which leaves the window when it ages out', () => {
 	assert.deepStrictEqual(indexOf(board, board.first + 12), Option.some(12))
-	assert.deepStrictEqual(indexOf(board, board.first - 1), Option.none())
-	assert.deepStrictEqual(indexOf(board, board.first + 59 + 1), Option.none())
+	assert.deepStrictEqual(indexOf(board, Number.decrement(board.first)), Option.none())
+	assert.deepStrictEqual(indexOf(board, Number.increment(board.first + 59)), Option.none())
 })
 
 it('draws the machine’s CPU on a scale of the whole machine, and a service’s memory under its own peak', () => {
 	const busiest = Array.filter(cpuBarsOf(board, 'blue'), bar => bar.x === 49)
-	assert.strictEqual(Number.sumAll(Array.map(busiest, bar => bar.y)), 0.8)
+	assert.strictEqual(Number.sumAll(Array.map(busiest, Struct.get('y'))), 0.8)
 	const memory = memoryBarsOf(board, 'blue', Option.some(web))
 	assert.deepStrictEqual(
 		Array.map(memory, bar => [bar.x, bar.value, bar.y]),

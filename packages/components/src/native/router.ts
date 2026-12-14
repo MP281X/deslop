@@ -1,4 +1,4 @@
-import {Effect, FiberSet, Function, Layer, Option, String, pipe} from 'effect'
+import {Effect, FiberSet, Function, Layer, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import {Linking} from 'react-native'
@@ -14,7 +14,7 @@ export function iphoneRouter(
 ) {
 	function linkOf(url: string) {
 		const custom = options.link?.(url)
-		if (custom !== undefined && Option.isSome(custom)) return custom
+		if (Predicate.isNotUndefined(custom) && Option.isSome(custom)) return custom
 		for (const prefix of [`${scheme}://`, appOrigin]) {
 			if (String.startsWith(url, `${prefix}/`)) {
 				return Option.some({followed: Effect.void, path: String.slice(url, prefix.length)} satisfies IPhoneLink)
@@ -32,9 +32,9 @@ export function iphoneRouter(
 				Effect.sync(() =>
 					Linking.addEventListener('url', event => {
 						const link = Option.getOrUndefined(Option.flatMap(Option.fromNullishOr(event.url), linkOf))
-						if (link === undefined) return
+						if (Predicate.isUndefined(link)) return
 						const route = Option.getOrUndefined(routes.parse(link.path))
-						if (route === undefined) return
+						if (Predicate.isUndefined(route)) return
 						runLink(
 							Effect.andThen(
 								(options.replace?.(router.location()) ?? true) ? router.replace(route) : router.push(route),
@@ -55,11 +55,7 @@ export function iphoneRouter(
 				follow,
 				Router.memory({
 					routes,
-					url: pipe(
-						initial,
-						Option.map(link => link.path),
-						Option.getOrElse(Function.constant('/'))
-					)
+					url: pipe(initial, Option.map(Struct.get('path')), Option.getOrElse(Function.constant('/')))
 				})
 			)
 		})

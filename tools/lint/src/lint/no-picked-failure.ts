@@ -52,7 +52,7 @@ export const noPickedFailure = defineRule({
 				if (
 					node.arguments.length === 1
 						? failureHandler(node)
-						: node.arguments[0] !== undefined && failureParameter(context, node.arguments[0])
+						: Predicate.isNotUndefined(node.arguments[0]) && failureParameter(context, node.arguments[0])
 				) {
 					context.report({
 						message:
@@ -70,7 +70,9 @@ export const noPickedFailure = defineRule({
 					{
 						'sample.ts': `import {Effect, Schema, Struct} from 'effect'
 export class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {message: Schema.String}) {}
-const Refusal = Schema.Struct(Struct.pick(ReadError.fields, ['message']))
+export type Refusal = typeof Refusal.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a refusal is the wire form of a ReadError, encoded from the error and never made on its own
+export const Refusal = Schema.Struct(Struct.pick(ReadError.fields, ['message']))
 export const refusal = Effect.catchTag(Effect.fail(ReadError.make({message: 'Offline.'})), 'ReadError', error =>
 	Schema.encodeEffect(Refusal)(error)
 )`

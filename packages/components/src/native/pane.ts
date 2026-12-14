@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, Schema} from 'effect'
+import {String, Array, Option, Predicate, Schema, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -25,7 +25,7 @@ export const CHART_HEIGHT = 110
 
 // What a tapped link row opens, which its trailing mark says: a page in this app, as the system's chevron, or one outside it, a site or a document, as the system's ↗.
 export type Opens = typeof Opens.Type
-const Opens = Schema.Literals(['inside', 'outside'])
+export const Opens = Schema.Literals(['inside', 'outside'])
 
 export type Content<M> = Native.NoTextInput<M>
 export type Leaf<M> = Exclude<Content<M>, readonly unknown[]>
@@ -88,15 +88,14 @@ export function section<M>(ui: SwiftUI, key: string, title: string, rows: Conten
 	return ui
 		.Section<M>()
 		.key(key)
-		.prop('title', title === '' ? undefined : title)
+		.prop('title', String.isEmpty(title) ? undefined : title)
 		.children(ui.Slot<M>().prop('name', 'content').children(rows))
 }
 
 function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: readonly Modifier[]) {
-	const quiet =
-		options.subtitleColor === undefined
-			? SECONDARY
-			: Modifier.cases.foregroundStyle.make({style: options.subtitleColor})
+	const quiet = Predicate.isUndefined(options.subtitleColor)
+		? SECONDARY
+		: Modifier.cases.foregroundStyle.make({style: options.subtitleColor})
 	return ui
 		.Column<M>()
 		.prop('alignment', 'leading')
@@ -111,11 +110,11 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 						textStyle: Option.some('body')
 					}),
 					...(options.wrap === true ? Array.empty<Modifier>() : lines),
-					...(options.color === undefined
+					...(Predicate.isUndefined(options.color)
 						? Array.empty<Modifier>()
 						: [Modifier.cases.foregroundStyle.make({style: options.color})])
 				]),
-			options.subtitle === undefined || options.subtitle === ''
+			Predicate.isUndefined(options.subtitle) || String.isEmpty(options.subtitle)
 				? undefined
 				: ui
 						.Text<M>()
@@ -150,7 +149,7 @@ export function row<M>(
 	const lines = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})]
 	const pending = options.pending === true
 	const value =
-		pending || options.value === undefined || options.value === ''
+		pending || Predicate.isUndefined(options.value) || String.isEmpty(options.value)
 			? undefined
 			: ui
 					.Text<M>()
@@ -178,7 +177,7 @@ export function row<M>(
 	}
 	const label = ui.Stack<M>().prop('spacing', 12).children(options.mark, text)
 	// A disclosure or ring must stay trailing, even when LabeledContent would move it below the name.
-	if (action !== undefined && value === undefined) {
+	if (Predicate.isNotUndefined(action) && Predicate.isUndefined(value)) {
 		return ui
 			.Stack<M>()
 			.key(options.id)
@@ -195,7 +194,7 @@ export function row<M>(
 			ui
 				.Slot<M>()
 				.prop('name', 'content')
-				.children(action === undefined ? value : ui.Stack<M>().prop('spacing', 8).children(value, action))
+				.children(Predicate.isUndefined(action) ? value : ui.Stack<M>().prop('spacing', 8).children(value, action))
 		)
 }
 
@@ -277,10 +276,10 @@ export function chartCell<M>(
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ): NotDrawn | SectionElement<M> {
-	const drawn = options.chart === undefined || drawsChart(options.chart)
+	const drawn = Predicate.isUndefined(options.chart) || drawsChart(options.chart)
 	const accessible = theme.large
-	if (!drawn && Option.isNone(options.total) && options.range === undefined) return false
-	const held = options.chart === undefined || options.held === true
+	if (!drawn && Option.isNone(options.total) && Predicate.isUndefined(options.range)) return false
+	const held = Predicate.isUndefined(options.chart) || options.held === true
 	function headerRow(alignment: RowAlignment) {
 		return accessible ? ui.Column<M>().prop('alignment', 'leading') : ui.Stack<M>().prop('alignment', alignment)
 	}
@@ -291,7 +290,7 @@ export function chartCell<M>(
 			.prop('alignment', 'leading')
 			.prop('spacing', 2)
 			.children(
-				options.figures === undefined
+				Predicate.isUndefined(options.figures)
 					? headerRow('firstTextBaseline')
 							.prop('spacing', 4)
 							.children(
@@ -307,7 +306,7 @@ export function chartCell<M>(
 								figureColumn<M>(ui, {label: total.unit, value: total.value}, {held}),
 								...Array.map(options.figures, found => figureColumn<M>(ui, found, {held: false}))
 							),
-				options.detail !== undefined &&
+				Predicate.isNotUndefined(options.detail) &&
 					ui
 						.Text<M>()
 						.prop('text', options.detail.text)
@@ -346,14 +345,13 @@ export function chartCell<M>(
 							Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
 						])
 						.children(
-							options.chart === undefined
+							Predicate.isUndefined(options.chart)
 								? ui.Progress<M>().prop('modifiers', [Modifier.cases.delayedProgress.make({})])
 								: options.pick(
 										MirrorChart<M>({
 											...options.chart,
 											// VoiceOver names an unnamed chart by what its figure counts, such as `tokens`.
-											label:
-												options.chart.label ?? Option.getOrUndefined(Option.map(options.total, total => total.unit))
+											label: options.chart.label ?? Option.getOrUndefined(Option.map(options.total, Struct.get('unit')))
 										})
 									)
 						)

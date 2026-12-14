@@ -4,7 +4,8 @@ import {Schema} from 'effect'
 export type RowData<Id extends string> = RowFields & {readonly id: Id}
 
 export type RowFields = typeof RowFields.Type
-const RowFields = Schema.Struct({
+// oxlint-disable-next-line @deslop/lint/schema-class -- each app writes its rows as literals keyed by its own id type; only the type is read
+export const RowFields = Schema.Struct({
 	line: Schema.String,
 	overline: Schema.OptionFromOptional(
 		Schema.Struct({text: Schema.String, time: Schema.OptionFromOptional(Schema.String)})

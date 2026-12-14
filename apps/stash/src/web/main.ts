@@ -78,7 +78,7 @@ const pastes = Stream.callback<File | string>(queue => {
 		if (
 			event.defaultPrevented ||
 			editsText(event.target) ||
-			event.clipboardData === null ||
+			Predicate.isNull(event.clipboardData) ||
 			event.clipboardData.files.length > 1
 		) {
 			return
@@ -86,7 +86,9 @@ const pastes = Stream.callback<File | string>(queue => {
 		const file = event.clipboardData.files.item(0)
 		const text = String.trim(event.clipboardData.getData('text/plain'))
 		if (
-			file === null ? Option.isNone(String.match(text, /^https?:\/\/\S+$/iu)) : !String.startsWith(file.type, 'image/')
+			Predicate.isNull(file)
+				? Option.isNone(String.match(text, /^https?:\/\/\S+$/iu))
+				: !String.startsWith(file.type, 'image/')
 		) {
 			return
 		}

@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, Option, Schema, pipe} from 'effect'
+import {Array, Effect, Filter, Option, Schema, Struct, pipe} from 'effect'
 
 import type {SqlClient, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
@@ -22,12 +22,15 @@ import {
 	TraceId
 } from '#telemetry/contract.ts'
 
-type TraceChange = typeof TraceChange.Type
-const TraceChange = Schema.Struct({trace: Schema.Int})
-type Endpoint = typeof Endpoint.Type
-const Endpoint = Schema.Struct({...TraceChange.fields, endpoint: TraceId})
+export type TraceChange = typeof TraceChange.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
+export const TraceChange = Schema.Struct({trace: Schema.Int})
+export type Endpoint = typeof Endpoint.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
+export const Endpoint = Schema.Struct({...TraceChange.fields, endpoint: TraceId})
 
-const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
+export type IdList = typeof IdList.Type
+export const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
 
 function decodeChanges(rows: unknown) {
 	return Schema.decodeUnknownEffect(Schema.Array(TraceChange))(rows)
@@ -51,17 +54,13 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		`
 	})
 	const changesOf = Effect.fnUntraced(function* (rows: readonly TraceChange[], links: readonly Endpoint[] = []) {
-		const internal = pipe(
-			[...rows, ...links],
-			Array.map(row => row.trace),
-			Array.dedupe
-		)
+		const internal = pipe([...rows, ...links], Array.map(Struct.get('trace')), Array.dedupe)
 		if (Array.isReadonlyArrayEmpty(internal)) return {changed: false, ids: []}
 		return {
 			changed: true,
 			ids: Array.dedupe([
-				...Array.map(yield* namesOf(internal), row => row.id),
-				...Array.map(links, row => row.endpoint)
+				...Array.map(yield* namesOf(internal), Struct.get('id')),
+				...Array.map(links, Struct.get('endpoint'))
 			])
 		}
 	})
@@ -172,13 +171,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				`
 			)
 			if (Array.isReadonlyArrayNonEmpty(changed)) {
-				const ids = yield* encodeIds(
-					pipe(
-						changed,
-						Array.map(row => row.trace),
-						Array.dedupe
-					)
-				)
+				const ids = yield* encodeIds(pipe(changed, Array.map(Struct.get('trace')), Array.dedupe))
 				// Indexed boundary and candidate lookups touch only changed traces, never decode their stored spans. A span sent without a parent outranks one whose parent hasn't arrived, so a late real root still names the trace.
 				yield* sql`
 						UPDATE traces SET
@@ -330,7 +323,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
 		const rows = yield* findVictims(cutoff)
 		if (Array.isReadonlyArrayEmpty(rows)) return {changed: false, ids: []}
-		const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, row => row.trace))}))`
+		const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
 
 		const keys = yield* changesOf(
 			rows,
@@ -361,9 +354,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			candidates,
 			Filter.fromPredicate(row => !row.statement)
 		)
-		yield* deleteOrphanResources(Array.map(resources, row => row.id))
+		yield* deleteOrphanResources(Array.map(resources, Struct.get('id')))
 		yield* sql`DELETE FROM statements
-			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(statements, row => row.id))}))
+			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(statements, Struct.get('id')))}))
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
 		return keys
 	})

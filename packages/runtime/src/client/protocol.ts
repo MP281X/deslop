@@ -1,4 +1,17 @@
-import {Array, Deferred, Duration, Effect, Fiber, Layer, Match, MutableHashMap, Option, Schema, pipe} from 'effect'
+import {
+	Array,
+	Deferred,
+	Duration,
+	Effect,
+	Fiber,
+	Layer,
+	Match,
+	MutableHashMap,
+	Option,
+	Predicate,
+	Schema,
+	pipe
+} from 'effect'
 
 import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
@@ -6,12 +19,16 @@ import {Socket} from 'effect/socket'
 
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 
+export type ClientProtocolErrorFrame = typeof ClientProtocolErrorFrame.Type
 // The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
-const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
+export const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
 	error: Schema.instanceOf(RpcClientError.RpcClientError),
 	requestIds: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))
 })
-const InterruptFrame = Schema.TaggedStruct('Interrupt', {requestId: Schema.Union([Schema.String, Schema.Finite])})
+export type InterruptFrame = typeof InterruptFrame.Type
+export const InterruptFrame = Schema.TaggedStruct('Interrupt', {
+	requestId: Schema.Union([Schema.String, Schema.Finite])
+})
 
 // Far past the slowest answer Scope has measured, a Trips booking read at under 9 seconds; a stream's first value is its answer, so a subscription that answered once has no deadline.
 const ANSWER_WITHIN = Duration.minutes(1)
@@ -96,14 +113,14 @@ export const layerAnswerDeadline = Layer.effect(
 						const timedOut = yield* Deferred.make<never, RpcClientError.RpcClientError>()
 						const deadline = yield* Effect.gen(function* () {
 							const expired = Option.getOrUndefined(take(request.id))
-							if (expired === undefined) return
+							if (Predicate.isUndefined(expired)) return
 							// A send can reach the wire before its effect finishes.
 							const error = RpcClientError.RpcClientError.make({
 								reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
 							})
 							yield* Deferred.fail(expired.timedOut, error)
 							const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
-							if (receive !== undefined) {
+							if (Predicate.isNotUndefined(receive)) {
 								yield* receive(ClientProtocolErrorFrame.make({error, requestIds: [request.id]}))
 							}
 							yield* Effect.ignore(protocol.send(clientId, InterruptFrame.make({requestId: request.id})), {

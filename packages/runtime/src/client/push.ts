@@ -1,4 +1,17 @@
-import {Cause, Effect, Filter, Function, MutableRef, Option, Predicate, Schedule, Schema, Stream, String} from 'effect'
+import {
+	Cause,
+	Effect,
+	Filter,
+	Function,
+	MutableRef,
+	Option,
+	Predicate,
+	Schedule,
+	Schema,
+	Stream,
+	String,
+	Struct
+} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 
@@ -17,8 +30,8 @@ export function observeVisibleActivityTargets<A, R, R2>(
 	)
 }
 
-type Registration = typeof Registration.Type
-const Registration = Schema.Literals(['acknowledged', 'failed', 'pending', 'refused'])
+export type Registration = typeof Registration.Type
+export const Registration = Schema.Literals(['acknowledged', 'failed', 'pending', 'refused'])
 
 // One lane belongs to one signed-in generation, bundle and push kind.
 export function observePushTokens<Input extends {readonly value: unknown}, E, R, R2>(
@@ -69,7 +82,7 @@ export function observePushTokens<Input extends {readonly value: unknown}, E, R,
 				)
 			),
 			Stream.filter(current => current.outcome === 'acknowledged'),
-			Stream.map(current => current.token)
+			Stream.map(Struct.get('token'))
 		)
 	})
 }

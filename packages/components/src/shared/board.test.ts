@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Function, Option, pipe} from 'effect'
+import {Array, DateTime, Function, Option, Struct, pipe} from 'effect'
 
 import {bars, momentLabel, momentOf, ticksOf} from '#src/shared/board.ts'
 
@@ -8,18 +8,8 @@ import {bars, momentLabel, momentOf, ticksOf} from '#src/shared/board.ts'
 const BOARD = {first: 1440 - 60, moments: Array.makeBy(60, Function.constUndefined), slot: 60_000}
 
 it('names the time axis from the range, ending at now', () => {
-	assert.deepStrictEqual(
-		pipe(
-			ticksOf(BOARD, '24h'),
-			Array.last,
-			Option.map(tick => tick.label)
-		),
-		Option.some('now')
-	)
-	assert.deepStrictEqual(
-		Array.map(ticksOf(BOARD, '24h'), tick => tick.x),
-		[0, 15, 30, 44, 59]
-	)
+	assert.deepStrictEqual(pipe(ticksOf(BOARD, '24h'), Array.last, Option.map(Struct.get('label'))), Option.some('now'))
+	assert.deepStrictEqual(Array.map(ticksOf(BOARD, '24h'), Struct.get('x')), [0, 15, 30, 44, 59])
 })
 
 it("stacks a slot's parts in order, leaving out empty ones", () => {
@@ -62,7 +52,7 @@ it('names slots under a minute by their seconds, so neighbours read differently'
 
 it('spreads five ticks over a short board without naming a slot twice', () => {
 	assert.deepStrictEqual(
-		Array.map(ticksOf({first: 0, moments: [1, 2, 3], slot: 60_000}, '1h'), tick => tick.x),
+		Array.map(ticksOf({first: 0, moments: [1, 2, 3], slot: 60_000}, '1h'), Struct.get('x')),
 		[0, 1, 2]
 	)
 })

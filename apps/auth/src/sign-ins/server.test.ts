@@ -13,9 +13,10 @@ import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
 
-import {AppSignIn, GitHubOAuthState} from '#github/contract.ts'
+import {AppSignIn, GitHubOAuthState, GitHubUser, PendingSignIn, SignInParams} from '#github/contract.ts'
 import {pendingSignIns} from '#github/pending.ts'
 import {GitHub} from '#github/server.ts'
+import {SignedAccount} from '#identity/contract.ts'
 import {Identity} from '#identity/server.ts'
 import {Member} from '#people/contract.ts'
 import {People} from '#people/server.ts'
@@ -31,8 +32,8 @@ const member = {
 	status: Option.some('Allowed' as const),
 	tailnet: false
 }
-type Admission = typeof Admission.Type
-const Admission = Schema.Literals(['Denied', 'Member', 'Waiting'])
+export type Admission = typeof Admission.Type
+export const Admission = Schema.Literals(['Denied', 'Member', 'Waiting'])
 
 // A sealed login cookie stands in as its own state; the code `refused` is one GitHub turns down.
 function layer(
@@ -54,7 +55,7 @@ function layer(
 									})
 								)
 							}
-							return Effect.succeed({id: GitHubId.make(2), login: 'person', name: Option.none()})
+							return Effect.succeed(GitHubUser.make({id: GitHubId.make(2), login: 'person', name: Option.none()}))
 						},
 						openWaiting: pending.openWaiting,
 						resume: (state, sealed) => {
@@ -63,12 +64,16 @@ function layer(
 									AuthError.make({message: 'The sign-in expired', reason: AuthReason.cases.Failed.make({})})
 								)
 							}
-							return Effect.map(DateTime.now, now => ({
-								app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
-								expires: DateTime.add(now, {minutes: 10}),
-								next: 'https://stash.example.test/',
-								verifier: Redacted.make('verifier')
-							}))
+							return Effect.map(DateTime.now, now =>
+								PendingSignIn.start(
+									SignInParams.make({
+										app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
+										next: 'https://stash.example.test/'
+									}),
+									Redacted.make('verifier'),
+									now
+								)
+							)
 						},
 						sealWaiting: pending.sealWaiting,
 						start: () =>
@@ -96,7 +101,16 @@ function layer(
 					if (role === 'Denied') {
 						return Effect.fail(AuthError.make({message: 'Not admitted', reason: AuthReason.cases.Refused.make({})}))
 					}
-					return Effect.succeed({...member, admin: false, role, signOut: true})
+					return Effect.succeed(
+						SignedAccount.make({
+							admin: false,
+							fullName: member.fullName,
+							id: ID,
+							name: member.name,
+							role,
+							signOut: true
+						})
+					)
 				}
 			})
 		),

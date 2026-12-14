@@ -1,4 +1,4 @@
-import {Context, Effect, Function, Layer, Option} from 'effect'
+import {Context, Effect, Function, Layer, Option, Predicate} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
@@ -51,7 +51,9 @@ export function layerWebShell(
 			return Layer.effectDiscard(
 				Effect.gen(function* () {
 					const account = yield* Shell
-					if (options.snapshots !== undefined) yield* Effect.forkScoped(enableOfflineShell(options.snapshots))
+					if (Predicate.isNotUndefined(options.snapshots)) {
+						yield* Effect.forkScoped(enableOfflineShell(options.snapshots))
+					}
 					function shown(event: PageTransitionEvent) {
 						if (event.persisted) account.returned()
 					}
@@ -61,13 +63,13 @@ export function layerWebShell(
 					yield* Effect.acquireRelease(
 						Effect.sync(() => {
 							addEventListener('pageshow', shown)
-							if (options.snapshots !== undefined) addEventListener('online', account.recheck)
+							if (Predicate.isNotUndefined(options.snapshots)) addEventListener('online', account.recheck)
 							document.addEventListener('visibilitychange', visible)
 						}),
 						Function.constant(
 							Effect.sync(() => {
 								removeEventListener('pageshow', shown)
-								if (options.snapshots !== undefined) removeEventListener('online', account.recheck)
+								if (Predicate.isNotUndefined(options.snapshots)) removeEventListener('online', account.recheck)
 								document.removeEventListener('visibilitychange', visible)
 							})
 						)

@@ -1,6 +1,6 @@
 import './row.css'
 
-import {Option, Schema, String} from 'effect'
+import {Option, Predicate, Schema, String} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -10,7 +10,7 @@ import {Hue, colors} from '#src/shared/styles.ts'
 
 // Colour only for state: an app's hue, a problem, or receding text.
 export type Tone = typeof Tone.Type
-const Tone = Schema.Union([Schema.Literals(['error', 'secondary', 'warning']), Hue])
+export const Tone = Schema.Union([Schema.Literals(['error', 'secondary', 'warning']), Hue])
 
 function toneStyle(tone: Tone) {
 	if (tone === 'error' || tone === 'secondary' || tone === 'warning') return {color: colors[tone]}
@@ -37,7 +37,7 @@ function text<M>(h: Html.H<M>, name: string, options: TextOptions) {
 	const full = options.full ?? options.text
 	return h.span
 		.class(name)
-		.style(options.tone === undefined ? {} : toneStyle(options.tone))
+		.style(Predicate.isUndefined(options.tone) ? {} : toneStyle(options.tone))
 		.attrs({
 			'data-wrap': options.wrap === true ? '' : undefined,
 			title: options.full ?? (options.wrap === true ? undefined : options.text)
@@ -60,8 +60,8 @@ export const Row = {
 	) =>
 		h.button
 			.class('split-button')
-			.attrs({'data-prominent': options.prominent === undefined ? undefined : '', type: 'button'})
-			.style(options.prominent === undefined ? {} : {'--split-hue': colors.accent[options.prominent]})
+			.attrs({'data-prominent': Predicate.isUndefined(options.prominent) ? undefined : '', type: 'button'})
+			.style(Predicate.isUndefined(options.prominent) ? {} : {'--split-hue': colors.accent[options.prominent]})
 			.disabled(options.disabled === true),
 	// The row's one action as a link out, such as Open.
 	ActionLink: <M>(h: Html.H<M>, options: {readonly href: string}) =>
@@ -87,7 +87,7 @@ export const Row = {
 			readonly target?: Target<M> | undefined
 		} = {}
 	) => {
-		if (options.target === undefined) return h.span.class('design-row-content')
+		if (Predicate.isUndefined(options.target)) return h.span.class('design-row-content')
 		const current = options.current === true ? 'true' : undefined
 		return options.target.open(
 			RowLink(h, Option.some(options.target.href))
@@ -118,7 +118,7 @@ export const Row = {
 			}),
 	// A state in its colour, such as Failed.
 	Status: <M>(h: Html.H<M>, options: {readonly tone?: Tone | undefined} = {}) =>
-		h.span.class('design-row-status').style(options.tone === undefined ? {} : toneStyle(options.tone)),
+		h.span.class('design-row-status').style(Predicate.isUndefined(options.tone) ? {} : toneStyle(options.tone)),
 	// The name, which fills the row.
 	Title: <M>(h: Html.H<M>, options: TextOptions) => text(h, 'design-row-title', options),
 	// At most one number or word, trailing the name.

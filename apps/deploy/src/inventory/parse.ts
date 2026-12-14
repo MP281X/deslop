@@ -8,9 +8,11 @@ import {
 	Match,
 	Number,
 	Option,
+	Predicate,
 	Record,
 	Schema,
 	String,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -55,7 +57,7 @@ function unitProperties(text: string) {
 						pipe(
 							line,
 							String.indexOf('='),
-							Option.map(at => [String.slice(line, 0, at), String.slice(line, at + 1)] as const)
+							Option.map(at => Tuple.make(String.slice(line, 0, at), String.slice(line, Number.increment(at))))
 						)
 					)
 				),
@@ -73,7 +75,9 @@ export function ownedUnits(text: string) {
 			String.isNonEmpty(fields['Id'] ?? '') &&
 			String.isNonEmpty(fields['LoadState'] ?? '') &&
 			(fields['LoadState'] !== 'loaded' ||
-				(fields['Slice'] !== undefined && fields['TriggeredBy'] !== undefined && fields['Type'] !== undefined))
+				(Predicate.isNotUndefined(fields['Slice']) &&
+					Predicate.isNotUndefined(fields['TriggeredBy']) &&
+					Predicate.isNotUndefined(fields['Type'])))
 	)
 	return {
 		checked: HashSet.fromIterable(Array.map(rows, fields => UnitId.make(fields['Id'] ?? ''))),
@@ -85,8 +89,8 @@ export function ownedUnits(text: string) {
 					fields['Id'] !== CADDY_UNIT &&
 					fields['LoadState'] === 'loaded' &&
 					fields['Slice'] === 'deslop.slice' &&
-					fields['TriggeredBy'] === '' &&
-					fields['Type'] !== '' &&
+					pipe(fields, Record.get('TriggeredBy'), Option.contains('')) &&
+					String.isNonEmpty(fields['Type'] ?? '') &&
 					fields['Type'] !== 'oneshot'
 			),
 			Array.map(fields => UnitId.make(fields['Id'] ?? '')),
@@ -123,7 +127,7 @@ export function unitFailures(text: string) {
 				return []
 			}
 			const exitStatus = Option.getOrUndefined(status)
-			if (exitStatus === undefined) return []
+			if (Predicate.isUndefined(exitStatus)) return []
 			const signal = SIGNALS[exitStatus] ?? `signal ${exitStatus}`
 			return [
 				[
@@ -138,7 +142,7 @@ export function unitFailures(text: string) {
 							Match.when('exit-code', () => {
 								if (fields['ExecMainCode'] === '0') return 'Failed before starting'
 								const name = SIGNALS[exitStatus - 128]
-								if (name === undefined) return `Exited with code ${exitStatus}`
+								if (Predicate.isUndefined(name)) return `Exited with code ${exitStatus}`
 								return `Exited with code ${exitStatus} (${name})`
 							}),
 							Match.when('signal', () => `Killed by ${signal}`),
@@ -236,11 +240,13 @@ export function restartTimes(text: string, after: DateTime.Utc, now: DateTime.Ut
 		Array.filterMap(Filter.fromPredicateOption(line => Schema.decodeOption(AppLifecycleEvent)(line))),
 		Array.mapAccum({boots: HashSet.empty<string>(), invocations: HashSet.empty<string>()}, (state, entry) => {
 			const boots = HashSet.add(state.boots, entry._BOOT_ID)
-			if (entry.MESSAGE_ID === RESTART_SCHEDULED) return [{...state, boots}, Option.none<DateTime.Utc>()] as const
+			if (entry.MESSAGE_ID === RESTART_SCHEDULED) return Tuple.make({...state, boots}, Option.none<DateTime.Utc>())
 			const id = Option.getOrElse(entry.USER_INVOCATION_ID, Function.constant(''))
-			if (id === '' || HashSet.has(state.invocations, id)) return [state, Option.none<DateTime.Utc>()] as const
+			if (String.isEmpty(id) || HashSet.has(state.invocations, id)) {
+				return Tuple.make(state, Option.none<DateTime.Utc>())
+			}
 			const time = DateTime.makeUnsafe(Math.floor(entry.__REALTIME_TIMESTAMP / 1000))
-			return [
+			return Tuple.make(
 				{boots, invocations: HashSet.add(state.invocations, id)},
 				Option.liftPredicate(
 					time,
@@ -250,7 +256,7 @@ export function restartTimes(text: string, after: DateTime.Utc, now: DateTime.Ut
 						DateTime.isGreaterThan(at, after) &&
 						DateTime.isLessThanOrEqualTo(at, now)
 				)
-			] as const
+			)
 		}),
 		result => Array.getSomes(result[1])
 	)

@@ -1,18 +1,18 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
+import {Number, Array, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import type {Context, ESTree, Variable} from 'vite-plus/lint/plugins'
 
 import {typeWrapped, variableFromScope} from '#lib/ast.ts'
 
 function literal(node: ESTree.Node): boolean {
-	if (node.type === 'Literal') return node.value !== null
+	if (node.type === 'Literal') return Predicate.isNotNull(node.value)
 	if (node.type === 'TemplateLiteral') return Array.isArrayEmpty(node.expressions)
 	if (node.type === 'UnaryExpression') return node.operator === '-' && literal(node.argument)
 	if (node.type === 'BinaryExpression') return literal(node.left) && literal(node.right)
 	if (node.type === 'ArrayExpression') {
 		return Array.every(
 			node.elements,
-			element => element !== null && element.type !== 'SpreadElement' && literal(element)
+			element => Predicate.isNotNull(element) && element.type !== 'SpreadElement' && literal(element)
 		)
 	}
 	if (node.type === 'ObjectExpression') {
@@ -30,7 +30,7 @@ export function literalConstant(statement: ESTree.Node) {
 		return Option.none()
 	}
 	const [node] = statement.declarations
-	if (node?.id.type !== 'Identifier' || node.init === null || !literal(node.init)) return Option.none()
+	if (node?.id.type !== 'Identifier' || Predicate.isNull(node.init) || !literal(node.init)) return Option.none()
 	return Option.some({id: node.id, node})
 }
 
@@ -50,8 +50,8 @@ function modulePrimitiveRead(context: Context, node: ESTree.VariableDeclarator) 
 		node.parent.parent.type !== 'Program' ||
 		node.parent.declarations.length !== 1 ||
 		node.id.type !== 'Identifier' ||
-		node.id.typeAnnotation !== null ||
-		node.init === null ||
+		Predicate.isNotNull(node.id.typeAnnotation) ||
+		Predicate.isNull(node.init) ||
 		!literal(node.init) ||
 		!primitive(node.init)
 	) {
@@ -64,7 +64,7 @@ function modulePrimitiveRead(context: Context, node: ESTree.VariableDeclarator) 
 		Option.filter(references => references.length === 1),
 		Option.flatMap(Array.head),
 		Option.filter(reference => reference.isRead() && !reference.isWrite()),
-		Option.map(reference => reference.identifier),
+		Option.map(Struct.get('identifier')),
 		Option.filter(
 			read =>
 				read.parent.type !== 'ExportSpecifier' &&
@@ -154,7 +154,7 @@ function documented(context: Context, declaration: ESTree.Node) {
 
 // A one-use module primitive to inline, with the edit that moves its value to the read: text joins an untagged template, an operand stays grouped and a shorthand property keeps its key.
 function inlinableModulePrimitive(context: Context, node: ESTree.VariableDeclarator) {
-	if (node.parent.parent?.type !== 'Program' || node.init === null || documented(context, node.parent)) {
+	if (node.parent.parent?.type !== 'Program' || Predicate.isNull(node.init) || documented(context, node.parent)) {
 		return Option.none()
 	}
 	const init = node.init
@@ -171,7 +171,7 @@ function inlinableModulePrimitive(context: Context, node: ESTree.VariableDeclara
 		return Option.some({
 			declaration: [
 				node.parent.range[0],
-				pipe(context.sourceCode.text, String.charAt(end), Option.contains('\n')) ? end + 1 : end
+				pipe(context.sourceCode.text, String.charAt(end), Option.contains('\n')) ? Number.increment(end) : end
 			] satisfies [number, number],
 			edit: pipe(
 				templateText(init),

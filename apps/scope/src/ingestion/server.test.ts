@@ -2,7 +2,21 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Fiber, Layer, Option, Order, Schema, String, Struct, pipe} from 'effect'
+import {
+	Number,
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	Fiber,
+	Layer,
+	Option,
+	Order,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -17,7 +31,7 @@ import {ingestionStore} from './storage.ts'
 
 import {FindTracesParams, SearchLogsParams} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
-import {SpanId, TraceId} from '#telemetry/contract.ts'
+import {SpanId, SpanLocator, TraceId} from '#telemetry/contract.ts'
 import {migrations} from '#telemetry/migrations.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
@@ -58,7 +72,7 @@ const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 )
 
 function readTree(telemetry: typeof Telemetry.Service, id: TraceId) {
-	return Effect.map(telemetry.readTimeline(id), result => result.tree)
+	return Effect.map(telemetry.readTimeline(id), Struct.get('tree'))
 }
 
 function serverExport(service: string, spans: readonly unknown[]) {
@@ -118,10 +132,7 @@ it.layer(layer)(test =>
 				[['root', 2, 170, Option.some('root')]]
 			)
 			assert.strictEqual(Duration.toMillis((yield* readTree(telemetry, id)).durationMs), 170)
-			assert.deepStrictEqual(
-				Array.map((yield* readTree(telemetry, id)).spans, span => span.traceId),
-				[ID, id, id]
-			)
+			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, id)).spans, Struct.get('traceId')), [ID, id, id])
 		})
 	)
 )
@@ -137,8 +148,12 @@ it.layer(layer)(test =>
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
 			assert.strictEqual(
-				Option.getOrThrow(yield* telemetry.readAttributes([ID], {spanId: SpanId.make('1111111111111111'), traceId: ID}))
-					.attributes['db.query.text'],
+				Option.getOrThrow(
+					yield* telemetry.readAttributes(
+						[ID],
+						SpanLocator.make({spanId: SpanId.make('1111111111111111'), traceId: ID})
+					)
+				).attributes['db.query.text'],
 				'SELECT 42'
 			)
 			assert.strictEqual(
@@ -300,18 +315,12 @@ it.layer(layer)(test =>
 				yield* serverExport('@deslop/auth-server', [{...anonymous, name: 'real'}]),
 				'identified'
 			)
-			assert.deepStrictEqual(
-				Array.map((yield* readTree(telemetry, other)).spans, item => item.name),
-				['real']
-			)
+			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, other)).spans, Struct.get('name')), ['real'])
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/auth-server', [{...anonymous, name: 'forged'}]),
 				'anonymous'
 			)
-			assert.deepStrictEqual(
-				Array.map((yield* readTree(telemetry, other)).spans, item => item.name),
-				['real']
-			)
+			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, other)).spans, Struct.get('name')), ['real'])
 			assert.deepStrictEqual(yield* names, ['Notes.capture', 'real'])
 		})
 	)
@@ -335,10 +344,7 @@ it.layer(layer)(test =>
 			yield* TestClock.adjust('29 days')
 			yield* ingestion.ingestTraces(yield* serverExport('@deslop/auth-server', [{...span, name: 'real'}]), 'identified')
 			yield* TestClock.adjust('2 days')
-			assert.deepStrictEqual(
-				Array.map((yield* readTree(telemetry, id)).spans, item => item.name),
-				['real']
-			)
+			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, id)).spans, Struct.get('name')), ['real'])
 		})
 	)
 )
@@ -616,7 +622,7 @@ it.layer(storeLayer)(test =>
 			const left = sql`SELECT count(*) AS points, coalesce(min(time), 0) AS oldest, (SELECT count(*) FROM metrics) AS series FROM metric_points`
 
 			assert.isTrue(yield* store.deleteMetrics(Option.none()))
-			assert.deepStrictEqual(yield* left, [{oldest: EVICTED_POINTS + 1, points: 10, series: 1}])
+			assert.deepStrictEqual(yield* left, [{oldest: Number.increment(EVICTED_POINTS), points: 10, series: 1}])
 			assert.isTrue(yield* store.deleteMetrics(Option.some(DateTime.makeUnsafe(EVICTED_POINTS + 5))))
 			assert.deepStrictEqual(yield* left, [{oldest: EVICTED_POINTS + 5, points: 6, series: 1}])
 			assert.isTrue(yield* store.deleteMetrics(Option.none()))

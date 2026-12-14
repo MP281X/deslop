@@ -24,8 +24,9 @@ export function reachKinds(port: InventoryItem) {
 	return Array.filter(ReachInput.fields.kind.literals, kind => kind === 'tailnet' || Option.isSome(port.publicHost))
 }
 
+// What the sheet would publish, none while its port is not one Deploy may publish.
 export function exposureInput(dialog: ExposeDialog) {
-	return {kind: dialog.kind, port: Option.getOrElse(dialog.port.port, Function.constant(0))}
+	return Option.flatMap(dialog.port.port, port => ReachInput.makeOption({kind: dialog.kind, port}))
 }
 
 // The one sheet that publishes a port: who can reach it, asked once and only when there is a choice, and the address it gets.
@@ -35,6 +36,7 @@ export function exposeSheet(
 	state: {readonly exposable: boolean; readonly pending: boolean}
 ) {
 	const input = exposureInput(dialog)
+	const port = Option.getOrElse(dialog.port.port, Function.constant(0))
 	// Where the sheet would publish the port: the machine's tailnet name and the port, or the app's own name on its Auth domain.
 	const address =
 		dialog.kind === 'public'
@@ -42,11 +44,11 @@ export function exposeSheet(
 			: pipe(
 					AsyncResult.value(inventory),
 					Option.flatMap(machineHost),
-					Option.map(host => `https://${host}:${input.port}`)
+					Option.map(host => `https://${host}:${port}`)
 				)
 	return {
 		...dialog,
-		disabled: !state.exposable || state.pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
+		disabled: !state.exposable || state.pending || Option.isNone(address) || Option.isNone(input),
 		kinds: reachKinds(dialog.port),
 		label: `Expose ${Option.getOrElse(dialog.port.process, () => dialog.port.name)}`,
 		pending: state.pending,

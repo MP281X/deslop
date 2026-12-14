@@ -1,4 +1,18 @@
-import {Array, DateTime, Effect, Function, HashMap, Option, Order, Predicate, Schema, Stream, pipe} from 'effect'
+import {
+	Struct,
+	Array,
+	DateTime,
+	Effect,
+	Function,
+	HashMap,
+	Option,
+	Order,
+	Predicate,
+	Schema,
+	Stream,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -6,6 +20,8 @@ import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/m
 
 import {
 	ChapterNumber,
+	ProgressVersion,
+	ReadingSave,
 	ChaptersError,
 	Reading,
 	ReadingError,
@@ -23,8 +39,7 @@ import {LATEST, latestView} from './mcp-app.ts'
 import {Chapters} from './server.ts'
 
 // A chapter as the model and the page see it: no page or cover links, only where reading stands.
-export type ChapterRow = typeof ChapterRow.Type
-const ChapterRow = Schema.Struct({
+export class ChapterRow extends Schema.Class<ChapterRow, {readonly brand: unique symbol}>('opm/ChapterRow')({
 	number: ChapterNumber,
 	page: Schema.Natural,
 	pages: Schema.Natural,
@@ -32,17 +47,20 @@ const ChapterRow = Schema.Struct({
 	reading: Reading,
 	series: Series,
 	title: Schema.String
-})
+}) {}
 
-type SeriesLatest = typeof SeriesLatest.Type
-const SeriesLatest = Schema.Struct({
+export class SeriesLatest extends Schema.Class<SeriesLatest, {readonly brand: unique symbol}>('opm/SeriesLatest')({
 	latest: Schema.OptionFromOptionalKey(ChapterRow),
 	name: Schema.String,
 	newer: Schema.Int,
 	series: Series
-})
+}) {}
 
-const MarkInput = Schema.Struct({number: ChapterNumber, read: Schema.Boolean, series: Series})
+export class MarkInput extends Schema.Class<MarkInput, {readonly brand: unique symbol}>('opm/MarkInput')({
+	number: ChapterNumber,
+	read: Schema.Boolean,
+	series: Series
+}) {}
 
 export const latestTools = Toolkit.make(
 	Tool.make('latest_chapters', {
@@ -82,7 +100,7 @@ export function chapterRows(entries: readonly ChapterEntry[], positions: HashMap
 		Array.sort(Order.flip(byChapterNumber)),
 		Array.map(entry => {
 			const reading = readingAt(positions, keyOf(entry))
-			return {
+			return ChapterRow.make({
 				number: entry.number,
 				page: Option.match(reading, {onNone: Function.constant(0), onSome: position => position.page}),
 				pages: entry.pageCount,
@@ -90,27 +108,27 @@ export function chapterRows(entries: readonly ChapterEntry[], positions: HashMap
 				reading: Position.reading(reading),
 				series: entry.series,
 				title: entry.title
-			} satisfies ChapterRow
+			}) satisfies ChapterRow
 		})
 	)
 }
 
 // Each series newest first; a chapter counts as new only while unread and newer than the newest one opened, as the shelf highlights it.
 export function latestOf(rows: readonly ChapterRow[]) {
-	const bySeries = Array.groupBy(rows, row => row.series)
+	const bySeries = Array.groupBy(rows, Struct.get('series'))
 	return Array.map(Series.literals, series => {
 		const own = bySeries[series] ?? Array.empty<ChapterRow>()
 		const opened = pipe(
 			own,
 			Array.findFirst(row => row.reading !== 'unread'),
-			Option.map(row => row.number)
+			Option.map(Struct.get('number'))
 		)
-		return {
+		return SeriesLatest.make({
 			latest: Array.head(own),
 			name: SERIES_NAMES[series],
 			newer: Array.length(Array.filter(own, row => isNewRelease(row.reading, row.number, opened))),
 			series
-		} satisfies SeriesLatest
+		}) satisfies SeriesLatest
 	})
 }
 
@@ -122,7 +140,7 @@ export const latestToolHandlers = latestTools.toLayer(
 			Effect.gen(function* () {
 				const catalogue = yield* Effect.flatMap(Stream.runHead(chapters.events), Effect.fromOption)
 				const progress = yield* Effect.flatMap(Stream.runHead(chapters.progress), Effect.fromOption)
-				const positions = HashMap.fromIterable(Array.map(progress.upserted, point => [point.key, point] as const))
+				const positions = HashMap.fromIterable(Array.map(progress.upserted, point => Tuple.make(point.key, point)))
 				return {entries: catalogue.upserted, positions, progress, rows: chapterRows(catalogue.upserted, positions)}
 			}),
 			'NoSuchElementError',
@@ -134,20 +152,19 @@ export const latestToolHandlers = latestTools.toLayer(
 			mark_chapter: Effect.fnUntraced(function* (input) {
 				yield* snapshot.pipe(
 					Effect.flatMap(read =>
-						chapters.write({
-							base: {
-								epoch: read.progress.epoch,
-								version: pipe(
-									read.positions,
-									HashMap.get(keyOf(input)),
-									Option.match({onNone: Function.constant(0), onSome: found => found.version})
-								)
-							},
-							intent: ReadingIntent.cases.Mark.make({
-								chapter: {number: input.number, series: input.series},
-								read: input.read
+						chapters.write(
+							ReadingSave.make({
+								base: ProgressVersion.make({
+									epoch: read.progress.epoch,
+									version: pipe(
+										read.positions,
+										HashMap.get(keyOf(input)),
+										Option.match({onNone: Function.constant(0), onSome: found => found.version})
+									)
+								}),
+								intent: ReadingIntent.cases.Mark.make({chapter: keyOf(input), read: input.read})
 							})
-						})
+						)
 					),
 					Effect.filterOrFail(
 						written => !Predicate.isTagged(written, 'Stale'),
@@ -170,7 +187,7 @@ export const latestToolHandlers = latestTools.toLayer(
 					Effect.fromOption,
 					Effect.mapBoth({
 						onFailure: () => ReadingError.make({message: 'The chapter is unavailable.'}),
-						onSuccess: chapter => ({...chapter, newer})
+						onSuccess: chapter => Struct.assign(chapter, {newer})
 					})
 				)
 			}),

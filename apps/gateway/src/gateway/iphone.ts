@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {String, Array, Function, Option, pipe} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {countPart} from '@deslop/components/format'
@@ -58,9 +58,9 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 											countPart(directory.keys.length, 'key', 'keys'),
 											countPart(directory.servers.length, 'server', 'servers')
 										],
-										Array.filter(part => part !== ''),
+										Array.filter(part => !String.isEmpty(part)),
 										Array.join(' · '),
-										Option.liftPredicate(text => text !== '')
+										Option.liftPredicate(text => !String.isEmpty(text))
 									)
 								),
 								Option.getOrUndefined

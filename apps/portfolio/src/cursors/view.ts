@@ -1,4 +1,4 @@
-import {Array, Option, Schema, pipe} from 'effect'
+import {Array, Option, Predicate, Schema, pipe} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 
@@ -8,7 +8,7 @@ import {trailCells} from '#presence/shared.ts'
 import {Icon} from '#profile/view.ts'
 
 export type CursorKind = typeof CursorKind.Type
-const CursorKind = Schema.Literals(['own', 'visitor', 'bot'])
+export const CursorKind = Schema.Literals(['own', 'visitor', 'bot'])
 
 // Visitors use server positions; the hidden system pointer's replacement follows local CSS variables above them.
 export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size: Viewport) {
@@ -42,7 +42,7 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 	// Reduce Motion keeps the page still: no visitors' cursors or trails.
 	const stage = draw.div.class('portfolio-stage')
 	const scene = Option.getOrUndefined(read)
-	if (scene === undefined) return stage
+	if (Predicate.isUndefined(scene)) return stage
 	return stage.children(
 		draw.div.class('portfolio-grid'),
 		draw

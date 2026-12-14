@@ -2,7 +2,7 @@ import {Array, Option, String, pipe} from 'effect'
 
 import type {McpSchema} from 'effect/ai'
 
-import type {ServerIcon} from './contract.ts'
+import {ServerIcon} from './contract.ts'
 
 import {OAuthClientId} from '#grants/contract.ts'
 
@@ -27,8 +27,8 @@ export function serverIcons(implementation: Option.Option<McpSchema.Implementati
 			icon => Option.isSome(String.match(icon.src, /^(?:https:|data:image\/)/u)) && icon.src.length <= 32_768
 		),
 		Array.take(2),
-		Array.map(icon => ({src: icon.src, theme: Option.fromUndefinedOr(icon.theme)}))
-	) satisfies ServerIcon[]
+		Array.map(icon => ServerIcon.make({src: icon.src, theme: Option.fromUndefinedOr(icon.theme)}))
+	)
 }
 
 export function serverName(url: string) {

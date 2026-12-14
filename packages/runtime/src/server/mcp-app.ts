@@ -93,7 +93,9 @@ export function appOnly(uri: AppUri) {
 	return {ui: {resourceUri: uri, visibility: ['app']}}
 }
 
-export const McpFragment = Schema.Struct({html: Schema.String})
+export class McpFragment extends Schema.Class<McpFragment, {readonly brand: unique symbol}>('runtime/McpFragment')({
+	html: Schema.String
+}) {}
 
 // Only app-only reads carry markup. Hydration state stays on the server.
 export function renderMcp(view: (h: WebHost) => View.Input<never>) {
@@ -102,7 +104,9 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 		update: Function.constNull,
 		view: h => h.div.class('mcp-view').children(view(h))
 	})
-	return Effect.map(HtmlServer.renderToHtml(content, {}, {static: true}), rendered => ({html: rendered.html}))
+	return Effect.map(HtmlServer.renderToHtml(content, {}, {static: true}), rendered =>
+		McpFragment.make({html: rendered.html})
+	)
 }
 
 const dark = Record.fromEntries(designVariables('dark'))

@@ -17,11 +17,11 @@ import {TripsReads, activated, bookingDrops, keepBoard, pasted, registering, reo
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
-import {Message, NO_WRITES, SUBMIT_TYPED, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
+import {Message, SUBMIT_TYPED, Writes, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
-import {ImportIntent, bookingFile, emptyBooking, shownBoard} from '#flights/screen.ts'
+import {BookingDraft, ImportIntent, bookingFile, shownBoard} from '#flights/screen.ts'
 import type {ShareId, TicketSelection} from '#flights/screen.ts'
 import {mapsLink, isBooked, nextGateExpiry} from '#flights/shared.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
@@ -53,12 +53,12 @@ const Screen = definition.make({
 		copyReady: false,
 		dialog: Option.none(),
 		error: Option.none(),
-		paste: emptyBooking,
+		paste: BookingDraft.empty,
 		reachable: true,
 		route: $.props.route,
 		shares: [],
 		woke: Option.none(),
-		writes: NO_WRITES
+		writes: Writes.none
 	}),
 	parts: (p, model) => {
 		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking), p.isRunning(OpenDocument)])
@@ -67,15 +67,11 @@ const Screen = definition.make({
 			Option.getOrElse(model.woke, () => p.props.now)
 		)
 		const read = shownBoard(model)
-		const flights = Option.map(read.snapshot, found => found.flights)
-		const documents = pipe(
-			read.snapshot,
-			Option.map(found => found.documents),
-			Option.getOrElse(Array.empty)
-		)
+		const flights = Option.map(read.snapshot, Struct.get('flights'))
+		const documents = pipe(read.snapshot, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty))
 		const target = targetOf(model.route)
 		const id = Option.match(Option.all({flights, target}), {
-			onNone: () => Option.map(target, found => found.id),
+			onNone: () => Option.map(target, Struct.get('id')),
 			onSome: pair => Option.some(openedFlight(pair.flights, pair.target, now))
 		})
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
@@ -91,7 +87,7 @@ const Screen = definition.make({
 				pipe(
 					flights,
 					Option.flatMap(rows => boardOf(rows, now)),
-					Option.orElse(() => Option.flatMap(listed, list => list.latest))
+					Option.orElse(() => Option.flatMap(listed, Struct.get('latest')))
 				),
 			onSome: found => Option.flatMap(flights, rows => HashMap.get(flightIndex(rows).byId, found))
 		})
@@ -138,7 +134,7 @@ const Screen = definition.make({
 		)
 		const loading = Option.isNone(read.problem) && Option.isNone(flights) && !notFound
 		const presses = [
-			...Array.flatMap(detailToolbar, item => item.messages),
+			...Array.flatMap(detailToolbar, Struct.get('messages')),
 			...add.messages,
 			{
 				id: SUBMIT_TYPED,
@@ -157,7 +153,7 @@ const Screen = definition.make({
 			// The first booking's way in from the empty list: the sheet with its picker and text field.
 			addBooking: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
 			board,
-			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), user => user.signOut) || read.signOut),
+			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), Struct.get('signOut')) || read.signOut),
 			cancel: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -187,8 +183,8 @@ const Screen = definition.make({
 			),
 			confirm: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ConfirmedDelete({id: flightId}))),
 			connect: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.Connect({id: flightId}))),
-			defaultId: Option.map(flight, found => found.id),
-			detailToolbar: Array.map(detailToolbar, item => item.action),
+			defaultId: Option.map(flight, Struct.get('id')),
+			detailToolbar: Array.map(detailToolbar, Struct.get('action')),
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
@@ -230,7 +226,7 @@ const Screen = definition.make({
 									: Option.some(
 											pipe(
 												id,
-												Option.orElse(() => Option.map(flight, found => found.id)),
+												Option.orElse(() => Option.map(flight, Struct.get('id'))),
 												Option.getOrElse(Function.constant('board'))
 											)
 										)

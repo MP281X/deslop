@@ -26,7 +26,9 @@ function passRow(h: WebHost, item: PassRow, target: Option.Option<Target<never>>
 	const title = Row.Title(h, {text: item.name, tone: Option.getOrUndefined(item.status), wrap: true})
 	return Row.Root(h, {key: item.id}).children(
 		Row.Content(h, {target: Option.getOrUndefined(target)}).children(
-			item.subtitle === '' ? title : Row.Labels(h).children(title, Row.Line(h, {wrap: true}).children(item.subtitle)),
+			String.isEmpty(item.subtitle)
+				? title
+				: Row.Labels(h).children(title, Row.Line(h, {wrap: true}).children(item.subtitle)),
 			pipe(
 				item.value,
 				Option.filter(String.isNonEmpty),
@@ -102,7 +104,7 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				Array.map(pass.links, item =>
 					Row.Root(h, {key: item.id}).children(
 						Row.External(h, {href: item.url}).children(
-							item.subtitle === ''
+							String.isEmpty(item.subtitle)
 								? Row.Title(h, {text: item.name, wrap: true})
 								: Row.Labels(h).children(
 										Row.Title(h, {text: item.name, wrap: true}),
@@ -122,7 +124,7 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 						Row.Root(h, {key: fact.label}).children(
 							Row.Content(h).children(
 								Row.Title(h, {text: fact.label}),
-								fact.value !== '' && Row.Value(h, {text: fact.value})
+								!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value})
 							)
 						)
 					)

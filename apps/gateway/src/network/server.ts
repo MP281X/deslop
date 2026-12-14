@@ -2,7 +2,7 @@ import {lookup} from 'node:dns'
 
 import {NodeHttpClient} from '@effect/platform-node'
 
-import {Array, Effect, FiberSet, Layer, Match, Option, Result, String, pipe} from 'effect'
+import {Array, Effect, FiberSet, Layer, Match, Option, Predicate, Result, String, pipe} from 'effect'
 import type {Context} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
@@ -28,7 +28,7 @@ const transport = NodeHttpClient.makeDispatcherOptions({
 		lookup: (hostname, options, callback) => {
 			lookup(hostname, {all: true}, (error, addresses) => {
 				if (
-					error !== null ||
+					Predicate.isNotNull(error) ||
 					Array.isArrayEmpty(addresses) ||
 					!Array.every(addresses, entry => isPublicAddress(entry.address))
 				) {
@@ -71,9 +71,9 @@ const layerPublicFetch = Layer.effect(
 					const hostname = String.replaceAll(url.hostname, /^\[|\]$/gu, '')
 					if (
 						url.protocol !== 'https:' ||
-						url.username !== '' ||
-						url.password !== '' ||
-						url.hash !== '' ||
+						!String.isEmpty(url.username) ||
+						!String.isEmpty(url.password) ||
+						!String.isEmpty(url.hash) ||
 						(Result.isSuccess(NetAddress.ipFromString(hostname)) && !isPublicAddress(hostname))
 					) {
 						return yield* AuthError.make({
@@ -84,7 +84,7 @@ const layerPublicFetch = Layer.effect(
 
 					// The most one answer from an MCP server or its sign-in provider may carry is 8 MiB; past it the body errors, whichever client reads it. An AI provider's answer never passes here: AiProxy streams it on its own client, bounded by its wait for headers and its idle gap, not in size.
 					const response = yield* Effect.promise(() => fetch(input, {...options, ...routing}))
-					if (response.body === null) return response
+					if (Predicate.isNull(response.body)) return response
 					return new Response(boundedBody(response.body), {
 						headers: response.headers,
 						status: response.status,

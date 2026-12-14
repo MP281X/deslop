@@ -30,13 +30,13 @@ import {layerReads} from './workflow.ts'
 
 import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
-import {Extraction, NoteId, NotesError, TagName} from '#notes/contract.ts'
+import {Capture, Extraction, Image, NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
 import type {Linked} from '#sources/document.ts'
 import {Sources} from '#sources/server.ts'
-import {Organizer, nothingSpent} from '#tags/server.ts'
+import {Organizer, Spent} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
 const POST = 'https://example.com/article'
@@ -72,23 +72,23 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 							'Intro\n\n![Chart](https://example.com/chart.png)\n\nSee [Docs](https://example.com/docs) or [Menu](https://example.com/menu).'
 						)
 					}),
-					image: () => Effect.succeed({bytes: new Uint8Array([7]), type: 'image/png' as const})
+					image: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'}))
 				}),
 				Layer.mock(Organizer, {
 					choose: Effect.fnUntraced(function* (...[_user, input]: Parameters<Organizer['Service']['choose']>) {
 						yield* Ref.update(budgets, Array.append(input.budget))
-						return {chosen: Array.filter(input.links, (link: Linked) => link.text === 'Docs'), spent: nothingSpent}
+						return {chosen: Array.filter(input.links, (link: Linked) => link.text === 'Docs'), spent: Spent.none}
 					}),
 					organize: () =>
 						Effect.map(Ref.get(tag), name => ({
-							organization: {
+							organization: Organization.make({
 								definitions: [],
 								lessons: [],
 								summary: 'Summary',
 								tags: [TagName.make(name)],
 								title: 'An article'
-							},
-							spent: nothingSpent
+							}),
+							spent: Spent.none
 						}))
 				}),
 				Layer.mock(Media, {}),
@@ -120,7 +120,7 @@ it.layer(NodeServices.layer)(test => {
 		'reads a saved link whole with its pictures in place and the links the organizer chose, and files it',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
-			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
 			const note = yield* server.settled()
 			const document = Option.getOrElse(note.document, Function.constant(''))
 			assert.strictEqual(note.status, 'ready')
@@ -137,7 +137,7 @@ it.layer(NodeServices.layer)(test => {
 		'fails a note whose post cannot be read with the reader’s words, and Retry reads it again',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'))
-			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
 			const failed = yield* server.settled()
 			assert.deepStrictEqual([failed.status, failed.issue], ['failed', Option.some(GONE.message)])
 			yield* server.notes.retry(USER, FIRST)
@@ -149,7 +149,7 @@ it.layer(NodeServices.layer)(test => {
 		'asks a failed note again by itself ten minutes after it failed',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'))
-			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
 			assert.strictEqual((yield* server.settled()).status, 'failed')
 			yield* TestClock.adjust('11 minutes')
 			assert.strictEqual((yield* server.settled(1)).status, 'ready')
@@ -160,7 +160,7 @@ it.layer(NodeServices.layer)(test => {
 		'waits for all three failed retries and forgets a recovered save',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(4), yield* Ref.make('interface'))
-			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
 			for (const step of [
 				{attempt: 0, minutes: 10},
 				{attempt: 1, minutes: 20},
@@ -175,15 +175,15 @@ it.layer(NodeServices.layer)(test => {
 				assert.isTrue(
 					DateTime.between(due, {
 						maximum: DateTime.add(now, {minutes: step.minutes}),
-						minimum: DateTime.add(now, {minutes: step.minutes - 1})
+						minimum: DateTime.add(now, {minutes: Number.decrement(step.minutes)})
 					})
 				)
 				yield* due.pipe(DateTime.add({minutes: 1}), DateTime.toEpochMillis, TestClock.setTime)
 			}
 			assert.strictEqual((yield* server.settled(3)).status, 'failed')
 			assert.deepStrictEqual(
-				Array.map(yield* server.exhausted, group => [group.audience.owner, group.keys]),
-				[[USER, [FIRST]]]
+				Array.map(yield* server.exhausted, group => [group.audience, group.keys]),
+				[[{owner: USER}, [FIRST]]]
 			)
 			yield* server.notes.retry(USER, FIRST)
 			assert.strictEqual((yield* server.settled()).status, 'ready')
@@ -196,7 +196,7 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const removed = NotesError.make({message: 'The post was removed.', reason: Option.some('Removed')})
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'), removed)
-			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
 			const failed = yield* server.settled()
 			assert.deepStrictEqual(
 				[failed.status, failed.failure, failed.retryAt],
@@ -214,7 +214,7 @@ it.layer(NodeServices.layer)(test => {
 			const failing = yield* Ref.make(0)
 			const tag = yield* Ref.make('interface')
 			const server = yield* start(failing, tag)
-			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
 			const first = yield* server.settled()
 			yield* Ref.set(tag, 'growth')
 			yield* server.reader.readWhole(first, (_name, _success, effect) => effect, yield* server.notes.revision(FIRST))

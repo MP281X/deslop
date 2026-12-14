@@ -5,10 +5,10 @@ import {DateTime, Option} from 'effect'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {changeNote, newNote} from './changes.ts'
-import {Note, NoteChange, NoteChangeResult, NoteId} from './contract.ts'
+import {Capture, Note, NoteChange, NoteChangeResult, NoteId} from './contract.ts'
 
 const USER = UserId.make('github:1')
-const CAPTURE = {id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01'), text: 'lentils cumin'}
+const CAPTURE = Capture.make({id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01'), text: 'lentils cumin'})
 const NOTE = Note.make({
 	...newNote(USER, CAPTURE, Option.none(), Option.none(), Option.none(), 'text:lentils cumin'),
 	createdAt: DateTime.makeUnsafe(0),
@@ -20,7 +20,7 @@ const NOTE = Note.make({
 it('uses a shared comment as the title and an uploaded photo as its preview', () => {
 	const link = newNote(
 		USER,
-		{...CAPTURE, text: '  Read this https://example.com/article  '},
+		{id: CAPTURE.id, text: '  Read this https://example.com/article  '},
 		Option.some('https://example.com/article'),
 		Option.none(),
 		Option.none(),
@@ -37,7 +37,7 @@ it('keeps another share’s comment as written, once, while a retried capture st
 	const shared = changeNote(
 		NOTE,
 		NoteChange.cases.share.make({
-			capture: {id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02'), text: 'CUMIN soup'},
+			capture: Capture.make({id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02'), text: 'CUMIN soup'}),
 			location: Option.none()
 		})
 	)
@@ -46,7 +46,7 @@ it('keeps another share’s comment as written, once, while a retried capture st
 	const negated = changeNote(
 		Note.make(shared.note),
 		NoteChange.cases.share.make({
-			capture: {id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03'), text: 'do not publish'},
+			capture: Capture.make({id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03'), text: 'do not publish'}),
 			location: Option.none()
 		})
 	)
@@ -56,7 +56,7 @@ it('keeps another share’s comment as written, once, while a retried capture st
 		changeNote(
 			Note.make(negated.note),
 			NoteChange.cases.share.make({
-				capture: {id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c04'), text: '  CUMIN\r\nsoup '},
+				capture: Capture.make({id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c04'), text: '  CUMIN\r\nsoup '}),
 				location: Option.none()
 			})
 		)._tag,

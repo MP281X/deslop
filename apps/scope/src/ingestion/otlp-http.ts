@@ -22,7 +22,7 @@ const REJECTED = {
 } satisfies Record<IngestRoute, string>
 
 export type IngestRoute = typeof IngestRoute.Type
-const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs', '/v1/metrics'])
+export const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs', '/v1/metrics'])
 
 class OtlpError extends Schema.TaggedError<OtlpError, {readonly brand: unique symbol}>()('OtlpError', {
 	cause: Schema.OptionFromOptional(Schema.Unknown).pipe(Schema.withConstructorDefault(Effect.succeedNone)),

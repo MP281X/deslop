@@ -1,5 +1,19 @@
 import type {DateTime} from 'effect'
-import {Array, Cause, Equal, Function, Option, Order, Record, Result, Schema, String, pipe} from 'effect'
+import {
+	Number,
+	Array,
+	Cause,
+	Equal,
+	Function,
+	Option,
+	Order,
+	Record,
+	Result,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -26,30 +40,37 @@ import {
 	coverPath,
 	isYouTube,
 	openTarget,
-	queryWords,
+	Query,
 	sourceOf
 } from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
 
-const ReadFailure = Schema.Union([
+export type ReadFailure = typeof ReadFailure.Type
+export const ReadFailure = Schema.Union([
 	AuthError,
 	NotesError,
 	RpcClientError.RpcClientError,
 	Schema.declare(Cause.isNoSuchElementError)
 ])
-const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
-const ReadTags = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(TagItem)})
+export type ReadNotes = typeof ReadNotes.Type
+export const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
+export type ReadTags = typeof ReadTags.Type
+export const ReadTags = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(TagItem)})
 
 // The same revision can be visible in the list and the reader together.
-type Thumbnail = typeof Thumbnail.Type
-const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({file: Schema.String})])
+export type Thumbnail = typeof Thumbnail.Type
+export const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({file: Schema.String})])
 
 // A write on a note, and the note as it stood when asked: the note's row waits, dimmed, until the note changes or the write fails, so it never wakes for a moment before it goes.
-type Waiting = typeof Waiting.Type
-const Waiting = Schema.Struct({before: Schema.Option(NoteItem.json), id: NoteId, settled: Schema.Boolean})
+export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('stash/Waiting')({
+	before: Schema.Option(NoteItem.json),
+	id: NoteId,
+	settled: Schema.Boolean
+}) {}
 
 // What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
 	article: AsyncResult.Schema({error: ReadFailure, success: Schema.String}),
@@ -138,7 +159,7 @@ export function changeSearch(model: Model, text: string): Model {
 	return {
 		...model,
 		capturing: Option.none<NoteId>(),
-		search: {result: AsyncResult.initial(), revision: model.search.revision + 1, text}
+		search: {result: AsyncResult.initial(), revision: Number.increment(model.search.revision), text}
 	}
 }
 
@@ -179,7 +200,7 @@ export function begin(model: Model, action: Action) {
 						capturing,
 						waiting: [
 							...model.waiting,
-							{before: Array.findFirst(valueOf(model.notes), note => note.id === id), id, settled: false}
+							Waiting.make({before: Array.findFirst(valueOf(model.notes), note => note.id === id), id, settled: false})
 						]
 					} satisfies Model)
 	})
@@ -201,9 +222,9 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 			if (Option.isSome(problem) || Action.isAnyOf(['Capture'])(action) || changed(found, valueOf(model.notes))) {
 				return Result.failVoid
 			}
-			return Result.succeed({...found, settled: true})
+			return Result.succeed(Waiting.make({before: found.before, id: found.id, settled: true}))
 		}),
-		writes: isWrite ? {count: model.writes.count + 1, feedback} : model.writes
+		writes: isWrite ? {count: Number.increment(model.writes.count), feedback} : model.writes
 	} satisfies Model
 }
 
@@ -220,7 +241,7 @@ export function keptFile(thumbnails: Model['thumbnails'], key: string) {
 	return pipe(
 		Record.get(thumbnails, key),
 		Option.filter(result => result !== 'failed'),
-		Option.map(result => result.file)
+		Option.map(Struct.get('file'))
 	)
 }
 
@@ -255,7 +276,7 @@ export function landed(model: Model, notes: Model['notes']) {
 
 // The notes whose rows wait on a write.
 export function waitingNotes(model: Model) {
-	return Array.map(model.waiting, found => found.id)
+	return Array.map(model.waiting, Struct.get('id'))
 }
 
 // Whether any write is still unanswered, which sign-out waits for.
@@ -347,13 +368,12 @@ export function shareRow(share: Refused) {
 export function tagMatches(notes: readonly NoteItem[], query: string) {
 	const spelled = tagLabel(query)
 	// Lone punctuation such as `-` finds no tag, as it finds no note.
-	const words = queryWords(query)
-	if (String.isEmpty(spelled) || (Array.isReadonlyArrayEmpty(words.tags) && Array.isReadonlyArrayEmpty(words.terms))) {
+	if (String.isEmpty(spelled) || Query.isBlank(Query.parse(query))) {
 		return []
 	}
 	return pipe(
 		notes,
-		Array.flatMap(note => note.tags),
+		Array.flatMap(Struct.get('tags')),
 		Array.filter(String.includes(spelled)),
 		Array.groupBy(Function.identity),
 		Record.values,
@@ -391,7 +411,7 @@ export function storedSymbolOfTag(tags: readonly TagItem[], tag: TagName) {
 	return pipe(
 		tags,
 		Array.findFirst(found => found.name === tag),
-		Option.flatMap(found => found.symbol)
+		Option.flatMap(Struct.get('symbol'))
 	)
 }
 

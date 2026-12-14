@@ -1,4 +1,4 @@
-import {Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Effect, Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -8,41 +8,46 @@ import type {ProgressPoint} from './contract.ts'
 import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, ReadingIntent, keyOf} from './contract.ts'
 import {PlannedSave, Places, openedPlace, savedPage} from './shared.ts'
 
-import {OpmRoute, targetOf, Library, emptyLibrary, indexLibrary, markTurn} from '#library/screen.ts'
-import type {MarkChoice} from '#library/screen.ts'
+import {targetOf, Library, emptyLibrary, indexLibrary, markTurn} from '#library/screen.ts'
+import type {MarkChoice, OpmRoute} from '#library/screen.ts'
 import {denied} from '#offline/screen.ts'
 
 export const emptyPositions = HashMap.empty<ChapterKey, ProgressPoint>()
 
-const ReadingState = Schema.Struct({
+export class ReadingState extends Schema.Class<ReadingState, {readonly brand: unique symbol}>('opm/ReadingState')({
 	// The pager rests on the place of a next chapter whose pages have not arrived.
-	edge: Schema.Boolean,
-	expired: Schema.Boolean,
-	inView: Schema.Option(ChapterNumber),
-	page: Schema.OptionFromUndefinedOr(Schema.Natural),
-	pending: Schema.Array(PlannedSave),
+	edge: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+	expired: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+	inView: Schema.Option(ChapterNumber).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	page: Schema.OptionFromUndefinedOr(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	pending: Schema.Array(PlannedSave).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	// How often the pager was told to come back to the turn shown: a reflow or a rest that was no turn.
-	placed: Schema.Natural,
-	strip: Schema.Array(ReadingChapter)
-})
+	placed: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+	strip: Schema.Array(ReadingChapter).pipe(Schema.withConstructorDefault(Effect.succeed([])))
+}) {}
 
-export const ReaderSize = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
+export class ReaderSize extends Schema.Class<ReaderSize, {readonly brand: unique symbol}>('opm/ReaderSize')({
+	height: Schema.Finite.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+	width: Schema.Finite.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
+}) {}
 
 export const chaptersFields = {
-	catalogue: CatalogueRead,
-	failed: Schema.HashSet(Schema.String),
-	library: Library,
-	loaded: Schema.HashSet(Schema.Natural),
-	manifest: ManifestRead,
-	nextManifest: ManifestRead,
-	places: Places,
-	progress: ProgressRead,
+	catalogue: CatalogueRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
+	failed: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
+	library: Library.pipe(Schema.withConstructorDefault(Effect.succeed(emptyLibrary))),
+	loaded: Schema.HashSet(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<number>()))),
+	manifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
+	nextManifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
+	places: Places.pipe(Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))),
+	progress: ProgressRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	reader: Schema.OptionFromUndefinedOr(ReadingState),
 	// The reader's own size, measured on both hosts; landscape and wide enough, it pairs pages into spreads.
-	readerSize: ReaderSize,
-	readerVisit: Schema.Natural,
-	shapes: Schema.HashMap(Schema.String, Schema.Finite),
-	widePages: Schema.HashSet(Schema.String)
+	readerSize: ReaderSize.pipe(Schema.withConstructorDefault(Effect.succeed(ReaderSize.make({})))),
+	readerVisit: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+	shapes: Schema.HashMap(Schema.String, Schema.Finite).pipe(
+		Schema.withConstructorDefault(Effect.succeed(HashMap.empty<string, number>()))
+	),
+	widePages: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>())))
 }
 
 export const chaptersMessages = {
@@ -55,45 +60,42 @@ export const chaptersMessages = {
 	Turned: {from: Schema.String, page: Schema.Natural, placed: Schema.Natural, renderer: Schema.Natural}
 }
 
-export type ChaptersModel = typeof ChaptersModel.Type
-const ChaptersModel = Schema.Struct({...chaptersFields, native: Schema.Boolean, route: OpmRoute})
+export type ChaptersModel = Schema.Struct.Type<typeof chaptersFields> & {
+	readonly native: boolean
+	readonly route: OpmRoute
+}
 
 export function markedChapter<Model extends ChaptersModel>(model: Model, mark: MarkChoice) {
 	if (!AsyncResult.isSuccess(model.progress)) return undefined
 	const turn = markTurn(model.library, model.places, model.progress.value, mark)
-	if (turn === undefined) return undefined
-	const key = keyOf(turn.intent.chapter)
+	if (Predicate.isUndefined(turn)) return undefined
+	const key = turn.intent.chapter
 	return Option.match(model.reader, {
 		onNone: () => ({model, turn}),
 		onSome: reader => ({
 			model: {
 				...model,
-				reader: Option.some({
-					...reader,
-					pending: Array.filter(reader.pending, save => keyOf(save.intent.chapter) !== key)
-				})
+				reader: Option.some(
+					ReadingState.make(
+						Struct.assign(reader, {
+							pending: Array.filter(reader.pending, save => !Equal.equals(save.intent.chapter, key))
+						})
+					)
+				)
 			},
 			turn
 		})
 	})
 }
 
-const initialReader = ReadingState.make({
-	edge: false,
-	expired: false,
-	inView: Option.none(),
-	page: Option.none(),
-	pending: [],
-	placed: 0,
-	strip: []
-})
+const initialReader = ReadingState.make({})
 
 export function nextTargetOf(model: ChaptersModel) {
 	return Option.getOrUndefined(
 		Option.flatMap(model.reader, reader => {
 			const last = Array.last(reader.strip)
 			const current = Option.orElse(reader.inView, () =>
-				Option.map(Option.fromUndefinedOr(targetOf(model.route)), chapter => chapter.number)
+				Option.map(Option.fromUndefinedOr(targetOf(model.route)), Struct.get('number'))
 			)
 			if (!Option.exists(last, chapter => Option.contains(current, chapter.number))) return Option.none()
 			return Option.flatMap(last, chapter => HashMap.get(model.library.adjacent, keyOf(chapter)))
@@ -103,28 +105,37 @@ export function nextTargetOf(model: ChaptersModel) {
 
 function selected(read: ChaptersModel['manifest'], key: ChapterKey) {
 	const manifest = Option.getOrUndefined(AsyncResult.value(read))
-	if (manifest?.key === key && Manifest.isAnyOf(['Selected'])(manifest)) return Option.some(manifest.chapter)
+	if (
+		Predicate.isNotUndefined(manifest) &&
+		Equal.equals(manifest.key, key) &&
+		Manifest.isAnyOf(['Selected'])(manifest)
+	) {
+		return Option.some(manifest.chapter)
+	}
 	return Option.none()
 }
 
 // Opening another chapter only extends the strip. Repairs replace artwork separately.
 export function opened<Model extends ChaptersModel>(model: Model) {
 	const target = targetOf(model.route)
-	if (target === undefined) return model
+	if (Predicate.isUndefined(target)) return model
 	return Option.match(model.reader, {
 		onNone: () => model,
 		onSome: reader => {
 			if (Option.isSome(reader.page)) {
 				const next = nextTargetOf(model)
-				if (next === undefined) return model
+				if (Predicate.isUndefined(next)) return model
 				return Option.match(selected(model.nextManifest, keyOf(next)), {
 					onNone: () => model,
 					onSome: chapter => ({
 						...model,
-						reader: Option.some({
-							...reader,
-							strip: [...reader.strip, openedPlace(chapter, model.places, AsyncResult.value(model.progress))]
-						})
+						reader: Option.some(
+							ReadingState.make(
+								Struct.assign(reader, {
+									strip: [...reader.strip, openedPlace(chapter, model.places, AsyncResult.value(model.progress))]
+								})
+							)
+						)
 					})
 				})
 			}
@@ -138,19 +149,18 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 						AsyncResult.isSuccess(model.manifest) &&
 						!HashMap.has(model.places, keyOf(shown))
 							? [
-									{
+									PlannedSave.make({
 										base: shown.base,
-										intent: ReadingIntent.cases.Turn.make({
-											chapter: {number: shown.number, series: shown.series},
-											page: 0
-										}),
+										intent: ReadingIntent.cases.Turn.make({chapter: keyOf(shown), page: 0}),
 										pages: shown.pages.length
-									}
+									})
 								]
 							: []
 					return {
 						...model,
-						reader: Option.some({...reader, page: Option.some(savedPage(shown)), pending, strip: [shown]})
+						reader: Option.some(
+							ReadingState.make(Struct.assign(reader, {page: Option.some(savedPage(shown)), pending, strip: [shown]}))
+						)
 					}
 				}
 			})
@@ -159,7 +169,7 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 }
 
 export function isChapter(route: OpmRoute) {
-	return targetOf(route) !== undefined
+	return Predicate.isNotUndefined(targetOf(route))
 }
 
 export function readerFor(route: OpmRoute) {
@@ -180,7 +190,7 @@ export function forgetChapters<Model extends ChaptersModel>(model: Model): Model
 export function catalogued<Model extends ChaptersModel>(model: Model, catalogue: ChaptersModel['catalogue']): Model {
 	if (denied(catalogue)) return forgetChapters({...model, catalogue, library: emptyLibrary})
 	const entries = Option.getOrUndefined(AsyncResult.value(catalogue))
-	if (entries === undefined || entries === Option.getOrUndefined(AsyncResult.value(model.catalogue))) {
+	if (Predicate.isUndefined(entries) || entries === Option.getOrUndefined(AsyncResult.value(model.catalogue))) {
 		return {...model, catalogue}
 	}
 	return opened({...model, catalogue, library: indexLibrary(entries)})
@@ -194,7 +204,7 @@ export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersMod
 			Option.exists(
 				AsyncResult.value(after),
 				next =>
-					old.key === next.key &&
+					Equal.equals(old.key, next.key) &&
 					(!Manifest.isAnyOf(['Selected'])(next) ||
 						!Equal.equals(old.revision, next.revision) ||
 						!Equal.equals(old.chapter.pages, next.chapter.pages))
@@ -205,13 +215,15 @@ export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersMod
 export function refreshArt<Model extends ChaptersModel>(model: Model, result = model.manifest): Model {
 	const revision = Option.getOrUndefined(AsyncResult.value(result))
 	const reader = Option.getOrUndefined(model.reader)
-	if (revision === undefined || reader === undefined) return model
+	if (Predicate.isUndefined(revision) || Predicate.isUndefined(reader)) return model
 	const page = Option.getOrUndefined(reader.page)
-	if (page === undefined) return model
-	const index = Option.getOrUndefined(Array.findFirstIndex(reader.strip, chapter => keyOf(chapter) === revision.key))
-	if (index === undefined) return model
+	if (Predicate.isUndefined(page)) return model
+	const index = Option.getOrUndefined(
+		Array.findFirstIndex(reader.strip, chapter => Equal.equals(keyOf(chapter), revision.key))
+	)
+	if (Predicate.isUndefined(index)) return model
 	const previous = reader.strip[index]
-	if (previous === undefined) return model
+	if (Predicate.isUndefined(previous)) return model
 	const reset = {
 		...model,
 		failed: HashSet.empty(),
@@ -234,15 +246,18 @@ export function refreshArt<Model extends ChaptersModel>(model: Model, result = m
 	const shifted =
 		page - start >= previous.pages.length
 			? page + chapter.pages.length - previous.pages.length
-			: Number.min(page, start + chapter.pages.length - 1)
+			: Number.min(page, Number.decrement(start + chapter.pages.length))
 	return {
 		...reset,
-		reader: Option.some({
-			...reader,
-			page: Option.some(shifted),
-			pending: Array.filter(reader.pending, save => keyOf(save.intent.chapter) !== revision.key),
-			strip: Array.map(reader.strip, (original, at) => (at === index ? chapter : original))
-		})
+		reader: Option.some(
+			ReadingState.make(
+				Struct.assign(reader, {
+					page: Option.some(shifted),
+					pending: Array.filter(reader.pending, save => !Equal.equals(save.intent.chapter, revision.key)),
+					strip: Array.map(reader.strip, (original, at) => (at === index ? chapter : original))
+				})
+			)
+		)
 	}
 }
 
@@ -253,11 +268,11 @@ export function manifested<Model extends ChaptersModel>(
 ): Model {
 	const target = targetOf(model.route)
 	const next = nextTargetOf(model)
-	if (target !== undefined && key === keyOf(target)) {
+	if (Predicate.isNotUndefined(target) && Equal.equals(key, keyOf(target))) {
 		if (denied(result)) return forgetChapters({...model, manifest: result})
 		return opened({...model, manifest: result})
 	}
-	if (next !== undefined && key === keyOf(next)) {
+	if (Predicate.isNotUndefined(next) && Equal.equals(key, keyOf(next))) {
 		if (denied(result)) return forgetChapters({...model, nextManifest: result})
 		return opened({...model, nextManifest: result})
 	}

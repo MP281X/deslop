@@ -6,11 +6,14 @@ import {
 	Effect,
 	Layer,
 	Option,
+	Predicate,
 	Queue,
 	Record,
 	Schedule,
 	Semaphore,
 	Stream,
+	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -51,14 +54,13 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 					Effect.gen(function* () {
 						if (!apns.enabled) return
 						const latest = yield* latestBoard(flights.watch)
-						if (latest === undefined) return
+						if (Predicate.isUndefined(latest)) return
 
 						const now = yield* DateTime.now
 						const state = yield* roundState
 
-						const alerts = Record.fromIterableWith(
-							latest.flights,
-							flight => [flight.id, alertsOf(flight, now, latest)] as const
+						const alerts = Record.fromIterableWith(latest.flights, flight =>
+							Tuple.make(flight.id, alertsOf(flight, now, latest))
 						)
 						// When windows overlap, keep a single journey on the Island. A finished window cannot suppress another start.
 						const journeys = flightIndex(latest.flights).journeys
@@ -67,7 +69,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 							Array.findFirst(journey => {
 								const window = Option.getOrUndefined(activeWindow(journey, now))
 								return (
-									window !== undefined &&
+									Predicate.isNotUndefined(window) &&
 									Array.isReadonlyArrayNonEmpty(showPlan(state.devices, state.activities, journey, window))
 								)
 							}),
@@ -91,7 +93,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 						yield* pipe(
 							Effect.andThen(
 								activities.forgetEndedBefore(DateTime.subtractDuration(now, Duration.days(2))),
-								push.forgetAlertsExcept(Array.map(latest.flights, flight => flight.id))
+								push.forgetAlertsExcept(Array.map(latest.flights, Struct.get('id')))
 							),
 							sql.withTransaction,
 							asPushSaveError

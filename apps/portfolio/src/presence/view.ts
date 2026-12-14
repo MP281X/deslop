@@ -6,7 +6,7 @@ import type {Mount} from 'effect/ui'
 
 import type {WebVocabulary} from '@deslop/components/web/page'
 
-import {VisitorId} from './contract.ts'
+import {Visitor, VisitorId} from './contract.ts'
 import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
 import type {PresenceHost} from './screen.ts'
 
@@ -66,7 +66,13 @@ export function ProfilePage(
 									.children(
 										Cursor(
 											h,
-											{...cursor, color: model.color, id: VisitorId.make('own'), name: 'You'},
+											Visitor.make({
+												color: model.color,
+												id: VisitorId.make('own'),
+												name: 'You',
+												x: cursor.x,
+												y: cursor.y
+											}),
 											'own',
 											model.viewport
 										)

@@ -1,4 +1,4 @@
-import {Array, Function, HashMap, HashSet, Number, Option, Record, Tuple, pipe} from 'effect'
+import {Array, Function, HashMap, HashSet, Number, Option, Record, Struct, pipe} from 'effect'
 
 import type {Color, Visitor, VisitorId, Visitors} from './contract.ts'
 
@@ -18,27 +18,14 @@ const CHANNELS: Record<Color, {blue: number; green: number; red: number}> = {
 	'#da702c': {blue: 0x2c, green: 0x70, red: 0xda}
 }
 
-// Moves under a quarter of a percent of the viewport are neither sent nor drawn.
-export function hasMeaningfulMove(current: {x: number; y: number}, next: {x: number; y: number}) {
-	const deltaX = next.x - current.x
-	const deltaY = next.y - current.y
-
-	return deltaX * deltaX + deltaY * deltaY >= 0.0025 * 0.0025
-}
-
 // The latest 180 positions in the order cursors reached them; a recolour starts a new stretch where the cursor is.
 export function appendTrails(
 	trails: Visitors,
 	previous: {bots: Visitors; visitors: Visitors},
 	update: typeof previous
 ) {
-	const positions = HashSet.fromIterable(
-		pipe(
-			previous.visitors,
-			Array.appendAll(previous.bots),
-			Array.map(visitor => Tuple.make(visitor.id, visitor.color, visitor.x, visitor.y))
-		)
-	)
+	// A visitor's id names it for good, so an unchanged visitor is one whose colour and position are unchanged.
+	const positions = HashSet.fromIterable(Array.appendAll(previous.visitors, previous.bots))
 
 	return pipe(
 		trails,
@@ -46,7 +33,7 @@ export function appendTrails(
 			pipe(
 				update.visitors,
 				Array.appendAll(update.bots),
-				Array.filter(visitor => !HashSet.has(positions, Tuple.make(visitor.id, visitor.color, visitor.x, visitor.y)))
+				Array.filter(visitor => !HashSet.has(positions, visitor))
 			)
 		),
 		Array.takeRight(180)
@@ -72,12 +59,16 @@ export function trailCells(trails: Visitors, viewport: {height: number; width: n
 				Option.getOrElse(() => current)
 			)
 			const stepCount = Number.max(Math.abs(current.col - previous.col), Math.abs(current.row - previous.row))
-			const segment = Array.makeBy(stepCount + 1, step => {
+			const segment = Array.makeBy(Number.increment(stepCount), step => {
 				const progress = pipe(step, Number.divide(stepCount), Option.getOrElse(Function.constant(1)))
 				const col = Number.round(previous.col + (current.col - previous.col) * progress, 0)
 				const row = Number.round(previous.row + (current.row - previous.row) * progress, 0)
 
-				return {color: progress < 1 ? previous.trail.color : current.trail.color, x: col * CELL + 1, y: row * CELL + 1}
+				return {
+					color: progress < 1 ? previous.trail.color : current.trail.color,
+					x: Number.increment(col * CELL),
+					y: Number.increment(row * CELL)
+				}
 			})
 			return [HashMap.set(previousByVisitor, trail.id, current), segment]
 		}
@@ -89,7 +80,7 @@ export function trailCells(trails: Visitors, viewport: {height: number; width: n
 		Array.reverse,
 		Array.groupBy(cell => `${cell.x}:${cell.y}`),
 		Record.collect((key, passes) => {
-			const colors = Array.map(passes, pass => pass.color)
+			const colors = Array.map(passes, Struct.get('color'))
 			const opacity = 1 - (1 - PASS_OPACITY) ** Array.length(colors)
 			const blended = Array.reduce(colors, {blue: 0, green: 0, red: 0}, (sum, color, depth) => {
 				const weight = (PASS_OPACITY * (1 - PASS_OPACITY) ** depth) / opacity

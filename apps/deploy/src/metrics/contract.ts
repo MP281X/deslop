@@ -1,4 +1,4 @@
-import {Duration, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
+import {Duration, Option, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -15,9 +15,8 @@ export const BandId = Schema.Union([AppId, Schema.Literals(['other', 'system'])]
 export type HistoryMinutes = typeof HistoryMinutes.Type
 export const HistoryMinutes = Schema.Literals([10, 60, 1440, 10_080, 43_200])
 
-export type HistoryQuery = typeof HistoryQuery.Type
 // The shared time frames, encoded in minutes for the URL and metrics queries.
-export const HistoryQuery = Schema.Struct({
+export class HistoryQuery extends Schema.Class<HistoryQuery, {readonly brand: unique symbol}>('deploy/HistoryQuery')({
 	minutes: pipe(
 		HistoryMinutes,
 		Schema.decodeTo(Schema.Duration, {
@@ -27,21 +26,31 @@ export const HistoryQuery = Schema.Struct({
 			)
 		})
 	)
-})
+}) {}
 
 // How long a point's readings of one kind were measured, in milliseconds: one second per reading, so time between `since` and `time` that went unread doesn't weigh in its average.
-const Coverage = pipe(Schema.Int, Schema.decodeTo(DurationFromFiniteMillis))
+export type Coverage = typeof Coverage.Type
+export const Coverage = pipe(Schema.Int, Schema.decodeTo(DurationFromFiniteMillis))
 
 // One app's measurement; its first has no CPU to difference.
-export const AppMeasurement = Schema.Struct({
-	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
-	id: AppId,
-	memory: Schema.Finite
-})
+export class AppMeasurement extends Schema.Class<AppMeasurement, {readonly brand: unique symbol}>(
+	'deploy/AppMeasurement'
+)({cpu: Schema.OptionFromOptionalKey(Schema.Finite), id: AppId, memory: Schema.Finite}) {}
 
 // An app in a point: how long its CPU was measured within the point's apps coverage, which its own average weighs by.
-export type AppSample = typeof AppSample.Type
-export const AppSample = Schema.Struct({...AppMeasurement.fields, cpuCoverage: Schema.OptionFromOptionalKey(Coverage)})
+export class AppSample extends Schema.Class<AppSample, {readonly brand: unique symbol}>('deploy/AppSample')({
+	...AppMeasurement.fields,
+	cpuCoverage: Schema.OptionFromOptionalKey(Coverage)
+}) {
+	// A single reading covers the whole time its point measured apps when it read the CPU, and none otherwise.
+	static measured(app: AppMeasurement, coverage: Duration.Duration) {
+		return AppSample.make(
+			Struct.assign(app, {
+				cpuCoverage: Option.some(Option.match(app.cpu, {onNone: () => Duration.zero, onSome: () => coverage}))
+			})
+		)
+	}
+}
 
 // One point of the machine's history in the series of one spacing: its readings from `since` to `time`, each averaged over the time it was measured.
 export class MachineSample extends Model.Class<MachineSample>('MachineSample')({
@@ -69,11 +78,15 @@ export class Sample extends Model.Class<Sample>('Sample')({
 	apps: AppSample.pipe(Schema.Array, Model.JsonFromString, Model.FieldOption)
 }) {}
 
-export type Disk = typeof Disk.Type
-export const Disk = Schema.Struct({mount: Schema.String, total: Schema.Finite, used: Schema.Finite})
+export class Disk extends Schema.Class<Disk, {readonly brand: unique symbol}>('deploy/Disk')({
+	mount: Schema.String,
+	total: Schema.Finite,
+	used: Schema.Finite
+}) {}
 
-export type MachineHistory = typeof MachineHistory.Type
-export const MachineHistory = Schema.Struct({
+export class MachineHistory extends Schema.Class<MachineHistory, {readonly brand: unique symbol}>(
+	'deploy/MachineHistory'
+)({
 	// The newest measurement, independent of the range's accumulated samples.
 	disks: Schema.Array(Disk),
 	error: TextFromEmpty,
@@ -82,45 +95,63 @@ export const MachineHistory = Schema.Struct({
 	samples: Schema.Array(Sample.json),
 	stale: Schema.Boolean,
 	time: DateTimeUtcFromFiniteMillis
-})
+}) {}
+
+// A history read once, with its samples aligned to the range's 60 slots.
+export class HistoryRead extends MachineHistory.extend<HistoryRead>('deploy/HistoryRead')({
+	slots: Schema.Array(Schema.Option(Sample.json))
+}) {}
 
 const processUsageFields = Struct.pick(Process.fields, ['cpu', 'memory'])
+// One process's usage at one measurement, under the history key its label was published with.
+export class ProcessTrack extends Schema.Class<ProcessTrack, {readonly brand: unique symbol}>('deploy/ProcessTrack')({
+	...processUsageFields,
+	key: Schema.String,
+	label: ProcessLabel
+}) {}
+
 export type ProcessTracks = typeof ProcessTracks.Type
-const ProcessTracks = Schema.Array(Schema.Struct({...processUsageFields, key: Schema.String, label: ProcessLabel}))
-export type AppHour = typeof AppHour.Type
-export const AppHour = Schema.Struct({
+export const ProcessTracks = Schema.Array(ProcessTrack)
+
+export class ProcessUsage extends Schema.Class<ProcessUsage, {readonly brand: unique symbol}>('deploy/ProcessUsage')({
+	...processUsageFields,
+	time: DateTimeUtcFromFiniteMillis
+}) {}
+
+// A process's usage over the hour, labelled once.
+export class ProcessHistory extends Schema.Class<ProcessHistory, {readonly brand: unique symbol}>(
+	'deploy/ProcessHistory'
+)({key: Schema.String, label: ProcessLabel, samples: Schema.Array(ProcessUsage)}) {}
+
+export class AppHour extends Schema.Class<AppHour, {readonly brand: unique symbol}>('deploy/AppHour')({
 	processError: TextFromEmpty,
-	processes: Schema.Array(
-		Schema.Struct({
-			key: Schema.String,
-			label: ProcessLabel,
-			samples: Schema.Array(Schema.Struct({...processUsageFields, time: DateTimeUtcFromFiniteMillis}))
-		})
-	),
+	processes: Schema.Array(ProcessHistory),
 	restartError: TextFromEmpty,
 	restartPending: Schema.Boolean,
 	restarts: Schema.Array(DateTimeUtcFromFiniteMillis),
 	time: DateTimeUtcFromFiniteMillis
-})
+}) {}
 
 // Revision zero is an atomic reset; subsequent revisions contain only changed or expired rows.
 
-export type MachineHistoryFrame = typeof MachineHistoryFrame.Type
-const MachineHistoryFrame = Schema.Struct({
+export class MachineHistoryFrame extends Schema.Class<MachineHistoryFrame, {readonly brand: unique symbol}>(
+	'deploy/MachineHistoryFrame'
+)({
 	remove: Schema.Array(Schema.Int),
 	revision: Schema.Int,
 	status: MachineHistory.mapFields(Struct.omit(['samples'])),
 	upsert: Schema.Array(Schema.Tuple([Schema.Int, Sample.json]))
-})
+}) {}
 
-export type AppHistoryFrame = typeof AppHistoryFrame.Type
-const AppHistoryFrame = Schema.Struct({
+export class AppHistoryFrame extends Schema.Class<AppHistoryFrame, {readonly brand: unique symbol}>(
+	'deploy/AppHistoryFrame'
+)({
 	remove: Schema.Array(Schema.Int),
 	revision: Schema.Int,
 	status: AppHour.mapFields(Struct.omit(['processes'])),
 	// Labels travel once per changed track, not once per measurement in the reset.
 	upsert: AppHour.fields.processes
-})
+}) {}
 
 export const MetricsRpcs = RpcGroup.make(
 	Rpc.make('metrics.watch', {
@@ -137,6 +168,7 @@ export const MetricsRpcs = RpcGroup.make(
 	})
 )
 
+export type CpuCounters = typeof CpuCounters.Type
 export const CpuCounters = Schema.TupleWithRest(
 	Schema.Tuple([
 		Schema.FiniteFromString,
@@ -148,6 +180,7 @@ export const CpuCounters = Schema.TupleWithRest(
 	[Schema.FiniteFromString]
 )
 
+export type LoadAverages = typeof LoadAverages.Type
 export const LoadAverages = Schema.Array(Schema.FiniteFromString)
 
 export type CgroupPath = typeof CgroupPath.Type
@@ -156,24 +189,24 @@ export const CgroupPath = Schema.brand('DeployCgroupPath')(Schema.String)
 export type MetricSeries = typeof MetricSeries.Type
 export const MetricSeries = Schema.Array(Schema.OptionFromNullOr(Schema.Finite))
 
-export type AppUsage = typeof AppUsage.Type
-export const AppUsage = Schema.Struct({
+export class AppUsage extends Schema.Class<AppUsage, {readonly brand: unique symbol}>('deploy/AppUsage')({
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	mib: Schema.Int,
 	name: Schema.String
-})
+}) {}
 
-export const MachineNow = Schema.Struct({
+export class MachineNow extends Schema.Class<MachineNow, {readonly brand: unique symbol}>('deploy/MachineNow')({
 	cpuPct: Schema.OptionFromOptionalKey(Schema.Finite),
 	diskGiB: Schema.OptionFromOptionalKey(Schema.Finite),
 	diskTotalGiB: Schema.OptionFromOptionalKey(Schema.Finite),
 	load: Schema.OptionFromOptionalKey(Schema.Array(Schema.Finite)),
 	memoryGiB: Schema.Finite,
 	memoryTotalGiB: Schema.Finite
-})
+}) {}
 
-export type ResourceHistory = typeof ResourceHistory.Type
-export const ResourceHistory = Schema.Struct({
+export class ResourceHistory extends Schema.Class<ResourceHistory, {readonly brand: unique symbol}>(
+	'deploy/ResourceHistory'
+)({
 	apps: Schema.Array(AppUsage),
 	cpuPct: MetricSeries,
 	diskPct: MetricSeries,
@@ -183,15 +216,14 @@ export const ResourceHistory = Schema.Struct({
 	now: Schema.OptionFromOptionalKey(MachineNow),
 	stale: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 	stepSeconds: DurationFromSeconds
-})
+}) {}
 
-export type Counters = typeof Counters.Type
-export const Counters = Schema.Struct({
+export class Counters extends Schema.Class<Counters, {readonly brand: unique symbol}>('deploy/Counters')({
 	cpuIdle: DurationFromFiniteMillis,
 	cpuTotal: DurationFromFiniteMillis,
 	time: DateTimeUtcFromFiniteMillis,
 	uptime: DurationFromSeconds
-})
+}) {}
 
 export class AppHistory extends Model.Class<AppHistory>('AppHistory')({
 	app: AppId,
@@ -205,11 +237,10 @@ export class AppHistory extends Model.Class<AppHistory>('AppHistory')({
 }
 
 // A measurement before it joins a series: its apps are readings that have no coverage of their own yet.
-export type Point = typeof Point.Type
-export const Point = Schema.Struct({
+export class Point extends Schema.Class<Point, {readonly brand: unique symbol}>('deploy/Point')({
 	...Struct.omit(Sample.fields, ['apps', 'since', 'step']),
 	apps: Schema.Option(Schema.Array(AppMeasurement))
-})
+}) {}
 
 export class ProcessSample extends Model.Class<ProcessSample>('ProcessSample')({
 	app: AppId,
@@ -219,6 +250,6 @@ export class ProcessSample extends Model.Class<ProcessSample>('ProcessSample')({
 	static readonly table = 'process_samples'
 }
 
-export type MetricSource = typeof MetricSource.Type
 // What the history reads or writes, each failing on its own.
+export type MetricSource = typeof MetricSource.Type
 export const MetricSource = Schema.Literals(['apps', 'disks', 'sample', 'save'])

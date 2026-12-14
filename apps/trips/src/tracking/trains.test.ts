@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, Struct} from 'effect'
 
-import {Italo, Run, italoTracking, trenitaliaTracking} from './trains.ts'
+import {Italo, TrenitaliaCall, TrenitaliaRun, italoTracking, trenitaliaTracking} from './trains.ts'
 
 import {Flight, FlightId, Place} from '#flights/contract.ts'
 
@@ -18,7 +18,7 @@ function rome(hours: number, minutes: number) {
 }
 
 // FR 9505 on 6 Dec 2026 as ViaggiaTreno spells it.
-const RUN = Schema.decodeSync(Schema.fromJsonString(Run))(
+const RUN = Schema.decodeSync(Schema.fromJsonString(TrenitaliaRun.fromTrenitalia))(
 	`{"fermate":[${Array.join(
 		[
 			call('MILANO CENTRALE', 'null', `${rome(5, 10)}`, '16'),
@@ -63,7 +63,7 @@ it('says nothing of a run that does not call at the booked minutes', () => {
 })
 
 it('applies Italo to the leg at its timetable clocks, not its station names', () => {
-	const answer = Schema.decodeSync(Schema.fromJsonString(Italo))(
+	const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
 		'{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":4,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":null,"EstimatedDepartureTime":"05:20","LocationDescription":"Milano Rogoredo"},"StazioniFerme":[],"StazioniNonFerme":[{"ActualArrivalPlatform":null,"ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":"06:24","EstimatedDepartureTime":"06:26","LocationDescription":"Bologna C.le"}]}}'
 	)
 	assert.deepStrictEqual(
@@ -76,17 +76,16 @@ it('applies Italo to the leg at its timetable clocks, not its station names', ()
 })
 
 function previous(before: string, after: string) {
-	const run = {
-		...RUN,
-		fermate: Array.map(RUN.fermate, stop => ({
-			...stop,
-			binarioEffettivoPartenzaDescrizione: Option.some(after),
-			binarioProgrammatoPartenzaDescrizione: Option.some(before)
-		}))
-	}
+	const run = TrenitaliaRun.make(
+		Struct.assign(RUN, {
+			calls: Array.map(RUN.calls, stop =>
+				TrenitaliaCall.make(Struct.assign(stop, {plannedPlatform: Option.some(before), platform: Option.some(after)}))
+			)
+		})
+	)
 	return Option.map(
 		trenitaliaTracking(run, train('Trenitalia', 'Milano Centrale', rome(5, 10), rome(6, 24)), 'key', NOW),
-		found => found.previousGate
+		Struct.get('previousGate')
 	)
 }
 
@@ -99,13 +98,13 @@ it('takes no Italo call at a clock Rome shows twice on the booked day', () => {
 	// The night summer time ends in Rome, 25 Oct 2026: 02:30 comes once at 00:30Z and again at 01:30Z.
 	const arrives = DateTime.toEpochMillis(DateTime.makeUnsafe('2026-10-25T02:10:00Z'))
 	function boardingPlatform(departs: string, booked: string) {
-		const answer = Schema.decodeSync(Schema.fromJsonString(Italo))(
+		const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
 			`{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"3","ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":null,"EstimatedDepartureTime":"${departs}","LocationDescription":"Milano Centrale"},"StazioniFerme":[],"StazioniNonFerme":[{"ActualArrivalPlatform":null,"ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":"03:10","EstimatedDepartureTime":null,"LocationDescription":"Roma Termini"}]}}`
 		)
 		const leg = train('Italo', 'Milano Centrale', DateTime.toEpochMillis(DateTime.makeUnsafe(booked)), arrives)
 		return Option.flatMap(
 			italoTracking(answer, leg, DateTime.makeUnsafe('2026-10-24T22:00:00Z')),
-			found => found.departureGate
+			Struct.get('departureGate')
 		)
 	}
 	// 01:50 is shown once, so the boarding call is found.
@@ -113,4 +112,23 @@ it('takes no Italo call at a clock Rome shows twice on the booked day', () => {
 	// 02:30 is shown twice, so it is taken for neither moment.
 	assert.deepStrictEqual(boardingPlatform('02:30', '2026-10-25T00:30:00Z'), Option.none())
 	assert.deepStrictEqual(boardingPlatform('02:30', '2026-10-25T01:30:00Z'), Option.none())
+})
+
+it('reads a blank platform as none and an early run as on time', () => {
+	const run = Schema.decodeSync(Schema.fromJsonString(TrenitaliaRun.fromTrenitalia))(
+		`{"fermate":[${Array.join(
+			[
+				call('MILANO ROGOREDO', 'null', `${rome(5, 20)}`, '  '),
+				call('BOLOGNA C.LE/AV', `${rome(6, 24)}`, `${rome(6, 27)}`, '12')
+			],
+			','
+		)}],"provvedimento":0,"ritardo":-3}`
+	)
+	assert.deepStrictEqual(
+		Option.map(
+			trenitaliaTracking(run, train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24)), 'key', NOW),
+			found => [found.departureGate, found.arrivalEstimated]
+		),
+		Option.some([Option.none(), Option.some(DateTime.makeUnsafe(rome(6, 24)))])
+	)
 })

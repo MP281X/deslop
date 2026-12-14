@@ -1,10 +1,10 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 function declaredNames(declaration: ESTree.ExportNamedDeclaration['declaration']) {
-	if (declaration === null) return []
+	if (Predicate.isNull(declaration)) return []
 	if (declaration.type === 'VariableDeclaration') {
 		return Array.flatMap(declaration.declarations, declarator => {
 			if (declarator.id.type === 'Identifier') return [declarator.id.name]
@@ -42,7 +42,7 @@ export const noRestatingComment = defineRule({
 		ExportDefaultDeclaration: node => {
 			if (
 				(node.declaration.type === 'FunctionDeclaration' || node.declaration.type === 'ClassDeclaration') &&
-				node.declaration.id !== null
+				Predicate.isNotNull(node.declaration.id)
 			) {
 				reportRestating(context, node, [node.declaration.id.name])
 			}

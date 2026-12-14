@@ -17,9 +17,10 @@ import {AppName, Runtime, ServiceName, TelemetryError, appName, ourService} from
 import {sharedTail, slotWake} from '#telemetry/live.ts'
 import {asTelemetryError} from '#telemetry/server.ts'
 
-type MetricRowSchema = typeof MetricRowSchema.Type
+export type MetricRowSchema = typeof MetricRowSchema.Type
 // A metrics read takes the range and the last snapshot before it, since a counter's delta counts from where it stood.
-const MetricRowSchema = Schema.Struct({
+// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row the metric arithmetic reads once in place.
+export const MetricRowSchema = Schema.Struct({
 	...Struct.pick(StoredMetric.fields, ['attributes', 'identified', 'kind', 'monotonic', 'name', 'temporality', 'unit']),
 	...Struct.pick(StoredMetricPoint.fields, ['bounds', 'buckets', 'count', 'max', 'min', 'sum', 'time', 'value']),
 	metric: Schema.Int,

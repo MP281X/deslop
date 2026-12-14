@@ -4,7 +4,7 @@ import {Array, Context, Effect, FiberSet, Layer, Number, Option, Ref, pipe} from
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 
-import {signOutProblem} from '#client/sign-out.ts'
+import {SignOutOutcome} from '#client/sign-out.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import {AuthError, AuthReason, SESSION_COOKIE} from '#shared/auth.ts'
 
@@ -52,9 +52,9 @@ it.effect(
 			HttpClient.HttpClient,
 			Context.get(context, HttpClient.HttpClient)
 		)
-		assert.deepStrictEqual(ended, {cleanup: Option.none(), local: 'sealed', remote: 'unconfirmed'})
+		assert.deepStrictEqual(ended, SignOutOutcome.make({local: 'sealed', remote: 'unconfirmed'}))
 		assert.deepStrictEqual(
-			signOutProblem(ended),
+			SignOutOutcome.problem(ended),
 			Option.some(
 				'This iPhone stopped using the session, but could not clear it from Keychain. Auth did not confirm ending the shared session.'
 			)

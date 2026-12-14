@@ -1,4 +1,18 @@
-import {Array, DateTime, Duration, Number, Option, Order, Record, Result, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Result,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -6,7 +20,7 @@ import type {Flight, FlightList, FlightTracking, Mode, Place, Traveller} from '.
 
 export const HOUR = Duration.hours(1)
 
-export function isBooked(traveller: Traveller) {
+export function isBooked(traveller: Pick<Traveller, 'status'>) {
 	return traveller.status === 'confirmed'
 }
 
@@ -123,7 +137,7 @@ export function postOf(flight: Flight) {
 
 // An imported number can already carry the airline's code: "BA178" stays, "178" becomes "BA 178".
 export function titleOf(flight: Flight) {
-	if (flight.number === '') return flight.airline
+	if (String.isEmpty(flight.number)) return flight.airline
 	if (String.startsWith(flight.number, flight.airlineCode)) return flight.number
 	return `${flight.airlineCode} ${flight.number}`
 }
@@ -189,7 +203,7 @@ function trackingEnded(flight: Flight, now: DateTime.Utc) {
 // The pace of checks by how far the flight is: sparse while little can change, every two minutes in the last 90 minutes until the gate is posted, and none once it landed; at most about a hundred lookups a flight against FlightAware's thousand a month.
 export function checkEvery(flight: Flight, now: DateTime.Utc) {
 	if (flight.mode === 'bus') return Option.none<Duration.Duration>()
-	const state = Option.map(flight.live, live => live.state)
+	const state = Option.map(flight.live, Struct.get('state'))
 	if (
 		cancelledOf(flight) ||
 		Option.contains(state, 'diverted') ||
@@ -282,7 +296,7 @@ const gateExpiries = new WeakMap<Flight, Option.Option<DateTime.Utc>>()
 // The first missed cutoff is final for this gate report, even if the pace later slows.
 function gateExpiry(flight: Flight) {
 	const cached = gateExpiries.get(flight)
-	if (cached !== undefined) return cached
+	if (Predicate.isNotUndefined(cached)) return cached
 	const expiry = pipe(
 		flight.live,
 		Option.filter(live => Option.isSome(live.departureGate)),
@@ -329,13 +343,13 @@ export function nextGateExpiry(flights: FlightList, now: DateTime.Utc) {
 export function gateAt(flight: Flight, now: DateTime.Utc) {
 	const stale =
 		isStale(flight, now) || Option.exists(gateExpiry(flight), at => DateTime.isGreaterThanOrEqualTo(now, at))
-	const lastKnown = Option.flatMap(flight.live, live => live.departureGate)
+	const lastKnown = Option.flatMap(flight.live, Struct.get('departureGate'))
 	const current = flight.mode === 'bus' ? flight.from.bay : Option.filter(lastKnown, () => !stale)
 	return {
-		checkedAt: Option.map(flight.live, live => live.checkedAt),
+		checkedAt: Option.map(flight.live, Struct.get('checkedAt')),
 		current,
 		lastKnown,
-		previous: Option.flatMap(current, () => Option.flatMap(flight.live, live => live.previousGate)),
+		previous: Option.flatMap(current, () => Option.flatMap(flight.live, Struct.get('previousGate'))),
 		stale
 	}
 }
@@ -356,7 +370,7 @@ export function afterArrival(flight: Flight, now: DateTime.Utc) {
 }
 
 export type MapMode = typeof MapMode.Type
-const MapMode = Schema.Literals(['place', 'directions'])
+export const MapMode = Schema.Literals(['place', 'directions'])
 
 export function mapsLink(place: Place, mode: MapMode) {
 	const target = Option.match(Option.all({latitude: place.latitude, longitude: place.longitude}), {

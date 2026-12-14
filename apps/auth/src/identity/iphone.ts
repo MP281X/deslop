@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {String, Array, Function, Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -55,9 +55,9 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 			),
 			countPart(directory.people.length, 'person', 'people')
 		],
-		Array.filter(part => part !== ''),
+		Array.filter(part => !String.isEmpty(part)),
 		Array.join(' · '),
-		Option.liftPredicate(text => text !== ''),
+		Option.liftPredicate(text => !String.isEmpty(text)),
 		Option.getOrUndefined
 	)
 	return h.view.style(frame(theme.scheme)).children(
@@ -82,9 +82,7 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 				}) ??
 				accountAlert<never>(system, {
 					acknowledge: screen.accountSignOut.acknowledge,
-					problem: Option.orElse(screen.accountSignOut.problem, () =>
-						Option.map(screen.problem, problem => problem.text)
-					)
+					problem: Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, Struct.get('text')))
 				}),
 			retry: screen.retry,
 			writes: screen.writes

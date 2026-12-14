@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Number, Array, Option, Predicate, Struct} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
@@ -16,7 +16,7 @@ type Pages = Turn['pages']
 // A page fills the pane alone, or its half of a spread: its frame, and how far its centre lies from the pane's.
 function placed(screen: OpmScreen, pages: Pages, side: Pages[number]['side']) {
 	const place = {...spreadFrame(pages, screen.readerSize), single: undefined}[side]
-	if (place === undefined) return [FILL]
+	if (Predicate.isUndefined(place)) return [FILL]
 	return [
 		Modifier.cases.frame.make({height: Option.some(place.height), width: Option.some(place.width)}),
 		Modifier.cases.offset.make({x: place.left + place.width / 2 - screen.readerSize.width / 2, y: 0})
@@ -54,9 +54,15 @@ function turnView(screen: OpmScreen, turn: Turn) {
 					return (
 						page.offline
 							? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This Page Needs the Network'})
-							: unavailable<never>(system, {symbol: 'arrow.clockwise', title: `Retrying Page ${page.page + 1}`})
+							: unavailable<never>(system, {
+									symbol: 'arrow.clockwise',
+									title: `Retrying Page ${Number.increment(page.page)}`
+								})
 					)
-						.prop('modifiers', [...place, Modifier.cases.accessibilityLabel.make({label: `Page ${page.page + 1}`})])
+						.prop('modifiers', [
+							...place,
+							Modifier.cases.accessibilityLabel.make({label: `Page ${Number.increment(page.page)}`})
+						])
 						.key(key)
 				}
 				return Option.match(page.file, {
@@ -75,7 +81,7 @@ function turnView(screen: OpmScreen, turn: Turn) {
 										[
 											...place,
 											Modifier.cases.accessibilityHidden.make({hidden: !page.visible}),
-											Modifier.cases.accessibilityLabel.make({label: `Page ${page.page + 1}`})
+											Modifier.cases.accessibilityLabel.make({label: `Page ${Number.increment(page.page)}`})
 										],
 										{progress: true}
 									),
@@ -113,14 +119,14 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 				.prop('renderer', screen.renderer)
 				.prop('selection', reader.selection)
 				.prop('placed', reader.placed)
-				.prop('keys', [...Array.map(screen.turns, turn => turn.key), ...tail])
-				.prop('mounted', [...Array.map(turns, turn => turn.key), ...tail])
+				.prop('keys', [...Array.map(screen.turns, Struct.get('key')), ...tail])
+				.prop('mounted', [...Array.map(turns, Struct.get('key')), ...tail])
 				.prop('modifiers', [FILL, Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')})]),
 			'settled'
 		)
 		.children(
 			Array.map(turns, turn => turnView(screen, turn).key(turn.key)),
-			edge !== undefined &&
+			Predicate.isNotUndefined(edge) &&
 				system
 					.Group<never>()
 					.key('edge')

@@ -119,7 +119,9 @@ it.effect(
 			],
 			read.records
 		)
-		const wire = yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))({items, sources: [], time: read.time})
+		const wire = yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))(
+			Snapshot.make({items, sources: [], time: read.time})
+		)
 		assert.include(wire, '"label":{"detail":"","name":"node"}')
 		assert.strictEqual(Array.fromIterable(String.matchAll(wire, /_MARKER/gu)).length, 0)
 	})

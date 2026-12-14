@@ -1,4 +1,4 @@
-import {Array, Cause, Effect, Option, Schedule, Schema, pipe} from 'effect'
+import {Array, Cause, Effect, Option, Schedule, Schema, Struct, pipe} from 'effect'
 
 import {HttpClientError} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -9,16 +9,40 @@ import type {AuthError} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
 
 // Ending the credentials this host uses, ending the shared session at Auth, and erasing offline data are separate facts.
-export type SignOutOutcome = typeof SignOutOutcome.Type
-const SignOutOutcome = Schema.Struct({
-	cleanup: Schema.OptionFromOptionalKey(Schema.String),
+export class SignOutOutcome extends Schema.Class<SignOutOutcome, {readonly brand: unique symbol}>(
+	'runtime/SignOutOutcome'
+)({
+	cleanup: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	local: Schema.Literals(['ended', 'sealed', 'unconfirmed']),
 	remote: Schema.Literals(['confirmed', 'not_needed', 'unconfirmed'])
-})
+}) {
+	// What a sign-out is remembered as while nothing about it is confirmed yet.
+	static readonly ending = SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'})
 
-export const ENDING = {cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
+	// What the person still has to know, none once everything ended.
+	static problem(this: void, outcome: SignOutOutcome) {
+		const remote = 'Auth did not confirm ending the shared session.'
+		if (outcome.local === 'ended' && Option.isNone(outcome.cleanup) && outcome.remote === 'unconfirmed') {
+			return Option.some(`Signed out on this iPhone. ${remote}`)
+		}
+		const problems = Array.getSomes([
+			Option.liftPredicate(
+				'This iPhone stopped using the session, but could not clear it from Keychain.',
+				() => outcome.local === 'sealed'
+			),
+			outcome.cleanup,
+			Option.liftPredicate(remote, () => outcome.remote === 'unconfirmed')
+		])
+		if (Array.isArrayEmpty(problems)) return Option.none()
+		return Option.some(Array.join(problems, ' '))
+	}
+}
 
-export const LocalSignOut = Schema.Struct({outcome: SignOutOutcome, sealed: Schema.Boolean})
+// Kept on the device so a sign-out survives a relaunch until it is confirmed.
+export class LocalSignOut extends Schema.Class<LocalSignOut, {readonly brand: unique symbol}>('runtime/LocalSignOut')({
+	outcome: SignOutOutcome,
+	sealed: Schema.Boolean
+}) {}
 
 // Asks Auth again when the sign-out request timed out or never connected, 2 seconds later and doubling, five times: an unconfirmed sign-out mends itself, never by a button. An answer, even a refusal, is final.
 export function askAgainUnanswered<A, R>(
@@ -31,28 +55,11 @@ export function askAgainUnanswered<A, R>(
 	})
 }
 
-export function signOutProblem(outcome: SignOutOutcome) {
-	const remote = 'Auth did not confirm ending the shared session.'
-	if (outcome.local === 'ended' && Option.isNone(outcome.cleanup) && outcome.remote === 'unconfirmed') {
-		return Option.some(`Signed out on this iPhone. ${remote}`)
-	}
-	const problems = Array.getSomes([
-		Option.liftPredicate(
-			'This iPhone stopped using the session, but could not clear it from Keychain.',
-			() => outcome.local === 'sealed'
-		),
-		outcome.cleanup,
-		Option.liftPredicate(remote, () => outcome.remote === 'unconfirmed')
-	])
-	if (Array.isArrayEmpty(problems)) return Option.none()
-	return Option.some(Array.join(problems, ' '))
-}
-
 export function signOutPresentation(
 	account: AsyncResult.AsyncResult<Account, AuthError>,
 	outcome: Option.Option<SignOutOutcome>
 ) {
-	const text = Option.flatMap(outcome, signOutProblem)
+	const text = Option.flatMap(outcome, SignOutOutcome.problem)
 	if (AsyncResult.isSuccess(account)) return {problem: text, signOutGate: Option.none<string>()}
 	return {problem: Option.none<string>(), signOutGate: text}
 }
@@ -64,8 +71,8 @@ export function signOutAccount(options: {
 }) {
 	return pipe(
 		AsyncResult.value(options.account),
-		Option.filter(viewer => viewer.signOut),
-		Option.map(viewer => viewer.name),
+		Option.filter(Struct.get('signOut')),
+		Option.map(Struct.get('name')),
 		Option.orElse(() => (options.saved ? Option.some<SignOutAccount>(true) : Option.none()))
 	)
 }

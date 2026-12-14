@@ -10,7 +10,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {FlightExtraction, FlightsError, TicketSource} from './contract.ts'
 import type {ImportError} from './contract.ts'
 import {importOutage} from './import.ts'
-import type {ReadBooking} from './import.ts'
+import type {BookingSource} from './import.ts'
 
 // The AI's answers about the ticket itself, which the same ticket gets again.
 const TICKET_REFUSALS = ['ContentPolicyError', 'InvalidRequestError', 'InvalidUserInputError']
@@ -26,7 +26,12 @@ export function extractionFailure(cause: AiError.AiError | AiUnavailableError | 
 
 export class Extractor extends Context.Service<
 	Extractor,
-	{readonly read: (userId: UserId, booking: ReadBooking) => Effect.Effect<FlightExtraction, FlightsError | ImportError>}
+	{
+		readonly read: (
+			userId: UserId,
+			booking: typeof BookingSource.cases.read.Type
+		) => Effect.Effect<FlightExtraction, FlightsError | ImportError>
+	}
 >()('@deslop/trips/flights/extractor') {
 	static readonly layer = Layer.effect(
 		this,
@@ -42,7 +47,7 @@ export class Extractor extends Context.Service<
 						// The earliest date anywhere, twelve hours behind UTC, so a ticket printed without a year is never pushed a year on for a place where its day has not begun.
 						const today = `Today: ${DateTime.formatIsoDateUtc(DateTime.subtractDuration(yield* DateTime.now, Duration.hours(12)))}`
 
-						return (yield* model.generateObject({
+						const answer = yield* model.generateObject({
 							prompt: [
 								{
 									content: `You read a booking confirmation, a ticket or a screenshot of one and list the flights, trains and FlixBus journeys it confirms, for an app that tracks the owner's journeys in real time.
@@ -98,8 +103,10 @@ Return empty lists when the text confirms no flight, train or FlixBus booking. N
 									role: 'user'
 								}
 							],
-							schema: FlightExtraction
-						})).value
+							// The fields alone, so the schema the model reads carries no class definition beside them.
+							schema: Schema.Struct(FlightExtraction.fields)
+						})
+						return FlightExtraction.make(answer.value)
 					},
 					Effect.timeout('75 seconds'),
 					// An extractor attempt has its own cap, inside the import's overall preparation budget.

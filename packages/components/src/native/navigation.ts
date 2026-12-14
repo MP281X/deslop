@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
@@ -16,16 +16,19 @@ import type {SheetOptions, ToolbarAction, ToolbarOptions} from '#src/shared/mode
 
 const SIGN_OUT = 'sign-out'
 
-export type Profile = typeof Profile.Type
 // The signed-in account as the sidebar draws it: its name, and its GitHub picture where it has one.
-const Profile = Schema.Struct({avatar: Schema.Option(Schema.String), name: Schema.String})
+export class Profile extends Schema.Class<Profile, {readonly brand: unique symbol}>('components/Profile')({
+	avatar: Schema.Option(Schema.String),
+	name: Schema.String
+}) {}
 
 // The device's one registry for the signed-in account: the iPhone shell sets the account it has admitted, or none while there is none, and the foot of every sidebar draws it.
 export const profileRegistry = AtomRegistry.make()
 export const profileAtom = Atom.keepAlive(Atom.make(Option.none<Profile>()))
 
 const profileStream = AtomRegistry.toStream(profileRegistry, profileAtom)
-const ProfileMessage = UiSchema.TaggedEnum({Changed: {profile: Schema.Option(Profile)}})
+export type ProfileMessage = typeof ProfileMessage.Type
+export const ProfileMessage = UiSchema.TaggedEnum({Changed: {profile: Schema.Option(Profile)}})
 
 const ProfileModel = Component.define({
 	message: ProfileMessage,
@@ -83,8 +86,8 @@ export function withProfile<M, R = never>(
 	return ProfileModel(h, {
 		key: 'profile',
 		view: account => {
-			const name = Option.map(account.profile, profile => profile.name)
-			const source = Option.flatMap(account.profile, profile => profile.avatar)
+			const name = Option.map(account.profile, Struct.get('name'))
+			const source = Option.flatMap(account.profile, Struct.get('avatar'))
 			// Only once the account is known, so the button is placed once with its final picture: a label that changes under a toolbar item sends it to the bottom bar for a moment.
 			return view(
 				Option.isSome(account.profile) &&

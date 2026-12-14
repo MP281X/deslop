@@ -1,5 +1,5 @@
 import type {FileSystem, PlatformError} from 'effect'
-import {Array, Effect, Option, Predicate, Record, String, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {CgroupPath} from './contract.ts'
 import {appCgroup, cgroupUsage} from './sampling.ts'
@@ -50,16 +50,9 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 						Array.filter(
 							child => !child.app && Option.isSome(String.match(child.path, /(?:\.slice|\/user@[0-9]+\.service)$/u))
 						),
-						Array.map(child => child.path)
+						Array.map(Struct.get('path'))
 					),
-					[
-						...found,
-						...pipe(
-							children,
-							Array.filter(child => child.app),
-							Array.map(child => child.path)
-						)
-					]
+					[...found, ...pipe(children, Array.filter(Struct.get('app')), Array.map(Struct.get('path')))]
 				)
 			})
 		)
@@ -73,7 +66,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 			Effect.forEach(
 				Effect.fnUntraced(function* (path: CgroupPath) {
 					const owner = Option.getOrUndefined(processOwner(path))
-					if (owner === undefined) {
+					if (Predicate.isUndefined(owner)) {
 						return yield* DeployError.make({message: `The cgroup ${path} has no app owner.`})
 					}
 					const stats = yield* Effect.catchTag(
@@ -90,9 +83,9 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 							return Effect.fail(cause)
 						}
 					)
-					if (stats === undefined) return Option.none()
+					if (Predicate.isUndefined(stats)) return Option.none()
 					const usage = Option.getOrUndefined(cgroupUsage(stats.cpu, stats.memory))
-					if (usage === undefined) {
+					if (Predicate.isUndefined(usage)) {
 						return yield* DeployError.make({message: `The cgroup counters for ${path} are missing or invalid.`})
 					}
 					return Option.some([path, {id: owner, ...usage}] as const)

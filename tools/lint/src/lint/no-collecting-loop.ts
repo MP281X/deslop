@@ -66,7 +66,7 @@ export function collectingLoop(context: Context, node: ESTree.Node) {
 				definition.type === 'Parameter' ||
 				(definition.type === 'Variable' &&
 					definition.node.type === 'VariableDeclarator' &&
-					definition.node.init !== null &&
+					Predicate.isNotNull(definition.node.init) &&
 					(definition.node.init.type === 'ArrayExpression' ||
 						definition.node.init.type === 'ObjectExpression' ||
 						(definition.node.init.type === 'CallExpression' &&
@@ -98,7 +98,7 @@ function effectGenerator(context: Context, node: ESTree.Node): boolean {
 				effectMember(context, node.parent.callee.callee, ['fn', 'fnUntraced']))
 		)
 	}
-	if (isFunction(node) || node.parent === null) return false
+	if (isFunction(node) || Predicate.isNull(node.parent)) return false
 	return effectGenerator(context, node.parent)
 }
 
@@ -151,7 +151,7 @@ function untouched(input: {
 }) {
 	const found = Option.getOrUndefined(accumulatorBefore(input.forOf, input.receiver.name))
 	const variable = Option.getOrUndefined(variableOf(input.context, input.receiver))
-	if (found === undefined || variable === undefined) return false
+	if (Predicate.isUndefined(found) || Predicate.isUndefined(variable)) return false
 	const loopParts = [input.forOf.right, input.forOf.left, input.yielded, ...found.between]
 	return (
 		Array.some(variable.defs, definition => definition.node === found.declaration.declarations[0]) &&
@@ -175,7 +175,7 @@ function effectForEachLoop(context: Context, node: ESTree.CallExpression) {
 		node.arguments.length !== 1 ||
 		node.arguments[0]?.type !== 'YieldExpression' ||
 		!node.arguments[0].delegate ||
-		node.arguments[0].argument === null ||
+		Predicate.isNull(node.arguments[0].argument) ||
 		node.parent.type !== 'ExpressionStatement'
 	) {
 		return false
@@ -217,8 +217,8 @@ export const noCollectingLoop = defineRule({
 			examples: {
 				accepted: [
 					{
-						'sample.ts': `import {Array} from 'effect'
-export function noteIds(notes: readonly {id: string}[]) { return Array.map(notes, note => note.id) }`
+						'sample.ts': `import {Array, Struct} from 'effect'
+export function noteIds(notes: readonly {id: string}[]) { return Array.map(notes, Struct.get('id')) }`
 					}
 				],
 				rejected: [

@@ -1,4 +1,4 @@
-import {Effect, Option, Stream} from 'effect'
+import {Effect, Option, Predicate, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
 
@@ -12,7 +12,7 @@ import {OpmRoute, targetOf} from '#library/screen.ts'
 export const registerChapters = Stream.unwrap(
 	Effect.gen(function* () {
 		const phone = Option.getOrUndefined(yield* Effect.serviceOption(ChapterTokens))
-		if (phone === undefined) return Stream.empty
+		if (Predicate.isUndefined(phone)) return Stream.empty
 		const reads = yield* OpmReads
 		const router = yield* Router.Router
 		return Stream.drain(
@@ -26,7 +26,9 @@ export const registerChapters = Stream.unwrap(
 						search: {chapter: Option.some(chapter.number), series: Option.some(chapter.series)}
 					})
 
-					return Option.exists(OpmRoute.parse(router.location().url), current => targetOf(current) !== undefined)
+					return Option.exists(OpmRoute.parse(router.location().url), current =>
+						Predicate.isNotUndefined(targetOf(current))
+					)
 						? router.replace(route)
 						: router.push(route)
 				})

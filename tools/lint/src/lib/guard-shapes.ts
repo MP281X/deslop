@@ -33,7 +33,7 @@ function optionCheck(context: Context, test: ESTree.Node, text: string, options:
 			memberName(test.callee),
 			name => name === variant.name || (options.some && Array.contains(['exists', 'contains'], name))
 		) &&
-		test.arguments[0] !== undefined &&
+		Predicate.isNotUndefined(test.arguments[0]) &&
 		context.sourceCode.getText(test.arguments[0]) === text
 	)
 }
@@ -60,7 +60,7 @@ function earlyExit(context: Context, node: ESTree.Node, text: string) {
 }
 
 function guardedOption(context: Context, node: ESTree.Node, text: string): boolean {
-	if (node.parent === null || node.parent.type === 'FunctionDeclaration') return false
+	if (Predicate.isNull(node.parent) || node.parent.type === 'FunctionDeclaration') return false
 	return (
 		((node.parent.type === 'IfStatement' || node.parent.type === 'ConditionalExpression') &&
 			node.parent.consequent === node &&
@@ -82,7 +82,7 @@ export function optionRead(context: Context, node: ESTree.Node) {
 	) {
 		const value = node.parent.arguments[0]
 		if (
-			value !== undefined &&
+			Predicate.isNotUndefined(value) &&
 			(node.parent.callee === node ||
 				(node.parent.callee.type === 'Identifier' &&
 					node.parent.callee.name === 'pipe' &&
@@ -197,9 +197,9 @@ function replaceableGuard(node: ESTree.Node) {
 	)
 }
 
-function enclosingGuard(node: ESTree.Node): boolean {
+export function enclosingGuard(node: ESTree.Node): boolean {
 	if (isFunction(node)) return Option.isSome(replaceableGuard(node))
-	return node.parent !== null && enclosingGuard(node.parent)
+	return Predicate.isNotNull(node.parent) && enclosingGuard(node.parent)
 }
 
 export function typeGuard(_context: Context, node: ESTree.Node) {
@@ -213,7 +213,7 @@ function ambient(node: ESTree.Node): boolean {
 	return (
 		(Predicate.hasProperty(node, 'declare') && node.declare) ||
 		node.type === 'TSDeclareFunction' ||
-		(node.parent !== null && ambient(node.parent))
+		(Predicate.isNotNull(node.parent) && ambient(node.parent))
 	)
 }
 
@@ -245,7 +245,7 @@ export function typeTest(context: Context, node: ESTree.Node) {
 					return []
 				}
 				const guard = GUARDS[node.parent.right.value]
-				if (guard === undefined) return []
+				if (Predicate.isUndefined(guard)) return []
 				const negation = node.parent.operator === '!==' ? '!' : ''
 				const argument = node.argument.name
 				return Option.match(effectImport({context, fixer, name: 'Predicate', node}), {
@@ -259,7 +259,7 @@ export function typeTest(context: Context, node: ESTree.Node) {
 }
 
 function nullishOperand(context: Context, node: ESTree.Expression) {
-	if (node.type === 'Literal' && node.value === null) return Option.some('null')
+	if (node.type === 'Literal' && Predicate.isNull(node.value)) return Option.some('null')
 	if (
 		subject(node, 'undefined') &&
 		node.type === 'Identifier' &&
@@ -277,17 +277,13 @@ function logicalOperands(node: ESTree.Expression, operator: string): ESTree.Expr
 	return [node]
 }
 
-type NullishCheck = {node: ESTree.Node; nullish: string; subject: ESTree.Node}
+type NullishCheck = {nullish: string; subject: ESTree.Node}
 
-export function nullish(context: Context, node: ESTree.Node) {
-	if (
-		node.type !== 'LogicalExpression' ||
-		node.operator === '??' ||
-		enclosingGuard(node) ||
-		(node.parent.type === 'LogicalExpression' && node.parent.operator === node.operator)
-	) {
-		return []
-	}
+function doubled(context: Context, first: NullishCheck, second: NullishCheck) {
+	return first.nullish !== second.nullish && sameText(context, first.subject, second.subject)
+}
+
+function nullishChecks(context: Context, node: ESTree.LogicalExpression) {
 	const operator = node.operator === '&&' ? '!==' : '==='
 	const checks = Array.flatMap(logicalOperands(node, node.operator), operand => {
 		if (operand.type === 'BinaryExpression' && operand.operator === operator) {
@@ -301,10 +297,34 @@ export function nullish(context: Context, node: ESTree.Node) {
 		}
 		return []
 	})
-	function doubled(first: NullishCheck, second: NullishCheck) {
-		return sameText(context, first.subject, second.subject) && first.nullish !== second.nullish
+	return Array.filter(checks, first => Array.some(checks, second => doubled(context, first, second)))
+}
+
+function logicalRoot(node: ESTree.LogicalExpression): ESTree.LogicalExpression {
+	return node.parent.type === 'LogicalExpression' && node.parent.operator === node.operator
+		? logicalRoot(node.parent)
+		: node
+}
+
+export function pairedNullish(context: Context, node: ESTree.BinaryExpression) {
+	return (
+		node.parent.type === 'LogicalExpression' &&
+		node.parent.operator !== '??' &&
+		Array.some(nullishChecks(context, logicalRoot(node.parent)), check => check.node === node)
+	)
+}
+
+export function nullish(context: Context, node: ESTree.Node) {
+	if (
+		node.type !== 'LogicalExpression' ||
+		node.operator === '??' ||
+		enclosingGuard(node) ||
+		(node.parent.type === 'LogicalExpression' && node.parent.operator === node.operator)
+	) {
+		return []
 	}
-	if (!Array.some(checks, first => Array.some(checks, second => doubled(first, second)))) return []
+	const checks = nullishChecks(context, node)
+	if (Array.isArrayEmpty(checks)) return []
 	const guard = node.operator === '&&' ? 'isNotNullish' : 'isNullish'
 	return operation(`Predicate.${guard}`, 'testing null and undefined separately', node, {
 		fix: fixer =>
@@ -313,7 +333,7 @@ export function nullish(context: Context, node: ESTree.Node) {
 				Array.findFirst(pair => {
 					if (
 						pair[0].subject.type !== 'Identifier' ||
-						!doubled(pair[0], pair[1]) ||
+						!doubled(context, pair[0], pair[1]) ||
 						context.sourceCode.getTokensBetween(pair[0].node, pair[1].node).length !== 1
 					) {
 						return Option.none()

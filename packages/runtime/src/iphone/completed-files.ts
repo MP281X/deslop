@@ -7,9 +7,11 @@ import {
 	MutableRef,
 	Option,
 	Order,
+	Predicate,
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -103,11 +105,12 @@ const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
 	const length = response.headers.get('content-length')
 	const expected = Option.flatMap(Option.fromNullOr(length), Schema.decodeOption(Schema.FiniteFromString))
 	const body = response.body
-	if (body === null) return yield* fileError('The server did not send a body.')
+	if (Predicate.isNull(body)) return yield* fileError('The server did not send a body.')
 	const result = yield* Effect.acquireUseRelease(
 		// Once the file opens the stream owns cancellation.
 		Effect.onError(
-			response.status !== 200 || (length !== null && !Option.exists(expected, size => size > 0 && size <= limit))
+			response.status !== 200 ||
+				(Predicate.isNotNull(length) && !Option.exists(expected, size => size > 0 && size <= limit))
 				? Effect.fail(fileError('The server did not send a whole file.'))
 				: fileDisk(() => {
 						const file = new File(
@@ -190,7 +193,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 
 	const existing = Effect.fnUntraced(function* (dir: D, prefix: string) {
 		const file = yield* fileDisk(() => savedFiles(dir, prefix)[0])
-		if (file === undefined) return Option.none<F>()
+		if (Predicate.isUndefined(file)) return Option.none<F>()
 		const digest = yield* Effect.option(Effect.tryPromise({catch: fileError, try: () => file.digest('MD5')}))
 		if (
 			file.size > 0 &&
@@ -206,7 +209,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 	const decoded = Effect.fnUntraced(function* (uri: string, options: {readonly success: boolean}) {
 		yield* fileDisk(() => {
 			const file = Option.getOrUndefined(MutableHashMap.get(active, uri))
-			if (file === undefined || !file.current()) return
+			if (Predicate.isUndefined(file) || !file.current()) return
 			if (!options.success) {
 				erase(file.stored.parentDirectory)
 				return
@@ -227,7 +230,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 				Array.filter((entry): entry is D => entry instanceof host.Directory),
 				Array.flatMap(entry => savedFiles(entry, '')),
 				Array.map(candidate => ({candidate, modified: candidate.lastModified ?? 0})),
-				Array.sortWith(entry => entry.modified, Order.flip(Order.Number)),
+				Array.sortWith(Struct.get('modified'), Order.flip(Order.Number)),
 				Array.reduce(0, (size, entry, index) => {
 					const total = size + entry.candidate.size
 					if ((total > limits.bytes || index >= limits.files) && !HashSet.has(pinned, entry.candidate.uri)) {
@@ -252,7 +255,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 			if (!marker.exists || marker.textSync() !== revision.stamp) {
 				MutableHashMap.set(groups, key, revision)
 				erase(dir)
-				if (epoch() !== undefined) write(marker, revision.stamp)
+				if (Predicate.isNotUndefined(epoch())) write(marker, revision.stamp)
 			} else if (!MutableHashMap.has(groups, key)) {
 				MutableHashMap.set(groups, key, revision)
 			}
@@ -264,7 +267,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		prepare: Effect.ignore(
 			access(() => {
 				erase(stages)
-				if (epoch() === undefined || !new host.File(host.root, 'copy').exists) erase(files)
+				if (Predicate.isUndefined(epoch()) || !new host.File(host.root, 'copy').exists) erase(files)
 			}),
 			{log: 'Warn'}
 		),
@@ -285,15 +288,15 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 							Option.getOrUndefined(MutableHashMap.get(groups, request.group)) === group
 						)
 					}
-					if (group !== undefined && !group.accepts(request.slot, request.src)) {
+					if (Predicate.isNotUndefined(group) && !group.accepts(request.slot, request.src)) {
 						return yield* fileError('The file group changed.')
 					}
 					const collection = new host.Directory(files, encodeURIComponent(request.group))
 					const prefix = `p-${request.slot}-`
-					if (stamp !== undefined && group !== undefined) {
+					if (Predicate.isNotUndefined(stamp) && Predicate.isNotUndefined(group)) {
 						const cached = yield* Effect.map(existing(collection, prefix), Option.getOrUndefined)
 						if (!(yield* fileDisk(current))) return yield* fileError('The file group changed.')
-						if (cached !== undefined) {
+						if (Predicate.isNotUndefined(cached)) {
 							MutableRef.set(opened, Option.some(cached.uri))
 							MutableHashMap.set(active, cached.uri, {current, source: cached, stored: cached})
 							return cached.uri
@@ -301,7 +304,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 					}
 					yield* fileDisk(() => dir.create({intermediates: true}))
 					const source = yield* download(request, dir, host.File, limits.fileBytes)
-					const digest = yield* stamp === undefined || group === undefined
+					const digest = yield* Predicate.isUndefined(stamp) || Predicate.isUndefined(group)
 						? Effect.succeed(Option.none<string>())
 						: Effect.option(Effect.tryPromise({catch: fileError, try: () => source.digest('MD5')}))
 					if (!(yield* fileDisk(current))) return yield* fileError('The file group changed.')

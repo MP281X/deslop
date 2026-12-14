@@ -1,7 +1,6 @@
-import {Array, Equal, HashSet, Option, Order, Result, String, pipe} from 'effect'
+import {Array, Equal, HashSet, Option, Order, Result, String, Struct, pipe} from 'effect'
 
-import type {Traveller} from './contract.ts'
-import type {SavedTraveller} from './saved.ts'
+import {SavedTraveller} from './saved.ts'
 import {isBooked} from './shared.ts'
 
 // Titles a pass prints after a name, which say nothing about who travels.
@@ -13,12 +12,12 @@ export function printed(value: Option.Option<string>) {
 }
 
 // An e-ticket number as its digits, so "125-2345678901" and "1252345678901" are one ticket.
-export function ticketOf(traveller: Traveller) {
+export function ticketOf(traveller: SavedTraveller) {
 	return pipe(printed(traveller.ticket), Option.map(String.replaceAll(/\D/gu, '')), Option.filter(String.isNonEmpty))
 }
 
 // A name as a pass or a booking prints it, so ROSSI/MATTEO MR and Matteo Rossi are one person: its words in any script and any order, without case, accents or titles.
-export function nameOf(traveller: Traveller) {
+export function nameOf(traveller: SavedTraveller) {
 	return pipe(
 		traveller.name,
 		Option.map(name =>
@@ -61,7 +60,7 @@ const bySurety = Order.combineAll([
 	Order.mapInput(Order.Boolean, (candidate: Candidate) => candidate.evidence.code)
 ])
 
-function evidenceBetween(held: Traveller, incoming: Traveller) {
+function evidenceBetween(held: SavedTraveller, incoming: SavedTraveller) {
 	return {
 		code: agree(printed(held.confirmation), printed(incoming.confirmation)),
 		name: agree(nameOf(held), nameOf(incoming)),
@@ -88,7 +87,7 @@ function passSeatOf(traveller: SavedTraveller) {
 function updated(held: SavedTraveller, incoming: SavedTraveller) {
 	const passSeat = newer(passSeatOf(held), passSeatOf(incoming))
 	const moved = Option.isSome(incoming.coach)
-	return {
+	return SavedTraveller.make({
 		boardingGroup: newer(held.boardingGroup, incoming.boardingGroup),
 		boardingPass: held.boardingPass || incoming.boardingPass,
 		coach: newer(held.coach, incoming.coach),
@@ -98,13 +97,13 @@ function updated(held: SavedTraveller, incoming: SavedTraveller) {
 		seatOnPass: moved ? Option.none() : Option.as(passSeat, true as const),
 		status: incoming.status,
 		ticket: newer(held.ticket, incoming.ticket)
-	} satisfies SavedTraveller
+	})
 }
 
 export type Seating = {readonly matchedCancellations: number; readonly travellers: readonly SavedTraveller[]}
 
 // A traveller the ticket names nobody for and places nowhere, who speaks for their whole reservation.
-function wholeBooking(traveller: Traveller) {
+function wholeBooking(traveller: SavedTraveller) {
 	return Option.isNone(traveller.name) && Option.isNone(traveller.seat) && Option.isNone(traveller.coach)
 }
 
@@ -122,7 +121,7 @@ function seatedMatches(seating: Seating, incoming: SavedTraveller, matches: Arra
 	const held = Array.reduce(Array.tailNonEmpty(matches), first.traveller, (traveller, match) =>
 		updated(traveller, match.traveller)
 	)
-	const indices = HashSet.fromIterable(Array.map(matches, match => match.index))
+	const indices = HashSet.fromIterable(Array.map(matches, Struct.get('index')))
 	return {
 		matchedCancellations: seating.matchedCancellations + (isBooked(incoming) ? 0 : 1),
 		travellers: Array.filterMap(seating.travellers, (traveller, index) => {
@@ -141,7 +140,7 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 		(seating: Seating, incoming: SavedTraveller) => {
 			// A ticket that names nobody and prints no seat speaks for its whole reservation, such as the booking's cancellation, but only for the travellers holding its code whose reservation still stands, so a cancelled one is reinstated only by a ticket naming them. With no code, or one nobody holds, a reservation that stands joins a flight nobody is on yet, or with its code any flight, and otherwise it changes nobody.
 			if (wholeBooking(incoming)) {
-				function holds(held: Traveller) {
+				function holds(held: SavedTraveller) {
 					return agree(printed(held.confirmation), printed(incoming.confirmation))
 				}
 				if (Array.some(seating.travellers, holds)) {
@@ -199,7 +198,7 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 
 // A traveller a segment would take off another flight, by their place there, and which of the segment's travellers takes them; identified when one e-ticket says they are the same person.
 export type Leaver = {readonly identified: boolean; readonly index: number; readonly mover: number}
-export function leaversOf(travellers: readonly Traveller[], movers: readonly Traveller[]) {
+export function leaversOf(travellers: readonly SavedTraveller[], movers: readonly SavedTraveller[]) {
 	return Array.flatten(
 		Array.mapAccum(movers, HashSet.empty<number>(), (places, mover, at) => {
 			const available = Array.filterMap(travellers, (held, index) => {

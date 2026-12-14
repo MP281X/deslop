@@ -1,4 +1,4 @@
-import {Cause, Clock, Effect, MutableRef, Option, Predicate, Result, Schedule, pipe} from 'effect'
+import {Struct, Cause, Clock, Effect, MutableRef, Option, Predicate, Result, Schedule, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 import type {Headers, HttpClientResponse} from 'effect/http'
@@ -7,8 +7,7 @@ import type {AtomRegistry} from 'effect/reactivity'
 
 import {accountState} from '#client/account-state.ts'
 import {isOutOfReach} from '#client/live-stream.ts'
-import {ENDING} from '#client/sign-out.ts'
-import type {SignOutOutcome} from '#client/sign-out.ts'
+import {SignOutOutcome} from '#client/sign-out.ts'
 import type {SnapshotHost} from '#client/snapshot.ts'
 import {AuthError, AuthReason, isDenied, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
@@ -81,7 +80,11 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const expected = registry.get(state.credentialsAtom)
 		if (clearSnapshot) yield* state.clearCopy
 		const outcome = Option.getOrUndefined(registry.get(state.outcomeAtom))
-		if (Predicate.isTagged(error.reason, 'SignIn') && registry.get(state.sealedAtom) && outcome !== undefined) {
+		if (
+			Predicate.isTagged(error.reason, 'SignIn') &&
+			registry.get(state.sealedAtom) &&
+			Predicate.isNotUndefined(outcome)
+		) {
 			yield* state.rememberSignOut(outcome, {sealed: false})
 		}
 		if (!state.isCurrent(expected)) return
@@ -138,11 +141,11 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 
 	const restoreSignOut = Effect.fnUntraced(function* (expected: number) {
 		const store = Option.getOrUndefined(state.localSignOut)
-		if (expected !== 0 || Option.isSome(MutableRef.get(state.locallySignedOut)) || store === undefined) return
+		if (expected !== 0 || Option.isSome(MutableRef.get(state.locallySignedOut)) || Predicate.isUndefined(store)) return
 		const marker = yield* Effect.map(store.read, Option.getOrUndefined)
 		if (!state.isCurrent(expected)) return
-		MutableRef.set(state.locallySignedOut, Option.some(marker !== undefined))
-		if (marker === undefined) return
+		MutableRef.set(state.locallySignedOut, Option.some(Predicate.isNotUndefined(marker)))
+		if (Predicate.isUndefined(marker)) return
 		Atom.batch(() => {
 			registry.set(state.outcomeAtom, Option.some(marker.outcome))
 			registry.set(state.sealedAtom, marker.sealed)
@@ -260,7 +263,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			if (host.leavesForSignIn) return yield* leaveForSignIn
 			const expected = registry.get(state.credentialsAtom)
 			const accepted = Option.getOrUndefined(yield* host.acceptSignIn)
-			if (accepted === undefined) return false
+			if (Predicate.isUndefined(accepted)) return false
 			return yield* Effect.uninterruptible(
 				Effect.gen(function* () {
 					if (expected !== registry.get(state.credentialsAtom) || registry.get(state.changingAtom)) return false
@@ -313,18 +316,21 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				return yield* Effect.ensuring(
 					state.commits.withPermit(
 						Effect.gen(function* () {
-							yield* state.rememberSignOut(ENDING, {sealed: true})
+							yield* state.rememberSignOut(SignOutOutcome.ending, {sealed: true})
 							const copyProblem = yield* state.clearCopy
 							const ended = yield* host.endSession
 							const sealed =
 								ended.local === 'unconfirmed' || (Option.isSome(state.localSignOut) && ended.local === 'sealed')
 							const result = Option.match(copyProblem, {
 								onNone: () => ended,
-								onSome: problem => ({...ended, cleanup: Option.some(problem)})
+								onSome: problem => SignOutOutcome.make(Struct.assign(ended, {cleanup: Option.some(problem)}))
 							})
 							const outcome = Option.match(yield* state.rememberSignOut(result, {sealed}), {
 								onNone: () => result,
-								onSome: cleanup => ({...result, cleanup: Option.orElse(result.cleanup, () => Option.some(cleanup))})
+								onSome: cleanup =>
+									SignOutOutcome.make(
+										Struct.assign(result, {cleanup: Option.orElse(result.cleanup, () => Option.some(cleanup))})
+									)
 							})
 							Atom.batch(() => {
 								registry.set(state.sealedAtom, sealed)

@@ -2,7 +2,22 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Deferred, Effect, Exit, FileSystem, Layer, Option, Path, Ref, Scope, Stream, pipe} from 'effect'
+import {
+	Number,
+	Array,
+	Context,
+	Deferred,
+	Effect,
+	Exit,
+	FileSystem,
+	Layer,
+	Option,
+	Path,
+	Ref,
+	Scope,
+	Stream,
+	pipe
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -14,12 +29,12 @@ import {layerReads} from './workflow.ts'
 
 import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
-import {Extraction, NoteId, TagName} from '#notes/contract.ts'
+import {Capture, Extraction, Image, NoteId, Organization, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
 import {Sources} from '#sources/server.ts'
-import {Organizer, nothingSpent} from '#tags/server.ts'
+import {Organizer, Spent} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
 const NOTE = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
@@ -59,7 +74,7 @@ const serve = Effect.fnUntraced(function* (
 						),
 					image: () =>
 						Option.match(picture, {
-							onNone: () => Effect.succeed({bytes: new Uint8Array([7]), type: 'image/png' as const}),
+							onNone: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'})),
 							onSome: fetching => Effect.andThen(Deferred.succeed(fetching, undefined), Effect.never)
 						})
 				}),
@@ -67,22 +82,22 @@ const serve = Effect.fnUntraced(function* (
 					choose: () =>
 						pipe(
 							asked,
-							Ref.update(was => ({...was, choose: was.choose + 1})),
-							Effect.as({chosen: [], spent: nothingSpent})
+							Ref.update(was => ({...was, choose: Number.increment(was.choose)})),
+							Effect.as({chosen: [], spent: Spent.none})
 						),
 					organize: () =>
 						pipe(
 							asked,
-							Ref.update(was => ({...was, organize: was.organize + 1})),
+							Ref.update(was => ({...was, organize: Number.increment(was.organize)})),
 							Effect.as({
-								organization: {
+								organization: Organization.make({
 									definitions: [],
 									lessons: [],
 									summary: 'Summary',
 									tags: [TagName.make('interface')],
 									title: 'An article'
-								},
-								spent: nothingSpent
+								}),
+								spent: Spent.none
 							})
 						)
 				}),
@@ -104,7 +119,7 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test => {
 			const asked = yield* Ref.make<Asked>({choose: 0, organize: 0})
 			const fetching = yield* Deferred.make<void>()
 			const first = yield* serve(folder, asked, Option.some(fetching))
-			yield* first.notes.capture(USER, {id: NOTE, text: 'https://example.com/article'})
+			yield* first.notes.capture(USER, Capture.make({id: NOTE, text: 'https://example.com/article'}))
 			yield* Deferred.await(fetching)
 			yield* Scope.close(first.scope, Exit.void)
 			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 0})

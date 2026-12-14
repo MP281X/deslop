@@ -1,6 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
 import {
+	Struct,
+	Number,
 	Context,
 	DateTime,
 	Deferred,
@@ -22,13 +24,14 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
-import {signOutPresentation, signOutProblem} from '#client/sign-out.ts'
+import {SignOutOutcome, signOutPresentation} from '#client/sign-out.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
+import {Account} from '#shared/schema.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
-const github = {admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true}
-const tailnet = {...github, signOut: false}
+const github = Account.make({admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true})
+const tailnet = Account.make(Struct.assign(github, {signOut: false}))
 
 class Host extends Context.Service<Host, AccountHost>()('@deslop/runtime/client/account.test/Host') {}
 
@@ -75,7 +78,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'unconfirmed'} as const),
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
@@ -99,7 +102,7 @@ it.effect(
 		assert.deepStrictEqual((yield* Queue.take(samples)).method, Option.some('account.read'))
 
 		app.lifecycle.check()
-		yield* Queue.offer(replies, Effect.succeed({...github, name: 'Updated'}))
+		yield* Queue.offer(replies, Effect.succeed(Account.make(Struct.assign(github, {name: 'Updated'}))))
 		yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
 			Stream.filter(result => Option.exists(AsyncResult.value(result), found => found.name === 'Updated')),
 			Stream.runHead
@@ -124,7 +127,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'unconfirmed'} as const),
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers)))),
@@ -156,13 +159,13 @@ it.effect(
 		yield* Fiber.join(writing)
 		const ended = yield* Fiber.join(signingOut)
 		assert.deepStrictEqual(
-			signOutProblem(ended),
+			SignOutOutcome.problem(ended),
 			Option.some('Signed out on this iPhone. Auth did not confirm ending the shared session.')
 		)
 		yield* Queue.offer(answers, Effect.succeed(tailnet))
 		yield* Deferred.succeed(late, github)
 		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), tailnet)
-		assert.strictEqual(app.registry.get(app.lifecycle.credentials), generation + 1)
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), Number.increment(generation))
 		assert.deepStrictEqual(yield* Queue.clear(resets), [undefined])
 		assert.deepStrictEqual(yield* Queue.clear(reads), [undefined])
 		assert.instanceOf(yield* Effect.flip(app.lifecycle.commit(generation, Effect.void)), AuthError)
@@ -177,7 +180,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.as(Deferred.await(callback), Option.some(Ref.set(stored, true))),
-				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: Effect.succeed(tailnet),
@@ -201,7 +204,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed({cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} as const),
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'})),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: pipe(
@@ -218,7 +221,10 @@ it.effect(
 		const ended = yield* app.lifecycle.signOut
 		assert.deepStrictEqual(yield* Queue.take(readAccounts), github)
 		yield* Effect.yieldNow
-		assert.deepStrictEqual(signOutProblem(ended), Option.some('Auth did not confirm ending the shared session.'))
+		assert.deepStrictEqual(
+			SignOutOutcome.problem(ended),
+			Option.some('Auth did not confirm ending the shared session.')
+		)
 		assert.isTrue(app.registry.get(app.lifecycle.blocked))
 		assert.isTrue(AsyncResult.isInitial(app.registry.get(app.lifecycle.account)))
 
@@ -239,7 +245,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
 				hasSession: Option.some(Effect.succeed(true)),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
@@ -262,7 +268,7 @@ it.effect(
 			Stream.runHead
 		)
 		assert.deepStrictEqual(Option.flatMap(approved, AsyncResult.value), Option.some(github))
-		assert.strictEqual(app.registry.get(app.lifecycle.credentials), generation + 1)
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), Number.increment(generation))
 		assert.isFalse(app.registry.get(app.lifecycle.savedSession))
 	})
 )
@@ -274,7 +280,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'unconfirmed'} as const),
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
@@ -318,7 +324,7 @@ it.effect(
 		const fixture = snapshotFixture()
 		const host = {
 			acceptSignIn: Effect.succeedNone,
-			endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
+			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
 			hasSession: Option.none(),
 			leavesForSignIn: false,
 			read: Effect.succeed(github),
@@ -337,7 +343,7 @@ it.effect(
 		)
 		assert.isTrue(AsyncResult.isInitial(reopening.registry.get(reopening.lifecycle.account)))
 
-		const other = {...github, id: UserId.make('github:2')}
+		const other = Account.make(Struct.assign(github, {id: UserId.make('github:2')}))
 		yield* Deferred.succeed(answer, other)
 		assert.deepStrictEqual(yield* AtomRegistry.getResult(reopening.registry, reopening.lifecycle.account), other)
 		assert.strictEqual(reopening.registry.get(reopening.lifecycle.credentials), 1)
@@ -353,11 +359,7 @@ it.effect(
 		const revoked = yield* Ref.make(false)
 		const host = {
 			acceptSignIn: Effect.succeedNone,
-			endSession: pipe(
-				revoked,
-				Ref.set(true),
-				Effect.as({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const)
-			),
+			endSession: pipe(revoked, Ref.set(true), Effect.as(SignOutOutcome.make({local: 'ended', remote: 'confirmed'}))),
 			hasSession: Option.none(),
 			leavesForSignIn: false,
 			read: Effect.flatMap(Ref.get(revoked), out => {
@@ -387,7 +389,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(
 			disconnected.registry.get(disconnected.lifecycle.outcome),
-			Option.some({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const)
+			Option.some(SignOutOutcome.make({local: 'ended', remote: 'confirmed'}))
 		)
 		assert.deepStrictEqual(yield* disconnected.lifecycle.snapshot(Schema.String).load, Option.none())
 	})
@@ -400,7 +402,7 @@ it.effect(
 		const departing = yield* Deferred.make<void>()
 		const host = {
 			acceptSignIn: Effect.as(Deferred.succeed(departing, undefined), Option.none()),
-			endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
+			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
 			hasSession: Option.none(),
 			leavesForSignIn: true,
 			read: Effect.succeed(github),
@@ -429,7 +431,7 @@ it.effect(
 			acceptSignIn: Effect.succeedNone,
 			endSession: Deferred.succeed(started, undefined).pipe(
 				Effect.andThen(Effect.interruptible(Deferred.await(ended))),
-				Effect.as({cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} as const)
+				Effect.as(SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'}))
 			),
 			hasSession: Option.none(),
 			leavesForSignIn: false,

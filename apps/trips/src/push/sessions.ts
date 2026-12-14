@@ -1,4 +1,4 @@
-import {Array, Clock, Effect, Option, Schema} from 'effect'
+import {Array, Clock, Effect, Option, Predicate, Schema, Struct} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -12,10 +12,11 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {PushError} from './contract.ts'
 
-const SessionIds = Schema.Array(SessionId)
+export type SessionIds = typeof SessionIds.Type
+export const SessionIds = Schema.Array(SessionId)
 
 export const pushSessions = Effect.gen(function* () {
-	const issuer = Option.map((yield* Origins).domain, domain => domain.auth)
+	const issuer = Option.map((yield* Origins).domain, Struct.get('auth'))
 	const http = yield* Effect.context<HttpClient.HttpClient>()
 	const digest = yield* Digest.Digest
 	const sql = yield* SqlClient.SqlClient
@@ -27,7 +28,7 @@ export const pushSessions = Effect.gen(function* () {
 	const active = Effect.fnUntraced(
 		function* (ids: readonly SessionId[]) {
 			const url = Option.getOrUndefined(Option.map(issuer, origin => new URL('/api/sessions/active', origin).href))
-			if (url === undefined || Array.isReadonlyArrayEmpty(ids)) return ids
+			if (Predicate.isUndefined(url) || Array.isReadonlyArrayEmpty(ids)) return ids
 			return yield* Effect.provideContext(
 				fetchDecoded(
 					yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), ids),
@@ -46,7 +47,7 @@ export const pushSessions = Effect.gen(function* () {
 	return {
 		bind: Effect.fnUntraced(function* (secret: Option.Option<string>) {
 			const credential = Option.getOrUndefined(secret)
-			if (Option.isNone(issuer) || credential === undefined) return Option.none<SessionId>()
+			if (Option.isNone(issuer) || Predicate.isUndefined(credential)) return Option.none<SessionId>()
 			const id = SessionId.make(
 				Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential)))
 			)
@@ -56,7 +57,7 @@ export const pushSessions = Effect.gen(function* () {
 			return Option.some(id)
 		}),
 		prune: Effect.gen(function* () {
-			const ids = Array.map(yield* sessions(), row => row.sessionId)
+			const ids = Array.map(yield* sessions(), Struct.get('sessionId'))
 			// During an Auth outage, keep the last known targets. A refusal already seen was removed from SQL.
 			const revoked = Option.match(yield* Effect.option(active(ids)), {
 				onNone: () => [],

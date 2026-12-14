@@ -1,4 +1,4 @@
-import {Schema} from 'effect'
+import {Number, Schema, Struct} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
@@ -10,13 +10,27 @@ import {AppName, Runtime, TelemetryError} from '#telemetry/contract.ts'
 // Every range is drawn in this many slots, the newest last.
 export const SLOTS = 60
 
+// How many runs settled and how many of them failed.
+export type Use = {readonly failures: number; readonly runs: number}
+
 // What happened in one slot: runs settled in it and how many of them failed.
-export type Count = typeof Count.Type
-export const Count = Schema.Struct({at: Schema.Int, failures: Schema.Int, runs: Schema.Int})
+export class Count extends Schema.Class<Count, {readonly brand: unique symbol}>('scope/Count')({
+	at: Schema.Int,
+	failures: Schema.Int,
+	runs: Schema.Int
+}) {
+	// Adds up runs and failures; its initial value is a quiet slot.
+	static readonly Total = Struct.makeReducer<Use>({failures: Number.ReducerSum, runs: Number.ReducerSum})
+
+	// The count of a row that carries one among other columns.
+	static readonly of = (row: Use & {readonly at: number}) =>
+		Count.make({at: row.at, failures: row.failures, runs: row.runs})
+}
 
 // The runs and failures of the range in 60 slots, slot numbers counting from the epoch, for every app and for the busiest operations.
-export type Activity = typeof Activity.Type
-export const Activity = Schema.Struct({
+export class ActivityOverview extends Schema.Class<ActivityOverview, {readonly brand: unique symbol}>(
+	'scope/ActivityOverview'
+)({
 	apps: Schema.Array(Schema.Struct({name: AppName, slots: Schema.Array(Count)})),
 	// The number of the slot the range starts in.
 	first: Schema.Int,
@@ -25,8 +39,8 @@ export const Activity = Schema.Struct({
 	),
 	// One slot's length in milliseconds.
 	slot: Schema.Finite
-})
+}) {}
 
 export const ActivityRpcs = RpcGroup.make(
-	Rpc.make('activity.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Activity})
+	Rpc.make('activity.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: ActivityOverview})
 ).middleware(RpcMember)

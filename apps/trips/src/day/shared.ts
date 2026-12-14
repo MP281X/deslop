@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
+import {Number, Array, DateTime, Duration, Function, Option, String, Struct, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -52,7 +52,7 @@ function joined(parts: readonly string[]) {
 // Every step of the day in order, as worded now.
 export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 	return Array.flatMap(journey, (flight, index) => {
-		const next = Array.get(journey, index + 1)
+		const next = Array.get(journey, Number.increment(index))
 		const train = flight.mode === 'train'
 		const title = titleOf(flight)
 		const seating = bookedPlaces(flight)
@@ -105,7 +105,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 			if (cancelledOf(found)) return Option.some('Connection cancelled')
 			return pipe(
 				changeOf(flight, found),
-				Option.filter(time => time.tight),
+				Option.filter(Struct.get('tight')),
 				Option.map(time => (Duration.isPositive(time.now) ? `${spanLabel(time.now)} to change` : 'Connection at risk'))
 			)
 		})
@@ -172,7 +172,7 @@ export function dayLegsOf(journey: Journey, now: DateTime.Utc) {
 		departs: clockIn(departureOf(flight), flight.from.timeZone),
 		...endsOf(flight),
 		glyph: MODE_GLYPHS[flight.mode],
-		position: Option.some(`${index + 1}/${journey.length}`),
+		position: Option.some(`${Number.increment(index)}/${journey.length}`),
 		status: Option.some(serviceStatus(flight, now)),
 		title: titleOf(flight)
 	}))
@@ -200,12 +200,12 @@ export function dayDoneOf(journey: Journey) {
 export function dayLineOf(journey: Journey, steps: readonly DayStep[]) {
 	const start = pipe(
 		Array.head(steps),
-		Option.map(step => step.at),
+		Option.map(Struct.get('at')),
 		Option.getOrElse(() => departureOf(Array.headNonEmpty(journey)))
 	)
 	const parts = Array.flatMap(journey, (flight, index) => [
 		{
-			from: pipe(journey, Array.get(index - 1), Option.match({onNone: () => start, onSome: arrivalOf})),
+			from: pipe(journey, Array.get(Number.decrement(index)), Option.match({onNone: () => start, onSome: arrivalOf})),
 			moving: false,
 			to: departureOf(flight)
 		},
@@ -222,7 +222,7 @@ export function dayLineOf(journey: Journey, steps: readonly DayStep[]) {
 		start,
 		ticks: pipe(
 			steps,
-			Array.map(step => step.at),
+			Array.map(Struct.get('at')),
 			Array.filter(at => !Array.contains(marked, DateTime.toEpochMillis(at)) && DateTime.isGreaterThan(at, start))
 		)
 	} satisfies DayLine

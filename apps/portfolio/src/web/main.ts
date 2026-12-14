@@ -35,7 +35,7 @@ const KeepContactCvVisible = Mount.makeStream('Portfolio/KeepContactCvVisible', 
 						const footer = page.querySelector('footer')
 						if (Predicate.isNotNull(cv) && Predicate.isNotNull(footer)) {
 							const covered = cv.getBoundingClientRect().bottom - footer.getBoundingClientRect().top
-							if (covered > 0) page.scrollBy(0, Math.ceil(covered + 1))
+							if (covered > 0) page.scrollBy(0, Math.ceil(Number.increment(covered)))
 						}
 					}
 					MutableRef.set(frame, {...profileScroll(page), atBottom: previous.atBottom, narrow: narrow.matches})

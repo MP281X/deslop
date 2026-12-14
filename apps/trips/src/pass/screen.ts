@@ -1,4 +1,18 @@
-import {Array, DateTime, Duration, Function, HashSet, Option, Order, Record, String, pipe} from 'effect'
+import {
+	Number,
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	HashSet,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -85,7 +99,7 @@ export function passFacts(
 			Order.Number
 		),
 		Array.take(room),
-		Array.map(found => found.label),
+		Array.map(Struct.get('label')),
 		HashSet.fromIterable
 	)
 	return {
@@ -142,8 +156,8 @@ function transferPoint(inbound: Flight, next: Flight, now: DateTime.Utc) {
 	const latitude = Option.getOrUndefined(airport.latitude)
 	const longitude = Option.getOrUndefined(airport.longitude)
 	if (
-		latitude === undefined ||
-		longitude === undefined ||
+		Predicate.isUndefined(latitude) ||
+		Predicate.isUndefined(longitude) ||
 		(latitude === 0 && longitude === 0) ||
 		Math.abs(latitude) > 90 ||
 		Math.abs(longitude) > 180 ||
@@ -188,7 +202,7 @@ export function boardingPass(
 			'Terminal',
 			pipe(
 				flight.live,
-				Option.flatMap(live => live.departureTerminal),
+				Option.flatMap(Struct.get('departureTerminal')),
 				Option.filter(() => !ground)
 			)
 		),
@@ -211,7 +225,7 @@ export function boardingPass(
 	return {
 		airline:
 			position.day.length > 1
-				? `Leg ${position.index + 1} of ${position.day.length} · ${flight.airline}`
+				? `Leg ${Number.increment(position.index)} of ${position.day.length} · ${flight.airline}`
 				: flight.airline,
 		connection: Option.map(position.next, to => {
 			const change = changeWords(flight, to)
@@ -224,7 +238,7 @@ export function boardingPass(
 				]),
 				status: pipe(
 					trouble,
-					Option.map(issue => issue.status),
+					Option.map(Struct.get('status')),
 					Option.orElse(() => Option.liftPredicate('warning' as const, () => change.tight))
 				),
 				subtitle: Option.match(trouble, {
@@ -237,15 +251,14 @@ export function boardingPass(
 		}),
 		// What the pass counts down to, under its status.
 		countdown: countdownOf(flight, now, {ground}),
-		details: Option.toArray(
-			fact(
-				'Aircraft',
-				Option.flatMap(flight.live, live => live.aircraft)
-			)
-		),
+		details: Option.toArray(fact('Aircraft', Option.flatMap(flight.live, Struct.get('aircraft')))),
 		documents: Array.map(matchingDocs, (doc, index) => {
 			const kind = doc.mime === 'application/pdf' ? 'Ticket PDF' : 'Ticket image'
-			return {id: doc.id, label: matchingDocs.length === 1 ? kind : `${kind} ${index + 1}`, mime: doc.mime}
+			return {
+				id: doc.id,
+				label: matchingDocs.length === 1 ? kind : `${kind} ${Number.increment(index)}`,
+				mime: doc.mime
+			}
 		}),
 		facts: known,
 		from: {
@@ -294,7 +307,7 @@ export function boardingPass(
 		// A train's calls between its stations once the operator reports them.
 		stops: pipe(
 			flight.live,
-			Option.flatMap(live => live.stops),
+			Option.flatMap(Struct.get('stops')),
 			Option.getOrElse(Array.empty),
 			Array.map(
 				(stop, index) =>
@@ -318,7 +331,7 @@ export function boardingPass(
 			Option.orElse(() =>
 				pipe(
 					position.day,
-					Array.get(position.index - 1),
+					Array.get(Number.decrement(position.index)),
 					Option.flatMap(before => transferPoint(before, flight, now))
 				)
 			)
@@ -334,7 +347,7 @@ export function boardingPass(
 				),
 				traveller.confirmation
 			])
-			if (!several && Option.isNone(traveller.name) && subtitle === '') return []
+			if (!several && Option.isNone(traveller.name) && String.isEmpty(subtitle)) return []
 			return [
 				{
 					id: `traveller-${index}`,

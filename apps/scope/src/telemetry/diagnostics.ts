@@ -1,4 +1,5 @@
 import {
+	Number,
 	Array,
 	Effect,
 	Function,
@@ -8,7 +9,6 @@ import {
 	Record,
 	Schema,
 	Stream,
-	String,
 	Struct,
 	SubscriptionRef,
 	pipe
@@ -25,8 +25,10 @@ import {
 	DiagnosticRead,
 	Log,
 	LogCursor,
+	LogPage,
 	MISSING,
 	SpanId,
+	SpanLink,
 	SpanLocator,
 	SpanMetadata,
 	StoredSpanLink,
@@ -35,7 +37,7 @@ import {
 	TraceIds,
 	TraceRead
 } from './contract.ts'
-import type {DiagnosticQuery, LogPage} from './contract.ts'
+import type {DiagnosticQuery} from './contract.ts'
 import {traceTree} from './tree.ts'
 
 export const UNAVAILABLE = 'The telemetry storage could not be read or written.'
@@ -50,14 +52,6 @@ declare module 'effect/reactivity/Reactivity' {
 
 export function traceKey(id: TraceId) {
 	return `trace:${id}` as const
-}
-
-function normalizeId(id: TraceId) {
-	return TraceId.make(String.toLowerCase(id))
-}
-
-function normalizeSpan(span: SpanLocator) {
-	return {spanId: SpanId.make(String.toLowerCase(span.spanId)), traceId: normalizeId(span.traceId)}
 }
 
 export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function* (sql: SqlClient.SqlClient) {
@@ -114,7 +108,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				Schema.decodeTo(SpanId)
 			),
 			traceId: TraceId
-		}),
+		}).pipe(Schema.decodeTo(SpanLink)),
 		execute: ids => sql`
 				SELECT
 					lower(hex(traces.traceId)) AS traceId, span_links.span AS spanId,
@@ -183,17 +177,13 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 						onSome: after => sql`AND (logs.time, logs.id) > (${after.time}, ${after.id})`
 					})}
 					${query.orphans ? sql`AND NOT EXISTS (SELECT 1 FROM spans WHERE spans.trace = logs.trace AND spans.span = logs.span)` : sql``}
-					ORDER BY logs.time, logs.id LIMIT ${query.limit + 1}
+					ORDER BY logs.time, logs.id LIMIT ${Number.increment(query.limit)}
 				`
 		}
 	})
 
 	const linkedIds = Effect.fnUntraced(function* (traceId: TraceId) {
-		return pipe(
-			yield* listLinkedTraces(traceId),
-			Array.map(row => row.id),
-			Array.sort(Order.String)
-		)
+		return pipe(yield* listLinkedTraces(traceId), Array.map(Struct.get('id')), Array.sort(Order.String))
 	})
 	const timelineOf = Effect.fnUntraced(function* (id: TraceId, ids: readonly TraceId[]) {
 		if (Array.isReadonlyArrayEmpty(ids)) return TraceRead.cases.Missing.make({})
@@ -208,9 +198,8 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		return TraceRead.cases.Present.make({trace: traceTree(id, [], start.value, [])})
 	})
 	const attributesOf = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
-		const locator = normalizeSpan(span)
-		if (!Array.contains(ids, locator.traceId)) return Option.none()
-		return Option.map(yield* spanAttributes(locator), row => ({
+		if (!Array.contains(ids, span.traceId)) return Option.none()
+		return Option.map(yield* spanAttributes(span), row => ({
 			attributes: Option.match(row.statement, {
 				onNone: () => Record.remove(row.attributes, 'db.query.text'),
 				onSome: text => Record.set(row.attributes, 'db.query.text', text)
@@ -226,22 +215,16 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		limit: number,
 		options: {readonly orphans: boolean}
 	) {
-		const logs = yield* readLogRows({
-			after,
-			ids,
-			limit,
-			orphans: options.orphans,
-			span: Option.map(span, normalizeSpan)
-		})
+		const logs = yield* readLogRows({after, ids, limit, orphans: options.orphans, span})
 		const page = Array.take(logs, limit)
-		return {
+		return LogPage.make({
 			logs: page,
 			next: pipe(
 				Array.last(page),
 				Option.filter(() => logs.length > limit),
-				Option.map(Struct.pick(['time', 'id']))
+				Option.map(LogCursor.after)
 			)
-		} satisfies LogPage
+		})
 	})
 
 	// Watch the entry even when it is absent. Linked keys change only when the component does.
@@ -277,9 +260,8 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		readAttributes: attributesOf,
 		readLogs: logsOf,
 		readTimeline: Effect.fnUntraced(function* (id: TraceId) {
-			const entry = normalizeId(id)
-			const ids = yield* linkedIds(entry)
-			const result = yield* timelineOf(entry, ids)
+			const ids = yield* linkedIds(id)
+			const result = yield* timelineOf(id, ids)
 			if (TraceRead.isAnyOf(['Missing'])(result)) {
 				return yield* TelemetryError.make({message: MISSING})
 			}
@@ -288,7 +270,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		watchDiagnostic: (query: DiagnosticQuery) =>
 			Stream.changesWith(
 				watchComponent(
-					normalizeId(query.id),
+					query.id,
 					Effect.fnUntraced(function* (ids) {
 						if (Array.isReadonlyArrayEmpty(ids)) return DiagnosticRead.cases.Missing.make({})
 						const attributes = yield* Option.match(query.span, {
@@ -300,14 +282,12 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 								)
 						})
 						if (Option.isSome(query.span) && Option.isNone(attributes)) return DiagnosticRead.cases.Missing.make({})
-						return DiagnosticRead.cases.Present.make({
-							...(yield* logsOf(ids, query.span, query.after, 20, {orphans: Option.isNone(query.span)})),
-							attributes
-						})
+						const page = yield* logsOf(ids, query.span, query.after, 20, {orphans: Option.isNone(query.span)})
+						return DiagnosticRead.cases.Present.make({...Struct.pick(page, ['logs', 'next']), attributes})
 					})
 				),
 				Schema.toEquivalence(DiagnosticRead)
 			),
-		watchTrace: (id: TraceId) => Stream.unwrap(RcMap.get(timelines, normalizeId(id)))
+		watchTrace: (id: TraceId) => Stream.unwrap(RcMap.get(timelines, id))
 	}
 })

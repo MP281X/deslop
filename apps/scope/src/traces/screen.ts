@@ -11,6 +11,7 @@ import {
 	Record,
 	Schema,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -23,8 +24,8 @@ import type {RowData} from '@deslop/components/row'
 import type {ScopeReadFailure} from '#reads'
 
 import {problemDot} from '#operations/screen.ts'
-import {DiagnosticRead, Side, TraceRead, TraceSpan, appName, sideOf, spanKey} from '#telemetry/contract.ts'
-import type {OperationTrace, SpanLocator, TraceId} from '#telemetry/contract.ts'
+import {DiagnosticRead, Side, SpanLocator, TraceRead, TraceSpan, appName, sideOf} from '#telemetry/contract.ts'
+import type {OperationTrace, TraceId} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
 import {diagnosis} from '#telemetry/shared.ts'
@@ -67,33 +68,33 @@ export function detailOf(options: {
 	unavailable: boolean
 }) {
 	const active = Option.getOrUndefined(options.activeTrace)
-	if (active === undefined) {
+	if (Predicate.isUndefined(active)) {
 		if (options.loading) return {state: 'loading' as const}
 		if (options.unavailable) return {state: 'unavailable' as const}
 		return {state: 'empty' as const}
 	}
 	if (options.failed) return {state: 'problem' as const}
 	const result = Option.getOrUndefined(AsyncResult.value(options.read))
-	if (result === undefined || !TraceRead.isAnyOf(['Present'])(result)) return {state: 'loading' as const}
+	if (Predicate.isUndefined(result) || !TraceRead.isAnyOf(['Present'])(result)) return {state: 'loading' as const}
 	const trace = result.trace
 	const root = Array.findFirst(trace.spans, span => span.depth === 0)
 	const focus = spanOf(trace, options.pickedSpan)
-	const spanRead = Option.map(options.diagnostics.span, page => page.result)
+	const spanRead = Option.map(options.diagnostics.span, Struct.get('result'))
 	const selected = Option.flatMap(focus, locator =>
-		Array.findFirst(trace.spans, span => spanKey(span) === spanKey(locator))
+		Array.findFirst(trace.spans, span => SpanLocator.same(span, locator))
 	)
-	const attributes = Option.flatMap(options.diagnostics.span, page => page.attributes)
+	const attributes = Option.flatMap(options.diagnostics.span, Struct.get('attributes'))
 	// The trace's name: the source's own number when it has one, else the id's short form.
 	const label = pipe(
 		active.summary,
-		Option.flatMap(summary => summary.label),
+		Option.flatMap(Struct.get('label')),
 		Option.getOrElse(() => shortHash(active.id))
 	)
 	const start = Option.match(active.summary, {onNone: () => trace.start, onSome: summary => summary.start})
 
 	return {
 		chart: {
-			active: Option.map(focus, spanKey),
+			active: Option.map(focus, SpanLocator.key),
 			duration: trace.durationMs,
 			spans: trace.spans,
 			width: options.chartWidth
@@ -117,7 +118,7 @@ export function detailOf(options: {
 		state: 'ready' as const,
 		title: pipe(
 			options.operation,
-			Option.orElse(() => Option.map(root, span => span.name)),
+			Option.orElse(() => Option.map(root, Struct.get('name'))),
 			Option.getOrElse(Function.constant(label))
 		)
 	}
@@ -167,13 +168,24 @@ export function resize(payload: unknown) {
 	return Option.none<number>()
 }
 
-type Range = {end: number; start: number}
+export type Range = {end: number; start: number}
 
-type Track = typeof Track.Type
-const Track = Schema.Struct({left: Schema.Finite, width: Schema.Finite})
+// Where a span's bar sits along its row, as fractions of the row's window.
+export class Track extends Schema.Class<Track, {readonly brand: unique symbol}>('scope/Track')({
+	left: Schema.Finite,
+	width: Schema.Finite
+}) {
+	// A range's bar within a window; an empty window draws nothing.
+	static readonly within = (range: Range, window: Range) => {
+		const length = window.end - window.start
+		if (length <= 0) return Track.make({left: 0, width: 0})
+		return Track.make({left: (range.start - window.start) / length, width: (range.end - range.start) / length})
+	}
+}
 
+export type RowKey = typeof RowKey.Type
 // The key the waterfall draws a row by, and a span's row by its span's key.
-const RowKey = Schema.String.pipe(Schema.brand('RowKey'))
+export const RowKey = Schema.String.pipe(Schema.brand('RowKey'))
 
 export type TimelineRow = typeof TimelineRow.Type
 export const TimelineRow = Schema.TaggedUnion({
@@ -189,12 +201,6 @@ export const TimelineRow = Schema.TaggedUnion({
 		tracks: Schema.Array(Track)
 	}
 })
-
-function trackOf(range: Range, window: Range) {
-	const length = window.end - window.start
-	if (length <= 0) return {left: 0, width: 0}
-	return {left: (range.start - window.start) / length, width: (range.end - range.start) / length} satisfies Track
-}
 
 function rangeOf(span: TraceSpan) {
 	const start = Duration.toMillis(span.offsetMs)
@@ -221,7 +227,7 @@ export function waterfallTicks(total: number) {
 		Array.findFirst(candidate => candidate >= wanted),
 		Option.getOrElse(() => 10 * magnitude)
 	)
-	return Array.makeBy(Math.floor(total / step) + 1, index => index * step)
+	return Array.makeBy(Number.increment(Math.floor(total / step)), index => index * step)
 }
 
 export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration) {
@@ -243,7 +249,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 			const trailing = pipe(
 				group,
 				Array.map(rangeOf),
-				Array.sortWith(item => item.start, Order.Number),
+				Array.sortWith(Struct.get('start'), Order.Number),
 				Array.reduce(Option.none<Range>(), (previous, interval) =>
 					Option.match(previous, {
 						onNone: () => Option.some(interval),
@@ -268,10 +274,10 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 			}
 		})
 	)
-	const servers = Array.filter(sources, source => source.server)
+	const servers = Array.filter(sources, Struct.get('server'))
 	const backend = pipe(
 		servers,
-		Array.flatMap(source => source.ranges),
+		Array.flatMap(Struct.get('ranges')),
 		Array.reduce({end: whole.start, start: whole.end}, (union, interval) => ({
 			end: Number.max(union.end, interval.end),
 			start: Number.min(union.start, interval.start)
@@ -285,7 +291,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 				const span = source.server || source.rows.length !== 1 ? Option.none() : Option.some(source.rows[0].span)
 				return TimelineRow.cases.Track.make({
 					app: source.app,
-					id: RowKey.make(Option.match(span, {onNone: () => source.id, onSome: spanKey})),
+					id: RowKey.make(Option.match(span, {onNone: () => source.id, onSome: SpanLocator.key})),
 					label: source.name,
 					ms: pipe(
 						source.ranges,
@@ -294,7 +300,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 					),
 					side: source.side,
 					span,
-					tracks: Array.map(source.ranges, range => trackOf(range, whole))
+					tracks: Array.map(source.ranges, range => Track.within(range, whole))
 				})
 			})
 		: Array.empty<TimelineRow>()
@@ -312,7 +318,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 		...serverDetail,
 		...pipe(
 			details,
-			Array.sortWith(source => source.server, Order.flip(Order.Boolean)),
+			Array.sortWith(Struct.get('server'), Order.flip(Order.Boolean)),
 			Array.flatMap(source => {
 				const zoomed = multi && source.server
 				return [
@@ -322,12 +328,12 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 					...Array.map(source.rows, row =>
 						TimelineRow.cases.Track.make({
 							app: source.app,
-							id: RowKey.make(spanKey(row.span)),
+							id: RowKey.make(SpanLocator.key(row.span)),
 							label: row.span.name,
 							ms: Duration.toMillis(row.span.durationMs),
 							side: source.side,
 							span: Option.some(row.span),
-							tracks: [trackOf(row.range, zoomed ? zoom : whole)]
+							tracks: [Track.within(row.range, zoomed ? zoom : whole)]
 						})
 					)
 				]

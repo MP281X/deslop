@@ -1,4 +1,4 @@
-import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
+import {Array, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import type {Context, ESTree, Fix, Fixer} from 'vite-plus/lint/plugins'
 
@@ -44,7 +44,7 @@ export function isImportBinding(input: {
 		if (Predicate.isString(input.source) && binding.source !== input.source) return false
 		if (Predicate.isRegExp(input.source) && !input.source.test(binding.source)) return false
 		return (
-			input.importedName === undefined ||
+			Predicate.isUndefined(input.importedName) ||
 			(binding.specifier.type === 'ImportSpecifier' &&
 				binding.specifier.imported.type === 'Identifier' &&
 				binding.specifier.imported.name === input.importedName)
@@ -97,7 +97,12 @@ export function effectImport(input: {
 							Array.findFirst(
 								statement => statement.type !== 'ExpressionStatement' || Predicate.isNullish(statement.directive)
 							),
-							Option.map(statement => input.fixer.insertTextBefore(statement, `import {${input.name}} from 'effect'\n`))
+							Option.map(statement =>
+								input.fixer.insertTextBefore(
+									statement,
+									`import {${input.name}} from 'effect'\n${statement.type === 'ImportDeclaration' ? '' : '\n'}`
+								)
+							)
 						)
 					),
 					Option.map(Array.of)
@@ -122,7 +127,7 @@ export function effectImport(input: {
 }
 
 function dropsEveryRead(variables: ReturnType<Context['sourceCode']['getDeclaredVariables']>, dropped: ESTree.Node[]) {
-	const references = Array.flatMap(variables, variable => variable.references)
+	const references = Array.flatMap(variables, Struct.get('references'))
 	if (Array.isArrayEmpty(references)) return false
 	const reads = HashSet.fromIterable(Array.map(dropped, read => read.range[0]))
 	return Array.every(references, reference => HashSet.has(reads, reference.identifier.range[0]))
@@ -169,7 +174,7 @@ export function importedMember(
 	return (
 		input.node.type === 'MemberExpression' &&
 		input.node.object.type === 'Identifier' &&
-		(input.propertyName === undefined || Option.contains(memberName(input.node), input.propertyName)) &&
+		(Predicate.isUndefined(input.propertyName) || Option.contains(memberName(input.node), input.propertyName)) &&
 		isImportBinding({
 			context: input.context,
 			importedName: input.importedName,

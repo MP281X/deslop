@@ -1,5 +1,6 @@
 import type {Cause, Equivalence} from 'effect'
 import {
+	Number,
 	Array,
 	Context,
 	DateTime,
@@ -7,7 +8,8 @@ import {
 	Effect,
 	Function,
 	Layer,
-	Number,
+	MutableHashMap,
+	MutableList,
 	Option,
 	Order,
 	Predicate,
@@ -29,6 +31,7 @@ import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import {
 	AppName,
 	CountedOperation,
+	OperationKey,
 	OperationTrace,
 	Overview,
 	RetainedOperations,
@@ -37,8 +40,7 @@ import {
 	Span,
 	TelemetryError,
 	TraceDetail,
-	appName,
-	ourServices
+	appName
 } from './contract.ts'
 import {diagnosticReads, UNAVAILABLE} from './diagnostics.ts'
 import {sharedTail, slotWake} from './live.ts'
@@ -47,7 +49,7 @@ import {effectiveRuntime} from './senders.ts'
 import {diagnosis} from './shared.ts'
 import {appTotals, overviewOf} from './tree.ts'
 
-import {Activity, Count, SLOTS} from '#activity/contract.ts'
+import {ActivityOverview, Count, SLOTS} from '#activity/contract.ts'
 
 // The home shows this many operations, a failed run counting as this many runs.
 const BUSIEST = 30
@@ -111,12 +113,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				FROM sample GROUP BY app, runtime, name ORDER BY min(start), min(arrival)
 			`
 		})
-		const OperationKey = Schema.Struct(Struct.pick(CountedOperation.fields, ['app', 'runtime', 'name']))
-		function operationKey(row: typeof OperationKey.Type) {
-			return `${row.app.length}:${row.app}${row.runtime}:${row.name}`
-		}
+		// The operations a query picks, encoded from the counted rows as SQL reads them.
+		const PickedOperation = Schema.Struct(OperationKey.fields)
 		const listKeptTraces = SqlSchema.findAll({
-			Request: Schema.Struct({...OperationQuery.fields, picked: Schema.fromJsonString(Schema.Array(OperationKey))}),
+			Request: Schema.Struct({...OperationQuery.fields, picked: Schema.fromJsonString(Schema.Array(PickedOperation))}),
 			Result: Schema.Struct({
 				...OperationKey.fields,
 				...Struct.pick(OperationTrace.fields, ['id', 'duration', 'start']),
@@ -186,7 +186,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		) {
 			const now = yield* DateTime.now
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
-			const services = ourServices(yield* listRetainedServices({services: serviceFilter, settledBefore}))
+			const services = RetainedService.ours(yield* listRetainedServices({services: serviceFilter, settledBefore}))
 
 			const query = {
 				apps: Record.fromIterableWith(services, row => [row.service, appName(row.service)]),
@@ -196,28 +196,24 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			}
 			const selection = pick(yield* listOperationCounts(query))
 
-			const tracesByOperation = pipe(
+			const kept = Array.map(
 				yield* Array.isReadonlyArrayNonEmpty(selection.items)
 					? listKeptTraces({...query, picked: selection.items})
 					: Effect.succeed([]),
-				Array.map(row => ({
-					key: operationKey(row),
-					trace: {
+				row => ({
+					key: OperationKey.of(row),
+					trace: OperationTrace.make({
 						duration: row.duration,
 						failure: Option.all({error: Option.some(diagnosis(row)), span: row.broken}),
 						id: row.id,
 						label: row.label,
 						start: row.start
-					}
-				})),
-				Array.groupBy(Struct.get('key'))
+					})
+				})
 			)
-			const operations = Array.flatMap(selection.items, operation => {
-				const traces = Option.getOrUndefined(Record.get(tracesByOperation, operationKey(operation)))
-				if (traces === undefined) return []
-				return [{...operation, traces: Array.map(traces, Struct.get('trace'))}]
-			})
-			return {last: selection.last, overview: overviewOf(operations, services)}
+			// Each operation's kept traces in the order SQL ranked them.
+			const tracesByOperation = OperationKey.group(kept, Struct.get('key'), Struct.get('trace'))
+			return {last: selection.last, overview: overviewOf(selection.items, tracesByOperation, services)}
 		})
 		const ActivityQuery = Schema.Struct({...OperationQuery.fields, slot: Schema.Finite})
 		// The slot of a start: the range's slots are whole multiples of the slot length, counted from the epoch.
@@ -234,13 +230,13 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		const readActivity = Effect.fnUntraced(function* (range: TimeFrame) {
 			const now = yield* DateTime.now
 			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
-			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1)
+			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(SLOTS)
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			// Sum every operation in the same read before limiting the chart to the busiest.
 			const slots = Array.filter(
 				yield* listOperationSlots({
 					apps: Record.fromIterableWith(
-						ourServices(yield* listRetainedServices({services: Option.none(), settledBefore})),
+						RetainedService.ours(yield* listRetainedServices({services: Option.none(), settledBefore})),
 						row => [row.service, appName(row.service)]
 					),
 					cutoff: DateTime.makeUnsafe(first * slot),
@@ -250,26 +246,29 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				}),
 				row => row.at >= first && row.at < first + SLOTS
 			)
-			return {
-				apps: pipe(
-					slots,
-					Array.groupBy(row => row.app),
-					Record.values,
-					Array.map(appTotals)
-				),
+			// Keep first appearance as the tie-breaker when two operations have the same counts.
+			const byOperation = MutableHashMap.empty<OperationKey, MutableList.MutableList<Count>>()
+			for (const row of slots) {
+				MutableHashMap.modifyAt(byOperation, OperationKey.of(row), existing => {
+					const counts = Option.getOrElse(existing, MutableList.make<Count>)
+					MutableList.append(counts, Count.of(row))
+					return Option.some(counts)
+				})
+			}
+			return ActivityOverview.make({
+				apps: pipe(slots, Array.groupBy(Struct.get('app')), Record.values, Array.map(appTotals)),
 				first,
 				operations: pipe(
-					slots,
-					Array.groupBy(row => operationKey(row)),
-					Record.values,
-					Array.map(rows => ({
-						app: rows[0].app,
-						failures: Number.sumAll(Array.map(rows, Struct.get('failures'))),
-						name: rows[0].name,
-						runs: Number.sumAll(Array.map(rows, Struct.get('runs'))),
-						runtime: rows[0].runtime,
-						slots: rows
-					})),
+					byOperation,
+					Array.fromIterable,
+					Array.map(group => {
+						const counts = MutableList.toArray(group[1])
+						return {
+							...Count.Total.combineAll(counts),
+							...Struct.pick(group[0], ['app', 'name', 'runtime']),
+							slots: counts
+						}
+					}),
 					Array.sort(
 						pipe(
 							Order.flip(Order.Number),
@@ -277,10 +276,11 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 							Order.combine(Order.mapInput(Order.flip(Order.Number), operation => operation.runs))
 						)
 					),
-					Array.take(BUSIEST)
+					Array.take(BUSIEST),
+					Array.map(operation => Struct.omit(operation, ['failures', 'runs']))
 				),
 				slot
-			} satisfies Activity
+			})
 		})
 		const listChanges = SqlSchema.findOne({
 			Request: Schema.Struct(Struct.pick(OverviewRange.fields, ['cutoff', 'settledBefore'])),
@@ -339,7 +339,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				sharedRead(
 					range,
 					'Telemetry.watch',
-					Effect.map(readOverview(range), result => result.overview),
+					Effect.map(readOverview(range), Struct.get('overview')),
 					Schema.toEquivalence(Overview)
 				)
 		})
@@ -349,7 +349,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					range,
 					'Telemetry.watchActivity',
 					readActivity(range),
-					Schema.toEquivalence(Activity),
+					Schema.toEquivalence(ActivityOverview),
 					slotWake(range)
 				)
 		})

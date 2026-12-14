@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Queue, Schema, Stream, SubscriptionRef} from 'effect'
+import {Effect, Layer, Option, Predicate, Queue, Schema, Stream, Struct, SubscriptionRef} from 'effect'
 
 import {Router} from 'effect/ui'
 import {
@@ -24,8 +24,14 @@ import {DeployError} from '#machine/contract.ts'
 import {NotificationPhone} from '#push/screen.ts'
 import {Workspace} from '#workspace/iphone.ts'
 
-const Token = Schema.Struct({data: Schema.String, type: Schema.Literal('ios')})
-const Payload = Schema.Struct({item: ItemId})
+// The APNs token Expo reports for this phone.
+class Token extends Schema.Class<Token, {readonly brand: unique symbol}>('deploy/Token')({
+	data: Schema.String,
+	type: Schema.Literal('ios')
+}) {}
+
+// What a service alert carries: the row it opens.
+class Payload extends Schema.Class<Payload, {readonly brand: unique symbol}>('deploy/Payload')({item: ItemId}) {}
 
 function listen(register: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(register), subscription => Effect.sync(() => subscription.remove()))
@@ -41,7 +47,7 @@ const deviceTokens = Stream.callback<{value: string}>(
 	Effect.fnUntraced(function* (queue) {
 		function record(reply: unknown) {
 			const device = Option.getOrUndefined(Schema.decodeUnknownOption(Token)(reply))
-			if (device !== undefined) Queue.offerUnsafe(queue, {value: device.data})
+			if (Predicate.isNotUndefined(device)) Queue.offerUnsafe(queue, {value: device.data})
 		}
 		yield* listen(() => addPushTokenListener(record))
 		yield* Effect.tap(
@@ -74,17 +80,17 @@ const notificationPhone = Layer.effect(
 						const target = Option.getOrUndefined(
 							Schema.decodeUnknownOption(Payload)(response.notification.request.content.data)
 						)
-						if (target === undefined) return
+						if (Predicate.isUndefined(target)) return
 						clearLastNotificationResponse()
 						Queue.offerUnsafe(queue, target.item)
 					}
 					yield* listen(() => addNotificationResponseReceivedListener(tap))
 					const last = getLastNotificationResponse()
-					if (last !== null) tap(last)
+					if (Predicate.isNotNull(last)) tap(last)
 				})
 			),
 			tokens: Stream.switchMap(access, current =>
-				Option.exists(current, result => result.granted) ? deviceTokens : Stream.empty
+				Option.exists(current, Struct.get('granted')) ? deviceTokens : Stream.empty
 			)
 		}
 	})

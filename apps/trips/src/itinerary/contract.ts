@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, HashSet, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashSet, Option, Schema, Struct, pipe} from 'effect'
 
 import {Command, Route, Router} from 'effect/ui'
 
@@ -48,27 +48,31 @@ export function flightDisappeared(after: FlightList, before: Option.Option<Fligh
 	)
 }
 
-export type LocalBoard = typeof LocalBoard.Type
-export const LocalBoard = Schema.Struct({board: Board, signOut: Schema.Boolean})
+export class LocalBoard extends Schema.Class<LocalBoard, {readonly brand: unique symbol}>('trips/LocalBoard')({
+	board: Board,
+	signOut: Schema.Boolean
+}) {}
 
 // The whole board, travellers and tickets included, so a pass opens with no connection.
-export class SavedTrips extends Schema.Opaque<SavedTrips, {readonly brand: unique symbol}>()(
-	Schema.Struct({documents: Board.fields.documents, flights: Board.fields.flights.check(Schema.isMaxLength(1000))})
-) {}
+export class SavedTrips extends Board.extend<SavedTrips>('trips/SavedTrips')({
+	flights: Board.fields.flights.check(Schema.isMaxLength(1000))
+}) {}
 
 // Tickets of the flights ahead and those landed within the day; older ones stay on the server.
-export const keptTickets = Effect.fn('Itinerary.keptTickets')(function* (board: Board) {
+export const keptTickets = Effect.fn('Itinerary.keptTickets')(function* (
+	board: Pick<Board, keyof typeof Board.fields>
+) {
 	const since = DateTime.subtractDuration(yield* DateTime.now, Duration.days(1))
 	const current = HashSet.fromIterable(
 		pipe(
 			board.flights,
 			Array.filter(flight => DateTime.isGreaterThan(flight.arrives, since)),
-			Array.map(flight => flight.id)
+			Array.map(Struct.get('id'))
 		)
 	)
 	return pipe(
 		board.documents,
 		Array.filter(doc => HashSet.has(current, doc.flightId)),
-		Array.map(doc => doc.id)
+		Array.map(Struct.get('id'))
 	)
 })

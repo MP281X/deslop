@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
+import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import type {Context, ESTree, Scope, Token, Variable} from 'vite-plus/lint/plugins'
 
@@ -37,7 +37,7 @@ export function singleRead(input: {context: Context; name: string; node: ESTree.
 		readsOf(input),
 		Option.filter(reads => reads.length === 1),
 		Option.flatMap(Array.head),
-		Option.map(reference => reference.identifier)
+		Option.map(Struct.get('identifier'))
 	)
 }
 
@@ -67,7 +67,7 @@ export function outermost(node: ESTree.Node): ESTree.Node {
 }
 
 export function returnedExpression(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
-	if (node.body === null) return
+	if (Predicate.isNull(node.body)) return
 	if (node.body.type !== 'BlockStatement') return node.body
 	if (node.body.body.length !== 1 || node.body.body[0]?.type !== 'ReturnStatement') return
 	return node.body.body[0].argument
@@ -95,7 +95,7 @@ export function resolveBinding(context: Context, node: ESTree.Node, seen: Variab
 					definition?.node.type !== 'VariableDeclarator' ||
 					definition.node.parent.type !== 'VariableDeclaration' ||
 					definition.node.parent.kind !== 'const' ||
-					definition.node.init === null
+					Predicate.isNull(definition.node.init)
 				) {
 					return node
 				}
@@ -130,7 +130,7 @@ export function isFunction(node: ESTree.Node) {
 
 // Whether the nearest function around a node is a generator, as Effect.gen and Effect.fn bodies are.
 export function insideGenerator(node: ESTree.Node): boolean {
-	if (node.parent === null) return false
+	if (Predicate.isNull(node.parent)) return false
 	if (node.parent.type === 'FunctionExpression' || node.parent.type === 'FunctionDeclaration') {
 		return node.parent.generator
 	}
@@ -242,12 +242,13 @@ export function readable(input: {context: Context; init: ESTree.Node; read: ESTr
 }
 
 function hasSingleStatementExpression(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
-	if (node.body === null) return false
+	if (Predicate.isNull(node.body)) return false
 	if (node.body.type !== 'BlockStatement') return true
 	if (node.body.body.length !== 1) return false
 	const statement = node.body.body[0]
 	return (
-		statement?.type === 'ExpressionStatement' || (statement?.type === 'ReturnStatement' && statement.argument !== null)
+		statement?.type === 'ExpressionStatement' ||
+		(statement?.type === 'ReturnStatement' && Predicate.isNotNull(statement.argument))
 	)
 }
 
@@ -266,7 +267,7 @@ export function boundReads(input: {context: Context; node: ESTree.Function | EST
 export function singleUseThunk(input: {context: Context; node: ESTree.Function | ESTree.ArrowFunctionExpression}) {
 	if (
 		Array.isReadonlyArrayNonEmpty(input.node.params) ||
-		input.node.typeParameters !== null ||
+		Predicate.isNotNull(input.node.typeParameters) ||
 		!hasSingleStatementExpression(input.node)
 	) {
 		return false

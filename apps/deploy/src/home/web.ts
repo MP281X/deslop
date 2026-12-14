@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
 import {colors} from '@deslop/components/styles'
@@ -30,7 +30,7 @@ function trendCell(h: WebHost, board: Board, app: App, picked: Picked) {
 	const chosen = Option.getOrUndefined(picked.at)
 	return h.span
 		.class('deploy-trend')
-		.attrs({'aria-hidden': 'true', 'data-picking': chosen === undefined ? undefined : ''})
+		.attrs({'aria-hidden': 'true', 'data-picking': Predicate.isUndefined(chosen) ? undefined : ''})
 		.children(
 			Array.map(readings, (reading, index) =>
 				h.i
@@ -88,7 +88,7 @@ function serviceRow(
 					)
 		}),
 		...cells,
-		open.link !== undefined && h.span.class('deploy-go').children(Icon(h, 'chevron.right', 12))
+		Predicate.isNotUndefined(open.link) && h.span.class('deploy-go').children(Icon(h, 'chevron.right', 12))
 	]
 	return Row.Root(h, {key: app.id})
 		.class('deploy-row')
@@ -97,10 +97,10 @@ function serviceRow(
 
 // The list: the machine's CPU over the range beside its RAM and disks, then every service with its state, its CPU and RAM in the moment a tap chose, and its memory over the range.
 export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
-	const sections = Array.groupBy(screen.list, app => app.section)
+	const sections = Array.groupBy(screen.list, Struct.get('section'))
 	function rows(picked: Picked) {
 		const found = Option.map(directory.board, board => ({board, ...momentOf(board, picked)}))
-		const moment = Option.flatMap(found, entry => entry.moment)
+		const moment = Option.flatMap(found, Struct.get('moment'))
 		const trend = Option.map(directory.board, board => ({board, picked}))
 		const name = Option.match(screen.machine, {
 			onNone: Function.constant('CPU'),
@@ -119,12 +119,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 								onSome: at => `${name} · ${momentLabel(entry.board, screen.historyRange, at)}`
 							})
 						),
-						h.strong.children(
-							shown(
-								Option.flatMap(entry.moment, read => read.cpu),
-								cpuLabel
-							)
-						)
+						h.strong.children(shown(Option.flatMap(entry.moment, Struct.get('cpu')), cpuLabel))
 					),
 					chartCell(h, {
 						chart: {

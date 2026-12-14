@@ -72,8 +72,8 @@ const REQUEST_HEADERS = HashSet.make('accept', 'content-type', 'idempotency-key'
 const RESPONSE_HEADERS = HashSet.make('content-type', 'request-id', 'retry-after', 'x-request-id')
 // A provider gets this long to start answering, and then this long between chunks.
 const ANSWER_DEADLINE = Duration.minutes(10)
-type BodyOutcome = typeof BodyOutcome.Type
-const BodyOutcome = Schema.Literals(['complete', 'cancelled', 'failed', 'not_streamed'])
+export type BodyOutcome = typeof BodyOutcome.Type
+export const BodyOutcome = Schema.Literals(['complete', 'cancelled', 'failed', 'not_streamed'])
 
 // Inference requests a provider answered, by provider and the status it sent; a gateway-made 502 or 504 is a transport failure, counted apart.
 const AI_REQUESTS = Metric.counter('gateway.ai.requests', {
@@ -85,8 +85,8 @@ export const AI_TRANSPORT_FAILURES = Metric.counter('gateway.ai.transport_failur
 	description: 'Provider inference requests without a provider answer, by provider and reason'
 })
 
-type TransportFailure = typeof TransportFailure.Type
-const TransportFailure = Schema.Literals(['timeout', 'unreachable'])
+export type TransportFailure = typeof TransportFailure.Type
+export const TransportFailure = Schema.Literals(['timeout', 'unreachable'])
 
 // The provider's answer once it starts, or the gateway's own refusal, counted, when it never does.
 export function providerAnswer<A, R>(
@@ -241,7 +241,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						Match.orElse(Function.constant('opencode' as const))
 					)
 					const foundKey = Option.getOrUndefined(yield* asAuthError(findKey({owner: person.id, provider})))
-					if (foundKey === undefined) {
+					if (Predicate.isUndefined(foundKey)) {
 						return failure(
 							`Save your ${{anthropic: 'Anthropic API', openai: 'OpenAI API', opencode: 'OpenCode service account'}[provider]} key in Gateway`,
 							402
@@ -292,7 +292,12 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					yield* Metric.update(Metric.withAttributes(AI_REQUESTS, {provider, status: `${answer.response.status}`}), 1)
 					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
 					yield* Effect.ignore(
-						markKey({...key, lastStatus: Option.some(answer.response.status)}).pipe(
+						markKey({
+							keyId: key.keyId,
+							lastStatus: Option.some(answer.response.status),
+							owner: key.owner,
+							provider: key.provider
+						}).pipe(
 							Effect.tap(row => {
 								if (Option.isNone(row)) return Effect.void
 								return reactivity.invalidate({aiKeys: [person.id]})

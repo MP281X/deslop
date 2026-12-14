@@ -5,7 +5,8 @@ import type {Admin} from '@deslop/runtime/shared/auth'
 
 import type {ExposeInput, ReachInput} from '#exposures/contract.ts'
 import {Exposures} from '#exposures/server.ts'
-import type {ExposureName, InventoryItem, Snapshot} from '#inventory/contract.ts'
+import {Snapshot, SourceRead} from '#inventory/contract.ts'
+import type {ExposureName, InventoryItem} from '#inventory/contract.ts'
 import {Inventory, watchInventory} from '#inventory/server.ts'
 import type {DeployError} from '#machine/contract.ts'
 
@@ -36,11 +37,11 @@ export class Machine extends Context.Service<
 						return {error: Option.none<string>(), items}
 					})
 				})
-				return {
-					...snapshot,
+				return Snapshot.make({
 					items: [...snapshot.items, ...owned.items],
-					sources: [...snapshot.sources, {error: owned.error, name: 'Exposures'}]
-				} satisfies Snapshot
+					sources: [...snapshot.sources, SourceRead.make({error: owned.error, name: 'Exposures'})],
+					time: snapshot.time
+				})
 			})
 			return Machine.of({
 				expose: exposures.expose,

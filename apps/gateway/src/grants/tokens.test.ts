@@ -1,12 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
 import {DateTime, Effect, Layer, Option, Redacted, Result} from 'effect'
+import type {Schema} from 'effect'
 
 import {Model} from 'effect/schema'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 
-import {OAuthClientId} from './contract.ts'
+import {GrantOwner, IssuedGrant, OAuthClientId} from './contract.ts'
 import {grantRows} from './tokens.ts'
 
 import {ConnectionGeneration, ServerId} from '#connections/contract.ts'
@@ -18,7 +19,7 @@ const ISSUER = 'https://provider.example.test'
 const TOKEN_ENDPOINT = `${ISSUER}/token`
 const ID = ServerId.make('provider')
 const GENERATION = ConnectionGeneration.make('gen')
-const OWNER = {generation: GENERATION, id: ID, issuer: ISSUER, scope: 'mcp'}
+const OWNER = GrantOwner.make({generation: GENERATION, id: ID, issuer: ISSUER, scope: 'mcp'})
 // The grant a renewal claimed: its access token, and the client and endpoint that renew it.
 const HELD = {
 	accessToken: Redacted.make('a1'),
@@ -28,14 +29,14 @@ const HELD = {
 	tokenEndpoint: TOKEN_ENDPOINT
 }
 
-function issued(accessToken: string, refreshToken: Option.Option<string>) {
-	return {
+function issued(accessToken: string, refreshToken: Option.Option<string>, clientId = `client-${accessToken}`) {
+	return IssuedGrant.make({
 		accessToken: Redacted.make(accessToken),
-		clientId: OAuthClientId.make(`client-${accessToken}`),
+		clientId: OAuthClientId.make(clientId),
 		expiresAt: Option.none(),
 		refreshToken: Option.map(refreshToken, Redacted.make),
 		tokenEndpoint: TOKEN_ENDPOINT
-	}
+	})
 }
 
 // A scratch database with a server signed in to, its grant holding one refresh token; `grant` reads it back as plain values.
@@ -59,7 +60,7 @@ const setup = Effect.fnUntraced(function* () {
 				url: 'https://mcp.example.test/'
 			}
 			yield* storage.connections.insertVoid({...server, addedAt: Model.Override(DateTime.makeUnsafe(0))})
-			yield* storage.connect(OWNER, {...issued('a1', Option.some('r1')), clientId: HELD.clientId})
+			yield* storage.connect(OWNER, issued('a1', Option.some('r1'), HELD.clientId))
 			return {
 				grant: rows.find(ID).pipe(
 					Effect.flatMap(Effect.fromOption),
@@ -172,8 +173,19 @@ it.effect(
 	'a sign-in saves its grant only while the server keeps its generation, OAuth mode, issuer and scope',
 	Effect.fnUntraced(function* () {
 		const test = yield* setup()
-		function connect(changed: Partial<typeof OWNER>) {
-			return Effect.result(test.storage.connect({...OWNER, ...changed}, issued('a4', Option.none())))
+		function connect(changed: Partial<Schema.Struct.Type<typeof GrantOwner.fields>>) {
+			return Effect.result(
+				test.storage.connect(
+					GrantOwner.make({
+						generation: OWNER.generation,
+						id: OWNER.id,
+						issuer: OWNER.issuer,
+						scope: OWNER.scope,
+						...changed
+					}),
+					issued('a4', Option.none())
+				)
+			)
 		}
 		assert.isTrue(Result.isFailure(yield* connect({issuer: 'https://other.example.test'})))
 		assert.isTrue(Result.isFailure(yield* connect({scope: 'other'})))

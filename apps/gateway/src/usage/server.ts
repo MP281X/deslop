@@ -1,4 +1,4 @@
-import {Context, DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream} from 'effect'
+import {Context, DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream, Tuple} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -36,8 +36,8 @@ export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/serve
 			return Stream.runCount(
 				Stream.paginate(undefined, () =>
 					Effect.map(deleteOld(before), rows => {
-						if (rows.length === SWEEP_BATCH) return [rows, Option.some(undefined)] as const
-						return [rows, Option.none()] as const
+						if (rows.length === SWEEP_BATCH) return Tuple.make(rows, Option.some(undefined))
+						return Tuple.make(rows, Option.none())
 					})
 				)
 			)

@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, HashSet, Layer, Option, Queue, Record, Schema, Stream, String} from 'effect'
+import {Array, Effect, Filter, HashSet, Layer, Option, Queue, Record, Schema, Stream, String, Struct} from 'effect'
 
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -81,7 +81,7 @@ function ticketFiles(id: DocumentId) {
 
 // The kept file of a ticket, read from the server and written down first when the iPhone has none.
 const keptTicket = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
-	const kept = Array.findFirst(ticketFiles(id), file => file.exists)
+	const kept = Array.findFirst(ticketFiles(id), Struct.get('exists'))
 	if (Option.isSome(kept)) return kept.value
 	const document = yield* read
 	return yield* Effect.try({
@@ -103,7 +103,9 @@ function listen(attach: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
 }
 
-const ActivityToken = Schema.Struct({value: Schema.String})
+class ActivityToken extends Schema.Class<ActivityToken, {readonly brand: unique symbol}>('trips/ActivityToken')({
+	value: Schema.String
+}) {}
 
 const activation = Stream.callback<void>(queue =>
 	listen(() =>
@@ -153,7 +155,7 @@ const layerActions = Layer.succeed(Handset, {
 	drop: Option.none(),
 	keepDocuments: Effect.fnUntraced(
 		function* <E>(ids: readonly DocumentId[], read: (id: DocumentId) => Effect.Effect<BookingDocument, E>) {
-			const keep = HashSet.fromIterable(Array.flatMap(ids, id => Array.map(ticketFiles(id), file => file.name)))
+			const keep = HashSet.fromIterable(Array.flatMap(ids, id => Array.map(ticketFiles(id), Struct.get('name'))))
 			yield* Effect.try({
 				catch: cause => FlightsError.make({cause: Option.some(cause), message: TICKET_FAILED}),
 				try: () => {

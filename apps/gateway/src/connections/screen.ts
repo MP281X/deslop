@@ -12,11 +12,12 @@ import {artwork} from './artwork.gen.ts'
 import {FailureReason, McpUsageWindow, ServerId, WatchedConnection, callable, failureMessage} from './contract.ts'
 import type {ConnectionItem} from './contract.ts'
 
-import {errorFlag, quietFlag, warningFlag} from '#gateway/shared.ts'
-import type {Flag} from '#gateway/shared.ts'
+import {Flag} from '#gateway/shared.ts'
 
-const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(WatchedConnection)})
-const McpUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: McpUsageWindow})
+export type ServersRead = typeof ServersRead.Type
+export const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(WatchedConnection)})
+export type McpUsageRead = typeof McpUsageRead.Type
+export const McpUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: McpUsageWindow})
 export const connectionsFields = {mcpUsage: McpUsageRead, servers: ServersRead}
 export const connectionsMessages = {
 	McpUsage: {period: TimeFrame, result: McpUsageRead},
@@ -44,7 +45,7 @@ export function markOf(server: Option.Option<{readonly host: string}>) {
 }
 
 export type ServerAction = typeof ServerAction.Type
-const ServerAction = Schema.Literals(['Reconnect', 'Sign In'])
+export const ServerAction = Schema.Literals(['Reconnect', 'Sign In'])
 
 export type ServerRow = {
 	// The button a server that needs him answers with: Reconnect one that connected before, else Sign In; none in a saved view.
@@ -64,7 +65,7 @@ export type ServerRow = {
 }
 
 // Why a server needs him, as its read says: its authorization expired, its last failure, or it never connected.
-export function reasonOf(server: ConnectionItem) {
+export function reasonOf(server: Schema.Struct.Type<typeof ConnectionItem.fields>) {
 	if (server.status === 'Expired') return Option.some('Authorization expired')
 	if (server.status === 'Renewal unconfirmed') return Option.some(server.status)
 	return pipe(
@@ -80,15 +81,13 @@ export function serverRows(
 ): readonly ServerRow[] {
 	return pipe(
 		servers,
-		Array.sort(
-			Order.mapInput(Order.Number, (server: ConnectionItem) => {
-				if (server.status === 'Expired' || server.status === 'Renewal unconfirmed' || Option.isSome(server.error)) {
-					return 0
-				}
-				if (server.status === 'Not connected') return 1
-				return 2
-			})
-		),
+		Array.sortWith((server: WatchedConnection) => {
+			if (server.status === 'Expired' || server.status === 'Renewal unconfirmed' || Option.isSome(server.error)) {
+				return 0
+			}
+			if (server.status === 'Not connected') return 1
+			return 2
+		}, Order.Number),
 		Array.map(server => {
 			const note = Record.get(notes, server.id)
 			const problem = Option.orElse(note, () => reasonOf(server))
@@ -97,36 +96,36 @@ export function serverRows(
 				addedAt: server.addedAt,
 				flag: Option.match(note, {
 					onNone: () => {
-						if (server.status === 'Expired') return Option.some(warningFlag('Expired'))
-						if (server.status === 'Renewal unconfirmed') return Option.some(warningFlag('Unconfirmed'))
+						if (server.status === 'Expired') return Option.some(Flag.warning('Expired'))
+						if (server.status === 'Renewal unconfirmed') return Option.some(Flag.warning('Unconfirmed'))
 						return pipe(
 							server.error,
 							// A failure in the words that fit beside a name.
 							Option.map(
 								FailureReason.match({
-									AuthorizationDeclined: () => errorFlag('Declined'),
-									AwaitingDiscovery: () => quietFlag('Checking tools…'),
-									HttpStatus: value => errorFlag(`HTTP ${value.code}`),
-									InvalidCallback: () => errorFlag('Sign-in mismatch'),
-									InvalidResponse: () => errorFlag('Invalid response'),
-									Refused: () => errorFlag('Refused'),
-									RenewalUnconfirmed: () => warningFlag('Unconfirmed'),
-									Timeout: () => errorFlag('Timed out'),
-									Unauthorized: () => errorFlag('Unauthorized'),
-									Unavailable: () => errorFlag('Unavailable'),
-									Unknown: () => errorFlag('Failed')
+									AuthorizationDeclined: () => Flag.error('Declined'),
+									AwaitingDiscovery: () => Flag.quiet('Checking tools…'),
+									HttpStatus: value => Flag.error(`HTTP ${value.code}`),
+									InvalidCallback: () => Flag.error('Sign-in mismatch'),
+									InvalidResponse: () => Flag.error('Invalid response'),
+									Refused: () => Flag.error('Refused'),
+									RenewalUnconfirmed: () => Flag.warning('Unconfirmed'),
+									Timeout: () => Flag.error('Timed out'),
+									Unauthorized: () => Flag.error('Unauthorized'),
+									Unavailable: () => Flag.error('Unavailable'),
+									Unknown: () => Flag.error('Failed')
 								})
 							),
 							Option.orElse(() =>
 								pipe(
 									server.status,
 									Option.liftPredicate(status => status === 'Not connected'),
-									Option.map(() => warningFlag('Not connected'))
+									Option.map(() => Flag.warning('Not connected'))
 								)
 							)
 						)
 					},
-					onSome: text => Option.some(text === 'Connecting…' ? quietFlag(text) : errorFlag(text))
+					onSome: text => Option.some(text === 'Connecting…' ? Flag.quiet(text) : Flag.error(text))
 				}),
 				host: server.host,
 				id: server.id,

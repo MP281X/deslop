@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, Effect, Fiber, Ref, Stream} from 'effect'
+import {Array, Cause, Effect, Fiber, Ref, Stream, Struct} from 'effect'
 
 import {HttpClient, HttpClientRequest, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -28,9 +28,6 @@ it.effect(
 		assert.isUndefined(read.pollUnsafe())
 		yield* TestClock.adjust('1 second')
 		assert.isTrue(Cause.isTimeoutError(yield* Fiber.join(read)))
-		assert.deepStrictEqual(
-			Array.map(yield* Ref.get(signals), signal => signal.aborted),
-			[true]
-		)
+		assert.deepStrictEqual(Array.map(yield* Ref.get(signals), Struct.get('aborted')), [true])
 	})
 )

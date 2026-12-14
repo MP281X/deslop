@@ -7,63 +7,72 @@ import {DateTimeUtcFromFiniteMillis, DurationFromSeconds, TimeFrame} from '@desl
 
 import {Connection, ServerId, ServerUrl} from '#connections/contract.ts'
 
+export type OAuthClientId = typeof OAuthClientId.Type
 export const OAuthClientId = pipe(Schema.NonEmptyString, Schema.brand('OAuthClientId'))
 export type ConnectionOAuthState = typeof ConnectionOAuthState.Type
 export const ConnectionOAuthState = pipe(Schema.NonEmptyString, Schema.brand('GatewayOAuthState'))
 export type OAuthCode = typeof OAuthCode.Type
 export const OAuthCode = pipe(Schema.NonEmptyString, Schema.brand('GatewayOAuthCode'))
 
-export const ServerParams = Schema.Struct({id: ServerId})
-export class ConnectParams extends Schema.Opaque<ConnectParams, {readonly brand: unique symbol}>()(
-	Schema.Struct({...ServerParams.fields, native: Schema.OptionFromOptional(Schema.Literal('1')), period: TimeFrame})
-) {}
+export class ServerParams extends Schema.Class<ServerParams, {readonly brand: unique symbol}>('gateway/ServerParams')({
+	id: ServerId
+}) {}
+export class ConnectParams extends Schema.Class<ConnectParams, {readonly brand: unique symbol}>(
+	'gateway/ConnectParams'
+)({...ServerParams.fields, native: Schema.OptionFromOptional(Schema.Literal('1')), period: TimeFrame}) {}
 
 export type ConnectOutcome = typeof ConnectOutcome.Type
 export const ConnectOutcome = Schema.Literals(['connected', 'cancelled', 'failed', 'superseded'])
 
-export type ConnectReturn = typeof ConnectReturn.Type
-export const ConnectReturn = Schema.Struct({connection: ServerId, outcome: ConnectOutcome, period: TimeFrame})
+export class ConnectReturn extends Schema.Class<ConnectReturn, {readonly brand: unique symbol}>(
+	'gateway/ConnectReturn'
+)({connection: ServerId, outcome: ConnectOutcome, period: TimeFrame}) {
+	// Where a finished connect returns: the app by its scheme, or the page.
+	static url(result: ConnectReturn, options: {readonly native: boolean}) {
+		const query = new URLSearchParams({connection: result.connection, outcome: result.outcome, period: result.period})
+		return options.native ? `gateway://?${query}` : `/?${query}`
+	}
 
-export function connectReturnUrl(result: ConnectReturn, options: {native: boolean}) {
-	if (options.native) return `gateway://?${new URLSearchParams(result)}`
-	return `/?${new URLSearchParams(result)}`
+	static fromNativeUrl(url: string) {
+		if (!String.startsWith(url, 'gateway://?')) return Option.none<ConnectReturn>()
+		return Schema.decodeUnknownOption(ConnectReturn)(Record.fromEntries(new URL(url).searchParams))
+	}
 }
 
-export function readNativeConnectReturn(url: string) {
-	if (!String.startsWith(url, 'gateway://?')) return Option.none<ConnectReturn>()
-	return Schema.decodeUnknownOption(ConnectReturn)(Record.fromEntries(new URL(url).searchParams))
-}
+export class ServerMetadata extends Schema.Class<ServerMetadata, {readonly brand: unique symbol}>(
+	'gateway/ServerMetadata'
+)({
+	authorization_endpoint: ServerUrl,
+	authorization_response_iss_parameter_supported: Schema.OptionFromOptionalKey(Schema.Boolean),
+	client_id_metadata_document_supported: Schema.OptionFromOptionalKey(Schema.Boolean),
+	code_challenge_methods_supported: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+	issuer: ServerUrl,
+	registration_endpoint: Schema.OptionFromOptionalKey(ServerUrl),
+	response_types_supported: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+	token_endpoint: ServerUrl
+}) {}
 
-export class ServerMetadata extends Schema.Opaque<ServerMetadata, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		authorization_endpoint: ServerUrl,
-		authorization_response_iss_parameter_supported: Schema.OptionFromOptionalKey(Schema.Boolean),
-		client_id_metadata_document_supported: Schema.OptionFromOptionalKey(Schema.Boolean),
-		code_challenge_methods_supported: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
-		issuer: ServerUrl,
-		registration_endpoint: Schema.OptionFromOptionalKey(ServerUrl),
-		response_types_supported: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
-		token_endpoint: ServerUrl
-	})
-) {}
-
-export const RegistrationBody = Schema.Struct({
+export class RegistrationBody extends Schema.Class<RegistrationBody, {readonly brand: unique symbol}>(
+	'gateway/RegistrationBody'
+)({
 	client_name: Schema.String,
 	grant_types: Schema.Array(Schema.String),
 	redirect_uris: Schema.Array(Schema.String),
 	response_types: Schema.Array(Schema.String),
 	token_endpoint_auth_method: Schema.String
-})
+}) {}
 
-export const Registration = Schema.Struct({client_id: OAuthClientId})
-export const Token = Schema.Struct({
+export class Registration extends Schema.Class<Registration, {readonly brand: unique symbol}>('gateway/Registration')({
+	client_id: OAuthClientId
+}) {}
+export class Token extends Schema.Class<Token, {readonly brand: unique symbol}>('gateway/Token')({
 	access_token: Schema.RedactedFromValue(Schema.NonEmptyString),
 	expires_in: Schema.OptionFromOptionalKey(
 		pipe(Schema.Finite.check(Schema.isGreaterThan(0)), Schema.decodeTo(DurationFromSeconds))
 	),
 	refresh_token: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString)),
 	token_type: Schema.String.check(Schema.isPattern(/^Bearer$/iu))
-})
+}) {}
 
 // How the gateway signs in to a provider while a connection is in progress: a client it registered there with its own callback, or its client metadata document, which needs the provider to name itself in every answer.
 export type OAuthClient = typeof OAuthClient.Type
@@ -84,35 +93,34 @@ export class ConnectionGrant extends Model.Class<ConnectionGrant>('ConnectionGra
 }
 
 // Tokens a provider just issued, before they are saved for a server.
-export type IssuedGrant = typeof IssuedGrant.Type
-export const IssuedGrant = Schema.Struct(Struct.omit(ConnectionGrant.insert.fields, ['renewalPending', 'serverId']))
+export class IssuedGrant extends Schema.Class<IssuedGrant, {readonly brand: unique symbol}>('gateway/IssuedGrant')(
+	Struct.omit(ConnectionGrant.insert.fields, ['renewalPending', 'serverId'])
+) {}
 // The server a sign-in earned its grant for, as that sign-in read it: the grant lands only while the server is still this one.
-export type GrantOwner = typeof GrantOwner.Type
-export const GrantOwner = Schema.Struct({
+export class GrantOwner extends Schema.Class<GrantOwner, {readonly brand: unique symbol}>('gateway/GrantOwner')({
 	...Struct.pick(Connection.fields, ['generation', 'id']),
 	issuer: ServerUrl,
 	scope: Schema.String
-})
+}) {}
 export type ConnectionAddress = typeof ConnectionAddress.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a view that the wider connection rows passed for it satisfy
 export const ConnectionAddress = Schema.Struct(Struct.pick(Connection.fields, ['generation', 'id', 'url']))
 export type ConnectionIssuer = typeof ConnectionIssuer.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a view that the wider connection rows passed for it satisfy
 export const ConnectionIssuer = Schema.Struct(Struct.pick(ConnectionGrant.fields, ['clientId', 'tokenEndpoint']))
 // The grant a renewal claimed: its answer, success or refusal, lands only while that claim still stands.
-export type ClaimedGrant = typeof ClaimedGrant.Type
-export const ClaimedGrant = Schema.Struct({
+export class ClaimedGrant extends Schema.Class<ClaimedGrant, {readonly brand: unique symbol}>('gateway/ClaimedGrant')({
 	...ConnectionIssuer.fields,
 	accessToken: Token.fields.access_token,
 	serverId: ServerId
-})
+}) {}
 
-export class Callback extends Schema.Opaque<Callback, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		code: Schema.OptionFromOptionalKey(OAuthCode),
-		error: Schema.OptionFromOptionalKey(Schema.String),
-		iss: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
-		state: ConnectionOAuthState
-	})
-) {}
+export class Callback extends Schema.Class<Callback, {readonly brand: unique symbol}>('gateway/Callback')({
+	code: Schema.OptionFromOptionalKey(OAuthCode),
+	error: Schema.OptionFromOptionalKey(Schema.String),
+	iss: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
+	state: ConnectionOAuthState
+}) {}
 
 export type TokenExchange = typeof TokenExchange.Type
 export const TokenExchange = Schema.Union([

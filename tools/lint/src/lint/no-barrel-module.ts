@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 
@@ -10,7 +10,7 @@ export const noBarrelModule = defineRule({
 			context.report({message: 'Import from the module that defines each name; never re-export a whole module.', node})
 		},
 		ExportNamedDeclaration: node => {
-			if (node.source === null) {
+			if (Predicate.isNull(node.source)) {
 				for (const specifier of node.specifiers) {
 					if (
 						specifier.local.type === 'Identifier' &&

@@ -9,12 +9,12 @@ import {TestClock} from 'effect/testing'
 import {Auth, requireAdmin} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {User, UserId} from '@deslop/runtime/shared/auth'
 
 import {Usage} from './server.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
-import {AiKeyId} from '#ai-proxy/contract.ts'
+import {AiKeyId, AiKeyIdentity} from '#ai-proxy/contract.ts'
 import {Discovery} from '#connections/contract.ts'
 import type {WatchedConnection} from '#connections/contract.ts'
 import {connectionFailure} from '#connections/failure.ts'
@@ -24,7 +24,7 @@ import {Upstreams} from '#upstreams/server.ts'
 
 // More old calls than one delete statement removes, so the sweep has to go round again.
 const SWEEP_BATCH = 5000
-const ADMIN = {admin: true, id: UserId.make('github:1'), name: 'admin'}
+const ADMIN = User.make({admin: true, id: UserId.make('github:1'), name: 'admin'})
 
 // The test clock starts at zero and stands for the present: a far jump forward wakes every sleeping fiber at each of its steps, which takes minutes.
 function daysAgo(days: number) {
@@ -92,7 +92,7 @@ it.layer(layer)(test =>
 				yield* TestClock.setTime(daysAgo(age))
 				yield* connections.called(added.id, generation)
 				yield* (yield* metering.observe(
-					{keyId: AiKeyId.make('test-key'), owner: UserId.make('github:2'), provider: 'anthropic'},
+					AiKeyIdentity.make({keyId: AiKeyId.make('test-key'), owner: UserId.make('github:2'), provider: 'anthropic'}),
 					{app: Option.none(), at: yield* DateTime.now, model: Option.none()},
 					{accepted: true, sse: false}
 				)).save

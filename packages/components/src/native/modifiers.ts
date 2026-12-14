@@ -3,21 +3,25 @@ import {Effect, Predicate, Schema} from 'effect'
 import type {NativeColorValue} from 'react-native'
 
 // A colour SwiftUI draws: a CSS-style string or a system colour from PlatformColor.
+export type Color = typeof Color.Type
 export const Color = Schema.Union([
 	Schema.String,
 	Schema.declare((input): input is NativeColorValue => Predicate.isObject(input))
 ])
 
+export type ShapeStyle = typeof ShapeStyle.Type
 // What fills a foreground, a tint or a background: a colour, or a level of the system's text hierarchy.
-const ShapeStyle = Schema.Union([
+export const ShapeStyle = Schema.Union([
 	Color,
 	Schema.Struct({hierarchical: Schema.Literals(['primary', 'secondary', 'tertiary'])})
 ])
 
-const Shape = Schema.Literals(['capsule', 'circle', 'rectangle', 'roundedRectangle'])
-const Edges = Schema.Literals(['all', 'vertical'])
+export type Shape = typeof Shape.Type
+export const Shape = Schema.Literals(['capsule', 'circle', 'rectangle', 'roundedRectangle'])
+export type Edges = typeof Edges.Type
+export const Edges = Schema.Literals(['all', 'vertical'])
 export type TextStyle = typeof TextStyle.Type
-const TextStyle = Schema.Literals([
+export const TextStyle = Schema.Literals([
 	'body',
 	'callout',
 	'caption',
@@ -30,7 +34,8 @@ const TextStyle = Schema.Literals([
 	'title2',
 	'title3'
 ])
-const FontWeight = Schema.Literals([
+export type FontWeight = typeof FontWeight.Type
+export const FontWeight = Schema.Literals([
 	'black',
 	'bold',
 	'heavy',
@@ -42,9 +47,7 @@ const FontWeight = Schema.Literals([
 	'ultraLight'
 ])
 export type WriteFeedback = typeof WriteFeedback.Type
-const WriteFeedback = Schema.Literals(['error', 'success'])
-// oxlint-disable-next-line @deslop/lint/typed-id -- Swift's wire: it echoes the id back as the `searchScope` event, which the screen decodes into its own scope union.
-const Choice = Schema.Struct({id: Schema.String, label: Schema.String})
+export const WriteFeedback = Schema.Literals(['error', 'success'])
 
 // A parameter Swift may go without: a constructor leaves it out unless given.
 function optional<S extends Schema.Top>(schema: S) {
@@ -133,7 +136,11 @@ export const Modifier = Schema.TaggedUnion({
 	// The system's placeholder look: text and pictures drawn as grey shapes of their size.
 	resizable: {},
 	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literal('soft')},
-	searchScopes: {scopes: Schema.Array(Choice), selected: Schema.String},
+	searchScopes: {
+		// oxlint-disable-next-line @deslop/lint/typed-id -- Swift echoes the id as a searchScope event and the screen decodes its own scope union
+		scopes: Schema.Array(Schema.Struct({id: Schema.String, label: Schema.String})),
+		selected: Schema.String
+	},
 	// The field's text is the id of the shared text object that holds it.
 	searchable: {placement: Schema.Literal('automatic'), prompt: Schema.String, text: Schema.Finite},
 	// A time that no longer holds, struck through beside the one that replaced it.

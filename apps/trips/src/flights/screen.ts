@@ -1,4 +1,4 @@
-import {Cause, Effect, Option, Schema, Stream, String, pipe} from 'effect'
+import {Number, Cause, Effect, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
@@ -60,8 +60,7 @@ export type TicketSelection = typeof TicketSelection.Type
 export const TicketSelection = Schema.instanceOf(PickedBooking)
 
 // `attempt` counts the imports the draft started and never goes back, so a reply names the one it answers.
-export type BookingDraft = typeof BookingDraft.Type
-export const BookingDraft = Schema.Struct({
+export class BookingDraft extends Schema.Class<BookingDraft, {readonly brand: unique symbol}>('trips/BookingDraft')({
 	attempt: Schema.Int,
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	open: Schema.Boolean,
@@ -69,29 +68,29 @@ export const BookingDraft = Schema.Struct({
 	state: Schema.Literals(['ready', 'importing', 'refused', 'retry']),
 	// The booking text typed in the iPhone's sheet; the page's form keeps its own.
 	text: Schema.String
-})
+}) {
+	static readonly empty = BookingDraft.make({
+		attempt: 0,
+		error: Option.none(),
+		open: false,
+		selection: Option.none(),
+		state: 'ready' as const,
+		text: ''
+	})
 
-export function importing(paste: BookingDraft) {
-	return paste.state === 'importing' || paste.state === 'refused'
-}
+	static importing(paste: BookingDraft) {
+		return paste.state === 'importing' || paste.state === 'refused'
+	}
 
-// Whether a reply is to the import the draft waits on, never one a reset or a later import left behind.
-export function awaits(paste: BookingDraft, attempt: number) {
-	return importing(paste) && paste.attempt === attempt
-}
+	// Whether a reply is to the import the draft waits on, never one a reset or a later import left behind.
+	static awaits(paste: BookingDraft, attempt: number) {
+		return BookingDraft.importing(paste) && paste.attempt === attempt
+	}
 
-export const emptyBooking = {
-	attempt: 0,
-	error: Option.none(),
-	open: false,
-	selection: Option.none(),
-	state: 'ready',
-	text: ''
-} satisfies BookingDraft
-
-// An empty draft that still counts the imports before it.
-export function clearedBooking(paste: BookingDraft, options: {readonly open: boolean}) {
-	return {...emptyBooking, attempt: paste.attempt, open: options.open} satisfies BookingDraft
+	// An empty draft that still counts the imports before it.
+	static cleared(paste: BookingDraft, options: {readonly open: boolean}) {
+		return BookingDraft.make(Struct.assign(BookingDraft.empty, {attempt: paste.attempt, open: options.open}))
+	}
 }
 
 export type ImportIntent = typeof ImportIntent.Type
@@ -106,8 +105,9 @@ export function bookingFile(selection: Option.Option<TicketSelection>) {
 	return ImportIntent.cases.File.make({selection})
 }
 
-export type BookingCapture = typeof BookingCapture.Type
-export const BookingCapture = Schema.Struct({dropped: Schema.Boolean, input: Schema.OptionFromOptional(ImportIntent)})
+export class BookingCapture extends Schema.Class<BookingCapture, {readonly brand: unique symbol}>(
+	'trips/BookingCapture'
+)({dropped: Schema.Boolean, input: Schema.OptionFromOptional(ImportIntent)}) {}
 
 // What a page pastes: in the open sheet it fills the sheet, with the sheet closed it adds its booking as a drop does.
 export function bookingPastes(
@@ -115,7 +115,7 @@ export function bookingPastes(
 	state: readonly [boolean, boolean]
 ) {
 	if (!state[0] && !state[1]) return Stream.empty
-	return Stream.map(device.paste, input => ({dropped: !state[0], input: Option.some(input)}))
+	return Stream.map(device.paste, input => BookingCapture.make({dropped: !state[0], input: Option.some(input)}))
 }
 
 // The draft a capture leaves, and the import it starts, if any.
@@ -125,8 +125,11 @@ export function startBooking(paste: BookingDraft, request: BookingCapture) {
 	if ((!paste.open && !request.dropped) || (Option.isNone(request.input) && Option.isNone(paste.selection))) {
 		return Option.none<BookingStart>()
 	}
-	if (importing(paste)) {
-		return Option.as(request.input, {draft: {...paste, state: 'refused' as const}, intent: Option.none<ImportIntent>()})
+	if (BookingDraft.importing(paste)) {
+		return Option.as(request.input, {
+			draft: BookingDraft.make(Struct.assign(paste, {state: 'refused' as const})),
+			intent: Option.none<ImportIntent>()
+		})
 	}
 	// A submitted form repeats its text on Retry. Reuse its original receipt unless the text changed.
 	const input = Option.filter(
@@ -144,14 +147,15 @@ export function startBooking(paste: BookingDraft, request: BookingCapture) {
 		})
 	})
 	return Option.some<BookingStart>({
-		draft: {
-			...paste,
-			attempt: paste.attempt + 1,
-			error: Option.none(),
-			open: true,
-			selection: replaced,
-			state: 'importing'
-		},
+		draft: BookingDraft.make(
+			Struct.assign(paste, {
+				attempt: Number.increment(paste.attempt),
+				error: Option.none(),
+				open: true,
+				selection: replaced,
+				state: 'importing' as const
+			})
+		),
 		intent: Option.orElse(input, () => Option.map(paste.selection, selection => bookingFile(Option.some(selection))))
 	})
 }
@@ -188,11 +192,11 @@ export function shownBoard(model: {
 	return {
 		local: Option.isSome(local),
 		problem: Option.filter(problem, () => Option.isNone(local)),
-		signOut: Option.exists(local, copy => copy.signOut),
+		signOut: Option.exists(local, Struct.get('signOut')),
 		// The live board kept through an outage: its legs stay, but it may not be current and takes no writes.
 		snapshot: pipe(
 			local,
-			Option.map(copy => copy.board),
+			Option.map(Struct.get('board')),
 			Option.orElse(() => live)
 		),
 		stale: Option.isSome(live) && AsyncResult.isFailure(model.board) && Option.isNone(problem)
@@ -203,12 +207,14 @@ export type ShareId = typeof ShareId.Type
 export const ShareId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ShareId'))
 
 // A booking shared to Trips from another app and queued on the iPhone until the server answers: still on its way, refused for good with the server's reason, or failed and worth sending again.
-export const QueuedShare = Schema.Struct({
+export class QueuedShare extends Schema.Class<QueuedShare, {readonly brand: unique symbol}>('trips/QueuedShare')({
 	cause: Schema.String,
 	id: ShareId,
 	state: Schema.Literals(['failed', 'refused', 'sending'])
-})
+}) {}
 
 // What the queue holds after a look, and how many shares the server took since the last one.
-export type SettledShares = typeof SettledShares.Type
-export const SettledShares = Schema.Struct({accepted: Schema.Finite, queued: Schema.Array(QueuedShare)})
+export class SettledShares extends Schema.Class<SettledShares, {readonly brand: unique symbol}>('trips/SettledShares')({
+	accepted: Schema.Finite,
+	queued: Schema.Array(QueuedShare)
+}) {}

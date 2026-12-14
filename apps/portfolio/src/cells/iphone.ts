@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {section} from '@deslop/components/native/pane'
@@ -104,12 +104,12 @@ export function head(options: {
 					.prop('modifiers', [
 						Modifier.cases.font.make({textStyle: Option.some('title'), weight: Option.some('bold')})
 					]),
-				options.line !== undefined &&
+				Predicate.isNotUndefined(options.line) &&
 					system
 						.Text<never>()
 						.prop('text', options.line)
 						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
-				options.location !== undefined &&
+				Predicate.isNotUndefined(options.location) &&
 					system
 						.Stack<never>()
 						.prop('spacing', 4)
@@ -127,7 +127,7 @@ export function head(options: {
 								.prop('text', options.location)
 								.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY])
 						),
-				options.actions !== undefined &&
+				Predicate.isNotUndefined(options.actions) &&
 					system
 						.Stack<never>()
 						.prop('spacing', 8)

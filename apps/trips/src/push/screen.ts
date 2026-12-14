@@ -9,9 +9,10 @@ import type {FlightsError} from '#flights/contract.ts'
 import {PhoneId, PushBundle} from '#push/contract.ts'
 import type {Device} from '#push/contract.ts'
 
-export type PushPhone = typeof PushPhone.Type
-
-export const PushPhone = Schema.Struct({bundle: PushBundle, phone: PhoneId})
+export class PushPhone extends Schema.Class<PushPhone, {readonly brand: unique symbol}>('trips/PushPhone')({
+	bundle: PushBundle,
+	phone: PhoneId
+}) {}
 
 // The phone's bundle is fixed for this mount. Only register a push-to-start token.
 export function registerPhone<E, R, R2>(

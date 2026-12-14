@@ -37,7 +37,7 @@ function itemOutcome(context: Context, node: ESTree.Node): Option.Option<string>
 		node.type === 'FunctionExpression' ||
 		node.type === 'FunctionDeclaration'
 	) {
-		if (node.body === null) return Option.none()
+		if (Predicate.isNull(node.body)) return Option.none()
 		if (node.body.type !== 'BlockStatement') return itemOutcome(context, node.body)
 		if (
 			!pipe(
@@ -49,11 +49,11 @@ function itemOutcome(context: Context, node: ESTree.Node): Option.Option<string>
 			return Option.none()
 		}
 		const last = Option.getOrUndefined(Array.last(node.body.body))
-		if (last?.type !== 'ReturnStatement' || last.argument === null) return Option.none()
+		if (last?.type !== 'ReturnStatement' || Predicate.isNull(last.argument)) return Option.none()
 		return itemOutcome(context, last.argument)
 	}
 	const chain = Option.getOrUndefined(pipeline(context, node))
-	if (chain !== undefined) {
+	if (Predicate.isNotUndefined(chain)) {
 		return pipe(
 			chain.steps,
 			Array.findLast(step => !Option.contains(operation(context, step), 'map')),
@@ -90,7 +90,9 @@ function batchOptions(context: Context, node: ESTree.CallExpression) {
 				field.value.type === 'Literal' &&
 				field.value.value === true
 		),
-		outcome: callback === undefined ? Option.none<string>() : itemOutcome(context, resolveBinding(context, callback))
+		outcome: Predicate.isUndefined(callback)
+			? Option.none<string>()
+			: itemOutcome(context, resolveBinding(context, callback))
 	}
 }
 
@@ -116,14 +118,15 @@ function consumption(context: Context, node: ESTree.CallExpression) {
 	const direct =
 		batch.parent.type === 'CallExpression' && batch.parent.arguments[0] === batch ? batch.parent : undefined
 	const consumer = next ?? direct
-	const method = consumer === undefined ? Option.none<string>() : operation(context, consumer)
-	const yielded = next === undefined && batch.parent.type === 'YieldExpression' ? batch.parent.parent : undefined
+	const method = Predicate.isUndefined(consumer) ? Option.none<string>() : operation(context, consumer)
+	const yielded =
+		Predicate.isUndefined(next) && batch.parent.type === 'YieldExpression' ? batch.parent.parent : undefined
 	return {
 		discard:
 			yielded?.type === 'ExpressionStatement' ||
 			Option.exists(method, name => Array.contains(['as', 'asVoid', 'ignore', 'ignoreCause'], name)) ||
-			(consumer !== undefined && replacesResults(context, consumer)) ||
-			(consumer !== undefined &&
+			(Predicate.isNotUndefined(consumer) && replacesResults(context, consumer)) ||
+			(Predicate.isNotUndefined(consumer) &&
 				importedMember({
 					context,
 					importedName: 'Stream',

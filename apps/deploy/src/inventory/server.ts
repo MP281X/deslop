@@ -14,6 +14,7 @@ import {
 	HashSet,
 	Layer,
 	Option,
+	Predicate,
 	Ref,
 	Schedule,
 	Stream,
@@ -27,8 +28,8 @@ import {ChildProcessSpawner} from 'effect/process'
 import type {Admin} from '@deslop/runtime/shared/auth'
 
 import {inventorySources} from './collection.ts'
-import {APP_LIFECYCLE_MESSAGES} from './contract.ts'
-import type {AppId, AppRequest, Process, Snapshot, InventoryItem, LogFrame} from './contract.ts'
+import {APP_LIFECYCLE_MESSAGES, AppRequest, Snapshot, SourceRead} from './contract.ts'
+import type {AppId, Process, InventoryItem, LogFrame} from './contract.ts'
 import {dockerSource} from './docker.ts'
 import {followLogs} from './journal.ts'
 import {makeListeners} from './listeners.ts'
@@ -114,7 +115,7 @@ export class Inventory extends Context.Service<
 							...table,
 							records: Array.flatMap(table.records, reading => {
 								const owner = Option.getOrUndefined(ownedProcess(uid, reading.cgroup))
-								return owner === undefined ? [] : [{...reading, owner}]
+								return Predicate.isUndefined(owner) ? [] : [{...reading, owner}]
 							})
 						})
 				})
@@ -168,16 +169,19 @@ export class Inventory extends Context.Service<
 							'failed',
 							Array.length(Array.filter(items, item => item.health === 'error'))
 						)
-						return {
+						return Snapshot.make({
 							items,
-							sources: [...Array.map(sources, source => source.source), {error: collected.error, name: 'Processes'}],
+							sources: [
+								...Array.map(sources, source => source.source),
+								SourceRead.make({error: collected.error, name: 'Processes'})
+							],
 							time: yield* DateTime.now
-						} satisfies Snapshot
+						})
 					})
 				),
 				'Inventory.snapshot'
 			)
-			const snapshot = yield* SubscriptionRef.make<Snapshot>({items: [], sources: [], time: yield* DateTime.now})
+			const snapshot = yield* SubscriptionRef.make(Snapshot.make({items: [], sources: [], time: yield* DateTime.now}))
 			const [ensureFresh, invalidate] = yield* Effect.cachedInvalidateWithTTL(
 				pipe(
 					snapshot,
@@ -196,7 +200,7 @@ export class Inventory extends Context.Service<
 			const restarting = yield* Cache.make({
 				capacity: 64,
 				lookup: Effect.fnUntraced(function* (id: AppId) {
-					const unit = yield* requireOwnedUnit({id})
+					const unit = yield* requireOwnedUnit(AppRequest.make({id}))
 					const self = unit === 'deslop-deploy.service'
 					yield* command(
 						'systemctl',
@@ -261,11 +265,11 @@ export class Inventory extends Context.Service<
 				}),
 				serviceSnapshot: Effect.gen(function* () {
 					const sources = yield* services
-					return {
+					return Snapshot.make({
 						items: Array.flatMap(sources, source => source.items),
 						sources: Array.map(sources, source => source.source),
 						time: yield* DateTime.now
-					}
+					})
 				}),
 				snapshot: SubscriptionRef.get(snapshot)
 			}

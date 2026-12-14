@@ -1,4 +1,4 @@
-import {Array, Function, Option, Order, Record, String, pipe} from 'effect'
+import {Array, Function, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import type {Press, SFSymbol} from '@deslop/components/model'
@@ -148,12 +148,7 @@ function metricRow(theme: Theme, metric: MetricRow, apps: readonly string[]) {
 
 // The apps that report metrics, in name order, which pick each metric's mark colour.
 function metricApps(screen: ScopeScreen) {
-	return pipe(
-		screen.metrics?.metrics ?? [],
-		Array.map(metric => metric.app),
-		Array.dedupe,
-		Array.sort(Order.String)
-	)
+	return pipe(screen.metrics?.metrics ?? [], Array.map(Struct.get('app')), Array.dedupe, Array.sort(Order.String))
 }
 
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart and labels.
@@ -161,7 +156,7 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 	// Keep search attached while the first read is pending.
 	if (PaneRead.is('Loading')(screen.metricsRead)) return [loadingSection<never>(system, 'metrics')]
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
-	const notice = screen.metricsNotice !== undefined && retryRow(theme, screen.metricsNotice, screen.retry)
+	const notice = Predicate.isNotUndefined(screen.metricsNotice) && retryRow(theme, screen.metricsNotice, screen.retry)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		if (notice !== false) return [notice]
 		return String.isEmpty(String.trim(filter.value))
@@ -178,7 +173,7 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 		notice,
 		...pipe(
 			metrics,
-			Array.groupBy(metric => metric.app),
+			Array.groupBy(Struct.get('app')),
 			Record.toEntries,
 			Array.map(group =>
 				section<never>(
@@ -299,11 +294,7 @@ function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 	const operations = Array.filter(screen.operations, operation =>
 		String.includes(String.toLowerCase(`${operation.app} ${operation.title}`), query)
 	)
-	const apps = pipe(
-		screen.apps,
-		Array.map(app => app.name),
-		Array.sort(Order.String)
-	)
+	const apps = pipe(screen.apps, Array.map(Struct.get('name')), Array.sort(Order.String))
 	const searched = String.isNonEmpty(query)
 	const notice = screen.overviewNotice ?? (searched ? undefined : screen.activityNotice)
 	return {
@@ -314,14 +305,14 @@ function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 					operationsHead(theme),
 					...Array.map(operations, operation => operationRow(theme, operation, apps))
 				]),
-			notice === undefined &&
+			Predicate.isUndefined(notice) &&
 				Array.isReadonlyArrayEmpty(operations) &&
 				listMessage<never>(system, {
 					symbol: 'magnifyingglass',
 					title: searched ? `No Results for “${String.trim(filter.value)}”` : 'No runs in this range'
 				})
 		],
-		before: notice === undefined ? [] : [retryRow(theme, notice, screen.retry)]
+		before: Predicate.isUndefined(notice) ? [] : [retryRow(theme, notice, screen.retry)]
 	}
 }
 

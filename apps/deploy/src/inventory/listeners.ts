@@ -1,5 +1,19 @@
 import type {Context, FileSystem} from 'effect'
-import {Array, Cache, Duration, Effect, Exit, Function, HashMap, Option, String, pipe} from 'effect'
+import {
+	Array,
+	Cache,
+	Duration,
+	Effect,
+	Exit,
+	Function,
+	HashMap,
+	Option,
+	Predicate,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientRequest, HttpTraceContext} from 'effect/http'
 
@@ -60,7 +74,7 @@ const makeProbe = Effect.fnUntraced(function* (http: Context.Context<HttpClient.
 	})
 	return function probe(port: number, identity: string) {
 		// Without a readable start time a reused PID cannot be distinguished, so do not cache it.
-		if (identity === '') return head(port)
+		if (String.isEmpty(identity)) return head(port)
 		return Cache.get(probes, [port, identity])
 	}
 })
@@ -124,7 +138,7 @@ export function makeListeners(
 		)
 		const metadata = yield* pipe(
 			sockets,
-			Array.flatMap(socket => socket.processes),
+			Array.flatMap(Struct.get('processes')),
 			Array.dedupeWith((left, right) => left.pid === right.pid),
 			Effect.forEach(
 				process =>
@@ -142,9 +156,9 @@ export function makeListeners(
 						const stamp = `${process.pid}:${start}`
 
 						const owned = Option.getOrUndefined(unit)
-						if (owned === undefined) {
+						if (Predicate.isUndefined(owned)) {
 							const path = Option.getOrUndefined(executable)
-							if (path === undefined) return {cwd, executable, identity: Option.none(), unit}
+							if (Predicate.isUndefined(path)) return {cwd, executable, identity: Option.none(), unit}
 							return {cwd, executable, identity: Option.some({owner: `process:${path}:${stamp}`, stamp}), unit}
 						}
 						if (owned.scope === 'user' && !String.includes(cgroup, `/user@${uid}.service/`)) {
@@ -153,8 +167,8 @@ export function makeListeners(
 						return {cwd, executable, identity: Option.some({owner: `${owned.scope}:${owned.unit}`, stamp}), unit}
 					}).pipe(
 						Effect.option,
-						Effect.map(
-							found => [process.pid, Option.getOrElse(found, Function.constant(UNREADABLE_SOCKET_PROCESS))] as const
+						Effect.map(found =>
+							Tuple.make(process.pid, Option.getOrElse(found, Function.constant(UNREADABLE_SOCKET_PROCESS)))
 						)
 					),
 				{concurrency: 8}
@@ -185,22 +199,22 @@ export function makeListeners(
 						)
 					: Effect.succeedNone
 				return {
-					identities: Array.map(origins, entry => entry.identity),
+					identities: Array.map(origins, Struct.get('identity')),
 					item: InventoryItem.make({
 						address: Option.some(socket.address),
 						detail: `${socket.address} · ${Option.getOrElse(process, Function.constant('process unavailable'))}`,
-						http: Option.some(Option.exists(response, value => value.http)),
+						http: Option.some(Option.exists(response, Struct.get('http'))),
 						id: ItemId.make(`port:${socket.protocol}:${socket.address}`),
 						kind: 'port',
 						name: socket.address,
 						port: Option.some(socket.port),
 						process,
 						protocol: Option.some(socket.protocol),
-						publicHost: Option.flatMap(response, value => value.publicHost),
-						scope: Option.map(origin.unit, found => found.scope),
+						publicHost: Option.flatMap(response, Struct.get('publicHost')),
+						scope: Option.map(origin.unit, Struct.get('scope')),
 						state: socket.state,
-						ui: Option.some(Option.exists(response, value => value.ui)),
-						unit: Option.map(origin.unit, found => found.unit),
+						ui: Option.some(Option.exists(response, Struct.get('ui'))),
+						unit: Option.map(origin.unit, Struct.get('unit')),
 						url: Option.none()
 					})
 				} satisfies ReadSocket
@@ -209,7 +223,7 @@ export function makeListeners(
 		)
 	})
 	return Effect.map(makeProbe(http), probe => ({
-		withProbes: Effect.map(read(probe), rows => Array.map(rows, row => row.item)),
+		withProbes: Effect.map(read(probe), rows => Array.map(rows, Struct.get('item'))),
 		withoutProbes: read(() => Effect.succeedNone)
 	}))
 }

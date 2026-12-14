@@ -33,8 +33,10 @@ export function boardAxis(board: Axis, span: string) {
 	}
 }
 
+export type ScrubEvent = typeof ScrubEvent.Type
 // The slot a finger dragging across is on, -1 once it lifts.
-const ScrubEvent = Schema.Struct({scrub: Schema.Int})
+// oxlint-disable-next-line @deslop/lint/schema-class -- Schema.is guards the host's plain event payload, which a class would never match
+export const ScrubEvent = Schema.Struct({scrub: Schema.Int})
 
 const chart = packageView<MirrorOptions>('MirrorChartView', {
 	topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload)
@@ -52,7 +54,8 @@ export function MirrorChart<M>(options: MirrorOptions) {
 		.prop('label', options.label ?? '')
 }
 
-const BoardMessage = UiSchema.TaggedEnum({Scrubbed: {slot: Schema.OptionFromUndefinedOr(Schema.Finite)}})
+export type BoardMessage = typeof BoardMessage.Type
+export const BoardMessage = UiSchema.TaggedEnum({Scrubbed: {slot: Schema.OptionFromUndefinedOr(Schema.Finite)}})
 
 // Use absolute slots to keep the selection as new readings arrive. A change of range clears it without remounting the list.
 export const BoardState = Component.define({

@@ -89,7 +89,7 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 						pipe(
 							dialog.lines,
 							Option.getOrElse(Array.empty),
-							Array.map(line => h.span.key(line.key).children(line.text === '' ? ' ' : line.text))
+							Array.map(line => h.span.key(line.key).children(String.isEmpty(line.text) ? ' ' : line.text))
 						)
 					),
 				...Option.toArray(
@@ -119,7 +119,7 @@ function exposeActions(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 // The question a Restart waits on: Cancel, then Restart.
 function restartSheet(h: WebHost, screen: DeployScreen) {
 	const asked = Option.getOrUndefined(screen.restart)
-	if (asked === undefined) return undefined
+	if (Predicate.isUndefined(asked)) return undefined
 	return sheet(h, {
 		actions: h.div.children(
 			screen.restartCancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
@@ -136,10 +136,10 @@ function restartSheet(h: WebHost, screen: DeployScreen) {
 // The sheet an open dialog asks for; Expose stays while it publishes.
 export function dialogSheet(h: WebHost, screen: DeployScreen) {
 	const restart = restartSheet(h, screen)
-	if (restart !== undefined) return restart
+	if (Predicate.isNotUndefined(restart)) return restart
 	// Why the last operation failed, over whatever sheet it came from, which is there again once this one closes.
 	const failed = Option.getOrUndefined(screen.failure)
-	if (failed !== undefined) {
+	if (Predicate.isNotUndefined(failed)) {
 		return sheet(h, {
 			actions: undefined,
 			body: h.p.attr('role', 'alert').children(failed.cause),
@@ -149,7 +149,7 @@ export function dialogSheet(h: WebHost, screen: DeployScreen) {
 			pending: false
 		})
 	}
-	if (screen.dialog === undefined) return undefined
+	if (Predicate.isUndefined(screen.dialog)) return undefined
 	return sheet(h, {
 		actions: exposeActions(h, screen, screen.dialog),
 		body: body(h, screen, screen.dialog),

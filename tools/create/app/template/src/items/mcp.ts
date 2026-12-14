@@ -1,4 +1,4 @@
-import {Array, Effect, Schema} from 'effect'
+import {String, Array, Effect, Schema, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -47,7 +47,7 @@ function itemRows(h: WebHost, entries: readonly Item[]) {
 	if (Array.isReadonlyArrayEmpty(entries)) return h.p.children('No items')
 	return h.div.children(
 		...Array.map(entries, item =>
-			item.body === ''
+			String.isEmpty(item.body)
 				? itemRow(h, item)
 				: h.details.children(h.summary.children(itemRow(h, item)), h.p.children(item.body))
 		)
@@ -61,7 +61,7 @@ export const itemToolHandlers = itemTools.toLayer(
 				const entries = yield* items.list
 				return yield* renderMcp(h => itemRows(h, entries))
 			}),
-			list_items: () => Effect.map(items.list, entries => ({titles: Array.map(entries, item => item.title)}))
+			list_items: () => Effect.map(items.list, entries => ({titles: Array.map(entries, Struct.get('title'))}))
 		})
 	)
 )

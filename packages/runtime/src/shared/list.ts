@@ -1,13 +1,9 @@
-import {Array, Equal, HashMap, HashSet, Option, Order, Stream, String, pipe} from 'effect'
+import {Array, Equal, HashMap, HashSet, Option, Order, Stream, Tuple, pipe} from 'effect'
 
 // A live list travels as its changes: the server diffs each new list against the last, and a client folds them back in order.
-export type ListEvent<A, K extends string> = {
-	readonly removed: readonly K[]
-	readonly reset: boolean
-	readonly upserted: readonly A[]
-}
+export type ListEvent<A, K> = {readonly removed: readonly K[]; readonly reset: boolean; readonly upserted: readonly A[]}
 
-export function listEvents<A, K extends string, E, R>(lists: Stream.Stream<readonly A[], E, R>, keyOf: (item: A) => K) {
+export function listEvents<A, K, E, R>(lists: Stream.Stream<readonly A[], E, R>, keyOf: (item: A) => K) {
 	return lists.pipe(
 		// A slow subscriber holds only the newest pending list; the diff from the last one it got still says everything.
 		Stream.buffer({capacity: 1, strategy: 'sliding'}),
@@ -17,7 +13,7 @@ export function listEvents<A, K extends string, E, R>(lists: Stream.Stream<reado
 				const events = Option.match(previous, {
 					onNone: () => [{removed: Array.empty<K>(), reset: true, upserted: current}],
 					onSome: before => {
-						const kept = HashMap.fromIterable(Array.map(before, item => [keyOf(item), item] as const))
+						const kept = HashMap.fromIterable(Array.map(before, item => Tuple.make(keyOf(item), item)))
 						const ids = HashSet.fromIterable(Array.map(current, keyOf))
 						const removed = pipe(
 							before,
@@ -38,15 +34,15 @@ export function listEvents<A, K extends string, E, R>(lists: Stream.Stream<reado
 						return [{removed, reset: false, upserted}]
 					}
 				})
-				return [Option.some(current), events] as const
+				return Tuple.make(Option.some(current), events)
 			}
 		)
 	)
 }
 
 // Items the order ties sort by key, ascending, so a replaced item keeps its place; the server's SQL must break ties the same way.
-export function listReducer<A, K extends string>(order: Order.Order<A>, keyOf: (item: A) => K) {
-	const total = Order.combine(order, Order.mapInput(String.Order, keyOf))
+export function listReducer<A, K>(order: Order.Order<A>, keyOf: (item: A) => K, keyOrder: Order.Order<K>) {
+	const total = Order.combine(order, Order.mapInput(keyOrder, keyOf))
 	return (items: readonly A[], event: ListEvent<A, K>) => {
 		if (event.reset) return Array.sort(event.upserted, total)
 		const replaced = HashSet.fromIterable([...event.removed, ...Array.map(event.upserted, keyOf)])

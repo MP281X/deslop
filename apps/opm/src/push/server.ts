@@ -1,5 +1,5 @@
 import type {Schema} from 'effect'
-import {Array, Context, Effect, Function, Layer, Option} from 'effect'
+import {String, Struct, Array, Context, Effect, Function, Layer, Option} from 'effect'
 
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -8,7 +8,7 @@ import {countOf} from '@deslop/components/format'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer, Device, apnsSize, tooLargeAnswer} from '@deslop/runtime/shared/apns'
 
-import {ChapterIdentity, keyOf} from '#chapters/contract.ts'
+import {keyOf, ChapterIdentity} from '#chapters/contract.ts'
 import type {Chapter} from '#chapters/contract.ts'
 import {ChapterDelivery, PushError} from '#push/contract.ts'
 
@@ -65,7 +65,7 @@ export class Push extends Context.Service<Push>()('@deslop/opm/push/server/Push'
 			announce: Effect.fn('Push.announce')(function* (chapter: Chapter) {
 				// A server without an APNs key can send nothing, so its chapters count as announced and are never sent later.
 				if (!apns.enabled) return true
-				const identity = {number: chapter.number, series: chapter.series}
+				const identity = keyOf(chapter)
 
 				return Array.every(
 					yield* Effect.forEach(
@@ -76,21 +76,22 @@ export class Push extends Context.Service<Push>()('@deslop/opm/push/server/Push'
 								const payload = {
 									aps: {
 										alert: {
-											body: chapter.title === '' ? pageCount : chapter.title,
+											body: String.isEmpty(chapter.title) ? pageCount : chapter.title,
 											title: `${SERIES[chapter.series]} · Chapter ${chapter.number}`
 										},
 										sound: 'default'
 									},
-									body: identity
+									body: {number: identity.number, series: identity.series}
 								}
 								if (Option.isSome(tooLargeAnswer(apnsSize(payload)))) payload.aps.alert.body = pageCount
 								const answer = yield* Option.match(tooLargeAnswer(apnsSize(payload)), {
-									onNone: () => apns.sendToDevice(device, 'alert', payload, 10, Option.some(keyOf(chapter))),
+									onNone: () =>
+										apns.sendToDevice(device, 'alert', payload, 10, Option.some(ChapterIdentity.format(chapter))),
 									onSome: Effect.succeed
 								})
 								// A retry for one device must not notify on the others again.
 								const finish = Effect.as(
-									asPushSaveError(finishDelivery({...identity, done: true, token: device.token})),
+									asPushSaveError(finishDelivery(Struct.assign(identity, {done: true, token: device.token}))),
 									true
 								)
 								return yield* ApnsAnswer.match(answer, {

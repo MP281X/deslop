@@ -75,7 +75,7 @@ function argumentKind(context: Context, node: ESTree.Node): string {
 			if (type?.type === 'TSTypeLiteral') return 'object'
 			if (
 				definition.node.type === 'VariableDeclarator' &&
-				definition.node.init !== null &&
+				Predicate.isNotNull(definition.node.init) &&
 				definition.node.init !== node
 			) {
 				return argumentKind(context, definition.node.init)
@@ -89,7 +89,7 @@ function argumentKind(context: Context, node: ESTree.Node): string {
 // Predicate duals inspect an argument's kind, not a minimum arity: options occupy the same slot as a subject.
 function predicateDataFirst(context: Context, callee: ESTree.MemberExpression, args: ESTree.Node[]) {
 	const [first, second] = args
-	if (first === undefined) return false
+	if (Predicate.isUndefined(first)) return false
 	const firstKind = argumentKind(context, first)
 	const secondKind = Option.match(Option.fromUndefinedOr(second), {
 		onNone: Function.constant('missing'),
@@ -123,10 +123,11 @@ export function dataFirst(context: Context, node: ESTree.Node): node is ESTree.C
 		!Array.some(node.arguments, argument => argument.type === 'SpreadElement') &&
 		Option.exists(dual(context, callee), fn => {
 			const index = stringArgument(callee)
-			if (index !== undefined) {
+			if (Predicate.isNotUndefined(index)) {
 				const argument = node.arguments[index]
 				return (
-					node.arguments.length >= fn.length || (argument !== undefined && argumentKind(context, argument) === 'string')
+					node.arguments.length >= fn.length ||
+					(Predicate.isNotUndefined(argument) && argumentKind(context, argument) === 'string')
 				)
 			}
 			if (Number.isGreaterThan(fn.length, 0)) return node.arguments.length >= fn.length
@@ -206,7 +207,7 @@ export function stable(
 				Array.every(value.arguments, arg => stable(context, arg, options))
 		),
 		Match.when({type: 'ArrayExpression'}, value =>
-			Array.every(value.elements, element => element === null || stable(context, element, options))
+			Array.every(value.elements, element => Predicate.isNull(element) || stable(context, element, options))
 		),
 		Match.when({type: 'ObjectExpression'}, value =>
 			Array.every(

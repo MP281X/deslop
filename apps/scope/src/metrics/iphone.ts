@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {String, Array, Function, Option, Predicate, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -85,8 +85,14 @@ function chart(detail: MetricDetail, range: TimeFrame, color: string) {
 						Modifier.cases.frame.make({height: Option.some(CHART_HEIGHT)}),
 						Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
 					])
-					.children(MirrorChart<never>({down: [], ...boardAxis({...detail, moments: detail.points}, range), up: bars})),
-				shown.count !== '' &&
+					.children(
+						MirrorChart<never>({
+							down: [],
+							...boardAxis({first: detail.first, moments: detail.points, slot: detail.slot}, range),
+							up: bars
+						})
+					),
+				!String.isEmpty(shown.count) &&
 					system
 						.Text<never>()
 						.prop('text', shown.count)
@@ -134,7 +140,7 @@ export function metricDetail(
 				list<never>(system, {
 					key: `metric:${metric.app}:${metric.name}`,
 					rows: [
-						metric.notice !== undefined && retryRow(look.theme, metric.notice, look.retry),
+						Predicate.isNotUndefined(metric.notice) && retryRow(look.theme, metric.notice, look.retry),
 						detail.count === 0
 							? listMessage<never>(system, {symbol: 'chart.bar', title: 'No Samples in This Range'})
 							: chart(detail, look.range, palette.accent.scope),

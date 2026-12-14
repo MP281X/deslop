@@ -1,6 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Duration, Option} from 'effect'
+import {Number, Array, Cause, DateTime, Duration, Option, Struct} from 'effect'
+import type {Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -21,10 +22,10 @@ import {
 	totalOver
 } from './screen.ts'
 
-import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
+import {AiUsageBucket, AiUsageReport, AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
-import {ServerId} from '#connections/contract.ts'
-import type {McpUsageWindow} from '#connections/contract.ts'
+import {McpUsageBucket, McpUsageServer, McpUsageWindow, ServerId} from '#connections/contract.ts'
+import {UsageRange} from '#usage/contract.ts'
 
 const outage = Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})}))
 const refusal = Cause.fail(
@@ -59,11 +60,21 @@ it('only the affected pane retains its stale sample, with Retry', () => {
 })
 
 const dayEnd = DateTime.makeUnsafe('2026-12-04T12:00:00Z')
-const dayRange = {from: DateTime.subtractDuration(dayEnd, Duration.hours(24)), size: Duration.minutes(15), to: dayEnd}
+const dayRange = UsageRange.make({
+	from: DateTime.subtractDuration(dayEnd, Duration.hours(24)),
+	size: Duration.minutes(15),
+	to: dayEnd
+})
 const scope = ServerId.make('scope')
 
-function bucket(minutesAgo: number, provider: AiProvider, tokens: number, costUsd: number) {
-	return {
+function bucket(
+	minutesAgo: number,
+	provider: AiProvider,
+	tokens: number,
+	costUsd: number,
+	patch: Partial<Schema.Struct.Type<typeof AiUsageBucket.fields>> = {}
+) {
+	return AiUsageBucket.make({
 		app: Option.none(),
 		at: DateTime.subtractDuration(dayEnd, Duration.minutes(minutesAgo)),
 		costUsd,
@@ -73,18 +84,26 @@ function bucket(minutesAgo: number, provider: AiProvider, tokens: number, costUs
 		spendSource: 'balance',
 		tokens: Option.some(tokens),
 		unknownCostCalls: 0,
-		unknownTokenRows: 0
-	} satisfies AiUsageBucket
+		unknownTokenRows: 0,
+		...patch
+	})
 }
 
-const ai = {
+const ai = AiUsageWindow.make({
 	range: dayRange,
-	report: {series: [bucket(30, 'anthropic', 100, 1), bucket(60, 'anthropic', 300, 2), bucket(75, 'openai', 50, 0.5)]}
-} satisfies AiUsageWindow
-const mcp = {
+	report: AiUsageReport.make({
+		series: [bucket(30, 'anthropic', 100, 1), bucket(60, 'anthropic', 300, 2), bucket(75, 'openai', 50, 0.5)]
+	})
+})
+const mcp = McpUsageWindow.make({
 	range: dayRange,
-	report: [{id: scope, series: [{at: DateTime.subtractDuration(dayEnd, Duration.minutes(60)), calls: 4}]}]
-} satisfies McpUsageWindow
+	report: [
+		McpUsageServer.make({
+			id: scope,
+			series: [McpUsageBucket.make({at: DateTime.subtractDuration(dayEnd, Duration.minutes(60)), calls: 4})]
+		})
+	]
+})
 
 function dayBoard() {
 	return Option.getOrThrowWith(
@@ -103,23 +122,23 @@ it('a day is 24 hourly slots that hold every bucket', () => {
 
 it('a slot keeps its number as the window slides, and a slot that left has no index', () => {
 	const board = dayBoard()
-	assert.isTrue(Option.isNone(indexOf(board, board.first - 1)))
+	assert.isTrue(Option.isNone(indexOf(board, Number.decrement(board.first))))
 	assert.deepEqual(indexOf(board, board.first + 3), Option.some(3))
 	assert.isTrue(Option.isNone(indexOf(board, board.first + board.length)))
 })
 
 it('spend splits by app and by model in name order, through one key or all, over the slots asked', () => {
 	const board = dayBoard()
-	const calls = {
+	const calls = AiUsageWindow.make({
 		range: dayRange,
-		report: {
+		report: AiUsageReport.make({
 			series: [
-				{...bucket(30, 'anthropic', 100, 1), app: Option.some('stash'), model: Option.some(AiModelId.make('opus'))},
-				{...bucket(150, 'anthropic', 300, 2), app: Option.some('opm'), model: Option.some(AiModelId.make('opus'))},
-				{...bucket(75, 'openai', 50, 0.5), app: Option.some('stash'), model: Option.some(AiModelId.make('gpt'))}
+				bucket(30, 'anthropic', 100, 1, {app: Option.some('stash'), model: Option.some(AiModelId.make('opus'))}),
+				bucket(150, 'anthropic', 300, 2, {app: Option.some('opm'), model: Option.some(AiModelId.make('opus'))}),
+				bucket(75, 'openai', 50, 0.5, {app: Option.some('stash'), model: Option.some(AiModelId.make('gpt'))})
 			]
-		}
-	} satisfies AiUsageWindow
+		})
+	})
 	const whole = spendParts(Option.some(calls), board, spanOf(board, Option.none()), Option.none())
 	assert.deepEqual(
 		Array.map(whole.apps, part => [part.name, part.use.cost]),
@@ -143,24 +162,28 @@ it('spend splits by app and by model in name order, through one key or all, over
 			['stash', 1]
 		]
 	)
-	const last = spendParts(Option.some(calls), board, spanOf(board, Option.some(board.length - 1)), Option.none())
-	assert.deepEqual(
-		Array.map(last.apps, part => part.name),
-		['stash']
+	const last = spendParts(
+		Option.some(calls),
+		board,
+		spanOf(board, Option.some(Number.decrement(board.length))),
+		Option.none()
 	)
+	assert.deepEqual(Array.map(last.apps, Struct.get('name')), ['stash'])
 })
 
 it('a token count that leaves out unreported rows is marked, as an uncertain spend is', () => {
-	const partial = {
+	const partial = AiUsageWindow.make({
 		range: dayRange,
-		report: {series: [bucket(30, 'anthropic', 100, 1), {...bucket(150, 'anthropic', 300, 2), unknownTokenRows: 1}]}
-	} satisfies AiUsageWindow
+		report: AiUsageReport.make({
+			series: [bucket(30, 'anthropic', 100, 1), bucket(150, 'anthropic', 300, 2, {unknownTokenRows: 1})]
+		})
+	})
 	const board = Option.getOrThrowWith(
 		boardOf('24h', {ai: Option.some(partial), keys: Option.none(), mcp: Option.none(), servers: Option.none()}),
 		() => new TypeError('A board')
 	)
 	assert.strictEqual(tokensLabel(totalOver(board, spanOf(board, Option.none()))), '~400')
-	assert.strictEqual(tokensLabel(totalOver(board, spanOf(board, Option.some(board.length - 1)))), '100')
+	assert.strictEqual(tokensLabel(totalOver(board, spanOf(board, Option.some(Number.decrement(board.length))))), '100')
 })
 
 it('shows the same half-cent total whichever way the calls are grouped', () => {

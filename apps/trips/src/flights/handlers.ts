@@ -61,8 +61,12 @@ function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 }
 
 // A refusal is encoded from the failure through these fields, so Share gets its safe copy and never its cause.
-const FlightsRefusal = Schema.Struct(Struct.pick(FlightsError.fields, ['message']))
-const ImportRefusal = Schema.Struct(Struct.pick(ImportError.fields, ['issues', 'message', 'reason']))
+export type FlightsRefusal = typeof FlightsRefusal.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- the share extension encodes this field projection from the original failure instance
+export const FlightsRefusal = Schema.Struct(Struct.pick(FlightsError.fields, ['message']))
+export type ImportRefusal = typeof ImportRefusal.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- the share extension encodes this field projection from the original failure instance
+export const ImportRefusal = Schema.Struct(Struct.pick(ImportError.fields, ['issues', 'message', 'reason']))
 
 const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.Effect<BookingSource, FlightsError>> = {
 	'application/pdf': bytes => ticket(TicketSource.cases.pdf.makeEffect({pdf: bytes})),
@@ -81,12 +85,12 @@ export const flightsHttp = layerHttp(
 				// The type decides before the body is read, so an unsupported share is refused without buffering it.
 				const type = String.trim(String.split(request.headers['content-type'] ?? '', ';')[0])
 				const source = Option.getOrUndefined(Record.get(shareSources, type))
-				if (source === undefined) {
+				if (Predicate.isUndefined(source)) {
 					return HttpServerResponse.text('Share booking text, an image, a PDF or a Wallet pass.', {status: 415})
 				}
 
 				const id = Option.getOrUndefined(Schema.decodeUnknownOption(ImportId)(request.headers['idempotency-key']))
-				if (id === undefined) return HttpServerResponse.text('A share ID is required.', {status: 400})
+				if (Predicate.isUndefined(id)) return HttpServerResponse.text('A share ID is required.', {status: 400})
 				const bytes = new Uint8Array(yield* request.arrayBuffer)
 				const result = yield* counted(
 					imports,

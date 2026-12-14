@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Schema, String, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {McpSchema} from 'effect/ai'
 import {FetchHttpClient, Headers, HttpClient, HttpClientRequest} from 'effect/http'
@@ -42,7 +42,7 @@ export const makeDiscovery = Effect.gen(function* () {
 			issuer: Option.none(),
 			mode: options.own ? ('deslop' as const) : ('public' as const),
 			name: pipe(
-				Option.map(found.info, server => server.name),
+				Option.map(found.info, Struct.get('name')),
 				Option.map(String.trim),
 				Option.filter(String.isNonEmpty),
 				Option.getOrElse(() => initial.name)
@@ -86,7 +86,7 @@ export const makeDiscovery = Effect.gen(function* () {
 				reason: AuthReason.cases.Failed.make({})
 			})
 		}
-		if (discovery.authorizationServerMetadata === undefined) return yield* available(initial, access, {own})
+		if (Predicate.isUndefined(discovery.authorizationServerMetadata)) return yield* available(initial, access, {own})
 		const metadata = yield* Schema.decodeUnknownEffect(ServerMetadata)(discovery.authorizationServerMetadata)
 		yield* connectable(metadata)
 		return {

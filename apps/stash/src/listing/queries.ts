@@ -4,10 +4,9 @@ import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {NoteChangeVersion, NoteId, NoteItem, NotesCursor} from '#notes/contract.ts'
+import {Query} from '#notes/shared.ts'
 
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
-export type Query = typeof Query.Type
-const Query = Schema.Struct({tags: Schema.Array(Schema.String), terms: Schema.Array(Schema.String)})
 export function listingQueries(sql: SqlClient.SqlClient) {
 	// Repeated TikTok title slides use the next image when available. Documents keep their original order.
 	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'read'])))},
@@ -25,11 +24,11 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 	const Search = Schema.Option(Query)
 
 	// Every #tag is one of the note's tags, and every other word is in its texts or tags. A query with no word search can use matches nothing, for agents and people alike.
-	function searchCondition(query: Option.Option<Query>) {
+	function searchCondition(query: Option.Option<typeof Query.Encoded>) {
 		return Option.match(query, {
 			onNone: () => sql`1`,
 			onSome: found => {
-				if (Array.isReadonlyArrayEmpty(found.tags) && Array.isReadonlyArrayEmpty(found.terms)) return sql`0`
+				if (Query.isBlank(found)) return sql`0`
 				return sql.and([
 					...Array.map(
 						found.tags,

@@ -1,4 +1,6 @@
 import {
+	Predicate,
+	Struct,
 	Array,
 	Cause,
 	Effect,
@@ -18,9 +20,9 @@ import type {Atom, AtomRegistry} from 'effect/reactivity'
 
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 
-import {ReadingIntent, ReadingWrite, keyOf} from '#chapters/contract.ts'
-import type {ChapterKey, ProgressVersion, ReadingSave} from '#chapters/contract.ts'
-import {PlaceState, pendingPlaces, settlePlace} from '#chapters/shared.ts'
+import {ReadingIntent, ReadingWrite, ReadingSave} from '#chapters/contract.ts'
+import type {ChapterKey, ProgressVersion} from '#chapters/contract.ts'
+import {Place, PlaceState, pendingPlaces, settlePlace} from '#chapters/shared.ts'
 import type {PlannedSave, Places, Progress} from '#chapters/shared.ts'
 
 // The versions each chapter was opened at and last saved over, for the reader's current sign-in.
@@ -30,10 +32,10 @@ type Chain = {
 }
 
 // A turn builds on the version this reader last saved over the one it opened, else on the one it opened; a mark never does, and a new sign-in starts the chain again.
-function chainedBase(chain: MutableRef.MutableRef<Chain>, generation: number, save: ReadingSave) {
+function chainedBase(chain: MutableRef.MutableRef<Chain>, generation: number, save: PlannedSave) {
 	if (MutableRef.get(chain).generation !== generation) MutableRef.set(chain, {generation, versions: HashMap.empty()})
 	return pipe(
-		HashMap.get(MutableRef.get(chain).versions, keyOf(save.intent.chapter)),
+		HashMap.get(MutableRef.get(chain).versions, save.intent.chapter),
 		Option.filter(
 			point =>
 				!ReadingIntent.isAnyOf(['Mark'])(save.intent) &&
@@ -72,12 +74,17 @@ export function progressWrites<E extends {readonly message: string}, P>(
 				request.updates,
 				pendingPlaces(registry.get(placesAtom), AsyncResult.value(registry.get(progressAtom))),
 				(pending, update) =>
-					HashMap.set(pending, keyOf(update.intent.chapter), {
-						...update,
-						readerVisit: request.readerVisit,
-						sequence: order,
-						state: PlaceState.cases.Saving.make({})
-					})
+					HashMap.set(
+						pending,
+						update.intent.chapter,
+						Place.make(
+							Struct.assign(update, {
+								readerVisit: request.readerVisit,
+								sequence: order,
+								state: PlaceState.cases.Saving.make({})
+							})
+						)
+					)
 			)
 		)
 		function settled(key: ChapterKey, state: PlaceState) {
@@ -88,18 +95,17 @@ export function progressWrites<E extends {readonly message: string}, P>(
 				request.updates,
 				Effect.fnUntraced(function* (update) {
 					if (!access.active(request.generation)) return
-					const key = keyOf(update.intent.chapter)
 					const base = chainedBase(chain, request.generation, update)
 					if (!Equal.equals(base, update.base)) {
 						registry.set(
 							placesAtom,
-							HashMap.modify(registry.get(placesAtom), key, place =>
-								place.sequence === order ? {...place, base} : place
+							HashMap.modify(registry.get(placesAtom), update.intent.chapter, place =>
+								place.sequence === order ? Place.make(Struct.assign(place, {base})) : place
 							)
 						)
 					}
 					const result = yield* Effect.exit(
-						write({base, intent: update.intent}, () => access.active(request.generation))
+						write(ReadingSave.make({base, intent: update.intent}), () => access.active(request.generation))
 					)
 					if (!access.active(request.generation)) return
 					if (Exit.isFailure(result) && isDeniedCause(result.cause)) {
@@ -112,25 +118,30 @@ export function progressWrites<E extends {readonly message: string}, P>(
 							onNone: Function.constant('The reading position could not be saved.'),
 							onSome: error => error.message
 						})
-						settled(key, PlaceState.cases.Failed.make({problem}))
+						settled(update.intent.chapter, PlaceState.cases.Failed.make({problem}))
 						return
 					}
 					if (ReadingWrite.isAnyOf(['Stale'])(result.value)) {
 						settled(
-							key,
+							update.intent.chapter,
 							PlaceState.cases.Stale.make({problem: 'The saved position changed before this could be saved.'})
 						)
 						return
 					}
 					// Only this request's own places become eligible for removal by the live stream.
-					settled(key, PlaceState.cases.Saved.make({at: result.value.base}))
+					settled(update.intent.chapter, PlaceState.cases.Saved.make({at: result.value.base}))
 					const state = MutableRef.get(chain)
-					const previous = Option.getOrUndefined(HashMap.get(state.versions, key))
+					const previous = Option.getOrUndefined(HashMap.get(state.versions, update.intent.chapter))
 					const lineage =
-						previous !== undefined && Equal.equals(previous.saved, base) ? previous.opened : HashSet.empty<number>()
+						Predicate.isNotUndefined(previous) && Equal.equals(previous.saved, base)
+							? previous.opened
+							: HashSet.empty<number>()
 					const versions = ReadingIntent.isAnyOf(['Mark'])(update.intent)
-						? HashMap.remove(state.versions, key)
-						: HashMap.set(state.versions, key, {opened: HashSet.add(lineage, base.version), saved: result.value.base})
+						? HashMap.remove(state.versions, update.intent.chapter)
+						: HashMap.set(state.versions, update.intent.chapter, {
+								opened: HashSet.add(lineage, base.version),
+								saved: result.value.base
+							})
 					MutableRef.set(chain, {...state, versions})
 				}),
 				{concurrency: 1, discard: true}

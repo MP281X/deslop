@@ -42,18 +42,15 @@ export const adminIds = Effect.gen(function* () {
 
 // Who is asking: a browser with a session, or the tailnet and an app acting for someone.
 export type Entry = typeof Entry.Type
-const Entry = Schema.Literals(['browser', 'tailnet'])
+export const Entry = Schema.Literals(['browser', 'tailnet'])
 
 export function isAdmin(admins: readonly GitHubId[], id: UserId) {
 	return Array.some(admins, admin => `github:${admin}` === id)
 }
 
 // What decides whether a stored person is let in; an admin is one by GITHUB_ADMINS alone, never by a stored answer.
-export type MemberAccess = typeof MemberAccess.Type
-export const MemberAccess = Schema.Struct({
-	status: Schema.OptionFromNullOr(MemberStatus),
-	tailnet: Schema.BooleanFromBit
-})
+export const memberAccessFields = {status: Schema.OptionFromNullOr(MemberStatus), tailnet: Schema.BooleanFromBit}
+export type MemberAccess = Schema.Struct.Type<typeof memberAccessFields>
 
 // A browser enters only once an admin allowed it; the tailnet, and an app acting for someone, need only a tailnet sighting.
 function isLetIn(member: MemberAccess, entry: Entry) {

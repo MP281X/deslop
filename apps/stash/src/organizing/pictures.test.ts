@@ -4,6 +4,7 @@ import {Array, Context, Effect, Layer, Ref} from 'effect'
 
 import {pictureReader} from './pictures.ts'
 
+import {Image} from '#notes/contract.ts'
 import {PictureSource} from '#sources/document.ts'
 import {Sources} from '#sources/server.ts'
 
@@ -16,7 +17,7 @@ it.effect(
 			Layer.mock(Sources, {
 				image: Effect.fnUntraced(function* (_url, remaining) {
 					yield* Ref.update(budgets, Array.append(remaining))
-					return {bytes, type: 'image/png' as const}
+					return Image.make({bytes, type: 'image/png'})
 				})
 			})
 		)

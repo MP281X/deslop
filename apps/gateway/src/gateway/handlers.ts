@@ -1,4 +1,4 @@
-import {Array, Effect, HashMap, Result, Schema, String, Tuple, pipe} from 'effect'
+import {Array, Effect, HashMap, Predicate, Result, Schema, String, Tuple, pipe} from 'effect'
 
 import type {McpProtocol} from 'effect/ai'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -45,7 +45,7 @@ export const gatewayHttp = HttpRouter.middleware()(
 				if (
 					request.method !== 'POST' ||
 					Array.headNonEmpty(String.split(request.url, '?')) !== MCP_PATH ||
-					request.headers['origin'] !== undefined
+					Predicate.isNotUndefined(request.headers['origin'])
 				) {
 					return yield* app
 				}

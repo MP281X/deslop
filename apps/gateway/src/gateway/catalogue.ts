@@ -9,6 +9,7 @@ import {
 	Layer,
 	Metric,
 	Option,
+	Predicate,
 	Ref,
 	Schema,
 	Semaphore,
@@ -71,7 +72,7 @@ export const makeCatalogue = Effect.gen(function* () {
 	// The request a tool or page read answers, whose caller the upstream is reached for.
 	const requestHeaders = Effect.serviceOption(HttpServerRequest.HttpServerRequest).pipe(
 		Effect.flatMap(Effect.fromOption),
-		Effect.map(request => request.headers)
+		Effect.map(Struct.get('headers'))
 	)
 	const namespaced = Effect.fnUntraced(function* (fullName: string) {
 		if (
@@ -92,13 +93,17 @@ export const makeCatalogue = Effect.gen(function* () {
 			Effect.fnUntraced(function* (options: Parameters<Parameters<typeof McpServer.visibility>[0]>[0]) {
 				if (!HashSet.has(yield* Ref.get(visible), options.target)) return false
 				const owner = Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), options.target))
-				if (owner === undefined) return false
+				if (Predicate.isUndefined(owner)) return false
 				if (options.method === 'tools/list') {
 					const found = Option.getOrUndefined(HashMap.get(yield* listingConnections, owner.id))
-					return found !== undefined && found.generation === owner.generation && callable(found)
+					return Predicate.isNotUndefined(found) && found.generation === owner.generation && callable(found)
 				}
 				const admitted = Option.getOrUndefined(yield* callingConnection)
-				if (admitted !== undefined && admitted.id === owner.id && admitted.generation === owner.generation) {
+				if (
+					Predicate.isNotUndefined(admitted) &&
+					admitted.id === owner.id &&
+					admitted.generation === owner.generation
+				) {
 					return callable(admitted)
 				}
 				return Option.exists(
@@ -346,7 +351,7 @@ export const makeCatalogue = Effect.gen(function* () {
 						const fingerprint = yield* Schema.encodeEffect(Schema.fromJsonString(RemoteTool))(tool)
 						const existing = Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), name))
 						// A name another server already owns stays with it: registering it again would send that server's calls here.
-						if (existing !== undefined && existing.id !== server.id) {
+						if (Predicate.isNotUndefined(existing) && existing.id !== server.id) {
 							yield* Effect.logWarning(`${server.name} lists a tool whose name another server owns`, {name})
 							return Option.none<{listed: RemoteTool; name: string}>()
 						}
@@ -372,16 +377,16 @@ export const makeCatalogue = Effect.gen(function* () {
 				),
 				Effect.map(Array.getSomes)
 			)
-			const tools = Array.map(registered, item => item.listed)
+			const tools = Array.map(registered, Struct.get('listed'))
 			const pages = yield* installPages(reference, tools)
-			yield* updateVisible(server, HashSet.fromIterable([...Array.map(registered, item => item.name), ...pages]))
+			yield* updateVisible(server, HashSet.fromIterable([...Array.map(registered, Struct.get('name')), ...pages]))
 			yield* connections.report(
 				server.id,
 				server.generation,
 				Discovery.cases.Discovered.make({
 					icons: found.icons,
 					instructions: found.instructions,
-					tools: Array.map(tools, tool => tool.name)
+					tools: Array.map(tools, Struct.get('name'))
 				})
 			)
 		}, Semaphore.withPermit(registryWrites)),

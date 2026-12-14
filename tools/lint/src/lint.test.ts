@@ -7,6 +7,7 @@ import {
 	FileSystem,
 	Function,
 	HashSet,
+	Number,
 	Option,
 	Order,
 	Path,
@@ -16,6 +17,7 @@ import {
 	Stream,
 	String,
 	Struct,
+	Tuple,
 	flow,
 	pipe
 } from 'effect'
@@ -32,8 +34,7 @@ import {vitestRules} from '#vitest-rules.ts'
 // Escape the marker in this file. The compiler scans even string literals for directives.
 const DISABLE_EFFECT = '// \u0040effect-diagnostics-next-line floatingEffect:off -- The worker owns its fiber.'
 
-type OxlintOutput = typeof OxlintOutput.Type
-const OxlintOutput = Schema.Struct({
+export class OxlintOutput extends Schema.Class<OxlintOutput, {readonly brand: unique symbol}>('lint/OxlintOutput')({
 	diagnostics: Schema.Array(
 		Schema.Struct({
 			code: Schema.String,
@@ -42,18 +43,19 @@ const OxlintOutput = Schema.Struct({
 			message: Schema.String
 		})
 	)
-})
+}) {}
 
-const InstalledRules = Schema.Array(Schema.Struct({scope: Schema.String, value: Schema.String}))
+export type InstalledRules = typeof InstalledRules.Type
+export const InstalledRules = Schema.Array(Schema.Struct({scope: Schema.String, value: Schema.String}))
 
-const RuleExamples = Schema.Struct({
+export class RuleExamples extends Schema.Class<RuleExamples, {readonly brand: unique symbol}>('lint/RuleExamples')({
 	accepted: Schema.NonEmptyArray(Schema.Record(Schema.String, Schema.String)),
 	fixes: Schema.OptionFromOptionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String))),
 	rejected: Schema.OptionFromOptionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String)))
-})
+}) {}
 
-type RuleExampleKind = typeof RuleExampleKind.Type
-const RuleExampleKind = Schema.Literals(['accepted', 'fixes', 'rejected'])
+export type RuleExampleKind = typeof RuleExampleKind.Type
+export const RuleExampleKind = Schema.Literals(['accepted', 'fixes', 'rejected'])
 
 const lintSource = Effect.fnUntraced(function* (
 	input: Record<string, string>,
@@ -172,9 +174,9 @@ function reportedLines(result: {sources: string[]; stdout: OxlintOutput}, rule: 
 	return {
 		marked: pipe(
 			String.split(result.sources[0] ?? '', '\n'),
-			Array.map((line, index) => ({line, number: index + 1})),
+			Array.map((line, index) => ({line, number: Number.increment(index)})),
 			Array.filter(entry => String.includes(entry.line, '// reported')),
-			Array.map(entry => entry.number)
+			Array.map(Struct.get('number'))
 		),
 		reported: pipe(
 			result.stdout.diagnostics,
@@ -190,7 +192,7 @@ function customCodes(output: OxlintOutput) {
 	const codes = HashSet.fromIterable(Array.map(Record.keys(plugin.rules), rule => `@deslop/lint(${rule})`))
 	return pipe(
 		output.diagnostics,
-		Array.map(diagnostic => diagnostic.code),
+		Array.map(Struct.get('code')),
 		Array.filter(code => HashSet.has(codes, code)),
 		Array.sort(String.Order)
 	)
@@ -220,7 +222,7 @@ function markedLocations(names: readonly string[], sources: readonly string[]) {
 	return Array.flatMap(names, (name, index) =>
 		pipe(
 			String.split(sources[index] ?? '', '\n'),
-			Array.map((line, lineIndex) => ({line, number: lineIndex + 1})),
+			Array.map((line, lineIndex) => ({line, number: Number.increment(lineIndex)})),
 			Array.filter(entry => String.includes(entry.line, '// reported')),
 			Array.map(entry => `${name}:${entry.number}`)
 		)
@@ -251,7 +253,7 @@ function exampleInputs(examples: readonly RuleExample[], kind: RuleExampleKind) 
 	return Record.fromEntries(
 		Array.flatMap(examples, rule =>
 			Array.flatMap(rule.examples[kind], (files, index) =>
-				Array.map(Record.toEntries(files), entry => [`${rule.name}/${kind}-${index}/${entry[0]}`, entry[1]] as const)
+				Array.map(Record.toEntries(files), entry => Tuple.make(`${rule.name}/${kind}-${index}/${entry[0]}`, entry[1]))
 			)
 		)
 	)
@@ -324,7 +326,7 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 			assert.deepStrictEqual(
 				pipe(
 					[
-						...Array.flatMap(DECLINED, group => group.rules),
+						...Array.flatMap(DECLINED, Struct.get('rules')),
 						...Struct.keys(effectRules),
 						...Struct.keys(typescriptRules),
 						...Struct.keys(vitestRules)
@@ -487,10 +489,10 @@ export const RpcContracts = PresenceRpcs.middleware(RpcMember)`,
 				'tools/create/app/template/src/app.ts': input
 			})
 			assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-			assert.deepStrictEqual(
-				Array.map(rejected.stdout.diagnostics, diagnostic => diagnostic.code),
-				['eslint(no-restricted-globals)', 'eslint(no-restricted-globals)']
-			)
+			assert.deepStrictEqual(Array.map(rejected.stdout.diagnostics, Struct.get('code')), [
+				'eslint(no-restricted-globals)',
+				'eslint(no-restricted-globals)'
+			])
 			const accepted = yield* lintSource({
 				'apps/fresh/src/app.ts': 'export function titleFor(section: string) { return `Fresh — ${section}` }',
 				'apps/fresh/src/web/main.ts': input,
@@ -505,6 +507,7 @@ export const RpcContracts = PresenceRpcs.middleware(RpcMember)`,
 			// inventory.watch from #672, with the success schema reduced to the payload's name.
 			const source = `import {Schema} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
+export type InventoryRead = typeof InventoryRead.Type
 export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Struct({name: Schema.String})})`
 			const rejected = yield* lintSource({
 				'apps/deploy/src/inventory/screen.ts': source,
@@ -519,9 +522,9 @@ export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success:
 				'apps/deploy/src/inventory/screen.ts': pipe(
 					source,
 					String.replace(
-						'export const InventoryRead',
+						'export type InventoryRead',
 						`class DeployError extends Schema.TaggedError<DeployError, {readonly brand: unique symbol}>()('DeployError', {message: Schema.String}) {}
-export const InventoryRead`
+export type InventoryRead`
 					),
 					String.replace('error: Schema.Unknown', 'error: DeployError')
 				)
@@ -567,60 +570,135 @@ export class Admit`
 		})
 	)
 	testApi.effect(
-		'exports both members of schema-file pairs and keeps private pairs outside schema.ts',
+		'pairs and exports every named schema, derived ones included, and leaves hand-written types and export lists to a person',
 		Effect.fnUntraced(function* () {
 			const inputs = {
+				'derived.ts': Array.join(
+					[
+						"import {Schema, pipe} from 'effect'",
+						"import {AsyncResult} from 'effect/reactivity'",
+						"import {UiSchema} from 'effect/ui'",
+						"import {Title} from './title.ts'",
+						'export const Branded = pipe(Title, Schema.brand("Branded"))',
+						'export const Short = Title.check(Schema.isMaxLength(3))',
+						'export const TitleRead = AsyncResult.Schema({success: Title})',
+						'export const Pane = UiSchema.TaggedEnum({Closed: {}, Open: {}})',
+						'export const Encoded = Schema.toEncoded(Title)',
+						'export const Described = Branded.annotate({description: "branded"})',
+						'const decode = Schema.decodeUnknownSync(Title)',
+						'export const sample = Title.make("sample")',
+						'export const equivalent = Schema.toEquivalence(Title)',
+						'export function parse(value: unknown) { return decode(value) }'
+					],
+					'\n'
+				),
 				'outside.ts': Array.join(
 					[
 						"import {Schema} from 'effect'",
-						'type Note = typeof Note.Type',
-						'const Note = Schema.Struct({title: Schema.String})',
-						'export function titleOf(note: Note) { return `${note.title}:` }'
+						'type Title = typeof Title.Type',
+						'export function shout(title: Title) { return `${title}!` }',
+						'// The heading text.',
+						'const Title = Schema.NonEmptyString',
+						'export function whisper(title: typeof Title.Type) { return `${title}.` }'
 					],
 					'\n'
 				),
-				'src/local/schema.ts': Array.join(
+				'restated.ts': Array.join(
 					[
 						"import {Schema} from 'effect'",
-						'type Note = typeof Note.Type',
-						'const Note = Schema.Struct({title: Schema.String})',
-						'export function titleOf(note: Note) { return `${note.title}:` }'
+						'export interface Mode { readonly on: boolean }',
+						'export const Mode = Schema.Literals(["on", "off"])',
+						'const Kind = Schema.Literals(["a", "b"])',
+						'export {Kind}'
 					],
 					'\n'
 				),
-				'src/public/schema.ts': Array.join(
+				'src/notes/schema.ts': Array.join(
 					[
 						"import {Schema} from 'effect'",
-						'export type Note = typeof Note.Type',
-						'const Note = Schema.Struct({title: Schema.String})'
+						'type Title = typeof Title.Type',
+						'const Title = Schema.NonEmptyString',
+						'export function shout(title: Title) { return `${title}!` }'
+					],
+					'\n'
+				),
+				'title.ts': Array.join(
+					[
+						"import {Schema} from 'effect'",
+						'export type Title = typeof Title.Type',
+						'export const Title = Schema.NonEmptyString'
 					],
 					'\n'
 				)
 			}
 			const rejected = yield* lintSource(inputs, [], {presetOnly: true})
-			assert.deepStrictEqual(customCodes(rejected.stdout), [
-				'@deslop/lint(schema-type-pair)',
-				'@deslop/lint(schema-type-pair)'
-			])
 			assert.deepStrictEqual(
-				Array.map(rejected.stdout.diagnostics, diagnostic => diagnostic.message),
-				[
-					'Export the Schema and its type together from schema.ts',
-					'Export the Schema and its type together from schema.ts'
-				]
+				pipe(
+					rejected.stdout.diagnostics,
+					Array.filter(diagnostic => diagnostic.code === '@deslop/lint(schema-type-pair)'),
+					Array.map(
+						diagnostic =>
+							`${pipe(diagnostic.filename, Option.map(String.replace(/^.*?deslop-lint-[^/]+\//u, '')), Option.getOrElse(Function.constant('?')))} ${diagnostic.message}`
+					),
+					Array.sort(String.Order)
+				),
+				Array.sort(
+					[
+						...Array.map(
+							['Branded', 'Described', 'Encoded', 'Pane', 'Short', 'TitleRead'],
+							name =>
+								`derived.ts Place \`export type ${name} = typeof ${name}.Type\` immediately before this Schema, and export both.`
+						),
+						'outside.ts Replace the other `Title` type with `export type Title = typeof Title.Type` immediately before this Schema, and export both.',
+						'restated.ts Place `export type Kind = typeof Kind.Type` immediately before this Schema, and export both.',
+						'restated.ts Replace the other `Mode` type with `export type Mode = typeof Mode.Type` immediately before this Schema, and export both.',
+						'src/notes/schema.ts Export both `type Title` and the `Title` Schema where they are declared.'
+					],
+					String.Order
+				)
 			)
 			const fixed = yield* lintSource(inputs, ['--fix'], {presetOnly: true})
-			assert.deepStrictEqual(fixed.stdout.diagnostics, [])
 			const sources = Record.fromEntries(Array.zip(Record.keys(inputs), fixed.sources))
 			assert.include(
-				sources['src/local/schema.ts'] ?? '',
-				'export type Note = typeof Note.Type\nexport const Note = Schema.Struct'
+				sources['src/notes/schema.ts'] ?? '',
+				'export type Title = typeof Title.Type\nexport const Title = Schema'
 			)
-			assert.include(sources['src/public/schema.ts'] ?? '', 'export const Note = Schema.Struct')
-			assert.include(sources['outside.ts'] ?? '', '\ntype Note = typeof Note.Type\nconst Note = Schema.Struct')
-			const settled = yield* lintSource(sources, ['--fix'], {presetOnly: true})
-			assert.deepStrictEqual(settled.stdout.diagnostics, [])
-			assert.deepStrictEqual(settled.sources, fixed.sources)
+			// The misplaced alias moves to the Schema, behind its comment, and the file's queries read it.
+			assert.strictEqual(
+				sources['outside.ts'],
+				Array.join(
+					[
+						"import {Schema} from 'effect'",
+						'',
+						'export function shout(title: Title) {',
+						'\treturn `${title}!`',
+						'}',
+						'export type Title = typeof Title.Type',
+						'// The heading text.',
+						'export const Title = Schema.NonEmptyString',
+						'export function whisper(title: Title) {',
+						'\treturn `${title}.`',
+						'}',
+						''
+					],
+					'\n'
+				)
+			)
+			assert.include(
+				sources['derived.ts'] ?? '',
+				'export type Described = typeof Described.Type\nexport const Described'
+			)
+			// A hand-written type may differ from what the Schema derives, and an export list would export the name twice.
+			assert.include(sources['restated.ts'] ?? '', 'export interface Mode')
+			assert.include(sources['restated.ts'] ?? '', '\nconst Kind')
+			assert.deepStrictEqual(
+				pipe(
+					fixed.stdout.diagnostics,
+					Array.filter(diagnostic => diagnostic.code === '@deslop/lint(schema-type-pair)'),
+					Array.length
+				),
+				2
+			)
 		})
 	)
 	testApi.effect(
@@ -1080,7 +1158,7 @@ export const sample = Effect.gen(function* () {
 				pipe(
 					fixed.stdout.diagnostics,
 					Array.filter(diagnostic => diagnostic.code === '@deslop/lint(service-method-span)'),
-					Array.map(diagnostic => diagnostic.message)
+					Array.map(Struct.get('message'))
 				),
 				[
 					'Write this local helper as a plain function returning its Effect; only exported functions and service methods carry spans.',
@@ -1514,12 +1592,12 @@ export const label = fetch()`,
 				{
 					'calls.ts': Array.join(
 						[
-							"import {Array, Effect, Layer, Schema, Stream, String, pipe} from 'effect'",
+							"import {Array, Effect, Layer, Number, Schema, Stream, String, pipe} from 'effect'",
 							'declare const values: number[]',
 							'declare const offset: number',
 							'declare const span: Parameters<typeof Effect.withParentSpan>[1]',
 							'class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()("Missing", {}) {}',
-							'export function page(offset: number, limit: number) { return Array.take(Array.drop(values, offset), limit + 1) }',
+							'export function page(offset: number, limit: number) { return Array.take(Array.drop(values, offset), limit + 2) }',
 							'export const lazy = Effect.andThen(Effect.as(Effect.void, 1), Effect.sync(() => 2))',
 							'export const sleeping = Effect.andThen(Effect.as(Effect.void, 1), Effect.sleep("1 second"))',
 							'export const promised = Effect.andThen(Effect.as(Effect.void, 1), Effect.promise(async () => 2))',
@@ -1546,7 +1624,7 @@ export const label = fetch()`,
 			)
 			const source = result.sources[0] ?? ''
 			assert.include(source, 'Array.drop(offset),')
-			assert.include(source, 'Array.take(limit + 1)')
+			assert.include(source, 'Array.take(limit + 2)')
 			assert.include(source, "Effect.catchTag('Missing', error => Effect.succeed(error._tag))")
 			assert.include(
 				source,
@@ -1695,7 +1773,7 @@ export const label = fetch()`,
 				pipe(
 					result.stdout.diagnostics,
 					Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-accumulating-copy)'),
-					Array.map(diagnostic => source[(diagnostic.labels[0]?.span.line ?? 0) - 1] ?? ''),
+					Array.map(diagnostic => source[Number.decrement(diagnostic.labels[0]?.span.line ?? 0)] ?? ''),
 					Array.sort(String.Order)
 				),
 				pipe(
@@ -1883,9 +1961,8 @@ export const label = fetch()`,
 						'@deslop/lint(no-disable-comment)',
 						'@deslop/lint(no-disable-comment)',
 						'@deslop/lint(no-unvalidated-json-decode)',
-						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)'
+						...Array.replicate('@deslop/lint(schema-class)', 5),
+						...Array.replicate('@deslop/lint(schema-type-pair)', 13)
 					],
 					String.Order
 				)
@@ -1948,8 +2025,9 @@ export const label = fetch()`,
 					'\n'
 				),
 				'type-only.ts':
-					"import {Schema} from 'effect'\nexport type TypeOnly = typeof TypeOnly.Type\nconst TypeOnly = Schema.String",
-				'value-only.ts': "import {Schema} from 'effect'\nexport const ValueOnly = Schema.String"
+					"import {Schema} from 'effect'\nexport type TypeOnly = typeof TypeOnly.Type\nexport const TypeOnly = Schema.String",
+				'value-only.ts':
+					"import {Schema} from 'effect'\nexport type ValueOnly = typeof ValueOnly.Type\nexport const ValueOnly = Schema.String"
 			})
 			assert.deepStrictEqual(customCodes(result.stdout), [
 				'@deslop/lint(effect-call-form)',
@@ -2028,12 +2106,7 @@ export const label = fetch()`,
 				pipe(
 					result.stdout.diagnostics,
 					Array.filter(diagnostic => Array.contains(['@deslop/lint(library-operation)'], diagnostic.code)),
-					Array.sort(
-						Order.mapInput(
-							Order.Number,
-							(diagnostic: OxlintOutput['diagnostics'][number]) => diagnostic.labels[0]?.span.line ?? 0
-						)
-					),
+					Array.sortWith(diagnostic => diagnostic.labels[0]?.span.line ?? 0, Order.Number),
 					Array.map(diagnostic => ({code: diagnostic.code, line: diagnostic.labels[0]?.span.line}))
 				),
 				[
@@ -2083,42 +2156,40 @@ export const label = fetch()`,
 						'const singleName = names.length === 1',
 						'declare const layer: Layer.Layer<never>',
 						'declare const outcome: Result.Result<number, string>',
-						'const mappedOutcome = Result.map(outcome, value => value + 1)',
+						'const mappedOutcome = Result.map(outcome, value => value + 2)',
 						'const layers = layer.pipe(Layer.provide(layer), Layer.provide(layer), Layer.provide(layer))',
 						'declare function combine(left: string, right: string): string',
 						'declare const snapshot: {width: number}',
 						'declare namespace Ledger { export type Base = {readonly add: (value: number) => Effect.Effect<number>}; export type Shape = Base & {readonly count: Effect.Effect<number>} }',
 						'class Ledger extends Context.Service<Ledger, Ledger.Shape>()("Ledger") {}',
-						'type User = typeof User.Type',
-						'const User = Schema.Struct({name: Schema.String})',
+						'export class User extends Schema.Class<User, {readonly brand: unique symbol}>("User")({name: Schema.String}) {}',
+						'export type CheckedName = typeof CheckedName.Type',
 						'export const CheckedName = Schema.String.check(Schema.isMinLength(2))',
-						'type Annotated = typeof Annotated.Type',
-						'const Annotated = Schema.String.annotate({description: "value"})',
-						'type CodeStep = typeof CodeStep.Type',
-						'const CodeStep = Schema.Struct({code: Schema.String, kind: Schema.Literal("code")})',
-						'type CallStep = {readonly do: readonly Step[]; readonly kind: "call"}',
-						'const CallStep = Schema.Struct({do: Schema.Array(Schema.suspend((): Schema.Codec<Step> => Step)), kind: Schema.Literal("call")})',
-						'type Step = CallStep | CodeStep',
-						'const Step = Schema.Union([CallStep, CodeStep])',
-						'type LinearIssue = typeof LinearIssue.Type',
-						'const LinearIssue = Schema.Struct({title: Schema.String})',
-						'export type Exported = typeof Exported.Type',
-						'export const Exported = Schema.Struct({name: Schema.String})',
-						'type Listed = typeof Listed.Type',
-						'const Listed = Schema.Struct({name: Schema.String})',
-						'type Normalized = typeof Normalized.Type',
-						'const Normalized = Schema.decodeTo(Schema.Struct({value: Schema.String}), SchemaTransformation.transform({decode: identity, encode: identity}))(Schema.Struct({value: Schema.String}))',
-						'type Decoded = typeof Decoded.Type',
-						'const Decoded = Schema.decode({decode: SchemaGetter.transform(identity), encode: SchemaGetter.transform(identity)})(Schema.String)',
-						'type Encoded = typeof Encoded.Type',
-						'const Encoded = Schema.encode({decode: SchemaGetter.transform(identity), encode: SchemaGetter.transform(identity)})(Schema.String)',
+						'export type Annotated = typeof Annotated.Type',
+						'export const Annotated = Schema.String.annotate({description: "value"})',
+						'export type CodeStep = typeof CodeStep.Type',
+						'// oxlint-disable-next-line @deslop/lint/schema-class -- a step is one member of the Step union, discriminated by kind and never made on its own',
+						'export const CodeStep = Schema.Struct({code: Schema.String, kind: Schema.Literal("code")})',
+						'export type CallStep = {readonly do: readonly Step[]; readonly kind: "call"}',
+						'// oxlint-disable-next-line @deslop/lint/schema-class -- a step is one member of the Step union, discriminated by kind and never made on its own',
+						'export const CallStep = Schema.Struct({do: Schema.Array(Schema.suspend((): Schema.Codec<Step> => Step)), kind: Schema.Literal("call")})',
+						'export type Step = CallStep | CodeStep',
+						'export const Step = Schema.Union([CallStep, CodeStep])',
+						'export class LinearIssue extends Schema.Class<LinearIssue, {readonly brand: unique symbol}>("LinearIssue")({title: Schema.String}) {}',
+						'export class Exported extends Schema.Class<Exported, {readonly brand: unique symbol}>("Exported")({name: Schema.String}) {}',
+						'export type Normalized = typeof Normalized.Type',
+						'export const Normalized = Schema.decodeTo(Schema.Struct({value: Schema.String}), SchemaTransformation.transform({decode: identity, encode: identity}))(Schema.Struct({value: Schema.String}))',
+						'export type Decoded = typeof Decoded.Type',
+						'export const Decoded = Schema.decode({decode: SchemaGetter.transform(identity), encode: SchemaGetter.transform(identity)})(Schema.String)',
+						'export type Encoded = typeof Encoded.Type',
+						'export const Encoded = Schema.encode({decode: SchemaGetter.transform(identity), encode: SchemaGetter.transform(identity)})(Schema.String)',
 						'const decoded = Schema.decodeUnknownEffect(User)(input)',
 						'const encoded = Schema.encodeUnknownSync(Schema.fromJsonString(User))(input)',
 						'const decodedMany = Array.map([input], value => Schema.decodeUnknownSync(User)(value))',
 						'const isUser = Schema.is(User)(input)',
 						'Schema.asserts(User, input)',
 						'const Formatter = Schema.toFormatter(User)',
-						'function transform(value: string) { return value.length + 1 }',
+						'function transform(value: string) { return value.length + 2 }',
 						'function swap(left: string, right: string) { return `${combine(right, left)}!` }',
 						'function withDefault(value = "ready") { return transform(value) * 2 }',
 						'const tuple = ["ready", 1] as const',
@@ -2135,34 +2206,34 @@ export const label = fetch()`,
 						'const version = "1"',
 						'const versionPatterns = [VERSION_PATTERN, VERSION_PATTERN]',
 						'const thunks = {size: () => Array.map(names, identity)}',
-						'const measure = Effect.fn("Measures.measure")(function* (value: string) { return yield* Effect.succeed(value.length) }, Effect.map(length => length + 1))',
+						'const measure = Effect.fn("Measures.measure")(function* (value: string) { return yield* Effect.succeed(value.length) }, Effect.map(length => length + 2))',
 						'const payload: unknown = names',
 						'const counts: Record<string, number> = {}',
-						'type FlagKey = typeof FlagKey.Type',
-						'const FlagKey = Schema.Literals(["a", "b"])',
+						'export type FlagKey = typeof FlagKey.Type',
+						'export const FlagKey = Schema.Literals(["a", "b"])',
 						'const flags: Partial<Record<FlagKey, boolean>> = {}',
 						'const labels: {[Key in FlagKey]?: Key} = {}',
 						'type Profile = {nickname?: string}',
 						'const nickname: Profile["nickname"] = undefined',
 						'const noUser: User | null = null',
 						'const annotatedName: string = names[0] ?? ""',
-						'type Phase = typeof Phase.Type',
-						'const Phase = Schema.Literals(["idle", "ready"])',
+						'export type Phase = typeof Phase.Type',
+						'export const Phase = Schema.Literals(["idle", "ready"])',
 						'declare function currentPhase(): Phase',
 						'export const status: string = currentPhase()',
-						'export function transition(value: typeof status) { return value.length + 1 }',
+						'export function transition(value: typeof status) { return value.length + 2 }',
 						'export const transitioned = transition("done")',
-						'function depth(value: number): number { if (value <= 0) return 0; return depth(value - 1) + 1 }',
-						'function even(value: number): boolean { if (value === 0) return true; return odd(value - 1) }',
-						'function odd(value: number): boolean { if (value === 0) return false; return even(value - 1) }',
-						'const countdown = Effect.fn("Valid.countdown")(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* countdown(value - 1) })',
+						'function depth(value: number): number { if (value <= 0) return 0; return depth(value - 2) + 2 }',
+						'function even(value: number): boolean { if (value === 0) return true; return odd(value - 2) }',
+						'function odd(value: number): boolean { if (value === 0) return false; return even(value - 2) }',
+						'const countdown = Effect.fn("Valid.countdown")(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* countdown(value - 2) })',
 						'const ping = Effect.fn("Valid.ping")(function* (value: number): Effect.fn.Return<number> { return yield* pong(value) })',
 						'const pong = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { return yield* pang(value) })',
-						'const pang = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* ping(value - 1) })',
-						'class Walker { walk(value: number): number { if (value <= 0) return 0; return this.walk(value - 1) + 1 } }',
-						'const counter = Array.map([3], function count(value: number): number { if (value <= 0) return 0; return count(value - 1) + 1 })',
+						'const pang = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* ping(value - 2) })',
+						'class Walker { walk(value: number): number { if (value <= 0) return 0; return this.walk(value - 2) + 2 } }',
+						'const counter = Array.map([3], function count(value: number): number { if (value <= 0) return 0; return count(value - 2) + 2 })',
 						'declare const receiver: {parse: (value: string) => number}',
-						'function parseWith(value: string) { return receiver.parse(value) + 1 }',
+						'function parseWith(value: string) { return receiver.parse(value) + 2 }',
 						'declare function factory(left: string): (right: string) => string',
 						'function curried(left: string, right: string) { return factory(left)(right) }',
 						'function annotate(annotations: Parameters<typeof Schema.String.annotate>[0]) { return Schema.String.annotate(annotations).annotate({title: "text"}) }',
@@ -2183,7 +2254,7 @@ export const label = fetch()`,
 						'declare function createRoute(options: {validateSearch: (value: unknown) => User}): void',
 						'createRoute({validateSearch: Schema.decodeUnknownSync(User)})',
 						'const added = Effect.fn("Ledger.added")(function* (value: number) { const ledger = yield* Ledger; return yield* ledger.add(value) })',
-						'export {added, Annotated, CallStep, hasWindow, route, stubs, CodeStep, Decoded, DefaultInput, Encoded, Formatter, Ledger, LinearIssue, Listed, Normalized, Step, circle, circles, constants, countdown, counter, counts, curried, annotate, annotateString, decoded, decodedMany, echo, encoded, ensured, flags, depth, identify, isCall, isUser, labels, layers, limits, loadName, loose, mappedOutcome, measure, missing, namespaced, nestedFailure, annotatedName, nickname, noUser, payload, odd, parseWith, ping, readSnapshot, singleName, snapshots, swap, thunks, Walker, transform, tuple, version, versionPatterns, withDefault}'
+						'export {added, hasWindow, route, stubs, DefaultInput, Formatter, Ledger, circle, circles, constants, countdown, counter, counts, curried, annotate, annotateString, decoded, decodedMany, echo, encoded, ensured, flags, depth, identify, isCall, isUser, labels, layers, limits, loadName, loose, mappedOutcome, measure, missing, namespaced, nestedFailure, annotatedName, nickname, noUser, payload, odd, parseWith, ping, readSnapshot, singleName, snapshots, swap, thunks, Walker, transform, tuple, version, versionPatterns, withDefault}'
 					],
 					'\n'
 				)
@@ -2306,7 +2377,7 @@ export const label = fetch()`,
 						'export const calledExec = RegExp("x", "u").exec(text)',
 						'export const globalExec = /(a)(b)/gu.exec(text)',
 						'export const variableTest = pattern.test(text)',
-						'export const fallback = maybe === undefined ? "none" : maybe',
+						'export const fallback = Predicate.isUndefined(maybe) ? "none" : maybe',
 						'export const predicateFallback = Predicate.isNullish(maybe) ? "none" : maybe',
 						'export const choice = consume(1) > 0 ? "some" : "none"',
 						'export function aliased(input: string) { const value = input; return consume(value.length) }'
@@ -2347,7 +2418,7 @@ export const label = fetch()`,
 							'declare const value: object',
 							'declare const maybe: Maybe.Option<string>',
 							'declare const socket: {pipe: (target: unknown) => unknown}',
-							'export const piped = Effect.succeed(1).pipe(Effect.map(n => n + 1)).pipe(',
+							'export const piped = Effect.succeed(1).pipe(Effect.map(n => n + 2)).pipe(',
 							'	Effect.asVoid,',
 							')',
 							'export const streamed = socket.pipe(value)',
@@ -2372,7 +2443,7 @@ export const label = fetch()`,
 							'export const empties: string[] = []',
 							'export const wrapped = {Maybe}',
 							'export const titles = (notes: (typeof Note.Type)[]) => Array.map(notes, note => note.title)',
-							'export const Note = Schema.Struct({title: Schema.String})'
+							"export const Note = Schema.Record(Schema.Literal('title'), Schema.String)"
 						],
 						'\n'
 					),
@@ -2406,7 +2477,7 @@ export const label = fetch()`,
 			assert.deepStrictEqual(result.sources, [
 				Array.join(
 					[
-						"import {Array, Effect, Option, Schema, pipe} from 'effect'",
+						"import {Array, Effect, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'",
 						'',
 						"class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()('Failed', {",
 						'\tcause: Schema.Defect(),',
@@ -2417,7 +2488,7 @@ export const label = fetch()`,
 						'declare const maybe: Option.Option<string>',
 						'declare const socket: {pipe: (target: unknown) => unknown}',
 						'export const piped = Effect.succeed(1)',
-						'	.pipe(Effect.map(n => n + 1))',
+						'	.pipe(Effect.map(n => n + 2))',
 						'	.pipe(Effect.asVoid)',
 						'export const streamed = socket.pipe(value)',
 						'export const decoded = Effect.mapError(Schema.decodeUnknownEffect(Schema.String)(value), cause =>',
@@ -2431,9 +2502,9 @@ export const label = fetch()`,
 						'export const named = Effect.mapError(work, error => new Failed({cause: error, message: error}))',
 						"export const caught = Effect.tryPromise({catch: cause => Failed.make({cause, message: 'down'}), try: () => fetch('/')})",
 						'export const read = (path: string): Effect.Effect<string> => Effect.succeed(path)',
-						'export const next = (count: number): number => count + 1',
+						'export const next = (count: number): number => Number.increment(count)',
 						'export function shown(panel: string | null) {',
-						"	if (panel === null) return ''",
+						"	if (Predicate.isNull(panel)) return ''",
 						'	const show = () => panel.length',
 						'	return show()',
 						'}',
@@ -2446,16 +2517,16 @@ export const label = fetch()`,
 						"export const keyed = 'key' in value",
 						'export const empties = Array.empty<string>()',
 						'export const wrapped = {Maybe: Option}',
-						'export const titles = (notes: Note[]) => Array.map(notes, note => note.title)',
+						"export const titles = (notes: Note[]) => Array.map(notes, Struct.get('title'))",
 						'export type Note = typeof Note.Type',
-						'export const Note = Schema.Struct({title: Schema.String})',
+						"export const Note = Schema.Record(Schema.Literal('title'), Schema.String)",
 						''
 					],
 					'\n'
 				),
 				Array.join(
 					[
-						"import {Array, Effect, Schema} from 'effect'",
+						"import {Array, Effect, Predicate, Schema} from 'effect'",
 						'',
 						"class Narrow extends Schema.TaggedError<Narrow, {readonly brand: unique symbol}>()('Narrow', {",
 						'\tcause: Schema.String,',
@@ -2463,7 +2534,7 @@ export const label = fetch()`,
 						'}) {}',
 						'declare const loaded: string | undefined',
 						'declare function step(): <A>(self: A) => A',
-						"if (loaded === undefined) throw new Error('missing')",
+						"if (Predicate.isUndefined(loaded)) throw new Error('missing')",
 						'export const size = () => loaded.length',
 						'export const frozen: readonly string[] = []',
 						'export type Label = typeof Label.Type',
@@ -2493,6 +2564,7 @@ export const label = fetch()`,
 				'@deslop/lint(no-boolean-parameter)',
 				'@deslop/lint(no-boolean-parameter)',
 				'@deslop/lint(no-boolean-parameter)',
+				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
@@ -2570,16 +2642,86 @@ export function depositPrice(price: number) { return price - helper }`
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(
 				yield* lintSource({
-					'sample.ts': `import {Array} from 'effect'
+					'sample.ts': `import {Array, Struct} from 'effect'
 export function splitNotes(notes: readonly {pinned: boolean}[]) { return {
-pinned: Array.filter(notes, note => note.pinned),
+pinned: Array.filter(notes, Struct.get('pinned')),
 other: Array.filter(notes, note => !note.pinned) // reported
+} }
+export function splitNamed(notes: readonly {pinned: boolean}[]) { return {
+pinned: Array.filter(notes, note => note.pinned), // reported
+other: Array.filter(notes, item => !item.pinned) // reported
 } }
 export function maximumOf(values: readonly number[]) { return Array.reduce(values, 0, (highest, value) => Math.max(highest, value)) } // reported`
 				}),
 				'library-operation'
 			)
 			assert.deepStrictEqual(lines.reported, lines.marked)
+		})
+	)
+
+	testApi.effect(
+		'replaces field-read callbacks, cast pairs and wrapping flatMaps with Effect functions while keeping inference',
+		Effect.fnUntraced(function* () {
+			const source = `import {Array, Effect, Option, Order, Record, Result, pipe} from 'effect'
+type Note = {readonly amount: number; readonly id: string; readonly pinned: boolean; readonly tags: readonly string[]}
+export function cases(notes: readonly Note[], note: Option.Option<Note>, result: Result.Result<Note, string>, loaded: Effect.Effect<Note>, byName: Record<string, Note>) {
+return [
+Array.map(notes, item => item.id), // reported
+pipe(notes, Array.filter(item => item.pinned), Array.map(item => item.id)), // reported
+Array.sortWith(notes, item => item.amount, Order.Number), // reported
+Option.exists(note, item => item.pinned), // reported
+Result.map(result, item => item.id), // reported
+Effect.map(loaded, item => item.id), // reported
+Record.map(byName, item => item.amount), // reported
+Option.flatMap(note, item => Option.fromNullishOr(item.tags[0])), // reported
+Array.map(notes, item => [item.id, item.amount] as const), // reported
+Record.fromIterableWith(notes, item => [item.id, item]), // reported
+Array.sort(notes, Order.mapInput(Order.Number, (item: Note) => item.amount)), // reported
+Array.flatten(Array.map(notes, item => [item.amount, item.amount])), // reported
+Option.flatten(Option.map(note, item => Option.fromNullishOr(item.tags[0]))), // reported
+Array.flatMap(notes, item => [item.amount * 2]), // reported
+Option.flatMap(note, item => Option.some(item.amount * 2)), // reported
+Result.flatMap(result, item => Result.succeed({total: item.amount})), // reported
+Array.map(Array.map(notes, (item: Note) => item.tags), tags => tags.length),
+Array.map(notes, (_item, index) => index),
+Array.map(notes, item => item.tags[0]),
+Array.map(notes, item => [item.id, item]),
+Array.flatMap(notes, item => [item.amount, item.amount]),
+Option.flatMap(note, item => Option.fromUndefinedOr(item.tags[0])),
+Record.fromIterableWith(notes, item => [item.id, item.amount]),
+Array.sort(notes, Order.mapInput(Order.Number, (item: Note) => item.amount * 2).pipe(Order.flip))
+]
+}
+export class Counter { readonly #count = 0; counts(counters: readonly Counter[]) { return Array.map(counters, counter => counter.#count) } }`
+			const lines = reportedLines(yield* lintSource({'sample.ts': source}), 'library-operation')
+			assert.deepStrictEqual(lines.reported, lines.marked)
+			const fixed = yield* lintSource({'sample.ts': source}, ['--fix'])
+			assert.isTrue(fixed.settled)
+			assert.deepStrictEqual(
+				Array.filter(
+					[
+						"Array.map(notes, Struct.get('id'))",
+						"Array.sortWith(notes, Struct.get('amount'), Order.Number)",
+						"Option.exists(note, Struct.get('pinned'))",
+						"Result.map(result, Struct.get('id'))",
+						"Effect.map(loaded, Struct.get('id'))",
+						"Record.map(byName, Struct.get('amount'))",
+						'Option.flatMapNullishOr(note, item => item.tags[0])',
+						'Tuple.make(item.id, item.amount)',
+						"Record.fromIterableBy(notes, Struct.get('id'))",
+						'Array.flatMap(notes, item => [item.amount, item.amount])',
+						'Array.map(notes, item => item.amount * 2)',
+						'Option.map(note, item => item.amount * 2)',
+						'Result.map(result, item => ({total: item.amount}))',
+						'Array.map(counters, counter => counter.#count)'
+					],
+					fragment => !String.includes(fixed.sources[0] ?? '', fragment)
+				),
+				[]
+			)
+			assert.isFalse(
+				Array.some(fixed.stdout.diagnostics, diagnostic => String.startsWith(diagnostic.code, 'typescript(TS'))
+			)
 		})
 	)
 
@@ -2647,8 +2789,8 @@ export function mapped(title: Option.Option<string>) { return Option.map(title, 
 			const rejected = yield* lintSource(
 				{
 					'tags.ts': `import {Schema} from 'effect'
-type State = typeof State.Type
-const State = Schema.TaggedUnion({Failed: {message: Schema.String}, Ready: {title: Schema.String}})
+export type State = typeof State.Type
+export const State = Schema.TaggedUnion({Failed: {message: Schema.String}, Ready: {title: Schema.String}})
 export function titleOf(state: State) { if (State.guards.Ready(state)) return state.title; return state.message }
 export function computed(state: State) { return State['guards']['Ready'](state) }`
 				},
@@ -2665,8 +2807,8 @@ export function computed(state: State) { return State['guards']['Ready'](state) 
 			const accepted = yield* lintSource(
 				{
 					'tags.ts': `import {Schema} from 'effect'
-type State = typeof State.Type
-const State = Schema.TaggedUnion({Failed: {message: Schema.String}, Ready: {title: Schema.String}})
+export type State = typeof State.Type
+export const State = Schema.TaggedUnion({Failed: {message: Schema.String}, Ready: {title: Schema.String}})
 export function titleOf(state: State) { if (State.isAnyOf(['Ready'])(state)) return state.title; return state.message }
 export function decode(input: unknown) { return Schema.decodeUnknownOption(State)(input) }`
 				},
@@ -2698,8 +2840,7 @@ export const Grant = Schema.Struct({access_token: Schema.NonEmptyString, clientS
 			const accepted = yield* lintSource(
 				{
 					'grant.ts': `import {Schema} from 'effect'
-export type Grant = typeof Grant.Type
-export const Grant = Schema.Struct({access_token: Schema.RedactedFromValue(Schema.NonEmptyString), scope: Schema.String, session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))})`
+export class Grant extends Schema.Class<Grant, {readonly brand: unique symbol}>('Grant')({access_token: Schema.RedactedFromValue(Schema.NonEmptyString), scope: Schema.String, session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))}) {}`
 				},
 				[],
 				{presetOnly: true}
@@ -3075,8 +3216,8 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 							'export const enabled = SubscriptionRef.make<boolean>(false)',
 
 							"// The user's record.",
-							'export const User = Schema.Struct({name: Schema.String})',
-							'const Local = Schema.Struct({title: Schema.String})',
+							"export const User = Schema.Record(Schema.Literal('name'), Schema.String)",
+							'const Local = Schema.String',
 							'export function nameOf(user: typeof User.Type) {',
 							'	return `${user.name}:`',
 							'}',
@@ -3119,8 +3260,9 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 
 						'export type User = typeof User.Type',
 						"// The user's record.",
-						'export const User = Schema.Struct({name: Schema.String})',
-						'const Local = Schema.Struct({title: Schema.String})',
+						"export const User = Schema.Record(Schema.Literal('name'), Schema.String)",
+						'export type Local = typeof Local.Type',
+						'export const Local = Schema.String',
 						'export function nameOf(user: User) {',
 						'	return `${user.name}:`',
 						'}',
@@ -3205,8 +3347,8 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 				'@deslop/lint(library-operation)',
 				'@deslop/lint(library-operation)',
 				'@deslop/lint(no-unknown-parameter)',
-				'@deslop/lint(no-unknown-parameter)',
-				'@deslop/lint(schema-type-pair)'
+				'@deslop/lint(schema-class)',
+				...Array.replicate('@deslop/lint(schema-type-pair)', 3)
 			])
 		})
 	)
@@ -3217,7 +3359,7 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 			const result = yield* lintSource({
 				'values.ts': Array.join(
 					[
-						"import {Array, Schema} from 'effect'",
+						"import {Array, Predicate, Schema} from 'effect'",
 						'',
 						'const LIMIT = 5',
 						'const PRIMITIVES: Record<string, string> = {button: "Button"}',
@@ -3235,8 +3377,8 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 						'export type Exported = Awaited<ReturnType<typeof load>>',
 						'export function show(value: Loaded) { return [value, value] }',
 						'export const counted = consume(LIMIT, LIMIT, once, maxSize, maxSize, TRAILING, TRAILING, PRIMITIVES.button)',
-						'export function narrowed(holder: {image?: string}) { const image = holder.image; if (image === undefined) return 0; return Array.map(items, () => image.length) }',
-						'export function Detail(props: {note: {image?: string; title: string}}) { const note = props.note; return note.image !== undefined && Array.map(items, () => note.title) }',
+						'export function narrowed(holder: {image?: string}) { const image = holder.image; if (Predicate.isUndefined(image)) return 0; return Array.map(items, () => image.length) }',
+						'export function Detail(props: {note: {image?: string; title: string}}) { const note = props.note; return Predicate.isNotUndefined(note.image) && Array.map(items, () => note.title) }',
 						'export function guarded(holder: {image?: string}) { const image = holder.image; if (!ready(image)) return 0; return Array.map(items, () => image.length) }',
 						'export function snapshot(box: {value: string}) { const value = box.value; return () => value }',
 						'export function advance(text: string) { return STICKY.exec(text)?.index }',
@@ -3598,7 +3740,7 @@ export type Unknown = 'ready' | unknown`
 					invalid.stdout.diagnostics,
 					Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-redundant-annotation)'),
 					Array.flatMap(Struct.get('labels')),
-					Array.map(label => invalidSource[label.span.line - 1])
+					Array.map(label => invalidSource[Number.decrement(label.span.line)])
 				),
 				[
 					"export const text = MutableRef.make<string>('')",
@@ -3615,8 +3757,8 @@ export type Unknown = 'ready' | unknown`
 						'',
 						"export const inferred = MutableRef.make('')",
 						"export const restricted = MutableRef.make<'idle'>('idle')",
-						'type Phase = typeof Phase.Type',
-						'const Phase = Schema.Literals(["idle", "ready"])',
+						'export type Phase = typeof Phase.Type',
+						'export const Phase = Schema.Literals(["idle", "ready"])',
 						"export const union = Ref.make<Phase>('idle')",
 						'export const shape = MutableRef.make<{path?: string}>({})',
 						'export const items = Ref.make<string[]>([])',
@@ -3706,7 +3848,8 @@ export type Unknown = 'ready' | unknown`
 						)
 					),
 					Array.map(
-						diagnostic => String.split(result.sources[0] ?? '', '\n')[(diagnostic.labels[0]?.span.line ?? 0) - 1] ?? ''
+						diagnostic =>
+							String.split(result.sources[0] ?? '', '\n')[Number.decrement(diagnostic.labels[0]?.span.line ?? 0)] ?? ''
 					),
 					Array.sort(String.Order)
 				),
@@ -3743,7 +3886,8 @@ export type Unknown = 'ready' | unknown`
 					result.stdout.diagnostics,
 					Array.filter(diagnostic => Array.contains(['@deslop/lint(recover-named-failures)'], diagnostic.code)),
 					Array.map(
-						diagnostic => String.split(result.sources[0] ?? '', '\n')[(diagnostic.labels[0]?.span.line ?? 0) - 1] ?? ''
+						diagnostic =>
+							String.split(result.sources[0] ?? '', '\n')[Number.decrement(diagnostic.labels[0]?.span.line ?? 0)] ?? ''
 					),
 					Array.sort(String.Order)
 				),
@@ -3861,7 +4005,8 @@ export type Unknown = 'ready' | unknown`
 						)
 					),
 					Array.map(
-						diagnostic => String.split(result.sources[0] ?? '', '\n')[(diagnostic.labels[0]?.span.line ?? 0) - 1] ?? ''
+						diagnostic =>
+							String.split(result.sources[0] ?? '', '\n')[Number.decrement(diagnostic.labels[0]?.span.line ?? 0)] ?? ''
 					),
 					Array.sort(String.Order)
 				),
@@ -4334,7 +4479,7 @@ export type Unknown = 'ready' | unknown`
 				yield* lintSource({
 					'totals.ts': Array.join(
 						[
-							"import {Array, Effect, MutableRef} from 'effect'",
+							"import {Array, Effect, MutableRef, Struct} from 'effect'",
 							'',
 							'type Note = {tags: string[]; words: number}',
 							'export function wordCount(notes: Note[]) {',
@@ -4343,7 +4488,7 @@ export type Unknown = 'ready' | unknown`
 							'	return MutableRef.get(total)',
 							'}',
 							'export function tagsOf(notes: Note[]) {',
-							'	return Array.flatMap(notes, note => note.tags)',
+							"	return Array.flatMap(notes, Struct.get('tags'))",
 							'}',
 							'export function counted(notes: Note[]) {',
 							'	const total = MutableRef.make(0)',
@@ -4432,10 +4577,10 @@ export type Unknown = 'ready' | unknown`
 				),
 				Array.join(
 					[
-						"import {Array, Number} from 'effect'",
+						"import {Array, Number, Struct} from 'effect'",
 						'',
 						'declare const disks: {used: number}[]',
-						'export const used = Number.sumAll(Array.map(disks, disk => disk.used))',
+						"export const used = Number.sumAll(Array.map(disks, Struct.get('used')))",
 						''
 					],
 					'\n'
@@ -4451,7 +4596,7 @@ export type Unknown = 'ready' | unknown`
 				yield* lintSource({
 					'picks.ts': Array.join(
 						[
-							"import {Array, Order, pipe} from 'effect'",
+							"import {Array, Order, Struct, pipe} from 'effect'",
 							'',
 							'declare const notes: {pinned: boolean; rank: number}[]',
 							'declare const byRank: Order.Order<{pinned: boolean; rank: number}>',
@@ -4459,16 +4604,16 @@ export type Unknown = 'ready' | unknown`
 							'export const pipedSmallest = pipe(notes, Array.sort(byRank), Array.head) // reported',
 							'export const largest = Array.last(Array.sort(notes, byRank))',
 							'export const ordered = Array.sort(notes, byRank)',
-							'export const firstPinned = Array.head(Array.filter(notes, note => note.pinned)) // reported',
-							'export const pipedPinned = pipe(notes, Array.filter(note => note.pinned), Array.head) // reported',
-							'export const anyPinned = Array.isArrayNonEmpty(Array.filter(notes, note => note.pinned)) // reported',
-							'export const nonePinned = pipe(notes, Array.filter(note => note.pinned), Array.isArrayEmpty) // reported',
-							'export const indexed = Array.filter(notes, note => note.pinned)[0] // reported',
+							"export const firstPinned = Array.head(Array.filter(notes, Struct.get('pinned'))) // reported",
+							"export const pipedPinned = pipe(notes, Array.filter(Struct.get('pinned')), Array.head) // reported",
+							"export const anyPinned = Array.isArrayNonEmpty(Array.filter(notes, Struct.get('pinned'))) // reported",
+							"export const nonePinned = pipe(notes, Array.filter(Struct.get('pinned')), Array.isArrayEmpty) // reported",
+							"export const indexed = Array.filter(notes, Struct.get('pinned'))[0] // reported",
 							'export const sortedFirst = Array.sort(notes, byRank)[0] // reported',
-							'export const hasPinned = Array.some(notes, note => note.pinned)',
-							'export const pinned = Array.filter(notes, note => note.pinned)',
-							'export const ranks = Array.head(Array.map(notes, note => note.rank))',
-							'export const separate = pipe(notes, Array.filter(note => note.pinned), Array.map(note => note.rank), Array.head)'
+							"export const hasPinned = Array.some(notes, Struct.get('pinned'))",
+							"export const pinned = Array.filter(notes, Struct.get('pinned'))",
+							"export const ranks = Array.head(Array.map(notes, Struct.get('rank')))",
+							"export const separate = pipe(notes, Array.filter(Struct.get('pinned')), Array.map(Struct.get('rank')), Array.head)"
 						],
 						'\n'
 					)
@@ -4480,14 +4625,14 @@ export type Unknown = 'ready' | unknown`
 				{
 					'picks.ts': Array.join(
 						[
-							"import {Array, pipe} from 'effect'",
+							"import {Array, Struct, pipe} from 'effect'",
 							'',
 							'declare const notes: {pinned: boolean; rank: number}[]',
-							'export const firstPinned = Array.head(Array.filter(notes, note => note.pinned))',
-							'export const pipedPinned = pipe(notes, Array.filter(note => note.pinned), Array.head, Array.isSome)',
-							'export const anyPinned = Array.isArrayNonEmpty(Array.filter(notes, note => note.pinned))',
-							'export const nonePinned = Array.isReadonlyArrayEmpty(Array.filter(notes, note => note.pinned))',
-							'export const pipedNone = pipe(notes, Array.filter(note => note.pinned), Array.isArrayEmpty)'
+							"export const firstPinned = Array.head(Array.filter(notes, Struct.get('pinned')))",
+							"export const pipedPinned = pipe(notes, Array.filter(Struct.get('pinned')), Array.head, Array.isSome)",
+							"export const anyPinned = Array.isArrayNonEmpty(Array.filter(notes, Struct.get('pinned')))",
+							"export const nonePinned = Array.isReadonlyArrayEmpty(Array.filter(notes, Struct.get('pinned')))",
+							"export const pipedNone = pipe(notes, Array.filter(Struct.get('pinned')), Array.isArrayEmpty)"
 						],
 						'\n'
 					)
@@ -4497,22 +4642,14 @@ export type Unknown = 'ready' | unknown`
 			assert.deepStrictEqual(fixed.sources, [
 				Array.join(
 					[
-						"import {Array, pipe} from 'effect'",
+						"import {Array, Struct, pipe} from 'effect'",
 						'',
 						'declare const notes: {pinned: boolean; rank: number}[]',
-						'export const firstPinned = Array.findFirst(notes, note => note.pinned)',
-						'export const pipedPinned = pipe(',
-						'\tnotes,',
-						'\tArray.findFirst(note => note.pinned),',
-						'\tArray.isSome',
-						')',
-						'export const anyPinned = Array.some(notes, note => note.pinned)',
-						'export const nonePinned = !Array.some(notes, note => note.pinned)',
-						'export const pipedNone = pipe(',
-						'\tnotes,',
-						'\tArray.filter(note => note.pinned),',
-						'\tArray.isArrayEmpty',
-						')',
+						"export const firstPinned = Array.findFirst(notes, Struct.get('pinned'))",
+						"export const pipedPinned = pipe(notes, Array.findFirst(Struct.get('pinned')), Array.isSome)",
+						"export const anyPinned = Array.some(notes, Struct.get('pinned'))",
+						"export const nonePinned = !Array.some(notes, Struct.get('pinned'))",
+						"export const pipedNone = pipe(notes, Array.filter(Struct.get('pinned')), Array.isArrayEmpty)",
 						''
 					],
 					'\n'
@@ -5535,16 +5672,13 @@ export type Unknown = 'ready' | unknown`
 				pipe(locations(Record.keys(inputs), diagnostics), Array.dedupe, Array.sort(String.Order)),
 				Array.sort(markedLocations(Record.keys(inputs), result.sources), String.Order)
 			)
-			assert.includeMembers(
-				Array.map(diagnostics, diagnostic => diagnostic.message),
-				[
-					'Decode it with Schema.OptionFromOptionalKey(…), so the decoded value is an Option.',
-					'Decode it with Schema.OptionFromOptionalNullOr(…), so the decoded value is an Option.',
-					'Decode it with Schema.OptionFromNullOr(…) inside the key, so the decoded value is an Option.',
-					'Decode it with Schema.OptionFromUndefinedOr(…), so the decoded value is an Option.',
-					'Make the flag a required boolean; `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options).'
-				]
-			)
+			assert.includeMembers(Array.map(diagnostics, Struct.get('message')), [
+				'Decode it with Schema.OptionFromOptionalKey(…), so the decoded value is an Option.',
+				'Decode it with Schema.OptionFromOptionalNullOr(…), so the decoded value is an Option.',
+				'Decode it with Schema.OptionFromNullOr(…) inside the key, so the decoded value is an Option.',
+				'Decode it with Schema.OptionFromUndefinedOr(…), so the decoded value is an Option.',
+				'Make the flag a required boolean; `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options).'
+			])
 		})
 	)
 

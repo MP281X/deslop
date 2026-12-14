@@ -1,4 +1,4 @@
-import {Function, Option, Result, Schema, Struct, pipe} from 'effect'
+import {String, Function, Option, Result, Schema, Struct, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {Rpc, RpcGroup} from 'effect/rpc'
@@ -26,17 +26,20 @@ export const ServerUrl = Schema.NonEmptyString.check(
 		(value: string) =>
 			Option.exists(
 				Result.getSuccess(Url.fromString(value)),
-				url => url.protocol === 'https:' && url.username === '' && url.password === '' && url.hash === ''
+				url =>
+					url.protocol === 'https:' &&
+					String.isEmpty(url.username) &&
+					String.isEmpty(url.password) &&
+					String.isEmpty(url.hash)
 			),
 		{expected: 'a public HTTPS URL without credentials or a fragment'}
 	)
 )
 
-export type ServerIcon = typeof ServerIcon.Type
-export const ServerIcon = Schema.Struct({
+export class ServerIcon extends Schema.Class<ServerIcon, {readonly brand: unique symbol}>('gateway/ServerIcon')({
 	src: Schema.String,
 	theme: Schema.OptionFromOptionalKey(Schema.Literals(['light', 'dark']))
-})
+}) {}
 
 export type ConnectionStatus = typeof ConnectionStatus.Type
 // Deslop servers take the caller's token and public ones none, so only a third-party server needs a grant; one without a refresh token cannot be renewed once it expires.
@@ -84,6 +87,7 @@ export function failureMessage(reason: FailureReason) {
 }
 
 // A server as the page shows it.
+export type ServerHost = typeof ServerHost.Type
 export const ServerHost = pipe(
 	Schema.NonEmptyString,
 	Schema.check(
@@ -96,8 +100,9 @@ export const ServerHost = pipe(
 	Schema.brand('ServerHost')
 )
 
-export type ConnectionItem = typeof ConnectionItem.Type
-export const ConnectionItem = Schema.Struct({
+export class ConnectionItem extends Schema.Class<ConnectionItem, {readonly brand: unique symbol}>(
+	'gateway/ConnectionItem'
+)({
 	error: Model.optionalOption(FailureReason),
 	host: ServerHost,
 	id: ServerId,
@@ -106,25 +111,42 @@ export const ConnectionItem = Schema.Struct({
 	names: Schema.Array(Schema.String),
 	status: ConnectionStatus,
 	tools: Schema.Int
-})
+}) {
+	// A server's row as the page lists it, named by its host.
+	static of(row: ConnectionState) {
+		return ConnectionItem.make({
+			...Struct.pick(row, ['error', 'id', 'name', 'names', 'status', 'tools']),
+			host: ServerHost.make(new URL(row.url).hostname)
+		})
+	}
+}
 
-export type WatchedConnection = typeof WatchedConnection.Type
 // A server as the page watches it; when it was added lets the open Duo's second pane open the newest.
-export const WatchedConnection = Schema.Struct({
-	...ConnectionItem.fields,
-	addedAt: DateTimeUtcFromFiniteMillis,
-	generation: ConnectionGeneration
-})
+export class WatchedConnection extends Schema.Class<WatchedConnection, {readonly brand: unique symbol}>(
+	'gateway/WatchedConnection'
+)({...ConnectionItem.fields, addedAt: DateTimeUtcFromFiniteMillis, generation: ConnectionGeneration}) {
+	static of(row: ConnectionState) {
+		return WatchedConnection.make({
+			...Struct.pick(row, ['addedAt', 'error', 'generation', 'id', 'name', 'names', 'status', 'tools']),
+			host: ServerHost.make(new URL(row.url).hostname)
+		})
+	}
+}
 
-const McpUsageBucket = Schema.Struct({at: DateTimeUtcFromFiniteMillis, calls: Schema.Int})
-export type McpUsageServer = typeof McpUsageServer.Type
-export const McpUsageServer = Schema.Struct({id: ServerId, series: Schema.Array(McpUsageBucket)})
+export class McpUsageBucket extends Schema.Class<McpUsageBucket, {readonly brand: unique symbol}>(
+	'gateway/McpUsageBucket'
+)({at: DateTimeUtcFromFiniteMillis, calls: Schema.Int}) {}
+export class McpUsageServer extends Schema.Class<McpUsageServer, {readonly brand: unique symbol}>(
+	'gateway/McpUsageServer'
+)({id: ServerId, series: Schema.Array(McpUsageBucket)}) {}
 export type McpUsageReport = typeof McpUsageReport.Type
 export const McpUsageReport = Schema.Array(McpUsageServer)
-export type McpUsageWindow = typeof McpUsageWindow.Type
-export const McpUsageWindow = Schema.Struct({range: UsageRange, report: McpUsageReport})
+export class McpUsageWindow extends Schema.Class<McpUsageWindow, {readonly brand: unique symbol}>(
+	'gateway/McpUsageWindow'
+)({range: UsageRange, report: McpUsageReport}) {}
 
 export type ServerIdentity = typeof ServerIdentity.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a view that the wider connection rows passed for it satisfy
 export const ServerIdentity = Schema.Struct(Struct.pick(WatchedConnection.fields, ['id', 'generation']))
 export const ConnectionsRpcs = RpcGroup.make(
 	Rpc.make('connections.add', {error: AuthError, payload: {url: ServerUrl}, success: ConnectionItem}),
@@ -182,6 +204,7 @@ export class McpCall extends Model.Class<McpCall>('McpCall')({at: Schema.DateTim
 
 // A server's row and its status as of the read.
 export type ConnectionState = typeof ConnectionState.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a Connection row widened by its read, passed wherever a Connection or its views are expected
 export const ConnectionState = Schema.Struct({
 	...Connection.fields,
 	names: Schema.fromJsonString(Schema.Array(Schema.String)),
@@ -189,8 +212,10 @@ export const ConnectionState = Schema.Struct({
 })
 
 export type ConnectionTarget = typeof ConnectionTarget.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a view that the wider connection rows passed for it satisfy
 export const ConnectionTarget = Schema.Struct(Struct.pick(Connection.fields, ['generation', 'id', 'name', 'url']))
 export type ConnectionAccess = typeof ConnectionAccess.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a view that the wider connection rows passed for it satisfy
 export const ConnectionAccess = Schema.Struct({
 	...ConnectionTarget.fields,
 	mode: ConnectionState.fields.mode,

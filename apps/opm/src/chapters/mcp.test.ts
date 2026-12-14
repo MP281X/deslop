@@ -1,28 +1,28 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, HashMap, Option, pipe} from 'effect'
+import {Array, HashMap, Option, Struct, Tuple, pipe} from 'effect'
 
-import {ChapterNumber, Position, keyOf} from './contract.ts'
-import type {ChapterEntry, ProgressPoint, Series} from './contract.ts'
-import {chapterRows, latestOf} from './mcp.ts'
+import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from './contract.ts'
+import type {Series} from './contract.ts'
+import {ChapterRow, chapterRows, latestOf} from './mcp.ts'
 
 function entry(series: Series, number: number) {
-	return {
+	return ChapterEntry.make({
 		cover: Option.some(`https://images.example.test/${series}/${number}.jpg`),
 		number: ChapterNumber.make(number),
 		pageCount: 20,
 		postedAt: Option.none(),
 		series,
 		title: `Chapter ${number}`
-	} satisfies ChapterEntry
+	}) satisfies ChapterEntry
 }
 
 function point(series: Series, number: number, at: Position) {
-	return {
+	return ProgressPoint.make({
 		key: keyOf({number: ChapterNumber.make(number), series}),
 		reading: Option.some(at),
 		version: 1
-	} satisfies ProgressPoint
+	}) satisfies ProgressPoint
 }
 
 const entries = [
@@ -38,14 +38,14 @@ const positions = HashMap.fromIterable(
 			point('manga', 200, Position.make({done: true, page: 19})),
 			point('manga', 201, Position.make({done: false, page: 4}))
 		],
-		found => [found.key, found] as const
+		found => Tuple.make(found.key, found)
 	)
 )
 
 it('counts as new only the unread chapters after the newest one opened, none before one is, manga first', () => {
 	const rows = chapterRows(entries, positions)
 	assert.deepStrictEqual(
-		Array.map(latestOf(rows), series => [series.series, Option.map(series.latest, row => row.number), series.newer]),
+		Array.map(latestOf(rows), series => [series.series, Option.map(series.latest, Struct.get('number')), series.newer]),
 		[
 			['manga', Option.some(ChapterNumber.make(202)), 1],
 			['webcomic', Option.some(ChapterNumber.make(151)), 0]
@@ -60,15 +60,17 @@ it('counts as new only the unread chapters after the newest one opened, none bef
 it('gives a chapter its reading state and page count, without its page or cover links', () => {
 	assert.deepStrictEqual(
 		Array.head(chapterRows(entries, positions)),
-		Option.some({
-			number: ChapterNumber.make(202),
-			page: 0,
-			pages: 20,
-			posted: Option.none(),
-			reading: 'unread' as const,
-			series: 'manga' as const,
-			title: 'Chapter 202'
-		})
+		Option.some(
+			ChapterRow.make({
+				number: ChapterNumber.make(202),
+				page: 0,
+				pages: 20,
+				posted: Option.none(),
+				reading: 'unread' as const,
+				series: 'manga' as const,
+				title: 'Chapter 202'
+			})
+		)
 	)
 })
 
@@ -82,12 +84,9 @@ it('treats a chapter opened at its first page as reading, as the shelf does', ()
 		pipe(
 			rows,
 			Array.filter(row => row.series === 'webcomic'),
-			Array.map(row => row.reading)
+			Array.map(Struct.get('reading'))
 		),
 		['unread', 'reading']
 	)
-	assert.deepStrictEqual(
-		Array.map(latestOf(rows), series => series.newer),
-		[0, 1]
-	)
+	assert.deepStrictEqual(Array.map(latestOf(rows), Struct.get('newer')), [0, 1])
 })

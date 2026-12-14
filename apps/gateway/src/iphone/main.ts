@@ -12,7 +12,7 @@ import {GatewayApp} from '#app'
 import {GatewayRoute, Open, layerGateway} from '#reads'
 
 import {Directory} from '#gateway/iphone.ts'
-import {readNativeConnectReturn} from '#grants/contract.ts'
+import {ConnectReturn} from '#grants/contract.ts'
 
 const origins = iphoneOrigins('gateway')
 
@@ -31,7 +31,7 @@ const layerActions = Open.toLayer(request => {
 			try: () => openAuthSessionAsync(start.href, `${origins.scheme}://`)
 		})
 		if (result.type === WebBrowserResultType.CANCEL || result.type === WebBrowserResultType.DISMISS) {
-			return Option.some({connection: request.id, outcome: 'cancelled' as const, period: request.period})
+			return Option.some(ConnectReturn.make({connection: request.id, outcome: 'cancelled', period: request.period}))
 		}
 		if (result.type !== 'success') {
 			return yield* AuthError.make({
@@ -40,7 +40,7 @@ const layerActions = Open.toLayer(request => {
 			})
 		}
 		return yield* pipe(
-			readNativeConnectReturn(result.url),
+			ConnectReturn.fromNativeUrl(result.url),
 			Option.filter(returned => returned.connection === request.id && returned.period === request.period),
 			Option.match({
 				onNone: () =>

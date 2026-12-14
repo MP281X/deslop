@@ -1,4 +1,4 @@
-import {Array, Filter, Function, Option} from 'effect'
+import {String, Array, Filter, Function, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -20,8 +20,10 @@ export function personRow(h: WebHost, person: AuthRow, action: View.Input<never>
 	return Row.Root(h, {key: person.item.id}).children(
 		Row.Content(h).children(
 			Row.Avatar(h, person.mark),
-			line === undefined || line === '' ? title : Row.Labels(h).children(title, Row.Line(h).children(line)),
-			value !== undefined && value !== '' && Row.Value(h, {text: value})
+			Predicate.isUndefined(line) || String.isEmpty(line)
+				? title
+				: Row.Labels(h).children(title, Row.Line(h).children(line)),
+			Predicate.isNotUndefined(value) && !String.isEmpty(value) && Row.Value(h, {text: value})
 		),
 		action
 	)

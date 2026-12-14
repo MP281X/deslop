@@ -1,4 +1,4 @@
-import {Array, HashSet, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, HashSet, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -38,9 +38,9 @@ export function chapterLine(h: WebHost, chapter: ChapterRow, action: View.Input<
 		Row.Content(h).children(
 			Row.Labels(h).children(
 				Row.Title(h, {text: chapter.display, tone: chapter.fresh ? 'opm' : quiet}),
-				chapter.date !== '' && Row.Line(h).children(chapter.date)
+				!String.isEmpty(chapter.date) && Row.Line(h).children(chapter.date)
 			),
-			value !== '' && Row.Value(h, {text: value})
+			!String.isEmpty(value) && Row.Value(h, {text: value})
 		),
 		action
 	)
@@ -70,8 +70,8 @@ function spokenRow(chapter: ChapterRow) {
 	)
 }
 
-type Artwork = typeof Artwork.Type
-const Artwork = Schema.Literals(['shelf', 'thumbnail', 'none'])
+export type Artwork = typeof Artwork.Type
+export const Artwork = Schema.Literals(['shelf', 'thumbnail', 'none'])
 
 // A chapter: on a shelf a cover card, in a series' list a row; either way its number and name, its day or the page reached in gold, and its status, which marks it read or unread when pressed. A read chapter recedes.
 function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, artwork: Artwork) {
@@ -81,14 +81,14 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, artwork:
 	const shelf = artwork === 'shelf'
 	const glyphSize = shelf ? 22 : 14
 	const art =
-		cover !== undefined && !HashSet.has(screen.failedArt, cover)
+		Predicate.isNotUndefined(cover) && !HashSet.has(screen.failedArt, cover)
 			? screen.coverFailed(
 					h.img
 						.key(cover)
 						.class('split-cover opm-cover')
 						.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: cover}),
 					'error',
-					chapter.data.id,
+					chapter.identity,
 					cover
 				)
 			: h.span
@@ -106,7 +106,7 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, artwork:
 			Row.Content(h, {
 				label: spokenRow(chapter),
 				target: Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(screen.href(chapter.data.id)), href => ({
+					Option.map(Option.fromUndefinedOr(screen.href(chapter.identity)), href => ({
 						href,
 						open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, chapter.data.id)
 					}))
@@ -121,9 +121,9 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, artwork:
 							.attr('aria-hidden', 'true')
 							.children(named && chapter.number),
 					Row.Title(h, {text: chapter.name}).class('opm-chapter-title'),
-					value !== '' && Row.Value(h, {text: value}).class('opm-chapter-value')
+					!String.isEmpty(value) && Row.Value(h, {text: value}).class('opm-chapter-value')
 				),
-			mark === undefined
+			Predicate.isUndefined(mark)
 				? h.span
 						.class('opm-mark')
 						.attr('role', 'img')
@@ -185,7 +185,7 @@ export function home(h: WebHost, screen: OpmScreen) {
 
 export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 	// A series with no cover at all lists its chapters without an empty column where covers would stand.
-	const cover = Array.some(screen.chapters.rows, chapter => chapter.cover !== undefined)
+	const cover = Array.some(screen.chapters.rows, chapter => Predicate.isNotUndefined(chapter.cover))
 	return {
 		content: () =>
 			list(h, {

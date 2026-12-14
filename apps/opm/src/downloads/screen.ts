@@ -1,4 +1,5 @@
 import {
+	Number,
 	Array,
 	DateTime,
 	Duration,
@@ -19,7 +20,7 @@ import {Command, Component} from 'effect/ui'
 
 import type {CompletedFileError, CompletedFiles} from '@deslop/runtime/iphone/completed-files'
 
-import {Manifest} from '#chapters/contract.ts'
+import {ChapterIdentity, Manifest} from '#chapters/contract.ts'
 import type {PageAddress} from '#chapters/shared.ts'
 import {PageDevice, PageDeviceError} from '#chapters/shared.ts'
 
@@ -80,7 +81,7 @@ export function downloadPage(page: PageAddress & {attempt: number; index: number
 					page.attempt === 0
 						? downloaded(device, page)
 						: FIRST_RETRY.pipe(
-								Duration.times(2 ** (page.attempt - 1)),
+								Duration.times(2 ** Number.decrement(page.attempt)),
 								Duration.min(LONGEST_RETRY),
 								Effect.sleep,
 								Effect.as(downloaded(device, page)),
@@ -108,21 +109,23 @@ export const DecodedPage = Command.make(
 		)
 )
 
-type NativeArt = typeof NativeArt.Type
-export const NativeArt = Schema.Struct({
+export type NativeArt = Schema.Struct.Type<typeof nativeArtFields>
+export const nativeArtFields = {
 	// How often each page's file failed to decode, so its next download waits longer.
-	attempts: Schema.HashMap(Schema.Natural, Schema.Natural),
-	native: Schema.Boolean,
+	attempts: Schema.HashMap(Schema.Natural, Schema.Natural).pipe(
+		Schema.withConstructorDefault(Effect.succeed(HashMap.empty<number, number>()))
+	),
+	native: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	nativeFiles: Schema.HashMap(
 		Schema.Natural,
 		Schema.Struct({network: Schema.Boolean, src: Schema.String, uri: Schema.OptionFromUndefinedOr(Schema.String)})
-	),
+	).pipe(Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))),
 
-	renderer: Schema.Natural
-})
+	renderer: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
+}
 
 export function newRenderer<Model extends NativeArt>(model: Model) {
-	return {...model, attempts: HashMap.empty(), nativeFiles: HashMap.empty(), renderer: model.renderer + 1}
+	return {...model, attempts: HashMap.empty(), nativeFiles: HashMap.empty(), renderer: Number.increment(model.renderer)}
 }
 
 export function nativeFile(model: NativeArt, index: number, src: string) {
@@ -154,7 +157,8 @@ const MIME_EXTENSIONS = HashMap.fromIterable([
 	['image/webp', 'webp']
 ])
 
-const Marker = Schema.fromJsonString(Schema.Tuple([Schema.Option(Schema.Finite), Schema.Array(Schema.String)]))
+export type Marker = typeof Marker.Type
+export const Marker = Schema.fromJsonString(Schema.Tuple([Schema.Option(Schema.Finite), Schema.Array(Schema.String)]))
 
 const asPageFileError = Effect.mapError((error: CompletedFileError) =>
 	PageDeviceError.make({cause: error.cause, network: error.network})
@@ -165,14 +169,17 @@ export function layerPageFiles(files: CompletedFiles) {
 		decoded: (uri, options) => asPageFileError(files.decoded(uri, options)),
 		manifest: Effect.fnUntraced(function* (manifest) {
 			if (!Manifest.isAnyOf(['Selected'])(manifest)) {
-				return yield* asPageFileError(files.revise(manifest.key, Option.none()))
+				return yield* asPageFileError(files.revise(ChapterIdentity.format(manifest.key), Option.none()))
 			}
 			const stamp = yield* Effect.mapError(
 				Schema.encodeEffect(Marker)([Option.map(manifest.revision, DateTime.toEpochMillis), manifest.chapter.pages]),
 				cause => PageDeviceError.make({cause, network: false})
 			)
 			yield* asPageFileError(
-				files.revise(manifest.key, Option.some({accepts: (slot, src) => manifest.chapter.pages[slot] === src, stamp}))
+				files.revise(
+					ChapterIdentity.format(manifest.key),
+					Option.some({accepts: (slot, src) => manifest.chapter.pages[slot] === src, stamp})
+				)
 			)
 		}),
 		stage: id => {
@@ -181,7 +188,7 @@ export function layerPageFiles(files: CompletedFiles) {
 				open: page =>
 					asPageFileError(
 						stage.open({
-							group: page.chapter,
+							group: ChapterIdentity.format(page.chapter),
 							name: type =>
 								pipe(
 									String.split(new URL(page.src).pathname, '/'),
@@ -191,7 +198,7 @@ export function layerPageFiles(files: CompletedFiles) {
 									),
 									Option.getOrElse(
 										() =>
-											`Page ${page.page + 1}.${pipe(MIME_EXTENSIONS, HashMap.get(type), Option.getOrElse(Function.constant('img')))}`
+											`Page ${Number.increment(page.page)}.${pipe(MIME_EXTENSIONS, HashMap.get(type), Option.getOrElse(Function.constant('img')))}`
 									)
 								),
 							slot: page.page,

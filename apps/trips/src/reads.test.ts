@@ -7,12 +7,11 @@ import {TestClock} from 'effect/testing'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {registerPhone} from './push/screen.ts'
-import type {PushPhone} from './push/screen.ts'
+import {PushPhone, registerPhone} from './push/screen.ts'
 
 import {PhoneId} from '#push/contract.ts'
 
-const PHONE = {bundle: 'xyz.mp281x.trips.dev', phone: PhoneId.make('phone')} satisfies PushPhone
+const PHONE = PushPhone.make({bundle: 'xyz.mp281x.trips.dev', phone: PhoneId.make('phone')})
 const FIRST = String.repeat('a', 64)
 const NEXT = String.repeat('b', 64)
 const DROP = AuthError.make({message: 'The connection dropped', reason: AuthReason.cases.Unavailable.make({})})

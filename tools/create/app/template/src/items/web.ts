@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {String, Array, Function, Option, Predicate} from 'effect'
 
 import {PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
@@ -22,16 +22,15 @@ export function itemRow(h: WebHost, item: Item, options: {screen?: ItemsScreen} 
 	const screen = options.screen
 	return Row.Root(h, {key: item.id}).children(
 		Row.Content(h, {
-			current: screen !== undefined && Option.contains(screen.selection.id, item.id),
-			target:
-				screen === undefined
-					? undefined
-					: {
-							href: AppRoute.print(AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})),
-							open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, item.id)
-						}
+			current: Predicate.isNotUndefined(screen) && Option.contains(screen.selection.id, item.id),
+			target: Predicate.isUndefined(screen)
+				? undefined
+				: {
+						href: AppRoute.print(AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})),
+						open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, item.id)
+					}
 		}).children(
-			item.line === ''
+			String.isEmpty(item.line)
 				? Row.Title(h, {text: item.title})
 				: Row.Labels(h).children(Row.Title(h, {text: item.title}), Row.Line(h).children(item.line))
 		)

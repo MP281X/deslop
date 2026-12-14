@@ -27,7 +27,7 @@ export class Items extends Context.Service<Items>()('@deslop/template-app/items/
 		return {
 			create: Effect.fn('Items.create')(
 				function* (input: CreateItem) {
-					yield* insert({...input, id: ItemId.make(yield* random.uuidV4())})
+					yield* insert({id: ItemId.make(yield* random.uuidV4()), title: input.title})
 				},
 				Reactivity.mutation(['items']),
 				sql.withTransaction,

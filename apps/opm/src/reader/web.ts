@@ -15,8 +15,8 @@ import {OpmRoute} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame} from '#reader/screen.ts'
 
-type ImageEvent = typeof ImageEvent.Type
-const ImageEvent = Schema.Literals(['load', 'error'])
+export type ImageEvent = typeof ImageEvent.Type
+export const ImageEvent = Schema.Literals(['load', 'error'])
 
 function mountedImage(node: unknown) {
 	if (!(node instanceof HTMLImageElement)) throw new TypeError('An image mount needs an image element')
@@ -59,7 +59,7 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) 
 // Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
 function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
 	const parent = node.parentElement
-	if (parent === null) return Stream.empty
+	if (Predicate.isNull(parent)) return Stream.empty
 	function keydown(event: KeyboardEvent) {
 		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
 		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
@@ -94,7 +94,7 @@ function settledPage(node: HTMLElement) {
 			const frame = node.getBoundingClientRect()
 			if (frame.width <= 0) return Option.none()
 			const slot = node.children.item(Number.round(Math.abs(node.scrollLeft) / frame.width, 0))
-			if (slot === null || Math.abs(slot.getBoundingClientRect().left - frame.left) > 1) return Option.none()
+			if (Predicate.isNull(slot) || Math.abs(slot.getBoundingClientRect().left - frame.left) > 1) return Option.none()
 			return Option.filter(Number.parse(slot.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
 		})
 	)
@@ -113,7 +113,7 @@ const Pager = Mount.makeStream(
 				const state = change.state
 				if (!(node instanceof HTMLElement) || state.renderer !== initial.renderer) return Stream.empty
 				const slot = node.querySelector(`[data-turn="${CSS.escape(state.selection)}"]`)
-				if (slot === null) return Stream.empty
+				if (Predicate.isNull(slot)) return Stream.empty
 				return Stream.merge(
 					navigation(node, slot, {place: change.place}),
 					settledPage(node).pipe(
@@ -195,7 +195,9 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 														.attr('data-side', page.side)
 														.children(
 															page.failed
-																? h.p.class('split-page-status').children(`Page ${page.page + 1} unavailable`)
+																? h.p
+																		.class('split-page-status')
+																		.children(`Page ${Number.increment(page.page)} unavailable`)
 																: screen
 																		.watch(
 																			h.img,
@@ -205,7 +207,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 																		)
 																		.key(page.src)
 																		.attrs({
-																			alt: `Page ${page.page + 1}`,
+																			alt: `Page ${Number.increment(page.page)}`,
 																			draggable: 'false',
 																			referrerpolicy: 'no-referrer',
 																			src: page.src
@@ -216,7 +218,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 								)
 						),
 						// Until the next chapter's pages arrive, its place at the end of the strip names it.
-						screen.edge !== undefined &&
+						Predicate.isNotUndefined(screen.edge) &&
 							h.p
 								.key('edge')
 								.class('split-page-status')
@@ -230,7 +232,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 
 // The reader fills the screen: Back, the chapter and where you are in it over the pages.
 export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const place = screen.reading === undefined ? '' : `${screen.reading.page} of ${screen.reading.count}`
+	const place = Predicate.isUndefined(screen.reading) ? '' : `${screen.reading.page} of ${screen.reading.count}`
 	const line =
 		screen.saveProblem ??
 		pipe([screen.offline ? SAVED_VIEW : '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
@@ -242,7 +244,7 @@ export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNulla
 				.attr('aria-label', 'Back')
 				.children(Icon(h, 'chevron.left', 16)),
 			h.h1.children(reader.title),
-			line !== '' && h.span.class('split-reader-line').children(line)
+			!String.isEmpty(line) && h.span.class('split-reader-line').children(line)
 		),
 		strip(h, screen, reader)
 	)

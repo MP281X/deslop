@@ -1,4 +1,4 @@
-import {Array, Effect, Function, MutableRef, Option, Schema, Stream} from 'effect'
+import {Array, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, Struct} from 'effect'
 
 import {Mount} from 'effect/ui'
 
@@ -11,7 +11,7 @@ import type {Chart} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
 import {appColor} from '#activity/screen.ts'
-import {locatorOf, spanKey} from '#telemetry/contract.ts'
+import {SpanLocator} from '#telemetry/contract.ts'
 
 const NavigateSpans = Mount.makeStream(
 	'NavigateScopeSpans',
@@ -23,12 +23,19 @@ const NavigateSpans = Mount.makeStream(
 					const current = MutableRef.make(initial.spans)
 					function onKeyDown(event: KeyboardEvent) {
 						if (!Schema.is(SpanDirection)(event.key)) return
-						if (!(event.target instanceof HTMLButtonElement) || event.target.dataset['spanKey'] === undefined) return
+						if (
+							!(event.target instanceof HTMLButtonElement) ||
+							Predicate.isUndefined(event.target.dataset['spanKey'])
+						) {
+							return
+						}
 						event.preventDefault()
 						const next = Option.getOrUndefined(
 							spanInDirection(MutableRef.get(current), event.target.dataset['spanKey'], event.key)
 						)
-						if (next !== undefined) node.querySelector<HTMLButtonElement>(`[data-span-key="${spanKey(next)}"]`)?.focus()
+						if (Predicate.isNotUndefined(next)) {
+							node.querySelector<HTMLButtonElement>(`[data-span-key="${SpanLocator.key(next)}"]`)?.focus()
+						}
 					}
 					const remove = Effect.sync(() => node.removeEventListener('keydown', onKeyDown))
 					yield* Effect.acquireRelease(
@@ -49,9 +56,9 @@ export function waterfall(
 ) {
 	const unit = unitOf(chart.duration)
 
-	return (options.screen === undefined ? host.div : host.div.onMount(NavigateSpans({spans: chart.spans})))
+	return (Predicate.isUndefined(options.screen) ? host.div : host.div.onMount(NavigateSpans({spans: chart.spans})))
 		.class('design-time-waterfall')
-		.attr('data-inset', options.screen === undefined ? undefined : '')
+		.attr('data-inset', Predicate.isUndefined(options.screen) ? undefined : '')
 		.attrs({'aria-label': 'Spans', role: 'group'})
 		.children(
 			Array.map(timelineOf(chart.spans, chart.duration), row => {
@@ -83,9 +90,9 @@ export function waterfall(
 				return Option.match(row.span, {
 					onNone: () => host.div,
 					onSome: span =>
-						(options.screen === undefined
+						(Predicate.isUndefined(options.screen)
 							? host.button.attr('aria-expanded', 'false')
-							: options.screen.selectSpan(host.button, 'click', locatorOf(span))
+							: options.screen.selectSpan(host.button, 'click', SpanLocator.of(span))
 						).attrs({
 							'aria-current': active ? ('true' as const) : undefined,
 							'aria-label': spanLabel(span, value, error, side),
@@ -129,5 +136,5 @@ export function waterfall(
 
 // The chosen trace's waterfall, its spans reachable by the arrow keys.
 export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
-	return waterfall(host, chart, {apps: Array.map(screen.apps, app => app.name), screen})
+	return waterfall(host, chart, {apps: Array.map(screen.apps, Struct.get('name')), screen})
 }

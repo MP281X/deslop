@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {String, Array, Option, Predicate} from 'effect'
 
 import {SheetKind} from '@deslop/components/model'
 import type {PaneLeaf, SheetOptions} from '@deslop/components/model'
@@ -22,7 +22,7 @@ export function failureOver(screen: DeployScreen, trigger: PhoneLeaf) {
 	return system
 		.Alert<never>()
 		.key('failure')
-		.prop('isPresented', failed !== undefined)
+		.prop('isPresented', Predicate.isNotUndefined(failed))
 		.prop('title', failed?.title ?? '')
 		.children(
 			system.Slot<never>().prop('name', 'trigger').children(trigger),
@@ -85,7 +85,7 @@ export function logsPage(
 						.Text<never>()
 						.key(line.key)
 						// An empty line keeps its height.
-						.prop('text', line.text === '' ? ' ' : line.text)
+						.prop('text', String.isEmpty(line.text) ? ' ' : line.text)
 						.prop('modifiers', [LOG_FONT])
 				),
 				Option.getOrUndefined(

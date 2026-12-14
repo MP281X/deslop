@@ -1,7 +1,21 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
 import type {Duration} from 'effect'
-import {Array, ByteSize, Context, Effect, Function, Option, Random, Redacted, Schema, Stream, pipe} from 'effect'
+import {
+	Predicate,
+	Array,
+	ByteSize,
+	Context,
+	Effect,
+	Function,
+	Number,
+	Option,
+	Random,
+	Redacted,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
 
 import {HttpClient, HttpClientRequest} from 'effect/http'
 import type {HttpClientResponse} from 'effect/http'
@@ -160,11 +174,11 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 		timeLimit('15 seconds', UNREACHABLE, Option.some('Unreachable')),
 		Effect.retry({times: proxied ? 2 : 0, while: error => Option.contains(error.reason, 'Unreachable')})
 	)
-	if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
+	if (answer.status >= 300 && answer.status < 400 && Predicate.isNotUndefined(answer.location)) {
 		if (hops === 5) {
 			return yield* NotesError.make({message: 'The link redirects too often.', reason: Option.none()})
 		}
-		return yield* follow(new URL(answer.location, url), read, hops + 1, visit)
+		return yield* follow(new URL(answer.location, url), read, Number.increment(hops), visit)
 	}
 	if (Option.isNone(answer.body)) {
 		return yield* NotesError.make({message: `The link answered with status ${answer.status}.`, reason: Option.none()})

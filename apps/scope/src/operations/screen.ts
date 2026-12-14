@@ -1,4 +1,4 @@
-import {Array, Equal, Option, Schema, String, pipe, DateTime, Order} from 'effect'
+import {Array, Equal, Option, Predicate, Schema, String, Struct, pipe, DateTime, Order} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
@@ -13,15 +13,14 @@ import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {Search} from '#reads'
 import {Action, ScopeRoute, levelOf, openingApp, rangeOf, viewOf, ListOverview, ScopeReadFailure} from '#reads'
 
-import {Activity} from '#activity/contract.ts'
+import {ActivityOverview} from '#activity/contract.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
-import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead} from '#telemetry/contract.ts'
+import {AppName, OperationKey, SpanId, SpanLocator, TraceId, TraceRead} from '#telemetry/contract.ts'
+import type {Runtime} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
 export const SIDES: Record<Runtime, string> = {mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
 
-export type OperationKey = typeof OperationKey.Type
-const OperationKey = Schema.Struct({app: AppName, name: Operation.fields.name, runtime: Runtime})
 export type Selection = {operation: OperationKey; spanId: Search['span']; traceId: Search['trace']}
 
 export function directorySource(search: Search) {
@@ -52,7 +51,7 @@ export function logSearch(search: Search, target: {span: Option.Option<SpanId>; 
 		operation: Option.none(),
 		pane: Option.some(Option.isSome(target.span) ? ('Span' as const) : ('Trace' as const)),
 		side: Option.none(),
-		span: Option.map(target.span, spanId => ({spanId, traceId: target.trace})),
+		span: Option.map(target.span, spanId => SpanLocator.make({spanId, traceId: target.trace})),
 		trace: Option.some(target.trace)
 	}
 }
@@ -115,10 +114,10 @@ function operationsOf(overview: ListOverview, source: Option.Option<AppName>) {
 
 // A quiet frame is not a missing trace: retain explicit URL ids for the detail reader; defaults apply only without a trace id.
 export function selectionOf(overview: Option.Option<ListOverview>, search: Search, opened: Option.Option<AppName>) {
-	const requested = Option.map(search.trace, id => TraceId.make(String.toLowerCase(id)))
+	const requested = search.trace
 	const selection = Option.map(
 		Option.all({app: Option.orElse(search.source, () => opened), name: search.operation, runtime: search.side}),
-		operation => ({operation, spanId: search.span, traceId: search.trace}) satisfies Selection
+		key => ({operation: OperationKey.of(key), spanId: search.span, traceId: search.trace}) satisfies Selection
 	)
 	const source = pipe(
 		search.source,
@@ -132,12 +131,12 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 		Option.orElse(() => Option.flatMap(overview, openingApp))
 	)
 	const activeOperation = pipe(
-		Option.map(selection, selected => selected.operation),
+		Option.map(selection, Struct.get('operation')),
 		Option.flatMap(key => {
 			const chosen = Option.getOrUndefined(
 				Array.findFirst(Option.getOrUndefined(overview)?.apps ?? [], candidate => candidate.name === key.app)
 			)
-			if (chosen === undefined) return Option.none<ActiveOperation>()
+			if (Predicate.isUndefined(chosen)) return Option.none<ActiveOperation>()
 			return pipe(
 				chosen.operations,
 				Array.findFirst(operation => operation.runtime === key.runtime && operation.name === key.name),
@@ -158,8 +157,10 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 	// A deliberate operation or trace stays selected even if its rows are outside this time frame.
 	const activeKey = pipe(
 		activeOperation,
-		Option.map(active => ({app: active.app.name, name: active.operation.name, runtime: active.operation.runtime})),
-		Option.orElse(() => Option.map(selection, selected => selected.operation))
+		Option.map(active =>
+			OperationKey.make({app: active.app.name, name: active.operation.name, runtime: active.operation.runtime})
+		),
+		Option.orElse(() => Option.map(selection, Struct.get('operation')))
 	)
 	const listed = Option.flatMap(activeOperation, active =>
 		Option.match(requested, {
@@ -178,23 +179,12 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 		activeOperation,
 		activeTrace: pipe(
 			requested,
-			Option.orElse(() => Option.map(listed, trace => trace.id)),
+			Option.orElse(() => Option.map(listed, Struct.get('id'))),
 			Option.map(id => ({id, summary: listed}))
 		),
-		pickedSpan: pipe(
-			search.span,
-			Option.filter(() => Option.isSome(requested)),
-			Option.map(span => ({
-				spanId: SpanId.make(String.toLowerCase(span.spanId)),
-				traceId: TraceId.make(String.toLowerCase(span.traceId))
-			}))
-		),
+		pickedSpan: Option.filter(search.span, () => Option.isSome(requested)),
 		source
 	}
-}
-
-export function operationId(key: OperationKey) {
-	return `operation:${key.app}:${key.runtime}:${key.name}` as const
 }
 
 export function problemDot(reason: string, options: {readonly failed: boolean}) {
@@ -209,7 +199,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 		Option.map(value => operationsOf(value, source)),
 		Option.getOrElse(Array.empty),
 		Array.map(entry => {
-			const key = {app: entry.app.name, name: entry.operation.name, runtime: entry.operation.runtime}
+			const key = OperationKey.make({app: entry.app.name, name: entry.operation.name, runtime: entry.operation.runtime})
 			const runs = countFormat.format(entry.operation.count)
 			const failures = countFormat.format(entry.operation.failures)
 			const p95 = durationOf(entry.operation.p95Ms)
@@ -218,7 +208,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 				app: entry.app.name,
 				failed,
 				failures,
-				id: operationId(key),
+				id: OperationKey.id(key),
 				key,
 				// What VoiceOver and a screen reader say for the row, every column named.
 				label: pipe(
@@ -258,14 +248,21 @@ export const COPY_MENU = Control.cases.Menu.make({
 	symbol: Option.some('ellipsis')
 })
 
-const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
-const ActivityRead = AsyncResult.Schema({error: ScopeReadFailure, success: Activity})
-const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
-const MetricDetailRead = AsyncResult.Schema({error: ScopeReadFailure, success: MetricDetail})
-const MetricListRead = AsyncResult.Schema({error: ScopeReadFailure, success: MetricList})
-const TimelineResult = AsyncResult.Schema({error: ScopeReadFailure, success: TraceRead})
+export type AccountRead = typeof AccountRead.Type
+export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
+export type ActivityRead = typeof ActivityRead.Type
+export const ActivityRead = AsyncResult.Schema({error: ScopeReadFailure, success: ActivityOverview})
+export type OverviewRead = typeof OverviewRead.Type
+export const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
+export type MetricDetailRead = typeof MetricDetailRead.Type
+export const MetricDetailRead = AsyncResult.Schema({error: ScopeReadFailure, success: MetricDetail})
+export type MetricListRead = typeof MetricListRead.Type
+export const MetricListRead = AsyncResult.Schema({error: ScopeReadFailure, success: MetricList})
+export type TimelineResult = typeof TimelineResult.Type
+export const TimelineResult = AsyncResult.Schema({error: ScopeReadFailure, success: TraceRead})
 
 export type Model = typeof Model.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- The Effect UI model, which updates apply by spreading records.
 export const Model = Schema.Struct({
 	account: AccountRead,
 	activity: ActivityRead,
@@ -315,8 +312,8 @@ export function selectionFor(model: Model) {
 }
 
 function pickedTrace(model: Model, selected: ReturnType<typeof selectionFor>) {
-	if (routeDepth(model.route) === undefined) return Option.none<TraceId>()
-	return Option.map(selected.activeTrace, trace => trace.id)
+	if (Predicate.isUndefined(routeDepth(model.route))) return Option.none<TraceId>()
+	return Option.map(selected.activeTrace, Struct.get('id'))
 }
 
 function readOf(model: Model, id: Option.Option<TraceId>) {

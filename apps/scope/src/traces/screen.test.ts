@@ -1,23 +1,22 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
+import {Number, Array, DateTime, Duration, Function, Option, String, Struct, pipe} from 'effect'
 
-import {TimelineRow, timelineOf, waterfallTicks} from './screen.ts'
+import {TimelineRow, Track, timelineOf, waterfallTicks} from './screen.ts'
 
-import {ServiceName, SpanId, TraceId, locatorOf} from '#telemetry/contract.ts'
-import type {TraceSpan} from '#telemetry/contract.ts'
+import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan} from '#telemetry/contract.ts'
 
 function span(id: number, service: string, start: number, duration: number, parent: Option.Option<TraceSpan>) {
 	const time = Duration.millis(duration)
-	return {
-		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => current.depth + 1}),
+	return TraceSpan.make({
+		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => Number.increment(current.depth)}),
 		duration: Option.some(time),
 		durationMs: time,
 		error: Option.none(),
 		exception: Option.none(),
 		name: `Span ${id}`,
 		offsetMs: Duration.millis(start),
-		parent: Option.map(parent, locatorOf),
+		parent: Option.map(parent, SpanLocator.of),
 		run: Option.none(),
 		runtime: 'unknown',
 		service: ServiceName.make(service),
@@ -26,7 +25,7 @@ function span(id: number, service: string, start: number, duration: number, pare
 		status: 'ok',
 		traceId: TraceId.make('00000000000000000000000000000150'),
 		version: Option.none()
-	} satisfies TraceSpan
+	})
 }
 
 it('keeps quiet gaps and unscaled backend spans on the overview, with one backend clock after the handoff', () => {
@@ -38,10 +37,7 @@ it('keeps quiet gaps and unscaled backend spans on the overview, with one backen
 	const rows = timelineOf([phone, server, nested, auth, separate], phone.durationMs)
 	const tracks = Array.filter(rows, TimelineRow.isAnyOf(['Track']))
 	const headers = Array.filter(rows, TimelineRow.isAnyOf(['Heading']))
-	assert.deepEqual(
-		Array.map(headers, row => row.label),
-		['Server detail']
-	)
+	assert.deepEqual(Array.map(headers, Struct.get('label')), ['Server detail'])
 	assert.deepEqual(
 		pipe(
 			rows,
@@ -60,29 +56,26 @@ it('keeps quiet gaps and unscaled backend spans on the overview, with one backen
 			Array.map(row => ({app: row.app, ms: row.ms, tracks: row.tracks}))
 		),
 		[
-			{app: 'stash', ms: 1000, tracks: [{left: 0, width: 1}]},
+			{app: 'stash', ms: 1000, tracks: [Track.make({left: 0, width: 1})]},
 			{
 				app: 'stash',
 				ms: 10,
-				tracks: [
-					{left: 0.402, width: 0.004},
-					{left: 0.408, width: 0.006}
-				]
+				tracks: [Track.make({left: 0.402, width: 0.004}), Track.make({left: 0.408, width: 0.006})]
 			},
-			{app: 'auth', ms: 10, tracks: [{left: 0.405, width: 0.01}]}
+			{app: 'auth', ms: 10, tracks: [Track.make({left: 0.405, width: 0.01})]}
 		]
 	)
 	assert.deepEqual(
 		pipe(
 			tracks,
 			Array.drop(3),
-			Array.map(row => [Option.map(row.span, current => current.spanId), row.tracks[0]])
+			Array.map(row => [Option.map(row.span, Struct.get('spanId')), row.tracks[0]])
 		),
 		[
-			[Option.some(server.spanId), {left: 0, width: 4 / 13}],
-			[Option.some(nested.spanId), {left: 1 / 13, width: 2 / 13}],
-			[Option.some(separate.spanId), {left: 6 / 13, width: 6 / 13}],
-			[Option.some(auth.spanId), {left: 3 / 13, width: 10 / 13}]
+			[Option.some(server.spanId), Track.make({left: 0, width: 4 / 13})],
+			[Option.some(nested.spanId), Track.make({left: 1 / 13, width: 2 / 13})],
+			[Option.some(separate.spanId), Track.make({left: 6 / 13, width: 6 / 13})],
+			[Option.some(auth.spanId), Track.make({left: 3 / 13, width: 10 / 13})]
 		]
 	)
 })
@@ -92,10 +85,10 @@ it('keeps a single app and instant spans on the whole request clock', () => {
 	const event = span(2, 'stash-ios', 120, 0, Option.some(root))
 	const tracks = Array.filter(timelineOf([root, event], root.durationMs), TimelineRow.isAnyOf(['Track']))
 	assert.deepEqual(
-		Array.map(tracks, row => [Option.map(row.span, current => current.spanId), row.tracks]),
+		Array.map(tracks, row => [Option.map(row.span, Struct.get('spanId')), row.tracks]),
 		[
-			[Option.some(root.spanId), [{left: 0, width: 1}]],
-			[Option.some(event.spanId), [{left: 0.6, width: 0}]]
+			[Option.some(root.spanId), [Track.make({left: 0, width: 1})]],
+			[Option.some(event.spanId), [Track.make({left: 0.6, width: 0})]]
 		]
 	)
 })

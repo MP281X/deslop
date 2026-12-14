@@ -1,7 +1,22 @@
 import type {Effect} from 'effect'
-import {Context, Array, Equal, Function, HashMap, HashSet, Number, Option, Result, Schema, pipe} from 'effect'
+import {
+	Predicate,
+	Struct,
+	Context,
+	Array,
+	Equal,
+	Function,
+	HashMap,
+	HashSet,
+	Number,
+	Option,
+	Result,
+	Schema,
+	pipe
+} from 'effect'
 
 import {
+	ReadingChapter,
 	ChapterEntry,
 	ChapterKey,
 	Manifest,
@@ -13,7 +28,7 @@ import {
 	keyOf,
 	readingAt
 } from './contract.ts'
-import type {ChapterList, ChapterNumber, ProgressEvent, ReadingChapter} from './contract.ts'
+import type {ChapterList, ChapterNumber, ProgressEvent} from './contract.ts'
 
 // Whether the reader is wide enough to lay two pages side by side, like a book.
 export function bookOf(size: {height: number; width: number}) {
@@ -39,25 +54,21 @@ export function turnPage(
 		Option.map(pair => {
 			const chapter = pair[0]
 			// A spread that ends the chapter saves its left page, the last one, so the server finishes the chapter.
-			const index = last === pair[1] + chapter.pages.length - 1 ? last : first
+			const index = last === Number.decrement(pair[1] + chapter.pages.length) ? last : first
 			const previous = Option.getOrElse(state.inView, () => turn.opened)
 			const saves: ReadingSave[] = [
 				...pipe(
 					state.strip,
 					Array.findFirst(item => item.number === previous && item.number < chapter.number),
-					Option.map(item => ({
-						base: item.base,
-						intent: ReadingIntent.cases.Finish.make({chapter: {number: item.number, series: item.series}})
-					})),
+					Option.map(item =>
+						ReadingSave.make({base: item.base, intent: ReadingIntent.cases.Finish.make({chapter: keyOf(item)})})
+					),
 					Option.toArray
 				),
-				{
+				ReadingSave.make({
 					base: chapter.base,
-					intent: ReadingIntent.cases.Turn.make({
-						chapter: {number: chapter.number, series: chapter.series},
-						page: index - pair[1]
-					})
-				}
+					intent: ReadingIntent.cases.Turn.make({chapter: keyOf(chapter), page: index - pair[1]})
+				})
 			]
 			return {index, next: {inView: Option.some(chapter.number), strip: state.strip}, saves}
 		})
@@ -70,9 +81,15 @@ export function turnsOf(chapters: ChapterList, options: {readonly spread: boolea
 		const [, turns] = Array.mapAccum(chapter.pages, false, (paired, right, page) => {
 			const index = offset + page
 			if (paired) return [false, Array.empty<number>()]
-			const left = chapter.pages[page + 1]
-			if (options.spread && page > 0 && left !== undefined && !HashSet.has(wide, right) && !HashSet.has(wide, left)) {
-				return [true, [index, index + 1]]
+			const left = chapter.pages[Number.increment(page)]
+			if (
+				options.spread &&
+				page > 0 &&
+				Predicate.isNotUndefined(left) &&
+				!HashSet.has(wide, right) &&
+				!HashSet.has(wide, left)
+			) {
+				return [true, [index, Number.increment(index)]]
 			}
 			return [false, [index]]
 		})
@@ -84,21 +101,22 @@ export function turnsOf(chapters: ChapterList, options: {readonly spread: boolea
 export function savedPage(chapter: ChapterList[number]) {
 	return pipe(
 		chapter.reading,
-		Option.map(position => position.page),
+		Option.map(Struct.get('page')),
 		Option.getOrElse(Function.constant(0)),
-		Number.clamp({maximum: Number.max(0, chapter.pages.length - 1), minimum: 0})
+		Number.clamp({maximum: Number.max(0, Number.decrement(chapter.pages.length)), minimum: 0})
 	)
 }
 
-export type Progress = typeof Progress.Type
-export const Progress = Schema.Struct({...ProgressVersion.fields, positions: Schema.HashMap(ChapterKey, ProgressPoint)})
+export class Progress extends Schema.Class<Progress, {readonly brand: unique symbol}>('opm/Progress')({
+	...ProgressVersion.fields,
+	positions: Schema.HashMap(ChapterKey, ProgressPoint)
+}) {}
 
-export type SavedChapters = typeof SavedChapters.Type
-export const SavedChapters = Schema.Struct({
+export class SavedChapters extends Schema.Class<SavedChapters, {readonly brand: unique symbol}>('opm/SavedChapters')({
 	catalogue: Schema.OptionFromOptionalKey(Schema.Array(ChapterEntry)),
 	manifests: Schema.Array(Manifest),
 	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress))
-})
+}) {}
 
 // Where a save stands. Only a save on its way or acknowledged shows as progress; a failed or outdated one stays, unsent, until a later intent for its chapter replaces it or the committed place already agrees with it.
 export type PlaceState = typeof PlaceState.Type
@@ -109,42 +127,43 @@ export const PlaceState = Schema.TaggedUnion({
 	Stale: {problem: Schema.String}
 })
 
-export type Place = typeof Place.Type
-const Place = Schema.Struct({
+export class Place extends Schema.Class<Place, {readonly brand: unique symbol}>('opm/Place')({
 	...ReadingSave.fields,
 	// The chapter's page count when the intent was made, so the place it asks for can be shown before the server answers.
 	pages: Schema.Natural,
 	readerVisit: Schema.Natural,
 	sequence: Schema.Natural,
 	state: PlaceState
-})
+}) {}
 
 // A save as the reader plans it: the intent, its witness and the chapter's page count.
-export type PlannedSave = typeof PlannedSave.Type
-export const PlannedSave = Schema.Struct({...ReadingSave.fields, pages: Schema.Natural})
+export class PlannedSave extends Schema.Class<PlannedSave, {readonly brand: unique symbol}>('opm/PlannedSave')({
+	...ReadingSave.fields,
+	pages: Schema.Natural
+}) {}
 
 export type Places = typeof Places.Type
 export const Places = Schema.HashMap(ChapterKey, Place)
 
 export function progressWith(previous: Progress, event: ProgressEvent): Progress {
-	return {
+	return Progress.make({
 		epoch: event.epoch,
 		positions: Array.reduce(event.upserted, event.reset ? HashMap.empty() : previous.positions, (positions, point) =>
 			HashMap.set(positions, point.key, point)
 		),
 		version: event.version
-	}
+	})
 }
 
 export function baseOf(progress: Progress, key: ChapterKey): ProgressVersion {
-	return {
+	return ProgressVersion.make({
 		epoch: progress.epoch,
 		version: pipe(
 			progress.positions,
 			HashMap.get(key),
 			Option.match({onNone: Function.constant(0), onSome: point => point.version})
 		)
-	}
+	})
 }
 
 // What a place would commit over the given position, when its chapter still has the page.
@@ -176,7 +195,7 @@ export function shownReading(place: Option.Option<Place>, committed: Option.Opti
 }
 
 function satisfied(place: Place, progress: Progress) {
-	const committed = readingAt(progress.positions, keyOf(place.intent.chapter))
+	const committed = readingAt(progress.positions, place.intent.chapter)
 	return Option.exists(intended(place, committed), next => Equal.equals(next, committed))
 }
 
@@ -198,17 +217,22 @@ export function pendingPlaces(places: Places, progress: Option.Option<Progress>)
 
 // Settles only the save that is still the chapter's latest.
 export function settlePlace(places: Places, key: ChapterKey, sequence: number, state: PlaceState) {
-	return HashMap.modify(places, key, place => (place.sequence === sequence ? {...place, state} : place))
+	return HashMap.modify(places, key, place =>
+		place.sequence === sequence ? Place.make(Struct.assign(place, {state})) : place
+	)
 }
 
 // A fresh gesture is decided against the latest committed version. Its witness then stays fixed while art loads and the write waits.
-export function basedTurn(save: ReadingSave, latest: Option.Option<Progress>): ReadingSave {
+export function basedTurn(
+	save: Schema.Struct.Type<typeof ReadingSave.fields>,
+	latest: Option.Option<Progress>
+): ReadingSave {
 	return Option.match(latest, {
-		onNone: Function.constant(save),
+		onNone: () => ReadingSave.make(save),
 		onSome: progress => {
-			const base = baseOf(progress, keyOf(save.intent.chapter))
-			if (progress.epoch === save.base.epoch && base.version <= save.base.version) return save
-			return {...save, base}
+			const base = baseOf(progress, save.intent.chapter)
+			if (progress.epoch === save.base.epoch && base.version <= save.base.version) return ReadingSave.make(save)
+			return ReadingSave.make({...save, base})
 		}
 	})
 }
@@ -224,7 +248,13 @@ export function openedPlace(chapter: ReadingChapter, places: Places, progress: O
 		Option.filter(canonical => canonical.version > chapter.base.version),
 		Option.match({
 			onNone: Function.constant(chapter),
-			onSome: canonical => ({...chapter, base: {epoch, version: canonical.version}, reading: canonical.reading})
+			onSome: canonical =>
+				ReadingChapter.make(
+					Struct.assign(chapter, {
+						base: ProgressVersion.make({epoch, version: canonical.version}),
+						reading: canonical.reading
+					})
+				)
 		})
 	)
 
@@ -239,7 +269,10 @@ export function openedPlace(chapter: ReadingChapter, places: Places, progress: O
 				place.base.version >= shown.base.version
 		),
 		Option.flatMap(place => intended(place, shown.reading)),
-		Option.match({onNone: Function.constant(shown), onSome: reading => ({...shown, reading})})
+		Option.match({
+			onNone: Function.constant(shown),
+			onSome: reading => ReadingChapter.make(Struct.assign(shown, {reading}))
+		})
 	)
 }
 export type PageAddress = {readonly chapter: ChapterKey; readonly page: number; readonly src: string}

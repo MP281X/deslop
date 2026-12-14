@@ -1,4 +1,4 @@
-import {Array, Cache, DateTime, Duration, Effect, HashSet, Option, Record, Schema, pipe} from 'effect'
+import {Array, Cache, DateTime, Duration, Effect, HashSet, Option, Predicate, Record, Schema, pipe} from 'effect'
 
 import {HttpClientResponse} from 'effect/http'
 
@@ -88,7 +88,7 @@ export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
 		)),
 		chapter: Effect.fnUntraced(function* (post: Post, link: string, now: DateTime.Utc, gone: HashSet.HashSet<string>) {
 			const source = CUBARI.exec(link)?.groups
-			const details = yield* source === undefined
+			const details = yield* Predicate.isUndefined(source)
 				? pipe(
 						readerPages,
 						Cache.get({kind: post.series, url: link}),

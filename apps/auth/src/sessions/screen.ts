@@ -12,16 +12,19 @@ import {AuthReadFailure, readValue} from '#reads'
 import {ListedSession, SlotRequests} from './contract.ts'
 import {browserOf, deviceOf} from './shared.ts'
 
-const SessionsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(ListedSession)})
 export type SessionsRead = typeof SessionsRead.Type
-const RequestsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(SlotRequests)})
-type RequestsRead = typeof RequestsRead.Type
+export const SessionsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(ListedSession)})
+export type RequestsRead = typeof RequestsRead.Type
+export const RequestsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(SlotRequests)})
 
 // Where the question before a session ends was asked, so it opens from there: the session's row in the list, or its own page.
-const EndSource = Schema.Literals(['list', 'page'])
-export type Ending = typeof Ending.Type
+export type EndSource = typeof EndSource.Type
+export const EndSource = Schema.Literals(['list', 'page'])
 // The session a person is asked to end.
-const Ending = Schema.Struct({from: EndSource, id: SessionId})
+export class Ending extends Schema.Class<Ending, {readonly brand: unique symbol}>('auth/Ending')({
+	from: EndSource,
+	id: SessionId
+}) {}
 
 export type EndAsk = typeof EndAsk.Type
 // What a session's End names: `end:<list|page>:<session>`.

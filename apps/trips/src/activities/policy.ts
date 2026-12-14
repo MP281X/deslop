@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Redacted, Result, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Redacted, Result, String, Struct, pipe} from 'effect'
 
 import {ShowAction} from '#activities/contract.ts'
 import type {Activity, ActivityProps, Leg} from '#activities/contract.ts'
@@ -163,10 +163,10 @@ export function showPlan(
 			holds(item, window) &&
 			Array.some(devices, device => device.phone === item.phone && device.bundle === item.bundle)
 	)
-	const startersByBundle = Array.groupBy(starters, device => device.bundle)
-	const coveringByBundle = Array.groupBy(covering, item => item.bundle)
+	const startersByBundle = Array.groupBy(starters, Struct.get('bundle'))
+	const coveringByBundle = Array.groupBy(covering, Struct.get('bundle'))
 	return Array.filterMap(
-		Array.dedupe([...Array.map(starters, device => device.bundle), ...Array.map(covering, item => item.bundle)]),
+		Array.dedupe([...Array.map(starters, Struct.get('bundle')), ...Array.map(covering, Struct.get('bundle'))]),
 		bundle =>
 			Option.match(Array.head(coveringByBundle[bundle] ?? []), {
 				onNone: () =>
@@ -207,5 +207,5 @@ export function startAlert(flight: Flight, now: DateTime.Utc) {
 
 // A new phase, gate, problem or five more minutes of delay comes at once; anything else may wait for the phone.
 export function urgencyOf(props: ActivityProps) {
-	return `${props.phase}|${Option.getOrElse(props.gate, Function.constant(''))}|${Number.round(Duration.toMinutes(props.delay) / 5, 0)}|${Array.join(Array.getSomes(Array.map(props.steps, step => step.problem)), '|')}`
+	return `${props.phase}|${Option.getOrElse(props.gate, Function.constant(''))}|${Number.round(Duration.toMinutes(props.delay) / 5, 0)}|${Array.join(Array.getSomes(Array.map(props.steps, Struct.get('problem'))), '|')}`
 }

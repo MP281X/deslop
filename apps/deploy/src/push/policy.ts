@@ -1,4 +1,18 @@
-import {Array, DateTime, Duration, Filter, Function, HashSet, Number, Option, Record, String, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Filter,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Predicate,
+	Record,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
@@ -13,12 +27,10 @@ export function persistentStops(snapshot: Snapshot) {
 		}
 		const source = Option.contains(item.scope, 'system') ? 'System services' : 'User services'
 		if (!Array.some(snapshot.sources, row => row.name === source && Option.isNone(row.error))) return []
-		const at = pipe(
-			item.failure,
-			Option.flatMap(failure => failure.at),
-			Option.getOrUndefined
-		)
-		if (at === undefined || pipe(at, DateTime.add({minutes: 5}), DateTime.isGreaterThan(snapshot.time))) return []
+		const at = pipe(item.failure, Option.flatMap(Struct.get('at')), Option.getOrUndefined)
+		if (Predicate.isUndefined(at) || pipe(at, DateTime.add({minutes: 5}), DateTime.isGreaterThan(snapshot.time))) {
+			return []
+		}
 		return [{id: item.id, name: workloadName(item), stoppedAt: at}]
 	})
 }
@@ -97,11 +109,11 @@ export function observations(
 			)
 		])
 	]
-	const last = Record.fromIterableBy(previous, reading => reading.key)
+	const last = Record.fromIterableBy(previous, Struct.get('key'))
 	return Array.map(current, reading => {
 		const before = last[reading.key]
 		if (
-			before === undefined ||
+			Predicate.isUndefined(before) ||
 			before.recovered !== reading.recovered ||
 			(reading.item !== 'machine' && !reading.recovered)
 		) {

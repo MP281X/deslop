@@ -1,4 +1,18 @@
-import {Array, Equivalence, Function, Order, Option, Record, Redacted, Result, Schema, String, pipe} from 'effect'
+import {
+	Number,
+	Array,
+	Equivalence,
+	Function,
+	Order,
+	Option,
+	Predicate,
+	Record,
+	Redacted,
+	Result,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
@@ -37,9 +51,9 @@ export function shownPane(
 ) {
 	if (Option.isSome(chosen)) return chosen
 	const server = Option.getOrUndefined(Array.findFirst(directory.servers, row => Option.isSome(row.problem)))
-	if (server !== undefined) return Option.some(DirectoryPane.cases.Server.make({id: server.id}))
+	if (Predicate.isNotUndefined(server)) return Option.some(DirectoryPane.cases.Server.make({id: server.id}))
 	const issue = Option.getOrUndefined(Array.findFirst(directory.keys, row => Option.isSome(row.problem)))
-	if (issue !== undefined) return Option.some(DirectoryPane.cases.Key.make({provider: issue.provider}))
+	if (Predicate.isNotUndefined(issue)) return Option.some(DirectoryPane.cases.Key.make({provider: issue.provider}))
 	if (!Array.isReadonlyArrayNonEmpty(directory.keys)) {
 		return Option.map(Array.last(directory.servers), row => DirectoryPane.cases.Server.make({id: row.id}))
 	}
@@ -56,6 +70,7 @@ export function shownPane(
 	return Option.some(DirectoryPane.cases.Key.make({provider: busiest.provider}))
 }
 
+export type GatewayChoice = typeof GatewayChoice.Type
 export const GatewayChoice = Schema.Union([AddChoice, TimeFrame, Schema.Literal('submit-entry')])
 
 const directoryFields = {
@@ -92,10 +107,12 @@ export function paneOf(route: GatewayRoute) {
 	)
 }
 
-const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
+export type AccountRead = typeof AccountRead.Type
+export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
 export type Model = typeof Model.Type
-const Model = Schema.Struct({
+// oxlint-disable-next-line @deslop/lint/schema-class -- effect/ui's evolve rebuilds the model as a plain record.
+export const Model = Schema.Struct({
 	...aiMeteringFields,
 	...aiProxyFields,
 	...connectionsFields,
@@ -117,6 +134,7 @@ const Model = Schema.Struct({
 	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['success', 'error'])})
 })
 
+export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	...aiMeteringMessages,
 	...aiProxyMessages,
@@ -133,7 +151,6 @@ export const Message = UiSchema.TaggedEnum({
 	SavedSignOut: {value: Schema.Boolean},
 	SubmitField: {entry: Entry}
 })
-export type Message = typeof Message.Type
 
 function runAction(action: Action) {
 	return Command.match(Execute.make({action}), {
@@ -191,7 +208,7 @@ function usageArrives(
 }
 
 function ended(model: Model, feedback: Model['writes']['feedback']) {
-	return {count: model.writes.count + 1, feedback}
+	return {count: Number.increment(model.writes.count), feedback}
 }
 
 export const definition = Component.define({
@@ -222,7 +239,7 @@ export const update = definition.update({
 				busy: false,
 				entryDraft: Option.none(),
 				entrySheet: Option.none(),
-				fieldVersion: $.model.fieldVersion + 1,
+				fieldVersion: Number.increment($.model.fieldVersion),
 				writes: ended($.model, 'success')
 			})
 		}
@@ -232,7 +249,7 @@ export const update = definition.update({
 			...completion.state,
 			entryDraft: added ? Option.none() : $.model.entryDraft,
 			...(added && {entrySheet: Option.none()}),
-			fieldVersion: added ? $.model.fieldVersion + 1 : $.model.fieldVersion,
+			fieldVersion: added ? Number.increment($.model.fieldVersion) : $.model.fieldVersion,
 			// A server added already connected is done here; one that went on to its authorization page ends when that returns.
 			...(added && Option.isNone(message.result) && {writes: ended($.model, 'success')})
 		})
@@ -255,7 +272,7 @@ export const update = definition.update({
 					message.id === 'add-key' ? EntrySheet.cases.Key.make({}) : EntrySheet.cases.Server.make({})
 				),
 				fieldError: Option.none(),
-				fieldVersion: $.model.fieldVersion + 1
+				fieldVersion: Number.increment($.model.fieldVersion)
 			})
 		}
 		if (!GatewayRoute.isAnyOf(['Home'])($.model.route) || message.id === periodOf($.model.route)) return $.model
@@ -332,7 +349,11 @@ export const update = definition.update({
 		return Result.match(entryOutcome({period: periodOf($.model.route), sheet: $.model.entrySheet}, value), {
 			// A pasted key for another provider can never be submitted here. Leave the field ready for the next paste.
 			onFailure: error =>
-				$.evolve({entryDraft: Option.none(), fieldError: Option.some(error), fieldVersion: $.model.fieldVersion + 1}),
+				$.evolve({
+					entryDraft: Option.none(),
+					fieldError: Option.some(error),
+					fieldVersion: Number.increment($.model.fieldVersion)
+				}),
 			onSuccess: action =>
 				$.evolve({busy: true, entryDraft: Option.some(message.entry), fieldError: Option.none()}).run(runAction(action))
 		})
@@ -359,7 +380,7 @@ export const update = definition.update({
 			entryDraft: Option.none(),
 			entrySheet: Option.some(EntrySheet.cases.Replace.make({provider: message.provider})),
 			fieldError: Option.none(),
-			fieldVersion: $.model.fieldVersion + 1
+			fieldVersion: Number.increment($.model.fieldVersion)
 		}),
 	Route: ($, message) => {
 		const periodChanged = periodOf(message.route) !== periodOf($.model.route)
@@ -389,7 +410,7 @@ export const update = definition.update({
 	SubmitField: ($, message) => {
 		if ($.model.busy) return $.model
 		const value = String.trim(Redacted.value(message.entry))
-		if (value === '') return $.model
+		if (String.isEmpty(value)) return $.model
 		return Result.match(entryOutcome({period: periodOf($.model.route), sheet: $.model.entrySheet}, value), {
 			onFailure: error => $.evolve({fieldError: Option.some(error)}),
 			onSuccess: action => $.evolve({busy: true, fieldError: Option.none()}).run(runAction(action))

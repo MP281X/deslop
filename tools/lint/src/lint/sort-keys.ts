@@ -1,9 +1,10 @@
-import {Array, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, String, Tuple, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {suspends} from '#lib/ast.ts'
+import {containsNode, suspends} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
 
 type Member = ESTree.ObjectExpression['properties'][number] | ESTree.TSSignature
 type Keyed = {member: Member; name: string; tokens: readonly string[]}
@@ -13,7 +14,7 @@ function charRank(char: string) {
 	const code = pipe(char, String.charCodeAt(0), Option.getOrElse(Function.constant(0)))
 	if (!Number.between(code, {maximum: 127, minimum: 45})) return code
 	if (code === 45) return 65
-	if (code < 48) return code - 1
+	if (code < 48) return Number.decrement(code)
 	if (code < 58) return code + 18
 	if (code < 65) return code - 11
 	if (code < 91) return code + 11
@@ -57,9 +58,25 @@ function memberRange(context: Context, member: Member) {
 	})
 	const text = context.sourceCode.getText(member)
 	if (member.type !== 'Property' && (String.endsWith(text, ';') || String.endsWith(text, ','))) {
-		return [start, member.range[1] - 1] as const
+		return Tuple.make(start, Number.decrement(member.range[1]))
 	}
-	return [start, member.range[1]] as const
+	return Tuple.make(start, member.range[1])
+}
+
+function evaluates(context: Context, member: Member) {
+	return (
+		member.type === 'Property' &&
+		containsNode({
+			context,
+			matches: node =>
+				Array.contains(
+					['CallExpression', 'NewExpression', 'UpdateExpression', 'AssignmentExpression', 'TaggedTemplateExpression'],
+					node.type
+				),
+			node: member.value,
+			throughFunctions: false
+		})
+	)
 }
 
 function sortRunOf(
@@ -98,6 +115,20 @@ function sortRunOf(
 					})
 					return
 				}
+				if (
+					pipe(
+						run,
+						Array.filter(entry => evaluates(context, entry.member)),
+						Array.window(2),
+						Array.some(pair => naturalOrder(pair[0], pair[1]) > 0)
+					)
+				) {
+					context.report({
+						message: 'Sort these keys manually, preserving the evaluation order of their expressions.',
+						node: misplaced[1].member
+					})
+					return
+				}
 				const ranges = Array.map(run, entry => memberRange(context, entry.member))
 				const separators = pipe(
 					ranges,
@@ -115,7 +146,7 @@ function sortRunOf(
 						run,
 						Array.map(ranges, range => String.slice(context.sourceCode.text, range[0], range[1]))
 					),
-					Array.sort(Order.mapInput(naturalOrder, (pair: readonly [Keyed, string]) => pair[0])),
+					Array.sortWith((pair: readonly [Keyed, string]) => pair[0], naturalOrder),
 					Array.zipWith(Array.append(separators, ''), (pair, separator) => `${pair[1]}${separator}`),
 					Array.join('')
 				)
@@ -141,9 +172,25 @@ function sortMembers(context: Context, members: readonly Member[]) {
 	}
 }
 
+// Both APIs compare the first field first. Alphabetizing their arguments changes the comparator.
+function definesPriority(context: Context, node: ESTree.ObjectExpression) {
+	if (
+		node.parent.type !== 'CallExpression' ||
+		node.parent.arguments[0] !== node ||
+		node.parent.callee.type !== 'MemberExpression'
+	) {
+		return false
+	}
+	return (
+		importedMember({context, importedName: 'Order', node: node.parent.callee, propertyName: 'Struct'}) ||
+		importedMember({context, importedName: 'Struct', node: node.parent.callee, propertyName: 'makeOrder'})
+	)
+}
+
 export const sortKeys = defineRule({
 	create: context => ({
 		ObjectExpression: node => {
+			if (definesPriority(context, node)) return
 			// Even an already sorted literal would change execution order after a key rename.
 			if (node.properties.length > 1 && Array.countBy(node.properties, property => suspends(context, property)) > 1) {
 				context.report({
@@ -162,6 +209,11 @@ export const sortKeys = defineRule({
 		docs: {
 			examples: {
 				accepted: [
+					{
+						'sample.ts': `import {Order, Struct} from 'effect'
+export const byFailures = Order.Struct({failing: Order.flip(Order.Boolean), app: Order.String})
+export const byName = Struct.makeOrder({name: Order.String, app: Order.String})`
+					},
 					{
 						'sample.ts': `export type Range = {end: number; label: string; start: number}
 export const range: Range = {end: 2, label: 'week', start: 1}

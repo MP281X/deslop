@@ -1,4 +1,4 @@
-import {Option} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -30,8 +30,8 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 			const read = screen.failed ? PaneRead.Failed({message: 'Couldn’t Load Chapters', retry: true}) : waited
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
-			const view = page === undefined ? h.view : screen.readerLayout(h.view, 'layout')
-			const sized = page === undefined ? view : screen.selection.back(view, 'accessibilityEscape')
+			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')
+			const sized = Predicate.isUndefined(page) ? view : screen.selection.back(view, 'accessibilityEscape')
 			const presentation =
 				// A turn whose place could not be saved is the system's alert, once per failed write.
 				overlay(h, system, {
@@ -47,39 +47,38 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					title: 'OPM',
 					toolbar: {actions: toolbarOf(screen), choose: screen.choose}
 				},
-				presentation: page === undefined ? presentation : undefined,
+				presentation: Predicate.isUndefined(page) ? presentation : undefined,
 				retry: screen.retry,
 				// Each Read or Unread mark plays one haptic once it lands or fails.
 				writes: screen.writes
 			})
 			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.
-			const stack =
-				page === undefined
-					? pane
-					: system
-							.Host<never>()
-							.key('host')
-							.style({flex: 1})
-							.children(
-								screen.readerPath(
-									system
-										.Navigation<never>()
-										.key('pages')
-										// The chapter is the stack's top page, so the system's edge swipe pops it and goes back.
-										.prop('path', [page.id])
-										.children(
-											pane,
-											system
-												.Slot<never>()
-												.key('chapter')
-												.prop('name', 'destination')
-												.prop('extraProps', {value: page.id})
-												.children(Reader(screen, page))
-										),
-									'pathChange'
-								),
-								presentation
-							)
+			const stack = Predicate.isUndefined(page)
+				? pane
+				: system
+						.Host<never>()
+						.key('host')
+						.style({flex: 1})
+						.children(
+							screen.readerPath(
+								system
+									.Navigation<never>()
+									.key('pages')
+									// The chapter is the stack's top page, so the system's edge swipe pops it and goes back.
+									.prop('path', [page.id])
+									.children(
+										pane,
+										system
+											.Slot<never>()
+											.key('chapter')
+											.prop('name', 'destination')
+											.prop('extraProps', {value: page.id})
+											.children(Reader(screen, page))
+									),
+								'pathChange'
+							),
+							presentation
+						)
 			return sized.style(frame(theme.scheme)).children(stack)
 		})
 	})

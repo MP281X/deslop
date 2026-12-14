@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
+import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {Control, SheetKind} from '@deslop/components/model'
@@ -98,7 +98,7 @@ function exposeSheet(
 export function dialogSheet(screen: DeployScreen, theme: Theme) {
 	return pipe(
 		Option.fromUndefinedOr(screen.dialog),
-		Option.filter(dialog => dialog.open),
+		Option.filter(Struct.get('open')),
 		Option.map(dialog => {
 			const common = {dismiss: screen.dismiss, label: dialog.label, open: true} satisfies SheetCommon
 			if (Predicate.isTagged(dialog, 'Expose')) return exposeSheet(screen, theme, dialog, common)

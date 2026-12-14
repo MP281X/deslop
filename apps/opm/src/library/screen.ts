@@ -1,5 +1,20 @@
 import type {DateTime} from 'effect'
-import {Effect, Array, Function, HashMap, Number, Option, Order, Schema, SchemaGetter, String, pipe} from 'effect'
+import {
+	Effect,
+	Array,
+	Function,
+	HashMap,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Schema,
+	SchemaGetter,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {Route} from 'effect/ui'
 
@@ -15,26 +30,22 @@ import {
 	isNewRelease,
 	keyOf,
 	readingAt,
-	Position
+	Position,
+	ChapterIdentity,
+	type ChapterNumber
 } from '#chapters/contract.ts'
-import type {ChapterIdentity, ChapterNumber} from '#chapters/contract.ts'
-import {PlaceState, baseOf, isPending, shownReading} from '#chapters/shared.ts'
-import type {PlannedSave, Progress, Places} from '#chapters/shared.ts'
+import {PlannedSave, PlaceState, baseOf, isPending, shownReading} from '#chapters/shared.ts'
+import type {Progress, Places} from '#chapters/shared.ts'
 
-export type Library = typeof Library.Type
-export const Library = Schema.Struct({
+export class Library extends Schema.Class<Library, {readonly brand: unique symbol}>('opm/Library')({
 	adjacent: Schema.HashMap(ChapterKey, ChapterEntry),
 	entries: Schema.HashMap(ChapterKey, ChapterEntry),
 	manga: Schema.Array(ChapterEntry),
 	webcomic: Schema.Array(ChapterEntry)
-})
+}) {}
 
 export function coverOf(model: {library: Library}, id: ChapterKey) {
-	return pipe(
-		model.library.entries,
-		HashMap.get(id),
-		Option.flatMap(row => row.cover)
-	)
+	return pipe(model.library.entries, HashMap.get(id), Option.flatMap(Struct.get('cover')))
 }
 
 export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: HashMap.empty(), manga: [], webcomic: []})
@@ -46,14 +57,14 @@ function neighbours(items: readonly ChapterEntry[]) {
 export function indexLibrary(entries: readonly ChapterEntry[]): Library {
 	const manga = Array.filter(entries, chapter => chapter.series === 'manga')
 	const webcomic = Array.filter(entries, chapter => chapter.series === 'webcomic')
-	return {
+	return Library.make({
 		adjacent: HashMap.fromIterable(
-			Array.map([...neighbours(manga), ...neighbours(webcomic)], pair => [keyOf(pair[0]), pair[1]] as const)
+			Array.map([...neighbours(manga), ...neighbours(webcomic)], pair => Tuple.make(keyOf(pair[0]), pair[1]))
 		),
-		entries: HashMap.fromIterable(Array.map(entries, chapter => [keyOf(chapter), chapter] as const)),
+		entries: HashMap.fromIterable(Array.map(entries, chapter => Tuple.make(keyOf(chapter), chapter))),
 		manga,
 		webcomic
-	}
+	})
 }
 
 // One status for a row's mark: new, not started, part read or read.
@@ -69,12 +80,12 @@ function rowOf(
 	reading: Option.Option<Position>,
 	options: {readonly fresh: boolean; readonly mark: ReturnType<typeof markState>}
 ) {
-	const done = Option.exists(reading, position => position.done)
+	const done = Option.exists(reading, Struct.get('done'))
 	const progress = pipe(
 		reading,
 		Option.filter(position => entry.pageCount !== 0 && !position.done && position.page > 0),
 		Option.map(position => {
-			const page = Number.min(position.page + 1, entry.pageCount)
+			const page = Number.min(Number.increment(position.page), entry.pageCount)
 			return {
 				line: `Page ${page} of ${entry.pageCount}`,
 				ratio: page / entry.pageCount,
@@ -88,20 +99,29 @@ function rowOf(
 		onSome: at => (isSameDay(at, now) ? 'Today' : dayOf(at, now))
 	})
 	const toggle = done
-		? Control.cases.Command.make({id: `unread:${keyOf(entry)}`, label: 'Unread', symbol: Option.some('xmark')})
-		: Control.cases.Command.make({id: `read:${keyOf(entry)}`, label: 'Read', symbol: Option.some('checkmark')})
+		? Control.cases.Command.make({
+				id: `unread:${ChapterIdentity.format(entry)}`,
+				label: 'Unread',
+				symbol: Option.some('xmark')
+			})
+		: Control.cases.Command.make({
+				id: `read:${ChapterIdentity.format(entry)}`,
+				label: 'Read',
+				symbol: Option.some('checkmark')
+			})
 	const title = `Chapter ${entry.number}`
 	const name = String.trim(entry.title)
 	const named = String.isNonEmpty(name) && name !== title
-	const state = stateOf({done, fresh: options.fresh, reading: progress !== undefined})
+	const state = stateOf({done, fresh: options.fresh, reading: Predicate.isNotUndefined(progress)})
 	return {
 		cover: Option.getOrUndefined(entry.cover),
-		data: {id: keyOf(entry), title},
+		data: {id: ChapterIdentity.format(entry), title},
 		date,
 		display: named ? `${entry.number}  ${name}` : title,
 		// A chapter newer than any opened and not opened itself.
 		fresh: options.fresh,
-		mark: options.mark === undefined ? undefined : {...toggle, disabled: options.mark === 'saving'},
+		identity: keyOf(entry),
+		mark: Predicate.isUndefined(options.mark) ? undefined : {...toggle, disabled: options.mark === 'saving'},
 		muted: done,
 		// The chapter's own name, or its number alone where the source gives none.
 		name: named ? name : title,
@@ -128,9 +148,7 @@ export function shelfOrder(shelves: Record<Series, readonly ChapterRow[]>): read
 	return pipe(
 		Series.literals,
 		Array.filter(series => Array.isReadonlyArrayNonEmpty(shelves[series])),
-		Array.sort(
-			Order.mapInput(Order.Boolean, (series: Series) => !Array.some(shelves[series], chapter => chapter.fresh))
-		)
+		Array.sortWith(series => !Array.some(shelves[series], Struct.get('fresh')), Order.Boolean)
 	)
 }
 
@@ -159,20 +177,20 @@ export const MarkChoice = pipe(
 	Schema.TemplateLiteralParser([Schema.Literals(['read', 'unread']), ':', ChapterKey]),
 	Schema.decodeTo(Schema.toType(Schema.Struct({done: Schema.Boolean, key: ChapterKey})), {
 		decode: SchemaGetter.transform(parts => ({done: parts[0] === 'read', key: parts[2]})),
-		encode: SchemaGetter.transform(mark => [mark.done ? 'read' : 'unread', ':', mark.key] as const)
+		encode: SchemaGetter.transform(mark => Tuple.make(mark.done ? 'read' : 'unread', ':', mark.key))
 	})
 )
 
 export function markTurn(library: Library, places: Places, progress: Progress, mark: MarkChoice) {
 	const chapter = Option.getOrUndefined(HashMap.get(library.entries, mark.key))
 	const state = {canMark: true, places, positions: progress.positions}
-	if (chapter === undefined || markState(chapter, state) !== 'ready') return undefined
-	if (Option.exists(positionOf(chapter, state), position => position.done) === mark.done) return undefined
-	return {
+	if (Predicate.isUndefined(chapter) || markState(chapter, state) !== 'ready') return undefined
+	if (Option.exists(positionOf(chapter, state), Struct.get('done')) === mark.done) return undefined
+	return PlannedSave.make({
 		base: baseOf(progress, mark.key),
-		intent: ReadingIntent.cases.Mark.make({chapter: {number: chapter.number, series: chapter.series}, read: mark.done}),
+		intent: ReadingIntent.cases.Mark.make({chapter: mark.key, read: mark.done}),
 		pages: chapter.pageCount
-	} satisfies PlannedSave
+	}) satisfies PlannedSave
 }
 
 // The Read and Unread marks that stopped waiting between two reads of the places: each landed when acknowledged, or when its place left because the committed one agrees with it.
@@ -215,7 +233,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	const latest = pipe(
 		entries,
 		Array.filter(chapter => Position.reading(positionOf(chapter, saved)) !== 'unread'),
-		Array.map(chapter => chapter.number),
+		Array.map(Struct.get('number')),
 		Array.match({
 			onEmpty: Option.none<ChapterNumber>,
 			onNonEmpty: numbers => Option.some(Array.max(numbers, Order.Number))
@@ -227,10 +245,10 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 		const mark = markState(chapter, saved)
 		const fresh = isNewRelease(Position.reading(progress), chapter.number, latest)
 		if (
-			cached !== undefined &&
+			Predicate.isNotUndefined(cached) &&
 			previous?.now === now &&
 			cached.fresh === fresh &&
-			(cached.mark !== undefined) === (mark !== undefined) &&
+			Predicate.isNotUndefined(cached.mark) === Predicate.isNotUndefined(mark) &&
 			(cached.mark?.disabled === true) === (mark === 'saving')
 		) {
 			if (Option.getOrUndefined(positionOf(chapter, previous)) === Option.getOrUndefined(progress)) return cached
@@ -261,7 +279,7 @@ export function seriesOf(route: OpmRoute) {
 export function targetOf(route: OpmRoute) {
 	if (!OpmRoute.isAnyOf(['Library'])(route)) return undefined
 	return Option.getOrUndefined(
-		Option.map(route.search.chapter, number => ({number, series: seriesOf(route)}) satisfies ChapterIdentity)
+		Option.map(route.search.chapter, number => ChapterIdentity.make({number, series: seriesOf(route)}))
 	)
 }
 

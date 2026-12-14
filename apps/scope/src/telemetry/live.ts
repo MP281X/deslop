@@ -1,5 +1,5 @@
 import type {Equivalence} from 'effect'
-import {DateTime, Duration, Effect, Option, Stream} from 'effect'
+import {Number, DateTime, Duration, Effect, Option, Stream} from 'effect'
 
 import {TIME_FRAME_DURATIONS, type TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -13,7 +13,9 @@ export function slotWake(range: TimeFrame) {
 	return Stream.fromEffectRepeat(
 		Effect.gen(function* () {
 			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
-			yield* Effect.sleep(Duration.millis(slot - (DateTime.toEpochMillis(yield* DateTime.now) % slot) + 1))
+			yield* Effect.sleep(
+				Duration.millis(Number.increment(slot - (DateTime.toEpochMillis(yield* DateTime.now) % slot)))
+			)
 		})
 	)
 }

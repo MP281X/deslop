@@ -1,7 +1,19 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, FileSystem, Layer, MutableRef, Option, Redacted, String} from 'effect'
+import {
+	Array,
+	Deferred,
+	Effect,
+	Fiber,
+	FileSystem,
+	Layer,
+	MutableRef,
+	Option,
+	Predicate,
+	Redacted,
+	String
+} from 'effect'
 import type {Context} from 'effect'
 
 import {Apns} from '@deslop/runtime/server/apns'
@@ -10,7 +22,7 @@ import {ApnsAnswer, ApnsToken, apnsSize} from '@deslop/runtime/shared/apns'
 
 import {Push} from './server.ts'
 
-import {Chapter, ChapterNumber} from '#chapters/contract.ts'
+import {ChapterIdentity, Chapter, ChapterNumber} from '#chapters/contract.ts'
 import {Chapters} from '#chapters/server.ts'
 
 const ANSWER = {channel: Option.none(), reason: Option.none(), status: 200}
@@ -54,7 +66,7 @@ function apple() {
 						MutableRef.update(sent, names => [...names, name])
 						MutableRef.update(payloads, values => [...values, payload])
 						const hold = MutableRef.get(held)[name]
-						if (hold !== undefined) {
+						if (Predicate.isNotUndefined(hold)) {
 							yield* Deferred.succeed(hold.asked, undefined)
 							yield* Deferred.await(hold.answer)
 						}
@@ -85,10 +97,10 @@ it.layer(recipients.layer)(test => {
 		'announces a chapter only to the devices registered when it was saved',
 		Effect.fnUntraced(function* () {
 			const push = yield* Push
-			yield* push.takeRecipients(chapter(243))
+			yield* push.takeRecipients(ChapterIdentity.make(chapter(243)))
 			yield* push.register(device('a'))
 			yield* push.register(device('b'))
-			yield* push.takeRecipients(chapter(244))
+			yield* push.takeRecipients(ChapterIdentity.make(chapter(244)))
 			yield* push.register(device('c'))
 			MutableRef.set(recipients.answers, {b: ApnsAnswer.cases.Retry.make({...ANSWER, status: 503})})
 			assert.isFalse(yield* push.announce(chapter(244)))
@@ -98,7 +110,7 @@ it.layer(recipients.layer)(test => {
 			assert.deepStrictEqual(MutableRef.getAndSet(recipients.sent, []), ['b'])
 			assert.isTrue(yield* push.announce(chapter(243)))
 			assert.deepStrictEqual(MutableRef.getAndSet(recipients.sent, []), [])
-			yield* push.takeRecipients(chapter(245))
+			yield* push.takeRecipients(ChapterIdentity.make(chapter(245)))
 			assert.isTrue(yield* push.announce(chapter(245)))
 			assert.deepStrictEqual(MutableRef.get(recipients.sent), ['a', 'b', 'c'])
 		})
@@ -122,7 +134,7 @@ it.layer(kept.layer)(test => {
 			MutableRef.set(kept.held, {d: hold})
 			yield* push.register(device('a'))
 			yield* push.register(device('d'))
-			yield* push.takeRecipients(chapter(244))
+			yield* push.takeRecipients(ChapterIdentity.make(chapter(244)))
 			const announcing = yield* Effect.forkChild(push.announce(chapter(244)))
 			yield* Deferred.await(hold.asked)
 			// The phone registers the same token for its development build while Apple's answer is on its way.
@@ -131,7 +143,7 @@ it.layer(kept.layer)(test => {
 			assert.isTrue(yield* Fiber.join(announcing))
 			MutableRef.set(kept.answers, {})
 			MutableRef.set(kept.held, {})
-			yield* push.takeRecipients(chapter(245))
+			yield* push.takeRecipients(ChapterIdentity.make(chapter(245)))
 			assert.isTrue(yield* push.announce(chapter(245)))
 			assert.deepStrictEqual(MutableRef.get(kept.sent), ['a', 'd', 'a', 'd'])
 		})
@@ -148,7 +160,7 @@ it.layer(oversized.layer)(test => {
 			const long = chapter(261, String.repeat('💥', 1200))
 			// The development build on the Simulator, which marks its sandbox tokens with `.dev`.
 			yield* push.register(device('a', 'xyz.mp281x.opm.dev.dev'))
-			yield* push.takeRecipients(long)
+			yield* push.takeRecipients(ChapterIdentity.make(long))
 			yield* push.register(device('b'))
 			assert.isTrue(yield* push.announce(long))
 			assert.isTrue(yield* push.announce(long))

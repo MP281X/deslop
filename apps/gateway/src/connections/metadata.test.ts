@@ -4,6 +4,7 @@ import {Array, Option, String} from 'effect'
 
 import {McpSchema} from 'effect/ai'
 
+import {ServerIcon} from './contract.ts'
 import {clientMetadata, serverIcons, serverName} from './metadata.ts'
 
 it('names a server by the first label of its host, safe inside a tool name', () => {
@@ -33,8 +34,8 @@ it('keeps at most two small icons a page can show', () => {
 			)
 		),
 		[
-			{src: 'https://example.test/a.png', theme: Option.some('dark')},
-			{src: 'data:image/png;base64,AAAA', theme: Option.none()}
+			ServerIcon.make({src: 'https://example.test/a.png', theme: Option.some('dark')}),
+			ServerIcon.make({src: 'data:image/png;base64,AAAA', theme: Option.none()})
 		]
 	)
 	assert.deepStrictEqual(serverIcons(Option.none()), [])

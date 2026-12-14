@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, Schema} from 'effect'
+import {Array, Option, Schema, Struct} from 'effect'
 
 import {McpSchema} from 'effect/ai'
 
@@ -30,7 +30,7 @@ it('names the page by its Gateway address', () => {
 		PAGE
 	)
 	assert.deepStrictEqual(
-		Option.map(result, read => Array.map(read.contents, content => content.uri)),
+		Option.map(result, read => Array.map(read.contents, Struct.get('uri'))),
 		Option.some(['ui://scope/scope/trace'])
 	)
 })

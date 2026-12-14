@@ -1,4 +1,4 @@
-import {Effect, Option, References} from 'effect'
+import {Effect, Option, Predicate, References} from 'effect'
 import type {Tracer} from 'effect'
 
 import {outcomeOf} from './metrics.ts'
@@ -20,7 +20,9 @@ export function detached<A, E, R>(
 	} = {}
 ): Effect.Effect<A, E, R> {
 	return Effect.flatMap(
-		options.trigger === undefined ? Effect.option(Effect.currentParentSpan) : Effect.succeedSome(options.trigger),
+		Predicate.isUndefined(options.trigger)
+			? Effect.option(Effect.currentParentSpan)
+			: Effect.succeedSome(options.trigger),
 		trigger =>
 			effect.pipe(
 				Effect.withSpan(name, {

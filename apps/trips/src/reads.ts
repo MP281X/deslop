@@ -23,12 +23,10 @@ import {
 import {PickedBooking, ImportIntent, SettledShares, ShareId, TicketSelection} from '#flights/screen.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 
-type Action = typeof Action.Type
-
+export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({Delete: {id: FlightId}})
 
 export type FlightsReadFailure = typeof FlightsReadFailure.Type
-
 export const FlightsReadFailure = Schema.Union([
 	AuthError,
 	FlightsError,
@@ -37,11 +35,9 @@ export const FlightsReadFailure = Schema.Union([
 ])
 
 export type WriteFailure = typeof WriteFailure.Type
-
-const WriteFailure = Schema.Union([FlightsReadFailure, ImportError, WriteError])
+export const WriteFailure = Schema.Union([FlightsReadFailure, ImportError, WriteError])
 
 export type WriteCause = typeof WriteCause.Type
-
 export const WriteCause = Schema.Cause(WriteFailure, Schema.Defect())
 
 export function writeProblem(cause: WriteCause) {
@@ -56,7 +52,10 @@ export function writeProblem(cause: WriteCause) {
 }
 
 // Neither a failure nor a save when the person left the picker alone.
-const Written = Schema.Struct({error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean})
+class Written extends Schema.Class<Written, {readonly brand: unique symbol}>('trips/Written')({
+	error: Schema.OptionFromUndefinedOr(WriteCause),
+	saved: Schema.Boolean
+}) {}
 
 // Runs what the person asked: one at a time, and only while someone is signed in.
 export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Action}, success: Written}) {
@@ -76,20 +75,19 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 									yield* reads.remove(input.id)
 								}),
 								{
-									onFailure: error => ({error: Option.some(error), saved: false}),
-									onSuccess: () => ({error: Option.none(), saved: true})
+									onFailure: error => Written.make({error: Option.some(error), saved: false}),
+									onSuccess: () => Written.make({error: Option.none(), saved: true})
 								}
 							)
 					}),
 					reads.exclusive.withPermitsIfAvailable(1),
-					Effect.map(Option.getOrElse(() => ({error: Option.none(), saved: false})))
+					Effect.map(Option.getOrElse(() => Written.make({error: Option.none(), saved: false})))
 				)
 		})
 	)
 }
 
 export type ImportOutcome = typeof ImportOutcome.Type
-
 export const ImportOutcome = Schema.TaggedUnion({
 	Accepted: {booking: BookingImport},
 	Cancelled: {},
@@ -185,7 +183,7 @@ export class ActOnShare extends Command.Service<ActOnShare>()('Trips/ActOnShare'
 			Handset,
 			device => (request: {readonly action: ShareAction}) =>
 				Option.match(device.shares, {
-					onNone: () => Effect.succeed({accepted: 0, queued: []}),
+					onNone: () => Effect.succeed(SettledShares.make({accepted: 0, queued: []})),
 					onSome: queue =>
 						Effect.andThen(
 							ShareAction.match(request.action, {

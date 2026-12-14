@@ -1,6 +1,7 @@
-import {Function, Option, Record} from 'effect'
+import {Function, Option, Record, Struct} from 'effect'
 
-import type {AiUsageEntry, ProviderUsage} from './contract.ts'
+import {AiUsageEntry} from './contract.ts'
+import type {ProviderUsage} from './contract.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
 
@@ -73,8 +74,7 @@ export function openAiEntry(
 	})
 	// Events without final usage retain the last complete estimate, never turn it into zero spend.
 	return {
-		entry: {
-			...current,
+		entry: AiUsageEntry.revise(current, {
 			costSource: Option.match(estimatedCost, {
 				onNone: () => entry.costSource,
 				onSome: Function.constant('estimated' as const)
@@ -82,14 +82,14 @@ export function openAiEntry(
 			costUsd: Option.orElse(estimatedCost, () => entry.costUsd),
 			estimated: true,
 			spendSource: Option.some('openai' as const)
-		},
+		}),
 		finalUsage: options.finalUsage
 	}
 }
 
 export function anthropicEntry(decoded: ProviderUsage, current: AiUsageEntry, options: {readonly finalUsage: boolean}) {
 	const usage = Option.flatten(decoded.usage)
-	const messageUsage = Option.flatMap(decoded.message, message => message.usage)
+	const messageUsage = Option.flatMap(decoded.message, Struct.get('usage'))
 	if (Option.isNone(usage) && Option.isNone(messageUsage)) {
 		return {entry: current, finalUsage: options.finalUsage}
 	}
@@ -97,8 +97,7 @@ export function anthropicEntry(decoded: ProviderUsage, current: AiUsageEntry, op
 	const priced = Option.exists(current.model, model => model === 'claude-haiku-5-5')
 	const inputRate = current.inputTokens + current.cacheReadTokens + current.cacheWriteTokens > 100_000 ? 0.5 : 0.1
 	return {
-		entry: {
-			...current,
+		entry: AiUsageEntry.revise(current, {
 			costSource: priced ? ('estimated' as const) : ('unknown' as const),
 			costUsd: Option.liftPredicate(
 				((current.inputTokens +
@@ -111,7 +110,7 @@ export function anthropicEntry(decoded: ProviderUsage, current: AiUsageEntry, op
 			),
 			estimated: true,
 			spendSource: Option.some('byok' as const)
-		},
+		}),
 		finalUsage: options.finalUsage
 	}
 }

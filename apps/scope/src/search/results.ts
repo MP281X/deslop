@@ -1,23 +1,36 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Predicate, Record, String, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
-import {McpServerName, McpToolName} from './contract.ts'
-import type {
+import {
 	CompactLog,
-	ListOperationsParams,
+	McpServerName,
+	McpToolName,
 	OperationCursor,
 	OperationRow,
 	OperationsAnswer,
-	TraceRow,
-	FoundTrace
+	TraceRow
 } from './contract.ts'
+import type {FoundTrace, ListOperationsParams} from './contract.ts'
 
-import {appName, sideOf} from '#telemetry/contract.ts'
+import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
 import type {
 	AppName,
 	Attributes,
 	CountedOperation,
 	DiagnosticLog,
-	Operation,
 	OperationTrace,
 	Overview,
 	Runtime
@@ -76,7 +89,7 @@ export function traceRow(row: FoundTrace) {
 	const side = sideOf(row.service, row.runtime)
 	const relay = Option.flatMap(row.relay, attributes => attributesFlat(attributes, 'Gateway.call', {failedSpan: false}))
 	const error = diagnosis(row)
-	return {
+	return TraceRow.make({
 		app: appName(row.service),
 		at: row.start,
 		failure: Option.map(row.broken, span =>
@@ -99,16 +112,16 @@ export function traceRow(row: FoundTrace) {
 			Option.filter(Predicate.isString),
 			Option.map(name => McpToolName.make(name))
 		)
-	} satisfies TraceRow
+	})
 }
 
 export function compactLog(log: DiagnosticLog) {
-	return {
+	return CompactLog.make({
 		at: log.time,
+		...Struct.pick(log, ['message']),
 		level: logLevelOf(log.severity),
-		message: log.message,
-		span: Option.all({spanId: log.spanId, traceId: log.traceId})
-	} satisfies CompactLog
+		span: Option.map(Option.all({spanId: log.spanId, traceId: log.traceId}), SpanLocator.of)
+	})
 }
 
 export function pageOf<A>(rows: readonly A[], limit: number) {
@@ -124,12 +137,12 @@ const operationOrder = pipe(
 )
 
 function operationPlace(app: AppName, operation: {failures: number; name: string; runtime: Runtime}) {
-	return {
+	return OperationCursor.make({
 		app,
 		failed: operation.failures > 0,
 		name: operation.name,
 		side: Option.getOrElse(sideOf(app, operation.runtime), Function.constant(''))
-	} satisfies OperationCursor
+	})
 }
 
 export function pickOperations(input: ListOperationsParams) {
@@ -140,27 +153,24 @@ export function pickOperations(input: ListOperationsParams) {
 				Array.filter(
 					group => !Option.exists(input.cursor, cursor => operationOrder(operationPlace(group.app, group), cursor) <= 0)
 				),
-				Array.sort(Order.mapInput(operationOrder, (group: CountedOperation) => operationPlace(group.app, group)))
+				Array.sortWith(group => operationPlace(group.app, group), operationOrder)
 			),
 			input.limit
 		)
 }
 
 export function operationPage(overview: Overview, last: Option.Option<CountedOperation>) {
-	return {
+	return OperationsAnswer.make({
 		apps: Array.flatMap(overview.apps, entry => {
 			if (Array.isReadonlyArrayEmpty(entry.operations)) return []
-			const operations = Array.sort(
-				entry.operations,
-				Order.mapInput(operationOrder, (row: Operation) => operationPlace(entry.name, row))
-			)
+			const operations = Array.sortWith(entry.operations, row => operationPlace(entry.name, row), operationOrder)
 			return [
 				{
 					app: entry.name,
 					operations: Array.map(operations, operation => {
 						// The newest failing trace an operation keeps, whose span and message the tools show; its kept traces hold its newest failures.
 						const newest = Array.max(operation.traces, newestFailureLast)
-						return {
+						return OperationRow.make({
 							failedTraces: Option.liftPredicate(operation.failures, count => count > 0),
 							failure: Option.map(newest.failure, failure => ({...failure, trace: newest.id})),
 							name: operation.name,
@@ -169,13 +179,13 @@ export function operationPage(overview: Overview, last: Option.Option<CountedOpe
 							runs: operation.count,
 							side: sideOf(entry.name, operation.runtime),
 							slowest: Array.headNonEmpty(operation.traces).id
-						} satisfies OperationRow
+						})
 					})
 				}
 			]
 		}),
 		nextCursor: Option.map(last, row => operationPlace(row.app, row))
-	} satisfies OperationsAnswer
+	})
 }
 
 // Offsets count UTF-16 units; a window that would split a character takes all of it, and the next window skips the half already given.
@@ -187,7 +197,7 @@ export function sliceWhole(text: string, offset: number, limit: number) {
 	)
 	const endsInside = pipe(
 		text,
-		String.charCodeAt(offset + limit - 1),
+		String.charCodeAt(Number.decrement(offset + limit)),
 		Option.exists(Number.between({maximum: 0xdb_ff, minimum: 0xd8_00}))
 	)
 	return String.slice(text, offset + (startsInside ? 1 : 0), offset + limit + (endsInside ? 1 : 0))
@@ -197,7 +207,10 @@ export function sliceWhole(text: string, offset: number, limit: number) {
 export function withinBudget<A>(rows: readonly A[], size: (row: A) => number) {
 	const [, kept] = Array.mapAccum(rows, 0, (used, row, index) => {
 		const total = used + size(row)
-		return [total, Option.liftPredicate(row, () => index === 0 || total <= 64_000)] as const
+		return Tuple.make(
+			total,
+			Option.liftPredicate(row, () => index === 0 || total <= 64_000)
+		)
 	})
 	return Array.getSomes(Array.takeWhile(kept, Option.isSome))
 }
@@ -214,7 +227,7 @@ export function attributeWindow(
 	const entries = pipe(
 		attrs,
 		Record.toEntries,
-		Array.sort(Order.mapInput(Order.String, (entry: readonly [string, string | number | boolean]) => entry[0])),
+		Array.sortWith(entry => entry[0], Order.String),
 		Array.filter(
 			entry =>
 				Option.match(input.attribute, {onNone: Function.constTrue, onSome: key => entry[0] === key}) &&
@@ -227,7 +240,7 @@ export function attributeWindow(
 			page,
 			Array.map(entry => {
 				if (Predicate.isString(entry[1])) {
-					return [entry[0], sliceWhole(entry[1], input.textOffset, input.textLimit)] as const
+					return Tuple.make(entry[0], sliceWhole(entry[1], input.textOffset, input.textLimit))
 				}
 				return entry
 			}),

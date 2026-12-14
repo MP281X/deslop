@@ -6,16 +6,16 @@ const TARGETS = '.expo/targets'
 const TARGET_SOURCES = 'src/targets'
 const MODULE_SOURCES = 'src/modules'
 const VARIANT_CONFIG = 'src/push/iphone-config.ts'
-type JsonValue = typeof JsonValue.Type
-const JsonValue = Schema.fromJsonString(Schema.Unknown)
+export type JsonValue = typeof JsonValue.Type
+export const JsonValue = Schema.fromJsonString(Schema.Unknown)
 
 function encode(value: JsonValue) {
 	// oxlint-disable-next-line effecttsgo/schema-sync -- The Expo config template interpolates values decoded from manifest JSON and generated strings only.
 	return Schema.encodeSync(JsonValue)(value)
 }
 
-type NativeManifest = typeof NativeManifest.Type
-const NativeManifest = Schema.fromJsonString(
+export type NativeManifest = typeof NativeManifest.Type
+export const NativeManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({
 			iphone: Schema.Struct({

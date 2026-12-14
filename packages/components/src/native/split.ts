@@ -54,13 +54,13 @@ function column<M>(
 	const content = PaneRead.match(pane.read, {
 		Failed: failed =>
 			unavailable<M>(ui, {
-				...(pane.noun === undefined
+				...(Predicate.isUndefined(pane.noun)
 					? {title: failed.message}
 					: {cause: failed.message, title: `Couldn’t Load ${pane.noun}`}),
 				retry: failed.retry ? place.retry : undefined,
 				symbol: 'exclamationmark.triangle'
 			}),
-		Loading: () => (pane.waiting === undefined ? loadingView<M>(ui) : pane.waiting({beside: place.beside})),
+		Loading: () => (Predicate.isUndefined(pane.waiting) ? loadingView<M>(ui) : pane.waiting({beside: place.beside})),
 		Ready: () => pane.content({beside: place.beside})
 	})
 	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
@@ -152,7 +152,7 @@ function column<M>(
 							.prop('name', 'item')
 							.prop('extraProps', {
 								placement:
-									place.beside && place.extra === undefined && Option.isSome(toolbar)
+									place.beside && Predicate.isUndefined(place.extra) && Option.isSome(toolbar)
 										? 'topBarLeading'
 										: 'topBarTrailing',
 								visibilityPriority: 'high'

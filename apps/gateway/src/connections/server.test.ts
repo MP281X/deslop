@@ -3,10 +3,9 @@ import {assert, it} from '@effect/vitest'
 import {DateTime, Option, Schema} from 'effect'
 
 import {ConnectionGeneration, ConnectionItem, ServerId} from './contract.ts'
-import {connectionItem} from './server.ts'
 
 it('projects only a hostname from the connector address', () => {
-	const projected = connectionItem({
+	const projected = ConnectionItem.of({
 		addedAt: DateTime.makeUnsafe(0),
 		error: Option.none(),
 		generation: ConnectionGeneration.make('gen'),

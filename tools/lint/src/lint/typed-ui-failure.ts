@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -51,9 +51,9 @@ export const typedRpcReadFailure = defineRule({
 			}
 
 			const options = node.arguments[0]
-			if (options === undefined) return
+			if (Predicate.isUndefined(options)) return
 			const schema = failureSchema(context, 'Unknown', options)
-			if (schema !== undefined) {
+			if (Predicate.isNotUndefined(schema)) {
 				context.report({
 					message: 'Use the typed RPC read failure schema here; preserve domain, Auth and client failures.',
 					node: schema
@@ -69,6 +69,7 @@ export const typedRpcReadFailure = defineRule({
 						'apps/deploy/src/inventory/screen.ts': `import {Schema} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 class DeployError extends Schema.TaggedError<DeployError, {readonly brand: unique symbol}>()('DeployError', {message: Schema.String}) {}
+export type InventoryRead = typeof InventoryRead.Type
 export const InventoryRead = AsyncResult.Schema({error: DeployError, success: Schema.String})`
 					}
 				],
@@ -103,9 +104,9 @@ export const typedCommandFailure = defineRule({
 			}
 
 			const options = node.arguments[1]
-			if (options === undefined) return
+			if (Predicate.isUndefined(options)) return
 			const schema = failureSchema(context, 'String', options)
-			if (schema !== undefined) {
+			if (Predicate.isNotUndefined(schema)) {
 				context.report({
 					message: 'Keep the tagged command failure in its error schema; choose its display text in the feature.',
 					node: schema

@@ -1,4 +1,4 @@
-import {Array, Function, MutableList, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, MutableList, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Variable} from 'vite-plus/lint/plugins'
@@ -91,7 +91,7 @@ function needsAlias(input: {context: Context; declaration: ESTree.VariableDeclar
 		node: pathTop(read),
 		text: input.context.sourceCode.getText(pathTop(read))
 	}))
-	const callbacks = Array.filter(paths, path => path.callback)
+	const callbacks = Array.filter(paths, Struct.get('callback'))
 	if (Array.isArrayEmpty(callbacks)) return false
 	return Array.some(
 		paths,
@@ -137,12 +137,12 @@ function report(input: {
 	const reads = pipe(
 		input.variable.references,
 		Array.filter(reference => reference.isRead()),
-		Array.map(reference => reference.identifier)
+		Array.map(Struct.get('identifier'))
 	)
 	const text = input.context.sourceCode.getText(input.init)
 	const aliasRequired = needsAlias({context: input.context, declaration: input.declaration, reads})
 	const root = Option.getOrUndefined(rootName(input.init))
-	if (root === undefined || !Array.isArrayNonEmpty(reads)) return
+	if (Predicate.isUndefined(root) || !Array.isArrayNonEmpty(reads)) return
 	if (
 		!Array.every(reads, read => {
 			const used = outermost(read)
@@ -266,7 +266,7 @@ export const noPropertyAlias = defineRule({
 					node.parent.declarations.length === 1 &&
 					(node.parent.parent.type === 'BlockStatement' || node.parent.parent.type === 'StaticBlock') &&
 					node.id.type === 'Identifier' &&
-					node.id.typeAnnotation === null &&
+					Predicate.isNull(node.id.typeAnnotation) &&
 					node.init?.type === 'MemberExpression' &&
 					insideFunction(node.parent)
 				) {

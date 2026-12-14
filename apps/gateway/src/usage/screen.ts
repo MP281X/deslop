@@ -25,7 +25,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 import {uncertainCost} from '#ai-metering/shared.ts'
-import type {AiKeyItem, AiProvider} from '#ai-proxy/contract.ts'
+import type {AiKeyEntry, AiProvider} from '#ai-proxy/contract.ts'
 import {PROVIDER_ORDER} from '#ai-proxy/screen.ts'
 import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '#connections/contract.ts'
 
@@ -158,13 +158,13 @@ function momentAt(
 	return {
 		calls: pipe(
 			calls[`${at}`] ?? [],
-			Array.groupBy(entry => entry.id),
-			Record.map(entries => Number.sumAll(Array.map(entries, entry => entry.calls)))
+			Array.groupBy(Struct.get('id')),
+			Record.map(entries => Number.sumAll(Array.map(entries, Struct.get('calls'))))
 		),
 		keys: pipe(
 			Array.getSomes(Array.map(found, row => Option.map(row.provider, provider => ({provider, row})))),
 			Array.groupBy(entry => String.String(entry.provider)),
-			Record.map(entries => useOf(Array.map(entries, entry => entry.row)))
+			Record.map(entries => useOf(Array.map(entries, Struct.get('row'))))
 		),
 		total: useOf(found)
 	} satisfies Moment
@@ -175,21 +175,21 @@ export function boardOf(
 	range: TimeFrame,
 	reads: {
 		readonly ai: Option.Option<AiUsageWindow>
-		readonly keys: Option.Option<readonly AiKeyItem[]>
+		readonly keys: Option.Option<readonly AiKeyEntry[]>
 		readonly mcp: Option.Option<McpUsageWindow>
 		readonly servers: Option.Option<readonly WatchedConnection[]>
 	}
 ) {
 	return pipe(
 		reads.ai,
-		Option.map(ai => ai.range),
-		Option.orElse(() => Option.map(reads.mcp, mcp => mcp.range)),
+		Option.map(Struct.get('range')),
+		Option.orElse(() => Option.map(reads.mcp, Struct.get('range'))),
 		Option.map(window => {
 			const slotMillis = Duration.toMillis(window.size) * MERGED[range]
 			const end = DateTime.toEpochMillis(window.to)
 			// Slots are calendar boundaries, so the first and last may hold only part of the range: every call in it lands in a slot.
 			const first = Math.floor(DateTime.toEpochMillis(window.from) / slotMillis)
-			const length = Math.floor((end - 1) / slotMillis) - first + 1
+			const length = Number.increment(Math.floor(Number.decrement(end) / slotMillis) - first)
 			function index(at: DateTime.Utc) {
 				return Math.floor(DateTime.toEpochMillis(at) / slotMillis) - first
 			}
@@ -212,7 +212,7 @@ export function boardOf(
 			const moments = Array.makeBy(length, at => momentAt(series, calls, at))
 			const named = pipe(
 				reads.keys,
-				Option.getOrElse(Array.empty<AiKeyItem>),
+				Option.getOrElse(Array.empty<AiKeyEntry>),
 				Record.fromIterableWith(key => [key.provider, true])
 			)
 			const seen = pipe(
@@ -231,8 +231,8 @@ export function boardOf(
 				moments,
 				servers: pipe(
 					Option.match(reads.servers, {
-						onNone: () => Array.map(report, server => server.id),
-						onSome: servers => Array.map(servers, server => server.id)
+						onNone: () => Array.map(report, Struct.get('id')),
+						onSome: servers => Array.map(servers, Struct.get('id'))
 					}),
 					Array.dedupe,
 					Array.sort(Order.String)
@@ -270,10 +270,10 @@ export function totalOver(board: Board, span: readonly number[]) {
 function partsOf(buckets: readonly AiUsageBucket[], name: (bucket: AiUsageBucket) => Option.Option<string>) {
 	return pipe(
 		Array.flatMap(buckets, bucket => Option.toArray(Option.map(name(bucket), found => ({bucket, name: found})))),
-		Array.groupBy(entry => entry.name),
+		Array.groupBy(Struct.get('name')),
 		Record.toEntries,
-		Array.map(entry => ({name: entry[0], use: useOf(Array.map(entry[1], found => found.bucket))}) satisfies Part),
-		Array.sort(Order.mapInput(Order.String, (part: Part) => part.name))
+		Array.map(entry => ({name: entry[0], use: useOf(Array.map(entry[1], Struct.get('bucket')))}) satisfies Part),
+		Array.sortWith(Struct.get('name'), Order.String)
 	)
 }
 

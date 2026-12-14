@@ -1,4 +1,4 @@
-import {Cause, Effect, Match, Option, Predicate, Result, Schema} from 'effect'
+import {Cause, Effect, Match, Number, Option, Predicate, Result, Schema} from 'effect'
 
 import {SdkHttpError, UnauthorizedError} from '@modelcontextprotocol/client'
 import {McpClientError} from 'effect/ai'
@@ -43,7 +43,9 @@ function thrownReason(cause: unknown, depth: number): Result.Result<FailureReaso
 	}
 	if (cause instanceof SdkHttpError) return Result.succeed(FailureReason.cases.HttpStatus.make({code: cause.status}))
 	if (cause instanceof UnauthorizedError) return Result.succeed(FailureReason.cases.Unauthorized.make({}))
-	if (Predicate.isError(cause) && cause.cause !== undefined) return thrownReason(cause.cause, depth + 1)
+	if (Predicate.isError(cause) && Predicate.isNotUndefined(cause.cause)) {
+		return thrownReason(cause.cause, Number.increment(depth))
+	}
 	if (Predicate.hasProperty(cause, 'code') && cause.code === 'ECONNREFUSED') {
 		return Result.succeed(FailureReason.cases.Refused.make({}))
 	}
@@ -76,10 +78,11 @@ export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 			? statusOf(failure)
 			: Option.none()
 	)
-	if (status !== undefined) return FailureReason.cases.HttpStatus.make({code: status})
+	if (Predicate.isNotUndefined(status)) return FailureReason.cases.HttpStatus.make({code: status})
 	return Option.match(Option.isOption(failure.cause) ? failure.cause : Option.fromUndefinedOr(failure.cause), {
 		onNone: () => describeOwn(failure),
-		onSome: inner => Result.getOrElse(thrownReason(inner, depth + 1), found => describe(found, depth + 1))
+		onSome: inner =>
+			Result.getOrElse(thrownReason(inner, Number.increment(depth)), found => describe(found, Number.increment(depth)))
 	})
 }
 

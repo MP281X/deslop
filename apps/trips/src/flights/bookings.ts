@@ -11,13 +11,13 @@ import {
 	Result,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
-import {tripNumberOf} from './contract.ts'
+import {Place, tripNumberOf} from './contract.ts'
 import type {LocalTime} from './contract.ts'
-import {SavedFlight} from './saved.ts'
-import type {SavedTraveller} from './saved.ts'
+import {SavedFlight, SavedTraveller} from './saved.ts'
 import {printed, ticketOf, nameOf, newer, leaversOf, seatTicket} from './seating.ts'
 import type {Leaver} from './seating.ts'
 import {HOUR, cityOf, isBooked, localDate, printedOn, samePlace, wallTime} from './shared.ts'
@@ -149,7 +149,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 							leaver =>
 								!HashSet.has(resolved, `${flight}:${leaver.index}`) && !(anonymous || (leaver.identified && identified))
 						),
-						Array.map(leaver => leaver.mover)
+						Array.map(Struct.get('mover'))
 					)
 				})
 			)
@@ -180,7 +180,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 	// Named travellers settle first: the places they leave cannot then hold back a segment that takes a whole reservation.
 	const claims = HashSet.empty().pipe(
 		claimsOf,
-		Array.filter(claim => claim.identified),
+		Array.filter(Struct.get('identified')),
 		Array.map(claim => `${claim.flight}:${claim.index}`),
 		HashSet.fromIterable,
 		claimsOf
@@ -196,7 +196,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 		return pipe(
 			taken,
 			Array.findFirst(claim => claim.flight === flight && claim.index === index),
-			Option.map(claim => claim.segment)
+			Option.map(Struct.get('segment'))
 		)
 	}
 	// The saved flights without the travellers leaving them, or nothing once nobody is left on one.
@@ -212,14 +212,16 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 				pipe(
 					flight.travellers,
 					Array.filter((_, index) => Equal.equals(takerOf(at, index), Option.some(segment))),
-					Array.map(traveller => ({
-						...traveller,
-						boardingGroup: Option.none(),
-						boardingPass: false,
-						coach: Option.none(),
-						seat: Option.none(),
-						seatOnPass: Option.none()
-					}))
+					Array.map(traveller =>
+						SavedTraveller.make({
+							...Struct.pick(traveller, Struct.keys(SavedTraveller.fields)),
+							boardingGroup: Option.none(),
+							boardingPass: false,
+							coach: Option.none(),
+							seat: Option.none(),
+							seatOnPass: Option.none()
+						})
+					)
 				)
 			)
 			const target = Array.findFirst(heldFlights, held => serviceOfFlight(held) === serviceOfFlight(item))
@@ -251,7 +253,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 							Option.filter(found.boardingAt, at => same && DateTime.isLessThanOrEqualTo(at, fields.departs)),
 							Option.filter(item.boardingAt, () => booked)
 						),
-						from: {...fields.from, bay: newer(found.from.bay, fields.from.bay)},
+						from: Place.make(Struct.assign(fields.from, {bay: newer(found.from.bay, fields.from.bay)})),
 						id: found.id,
 						live: Option.filter(
 							found.live,
@@ -262,16 +264,16 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 								Equal.equals(found.from.code, fields.from.code) &&
 								Equal.equals(found.to.code, fields.to.code)
 						),
-						number: fields.number === '' ? found.number : fields.number,
-						to: {...fields.to, bay: newer(found.to.bay, fields.to.bay)},
+						number: String.isEmpty(fields.number) ? found.number : fields.number,
+						to: Place.make(Struct.assign(fields.to, {bay: newer(found.to.bay, fields.to.bay)})),
 						travellers: seating.travellers
 					})
 				}
 			})
 			// Only the flight the segment joined changes, so a second saved row of one service keeps its travellers and files.
 			const rest = Array.map(heldFlights, flight => (Option.contains(target, flight) ? merged : flight))
-			return [
-				Option.isNone(target) && Array.isReadonlyArrayNonEmpty(merged.travellers) ? [...rest, merged] : rest,
+			return Tuple.make(
+				Option.isNone(target) && Array.isReadonlyArrayNonEmpty(merged.travellers) ? Array.append(rest, merged) : rest,
 				{
 					cancelled: Option.liftPredicate(merged.id, () => seating.matchedCancellations > 0),
 					touched: Option.liftPredicate(
@@ -281,13 +283,13 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 					unmatchedCancellations:
 						Array.countBy(item.travellers, entry => !isBooked(entry)) - seating.matchedCancellations
 				}
-			] as const
+			)
 		}
 	)
 	return {
-		cancelled: Array.getSomes(Array.map(changes, change => change.cancelled)),
+		cancelled: Array.getSomes(Array.map(changes, Struct.get('cancelled'))),
 		flights,
-		touched: Array.getSomes(Array.map(changes, change => change.touched)),
-		unmatchedCancellations: Number.sumAll(Array.map(changes, change => change.unmatchedCancellations))
+		touched: Array.getSomes(Array.map(changes, Struct.get('touched'))),
+		unmatchedCancellations: Number.sumAll(Array.map(changes, Struct.get('unmatchedCancellations')))
 	}
 }

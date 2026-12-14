@@ -1,19 +1,14 @@
-import {Array, Context, Effect, HashSet, Layer, Option, Stream, String, pipe} from 'effect'
+import {Array, Context, Effect, HashSet, Layer, Number, Option, Stream, String, Struct, Tuple, pipe} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
-import type {Query} from './queries.ts'
 import {listingQueries} from './queries.ts'
 
-import {NotesCursor} from '#notes/contract.ts'
-import type {NotesEvent, NoteId} from '#notes/contract.ts'
+import {NotesCursor, NotesEvent} from '#notes/contract.ts'
+import type {NoteId} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
-import {queryWords} from '#notes/shared.ts'
+import {Query} from '#notes/shared.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
-
-function cut(version: Option.Option<number>, ...events: NotesEvent[]) {
-	return [version, events] as const
-}
 
 export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/server/Listing', {
 	make: Effect.gen(function* () {
@@ -24,25 +19,25 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		// Read one committed cut; the stream advances its cursor only after the transaction succeeds.
 		const readCut = Effect.fnUntraced(function* (previous: Option.Option<number>, query: Option.Option<Query>) {
 			if (Option.isNone(previous)) {
-				return cut(yield* Effect.map(queries.latestVersion(), row => Option.some(row.version)), {
-					removed: [],
-					reset: true,
-					upserted: yield* queries.listItems(query)
-				})
+				return Tuple.make(yield* Effect.map(queries.latestVersion(), row => Option.some(row.version)), [
+					NotesEvent.make({removed: [], reset: true, upserted: yield* queries.listItems(query)})
+				])
 			}
 			const changes = yield* queries.listChanges(previous.value)
-			if (!Array.isReadonlyArrayNonEmpty(changes)) return cut(previous)
-			const items = yield* queries.changedItems({ids: Array.map(changes, row => row.id), query})
-			const present = HashSet.fromIterable(Array.map(items, item => item.id))
-			return cut(Option.some(Array.lastNonEmpty(changes).version), {
-				removed: pipe(
-					changes,
-					Array.filter(row => !HashSet.has(present, row.id)),
-					Array.map(row => row.id)
-				),
-				reset: false,
-				upserted: items
-			})
+			if (!Array.isReadonlyArrayNonEmpty(changes)) return Tuple.make(previous, Array.empty<NotesEvent>())
+			const items = yield* queries.changedItems({ids: Array.map(changes, Struct.get('id')), query})
+			const present = HashSet.fromIterable(Array.map(items, Struct.get('id')))
+			return Tuple.make(Option.some(Array.lastNonEmpty(changes).version), [
+				NotesEvent.make({
+					removed: pipe(
+						changes,
+						Array.filter(row => !HashSet.has(present, row.id)),
+						Array.map(Struct.get('id'))
+					),
+					reset: false,
+					upserted: items
+				})
+			])
 		})
 
 		// A slow queue reader coalesces signals, never patches: the next committed cut takes every change since its cursor.
@@ -68,12 +63,16 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				query: string
 			}) {
 				// A blank query lists every note; any other is read as the web's search reads it.
-				const words = pipe(String.trim(input.query), Option.liftPredicate(String.isNonEmpty), Option.map(queryWords))
+				const words = pipe(
+					String.trim(input.query),
+					Option.liftPredicate(String.isNonEmpty),
+					Option.map(text => Query.parse(text))
+				)
 				// The page and its total come from one short read, so a deletion between them cannot disagree.
 				const [found, total] = yield* pipe(
 					Effect.all(
 						[
-							queries.pageItems({cursor: input.cursor, limit: input.limit + 1, query: words}),
+							queries.pageItems({cursor: input.cursor, limit: Number.increment(input.limit), query: words}),
 							queries.countMatching(words)
 						],
 						{concurrency: 1}
@@ -92,7 +91,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					total: total.count
 				}
 			}),
-			search: (query: string) => events(Option.some(queryWords(query)))
+			search: (query: string) => events(Option.some(Query.parse(query)))
 		}
 	})
 }) {

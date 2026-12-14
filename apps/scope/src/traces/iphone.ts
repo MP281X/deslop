@@ -11,7 +11,7 @@ import {inlineError, milliseconds, spanLabel, unitOf, waterfallTicks} from './sc
 import type {Chart} from './screen.ts'
 
 import {appColor} from '#activity/screen.ts'
-import {appName, sideOf, spanKey} from '#telemetry/contract.ts'
+import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
 import type {TraceSpan} from '#telemetry/contract.ts'
 
 const TRACK = 5
@@ -59,11 +59,11 @@ function spanRow(
 	)
 	const column = system
 		.Column<never>()
-		.key(spanKey(span))
+		.key(SpanLocator.key(span))
 		.prop('alignment', 'leading')
 		.prop('spacing', 6)
 		.prop('modifiers', [
-			Modifier.cases.tag.make({tag: spanKey(span)}),
+			Modifier.cases.tag.make({tag: SpanLocator.key(span)}),
 			Modifier.cases.frame.make({
 				alignment: Option.some('leading'),
 				maxWidth: Option.some(10_000),
@@ -128,7 +128,7 @@ function spanRow(
 // The round figures along the foot of the waterfall, each under the place it marks.
 function placement(index: number, count: number) {
 	if (index === 0) return TICKS.first
-	if (index === count - 1) return TICKS.last
+	if (index === Number.decrement(count)) return TICKS.last
 	return TICKS.middle
 }
 

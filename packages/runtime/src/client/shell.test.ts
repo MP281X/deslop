@@ -1,6 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
 import {
+	Struct,
+	Number,
 	Context,
 	Data,
 	Deferred,
@@ -25,9 +27,10 @@ import {TestClock} from 'effect/testing'
 import {signOutMessage} from '#client/app-shell.ts'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '#client/live-stream.ts'
 import {Shell, layerShell, observeRead, readState} from '#client/shell.ts'
+import {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, AuthReason, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
-import type {Account} from '#shared/schema.ts'
+import {Account} from '#shared/schema.ts'
 
 function isSignOut(payload: unknown) {
 	return Predicate.hasProperty(payload, 'id') && payload.id === 'sign-out'
@@ -57,7 +60,7 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 			transport,
 			{
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read,
@@ -73,7 +76,7 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 	)
 }
 
-const host = testHost(Effect.succeed({...DEVELOPER, signOut: false}))
+const host = testHost(Effect.succeed(Account.make(Struct.assign(DEVELOPER, {signOut: false}))))
 
 it.effect(
 	'the shell keeps transport services and fences the protocol from the previous account generation',
@@ -271,7 +274,7 @@ it.effect(
 				Effect.gen(function* () {
 					yield* Effect.yieldNow
 					MutableRef.increment(checks)
-					return {...DEVELOPER, signOut: false}
+					return Account.make(Struct.assign(DEVELOPER, {signOut: false}))
 				})
 			)
 		)
@@ -284,7 +287,7 @@ it.effect(
 		yield* Effect.all([shell.checkDrop, shell.checkDrop, shell.checkDrop], {concurrency: 3})
 		yield* TestClock.adjust('29 seconds')
 		yield* shell.checkDrop
-		assert.strictEqual(MutableRef.get(checks), baseline + 1)
+		assert.strictEqual(MutableRef.get(checks), Number.increment(baseline))
 		yield* TestClock.adjust('2 seconds')
 		yield* shell.checkDrop
 		yield* TestClock.adjust('1 millis')

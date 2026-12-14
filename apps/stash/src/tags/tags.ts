@@ -1,6 +1,6 @@
-import {Array, HashSet, Option, Record, Result, Schema, String, Struct, pipe} from 'effect'
+import {Array, HashSet, Option, Predicate, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
 
-import {Organization, TagSymbol, tagSymbolOf} from '#notes/contract.ts'
+import {NamedTag, Organization, Rule, TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {NoteId, TagName} from '#notes/contract.ts'
 import {plainText} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
@@ -17,6 +17,7 @@ function tagKey(tag: string) {
 }
 
 export type ProviderOrganization = typeof ProviderOrganization.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const ProviderOrganization = Schema.Struct({
 	...Organization.fields,
 	definitions: Schema.Array(
@@ -29,13 +30,12 @@ export const ProviderOrganization = Schema.Struct({
 // The symbol a new tag wears: the one the organizer chose when it is one the app draws, else a stable mark for its name.
 function symbolOf(item: {readonly symbol: Option.Option<string>; readonly tag: string}) {
 	const chosen = Option.getOrUndefined(item.symbol)
-	if (chosen !== undefined && Schema.is(TagSymbol)(chosen)) return chosen
+	if (Predicate.isNotUndefined(chosen) && Schema.is(TagSymbol)(chosen)) return chosen
 	return tagSymbolOf(item.tag)
 }
 
 export function normalizeOrganization(found: ProviderOrganization) {
 	return Schema.decodeEffect(Organization)({
-		...found,
 		definitions: pipe(
 			found.definitions,
 			Array.map(item => {
@@ -45,12 +45,14 @@ export function normalizeOrganization(found: ProviderOrganization) {
 			Array.filter(item => String.isNonEmpty(tagKey(item.tag)))
 		),
 		lessons: Array.take(found.lessons, 6),
+		summary: found.summary,
 		tags: pipe(
 			found.tags,
 			Array.map(tagLabel),
 			Array.filter(tag => String.isNonEmpty(tagKey(tag))),
 			Array.dedupeWith((left, right) => tagKey(left) === tagKey(right))
-		)
+		),
+		title: found.title
 	})
 }
 
@@ -68,29 +70,31 @@ export function reconcileOrganization(organization: Organization, inUse: readonl
 	)
 	// Read from the last, so the first definition of a tag is the one kept.
 	const definitions = Record.fromEntries(
-		Array.reverse(Array.map(organization.definitions, item => [spelled(byKey, item.tag), Option.some(item)] as const))
+		Array.reverse(Array.map(organization.definitions, item => Tuple.make(spelled(byKey, item.tag), Option.some(item))))
 	)
 	return {
 		organization: Struct.omit(organization, ['definitions', 'tags']),
 		tags: Array.map(Array.dedupe(Array.map(organization.tags, tag => spelled(byKey, tag))), name => {
 			const found = Option.flatten(Record.get(definitions, name))
-			return {
-				definition: Option.map(found, item => item.definition),
+			return NamedTag.make({
+				definition: Option.map(found, Struct.get('definition')),
 				name,
-				symbol: Option.map(found, item => item.symbol)
-			}
+				symbol: Option.map(found, Struct.get('symbol'))
+			})
 		})
 	}
 }
 
 // The rules a page answer gave, each citing only the notes the page knows, in their order; a rule left citing none is dropped.
-export function cited<R extends {readonly notes: readonly string[]}>(rules: readonly R[], ids: readonly NoteId[]) {
+export function cited(
+	rules: readonly {readonly heading: string; readonly notes: readonly string[]; readonly rule: string}[],
+	ids: readonly NoteId[]
+) {
 	return Array.filterMap(rules, rule => {
 		const named = HashSet.fromIterable(rule.notes)
-		return pipe(
-			ids,
-			Array.filter(id => HashSet.has(named, id)),
-			Array.match({onEmpty: () => Result.failVoid, onNonEmpty: notes => Result.succeed({...rule, notes})})
+		return Rule.citing(
+			rule,
+			Array.filter(ids, id => HashSet.has(named, id))
 		)
 	})
 }

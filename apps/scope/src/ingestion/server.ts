@@ -1,19 +1,24 @@
-import {Array, Context, DateTime, Duration, Effect, Layer, Option, Record, Ref, Schedule, Struct, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	MutableHashMap,
+	Number,
+	Schedule,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
-import {MalformedExportError} from './contract.ts'
-import type {
-	IngestionAnswer,
-	LogsRequest,
-	MetricsRequest,
-	Origin,
-	RejectedExport,
-	Rejection,
-	TracesRequest
-} from './contract.ts'
+import {IngestionAnswer, IngestionRejection, IngestionService, MalformedExportError, Rejection} from './contract.ts'
+import type {LogsRequest, MetricsRequest, Origin, TracesRequest, RejectedExport} from './contract.ts'
 import {logBatch} from './log-batch.ts'
 import {metricsOf, storedMetrics} from './metric-parsing.ts'
 import type {ParsedMetric} from './metric-parsing.ts'
@@ -40,7 +45,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		const digest = yield* Digest.Digest
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
 		const utf8 = new TextEncoder()
-		const rejections = yield* Ref.make(Record.empty<string, Rejection>())
+		const rejections = MutableHashMap.empty<RejectedExport, Rejection>()
 
 		const store = ingestionStore(sql)
 
@@ -146,25 +151,24 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		return {
 			checkIngestion: Effect.fn('Ingestion.checkIngestion')(function* (app: Option.Option<AppName>) {
 				const rejected = pipe(
-					Record.values(yield* Ref.get(rejections)),
-					Array.map(rejection => ({
-						...Struct.pick(rejection, ['count', 'credential', 'route', 'status']),
-						lastAt: rejection.lastAt
-					})),
+					MutableHashMap.values(rejections),
+					Array.fromIterable,
+					Array.map(rejection =>
+						IngestionRejection.make(Struct.pick(rejection, ['count', 'credential', 'lastAt', 'route', 'status']))
+					),
 					Option.liftPredicate(Array.isReadonlyArrayNonEmpty)
 				)
-				const services = Array.map(yield* store.listRuns(app), run => {
-					const side = sideOf(run.service, run.runtime)
-					return {
+				const services = Array.map(yield* store.listRuns(app), run =>
+					IngestionService.make({
 						app: appName(run.service),
 						entries: run.entries,
 						lastEvent: run.lastEvent,
 						release: run.version,
 						runStarted: run.run,
-						side
-					}
-				})
-				return {rejections: rejected, services} satisfies IngestionAnswer
+						side: sideOf(run.service, run.runtime)
+					})
+				)
+				return IngestionAnswer.make({rejections: rejected, services})
 			}, asTelemetryError),
 			ingestLogGroups,
 			ingestLogs: Effect.fn('Ingestion.ingestLogs')(function* (payload: LogsRequest, origin: Origin) {
@@ -196,9 +200,14 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			}),
 			reject: Effect.fn('Ingestion.reject')(function* (input: RejectedExport) {
 				const now = yield* DateTime.now
-				const key = `${input.route}:${input.status}:${input.credential}`
-				yield* Ref.update(rejections, current =>
-					Record.set(current, key, {...input, count: (current[key]?.count ?? 0) + 1, lastAt: now})
+				MutableHashMap.modifyAt(rejections, input, previous =>
+					Option.some(
+						Rejection.make({
+							...Struct.pick(input, ['credential', 'route', 'status']),
+							count: Number.increment(Option.getOrUndefined(previous)?.count ?? 0),
+							lastAt: now
+						})
+					)
 				)
 			})
 		}

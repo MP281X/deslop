@@ -1,4 +1,4 @@
-import {Array, Function, Option, Redacted, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -85,7 +85,7 @@ const Screen = definition.make({
 			connecting: pipe(
 				model.connectFeedback,
 				Option.filter(feedback => model.busy && feedback.outcome === 'connecting'),
-				Option.map(feedback => feedback.id)
+				Option.map(Struct.get('id'))
 			),
 			directory: {
 				// The row a native list's selection opens, or none after Back.

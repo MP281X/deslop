@@ -6,7 +6,7 @@ import {TestClock} from 'effect/testing'
 
 import {downloadPage} from './screen.ts'
 
-import {ChapterKey} from '#chapters/contract.ts'
+import {ChapterIdentity, ChapterNumber} from '#chapters/contract.ts'
 import {PageDevice, PageDeviceError} from '#chapters/shared.ts'
 
 it.effect(
@@ -33,7 +33,7 @@ it.effect(
 		}
 		const subscription = yield* downloadPage({
 			attempt: 0,
-			chapter: ChapterKey.make('webcomic:159'),
+			chapter: ChapterIdentity.make({number: ChapterNumber.make(159), series: 'webcomic'}),
 			index: 2,
 			page: 0,
 			renderer: 1,

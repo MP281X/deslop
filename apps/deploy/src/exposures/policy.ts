@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Option, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
@@ -53,12 +53,16 @@ export const reachExposure = Effect.fn('Policy.reachExposure')(function* (
 	listener: Extract<Listener, {readonly _tag: 'Found'}>
 ) {
 	const name = Option.match(listener.runtime, {onNone: () => `tailnet:${input.port}`, onSome: runtime => runtime.name})
-	return {...input, name: yield* Schema.decodeEffect(ExposeInput.fields.name)(ExposureName.make(name))}
+	return ExposeInput.make({
+		kind: input.kind,
+		name: yield* Schema.decodeEffect(ExposeInput.fields.name)(ExposureName.make(name)),
+		port: input.port
+	})
 })
 
 // Why `exposure` may not be published over what now listens on its port; none when it may.
 export function refusal(
-	exposure: ExposeInput & Pick<Exposure, 'hostname'>,
+	exposure: Schema.Struct.Type<typeof ExposeInput.fields> & Pick<Exposure, 'hostname'>,
 	listener: typeof Listener.cases.Found.Type
 ) {
 	const reserved = reservedPort(exposure.port)
@@ -79,7 +83,7 @@ export function refusal(
 
 	return pipe(
 		listener.runtime,
-		Option.map(runtime => runtime.name),
+		Option.map(Struct.get('name')),
 		Option.orElse(() => owner),
 		Option.flatMap(name =>
 			Option.match(listener.runtime, {
@@ -151,7 +155,7 @@ export function ownsMapping(status: Serve, row: Exposure) {
 					pipe(
 						value.Handlers,
 						Record.get('/'),
-						Option.flatMap(handler => handler.Proxy),
+						Option.flatMap(Struct.get('Proxy')),
 						Option.exists(proxy => proxy === `http://127.0.0.1:${row.port}`)
 					)
 			)

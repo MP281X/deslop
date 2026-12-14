@@ -1,10 +1,12 @@
-import {Array, Effect, FileSystem, Option, Order, Path, Predicate, Schema, pipe} from 'effect'
+import {Array, Effect, FileSystem, Option, Order, Path, Predicate, Schema, Struct, pipe} from 'effect'
 
 export const APP_CATALOG = 'packages/runtime/src/shared/apps.gen.ts'
 
+export type Port = typeof Port.Type
 export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
 
-const AppManifest = Schema.fromJsonString(
+export type AppManifest = typeof AppManifest.Type
+export const AppManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({iphone: Schema.Struct({auth: Schema.OptionFromOptionalKey(Schema.Boolean)}), port: Port}),
 		name: Schema.String
@@ -60,16 +62,10 @@ export const appCatalog = Effect.fn('AppCatalog.appCatalog')(function* (root: st
 	return `// Written from apps/*/package.json by tools/create/src/app-catalog.ts; \`vp create app\` and \`deslop-lint manifests --fix\` rewrite it.
 
 // Every app under apps/.
-export const APP_NAMES = ${tuple(Array.map(entries, entry => entry.app))}
+export const APP_NAMES = ${tuple(Array.map(entries, Struct.get('app')))}
 
 // The apps whose iPhone app signs in through Auth: \`config.iphone.auth\` in their manifest.
-export const SIGN_IN_APPS = ${tuple(
-		pipe(
-			entries,
-			Array.filter(entry => entry.signIn),
-			Array.map(entry => entry.app)
-		)
-	)}
+export const SIGN_IN_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('signIn')), Array.map(Struct.get('app'))))}
 `
 })
 

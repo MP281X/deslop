@@ -32,16 +32,16 @@ class Reads extends Context.Service<Reads, ReturnType<typeof makeReads>>()('@des
 }
 
 export class AddItem extends Command.Service<AddItem>()('Items/AddItem', {
-	args: CreateItem.fields,
+	args: {item: CreateItem},
 	error: Schema.Union([AuthError, ItemsError, WriteError, Schema.declare(Cause.isNoSuchElementError)])
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* Reads
 			const registry = yield* AtomRegistry.AtomRegistry
-			return Effect.fnUntraced(function* (input: CreateItem) {
+			return Effect.fnUntraced(function* (input: {readonly item: CreateItem}) {
 				const context = yield* AtomRegistry.getResult(registry, reads.runtime)
-				yield* Effect.provideContext(reads.create(input), context)
+				yield* Effect.provideContext(reads.create(input.item), context)
 			})
 		})
 	)

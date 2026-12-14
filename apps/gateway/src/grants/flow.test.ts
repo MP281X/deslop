@@ -7,7 +7,7 @@ import {TestClock} from 'effect/testing'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {destination, flowLifetime, makeFlow} from './flow.ts'
+import {Destination, destination, flowLifetime, makeFlow} from './flow.ts'
 
 import {ServerId} from '#connections/contract.ts'
 
@@ -17,7 +17,7 @@ it.layer(NodeCrypto.layer)(test =>
 		Effect.fnUntraced(function* () {
 			const id = ServerId.make('provider')
 			const userId = UserId.make('github:1')
-			const issued = yield* (yield* makeFlow).seal({id, native: false, period: '7d', userId})
+			const issued = yield* (yield* makeFlow).seal(Destination.make({id, native: false, period: '7d'}), userId)
 			const restarted = yield* makeFlow
 			const recovered = yield* Effect.fromOption(
 				yield* restarted.verify(issued.state, issued.cookie, userId, Option.none())
@@ -33,7 +33,7 @@ it.layer(NodeCrypto.layer)(test =>
 				Option.isNone(
 					yield* restarted.verify(
 						issued.state,
-						(yield* restarted.seal({id, native: false, period: '1h', userId})).cookie,
+						(yield* restarted.seal(Destination.make({id, native: false, period: '1h'}), userId)).cookie,
 						userId,
 						Option.none()
 					)

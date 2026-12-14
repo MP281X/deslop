@@ -1,4 +1,18 @@
-import {Array, DateTime, Duration, Function, Number, Option, Record, String, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Function,
+	Number,
+	Option,
+	Predicate,
+	Record,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
+import type {Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -9,7 +23,7 @@ import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ItemId} from '#inventory/contract.ts'
-import type {AppId, Snapshot, InventoryItem} from '#inventory/contract.ts'
+import type {AppId, InventoryWatch, InventoryItem} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
@@ -21,11 +35,11 @@ export const MACHINE = ItemId.make('machine')
 // Past this share of what there is, a meter turns amber.
 const NEARLY_FULL = 0.9
 
-export function machineHost(snapshot: Snapshot) {
+export function machineHost(snapshot: InventoryWatch) {
 	return pipe(
 		snapshot.items,
 		Array.findFirst(item => Option.contains(item.self, true)),
-		Option.flatMap(item => item.hostname)
+		Option.flatMap(Struct.get('hostname'))
 	)
 }
 
@@ -39,17 +53,14 @@ export function usedLabel(used: number, total: number) {
 		: `${part} / ${whole}`
 }
 
-export function machineDetail(snapshot: Snapshot, history: Option.Option<MachineHistory>) {
+export function machineDetail(snapshot: InventoryWatch, history: Option.Option<MachineHistory>) {
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
 	const disks = Option.match(history, {onNone: Array.empty, onSome: found => found.disks})
-	const used = Number.sumAll(Array.map(disks, disk => disk.used))
-	const total = Number.sumAll(Array.map(disks, disk => disk.total))
+	const used = Number.sumAll(Array.map(disks, Struct.get('used')))
+	const total = Number.sumAll(Array.map(disks, Struct.get('total')))
 
 	return {
-		cpu: shown(
-			Option.flatMap(history, found => found.latestCpu),
-			cpuPercentOf
-		),
+		cpu: shown(Option.flatMap(history, Struct.get('latestCpu')), cpuPercentOf),
 		disk: total > 0 ? usedLabel(used, total) : '—',
 		diskTotal: total,
 		diskUsed: Option.liftPredicate(used, () => total > 0),
@@ -65,7 +76,7 @@ export function machineDetail(snapshot: Snapshot, history: Option.Option<Machine
 export function loadAverages(history: Option.Option<MachineHistory>) {
 	return pipe(
 		history,
-		Option.map(found => found.load),
+		Option.map(Struct.get('load')),
 		Option.filter(Array.isReadonlyArrayNonEmpty),
 		Option.map(values =>
 			pipe(
@@ -97,40 +108,43 @@ function slotNumber(slot: number, time: number) {
 	return Math.ceil(time / slot)
 }
 
+export type HistoryFields = Schema.Struct.Type<typeof MachineHistory.fields>
+
 // The history's slots as the board's 60, each with its newest sample.
-export function boardOf(history: MachineHistory, range: TimeFrame) {
+export function boardOf(history: HistoryFields, range: TimeFrame) {
 	const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
-	const first = slotNumber(slot, DateTime.toEpochMillis(history.time)) - (SLOTS - 1)
-	const samples = Record.fromIterableWith(
-		history.samples,
-		(sample: Sample) =>
-			[
-				String.String(
-					Number.clamp(slotNumber(slot, DateTime.toEpochMillis(sample.time)) - first, {maximum: SLOTS - 1, minimum: 0})
+	const first = slotNumber(slot, DateTime.toEpochMillis(history.time)) - Number.decrement(SLOTS)
+	const samples = Record.fromIterableWith(history.samples, (sample: Sample) =>
+		Tuple.make(
+			String.String(
+				Number.clamp(slotNumber(slot, DateTime.toEpochMillis(sample.time)) - first, {
+					maximum: Number.decrement(SLOTS),
+					minimum: 0
+				})
+			),
+			{
+				apps: pipe(
+					sample.apps,
+					Option.filter(() => Duration.isPositive(sample.appsCoverage)),
+					Option.getOrElse(Array.empty<AppSample>),
+					Record.fromIterableBy(Struct.get('id'))
 				),
-				{
-					apps: pipe(
-						sample.apps,
-						Option.filter(() => Duration.isPositive(sample.appsCoverage)),
-						Option.getOrElse(Array.empty<AppSample>),
-						Record.fromIterableBy(app => app.id)
-					),
-					cpu: Option.filter(sample.cpu, () => Duration.isPositive(sample.cpuCoverage)),
-					memory: Option.liftPredicate(
-						sample.memoryUsed,
-						() => Duration.isPositive(sample.memoryCoverage) && sample.memoryTotal > 0
-					),
-					time: sample.time
-				} satisfies Moment
-			] as const
+				cpu: Option.filter(sample.cpu, () => Duration.isPositive(sample.cpuCoverage)),
+				memory: Option.liftPredicate(
+					sample.memoryUsed,
+					() => Duration.isPositive(sample.memoryCoverage) && sample.memoryTotal > 0
+				),
+				time: sample.time
+			} satisfies Moment
+		)
 	)
 	return {first, moments: Array.makeBy(SLOTS, index => Option.fromUndefinedOr(samples[index])), slot} satisfies Board
 }
 
-const boards = new WeakMap<MachineHistory, {readonly board: Board; readonly range: TimeFrame}>()
+const boards = new WeakMap<HistoryFields, {readonly board: Board; readonly range: TimeFrame}>()
 
 // The history over the range as a board, kept for as long as the history and the range are the ones drawn.
-export function boardOfHistory(history: MachineHistory, range: TimeFrame) {
+export function boardOfHistory(history: HistoryFields, range: TimeFrame) {
 	const saved = boards.get(history)
 	const board = saved?.range === range ? saved.board : boardOf(history, range)
 	boards.set(history, {board, range})
@@ -139,6 +153,15 @@ export function boardOfHistory(history: MachineHistory, range: TimeFrame) {
 
 // A line beside history that is drawn but may not be whole or current: red with Retry when asking again can help, else amber.
 export type HistoryNotice = {readonly line: string; readonly retry: boolean}
+
+export function historyWarning(history: HistoryFields, now: DateTime.Utc) {
+	const problem = Option.getOrUndefined(history.error)
+	if (Predicate.isNotUndefined(problem)) return Option.some({line: problem, retry: false})
+	if (history.stale || Duration.toSeconds(DateTime.distance(history.time, now)) > 90) {
+		return Option.some({line: 'History may be out of date', retry: false})
+	}
+	return Option.none()
+}
 
 // What the machine's history says of itself beside its board: a refresh that failed, readings the server couldn't take, or none taken lately.
 export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
@@ -150,12 +173,7 @@ export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
 	}
 	return Option.flatMap(AsyncResult.value(metrics), history => {
 		if (AsyncResult.isFailure(metrics)) return Option.some({line: 'Couldn’t refresh history', retry: true})
-		const problem = Option.getOrUndefined(history.error)
-		if (problem !== undefined) return Option.some({line: problem, retry: false})
-		if (history.stale || Duration.toSeconds(DateTime.distance(history.time, now)) > 90) {
-			return Option.some({line: 'History may be out of date', retry: false})
-		}
-		return Option.none()
+		return historyWarning(history, now)
 	})
 }
 
@@ -175,7 +193,7 @@ export function cpuBarsOf(board: Board, color: string) {
 	return Array.flatMap(board.moments, (moment, at) =>
 		pipe(
 			moment,
-			Option.flatMap(found => found.cpu),
+			Option.flatMap(Struct.get('cpu')),
 			Option.match({
 				onNone: Array.empty<ReturnType<typeof bars>[number]>,
 				onSome: cpu => bars(at, [{color, value: cpu}], 100)
@@ -187,7 +205,7 @@ export function cpuBarsOf(board: Board, color: string) {
 // What the machine, or one service, held in a moment; none when the moment wasn't read.
 export function memoryAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
 	return Option.match(id, {
-		onNone: () => Option.flatMap(moment, found => found.memory),
+		onNone: () => Option.flatMap(moment, Struct.get('memory')),
 		onSome: app => Option.flatMapNullishOr(moment, found => found.apps[app]?.memory)
 	})
 }
@@ -199,7 +217,7 @@ export function readingTime(moment: Option.Option<Moment>) {
 // A service's CPU and memory in a moment, each for its own column; a dash for what the moment didn't read.
 export function usageOf(moment: Option.Option<Moment>, item: InventoryItem) {
 	const app = Option.getOrUndefined(moment)?.apps[itemOwner(item)]
-	if (app === undefined) return {cpu: '—', memory: '—'}
+	if (Predicate.isUndefined(app)) return {cpu: '—', memory: '—'}
 	const cpu = Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))
 	return {cpu: shown(cpu, cpuPercentOf), memory: bytesLabel(app.memory)}
 }
@@ -246,8 +264,8 @@ function meterOf(label: string, used: Option.Option<number>, total: number) {
 }
 
 export function metersOf(machine: ReturnType<typeof machineDetail>, moment: Option.Option<Moment>) {
-	return [
+	return Tuple.make(
 		meterOf('RAM', memoryAt(moment, Option.none()), machine.memoryTotal),
 		meterOf('Disk', machine.diskUsed, machine.diskTotal)
-	] as const
+	)
 }

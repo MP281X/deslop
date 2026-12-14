@@ -1,6 +1,7 @@
-import {Schema} from 'effect'
+import {Number, Schema} from 'effect'
 
-const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
+export type AssetList = typeof AssetList.Type
+export const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // The service worker runs this as plain JavaScript, without the Effect runtime.
 export function nextActivation(
@@ -13,7 +14,7 @@ export function nextActivation(
 		if (release.sequence > newest.sequence) newest.sequence = release.sequence
 		if (release.name !== current && release.sequence > newest.previous.sequence) newest.previous = release
 	}
-	return {previous: newest.previous.name, sequence: newest.sequence + 1}
+	return {previous: newest.previous.name, sequence: Number.increment(newest.sequence)}
 }
 
 // The generated worker precaches only build artifacts, without credentials, and never stores a navigation response.

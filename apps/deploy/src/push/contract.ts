@@ -7,9 +7,10 @@ import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
 import {DeployError} from '#machine/contract.ts'
 
-export type AlertDevice = typeof AlertDevice.Type
-export const AlertDevice = Schema.Struct({
+// The release app on a phone that asked for service alerts.
+export class AlertDevice extends Schema.Class<AlertDevice, {readonly brand: unique symbol}>('deploy/AlertDevice')({
 	bundle: Schema.Literal(bundleIds('deploy').release),
 	token: Schema.RedactedFromValue(ApnsToken)
-})
+}) {}
+
 export const PushRpcs = RpcGroup.make(Rpc.make('push.register', {error: DeployError, payload: AlertDevice}))

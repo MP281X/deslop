@@ -106,7 +106,7 @@ export function sum(context: Context, value: ESTree.Node) {
 	if (!Number.between(node.arguments.length, {maximum: 3, minimum: 2})) return []
 	// The seed and the callback close both forms: `Array.reduce(items, 0, add)` and the curried `Array.reduce(0, add)`.
 	const seed = Array.get(node.arguments, node.arguments.length - 2)
-	const callback = node.arguments[node.arguments.length - 1]
+	const callback = node.arguments[Number.decrement(node.arguments.length)]
 	if (!Option.exists(seed, found => isNumber(0, found)) || Predicate.isUndefined(callback)) return []
 	return Option.match(summand(context, callback), {
 		onNone: () => [],

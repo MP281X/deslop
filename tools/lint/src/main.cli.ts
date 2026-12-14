@@ -2,14 +2,12 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Effect, FileSystem, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Number, Array, Effect, FileSystem, Option, Path, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {Command, Flag} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {checkManifests} from '#manifests.ts'
-
-const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
 
 function nativePlacement(relative: string, name: string) {
 	const module = `src/modules/${name}-native/`
@@ -46,7 +44,7 @@ function appPlacement(file: string) {
 		String.match(file, /^(?:apps\/(?<name>[^/]+)|tools\/create\/app\/template)\/(?<relative>.+)$/u)
 	)?.groups
 	const relative = groups?.['relative']
-	if (relative === undefined || file === 'tools/create/app/template/tsconfig.json') return undefined
+	if (Predicate.isUndefined(relative) || file === 'tools/create/app/template/tsconfig.json') return undefined
 	if (Option.isSome(String.match(relative, /^(?:index\.html|tsconfig\.json|vite\.config\.[^/]+|public\/)/u))) {
 		return 'Remove the app build file; tools/build owns the TypeScript project and builds the web client from package.json and src.'
 	}
@@ -54,7 +52,7 @@ function appPlacement(file: string) {
 		return 'Put tool binaries and notices in their feature folder under src; tools/build publishes bin/.'
 	}
 	const native = nativePlacement(relative, groups?.['name'] ?? 'template-app')
-	if (native !== undefined) return native
+	if (Predicate.isNotUndefined(native)) return native
 	if (!String.startsWith(relative, 'src/') && !Array.contains(['package.json', 'AGENTS.md', 'README.md'], relative)) {
 		return 'Keep the app root to package.json, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'
 	}
@@ -80,7 +78,7 @@ const checkAppFiles = Effect.gen(function* () {
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				const message = appPlacement(file)
-				if (message === undefined || !(yield* fs.exists(file))) return Option.none()
+				if (Predicate.isUndefined(message) || !(yield* fs.exists(file))) return Option.none()
 				return Option.some(`${file}: ${message}`)
 			}),
 			{concurrency: 1}
@@ -106,7 +104,7 @@ const checkAgentText = Effect.gen(function* () {
 						pipe(
 							entry.text,
 							String.split('\n'),
-							Array.map((line, index) => ({at: `${entry.file}:${index + 1}`, line}))
+							Array.map((line, index) => ({at: `${entry.file}:${Number.increment(index)}`, line}))
 						)
 					)
 				),
@@ -130,7 +128,7 @@ const checkAgentText = Effect.gen(function* () {
 					)
 				)
 			),
-			entry => entry.sentence
+			Struct.get('sentence')
 		),
 		Record.values,
 		Array.filter(group => group.length > 1 && !Array.every(group, entry => String.startsWith(entry.at, 'apps/'))),
@@ -138,7 +136,7 @@ const checkAgentText = Effect.gen(function* () {
 			group =>
 				`${pipe(
 					group,
-					Array.map(entry => entry.at),
+					Array.map(Struct.get('at')),
 					Array.join(', ')
 				)}: duplicate sentence "${group[0].sentence}" — keep it once in the file every reader loads.`
 		)
@@ -169,7 +167,7 @@ const command = pipe(
 // The release bumps the packed manifest after the build, so the version is read from the manifest beside the running file, in source and in dist alike.
 const cli = Effect.gen(function* () {
 	return yield* Command.run(command, {
-		version: (yield* Schema.decodeEffect(Manifest)(
+		version: (yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({version: Schema.String})))(
 			yield* (yield* FileSystem.FileSystem).readFileString(
 				yield* (yield* Path.Path).fromFileUrl(new URL('../package.json', import.meta.url))
 			)

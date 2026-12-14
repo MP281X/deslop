@@ -1,4 +1,18 @@
-import {Cause, DateTime, Effect, Fiber, Function, Layer, Metric, Option, Result, Schema, Stream, Struct} from 'effect'
+import {
+	Cause,
+	DateTime,
+	Effect,
+	Fiber,
+	Function,
+	Layer,
+	Metric,
+	Option,
+	Predicate,
+	Result,
+	Schema,
+	Stream,
+	Struct
+} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -68,7 +82,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		const organize = Effect.fnUntraced(function* (id: NoteId) {
 			const request = yield* runs.takeRequest(id)
 			const read = Option.getOrUndefined(yield* asNotesError(pending(id)))
-			if (read === undefined) return
+			if (Predicate.isUndefined(read)) return
 			yield* detached(
 				'Notes.organize',
 				withOutcome(
@@ -124,7 +138,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		})
 		yield* Effect.gen(function* () {
 			const note = Option.getOrUndefined(yield* asNotesError(unread(yield* DateTime.now)))
-			if (note === undefined) return yield* Effect.sleep('1 minute')
+			if (Predicate.isUndefined(note)) return yield* Effect.sleep('1 minute')
 			const outcome = yield* Effect.result(
 				detached('Notes.reread', withOutcome(readNote(Struct.pick(note, ['id', 'version']))), {
 					attributes: {'note.id': note.id}

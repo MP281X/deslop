@@ -1,4 +1,16 @@
-import {Function, HashMap, Option, Order, Result, Schema, SchemaTransformation, Struct, pipe} from 'effect'
+import {
+	Function,
+	HashMap,
+	Number,
+	Option,
+	Order,
+	Result,
+	Schema,
+	SchemaTransformation,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -16,9 +28,6 @@ export const ChapterNumberFromString = pipe(
 	Schema.decodeTo(ChapterNumber, SchemaTransformation.numberFromString)
 )
 
-export type ChapterKey = typeof ChapterKey.Type
-export const ChapterKey = pipe(Schema.String, Schema.brand('ChapterKey'))
-
 export class ChaptersError extends Schema.TaggedError<ChaptersError, {readonly brand: unique symbol}>()(
 	'ChaptersError',
 	{cause: LocalCause, message: Schema.String}
@@ -27,16 +36,34 @@ export class ChaptersError extends Schema.TaggedError<ChaptersError, {readonly b
 export type Series = typeof Series.Type
 export const Series = Schema.Literals(['manga', 'webcomic'])
 
-export type ChapterIdentity = typeof ChapterIdentity.Type
-export const ChapterIdentity = Schema.Struct({number: ChapterNumber, series: Series})
+export class ChapterIdentity extends Schema.Class<ChapterIdentity, {readonly brand: unique symbol}>(
+	'opm/ChapterIdentity'
+)({number: ChapterNumber, series: Series}) {
+	static format(this: void, chapter: Schema.Struct.Type<typeof ChapterIdentity.fields>) {
+		return `${chapter.series}:${chapter.number}` as const
+	}
+}
+
+// Only the serialized catalogue, menu commands and host identifiers need a string.
+export type ChapterKey = typeof ChapterKey.Type
+export const ChapterKey = pipe(
+	Schema.TemplateLiteralParser([Series, ':', ChapterNumberFromString]),
+	Schema.decodeTo(
+		Schema.toType(ChapterIdentity),
+		SchemaTransformation.transform({
+			decode: parts => ChapterIdentity.make({number: parts[2], series: parts[0]}),
+			encode: chapter => Tuple.make(chapter.series, ':', chapter.number)
+		})
+	)
+)
 
 export const byChapterNumber = Order.mapInput(
 	Order.Number,
 	(chapter: Pick<ChapterIdentity, 'number'>) => chapter.number
 )
 
-export function keyOf(chapter: ChapterIdentity) {
-	return ChapterKey.make(`${chapter.series}:${chapter.number}`)
+export function keyOf(chapter: Schema.Struct.Type<typeof ChapterIdentity.fields>) {
+	return Schema.is(ChapterIdentity)(chapter) ? chapter : ChapterIdentity.make(chapter)
 }
 
 export const SERIES_NAMES = {manga: 'Manga', webcomic: 'Webcomic'}
@@ -73,7 +100,7 @@ export class Position extends Schema.Class<Position, {readonly brand: unique sym
 }) {
 	// The position an intent commits over the one before it, none for Unread; a failure when the chapter has no such page.
 	static commit(intent: ReadingIntent, pages: number, before: Option.Option<Position>) {
-		const last = Position.makeOption({done: true, page: pages - 1})
+		const last = Position.makeOption({done: true, page: Number.decrement(pages)})
 		if (Option.isNone(last)) return Result.fail('missing-page' as const)
 		return ReadingIntent.match(intent, {
 			Finish: () => Result.succeed<Option.Option<Position>>(last),
@@ -97,66 +124,61 @@ export class Position extends Schema.Class<Position, {readonly brand: unique sym
 	// A turn to a page the chapter has; reaching the last page finishes it, and a finished chapter stays finished.
 	static turn(before: Option.Option<Position>, page: number, pages: number) {
 		if (page >= pages) return Option.none<Position>()
-		const done = page === pages - 1 || Option.exists(before, position => position.done)
+		const done = page === Number.decrement(pages) || Option.exists(before, position => position.done)
 		return Position.makeOption({done, page})
 	}
 }
 
-export type ChapterEntry = typeof ChapterEntry.Type
-export const ChapterEntry = Schema.Struct({
+export class ChapterEntry extends Schema.Class<ChapterEntry, {readonly brand: unique symbol}>('opm/ChapterEntry')({
 	...ChapterIdentity.fields,
 	cover: Schema.OptionFromOptionalKey(Schema.String),
 	pageCount: Schema.Natural,
 	postedAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 	title: Schema.String
-})
+}) {}
 
-export type ProgressVersion = typeof ProgressVersion.Type
-export const ProgressVersion = Schema.Struct({epoch: Schema.String, version: Schema.Natural})
+export class ProgressVersion extends Schema.Class<ProgressVersion, {readonly brand: unique symbol}>(
+	'opm/ProgressVersion'
+)({epoch: Schema.String, version: Schema.Natural}) {}
 
-export type ReadingChapter = typeof ReadingChapter.Type
-export const ReadingChapter = Schema.Struct({
-	...ChapterIdentity.fields,
-	base: ProgressVersion,
-	pages: Schema.NonEmptyArray(Schema.NonEmptyString),
-	reading: Schema.OptionFromOptionalKey(Position)
-})
+export class ReadingChapter extends Schema.Class<ReadingChapter, {readonly brand: unique symbol}>('opm/ReadingChapter')(
+	{
+		...ChapterIdentity.fields,
+		base: ProgressVersion,
+		pages: Schema.NonEmptyArray(Schema.NonEmptyString),
+		reading: Schema.OptionFromOptionalKey(Position)
+	}
+) {}
 
 export type ChapterList = readonly ReadingChapter[]
 
-export const CatalogueEvent = Schema.Struct({
-	removed: Schema.Array(ChapterKey),
-	reset: Schema.Boolean,
-	upserted: Schema.Array(ChapterEntry)
-})
+export class CatalogueEvent extends Schema.Class<CatalogueEvent, {readonly brand: unique symbol}>('opm/CatalogueEvent')(
+	{removed: Schema.Array(ChapterKey), reset: Schema.Boolean, upserted: Schema.Array(ChapterEntry)}
+) {}
 
 // A chapter's committed position among the points, none while it is unread.
 export function readingAt(positions: HashMap.HashMap<ChapterKey, ProgressPoint>, key: ChapterKey) {
-	return pipe(
-		positions,
-		HashMap.get(key),
-		Option.flatMap(point => point.reading)
-	)
+	return pipe(positions, HashMap.get(key), Option.flatMap(Struct.get('reading')))
 }
 
 // A chapter's committed point: where reading stands, none once it was never opened or marked Unread, and the version that set it.
-export type ProgressPoint = typeof ProgressPoint.Type
-export const ProgressPoint = Schema.Struct({
+export class ProgressPoint extends Schema.Class<ProgressPoint, {readonly brand: unique symbol}>('opm/ProgressPoint')({
 	key: ChapterKey,
 	reading: Schema.OptionFromOptionalKey(Position),
 	version: Schema.Natural
-})
+}) {}
 
-export type ProgressEvent = typeof ProgressEvent.Type
-export const ProgressEvent = Schema.Struct({
+export class ProgressEvent extends Schema.Class<ProgressEvent, {readonly brand: unique symbol}>('opm/ProgressEvent')({
 	...ProgressVersion.fields,
 	reset: Schema.Boolean,
 	upserted: Schema.Array(ProgressPoint)
-})
+}) {}
 
 // An intent and the committed version it was decided against.
-export type ReadingSave = typeof ReadingSave.Type
-export const ReadingSave = Schema.Struct({base: ProgressVersion, intent: ReadingIntent})
+export class ReadingSave extends Schema.Class<ReadingSave, {readonly brand: unique symbol}>('opm/ReadingSave')({
+	base: ProgressVersion,
+	intent: ReadingIntent
+}) {}
 
 export type ReadingWrite = typeof ReadingWrite.Type
 export const ReadingWrite = Schema.TaggedUnion({Saved: {base: ProgressVersion}, Stale: {base: ProgressVersion}})
@@ -176,9 +198,10 @@ export const Manifest = Schema.TaggedUnion({
 	}
 })
 
-export class ChapterRepair extends Schema.Opaque<ChapterRepair, {readonly brand: unique symbol}>()(
-	Schema.Struct({chapter: ChapterIdentity, src: Schema.String})
-) {}
+export class ChapterRepair extends Schema.Class<ChapterRepair, {readonly brand: unique symbol}>('opm/ChapterRepair')({
+	chapter: ChapterIdentity,
+	src: Schema.String
+}) {}
 
 export const ChaptersRpcs = RpcGroup.make(
 	Rpc.make('chapters.events', {error: ChaptersError, stream: true, success: CatalogueEvent}),
@@ -205,39 +228,36 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 }
 
 // What discovery compares a source against: a chapter without its pages, so a round does not read every page list.
-export type ChapterState = typeof ChapterState.Type
-export const ChapterState = Chapter.select.mapFields(
-	Struct.pick(['notified', 'number', 'postedAt', 'revisedAt', 'series', 'source'])
-)
+export class ChapterState extends Schema.Class<ChapterState, {readonly brand: unique symbol}>('opm/ChapterState')(
+	Chapter.select.mapFields(Struct.pick(['notified', 'number', 'postedAt', 'revisedAt', 'series', 'source']))
+) {}
 
 // A cubari series answer: imgur pages are objects, every other source's pages are links.
-export class CubariSeries extends Schema.Opaque<CubariSeries, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		chapters: Schema.Record(
-			Schema.String,
-			Schema.Struct({
-				groups: Schema.Record(
-					Schema.String,
-					Schema.Array(Schema.Union([Schema.String, Schema.Struct({src: Schema.String})]))
-				),
-				release_date: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, DateTimeUtcFromFiniteSeconds)),
-				// imgchest albums without a name answer null.
-				title: Schema.OptionFromOptionalKey(Schema.OptionFromNullOr(Schema.String))
-			})
-		)
-	})
-) {}
+export class CubariSeries extends Schema.Class<CubariSeries, {readonly brand: unique symbol}>('opm/CubariSeries')({
+	chapters: Schema.Record(
+		Schema.String,
+		Schema.Struct({
+			groups: Schema.Record(
+				Schema.String,
+				Schema.Array(Schema.Union([Schema.String, Schema.Struct({src: Schema.String})]))
+			),
+			release_date: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, DateTimeUtcFromFiniteSeconds)),
+			// imgchest albums without a name answer null.
+			title: Schema.OptionFromOptionalKey(Schema.OptionFromNullOr(Schema.String))
+		})
+	)
+}) {}
 
-export class Post extends Schema.Opaque<Post, {readonly brand: unique symbol}>()(
-	Schema.Struct({
-		links: Schema.NonEmptyArray(Schema.String),
-		number: ChapterNumber,
-		postedAt: DateTimeUtcFromFiniteMillis,
-		series: Series
-	})
-) {}
+export class Post extends Schema.Class<Post, {readonly brand: unique symbol}>('opm/Post')({
+	links: Schema.NonEmptyArray(Schema.String),
+	number: ChapterNumber,
+	postedAt: DateTimeUtcFromFiniteMillis,
+	series: Series
+}) {}
 
 // A reader link that answered 404 or 410 for its chapter, and when; skipped for a while as long as the discovery posts still reference it.
-export class DeadLink extends Schema.Opaque<DeadLink, {readonly brand: unique symbol}>()(
-	Schema.Struct({at: Schema.DateTimeUtc, key: ChapterKey, link: Schema.String})
-) {}
+export class DeadLink extends Schema.Class<DeadLink, {readonly brand: unique symbol}>('opm/DeadLink')({
+	at: Schema.DateTimeUtc,
+	key: ChapterKey,
+	link: Schema.String
+}) {}

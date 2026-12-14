@@ -32,15 +32,18 @@ import type {ApnsPriority, ApnsPushType, ApnsToken} from '#shared/apns.ts'
 import {keyedLock} from '#shared/keyed-lock.ts'
 import {DateTimeUtcFromSeconds} from '#shared/time.ts'
 
-const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
+export type JwtClaims = typeof JwtClaims.Type
+export const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
 
-const Refusal = Schema.Struct({reason: Schema.String})
+export type Refusal = typeof Refusal.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Apple's JSON body is decoded once and only its reason is read
+export const Refusal = Schema.Struct({reason: Schema.String})
 
 type Target = {bundle: string; token: Redacted.Redacted<ApnsToken>}
 type Payload = {aps: Record<string, unknown>; [key: string]: unknown}
 type Alert = string | {body: string; title: string}
-type BroadcastEvent = typeof BroadcastEvent.Type
-const BroadcastEvent = Schema.Literals(['update', 'end'])
+export type BroadcastEvent = typeof BroadcastEvent.Type
+export const BroadcastEvent = Schema.Literals(['update', 'end'])
 type AlertOptions = {alert: Alert; event?: never; [key: string]: unknown}
 type AlertPayload = {aps: AlertOptions; [key: string]: unknown}
 type ActivityState = {'content-state': Record<string, unknown>; timestamp: number; [key: string]: unknown}
@@ -220,12 +223,12 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		) {
 			// A payload past Apple's limit is the payload's fault, answered before any hold.
 			const tooLarge = Option.getOrUndefined(yield* oversized(request))
-			if (tooLarge !== undefined) return tooLarge
+			if (Predicate.isNotUndefined(tooLarge)) return tooLarge
 			return yield* destinationLock(
 				destination,
 				Effect.gen(function* () {
 					const pending = Option.getOrUndefined(yield* held(destination, identity))
-					if (pending !== undefined) return pending
+					if (Predicate.isNotUndefined(pending)) return pending
 					const reply = yield* signedExchange(request)
 					if (reply.status >= 300) {
 						yield* Effect.logWarning(

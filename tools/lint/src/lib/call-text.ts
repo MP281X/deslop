@@ -44,7 +44,7 @@ export function chain(context: Context, node: ESTree.Node): Option.Option<{steps
 		return Option.some({steps: [], subject: node})
 	}
 	const [subject, ...args] = node.arguments
-	if (subject === undefined || !Array.every(args, arg => stable(context, arg))) return Option.none()
+	if (Predicate.isUndefined(subject) || !Array.every(args, arg => stable(context, arg))) return Option.none()
 	return Option.map(chain(context, subject), inner => ({
 		steps: [
 			...inner.steps,

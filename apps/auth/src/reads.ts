@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Function, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Schedule, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -15,8 +15,9 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {AdmitParams, PeopleReadError, Person} from '#people/contract.ts'
+import {Account, AdmitParams, PeopleReadError, Person} from '#people/contract.ts'
 
+export type AuthReadFailure = typeof AuthReadFailure.Type
 export const AuthReadFailure = Schema.Union([
 	AuthError,
 	RpcClientError.RpcClientError,
@@ -24,7 +25,7 @@ export const AuthReadFailure = Schema.Union([
 ])
 
 export type Reader = typeof Reader.Type
-const Reader = Schema.Literals(['account', 'people', 'requests', 'sessions'])
+export const Reader = Schema.Literals(['account', 'people', 'requests', 'sessions'])
 
 export type AuthRoute = typeof AuthRoute.Type
 export const AuthRoute = Route.union({
@@ -70,10 +71,10 @@ export function readValue<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 	return AsyncResult.value(result)
 }
 
-const SavedDirectory = Schema.Struct({
+class SavedDirectory extends Schema.Class<SavedDirectory, {readonly brand: unique symbol}>('auth/SavedDirectory')({
 	people: Schema.Array(Person),
-	viewer: SignedAccount.mapFields(Struct.omit(['signOut']))
-})
+	viewer: Account
+}) {}
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
@@ -101,19 +102,22 @@ const makeReads = Effect.fnUntraced(function* () {
 		(read, route) => {
 			if (!isHome(route)) return Option.none()
 			const viewer = Option.filter(read(account), found => found.role === 'Admin')
-			return Option.all({
-				people: pipe(
-					viewer,
-					Option.flatMap(found => read(peopleAtoms(found.id))),
-					Option.map(Array.filter(person => person.role !== 'Waiting'))
-				),
-				viewer: Option.map(viewer, Struct.omit(['signOut']))
-			})
+			return Option.map(
+				Option.all({
+					people: pipe(
+						viewer,
+						Option.flatMap(found => read(peopleAtoms(found.id))),
+						Option.map(Array.filter(person => person.role !== 'Waiting'))
+					),
+					viewer: Option.map(viewer, signed => SignedAccount.account(signed))
+				}),
+				found => SavedDirectory.make(found)
+			)
 		},
 		{admin: true}
 	)
 	return {
-		account: saved.read(account, (copy, signOut) => Option.some({...copy.viewer, signOut})),
+		account: saved.read(account, (copy, signOut) => Option.some(SignedAccount.of(copy.viewer, {signOut}))),
 		admit: Effect.fnUntraced(function* (args: AdmitParams) {
 			// A write uses one client snapshot, so rebuilding the RPC runtime cannot send it again.
 			yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('people.admit', args)
@@ -148,7 +152,7 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* AuthReads
-			return args => reads.admit(args)
+			return args => reads.admit(AdmitParams.make(args))
 		})
 	)
 }

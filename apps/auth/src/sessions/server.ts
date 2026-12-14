@@ -164,7 +164,7 @@ export class Sessions extends Context.Service<
 				const counted = Effect.fnUntraced(function* (user: UserId, range: TimeFrame) {
 					const now = yield* DateTime.now
 					const slot = SLOT_MINUTES[range]
-					const first = (Math.floor(minuteOf(now) / slot) - (SLOTS[range] - 1)) * slot
+					const first = (Math.floor(minuteOf(now) / slot) - Number.decrement(SLOTS[range])) * slot
 					return yield* SqlSchema.findAll({
 						Request: Schema.Void,
 						Result: SlotRequests,

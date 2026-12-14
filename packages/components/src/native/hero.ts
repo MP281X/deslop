@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {String, Array, Option, Predicate} from 'effect'
 
 import {Modifier, SECONDARY} from './modifiers.ts'
 import {section} from './pane.ts'
@@ -44,7 +44,7 @@ function passEnd<M>(ui: SwiftUI, end: PassEndOptions, alignment: ColumnAlignment
 					}),
 					Modifier.cases.fixedSize.make({horizontal: false})
 				]),
-			end.city !== '' &&
+			!String.isEmpty(end.city) &&
 				ui
 					.Text<M>()
 					.prop('text', end.city)
@@ -53,7 +53,7 @@ function passEnd<M>(ui: SwiftUI, end: PassEndOptions, alignment: ColumnAlignment
 						SECONDARY,
 						Modifier.cases.lineLimit.make({limit: 1})
 					]),
-			end.time !== '' &&
+			!String.isEmpty(end.time) &&
 				ui
 					.Stack<M>()
 					.prop('alignment', 'firstTextBaseline')
@@ -67,7 +67,7 @@ function passEnd<M>(ui: SwiftUI, end: PassEndOptions, alignment: ColumnAlignment
 								Modifier.cases.monospacedDigit.make({}),
 								Modifier.cases.contentTransition.make({transitionType: 'numericText'})
 							]),
-						end.was !== undefined &&
+						Predicate.isNotUndefined(end.was) &&
 							ui
 								.Text<M>()
 								.prop('text', end.was)
@@ -122,7 +122,7 @@ export function boardingPassHero<M>(
 								SECONDARY,
 								...lines
 							]),
-						options.status !== undefined &&
+						Predicate.isNotUndefined(options.status) &&
 							ui
 								.Text<M>()
 								.prop('text', options.status.text)
@@ -130,11 +130,11 @@ export function boardingPassHero<M>(
 									Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')}),
 									Modifier.cases.fixedSize.make({horizontal: false}),
 									Modifier.cases.contentTransition.make({transitionType: 'numericText'}),
-									...(options.status.color === undefined
+									...(Predicate.isUndefined(options.status.color)
 										? Array.empty<Modifier>()
 										: [Modifier.cases.foregroundStyle.make({style: options.status.color})])
 								]),
-						options.countdown !== undefined &&
+						Predicate.isNotUndefined(options.countdown) &&
 							ui
 								.Text<M>()
 								.prop('text', options.countdown)

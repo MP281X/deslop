@@ -24,7 +24,9 @@ function brief(text: string, budget: number) {
 		Array.take(
 			pipe(
 				chars,
-				Array.findFirstIndex((_, index) => size(pipe(chars, Array.take(index + 1), Array.join(''))) > budget - 3),
+				Array.findFirstIndex(
+					(_, index) => size(pipe(chars, Array.take(Number.increment(index)), Array.join(''))) > budget - 3
+				),
 				Option.getOrElse(() => chars.length)
 			)
 		),
@@ -77,7 +79,7 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 		return ActivityProps.make({
 			delay: Duration.minutes(delayOf(current.flight)),
 			done: ending(journey, last),
-			freshUntil: nextGateExpiry(Array.take(remaining, count + 1), now),
+			freshUntil: nextGateExpiry(Array.take(remaining, Number.increment(count)), now),
 			gate: Option.map(current.gate.current, text => brief(text, limit)),
 			legs: pipe(
 				legs,
@@ -91,14 +93,14 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 				}))
 			),
 			line:
-				journey.length <= count + 1
+				journey.length <= Number.increment(count)
 					? line
 					: {
 							...line,
 							parts: pipe(
 								line.parts,
 								Array.filter(part => DateTime.isGreaterThanOrEqualTo(part.to, current.since)),
-								Array.take(count * 2 + 1)
+								Array.take(Number.increment(count * 2))
 							),
 							ticks: pipe(
 								line.ticks,

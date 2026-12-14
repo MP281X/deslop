@@ -7,11 +7,13 @@ import {
 	Filter,
 	Function,
 	Option,
+	Predicate,
 	Random,
 	Ref,
 	Schema,
 	Stream,
 	String,
+	Struct,
 	Tuple,
 	pipe
 } from 'effect'
@@ -25,14 +27,36 @@ import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/l
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Color, GuestKey, MoveVisitor, PresenceError, PresenceRpcs, Scene, Visitors} from './contract.ts'
-import {appendTrails, hasMeaningfulMove} from './shared.ts'
+import {
+	Color,
+	GuestKey,
+	JoinVisitor,
+	MoveVisitor,
+	PresenceError,
+	PresenceRpcs,
+	Scene,
+	Visitor,
+	Visitors
+} from './contract.ts'
+import {appendTrails} from './shared.ts'
 
 // Where a tab keeps its guest, and the channel its sibling tabs share it on.
 const GUEST = 'portfolio.guest'
 
-type Identity = typeof Identity.Type
-const Identity = Schema.Struct({key: GuestKey, name: Schema.NonEmptyString})
+// The guest a tab joins as, kept for the tab session and shared with sibling tabs; its name is the one the room accepts.
+class Identity extends Schema.Class<Identity, {readonly brand: unique symbol}>('portfolio/Identity')({
+	key: GuestKey,
+	name: Visitor.fields.name
+}) {
+	static fresh(this: void) {
+		return Identity.make({
+			key: GuestKey.make(SecureRandom.uuidV4Unsafe()),
+			name: `Guest-${String.slice(SecureRandom.uuidV4Unsafe(), 0, 3)}`
+		})
+	}
+
+	static readonly json = Schema.fromJsonString(Identity)
+}
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
 export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
@@ -49,8 +73,8 @@ export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
 				const last = Option.getOrUndefined(yield* Ref.get(published))
 				const pending = moves.pipe(
 					Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-					Stream.dropWhile(move => last !== undefined && !hasMeaningfulMove(last, move)),
-					Stream.changesWith((previous, next) => !hasMeaningfulMove(previous, next)),
+					Stream.dropWhile(move => Predicate.isNotUndefined(last) && !MoveVisitor.isMeaningful(last, move)),
+					Stream.changesWith((previous, next) => !MoveVisitor.isMeaningful(previous, next)),
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),
 					Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
 					Stream.tap(move =>
@@ -104,28 +128,21 @@ const joinGuest = Effect.fnUntraced(function* (channel: Option.Option<BroadcastC
 	const identity = yield* pipe(
 		Option.liftThrowable(() => sessionStorage.getItem(GUEST))(),
 		Option.flatMap(Option.fromNullOr),
-		Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(Identity))),
+		Option.flatMap(Schema.decodeUnknownOption(Identity.json)),
 		Option.match({
-			onNone: () =>
-				Effect.map(
-					askedIdentity(channel),
-					Option.getOrElse(() => ({
-						key: GuestKey.make(SecureRandom.uuidV4Unsafe()),
-						name: `Guest-${String.slice(SecureRandom.uuidV4Unsafe(), 0, 3)}`
-					}))
-				),
+			onNone: () => Effect.map(askedIdentity(channel), Option.getOrElse(Identity.fresh)),
 			onSome: Effect.succeed
 		})
 	)
 	Option.flatMap(
-		Schema.encodeOption(Schema.fromJsonString(Identity))(identity),
+		Schema.encodeOption(Identity.json)(identity),
 		Option.liftThrowable(value => sessionStorage.setItem(GUEST, value))
 	)
 	// The page answers every sibling tab that asks for as long as it is open.
 	Option.map(channel, open =>
 		open.addEventListener('message', event => {
 			// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel reaches only this origin's tabs.
-			if (event.data === 'ask') open.postMessage(identity)
+			if (event.data === 'ask') open.postMessage(Struct.pick(identity, ['key', 'name']))
 		})
 	)
 	return identity
@@ -137,7 +154,7 @@ const identityAtom = Atom.keepAlive(
 		Effect.gen(function* () {
 			const channel = Option.liftThrowable(() => new BroadcastChannel(GUEST))()
 			const open = Option.getOrUndefined(channel)
-			if (open !== undefined) yield* Effect.addFinalizer(() => Effect.sync(() => open.close()))
+			if (Predicate.isNotUndefined(open)) yield* Effect.addFinalizer(() => Effect.sync(() => open.close()))
 			const run = yield* FiberSet.makeRuntimePromise()
 			const join = joinGuest(channel)
 			return yield* Effect.tryPromise({
@@ -176,7 +193,15 @@ const sceneAtom = Atom.keepAlive(
 					Stream.map(
 						withMoves(
 							Stream.suspend(() =>
-								call('presence.join', {...identity, at: get.once(ownCursorAtom), color: get.once(ownColorAtom)})
+								call(
+									'presence.join',
+									JoinVisitor.make({
+										at: get.once(ownCursorAtom),
+										color: get.once(ownColorAtom),
+										key: identity.key,
+										name: identity.name
+									})
+								)
 							),
 							cursor => call('presence.move', cursor)
 						),
@@ -197,15 +222,30 @@ const sceneAtom = Atom.keepAlive(
 	)
 )
 
-export type Viewport = typeof Viewport.Type
-const Viewport = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
-const CountRead = AsyncResult.Schema({
+export class Viewport extends Schema.Class<Viewport, {readonly brand: unique symbol}>('portfolio/Viewport')({
+	height: Schema.Finite,
+	width: Schema.Finite
+}) {}
+export type CountRead = typeof CountRead.Type
+export const CountRead = AsyncResult.Schema({
 	error: Schema.Union([PresenceError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)]),
 	success: Schema.Int
 })
 
-type Drawing = typeof Drawing.Type
-const Drawing = Schema.Struct({...Scene.fields, trails: Visitors})
+// A scene with the positions its cursors reached before, for as long as this tab joins as the same cursor.
+class Drawing extends Schema.Class<Drawing, {readonly brand: unique symbol}>('portfolio/Drawing')({
+	...Scene.fields,
+	trails: Visitors
+}) {
+	static next(previous: Option.Option<Drawing>, update: Scene) {
+		const last = pipe(
+			previous,
+			Option.filter(value => value.own === update.own),
+			Option.getOrElse(() => ({bots: [], trails: [], visitors: []}))
+		)
+		return Drawing.make(Struct.assign(update, {trails: appendTrails(last.trails, last, update)}))
+	}
+}
 
 // Suspending the drawing drops the trail history. Resuming samples just the latest room.
 export function drawings(motion: Stream.Stream<boolean>, scenes: Stream.Stream<Option.Option<Scene>>) {
@@ -213,14 +253,7 @@ export function drawings(motion: Stream.Stream<boolean>, scenes: Stream.Stream<O
 		scenes,
 		() => Option.none<Drawing>(),
 		(previous, scene) => {
-			const next = Option.map(scene, update => {
-				const last = pipe(
-					previous,
-					Option.filter(value => value.own === update.own),
-					Option.getOrElse(() => ({bots: [], trails: [], visitors: []}))
-				)
-				return {...update, trails: appendTrails(last.trails, last, update)}
-			})
+			const next = Option.map(scene, update => Drawing.next(previous, update))
 			return Tuple.make(next, [next])
 		}
 	)
@@ -230,8 +263,9 @@ export function drawings(motion: Stream.Stream<boolean>, scenes: Stream.Stream<O
 	)
 }
 
-export type PresenceModel = typeof PresenceModel.Type
 // No cursor until this tab's pointer first moves: the system pointer shows until then.
+export type PresenceModel = typeof PresenceModel.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve copies field by field.
 export const PresenceModel = Schema.Struct({
 	color: Color,
 	count: CountRead,
@@ -240,6 +274,7 @@ export const PresenceModel = Schema.Struct({
 	viewport: Viewport
 })
 
+export type PresenceMessage = typeof PresenceMessage.Type
 export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
 	CountChanged: {count: CountRead},
@@ -248,11 +283,12 @@ export const PresenceMessage = UiSchema.TaggedEnum({
 	SceneChanged: {scene: Schema.Option(Drawing)}
 })
 
+// The page's readings, which become the presence's own values here.
 export type PresenceHost = {
 	readonly motion: Stream.Stream<boolean>
-	readonly pointer: Stream.Stream<MoveVisitor>
-	readonly resize: Stream.Stream<Viewport>
-	readonly viewport: () => Viewport
+	readonly pointer: Stream.Stream<typeof MoveVisitor.Encoded>
+	readonly resize: Stream.Stream<typeof Viewport.Encoded>
+	readonly viewport: () => typeof Viewport.Encoded
 }
 
 export function initialPresence(host: PresenceHost): PresenceModel {
@@ -261,7 +297,7 @@ export function initialPresence(host: PresenceHost): PresenceModel {
 		count: AsyncResult.initial(),
 		cursor: Option.none(),
 		scene: Option.none(),
-		viewport: host.viewport()
+		viewport: Viewport.make(host.viewport())
 	}
 }
 
@@ -275,7 +311,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 					const current = Stream.map(room, read =>
 						AsyncResult.isSuccess(read) ? Option.some(read.value) : Option.none()
 					)
-					return Stream.mergeAll<typeof PresenceMessage.Type, never, never>(
+					return Stream.mergeAll<PresenceMessage, never, never>(
 						[
 							room.pipe(
 								Stream.map(read => AsyncResult.map(read, scene => scene.visitors.length)),
@@ -305,7 +341,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 			Stream.unwrap(
 				Effect.map(AtomRegistry.AtomRegistry, registry =>
 					host.pointer.pipe(
-						Stream.tap(move => Effect.sync(() => registry.set(ownCursorAtom, Option.some(move)))),
+						Stream.tap(move => Effect.sync(() => registry.set(ownCursorAtom, Option.some(MoveVisitor.make(move))))),
 						Stream.drain
 					)
 				)
@@ -313,7 +349,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 		),
 		Subscription.make(
 			'resize',
-			Stream.map(host.resize, viewport => PresenceMessage.Resized({viewport}))
+			Stream.map(host.resize, viewport => PresenceMessage.Resized({viewport: Viewport.make(viewport)}))
 		)
 	]
 }

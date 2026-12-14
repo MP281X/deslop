@@ -11,10 +11,13 @@ import {
 	Metric,
 	Number,
 	Option,
+	Predicate,
 	Record,
 	Schema,
 	SchemaGetter,
 	String,
+	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -45,7 +48,13 @@ export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['
 
 export type Command = ReturnType<typeof commandRunner>
 
-const Unit = Schema.Struct({active: Schema.String, description: Schema.String, sub: Schema.String, unit: UnitId})
+// A row of `systemctl list-units --output=json`.
+class Unit extends Schema.Class<Unit, {readonly brand: unique symbol}>('deploy/Unit')({
+	active: Schema.String,
+	description: Schema.String,
+	sub: Schema.String,
+	unit: UnitId
+}) {}
 
 // The units of these names that are owned apps.
 export function appDetails(command: Command, names: readonly UnitId[]) {
@@ -62,7 +71,8 @@ export function appDetails(command: Command, names: readonly UnitId[]) {
 	)
 }
 
-const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: 2 ** 53 - 1, minimum: 1}))
+export type TimerMicros = typeof TimerMicros.Type
+export const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: Number.decrement(2 ** 53), minimum: 1}))
 
 export const units = Effect.fn('Sources.units')(function* (command: Command, scope: ServiceScope) {
 	const scopeFlags = scope === 'system' ? Array.empty<string>() : ['--user']
@@ -115,12 +125,12 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 	const failed = pipe(
 		listed.rows,
 		Array.filter(row => row.active === 'failed'),
-		Array.map(row => row.unit)
+		Array.map(Struct.get('unit'))
 	)
 	yield* Metric.update(Metric.withAttributes(failedUnits, {scope}), Array.length(failed))
 	const names = pipe(
 		listed.rows,
-		Array.map(row => row.unit),
+		Array.map(Struct.get('unit')),
 		Array.filter(name => scope === 'user' && appUnitName(name) && !HashMap.has(listed.scheduled, name))
 	)
 	const metadata = yield* Effect.all(
@@ -156,7 +166,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 				Effect.map(
 					command(
 						'systemctl',
-						[...scopeFlags, 'show', '--property=Id,FragmentPath', '--', ...Array.map(listed.rows, row => row.unit)],
+						[...scopeFlags, 'show', '--property=Id,FragmentPath', '--', ...Array.map(listed.rows, Struct.get('unit'))],
 						'3 seconds'
 					),
 					packagedUnits
@@ -189,9 +199,11 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 	)
 })
 
-const CpuTicks = Schema.Array(Schema.FiniteFromString)
+export type CpuTicks = typeof CpuTicks.Type
+export const CpuTicks = Schema.Array(Schema.FiniteFromString)
 
-const ResidentMemoryFromKiB = pipe(
+export type ResidentMemoryFromKiB = typeof ResidentMemoryFromKiB.Type
+export const ResidentMemoryFromKiB = pipe(
 	Schema.FiniteFromString,
 	Schema.decodeTo(Schema.Finite, {
 		decode: SchemaGetter.transform(value => value * 1024),
@@ -212,17 +224,19 @@ export type ProcessReading = {
 
 export type ProcessMeasurement = {records: readonly ProcessReading[]; time: DateTime.Utc; total: Duration.Duration}
 
-const ProcessStatus = Schema.Struct({
+// The fields Deploy reads from `/proc/<pid>/status`.
+class ProcessStatus extends Schema.Class<ProcessStatus, {readonly brand: unique symbol}>('deploy/ProcessStatus')({
 	memory: ResidentMemoryFromKiB,
 	parent: ProcessIdFromString,
 	pid: ProcessIdFromString
-})
+}) {}
 
-const ProcessCounters = Schema.Struct({
+// The clock ticks Deploy reads from `/proc/<pid>/stat`.
+class ProcessCounters extends Schema.Class<ProcessCounters, {readonly brand: unique symbol}>('deploy/ProcessCounters')({
 	start: Schema.FiniteFromString,
 	system: Schema.FiniteFromString,
 	user: Schema.FiniteFromString
-})
+}) {}
 
 // A process's memory is its private resident memory (RssAnon): VmRSS also counts the binary and libraries its siblings map, so many instances of one executable would add up to more than their service holds. Linux omits it for kernel threads and zombies, which own none; a missing or empty Pid or PPid fails the reading.
 
@@ -266,8 +280,8 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 					String.split('\n'),
 					Array.flatMap(line => {
 						const at = Option.getOrUndefined(String.indexOf(line, ':'))
-						if (at === undefined) return []
-						return [[String.slice(line, 0, at), String.trim(String.slice(line, at + 1))] as const]
+						if (Predicate.isUndefined(at)) return []
+						return [[String.slice(line, 0, at), String.trim(String.slice(line, Number.increment(at)))] as const]
 					}),
 					Record.fromEntries
 				)
@@ -290,7 +304,7 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 				return {
 					cgroup,
 					owner,
-					process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}),
+					process: Process.make(Struct.assign(parsed, {cpu: Option.none(), label, name: label.name})),
 					...counters
 				}
 			}, Effect.option),
@@ -309,7 +323,7 @@ export function processReadings(
 		readings: readonly {process: Process; start: ProcessReading['start']}[]
 	}>
 ) {
-	const baseline = Option.map(previous, cached => cached.baseline)
+	const baseline = Option.map(previous, Struct.get('baseline'))
 	const elapsed = Option.match(baseline, {
 		onNone: () => Duration.zero,
 		onSome: old => Duration.subtract(current.total, old.total)
@@ -326,30 +340,28 @@ export function processReadings(
 				)
 			}),
 			Option.match({onNone: () => [], onSome: old => old.records}),
-			Array.map(record => [record.process.pid, record] as const)
+			Array.map(record => Tuple.make(record.process.pid, record))
 		)
 	)
 	return {
 		baseline: current,
 		readings: Array.map(current.records, record => {
-			const process: Process = {
-				...record.process,
-				cpu: pipe(
-					HashMap.get(known, record.process.pid),
-					Option.filter(
-						value =>
-							value.cgroup === record.cgroup &&
-							Equal.equals(value.start, record.start) &&
-							Duration.isGreaterThanOrEqualTo(record.ticks, value.ticks)
-					),
-					Option.map(value =>
-						Number.clamp(
-							(Duration.toMillis(Duration.subtract(record.ticks, value.ticks)) / Duration.toMillis(elapsed)) * 100,
-							{maximum: 100, minimum: 0}
-						)
+			const cpu = pipe(
+				HashMap.get(known, record.process.pid),
+				Option.filter(
+					value =>
+						value.cgroup === record.cgroup &&
+						Equal.equals(value.start, record.start) &&
+						Duration.isGreaterThanOrEqualTo(record.ticks, value.ticks)
+				),
+				Option.map(value =>
+					Number.clamp(
+						(Duration.toMillis(Duration.subtract(record.ticks, value.ticks)) / Duration.toMillis(elapsed)) * 100,
+						{maximum: 100, minimum: 0}
 					)
 				)
-			}
+			)
+			const process = Process.make(Struct.assign(record.process, {cpu}))
 			return {...record, process}
 		})
 	}

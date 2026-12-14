@@ -7,8 +7,8 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import {counted} from '@deslop/runtime/shared/metrics'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {makeCatalogue, manifestKey} from './catalogue.ts'
-import {Chapter, ChapterIdentity, ChapterRepair, ChapterState, ChaptersError, Series, keyOf} from './contract.ts'
+import {makeCatalogue} from './catalogue.ts'
+import {Chapter, ChapterIdentity, ChapterRepair, ChapterState, ChaptersError, Series} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
 
@@ -19,7 +19,8 @@ import {Push} from '#push/server.ts'
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
 		readonly chapters: never
-		readonly [manifest: `manifest:${string}`]: never
+		// Reactivity subscribes all record keys to their common parent. Separate strings keep a repair local to its chapter.
+		readonly [manifest: `${string}:${number}`]: never
 	}
 }
 
@@ -91,7 +92,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				const changes = Effect.gen(function* () {
 					for (const chapter of inserts) {
 						yield* insertChapter(chapter)
-						if (!chapter.notified) yield* push.takeRecipients(chapter)
+						if (!chapter.notified) yield* push.takeRecipients(ChapterIdentity.make(chapter))
 					}
 					for (const chapter of round.revisions) {
 						yield* revise({
@@ -109,7 +110,10 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 							yield* pipe(
 								changes,
 								sql.withTransaction,
-								Reactivity.mutation(['chapters', ...Array.map([...inserts, ...round.revisions], manifestKey)]),
+								Reactivity.mutation([
+									'chapters',
+									...Array.map([...inserts, ...round.revisions], ChapterIdentity.format)
+								]),
 								Effect.mapError(asStorageChaptersError)
 							)
 						}
@@ -163,7 +167,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 								asStorageChaptersError
 							)
 						}),
-						{log: 'Warn', message: `Chapter ${keyOf(chapter)} was not announced yet`}
+						{log: 'Warn', message: `Chapter ${ChapterIdentity.format(chapter)} was not announced yet`}
 					)
 				}
 			}),

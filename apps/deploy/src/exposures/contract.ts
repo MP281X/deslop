@@ -9,18 +9,15 @@ import {ExposureName} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // Who can reach a port: Deploy picks the address, the machine's tailnet name or a public app's own name on its Auth domain.
-export type ReachInput = typeof ReachInput.Type
-export const ReachInput = Schema.Struct({
+export class ReachInput extends Schema.Class<ReachInput, {readonly brand: unique symbol}>('deploy/ReachInput')({
 	kind: Schema.Literals(['tailnet', 'public']),
 	port: Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
-})
+}) {}
 
 // MCP callers still choose the exact ownership name; the page uses the listener's identity.
-export type ExposeInput = typeof ExposeInput.Type
-export const ExposeInput = ReachInput.mapFields(fields => ({
-	...fields,
+export class ExposeInput extends ReachInput.extend<ExposeInput>('deploy/ExposeInput')({
 	name: ExposureName.check(Schema.isNonEmpty(), Schema.isMaxLength(260))
-}))
+}) {}
 
 export const ExposuresRpcs = RpcGroup.make(
 	Rpc.make('exposures.expose', {

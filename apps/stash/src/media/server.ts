@@ -20,6 +20,7 @@ import {
 	Ref,
 	Schema,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -30,8 +31,7 @@ import {ToolPath} from '@deslop/runtime/server/process'
 import {dataDirectory} from '@deslop/runtime/server/store'
 
 import {mediaCommand} from './command.ts'
-import {MediaError, MediaMetadata, Probe} from './contract.ts'
-import type {MediaBudget} from './contract.ts'
+import {MediaBudget, MediaError, MediaMetadata, Probe, Still} from './contract.ts'
 import {sourceProxy, timeStills, withinDeadline} from './deadline.ts'
 import {LOCAL_ONLY, isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
 
@@ -149,7 +149,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		})
 
 		const lengthOf = Effect.fnUntraced(function* (budget: MediaBudget, file: string) {
-			return Option.flatMap((yield* probe(budget, file)).format, format => format.duration)
+			return Option.flatMap((yield* probe(budget, file)).format, Struct.get('duration'))
 		})
 
 		const sample = Effect.fnUntraced(function* (budget: MediaBudget, video: string, work: string) {
@@ -191,7 +191,10 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The ordered frame set and its time offsets belong to one extraction. A missing frame invalidates that extraction.
 				Effect.forEach(
 					Effect.fnUntraced(function* (file, index) {
-						return {bytes: yield* fs.readFile(path.join(work, file)), seconds: Duration.times(length, index / count)}
+						return Still.make({
+							bytes: yield* fs.readFile(path.join(work, file)),
+							seconds: Duration.times(length, index / count)
+						})
 					}),
 					{concurrency: 'unbounded'}
 				)
@@ -208,7 +211,10 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 							message: "A note's media folder stays until the next start"
 						})
 					)
-					return {deadline: DateTime.addDuration(yield* DateTime.now, NOTE_DEADLINE), directory: folder}
+					return MediaBudget.make({
+						deadline: DateTime.addDuration(yield* DateTime.now, NOTE_DEADLINE),
+						directory: folder
+					})
 				}),
 				'Media.budget'
 			),

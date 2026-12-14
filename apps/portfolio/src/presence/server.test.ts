@@ -12,6 +12,7 @@ import {
 	Ref,
 	Stream,
 	String,
+	Struct,
 	SubscriptionRef
 } from 'effect'
 
@@ -21,7 +22,7 @@ import {TestClock} from 'effect/testing'
 import {Presence} from './server.ts'
 
 import type {Scene, VisitorId} from '#presence/contract.ts'
-import {GuestKey, PresenceError} from '#presence/contract.ts'
+import {GuestKey, JoinVisitor, MoveVisitor, PresenceError, Visitor} from '#presence/contract.ts'
 
 const OBSERVER = GuestKey.make('00000000-0000-4000-8000-000000000001')
 const GUEST = GuestKey.make('00000000-0000-4000-8000-000000000002')
@@ -48,7 +49,7 @@ const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, key:
 	const read = yield* Ref.make(0)
 
 	const fiber = yield* presence
-		.join({at: Option.none(), color: '#da702c', key, name: `tab-${connection}`}, connection)
+		.join(JoinVisitor.make({at: Option.none(), color: '#da702c', key, name: `tab-${connection}`}), connection)
 		.pipe(
 			Stream.runForEach(
 				Effect.fnUntraced(function* (scene) {
@@ -80,9 +81,11 @@ it.effect(
 	'joins at the resting pointer and includes the visitor in the first scene',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const point = {x: 0.72, y: 0.4}
+		const point = MoveVisitor.make({x: 0.72, y: 0.4})
 		const joined = yield* Effect.forkScoped(
-			Stream.runHead(presence.join({at: Option.some(point), color: '#da702c', key: GUEST, name: 'Returning'}, 7))
+			Stream.runHead(
+				presence.join(JoinVisitor.make({at: Option.some(point), color: '#da702c', key: GUEST, name: 'Returning'}), 7)
+			)
 		)
 		yield* publish
 		const scene = Option.getOrThrow(yield* Fiber.join(joined))
@@ -102,10 +105,10 @@ it.effect(
 		// The scene names the guest by its public id alone; the key stays with its tabs.
 		assert.deepStrictEqual(
 			Array.findFirst(scene.visitors, visitor => visitor.id === first.own),
-			Option.some({color: '#da702c', id: first.own, name: 'tab-1', x: 0.5, y: 0.5})
+			Option.some(Visitor.make({color: '#da702c', id: first.own, name: 'tab-1', x: 0.5, y: 0.5}))
 		)
 
-		yield* presence.move({x: 0.2, y: 0.3}, 1)
+		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.3}), 1)
 		yield* publish
 		yield* observer.until(at(first.own, 0.2, 0.3))
 
@@ -115,21 +118,18 @@ it.effect(
 		yield* publish
 		assert.deepStrictEqual(
 			Array.findFirst((yield* observer.latest).visitors, visitor => visitor.id === first.own),
-			Option.some({color: '#da702c', id: first.own, name: 'tab-1', x: 0.2, y: 0.3})
+			Option.some(Visitor.make({color: '#da702c', id: first.own, name: 'tab-1', x: 0.2, y: 0.3}))
 		)
 		yield* Fiber.interrupt(first.fiber)
-		yield* presence.move({x: 0.7, y: 0.7}, 2)
+		yield* presence.move(MoveVisitor.make({x: 0.7, y: 0.7}), 2)
 		yield* publish
 		yield* observer.until(at(first.own, 0.7, 0.7))
-		assert.instanceOf(yield* Effect.flip(presence.move({x: 0.1, y: 0.1}, 1)), PresenceError)
+		assert.instanceOf(yield* Effect.flip(presence.move(MoveVisitor.make({x: 0.1, y: 0.1}), 1)), PresenceError)
 
 		yield* Fiber.interrupt(second.fiber)
 		yield* publish
 		const after = yield* observer.until(next => !Array.some(next.visitors, visitor => visitor.id === first.own))
-		assert.deepStrictEqual(
-			Array.map(after.visitors, visitor => visitor.id),
-			[observer.own]
-		)
+		assert.deepStrictEqual(Array.map(after.visitors, Struct.get('id')), [observer.own])
 		assert.strictEqual(Array.length(after.bots), 2)
 	})
 )
@@ -139,14 +139,14 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		yield* tab(presence, GUEST, 1)
-		assert.instanceOf(yield* Effect.flip(presence.move({x: 0.2, y: 0.2}, 2)), PresenceError)
+		assert.instanceOf(yield* Effect.flip(presence.move(MoveVisitor.make({x: 0.2, y: 0.2}), 2)), PresenceError)
 
 		// One move may come early; a second early one is refused until the average catches up.
-		yield* presence.move({x: 0.2, y: 0.2}, 1)
-		yield* presence.move({x: 0.25, y: 0.25}, 1)
-		assert.instanceOf(yield* Effect.flip(presence.move({x: 0.3, y: 0.3}, 1)), PresenceError)
+		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.2}), 1)
+		yield* presence.move(MoveVisitor.make({x: 0.25, y: 0.25}), 1)
+		assert.instanceOf(yield* Effect.flip(presence.move(MoveVisitor.make({x: 0.3, y: 0.3}), 1)), PresenceError)
 		yield* TestClock.adjust('50 millis')
-		yield* presence.move({x: 0.3, y: 0.3}, 1)
+		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.3}), 1)
 	})
 )
 
@@ -165,7 +165,10 @@ it.effect(
 		yield* Effect.forEach(
 			Array.range(0, 99),
 			tick =>
-				Effect.andThen(TestClock.adjust('10 millis'), presence.move({x: (tick + 1) / 100, y: 0.5}, 1 + (tick % 5))),
+				Effect.andThen(
+					TestClock.adjust('10 millis'),
+					presence.move(MoveVisitor.make({x: Number.increment(tick) / 100, y: 0.5}), 1 + (tick % 5))
+				),
 			{concurrency: 1, discard: true}
 		)
 		assert.isAtMost((yield* Ref.get(observer.read)) - before, 21)
@@ -186,12 +189,12 @@ it.effect(
 			yield* Effect.flip(
 				Stream.runHead(
 					presence.join(
-						{
+						JoinVisitor.make({
 							at: Option.none(),
 							color: '#da702c',
 							key: GuestKey.make('00000000-0000-4000-8000-000000000999'),
 							name: 'Overflow'
-						},
+						}),
 						5000
 					)
 				)
@@ -205,7 +208,9 @@ it.effect(
 		})
 		assert.instanceOf(
 			yield* Effect.flip(
-				Stream.runHead(presence.join({at: Option.none(), color: '#da702c', key: shared, name: 'Extra tab'}, 5001))
+				Stream.runHead(
+					presence.join(JoinVisitor.make({at: Option.none(), color: '#da702c', key: shared, name: 'Extra tab'}), 5001)
+				)
 			),
 			PresenceError
 		)
@@ -223,12 +228,12 @@ it.effect(
 		)
 		yield* tab(presence, GUEST, 1)
 		yield* tab(presence, GUEST, 2)
-		yield* presence.move({x: 0.501, y: 0.5}, 1)
+		yield* presence.move(MoveVisitor.make({x: 0.501, y: 0.5}), 1)
 		yield* publish
 		assert.strictEqual(yield* Ref.get(seen), 0)
-		yield* presence.move({x: 0.2, y: 0.3}, 1)
+		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.3}), 1)
 		yield* publish
-		yield* presence.move({x: 0.7, y: 0.8}, 2)
+		yield* presence.move(MoveVisitor.make({x: 0.7, y: 0.8}), 2)
 		yield* publish
 		assert.strictEqual(yield* Ref.get(seen), 1)
 	})
@@ -243,7 +248,7 @@ it.effect(
 		const before = yield* Ref.get(reader.read)
 		yield* TestClock.adjust('3 seconds')
 		assert.strictEqual((yield* Ref.get(reader.read)) - before, 0)
-		yield* presence.move({x: 0.3, y: 0.4}, 1)
+		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
 		yield* publish
 		assert.isTrue(at(reader.own, 0.3, 0.4)(yield* reader.latest))
 	})

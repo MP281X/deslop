@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, pipe} from 'effect'
+import {Number, Array, Function, Option, Predicate, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -50,7 +50,7 @@ function detailedFailure(context: Context, node: ESTree.CallExpression) {
 	return pipe(
 		Array.findFirstIndex(call.arguments, argument => argument === node),
 		Option.flatMap(index => {
-			if (index > 0) return Option.fromNullishOr(call.arguments[index - 1])
+			if (index > 0) return Option.fromNullishOr(call.arguments[Number.decrement(index)])
 			if (call.callee.type === 'MemberExpression' && Option.contains(memberName(call.callee), 'pipe')) {
 				return Option.some(call.callee.object)
 			}

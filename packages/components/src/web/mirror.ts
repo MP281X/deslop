@@ -1,6 +1,6 @@
 import './mirror.css'
 
-import {Array, Function, Match, Number, Option, Queue, Record, Schema, String, pipe} from 'effect'
+import {Array, Function, Match, Number, Option, Predicate, Queue, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -35,7 +35,7 @@ const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 		}
 		// A held chart keeps its slider, so focus stays on it, but no key or tap moves it.
 		function held() {
-			return plot.closest('[data-held]') !== null
+			return Predicate.isNotNull(plot.closest('[data-held]'))
 		}
 		function down(event: Event) {
 			if (held()) {
@@ -92,7 +92,7 @@ export type MirrorOptions = {
 
 function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, options: {readonly up: boolean}) {
 	// Bars of one colour share a path.
-	const groups = Array.groupBy(mirrorSpans(bars), span => span.color)
+	const groups = Array.groupBy(mirrorSpans(bars), Struct.get('color'))
 	return h
 		.el('svg')
 		.attrs({
@@ -128,7 +128,7 @@ function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, m
 		pipe(
 			Array.groupBy(bars, bar => String.String(bar.x)),
 			Record.values,
-			Array.map(stack => Number.sumAll(Array.map(stack, bar => bar.value))),
+			Array.map(stack => Number.sumAll(Array.map(stack, Struct.get('value')))),
 			Array.reduce(0, Number.max)
 		)
 	)
@@ -143,7 +143,7 @@ function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, m
 		)
 	)
 	const top = step * Number.max(minSteps, Math.ceil(most / step))
-	return {format, lines: Array.makeBy(Number.round(top / step, 0) + 1, index => index * step), top}
+	return {format, lines: Array.makeBy(Number.increment(Number.round(top / step, 0)), index => index * step), top}
 }
 
 // Two stacked bar charts back to back, such as CPU above and memory below one centre line. Every chart drawn with the same slots lines up with the others.
@@ -212,7 +212,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 			})
 		})
 		.children(
-			options.picked !== undefined &&
+			Predicate.isNotUndefined(options.picked) &&
 				h.span
 					.key('picked')
 					.class('design-mirror-picked')
@@ -221,7 +221,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 			upperHalf,
 			lowerHalf,
 			// A held chart keeps its slider in place, so focus on it survives the next read; it reads as updating and moves no more.
-			options.moment !== undefined &&
+			Predicate.isNotUndefined(options.moment) &&
 				h.input
 					.key('scrub')
 					.class('design-scrub')
@@ -229,7 +229,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 						'aria-disabled': held ? 'true' : undefined,
 						'aria-label': options.label,
 						'aria-valuetext': held ? `${options.moment.text}, updating` : options.moment.text,
-						max: String.String(options.slots - 1),
+						max: String.String(Number.decrement(options.slots)),
 						min: '0',
 						step: '1',
 						type: 'range'
@@ -263,7 +263,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 										pipe(
 											Match.value(tick.x),
 											Match.when(0, Function.constant('start')),
-											Match.when(options.slots - 1, Function.constant('end')),
+											Match.when(Number.decrement(options.slots), Function.constant('end')),
 											Match.orElse(Function.constUndefined)
 										)
 									)
@@ -274,7 +274,10 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		)
 }
 
-const BoardMessage = UiSchema.TaggedEnum({Moment: {keyed: Schema.Boolean, range: Schema.String, slot: Schema.Finite}})
+export type BoardMessage = typeof BoardMessage.Type
+export const BoardMessage = UiSchema.TaggedEnum({
+	Moment: {keyed: Schema.Boolean, range: Schema.String, slot: Schema.Finite}
+})
 
 // The moment chosen by a tap or the arrow keys, as the calendar slot it lies in and the range it was chosen in; no moment chosen in the range means the busiest. The range is part of the model, not a key, so choosing one leaves the header and its focus where they are.
 export const BoardState = Component.define({
@@ -289,7 +292,7 @@ export const BoardState = Component.define({
 		slot: pipe(
 			chosen,
 			Option.filter(found => found.range === p.props.range),
-			Option.map(found => found.slot),
+			Option.map(Struct.get('slot')),
 			Option.getOrUndefined
 		),
 		watch: p.part((el, mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>) =>

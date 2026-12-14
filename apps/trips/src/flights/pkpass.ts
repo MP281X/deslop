@@ -16,44 +16,52 @@ import {
 
 import {Zip} from 'effect/encoding'
 
-import {FlightsError, LocalTime, Name, Short, TicketSource, TripNumber} from './contract.ts'
-import type {ExtractedFlight} from './contract.ts'
+import {
+	ExtractedFlight,
+	FlightExtraction,
+	FlightsError,
+	LocalTime,
+	Name,
+	Short,
+	TicketSource,
+	TripNumber
+} from './contract.ts'
 import {BookingSource} from './import.ts'
 
 const MAX_PASS_BYTES = 240_000
 
-const Scalar = Schema.Union([Schema.String, Schema.Finite])
+export type Scalar = typeof Scalar.Type
+export const Scalar = Schema.Union([Schema.String, Schema.Finite])
 
-const Field = Schema.Struct({
+class PassField extends Schema.Class<PassField, {readonly brand: unique symbol}>('trips/PassField')({
 	label: Schema.OptionFromOptionalKey(Schema.String),
 	semantics: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Json)),
 	value: Scalar
-})
+}) {}
 
-const Style = Schema.Struct({
-	auxiliaryFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
-	backFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
-	headerFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
-	primaryFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
-	secondaryFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
+class PassStyle extends Schema.Class<PassStyle, {readonly brand: unique symbol}>('trips/PassStyle')({
+	auxiliaryFields: Schema.OptionFromOptionalKey(Schema.Array(PassField)),
+	backFields: Schema.OptionFromOptionalKey(Schema.Array(PassField)),
+	headerFields: Schema.OptionFromOptionalKey(Schema.Array(PassField)),
+	primaryFields: Schema.OptionFromOptionalKey(Schema.Array(PassField)),
+	secondaryFields: Schema.OptionFromOptionalKey(Schema.Array(PassField)),
 	transitType: Schema.OptionFromOptionalKey(Schema.String)
-})
+}) {}
 
 // The keys of Apple's pass.json a booking is read from; the archive's other keys never leave this file.
-const Pass = Schema.Struct({
-	boardingPass: Schema.OptionFromOptionalKey(Style),
-	coupon: Schema.OptionFromOptionalKey(Style),
+class Pass extends Schema.Class<Pass, {readonly brand: unique symbol}>('trips/Pass')({
+	boardingPass: Schema.OptionFromOptionalKey(PassStyle),
+	coupon: Schema.OptionFromOptionalKey(PassStyle),
 	description: Schema.OptionFromOptionalKey(Schema.String),
-	eventTicket: Schema.OptionFromOptionalKey(Style),
-	generic: Schema.OptionFromOptionalKey(Style),
+	eventTicket: Schema.OptionFromOptionalKey(PassStyle),
+	generic: Schema.OptionFromOptionalKey(PassStyle),
 	organizationName: Schema.OptionFromOptionalKey(Schema.String),
 	semantics: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Json)),
-	storeCard: Schema.OptionFromOptionalKey(Style)
-})
+	storeCard: Schema.OptionFromOptionalKey(PassStyle)
+}) {}
 
 // Apple's semantic tags for an airline boarding pass, typed by the issuer, on the pass or on its fields.
-type FlightSemantics = typeof FlightSemantics.Type
-const FlightSemantics = Schema.Struct({
+class FlightSemantics extends Schema.Class<FlightSemantics, {readonly brand: unique symbol}>('trips/FlightSemantics')({
 	airlineCode: Short,
 	boardingGroup: Schema.OptionFromOptionalKey(Short),
 	confirmationNumber: Schema.OptionFromOptionalKey(Short),
@@ -83,7 +91,7 @@ const FlightSemantics = Schema.Struct({
 		)
 	),
 	transitProvider: Schema.OptionFromOptionalKey(Name)
-})
+}) {}
 
 const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 	const read = yield* Stream.make(bytes).pipe(
@@ -159,7 +167,7 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 			Option.flatMap(Struct.get('transitType')),
 			Option.filter(type => type === 'PKTransitTypeAir')
 		)
-		const tags: FlightSemantics = yield* Schema.decodeUnknownOption(FlightSemantics)(semantics)
+		const tags = yield* Schema.decodeUnknownOption(FlightSemantics)(semantics)
 		const departure = yield* Option.firstSomeOf([tags.originalDepartureDate, tags.currentDepartureDate])
 		// A pass that gives only the flight's length arrives that long after departure, in the departure's offset.
 		const lasted = pipe(
@@ -194,7 +202,7 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 			Option.flatMap(pass.organizationName, Schema.decodeOption(Name))
 		)
 		const flightNumber = yield* Schema.decodeOption(TripNumber)(`${tags.flightNumber}`)
-		return {
+		return ExtractedFlight.make({
 			airlineCode: tags.airlineCode,
 			airlineName,
 			arrival,
@@ -212,11 +220,11 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 					{boardingGroup: tags.boardingGroup, boardingPass: true, name: traveller, seat, ticket: Option.none()}
 				]
 			})
-		} satisfies ExtractedFlight
+		})
 	})
 	if (Option.isSome(typed)) {
 		return BookingSource.cases.typed.make({
-			extraction: {buses: [], codeOnly: false, flights: [typed.value], trains: []}
+			extraction: FlightExtraction.make({buses: [], codeOnly: false, flights: [typed.value], trains: []})
 		})
 	}
 	const source = yield* Effect.mapError(

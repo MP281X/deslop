@@ -1,4 +1,4 @@
-import {Option, Schema, Stream, pipe, Array, Function} from 'effect'
+import {Number, Option, Schema, Stream, Struct, pipe, Array, Function} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Subscription, UiSchema} from 'effect/ui'
@@ -17,7 +17,7 @@ import {Admit, AuthReadFailure, AuthReads, AuthRoute, ReturnTo, isHome, navigati
 
 import {Pane, paneId, paneOfRoute} from '#home/screen.ts'
 import {SignedAccount} from '#identity/contract.ts'
-import {denialOf, isPending, peopleFields, peopleMessages} from '#people/screen.ts'
+import {AdmissionTarget, denialOf, isPending, peopleFields, peopleMessages} from '#people/screen.ts'
 import type {Answer, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import type {SessionsRead} from '#sessions/screen.ts'
@@ -28,15 +28,17 @@ const SIGN_OUT_ACTION = Control.cases.Command.make({
 	symbol: Option.some('rectangle.portrait.and.arrow.right')
 })
 
-const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Option(SignedAccount)})
 export type AccountRead = typeof AccountRead.Type
+export const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Option(SignedAccount)})
 
 // How many answers and session ends have finished, and how the last one ended: the iPhone plays one haptic for each.
-export type Writes = typeof Writes.Type
-const Writes = Schema.Struct({count: Schema.Finite, feedback: Schema.Literals(['error', 'success'])})
-
-export function written(writes: Writes, feedback: Writes['feedback']) {
-	return {count: writes.count + 1, feedback} satisfies Writes
+export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}>('auth/Writes')({
+	count: Schema.Finite,
+	feedback: Schema.Literals(['error', 'success'])
+}) {
+	static next(writes: Writes, feedback: Writes['feedback']) {
+		return Writes.make({count: Number.increment(writes.count), feedback})
+	}
 }
 
 // The signed-in account and Auth’s own sign-in, with the messages that fill them.
@@ -50,6 +52,7 @@ const identityMessages = {
 }
 
 export type Model = typeof Model.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- effect/ui's evolve rebuilds the model as a plain record.
 export const Model = Schema.Struct({...identityFields, ...peopleFields, ...sessionsFields, route: AuthRoute})
 
 export type Message = typeof Message.Type
@@ -141,7 +144,7 @@ export function denialToConfirm(model: Model, id: UserId) {
 	return Option.all({
 		admin: answeringAdmin(model),
 		target: Option.liftPredicate(
-			{id},
+			AdmissionTarget.make({id}),
 			target => !isPending(model.admission) && Option.isSome(denialOf(model.people, Option.some(target)))
 		)
 	})
@@ -158,7 +161,7 @@ export function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
 }
 
 export function showSignOut(viewer: Option.Option<SignedAccount>) {
-	if (!Option.exists(viewer, found => found.signOut)) return []
+	if (!Option.exists(viewer, Struct.get('signOut'))) return []
 	return [SIGN_OUT_ACTION]
 }
 
@@ -193,7 +196,7 @@ export function withSignOut(screen: ShellScreen) {
 		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice; the runtime retries an unconfirmed sign-out itself.
 		const notices = pipe(
 			signOut.problem,
-			Option.orElse(() => Option.map(screen.problem, problem => problem.text)),
+			Option.orElse(() => Option.map(screen.problem, Struct.get('text'))),
 			Option.map(text => ({retry: false, text})),
 			Option.toArray
 		)
@@ -228,15 +231,11 @@ function accessMessage(screen: AccessScreen, texts: readonly string[]) {
 
 // What the screen for someone not in yet offers: sign in, wait for an admin, or read why they were refused.
 export function accessProblem(screen: AccessScreen) {
-	const texts = Array.map(screen.entries, entry => entry.text)
+	const texts = Array.map(screen.entries, Struct.get('text'))
 	const stopped = screen.state === 'refused'
 	return {
 		...accessMessage(screen, texts),
-		...pipe(
-			screen.entries,
-			Array.some(entry => entry.retry),
-			retry => (retry ? {retry: screen.retry} : {})
-		),
+		...pipe(screen.entries, Array.some(Struct.get('retry')), retry => (retry ? {retry: screen.retry} : {})),
 		...(screen.state === 'sign-in' && {signIn: {press: screen.signIn, running: screen.startingSignIn}}),
 		...pipe(
 			screen.error,

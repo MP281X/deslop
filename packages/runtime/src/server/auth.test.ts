@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Effect, Layer, Number, Option, Ref, pipe} from 'effect'
+import {Context, Effect, Layer, Number, Option, Ref, Struct, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {Headers, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
@@ -16,6 +16,7 @@ import {Origins} from './origins.ts'
 
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser, DEVELOPER, SESSION_COOKIE} from '#shared/auth.ts'
 import type {RpcAdmin, RpcMember, User} from '#shared/auth.ts'
+import {Account} from '#shared/schema.ts'
 
 it.effect(
 	'verification reuses its answer but two uses by the same browser both reach Auth',
@@ -28,7 +29,7 @@ it.effect(
 				Effect.as(
 					HttpClientResponse.fromWeb(
 						request,
-						HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe({...DEVELOPER, signOut: true}))
+						HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe(Struct.assign(DEVELOPER, {signOut: true})))
 					)
 				)
 			)
@@ -71,7 +72,7 @@ const gateAuth = Context.get(
 			return Effect.fail(AuthError.make({message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})}))
 		}
 		if (caller === 'member' || caller === 'admin') {
-			return Effect.succeed({...DEVELOPER, admin: caller === 'admin', signOut: false})
+			return Effect.succeed(Account.make(Struct.assign(DEVELOPER, {admin: caller === 'admin', signOut: false})))
 		}
 		return Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
 	}),
@@ -81,10 +82,7 @@ const gateAuth = Context.get(
 const admitted = Effect.as(CurrentUser, HttpServerResponse.empty({status: 200}))
 
 function status(caller: string, handler: (user: User) => Effect.Effect<HttpServerResponse.HttpServerResponse>) {
-	return Effect.map(
-		gate(gateAuth, Headers.fromInput({'x-caller': caller}), refusedText, handler),
-		response => response.status
-	)
+	return Effect.map(gate(gateAuth, Headers.fromInput({'x-caller': caller}), refusedText, handler), Struct.get('status'))
 }
 
 it.effect(

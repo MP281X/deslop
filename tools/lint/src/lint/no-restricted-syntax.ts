@@ -1,4 +1,4 @@
-import {Array, Record, Schema, pipe} from 'effect'
+import {Array, Record, Schema, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {ESTree} from 'vite-plus/lint/plugins'
@@ -12,7 +12,7 @@ export const noRestrictedSyntax = defineRule({
 			Schema.decodeUnknownSync(Schema.Array(Schema.Struct({message: Schema.String, selector: Schema.String})))(
 				context.options
 			),
-			Array.groupBy(restriction => restriction.selector),
+			Array.groupBy(Struct.get('selector')),
 			Record.map(
 				restrictions => (node: ESTree.Node) =>
 					Array.forEach(restrictions, restriction => context.report({message: restriction.message, node}))

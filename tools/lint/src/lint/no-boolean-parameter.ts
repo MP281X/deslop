@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
+import {Number, Array, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
@@ -171,12 +171,7 @@ function callFix(input: {call: ESTree.CallExpression; context: Context; first: n
 		)
 	}))
 	if (Array.some(keys, entry => Option.isNone(entry.text) && !entry.flag.optional)) return Option.none()
-	const object = `{${pipe(
-		keys,
-		Array.map(entry => entry.text),
-		Array.getSomes,
-		Array.join(', ')
-	)}}`
+	const object = `{${pipe(keys, Array.map(Struct.get('text')), Array.getSomes, Array.join(', '))}}`
 	const given = Array.drop(input.call.arguments, input.first)
 	if (Array.isReadonlyArrayNonEmpty(given)) {
 		return Option.some(
@@ -186,7 +181,9 @@ function callFix(input: {call: ESTree.CallExpression; context: Context; first: n
 	if (Array.isReadonlyArrayNonEmpty(input.call.arguments)) {
 		return Option.some(input.fixer.insertTextAfter(Array.lastNonEmpty(input.call.arguments), `, ${object}`))
 	}
-	return Option.some(input.fixer.insertTextBeforeRange([input.call.range[1] - 1, input.call.range[1]], object))
+	return Option.some(
+		input.fixer.insertTextBeforeRange([Number.decrement(input.call.range[1]), input.call.range[1]], object)
+	)
 }
 
 // Reads of a flag inside the body become reads of the options object's key; a default writes the parameter itself once.
@@ -196,7 +193,7 @@ function readFixes(input: {context: Context; fixer: Fixer; flag: Flag; node: Fun
 		Array.findFirst(declared => Array.contains(declared.identifiers, input.flag.binding)),
 		Option.getOrUndefined
 	)
-	if (variable === undefined) return Option.none()
+	if (Predicate.isUndefined(variable)) return Option.none()
 	const references = Array.filter(variable.references, reference => reference.identifier !== input.flag.binding)
 	if (Array.some(references, reference => reference.isWrite())) return Option.none()
 	return Option.some(
@@ -216,7 +213,7 @@ function readFixes(input: {context: Context; fixer: Fixer; flag: Flag; node: Fun
 function groupFlags(input: {context: Context; fixer: Fixer; node: FunctionNode}) {
 	// The object takes the name `options`, and `arguments` would see one argument fewer.
 	if (
-		input.node.body === null ||
+		Predicate.isNull(input.node.body) ||
 		Option.isSome(String.match(input.context.sourceCode.getText(input.node), /\b(?:options|arguments)\b/u))
 	) {
 		return Option.none()
@@ -239,13 +236,13 @@ function groupFlags(input: {context: Context; fixer: Fixer; node: FunctionNode})
 				return Option.none()
 			}
 			const name = Option.getOrUndefined(localName(input.context, input.node))
-			if (name === undefined) return Option.none()
+			if (Predicate.isUndefined(name)) return Option.none()
 			const variable = pipe(
 				input.context.sourceCode.getDeclaredVariables(name.parent),
 				Array.findFirst(declared => Array.contains(declared.identifiers, name)),
 				Option.getOrUndefined
 			)
-			if (variable === undefined) return Option.none()
+			if (Predicate.isUndefined(variable)) return Option.none()
 			return pipe(
 				// A `const` declaration writes its own name once; every other reference must call it.
 				variable.references,

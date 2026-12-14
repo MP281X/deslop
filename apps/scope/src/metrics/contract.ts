@@ -79,11 +79,12 @@ export type MetricKind = typeof MetricKind.Type
 export const MetricKind = Schema.Literals(['counter', 'gauge', 'histogram'])
 
 // A figure as far as the points bound it: the value, or with `atLeast` no less than it and nothing bounding it above, such as a p95 past a histogram's last bound whose sender reported no greatest observation.
-export type MetricFigure = typeof MetricFigure.Type
-export const MetricFigure = Schema.Struct({atLeast: Schema.Boolean, value: Schema.Finite})
+export class MetricFigure extends Schema.Class<MetricFigure, {readonly brand: unique symbol}>('scope/MetricFigure')({
+	atLeast: Schema.Boolean,
+	value: Schema.Finite
+}) {}
 
-export type MetricSummary = typeof MetricSummary.Type
-export const MetricSummary = Schema.Struct({
+export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: unique symbol}>('scope/MetricSummary')({
 	app: AppName,
 	// Whether a series carries an outcome other than ok, which the list puts first.
 	failing: Schema.Boolean,
@@ -95,30 +96,41 @@ export const MetricSummary = Schema.Struct({
 	unit: Schema.String,
 	// Absent when the range bounds nothing: a gauge without a current reading, a histogram whose buckets say nothing.
 	value: Schema.OptionFromOptionalKey(MetricFigure)
-})
+}) {}
 
-export type MetricList = typeof MetricList.Type
-export const MetricList = Schema.Struct({metrics: Schema.Array(MetricSummary)})
+export class MetricList extends Schema.Class<MetricList, {readonly brand: unique symbol}>('scope/MetricList')({
+	metrics: Schema.Array(MetricSummary)
+}) {}
 
-export type MetricQuery = typeof MetricQuery.Type
-export const MetricQuery = Schema.Struct({app: AppName, name: Schema.NonEmptyString, range: TimeFrame})
+export class MetricQuery extends Schema.Class<MetricQuery, {readonly brand: unique symbol}>('scope/MetricQuery')({
+	app: AppName,
+	name: Schema.NonEmptyString,
+	range: TimeFrame
+}) {}
 
 // One slot of a metric's chart: the slot's number from the epoch, and what it held. A histogram's slot holds its p95, the least it can be when nothing bounds it above, and 0 when its buckets say nothing.
-export const MetricPoint = Schema.Struct({at: Schema.Int, value: Schema.Finite})
+export class MetricPoint extends Schema.Class<MetricPoint, {readonly brand: unique symbol}>('scope/MetricPoint')({
+	at: Schema.Int,
+	value: Schema.Finite
+}) {}
 
 // One series' figure under a label value, such as one method's p95.
-export const MetricLabelValue = Schema.Struct({
+export class MetricLabelValue extends Schema.Class<MetricLabelValue, {readonly brand: unique symbol}>(
+	'scope/MetricLabelValue'
+)({
 	// The observations the figure rests on, when the kind has them.
 	count: Schema.Int,
 	failing: Schema.Boolean,
 	figure: Schema.OptionFromOptionalKey(MetricFigure),
 	value: Schema.String
-})
+}) {}
 
-export const MetricLabel = Schema.Struct({key: Schema.String, values: Schema.Array(MetricLabelValue)})
+export class MetricLabel extends Schema.Class<MetricLabel, {readonly brand: unique symbol}>('scope/MetricLabel')({
+	key: Schema.String,
+	values: Schema.Array(MetricLabelValue)
+}) {}
 
-export type MetricDetail = typeof MetricDetail.Type
-export const MetricDetail = Schema.Struct({
+export class MetricDetail extends Schema.Class<MetricDetail, {readonly brand: unique symbol}>('scope/MetricDetail')({
 	app: AppName,
 	// The observations of a histogram, else the points read.
 	count: Schema.Int,
@@ -141,7 +153,7 @@ export const MetricDetail = Schema.Struct({
 	// A counter's delta or a histogram's sum over the range, absent when a histogram's sender left its sum out; a gauge's latest value.
 	total: Schema.OptionFromOptionalKey(Schema.Finite),
 	unit: Schema.String
-})
+}) {}
 
 export const MetricRpcs = RpcGroup.make(
 	Rpc.make('metrics.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: MetricList}),
