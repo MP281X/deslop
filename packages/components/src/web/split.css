@@ -330,7 +330,7 @@
 
 /* Controls: one treatment per state. 32 px drawn; a touch screen gets the 44 px target around it. */
 .split-back,
-.split-head .design-toolbar .design-control,
+.split-head :is(.design-toolbar, .split-views) .design-control,
 .split-range > button,
 .split-button {
 	align-items: center;
@@ -352,7 +352,7 @@
 }
 
 .split-back,
-.split-head .design-toolbar .design-control.design-toolbar-symbol {
+.split-head :is(.design-toolbar, .split-views) .design-control.design-toolbar-symbol {
 	border-color: transparent;
 	color: var(--ink2);
 	min-width: 32px;
@@ -372,7 +372,7 @@
 	.split-back:hover,
 	.split-button:hover:not(:disabled),
 	.split-range > button:hover,
-	.split-head .design-toolbar .design-control:hover:not(:disabled) {
+	.split-head :is(.design-toolbar, .split-views) .design-control:hover:not(:disabled) {
 		background: var(--hover);
 		filter: none;
 	}
@@ -383,7 +383,7 @@
 }
 
 .split-button:active:not(:disabled),
-.split-head .design-toolbar .design-control:active:not(:disabled) {
+.split-head :is(.design-toolbar, .split-views) .design-control:active:not(:disabled) {
 	background: var(--pressed);
 	filter: none;
 }
@@ -400,7 +400,7 @@
 
 /* Disabled keeps readable text, a step dimmer, inside a fainter edge. */
 .split-button:disabled,
-.split-head .design-toolbar .design-control:disabled {
+.split-head :is(.design-toolbar, .split-views) .design-control:disabled {
 	border-color: var(--hairline);
 	color: var(--ink3);
 	cursor: default;
@@ -415,7 +415,8 @@
 .split-switch:focus-visible,
 .split-range > button:focus-visible,
 .split-range [aria-pressed]:focus-visible,
-.split-head .design-toolbar .design-control:focus-visible,
+.split-segments > button:focus-visible,
+.split-head :is(.design-toolbar, .split-views) .design-control:focus-visible,
 .split :is(a, button, input, textarea, summary):focus-visible {
 	outline: 2px solid var(--ink);
 	outline-offset: 2px;
@@ -427,7 +428,8 @@
 	display: flex;
 }
 
-.split-range > [role='group']:not([popover]) {
+.split-range > [role='group']:not([popover]),
+.split-segments {
 	border-radius: 6px;
 	box-shadow: inset 0 0 0 1px var(--edge);
 	display: inline-flex;
@@ -437,7 +439,8 @@
 	padding: calc((28px - 24px) / 2);
 }
 
-.split-range [aria-pressed] {
+.split-range [aria-pressed],
+.split-segments > button {
 	background: none;
 	border: 0;
 	border-radius: 4px;
@@ -449,7 +452,8 @@
 	padding: 0 8px;
 }
 
-.split-range [aria-pressed='true'] {
+.split-range [aria-pressed='true'],
+.split-segments > [aria-pressed='true'] {
 	background: var(--pressed);
 	color: var(--ink);
 	font-weight: 500;
@@ -472,6 +476,163 @@
 	.split-range > [role='group']:not([popover]) {
 		display: none;
 	}
+}
+
+/* Segments that are symbols: square, each a 24 px target in the 28 px track. */
+.split-segments {
+	align-items: stretch;
+	flex: none;
+}
+
+.split-segments > button {
+	align-items: center;
+	display: inline-flex;
+	justify-content: center;
+	min-width: 24px;
+	padding: 0;
+}
+
+/* A choice of views: the track where the header has room, else one button for the next view. */
+.split-views {
+	align-items: center;
+	display: flex;
+}
+
+@container (width >= 560px) {
+	.split-head .split-views > .design-control.design-toolbar-symbol {
+		display: none;
+	}
+}
+
+@container (width < 560px) {
+	.split-views > .split-segments {
+		display: none;
+	}
+}
+
+/* Search: a field with its glass, and the key that focuses it where a keyboard is likely. It keeps the header's line while the column has room and takes a line of its own under the title when it does not. */
+.split-search {
+	align-items: center;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	box-sizing: border-box;
+	color: var(--ink3);
+	cursor: text;
+	display: flex;
+	flex: 0 1 200px;
+	gap: 8px;
+	height: 28px;
+	min-width: 0;
+	padding: 0 4px 0 8px;
+}
+
+.split-search:focus-within {
+	border-color: var(--ink);
+}
+
+.split-search > input {
+	appearance: none;
+	background: none;
+	border: 0;
+	color: var(--ink);
+	flex: 1;
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
+	min-width: 0;
+	outline: none;
+	padding: 0;
+}
+
+.split-search > input::placeholder {
+	color: var(--ink3);
+}
+
+.split-search > input::-webkit-search-cancel-button {
+	display: none;
+}
+
+.split-search > kbd {
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	box-sizing: border-box;
+	color: var(--ink3);
+	display: inline-grid;
+	flex: none;
+	font: 400 12px/16px var(--font-sans);
+	height: 20px;
+	min-width: 20px;
+	padding: 0 4px;
+	place-items: center;
+}
+
+.split-search:focus-within > kbd {
+	display: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+	.split-search > kbd {
+		display: none;
+	}
+}
+
+@container (width < 560px) {
+	/* The first line keeps the header's own centring: (48 − 32) / 2 above its controls. */
+	.split-head:has(> .split-search) {
+		flex-wrap: wrap;
+		padding-block-start: calc((48px - 32px) / 2);
+		row-gap: 0;
+	}
+	.split-head > .split-search {
+		flex: 1 0 100%;
+		height: 32px;
+		margin-block-end: 8px;
+		order: 1;
+	}
+	.split-head > .split-search > input {
+		font-size: 14px;
+		line-height: 20px;
+	}
+}
+
+/* A touch keyboard zooms into any field under 16 px; folded, the first line centres its 44 px targets in the 56 px header, 48 + 8. */
+@media (width < 640px), (pointer: coarse) {
+	.split-head > .split-search > input {
+		font-size: 16px;
+		line-height: 24px;
+	}
+	@container (width < 560px) {
+		.split-head:has(> .split-search) {
+			padding-block-start: calc((48px + 8px - 44px) / 2);
+		}
+		.split-head > .split-search {
+			height: 36px;
+		}
+	}
+}
+
+/* Facts: a label in its column and its value beside it, straight on the pane. */
+.split-facts {
+	align-items: center;
+	display: grid;
+	grid-template-columns: 104px minmax(0, 1fr);
+	margin: 0;
+}
+
+.split-facts > :is(dt, dd) {
+	align-items: center;
+	display: flex;
+	margin: 0;
+	min-height: 28px;
+	min-width: 0;
+}
+
+.split-facts > dt {
+	color: var(--ink3);
+}
+
+.split-facts > dd {
+	flex-wrap: wrap;
+	gap: 0 8px;
 }
 
 /* The folded web reads at arm's length: body 16 / 24, label 13 / 18, rows 48, every control a 44 px target. */
@@ -498,7 +659,7 @@
 		padding-inline-end: 8px;
 	}
 	.split-back,
-	.split-head .design-toolbar .design-control.design-toolbar-symbol {
+	.split-head :is(.design-toolbar, .split-views) .design-control.design-toolbar-symbol {
 		min-height: 44px;
 		min-width: 44px;
 	}
@@ -507,7 +668,7 @@
 	}
 	.split-button,
 	.split-range > button,
-	.split-head .design-toolbar .design-control {
+	.split-head :is(.design-toolbar, .split-views) .design-control {
 		font-size: 14px;
 	}
 }
@@ -516,12 +677,12 @@
 @media (width < 640px), (pointer: coarse) {
 	.split-button,
 	.split-range > button,
-	.split-head .design-toolbar .design-control:not(.design-toolbar-symbol) {
+	.split-head :is(.design-toolbar, .split-views) .design-control:not(.design-toolbar-symbol) {
 		position: relative;
 	}
 	.split-button::after,
 	.split-range > button::after,
-	.split-head .design-toolbar .design-control:not(.design-toolbar-symbol)::after {
+	.split-head :is(.design-toolbar, .split-views) .design-control:not(.design-toolbar-symbol)::after {
 		content: '';
 		inset: calc((32px - 44px) / 2) 0;
 		position: absolute;
@@ -914,7 +1075,7 @@
 }
 
 @container (width >= 440px) {
-	.split-head .design-toolbar .design-control:has(.split-action-label) {
+	.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) {
 		border-color: var(--edge);
 		padding-inline: 12px;
 	}

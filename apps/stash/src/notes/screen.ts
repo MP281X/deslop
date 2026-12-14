@@ -3,7 +3,7 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {dayOf} from '@deslop/components/format'
+import {dayOf, inZone} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 
 import {Action, ShareId} from '#reads'
@@ -47,13 +47,22 @@ export function libraryRow(note: NoteItem, now: DateTime.Utc) {
 	return {...noteRow(note, now), status: note.status}
 }
 
+// A day's heading names its weekday, as "Sun 13 Dec", within this year.
+function dayHeading(at: DateTime.Utc, now: DateTime.Utc) {
+	const day = dayOf(at, now)
+	return day === inZone(at, 'day') ? inZone(at, 'weekday') : day
+}
+
 // The stream is newest first. Group adjacent saves by the same device-local day on both hosts.
 export function daysOf(notes: readonly NoteItem[], now: DateTime.Utc) {
 	return pipe(
 		notes,
-
 		Array.groupBy(note => dayOf(note.createdAt, now)),
 		Record.toEntries,
-		Array.map(entry => ({key: entry[0], label: entry[0], rows: Array.map(entry[1], note => libraryRow(note, now))}))
+		Array.map(entry => ({
+			key: entry[0],
+			label: dayHeading(Array.headNonEmpty(entry[1]).createdAt, now),
+			rows: Array.map(entry[1], note => libraryRow(note, now))
+		}))
 	)
 }

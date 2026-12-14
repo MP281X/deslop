@@ -68,6 +68,10 @@ export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbo
 	settled: Schema.Boolean
 }) {}
 
+// How the web lists saves: rows by default, or pictures when asked.
+export type SavesView = typeof SavesView.Type
+export const SavesView = Schema.Literals(['list', 'pictures'])
+
 // What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
@@ -90,6 +94,7 @@ export const Model = Schema.Struct({
 	tags: ReadTags,
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
+	view: SavesView,
 	waiting: Schema.Array(Waiting),
 	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
 })
@@ -122,6 +127,7 @@ export const Message = UiSchema.TaggedEnum({
 	SearchText: {text: Schema.String},
 	SearchVisible: {visible: Schema.Boolean},
 	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
+	ShowAs: {view: SavesView},
 	Tags: {result: Model.fields.tags},
 	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
 	Wake: {}
@@ -149,6 +155,7 @@ export function initialModel(route: StashRoute): Model {
 		searchVisible: false,
 		tags: AsyncResult.initial(),
 		thumbnails: {},
+		view: 'list',
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
 	}
@@ -331,9 +338,14 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		),
 		Option.orElse(() => cover)
 	)
+	const author = Option.flatMap(note.author, caption)
 	return {
-		author: Option.flatMap(note.author, caption),
+		author,
+		// Where the save is from and who posted it, as "TikTok · lena.makes".
+		byline: Array.join([mark.label, ...Option.toArray(author)], ' · '),
 		cover,
+		// The day it was saved, as "13 Dec".
+		day: dayOf(note.createdAt, now),
 		description: note.summary,
 		id: note.id,
 		line: ageOf(note.createdAt, now),

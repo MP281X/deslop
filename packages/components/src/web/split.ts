@@ -16,7 +16,7 @@ import {ICON_SIZE, Icon} from './style.ts'
 import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
 import {rangeLabel} from '#src/shared/format.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
-import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+import type {Press, SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
 import {container, muted, rigid, row, shrinks, statusMessage, wraps} from '#src/web/styles.ts'
@@ -32,6 +32,8 @@ export type ColumnOptions<M> = {
 	// A mark before the title, such as the open item's or the app's icon.
 	readonly lead?: View.Input<M> | undefined
 	readonly read: PaneRead
+	// The column's search field, from `searchField`: before the controls while the header has room, on its own line under the title when it does not.
+	readonly search?: View.Input<M>
 	readonly subtitle?: string | undefined
 	readonly title: string
 	// What the column draws while its read loads, when it has more than rows to wait for: its static controls and what it already holds, with bones only where data is still on its way. Drawn in the content's own place, so the controls keep focus when the read lands.
@@ -107,6 +109,7 @@ function column<M>(
 							.class('split-subtitle')
 							.style({...shrinks, ...muted, flex: '1 1 0', textOverflow: 'ellipsis'})
 							.children(pane.subtitle),
+					pane.search,
 					Predicate.isNotUndefined(pane.controls) &&
 						h.div
 							.class('split-controls')
@@ -306,6 +309,80 @@ export function rangeControl<M>(
 			label: 'Time range'
 		}).attr('popover', 'auto')
 	)
+}
+
+// A choice between a few views drawn as symbols, such as a list or pictures. Folded, one button shows the next view in place of the track.
+export function viewControl<M>(
+	h: Html.H<M>,
+	options: {
+		readonly choose: ToolbarOptions['choose']
+		readonly label: string
+		readonly selected: string
+		readonly views: readonly {readonly id: string; readonly label: string; readonly symbol: SymbolName}[]
+	}
+) {
+	const index = Array.findFirstIndex(options.views, view => view.id === options.selected)
+	const next = options.views[Number.increment(Option.getOrElse(index, Function.constant(0))) % options.views.length]
+	return h.div.class('split-views').children(
+		h.div
+			.class('split-segments')
+			.attrs({'aria-label': options.label, role: 'group'})
+			.children(
+				Array.map(options.views, view =>
+					options.choose(
+						h.button
+							.key(view.id)
+							.attrs({
+								'aria-label': view.label,
+								'aria-pressed': view.id === options.selected ? 'true' : 'false',
+								title: view.label,
+								type: 'button'
+							})
+							.children(Icon(h, view.symbol, 14)),
+						'click',
+						() => (view.id === options.selected ? Option.none() : Option.some(view.id))
+					)
+				)
+			),
+		Predicate.isNotUndefined(next) &&
+			options.choose(
+				h.button
+					.class('design-control design-icon-control design-toolbar-symbol')
+					.attrs({'aria-label': next.label, title: next.label, type: 'button'})
+					.children(Icon(h, next.symbol, ICON_SIZE)),
+				'click',
+				() => Option.some(next.id)
+			)
+	)
+}
+
+// The search over a list: the field the screen wires, under its glass, with the key that focuses it.
+export function searchField<M>(h: Html.H<M>, input: View.Input<M>, options: {readonly shortcut?: string} = {}) {
+	return h.label
+		.class('split-search')
+		.attr('role', 'search')
+		.children(
+			Icon(h, 'magnifyingglass', 14),
+			input,
+			Predicate.isNotUndefined(options.shortcut) && h.kbd.attr('aria-hidden', 'true').children(options.shortcut)
+		)
+}
+
+// What an item is, as labels and their values straight on the pane, such as when a save was made and its tags.
+export function facts<M>(
+	h: Html.H<M>,
+	key: string,
+	rows: readonly {readonly label: string; readonly value: View.Input<M>}[]
+) {
+	return h.dl
+		.key(key)
+		.class('split-facts')
+		.children(
+			Array.flatMap(rows, fact => [
+				h.dt.key(`${fact.label}:label`).children(fact.label),
+				h.dd.key(fact.label).children(fact.value)
+			])
+		)
 }
 
 export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
