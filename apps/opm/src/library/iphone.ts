@@ -1,4 +1,4 @@
-import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
@@ -318,6 +318,18 @@ export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
 	})
 }
 
+// The covered list can only be seen during the edge swipe, and rebuilding the entire archive on every decoded page blocks the reader. It keeps the rows down to a screen past the chapter open, so the list's scroll position survives until the reader closes.
+function coveredRows(screen: OpmScreen) {
+	const open = screen.reader?.id
+	if (Predicate.isUndefined(open)) return screen.chapters.rows
+	return pipe(
+		screen.chapters.rows,
+		Array.findFirstIndex(chapter => chapter.data.id === open),
+		Option.getOrElse(Function.constant(0)),
+		at => Array.take(screen.chapters.rows, at + 20)
+	)
+}
+
 // The series chosen, else the one the home lists first: its name, large, titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits in place and is otherwise empty.
 export function detail(screen: OpmScreen, theme: Theme, read: PaneRead) {
 	return {
@@ -328,11 +340,7 @@ export function detail(screen: OpmScreen, theme: Theme, read: PaneRead) {
 					system,
 					'chapters',
 					'',
-					// The covered list can only be seen during the edge swipe. Rebuilding the entire archive on every decoded page blocks the reader.
-					Array.map(
-						Predicate.isUndefined(screen.reader) ? screen.chapters.rows : Array.take(screen.chapters.rows, 20),
-						chapter => chapterRow(screen, theme, chapter)
-					)
+					Array.map(coveredRows(screen), chapter => chapterRow(screen, theme, chapter))
 				),
 				selection: {id: Option.none(), select: screen.chapterChosen}
 			}),
