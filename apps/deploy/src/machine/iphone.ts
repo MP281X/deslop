@@ -133,6 +133,7 @@ export function withChart(
 	const drawing = Option.map(directory.board, board => ({
 		...boardAxis(board, directory.range),
 		down: [],
+		unit: 'bytes' as const,
 		up: memoryBarsOf(board, directory.ink, options.id)
 	}))
 	return BoardState(h, {

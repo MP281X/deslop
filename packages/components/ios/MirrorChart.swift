@@ -48,6 +48,7 @@ struct MirrorChart: View {
   let span: String
   // What VoiceOver names the chart; swiping up or down moves the slot as a finger would, and reads its readout.
   let label: String
+  let unit: MirrorUnit
   // The slot under the finger, nil when it lifts.
   let scrubbing: (Int?) -> Void
   @State private var scrub: Double?
@@ -80,7 +81,7 @@ struct MirrorChart: View {
   private func marks(height: CGFloat) -> [(y: Double, label: String)] {
     let upMarks = upAxis?.marks ?? []
     let downMarks = downAxis?.marks ?? []
-    let label = { (count: Double) in count.formatted(.number.notation(.compactName).precision(.significantDigits(1...2))) }
+    let label = unit.label
     // Keep the outer values when two axes share a short plot.
     let half = height / (up.isEmpty || down.isEmpty ? 1 : 2)
     func spaced(_ values: [(y: Double, count: Double)]) -> [(y: Double, count: Double)] {
@@ -217,7 +218,8 @@ struct MirrorChart: View {
     if let slot, readouts.indices.contains(slot) {
       let values = [up, down].compactMap { bars -> String? in
         guard bars.contains(where: { $0.value != nil }) else { return nil }
-        return bars.filter { Int($0.x) == slot }.compactMap(\.value).reduce(0, +).formatted()
+        let total = bars.filter { Int($0.x) == slot }.compactMap(\.value).reduce(0, +)
+        return unit.spoken(total)
       }
       return ([readouts[slot]] + values).joined(separator: ", ")
     }

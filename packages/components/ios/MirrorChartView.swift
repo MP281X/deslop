@@ -22,6 +22,26 @@ struct MirrorTick: Record {
   }
 }
 
+// What a bar's value counts, which names its axis labels and what VoiceOver reads: things, as "20K", or bytes, as "20 GB".
+enum MirrorUnit: String, Enumerable {
+  case count
+  case bytes
+
+  func label(_ value: Double) -> String {
+    switch self {
+    case .count: value.formatted(.number.notation(.compactName).precision(.significantDigits(1...2)))
+    case .bytes: Int64(value.rounded()).formatted(.byteCount(style: .decimal))
+    }
+  }
+
+  func spoken(_ value: Double) -> String {
+    switch self {
+    case .count: value.formatted()
+    case .bytes: Int64(value.rounded()).formatted(.byteCount(style: .decimal))
+    }
+  }
+}
+
 final class MirrorChartProps: UIBaseViewProps {
   @Field var up: [MirrorBar] = []
   @Field var down: [MirrorBar] = []
@@ -30,6 +50,7 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var readouts: [String] = []
   @Field var span: String = ""
   @Field var label: String = ""
+  @Field var unit: MirrorUnit = .count
   var onScrub = EventDispatcher()
 }
 
@@ -49,6 +70,7 @@ struct MirrorChartView: ExpoSwiftUI.View {
       readouts: props.readouts,
       span: props.span,
       label: props.label,
+      unit: props.unit,
       scrubbing: { slot in props.onScrub(["scrub": slot ?? -1]) }
     )
   }
