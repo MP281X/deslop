@@ -10,7 +10,7 @@ import {Flight, FlightId, Place} from '#flights/contract.ts'
 const MIDNIGHT = 1_796_511_600_000
 
 function call(stazione: string, arrives: string, departs: string, platform: string) {
-	return `{"actualFermataType":0,"arrivo_teorico":${arrives},"arrivoReale":null,"binarioEffettivoPartenzaDescrizione":"${platform}","binarioProgrammatoPartenzaDescrizione":"${platform}","partenza_teorica":${departs},"partenzaReale":null,"stazione":"${stazione}"}`
+	return `{"actualFermataType":0,"arrivo_teorico":${arrives},"arrivoReale":null,"binarioEffettivoArrivoDescrizione":"IV","binarioEffettivoPartenzaDescrizione":"${platform}","binarioProgrammatoPartenzaDescrizione":"${platform}","partenza_teorica":${departs},"partenzaReale":null,"stazione":"${stazione}"}`
 }
 
 function rome(hours: number, minutes: number) {
@@ -52,8 +52,12 @@ const NOW = DateTime.makeUnsafe(rome(3, 0))
 it('finds a booked leg at its booked minutes however the ticket spells its stations', () => {
 	const live = trenitaliaTracking(RUN, train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24)), 'key', NOW)
 	assert.deepStrictEqual(
-		Option.map(live, found => [found.departureGate, Option.map(found.stops, Array.map(Struct.get('name')))]),
-		Option.some([Option.some('8'), Option.some(['Reggio Emilia Av Mediopadana'])])
+		Option.map(live, found => [
+			found.departureGate,
+			found.arrivalPlatform,
+			Option.map(found.stops, Array.map(Struct.get('name')))
+		]),
+		Option.some([Option.some('8'), Option.some('IV'), Option.some(['Reggio Emilia Av Mediopadana'])])
 	)
 })
 

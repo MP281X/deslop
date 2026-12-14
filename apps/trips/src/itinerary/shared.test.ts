@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Effect, Function, Option, Schema, Struct} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -10,7 +10,7 @@ import {boardOf, comingOf, openedFlight, pastOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {boardingPass, passFacts} from '#pass/screen.ts'
+import {boardingPass} from '#pass/screen.ts'
 import {alertsOf} from '#push/policy.ts'
 
 const BERGAMO = Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'})
@@ -223,14 +223,16 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 	assert.isFalse(Array.some(alertsOf(SECOND, now, {flights: all}), alert => alert.category === 'connection'))
 })
 
-it('fills the strip with four single facts on a phone and three beside the list, the rest as rows', () => {
+it('keeps boarding, the gate, seats and aircraft with the departure', () => {
 	const pass = boardingPass(FIRST_AT_GATE, DAY, at('07:00'))
-	function labels(room: number) {
-		const facts = passFacts(pass, room)
-		return {details: Array.map(facts.details, Struct.get('label')), strip: Array.map(facts.strip, Struct.get('label'))}
-	}
-	assert.deepStrictEqual(labels(4), {details: ['Group', 'Aircraft'], strip: ['Boarding', 'Terminal', 'Gate', 'Seat']})
-	assert.deepStrictEqual(labels(3), {details: ['Terminal', 'Group', 'Aircraft'], strip: ['Boarding', 'Gate', 'Seat']})
+	assert.deepStrictEqual(Array.map([...pass.facts, ...pass.details], Struct.get('label')), [
+		'Boarding',
+		'Terminal',
+		'Gate',
+		'Seat',
+		'Group',
+		'Aircraft'
+	])
 	assert.deepStrictEqual(pass.countdown, Option.some('Boarding in 1h 30m'))
 })
 
@@ -251,7 +253,11 @@ function rows(now: DateTime.Utc) {
 	return {
 		coming: list.coming,
 		rows: Array.flatMap(list.sections, section =>
-			Array.map(section.legs, leg => `${section.title}: ${leg.departs}–${leg.arrives} · ${leg.detail}`)
+			Array.map(
+				section.legs,
+				leg =>
+					`${section.title}: ${leg.departs}–${leg.arrives} · ${leg.number}${Option.match(leg.post, {onNone: Function.constant(''), onSome: post => ` · ${post}`})}`
+			)
 		)
 	}
 }

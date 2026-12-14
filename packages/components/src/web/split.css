@@ -771,8 +771,7 @@
 }
 
 .split-list[data-columns] > .split-chart,
-.split-list[data-columns] > .split-kpis,
-.split-list[data-columns] > .split-pass {
+.split-list[data-columns] > .split-kpis {
 	flex-basis: 100%;
 }
 
@@ -804,36 +803,6 @@
 	font-style: normal;
 	letter-spacing: -0.01em;
 	margin-inline-start: 0.22em;
-}
-
-.split-pass-end {
-	min-width: 0;
-}
-
-.split-pass-end[data-align='end'] {
-	align-items: flex-end;
-	text-align: end;
-}
-
-.split-pass-code {
-	font: 600 20px/28px var(--font-sans);
-	letter-spacing: -0.02em;
-}
-
-.split-pass-code[data-name] {
-	font-family: inherit;
-}
-
-.split-pass-mid {
-	min-width: 0;
-}
-
-.split-pass-mid::before,
-.split-pass-mid::after {
-	background: var(--hairline);
-	content: '';
-	flex: 1;
-	height: 1px;
 }
 
 .split-thumb {

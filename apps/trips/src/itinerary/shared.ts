@@ -58,6 +58,11 @@ export function departureTimes(flight: Flight) {
 	}
 }
 
+// A connection can stay on the board after landing. Only future departures belong in the upcoming list.
+export function aheadOf(flight: Flight, now: DateTime.Utc) {
+	return DateTime.isGreaterThan(departureOf(flight), now) && !arrived(flight, now)
+}
+
 // Only a problem marks a row: a cancellation, a diversion, or live data that stopped updating before the leg arrived, said as its reason.
 export function troubleOf(flight: Flight, now: DateTime.Utc) {
 	if (cancelledOf(flight)) return Option.some<ListProblem>({reason: 'Cancelled', status: 'error'})

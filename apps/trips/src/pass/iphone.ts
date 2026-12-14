@@ -1,21 +1,18 @@
 import {Array, Function, Option} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
-import {boardingPassHero} from '@deslop/components/native/hero'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {linkRow, list, row, section} from '@deslop/components/native/pane'
+import {countedSection, linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LogoTile} from '@deslop/components/native/tile'
 import {LOADING, READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {endCity, passFacts} from './screen.ts'
 import type {BoardingPass, PassRow} from './screen.ts'
 
 import {notCurrent} from '#flights/screen.ts'
@@ -33,45 +30,48 @@ function passRow(scheme: Scheme, item: PassRow) {
 	}
 }
 
-// The pass's page: the hero with as many single facts as its width holds, the rest as rows, then the calls, the onward leg and who sits where.
-function passList(
-	screen: TripsScreen,
-	theme: Theme,
-	id: string,
-	pass: BoardingPass,
-	options: {readonly beside: boolean}
-) {
-	const facts = passFacts(pass, options.beside ? 3 : 4)
+function passList(screen: TripsScreen, theme: Theme, id: string, pass: BoardingPass) {
+	const facts = [...pass.facts, ...pass.details]
 	return list<never>(system, {
 		key: `flight:${id}`,
 		rows: [
-			boardingPassHero<never>(system, theme, {
-				carrier: pass.airline,
-				countdown: Option.getOrUndefined(pass.countdown),
-				facts: facts.strip,
-				from: {
-					city: endCity(pass, pass.from),
-					code: pass.from.code,
-					time: pass.from.time,
-					was: Option.getOrUndefined(pass.from.was)
-				},
-				status: Option.getOrUndefined(
-					Option.map(pass.status, state => ({
-						color: stateColor(theme.scheme, Option.fromUndefinedOr(state.problem)),
-						text: state.text
-					}))
+			countedSection<never>(system, theme, 'journey', pass.airline, pass.line, [
+				...Option.toArray(
+					Option.map(pass.status, status =>
+						row<never>(system, theme, {
+							color: stateColor(theme.scheme, Option.fromUndefinedOr(status.problem)),
+							id: 'status',
+							name: status.text,
+							value: Option.getOrUndefined(pass.countdown),
+							wrap: true
+						})
+					)
 				),
-				symbol: pass.symbol,
-				tint: iphonePalettes[theme.scheme].ink,
-				to: {city: endCity(pass, pass.to), code: pass.to.code, time: pass.to.time}
-			}),
-			Array.isReadonlyArrayNonEmpty(facts.details) &&
+				row<never>(system, theme, {
+					id: 'from',
+					name: pass.from.name,
+					subtitle: Option.getOrUndefined(Option.map(pass.from.was, time => `Booked for ${time}`)),
+					value: pass.from.time,
+					wrap: true
+				}),
+				...Array.map(pass.stops, (stop, index) =>
+					row<never>(system, theme, {
+						color: iphonePalettes[theme.scheme].ink2,
+						id: `stop:${index}`,
+						name: stop.name,
+						value: stop.time,
+						wrap: true
+					})
+				),
+				row<never>(system, theme, {id: 'to', name: pass.to.name, value: pass.to.time, wrap: true})
+			]),
+			Array.isArrayNonEmpty(facts) &&
 				section<never>(
 					system,
 					'facts',
 					'Details',
-					Array.map(facts.details, fact =>
-						row<never>(system, theme, {id: fact.label, name: fact.label, value: fact.value})
+					Array.map(facts, fact =>
+						row<never>(system, theme, {id: fact.label, name: fact.label, value: fact.value, wrap: true})
 					)
 				),
 			...Option.toArray(
@@ -105,30 +105,12 @@ function passList(
 					linkRow<never>(
 						system,
 						theme,
-						{
-							id: item.id,
-							mark: LogoTile<never>(system, {
-								scheme: theme.scheme,
-								symbol: item.id === 'track' ? 'bus' : 'mappin',
-								tint: iphonePalettes[theme.scheme].ink2
-							}),
-							name: item.name,
-							opens: 'outside',
-							subtitle: item.subtitle,
-							wrap: true
-						},
+						{id: item.id, name: item.name, opens: 'outside', subtitle: item.subtitle, wrap: true},
 						el => screen.openUrl(el, 'buttonPress', item.url)
 					)
 				)
 			),
 
-			Array.isReadonlyArrayNonEmpty(pass.stops) &&
-				section<never>(
-					system,
-					'stops',
-					'Intermediate stops',
-					Array.map(pass.stops, stop => row<never>(system, theme, passRow(theme.scheme, stop)))
-				),
 			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
 				section<never>(
 					system,
@@ -207,10 +189,10 @@ export function detail(screen: TripsScreen, theme: Theme) {
 										)
 									)
 				}),
-				content: layout => passList(screen, theme, found.id, found.board, {beside: layout.beside}),
+				content: () => passList(screen, theme, found.id, found.board),
 				read: READY,
 				// A saved board, or one kept through an outage, says so on every page it shows, the pass a push away from the list included.
-				subtitle: notCurrent(screen) ?? found.board.line,
+				subtitle: notCurrent(screen),
 				title: found.board.title,
 				// Delete is the list row's swipe.
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}

@@ -169,14 +169,14 @@ export function pastOf(flights: FlightList, now: DateTime.Utc) {
 	)
 }
 
-// "Monday 23 November", the date the flight leaves on where it leaves.
+// "Mon 23 Nov", the date the flight leaves on where it leaves.
 export function dateOf(flight: Flight) {
 	return DateTime.format(departureOf(flight), {
 		day: 'numeric',
 		locale: 'en-GB',
-		month: 'long',
+		month: 'short',
 		timeZone: flight.from.timeZone,
-		weekday: 'long'
+		weekday: 'short'
 	})
 }
 

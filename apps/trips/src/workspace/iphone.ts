@@ -1,13 +1,11 @@
-import {String, Function, Option, pipe} from 'effect'
+import {Function, Option} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
-import {countPart} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
-import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
@@ -44,43 +42,25 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							Failure: dialog => failureAlert({cause: dialog.text, dismiss: screen.dismiss, title: dialog.title})
 						})
 				})
-				return host.view.style(frame(theme.scheme)).children(
-					splitPane<never>(host, system, {
-						detail: detail(screen, theme),
-						list: {
-							bottom: shareStatus(screen, theme.scheme),
-							content: layout =>
-								pipe(
-									screen.itinerary,
-									Option.filter(flights => flights.count > 0),
-									Option.match({
-										onNone: () =>
-											unavailable<never>(system, {
-												cause: 'Share a booking email, PDF or Wallet pass to Trips.',
-												symbol: 'suitcase',
-												title: 'No Trips'
-											}),
-										onSome: flights => home(screen, theme, flights, layout)
-									})
-								),
-							read: screen.listRead,
-							// The legs still to come; a saved board, or one kept through an outage, says it is not current instead.
-							subtitle:
-								notCurrent(screen) ??
-								Option.getOrUndefined(
-									Option.flatMap(screen.itinerary, flights =>
-										Option.liftPredicate(countPart(flights.coming, 'leg', 'legs'), part => !String.isEmpty(part))
-									)
-								),
-							subtitled: true,
-							title: 'Trips',
-							toolbar: screen.toolbar
-						},
-						presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
-						retry: screen.reload,
-						writes: screen.writes
-					})
-				)
+				return host.view
+					.style(frame(theme.scheme))
+					.children(
+						splitPane<never>(host, system, {
+							detail: detail(screen, theme),
+							list: {
+								bottom: shareStatus(screen, theme.scheme),
+								content: layout =>
+									Option.getOrUndefined(Option.map(screen.itinerary, flights => home(screen, theme, flights, layout))),
+								read: screen.listRead,
+								subtitle: notCurrent(screen),
+								title: 'Trips',
+								toolbar: screen.toolbar
+							},
+							presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
+							retry: screen.reload,
+							writes: screen.writes
+						})
+					)
 			},
 			onSome: Function.identity
 		})

@@ -1,309 +1,111 @@
-import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Option, Struct} from 'effect'
 
-import type {View} from 'effect/ui'
-
-import type {SymbolName} from '@deslop/components/model'
-import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {
-	breaks,
-	container,
-	grid,
-	inlineRow,
-	muted,
-	row,
-	stack,
-	visuallyHidden,
-	wraps
-} from '@deslop/components/web/styles'
-import {LogoTile} from '@deslop/components/web/tile'
+import {list} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
 
-import type {FlightId} from '#flights/contract.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
-import type {LegNotice, Itinerary, Leg, Next} from '#itinerary/screen.ts'
-import type {ProblemStatus} from '#itinerary/shared.ts'
+import type {Itinerary, Leg} from '#itinerary/screen.ts'
 
-// The tile of a leg or a place: its glyph in the quiet colour.
-export function tile(h: WebHost, symbol: SymbolName) {
-	return LogoTile(h, {symbol, tint: colors.ink3})
+function link(h: WebHost, screen: TripsScreen, leg: Pick<Leg, 'id'>) {
+	return screen.selection.select(RowLink(h, Option.some(TripsRoute.print(flightRoute(leg.id)))), ROW_OPEN, leg.id)
 }
 
-// A leg's colour, only when something is wrong with it.
-export function stateColor(status: Option.Option<ProblemStatus>) {
-	return Option.match(status, {
-		onNone: Function.constUndefined,
-		onSome: found => (found === 'error' ? colors.error : colors.warning)
-	})
-}
-
-// Keep real links on the web. The embedded itinerary has no screen and draws text instead.
-function legLink(h: WebHost, screen: Option.Option<TripsScreen>, id: FlightId) {
-	const active = Option.exists(
-		screen,
-		found => Option.isSome(found.selection.id) && Option.contains(found.defaultId, id)
-	)
-	const anchor = RowLink(
-		h,
-		Option.map(screen, () => TripsRoute.print(flightRoute(id)))
-	).attr('aria-current', active ? 'true' : undefined)
-	return Option.match(screen, {onNone: () => anchor, onSome: found => found.selection.select(anchor, ROW_OPEN, id)})
-}
-
-// A warning beside what it is about: its glyph and words in the colour of how bad it is.
-function alert(h: WebHost, found: LegNotice, symbol: SymbolName = 'exclamationmark.triangle') {
-	return h.span
-		.class('trips-alert')
-		.style({
-			...inlineRow,
-			...breaks,
-			fontSize: '0.875rem',
-			fontWeight: '600',
-			gap: '4px',
-			letterSpacing: '-0.01em',
-			verticalAlign: 'middle'
+function legRow(h: WebHost, screen: TripsScreen, leg: Leg, options: {readonly active: boolean}) {
+	const selected = Option.contains(screen.defaultId, leg.id)
+	return link(h, screen, leg)
+		.key(leg.id)
+		.class('trips-leg')
+		.attrs({
+			'aria-current': selected ? 'true' : undefined,
+			'data-arrived': options.active && leg.arrived ? '' : undefined,
+			'data-next': selected && options.active ? '' : undefined
 		})
-		.attr('data-tone', found.status)
-		.children(Icon(h, symbol, 15), found.text)
-}
-
-function fact(
-	h: WebHost,
-	label: string,
-	symbol: SymbolName,
-	value: View.Input<never>,
-	options: {changed?: boolean} = {}
-) {
-	return h.div
-		.class('trips-fact')
-		.attr('data-changed', options.changed === true ? '' : undefined)
-		.children(h.dt.children(Icon(h, symbol, 16), label), h.dd.children(value))
-}
-
-// Keep the featured departure's actions when another leg opens beside it.
-function nextActions(h: WebHost, screen: TripsScreen, next: Next) {
-	const ticket = next.tickets[0]
-	return h.div
-		.class('trips-actions')
-		.style({...wraps, gap: '8px', marginTop: '24px'})
 		.children(
-			!screen.local &&
-				next.tickets.length === 1 &&
-				Predicate.isNotUndefined(ticket) &&
-				screen
-					.openDocument(
-						h.button.class('split-button trips-action').attr('type', 'button').disabled(screen.pending),
-						'click',
-						ticket
-					)
-					.children(Icon(h, 'ticket', 18), 'Open ticket'),
-			!screen.local &&
-				next.tickets.length > 1 &&
-				legLink(h, Option.some(screen), next.id)
-					.class('split-button trips-action')
-					.children(Icon(h, 'ticket', 18), 'View tickets'),
-			Option.getOrUndefined(
-				Option.map(next.directions, href =>
-					h.a
-						.class('split-button trips-action')
-						.attrs({href, rel: 'noreferrer', target: '_blank'})
-						.children(Icon(h, 'location', 16), 'Directions')
-				)
-			)
-		)
-}
-
-function nextCard(h: WebHost, next: Next, screen: Option.Option<TripsScreen>) {
-	const facts = [
-		...Option.toArray(Option.map(next.boarding, time => fact(h, 'Boarding', 'clock', time))),
-		...Option.toArray(
-			Option.map(next.post, post => {
-				const changed = Option.isSome(post.was)
-				return fact(
-					h,
-					changed ? `${post.label} changed` : post.label,
-					'door.left.hand.open',
-					[
-						...Option.toArray(
-							Option.map(post.was, was => h.s.children(h.span.style(visuallyHidden).children('was '), was))
-						),
-						changed && h.span.style(visuallyHidden).children(', now '),
-						post.value
-					],
-					{changed}
-				)
-			})
-		),
-		...Option.toArray(
-			Option.map(next.places, places =>
-				fact(h, places.label, places.kind === 'seat' ? 'chair' : next.symbol, places.value)
-			)
-		)
-	]
-	return h.div
-		.style(container)
-		.key(next.id)
-		.children(
-			legLink(h, screen, next.id)
-				.class('trips-next')
+			h.span
+				.class('trips-times')
 				.children(
-					h.h2.children(next.when),
-					h.p
-						.class('trips-by')
-						.style(wraps)
-						.children(
-							h.b.children(next.carrier),
-							next.number,
-							Option.isSome(screen) && h.span.children('Details', Icon(h, 'chevron.right', 12))
-						),
-					h.div
-						.class('trips-route')
-						.style(grid)
-						.attr('data-mode', next.mode)
-						.children(
-							h.div
-								.class('trips-end')
-								.style({...stack, ...breaks, gap: '4px'})
-								.children(
-									h.strong.children(next.from),
-									next.fromCity !== next.from && h.span.class('trips-city').children(next.fromCity),
-									h.span.style({...row, ...wraps, fontSize: '20px', fontWeight: '600', gap: '4px'}).children(
-										h.span.style(visuallyHidden).children('Departs '),
-										next.departs,
-										...Option.toArray(
-											Option.map(next.delay, delay =>
-												h.span
-													.class('trips-alert')
-													.style({
-														...inlineRow,
-														...breaks,
-														fontSize: '0.875rem',
-														fontWeight: '600',
-														gap: '4px',
-														letterSpacing: '-0.01em',
-														verticalAlign: 'middle'
-													})
-													.attr('data-tone', 'warning')
-													.children(Icon(h, 'clock', 15), delay)
-											)
-										)
-									)
-								),
-							h.span
-								.class('trips-track')
-								.style({alignContent: 'start', justifyItems: 'center'})
-								.attr('aria-hidden', 'true')
-								.children(Icon(h, next.symbol, 26)),
-							h.div
-								.class('trips-end')
-								.style({...stack, ...breaks, gap: '4px'})
-								.children(
-									h.strong.children(next.to),
-									next.toCity !== next.to && h.span.class('trips-city').children(next.toCity),
-									h.span
-										.style({...row, ...wraps, fontSize: '20px', fontWeight: '600', gap: '4px'})
-										.children(h.span.style(visuallyHidden).children('Arrives '), next.arrives)
-								)
-						),
-					...Option.toArray(Option.map(next.issue, found => h.p.style({margin: '12px 0 0'}).children(alert(h, found)))),
-					Array.isReadonlyArrayNonEmpty(facts) &&
-						h.dl
-							.style({
-								...wraps,
-								borderTop: '1px solid var(--hairline)',
-								display: 'flex',
-								gap: '16px',
-								justifyContent: 'space-between',
-								margin: '24px 0 0',
-								paddingTop: '16px'
-							})
-							.children(facts)
+					h.b.children(leg.departs),
+					h.span.class('trips-dash').children(' – '),
+					h.span.class('trips-end').children(leg.arrives)
 				),
-			Option.getOrUndefined(Option.map(screen, found => nextActions(h, found, next)))
+			h.span
+				.class('trips-stations')
+				.children(
+					h.span.children(leg.from),
+					h.span.class('trips-dash').children(' → '),
+					h.span.class('trips-end').children(leg.to)
+				),
+			h.span.class('trips-number').children(
+				leg.number,
+				...Option.toArray(
+					Option.map(leg.post, post =>
+						h.span
+							.class('trips-label')
+							.attr('data-tone', leg.changed ? 'warning' : undefined)
+							.children(leg.changed && Icon(h, 'exclamationmark.triangle', 14), post)
+					)
+				),
+				options.active && leg.arrived && h.span.class('trips-label').children('Arrived')
+			),
+			h.span.class('trips-duration').children(leg.duration),
+			...Option.toArray(
+				Option.map(leg.issue, issue =>
+					h.span
+						.class('trips-label trips-issue')
+						.attr('data-tone', issue.status)
+						.children(Icon(h, 'exclamationmark.triangle', 14), issue.text)
+				)
+			)
 		)
 }
 
-// The change before a leg, in the warning colour when it shrank.
-function transferLine(h: WebHost, id: string, transfer: NonNullable<Option.Option.Value<Leg['transfer']>>) {
-	return h.p
-		.key(`transfer:${id}`)
-		.class('trips-transfer')
-		.style({...row, fontSize: '13px', fontWeight: '600', gap: '8px', margin: '12px 0 4px'})
-		.attr('data-tight', transfer.tight ? '' : undefined)
-		.children(Icon(h, transfer.tight ? 'exclamationmark.triangle' : 'clock', 15), transfer.text)
-}
-
-// Keep transfers attached to their leg, including a tight connection before the featured departure.
-export function directory(h: WebHost, flights: Itinerary, options: {screen?: TripsScreen} = {}) {
-	const screen = Option.fromUndefinedOr(options.screen)
-	const next = flights.next
-	const days = Array.flatMap(flights.sections, part => {
-		const legs = Array.filter(part.legs, leg => !Option.exists(next, found => found.id === leg.id))
-		if (Array.isReadonlyArrayEmpty(legs)) return []
-		return [
-			h.section
-				.key(part.key)
-				.class('trips-day')
-				.children(
-					h.h2.children(part.title),
-					Array.flatMap(legs, leg => [
-						...Option.toArray(Option.map(leg.transfer, transfer => transferLine(h, leg.id, transfer))),
-						legLink(h, screen, leg.id)
-							.key(leg.id)
-							.class('trips-leg')
-							.style({borderRadius: '6px', minHeight: '66px', paddingBlock: '8px'})
-							.attrs({'data-status': Option.getOrUndefined(leg.status)})
-							.children(
-								h.span
-									.class('trips-clock')
-									.style({fontWeight: '600', whiteSpace: 'nowrap'})
-									.children(h.span.style(visuallyHidden).children('Departs '), leg.departs),
-								h.span
-									.class('trips-mode')
-									.style({display: 'flex'})
-									.children(Icon(h, leg.symbol, 18)),
-								h.span
-									.style({...stack, alignItems: 'start', gap: '4px', minWidth: '0'})
-									.children(
-										h.span.class('trips-name').style({fontWeight: '600'}).children(leg.name),
-										h.span
-											.style({...muted, fontSize: '13px', fontWeight: '400', letterSpacing: '-0.01em'})
-											.children(leg.detail),
-										...Option.toArray(Option.map(leg.issue, found => alert(h, found)))
-									),
-								h.span
-									.class('trips-clock')
-									.style({fontWeight: '600', whiteSpace: 'nowrap'})
-									.children(h.span.style(visuallyHidden).children('Arrives '), leg.arrives)
-							)
-					])
+export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
+	return list(h, {
+		key: 'home',
+		rows: [
+			flights.coming === 0 && h.div.class('trips-empty').children('No upcoming trips'),
+			...Option.toArray(
+				Option.map(flights.next, leg =>
+					link(h, screen, leg)
+						.class('trips-next')
+						.children(
+							h.span.class('trips-label').children(`Next ${leg.mode} · in ${leg.wait}`),
+							h.strong
+								.class('trips-title')
+								.children(leg.departs, ...Option.toArray(Option.map(leg.post, post => ` · ${post}`))),
+							h.span.children(`${leg.number} to ${leg.to}`)
+						)
 				)
+			),
+			...Array.map(flights.sections, part => {
+				const active = Array.some(part.legs, Struct.get('ahead'))
+				return h.section
+					.key(part.key)
+					.class('split-section trips-day')
+					.children(
+						h.h2.children(
+							h.span.children(part.title),
+							h.span.children(part.route),
+							h.span.children(h.span.class('trips-count').children(part.count, ' · '), part.duration)
+						),
+						Array.flatMap(part.legs, leg => [
+							...Option.toArray(
+								Option.map(leg.transfer, change =>
+									h.div
+										.key(`change:${leg.id}`)
+										.class('trips-label trips-change')
+										.attr('data-tone', change.tight ? 'warning' : undefined)
+										.children(change.tight && Icon(h, 'exclamationmark.triangle', 14), change.text)
+								)
+							),
+							legRow(h, screen, leg, {active})
+						])
+					)
+			})
 		]
 	})
-	return h.div
-		.key('home')
-		.class('trips-board')
-		.style({...grid, paddingBlock: '12px 24px'})
-		.children(
-			Option.getOrUndefined(
-				Option.map(next, found => {
-					const connection = pipe(
-						flights.sections,
-						Array.flatMap(Struct.get('legs')),
-						Array.findFirst(leg => leg.id === found.id),
-						Option.flatMap(Struct.get('transfer'))
-					)
-					return h.div
-						.class('trips-feature')
-						.children(
-							...Option.toArray(Option.map(connection, transfer => transferLine(h, found.id, transfer))),
-							nextCard(h, found, screen)
-						)
-				})
-			),
-			Array.isReadonlyArrayNonEmpty(days) && h.div.class('trips-days').children(days)
-		)
 }

@@ -11,12 +11,12 @@ import type {FlightList} from './contract.ts'
 import {BookingSource} from './import.ts'
 import {ITINERARY} from './mcp-app.ts'
 import {Flights} from './server.ts'
-import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
+import {cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
-import {comingOf, feederOf} from '#connections/shared.ts'
-import {directory} from '#home/web.ts'
+import {comingOf, dateOf, feederOf} from '#connections/shared.ts'
+import {itineraryView} from '#home/mcp.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {changeWords, troubleOf} from '#itinerary/shared.ts'
+import {aheadOf, changeWords, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
 
 // The model reads at most this many changed legs; the page lists every coming one.
@@ -24,6 +24,7 @@ const CHANGES = 8
 
 // Only the fields the compact model summary can name.
 export class SummaryLeg extends Schema.Class<SummaryLeg, {readonly brand: unique symbol}>('trips/SummaryLeg')({
+	cancelled: Schema.Boolean,
 	changes: Schema.Array(Schema.String),
 	date: Schema.String,
 	departs: Schema.String,
@@ -85,39 +86,38 @@ export const itineraryTools = Toolkit.make(
 
 // Each coming leg with what moved from the plan as booked, in the words the phone uses.
 export function legsOf(flights: FlightList, now: DateTime.Utc) {
-	return Array.map(comingOf(flights, now), flight => {
-		const going = !arrived(flight, now)
-		const gate = gateAt(flight, now)
-		const delay = delayOf(flight)
-		const landing = landingDelayOf(flight)
-		return SummaryLeg.make({
-			changes: Array.getSomes([
-				Option.map(troubleOf(flight, now), Struct.get('reason')),
-				Option.liftPredicate(`Leaves ${delay} min late`, () => going && !cancelledOf(flight) && delay >= 5),
-				Option.liftPredicate(`Leaves ${-delay} min early`, () => going && delay <= -5),
-				Option.liftPredicate(`Arrives ${landing} min late`, () => !cancelledOf(flight) && landing >= 15 && delay < 5),
-				Option.flatMap(gate.previous, previous =>
-					Option.map(gate.current, current => `${postOf(flight)} moved from ${previous} to ${current}`)
-				),
-				pipe(
-					feederOf(flight, flights),
-					Option.map(feeder => changeWords(feeder, flight)),
-					Option.filter(Struct.get('tight')),
-					Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
-				)
-			]),
-			date: DateTime.format(departureOf(flight), {
-				day: 'numeric',
-				locale: 'en-GB',
-				month: 'short',
-				timeZone: flight.from.timeZone,
-				weekday: 'short'
-			}),
-			departs: clockIn(departureOf(flight), flight.from.timeZone),
-			mode: flight.mode,
-			route: routeOf(flight)
+	return pipe(
+		comingOf(flights, now),
+		Array.filter(flight => aheadOf(flight, now)),
+		Array.map(flight => {
+			const cancelled = cancelledOf(flight)
+			const gate = gateAt(flight, now)
+			const delay = delayOf(flight)
+			const landing = landingDelayOf(flight)
+			return SummaryLeg.make({
+				cancelled,
+				changes: Array.getSomes([
+					Option.map(troubleOf(flight, now), Struct.get('reason')),
+					Option.liftPredicate(`Leaves ${delay} min late`, () => !cancelled && delay >= 5),
+					Option.liftPredicate(`Leaves ${-delay} min early`, () => !cancelled && delay <= -5),
+					Option.liftPredicate(`Arrives ${landing} min late`, () => !cancelled && landing >= 15 && delay < 5),
+					Option.flatMap(gate.previous, previous =>
+						Option.map(gate.current, current => `${postOf(flight)} moved from ${previous} to ${current}`)
+					),
+					pipe(
+						feederOf(flight, flights),
+						Option.map(feeder => changeWords(feeder, flight)),
+						Option.filter(Struct.get('tight')),
+						Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
+					)
+				]),
+				date: dateOf(flight),
+				departs: clockIn(departureOf(flight), flight.from.timeZone),
+				mode: flight.mode,
+				route: routeOf(flight)
+			})
 		})
-	})
+	)
 }
 
 export function summaryOf(legs: readonly SummaryLeg[]) {
@@ -129,12 +129,11 @@ export function summaryOf(legs: readonly SummaryLeg[]) {
 			Array.map(leg => ({changes: leg.changes, date: leg.date, route: leg.route}))
 		),
 		coming: legs.length,
-		next: Option.map(Array.head(legs), leg => ({
-			date: leg.date,
-			departs: leg.departs,
-			mode: leg.mode,
-			route: leg.route
-		}))
+		next: pipe(
+			legs,
+			Array.findFirst(leg => !leg.cancelled),
+			Option.map(leg => ({date: leg.date, departs: leg.departs, mode: leg.mode, route: leg.route}))
+		)
 	} satisfies Summary
 }
 
@@ -161,10 +160,7 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 			}),
 			itinerary_legs: Effect.fnUntraced(function* () {
 				const board = itinerary(yield* flights.list, yield* DateTime.now, [])
-				const sections = Array.filter(board.sections, part => part.key !== 'past')
-				return yield* renderMcp(h =>
-					Array.isReadonlyArrayEmpty(sections) ? h.p.children('Nothing ahead') : directory(h, {...board, sections})
-				)
+				return yield* renderMcp(h => itineraryView(h, board))
 			}),
 			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf))
 		})

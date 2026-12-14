@@ -1,18 +1,5 @@
-import {
-	Number,
-	Array,
-	DateTime,
-	Duration,
-	Function,
-	HashSet,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import type {Record} from 'effect'
+import {Number, Array, DateTime, Duration, Function, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -25,7 +12,6 @@ import {
 	cityOf,
 	departureOf,
 	mapsLink,
-	endsOf,
 	gateAt,
 	labelled,
 	lastKnownGate,
@@ -36,23 +22,10 @@ import {
 	placeLabel,
 	travellersLine
 } from '#flights/shared.ts'
-import {MODE_SYMBOLS} from '#home/screen.ts'
-import {positionOf} from '#itinerary/screen.ts'
-import {boardingPost, stationChange, changeWords, departureTimes, inSpan, troubleOf} from '#itinerary/shared.ts'
+import {positionOf, changeLine, endpoint, travelTime, legKind, placesOf} from '#itinerary/screen.ts'
+import {boardingPost, changeWords, departureTimes, inSpan, troubleOf} from '#itinerary/shared.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
-import {boardsAt, delayOf, divertedOf, spanLabel, stepOf} from '#journey/shared.ts'
-
-// The facts the strip keeps first when it has room for fewer.
-const STRIP_RANK: Record.ReadonlyRecord<string, number> = {
-	Bay: 1,
-	Boarding: 0,
-	Gate: 1,
-	Group: 4,
-	Platform: 1,
-	Seat: 2,
-	Seats: 2,
-	Terminal: 3
-}
+import {boardsAt, delayOf, divertedOf, stepOf} from '#journey/shared.ts'
 
 const PASS_PHASES: Partial<Record.ReadonlyRecord<FlightPhase, string>> = {
 	airborne: 'In the air',
@@ -74,39 +47,9 @@ export type PassRow = {
 	readonly value: Option.Option<string>
 }
 
-// The secondary place label under a route's code: full station name for trains, else the city when distinct from the airport code; none when the code already is that name.
-export function endCity(pass: BoardingPass, end: Omit<BoardingPass['from'], 'was'>) {
-	const name = pass.ground ? end.name : end.city
-	return end.code === name ? '' : name
-}
-
 // A fact the pass knows, none when it does not.
 function fact(label: string, value: Option.Option<string>) {
 	return Option.map(value, found => ({label, value: found}))
-}
-
-export type PassFact = {readonly label: string; readonly value: string}
-
-// The strip's facts for its width, each a single short value in the pass's own order, and the rest as rows under it: four on a phone, three beside the list. When it has room for fewer, it keeps boarding, the gate or platform and the seat before the terminal and the group.
-export function passFacts(
-	pass: {readonly details: readonly PassFact[]; readonly facts: readonly PassFact[]},
-	room: number
-) {
-	const short = Array.filter(pass.facts, found => found.value.length <= 14)
-	const kept = pipe(
-		short,
-		Array.sortWith(
-			found => pipe(STRIP_RANK, Record.get(found.label), Option.getOrElse(Function.constant(9))),
-			Order.Number
-		),
-		Array.take(room),
-		Array.map(Struct.get('label')),
-		HashSet.fromIterable
-	)
-	return {
-		details: [...Array.filter(pass.facts, found => !HashSet.has(kept, found.label)), ...pass.details],
-		strip: Array.filter(short, found => HashSet.has(kept, found.label))
-	}
 }
 
 // What the pass counts down to next on the phone's clock: boarding when the pass prints it, the departure, then the arrival; none once it arrived or will not go.
@@ -195,7 +138,7 @@ export function boardingPass(
 	const saved = HashSet.fromIterable(options.saved ?? [])
 	const ground = flight.mode !== 'flight'
 	const position = positionOf(flight, flights)
-	const ends = endsOf(flight)
+	const stops = pipe(flight.live, Option.flatMap(Struct.get('stops')), Option.getOrElse(Array.empty))
 	// The gate row already dates the report. Keep the booked status visible without claiming a saved flight is on time.
 
 	const problem =
@@ -203,8 +146,8 @@ export function boardingPass(
 			? Option.some({reason: 'Scheduled', status: 'warning' as const})
 			: troubleOf(flight, now)
 	const several = flight.travellers.length > 1
-	const seats = travellersLine(flight, traveller => placeLabel(traveller, flight.mode))
-	// What is known about the leg, each once and each a single value: the short ones on the pass's strip, the rest under it. Boarding is the printed time moved by any delay; a train has none of its own.
+	const places = placesOf(flight)
+	// Boarding is the printed time moved by any delay. A train has none of its own.
 	const known = Array.getSomes([
 		fact(
 			'Boarding',
@@ -224,9 +167,9 @@ export function boardingPass(
 		),
 		fact(
 			postOf(flight),
-			Option.filter(gate.current, () => current)
+			Option.filter(gate.current, () => current && !cancelledOf(flight))
 		),
-		fact(Option.exists(seats, String.includes(',')) ? 'Seats' : 'Seat', seats),
+		Option.map(places, place => ({label: place.label, value: place.value})),
 		fact(
 			'Group',
 			Option.filter(
@@ -244,7 +187,7 @@ export function boardingPass(
 	return {
 		airline:
 			position.day.length > 1
-				? `Leg ${Number.increment(position.index)} of ${position.day.length} · ${flight.airline}`
+				? `${flight.airline} · ${legKind(position.day)} ${Number.increment(position.index)} of ${position.day.length}`
 				: flight.airline,
 		connection: Option.map(position.next, to => {
 			const change = changeWords(flight, to)
@@ -261,7 +204,7 @@ export function boardingPass(
 					Option.orElse(() => Option.liftPredicate('warning' as const, () => change.tight))
 				),
 				subtitle: Option.match(trouble, {
-					onNone: () => line([Option.some(change.label), change.was, stationChange(flight, to)]),
+					onNone: () => line([Option.some(changeLine(flight, to, now, {current}).text), change.was]),
 					onSome: issue => issue.reason
 				}),
 				target: to.id,
@@ -277,9 +220,9 @@ export function boardingPass(
 		documents: Array.map(matchingDocs, (doc, index) => {
 			const kind = (
 				{
-					'application/pdf': {label: 'Ticket PDF', symbol: 'doc.text'},
+					'application/pdf': {label: 'PDF', symbol: 'doc.text'},
 					'application/vnd.apple.pkpass': {label: 'Wallet pass', symbol: 'ticket'},
-					'image/jpeg': {label: 'Ticket image', symbol: 'photo'}
+					'image/jpeg': {label: 'Image', symbol: 'photo'}
 				} as const
 			)[doc.mime]
 			return {
@@ -291,15 +234,18 @@ export function boardingPass(
 		}),
 		facts: known,
 		from: {
-			city: cityOf(flight.from),
-			code: ends.from,
-			name: flight.from.name,
+			name: endpoint(flight, flight.from),
 			time: Option.getOrElse(times.value, Function.constant('')),
 			// The departure as booked, struck through beside the one now expected once it moved.
 			was: times.was
 		},
-		ground,
-		line: `${dateOf(flight)} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
+		line: line([
+			Option.some(dateOf(flight)),
+			pipe(departureOf(flight), DateTime.distance(arrivalOf(flight)), travelTime, Option.some),
+			Option.liftPredicate(`${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}`, () =>
+				Array.isReadonlyArrayNonEmpty(stops)
+			)
+		]),
 		links: [
 			...(flight.mode === 'bus'
 				? [
@@ -334,25 +280,9 @@ export function boardingPass(
 			Option.orElse(() => Option.some(statusOf(flight, now)))
 		),
 		// A train's calls between its stations once the operator reports them.
-		stops: pipe(
-			flight.live,
-			Option.flatMap(Struct.get('stops')),
-			Option.getOrElse(Array.empty),
-			Array.map(
-				(stop, index) =>
-					({
-						id: `stop-${index}`,
-						name: stop.name,
-						status: Option.none(),
-						subtitle: '',
-						value: Option.some(clockIn(stop.at, flight.from.timeZone))
-					}) satisfies PassRow
-			)
-		),
-		symbol: MODE_SYMBOLS[flight.mode],
-		// The operator is on the pass's hero, so the title is the number alone.
+		stops: Array.map(stops, stop => ({name: stop.name, time: clockIn(stop.at, flight.from.timeZone)})),
 		title: titleOf(flight),
-		to: {city: cityOf(flight.to), code: ends.to, name: flight.to.name, time: arrivalClockOf(flight)},
+		to: {name: endpoint(flight, flight.to), time: arrivalClockOf(flight)},
 		// The same transfer is reachable from either leg, including after the day advances on arrival.
 		transfer: pipe(
 			position.next,
@@ -365,6 +295,7 @@ export function boardingPass(
 				)
 			)
 		),
+		travellerCount: flight.travellers.length,
 		// Who sits where. One traveller's seat and group are the pass's own, and their cancellation is the leg's.
 		travellers: Array.flatMap(flight.travellers, (traveller, index) => {
 			const cancelled = several && traveller.status === 'cancelled'

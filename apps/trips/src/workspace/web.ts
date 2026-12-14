@@ -2,11 +2,11 @@ import {Function, Option, pipe} from 'effect'
 
 import '@deslop/components/web/trips.css'
 import {shellProblem} from '@deslop/components/shell'
+import {Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
+import {sheet, splitPane} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
-import {statusMessage} from '@deslop/components/web/styles'
 
 import type {TripsScreen} from '#app'
 
@@ -18,33 +18,11 @@ import {directory} from '#home/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import {detail} from '#pass/web.ts'
 
-// No bookings yet: the line, and the sheet that takes a file or text, since a phone has no visible place to paste or drop.
-function firstBooking(h: WebHost, screen: TripsScreen) {
-	return h.div
-		.class('split-state')
-		.style(statusMessage)
-		.attr('data-recovery', '')
-		.children(
-			h.p.attr('role', 'status').children('No bookings'),
-			screen
-				.addBooking(
-					h.button
-						.class('split-button')
-						.attr('type', 'button')
-						.disabled(screen.pending || screen.local),
-					'click'
-				)
-				.children('Add booking')
-		)
-}
-
 // Trips' one screen: the legs beside the one open, and over them what is asked of him.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
-			// Nothing booked yet lists the way to add the first.
-			const empty = Option.exists(screen.itinerary, flights => flights.count === 0)
 			// What is asked of him over the legs: the delete question, the time to an airport, a failure, else the booking sheet.
 			function failureSheet(text: string, dismiss: Sheet<never>['dismiss']) {
 				return {
@@ -99,15 +77,24 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						href: TripsRoute.print(TripsRoute.Home({search: {pane: Option.some('list' as const)}})),
 						press: screen.selection.back
 					})),
+					beside: Option.isSome(screen.board),
 					detail: detail(h, screen),
-					detailKey: screen.selection.id,
+					detailKey: screen.defaultId,
 					list: {
 						content: () =>
 							Option.match(screen.itinerary, {
 								onNone: Function.constUndefined,
-								onSome: flights => (empty ? firstBooking(h, screen) : directory(h, flights, {screen}))
+								onSome: flights => directory(h, flights, screen)
 							}),
-						controls: headerActions(h, screen.toolbar),
+						controls: screen
+							.addBooking(
+								h.button
+									.class('split-button trips-add')
+									.attrs({'aria-label': 'Add booking', 'data-prominent': '', type: 'button'})
+									.disabled(screen.pending || screen.local || Option.isNone(screen.itinerary)),
+								'click'
+							)
+							.children(Icon(h, 'plus', 14), h.span.children('Add', h.span.children(' booking'))),
 						read: screen.listRead,
 						title: 'Trips'
 					},

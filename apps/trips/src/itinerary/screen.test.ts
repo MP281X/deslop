@@ -133,7 +133,7 @@ it('keeps a cancelled leg under its own day, named in its colour', () => {
 	)
 	assert.deepStrictEqual(
 		Array.map(list.sections, section => ({
-			legs: Array.map(section.legs, found => ({id: found.id, status: found.status})),
+			legs: Array.map(section.legs, found => ({id: found.id, status: Option.map(found.issue, Struct.get('status'))})),
 			title: section.title
 		})),
 		[
@@ -182,7 +182,7 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 	assert.deepStrictEqual(list.sections[0]?.legs[0]?.ticket, Option.some(latest.id))
 	assert.deepStrictEqual(
 		list.sections[0]?.legs[1]?.transfer,
-		Option.some({text: '55 min to change · Stansted → Victoria', tight: false})
+		Option.some({text: 'Change · 55 min · Stansted → Victoria', tight: false})
 	)
 	assert.isTrue(Option.isSome(boardingPass(inbound, all, at('23:40')).transfer))
 	assert.isTrue(Option.isNone(boardingPass(inbound, all, at('17:00')).transfer))
@@ -197,6 +197,60 @@ function train(travellers: readonly (typeof Traveller.Encoded)[]) {
 		travellers: Array.map(travellers, found => Schema.decodeSync(Traveller)(found))
 	})
 }
+
+it('keeps the day, station names, elapsed time and platform change together after arrival', () => {
+	const first = {...BOOKED, mode: 'train' as const}
+	const london = Schema.decodeSync(Place)({
+		city: 'London',
+		code: 'STN',
+		name: 'London Stansted',
+		timeZone: 'Europe/London'
+	})
+	const day = [
+		Flight.make({
+			...first,
+			live: Option.some(
+				Schema.decodeSync(FlightTracking)({
+					arrivalPlatform: 'IV',
+					checkedAt: DateTime.toEpochMillis(at('11:00')),
+					state: 'arrived'
+				})
+			),
+			to: london
+		}),
+		Flight.make({
+			...first,
+			arrives: at('12:45'),
+			departs: at('11:30'),
+			from: london,
+			id: FlightId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+			live: Option.some(
+				Schema.decodeSync(FlightTracking)({
+					checkedAt: DateTime.toEpochMillis(at('12:45')),
+					departureGate: '4',
+					state: 'arrived'
+				})
+			),
+			to: Schema.decodeSync(Place)({city: 'Oxford', name: 'Oxford', timeZone: 'Europe/London'})
+		})
+	]
+	const after = DateTime.addDuration(at('11:00'), Duration.days(1))
+	const history = itinerary(day, after, [])
+	assert.strictEqual(history.sections.length, 1)
+	const section = history.sections[0]
+	assert.strictEqual(section?.title, 'Mon 23 Nov')
+	assert.strictEqual(section?.duration, '3 h 45 min')
+	assert.strictEqual(section?.legs[0]?.to, 'London Stansted')
+	assert.strictEqual(section?.legs[1]?.duration, '1 h 15 min')
+	assert.deepStrictEqual(
+		section?.legs[1]?.transfer,
+		Option.some({text: 'Change · 30 min · platform IV → 4', tight: false})
+	)
+	assert.deepStrictEqual(
+		itinerary(day, after, [], {current: false}).sections[0]?.legs[1]?.transfer,
+		Option.some({text: 'Change · 30 min', tight: false})
+	)
+})
 
 it('calls a train coach printed without a seat a coach, never a seat, and keeps a coach beside its seats', () => {
 	assert.deepStrictEqual(

@@ -1,10 +1,10 @@
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {boardingPassHero} from '@deslop/components/web/hero'
+import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
@@ -14,10 +14,8 @@ import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
 
-import {endCity, passFacts} from './screen.ts'
 import type {BoardingPass, PassRow} from './screen.ts'
 
-import {stateColor, tile} from '#home/web.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 
 // A row of the pass: its name, the line under it, its one number, and colour when it is wrong.
@@ -38,33 +36,96 @@ function passRow(h: WebHost, item: PassRow, target: Option.Option<Target<never>>
 	)
 }
 
-// The pass's page: boarding pass hero at top, saved tickets, remaining facts, then the calls, the onward leg and who sits where.
+function stop(
+	h: WebHost,
+	point: {name: string; time: string},
+	post = Option.none<string>(),
+	was = Option.none<string>()
+) {
+	return h.div
+		.class('trips-stop')
+		.children(
+			h.span.children(point.time),
+			h.i.attr('aria-hidden', 'true'),
+			h.span.children(
+				point.name,
+				...Option.toArray(Option.map(post, value => h.span.children(value))),
+				...Option.toArray(Option.map(was, value => h.s.children(value)))
+			)
+		)
+}
+
 function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPass) {
-	const facts = passFacts(pass, 4)
+	const platform = Array.findFirst(pass.facts, fact => fact.label === 'Platform')
+	const facts = Array.filter([...pass.facts, ...pass.details], fact => fact.label !== 'Platform')
 	return list(h, {
-		columns: true,
 		key: `flight:${id}`,
 		rows: [
-			boardingPassHero(h, {
-				carrier: pass.airline,
-				facts: facts.strip,
-				from: {city: endCity(pass, pass.from), code: pass.from.code, time: pass.from.time},
-				mark: tile(h, pass.symbol),
-				status: Option.getOrUndefined(
-					Option.map(pass.status, state => ({
-						color: stateColor(Option.fromUndefinedOr(state.problem)),
-						text: state.text
-					}))
+			h.h2.class('trips-title').children(pass.from.name, ' → ', pass.to.name),
+			h.div
+				.class('trips-status')
+				.children(
+					pass.line,
+					...Option.toArray(
+						Option.map(pass.status, status =>
+							h.span
+								.attr('data-tone', status.problem)
+								.children(
+									' · ',
+									Predicate.isNotUndefined(status.problem) && Icon(h, 'exclamationmark.triangle', 14),
+									status.text
+								)
+						)
+					),
+					...Option.toArray(Option.map(pass.countdown, when => ` · ${when}`))
 				),
-				to: {city: endCity(pass, pass.to), code: pass.to.code, time: pass.to.time}
-			}),
+			h.div.class('trips-stops').children(
+				stop(
+					h,
+					pass.from,
+					Option.map(platform, found => `Platform ${found.value}`),
+					pass.from.was
+				),
+				Array.map(pass.stops, point => stop(h, point)),
+				stop(h, pass.to)
+			),
+			h.dl.class('trips-facts').children(
+				Array.flatMap(facts, fact => [h.dt.children(fact.label), h.dd.children(fact.value)]),
+				!screen.local &&
+					Array.flatMap(pass.documents, doc => [
+						h.dt.children('Ticket'),
+						h.dd.children(
+							doc.label,
+							screen
+								.openDocument(
+									h.button
+										.class('split-button')
+										.attrs({'aria-label': `Open ${doc.label}`, type: 'button'})
+										.disabled(screen.pending),
+									'click',
+									doc.id
+								)
+								.children('Open')
+						)
+					]),
+				h.dt.children('Maps'),
+				h.dd.children(
+					Array.map(pass.links, item =>
+						h.a
+							.key(item.id)
+							.attrs({href: item.url, rel: 'noreferrer', target: '_blank', title: item.subtitle})
+							.children(item.name, Icon(h, 'arrow.up.right', 14))
+					)
+				),
+				pass.travellerCount > 0 && h.dt.children('Travellers'),
+				pass.travellerCount > 0 && h.dd.children(String.String(pass.travellerCount))
+			),
 			...Option.toArray(
 				Option.map(pass.connection, found =>
 					section(
 						h,
 						'connection',
 						'Next connection',
-						// The onward leg opens over this one, so Back returns to it.
 						passRow(
 							h,
 							found,
@@ -76,66 +137,11 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 					)
 				)
 			),
-			// The page keeps no ticket files, so the saved board offers none.
-			!screen.local &&
-				Array.isReadonlyArrayNonEmpty(pass.documents) &&
-				section(
-					h,
-					'tickets',
-					'Ticket',
-					Array.map(pass.documents, doc =>
-						Row.Root(h, {key: `doc:${doc.id}`}).children(
-							Row.Content(h).children(tile(h, doc.symbol), Row.Title(h, {text: doc.label})),
-							screen
-								.openDocument(Row.Action(h, {disabled: screen.pending, prominent: true}), 'click', doc.id)
-								.children('Open')
-						)
-					)
-				),
-			Array.isReadonlyArrayNonEmpty(facts.details) &&
-				section(
-					h,
-					'facts',
-					'Details',
-					Array.map(facts.details, fact =>
-						Row.Root(h, {key: fact.label}).children(
-							Row.Content(h).children(
-								Row.Title(h, {text: fact.label}),
-								!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value})
-							)
-						)
-					)
-				),
-			section(
-				h,
-				'places',
-				'Journey links',
-				Array.map(pass.links, item =>
-					Row.Root(h, {key: item.id}).children(
-						Row.External(h, {href: item.url}).children(
-							String.isEmpty(item.subtitle)
-								? Row.Title(h, {text: item.name, wrap: true})
-								: Row.Labels(h).children(
-										Row.Title(h, {text: item.name, wrap: true}),
-										Row.Line(h, {wrap: true}).children(item.subtitle)
-									)
-						)
-					)
-				)
-			),
-
-			Array.isReadonlyArrayNonEmpty(pass.stops) &&
-				section(
-					h,
-					'stops',
-					'Intermediate stops',
-					Array.map(pass.stops, stop => passRow(h, stop, Option.none()))
-				),
 			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
 				section(
 					h,
 					'travellers',
-					'Travellers',
+					'Traveller details',
 					Array.map(pass.travellers, traveller => passRow(h, traveller, Option.none()))
 				)
 		]
@@ -187,7 +193,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 				content: () => passList(h, screen, found.id, found.board),
 				controls: headerActions(h, toolbarOf(screen, found.id)),
 				read: READY,
-				subtitle: found.board.line,
+				subtitle: found.board.airline,
 				title: found.board.title
 			}) satisfies ColumnOptions<never>
 	})

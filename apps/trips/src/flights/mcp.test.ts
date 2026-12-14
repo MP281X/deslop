@@ -47,6 +47,7 @@ const flight = Flight.make(BOOKED)
 it('tells a leg by route, times and what changed, and never who travels or their booking', () => {
 	assert.deepStrictEqual(legsOf([flight], now), [
 		SummaryLeg.make({
+			cancelled: false,
 			changes: ['Leaves 20 min late', 'Gate moved from A3 to B12'],
 			date: 'Mon 23 Nov',
 			departs: '10:20',
@@ -68,4 +69,16 @@ it('gives the model the count, the next departure and only the changed legs', ()
 	assert.strictEqual(summary.coming, 2)
 	assert.deepStrictEqual(Array.map(summary.changed, Struct.get('route')), ['Milan → London'])
 	assert.isTrue(Option.isSome(summary.next))
+})
+
+it('counts future cancellations as changes but never as the next departure', () => {
+	const cancelled = Flight.make({
+		...BOOKED,
+		live: Option.some(Schema.decodeSync(FlightTracking)({checkedAt: DateTime.toEpochMillis(now), state: 'cancelled'}))
+	})
+	const summary = summaryOf(legsOf([cancelled], now))
+	assert.strictEqual(summary.coming, 1)
+	assert.isTrue(Option.isNone(summary.next))
+	assert.deepStrictEqual(summary.changed[0]?.changes[0], 'Cancelled')
+	assert.strictEqual(legsOf([flight], at('10:00')).length, 0)
 })
