@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option, Predicate, Schema} from 'effect'
 
 import {Beside} from './beside.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
@@ -37,6 +37,32 @@ export type ColumnOptions<M> = {
 	readonly waiting?: ((layout: {readonly beside: boolean}) => Leaf<M>) | undefined
 }
 
+// Where a column's toolbar item sits.
+export type ToolbarPlacement = typeof ToolbarPlacement.Type
+export const ToolbarPlacement = Schema.Literals([
+	'primaryAction',
+	'principal',
+	'status',
+	'topBarLeading',
+	'topBarTrailing'
+])
+
+// A column's props as Swift reads them: its title, the line under a large title, and whether the title is large.
+type PaneColumnEncoded = {readonly large: boolean; readonly subtitle?: string; readonly title: string}
+type PaneToolbarItemEncoded = {readonly placement: ToolbarPlacement; readonly prominent: boolean}
+
+// A column in Swift: its content under its title and toolbar items, built the same way whatever they are, so a fold, a rotation or an action arriving never rebuilds the list under it.
+const paneColumn = packageView<PaneColumnEncoded>('PaneColumnView', {})
+const paneToolbarItem = packageView<PaneToolbarItemEncoded>('PaneToolbarItemView', {})
+
+// The column reads an item's placement when it lays out its bar, so the key carries it: an item that moves is a new item.
+function toolbarItem<M>(id: string, item: PaneToolbarItemEncoded) {
+	return paneToolbarItem<M>()
+		.key(`${item.placement}:${id}`)
+		.prop('placement', item.placement)
+		.prop('prominent', item.prominent)
+}
+
 // Each completed write as one haptic: `count` grows by one per write, `feedback` says how the last one ended.
 export type Writes = {readonly count: number; readonly feedback: WriteFeedback}
 
@@ -70,98 +96,73 @@ function column<M>(
 	)
 	const largeSubtitle = Option.filter(subtitle, () => place.large)
 	const inlineSubtitle = Option.filter(subtitle, () => !place.large)
-	const titledContent = ui
-		.Group<M>()
-		.prop('modifiers', [
-			Modifier.cases.navigationTitle.make({title: pane.title}),
-			...Option.toArray(Option.map(largeSubtitle, line => Modifier.cases.navigationSubtitle.make({subtitle: line}))),
-			Modifier.cases.navigationBarTitleDisplayMode.make({displayMode: place.large ? 'large' : 'inline'})
-		])
-		.children(content)
 	const bottom = Option.liftPredicate(
 		pane.bottom,
 		(found): found is Leaf<M> => Predicate.isNotNullish(found) && found !== false
 	)
-	// Keep the same parent around a live list while its profile and actions arrive.
-	return ui.Toolbar<M>().children(
-		titledContent,
-		ui
-			.Slot<M>()
-			.prop('name', 'content')
-			.children(
-				...Option.toArray(
-					Option.map(inlineSubtitle, line =>
+	return paneColumn<M>()
+		.prop('title', pane.title)
+		.prop('subtitle', Option.getOrUndefined(largeSubtitle))
+		.prop('large', place.large)
+		.children(
+			content,
+			...Option.toArray(
+				Option.map(inlineSubtitle, line =>
+					toolbarItem<M>('principal', {placement: 'principal', prominent: false}).children(
 						ui
-							.Slot<M>()
-							.key('principal')
-							.prop('name', 'item')
-							.prop('extraProps', {placement: 'principal'})
+							.Column<M>()
+							.prop('spacing', 0)
 							.children(
 								ui
-									.Column<M>()
-									.prop('spacing', 0)
-									.children(
-										ui
-											.Text<M>()
-											.prop('text', pane.title)
-											.prop('modifiers', [
-												Modifier.cases.font.make({textStyle: Option.some('headline')}),
-												Modifier.cases.minimumScaleFactor.make({factor: 0.83}),
-												Modifier.cases.lineLimit.make({limit: 1})
-											]),
-										ui
-											.Text<M>()
-											.prop('text', line)
-											.prop('modifiers', [
-												Modifier.cases.font.make({textStyle: Option.some('caption')}),
-												SECONDARY,
-												Modifier.cases.lineLimit.make({limit: 1})
-											])
-									)
+									.Text<M>()
+									.prop('text', pane.title)
+									.prop('modifiers', [
+										Modifier.cases.font.make({textStyle: Option.some('headline')}),
+										Modifier.cases.minimumScaleFactor.make({factor: 0.83}),
+										Modifier.cases.lineLimit.make({limit: 1})
+									]),
+								ui
+									.Text<M>()
+									.prop('text', line)
+									.prop('modifiers', [
+										Modifier.cases.font.make({textStyle: Option.some('caption')}),
+										SECONDARY,
+										Modifier.cases.lineLimit.make({limit: 1})
+									])
 							)
 					)
-				),
-				...Array.flatMap(
-					Array.getSomes([
-						Option.map(extra, found => ({found, prefix: 'list:'})),
-						Option.map(toolbar, found => ({found, prefix: 'main:'}))
-					]),
-					group =>
-						Array.map(checkedActions(group.found.actions), action =>
-							ui
-								.Slot<M>()
-								.key(`${group.prefix}${action.id}`)
-								.prop('name', 'item')
-								.prop('extraProps', {
-									placement: action.primary ? 'primaryAction' : 'topBarTrailing',
-									visibilityPriority: action.primary ? 'high' : 'automatic'
-								})
-								.children(toolbarControl<M>(ui, action, group.found.choose, {neutral: true}))
-						)
-				),
-				...Option.toArray(
-					Option.map(bottom, control =>
-						ui.Slot<M>().key('bottom').prop('name', 'item').prop('extraProps', {placement: 'status'}).children(control)
+				)
+			),
+			...Array.flatMap(
+				Array.getSomes([
+					Option.map(extra, found => ({found, prefix: 'list:'})),
+					Option.map(toolbar, found => ({found, prefix: 'main:'}))
+				]),
+				group =>
+					Array.map(checkedActions(group.found.actions), action =>
+						toolbarItem<M>(`${group.prefix}${action.id}`, {
+							placement: action.primary ? 'primaryAction' : 'topBarTrailing',
+							prominent: action.primary
+						}).children(toolbarControl<M>(ui, action, group.found.choose, {neutral: true}))
 					)
-				),
-				...Option.toArray(
-					Option.map(place.profile, avatar =>
-						ui
-							.Slot<M>()
-							.key('profile')
-							.prop('name', 'item')
-							.prop('extraProps', {
-								placement:
-									place.beside && Predicate.isUndefined(place.extra) && Option.isSome(toolbar)
-										? 'topBarLeading'
-										: 'topBarTrailing',
-								visibilityPriority: 'high'
-							})
-							.children(avatar)
-					)
+			),
+			...Option.toArray(
+				Option.map(bottom, control =>
+					toolbarItem<M>('bottom', {placement: 'status', prominent: false}).children(control)
+				)
+			),
+			...Option.toArray(
+				Option.map(place.profile, avatar =>
+					toolbarItem<M>('profile', {
+						placement:
+							place.beside && Predicate.isUndefined(place.extra) && Option.isSome(toolbar)
+								? 'topBarLeading'
+								: 'topBarTrailing',
+						prominent: true
+					}).children(avatar)
 				)
 			)
-	)
+		)
 }
 
 // The system's split in Swift, its first child the list and its second the detail.
