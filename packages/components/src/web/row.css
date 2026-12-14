@@ -197,12 +197,23 @@
 	--unit: 1.72em;
 }
 
+/* A bar on its track, rounded at both ends; any amount above none shows at least a sliver. */
 .design-meter {
 	display: block;
 	min-width: 0;
 	height: 4px;
-	border-radius: 4px;
-	background: linear-gradient(to right, currentColor var(--amount), var(--track) var(--amount));
+	border-radius: 2px;
+	background: var(--track);
+	overflow: hidden;
+}
+.design-meter::before {
+	background: currentColor;
+	border-radius: inherit;
+	content: '';
+	display: block;
+	height: 100%;
+	min-width: var(--sliver, 0);
+	width: var(--amount);
 }
 .design-meter[data-ring] {
 	height: auto;
@@ -210,7 +221,40 @@
 	flex: none;
 	border-radius: 50%;
 	background: conic-gradient(currentColor var(--amount), var(--track) var(--amount));
-	mask: radial-gradient(closest-side, transparent 68%, currentColor 72%);
+	mask: radial-gradient(closest-side, transparent var(--hole, 68%), currentColor calc(var(--hole, 68%) + 4%));
+}
+.design-meter[data-ring]::before {
+	content: none;
+}
+
+/* A quantity: its bar, then its number, which ends on the column's edge. Narrow, the number sits over its bar. */
+.design-quantity {
+	align-items: center;
+	column-gap: 12px;
+	display: grid;
+	grid-template-columns: minmax(16px, 1fr) var(--figure-width, 56px);
+	min-width: 0;
+}
+.design-quantity > :last-child {
+	justify-self: end;
+	text-align: end;
+	white-space: nowrap;
+}
+.design-quantity[data-stacked] {
+	grid-template-columns: minmax(0, 1fr);
+	justify-items: end;
+	row-gap: 4px;
+}
+.design-quantity[data-stacked] > .design-meter {
+	grid-row: 2;
+	height: 3px;
+	width: 100%;
+}
+.design-quantity[data-ring] {
+	grid-template-columns: minmax(16px, 1fr) var(--figure-width, 56px);
+}
+.design-quantity[data-ring] > .design-meter {
+	justify-self: end;
 }
 .design-row-status {
 	font: 500 13px/20px var(--font-sans);

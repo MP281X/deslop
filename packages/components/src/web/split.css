@@ -644,7 +644,7 @@
 .split-facts {
 	align-items: center;
 	display: grid;
-	grid-template-columns: 104px minmax(0, 1fr);
+	grid-template-columns: 120px minmax(0, 1fr);
 	margin: 0;
 }
 
@@ -652,12 +652,13 @@
 	align-items: center;
 	display: flex;
 	margin: 0;
-	min-height: 28px;
+	min-height: 32px;
 	min-width: 0;
 }
 
 .split-facts > dt {
 	color: var(--ink3);
+	gap: 8px;
 }
 
 .split-facts > dd {
@@ -864,6 +865,7 @@
 	align-items: center;
 	color: var(--ink3);
 	display: flex;
+	gap: 8px;
 	font: 500 12px/16px var(--font-sans);
 	letter-spacing: 0;
 	margin: 0;
@@ -876,6 +878,25 @@
 		line-height: 18px;
 		min-height: 32px;
 	}
+}
+
+/* The group's count, quieter than its name, and what holds for the whole group at its end. */
+.split-section > h2 > .split-count {
+	color: var(--ink3);
+	font-weight: 400;
+}
+
+.split-section > h2 > .split-trailing {
+	display: inline-flex;
+	margin-inline-start: auto;
+	min-width: 0;
+}
+
+/* The open item's state beside its title. */
+.split-status {
+	display: inline-flex;
+	flex: none;
+	min-width: 0;
 }
 
 /* A chart: one linear scale gives the marks, the grid and the labels. */

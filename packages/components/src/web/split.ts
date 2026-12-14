@@ -14,7 +14,7 @@ import {DetailDrawn, KeepPlace, skeleton} from './place.ts'
 import {ICON_SIZE, Icon} from './style.ts'
 
 import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
-import {rangeLabel} from '#src/shared/format.ts'
+import {countFormat, rangeLabel} from '#src/shared/format.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {Press, SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
@@ -36,6 +36,8 @@ export type ColumnOptions<M> = {
 	readonly read: PaneRead
 	// The column's search field, from `searchField`: before the controls while the header has room, on its own line under the title when it does not.
 	readonly search?: View.Input<M>
+	// The open item's state beside its title, from `Row.State`, such as Online or Failing.
+	readonly status?: View.Input<M> | undefined
 	readonly subtitle?: string | undefined
 	readonly title: string
 	// What the column draws while its read loads, when it has more than rows to wait for: its static controls and what it already holds, with bones only where data is still on its way. Drawn in the content's own place, so the controls keep focus when the read lands.
@@ -113,6 +115,7 @@ function column<M>(
 											h.span.key('compact').attr('data-compact', '').children(pane.compactTitle)
 										]
 							),
+					Predicate.isNotUndefined(pane.status) && h.span.class('split-status').children(pane.status),
 					Predicate.isNotUndefined(pane.subtitle) &&
 						!String.isEmpty(pane.subtitle) &&
 						h.span
@@ -262,13 +265,28 @@ export function list<M>(
 		.children(options.rows)
 }
 
-export function section<M>(h: Html.H<M>, key: string, title: string, rows: View.Input<M>) {
+// A group of rows under its name, its count and, at its end, what holds for all of it, such as All passing; a hairline parts it from the group before.
+export function section<M>(
+	h: Html.H<M>,
+	key: string,
+	title: string,
+	rows: View.Input<M>,
+	options: {readonly count?: number | undefined; readonly trailing?: View.Input<M>} = {}
+) {
 	return h.div
 		.key(key)
 		.class('split-section')
 		.attr('data-slot', 'section')
 		.children(
-			!String.isEmpty(title) && h.h2.attr('data-slot', 'heading').children(title),
+			!String.isEmpty(title) &&
+				h.h2
+					.attr('data-slot', 'heading')
+					.children(
+						h.span.children(title),
+						Predicate.isNotUndefined(options.count) &&
+							h.span.class('split-count').children(countFormat.format(options.count)),
+						Predicate.isNotUndefined(options.trailing) && h.span.class('split-trailing').children(options.trailing)
+					),
 			h.div.attr('role', 'list').children(rows)
 		)
 }
@@ -376,18 +394,23 @@ export function searchField<M>(h: Html.H<M>, input: View.Input<M>, options: {rea
 		)
 }
 
+// One fact: its label, after the symbol that names its kind where it has one, and its value.
+export type FactOptions<M> = {
+	readonly label: string
+	readonly symbol?: SymbolName | undefined
+	readonly value: View.Input<M>
+}
+
 // What an item is, as labels and their values straight on the pane, such as when a save was made and its tags.
-export function facts<M>(
-	h: Html.H<M>,
-	key: string,
-	rows: readonly {readonly label: string; readonly value: View.Input<M>}[]
-) {
+export function facts<M>(h: Html.H<M>, key: string, rows: readonly FactOptions<M>[]) {
 	return h.dl
 		.key(key)
 		.class('split-facts')
 		.children(
 			Array.flatMap(rows, fact => [
-				h.dt.key(`${fact.label}:label`).children(fact.label),
+				h.dt
+					.key(`${fact.label}:label`)
+					.children(Predicate.isNotUndefined(fact.symbol) && Icon(h, fact.symbol, 14), fact.label),
 				h.dd.key(fact.label).children(fact.value)
 			])
 		)
