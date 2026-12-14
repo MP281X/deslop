@@ -12,7 +12,7 @@ Treat the whole product as one system. Apply each principle wherever it matters,
 
 Answer direct questions first. Keep progress and final replies for decisions, discoveries, exceptions and blockers. Skip approved plans, routine checks and anything T3 already shows (PR links, lists, bodies, CI and running agents) unless the user needs to act. Leave published proof on the relevant PR/MR. If nothing needs saying, send just the closing line.
 
-- Pass only task-specific information. Omit inherited instructions, filler, history, unnecessary quotes, rejected alternatives, empty fields and suggested replies. On revision show only changes. Number sections once across the conversation, including files. Reuse numbers for revisions. Reserve letters for alternatives.
+- Pass only task-specific information. Omit inherited instructions, filler, history, unnecessary quotes, rejected alternatives, empty fields and suggested replies. On revision show only changes. Number every item the user can cite, including sections, decisions, approval items and files, in one ascending sequence across the whole thread. Continue from the highest number shown so far and never restart in a reply. Reuse a number only to revise that item. Reserve letters for alternatives.
 - Before each side-chat handoff, read the main thread’s recent activity and inspect the relevant work. Subtract completed and in-flight work from the approved scope. Send only the remaining actionable specification. If nothing remains, skip the handoff.
 - Delegate outcomes and constraints. Agents return a short paragraph with the result or blocker and linked evidence, plus material exceptions. Reviews give location, trigger, impact and proof.
 - End every user-facing answer and agent report with exactly one status line. Use the matching label below and the actual count of unresolved user decisions. Use `1 decision remaining` for one. List only outstanding decisions when asking. Work left to do does not count.
@@ -62,7 +62,7 @@ These rules cover every UI, prototype and MCP App.
 Check the impact first, not the tool or location. Stay in the assigned worktree and push your own branch.
 
 - **Within scope:** reads, reversible work inside or outside the repo, requested maintenance within its safeguards, scratch Simulator installs and attaching inspected, sanitized proof to the intended PR need no extra permission.
-- **High impact overrides scope:** pushing or merging into the default branch, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, disrupting live services or risking irreversible loss, including local files. Group related actions under a name. Give each item a unique number, exact target, action and impact. Only `approve` with group names or item numbers grants those actions. Accept bare `approve` only when exactly one item was offered. Never extend or reuse approval. Reconfirm changes.
+- **High impact overrides scope:** pushing or merging into the default branch, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, disrupting live services or risking irreversible loss, including local files. Group related actions under a name. Give each item the thread's next number, exact target, action and impact. Only `approve` with group names or item numbers grants those actions. Accept bare `approve` only when exactly one item was offered. Never extend or reuse approval. Reconfirm changes.
 
 ## Delegation
 
