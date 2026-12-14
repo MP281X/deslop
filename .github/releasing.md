@@ -1,13 +1,17 @@
 # Releasing
 
-Actions use their major tag, such as `actions/cache@v6`, never a commit; `setup-vp` names its latest release, since its `v1` tag stopped at 1.15.
+Actions use their major tag, such as `actions/checkout@v7`, never a commit; `setup-vp` names its latest release, since its `v1` tag stopped at 1.15.
 
 - **npm.** `matteo_paludgnach` approves a first publish's URL.
 - **Apple.** Release archives the app and its extensions with ad hoc signatures, then uses the App Store Connect team API key in `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` to have Xcode provision, [cloud sign](https://developer.apple.com/videos/play/wwdc2021/10204/) and upload them at export. The key needs the Admin role; if Apple denies signing access, the user checks the role and replaces the secrets if needed. No registered device, local distribution certificate or Apple sign-in.
 
+## Pull requests
+
+Verify runs `vp check` on lower branches of a registered GitHub stack. Push restacked branches together so the tip includes every lower head. Standalone PRs and stack tips integrate current main, run `vp run check`, build and run `vp test`. Shared tooling and package changes also build the generated projects. If the stack splits or loses its tip, rerun Verify on each new tip before merging.
+
 ## A new app
 
-1. Both workflows discover apps under `apps/` automatically.
+1. Release discovers apps under `apps/`. Request Simulator bases by app name.
 2. Before the first upload, group ID registrations, capability changes, app and group creation and access grants for [approval](../agents/preferences.md#permissions). Use the T3 Code browser. Match the app and extension IDs to their entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
 3. First npm publish, from `apps/<name>`, packed as Release does:
 
@@ -39,7 +43,7 @@ A publishable tool uses `tools/lint`' publish fields and `pack.deps`, starts at 
 Push a `testflight/<name>` branch to verify and upload changed iPhone builds before merging, without publishing npm packages.
 
 - **Reruns.** A rerun keeps its run's number, so it skips npm or TestFlight once a later run has shipped there; its summary says which.
-- **Apple.** One TestFlight job archives the changed apps in turn on one Mac and uploads each while the next archives. Its summary lists every app as uploaded, skipped or failed at a stage; one app's failure leaves the others to ship. The run holds a `<app>-testflight-<fingerprint>` receipt from its Receipt job for each upload. Apple refuses a build number twice, so a run that ended after the upload without its receipt can't be retried: the next release uploads that fingerprint again, as it does once a receipt expires. The repository keeps artifacts 15 days, so receipts and Simulator bases last 15 days, not the 80 and 90 the workflows ask for. Uploaded is not processed: check the app's TestFlight tab.
+- **Apple.** One TestFlight job archives the changed apps in turn on one Mac and uploads each while the next archives. Its summary lists every app as uploaded, skipped or failed at a stage; one app's failure leaves the others to ship. The run holds a `<app>-testflight-<fingerprint>` receipt from its Receipt job for each upload. Apple refuses a build number twice, so a run that ended after the upload without its receipt can't be retried: the next release uploads that fingerprint again, as it does once a receipt expires. The repository keeps receipts and Simulator bases for 15 days. Uploaded is not processed: check the app's TestFlight tab.
 - **Locks.** Only Verify gives way to a newer push. The TestFlight workflow holds one lock through the last Linux receipt job. A queued release rechecks the receipts before archiving each app.
 - **npm.** Each package that the Publish changed packages summary lists with a version answers it to `npm view @deslop/<name> version`; the public registry can take several minutes to serve a new version.
 - **Production.** Each app's update timer installed the release: its `/api/runtime` answers 200 with the new version.
@@ -50,50 +54,27 @@ Public TestFlight and App Store release are separate outward actions.
 
 ## Simulator builds
 
-`simulator.yaml` builds only a stack's top commit, never on `main` or a `testflight/*` branch, which Release builds: it skips a commit that another branch builds on or a newer push replaced (`.github/iphone.sh`), and a queued build whose commit was replaced that way stops when its turn comes.
+Run `.github/simulator.sh stash` from the worktree first. It reuses the Mac's cached base or downloads a matching one. Pushes never start Simulator builds.
 
-Linux runs `deslop-iphone`, the export Release keys TestFlight with, and splits each app's key:
-
-- **Native.** The Expo fingerprint, the full build's shell functions, the generator and the `Release iphonesimulator arm64` recipe.
-- **JavaScript.** The Metro bundle and every asset, as Xcode's bundle phase writes them.
-
-Only a native change starts a GitHub Mac:
-
-- **Built.** An artifact `<app>-simulator-<native>-<javascript>` that already exists.
-- **Base.** An `<app>-simulator-base-<native>` marker from this repository's workflow on a push. The preview Mac swaps the commit's JavaScript into it with the [local loop](#local-loop); `--release` keeps the app's own ids and entitlements, as a CI build has them.
-- **Full.** Anything else. One Mac builds every such app of the push in turn, and all branches share it: each app is rechecked on its turn, so a key another run built or turned into a base meanwhile is skipped, as is a commit a newer push replaced. A Linux job then publishes each app and, after it, its base.
-
-A full build becomes a base only if the npm Hermes compiler reproduces Xcode's bytecode and Xcode's Metro files match the Linux key.
-
-For a full build, from the commit's worktree, with nothing uncommitted under the app or `packages`, download it:
+If the base is missing, request the apps you need on a pushed branch containing the native changes. For example, to build two bases together, run
 
 ```bash
-set -eo pipefail
-(cd apps/stash && vp exec deslop-iphone)
-artifact="stash-simulator-$(<apps/stash/.expo/iphone-native)-$(<apps/stash/.expo/iphone-javascript)"
-run=$(gh api "repos/MP281X/deslop/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | first // empty')
-test -n "$run"
-gh run download "$run" --name "$artifact" --dir /tmp/stash-sim
-tar -xzf /tmp/stash-sim/simulator.tar.gz -C /tmp/stash-sim
+gh workflow run simulator.yaml --ref "$(git branch --show-current)" -f apps=stash,trips
 ```
 
-The other iPhone apps build the same way. For a commit whose native key has a base, run `.github/simulator.sh stash --release` instead.
+Linux checks each requested app's native key from Expo's resolved config, modules, generated extension targets and the Simulator build commands. Only missing bases need a Metro export. One Mac rechecks them in turn, builds arm64 Release apps and verifies the Hermes compiler reproduces Xcode's bytecode and the Metro bundle and assets match Linux.
+
+The run uploads one batch of verified bases, including completed apps if another fails. Its artifact name lists native key prefixes. Run the local loop again once the upload finishes. It checks the workflow, manual dispatch, repository and artifact digest, then extracts the requested app and compiler by full native key.
 
 ### Local loop
 
-For a commit's JavaScript, or uncommitted JavaScript or asset edits, run `.github/simulator.sh <app>` from the worktree, on the worker or the Mac:
+`.github/simulator.sh <app>` exports the worktree's JavaScript and assets, including uncommitted changes. On Linux it copies them over a multiplexed SSH connection to `SIMULATOR_MAC`. It swaps them into a copy of the base and prints the path on the Mac. Install and launch it with the device tools.
 
-1. It exports the bundle and fetches the base for the app's native key once, checked against GitHub's digest.
-2. It copies the bundle to the Mac over one multiplexed SSH connection, `SIMULATOR_MAC`.
-3. It prints the path of an app on the Mac, re-signed as a scratch copy under `xyz.mp281x.scratch.*` ids without entitlements.
-
-Options:
+The default scratch copy uses `xyz.mp281x.scratch.*` ids without entitlements.
 
 - **`--quick`** compiles with Hermes `-Og` instead of Release's `-O`.
 - **`--release`** re-signs with the app's own ids and entitlements, as `<app>dev.app`, like a full CI build.
 - **`--origin <url>`** points the bundle and `DeslopServer` at a tailnet-only preview with a scratch data copy. The preview admits the simulator as the local developer without sign-in. Afterwards, stop the preview and remove its exposure.
-
-A native edit has no base: push the branch for a full build. Install and launch the printed app with the device tools.
 
 ## Native tools
 

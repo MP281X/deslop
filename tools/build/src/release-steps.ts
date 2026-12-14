@@ -28,7 +28,7 @@ export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly bra
 	message: Schema.String
 }) {}
 
-// Receipts last 80 days and keep their runs; the job token's budget caps the deletions.
+// Receipts last 15 days and keep their runs; the job token's budget caps the deletions.
 const RUN_RETENTION_DAYS = 14
 
 export const repositoryRoot = Path.Path.useSync(path => path.resolve(import.meta.dirname, '../../..'))

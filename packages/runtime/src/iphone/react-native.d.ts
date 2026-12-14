@@ -1,5 +1,3 @@
-declare module 'react-native/Libraries/Core/setUpXHR'
-
 declare module 'react-native/Libraries/WebSocket/WebSocket' {
 	import type {Socket} from 'effect/socket'
 

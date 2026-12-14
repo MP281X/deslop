@@ -28,7 +28,7 @@ export const createApp = Effect.fn('Create.createApp')(function* (input: {readon
 	)
 	const app = path.join(repository, 'apps', input.name)
 	yield* copyTemplate({
-		from: [path.join(import.meta.dirname, '../app/template')],
+		from: path.join(import.meta.dirname, '../app/template'),
 		rewrite: flow(String.replaceAll('template-app', input.name), String.replaceAll('"port": 5100', `"port": ${port}`)),
 		to: app
 	})

@@ -12,9 +12,6 @@
 		"./iphone/*": "./src/iphone/*.ts",
 		"./web/*": "./src/web/*.ts"
 	},
-	"scripts": {
-		"test": "vp test --config ../../vite.config.ts"
-	},
 	"dependencies": {
 		"@deslop/components": "workspace:*",
 		"@effect/ai-anthropic": "latest",

@@ -5,7 +5,7 @@ import {copyTemplate} from './copy-template.ts'
 export const createPackage = Effect.fn('Package.createPackage')(function* (input: {readonly name: string}) {
 	const path = yield* Path.Path
 	yield* copyTemplate({
-		from: [path.join(import.meta.dirname, '../package/template')],
+		from: path.join(import.meta.dirname, '../package/template'),
 		rewrite: content =>
 			pipe(
 				content,

@@ -17,14 +17,7 @@ export default defineConfig({lint: {extends: [lint]}})
 
 ```jsonc
 // package.json
-{
-	"scripts": {
-		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint",
-		"lint": "effect-tsgo --tsrs-lint vp lint --type-aware --type-check",
-		"check": "vp run lint",
-		"fix": "effect-tsgo --tsrs-lint vp lint --type-aware --type-check --fix"
-	}
-}
+{"scripts": {"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint"}}
 ```
 
 ```jsonc
@@ -32,7 +25,7 @@ export default defineConfig({lint: {extends: [lint]}})
 {"extends": "@deslop/lint/tsconfig.json"}
 ```
 
-Run `vp run fix`, review the diff, then run `vp run check`. Use `vp run lint` for the combined Oxlint, TypeScript and Effect pass alone. Oxlint owns rule severities, file overrides and exceptions. The shared tsconfig sets Effect analysis options and disables the compiler’s second copy of the diagnostics.
+Run `vp check --fix`, review the diff, then run `vp check` for formatting, lint, TypeScript and Effect diagnostics. Oxlint owns rule severities, file overrides and exceptions. The shared tsconfig sets Effect analysis options and disables the compiler’s second copy of the diagnostics.
 
 Production code uses `effecttsgo/schema-sync`. Tests use `effecttsgo/schema-sync-in-effect` so constructing a fixture outside a generator can fail synchronously. An exception names one rule and gives a concrete reason. Stale exceptions fail the check.
 

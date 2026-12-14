@@ -1,3 +1,6 @@
+// oxlint-disable-next-line import/no-unassigned-import -- Install timers and XHR before Expo fetch loads, including on phones without the shell.
+import 'react-native/setup-env'
+
 import {Native, NativeApp} from '@effect/ui-native'
 
 import type {Layer} from 'effect'

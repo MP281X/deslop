@@ -113,10 +113,7 @@ export const configureIPhone = Effect.gen(function* () {
 	const manifest = yield* Schema.decodeEffect(NativeManifest)(yield* fs.readFileString('package.json'))
 	const slug = String.replace(manifest.name, /^@[^/]+\//u, '')
 	const module = path.join(MODULE_SOURCES, `${slug}-native`)
-	const nativeSources = yield* Effect.filter([MODULE_SOURCES, TARGET_SOURCES], fs.exists)
-	const targets = yield* Array.contains(nativeSources, TARGET_SOURCES)
-		? fs.readDirectory(TARGET_SOURCES)
-		: Effect.succeed([])
+	const targets = yield* (yield* fs.exists(TARGET_SOURCES)) ? fs.readDirectory(TARGET_SOURCES) : Effect.succeed([])
 	yield* projectTargets(
 		targets,
 		module,
@@ -141,19 +138,20 @@ export default NativeMetro.withEffectUi(ExpoMetro.getDefaultConfig(import.meta.d
 })
 `
 	)
+	// Expo resolves app.config.ts. Fingerprint the generated extension files too, including the selected shared Swift.
+	const nativeSources = yield* Effect.filter([MODULE_SOURCES, TARGETS], fs.exists)
 	yield* fs.writeFileString(
 		'fingerprint.config.js',
 		`const options = ${encode({
 			extraSources: [
 				...Array.map(nativeSources, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
-				{filePath: path.relative(process.cwd(), import.meta.filename), reasons: ['nativeGenerator'], type: 'file'},
 				...pipe(
 					manifest.config.iphone.shareIcon,
 					Option.map(filePath => ({filePath, reasons: ['nativeTargetIcon'], type: 'file'})),
 					Option.toArray
 				)
 			],
-			ignorePaths: [`${TARGETS}/**`, 'ios/**']
+			ignorePaths: ['ios/**']
 		})}\nexport {options as 'module.exports'}\n`
 	)
 })

@@ -46,8 +46,9 @@ function appPlacement(file: string) {
 	const relative = groups?.['relative']
 	if (Predicate.isUndefined(relative) || file === 'tools/create/app/template/tsconfig.json') return undefined
 	if (Option.isSome(String.match(relative, /^(?:index\.html|tsconfig\.json|vite\.config\.[^/]+|public\/)/u))) {
-		return 'Remove the app build file; tools/build owns the TypeScript project and builds the web client from package.json and src.'
+		return 'Remove the app build file. Installation sets up TypeScript and tools/build builds from the manifest and src.'
 	}
+	if (String.endsWith(relative, '.css')) return 'Keep stylesheets in packages/components/src/web.'
 	if (String.startsWith(relative, 'bin/')) {
 		return 'Put tool binaries and notices in their feature folder under src; tools/build publishes bin/.'
 	}

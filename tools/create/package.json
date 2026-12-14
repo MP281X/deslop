@@ -3,6 +3,10 @@
 	"version": "0.0.0",
 	"private": true,
 	"type": "module",
+	"sideEffects": [
+		"./src/app.cli.ts",
+		"./src/package.cli.ts"
+	],
 	"imports": {
 		"#package.*": "./package.*"
 	},

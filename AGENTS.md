@@ -17,5 +17,5 @@ Use the worktree’s [compact Duo renderer](agents/skills/visuals/references/duo
 - **Contracts.** Serve changed RPCs and MCP tools on scratch data with `node apps/<app>/dist/server.js` after `vp run build`.
 - **Web.** 3440×1440, 1512×982 and Duo folded (466×678, Safari width 382) and open (669×951).
 - **Native.** Use the Duo Simulator for iPhone views and native features. Fold mid-gesture, reverse and resume. Check jumps, keyboard focus, VoiceOver, largest text, contrast, light/dark and reduced motion/transparency. Record both poses for fold-sensitive changes.
-- **Stacks.** Verify every layer against latest main. Only the top needs Simulator builds, the UI walk and lead inspection. All must pass before readiness.
+- **Stacks.** One stack is one delivery. Split PRs to make review easier. Assume the entire stack merges together unless the user specifies otherwise. Run full validation, builds and integrated review on the stack tip. Keep lower layers coherent and run targeted checks. Revalidate the combined result whenever a layer changes.
 - **Agent changes.** Replay real requests. Fix stale references. Refresh [agent links](agents/skills/worker/references/maintenance.md#agent-links) when adding or removing a skill.

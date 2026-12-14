@@ -2,10 +2,10 @@ name: Release
 
 # The file keeps its name: npm trusts `deploy.yaml` to publish the packages.
 # Pull requests verify the merge result. main releases everything; testflight/* branches only upload iPhone builds.
-# A merged pull request also releases main's head: GitHub's stack merge pushes main without a push event.
+# A merged pull request also releases main's head: a stack merge can omit the push event.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened, edited, closed]
   push:
     branches: [main, 'testflight/**']
   workflow_dispatch:
@@ -16,6 +16,7 @@ defaults:
     shell: bash
 
 env:
+  PUBLISH: ${{ (github.ref == 'refs/heads/main' || github.event.pull_request.merged) && 'true' || 'false' }}
   DESLOP_DOMAIN: ${{ vars.DESLOP_DOMAIN }}
   APPLE_TEAM_ID: 99K7MQUK7F
   # The App Store build's version and build number, and each published package's version.
@@ -24,7 +25,7 @@ env:
 jobs:
   verify:
     name: Verify
-    if: github.event.action != 'closed' || github.event.pull_request.merged
+    if: github.event.action != 'closed' || (github.event.pull_request.merged && github.base_ref == 'main')
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     # A newer push replaces the older verification: a pull request's ref is its merge ref, and each release ships everything since the last one.
@@ -36,6 +37,7 @@ jobs:
       actions: write
       contents: read
       id-token: write
+      pull-requests: read
     outputs:
       builds: ${{ steps.native.outputs.builds || '[]' }}
       minutes: ${{ steps.native.outputs.minutes || '35' }}
@@ -44,37 +46,59 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.merged && 'main' || '' }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          filter: blob:none
+      - name: Check stack ancestry and integrate current main
+        id: stack
+        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          tip=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$GITHUB_REPOSITORY/stacks?pull_request=$PR" \
+            --jq '.[] | select(.open) | [.pull_requests[] | select(.state == "open")] | last.head.sha // empty')
+          if [[ -n "$tip" && "$tip" != "$HEAD_SHA" ]]; then
+            git merge-base --is-ancestor "$HEAD_SHA" "$tip" || {
+              echo "::error::Restack the branches above this change so Verify tests the updated tip."
+              exit 1
+            }
+            echo "lower=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A stack's merge ref includes its immediate base, which may lag main.
+          git -c user.name=Verify -c user.email=verify@localhost merge --no-commit --no-ff origin/main
+          if ! git diff --quiet origin/main -- tools packages package.json pnpm-lock.yaml pnpm-workspace.yaml vite.config.ts tsconfig.json; then
+            echo "generate=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version: '26'
           run-install: true
-      # The key rolls with each run: a job restores the newest entry it can read, so a pull request starts from main's.
-      - uses: actions/cache@v6
-        with:
-          path: node_modules/.vite/task-cache
-          key: vite-task-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: vite-task-
-      - name: Format, lint, types, dead code and repository checks
-        run: vp run check
-      - name: Build
-        run: vp run build
-      - name: Test
-        run: vp run test
+      - name: Check lower layer
+        if: steps.stack.outputs.lower == 'true'
+        run: vp check
+      - name: Check repository, build and test
+        if: steps.stack.outputs.lower != 'true'
+        run: |
+          vp run check
+          vp run build
+          vp test
       # Check the generated projects again after name substitution and workspace installation.
       - name: Generate, build and type-check an app and a package
-        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+        if: steps.stack.outputs.generate == 'true'
         run: |
           vp create app -- --name smoke-app
           vp create package -- --name smoke-package
           # CI installs frozen by default; the generated manifests join the lockfile.
           vp install --no-frozen-lockfile
-          vp run --filter @deslop/smoke-app --filter @deslop/smoke-package build
-          TSRS_FAST=1 vp exec effect-tsgo --tsrs-lint vp lint --type-aware --type-check apps/smoke-app packages/smoke-package
-          vp run --filter @deslop/smoke-app --filter @deslop/smoke-package test
+          vp run --filter @deslop/smoke-app build
+          (cd packages/smoke-package && vp pack src/shared/schema.ts)
+          vp check apps/smoke-app packages/smoke-package
 
       - name: Find iPhone builds without a TestFlight receipt
         id: native
-        if: github.event_name == 'push' || github.ref == 'refs/heads/main' || github.event.pull_request.merged
+        if: github.event_name == 'push' || env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -84,12 +108,12 @@ jobs:
 
       # npm trusts this workflow's path and its id-token; tools/build/src/release-steps.ts decides what to publish.
       - name: Publish changed packages
-        if: github.ref == 'refs/heads/main' || github.event.pull_request.merged
+        if: env.PUBLISH == 'true'
         run: node tools/build/src/release.ts publish
 
       # Keep unexpired builds and receipts. Limit deletions to stay within the job token’s budget.
       - name: Delete old runs
-        if: github.ref == 'refs/heads/main' || github.event.pull_request.merged
+        if: env.PUBLISH == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

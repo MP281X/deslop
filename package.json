@@ -3,7 +3,7 @@
 	"type": "module",
 	"scripts": {
 		"build": "vp run -r build",
-		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint && vp config --no-agent"
+		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint && vp config --no-agent && for manifest in apps/*/package.json; do cp tools/create/app/template/tsconfig.json \"${manifest%/*}/tsconfig.json\" || exit 1; done"
 	},
 	"devDependencies": {
 		"@deslop/lint": "workspace:*",

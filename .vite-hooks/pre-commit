@@ -1,1 +1,1 @@
-vp staged -q --no-concurrent --diff='--cached --no-renames' --fail-on-changes --diff-filter=ACDMRT
+vp staged

@@ -1,10 +1,6 @@
-import {Function} from 'effect'
-
 import {defineConfig} from 'vite-plus'
 
 import {lint} from './tools/lint/src/lint.ts'
-
-const SOURCE_INPUTS = [{auto: true}, '!.deslop/**', '!.fallow/**', '!**/dist/**']
 
 // The repository's own restrictions, after the preset's.
 const REPOSITORY_SYNTAX = [
@@ -135,26 +131,13 @@ export default defineConfig({
 		}
 	},
 	run: {
-		// Each package's test script replays from the cache while its inputs are unchanged; a stopped preview server exits 130, so it is never cached.
-		cache: true,
 		tasks: {
 			check: {
-				cache: {input: SOURCE_INPUTS},
-				command: ['vp fmt --list-different', 'deslop-lint agent-text', 'deslop-lint manifests', 'vp run fallow'],
-				dependsOn: ['lint']
-			},
-			// Fallow judges exports and dependencies across packages, so it reads the whole workspace whichever package it reports on.
-			fallow: {
-				cache: {
-					input: [
-						...SOURCE_INPUTS,
-						'!**/node_modules/.cache/**',
-						'!**/node_modules/.vite/**',
-						'!node_modules/.vitest-cache/**'
-					],
-					output: []
-				},
 				command: [
+					'vp check',
+					'deslop-lint app-files',
+					'deslop-lint agent-text',
+					'deslop-lint manifests',
 					'fallow dead-code --format compact --fail-on-issues --quiet',
 					// Production mode drops the test files, so it reports only files and dependencies that tests alone keep alive; an export a test drives is a seam.
 					'RUST_LOG=error fallow dead-code --production --unused-files --unused-deps --format compact --fail-on-issues --quiet',
@@ -162,55 +145,15 @@ export default defineConfig({
 					// Fallow lists a tightening override as stale on every function under it, so only findings and live overrides print.
 					`bash -o pipefail -c "fallow health --complexity --format compact --fail-on-issues --quiet | { grep -Ev '^(vital-signs|cyclomatic-population):|^threshold-override:[0-9]+:[a-z]+:stale:' || true; }"`
 				]
-			},
-			fix: {
-				cache: false,
-				command: [
-					// CI installs with a frozen lockfile, so a manifest edit must carry its lockfile.
-					'vp install',
-					'vp run projects',
-					'deslop-lint manifests --fix',
-					// Before the lint too, so a lint error that stops the run still leaves every file formatted.
-					'vp fmt',
-					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check',
-					// After the lint fixes, whose rewrites are unformatted.
-					'vp fmt',
-					'vp run fallow'
-				]
-			},
-			// One Oxlint pass runs syntax, typed rules, Effect diagnostics and TypeScript checks.
-			lint: {
-				cache: {input: SOURCE_INPUTS},
-				command: 'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check',
-				dependsOn: ['projects']
-			},
-			projects: {cache: false, command: ['deslop-lint app-files', 'node tools/build/src/web.ts check']},
-			test: 'vp run -r --parallel test'
+			}
 		}
 	},
-	staged: {
-		'*': 'vp fmt --list-different --no-error-on-unmatched-pattern',
-		'**/!(*.md)': [
-			// Vite+ hides partial edits, not changes to other files. Don't test against an unstaged fix or a missing test.
-			Function.constant('git diff --exit-code --name-status -- "*.ts" "*.js" "*.json"'),
-			Function.constant('vp run lint'),
-			'vp test related --run'
-		]
-	},
-	// Each package's test script runs Vitest with this config from its own directory; a package's config holds no test settings.
+	staged: {'*': 'vp check --no-error-on-unmatched-pattern'},
 	test: {
-		// The only limits: test-synchronization keeps tests, hooks and layers from raising their own.
-		hookTimeout: 60_000,
-		// A package run scans only its src, since the task cache tracks the listing Vitest reads and a build beside src would void it; a root run serves a test that never reads its app's package, which the runtime takes from the current directory.
-		...(process.cwd() === import.meta.dirname
-			? {include: ['{apps,packages,tools}/*/src/**/*.test.ts']}
-			: {dir: 'src', include: ['**/*.test.ts']}),
-		// Only the lint rule suite runs concurrently; eight measured fastest without starving the rest.
-		maxConcurrency: 8,
-		passWithNoTests: true,
+		hookTimeout: 30_000,
+		include: ['{apps,packages,tools}/*/src/**/*.test.ts'],
 		reporters: ['dot'],
 		silent: 'passed-only',
-		// Lint rule scenarios run compiler checks in child processes on a loaded host.
-		testTimeout: 120_000
+		testTimeout: 30_000
 	}
 })

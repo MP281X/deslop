@@ -33,7 +33,7 @@ export const lint: OxlintConfig & {
 		{name: '@deslop/lint', specifier: import.meta.url},
 		{name: 'vite-plus', specifier: import.meta.resolve('vite-plus/oxlint-plugin')}
 	],
-	options: {denyWarnings: true, reportUnusedDisableDirectives: 'deny', typeAware: false, typeCheck: false},
+	options: {denyWarnings: true, reportUnusedDisableDirectives: 'deny', typeAware: true, typeCheck: true},
 	overrides: [
 		{
 			excludeFiles: ['**/*.test.ts'],

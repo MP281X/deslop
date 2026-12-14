@@ -19,7 +19,7 @@ const copyEntry = Effect.fnUntraced(function* (input: {
 })
 
 export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (input: {
-	from: readonly string[]
+	from: string
 	rewrite: (content: string) => string
 	to: string
 }) {
@@ -39,14 +39,13 @@ export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (in
 				path.basename(input.to)
 			)
 			yield* fs.makeDirectory(root)
-			for (const directory of input.from) {
-				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed copy must abort before the temporary tree is renamed to the destination.
-				yield* Effect.forEach(
-					yield* fs.readDirectory(directory, {recursive: true}),
-					entry => copyEntry({directory, entry, rewrite: input.rewrite, root}),
-					{concurrency: 'unbounded'}
-				)
-			}
+
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed copy must abort before the temporary tree is renamed to the destination.
+			yield* Effect.forEach(
+				yield* fs.readDirectory(input.from, {recursive: true}),
+				entry => copyEntry({directory: input.from, entry, rewrite: input.rewrite, root}),
+				{concurrency: 'unbounded'}
+			)
 			yield* fs.rename(root, input.to)
 		})
 	)
