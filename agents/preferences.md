@@ -49,6 +49,6 @@ Keep small jobs local. Delegate coherent features. Use literal IDs for tasks and
 | Independent review                       | Astra, Opus 5.5, Neon — not the author |
 | Swarms of narrow, independent reads only | Sonnet 5.5, OpenCode Go                |
 
-Use only these models. Spread work across subscriptions with session and weekly quota left. Count shared pools once. When unknown, use table order.
+Use only these models, always at high reasoning effort. Spread work across subscriptions with session and weekly quota left. Count shared pools once. When unknown, use table order.
 
 One async review at completion. Check the original request against the diff and evidence for omissions, weaker substitutes, unsupported claims, complexity and usability. Trace removed guards, hidden failures and stale reads after writes. Probe a related failure. Recheck changed lines once at most. For UI, also assign a fresh independent walker.
