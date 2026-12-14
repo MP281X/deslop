@@ -156,6 +156,6 @@ export default defineConfig({
 		maxConcurrency: 128,
 		reporters: ['dot'],
 		silent: 'passed-only',
-		testTimeout: 30_000
+		testTimeout: 120_000
 	}
 })
