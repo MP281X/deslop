@@ -38,7 +38,7 @@ function frame(w, h, html, ...marks) {
 		.join('')
 	return (
 		'<div class="frame"' +
-		(w > h ? ' data-land' : '') +
+		(w > h && w >= 640 ? ' data-land' : '') +
 		' data-w="' +
 		w +
 		'" style="aspect-ratio:' +
@@ -78,12 +78,14 @@ const image = (key, alt) => {
 function page(w, h, html, crop, ...marks) {
 	const [x, y, cw, ch] = crop || [0, 0, w, h]
 	if (x < 0 || y < 0 || cw <= 0 || ch <= 0 || x + cw > w || y + ch > h) throw Error('Crop outside page')
+	// Marks stay clear of the frame's rounded clip.
+	const pad = Math.max(2, cw / 160)
 	const inside = marks
 		.map(([tone, mx, my, mw, mh]) => {
-			const l = Math.max(mx, x),
-				t = Math.max(my, y),
-				r = Math.min(mx + mw, x + cw),
-				b = Math.min(my + mh, y + ch)
+			const l = Math.max(mx, x + pad),
+				t = Math.max(my, y + pad),
+				r = Math.min(mx + mw, x + cw - pad),
+				b = Math.min(my + mh, y + ch - pad)
 			return r > l && b > t ? [tone, l - x, t - y, r - l, b - t] : null
 		})
 		.filter(Boolean)
@@ -183,22 +185,23 @@ function panel(title, columns, {journey = false, meta = '', seconds = 0, blind =
 	} else {
 		rail.classList.add('flow')
 		const widest = Math.max(...[...rail.querySelectorAll('.frame')].map(f => +f.dataset.w))
+		const least = Math.min(LEGIBLE, widest)
+		// The section's width doesn't depend on the rail, so resizing the rail can't loop the observer.
 		const fit = () => {
-			const gap = parseFloat(getComputedStyle(rail).columnGap) || 0
-			const show = Math.max(
-				1,
-				Math.min(count, Math.floor((rail.clientWidth + gap) / (Math.min(LEGIBLE, widest) + gap)))
-			)
+			const gap = parseFloat(getComputedStyle(rail).columnGap) || 0,
+				room = s.clientWidth + gap
+			let show = count
+			while (show > 1 && room / (show + (show < count ? 0.18 : 0)) - gap < least) show--
 			rail.style.setProperty('--show', show)
 			rail.style.setProperty('--pk', show < count ? 0.18 : 0)
 			// When everything fits, frames grow to at most a quarter past their real size.
 			rail.style.maxWidth = show === count ? count * widest * 1.25 + gap * (count - 1) + 'px' : ''
 			rail.tabIndex = show < count ? 0 : -1
 		}
-		new ResizeObserver(fit).observe(rail)
+		new ResizeObserver(fit).observe(s)
 		fit()
 		rail.onkeydown = e => {
-			if (e.target !== rail) return
+			if (e.target !== rail || rail.children.length < 2) return
 			let d = {ArrowLeft: -1, ArrowRight: 1, Home: -n, End: n}[e.key]
 			if (!d) return
 			e.preventDefault()

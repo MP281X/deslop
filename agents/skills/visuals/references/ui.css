@@ -253,7 +253,8 @@ main > .spread {
 }
 @media print {
 	.rail.flow {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+		max-width: none !important;
 		overflow: visible;
 	}
 	.play {
@@ -331,6 +332,7 @@ h2 .no {
 	height: 100%;
 }
 .land .rail {
+	container-type: inline-size;
 	grid-template-columns: minmax(0, 1fr);
 	row-gap: 14px;
 }
