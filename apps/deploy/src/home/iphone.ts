@@ -62,8 +62,9 @@ function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, 
 		})
 	}
 	const figures = theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>()
+	const next = Option.isSome(app.item.next) ? `Next ${app.next}` : app.next
 	const values = app.job
-		? text(`Next ${app.next}`, [DIGITS, SECONDARY])
+		? text(next, [DIGITS, SECONDARY])
 		: figures.prop('spacing', 4).children(reading('cpu', percentOf), reading('memory', bytesLabel))
 	return swipeRow<never>(system, {
 		actions: app.swipe,

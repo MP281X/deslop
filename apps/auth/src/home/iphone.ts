@@ -54,15 +54,13 @@ function sessionRow(theme: Theme, session: BoardRow, layout: ColumnLayout) {
 			symbol: deviceSymbol(session.device)
 		}),
 		name: sessionName(session),
-		subtitle: Array.join(
-			[
-				session.active ? 'Active' : 'Idle',
-				...Option.toArray(session.seen),
-				...(session.current ? ['This browser'] : [])
-			],
-			' · '
-		),
-		subtitleColor: session.active ? iphonePalettes[theme.scheme].healthy : undefined
+		subtitle: session.active ? 'Active' : 'Idle',
+		subtitleColor: session.active ? iphonePalettes[theme.scheme].healthy : undefined,
+		subtitleDetail: pipe(
+			[...Option.toArray(session.seen), ...(session.current ? ['This browser'] : [])],
+			Array.map(activity => ` · ${activity}`),
+			Array.join('')
+		)
 	})
 }
 

@@ -6,7 +6,7 @@ import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {linkRow, list, opensMark, row, section} from '@deslop/components/native/pane'
+import {fact, linkRow, list, opensMark, row, section} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
@@ -47,7 +47,6 @@ function sourceArt(note: ReturnType<typeof noteRow>, side: number) {
 			HIDDEN
 		])
 	}
-	const size = side === 72 ? 28 : 18
 	return system
 		.Stack<never>()
 		.prop('modifiers', [
@@ -64,11 +63,11 @@ function sourceArt(note: ReturnType<typeof noteRow>, side: number) {
 		])
 		.children(
 			Predicate.hasProperty(note.mark, 'source')
-				? system.sourceImage<never>(note.mark.source, [square(size)])
+				? system.sourceImage<never>(note.mark.source, [square(18)])
 				: system
 						.Image<never>()
 						.prop('systemName', note.mark.symbol)
-						.prop('modifiers', [Modifier.cases.font.make({size: Option.some(size)}), SECONDARY])
+						.prop('modifiers', [Modifier.cases.font.make({size: Option.some(18)}), SECONDARY])
 		)
 }
 
@@ -81,8 +80,8 @@ function noteMark(
 	const reader = options.reader === true && Option.isSome(note.picture)
 	const frame = reader
 		? [
-				Modifier.cases.frame.make({height: Option.some(220)}),
-				Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
+				Modifier.cases.aspectRatio.make({contentMode: 'fit', ratio: Option.some(4 / 3)}),
+				Modifier.cases.frame.make({maxWidth: Option.some(168), minWidth: Option.some(112)})
 			]
 		: [square(options.side)]
 	const art = system
@@ -107,10 +106,10 @@ function noteMark(
 								[
 									...frame,
 									Modifier.cases.clipped.make({}),
-									Modifier.cases.cornerRadius.make({radius: options.side === 56 ? 8 : 10}),
+									Modifier.cases.cornerRadius.make({radius: !reader && options.side === 56 ? 8 : 10}),
 									HIDDEN
 								],
-								{fill: !reader}
+								{fill: true}
 							)
 							.key(key),
 						'error',
@@ -125,20 +124,8 @@ function noteMark(
 	})
 }
 
-function byline(theme: Theme, note: ReturnType<typeof noteRow>) {
-	const author = Option.getOrElse(note.author, () => note.line)
-	return system
-		.Stack<never>()
-		.prop('spacing', 6)
-		.children(
-			sourceIcon(theme.scheme, note),
-			text(author, [
-				Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-				SECONDARY,
-				Modifier.cases.accessibilityLabel.make({label: `${note.mark.label}, ${author}`}),
-				...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 1})])
-			])
-		)
+function byline(note: ReturnType<typeof noteRow>) {
+	return Array.join([note.mark.label, ...Option.toArray(note.author)], ' · ')
 }
 
 // Delete, red with the system's trash, under a row's swipe and long press.
@@ -274,7 +261,7 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 		mark: noteMark(screen, note, {side: 56}),
 		name: note.title,
 		pending,
-		subtitle: Array.join([note.mark.label, ...Option.toArray(note.author)], ' · ')
+		subtitle: byline(note)
 	})
 	return swipeRow<never>(system, {
 		actions: screen.canCapture ? [deleteControl(`ask:${note.id}`)] : [],
@@ -292,7 +279,7 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 	})
 }
 
-// A saved article read whole: its picture, where it is from, its title, what Stash kept of it and its tags, then the original post, which opens outside the app.
+// A saved article read whole: its picture, where it is from, its title, what Stash kept of it and its tags, with the original post in the toolbar.
 export function article(screen: StashScreen, theme: Theme): ColumnOptions<never> {
 	return Option.match(screen.article, {
 		onNone: () => ({
@@ -313,21 +300,31 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 				Array.map(String.trim),
 				Array.filter(String.isNonEmpty)
 			)
-			const head = system
-				.Column<never>()
+			const head = (
+				theme.large
+					? system.Column<never>().prop('alignment', 'leading')
+					: system.Stack<never>().prop('alignment', 'top')
+			)
 				.key('head')
-				.prop('alignment', 'leading')
-				.prop('spacing', 6)
-				.prop('modifiers', [Modifier.cases.rowAnchor.make({key: 'head'}), LEADING, NO_SEPARATOR])
+				.prop('spacing', 16)
+				.prop('modifiers', [Modifier.cases.rowAnchor.make({key: `head:${note.id}`}), LEADING, NO_SEPARATOR])
 				.children(
-					Option.isSome(note.picture) && noteMark(screen, note, {reader: true, side: 72}),
-					byline(theme, note),
-					text(note.title, [Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})]),
-					...(found.summaryOnly ? [text('Offline · Summary', [SECONDARY])] : [])
+					Option.isSome(note.picture) && noteMark(screen, note, {reader: true, side: 56}),
+					system
+						.Column<never>()
+						.prop('alignment', 'leading')
+						.prop('spacing', 4)
+						.children(
+							text(note.title, [
+								Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('bold')})
+							]),
+							text(byline(note), [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
+							found.summaryOnly && text('Offline · Summary', [SECONDARY])
+						)
 				)
 			const body = Array.map(paragraphs, (paragraph, index) =>
 				text(paragraph, [
-					Modifier.cases.rowAnchor.make({key: `body:${index}`}),
+					Modifier.cases.rowAnchor.make({key: `body:${note.id}:${index}`}),
 					Modifier.cases.font.make({textStyle: Option.some('body')}),
 					LEADING,
 					NO_SEPARATOR
@@ -348,29 +345,38 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 						.Button<never>()
 						.key(tagRowId(tag))
 						.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])
-						.children(row<never>(system, theme, {id: `tag:${tag}`, name: tag})),
+						.children(
+							row<never>(system, theme, {
+								id: `tag:${tag}`,
+								mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'tag'}),
+								name: tag
+							})
+						),
 					'buttonPress',
 					tag
 				)
 			)
 			return {
+				accessory: Option.isSome(note.link)
+					? screen.openNote(
+							system
+								.Button<never>()
+								.key('original')
+								.prop('label', 'Open Original')
+								.prop('systemImage', 'arrow.up.right'),
+							'buttonPress',
+							note.id
+						)
+					: undefined,
 				content: () =>
 					list<never>(system, {
 						key: `article:${note.id}`,
 						rows: [
 							section<never>(system, 'article', '', [head, ...said]),
-							Array.isReadonlyArrayNonEmpty(tags) && section<never>(system, 'tags', 'Tags', tags),
-							Option.isSome(note.link) &&
-								section<never>(
-									system,
-									'original',
-									'',
-									opening(screen, theme, note, {
-										id: 'original',
-										mark: sourceIcon(theme.scheme, note),
-										name: 'Open Original'
-									})
-								)
+							section<never>(system, 'saved', '', [
+								fact<never>(system, theme, {id: 'date', name: 'Saved', value: found.saved}),
+								...tags
+							])
 						]
 					}),
 				noun: 'Save',

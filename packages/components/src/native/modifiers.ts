@@ -64,7 +64,7 @@ export const Modifier = Schema.TaggedUnion({
 	accessibilityElement: {children: Schema.Literals(['combine', 'ignore'])},
 	accessibilityHidden: {hidden: Schema.Boolean},
 	accessibilityLabel: {label: Schema.String},
-	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit'])},
+	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit']), ratio: optional(Schema.Finite)},
 	autocorrectionDisabled: {disabled: Schema.Boolean},
 	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},
 	border: {content: ShapeStyle, width: Schema.Finite},

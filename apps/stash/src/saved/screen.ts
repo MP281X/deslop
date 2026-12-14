@@ -5,6 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import type {Component} from 'effect/ui'
 import {Command, Router} from 'effect/ui'
 
+import {dayOf, inZone} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
@@ -38,6 +39,7 @@ export function reading(model: Model, now: DateTime.Utc) {
 			body: note.status === 'ready' ? Option.getOrElse(body, () => note.summary) : '',
 			duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
 			note: libraryRow(note, now),
+			saved: `${dayOf(note.createdAt, now)} · ${inZone(note.createdAt, 'minute')}`,
 			summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
 			tags: note.tags
 		})),

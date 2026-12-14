@@ -125,7 +125,12 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 			.prop('alignment', 'leading')
 			.prop('spacing', 2)
 			// VoiceOver reads the name and its line as one, before the row's action, as Settings does.
-			.prop('modifiers', [Modifier.cases.accessibilityElement.make({children: 'combine'})])
+			.prop('modifiers', [
+				Modifier.cases.accessibilityElement.make({children: 'combine'}),
+				...(Predicate.isUndefined(options.label)
+					? []
+					: [Modifier.cases.accessibilityLabel.make({label: options.label})])
+			])
 			.children(
 				ui
 					.Text<M>()
@@ -141,8 +146,15 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 					? undefined
 					: ui
 							.Text<M>()
-							.prop('text', options.subtitle)
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), quiet, ...lines])
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+								SECONDARY,
+								...lines
+							])
+							.children(
+								ui.Text<M>().prop('text', options.subtitle).prop('modifiers', [quiet]),
+								Predicate.isNotUndefined(options.subtitleDetail) && ui.Text<M>().prop('text', options.subtitleDetail)
+							)
 			)
 	)
 }
@@ -159,6 +171,7 @@ export function row<M>(
 		readonly color?: string | undefined
 		readonly headline?: boolean
 		readonly id: string
+		readonly label?: string
 		readonly mark?: Leaf<M> | undefined
 		readonly name: string
 		// An action on this row is in flight: the row waits in place, dimmed, a spinner in its trailing place, until the write lands or fails; every other row stays usable.
@@ -167,6 +180,8 @@ export function row<M>(
 		readonly subtitle?: string | undefined
 		// The line under the name in the colour of what it reports, such as why a key was refused in the error colour; the name keeps its own.
 		readonly subtitleColor?: string | undefined
+		// Detail following the status uses secondary ink even when the status is coloured.
+		readonly subtitleDetail?: string | undefined
 		readonly value?: string | undefined
 		// Allow multi-line wrapping for rows whose full sentence matters, such as log messages.
 		readonly wrap?: boolean | undefined

@@ -3,9 +3,8 @@ import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'ef
 import {countFormat, inZone, percentOf} from '@deslop/components/format'
 import type {Press, SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {
-	MARK_GAP,
 	countedSection,
 	disclosure,
 	linkRow,
@@ -192,55 +191,27 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 function failingRow(theme: Theme, operation: OperationRow) {
 	const percent = operation.failureShare * 100
 	const value = percent >= 10 ? `${Number.round(percent, 0)} %` : percentOf(percent)
-	const text = system
-		.Column<never>()
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.children(
-			system
-				.Text<never>()
-				.prop('text', operation.title)
-				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('body')}),
-					...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 2})])
-				]),
-			system
-				.Text<never>()
-				.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY])
-				.children(
-					system
-						.Text<never>()
-						.prop('text', `${operation.failures} failed`)
-						.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error})]),
-					system.Text<never>().prop('text', ` of ${operation.runs} · p95 ${operation.p95}`)
-				)
-		)
-	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
-		.key(operation.id)
-		.prop('spacing', MARK_GAP)
-		.prop('modifiers', [
-			Modifier.cases.rowAnchor.make({key: operation.id}),
-			Modifier.cases.tag.make({tag: operation.id}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.accessibilityLabel.make({label: `${operation.label}, ${value} failed`})
-		])
-		.children(
-			appTile(system, theme.scheme, operation.app, 'error'),
-			text,
-			!theme.large && system.Spacer<never>().prop('minLength', 0),
-			system
-				.Stack<never>()
-				.prop('spacing', 8)
-				.children(
-					readingBar<never>(system, theme.scheme, {
-						fraction: operation.failureShare,
-						tone: 'error',
-						value,
-						width: theme.large ? 120 : 52
-					}),
-					opensMark<never>(system, 'inside')
-				)
-		)
+	return row<never>(system, theme, {
+		action: system
+			.Stack<never>()
+			.prop('spacing', 8)
+			.children(
+				readingBar<never>(system, theme.scheme, {
+					fraction: operation.failureShare,
+					tone: 'error',
+					value,
+					width: theme.large ? 120 : 52
+				}),
+				opensMark<never>(system, 'inside')
+			),
+		id: operation.id,
+		label: operation.label,
+		mark: appTile(system, theme.scheme, operation.app, 'error'),
+		name: operation.title,
+		subtitle: `${operation.failures} failed`,
+		subtitleColor: iphonePalettes[theme.scheme].error,
+		subtitleDetail: ` of ${operation.runs} · p95 ${operation.p95}`
+	})
 }
 
 function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, selected: Option.Option<string>) {
