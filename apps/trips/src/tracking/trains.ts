@@ -41,6 +41,7 @@ export class TrenitaliaCall extends Schema.Class<TrenitaliaCall, {readonly brand
 	'trips/TrenitaliaCall'
 )({
 	arrival: Clock,
+	arrivalPlatform: nonBlank(Schema.OptionFromOptionalNullOr(Schema.String)),
 	arrived: Clock,
 	departed: Clock,
 	departure: Clock,
@@ -52,6 +53,7 @@ export class TrenitaliaCall extends Schema.Class<TrenitaliaCall, {readonly brand
 	static readonly fromTrenitalia = TrenitaliaCall.pipe(
 		Schema.encodeKeys({
 			arrival: 'arrivo_teorico',
+			arrivalPlatform: 'binarioEffettivoArrivoDescrizione',
 			arrived: 'arrivoReale',
 			departed: 'partenzaReale',
 			departure: 'partenza_teorica',
@@ -198,6 +200,7 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Flight, key: strin
 			return FlightTracking.make({
 				arrivalActual: leg.off.arrived,
 				arrivalEstimated: Option.map(leg.off.arrival, DateTime.addDuration(late)),
+				arrivalPlatform: platform(leg.off.arrivalPlatform),
 				checkedAt: now,
 				departureActual: departed,
 				departureEstimated: pipe(
@@ -304,6 +307,7 @@ export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 						DateTime.addDuration(late),
 						Option.liftPredicate(() => Option.isSome(off) && Option.isNone(arrived))
 					),
+					arrivalPlatform: platform(Option.flatMap(off, Struct.get('platform'))),
 					checkedAt: now,
 					departureActual: departed,
 					departureEstimated: pipe(
