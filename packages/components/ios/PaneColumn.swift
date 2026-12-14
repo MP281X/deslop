@@ -51,6 +51,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneColumnProps
   @StateObject private var hold = TitleHold()
   @Environment(\.readingPosition) private var position
+  @Environment(\.paneBeside) private var beside
 
   init(props: PaneColumnProps) {
     self.props = props
@@ -95,7 +96,9 @@ struct PaneColumnView: ExpoSwiftUI.View {
       AnyView(view)
     }
     .navigationTitle(props.title)
-    .navigationBarTitleDisplayMode(hold.large(props.large, resuming: position?.resuming == true) ? .large : .inline)
+    // The props arrive after a fold, so a large title held over from the cover
+    // would lay the list out under it and cost the open list its top margin.
+    .navigationBarTitleDisplayMode(hold.large(props.large && !beside, resuming: position?.resuming == true) ? .large : .inline)
     // The rail remains available when the scrolled list loses its title.
     // Keep the detail's bar and back button even while it scrolls.
     .toolbarVisibility(hold.held && position?.isSidebar == true ? .hidden : .automatic, for: .navigationBar)

@@ -64,6 +64,8 @@ final class ReadingPosition {
 
 extension EnvironmentValues {
   @Entry var readingPosition: ReadingPosition? = nil
+  // Both columns show side by side, so neither title is large.
+  @Entry var paneBeside = false
 }
 
 struct RowAnchor: ViewModifier, Record {
@@ -170,6 +172,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
       let view: any View = children[index].childView
       AnyView(view)
         .environment(\.readingPosition, position)
+        .environment(\.paneBeside, width == .regular)
     }
   }
 }
