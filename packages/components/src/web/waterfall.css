@@ -68,7 +68,7 @@ button.design-time-row[aria-expanded='true'] {
 	white-space: nowrap;
 }
 
-.design-time-row[data-failed] .design-time-label > [aria-hidden] {
+.design-time-row[data-failed] .design-time-label > svg {
 	color: var(--error);
 }
 
@@ -165,7 +165,8 @@ button.design-time-row[aria-expanded='true'] {
 }
 
 @media (width < 640px) {
-	.design-time-row {
+	.design-time-row,
+	.design-time-fold {
 		min-height: 32px;
 	}
 }

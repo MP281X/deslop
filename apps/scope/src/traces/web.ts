@@ -1,9 +1,8 @@
-import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, Struct} from 'effect'
+import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, String, Struct} from 'effect'
 
 import {Mount} from 'effect/ui'
 
 import {countFormat, durationFigure} from '@deslop/components/format'
-import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 
@@ -49,6 +48,26 @@ const NavigateSpans = Mount.makeStream(
 			)
 		)
 )
+
+// A failure's mark: a circled cross in the failure's colour, drawn inline so a server-rendered view needs no file.
+export function failureMark(host: WebHost, size: number) {
+	return host
+		.el('svg')
+		.attrs({
+			'aria-hidden': 'true',
+			fill: 'none',
+			height: `${size}`,
+			stroke: 'currentColor',
+			'stroke-linecap': 'round',
+			'stroke-width': '1.5',
+			viewBox: '0 0 16 16',
+			width: `${size}`
+		})
+		.children(
+			host.el('circle').attrs({cx: '8', cy: '8', r: '6.25'}),
+			host.el('path').attrs({d: 'M5.75 5.75l4.5 4.5M10.25 5.75l-4.5 4.5'})
+		)
+}
 
 // A trace's spans on one grid with their ruler: each name indented by its depth, its bar along the trace's time and its duration with the unit dimmed. A failed span's name carries the failure's mark and its bar the failure's colour. Short spans fold into one row that opens them; the MCP view opens it through its script.
 export function waterfall(
@@ -115,10 +134,7 @@ export function waterfall(
 					.children(
 						host.span
 							.class('design-time-label')
-							.children(
-								host.span.attr('title', line.label).children(line.label),
-								failed && Icon(host, 'xmark.octagon', 14)
-							),
+							.children(host.span.attr('title', line.label).children(line.label), failed && failureMark(host, 14)),
 						host.span
 							.class('design-time-track')
 							.attr('aria-hidden', 'true')
@@ -141,6 +157,21 @@ export function waterfall(
 					.class('design-time-fold')
 					.attrs({'aria-expanded': options.open ? 'true' : 'false', type: 'button'})
 					.children(options.open ? 'Fewer spans' : `${countFormat.format(folded.hidden)} shorter spans`)
+		)
+}
+
+// Why the trace failed, in one line: the failure's mark and its diagnosis, then the failing span when the diagnosis does not name it.
+export function failureLine(h: WebHost, failure: {readonly message: string; readonly span: string}) {
+	return h.p
+		.key('failure')
+		.class('scope-failure')
+		.attr('role', 'status')
+		.children(
+			failureMark(h, 16),
+			h.span.children(
+				failure.message,
+				!String.includes(failure.message, failure.span) && [h.span.children(' in '), h.code.children(failure.span)]
+			)
 		)
 }
 

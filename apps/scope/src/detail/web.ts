@@ -4,7 +4,6 @@ import type {View} from 'effect/ui'
 
 import {countFormat, durationFigure, durationOf} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
-import {Icon} from '@deslop/components/web'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -20,7 +19,7 @@ import type {Row as ActivityRow} from '#activity/screen.ts'
 import {boardChart, picking} from '#activity/web.ts'
 import {appMark, levelMark, retryRow} from '#list/web.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
-import {spanChart} from '#traces/web.ts'
+import {failureLine, spanChart} from '#traces/web.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
@@ -161,21 +160,6 @@ function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 function runTitle(found: Ready, options: {readonly picked: boolean}) {
 	if (Option.isNone(found.failure)) return 'Run'
 	return options.picked ? 'Failed run' : 'Latest failure'
-}
-
-// Why the trace failed, in one line: the failure's mark and its diagnosis, then the failing span when the diagnosis does not name it.
-function failureLine(h: WebHost, failure: {readonly message: string; readonly span: string}) {
-	return h.p
-		.key('failure')
-		.class('scope-failure')
-		.attr('role', 'status')
-		.children(
-			Icon(h, 'xmark.octagon', 16),
-			h.span.children(
-				failure.message,
-				!String.includes(failure.message, failure.span) && [h.span.children(' in '), h.code.children(failure.span)]
-			)
-		)
 }
 
 // The operation: why its trace failed, its figures, its runs over the range, the trace's waterfall and its slowest runs, then the chosen span. Until the chosen run's trace is read, the figures, chart and runs stay drawn from the operation, and only the waterfall waits.
