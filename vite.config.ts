@@ -152,6 +152,8 @@ export default defineConfig({
 	test: {
 		hookTimeout: 30_000,
 		include: ['{apps,packages,tools}/*/src/**/*.test.ts'],
+		// Let the concurrent lint scenarios reach the same Effect request batch. Other suites run sequentially within each file.
+		maxConcurrency: 128,
 		reporters: ['dot'],
 		silent: 'passed-only',
 		testTimeout: 30_000

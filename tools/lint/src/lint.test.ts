@@ -5,6 +5,7 @@ import {
 	Array,
 	Effect,
 	FileSystem,
+	Filter,
 	Function,
 	HashSet,
 	Number,
@@ -13,6 +14,8 @@ import {
 	Path,
 	Predicate,
 	Record,
+	Request,
+	RequestResolver,
 	Schema,
 	Stream,
 	String,
@@ -21,6 +24,7 @@ import {
 	flow,
 	pipe
 } from 'effect'
+import type {PlatformError} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import type {Plugin} from 'vite-plus/lint/plugins'
@@ -40,7 +44,8 @@ export class OxlintOutput extends Schema.Class<OxlintOutput, {readonly brand: un
 			code: Schema.String,
 			filename: Schema.OptionFromOptional(Schema.String),
 			labels: Schema.Array(Schema.Struct({span: Schema.Struct({line: Schema.Finite})})),
-			message: Schema.String
+			message: Schema.String,
+			severity: Schema.String
 		})
 	)
 }) {}
@@ -57,64 +62,41 @@ export class RuleExamples extends Schema.Class<RuleExamples, {readonly brand: un
 export type RuleExampleKind = typeof RuleExampleKind.Type
 export const RuleExampleKind = Schema.Literals(['accepted', 'fixes', 'rejected'])
 
-const lintSource = Effect.fnUntraced(function* (
-	input: Record<string, string>,
-	flags: string[] = [],
-	options: {readonly enabled?: readonly string[]; readonly presetOnly?: boolean} = {}
-) {
-	const fs = yield* FileSystem.FileSystem
+type LintServices = ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+
+type LintOptions = {readonly enabled?: readonly string[]; readonly presetOnly?: boolean}
+
+type Batch = {readonly flags: readonly string[]; readonly options: LintOptions}
+type LintRequest = Request.Request<LintResult, PlatformError.PlatformError | Schema.SchemaError, LintServices> &
+	Batch & {readonly input: Record<string, string>}
+
+type LintResult = {
+	readonly exitCode: ChildProcessSpawner.ExitCode
+	readonly settled: boolean
+	readonly sources: string[]
+	readonly stderr: string
+	readonly stdout: OxlintOutput
+}
+
+type Fixture = {
+	readonly directory: string
+	readonly entry: Request.Entry<LintRequest>
+	readonly files: readonly string[]
+}
+
+type LintOutcome = Omit<LintResult, 'sources'> & {readonly fixture: Fixture}
+
+// One child process from the repository root, read to its end.
+const spawnTool = Effect.fnUntraced(function* (args: readonly string[]) {
 	const path = yield* Path.Path
-	const directory = yield* fs.makeTempDirectoryScoped({prefix: 'deslop-lint-'})
-	yield* Effect.forEach(
-		Record.toEntries(input),
-		entry => {
-			const file = path.join(directory, entry[0])
-			return Effect.flatMap(fs.makeDirectory(path.dirname(file), {recursive: true}), () =>
-				fs.writeFileString(file, String.replace(entry[1], /^(?<imports>(?:import[^\n]*\n)+)(?!\n)/u, '$<imports>\n'))
-			)
-		},
-		{concurrency: 'unbounded'}
-	)
-	const files = Array.map(Record.keys(input), name => path.join(directory, name))
-	const root = path.resolve(import.meta.dirname, '../../..')
-	yield* fs.symlink(path.join(root, 'node_modules'), path.join(directory, 'node_modules'))
-	const config = path.join(directory, 'vite.config.ts')
-	if (options.presetOnly === true) {
-		// A rule the preset declines for now still proves its examples, so a run can turn it on; one the preset configures with options keeps them.
-		const enabled = Array.map(
-			options.enabled ?? [],
-			rule => `'${rule}': Array.isArray(lint.rules['${rule}']) ? lint.rules['${rule}'] : 'error'`
-		)
-		yield* fs.writeFileString(
-			config,
-			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint: {...lint, rules: {...lint.rules, ${Array.join(enabled, ', ')}}}}\n`
-		)
-		yield* fs.writeFileString(path.join(directory, 'package.json'), '{"type":"module"}')
-	}
-	yield* fs.writeFileString(
-		path.join(directory, 'tsconfig.json'),
-		yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-			extends: path.join(root, 'tools/lint/tsconfig.json')
-		})
-	)
-	// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test reads back the sources a lint fix rewrote.
-	const read = Effect.forEach(files, file => fs.readFileString(file), {concurrency: 'unbounded'})
-	const run = Effect.scoped(
+	return yield* Effect.scoped(
 		Effect.flatMap(
-			ChildProcess.make(
-				'vp',
-				[
-					'lint',
-					...files,
-					'--format=json',
-					'--threads=1',
-					'--type-aware',
-					'--type-check',
-					...(options.presetOnly === true ? ['--config', config] : []),
-					...flags
-				],
-				{cwd: root, forceKillAfter: '5 seconds', stderr: 'pipe', stdout: 'pipe'}
-			),
+			ChildProcess.make('vp', args, {
+				cwd: path.resolve(import.meta.dirname, '../../..'),
+				forceKillAfter: '5 seconds',
+				stderr: 'pipe',
+				stdout: 'pipe'
+			}),
 			child =>
 				Effect.all(
 					{
@@ -126,48 +108,177 @@ const lintSource = Effect.fnUntraced(function* (
 				)
 		)
 	)
-	// A fix that edits an import and its use spans both, so overlapping fixes land on the next `fix` run; the test asserts where those runs settle.
-	const result = yield* Effect.repeat(
-		Effect.gen(function* () {
-			const before = yield* read
-			const linted = yield* run
-			const after = yield* read
-			return {
-				linted,
-				settled: !Array.contains(flags, '--fix') || Array.makeEquivalence(String.Equivalence)(before, after)
-			}
-		}),
-		{times: 9, until: outcome => outcome.settled}
+})
+
+const writeFixture = Effect.fnUntraced(function* (fixture: Fixture, tsconfig: string) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	yield* fs.makeDirectory(fixture.directory, {recursive: true})
+	yield* Effect.forEach(
+		Record.toEntries(fixture.entry.request.input),
+		entry => {
+			const file = path.join(fixture.directory, entry[0])
+			return Effect.andThen(
+				fs.makeDirectory(path.dirname(file), {recursive: true}),
+				fs.writeFileString(file, String.replace(entry[1], /^(?<imports>(?:import[^\n]*\n)+)(?!\n)/u, '$<imports>\n'))
+			)
+		},
+		{concurrency: 'unbounded', discard: true}
 	)
-	// The repository's fix command formats after the lint fixes, so a fixed source is compared as the formatter leaves it.
-	if (Array.contains(flags, '--fix')) {
-		assert.strictEqual(
-			yield* Effect.scoped(
-				Effect.flatMap(
-					ChildProcess.make('vp', ['fmt', ...files], {cwd: root, forceKillAfter: '5 seconds'}),
-					formatter => formatter.exitCode
-				)
-			),
-			ChildProcessSpawner.ExitCode(0),
-			'the formatter accepts the fixed sources'
-		)
-	}
-	const sources = yield* read
-	const stdout = yield* Schema.decodeEffect(Schema.fromJsonString(OxlintOutput))(result.linted.stdout)
-	return {
-		exitCode: result.linted.exitCode,
-		settled: result.settled,
-		sources,
-		// Rolldown appends a plugin timing warning on a loaded host; it is not a lint diagnostic.
-		stderr: pipe(
-			String.split(result.linted.stderr, '\n'),
-			Array.takeWhile(line => !String.includes(line, '[PLUGIN_TIMINGS]')),
-			Array.join('\n'),
-			String.trim
-		),
-		stdout
+	// Its own tsconfig makes each fixture its own program, so declarations in one never reach another.
+	yield* fs.writeFileString(path.join(fixture.directory, 'tsconfig.json'), tsconfig)
+	if (fixture.entry.request.options.presetOnly === true) {
+		yield* fs.writeFileString(path.join(fixture.directory, 'package.json'), '{"type":"module"}')
 	}
 })
+
+const readSources = Effect.fnUntraced(function* (fixture: Fixture) {
+	const fs = yield* FileSystem.FileSystem
+	// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test reads back the sources a lint fix rewrote.
+	return yield* Effect.forEach(fixture.files, file => fs.readFileString(file), {concurrency: 'unbounded'})
+})
+
+// One lint run over the fixtures still open, with each fixture's own diagnostics, exit code and whether a fix run left it unchanged.
+const lintRun = Effect.fnUntraced(function* (
+	pending: Array.NonEmptyReadonlyArray<Fixture>,
+	config: Option.Option<string>
+) {
+	const shared = pending[0].entry.request
+	const snapshots = Array.contains(shared.flags, '--fix')
+		? Effect.forEach(pending, readSources, {concurrency: 'unbounded'})
+		: Effect.succeed([])
+	const before = yield* snapshots
+	const linted = yield* spawnTool([
+		'lint',
+		...Array.flatMap(pending, Struct.get('files')),
+		'--format=json',
+		'--threads=1',
+		...Option.match(config, {onNone: () => [], onSome: file => ['--config', file]}),
+		...shared.flags
+	])
+	const after = yield* snapshots
+	const stdout = yield* Schema.decodeEffect(Schema.fromJsonString(OxlintOutput))(linted.stdout)
+	// Never discard an unexpected diagnostic or explain an empty failure as a clean batch.
+	for (const diagnostic of stdout.diagnostics) {
+		Option.map(diagnostic.filename, file =>
+			assert.isTrue(
+				Array.some(pending, fixture => String.startsWith(file, `${fixture.directory}/`)),
+				file
+			)
+		)
+	}
+	if (linted.exitCode !== ChildProcessSpawner.ExitCode(0)) assert.isNotEmpty(stdout.diagnostics, linted.stderr)
+
+	// Rolldown appends a plugin timing warning on a loaded host; it is not a lint diagnostic.
+	const stderr = pipe(
+		String.split(linted.stderr, '\n'),
+		Array.takeWhile(line => !String.includes(line, '[PLUGIN_TIMINGS]')),
+		Array.join('\n'),
+		String.trim
+	)
+	return Array.map(pending, (fixture, index) => {
+		const diagnostics = Array.filter(stdout.diagnostics, diagnostic =>
+			Option.match(diagnostic.filename, {
+				onNone: Function.constTrue,
+				onSome: String.startsWith(`${fixture.directory}/`)
+			})
+		)
+		const failed = Array.some(diagnostics, diagnostic => diagnostic.severity === 'error')
+		// Oxlint exits 1 on an error diagnostic; any other failure fails every fixture of the run.
+		const fixtureExit = ChildProcessSpawner.ExitCode(failed ? 1 : 0)
+		return {
+			exitCode: linted.exitCode === ChildProcessSpawner.ExitCode(1) ? fixtureExit : linted.exitCode,
+			fixture,
+			settled:
+				!Array.contains(shared.flags, '--fix') ||
+				Array.makeEquivalence(String.Equivalence)(before[index] ?? [], after[index] ?? []),
+			stderr,
+			stdout: OxlintOutput.make({diagnostics})
+		}
+	})
+})
+
+// A fix that edits an import and its use spans both, so overlapping fixes land on the next `fix` run; each fixture keeps the run where it settled, or its tenth.
+function settle(
+	pending: Array.NonEmptyReadonlyArray<Fixture>,
+	config: Option.Option<string>,
+	runs: number
+): Effect.Effect<LintOutcome[], PlatformError.PlatformError | Schema.SchemaError, LintServices> {
+	return Effect.flatMap(lintRun(pending, config), outcomes => {
+		const [closed, open] = Array.partition(
+			outcomes,
+			Filter.fromPredicate((outcome: LintOutcome) => outcome.settled || runs === 9)
+		)
+		return Array.isReadonlyArrayNonEmpty(open)
+			? Effect.map(settle(Array.map(open, Struct.get('fixture')), config, Number.increment(runs)), rest => [
+					...closed,
+					...rest
+				])
+			: Effect.succeed(closed)
+	})
+}
+
+// Lints requests that share flags and options in one run, each fixture in a directory of its own, and answers each with its own result.
+const lintFixtures = Effect.fnUntraced(function* (entries: Array.NonEmptyArray<Request.Entry<LintRequest>>) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const shared = entries[0].request
+	const batch = yield* fs.makeTempDirectoryScoped({prefix: 'deslop-batch-'})
+	const root = path.resolve(import.meta.dirname, '../../..')
+	yield* fs.symlink(path.join(root, 'node_modules'), path.join(batch, 'node_modules'))
+	const tsconfig = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+		extends: path.join(root, 'tools/lint/tsconfig.json')
+	})
+	const fixtures = Array.map(entries, (entry, index) => {
+		const directory = path.join(batch, `deslop-lint-${index}`)
+		return {directory, entry, files: Array.map(Record.keys(entry.request.input), name => path.join(directory, name))}
+	})
+	yield* Effect.forEach(fixtures, fixture => writeFixture(fixture, tsconfig), {concurrency: 'unbounded', discard: true})
+	const config = path.join(batch, 'vite.config.ts')
+	if (shared.options.presetOnly === true) {
+		// A rule the preset declines for now still proves its examples, so a run can turn it on; one the preset configures with options keeps them.
+		const enabled = Array.map(
+			shared.options.enabled ?? [],
+			rule => `'${rule}': Array.isArray(lint.rules['${rule}']) ? lint.rules['${rule}'] : 'error'`
+		)
+		yield* fs.writeFileString(
+			config,
+			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint: {...lint, rules: {...lint.rules, ${Array.join(enabled, ', ')}}}}\n`
+		)
+		yield* fs.writeFileString(path.join(batch, 'package.json'), '{"type":"module"}')
+	}
+	const outcomes = yield* settle(fixtures, shared.options.presetOnly === true ? Option.some(config) : Option.none(), 0)
+	// The repository's fix command formats after the lint fixes, so a fixed source is compared as the formatter leaves it.
+	const formatted = Array.contains(shared.flags, '--fix')
+		? (yield* spawnTool(['fmt', ...Array.flatMap(fixtures, Struct.get('files'))])).exitCode
+		: ChildProcessSpawner.ExitCode(0)
+	assert.strictEqual(formatted, ChildProcessSpawner.ExitCode(0), 'the formatter accepts the fixed sources')
+	yield* Effect.forEach(
+		outcomes,
+		outcome =>
+			Effect.flatMap(readSources(outcome.fixture), sources =>
+				Request.succeed(outcome.fixture.entry, {
+					exitCode: outcome.exitCode,
+					settled: outcome.settled,
+					sources,
+					stderr: outcome.stderr,
+					stdout: outcome.stdout
+				})
+			),
+		{concurrency: 'unbounded', discard: true}
+	)
+})
+
+const checkSource = Request.of<LintRequest>()
+// The resolver groups simultaneous requests by value. Each fixture still has an isolated TypeScript program.
+const compiler = RequestResolver.makeGrouped<LintRequest, Batch>({
+	key: entry => ({flags: entry.request.flags, options: entry.request.options}),
+	resolver: entries => Effect.provideContext(Effect.scoped(lintFixtures(entries)), entries[0].context)
+})
+
+function lintSource(input: Record<string, string>, flags: string[] = [], options: LintOptions = {}) {
+	return Effect.request(checkSource({flags, input, options}), compiler)
+}
 
 // The lines a rule reports across the linted sources, beside the lines the first source marks `// reported`.
 function reportedLines(result: {sources: string[]; stdout: OxlintOutput}, rule: string) {
