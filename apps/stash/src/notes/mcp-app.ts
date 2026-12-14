@@ -190,7 +190,7 @@ export const notesResource = layerMcpView({
 .stash-note-meta{display:contents;color:var(--ink3)}
 .stash-note-meta>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stash-note-meta>:last-child{text-align:end}
-.stash-note-meta>[data-tone=failed]{color:var(--error)}
+.stash-note-meta>[data-tone=failed]{color:var(--warning)}
 .stash-more{grid-template-columns:1fr;color:var(--ink3)}
 [data-doc]{display:block}
 .stash-doc{max-height:60vh;overflow:auto;overflow-wrap:anywhere}

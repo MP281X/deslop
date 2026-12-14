@@ -194,11 +194,11 @@ export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<ty
 			title: `Delete ${note.title}?`
 		},
 		content: opening(screen, theme, note, {
-			color: iphonePalettes[theme.scheme].error,
 			id: key,
 			name: note.title,
 			pending,
-			subtitle: note.line
+			subtitle: note.line,
+			subtitleColor: iphonePalettes[theme.scheme].warning
 		}),
 		id: key,
 		pending,
