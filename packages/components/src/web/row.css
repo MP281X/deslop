@@ -202,7 +202,7 @@
 	display: block;
 	min-width: 0;
 	height: 4px;
-	border-radius: 2px;
+	border-radius: 4px;
 	background: var(--track);
 	overflow: hidden;
 }
