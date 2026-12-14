@@ -60,7 +60,9 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 					current: screen.home.people === people,
 					href: pageHref(screen, {people}),
 					label: people ? 'People' : 'Sessions',
-					press: Option.some<Press>((el, event) => screen.page(el, event, people))
+					mark: Option.none(),
+					press: Option.some<Press>((el, event) => screen.page(el, event, people)),
+					share: Option.none()
 				}))
 			: []
 	return h.div.children(

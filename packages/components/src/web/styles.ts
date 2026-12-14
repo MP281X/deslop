@@ -36,9 +36,6 @@ export const grid = {display: 'grid'} as const satisfies Html.Style
 // Lets a flex or grid child shrink below its content.
 export const shrinks = {minWidth: '0'} as const satisfies Html.Style
 
-// Aligns figures in columns.
-export const tabular = {fontVariantNumeric: 'tabular-nums'} as const satisfies Html.Style
-
 // Sets code and identifiers in the monospace face.
 export const mono = {fontFamily: 'var(--font-mono)'} as const satisfies Html.Style
 
@@ -63,9 +60,6 @@ export const clipped = {overflow: 'hidden'} as const satisfies Html.Style
 // Lets its children query its inline size.
 export const container = {containerType: 'inline-size'} as const satisfies Html.Style
 
-// A subgrid row of its parent's columns.
-export const subgrid = {...grid, gridColumn: '1 / -1', gridTemplateColumns: 'subgrid'} as const satisfies Html.Style
-
 // A short note under a form or table.
 export const caption = {...muted, fontSize: '13px'} as const satisfies Html.Style
 
@@ -83,6 +77,3 @@ export const statusMessage = {
 
 // A sheet's fields stacked over its actions.
 export const form = {flexDirection: 'column', gap: '12px', minHeight: '0'} as const satisfies Html.Style
-
-// A workspace summary's figures over its chart.
-export const summaryPlot = {paddingBlock: '16px 24px'} as const satisfies Html.Style

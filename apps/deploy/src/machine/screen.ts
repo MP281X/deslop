@@ -268,15 +268,6 @@ export function metersOf(machine: ReturnType<typeof machineDetail>, moment: Opti
 	)
 }
 
-// The mean of the slots that were read; none when no slot was.
-export function meanOf(readings: readonly Option.Option<number>[]) {
-	return pipe(
-		Array.getSomes(readings),
-		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-		Option.map(found => Number.sumAll(found) / found.length)
-	)
-}
-
 // The share of the machine's CPU a service, or the whole machine, used in a moment; none for a moment that didn't read it.
 export function cpuAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
 	return Option.match(id, {
@@ -288,12 +279,4 @@ export function cpuAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
 				Option.flatMap(sample => Option.filter(sample.cpu, () => !Option.exists(sample.cpuCoverage, Duration.isZero)))
 			)
 	})
-}
-
-// What a service, or the whole machine, used on average over the range: its CPU share and its memory in bytes.
-export function meanUsage(board: Board, id: Option.Option<AppId>) {
-	return {
-		cpu: meanOf(Array.map(board.moments, moment => cpuAt(moment, id))),
-		memory: meanOf(Array.map(board.moments, moment => memoryAt(moment, id)))
-	}
 }

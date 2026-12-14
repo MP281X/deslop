@@ -19,14 +19,13 @@ import {itemOwner} from './shared.ts'
 import {cover} from './web.ts'
 
 import {DrawnGroup, appState, usageRow} from '#home/web.ts'
-import type {Usage} from '#home/web.ts'
 import type {DeployError} from '#machine/contract.ts'
-import {boardOfHistory, historyWarning, machineHost, meanUsage} from '#machine/screen.ts'
+import {historyWarning, machineHost} from '#machine/screen.ts'
 import type {HistoryRead} from '#metrics/contract.ts'
+import {NO_USAGE, meansOf} from '#metrics/screen.ts'
+import type {Usage} from '#metrics/screen.ts'
 
 export const HEALTH: AppUri = 'ui://deploy/health'
-
-const NONE: Usage = {cpu: Option.none(), memory: Option.none()}
 
 // A group's one line: its mark, its name and count, and what holds for all of it.
 function summaryRow(
@@ -99,10 +98,10 @@ export function healthView(
 ) {
 	const jobs = Option.getOrElse(page.jobs, Array.empty)
 	const sites = Option.getOrElse(page.exposures, Array.empty)
-	const board = pipe(
+	const means = pipe(
 		history,
 		Result.getSuccess,
-		Option.map(value => boardOfHistory(value, range))
+		Option.map(value => meansOf(value.samples))
 	)
 	const items = Record.fromIterableBy(snapshot.items, Struct.get('id'))
 	const apps = Array.flatMap([...page.apps, ...jobs], entry => {
@@ -113,10 +112,11 @@ export function healthView(
 	})
 	const groups = Array.groupBy(apps, Struct.get('section'))
 	function usageOf(app: ReturnType<typeof listItem>) {
-		return Option.match(board, {
-			onNone: Function.constant(NONE),
-			onSome: found => meanUsage(found, Option.some(itemOwner(app.item)))
-		})
+		return pipe(
+			means,
+			Option.flatMap(found => Record.get(found.apps, itemOwner(app.item))),
+			Option.getOrElse(Function.constant(NO_USAGE))
+		)
 	}
 	const drawn = pipe(
 		DrawnGroup.literals,
@@ -161,7 +161,7 @@ export function healthView(
 						onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
 					})
 				},
-				Option.match(board, {onNone: Function.constant(NONE), onSome: found => meanUsage(found, Option.none())}),
+				Option.match(means, {onNone: Function.constant(NO_USAGE), onSome: Struct.get('machine')}),
 				{cpu: 100, memory: Number.max(1, memoryTotal), ring: true}
 			),
 			...pipe(

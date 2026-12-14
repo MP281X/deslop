@@ -85,6 +85,14 @@ export function latestView(
 export const latestResource = layerMcpView({
 	name: 'Latest chapters',
 	read: 'recent_chapters',
+	// Covers are each chapter's first page, served by the hosts its sources publish to.
+	resourceDomains: [
+		'https://cdn.imgchest.com',
+		'https://files.catbox.moe',
+		'https://i.imgur.com',
+		'https://mangaberri.com',
+		'https://opm-images.anwinsharon.com'
+	],
 	style: STYLE,
 	tool: 'latest_chapters',
 	uri: LATEST

@@ -22,22 +22,12 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
-import {
-	MACHINE,
-	NEARLY_FULL,
-	boardOfHistory,
-	cpuAt,
-	indexOf,
-	meanUsage,
-	memoryAt,
-	memoryBarsOf,
-	readingTime
-} from './screen.ts'
+import {MACHINE, NEARLY_FULL, boardOfHistory, cpuAt, indexOf, memoryAt, memoryBarsOf, readingTime} from './screen.ts'
 import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId, ItemId} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
-import {bytesLabel} from '#metrics/screen.ts'
+import {NO_USAGE, bytesLabel, meansOf} from '#metrics/screen.ts'
 
 // Colour is for state only: a quiet row has none.
 export function toneOf(health: string) {
@@ -65,16 +55,18 @@ export function problemRow(h: WebHost, screen: DeployScreen, id: string, problem
 }
 
 // The board and what a tap on its chart chose, which both columns draw from.
-export type Directory = {readonly board: Option.Option<Board>}
+export type Directory = {
+	readonly board: Option.Option<Board>
+	// The range's coverage-weighted means for the machine and every app, as the iPhone's list reads them.
+	readonly means: Option.Option<ReturnType<typeof meansOf>>
+}
 export type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
 
 export function directoryOf(screen: DeployScreen) {
+	const history = Option.flatMap(screen.machine, Struct.get('history'))
 	return {
-		board: pipe(
-			screen.machine,
-			Option.flatMap(Struct.get('history')),
-			Option.map(history => boardOfHistory(history, screen.historyRange))
-		)
+		board: Option.map(history, found => boardOfHistory(found, screen.historyRange)),
+		means: Option.map(history, found => meansOf(found.samples))
 	} satisfies Directory
 }
 
@@ -235,7 +227,10 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 								'now'
 							]
 							const cpus = Array.map(board.moments, moment => cpuAt(moment, Option.none()))
-							const usage = meanUsage(board, Option.none())
+							const usage = Option.match(directory.means, {
+								onNone: Function.constant(NO_USAGE),
+								onSome: Struct.get('machine')
+							})
 							const cpu = Option.getOrElse(usage.cpu, Function.constant(0))
 							const ram = Option.getOrElse(usage.memory, Function.constant(0)) / 1e9
 							const ramTotal = machine.memoryTotal / 1e9

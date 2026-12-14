@@ -1,4 +1,4 @@
-import {Array, Function, Option, String} from 'effect'
+import {Array, Function, Number, Option, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -89,6 +89,8 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
 			const range = Option.some(screen.home.range)
 			const shownTag = Option.flatMap(screen.selection.id, tagOfRowId)
+			// Each tag's bar is its share of the busiest tag's saves.
+			const busiest = Array.reduce(screen.home.tags, 1, (most, tag) => Number.max(most, tag.count))
 			return h.div.children(
 				splitPane(h, {
 					app: 'stash',
@@ -200,16 +202,20 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							current: Option.isNone(shownTag) && !screen.articleOpen,
 							href: StashRoute.Home.href({search: {range}}),
 							label: 'All saves',
-							press: Option.some(screen.selection.back)
+							mark: Option.none(),
+							press: Option.some(screen.selection.back),
+							share: Option.none()
 						},
 						...Array.map(screen.home.tags, tag => ({
 							count: Option.some(tag.count),
 							current: Option.contains(shownTag, tag.name),
 							href: StashRoute.Tag.href({params: {tag: tag.name}, search: {range}}),
 							label: tag.name,
+							mark: Option.none(),
 							press: Option.some(<B extends View.PartTarget<string>>(link: B, event: string) =>
 								screen.openTag(link, event, tag.name)
-							)
+							),
+							share: Option.some(tag.count / busiest)
 						}))
 					],
 					retry: screen.retry

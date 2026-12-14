@@ -101,7 +101,9 @@ export function viewPages(route: ScopeRoute, filter: BrowserParts) {
 				current: filter.mode === mode.id,
 				href: ScopeRoute.print(ScopeRoute.Home({search: viewSearch(route.search, mode.id)})),
 				label: mode.label,
-				press: Option.some(((el, event) => filter.changeMode(el, event, mode.id)) satisfies Press)
+				mark: Option.none(),
+				press: Option.some(((el, event) => filter.changeMode(el, event, mode.id)) satisfies Press),
+				share: Option.none()
 			}) satisfies NavPage
 	)
 }

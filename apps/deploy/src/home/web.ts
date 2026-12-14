@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Record, Schema, Struct, Tuple, pipe} from 'effect'
 
 import {Figure, inZone, memoryFigure, percentFigure, rangeLabel} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
@@ -15,9 +15,11 @@ import type {DeployScreen} from '#app'
 
 import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
-import {MACHINE, meanUsage} from '#machine/screen.ts'
+import {MACHINE} from '#machine/screen.ts'
 import {opening} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
+import {NO_USAGE} from '#metrics/screen.ts'
+import type {Usage} from '#metrics/screen.ts'
 
 // The groups drawn as rows; containers and jobs fold away under one line each.
 export type DrawnGroup = typeof DrawnGroup.Type
@@ -26,10 +28,7 @@ export const DrawnGroup = Schema.Literals(['Services', 'Apps', 'Previews'])
 const UNREAD = Figure.make({prefix: '', slot: 'none', unit: '', value: '—'})
 
 export type App = DeployScreen['list'][number]
-export type Usage = {readonly cpu: Option.Option<number>; readonly memory: Option.Option<number>}
 type Machine = Option.Option.Value<DeployScreen['machine']>
-
-const NONE: Usage = {cpu: Option.none(), memory: Option.none()}
 
 // A reading drawn against the heaviest in the list, or as a ring of what the machine has, then its figure; a dash where the range read nothing.
 function reading(
@@ -161,10 +160,11 @@ function fold(
 export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const groups = Array.groupBy(screen.list, Struct.get('section'))
 	function usageOf(app: App) {
-		return Option.match(directory.board, {
-			onNone: Function.constant(NONE),
-			onSome: board => meanUsage(board, Option.some(itemOwner(app.item)))
-		})
+		return pipe(
+			directory.means,
+			Option.flatMap(means => Record.get(means.apps, itemOwner(app.item))),
+			Option.getOrElse(Function.constant(NO_USAGE))
+		)
 	}
 	const drawn = pipe(
 		DrawnGroup.literals,
@@ -227,10 +227,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 								state: Row.State(h, 'healthy', 'Online'),
 								title: machine.name
 							},
-							Option.match(directory.board, {
-								onNone: Function.constant(NONE),
-								onSome: board => meanUsage(board, Option.none())
-							}),
+							Option.match(directory.means, {onNone: Function.constant(NO_USAGE), onSome: Struct.get('machine')}),
 							{cpu: 100, memory: Number.max(1, machine.memoryTotal), ring: true}
 						).class('deploy-machine')
 					)

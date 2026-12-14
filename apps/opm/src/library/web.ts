@@ -130,7 +130,13 @@ export function seriesPages(screen: OpmScreen): readonly NavPage[] {
 		current: series === screen.series,
 		href: OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(series)}})),
 		label: SERIES_NAMES[series],
-		press: Option.none()
+		mark: pipe(
+			Array.head(screen.shelves[series]),
+			Option.flatMap(chapter => Option.fromUndefinedOr(chapter.cover)),
+			Option.filter(source => !HashSet.has(screen.failedArt, source))
+		),
+		press: Option.none(),
+		share: Option.none()
 	}))
 }
 
