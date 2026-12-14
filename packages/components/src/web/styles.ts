@@ -39,9 +39,6 @@ export const shrinks = {minWidth: '0'} as const satisfies Html.Style
 // Keeps its size in a flex row.
 export const rigid = {flex: 'none'} as const satisfies Html.Style
 
-// Aligns figures in columns.
-export const tabular = {fontVariantNumeric: 'tabular-nums'} as const satisfies Html.Style
-
 // Sets code and identifiers in the monospace face.
 export const mono = {fontFamily: 'var(--font-mono)'} as const satisfies Html.Style
 
