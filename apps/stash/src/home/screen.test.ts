@@ -23,7 +23,7 @@ import {
 import type {Model} from './screen.ts'
 
 import {NoteId, NoteItem, Page, TagItem, TagName} from '#notes/contract.ts'
-import {failedNote} from '#notes/screen.ts'
+import {daysOf, failedNote} from '#notes/screen.ts'
 import {reading, showing} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
@@ -248,4 +248,20 @@ it('keeps the bodies and pages read last for saves and tags that still exist, ne
 	)
 	assert.deepStrictEqual(pruned.articles, [])
 	assert.deepStrictEqual(pruned.pages, [])
+})
+
+it('heads a day with its weekday this year and its year before', () => {
+	const now = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
+	const days = daysOf(
+		[
+			NoteItem.make({...note('ready'), createdAt: DateTime.makeUnsafe('2026-12-13T12:00:00Z')}),
+			NoteItem.make({...note('ready'), createdAt: DateTime.makeUnsafe('2025-12-13T12:00:00Z')})
+		],
+		now
+	)
+	assert.deepStrictEqual(Array.map(days, Struct.get('label')), [
+		inZone(DateTime.makeUnsafe('2026-12-13T12:00:00Z'), 'weekday'),
+		dayOf(DateTime.makeUnsafe('2025-12-13T12:00:00Z'), now)
+	])
+	assert.notStrictEqual(days[0]?.label, days[0]?.key)
 })
