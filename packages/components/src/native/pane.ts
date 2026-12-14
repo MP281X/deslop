@@ -93,7 +93,7 @@ export function countedSection<M>(
 						ui
 							.Text<M>()
 							.prop('text', unit)
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY])
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')})])
 					)
 				),
 			ui.Slot<M>().prop('name', 'content').children(rows)

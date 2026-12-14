@@ -145,13 +145,17 @@ private final class TitleHold: ObservableObject {
 // Hands the column's list to its title hold whenever the column lays out.
 private struct ListFinder: UIViewRepresentable {
   let hold: TitleHold
+  @Environment(\.readingPosition) private var position
 
   final class Probe: UIView {
     weak var hold: TitleHold?
+    weak var position: ReadingPosition?
 
     override func layoutSubviews() {
       super.layoutSubviews()
-      hold?.list = columnScrollView
+      let list = columnScrollView
+      hold?.list = list
+      position?.attach(list)
     }
   }
 
@@ -163,6 +167,7 @@ private struct ListFinder: UIViewRepresentable {
 
   func updateUIView(_ view: Probe, context: Context) {
     view.hold = hold
+    view.position = position
   }
 }
 
