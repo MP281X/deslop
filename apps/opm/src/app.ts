@@ -60,9 +60,9 @@ const navigation = workspaceNavigation(
 	(previous, target) => Option.contains(routeDepth(previous), 0) && seriesOf(previous) === seriesOf(target)
 )
 
-// Back closes the chapter.
+// Back closes the chapter onto its series' list, where the chapter shown before stays shown.
 function closeChapter($: Step) {
-	return $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()}))
+	return $.run(goBack($.model, HOME, {chapter: Option.none()}))
 }
 
 // The series the list's selection opens, or none once Back leaves it; Back from the web's detail leaves the chapter chosen there.
@@ -215,8 +215,22 @@ const Screen = Component.define({
 		Mark: ($, next) => {
 			const mark = markedChapter($.model, next.mark)
 			if (Predicate.isUndefined(mark)) return $.model
-			return $.set({...mark.model, implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)}).run(
-				saveProgress($.model, [mark.turn])
+			const step = $.set({
+				...mark.model,
+				implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)
+			}).run(saveProgress($.model, [mark.turn]))
+			const route = libraryOf($.model.route)
+			// The web marks the chapter its detail shows; pinning it keeps the detail on it once it is no longer the one to pick up.
+			if ($.model.native || Option.isSome(route.search.selected)) return step
+			return step.run(
+				Command.asNoop(
+					Router.patchSearch(
+						OpmRoute,
+						route,
+						{selected: Option.some(next.mark.key.number), series: Option.some(next.mark.key.series)},
+						{history: 'replace', ...SCROLL}
+					)
+				)
 			)
 		},
 		PageFile: ($, next) => {
