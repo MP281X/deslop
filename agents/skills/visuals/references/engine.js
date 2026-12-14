@@ -37,7 +37,11 @@ function frame(w, h, html, ...marks) {
 		})
 		.join('')
 	return (
-		'<div class="frame" style="aspect-ratio:' +
+		'<div class="frame"' +
+		(w > h && w >= 640 ? ' data-land' : '') +
+		' data-w="' +
+		w +
+		'" style="aspect-ratio:' +
 		w +
 		'/' +
 		h +
@@ -66,6 +70,41 @@ function media(key, alt, w, h, poster, ...marks) {
 		...marks
 	)
 }
+const image = (key, alt) => {
+	if (!files[key]) throw Error('Missing media')
+	return '<img alt="' + text(alt) + '" src="' + files[key] + '">'
+}
+// A mock or capture at its real size, scaled into its frame. A crop [x, y, w, h] zooms into that region; marks use page coordinates.
+function page(w, h, html, crop, ...marks) {
+	const [x, y, cw, ch] = crop || [0, 0, w, h]
+	if (x < 0 || y < 0 || cw <= 0 || ch <= 0 || x + cw > w || y + ch > h) throw Error('Crop outside page')
+	// Marks stay clear of the frame's rounded clip.
+	const pad = Math.max(2, cw / 160)
+	const inside = marks
+		.map(([tone, mx, my, mw, mh]) => {
+			const l = Math.max(mx, x + pad),
+				t = Math.max(my, y + pad),
+				r = Math.min(mx + mw, x + cw - pad),
+				b = Math.min(my + mh, y + ch - pad)
+			return r > l && b > t ? [tone, l - x, t - y, r - l, b - t] : null
+		})
+		.filter(Boolean)
+	return frame(
+		cw,
+		ch,
+		'<div class="page" data-c="' + [x, y, cw] + '" style="width:' + w + 'px;height:' + h + 'px">' + html + '</div>',
+		...inside
+	)
+}
+function fitPage(el) {
+	const [x, y, w] = el.dataset.c.split(',').map(Number)
+	const fit = () =>
+		(el.style.transform = 'scale(' + el.parentElement.clientWidth / w + ') translate(' + -x + 'px,' + -y + 'px)')
+	new ResizeObserver(fit).observe(el.parentElement)
+	fit()
+}
+// Portrait frames stay at least this wide; fewer fit side by side and the rest are one swipe away.
+const LEGIBLE = 300
 let cursor = 0
 function letter(i) {
 	let s = ''
@@ -119,9 +158,7 @@ function panel(title, columns, {journey = false, meta = '', seconds = 0, blind =
 		'</h2>' +
 		(meta ? '<small>' + text(meta) + '</small>' : '') +
 		(seconds ? '<button type="button" class="play"></button>' : '') +
-		'</header><div class="rail' +
-		(n > 2 && (!journey || n > 3) ? ' flow' : '') +
-		'" role="group" aria-label="' +
+		'</header><div class="rail" role="group" aria-label="' +
 		text(title) +
 		'" data-n="' +
 		n +
@@ -140,11 +177,31 @@ function panel(title, columns, {journey = false, meta = '', seconds = 0, blind =
 	rail.style.setProperty('--n', count)
 	rail.style.setProperty('--rows', list[0].length)
 	rail.dataset.n = count
-	if (count <= 2) rail.classList.remove('flow')
-	if (rail.classList.contains('flow')) {
-		new ResizeObserver(() => (rail.tabIndex = rail.scrollWidth > rail.clientWidth + 1 ? 0 : -1)).observe(rail)
+	s.querySelectorAll('.page').forEach(fitPage)
+	// Landscape frames stack full width, one alternative per row, so a whole desktop page stays readable.
+	if (s.querySelector('.frame[data-land]')) {
+		s.classList.add('land')
+		rail.style.setProperty('--steps', list[0].length - 1)
+	} else {
+		rail.classList.add('flow')
+		const widest = Math.max(...[...rail.querySelectorAll('.frame')].map(f => +f.dataset.w))
+		const least = Math.min(LEGIBLE, widest)
+		// The section's width doesn't depend on the rail, so resizing the rail can't loop the observer.
+		const fit = () => {
+			const gap = parseFloat(getComputedStyle(rail).columnGap) || 0,
+				room = s.clientWidth + gap
+			let show = count
+			while (show > 1 && room / (show + (show < count ? 0.18 : 0)) - gap < least) show--
+			rail.style.setProperty('--show', show)
+			rail.style.setProperty('--pk', show < count ? 0.18 : 0)
+			// When everything fits, frames grow to at most a quarter past their real size.
+			rail.style.maxWidth = show === count ? count * widest * 1.25 + gap * (count - 1) + 'px' : ''
+			rail.tabIndex = show < count ? 0 : -1
+		}
+		new ResizeObserver(fit).observe(s)
+		fit()
 		rail.onkeydown = e => {
-			if (e.target !== rail) return
+			if (e.target !== rail || rail.children.length < 2) return
 			let d = {ArrowLeft: -1, ArrowRight: 1, Home: -n, End: n}[e.key]
 			if (!d) return
 			e.preventDefault()
