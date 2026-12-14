@@ -8,7 +8,7 @@ import {ChapterIdentity, Manifest, ReadingIntent, keyOf} from '#chapters/contrac
 import type {ChaptersModel} from '#chapters/screen.ts'
 import {ReadingState, emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
 import {PlannedSave, PlaceState, basedTurn, bookOf, isPending, problemOf, turnPage, turnsOf} from '#chapters/shared.ts'
-import {libraryOf, libraryRows, shelfOrder, targetOf} from '#library/screen.ts'
+import {libraryOf, libraryRows, listedSeries, resumeSeries, targetOf} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
 
@@ -297,13 +297,12 @@ function shelvesOf(model: ChaptersModel, now: DateTime.Utc, options: {readonly v
 	}
 }
 
-// The series the open Duo shows before any tap: the one it showed first while that one is still listed, else the one the home lists first. Reading a series' last new chapter reorders the home, never the detail under him.
+// The series shown before any tap: the one shown first while it is still listed, else the one holding the chapter to pick up. Finishing a chapter never moves the list under him.
 function implicitOf(shelves: ReturnType<typeof shelvesOf>, shown: Option.Option<Series>) {
-	const order = shelfOrder(shelves)
 	return pipe(
 		shown,
-		Option.filter(series => Array.contains(order, series)),
-		Option.orElse(() => Array.head(order))
+		Option.filter(series => Array.contains(listedSeries(shelves), series)),
+		Option.orElse(() => resumeSeries(shelves))
 	)
 }
 
