@@ -105,6 +105,7 @@ export const ExpoView = Schema.Literals([
 	'Column',
 	'Confirmation',
 	'ContextMenu',
+	'Disclosure',
 	'Field',
 	'Group',
 	'Host',
@@ -163,6 +164,8 @@ const EXPO_VIEWS = {
 		name: 'ConfirmationDialogView'
 	},
 	ContextMenu: {name: 'ContextMenu'},
+	// The system's disclosure group: its label slot is the row that folds; it keeps whether it is open itself.
+	Disclosure: {name: 'DisclosureGroupView'},
 	Field: {events: fieldEvents, name: 'TextFieldView'},
 	Group: {events: contentEvents, name: 'GroupView'},
 	Host: {name: 'HostView'},

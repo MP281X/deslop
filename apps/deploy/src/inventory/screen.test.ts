@@ -120,7 +120,8 @@ it('shows one port, which its row exposes for an admin, and reaches its proxyabl
 					latest: Option.none(),
 					now: DateTime.makeUnsafe(0),
 					processesCurrent: true,
-					request: Option.none()
+					request: Option.none(),
+					usage: {cpu: Option.none(), memory: Option.none()}
 				},
 				AsyncResult.initial()
 			).facts,
@@ -140,8 +141,8 @@ it('shows one port, which its row exposes for an admin, and reaches its proxyabl
 	)
 	// The row asks for the same Expose the menu does.
 	assert.deepStrictEqual(
-		Array.map(ports({exposable: true}), fact => [fact.value, fact.action]),
-		[['5173 · Not exposed', Option.some(action)]]
+		Array.map(ports({exposable: true}), fact => [fact.value, fact.note, fact.action]),
+		[['5173', Option.some('Not exposed'), Option.some(action)]]
 	)
 	assert.deepStrictEqual(
 		Option.map(exposeRequest(splitAction(action).action, container, free), Struct.get('id')),

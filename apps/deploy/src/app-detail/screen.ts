@@ -11,9 +11,10 @@ import {DeployRoute, isDetail, scopePath} from '#reads'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {host, shown, reasonOf, statusLine} from '#inventory/screen.ts'
+import {host, markOf, shown, reasonOf, statusLine} from '#inventory/screen.ts'
 import {availablePorts, ownerOf, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
+import type {UsageFigures} from '#machine/screen.ts'
 import type {Sample} from '#metrics/contract.ts'
 import {appCpu, restartReason} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
@@ -56,6 +57,7 @@ function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 				Option.getOrElse(() => shown(site.port, port => `Port ${port}`))
 			),
 			line: site.health === 'quiet' ? undefined : reasonOf(site),
+			reach: reachOf(site),
 			status: Option.getOrUndefined(Option.liftPredicate(site.health, health => health !== 'quiet')),
 			url: Option.getOrUndefined(site.url)
 		})),
@@ -147,15 +149,15 @@ export function rowMenu(
 	return Option.some({lead, rest, restart} satisfies RowMenu)
 }
 
-// The detail's toolbar: everything a service can do in one menu, and its logs beside it. Restart is named, with the system's own glyph, because its round arrow also means refresh.
+// The detail's toolbar: everything a service can do, in one More menu, Logs first. Restart is named, with the system's own glyph, because its round arrow also means refresh.
 export function actionsOf(menu: Option.Option<RowMenu>) {
 	return Option.match(menu, {
 		onNone: Array.empty<ToolbarAction>,
 		onSome: found => {
-			const items = [...found.restart, ...found.rest]
+			const items = [...found.lead, ...found.restart, ...found.rest]
 			return Array.isReadonlyArrayEmpty(items)
-				? found.lead
-				: [Control.cases.Menu.make({id: 'more', items, label: 'More', symbol: Option.some('ellipsis')}), ...found.lead]
+				? Array.empty<ToolbarAction>()
+				: [Control.cases.Menu.make({id: 'more', items, label: 'More', symbol: Option.some('ellipsis')})]
 		}
 	})
 }
@@ -170,16 +172,28 @@ type Fact = {
 	readonly action: Option.Option<string>
 	readonly id: string
 	readonly label: string
+	// An identifier set in mono, such as a unit's name.
+	readonly mono: boolean
+	// A quiet word after the value, such as who can reach an address.
+	readonly note: Option.Option<string>
 	// The moment a running count starts from, such as uptime's start: the iPhone counts it up by itself, and `value` is the count at the screen's last minute.
 	readonly since: Option.Option<DateTime.Utc>
 	readonly value: string
 }
 
 function fact(label: string, value: string) {
-	return {action: Option.none(), id: label, label, since: Option.none(), value} satisfies Fact
+	return {
+		action: Option.none(),
+		id: label,
+		label,
+		mono: false,
+		note: Option.none(),
+		since: Option.none(),
+		value
+	} satisfies Fact
 }
 
-// The facts under an app's chart: restarts, uptime, next run, unit, and each port with who can reach it.
+// The facts under an app's chart: restarts, uptime, next run, unit, each port, and each address with who can reach it.
 function appFacts(
 	row: Row,
 	context: {
@@ -196,9 +210,6 @@ function appFacts(
 	const empty = context.restartPending ? 'Reading…' : 'None in 1 h'
 	const restart = restartReason(context.restarts, context.now)
 	const scheduled = Option.contains(item.scheduled, true)
-	const ports = context.endpoints.ports
-	// An exposure of no port on the list, such as a site served elsewhere, still says who can reach it.
-	const others = Array.filter(row.exposures, site => !Array.some(ports, port => Equal.equals(port.port, site.port)))
 	return [
 		...(Option.isSome(ownerOf(item)) && !context.restartUnavailable && Array.isReadonlyArrayEmpty(context.restarts)
 			? [fact('Restarts', empty)]
@@ -220,8 +231,8 @@ function appFacts(
 					)
 				]
 			: []),
-		...(item.kind === 'service' ? [fact('Unit', item.name)] : []),
-		...Array.match(ports, {
+		...(item.kind === 'service' ? [{...fact('Unit', item.name), mono: true}] : []),
+		...Array.match(context.endpoints.ports, {
 			onEmpty: () =>
 				pipe(
 					item.port,
@@ -230,33 +241,26 @@ function appFacts(
 				),
 			onNonEmpty: Array.map(port => {
 				const free = Option.filter(port.target, () => context.exposable)
-				const reach = pipe(
-					port.reach,
-					Option.map(String.capitalize),
-					Option.orElse(() => Option.map(free, Function.constant('Not exposed')))
-				)
 				return {
 					action: Option.map(free, target => actionId(exposeActionName(target.id), item.id)),
 					id: `port:${port.id}`,
 					label: 'Port',
+					mono: false,
+					note: Option.map(free, Function.constant('Not exposed')),
 					since: Option.none(),
-					value: Option.match(reach, {onNone: () => port.label, onSome: found => `${port.label} · ${found}`})
+					value: port.label
 				} satisfies Fact
 			})
 		}),
-		...(Array.isReadonlyArrayNonEmpty(others)
-			? [
-					fact(
-						'Exposure',
-						pipe(
-							others,
-							Array.map(site => String.capitalize(reachOf(site))),
-							Array.dedupe,
-							Array.join(' · ')
-						)
-					)
-				]
-			: [])
+		...Array.map(
+			context.endpoints.exposures,
+			site =>
+				({
+					...fact('Exposure', site.label),
+					id: `exposure:${site.id}`,
+					note: Option.some(String.capitalize(site.reach))
+				}) satisfies Fact
+		)
 	] satisfies readonly Fact[]
 }
 
@@ -283,6 +287,8 @@ export function appDetail(
 		readonly processesCurrent: boolean
 		// A Restart just sent, until the service's own state takes over.
 		readonly request: Option.Option<string>
+		// Its mean CPU and memory over the range, as its row says.
+		readonly usage: UsageFigures
 	},
 	read: AppRead
 ) {
@@ -305,15 +311,11 @@ export function appDetail(
 		}),
 		hourProblem: problems.hour ? Option.some('Couldn’t read the last hour') : Option.none(),
 		item: row.item,
+		mark: markOf(row.item),
 		name: workloadName(row.item),
 		processProblem: charted && problems.processes ? Option.some('Couldn’t read process history') : Option.none(),
-		processTitle: Option.match(row.item.processes, {
-			onNone: Function.constant('Processes'),
-			onSome: rows =>
-				context.processesCurrent
-					? `${rows.length} active · CPU / RAM`
-					: `Last read · ${rows.length} processes · CPU / RAM`
-		}),
+		// Processes read before the inventory went stale say so.
+		processTitle: context.processesCurrent ? 'Processes' : 'Processes · last read',
 		processes: charted ? processRows(row.item, context.now, app) : [],
 		restartProblem: problems.restarts ? Option.some('Couldn’t read restarts') : Option.none(),
 		scheduled,
@@ -321,14 +323,18 @@ export function appDetail(
 		subtitle: pipe(
 			[
 				...Option.toArray(context.request),
-				String.capitalize(row.item.kind === 'service' || row.item.kind === 'container' ? row.item.state : ''),
+				// Its state only when it is news: a service that runs says nothing.
+				(row.item.kind === 'service' || row.item.kind === 'container') && !row.item.running && !scheduled
+					? String.capitalize(row.item.state)
+					: '',
 				...Option.toArray(statusLine(row, context.now, Option.none()))
 			],
 			Array.filter(String.isNonEmpty),
 			Array.join(' · '),
 			Option.liftPredicate(String.isNonEmpty),
 			Option.getOrUndefined
-		)
+		),
+		usage: context.usage
 	}
 }
 

@@ -75,7 +75,6 @@ const Screen = Component.define({
 		appHistory: AsyncResult.initial(),
 		canAskAlerts: false,
 		closed: Option.none(),
-		defaultApp: Option.none(),
 		dialog: Option.none(),
 		effectiveApp: Option.none(),
 		executing: Option.none(),

@@ -5,7 +5,6 @@ import {
 	Match,
 	Array,
 	Function,
-	Number,
 	Option,
 	Order,
 	Predicate,
@@ -24,9 +23,7 @@ import type {CommandControl} from '@deslop/components/model'
 
 import {DeployReadFailure, Operation} from '#reads'
 
-import {artwork} from './artwork.gen.ts'
 import {AppId, InventoryItem, InventoryWatch, ItemId, LogLine} from './contract.ts'
-import type {Process} from './contract.ts'
 import {healthRank, ownerOf, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
@@ -101,8 +98,6 @@ export function statusLine(row: Pick<Row, 'item'>, now: DateTime.Utc, restart: O
 	return restart
 }
 
-export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
-
 export class Badge extends Schema.Class<Badge, {readonly brand: unique symbol}>('deploy/Badge')({
 	label: Schema.String,
 	symbol: Schema.Literals(['arrow.clockwise', 'exclamationmark.triangle', 'xmark.octagon']),
@@ -159,6 +154,45 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restart: Restart
 	return Option.some(Badge.make({label: reason, symbol: 'exclamationmark.triangle', text: reason, tone: item.health}))
 }
 
+// A workload's mark: our own app's pixel icon, a letter for T3 Code, else a symbol for what it is.
+export type Mark = typeof Mark.Type
+export const Mark = Schema.TaggedUnion({
+	Icon: {source: Schema.String},
+	Letter: {letter: Schema.String},
+	Symbol: {symbol: Schema.Literals(['cube', 'server.rack', 'terminal'])}
+})
+
+export function markOf(item: InventoryItem) {
+	const name = workloadName(item)
+	const app = Option.getOrUndefined(
+		Record.get<string, string>(appMarks, Array.headNonEmpty(String.split(name, /[ -]/u)))
+	)
+	if (Predicate.isNotUndefined(app)) return Mark.cases.Icon.make({source: app})
+	if (Option.isSome(String.match(name, /^t3code\b/u))) return Mark.cases.Letter.make({letter: 'T'})
+	if (item.kind === 'container' || Option.isSome(String.match(name, /minecraft/iu))) {
+		return Mark.cases.Symbol.make({symbol: 'cube'})
+	}
+	return Mark.cases.Symbol.make({symbol: 'terminal'})
+}
+
+export const MACHINE_MARK = Mark.cases.Symbol.make({symbol: 'server.rack'})
+
+// The job that runs soonest, which its folded group names.
+export function soonestJob(rows: readonly {readonly item: InventoryItem}[]) {
+	return pipe(
+		rows,
+		Array.flatMap(row =>
+			Option.contains(row.item.scheduled, true)
+				? Option.toArray(Option.map(row.item.next, at => ({at, name: workloadName(row.item)})))
+				: []
+		),
+		Array.match({
+			onEmpty: Option.none,
+			onNonEmpty: jobs => Option.some(Array.min(jobs, Order.mapInput(DateTime.Order, Struct.get('at'))))
+		})
+	)
+}
+
 // A row of the list: its section, when a job runs next, what its badge says, and what a swipe on it offers.
 export function listItem(
 	row: Pick<Row, 'item'>,
@@ -172,6 +206,7 @@ export function listItem(
 		id: row.item.id,
 		item: row.item,
 		job,
+		mark: markOf(row.item),
 		next: shown(row.item.next, at => inZone(at, 'minute')),
 		reason: Option.getOrUndefined(statusLine(row, now, Option.none())),
 		section: pipe(
@@ -182,6 +217,8 @@ export function listItem(
 			Match.when({name: String.startsWith('deslop-')}, Function.constant('Apps')),
 			Match.orElse(Function.constant('Services'))
 		),
+		// Stopped is news for a service or container, not for a job between runs.
+		stopped: !job && (row.item.kind === 'service' || row.item.kind === 'container') && !row.item.running,
 		swipe,
 		title: workloadName(row.item)
 	}
@@ -232,53 +269,6 @@ export function logsSheet(dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<t
 			return {...dialog, label, rows: lines, state: 'ready' as const, text: ''}
 		}
 	})
-}
-
-const brands = [
-	{pale: true, pattern: /\bt3code\b/u, source: artwork.t3Light},
-	{pale: true, pattern: /\b(?:node|nodejs)(?:-MainThread)?\b/iu, source: artwork.nodejs},
-	{pale: false, pattern: /\bbun(?:\.native)?\b/u, source: artwork.bun},
-	{pale: false, pattern: /\b(?:postgres|postgresql|postmaster)\b/u, source: artwork.postgresql},
-	{pale: false, pattern: /\bredis(?:-server)?\b/u, source: artwork.redis},
-	{pale: false, pattern: /\b(?:docker|dockerd|containerd)\b/u, source: artwork.docker},
-	{pale: false, pattern: /\b(?:vp|vite)\b/u, source: artwork.vite},
-	{pale: true, pattern: /\bturbo\b/u, source: artwork.turborepoIconDark},
-	{pale: false, pattern: /\besbuild\b/u, source: artwork.esbuild},
-	{pale: false, pattern: /\bcloudflared\b/u, source: artwork.cloudflare}
-]
-
-// A workload's logo: our own app's icon, else the brand of the program it runs. A white `pale` mark needs a dark backing.
-export function markOf(name: string, item: Option.Option<InventoryItem>) {
-	const app = Option.getOrUndefined(
-		Record.get<string, string>(appMarks, Array.headNonEmpty(String.split(name, /[ -]/u)))
-	)
-	if (Predicate.isNotUndefined(app)) return {pale: false, pixel: true, source: app}
-	const process = pipe(
-		item,
-		Option.flatMap(Struct.get('processes')),
-		Option.getOrElse(Array.empty<Process>),
-		Array.match({
-			onEmpty: Function.constant(''),
-			onNonEmpty: entries =>
-				Array.max(
-					entries,
-					Order.mapInput(Number.Order, (entry: Process) => entry.memory)
-				).name
-		})
-	)
-	return pipe(
-		brands,
-		Array.findFirst(candidate => Option.isSome(String.match(`${name} ${process}`, candidate.pattern))),
-		Option.map(entry => ({pale: entry.pale, pixel: false, source: entry.source})),
-		Option.getOrUndefined
-	)
-}
-
-// What stands for a workload that has no logo.
-export function symbolOf(name: string) {
-	if (Option.isSome(String.match(name, /minecraft/iu))) return 'cube.fill'
-	if (Option.isSome(String.match(name, /preview/iu))) return 'rectangle.on.rectangle'
-	return 'terminal'
 }
 
 // What is known of a service's restarts: one he sent, still running or just landed, and the starts recorded in the hour of the service whose history is open.

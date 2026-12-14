@@ -1,38 +1,29 @@
-import {String, Number, Predicate, Array, Function, Option, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, Record, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
+import {momentLabel} from '@deslop/components/board'
+import {capacityTicks, roundScale, scaleTicks} from '@deslop/components/chart'
+import {capacityFigure, countFormat, fractionFormat, rangeLabel} from '@deslop/components/format'
+import type {Figure} from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import type {MirrorBar} from '@deslop/components/slots'
-import {colors} from '@deslop/components/tokens'
-import {kpiStrip} from '@deslop/components/web/hero'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
-import {BoardState} from '@deslop/components/web/mirror'
-import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
+import {LinePlot} from '@deslop/components/web/plot'
 import {Row} from '@deslop/components/web/row'
-import {chartCell, list, section} from '@deslop/components/web/split'
+import {list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, boardOfHistory, indexOf, memoryAt, memoryBarsOf, readingTime, usageAt} from './screen.ts'
+import {MACHINE, boardOfHistory} from './screen.ts'
 import type {Board, HistoryNotice, Moment} from './screen.ts'
 
 import type {AppId, ItemId} from '#inventory/contract.ts'
-import {shown} from '#inventory/screen.ts'
-import {cover} from '#inventory/web.ts'
-import {bytesLabel} from '#metrics/screen.ts'
-
-// Colour is for state only: a quiet row has none.
-export function toneOf(health: string) {
-	if (health === 'error') return 'error' as const
-	if (health === 'warning') return 'warning' as const
-	return undefined
-}
+import {MACHINE_MARK} from '#inventory/screen.ts'
+import {markView} from '#inventory/web.ts'
 
 // A history problem: red with Retry when asking again can help, else amber.
 function noticeRow(h: WebHost, screen: DeployScreen, id: string, notice: HistoryNotice) {
@@ -42,7 +33,7 @@ function noticeRow(h: WebHost, screen: DeployScreen, id: string, notice: History
 	)
 }
 
-// The machine's history notice in its own section under its chart.
+// The machine's history notice in its own section.
 export function noticeSection(h: WebHost, screen: DeployScreen, key: string, notice: Option.Option<HistoryNotice>) {
 	return Option.getOrUndefined(Option.map(notice, found => section(h, key, '', noticeRow(h, screen, key, found))))
 }
@@ -52,18 +43,13 @@ export function problemRow(h: WebHost, screen: DeployScreen, id: string, problem
 	return Option.getOrUndefined(Option.map(problem, line => noticeRow(h, screen, id, {line, retry: true})))
 }
 
-// The board and what a tap on its chart chose, which both columns draw from.
-export type Directory = {readonly board: Option.Option<Board>}
-export type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
-
-export function directoryOf(screen: DeployScreen) {
-	return {
-		board: pipe(
-			screen.machine,
-			Option.flatMap(Struct.get('history')),
-			Option.map(history => boardOfHistory(history, screen.historyRange))
-		)
-	} satisfies Directory
+// The history over the range drawn, as 60 slots every chart shares.
+export function historyBoard(screen: DeployScreen) {
+	return pipe(
+		screen.machine,
+		Option.flatMap(Struct.get('history')),
+		Option.map(history => boardOfHistory(history, screen.historyRange))
+	)
 }
 
 // The signed-in account's menu: who it is and how to sign out.
@@ -79,155 +65,196 @@ export function opening(screen: DeployScreen, id: ItemId) {
 	const href = screen.href(id)
 	return {
 		active: Option.isSome(screen.selection.id) && Option.contains(screen.id, id),
-		id,
 		link: Predicate.isUndefined(href)
 			? undefined
 			: {href, open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, id)}
 	} as const
 }
 
-// The moment a tap chose, else the latest read: every number follows it.
-export function momentOf(board: Board, picked: Picked) {
-	const index = Option.getOrElse(picked.at, () =>
-		pipe(
-			board.moments,
-			Array.findLastIndex(Option.isSome),
-			Option.getOrElse(Function.constant(Number.decrement(SLOTS)))
-		)
-	)
-	return {index, moment: Option.flatten(Option.fromUndefinedOr(board.moments[index]))}
-}
-
-// The chart's state, kept around a column's content: a tap or the arrow keys pick a slot, a second tap returns to the whole range.
-export function picking(
+// One reading over the range as a line, time along the foot from the range's start through its middle to now.
+export function rangePlot(
 	h: WebHost,
-	key: string,
 	screen: DeployScreen,
 	board: Board,
-	view: (picked: Picked) => View.Content<never>
-) {
-	return BoardState(h, {
-		key,
-		props: {first: board.first, range: screen.historyRange},
-		view: state =>
-			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)), watch: state.watch})
-	})
-}
-
-// Bars over a board's slots under round gridlines, time along the foot.
-export function boardChart(
-	board: Board,
-	screen: Pick<DeployScreen, 'historyRange'>,
-	picked: Picked,
 	options: {
-		readonly format: (value: number) => string
-		readonly height: MirrorOptions['height']
 		readonly label: string
-		readonly up: readonly MirrorBar[]
+		readonly read: (moment: Moment) => Option.Option<number>
+		readonly tickLabel: (value: number) => string
+		readonly ticks: readonly number[]
 	}
 ) {
-	const index = momentOf(board, picked).index
-	return {
-		down: [],
-		grid: options.format,
-		height: options.height,
-		label: `${options.label}, last ${screen.historyRange}`,
-		...(Predicate.isNotUndefined(picked.watch) && {
-			moment: {index, text: momentLabel(board, screen.historyRange, index)}
-		}),
-		picked: Option.getOrUndefined(picked.at),
-		slots: board.moments.length,
-		ticks: ticksOf(board, screen.historyRange),
-		up: options.up,
-		...(Predicate.isNotUndefined(picked.watch) && {watch: picked.watch})
-	} satisfies MirrorOptions
-}
-
-// A detail's memory chart, the machine's or one service's, which waits for the board and follows a tap on it.
-export function withChart(
-	h: WebHost,
-	screen: DeployScreen,
-	directory: Directory,
-	key: string,
-	options: {readonly id: Option.Option<AppId>; readonly label: string},
-	// The chart, or false while there is no board to draw.
-	rows: (chart: ReturnType<typeof chartCell<never>>) => ReturnType<typeof list<never>>
-) {
-	return Option.match(directory.board, {
-		onNone: () => rows(false),
-		onSome: board =>
-			picking(h, key, screen, board, picked =>
-				rows(
-					chartCell(h, {
-						chart: boardChart(board, screen, picked, {
-							// The base line needs no unit.
-							format: bytes => (bytes === 0 ? '0' : bytesLabel(bytes)),
-							height: 'clamp(116px, 20dvh, 216px)',
-							label: options.label,
-							up: memoryBarsOf(board, colors.ink2, options.id)
-						}),
-						total: Option.some({
-							unit: Option.match(picked.at, {
-								onNone: () => `RAM · ${readingTime(momentOf(board, picked).moment)}`,
-								onSome: at => `RAM at ${momentLabel(board, screen.historyRange, at)}`
-							}),
-							value: shown(memoryAt(momentOf(board, picked).moment, options.id), bytesLabel)
-						})
-					})
-				)
-			)
+	return LinePlot(h, {
+		label: `${options.label}, last ${rangeLabel(screen.historyRange)}`,
+		points: Array.map(board.moments, Option.flatMap(options.read)),
+		tickLabel: options.tickLabel,
+		ticks: options.ticks,
+		times: [
+			momentLabel(board, screen.historyRange, 0),
+			momentLabel(board, screen.historyRange, board.moments.length / 2),
+			'now'
+		]
 	})
 }
 
-// A job reads when it runs next, any other service what it held in the moment.
-export function workloadRow(
+// A metric: its name and a quiet fact on one baseline, its figure at the end, then its chart.
+export function metric(
 	h: WebHost,
-	app: DeployScreen['list'][number],
-	options: {readonly moment: Option.Option<Moment>; readonly valued: boolean}
+	options: {
+		readonly chart: View.Input<never>
+		readonly figure: Option.Option<Figure>
+		readonly key: string
+		readonly note: string
+		readonly title: string
+	}
 ) {
-	const reading = app.job ? app.next : usageAt(options.moment, app.item)
-	const title = Row.Title(h, {text: app.title, tone: toneOf(app.item.health), wrap: true})
-	return Row.Root(h, {key: app.id}).children(
-		Row.Content(h).children(
-			cover(h, app.item),
-			Predicate.isUndefined(app.reason) || String.isEmpty(app.reason)
-				? title
-				: Row.Labels(h).children(title, Row.Line(h, {wrap: true}).children(app.reason)),
-			options.valued && !String.isEmpty(reading) && Row.Value(h, {text: reading, wrap: true})
+	return h.div
+		.key(options.key)
+		.class('deploy-metric')
+		.children(
+			h.div
+				.class('deploy-metric-head')
+				.children(
+					h.h2.children(options.title),
+					h.span.class('deploy-quiet').children(options.note),
+					Option.getOrUndefined(
+						Option.map(options.figure, figure => Row.Figure(h, figure).class('deploy-metric-figure'))
+					)
+				),
+			options.chart
 		)
-	)
 }
 
-// The machine's page: its memory over the range, its disk and its load.
-export function machinePage(h: WebHost, screen: DeployScreen, directory: Directory) {
+// The machine's page: its CPU, RAM and disk over the range on stacked charts that share their edges, then its load.
+export function machinePage(h: WebHost, screen: DeployScreen) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, read: screen.inventoryRead, title: ''}),
-		onSome: machine =>
-			({
+		onSome: machine => {
+			const board = historyBoard(screen)
+			const ramTotal = machine.memoryTotal / 1e9
+			const diskTotal = machine.diskTotal / 1e9
+			return {
 				content: () =>
-					withChart(
-						h,
-						screen,
-						directory,
-						`detail:${MACHINE}`,
-						{id: Option.none(), label: `${machine.name} memory`},
-						chart =>
-							list(h, {
-								columns: true,
-								key: MACHINE,
-								rows: [
-									kpiStrip(h, 'details', [
-										{label: 'CPU', value: machine.cpu},
-										{label: 'Disk', value: machine.disk},
-										...Option.toArray(Option.map(screen.load, value => ({label: 'Load · 1 / 5 / 15 min', value})))
-									]),
-									chart,
-									chart !== false && noticeSection(h, screen, 'history', screen.historyNotice)
-								]
-							})
-					),
+					list(h, {
+						key: MACHINE,
+						rows: [
+							metric(h, {
+								chart: Option.getOrUndefined(
+									Option.map(board, found =>
+										rangePlot(h, screen, found, {
+											label: 'CPU',
+											read: Struct.get('cpu'),
+											tickLabel: value => countFormat.format(value),
+											ticks: [0, 50, 100]
+										})
+									)
+								),
+								figure: machine.usage.cpu,
+								key: 'cpu',
+								// The range the CPU moved through.
+								note: pipe(
+									board,
+									Option.match({
+										onNone: () => Array.empty<number>(),
+										onSome: found => Array.getSomes(Array.map(found.moments, Option.flatMap(Struct.get('cpu'))))
+									}),
+									Array.match({
+										onEmpty: Function.constant(''),
+										onNonEmpty: found =>
+											`${fractionFormat.format(Array.min(found, Order.Number))}–${fractionFormat.format(Array.max(found, Order.Number))} %`
+									})
+								),
+								title: 'CPU'
+							}),
+							metric(h, {
+								chart: pipe(
+									board,
+									Option.filter(() => ramTotal > 0),
+									Option.map(found =>
+										rangePlot(h, screen, found, {
+											label: 'RAM in GB',
+											read: moment => Option.map(moment.memory, bytes => bytes / 1e9),
+											tickLabel: value => fractionFormat.format(value),
+											ticks: capacityTicks(ramTotal)
+										})
+									),
+									Option.getOrUndefined
+								),
+								figure: machine.usage.memory,
+								key: 'ram',
+								note: ramTotal > 0 ? `of ${fractionFormat.format(ramTotal)} GB` : '',
+								title: 'RAM'
+							}),
+							metric(h, {
+								chart: pipe(
+									board,
+									Option.filter(() => diskTotal > 0),
+									Option.map(found =>
+										rangePlot(h, screen, found, {
+											label: 'Disk in GB',
+											read: moment => Option.map(moment.disk, bytes => bytes / 1e9),
+											tickLabel: value => countFormat.format(value),
+											ticks: capacityTicks(diskTotal)
+										})
+									),
+									Option.getOrUndefined
+								),
+								figure: Option.map(machine.diskUsed, bytes => capacityFigure(bytes / 1e9)),
+								key: 'disk',
+								note: diskTotal > 0 ? `of ${countFormat.format(diskTotal)} GB` : '',
+								title: 'Disk'
+							}),
+							noticeSection(h, screen, 'history', screen.historyNotice),
+							...Option.toArray(
+								Option.map(screen.load, values =>
+									h.dl
+										.key('facts')
+										.class('deploy-facts')
+										.children(
+											h.dt.children('Load'),
+											h.dd.children(
+												...Array.flatMap(values, (value, index) => [
+													index > 0 && h.span.class('deploy-quiet').attr('aria-hidden', 'true').children('·'),
+													h.span.children(value)
+												]),
+												h.span.class('deploy-quiet').children('over 1, 5 and 15 min')
+											)
+										)
+								)
+							)
+						]
+					}),
+				lead: markView(h, MACHINE_MARK),
 				read: screen.historyRead,
+				subtitle: `Last ${rangeLabel(screen.historyRange)}`,
 				title: machine.name
-			}) satisfies ColumnOptions<never>
+			} satisfies ColumnOptions<never>
+		}
+	})
+}
+
+// A service's memory over the range in MB, on a round scale over its own peak.
+export function memoryPlot(h: WebHost, screen: DeployScreen, board: Board, id: AppId) {
+	const peak = pipe(
+		board.moments,
+		Array.flatMap(moment =>
+			pipe(
+				moment,
+				Option.flatMap(found => Record.get(found.apps, id)),
+				Option.map(Struct.get('memory')),
+				Option.toArray
+			)
+		),
+		Array.reduce(0, Number.max)
+	)
+	return rangePlot(h, screen, board, {
+		label: 'RAM in MB',
+		read: moment =>
+			pipe(
+				moment.apps,
+				Record.get(id),
+				Option.map(app => app.memory / 1e6)
+			),
+		tickLabel: value => countFormat.format(value),
+		ticks: scaleTicks(roundScale(peak / 1e6))
 	})
 }

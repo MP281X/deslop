@@ -25,7 +25,7 @@ const images = {
 	'chevron.right': new URL('./symbols/chevron.right.png', import.meta.url).href,
 	clock: new URL('./symbols/clock.png', import.meta.url).href,
 	cpu: new URL('./symbols/cpu.png', import.meta.url).href,
-	'cube.fill': new URL('./symbols/cube.fill.svg', import.meta.url).href,
+	cube: new URL('./symbols/cube.svg', import.meta.url).href,
 	desktopcomputer: new URL('./symbols/desktopcomputer.svg', import.meta.url).href,
 	'doc.text': new URL('./symbols/doc.text.png', import.meta.url).href,
 	'door.left.hand.open': new URL('./symbols/door.left.hand.open.svg', import.meta.url).href,
@@ -54,7 +54,9 @@ const images = {
 	'rectangle.on.rectangle': new URL('./symbols/rectangle.on.rectangle.svg', import.meta.url).href,
 	'rectangle.portrait.and.arrow.right': new URL('./symbols/rectangle.portrait.and.arrow.right.png', import.meta.url)
 		.href,
+	'server.rack': new URL('./symbols/server.rack.svg', import.meta.url).href,
 	'square.and.arrow.up': new URL('./symbols/square.and.arrow.up.png', import.meta.url).href,
+	stop: new URL('./symbols/stop.svg', import.meta.url).href,
 	terminal: new URL('./symbols/terminal.svg', import.meta.url).href,
 	ticket: new URL('./symbols/ticket.png', import.meta.url).href,
 	'train.side.front.car': new URL('./symbols/train.side.front.car.svg', import.meta.url).href,

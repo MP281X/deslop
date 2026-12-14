@@ -24,6 +24,18 @@ const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as c
 
 export const CHART_HEIGHT = 110
 
+// The trailing mark of a row that opens something, which VoiceOver skips: the row's name already says where it goes.
+export function opensMark<M>(ui: SwiftUI, opens: Opens) {
+	return ui
+		.Image<M>()
+		.prop('systemName', OPENS_SYMBOL[opens])
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+			Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}}),
+			Modifier.cases.accessibilityHidden.make({hidden: true})
+		])
+}
+
 // What a tapped link row opens, which its trailing mark says: a page in this app, as the system's chevron, or one outside it, a site or a document, as the system's ↗.
 export type Opens = typeof Opens.Type
 export const Opens = Schema.Literals(['inside', 'outside'])
@@ -233,17 +245,9 @@ export function linkRow<M>(
 			.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])
 			// The row opens, never selects: it carries no selection tag.
 			.children(
-				row(ui, theme, {
-					...options,
-					action: ui
-						.Image<M>()
-						.prop('systemName', OPENS_SYMBOL[options.opens])
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}}),
-							Modifier.cases.accessibilityHidden.make({hidden: true})
-						])
-				}).prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
+				row(ui, theme, {...options, action: opensMark<M>(ui, options.opens)}).prop('modifiers', [
+					Modifier.cases.contentShape.make({shape: 'rectangle'})
+				])
 			)
 	)
 }

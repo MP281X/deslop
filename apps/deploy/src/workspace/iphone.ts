@@ -1,5 +1,6 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
+import {rangeLabel} from '@deslop/components/format'
 import {Control, accountMenu, signOutChoice} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -9,6 +10,7 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
@@ -45,17 +47,6 @@ function restartQuestion(screen: DeployScreen) {
 		)
 }
 
-// The count of services, or that the list isn't live, which takes its place so a saved or stale list never reads as current.
-function listSubtitle(screen: DeployScreen) {
-	const status = Option.getOrUndefined(screen.listStatus)
-	if (Predicate.isNotUndefined(status)) return status
-	if (Array.isReadonlyArrayEmpty(screen.list)) return undefined
-	const errors = Array.countBy(screen.list, app => app.item.health === 'error')
-	const total = `${screen.list.length} ${screen.list.length === 1 ? 'service' : 'services'}`
-	if (errors > 0) return `${errors} failed · ${total}`
-	return `${total} · ${screen.inventoryTime}`
-}
-
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, theme => {
@@ -68,10 +59,10 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 						detail: detail(h, screen, directory),
 						list: {
 							bottom: historyStatus(screen, directory),
-							content: layout => home(h, screen, directory, layout),
+							content: layout => home(screen, theme, layout),
 							read: screen.inventoryRead,
-							subtitle: listSubtitle(screen),
-							subtitled: true,
+							// Only a list that isn't live says so, so a saved or stale list never reads as current.
+							subtitle: Option.getOrUndefined(screen.listStatus),
 							title: 'Deploy',
 							// Who is signed in and the way out, which the list's profile picture takes over.
 							toolbar: {
@@ -80,6 +71,15 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 										account: screen.signOutAccount,
 										app: 'Deploy',
 										pending: screen.accountSignOut.pending
+									}),
+									// The range every row's mean is over.
+									Control.cases.Menu.make({
+										id: 'range',
+										items: Array.map(TimeFrame.literals, range =>
+											Control.cases.Choice.make({checked: range === screen.range, id: range, label: rangeLabel(range)})
+										),
+										label: `Range, ${rangeLabel(screen.range)}`,
+										nativeSymbol: Option.some('clock')
 									}),
 									...(screen.canAskAlerts && Array.isReadonlyArrayNonEmpty(screen.list)
 										? [

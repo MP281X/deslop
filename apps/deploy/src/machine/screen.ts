@@ -17,23 +17,20 @@ import type {Schema} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, SLOTS, bars} from '@deslop/components/board'
-import {inZone, percentOf} from '@deslop/components/format'
+import {inZone, memoryFigure, percentFigure, percentOf} from '@deslop/components/format'
+import type {Figure} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ItemId} from '#inventory/contract.ts'
-import type {AppId, InventoryWatch, InventoryItem} from '#inventory/contract.ts'
+import type {AppId, InventoryWatch} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
-import {itemOwner} from '#inventory/shared.ts'
 import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
-import type {MetricsRead} from '#metrics/screen.ts'
+import type {MetricsRead, Usage} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
-
-// Past this share of what there is, a meter turns amber.
-const NEARLY_FULL = 0.9
 
 export function machineHost(snapshot: InventoryWatch) {
 	return pipe(
@@ -78,13 +75,7 @@ export function loadAverages(history: Option.Option<MachineHistory>) {
 		history,
 		Option.map(Struct.get('load')),
 		Option.filter(Array.isReadonlyArrayNonEmpty),
-		Option.map(values =>
-			pipe(
-				values,
-				Array.map(value => value.toFixed(2)),
-				Array.join(' / ')
-			)
-		)
+		Option.map(Array.map(value => value.toFixed(2)))
 	)
 }
 
@@ -92,6 +83,8 @@ export function loadAverages(history: Option.Option<MachineHistory>) {
 export type Moment = {
 	readonly apps: Readonly<Record<AppId, AppSample>>
 	readonly cpu: Option.Option<number>
+	// The disks' used space, in bytes.
+	readonly disk: Option.Option<number>
 	readonly memory: Option.Option<number>
 	readonly time: DateTime.Utc
 }
@@ -130,6 +123,7 @@ export function boardOf(history: HistoryFields, range: TimeFrame) {
 					Record.fromIterableBy(Struct.get('id'))
 				),
 				cpu: Option.filter(sample.cpu, () => Duration.isPositive(sample.cpuCoverage)),
+				disk: Option.filter(sample.storageUsed, () => Duration.isPositive(sample.storageCoverage)),
 				memory: Option.liftPredicate(
 					sample.memoryUsed,
 					() => Duration.isPositive(sample.memoryCoverage) && sample.memoryTotal > 0
@@ -214,19 +208,6 @@ export function readingTime(moment: Option.Option<Moment>) {
 	return shown(moment, value => inZone(value.time, 'second'))
 }
 
-// A service's CPU and memory in a moment, each for its own column; a dash for what the moment didn't read.
-export function usageOf(moment: Option.Option<Moment>, item: InventoryItem) {
-	const app = Option.getOrUndefined(moment)?.apps[itemOwner(item)]
-	if (Predicate.isUndefined(app)) return {cpu: '—', memory: '—'}
-	const cpu = Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))
-	return {cpu: shown(cpu, percentOf), memory: bytesLabel(app.memory)}
-}
-
-export function usageAt(moment: Option.Option<Moment>, item: InventoryItem) {
-	const usage = usageOf(moment, item)
-	return usage.cpu === '—' && usage.memory === '—' ? '—' : `${usage.cpu} · ${usage.memory}`
-}
-
 // The machine's memory, or one service's, over the range as bars drawn upward in one colour, for a chart that holds just that.
 export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppId>) {
 	const readings = Array.map(board.moments, moment => memoryAt(moment, id))
@@ -241,31 +222,16 @@ export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppI
 	)
 }
 
-// RAM in the moment and the disks now, each as used of the whole and the share a meter fills.
-export type Meter = {
-	readonly fraction: number
-	readonly label: string
-	readonly value: string
-	readonly warning: boolean
-}
+// A mean CPU and memory as the list's two columns draw them; none where the range read nothing.
+export type UsageFigures = {readonly cpu: Option.Option<Figure>; readonly memory: Option.Option<Figure>}
 
-function meterOf(label: string, used: Option.Option<number>, total: number) {
-	return pipe(
-		used,
-		Option.filter(() => total > 0),
-		Option.match({
-			onNone: () => ({fraction: 0, label, value: '—', warning: false}) satisfies Meter,
-			onSome: found => {
-				const fraction = Number.clamp(found / total, {maximum: 1, minimum: 0})
-				return {fraction, label, value: usedLabel(found, total), warning: fraction >= NEARLY_FULL} satisfies Meter
-			}
-		})
-	)
-}
-
-export function metersOf(machine: ReturnType<typeof machineDetail>, moment: Option.Option<Moment>) {
-	return Tuple.make(
-		meterOf('RAM', memoryAt(moment, Option.none()), machine.memoryTotal),
-		meterOf('Disk', machine.diskUsed, machine.diskTotal)
-	)
+export function usageFigures(usage: Option.Option<Usage>) {
+	return {
+		cpu: pipe(usage, Option.flatMap(Struct.get('cpu')), Option.map(percentFigure)),
+		memory: pipe(
+			usage,
+			Option.flatMap(Struct.get('memory')),
+			Option.map(bytes => memoryFigure(bytes / 1e6))
+		)
+	} satisfies UsageFigures
 }

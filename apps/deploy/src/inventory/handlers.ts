@@ -53,11 +53,11 @@ export const inventoryTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(HEALTH)),
 	Tool.make('deploy_health', {
-		description: 'The inventory page with its machine history and expandable process trees.',
+		description: 'The inventory page with each app’s mean CPU and RAM over the range and expandable process trees.',
 		failure: DeployError,
 		parameters: Schema.Struct({
 			...PageInput.fields,
-			range: pipe(TimeFrame, Schema.withDecodingDefaultTypeKey(Effect.succeed('1h' as const)))
+			range: pipe(TimeFrame, Schema.withDecodingDefaultTypeKey(Effect.succeed('24h' as const)))
 		}),
 		success: McpFragment
 	})

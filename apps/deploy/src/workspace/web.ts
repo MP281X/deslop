@@ -14,25 +14,24 @@ import {DeployRoute} from '#reads'
 import {detail} from '#app-detail/web.ts'
 import {dialogSheet} from '#exposures/web.ts'
 import {home} from '#home/web.ts'
-import {accountToolbar, directoryOf} from '#machine/web.ts'
+import {accountToolbar} from '#machine/web.ts'
 
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function DeployPage(h: WebHost, screen: DeployScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
-		onNone: () => {
-			const directory = directoryOf(screen)
-			return h.div.children(
+		onNone: () =>
+			h.div.children(
 				splitPane(h, {
 					app: 'deploy',
 					back: Option.map(screen.selection.id, () => ({
 						href: DeployRoute.print(DeployRoute.Home({search: {range: Option.some(screen.range)}})),
 						press: screen.selection.back
 					})),
-					detail: detail(h, screen, directory),
+					detail: detail(h, screen),
 					detailKey: screen.selection.id,
 					list: {
-						content: () => home(h, screen, directory),
+						content: () => home(h, screen),
 						controls: [
 							rangeControl(h, {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}),
 							headerActions(h, accountToolbar(screen))
@@ -41,12 +40,13 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						title: 'Deploy'
 					},
 					notice: PaneRead.is('Failed')(screen.inventoryRead) ? undefined : Option.getOrUndefined(screen.listStatus),
+					// The machine is the default detail, so a wide screen always draws it beside the list.
+					overview: true,
 					retry: screen.retry
 				}),
 				dialogSheet(h, screen),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
-			)
-		},
+			),
 		onSome: Function.identity
 	})
 }

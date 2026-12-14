@@ -87,8 +87,8 @@ export const iphonePalettes = {
 	}
 } as const satisfies Record<Scheme, Record<string, string>>
 
-// A 28 pt mark leads an iPhone row, as in Settings; its symbol is 18 pt and an app's pixel icon keeps its own 16.
-export const IPHONE_MARK = {radius: 7, size: 28, symbol: 18} as const
+// A 28 pt mark leads an iPhone row, as in Settings; its symbol is 18 pt, a letter 15 pt, and an app's pixel icon keeps its own 16.
+export const IPHONE_MARK = {letter: 15, radius: 7, size: 28, symbol: 18} as const
 
 // The web's references to the variables `designVariables` sets, named for their roles, such as `var(--ink2)`.
 export const colors = Record.map(webPalettes.dark, (_value, role) => `var(--${role})` as const)

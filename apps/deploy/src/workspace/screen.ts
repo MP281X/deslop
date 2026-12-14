@@ -1,9 +1,9 @@
-import {Array, Cause, DateTime, Duration, Effect, Equal, Function, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, Record, DateTime, Duration, Effect, Equal, Function, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
-import {inZone} from '@deslop/components/format'
+import {inZone, rangeLabel} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -17,20 +17,22 @@ import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 import {actionsOf, appDetail, freePorts, routeDepth, rowMenu, selectRoute, swipeOf} from '#app-detail/screen.ts'
 import {exposeSheet, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
 import {AppId, ItemId, LogLine} from '#inventory/contract.ts'
+import type {InventoryItem} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
 	listItem,
 	logsSheet,
 	restartStatus,
 	rowsOf,
+	soonestJob,
 	inventoryDialogs,
 	inventoryFields,
 	inventoryMessages
 } from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
-import {availablePorts, ownerOf, workloadName} from '#inventory/shared.ts'
-import {MACHINE, historyNotice, loadAverages, machineDetail} from '#machine/screen.ts'
-import {metricsFields, metricsMessages} from '#metrics/screen.ts'
+import {availablePorts, itemOwner, ownerOf, workloadName} from '#inventory/shared.ts'
+import {MACHINE, historyNotice, loadAverages, machineDetail, usageFigures} from '#machine/screen.ts'
+import {meansOf, metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Couldn’t refresh apps'} as const
@@ -72,7 +74,6 @@ export const Model = Schema.Struct({
 	canAskAlerts: Schema.Boolean,
 	// The sheet just closed, kept for the web to draw it out.
 	closed: Schema.Option(Dialog),
-	defaultApp: Schema.Option(ItemId),
 	dialog: Schema.Option(Dialog),
 	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Option(Operation),
@@ -184,39 +185,22 @@ export function openLogs(model: Model) {
 }
 
 export function selectHistory(
-	current: {
-		readonly appHistory: AppRead
-		readonly defaultApp: Option.Option<ItemId>
-		readonly effectiveApp: Option.Option<AppId>
-	},
+	current: {readonly appHistory: AppRead; readonly effectiveApp: Option.Option<AppId>},
 	route: DeployRoute,
 	inventory: InventoryRead,
 	layout: {readonly implicitDetailVisible: boolean}
 ) {
-	const rows = rowsOf(inventory)
-	const defaultApp = pipe(
-		current.defaultApp,
-		Option.filter(id => !absenceConfirmed(inventory, id)),
-		Option.orElse(() =>
-			pipe(
-				rows,
-				Array.findFirst(row => !Option.contains(row.item.scheduled, true)),
-				Option.map(row => row.item.id)
-			)
-		)
-	)
-	const target = Option.orElse(appOf(route), () => defaultApp)
+	// Without a chosen app the detail shows the machine, whose history is the list's own.
 	const effectiveApp =
 		Option.isSome(routeDepth(route)) && (layout.implicitDetailVisible || isDetail(route))
 			? pipe(
-					rows,
-					Array.findFirst(row => Option.contains(target, row.item.id)),
+					rowsOf(inventory),
+					Array.findFirst(row => Option.contains(appOf(route), row.item.id)),
 					Option.flatMap(row => ownerOf(row.item))
 				)
 			: Option.none()
 	return {
 		appHistory: Equal.equals(current.effectiveApp, effectiveApp) ? current.appHistory : AsyncResult.initial(),
-		defaultApp,
 		effectiveApp,
 		implicitDetailVisible: layout.implicitDetailVisible,
 		inventory
@@ -304,8 +288,16 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const history = Option.orElse(read, () => Option.map(held, Struct.get('history')))
 	const rows = rowsOf(model.inventory)
 	const range = rangeOf(model.route)
+	const means = Option.map(history, found => meansOf(found.samples))
+	const historyRange = Option.isNone(read)
+		? Option.match(held, {onNone: () => range, onSome: found => found.range})
+		: range
+	// What a row's two columns say: the workload's mean CPU and memory over the range drawn.
+	function usage(item: InventoryItem) {
+		return usageFigures(Option.flatMap(means, found => Record.get(found.apps, itemOwner(item))))
+	}
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
-	const id = Option.orElse(appOf(model.route), () => model.defaultApp)
+	const id = Option.orElse(appOf(model.route), () => Option.some(MACHINE))
 	const row = Array.findFirst(rows, candidate => Option.contains(id, candidate.item.id))
 	const exposable = canExpose(model, now)
 	const free = freePorts(exposable ? rows : [])
@@ -333,7 +325,8 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 						latest,
 						now,
 						processesCurrent: currentInventory(model.inventory, now, name => name === 'Processes'),
-						request: restartStatus(model, value.item).request
+						request: restartStatus(model, value.item).request,
+						usage: usage(value.item)
 					},
 					model.appHistory
 				)
@@ -372,7 +365,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			onNone: () => historyNotice(model.metrics, now),
 			onSome: previous => Option.some({line: `Loading ${range} · showing ${previous.range}`, retry: false})
 		}),
-		historyRange: Option.isNone(read) ? Option.match(held, {onNone: () => range, onSome: found => found.range}) : range,
+		historyRange,
 		// The history failed with nothing kept to draw.
 		historyRead: Option.match(failure, {
 			onNone: () => (AsyncResult.isInitial(model.metrics) && Option.isNone(held) ? LOADING : READY),
@@ -398,13 +391,21 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			onNone: Function.constant('—'),
 			onSome: found => inZone(found.time, 'second')
 		}),
-		list: Array.map(rows, entry =>
-			listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)), restartStatus(model, entry.item))
-		),
+		list: Array.map(rows, entry => ({
+			...listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)), restartStatus(model, entry.item)),
+			usage: usage(entry.item)
+		})),
 		listStatus,
 		load: loadAverages(history),
-		machine: Option.map(snapshot, value => machineDetail(value, history)),
+		machine: Option.map(snapshot, value => ({
+			...machineDetail(value, history),
+			usage: usageFigures(Option.map(means, Struct.get('machine')))
+		})),
 		machineSelected: Option.contains(id, MACHINE),
+		// The columns' heading: what every row's figures are.
+		meanLabel: `${rangeLabel(historyRange)} mean`,
+		// The job that runs soonest, which its folded group names.
+		nextJob: Option.map(soonestJob(rows), job => ({at: inZone(job.at, 'minute'), name: job.name})),
 		range,
 		reads: [model.inventory, model.metrics, model.appHistory],
 		restart: restartAsk,

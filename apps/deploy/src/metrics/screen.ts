@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Number, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Predicate, Record, Schema, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -91,4 +91,86 @@ export function restartReason(restarts: readonly DateTime.Utc[], now: DateTime.U
 	if (Array.isArrayEmpty(recent)) return undefined
 	if (recent.length === 1) return 'Restarted once in 10 min'
 	return `Restarted ${recent.length} times in 10 min`
+}
+
+// A reading over the range: CPU in percent of the machine, memory in bytes; none where the range read nothing.
+export type Usage = {readonly cpu: Option.Option<number>; readonly memory: Option.Option<number>}
+
+type Reading = {readonly value: number; readonly weight: Duration.Duration}
+
+// Each reading counts for as long as it was measured, so an hour the sampler was down weighs nothing.
+function weighted(readings: readonly Reading[]) {
+	const total = Number.sumAll(Array.map(readings, reading => Duration.toMillis(reading.weight)))
+	if (total <= 0) return Option.none<number>()
+	return Option.some(
+		Number.sumAll(Array.map(readings, reading => reading.value * Duration.toMillis(reading.weight))) / total
+	)
+}
+
+function measured(value: Option.Option<number>, weight: Duration.Duration) {
+	return pipe(
+		value,
+		Option.filter(() => Duration.isPositive(weight)),
+		Option.map(found => ({value: found, weight}) satisfies Reading),
+		Option.toArray
+	)
+}
+
+// The machine's and every app's mean CPU and memory over the samples of a range, which is what the list's columns say. As in a rollup, an app a measured sample doesn't hold used nothing then.
+export function meansOf(samples: readonly Sample[]) {
+	const measuredApps = Array.flatMap(samples, sample =>
+		pipe(
+			sample.apps,
+			Option.filter(() => Duration.isPositive(sample.appsCoverage)),
+			Option.map(apps => ({apps: Record.fromIterableBy(apps, Struct.get('id')), coverage: sample.appsCoverage})),
+			Option.toArray
+		)
+	)
+	return {
+		apps: pipe(
+			measuredApps,
+			Array.flatMap(sample => Record.keys(sample.apps)),
+			Array.dedupe,
+			Array.map(id => {
+				const readings = Array.map(measuredApps, sample => ({
+					app: Record.get(sample.apps, id),
+					coverage: sample.coverage
+				}))
+				return Tuple.make(id, {
+					cpu: weighted(
+						Array.flatMap(readings, reading =>
+							Option.match(reading.app, {
+								onNone: () => measured(Option.some(0), reading.coverage),
+								onSome: app =>
+									measured(
+										app.cpu,
+										Option.getOrElse(app.cpuCoverage, () => reading.coverage)
+									)
+							})
+						)
+					),
+					memory: weighted(
+						Array.flatMap(readings, reading =>
+							measured(
+								Option.some(Option.match(reading.app, {onNone: Function.constant(0), onSome: Struct.get('memory')})),
+								reading.coverage
+							)
+						)
+					)
+				} satisfies Usage)
+			}),
+			Record.fromEntries
+		),
+		machine: {
+			cpu: weighted(Array.flatMap(samples, sample => measured(sample.cpu, sample.cpuCoverage))),
+			memory: weighted(
+				Array.flatMap(samples, sample =>
+					measured(
+						Option.liftPredicate(sample.memoryUsed, () => sample.memoryTotal > 0),
+						sample.memoryCoverage
+					)
+				)
+			)
+		} satisfies Usage
+	}
 }

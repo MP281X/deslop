@@ -56,6 +56,10 @@
 	.split[data-open] > [data-pane='detail'] {
 		border-inline-start: 1px solid var(--hairline);
 	}
+	/* The list stays beside the open item, so Back has nowhere to go. */
+	.split[data-open] .split-back {
+		display: none;
+	}
 }
 
 /* A laptop and wider: the sidebar names each app, the list holds its width and the detail takes the rest. */
@@ -63,8 +67,14 @@
 	.split {
 		grid-template-columns: 216px minmax(0, 1fr);
 	}
-	.split[data-open] {
+	.split:is([data-open], [data-overview]) {
 		grid-template-columns: 216px minmax(0, 608px) minmax(0, 1fr);
+	}
+	.split[data-overview] > :is([data-pane='list'], [data-pane='detail']) {
+		display: flex;
+	}
+	.split[data-overview] > [data-pane='detail'] {
+		border-inline-start: 1px solid var(--hairline);
 	}
 }
 
@@ -282,33 +292,11 @@
 	gap: 8px;
 }
 
-[data-pane='detail'] .split-head:has(.split-subtitle) {
-	display: grid;
-	gap: 0 8px;
-	grid-template-columns: auto minmax(0, 1fr) auto;
-	grid-template-rows: auto auto;
-	padding-block: 4px;
-}
-
-[data-pane='detail'] .split-head:has(.split-subtitle) > h1 {
-	align-self: end;
-	grid-column: 2;
-	grid-row: 1;
-}
-
-[data-pane='detail'] .split-subtitle {
-	align-self: start;
-	grid-column: 2;
-	grid-row: 2;
-	text-overflow: ellipsis;
-}
-
-[data-pane='detail'] .split-head:has(.split-subtitle) > :is(.split-back, .split-controls) {
-	grid-row: 1 / 3;
-}
-
-[data-pane='detail'] .split-head:has(.split-subtitle) > .split-controls {
-	grid-column: 3;
+.split-head > .split-lead {
+	display: flex;
+	flex: none;
+	/* A mark sits 8 px before its title, inside the bar's 16 px gap. */
+	margin-inline-end: calc(8px - 16px);
 }
 
 /* Controls: one treatment per state. 32 px drawn; a touch screen gets the 44 px target around it. */

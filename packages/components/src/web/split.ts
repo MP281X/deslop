@@ -27,6 +27,8 @@ export type ColumnOptions<M> = {
 	readonly content: () => View.Input<M>
 	// Controls at the end of the column's header, such as the range or the account menu.
 	readonly controls?: View.Input<M>
+	// A mark before the title, such as the open item's icon.
+	readonly lead?: View.Input<M>
 	readonly read: PaneRead
 	readonly subtitle?: string | undefined
 	readonly title: string
@@ -90,6 +92,7 @@ function column<M>(
 							)
 						)
 					),
+					Predicate.isNotUndefined(pane.lead) && h.span.class('split-lead').children(pane.lead),
 					Predicate.isNotUndefined(heading) && h.h1.attrs({id: heading, tabindex: '-1'}).children(pane.title),
 					Predicate.isNotUndefined(pane.subtitle) &&
 						!String.isEmpty(pane.subtitle) &&
@@ -147,6 +150,8 @@ export function splitPane<M>(
 		readonly detailKey: Option.Option<string>
 		readonly list: ColumnOptions<M>
 		readonly notice?: string | undefined
+		// The detail has a default, such as the machine, so a wide screen draws it beside the list before any item is chosen.
+		readonly overview?: boolean | undefined
 		// The app's own pages, under its name in the sidebar.
 		readonly pages?: readonly NavPage[] | undefined
 		readonly retry: Press
@@ -156,7 +161,10 @@ export function splitPane<M>(
 		.class('split')
 		.attr('data-app', options.app)
 		.onMount(KeepPlace({}))
-		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
+		.attrs({
+			'data-open': Option.isSome(options.back) ? '' : undefined,
+			'data-overview': options.overview === true ? '' : undefined
+		})
 		.children(
 			Predicate.isNotUndefined(options.notice) && readNotice(h, options.notice),
 			// Every app, the current one with its pages under it. Folded, the same list opens from the header as a sheet.

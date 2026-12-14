@@ -1,7 +1,8 @@
-import {String, Array, Function, Option, Predicate} from 'effect'
+import {Array, Function, Option, Predicate, String} from 'effect'
 
+import {memoryFigure, percentFigure, rangeLabel} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
-import {kpiStrip} from '@deslop/components/web/hero'
+import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {headerActions, list, section} from '@deslop/components/web/split'
@@ -12,8 +13,10 @@ import type {DeployScreen} from '#app'
 import {tracesSite} from './screen.ts'
 
 import {itemOwner} from '#inventory/shared.ts'
-import {machinePage, noticeSection, problemRow, toneOf, withChart} from '#machine/web.ts'
-import type {Directory} from '#machine/web.ts'
+import {figureCell, markView} from '#inventory/web.ts'
+import {historyBoard, machinePage, memoryPlot, metric, noticeSection, problemRow} from '#machine/web.ts'
+
+type Detail = NonNullable<DeployScreen['detail']>
 
 // A detail with nothing to show: one centred line.
 function unavailable(line: string) {
@@ -24,104 +27,156 @@ function unavailable(line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// The detail beside or over the list: the machine or the service chosen, else the first service. Its controls are what the service can do.
-export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
-	const controls = headerActions(h, {actions: screen.actions, choose: screen.choose})
+// The facts: label and value straight on the pane, an identifier in mono, a quiet word after where one helps.
+function facts(h: WebHost, screen: DeployScreen, app: Detail) {
+	return h.div
+		.key('facts')
+		.children(
+			problemRow(h, screen, 'restarts-problem', app.restartProblem),
+			Array.isReadonlyArrayNonEmpty(app.facts) &&
+				h.dl
+					.class('deploy-facts')
+					.children(
+						Array.flatMap(app.facts, fact => [
+							h.dt.key(`${fact.id}:label`).children(fact.label),
+							h.dd
+								.key(`${fact.id}:value`)
+								.children(
+									Option.match(fact.action, {
+										onNone: () =>
+											h.span.class(fact.mono ? 'deploy-mono deploy-cut' : 'deploy-cut').children(fact.value),
+										onSome: action =>
+											screen
+												.choose(h.button.class('deploy-fact-action').attr('type', 'button'), 'click', () =>
+													Option.some(action)
+												)
+												.children(fact.value)
+									}),
+									Option.getOrUndefined(Option.map(fact.note, note => h.span.class('deploy-quiet').children(note)))
+								)
+						])
+					)
+		)
+}
+
+// The detail beside or over the list: the machine, or the service chosen. Its controls are what the service can do.
+export function detail(h: WebHost, screen: DeployScreen) {
 	const app = screen.detail
-	if (screen.machineSelected) return {...machinePage(h, screen, directory), controls}
+	if (screen.machineSelected) return machinePage(h, screen)
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
 		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not found')
 		return unavailable('No apps')
 	}
-	const links = [
-		...Option.toArray(
-			Option.map(tracesSite(app, screen.range, screen.scopeOrigin), site => ({
-				id: 'scope',
-				line: undefined,
-				name: 'Scope',
-				tone: undefined,
-				url: site.url
-			}))
-		),
-		...Array.flatMap(app.exposures, site => {
-			const tone = Predicate.isUndefined(site.status) ? undefined : toneOf(site.status)
-			return Predicate.isUndefined(site.url)
-				? []
-				: [{id: site.id, line: site.line, name: site.label, tone, url: site.url}]
-		})
-	]
+	const board = historyBoard(screen)
+	const traces = tracesSite(app, screen.range, screen.scopeOrigin)
+	const site = Array.findFirst(app.exposures, exposure => Predicate.isNotUndefined(exposure.url))
 	return {
-		// A service's page: its CPU over its memory chart, active processes, links and facts.
+		// A service's page: its CPU and RAM over the range, its memory chart, its processes and its facts.
 		content: () =>
-			withChart(
-				h,
-				screen,
-				directory,
-				`detail:${app.item.id}`,
-				{id: Option.some(itemOwner(app.item)), label: `${app.name} memory`},
-				chart =>
-					list(h, {
-						columns: true,
-						key: app.item.id,
-						rows: [
-							!app.scheduled &&
-								kpiStrip(h, 'kpis', [
-									{label: 'CPU', value: app.cpu},
-									{label: 'Inventory', value: screen.inventoryTime}
-								]),
-							app.charted && chart,
-							app.charted && noticeSection(h, screen, 'history', screen.historyNotice),
-							Option.isSome(app.hourProblem) &&
-								section(h, 'hour', '', problemRow(h, screen, 'hour-problem', app.hourProblem)),
-							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
-								section(h, 'processes', app.processTitle, [
-									...Array.map(app.processes, process =>
-										Row.Root(h, {key: process.key}).children(
-											Row.Content(h).children(
-												Row.Title(h, {text: process.label, wrap: true}),
-												!String.isEmpty(process.value) && Row.Value(h, {text: process.value, wrap: true})
-											)
-										)
-									),
-									problemRow(h, screen, 'processes-problem', app.processProblem)
-								]),
-							Array.isReadonlyArrayNonEmpty(links) &&
-								section(
-									h,
-									'links',
-									'',
-									Array.map(links, link =>
-										Row.Root(h, {key: link.id}).children(
-											Row.Content(h).children(
-												Predicate.isUndefined(link.line) || String.isEmpty(link.line)
-													? Row.Title(h, {text: link.name, tone: link.tone})
-													: Row.Labels(h).children(
-															Row.Title(h, {text: link.name, tone: link.tone}),
-															Row.Line(h).children(link.line)
-														)
-											),
-											// One Open that goes there, as a link out.
-											Row.ActionLink(h, {href: link.url}).children('Open')
-										)
-									)
+			list(h, {
+				key: app.item.id,
+				rows: [
+					// The figures over the chart: CPU and RAM large, each its unit one step dimmer, as the row says them.
+					!app.scheduled &&
+						h.div
+							.key('figures')
+							.class('deploy-figures')
+							.children(
+								h.div.children(
+									h.span.children('CPU'),
+									Option.match(app.usage.cpu, {onNone: Function.constant('—'), onSome: found => Row.Figure(h, found)})
 								),
-							(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
-								section(h, 'facts', 'Details', [
-									problemRow(h, screen, 'restarts-problem', app.restartProblem),
-									...Array.map(app.facts, fact =>
-										Row.Root(h, {key: fact.id}).children(
-											Row.Content(h).children(
-												Row.Title(h, {text: fact.label}),
-												!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value})
-											)
+								h.div.children(
+									h.span.children('RAM'),
+									Option.match(app.usage.memory, {
+										onNone: Function.constant('—'),
+										onSome: found => Row.Figure(h, found)
+									})
+								)
+							),
+					app.charted &&
+						metric(h, {
+							chart: Option.getOrUndefined(
+								Option.map(board, found => memoryPlot(h, screen, found, itemOwner(app.item)))
+							),
+							figure: Option.none(),
+							key: 'ram',
+							note: `MB · last ${rangeLabel(screen.historyRange)}`,
+							title: 'RAM'
+						}),
+					app.charted && noticeSection(h, screen, 'history', screen.historyNotice),
+					Option.isSome(app.hourProblem) &&
+						section(h, 'hour', '', problemRow(h, screen, 'hour-problem', app.hourProblem)),
+					// The service's processes as a tree of executables, each line's own CPU and RAM in the list's columns.
+					(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
+						metric(h, {
+							chart: [
+								h.div
+									.key('head')
+									.class('deploy-head')
+									.attr('aria-hidden', 'true')
+									.children(h.span, h.span.children('CPU'), h.span.children('RAM')),
+								...Array.map(app.processes, process =>
+									Row.Root(h, {key: process.key})
+										.class('deploy-row')
+										.children(
+											Row.Content(h)
+												.class('deploy-cells')
+												.style({'--depth': String.String(process.depth)})
+												.children(
+													// One that stopped within the hour steps back, its figures dashes.
+													h.span
+														.class('deploy-name deploy-process', process.stopped && 'deploy-quiet')
+														.attr('title', process.stopped ? 'Stopped within the hour' : undefined)
+														.children(
+															Row.Title(h, {text: process.label}).class('deploy-mono'),
+															process.count > 1 && h.span.class('deploy-quiet').children(`× ${process.count}`)
+														),
+													figureCell(h, 'CPU', Option.map(process.cpu, percentFigure), 'percent'),
+													figureCell(
+														h,
+														'RAM',
+														Option.map(process.memory, bytes => memoryFigure(bytes / 1e6)),
+														'memory'
+													)
+												)
 										)
-									)
-								])
-						]
-					})
+								),
+								problemRow(h, screen, 'processes-problem', app.processProblem)
+							],
+							figure: Option.none(),
+							key: 'processes',
+							note: '',
+							title: app.processTitle
+						}),
+					facts(h, screen, app)
+				]
+			}),
+		controls: [
+			...Option.toArray(
+				Option.map(traces, found =>
+					h.a
+						.key('traces')
+						.class('split-button')
+						.attrs({href: found.url, rel: 'noreferrer', target: '_blank'})
+						.children('Traces')
+				)
 			),
-		controls,
+			...Option.toArray(
+				Option.flatMap(site, found =>
+					Option.map(Option.fromUndefinedOr(found.url), url =>
+						h.a
+							.key('open')
+							.class('split-button')
+							.attrs({'aria-label': `Open ${found.label}`, href: url, rel: 'noreferrer', target: '_blank'})
+							.children('Open', Icon(h, 'arrow.up.right', 14))
+					)
+				)
+			),
+			headerActions(h, {actions: screen.actions, choose: screen.choose})
+		],
+		lead: markView(h, app.mark),
 		read: READY,
 		subtitle: Array.join(
 			[...Option.toArray(Option.fromUndefinedOr(app.subtitle)), ...Option.toArray(screen.listStatus)],

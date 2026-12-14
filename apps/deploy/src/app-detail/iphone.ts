@@ -1,5 +1,6 @@
 import {Array, DateTime, Function, Option, Predicate} from 'effect'
 
+import {percentOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
@@ -14,9 +15,11 @@ import type {DeployScreen} from '#app'
 
 import {tracesSite} from './screen.ts'
 
+import {shown} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {machinePage, problemRow, withChart} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
+import {bytesLabel} from '#metrics/screen.ts'
 
 function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
@@ -41,11 +44,16 @@ function factRow(screen: DeployScreen, theme: Theme, fact: NonNullable<DeployScr
 			name: fact.label
 		})
 	}
+	// A quiet word about the value, such as who can reach an address, goes under its name.
+	const subtitle = Option.getOrUndefined(fact.note)
 	if (Predicate.isUndefined(action)) {
-		return row<never>(system, theme, {id: fact.id, name: fact.label, value: fact.value})
+		return row<never>(system, theme, {id: fact.id, name: fact.label, subtitle, value: fact.value})
 	}
-	return linkRow<never>(system, theme, {id: fact.id, name: fact.label, opens: 'inside', value: fact.value}, el =>
-		screen.choose(el, 'buttonPress', () => Option.some(action))
+	return linkRow<never>(
+		system,
+		theme,
+		{id: fact.id, name: fact.label, opens: 'inside', subtitle, value: fact.value},
+		el => screen.choose(el, 'buttonPress', () => Option.some(action))
 	)
 }
 
@@ -91,7 +99,17 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 	// What isn't charted has no figure to sit under, so its CPU is the first of its facts.
 	const facts = [
 		...(!app.charted && !app.scheduled && app.cpu !== '—'
-			? [{action: Option.none<string>(), id: 'cpu', label: 'CPU', since: Option.none<DateTime.Utc>(), value: app.cpu}]
+			? [
+					{
+						action: Option.none<string>(),
+						id: 'cpu',
+						label: 'CPU',
+						mono: false,
+						note: Option.none<string>(),
+						since: Option.none<DateTime.Utc>(),
+						value: app.cpu
+					}
+				]
 			: []),
 		...app.facts
 	]
@@ -122,8 +140,10 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 											// One that stopped within the hour steps back, and says so where its memory was.
 											color: process.stopped ? palette.ink2 : undefined,
 											id: process.key,
-											name: process.label,
-											value: process.value
+											name: process.count > 1 ? `${process.label} × ${process.count}` : process.label,
+											value: process.stopped
+												? 'Stopped'
+												: `${shown(process.cpu, percentOf)} · ${shown(process.memory, bytesLabel)}`
 										})
 									),
 									problemRow(screen, directory, 'processes-problem', app.processProblem)

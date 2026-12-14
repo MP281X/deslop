@@ -58,6 +58,8 @@ function optional<S extends Schema.Top>(schema: S) {
 export type Modifier = typeof Modifier.Type
 export const Modifier = Schema.TaggedUnion({
 	accessibilityAddTraits: {traits: Schema.Array(Schema.Literal('isSelected'))},
+	// A view VoiceOver reads as one element: `ignore` drops what is inside for the view's own label, `combine` joins it.
+	accessibilityElement: {children: Schema.Literals(['combine', 'ignore'])},
 	accessibilityHidden: {hidden: Schema.Boolean},
 	accessibilityLabel: {label: Schema.String},
 	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit'])},

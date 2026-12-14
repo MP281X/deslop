@@ -185,8 +185,12 @@ export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Direc
 									section<never>(system, 'resources', '', [
 										row<never>(system, directory.theme, {id: 'disk', name: 'Disk', value: machine.disk}),
 										...Option.toArray(
-											Option.map(screen.load, value =>
-												row<never>(system, directory.theme, {id: 'load', name: 'Load · 1 / 5 / 15 min', value})
+											Option.map(screen.load, values =>
+												row<never>(system, directory.theme, {
+													id: 'load',
+													name: 'Load · 1, 5 and 15 min',
+													value: Array.join(values, ' · ')
+												})
 											)
 										)
 									])

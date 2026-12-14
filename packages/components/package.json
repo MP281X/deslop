@@ -41,6 +41,7 @@
 		"./web/opm.css": "./src/web/opm.css",
 		"./web/page": "./src/web/page.ts",
 		"./web/place": "./src/web/place.ts",
+		"./web/plot": "./src/web/plot.ts",
 		"./web/portfolio-cv.css": "./src/web/portfolio-cv.css",
 		"./web/portfolio.css": "./src/web/portfolio.css",
 		"./web/row": "./src/web/row.ts",
