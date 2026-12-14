@@ -10,7 +10,7 @@ description: 'PR/MR stacks, CI, releases, Worker, MacBook, previews and maintena
 - Start with one draft. Split broad changes by review topic, usually two or three layers, at most five unless asked. Keep related edits, tests and lint rules together.
 - Add fixes to their layer and restack above it. Pushing reordered heads against old bases can close PRs and delete branches. Verify GitHub shows a native stack, not just inferred branches. If missing, [register it](https://docs.github.com/en/rest/pulls/stacks#create-a-pull-request-stack) bottom to top.
 - Diagnose failures on the exact head. For releases, use the default-branch run, not PR logs.
-- Before marking ready, refresh the default branch, verify bases and check all jobs, reviews and linked evidence. Validate each stack as a unit against the latest base. Restack and recheck the tip after a lower-layer edit or partial merge.
+- Before marking ready, refresh the default branch, verify bases and check all jobs, reviews and linked evidence. After a partial merge, restack and recheck the remaining tip.
 - After merging, do the authorized release follow-up from the repo’s `.github/releasing.md` in the T3 Code browser.
 
 ## Hosts

@@ -2,7 +2,7 @@
 
 One developer, one user. Break routes, RPCs, keys and stored shapes rather than keeping aliases or redirects.
 
-- **Conventions.** A pattern is complete when the repository, generators and static analysis agree. Show the old form fails, its replacement passes and a second fix changes nothing. Decode external data into usable domain values. Preserve inference and prefer Effect modules over local wrappers.
+- **Conventions.** Apply patterns to all apps and generators and enforce them in static analysis. Show the old form fails, its replacement passes and a second fix changes nothing. Decode external data into usable domain values. Preserve inference and prefer Effect modules over local wrappers.
 - **Data.** Change service tables only through a new numbered migration in that service. Use library migrations for library tables. Run on a production copy and compare row counts. Narrowing a stored schema, including JSON, also requires a migration and decoding every affected row on that copy. Non-SQL data is disposable.
 - **Access.** Only Auth identifies callers, by tailnet device or GitHub sign-in.
 - **Dependencies.** Ask before adding one. Use `latest` except existing pins. No patches, forks, AI wrapper packages, stdio bridges, containers or OpenTelemetry Collectors. Every app has an interactive MCP App. Keep private documents, credentials and visitor details out of model context.
@@ -10,8 +10,6 @@ One developer, one user. Break routes, RPCs, keys and stored shapes rather than 
 - **Generators.** Use `vp create app -- --name <name>` or `vp create package -- --name <name>` instead of copying. After generator changes create and build both.
 
 ## Proof
-
-Use the worktree’s [compact Duo renderer](agents/skills/visuals/references/duo.md) for visual proposals and proof. Show the result first and Before last. Prefer aligned stills and mark exact targets.
 
 - **Tests.** Our own logic only, with Effect layer stand-ins. No UI, request or regression tests.
 - **Contracts.** Serve changed RPCs and MCP tools on scratch data with `node apps/<app>/dist/server.js` after `vp run build`.

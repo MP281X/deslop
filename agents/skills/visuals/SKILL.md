@@ -7,7 +7,7 @@ description: 'Code comparisons, measured results, UI design, HTML prototypes, vi
 
 ## Show the decision
 
-Use the smallest example from the user's work that makes the decision clear in the thread. Cut any explanation that repeats it.
+Use the smallest example from the user's work that makes the decision clear in the thread.
 
 - **Code.** Show the proposed edit and current code in copyable blocks. Include the call site when judging an abstraction.
 - **Behavior.** Show the trigger and result. For “has this happened?”, link the actual change or say you found none. Distinguish simulations and risks from observed failures.
@@ -27,9 +27,9 @@ Match the host’s controls, typography, colors, spacing, corners and interactio
 Use the worktree’s [Duo builder](references/build.py) and [prototype.html](references/prototype.html) for visual comparisons, journeys and proposals. [Examples and input](references/duo.md). Keep the product’s design inside each frame. Dark by default unless evaluating light mode. Preserve the appearance of genuine captures.
 
 - Lead with the result. Match data, task, scale and viewport. Keep After and Before side by side even folded. Before always scrolls last. A new flow needs just its result or a short journey in one row. Show the states needed to decide at a glance. Use working interactions only to evaluate interaction itself.
-- Number every section once at its heading. Count across the whole conversation, including files and replies. Reuse its number when refining it. Only alternatives get A, B, C… starting over in each section. Never repeat the section number by the letter. Keep corresponding steps aligned in one horizontal rail. No pinned reference, switch buttons, filters, tabs, answer forms or autoplay in the presentation.
+- Put the section number at its heading and restart alternative letters in each section. Never repeat the section number by the letter. Keep corresponding steps aligned in one horizontal rail. No pinned reference, switch buttons, filters, tabs, answer forms or autoplay in the presentation.
 - Outline precise targets with thin dashes. Green for an addition or result, red for removal, amber for modification, blue only for the tap target. Anchor mock outlines to elements. Combine color with a familiar symbol, position or a short label. Align type and comparable values. Cut repeated explanations. Keep mock labels visible and real capture provenance discreet, outside headings.
-- For a real tie give alternatives equal polish and the same states. For blind comparisons shuffle once before building and retain the mapping privately. Ask in chat. Accept combinations. Feedback never grants approval. Reuse the last design and change only what is under discussion. Show the agreed plan once, then only new scope.
+- For a real tie give alternatives equal polish and the same states. For blind comparisons shuffle once before building and retain the mapping privately. Reuse the last design and vary only the disputed detail.
 - Preview folded and open Duo and widths 382, 520, 637 and 640. Inspect the last item in each rail. Fix clipped marks, misalignment and warnings. Pass the measured contentHeight at the actual reader layout to html_render. Taking the tallest across widths leaves a gap.
 
 ## Blind UI walk
@@ -40,7 +40,7 @@ Walker: stay out of source and reports. Confirm the running build. Start at the 
 
 - **Web:** keyboard and pointer, resize mid-task. In an authorized browser session use `auditPage()` from `node references/run.js audit`.
 
-Return observations with fresh captures tied to the build, including failures and gaps. The lead inspects them against the goal. Missing, stale or ambiguous proof blocks readiness. After fixes, independently replay affected paths only.
+Link fresh captures to the build and flag gaps. The lead inspects them against the goal. Missing, stale or ambiguous proof blocks readiness. After fixes, independently replay affected paths only.
 
 ## Evidence
 
