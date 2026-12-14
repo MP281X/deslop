@@ -11,6 +11,7 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {
 	boardOf,
+	dollarTick,
 	indexOf,
 	lookupRead,
 	problemOf,
@@ -198,4 +199,9 @@ it('shows the same half-cent total whichever way the calls are grouped', () => {
 	const use = {costUncertain: false, missing: 0, tokens: 0, tokensUncertain: false}
 	assert.strictEqual(spendLabel({...use, cost: 19.324999999999996}), '$19.33')
 	assert.strictEqual(spendLabel({...use, cost: 19.325000000000003}), '$19.33')
+})
+
+it('labels the spend gridlines apart without the dollar sign the heading carries', () => {
+	assert.deepEqual(Array.map([0, 5000, 10_000, 15_000], dollarTick), ['0', '0.005', '0.010', '0.015'])
+	assert.strictEqual(dollarTick(2_500_000), '2.5')
 })

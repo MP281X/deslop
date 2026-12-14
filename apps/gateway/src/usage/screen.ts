@@ -18,7 +18,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {bars} from '@deslop/components/board'
-import {compactCountFormat, usdOf} from '@deslop/components/format'
+import {compactCountFormat, fractionFormat, usdOf} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -342,4 +342,11 @@ export function spendDetail(use: KeyUse) {
 	if (use.missing > 0) return `${tokens} · ${use.missing} incomplete`
 	if (use.costUncertain) return `${tokens} · estimated`
 	return tokens
+}
+
+// A gridline's dollars without the sign the heading carries: to a tenth of a cent under a dollar, so 0.005, 0.010 and 0.015 stay apart; the grid gives millionths.
+export function dollarTick(millionths: number) {
+	const dollars = millionths / 1_000_000
+	if (dollars === 0) return '0'
+	return dollars < 1 ? dollars.toFixed(3) : fractionFormat.format(dollars)
 }

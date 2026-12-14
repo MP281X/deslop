@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -6,16 +6,9 @@ import {requireAdmin} from '@deslop/runtime/server/auth'
 import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {
-	ConnectionItem,
-	ConnectionsRpcs,
-	ConnectionStatus,
-	FailureReason,
-	ServerId,
-	WatchedConnection
-} from './contract.ts'
-import {CONNECTIONS, connectionsView} from './mcp-app.ts'
-import {serverRows} from './screen.ts'
+import {ConnectionItem, ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId} from './contract.ts'
+import {CONNECTIONS, connectionsOf, connectionsView} from './mcp-app.ts'
+import {callsByServer} from './screen.ts'
 import {Connections} from './server.ts'
 import {removedServer} from './storage.ts'
 
@@ -50,9 +43,10 @@ export const connectionsTools = Toolkit.make(
 		.annotate(Tool.Meta, appView(CONNECTIONS)),
 	// The connections page's rows, drawn as the web app draws them, with one server's instructions open.
 	Tool.make('mcp_connection_rows', {
+		dependencies: [CurrentUser],
 		description: 'The connections page’s rows, for the connections page.',
 		failure: AuthError,
-		parameters: Schema.Struct({...ListParams.fields, open: Schema.OptionFromOptionalKey(ServerId)}),
+		parameters: ListParams,
 		success: McpFragment
 	})
 		.annotate(Tool.Readonly, true)
@@ -105,23 +99,14 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 			}),
 			mcp_connection_rows: Effect.fnUntraced(function* (input) {
 				const servers = yield* listed(input.server)
-				const open = Option.orElse(input.server, () => input.open)
-				const opened = Array.findFirst(servers, server => Option.contains(open, server.id))
-				const shown = Option.map(opened, Struct.get('id'))
-				const text = Option.map(opened, server =>
-					Option.getOrElse(server.instructions, Function.constant('No instructions'))
+				// Each server's calls over the last day, which only an admin may read.
+				const calls = yield* pipe(
+					requireAdmin(yield* CurrentUser, 'Only an admin can read MCP usage'),
+					Effect.flatMap(admin => Stream.runHead(connections.usage('24h', admin))),
+					Effect.option,
+					Effect.map(found => Option.map(Option.flatten(found), callsByServer))
 				)
-				const view = {
-					servers: Array.map(
-						serverRows(
-							Array.map(servers, server => WatchedConnection.of(server)),
-							{}
-						),
-						row => ({instructions: Option.contains(shown, row.id) ? text : Option.none<string>(), row})
-					),
-					single: Option.isSome(input.server)
-				}
-				return yield* renderMcp(h => connectionsView(h, view))
+				return yield* renderMcp(h => connectionsView(h, connectionsOf(servers, calls, input.server)))
 			}),
 			remove_mcp_server: Effect.fnUntraced(function* (input) {
 				yield* connections.remove(
