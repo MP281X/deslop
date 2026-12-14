@@ -12,24 +12,24 @@
 
 /* The header's own search field and photo picker; the shell draws the title, icon and toolbar. */
 .stash-search {
-	background: var(--lyra-surface);
-	border: 1px solid var(--lyra-border);
-	border-radius: 8px;
+	background: var(--canvas);
+	border: 1px solid var(--hairline);
+	border-radius: 6px;
 	box-sizing: border-box;
-	color: var(--lyra-ink);
+	color: var(--ink);
 	cursor: text;
-	font: 450 16px/1.25 var(--font-sans);
+	font: 400 16px/1.25 var(--font-sans);
 	height: 36px;
 	max-width: 32cqw;
-	padding-inline: 10px;
+	padding-inline: 8px;
 	width: 220px;
 }
 .stash-search::placeholder {
-	color: var(--lyra-muted);
+	color: var(--ink3);
 }
 .stash-search:focus-visible {
-	border-color: var(--accent, var(--lyra-ink));
-	outline: 1px solid var(--accent, var(--lyra-ink));
+	border-color: var(--ink);
+	outline: 1px solid var(--ink);
 	outline-offset: -2px;
 }
 .stash-photo {
@@ -47,17 +47,17 @@
 }
 @media (hover: hover) {
 	.stash-photo:not(:has(input:disabled)):hover {
-		background: var(--split-hover);
+		background: var(--hover);
 	}
 }
 .stash-photo:has(input:focus-visible) {
-	outline: 2px solid var(--accent, var(--lyra-ink));
+	outline: 2px solid var(--ink);
 	outline-offset: -2px;
 }
 
 /* The library: a reading column of days, and the topics beside it once the list has room. */
 .stash-library {
-	column-gap: 48px;
+	column-gap: 24px;
 	grid-template-columns: minmax(0, var(--stash-measure));
 }
 @container (width >= 980px) {
@@ -66,8 +66,8 @@
 	}
 	.stash-topics {
 		align-self: start;
-		border-inline-start: 1px solid var(--lyra-border);
-		padding-inline-start: 20px;
+		border-inline-start: 1px solid var(--hairline);
+		padding-inline-start: 16px;
 		position: sticky;
 		top: 0;
 	}
@@ -75,7 +75,7 @@
 
 /* A day: its date as a dateline in the margin, then its saves. */
 .stash-day {
-	border-top: 1px solid var(--lyra-border);
+	border-top: 1px solid var(--hairline);
 	display: grid;
 	grid-template-columns: 64px minmax(0, 1fr);
 }
@@ -84,19 +84,19 @@
 }
 .stash-day > h2 {
 	align-items: flex-start;
-	color: var(--lyra-muted);
+	color: var(--ink3);
 	display: flex;
 	flex-direction: column;
 	font: 500 13px/1.2 var(--font-sans);
-	gap: 2px;
+	gap: 0;
 	letter-spacing: 0.02em;
 	margin: 0;
-	padding-top: 20px;
+	padding-top: 16px;
 	text-transform: uppercase;
 }
 .stash-day > h2 span:first-child {
-	color: var(--lyra-ink);
-	font: 620 18px/1.1 var(--font-sans);
+	color: var(--ink);
+	font: 600 16px/1.1 var(--font-sans);
 	font-variant-numeric: tabular-nums;
 	letter-spacing: -0.03em;
 	text-transform: none;
@@ -104,23 +104,23 @@
 
 /* A save: byline, headline, standfirst and its picture to the right. */
 .stash-entry {
-	border-top: 1px solid var(--lyra-border-subtle, var(--lyra-border));
-	column-gap: 20px;
+	border-top: 1px solid var(--hairline);
+	column-gap: 16px;
 	grid-template-columns: minmax(0, 1fr) auto;
-	padding: 18px 0;
+	padding: 16px 0;
 }
 .stash-day [role='list'] > .stash-entry:first-child {
 	border-top: 0;
 }
 .stash-source {
-	color: var(--lyra-muted);
-	margin-bottom: 6px;
+	color: var(--ink3);
+	margin-bottom: 4px;
 	text-decoration: none;
 }
 .stash-title {
-	color: var(--lyra-ink);
+	color: var(--ink);
 	display: block;
-	font: 620 18px/1.3 var(--font-sans);
+	font: 600 16px/1.3 var(--font-sans);
 	text-decoration: none;
 	text-wrap: pretty;
 }
@@ -131,10 +131,10 @@
 	position: absolute;
 }
 .stash-title[aria-current] {
-	color: var(--accent, var(--lyra-ink));
+	color: var(--ink);
 }
 .stash-title[aria-current]::before {
-	background: var(--accent, var(--lyra-ink));
+	background: var(--ink);
 	content: '';
 	inset: 18px auto 18px -12px;
 	position: absolute;
@@ -144,7 +144,7 @@
 	outline: none;
 }
 .stash-title:focus-visible::after {
-	outline: 2px solid var(--accent, var(--lyra-ink));
+	outline: 2px solid var(--ink);
 	outline-offset: 2px;
 }
 @media (hover: hover) {
@@ -154,14 +154,14 @@
 		text-underline-offset: 3px;
 	}
 	a.stash-source:hover {
-		color: var(--accent, var(--lyra-ink));
+		color: var(--ink);
 	}
 }
 .stash-copy p {
-	color: var(--lyra-muted);
+	color: var(--ink3);
 	display: -webkit-box;
-	font: 420 16px/1.45 var(--font-sans);
-	margin: 6px 0 0;
+	font: 400 16px/1.45 var(--font-sans);
+	margin: 4px 0 0;
 	overflow: hidden;
 	text-wrap: pretty;
 	-webkit-box-orient: vertical;
@@ -191,8 +191,8 @@
 }
 .stash-entry .stash-image {
 	aspect-ratio: 4 / 3;
-	background: var(--lyra-surface);
-	border: 1px solid var(--lyra-border);
+	background: var(--canvas);
+	border: 1px solid var(--hairline);
 	box-sizing: border-box;
 	width: clamp(88px, 22cqw, 168px);
 }
@@ -201,11 +201,11 @@
 	--tile-icon-size: 28px;
 }
 .stash-citation {
-	color: var(--lyra-muted);
+	color: var(--ink3);
 	display: flex;
 	align-items: center;
 	font-size: 14px;
-	font-weight: 450;
+	font-weight: 400;
 	text-decoration: none;
 }
 a.stash-citation > :last-child {
@@ -225,8 +225,8 @@ a.stash-citation:is(:hover, :focus-visible) {
 	.stash-day > h2 {
 		align-items: baseline;
 		flex-direction: row;
-		gap: 6px;
-		padding-top: 14px;
+		gap: 4px;
+		padding-top: 12px;
 	}
 	.stash-day > h2 span:first-child {
 		font: inherit;
@@ -234,7 +234,7 @@ a.stash-citation:is(:hover, :focus-visible) {
 	}
 	.stash-entry {
 		column-gap: 12px;
-		padding: 14px 0 16px;
+		padding: 12px 0 16px;
 	}
 	.stash-copy {
 		display: contents;
@@ -258,9 +258,9 @@ a.stash-citation:is(:hover, :focus-visible) {
 
 /* A save still being read, or one whose read failed, with Retry. */
 .stash-progress {
-	color: var(--gold);
+	color: var(--warning);
 	font: 500 13px/1.3 var(--font-sans);
-	gap: 6px;
+	gap: 4px;
 	min-height: 44px;
 }
 .stash-progress > svg {
@@ -269,12 +269,12 @@ a.stash-citation:is(:hover, :focus-visible) {
 .stash-progress button {
 	background: none;
 	border: 0;
-	color: var(--lyra-ink);
+	color: var(--ink);
 	cursor: pointer;
 	font: inherit;
 	font-weight: 600;
 	min-height: 44px;
-	padding: 0 10px;
+	padding: 0 8px;
 }
 @media (hover: hover) {
 	.stash-progress button:hover {
@@ -289,14 +289,14 @@ a.stash-citation:is(:hover, :focus-visible) {
 	margin-inline: auto;
 }
 .stash-reader h2 {
-	font: 650 24px/1.2 var(--font-sans);
+	font: 600 20px/1.2 var(--font-sans);
 	letter-spacing: -0.03em;
-	margin: 4px 0 20px;
+	margin: 4px 0 16px;
 	text-wrap: balance;
 }
 .stash-reader .stash-image {
-	background: var(--lyra-surface);
-	border: 1px solid var(--lyra-border);
+	background: var(--canvas);
+	border: 1px solid var(--hairline);
 	box-sizing: border-box;
 	display: block;
 	margin: 0 auto 24px;
@@ -305,11 +305,11 @@ a.stash-citation:is(:hover, :focus-visible) {
 	aspect-ratio: 2.2;
 }
 .stash-reader .stash-image > img {
-	background: var(--lyra-surface);
+	background: var(--canvas);
 	object-fit: contain;
 }
 .stash-reader p {
-	font: 420 18px/1.6 var(--font-sans);
+	font: 400 16px/1.6 var(--font-sans);
 	margin: 0 0 1em;
 	text-wrap: pretty;
 	white-space: pre-wrap;
@@ -318,40 +318,40 @@ a.stash-citation:is(:hover, :focus-visible) {
 	margin-bottom: 16px;
 }
 .stash-tags {
-	border-top: 1px solid var(--lyra-border);
+	border-top: 1px solid var(--hairline);
 	display: flex;
-	margin-top: 28px;
+	margin-top: 24px;
 	padding-top: 16px;
 }
 .stash-tags a {
 	align-items: center;
-	border: 1px solid var(--lyra-border);
-	color: var(--lyra-ink);
+	border: 1px solid var(--hairline);
+	color: var(--ink);
 	display: inline-flex;
 	font: 500 13px/1 var(--font-sans);
 	min-height: 32px;
-	padding-inline: 10px;
+	padding-inline: 8px;
 	text-decoration: none;
 }
 @media (hover: hover) {
 	.stash-tags a:hover {
-		background: var(--split-hover);
-		border-color: var(--accent, var(--lyra-ink));
+		background: var(--hover);
+		border-color: var(--ink);
 	}
 }
 .stash-tags a:focus-visible {
-	outline: 2px solid var(--accent, var(--lyra-ink));
+	outline: 2px solid var(--ink);
 	outline-offset: -2px;
 }
 .stash-remove {
 	background: none;
-	color: var(--lyra-muted);
+	color: var(--ink3);
 	cursor: pointer;
 }
 @media (hover: hover) {
 	.stash-remove:hover:not(:disabled) {
-		background: var(--split-hover);
-		color: var(--hot);
+		background: var(--hover);
+		color: var(--error);
 	}
 }
 .stash-remove:disabled {

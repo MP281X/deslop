@@ -7,11 +7,11 @@ import {Component, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {Appearance as SystemAppearance, PixelRatio} from 'react-native'
 
-import {palettes, Scheme} from '#src/shared/styles.ts'
+import {iphonePalettes, Scheme} from '#src/shared/tokens.ts'
 
 // The screen's backdrop, which its panes fill.
 export function frame(scheme: Scheme) {
-	return {backgroundColor: palettes[scheme].canvas, flex: 1, minHeight: 0} as const satisfies Native.ViewStyle
+	return {backgroundColor: iphonePalettes[scheme].canvas, flex: 1, minHeight: 0} as const satisfies Native.ViewStyle
 }
 
 // Accessibility text sizes, where rows stack and lines stop clamping.

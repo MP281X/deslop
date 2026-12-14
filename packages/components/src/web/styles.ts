@@ -52,7 +52,7 @@ export const breaks = {overflowWrap: 'anywhere'} as const satisfies Html.Style
 export const wraps = {flexWrap: 'wrap'} as const satisfies Html.Style
 
 // Secondary text.
-export const muted = {color: 'var(--lyra-muted)'} as const satisfies Html.Style
+export const muted = {color: 'var(--ink3)'} as const satisfies Html.Style
 
 // Lets the pointer through.
 export const passive = {pointerEvents: 'none'} as const satisfies Html.Style
@@ -88,4 +88,4 @@ export const statusMessage = {
 export const form = {flexDirection: 'column', gap: '12px', minHeight: '0'} as const satisfies Html.Style
 
 // A workspace summary's figures over its chart.
-export const summaryPlot = {paddingBlock: '18px 26px'} as const satisfies Html.Style
+export const summaryPlot = {paddingBlock: '16px 24px'} as const satisfies Html.Style

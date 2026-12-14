@@ -1,4 +1,4 @@
-import type {Scheme} from '#src/shared/styles.ts'
+import type {Scheme} from '#src/shared/tokens.ts'
 
 // Apple's system hues for bars, rings, text and thin marks, each at 4.5:1 on its scheme's canvas and surface: in light mode its accessible variant, in dark mode the system colour unless that falls short (indigo).
 const SYSTEM_COLORS = {

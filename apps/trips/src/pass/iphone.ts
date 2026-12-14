@@ -10,8 +10,8 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {LOADING, READY} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
@@ -55,7 +55,6 @@ function passList(
 					time: pass.from.time,
 					was: Option.getOrUndefined(pass.from.was)
 				},
-				hue: palettes[theme.scheme].accent.trips,
 				status: Option.getOrUndefined(
 					Option.map(pass.status, state => ({
 						color: stateColor(theme.scheme, Option.fromUndefinedOr(state.problem)),
@@ -63,6 +62,7 @@ function passList(
 					}))
 				),
 				symbol: pass.symbol,
+				tint: iphonePalettes[theme.scheme].ink,
 				to: {city: endCity(pass, pass.to), code: pass.to.code, time: pass.to.time}
 			}),
 			Array.isReadonlyArrayNonEmpty(facts.details) &&
@@ -110,7 +110,7 @@ function passList(
 							mark: LogoTile<never>(system, {
 								scheme: theme.scheme,
 								symbol: item.id === 'track' ? 'bus' : 'mappin',
-								tint: palettes[theme.scheme].secondary
+								tint: iphonePalettes[theme.scheme].ink2
 							}),
 							name: item.name,
 							opens: 'outside',
@@ -183,10 +183,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 										.key('ticket')
 										.prop('label', ticketLabel(documents[0], 'Ticket'))
 										.prop('systemImage', ticketSymbol(documents[0], 'ticket'))
-										.prop('modifiers', [
-											...TICKET,
-											Modifier.cases.tint.make({tint: palettes[theme.scheme].accent.trips})
-										]),
+										.prop('modifiers', [...TICKET, Modifier.cases.tint.make({tint: iphonePalettes[theme.scheme].ink})]),
 									'buttonPress',
 									documents[0].id
 								)
@@ -195,7 +192,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 									.key('tickets')
 									.prop('label', 'Tickets')
 									.prop('systemImage', 'ticket')
-									.prop('modifiers', [...TICKET, Modifier.cases.tint.make({tint: palettes[theme.scheme].accent.trips})])
+									.prop('modifiers', [...TICKET, Modifier.cases.tint.make({tint: iphonePalettes[theme.scheme].ink})])
 									.children(
 										Array.map(documents, doc =>
 											screen.openDocument(

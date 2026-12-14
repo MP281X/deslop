@@ -15,7 +15,6 @@ import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
-import {palettes} from '@deslop/components/styles'
 
 import type {ItemsScreen} from '#app'
 
@@ -73,10 +72,8 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 															system,
 															STALE,
 															text,
-															rowAction<never>(
-																system,
-																{disabled: false, hue: palettes[theme.scheme].accent.deploy, label: 'Retry'},
-																el => screen.retry(el, 'buttonPress')
+															rowAction<never>(system, {disabled: false, label: 'Retry'}, el =>
+																screen.retry(el, 'buttonPress')
 															)
 														)
 													)

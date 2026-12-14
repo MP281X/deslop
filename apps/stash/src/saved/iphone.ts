@@ -7,7 +7,7 @@ import {listMessage, searching, unavailable} from '@deslop/components/native/sta
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
@@ -26,7 +26,7 @@ function entry(screen: StashScreen, theme: Theme, note: ReturnType<typeof librar
 
 // The browsing home: what needs a look, the saves still being read, every ready save newest first under its day, then every tag with its saves, each opening its page.
 function browse(screen: StashScreen, theme: Theme, home: Home) {
-	const quiet = palettes[theme.scheme].secondary
+	const quiet = iphonePalettes[theme.scheme].ink2
 	const answer = Array.map(home.refused, share => unsentRow(screen, theme, share))
 	const days = Array.map(home.days, day =>
 		section<never>(
@@ -59,7 +59,7 @@ function results(screen: StashScreen, theme: Theme, home: Home, found: Option.Op
 			mark: tagMark(
 				theme.scheme,
 				tagSymbol(match.tag, storedSymbolOfTag(home.tags, match.tag)),
-				palettes[theme.scheme].secondary
+				iphonePalettes[theme.scheme].ink2
 			),
 			name: match.tag,
 			value: match.line
@@ -78,12 +78,10 @@ function results(screen: StashScreen, theme: Theme, home: Home, found: Option.Op
 						'search-failed',
 						'',
 						row<never>(system, theme, {
-							action: rowAction<never>(
-								system,
-								{disabled: false, hue: palettes[theme.scheme].accent.stash, label: 'Retry'},
-								el => screen.retry(el, 'buttonPress')
+							action: rowAction<never>(system, {disabled: false, label: 'Retry'}, el =>
+								screen.retry(el, 'buttonPress')
 							),
-							color: palettes[theme.scheme].error,
+							color: iphonePalettes[theme.scheme].error,
 							id: 'search-failed',
 							name: 'Couldn’t search notes'
 						})

@@ -7,9 +7,9 @@ import type {TextStyle} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import {answerId} from './screen.ts'
 import type {AuthRow} from './screen.ts'
@@ -112,7 +112,7 @@ export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow)
 										}
 									),
 									answerButton(screen, {
-										color: palettes[theme.scheme].accent.auth,
+										color: iphonePalettes[theme.scheme].ink,
 										disabled,
 										id: answerId('approve', person.item.id),
 										label: `Approve ${person.item.title}`,

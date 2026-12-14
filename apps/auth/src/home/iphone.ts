@@ -11,9 +11,9 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, READY, shownItem} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/styles'
-import {palettes} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
+import type {Scheme} from '@deslop/components/tokens'
+import {iphonePalettes} from '@deslop/components/tokens'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {
@@ -49,7 +49,7 @@ export type Directory = {
 
 // Denied and total requests, with a live dot on the current session.
 function sessionTrail(scheme: Scheme, session: BoardRow, sent: Count) {
-	const palette = palettes[scheme]
+	const palette = iphonePalettes[scheme]
 	return system
 		.Stack<never>()
 		.key('trail')
@@ -122,12 +122,9 @@ function requestChart(
 	board: Board,
 	session: Option.Option<BoardRow>
 ) {
-	const palette = palettes[theme.scheme]
+	const palette = iphonePalettes[theme.scheme]
 	const counts = Option.match(session, {onNone: () => board.moments, onSome: found => found.counts})
-	const chart = {
-		...boardAxis(board, screen.home.range),
-		...sessionBars(board, session, palette.accent.auth, palette.error)
-	}
+	const chart = {...boardAxis(board, screen.home.range), ...sessionBars(board, session, palette.ink2, palette.error)}
 	return BoardState(h, {
 		key: Option.match(session, {onNone: Function.constant('overview'), onSome: found => `detail:${found.id}`}),
 		props: {first: board.first, span: screen.home.range},
@@ -149,12 +146,7 @@ function requestChart(
 					}
 				],
 				pick: state.pick,
-				range: {
-					choose: screen.toolbar.choose,
-					ranges: TimeFrame.literals,
-					selected: screen.home.range,
-					tint: palette.accent.auth
-				},
+				range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range},
 				total: Option.some({unit: 'Requests', value: compactCountFormat.format(totalOf(sent))})
 			})
 			return Option.match(session, {

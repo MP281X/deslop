@@ -1,11 +1,11 @@
 @media (hover: hover) {
 	.design-control:hover {
-		filter: brightness(1.15);
+		background-color: var(--hover);
 	}
 }
 
 .design-control:active {
-	filter: brightness(1.35);
+	background-color: var(--pressed);
 }
 
 /* A page swapped for another, or for a problem, cross-fades quickly. */
@@ -61,9 +61,21 @@
 	}
 }
 
+.design-menu-item {
+	border-radius: 6px;
+}
+
 .design-menu-item:hover,
-.design-menu-item:focus-visible {
-	background-color: var(--design-control) !important;
+.design-menu-item:focus-visible,
+.design-menu-item[aria-pressed='true'] {
+	background-color: var(--selected) !important;
+}
+
+/* A touch screen gets a 44 px target for every item. */
+@media (pointer: coarse) {
+	.design-menu-item {
+		min-height: 44px !important;
+	}
 }
 
 .design-button {
@@ -73,12 +85,13 @@
 	cursor: pointer;
 }
 .design-button:disabled {
-	opacity: 0.45;
+	border-color: var(--hairline) !important;
+	color: var(--ink3);
 	cursor: default;
 }
 
 .design-mirror-plot:has(> .design-scrub:focus-visible) {
-	outline: 2px solid var(--design-ink);
+	outline: 2px solid var(--ink);
 	outline-offset: 2px;
 }
 .design-pane-title {
@@ -100,7 +113,7 @@
 	padding: 0;
 }
 .design-icon-control:disabled {
-	opacity: 0.45;
+	color: var(--ink3);
 	cursor: default;
 }
 .design-dock {
@@ -121,20 +134,21 @@
 }
 .design-toolbar .design-control {
 	padding-inline: 8px;
-	border: 1px solid var(--design-rule);
-	border-radius: 0;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
 	min-height: 28px;
-	background: var(--design-control);
-	font-size: 13px;
+	background: none;
+	font: 500 12px/16px var(--font-sans);
+	letter-spacing: 0;
 }
 .design-menu-item:focus-visible,
 .design-control:focus-visible {
-	outline: 2px solid var(--design-ink);
+	outline: 2px solid var(--ink);
 	outline-offset: -2px;
 }
 
 .design-toolbar button:has(svg) {
-	gap: 5px;
+	gap: 4px;
 }
 
 .design-workspace-bar > .design-pane-title {
@@ -142,13 +156,13 @@
 }
 
 .design-drop:popover-open {
-	background-color: var(--design-glass);
-	border: 2px dashed var(--drop-accent);
-	border-radius: 24px;
+	background-color: var(--overlay);
+	border: 2px dashed var(--edge);
+	border-radius: 10px;
 	box-sizing: border-box;
-	color: var(--design-ink);
+	color: var(--ink);
 	display: grid;
-	font: 600 17px/1.35 var(--font-sans);
+	font: 600 20px/28px var(--font-sans);
 	height: auto;
 	inset: 12px;
 	margin: 0;

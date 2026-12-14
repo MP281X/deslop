@@ -17,7 +17,7 @@ import type {Schema} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, SLOTS, bars} from '@deslop/components/board'
-import {inZone} from '@deslop/components/format'
+import {inZone, percentOf} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -27,7 +27,7 @@ import type {AppId, InventoryWatch, InventoryItem} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
-import {bytesLabel, cpuPercentOf} from '#metrics/screen.ts'
+import {bytesLabel} from '#metrics/screen.ts'
 import type {MetricsRead} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
@@ -60,7 +60,7 @@ export function machineDetail(snapshot: InventoryWatch, history: Option.Option<M
 	const total = Number.sumAll(Array.map(disks, Struct.get('total')))
 
 	return {
-		cpu: shown(Option.flatMap(history, Struct.get('latestCpu')), cpuPercentOf),
+		cpu: shown(Option.flatMap(history, Struct.get('latestCpu')), percentOf),
 		disk: total > 0 ? usedLabel(used, total) : '—',
 		diskTotal: total,
 		diskUsed: Option.liftPredicate(used, () => total > 0),
@@ -219,7 +219,7 @@ export function usageOf(moment: Option.Option<Moment>, item: InventoryItem) {
 	const app = Option.getOrUndefined(moment)?.apps[itemOwner(item)]
 	if (Predicate.isUndefined(app)) return {cpu: '—', memory: '—'}
 	const cpu = Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))
-	return {cpu: shown(cpu, cpuPercentOf), memory: bytesLabel(app.memory)}
+	return {cpu: shown(cpu, percentOf), memory: bytesLabel(app.memory)}
 }
 
 export function usageAt(moment: Option.Option<Moment>, item: InventoryItem) {

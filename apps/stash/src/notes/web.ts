@@ -1,6 +1,6 @@
 import {Option} from 'effect'
 
-import {colors} from '@deslop/components/styles'
+import {colors} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {clipped, passive} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -10,7 +10,7 @@ import type {StashScreen} from '#app'
 import type {noteRow} from '#home/screen.ts'
 
 export function sourceIcon(h: WebHost, note: ReturnType<typeof noteRow>) {
-	return LogoTile(h, {...note.mark, symbol: note.mark.symbol ?? 'link', tint: colors.secondary})
+	return LogoTile(h, {...note.mark, symbol: note.mark.symbol ?? 'link', tint: colors.ink3})
 }
 
 export function image(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>, alt = '') {

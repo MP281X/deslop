@@ -11,7 +11,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 

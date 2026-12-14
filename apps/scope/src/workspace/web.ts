@@ -41,6 +41,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 					onNone: () =>
 						h.div.onMount(SaveSearch({owner: screen.searchOwner, value: filter.value})).children(
 							splitPane(h, {
+								app: 'scope',
 								back: Option.liftPredicate(
 									{
 										// The list's address: the operations, metrics or logs it was opened from.
@@ -78,8 +79,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									// An opened field stays while a mode's first read lands; only its rows wait.
 									waiting: () => [filter.searching && searchField(h, filter), home(h, screen, filter)]
 								},
-								retry: screen.retry,
-								workspace: 'scope'
+								retry: screen.retry
 							}),
 							...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 						),

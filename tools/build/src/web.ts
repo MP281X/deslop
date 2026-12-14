@@ -8,7 +8,7 @@ import {build} from 'vite-plus'
 import type {Plugin, PluginOption} from 'vite-plus'
 import {build as pack} from 'vite-plus/pack'
 
-import {designVariables, Scheme, webPalettes} from '@deslop/components/styles'
+import {designVariables, Scheme, webPalettes} from '@deslop/components/tokens'
 import {offlineWorker} from '@deslop/runtime/web/offline'
 
 const HOUSE = 'html[data-design="house"]'
@@ -84,7 +84,7 @@ function tokens(scheme: Scheme) {
 	)
 }
 
-const FIRST_PAINT = `${HOUSE}{${tokens('light')};color-scheme:light dark;background:var(--design-canvas);color:var(--design-ink)}
+const FIRST_PAINT = `${HOUSE}{${tokens('light')};color-scheme:light dark;background:var(--canvas);color:var(--ink)}
 ${HOUSE} body{margin:0}
 @media ${preference('dark')}{${HOUSE}{${tokens('dark')}}}`
 

@@ -2,7 +2,7 @@ import {Array, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, 
 
 import {Mount} from 'effect/ui'
 
-import {colors} from '@deslop/components/styles'
+import {colors} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {grid, positioned, row} from '@deslop/components/web/styles'
 
@@ -69,11 +69,11 @@ export function waterfall(
 						.key(line.id)
 						.class('design-time-heading')
 						.style({
-							borderTop: `1px solid ${colors.rule}`,
-							color: colors.secondary,
-							font: '11.5px/1.5 var(--font-mono)',
+							borderTop: `1px solid ${colors.hairline}`,
+							color: colors.ink3,
+							font: '12px/1.5 var(--font-mono)',
 							fontVariantNumeric: 'tabular-nums',
-							marginTop: '6px'
+							marginTop: '4px'
 						})
 						.children(line.label)
 				}
@@ -84,10 +84,10 @@ export function waterfall(
 						.style({
 							...grid,
 							alignItems: 'center',
-							color: colors.secondary,
-							font: '11.5px/1.5 var(--font-mono)',
+							color: colors.ink3,
+							font: '12px/1.5 var(--font-mono)',
 							fontVariantNumeric: 'tabular-nums',
-							gap: '3px var(--time-gap)',
+							gap: '4px var(--time-gap)',
 							gridTemplateColumns: 'var(--time-columns)',
 							textAlign: 'start',
 							width: '100%'
@@ -106,8 +106,8 @@ export function waterfall(
 							host.span
 								.class('design-time-figure')
 								.style({
-									color: colors.secondary,
-									font: '11.5px/1.5 var(--font-mono)',
+									color: colors.ink3,
+									font: '12px/1.5 var(--font-mono)',
 									fontVariantNumeric: 'tabular-nums',
 									textAlign: 'end'
 								})
@@ -139,7 +139,7 @@ export function waterfall(
 						'--time-app': `light-dark(${appColor('light', line.app, options.apps)}, ${appColor('dark', line.app, options.apps)})`,
 						alignItems: 'center',
 						border: '0',
-						gap: '3px var(--time-gap)',
+						gap: '4px var(--time-gap)',
 						gridTemplateColumns: 'var(--time-columns)',
 						minHeight: '32px',
 						textAlign: 'start',
@@ -149,7 +149,7 @@ export function waterfall(
 					.children(
 						host.span
 							.class('design-time-label')
-							.style({...row, gap: '6px'})
+							.style({...row, gap: '4px'})
 							.children(
 								failed &&
 									host.span
@@ -160,7 +160,7 @@ export function waterfall(
 											color: colors.error,
 											display: 'inline-grid',
 											flexShrink: '0',
-											font: 'bold 10px/1 var(--font-sans)',
+											font: '600 12px/1 var(--font-sans)',
 											height: '13px',
 											placeItems: 'center',
 											width: '13px'
@@ -179,7 +179,7 @@ export function waterfall(
 										.style({
 											'--left': `${mark.left * 100}%`,
 											'--width': `${mark.width * 100}%`,
-											background: '`var(--time-app, ${colors.outline})`',
+											background: '`var(--time-app, ${colors.edge})`',
 											borderRadius: '0',
 											height: '100%',
 											insetInlineStart: 'var(--left)',
@@ -191,8 +191,8 @@ export function waterfall(
 						host.span
 							.class('design-time-figure')
 							.style({
-								color: colors.secondary,
-								font: '11.5px/1.5 var(--font-mono)',
+								color: colors.ink3,
+								font: '12px/1.5 var(--font-mono)',
 								fontVariantNumeric: 'tabular-nums',
 								textAlign: 'end'
 							})

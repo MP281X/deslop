@@ -4,11 +4,8 @@ import {Modifier} from './modifiers.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
-import type {Scheme} from '#src/shared/styles.ts'
-import {palettes} from '#src/shared/styles.ts'
-
-const SIZE = 24
-const TILES = {dark: '#2c2c2e', light: '#e5e5ea'} as const satisfies Record<Scheme, string>
+import type {Scheme} from '#src/shared/tokens.ts'
+import {IPHONE_MARK, iphonePalettes} from '#src/shared/tokens.ts'
 
 export type LogoOptions = {
 	// A small secondary SF Symbol placed at the bottom-trailing corner, such as a device icon beside a browser mark.
@@ -23,7 +20,7 @@ export type LogoOptions = {
 	readonly tint: string
 }
 
-// A logo on the neutral tile every row shares, or an SF Symbol in its colour.
+// A logo on the neutral 28 pt tile every row shares, as Settings leads its rows, or an SF Symbol in its colour. The row's separator starts at its text, after the tile.
 export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 	const backed = options.pale === true && options.scheme === 'light'
 	const tile = ui
@@ -31,11 +28,11 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 		.prop('modifiers', [
 			// The row already names the logo. Keep a separate device badge readable.
 			Modifier.cases.accessibilityHidden.make({hidden: true}),
-			Modifier.cases.frame.make({height: Option.some(SIZE), width: Option.some(SIZE)}),
+			Modifier.cases.frame.make({height: Option.some(IPHONE_MARK.size), width: Option.some(IPHONE_MARK.size)}),
 			Modifier.cases.background.make({
-				cornerRadius: Option.some(6),
+				cornerRadius: Option.some(IPHONE_MARK.radius),
 				shape: Option.some('roundedRectangle'),
-				style: backed ? '#1c1c1e' : TILES[options.scheme]
+				style: backed ? iphonePalettes.dark.group : iphonePalettes[options.scheme].tile
 			})
 		])
 		.children(
@@ -44,7 +41,7 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 					ui
 						.Image<M>()
 						.prop('color', options.tint)
-						.prop('size', 14)
+						.prop('size', IPHONE_MARK.symbol)
 						.prop('systemName', options.symbol ?? 'questionmark'),
 				onSome: source =>
 					ui.sourceImage<M>(source, [Modifier.cases.frame.make({height: Option.some(16), width: Option.some(16)})])
@@ -63,7 +60,7 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 					Modifier.cases.background.make({
 						cornerRadius: Option.some(4),
 						shape: Option.some('roundedRectangle'),
-						style: palettes[options.scheme].surface
+						style: iphonePalettes[options.scheme].group
 					}),
 					Modifier.cases.offset.make({x: 3, y: 3})
 				])

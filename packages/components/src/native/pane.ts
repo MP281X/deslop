@@ -13,6 +13,7 @@ import {rangeMenu} from './range.ts'
 import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
+import {neutralTint} from './swift-ui.ts'
 import type {RowAlignment, SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
 import type {Theme} from './theme.ts'
 
@@ -105,10 +106,7 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 				.Text<M>()
 				.prop('text', options.name)
 				.prop('modifiers', [
-					Modifier.cases.font.make({
-						design: Option.some(options.mono === true ? 'monospaced' : 'default'),
-						textStyle: Option.some('body')
-					}),
+					Modifier.cases.font.make({textStyle: Option.some('body')}),
 					...(options.wrap === true ? Array.empty<Modifier>() : lines),
 					...(Predicate.isUndefined(options.color)
 						? Array.empty<Modifier>()
@@ -132,7 +130,6 @@ export function row<M>(
 		readonly color?: string | undefined
 		readonly id: string
 		readonly mark?: Leaf<M> | undefined
-		readonly mono?: boolean | undefined
 		readonly name: string
 		// An action on this row is in flight: the row waits in place, dimmed, a spinner in its trailing place, until the write lands or fails; every other row stays usable.
 		readonly pending?: boolean | undefined
@@ -205,10 +202,10 @@ export function fact<M>(ui: SwiftUI, theme: Theme, options: Omit<Parameters<type
 	])
 }
 
-// A row's one action, iOS 26's prominent Liquid Glass pill in the app's hue, such as Sign In.
+// A row's one action, iOS 26's prominent Liquid Glass pill in the label colour, such as Sign In: the one control the row asks for.
 export function rowAction<M>(
 	ui: SwiftUI,
-	options: {readonly disabled: boolean; readonly hue: string; readonly label: string},
+	options: {readonly disabled: boolean; readonly label: string},
 	press: (el: ButtonElement<M>) => Leaf<M>
 ) {
 	return press(
@@ -220,7 +217,7 @@ export function rowAction<M>(
 				Modifier.cases.buttonStyle.make({style: 'glassProminent'}),
 				Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
 				Modifier.cases.controlSize.make({size: 'small'}),
-				Modifier.cases.tint.make({tint: options.hue}),
+				neutralTint,
 				Modifier.cases.fixedSize.make({horizontal: true})
 			])
 	)

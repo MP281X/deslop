@@ -4,7 +4,8 @@ import type {DateTime} from 'effect'
 import type {View} from 'effect/ui'
 
 import {bars} from '@deslop/components/board'
-import {colors} from '@deslop/components/styles'
+import {percentOf, rangeLabel} from '@deslop/components/format'
+import {colors} from '@deslop/components/tokens'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
@@ -24,7 +25,6 @@ import type {Moment} from '#machine/screen.ts'
 import {boardChart, momentOf, workloadRow} from '#machine/web.ts'
 import type {HistoryRead, MetricSeries} from '#metrics/contract.ts'
 import {MetricSummary, resourceHistory} from '#metrics/handlers.ts'
-import {cpuPercentOf} from '#metrics/screen.ts'
 
 export const HEALTH: AppUri = 'ui://deploy/health'
 
@@ -46,10 +46,7 @@ function chart(h: WebHost, history: HistoryRead, range: TimeFrame, label: string
 					height: '112px',
 					label,
 					up: Array.flatMap(series, (value, at) =>
-						Option.match(value, {
-							onNone: Array.empty,
-							onSome: pct => bars(at, [{color: colors.accent.deploy, value: pct}], 100)
-						})
+						Option.match(value, {onNone: Array.empty, onSome: pct => bars(at, [{color: colors.ink2, value: pct}], 100)})
 					)
 				}),
 				total: Option.some({unit: `${label} · ${bounds}`, value: shown(summary.last, cpuLabel)})
@@ -73,7 +70,7 @@ function processes(h: WebHost, nodes: readonly ProcessSummary[]): View.Input<nev
 									Row.Line(h, {wrap: true}).children(detail)
 								)
 						}),
-						Row.Value(h, {text: `${shown(node.cpu, cpuPercentOf)} · ${node.mib} MiB`, wrap: true})
+						Row.Value(h, {text: `${shown(node.cpu, percentOf)} · ${node.mib} MiB`, wrap: true})
 					)
 				),
 				Option.getOrUndefined(
@@ -197,17 +194,16 @@ export function healthView(
 				.class('split-head')
 				.style(container)
 				.children(
-					h.div
-						.class('split-range')
-						.attrs({'aria-label': 'Range', role: 'group'})
-						.children(
+					h.div.class('split-range').children(
+						h.div.attrs({'aria-label': 'Range', role: 'group'}).children(
 							Array.map(TimeFrame.literals, frame =>
 								h.button
 									.key(frame)
 									.attrs({'aria-pressed': frame === range ? 'true' : 'false', 'data-range': frame, type: 'button'})
-									.children(frame)
+									.children(rangeLabel(frame))
 							)
 						)
+					)
 				),
 			...Result.match(history, {
 				onFailure: error => [
@@ -248,7 +244,7 @@ export function healthView(
 										Row.Root(h, {key: `usage:${index}`}).children(
 											Row.Content(h).children(
 												Row.Title(h, {text: app.name, wrap: true}),
-												Row.Value(h, {text: `${shown(app.cpu, cpuPercentOf)} · ${app.mib} MiB`, wrap: true})
+												Row.Value(h, {text: `${shown(app.cpu, percentOf)} · ${app.mib} MiB`, wrap: true})
 											)
 										)
 									)
@@ -329,7 +325,6 @@ out.addEventListener('click', async event => {
 })
 `,
 	style: `
-#out .split-range [aria-pressed=true]{color:var(--design-canvas)}
 #out[aria-busy=true] .split-chart{opacity:.5}
 `,
 	tool: 'list_apps',

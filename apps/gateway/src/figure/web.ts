@@ -16,7 +16,7 @@ import {paneId} from '#gateway/screen.ts'
 import type {DirectoryPane} from '#gateway/screen.ts'
 import type {Flag} from '#gateway/shared.ts'
 
-// A row's one answer to what it needs, as its glyph and word in the app's hue.
+// A row's one answer to what it needs, as its glyph and word in the label colour.
 export function inlineAction(
 	h: WebHost,
 	options: {readonly disabled: boolean; readonly label: string; readonly name: string; readonly symbol: SymbolName},

@@ -4,8 +4,8 @@ import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {Scheme, palettes} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
+import {Scheme, iphonePalettes} from '@deslop/components/tokens'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -124,7 +124,7 @@ function barsOf(board: Board, variant: Variant) {
 	}
 	const runsPeak = pipe(board.moments, Array.map(Struct.get('runs')), Array.reduce(0, Number.max))
 	const failuresPeak = pipe(board.moments, Array.map(Struct.get('failures')), Array.reduce(0, Number.max))
-	const palette = variant === 'web' ? undefined : palettes[variant]
+	const palette = variant === 'web' ? undefined : iphonePalettes[variant]
 	function parts(moment: Moment, read: (use: Use) => number, tint: Option.Option<string>) {
 		return Option.match(tint, {
 			onNone: () => Array.map(board.apps, app => ({color: webColor(app), value: read(moment.apps[app] ?? NONE)})),
@@ -135,7 +135,7 @@ function barsOf(board: Board, variant: Variant) {
 		rows: Array.map(board.rows, row => {
 			const runs = pipe(row.slots, Array.map(Struct.get('runs')), Array.reduce(0, Number.max))
 			const failures = pipe(row.slots, Array.map(Struct.get('failures')), Array.reduce(0, Number.max))
-			const color = palette?.accent.scope ?? webColor(row.app)
+			const color = palette?.ink2 ?? webColor(row.app)
 			return {
 				down: Array.flatMap(row.slots, (slot, at) =>
 					bars(at, [{color: palette?.error ?? color, value: slot.failures}], Number.max(1, failures))
@@ -154,7 +154,7 @@ function barsOf(board: Board, variant: Variant) {
 			up: Array.flatMap(board.moments, (moment, at) =>
 				bars(
 					at,
-					parts(moment, use => use.runs, Option.fromUndefinedOr(palette?.accent.scope)),
+					parts(moment, use => use.runs, Option.fromUndefinedOr(palette?.ink2)),
 					Number.max(1, runsPeak * HEADROOM)
 				)
 			)

@@ -98,13 +98,18 @@ export const appStyles = defineRule({
 				if (
 					Predicate.isNotUndefined(file) &&
 					Predicate.isString(node.value) &&
-					(Option.isSome(String.match(node.value, /^var\(--design-(?:accent-)?[a-z-]+\)$/u)) ||
+					(Option.isSome(
+						String.match(
+							node.value,
+							/^var\(--(?:canvas|edge|error|hairline|hover|ink[23]?|mark|overlay|pressed|selected|warning)\)$/u
+						)
+					) ||
 						(node.parent.type === 'Property' &&
 							node.parent.value === node &&
 							Option.exists(propertyKey(node.parent), matches(/^(?:background|color|fill|stroke|.*Color)$/u)) &&
 							matches(/^(?:#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$|(?:rgba?|hsla?|oklch|oklab)\()/iu)(node.value)))
 				) {
-					context.report({message: 'Use the typed colors from @deslop/components/styles.', node})
+					context.report({message: 'Use the typed colors from @deslop/components/tokens.', node})
 				}
 			}
 		}
@@ -137,7 +142,7 @@ export function frame() { return view.style({flex: 1}) }`
 export function line(h: Html.H<never>) {return h.span.style({gap:'8px'}).class('title').style({opacity:'0.5'})}`
 					},
 					{'apps/stash/src/web/main.ts': "export function open() {return document.querySelector('.stash-search')}"},
-					{'apps/auth/src/web/main.ts': "export const color = 'var(--design-accent-auth)'"},
+					{'apps/auth/src/web/main.ts': "export const color = 'var(--ink2)'"},
 					{'apps/auth/src/web/main.ts': "export const style = {color: '#141414'}"},
 					{
 						'apps/stash/src/home/web.ts': `import type {WebHost} from '@deslop/components/web/page'

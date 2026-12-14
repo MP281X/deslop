@@ -10,7 +10,7 @@ import {expoView, registeredView} from './expo-ui.ts'
 import {Color, Modifier} from './modifiers.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
-import type {Scheme} from '#src/shared/styles.ts'
+import type {Scheme} from '#src/shared/tokens.ts'
 
 // What a prop a view does not name carries to Swift: plain data, so an Option, a Schema or a function does not compile.
 export type PropValueEncoded = Schema.Json | undefined
@@ -115,7 +115,7 @@ const remoteImage = packageView<RemoteImageEncoded>('RemoteImageView', {
 const image = expoView<SwiftUIViewEncoded<'Image'>>('Image')
 const hostView = expoView<SwiftUIViewEncoded<'Host'>>('Host')
 
-// Every host draws its controls in the label colour, white in the dark theme, never the app's hue: colour belongs to state and identity, whose marks set it themselves; a row seeds its hue for its swipe. A hierarchical tint falls back to the system's blue.
+// Every host draws its controls in the label colour, white in the dark theme,: colour belongs to state and identity, whose marks set it themselves; a row seeds its swipe tint. A hierarchical tint falls back to the system's blue.
 const CONTROL_TINT = PlatformColor('label')
 export const neutralTint = Modifier.cases.tint.make({tint: CONTROL_TINT})
 

@@ -9,7 +9,7 @@ import type {Leaf} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import type {MirrorBar} from '@deslop/components/slots'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
@@ -23,7 +23,7 @@ import type {Board, KeyUse, ListRead} from '#usage/screen.ts'
 // A chart with nothing to draw: a read that failed keeps only its range.
 const EMPTY_AXIS = {down: [], readouts: [], slots: 0, ticks: [], up: []} as const
 // The palette colour each flag's tone draws in.
-const TONES = {error: 'error', quiet: 'secondary', warning: 'warning'} as const
+const TONES = {error: 'error', quiet: 'ink2', warning: 'warning'} as const
 
 // Reserve the height of the spend and its caption while they load.
 export const RESERVED_SPEND = {detail: Option.some('0.0M tokens'), unit: '', value: '$00.00'}
@@ -31,11 +31,11 @@ export const RESERVED_SPEND = {detail: Option.some('0.0M tokens'), unit: '', val
 // What every scrub frame reuses: the time axis and the bars, drawn once from the board, not on every slot a finger crosses.
 export type Drawing = {readonly axis: ReturnType<typeof boardAxis>; readonly bars: ReturnType<typeof barsOf>}
 
-// What both columns draw from: the board over the range with its drawing, the app's hue, and the keys and servers as rows.
+// What both columns draw from: the board over the range with its drawing, the label colour, and the keys and servers as rows.
 export type Directory = {
 	readonly board: Option.Option<Board>
 	readonly drawing: Option.Option<Drawing>
-	readonly hue: string
+	readonly ink: string
 	readonly keys: readonly KeyRow[]
 	readonly servers: readonly ServerRow[]
 }
@@ -44,8 +44,8 @@ export type Directory = {
 export type Figure = {readonly detail: Option.Option<string>; readonly unit: string; readonly value: string}
 
 // The board's axis and bars, once per read.
-export function drawingOf(board: Board, period: TimeFrame, hue: string) {
-	return {axis: boardAxis(board, period), bars: barsOf(board, hue)} satisfies Drawing
+export function drawingOf(board: Board, period: TimeFrame, ink: string) {
+	return {axis: boardAxis(board, period), bars: barsOf(board, ink)} satisfies Drawing
 }
 
 // The slots every figure spans: the one a finger is on, else the whole range; with the drawing they are drawn on.
@@ -84,15 +84,10 @@ export function usageCell(
 	}
 ) {
 	const range = options.ranged
-		? {
-				choose: screen.toolbar.choose,
-				ranges: TimeFrame.literals,
-				selected: screen.directory.period,
-				tint: palettes[theme.scheme].accent.gateway
-			}
+		? {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period}
 		: undefined
 	function quiet(text: string) {
-		return {color: palettes[theme.scheme].secondary, text}
+		return {color: iphonePalettes[theme.scheme].ink2, text}
 	}
 	return Option.match(options.drawn, {
 		onNone: () =>
@@ -112,13 +107,9 @@ export function usageCell(
 						'',
 						row<never>(system, theme, {
 							action: problem.retry
-								? rowAction<never>(
-										system,
-										{disabled: false, hue: palettes[theme.scheme].accent.gateway, label: 'Retry'},
-										el => screen.retry(el, 'buttonPress')
-									)
+								? rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retry(el, 'buttonPress'))
 								: undefined,
-							color: palettes[theme.scheme].error,
+							color: iphonePalettes[theme.scheme].error,
 							id: 'chart-failure',
 							name: problem.retry ? options.failed : problem.text,
 							wrap: true
@@ -138,7 +129,7 @@ export function usageCell(
 				chart: {...found.axis, down: [], up: found.up},
 				detail: pipe(
 					problemOf(options.read),
-					Option.map(problem => ({color: palettes[theme.scheme].error, text: problem.text})),
+					Option.map(problem => ({color: iphonePalettes[theme.scheme].error, text: problem.text})),
 					Option.orElse(() => Option.map(found.figure.detail, quiet)),
 					Option.getOrUndefined
 				),
@@ -189,7 +180,7 @@ export function compactRow(
 					.key('flag')
 					.prop('spacing', 4)
 					.prop('modifiers', [
-						Modifier.cases.foregroundStyle.make({style: palettes[theme.scheme][TONES[flag.tone]]}),
+						Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][TONES[flag.tone]]}),
 						...Option.toArray(
 							Option.map(options.problem, problem =>
 								Modifier.cases.accessibilityLabel.make({label: `${flag.label}, ${problem}`})

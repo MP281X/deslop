@@ -9,7 +9,7 @@ import {loadingSection, unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
@@ -56,12 +56,8 @@ function logs(screen: ScopeScreen, theme: Theme, scope: LogScope, title: string,
 				),
 			page.failed &&
 				row<never>(system, theme, {
-					action: rowAction<never>(
-						system,
-						{disabled: false, hue: palettes[theme.scheme].accent.scope, label: 'Retry'},
-						el => screen.retry(el, 'buttonPress')
-					),
-					color: palettes[theme.scheme].error,
+					action: rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retry(el, 'buttonPress')),
+					color: iphonePalettes[theme.scheme].error,
 					id: `failed:${page.pages}`,
 					name: 'Couldn’t load logs'
 				})
@@ -72,7 +68,7 @@ function logs(screen: ScopeScreen, theme: Theme, scope: LogScope, title: string,
 // The runs of the operation, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
 function runs(screen: ScopeScreen, theme: Theme) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
-	const palette = palettes[theme.scheme]
+	const palette = iphonePalettes[theme.scheme]
 	return section<never>(
 		system,
 		'runs',
@@ -169,7 +165,7 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 										.prop('text', error.title)
 										.prop('modifiers', [
 											Modifier.cases.font.make({textStyle: Option.some('headline')}),
-											Modifier.cases.foregroundStyle.make({style: palettes[theme.scheme].error})
+											Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error})
 										]),
 									system
 										.Text<never>()

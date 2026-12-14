@@ -1,8 +1,10 @@
 import {Array, Option, Predicate} from 'effect'
 
 import {Modifier} from './modifiers.ts'
+import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
+import {rangeLabel} from '#src/shared/format.ts'
 import type {ToolbarOptions} from '#src/shared/model.ts'
 
 // The range a screen draws over, drawn from the screen's own state with the chart it scopes, so it is there on the first render.
@@ -10,10 +12,9 @@ export type RangeOptions = {
 	readonly choose: ToolbarOptions['choose']
 	readonly ranges: readonly string[]
 	readonly selected: string
-	readonly tint: string
 }
 
-// The range's pull-down: a glass capsule in the app's tint, the chosen range as its label beside the system's up-down chevron, over a stock inline picker that checks it.
+// The range's pull-down: a glass capsule in the label colour, the chosen range as its label beside the system's up-down chevron, over a stock inline picker that checks it. Every range reads as the web and MCP name it, such as "24 h".
 export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 	const picker = ui
 		.Picker<M>()
@@ -30,7 +31,7 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 						ui
 							.Text<M>()
 							.key(range)
-							.prop('text', range)
+							.prop('text', rangeLabel(range))
 							.prop('modifiers', [Modifier.cases.tag.make({tag: range})])
 					)
 				)
@@ -42,11 +43,11 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 			Modifier.cases.buttonStyle.make({style: 'glass'}),
 			Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
 			Modifier.cases.controlSize.make({size: 'small'}),
-			Modifier.cases.tint.make({tint: options.tint}),
+			neutralTint,
 			Modifier.cases.fixedSize.make({horizontal: true}),
 			Modifier.cases.frame.make({minHeight: Option.some(44), minWidth: Option.some(44)}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.accessibilityLabel.make({label: `Range: ${options.selected}`})
+			Modifier.cases.accessibilityLabel.make({label: `Range, ${rangeLabel(options.selected)}`})
 		])
 		.children(
 			ui
@@ -59,7 +60,7 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 						.children(
 							ui
 								.Text<M>()
-								.prop('text', options.selected)
+								.prop('text', rangeLabel(options.selected))
 								.prop('modifiers', [
 									Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
 									Modifier.cases.monospacedDigit.make({})

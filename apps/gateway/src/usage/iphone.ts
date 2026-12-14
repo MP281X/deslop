@@ -79,9 +79,7 @@ export function home(
 			Option.map(problemOf(read), problem =>
 				row<never>(system, theme, {
 					action: problem.retry
-						? rowAction<never>(system, {disabled: false, hue: directory.hue, label: 'Retry'}, el =>
-								screen.retry(el, 'buttonPress')
-							)
+						? rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retry(el, 'buttonPress'))
 						: undefined,
 					id: problem.text,
 					name: problem.text,
@@ -129,10 +127,8 @@ export function home(
 							Array.map(directory.keys, key =>
 								compactRow(theme, {
 									action: Option.map(key.problem, () =>
-										rowAction<never>(
-											system,
-											{disabled: screen.busy || !screen.writable, hue: directory.hue, label: 'Replace'},
-											el => screen.replace(el, 'buttonPress', key.provider)
+										rowAction<never>(system, {disabled: screen.busy || !screen.writable, label: 'Replace'}, el =>
+											screen.replace(el, 'buttonPress', key.provider)
 										)
 									),
 									flag: key.flag,
@@ -158,7 +154,7 @@ export function home(
 							'Calls',
 							Array.map(directory.servers, server =>
 								compactRow(theme, {
-									action: Option.fromUndefinedOr(serverFix(screen, directory.hue, server).action),
+									action: Option.fromUndefinedOr(serverFix(screen, server).action),
 									flag: server.flag,
 									id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
 									mark: serverTile(theme.scheme, server),

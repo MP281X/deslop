@@ -9,8 +9,8 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/styles'
-import {palettes} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/tokens'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {GatewayScreen} from '#app'
 
@@ -26,18 +26,16 @@ export function serverTile(scheme: Scheme, server: ServerRow) {
 		...Option.getOrUndefined(server.mark),
 		scheme,
 		symbol: 'link',
-		tint: palettes[scheme].secondary
+		tint: iphonePalettes[scheme].ink2
 	})
 }
 
-// What a server that needs him offers, on its row and on its page: its one action in the app's hue, and whether the connect it started is on its way, when a spinner takes the action's place and every other row stays usable.
-export function serverFix(screen: GatewayScreen, hue: string, server: ServerRow) {
+// What a server that needs him offers, on its row and on its page: its one action, and whether the connect it started is on its way, when a spinner takes the action's place and every other row stays usable.
+export function serverFix(screen: GatewayScreen, server: ServerRow) {
 	return {
 		action: Option.getOrUndefined(
 			Option.map(server.action, label =>
-				rowAction<never>(system, {disabled: screen.busy, hue, label}, el =>
-					screen.connect(el, 'buttonPress', server.id)
-				)
+				rowAction<never>(system, {disabled: screen.busy, label}, el => screen.connect(el, 'buttonPress', server.id))
 			)
 		),
 		pending: Option.contains(screen.connecting, server.id)
@@ -72,8 +70,8 @@ export function serverColumn(
 										'attention',
 										'',
 										row<never>(system, theme, {
-											...serverFix(screen, directory.hue, server),
-											color: palettes[theme.scheme].error,
+											...serverFix(screen, server),
+											color: iphonePalettes[theme.scheme].error,
 											id: 'attention',
 											name: problem,
 											wrap: true
@@ -102,9 +100,7 @@ export function serverColumn(
 									system,
 									'tools',
 									'Tools',
-									Array.map(server.names, name =>
-										row<never>(system, theme, {id: `tool:${name}`, mono: true, name, wrap: true})
-									)
+									Array.map(server.names, name => row<never>(system, theme, {id: `tool:${name}`, name, wrap: true}))
 								)
 						]
 					})

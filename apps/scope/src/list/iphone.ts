@@ -10,8 +10,8 @@ import {listMessage, loadingSection, searching} from '@deslop/components/native/
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
@@ -50,12 +50,8 @@ export function retryRow(theme: Theme, message: string, press: Press) {
 		message,
 		'',
 		row<never>(system, theme, {
-			action: rowAction<never>(
-				system,
-				{disabled: false, hue: palettes[theme.scheme].accent.scope, label: 'Retry'},
-				el => press(el, 'buttonPress')
-			),
-			color: palettes[theme.scheme].error,
+			action: rowAction<never>(system, {disabled: false, label: 'Retry'}, el => press(el, 'buttonPress')),
+			color: iphonePalettes[theme.scheme].error,
 			id: message,
 			name: message,
 			wrap: true
@@ -68,7 +64,7 @@ export function logRow(
 	scheme: Scheme,
 	log: {readonly id: string; readonly level: LogLevel; readonly message: string; readonly time: string}
 ) {
-	const palette = palettes[scheme]
+	const palette = iphonePalettes[scheme]
 	const tone = {error: palette.error, warn: palette.warning}
 	return {
 		color: log.level === 'error' ? palette.error : undefined,
@@ -76,7 +72,7 @@ export function logRow(
 		mark: system
 			.Image<never>()
 			.prop('systemName', LEVELS[log.level])
-			.prop('color', log.level === 'error' || log.level === 'warn' ? tone[log.level] : palette.secondary)
+			.prop('color', log.level === 'error' || log.level === 'warn' ? tone[log.level] : palette.ink2)
 			.prop('modifiers', [
 				Modifier.cases.font.make({textStyle: Option.some('body')}),
 				Modifier.cases.frame.make({width: Option.some(24)}),
@@ -137,7 +133,7 @@ function logResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 // A metric's row, which the list's selection opens: its app's mark, its name, red while an outcome fails, its kind under it, and its figure.
 function metricRow(theme: Theme, metric: MetricRow, apps: readonly string[]) {
 	return row<never>(system, theme, {
-		color: metric.failing ? palettes[theme.scheme].error : undefined,
+		color: metric.failing ? iphonePalettes[theme.scheme].error : undefined,
 		id: metric.id,
 		mark: appTile(system, theme.scheme, metric.app, apps),
 		name: metric.failing ? `Failed · ${metric.name}` : metric.name,

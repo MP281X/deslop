@@ -9,8 +9,8 @@ import {packageView, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
@@ -51,7 +51,7 @@ function coverMark(
 					.Stack<never>()
 					.prop('modifiers', [frame, ...quiet])
 					.children(
-						LogoTile<never>(system, {scheme, symbol: GLYPHS[chapter.series], tint: palettes[scheme].secondary})
+						LogoTile<never>(system, {scheme, symbol: GLYPHS[chapter.series], tint: iphonePalettes[scheme].ink2})
 					),
 			onSome: src =>
 				screen.coverFailed(
@@ -73,7 +73,7 @@ const ring = packageView<{label: string; size: number; state: ChapterRow['state'
 
 // The row's trailing day, or the page reached in gold, beside its status.
 function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
-	const palette = palettes[scheme]
+	const palette = iphonePalettes[scheme]
 	const reading = chapter.state === 'reading'
 	const text = chapter.progress?.text ?? chapter.date
 	return system
@@ -90,7 +90,7 @@ function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 							weight: Option.some(reading ? 'semibold' : 'regular')
 						}),
 						Modifier.cases.monospacedDigit.make({}),
-						Modifier.cases.foregroundStyle.make({style: reading ? palette.accent.opm : palette.secondary}),
+						Modifier.cases.foregroundStyle.make({style: reading ? palette.ink : palette.ink2}),
 						Modifier.cases.lineLimit.make({limit: 1}),
 						...(reading ? [Modifier.cases.accessibilityLabel.make({label: chapter.progress?.line ?? text})] : [])
 					]),
@@ -99,7 +99,7 @@ function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 				.key('ring')
 				.prop('value', chapter.ratio)
 				.prop('state', chapter.state)
-				.prop('tint', palette.accent.opm)
+				.prop('tint', palette.ink)
 				.prop('size', 18)
 				.prop('label', chapter.status)
 		)
@@ -107,19 +107,19 @@ function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 
 // A chapter: its cover, number and name, its day or the page reached in gold, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
 function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
-	const palette = palettes[theme.scheme]
+	const palette = iphonePalettes[theme.scheme]
 	return swipeRow(system, {
 		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
 		choose: screen.choose,
 		content: row<never>(system, theme, {
 			action: chapterEnd(theme.scheme, chapter),
-			color: chapter.muted ? palette.secondary : undefined,
+			color: chapter.muted ? palette.ink2 : undefined,
 			id: chapter.data.id,
 			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
 			name: chapter.display
 		}),
 		id: chapter.data.id,
-		tint: palette.accent.opm
+		tint: palette.ink
 	})
 }
 
@@ -158,7 +158,7 @@ export function home(screen: OpmScreen, theme: Theme, layout: {readonly beside: 
 						system
 							.Image<never>()
 							.prop('systemName', 'chevron.right')
-							.prop('color', palettes[theme.scheme].accent.opm)
+							.prop('color', iphonePalettes[theme.scheme].ink)
 							.prop('modifiers', [
 								Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
 								HIDDEN

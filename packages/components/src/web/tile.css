@@ -1,6 +1,6 @@
 .design-tile {
-	background: var(--design-control);
-	border: 1px solid var(--design-rule);
+	background: var(--pressed);
+	border: 1px solid var(--hairline);
 	border-radius: 6px;
 	display: inline-flex;
 	flex: none;

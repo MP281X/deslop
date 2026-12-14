@@ -9,6 +9,7 @@
 		"#src/*": "./src/*"
 	},
 	"exports": {
+		"./apps": "./src/shared/apps.gen.ts",
 		"./board": "./src/shared/board.ts",
 		"./chart": "./src/shared/chart.ts",
 		"./components": "./src/shared/components.ts",
@@ -23,8 +24,8 @@
 		"./row": "./src/shared/row.ts",
 		"./shell": "./src/shared/shell.ts",
 		"./slots": "./src/shared/slots.ts",
-		"./styles": "./src/shared/styles.ts",
 		"./system-colors": "./src/shared/system-colors.ts",
+		"./tokens": "./src/shared/tokens.ts",
 		"./web": "./src/web/style.ts",
 		"./web/auth.css": "./src/web/auth.css",
 		"./web/components": "./src/web/components.ts",

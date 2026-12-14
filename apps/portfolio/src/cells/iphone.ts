@@ -4,7 +4,7 @@ import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {section} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
-import type {Scheme} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/tokens'
 
 import {ProfileScreen} from '#profile/shared.ts'
 

@@ -6,8 +6,8 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import type {Content} from '@deslop/components/native/pane'
 import {loadingView, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
@@ -96,7 +96,7 @@ export function logsPage(
 							.prop('text', `Stopped updating · ${cause}`)
 							.prop('modifiers', [
 								Modifier.cases.font.make({textStyle: Option.some('caption')}),
-								Modifier.cases.foregroundStyle.make({style: palettes[scheme].warning})
+								Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].warning})
 							])
 					)
 				)

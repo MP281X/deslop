@@ -10,8 +10,8 @@ import type {RangeOptions} from '@deslop/components/native/range'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -34,7 +34,7 @@ export function appTile(system: SwiftUI, scheme: Scheme, app: string, apps: read
 export function runFigure(scheme: Scheme, moment: {readonly failures: number; readonly runs: number}) {
 	return {
 		detail: {
-			color: moment.failures > 0 ? palettes[scheme].error : palettes[scheme].secondary,
+			color: moment.failures > 0 ? iphonePalettes[scheme].error : iphonePalettes[scheme].ink2,
 			text: `${compactCountFormat.format(moment.failures)} failed`
 		},
 		total: Option.some({unit: runsUnit(moment.runs), value: compactCountFormat.format(moment.runs)})
@@ -48,7 +48,7 @@ export function failedBadge(system: SwiftUI, scheme: Scheme, count: string) {
 		.key('failed')
 		.prop('spacing', 3)
 		.prop('modifiers', [
-			Modifier.cases.foregroundStyle.make({style: palettes[scheme].error}),
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].error}),
 			Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
 			Modifier.cases.monospacedDigit.make({}),
 			Modifier.cases.fixedSize.make({horizontal: true}),
@@ -79,8 +79,7 @@ export function homeChart(
 				)
 			)) satisfies ScopeScreen['toolbar']['choose'],
 		ranges: TimeFrame.literals,
-		selected: screen.range,
-		tint: palettes[theme.scheme].accent.scope
+		selected: screen.range
 	} satisfies RangeOptions
 	const empty = {down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []}
 	if (!options.shown || screen.activityFailed) {

@@ -1,5 +1,6 @@
 import {Array, Option, String, pipe} from 'effect'
 
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -42,12 +43,12 @@ function source(h: WebHost, note: ReturnType<typeof libraryRow>) {
 		onNone: () =>
 			h.span
 				.class('stash-source')
-				.style({...inlineRow, ...positioned, font: '450 13px/1.35 var(--font-sans)', gap: '6px', zIndex: '1'})
+				.style({...inlineRow, ...positioned, font: '400 13px/1.35 var(--font-sans)', gap: '4px', zIndex: '1'})
 				.children(mark, label),
 		onSome: href =>
 			h.a
 				.class('stash-source')
-				.style({...inlineRow, ...positioned, font: '450 13px/1.35 var(--font-sans)', gap: '6px', zIndex: '1'})
+				.style({...inlineRow, ...positioned, font: '400 13px/1.35 var(--font-sans)', gap: '4px', zIndex: '1'})
 				.attrs({
 					'aria-label': `Open ${note.title} on ${note.mark.label} ${label}`,
 					href,
@@ -104,15 +105,15 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 					h.article
 						.key(found.note.id)
 						.class('stash-reader')
-						.style({...breaks, maxWidth: 'var(--stash-measure)', padding: '24px clamp(14px, 4cqw, 32px) 40px'})
+						.style({...breaks, maxWidth: 'var(--stash-measure)', padding: '24px var(--gutter)'})
 						.children(
 							found.duplicate &&
 								h.div
 									.style({
 										...row,
-										color: 'var(--accent, var(--lyra-ink))',
+										color: colors.ink,
 										font: '500 13px/1.3 var(--font-sans)',
-										gap: '6px',
+										gap: '4px',
 										marginBottom: '16px'
 									})
 									.attr('role', 'status')
@@ -124,7 +125,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 							found.summaryOnly &&
 								h.div
 									.class('stash-source')
-									.style({...inlineRow, ...positioned, font: '450 13px/1.35 var(--font-sans)', gap: '6px', zIndex: '1'})
+									.style({...inlineRow, ...positioned, font: '400 13px/1.35 var(--font-sans)', gap: '4px', zIndex: '1'})
 									.children('Offline · Summary'),
 							pipe(
 								found.body,

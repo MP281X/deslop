@@ -1,7 +1,6 @@
 import './split.css'
-import './workspace.css'
 
-import {Array, Function, HashSet, Option, Predicate, String, Struct} from 'effect'
+import {Array, Function, HashSet, Number, Option, Predicate, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -14,13 +13,15 @@ import type {MirrorOptions} from './mirror.ts'
 import {DetailDrawn, KeepPlace, skeleton} from './place.ts'
 import {ICON_SIZE, Icon} from './style.ts'
 
+import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
+import {rangeLabel} from '#src/shared/format.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
-import {colors} from '#src/shared/styles.ts'
-import type {Hue} from '#src/shared/styles.ts'
 import {container, muted, rigid, row, shrinks, statusMessage, wraps} from '#src/web/styles.ts'
+
+const SIDEBAR = 'split-apps'
 
 export type ColumnOptions<M> = {
 	readonly content: () => View.Input<M>
@@ -35,6 +36,21 @@ export type ColumnOptions<M> = {
 
 // The list's address, and the press that returns to it in place.
 export type Back = {readonly href: string; readonly press: Press}
+
+// A page of the current app, listed under it in the sidebar.
+export type NavPage = {
+	readonly count: Option.Option<number>
+	readonly current: boolean
+	readonly href: string
+	readonly label: string
+}
+
+// Another app's address: this page's host with its first label swapped, as `scope.example.com` from `deploy.example.com`. A host without a parent domain, such as a local preview, reaches no other app.
+function appOrigin(app: string, current: string) {
+	if (app === current) return Option.some('')
+	if (!String.startsWith(location.hostname, `${current}.`)) return Option.none()
+	return Option.some(`${location.protocol}//${app}.${String.slice(location.host, Number.increment(current.length))}`)
+}
 
 function column<M>(
 	h: Html.H<M>,
@@ -56,6 +72,12 @@ function column<M>(
 				.class('split-head')
 				.style(container)
 				.children(
+					place.name === 'list' &&
+						h.button
+							.key('switch')
+							.class('split-switch')
+							.attrs({'aria-label': 'Apps', popovertarget: SIDEBAR, type: 'button'})
+							.children(h.img.attrs({alt: '', height: '32', src: '/icon', width: '32'}), Icon(h, 'chevron.down', 12)),
 					Option.getOrUndefined(
 						Option.map(place.back, back =>
 							back.press(
@@ -73,7 +95,7 @@ function column<M>(
 						!String.isEmpty(pane.subtitle) &&
 						h.span
 							.class('split-subtitle')
-							.style({...shrinks, ...muted, flex: '1 1 0', fontSize: '13px', textOverflow: 'ellipsis'})
+							.style({...shrinks, ...muted, flex: '1 1 0', textOverflow: 'ellipsis'})
 							.children(pane.subtitle),
 					Predicate.isNotUndefined(pane.controls) &&
 						h.div
@@ -116,6 +138,8 @@ function column<M>(
 export function splitPane<M>(
 	h: Html.H<M>,
 	options: {
+		// The app's name in the catalog, such as `deploy`.
+		readonly app: string
 		// Where Back leads while an item is chosen; none shows the overview alone.
 		readonly back: Option.Option<Back>
 		readonly detail: ColumnOptions<M>
@@ -123,21 +147,59 @@ export function splitPane<M>(
 		readonly detailKey: Option.Option<string>
 		readonly list: ColumnOptions<M>
 		readonly notice?: string | undefined
+		// The app's own pages, under its name in the sidebar.
+		readonly pages?: readonly NavPage[] | undefined
 		readonly retry: Press
-		readonly workspace: Hue | {readonly accent: Hue; readonly id: string}
 	}
 ) {
-	const workspace = Predicate.isString(options.workspace)
-		? {accent: options.workspace, id: options.workspace}
-		: options.workspace
 	return h.main
 		.class('split')
-		.attr('data-workspace', workspace.id)
-		.style({'--accent': colors.accent[workspace.accent]})
+		.attr('data-app', options.app)
 		.onMount(KeepPlace({}))
 		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
 		.children(
 			Predicate.isNotUndefined(options.notice) && readNotice(h, options.notice),
+			// Every app, the current one with its pages under it. Folded, the same list opens from the header as a sheet.
+			h.nav
+				.key('sidebar')
+				.class('split-side')
+				.attrs({'aria-label': 'Apps', id: SIDEBAR, popover: 'auto'})
+				.children(
+					Array.flatMap(APP_NAMES, app => {
+						const pages = app === options.app ? (options.pages ?? []) : []
+						// The app is the page, or holds the current page.
+						const here = Array.some(pages, Struct.get('current')) ? 'true' : 'page'
+						return Option.match(appOrigin(app, options.app), {
+							onNone: Array.empty,
+							onSome: origin => [
+								h.a
+									.key(app)
+									.class('split-nav')
+									.attrs({
+										'aria-current': app === options.app ? here : undefined,
+										href: `${origin}/`,
+										title: APP_TITLES[app]
+									})
+									.children(
+										h.img.attrs({alt: '', height: '16', src: `${origin}/icon`, width: '16'}),
+										h.span.children(APP_TITLES[app])
+									),
+								...Array.map(pages, page =>
+									h.a
+										.key(`page:${page.href}`)
+										.class('split-nav')
+										.attrs({'aria-current': page.current ? 'page' : undefined, 'data-page': '', href: page.href})
+										.children(
+											h.span.children(page.label),
+											Option.getOrUndefined(
+												Option.map(page.count, count => h.span.class('split-count').children(`${count}`))
+											)
+										)
+								)
+							]
+						})
+					})
+				),
 			column(h, options.list, {back: Option.none(), contentKey: 'content', name: 'list', retry: options.retry}),
 			column(h, options.detail, {
 				back: options.back,
@@ -158,7 +220,7 @@ export function list<M>(
 	return h.div
 		.key(options.key)
 		.class('split-list')
-		.style({paddingBlockEnd: '20px'})
+		.style({paddingBlockEnd: '24px'})
 		.attr('data-columns', options.columns === true ? '' : undefined)
 		.children(options.rows)
 }
@@ -174,44 +236,51 @@ export function section<M>(h: Html.H<M>, key: string, title: string, rows: View.
 		)
 }
 
-// A sheet's primary action can submit a named form or run an independent command.
-export function PrimaryButton<M>(
-	h: Html.H<M>,
-	options: {readonly accent: Hue; readonly disabled?: boolean; readonly form?: string}
-) {
+// A sheet's primary action, the one control filled in ink, can submit a named form or run an independent command.
+export function PrimaryButton<M>(h: Html.H<M>, options: {readonly disabled?: boolean; readonly form?: string}) {
 	return Button(h, {
 		props: {disabled: options.disabled === true, type: Predicate.isUndefined(options.form) ? 'button' : 'submit'}
 	})
 		.class('split-button')
 		.attrs({'data-prominent': '', form: options.form})
-		.style({'--split-hue': colors.accent[options.accent]})
 }
 
+// The range: every choice as a segment where the header has room, else a menu whose button names the choice.
 export function rangeControl<M>(
 	h: Html.H<M>,
 	options: {readonly choose: ToolbarOptions['choose']; readonly ranges: readonly string[]; readonly selected: string}
 ) {
 	const id = 'workspace-range'
-	return h.div
-		.class('split-range')
-		.children(
-			h.button
-				.attrs({
-					'aria-controls': id,
-					'aria-label': `Time range, ${options.selected}`,
-					popovertarget: id,
-					type: 'button'
-				})
-				.children(Icon(h, 'clock', 15), options.selected, Icon(h, 'chevron.down', 11)),
-			Menu(h, {
-				choose: options.choose,
-				id,
-				items: Array.map(options.ranges, range =>
-					Control.cases.Choice.make({checked: range === options.selected, id: range, label: range})
-				),
-				label: 'Time range'
-			}).attr('popover', 'auto')
-		)
+	return h.div.class('split-range').children(
+		h.div.attrs({'aria-label': 'Time range', role: 'group'}).children(
+			Array.map(options.ranges, range =>
+				options.choose(
+					h.button
+						.key(range)
+						.attrs({'aria-pressed': range === options.selected ? 'true' : 'false', type: 'button'})
+						.children(rangeLabel(range)),
+					'click',
+					() => (range === options.selected ? Option.none() : Option.some(range))
+				)
+			)
+		),
+		h.button
+			.attrs({
+				'aria-controls': id,
+				'aria-label': `Time range, ${rangeLabel(options.selected)}`,
+				popovertarget: id,
+				type: 'button'
+			})
+			.children(rangeLabel(options.selected), Icon(h, 'chevron.down', 12)),
+		Menu(h, {
+			choose: options.choose,
+			id,
+			items: Array.map(options.ranges, range =>
+				Control.cases.Choice.make({checked: range === options.selected, id: range, label: rangeLabel(range)})
+			),
+			label: 'Time range'
+		}).attr('popover', 'auto')
+	)
 }
 
 export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
@@ -297,7 +366,6 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>, style: Html.Style = {}
 	return (options.pending ? dialog : options.dismiss(dialog, 'cancel'))
 		.class('split-sheet')
 		.style({
-			boxShadow: '0 12px 36px rgb(0 0 0 / 28%)',
 			boxSizing: 'border-box',
 			maxHeight: 'calc(100dvh - 32px)',
 			width: 'min(calc(100% - 32px), 480px)',
@@ -309,12 +377,7 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>, style: Html.Style = {}
 			options.body,
 			h.div
 				.class('split-sheet-actions')
-				.style({
-					borderBlockStart: '1px solid var(--lyra-border-subtle)',
-					gap: '6px',
-					justifyContent: 'flex-end',
-					paddingBlockStart: '10px'
-				})
+				.style({gap: '8px', justifyContent: 'flex-end', paddingBlockStart: '8px'})
 				.children(options.actions)
 		)
 }
@@ -339,13 +402,15 @@ export function chartCell<M>(
 				Option.map(options.total, total =>
 					h.p
 						.class('split-total')
-						.style({...wraps, alignItems: 'baseline', display: 'flex', gap: '6px', margin: '0 0 10px'})
+						.style({...wraps, alignItems: 'baseline', display: 'flex', gap: '8px', margin: '0 0 8px'})
 						.children(h.b.children(total.value), ' ', h.span.children(total.unit))
 				)
 			),
 			drawn && MirrorChart(h, options.chart),
 			drawn &&
 				Predicate.isNotUndefined(options.caption) &&
-				h.small.style({...muted, display: 'block', fontSize: '13px', marginTop: '8px'}).children(options.caption)
+				h.small
+					.style({...muted, display: 'block', font: '400 12px/16px var(--font-sans)', marginTop: '8px'})
+					.children(options.caption)
 		)
 }

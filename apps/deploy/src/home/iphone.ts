@@ -9,7 +9,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
@@ -55,7 +55,7 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
 		scheme: theme.scheme,
 		symbol: symbolOf(app.title),
-		tint: palettes[theme.scheme].secondary
+		tint: iphonePalettes[theme.scheme].ink2
 	})
 	const name = system
 		.Text<never>()
@@ -64,11 +64,11 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 			Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('medium')}),
 			...(theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})])
 		])
-	const palette = palettes[theme.scheme]
+	const palette = iphonePalettes[theme.scheme]
 	// The badge: an SF Symbol and a word or two in the colour of its state, read whole by VoiceOver.
 	const badge = Option.getOrUndefined(
 		Option.map(app.badge, found => {
-			const color = {error: palette.error, quiet: palette.secondary, warning: palette.warning}[found.tone]
+			const color = {error: palette.error, quiet: palette.ink2, warning: palette.warning}[found.tone]
 			return system
 				.Stack<never>()
 				.key('badge')
@@ -124,7 +124,7 @@ function metersRow(
 	moment: Option.Option<Moment>,
 	directory: Directory
 ) {
-	const palette = palettes[directory.theme.scheme]
+	const palette = iphonePalettes[directory.theme.scheme]
 	const readings = metersOf(machine, moment)
 	const meters = Array.map(readings, meter =>
 		system
@@ -161,7 +161,7 @@ function metersRow(
 				system
 					.Progress<never>()
 					.prop('value', meter.fraction)
-					.prop('modifiers', [Modifier.cases.tint.make({tint: meter.warning ? palette.warning : directory.hue})])
+					.prop('modifiers', [Modifier.cases.tint.make({tint: meter.warning ? palette.warning : directory.ink})])
 			)
 	)
 	const label = `${machine.name}: ${pipe(
@@ -192,7 +192,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 	const drawing = Option.map(directory.board, board => ({
 		...boardAxis(board, directory.range),
 		down: [],
-		up: cpuBarsOf(board, directory.hue)
+		up: cpuBarsOf(board, directory.ink)
 	}))
 	const sections = Array.groupBy(screen.list, Struct.get('section'))
 	const name = Option.match(screen.machine, {
@@ -214,7 +214,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 						chartCell<never>(system, directory.theme, {
 							chart: Option.getOrUndefined(drawing),
 							pick: state.pick,
-							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range, tint: directory.hue},
+							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range},
 							total: Option.some({
 								unit: Option.isSome(state.slot) ? `${name} · ${readingTime(moment)}` : name,
 								value: shown(Option.flatMap(moment, Struct.get('cpu')), cpuLabel)
@@ -241,7 +241,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 										choose: screen.choose,
 										content: serviceRow(app, moment, directory.theme),
 										id: app.id,
-										tint: palettes[directory.theme.scheme].accent.deploy
+										tint: iphonePalettes[directory.theme.scheme].ink
 									})
 								)
 							)

@@ -7,7 +7,7 @@ import type {Html} from 'effect/ui/html'
 import {Icon} from './style.ts'
 
 import type {SymbolName} from '#src/shared/model.ts'
-import {colors} from '#src/shared/styles.ts'
+import {colors} from '#src/shared/tokens.ts'
 import {inlineRow, positioned} from '#src/web/styles.ts'
 
 export type TileOptions = {
@@ -28,7 +28,7 @@ export const tile = {
 	...positioned,
 	alignItems: 'center',
 	boxSizing: 'border-box',
-	color: `var(--tile-tint, ${colors.secondary})`,
+	color: `var(--tile-tint, ${colors.ink3})`,
 	justifyContent: 'center'
 } satisfies Html.Style
 
@@ -47,7 +47,7 @@ export function LogoTile<M>(h: Html.H<M>, options: TileOptions) {
 				h.span
 					.style({
 						...inlineRow,
-						background: colors.surface,
+						background: colors.canvas,
 						borderRadius: '4px',
 						bottom: '-3px',
 						height: '14px',

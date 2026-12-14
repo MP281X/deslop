@@ -9,7 +9,7 @@ import type {SwiftUI} from './swift-ui.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
 import type {FailureAlertOptions, SheetOptions} from '#src/shared/model.ts'
-import type {Scheme} from '#src/shared/styles.ts'
+import type {Scheme} from '#src/shared/tokens.ts'
 
 // What an open sheet or failure presents over a screen.
 export function overlay<M, R = never>(

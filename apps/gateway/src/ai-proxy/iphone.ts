@@ -8,8 +8,8 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/styles'
-import {palettes} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/tokens'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {GatewayScreen} from '#app'
 
@@ -46,7 +46,7 @@ export function keyTile(scheme: Scheme, provider: AiProvider) {
 	return LogoTile<never>(system, {
 		scheme,
 		source: scheme === 'light' ? LIGHT_MARKS[provider] : DARK_MARKS[provider],
-		tint: palettes[scheme].secondary
+		tint: iphonePalettes[scheme].ink2
 	})
 }
 
@@ -66,7 +66,7 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 							...Option.getOrUndefined(markOf(Option.some({host: `${app.name}.mp281x.xyz`}))),
 							scheme: theme.scheme,
 							symbol: 'app',
-							tint: palettes[theme.scheme].secondary
+							tint: iphonePalettes[theme.scheme].ink2
 						}),
 						name: appName(app.name),
 						value: spendLabel(app.use)
@@ -81,7 +81,6 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 				Array.map(parts.models, model =>
 					fact<never>(system, theme, {
 						id: `model:${model.name}`,
-						mono: true,
 						name: model.name,
 						value: spendLabel(model.use),
 						// A model id's dated suffix is what tells two apart.
@@ -119,7 +118,7 @@ export function keyColumn(h: PhoneHost, screen: GatewayScreen, theme: Theme, dir
 										name: 'Key',
 										opens: 'inside',
 										subtitle: Option.getOrUndefined(key.problem),
-										subtitleColor: palettes[theme.scheme].error,
+										subtitleColor: iphonePalettes[theme.scheme].error,
 										value: key.masked
 									},
 									el => screen.replace(el, 'buttonPress', key.provider)

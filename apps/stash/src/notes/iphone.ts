@@ -12,8 +12,8 @@ import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
@@ -26,7 +26,7 @@ const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSep
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
 export function sourceIcon(scheme: Scheme, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
-	return LogoTile<never>(system, {...note.mark, scheme, tint: palettes[scheme].secondary})
+	return LogoTile<never>(system, {...note.mark, scheme, tint: iphonePalettes[scheme].ink2})
 }
 
 function square(side: number) {
@@ -186,7 +186,7 @@ export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<ty
 			title: `Delete ${note.title}?`
 		},
 		content: opening(screen, theme, note, {
-			color: palettes[theme.scheme].error,
+			color: iphonePalettes[theme.scheme].error,
 			id: key,
 			mark: noteMark(screen, note, {side: 40}),
 			name: note.title,
@@ -195,7 +195,7 @@ export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<ty
 		}),
 		id: key,
 		pending,
-		tint: palettes[theme.scheme].accent.stash
+		tint: iphonePalettes[theme.scheme].ink
 	})
 }
 
@@ -203,7 +203,7 @@ export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<ty
 export function readingRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>) {
 	return row<never>(system, theme, {
 		action: system.Progress<never>().key('reading'),
-		color: palettes[theme.scheme].secondary,
+		color: iphonePalettes[theme.scheme].ink2,
 		id: `reading:${note.id}`,
 		mark: noteMark(screen, note, {side: 40}),
 		name: note.title,
@@ -217,7 +217,7 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 	if (share.sending) {
 		return row<never>(system, theme, {
 			action: system.Progress<never>().key('sending'),
-			color: palettes[theme.scheme].secondary,
+			color: iphonePalettes[theme.scheme].ink2,
 			id: key,
 			mark: sourceIcon(theme.scheme, share),
 			name: share.title,
@@ -228,7 +228,7 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 		actions: [deleteControl(`discard:${share.id}`)],
 		choose: screen.rowChoice,
 		content: row<never>(system, theme, {
-			color: palettes[theme.scheme].error,
+			color: iphonePalettes[theme.scheme].error,
 			id: key,
 			mark: sourceIcon(theme.scheme, share),
 			name: share.title,

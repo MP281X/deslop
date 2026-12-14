@@ -36,7 +36,7 @@ export function chapterLine(h: WebHost, chapter: ChapterRow, action: View.Input<
 	return Row.Root(h, {key: chapter.data.id}).children(
 		Row.Content(h).children(
 			Row.Labels(h).children(
-				Row.Title(h, {text: chapter.display, tone: chapter.fresh ? 'opm' : quiet}),
+				Row.Title(h, {text: chapter.display, tone: chapter.fresh ? undefined : quiet}),
 				!String.isEmpty(chapter.date) && Row.Line(h).children(chapter.date)
 			),
 			!String.isEmpty(value) && Row.Value(h, {text: value})

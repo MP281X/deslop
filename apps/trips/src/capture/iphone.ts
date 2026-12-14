@@ -8,8 +8,8 @@ import type {Content} from '@deslop/components/native/pane'
 import {systemText} from '@deslop/components/native/recycled'
 import {system} from '@deslop/components/native/swift-ui'
 import {formField} from '@deslop/components/native/writing-field'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
@@ -19,7 +19,7 @@ const LINE = [Modifier.cases.font.make({textStyle: Option.some('subheadline'), w
 
 // The share queue's one status line under the list, a glass toast while a shared booking is read: a failure first, in the error colour with Retry, or with a close when the server refused it for good; else the spinner while one is on its way. The leg then lands in its day.
 export function shareStatus(screen: TripsScreen, scheme: Scheme) {
-	const error = Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})
+	const error = Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].error})
 	return Option.match(screen.shares.failed, {
 		onNone: () =>
 			screen.shares.sending > 0 &&
@@ -43,7 +43,7 @@ export function shareStatus(screen: TripsScreen, scheme: Scheme) {
 					system
 						.Image<never>()
 						.prop('systemName', 'exclamationmark.triangle.fill')
-						.prop('color', palettes[scheme].error)
+						.prop('color', iphonePalettes[scheme].error)
 						.prop('size', 15),
 					system
 						.Text<never>()
@@ -70,7 +70,7 @@ export function shareStatus(screen: TripsScreen, scheme: Scheme) {
 									.prop('label', 'Retry')
 									.prop('modifiers', [
 										Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-										Modifier.cases.tint.make({tint: palettes[scheme].accent.trips})
+										Modifier.cases.tint.make({tint: iphonePalettes[scheme].ink})
 									]),
 								'buttonPress',
 								share.id
@@ -110,7 +110,7 @@ export function bookingSheet(h: PhoneHost, screen: TripsScreen, scheme: Scheme) 
 								.children(
 									systemText<never>(system, text, 'footnote').prop('modifiers', [
 										Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-										Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})
+										Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].error})
 									])
 								)
 						)

@@ -91,9 +91,9 @@ export function boardingPassHero<M>(
 		readonly countdown?: string | undefined
 		readonly facts: readonly PassFactOptions[]
 		readonly from: PassEndOptions
-		readonly hue: string
 		readonly status?: PassStatusOptions | undefined
 		readonly symbol: SFSymbol
+		readonly tint: string
 		readonly to: PassEndOptions
 	}
 ): SectionElement<M> {
@@ -158,7 +158,7 @@ export function boardingPassHero<M>(
 							.children(
 								passEnd<M>(ui, options.from, 'leading'),
 								ui.Spacer<M>(),
-								ui.Image<M>().prop('color', options.hue).prop('size', 22).prop('systemName', options.symbol),
+								ui.Image<M>().prop('color', options.tint).prop('size', 22).prop('systemName', options.symbol),
 								ui.Spacer<M>(),
 								passEnd<M>(ui, options.to, 'trailing')
 							),
@@ -207,7 +207,7 @@ export function boardingPassHero<M>(
 // A secondary Liquid Glass capsule action button with an optional SF Symbol, such as quick profile links.
 export function glassAction<M>(
 	ui: SwiftUI,
-	options: {readonly hue: string; readonly key: string; readonly label: string; readonly symbol: SFSymbol},
+	options: {readonly key: string; readonly label: string; readonly symbol: SFSymbol; readonly tint: string},
 	press: (el: ButtonElement<M>) => Leaf<M>
 ) {
 	return press(
@@ -220,7 +220,7 @@ export function glassAction<M>(
 				Modifier.cases.buttonStyle.make({style: 'glass'}),
 				Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
 				Modifier.cases.controlSize.make({size: 'small'}),
-				Modifier.cases.tint.make({tint: options.hue})
+				Modifier.cases.tint.make({tint: options.tint})
 			])
 	)
 }

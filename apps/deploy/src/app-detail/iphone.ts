@@ -8,7 +8,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
@@ -80,14 +80,14 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 			}))
 		),
 		...Array.flatMap(app.exposures, site => {
-			const color = Predicate.isUndefined(site.status) ? undefined : palettes[directory.theme.scheme][site.status]
+			const color = Predicate.isUndefined(site.status) ? undefined : iphonePalettes[directory.theme.scheme][site.status]
 			// A failing address says why under its host, as a failing service does in the list.
 			return Predicate.isUndefined(site.url)
 				? []
 				: [{color, id: site.id, line: site.line, name: site.label, url: site.url}]
 		})
 	]
-	const palette = palettes[directory.theme.scheme]
+	const palette = iphonePalettes[directory.theme.scheme]
 	// What isn't charted has no figure to sit under, so its CPU is the first of its facts.
 	const facts = [
 		...(!app.charted && !app.scheduled && app.cpu !== '—'
@@ -120,7 +120,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 									...Array.map(app.processes, process =>
 										row<never>(system, directory.theme, {
 											// One that stopped within the hour steps back, and says so where its memory was.
-											color: process.stopped ? palette.secondary : undefined,
+											color: process.stopped ? palette.ink2 : undefined,
 											id: process.key,
 											name: process.label,
 											value: process.value

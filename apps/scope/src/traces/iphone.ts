@@ -2,8 +2,8 @@ import {Array, Duration, Number, Option} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
 import {system} from '@deslop/components/native/swift-ui'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
@@ -44,7 +44,7 @@ function spanRow(
 	layout: Chart,
 	look: {readonly apps: readonly string[]; readonly first: boolean; readonly scheme: Scheme}
 ) {
-	const palette = palettes[look.scheme]
+	const palette = iphonePalettes[look.scheme]
 	const unit = unitOf(layout.duration)
 	const total = Number.max(1, Duration.toMillis(layout.duration))
 	const failed = span.status === 'failed'
@@ -114,7 +114,7 @@ function spanRow(
 				Modifier.cases.opacity.make({value: layout.width > 0 ? 1 : 0})
 			])
 			.children(
-				rule(width, palette.raised),
+				rule(width, palette.group),
 				system
 					.Group<never>()
 					.prop('modifiers', [

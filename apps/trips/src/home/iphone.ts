@@ -10,8 +10,8 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {ColumnAlignment} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
@@ -23,7 +23,7 @@ import {Dialog} from '#workspace/screen.ts'
 export function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>) {
 	return Option.match(status, {
 		onNone: Function.constUndefined,
-		onSome: found => (found === 'error' ? palettes[scheme].error : palettes[scheme].warning)
+		onSome: found => (found === 'error' ? iphonePalettes[scheme].error : iphonePalettes[scheme].warning)
 	})
 }
 
@@ -36,7 +36,7 @@ function text(value: string, modifiers: readonly Modifier[]) {
 }
 
 function tone(scheme: Scheme, status: ProblemStatus) {
-	return status === 'error' ? palettes[scheme].error : palettes[scheme].warning
+	return status === 'error' ? iphonePalettes[scheme].error : iphonePalettes[scheme].warning
 }
 
 // A warning beside what it is about: its glyph and words in the colour of how bad it is.
@@ -115,7 +115,7 @@ function fact(
 						.prop('systemName', label.symbol)
 						.prop('modifiers', [DECORATIVE])
 						.prop('size', 15)
-						.prop('color', options.color ?? palettes[scheme].secondary),
+						.prop('color', options.color ?? iphonePalettes[scheme].ink2),
 			...Option.toArray(
 				Option.map(options.was ?? Option.none(), was =>
 					text(was, [FOOTNOTE, SECONDARY, Modifier.cases.strikethrough.make({isActive: true, pattern: 'solid'})])
@@ -141,7 +141,7 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 		...Option.toArray(
 			Option.map(next.post, post =>
 				fact(theme.scheme, 'post', {spoken: post.label, symbol: 'door.left.hand.open'}, post.value, {
-					...(Option.isSome(post.was) && {color: palettes[theme.scheme].warning}),
+					...(Option.isSome(post.was) && {color: iphonePalettes[theme.scheme].warning}),
 					was: post.was
 				})
 			)
@@ -211,7 +211,7 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 								.Image<never>()
 								.prop('systemName', next.symbol)
 								.prop('size', 20)
-								.prop('color', palettes[theme.scheme].accent.trips),
+								.prop('color', iphonePalettes[theme.scheme].ink),
 							system.Spacer<never>(),
 							end(theme, next.to, next.arrives, Option.none(), 'trailing')
 						),
@@ -227,7 +227,7 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 						Modifier.cases.background.make({
 							cornerRadius: Option.some(12),
 							shape: Option.some('roundedRectangle'),
-							style: palettes[theme.scheme].control
+							style: iphonePalettes[theme.scheme].tile
 						})
 					])
 					.children(facts)
@@ -236,7 +236,7 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 
 // The change before a leg, in the warning colour when it shrank; it opens nothing.
 function transferLine(scheme: Scheme, id: string, transfer: NonNullable<Option.Option.Value<Leg['transfer']>>) {
-	const color = transfer.tight ? palettes[scheme].warning : palettes[scheme].secondary
+	const color = transfer.tight ? iphonePalettes[scheme].warning : iphonePalettes[scheme].ink2
 	return system
 		.Stack<never>()
 		.key(`transfer:${id}`)
@@ -284,7 +284,7 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 		.Image<never>()
 		.prop('systemName', leg.symbol)
 		.prop('size', 17)
-		.prop('color', color ?? palettes[theme.scheme].secondary)
+		.prop('color', color ?? iphonePalettes[theme.scheme].ink2)
 	const modifiers = [
 		...rowModifiers(leg.id, options),
 		Modifier.cases.accessibilityLabel.make({
@@ -375,7 +375,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 							content,
 							id: leg.id,
 							pending,
-							tint: palettes[theme.scheme].accent.trips
+							tint: iphonePalettes[theme.scheme].ink
 						})
 					]
 				})
