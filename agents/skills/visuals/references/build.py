@@ -1,4 +1,4 @@
-"""Build one self-contained Duo page from trusted local markup and media."""
+"""Build one self-contained Duo page from trusted local panels and media."""
 import argparse
 import base64
 import json
@@ -28,20 +28,18 @@ out = args.out or source.with_suffix(".html")
 if source.suffix != ".js" or out.suffix != ".html":
     parser.error("Use a .js source and .html output")
 
-def encode(path):
-    return base64.b64encode(path.read_bytes()).decode("ascii")
-
 files = {}
 for path in args.assets:
     mime = mimetypes.guess_type(path.name)[0]
-    if path.name in files or not mime or not mime.startswith(("image/", "video/", "font/")):
+    if path.name in files or not mime or not mime.startswith(("image/", "video/")):
         parser.error(f"Duplicate or unsupported media name: {path.name}")
-    files[path.name] = f"data:{mime};base64,{encode(path)}"
+    files[path.name] = f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
 
-css = (kit / "ui.css").read_text().replace("FONT", encode(kit / "Geist.woff2"))
+css = (kit / "ui.css").read_text()
 custom = source.with_suffix(".css")
 if custom.exists():
-    css += "\n" + custom.read_text()
+    # The mock's own styles reach nothing outside a crop.
+    css += "\n@scope (.draw) {\n" + custom.read_text() + "}\n"
 panels = source.read_text()
 count = len(re.findall(r"^\s*panel\s*\(", panels, re.MULTILINE))
 if not count or args.count not in (None, count):
@@ -55,7 +53,9 @@ script = "\n".join([
     "{", panels, "}",
     "if(cursor!==COUNT) throw Error('Incorrect section count')"
 ])
-page = (kit / "prototype.html").read_text().replace("/* STYLES */", css).replace("/* PANELS */", script)
-license_text = (kit / "Geist-LICENSE.txt").read_text().replace("--", "—")
-out.write_text(page + "\n<!--\n" + license_text + "-->\n")
+out.write_text(
+    '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+    '<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>Duo</title>\n'
+    f"<style>\n{css}</style>\n</head>\n<body>\n<script>\n{script}\n</script>\n</body>\n</html>\n"
+)
 print(f"{out.resolve()}  {first}–{first + count - 1}")
