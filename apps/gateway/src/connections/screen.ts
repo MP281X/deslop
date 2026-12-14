@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Option, Order, Record, Schema, pipe} from 'effect'
+import {Array, Number, Option, Order, Record, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -132,4 +132,12 @@ export function serverRows(
 			}
 		})
 	)
+}
+
+// Each server's calls over a usage window, summed across its buckets.
+export function callsByServer(window: McpUsageWindow): Record<ServerId, number> {
+	return Record.fromIterableWith(window.report, server => [
+		server.id,
+		Number.sumAll(Array.map(server.series, Struct.get('calls')))
+	])
 }

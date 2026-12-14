@@ -1,180 +1,112 @@
-/* Gateway's dashboard: the spend beside its bars, then keys and servers as aligned rows under one heading each: a 28 px logo column, the name and its tail or flag, and one trailing column for the number or the action that answers what is wrong. */
-[data-app='gateway'] {
-	--gateway-end: 104px;
-}
-
-[data-app='gateway'] [data-pane='list'] [data-slot='section'] + [data-slot='section'] {
-	border-block-start: 1px solid var(--hairline);
-	margin-block-start: 12px;
-}
-
-[data-app='gateway'] [data-pane='list'] [data-slot='heading'] {
-	align-items: center;
-	border: 0;
-	color: var(--ink);
-	display: flex;
-	font: 600 16px/1.2 var(--font-sans);
-	gap: 8px;
-	justify-content: space-between;
-	letter-spacing: -0.02em;
-	margin: 0;
-	min-height: 44px;
-	padding: 12px 0 4px;
-	text-transform: none;
-}
-
-/* What the numbers count, over their column. */
-[data-app='gateway'] .gateway-section > h2 > small {
-	color: var(--ink3);
-	font: 400 13px/1.2 var(--font-sans);
-	letter-spacing: normal;
-	min-width: var(--gateway-end);
-	text-align: end;
-}
-
-[data-app='gateway'] .gateway-row {
-	border: 0;
-	gap: 0;
-	min-height: 52px;
-	padding: 0;
-}
-
+/* Gateway's rows, on the page and beside list_mcp_connections: the mark, the name and its tail, the state with the action that answers it, then one column of bars and figures that lines up across keys, servers, apps and models. */
 [data-app='gateway'] .gateway-row-content {
-	align-items: center;
-	gap: 12px;
-	padding: 4px 0;
+	gap: 8px;
 }
 
-[data-app='gateway'] .gateway-row-title {
+[data-app='gateway'] .gateway-row-content > .design-row-title {
 	flex: 0 1 auto;
-	font: 500 16px/1.3 var(--font-sans);
-	letter-spacing: -0.01em;
+	min-width: 48px;
+}
+
+[data-app='gateway'] .gateway-tail {
+	color: var(--ink3);
+	flex: 1 1 auto;
+	font: 400 12px/16px var(--font-mono);
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-[data-app='gateway'] .gateway-tail {
-	color: var(--ink3);
-	flex: none;
-	font: 400 13px/1.2 var(--font-mono);
-}
-
-[data-app='gateway'] .gateway-value {
-	color: var(--ink);
-	flex: none;
-	font: 400 14px/1.2 var(--font-sans);
-	font-variant-numeric: tabular-nums;
+/* The state sits at the end of the name's cell, beside the action that answers it. */
+[data-app='gateway'] .gateway-row-content > .gateway-state {
 	margin-inline-start: auto;
-	min-width: var(--gateway-end);
-	text-align: end;
-	white-space: nowrap;
 }
 
-[data-app='gateway'] .gateway-flag {
+[data-app='gateway'] .gateway-row > .split-button {
+	margin-inline-end: 0;
+}
+
+/* One bar column on every row, its figure 48 px wide, so the groups' bars start and end on the same edges. */
+[data-app='gateway'] .gateway-amount {
+	flex: 0 0 40%;
+	margin-inline-end: 8px;
+	min-width: 112px;
+	--figure-width: 48px;
+}
+
+[data-app='gateway'] .gateway-row-content .gateway-line {
+	display: none;
+}
+
+/* What the whole range spent, the first line of the list. */
+[data-app='gateway'] .gateway-summary {
 	align-items: center;
-	display: inline-flex;
-	flex: none;
-	font: 600 13px/1.2 var(--font-sans);
+	color: var(--ink3);
+	display: flex;
+	font: 400 12px/16px var(--font-sans);
+	margin: 0;
+	min-height: 28px;
+}
+
+/* A pane's figures straight on the canvas, each under its label, with no boxes. */
+[data-app='gateway'] .gateway-metrics {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 24px;
+	padding-block: 8px;
+}
+
+[data-app='gateway'] .gateway-metrics > .split-kpi {
+	display: flex;
+	flex-direction: column;
 	gap: 4px;
 }
 
-[data-app='gateway'] .gateway-hidden {
-	clip-path: inset(50%);
-	height: 1px;
-	overflow: hidden;
-	position: absolute;
-	white-space: nowrap;
-	width: 1px;
-}
-
-/* The action takes the number's column: its trailing edge is the row's, past the 8 px it pads its hover by. */
-[data-app='gateway'] .gateway-act {
+[data-app='gateway'] .gateway-metrics strong {
 	align-items: center;
-	background: transparent;
-	border: 0;
-	border-radius: 6px;
-	box-sizing: content-box;
-	color: var(--ink2);
-	cursor: pointer;
-	display: inline-flex;
-	flex: none;
-	font: 600 14px/1.2 var(--font-sans);
-	gap: 4px;
-	justify-content: flex-end;
-	margin-inline-end: -8px;
-	min-height: 44px;
-	min-width: var(--gateway-end);
-	padding-inline: 8px;
+	display: flex;
+	gap: 8px;
 }
 
-[data-app='gateway'] .gateway-act:focus-visible {
-	outline: 2px solid var(--ink2);
-	outline-offset: -2px;
+[data-app='gateway'] .split-list[data-columns] > .gateway-wide {
+	flex-basis: 100%;
 }
 
-[data-app='gateway'] .gateway-act:disabled {
-	cursor: default;
-	opacity: 0.45;
-}
+/* Folded, the bar gives way: the figure stands over its bar, and where the row says it under the name, the name's line carries it alone. */
+@container (width < 440px) {
+	[data-app='gateway'] .gateway-amount {
+		flex-basis: 56px;
+		min-width: 56px;
+		grid-template-columns: minmax(0, 1fr);
+		justify-items: end;
+		row-gap: 4px;
+	}
 
-@media (hover: hover) {
-	[data-app='gateway'] .gateway-act:hover:not(:disabled) {
-		background: var(--hover);
+	[data-app='gateway'] .gateway-amount > .design-meter {
+		grid-row: 2;
+		width: 100%;
+	}
+
+	[data-app='gateway'] .gateway-row[data-line] > .gateway-amount {
+		display: none;
+	}
+
+	[data-app='gateway'] .gateway-row-content .gateway-line {
+		display: block;
+	}
+
+	@media (width < 640px) {
+		[data-app='gateway'] .gateway-summary {
+			font-size: 13px;
+			line-height: 18px;
+		}
 	}
 }
 
-/* Apps and models by spend, and a server's tools: the same rows, the numbers in the same column. */
-[data-app='gateway'] [data-pane='list'] .gateway-add,
-[data-app='gateway'] [data-pane='list'] :is(.gateway-line, .gateway-line-content) {
-	border: 0;
-	padding-inline: 0;
-}
-
-[data-app='gateway'] .gateway-line {
-	min-height: 52px;
-}
-
-[data-app='gateway'] .gateway-line-content {
-	gap: 12px;
-}
-
-[data-app='gateway'] .gateway-line-title {
-	font: 500 16px/1.3 var(--font-sans);
-	letter-spacing: -0.01em;
-}
-
-[data-app='gateway'] .gateway-line-code {
-	font: 400 14px/1.3 var(--font-mono);
-	letter-spacing: normal;
-}
-
-[data-app='gateway'] .gateway-line-value {
-	font: 400 14px/1.2 var(--font-sans);
-	font-variant-numeric: tabular-nums;
-	min-width: var(--gateway-end);
-	text-align: end;
-}
-@container (width < 560px) {
-	[data-app='gateway'] .gateway-row-content:has(.gateway-flag, .gateway-tail) {
-		display: grid;
-		grid-template-columns: 28px minmax(0, 1fr) auto;
-		gap: 0 12px;
-		.gateway-mark {
-			grid-row: 1 / 3;
-		}
-		:is(.gateway-flag, .gateway-tail) {
-			grid-row: 2;
-			grid-column: 2;
-		}
-		.gateway-value {
-			grid-row: 1 / 3;
-			grid-column: 3;
-		}
-		.gateway-row-title {
-			white-space: normal;
-			overflow-wrap: anywhere;
-		}
+/* Narrower still, a state with its action beside it keeps its coloured glyph and the button says the rest. */
+@container (width < 320px) {
+	[data-app='gateway'] .gateway-row:has(> .split-button) .gateway-state > span:last-child {
+		display: none;
 	}
 }

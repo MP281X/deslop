@@ -2,11 +2,12 @@ import {String, Array, Effect, Function, Option, Predicate, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
+import {Control} from '@deslop/components/model'
 import '@deslop/components/web/gateway.css'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, rangeControl, section, sheet, splitPane} from '@deslop/components/web/split'
+import {headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
@@ -17,7 +18,7 @@ import {ADD_LABEL, ADD_PLACEHOLDER, inputValue} from './shared.ts'
 import {PROVIDERS} from '#ai-proxy/screen.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {entryContent} from '#entry/screen.ts'
+import {ADD_ITEMS, EntrySheet, entryContent} from '#entry/screen.ts'
 import {boardOf} from '#usage/screen.ts'
 import {detail, home} from '#usage/web.ts'
 
@@ -38,12 +39,27 @@ const RetryField = Mount.make('Gateway/RetryField', {}, (node: unknown) =>
 	})
 )
 
-// The one field a key or a server's address is pasted into, with its submit button and why it was refused.
+// What each sheet asks for: a key, a server's address, a provider's new key, or either where no sheet says which.
+function sheetLabel(open: Option.Option<EntrySheet>) {
+	return Option.match(open, {
+		onNone: () => ({label: ADD_LABEL, placeholder: ADD_PLACEHOLDER, title: ADD_LABEL}),
+		onSome: EntrySheet.match({
+			Key: () => ({label: 'Provider key', placeholder: 'oc_sk_…, sk-ant-… or sk-…', title: 'Add key'}),
+			Replace: found => ({
+				label: `New ${PROVIDERS[found.provider].name} key`,
+				placeholder: `Paste ${PROVIDERS[found.provider].prefix}…`,
+				title: `Replace ${PROVIDERS[found.provider].name} key`
+			}),
+			Server: () => ({label: 'MCP server URL', placeholder: 'https://…', title: 'Add server'})
+		})
+	})
+}
+
+// The sheet's one field a key or a server's address is pasted into, with its submit button and why it was refused.
 function addField(h: WebHost, screen: GatewayScreen) {
 	const entry = Option.getOrUndefined(screen.directory.entrySheet)
-	const replacing =
-		Predicate.isNotUndefined(entry) && Predicate.isTagged(entry, 'Replace') ? PROVIDERS[entry.provider] : undefined
-	const label = Predicate.isUndefined(replacing) ? 'Add' : 'Replace'
+	const label = Predicate.isNotUndefined(entry) && Predicate.isTagged(entry, 'Replace') ? 'Replace' : 'Add'
+	const field = sheetLabel(screen.directory.entrySheet)
 	return screen.directory
 		.submit(h.form, 'submit', (payload: unknown) => {
 			if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
@@ -60,13 +76,13 @@ function addField(h: WebHost, screen: GatewayScreen) {
 				.attrs({
 					'aria-describedby': Option.isNone(screen.fieldError) ? undefined : 'gateway-add-error',
 					'aria-invalid': Option.isNone(screen.fieldError) ? undefined : 'true',
-					'aria-label': Predicate.isUndefined(replacing) ? ADD_LABEL : `New ${replacing.name} key`,
+					'aria-label': field.label,
 					autocapitalize: 'none',
 					autocomplete: 'off',
 					autofocus: Predicate.isUndefined(entry) ? undefined : '',
 					enterkeyhint: 'go',
 					name: 'entry',
-					placeholder: Predicate.isUndefined(replacing) ? ADD_PLACEHOLDER : `Paste ${replacing.prefix}…`,
+					placeholder: field.placeholder,
 					readonly: screen.busy || !screen.writable ? '' : undefined,
 					spellcheck: 'false',
 					// Masked as a key, shown as an address so a refused one can be corrected; the input keeps its text and focus as it turns.
@@ -108,20 +124,33 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 						href: GatewayRoute.print(GatewayRoute.Home({search: {period: Option.some(screen.directory.period)}})),
 						press: screen.directory.selection.back
 					})),
+					// A key or server is always open beside the list where it has room: the one chosen, else the one needing him, else the busiest key.
+					beside: true,
 					detail: detail(h, screen, directory),
 					detailKey: screen.directory.selection.id,
 					list: {
-						content: () => [
-							home(h, screen, directory),
-							Option.isNone(screen.directory.entrySheet) && section(h, 'add', '', addField(h, screen))
-						],
+						content: () => home(h, screen, directory),
 						controls: [
 							rangeControl(h, {
 								choose: screen.toolbar.choose,
 								ranges: TimeFrame.literals,
 								selected: screen.directory.period
 							}),
-							headerActions(h, screen.toolbar)
+							// Add leads the header, as on the iPhone: a key or a server's address, each in its sheet.
+							headerActions(h, {
+								...screen.toolbar,
+								actions: [
+									Control.cases.Menu.make({
+										disabled: !screen.writable,
+										id: 'add',
+										items: ADD_ITEMS,
+										label: 'Add',
+										primary: true,
+										symbol: Option.some('plus')
+									}),
+									...screen.toolbar.actions
+								]
+							})
 						],
 						read: screen.directory.lists.read,
 						subtitle: Option.getOrUndefined(screen.directory.lists.note),
@@ -137,7 +166,7 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 								.children('Cancel'),
 							body: addField(h, screen),
 							dismiss: screen.directory.dismissSheet,
-							label: Predicate.isTagged(entry, 'Replace') ? `Replace ${PROVIDERS[entry.provider].name} key` : ADD_LABEL,
+							label: sheetLabel(Option.some(entry)).title,
 							open: true,
 							pending: screen.busy
 						})
