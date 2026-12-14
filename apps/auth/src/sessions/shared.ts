@@ -21,6 +21,9 @@ const BROWSERS = [
 	{name: 'Safari', tokens: ['Safari/']}
 ] as const
 
+// A session ends this many days after its last accepted request.
+export const IDLE_DAYS = 30
+
 // How many minutes a slot holds in each range, and how many slots a range draws, so every range draws at most 60 bars.
 export const SLOT_MINUTES = {'1h': 1, '7d': 180, '10m': 1, '24h': 60, '30d': 720} as const satisfies Record<
 	TimeFrame,

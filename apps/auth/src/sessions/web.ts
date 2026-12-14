@@ -17,6 +17,7 @@ export function endAction(session: BoardRow) {
 		destructive: true,
 		id: endId('page', session.id),
 		label: 'End session',
+		primary: true,
 		symbol: Option.some('trash')
 	})
 }

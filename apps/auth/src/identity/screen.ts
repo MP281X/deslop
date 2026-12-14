@@ -47,6 +47,8 @@ const identityMessages = {
 	Account: {result: AccountRead},
 	// The failure an alert said is acknowledged.
 	DismissFailure: {},
+	// The web's sidebar: the People page, or the sessions on the home.
+	ShowPage: {people: Schema.Boolean},
 	SignIn: {},
 	SignInFailed: {error: AuthError}
 }
@@ -255,8 +257,8 @@ function homeWith(route: Extract<AuthRoute, {_tag: 'Home'}>, item: Option.Option
 				onNone: () => none,
 				onSome: pane =>
 					Pane.match(pane, {
-						Person: found => ({...none, person: Option.some(found.id)}),
-						Session: found => ({...none, session: Option.some(found.id)})
+						Person: found => ({...none, page: Option.some('people' as const), person: Option.some(found.id)}),
+						Session: found => ({...none, page: Option.none<'people'>(), session: Option.some(found.id)})
 					})
 			})
 		}

@@ -1,106 +1,66 @@
-/* Auth's list: the requests to answer, then sessions and people as aligned rows under one heading each: a 28 px mark column, the name over its caption, the count, and a 44 px action column. */
-[data-app='auth'] [data-pane='list'] {
-	--measure: 860px;
-	.auth-group + .auth-group {
-		border-block-start: 1px solid var(--hairline);
-		margin-block-start: 12px;
+/* Auth: sessions and people as rows on one grid, each under the column labels that name its cells. A session's device glyph or a person's face leads; the state, the requests drawn as a bar and the lease drawn as a ring follow. */
+[data-app='auth'] {
+	--auth-session-columns: minmax(0, 1fr) 72px minmax(64px, 0.4fr) 80px;
+	--auth-person-columns: minmax(0, 1fr) 96px 80px;
+
+	.auth-heads,
+	.auth-session > .design-row-content,
+	.auth-person > .design-row-content {
+		column-gap: 12px;
+		display: grid;
+		grid-template-columns: var(--auth-session-columns);
 	}
 
-	.auth-group > h2 {
-		align-items: baseline;
-		border: 0;
+	.auth-heads:has(+ .auth-person),
+	.auth-person > .design-row-content {
+		grid-template-columns: var(--auth-person-columns);
+	}
+
+	/* The labels sit on the rows' text edge, the numbers' labels over the numbers. */
+	.auth-heads {
+		align-items: center;
 		color: var(--ink3);
+		font: 400 12px/16px var(--font-sans);
+		min-height: 28px;
+	}
+
+	.auth-heads > :nth-child(n + 3),
+	.auth-person > .design-row-content > :last-child {
+		justify-self: end;
+		text-align: end;
+	}
+
+	.auth-session,
+	.auth-person {
+		min-height: 48px;
+	}
+
+	.auth-device {
+		align-items: center;
 		display: flex;
-		flex-wrap: wrap;
-		font: 400 13px/1.2 var(--font-sans);
 		gap: 12px;
-		justify-content: space-between;
-		letter-spacing: normal;
-		margin: 0;
-		min-height: 44px;
-		align-content: center;
-		padding: 12px 0 4px;
-		text-transform: none;
+		min-width: 0;
 	}
 
-	.auth-group > h2 > :first-child {
-		color: var(--ink);
-		font-size: 16px;
-		font-weight: 600;
-		letter-spacing: -0.02em;
-	}
-
-	/* The column title sits over the counts, clear of the action column: one 44 px target. */
-	.auth-group > h2 > .auth-column {
-		margin-inline-end: calc(44px);
-		min-width: 64px;
-		text-align: end;
-	}
-
-	.auth-row {
-		border: 0;
-		gap: 8px;
-		min-height: 52px;
-		padding: 0;
-	}
-
-	.auth-row-content {
-		gap: 12px;
-		padding: 0;
-	}
-
-	.auth-avatar {
-		flex: none;
-		height: 28px;
-		width: 28px;
-	}
-
-	.auth-title {
-		font: 500 16px/1.3 var(--font-sans);
-		letter-spacing: -0.01em;
-	}
-
-	.auth-line {
-		color: var(--ink3);
-		font: 400 13px/1.3 var(--font-sans);
-	}
-
-	.auth-value {
-		color: var(--ink);
-		font: 400 14px/1.2 var(--font-sans);
-		font-variant-numeric: tabular-nums;
-		margin-inline-start: auto;
-		min-width: 64px;
-		text-align: end;
-	}
-
-	/* Members have no action, so their dates keep the action column's place and line up with the counts above. */
-	.auth-row:not(:has(> .auth-live, > .auth-end, > .auth-answers)) > .auth-row-content {
-		/* The action column: a 44 px control and the 8 px gap before it. */
-		padding-inline-end: calc(44px + 8px);
-	}
-
-	/* A request: a large face and name, and Deny and Approve as round buttons. */
-	.auth-request {
-		gap: 8px;
-		min-height: 72px;
-	}
-
-	.auth-request .auth-avatar {
-		background: var(--selected);
-		border: 0;
+	/* An idle session reads one step quieter than an active one. */
+	.auth-session:not([data-active]) .design-row-title {
 		color: var(--ink2);
-		font: 600 14px/1 var(--font-sans);
-		height: 40px;
-		width: 40px;
 	}
 
-	.auth-request .auth-title {
-		white-space: normal;
-		overflow-wrap: anywhere;
-		font-size: 16px;
-		font-weight: 600;
-		letter-spacing: -0.02em;
+	.auth-session .design-quantity:last-child {
+		justify-self: end;
+	}
+
+	.auth-lease {
+		align-items: center;
+		display: inline-flex;
+		font-weight: 400;
+		gap: 4px;
+	}
+
+	/* A waiting person: their face and name, Waiting, and Deny and Approve as round buttons. */
+	.auth-request {
+		min-height: 56px;
 	}
 
 	.auth-answers {
@@ -133,76 +93,197 @@
 		opacity: 0.45;
 	}
 
-	/* A session: its device glyph, its name over where it is from, the refused requests, its count and the live dot or the red trash. */
-	.auth-glyph {
-		align-items: center;
-		color: var(--ink3);
-		display: inline-flex;
-		flex: none;
-		justify-content: center;
-		width: 28px;
-	}
-
-	.auth-session .auth-labels {
-		gap: 0;
-	}
-
-	.auth-denied {
-		align-items: center;
-		color: var(--error);
-		display: inline-flex;
-		flex: none;
-		font: 600 13px/1.2 var(--font-sans);
-		font-variant-numeric: tabular-nums;
-		gap: 4px;
-		white-space: nowrap;
-	}
-
-	.auth-live,
-	.auth-end {
-		align-items: center;
-		display: inline-flex;
-		flex: none;
-		height: 44px;
-		justify-content: center;
-		width: 44px;
-	}
-
-	.auth-live::before {
-		background: var(--healthy);
-		border-radius: 50%;
-		content: '';
-		height: 7px;
-		width: 7px;
-	}
-
-	.auth-end {
-		background: none;
-		border: 0;
-		border-radius: 6px;
-		color: var(--error);
-		cursor: pointer;
-		padding: 0;
-	}
-
-	.auth-end:focus-visible,
 	.auth-answer:focus-visible {
 		outline: 2px solid var(--ink2);
 		outline-offset: 2px;
-	}
-
-	.auth-end:disabled {
-		cursor: default;
-		opacity: 0.45;
 	}
 
 	@media (hover: hover) {
 		.auth-answer:hover:not(:disabled) {
 			filter: brightness(1.12);
 		}
+	}
 
-		.auth-end:hover:not(:disabled) {
-			background: color-mix(in srgb, var(--error) 12%, transparent);
+	/* A session's page: its figures across the top, each its label over its value. */
+	.auth-metrics {
+		align-items: end;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 16px 24px;
+		padding-block: 8px 16px;
+	}
+
+	.auth-metrics strong {
+		align-items: center;
+		display: flex;
+		gap: 8px;
+	}
+
+	.auth-metrics .design-quantity {
+		column-gap: 8px;
+		font: inherit;
+		grid-template-columns: auto auto;
+	}
+
+	.auth-legend {
+		align-items: center;
+		display: inline-flex;
+		font-weight: 400;
+		gap: 12px;
+	}
+
+	/* Ending a session cannot be undone, so its header action reads red. */
+	[data-pane='detail'] .split-controls [aria-label='End session'] {
+		color: var(--error);
+	}
+
+	/* Narrow, a session keeps its name, its state and when it ends; its requests are on its page. */
+	@container (width < 480px) {
+		.auth-heads,
+		.auth-session > .design-row-content {
+			grid-template-columns: minmax(0, 1fr) 72px 80px;
+		}
+
+		.auth-heads:not(:has(+ .auth-person)) > :nth-child(3),
+		.auth-session > .design-row-content > .design-quantity:nth-child(3) {
+			display: none;
+		}
+
+		.auth-heads:has(+ .auth-person),
+		.auth-person > .design-row-content {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+
+		.auth-heads:has(+ .auth-person) > :last-child,
+		.auth-person > .design-row-content > :last-child {
+			display: none;
+		}
+	}
+}
+
+/* Narrower still, as beside an open session on the Duo, a session keeps its name and when it ends; the open session beside it says its state. */
+@container (width < 320px) {
+	[data-app='auth'] {
+		.auth-heads:not(:has(+ .auth-person)),
+		.auth-session > .design-row-content {
+			grid-template-columns: minmax(0, 1fr) 80px;
+		}
+
+		.auth-heads:not(:has(+ .auth-person)) > :nth-child(2),
+		.auth-session > .design-row-content > .design-row-status {
+			display: none;
+		}
+	}
+}
+
+/* list_people in T3's reply: the same people grid, its labels and each person's state, active sessions and since. Under 560 px a row is the face, the name and role over since, and the state. */
+.auth-people {
+	.auth-people-heads,
+	.auth-people-row > .design-row-content {
+		column-gap: 12px;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 136px 128px 72px;
+	}
+
+	/* The labels keep the answers' place too, so each sits over its column. */
+	.auth-people-heads {
+		grid-template-columns: minmax(0, 1fr) 136px 128px 72px 152px;
+	}
+
+	.auth-people-heads {
+		align-items: center;
+		color: var(--ink3);
+		font: 400 12px/16px var(--font-sans);
+		min-height: 28px;
+	}
+
+	.auth-people-heads > :nth-child(4),
+	.auth-people-row > .design-row-content > :last-child {
+		justify-self: end;
+		text-align: end;
+	}
+
+	.auth-people-row {
+		gap: 12px;
+		min-height: 32px;
+	}
+
+	.auth-people-row .design-row-avatar {
+		font-size: 12px;
+		height: 20px;
+		width: 20px;
+	}
+
+	.auth-people-name {
+		align-items: center;
+		display: flex;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.auth-people-name b {
+		font-weight: 500;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.auth-people-since {
+		display: none;
+	}
+
+	/* Room for Deny… and Approve, the widest answers. */
+	.auth-people-actions {
+		display: flex;
+		flex: none;
+		justify-content: flex-end;
+		width: 152px;
+	}
+
+	.auth-people-actions [data-step]:not([hidden]) {
+		display: inline-flex;
+		gap: 4px;
+	}
+}
+
+@container view (width < 560px) {
+	.auth-people {
+		.auth-people-heads {
+			display: none;
+		}
+
+		.auth-people-row > .design-row-content {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+
+		.auth-people-row > .design-row-content > :nth-child(3),
+		.auth-people-row > .design-row-content > :nth-child(4) {
+			display: none;
+		}
+
+		.auth-people-row {
+			flex-wrap: wrap;
+			min-height: 40px;
+		}
+
+		/* Narrow, the answers take their own line under the person. */
+		.auth-people-actions {
+			width: 100%;
+		}
+
+		.auth-people-actions:empty {
+			display: none;
+		}
+
+		.auth-people-since {
+			color: var(--ink3);
+			display: block;
+			font-size: 12px;
+			line-height: 16px;
+		}
+
+		.auth-people-row .design-row-labels {
+			padding-block: 0;
 		}
 	}
 }

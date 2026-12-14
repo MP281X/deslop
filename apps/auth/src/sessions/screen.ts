@@ -3,7 +3,7 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {ageOf} from '@deslop/components/format'
+import {ageOf, rangeLabel} from '@deslop/components/format'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -37,7 +37,7 @@ export function endId(from: Ending['from'], id: SessionId) {
 // How long ago a session did something a person would notice.
 export function activityOf(at: DateTime.Utc, now: DateTime.Utc) {
 	const age = ageOf(at, now)
-	return age === 'now' ? 'Just now' : `${age} ago`
+	return age === 'now' ? 'Just now' : `${rangeLabel(age)} ago`
 }
 
 // What the question before a session ends says it is: its browser and device, where it is from, and when it last did anything.

@@ -6,13 +6,14 @@ import {Model} from 'effect/schema'
 import {AuthError, RpcMember, SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-// A row of the sessions page; `current` marks the browser asking.
+// A row of the sessions page; `current` marks the browser asking. `lastSeenAt` is its last accepted request, from which it ends after IDLE_DAYS.
 export class ListedSession extends Model.Class<ListedSession>('ListedSession')({
 	address: Model.FieldOption(Schema.String),
 	browser: Schema.String,
 	current: Schema.Boolean,
 	id: SessionId,
-	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
+	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
+	lastSeenAt: Schema.DateTimeUtcFromMillis
 }) {}
 
 // What one session sent in one slot of a range, counted as the apps asked Auth who the caller was; `at` is the slot's start.

@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Schema, String, Struct, pipe} from 'effect'
 
 import type {AsyncResult} from 'effect/reactivity'
 
@@ -8,7 +8,7 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
-import {isHome, rangeOf, readValue} from '#reads'
+import {isHome, isPeoplePage, rangeOf, readValue} from '#reads'
 import type {AuthRoute, Reader} from '#reads'
 
 import type {SignedAccount} from '#identity/contract.ts'
@@ -16,23 +16,50 @@ import type {ListedScreen, Model} from '#identity/screen.ts'
 import {problem} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
 import {activityOf} from '#sessions/screen.ts'
-import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
+import {IDLE_DAYS, SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
 
 const NONE = {allowed: 0, denied: 0}
 
 export type Count = {readonly allowed: number; readonly denied: number}
 
 export type BoardRow = {
+	// It made requests in the selected range.
+	readonly active: boolean
 	readonly address: string
 	// How long ago it last did anything, as short as the list's line: `8m`, `2h`.
 	readonly age: Option.Option<string>
 	readonly browser: ReturnType<typeof browserOf>
 	readonly counts: readonly Count[]
 	readonly current: boolean
+	// Whole days, rounded up, until it ends by itself, IDLE_DAYS after its last accepted request.
+	readonly daysLeft: number
 	readonly device: string
+	// When it ends by itself.
+	readonly endsAt: DateTime.Utc
 	readonly id: SessionId
 	readonly seen: Option.Option<string>
 }
+
+// When a session last renewed its lease ends, and the whole days left until then.
+export function leaseOf(lastSeenAt: DateTime.Utc, now: DateTime.Utc) {
+	const endsAt = DateTime.add(lastSeenAt, {days: IDLE_DAYS})
+	const left = DateTime.toEpochMillis(endsAt) - DateTime.toEpochMillis(now)
+	return {daysLeft: Number.max(0, Math.ceil(left / Duration.toMillis(Duration.days(1)))), endsAt}
+}
+
+// Sessions that made requests in the range first, then the newest lease first.
+const sessionOrder = pipe(
+	Order.Boolean,
+	Order.flip,
+	Order.mapInput((row: BoardRow) => row.active),
+	Order.combine(
+		pipe(
+			DateTime.Order,
+			Order.flip,
+			Order.mapInput((row: BoardRow) => row.endsAt)
+		)
+	)
+)
 
 // A session leads with its browser and the device it runs on.
 export function sessionName(session: BoardRow) {
@@ -155,22 +182,29 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 	const slot = SLOT_MINUTES[range] * 60_000
 	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(slots)
 	const bySession = Array.groupBy(requests, Struct.get('session'))
-	const rows = Array.map(sessions, session => {
-		const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
-			String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
-		)
-		const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
-		return {
-			address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
-			age: Option.map(session.lastActivityAt, at => ageOf(at, now)),
-			browser: browserOf(session.browser),
-			counts: Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? [])),
-			current: session.current,
-			device,
-			id: session.id,
-			seen: Option.map(session.lastActivityAt, at => activityOf(at, now))
-		} satisfies BoardRow
-	})
+	const rows = pipe(
+		sessions,
+		Array.map(session => {
+			const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
+				String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
+			)
+			const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
+			const counts = Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? []))
+			return {
+				active: totalOf(sum(counts)) > 0,
+				address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
+				age: Option.map(session.lastActivityAt, at => ageOf(at, now)),
+				browser: browserOf(session.browser),
+				counts,
+				current: session.current,
+				device,
+				id: session.id,
+				seen: Option.map(session.lastActivityAt, at => activityOf(at, now)),
+				...leaseOf(session.lastSeenAt, now)
+			} satisfies BoardRow
+		}),
+		Array.sort(sessionOrder)
+	)
 	return Option.some({
 		first,
 		moments: Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE))),
@@ -229,6 +263,8 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 	return {
 		board: boardOf(model, now, viewer),
 		paneReads: reads.pane,
+		// The web's People page is open, in place of the sessions.
+		people: isPeoplePage(model.route),
 		range: rangeOf(model.route),
 		read: reads.list,
 		stale: isSavedRead(model.account) ? savedNotice(model.account) : reads.stale
