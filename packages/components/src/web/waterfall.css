@@ -80,7 +80,7 @@ button.design-time-row[aria-expanded='true'] {
 
 .design-time-track > i {
 	background: var(--ink3);
-	border-radius: 1px;
+	border-radius: 0;
 	height: 4px;
 	inset-inline-start: var(--left);
 	min-width: 2px;

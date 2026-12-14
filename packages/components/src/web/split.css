@@ -563,7 +563,7 @@
 
 .split-state {
 	flex: 1;
-	padding: 24px;
+	padding-block: 24px;
 }
 
 .split-state > p {

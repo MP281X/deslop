@@ -66,22 +66,16 @@ export const clipped = {overflow: 'hidden'} as const satisfies Html.Style
 // Lets its children query its inline size.
 export const container = {containerType: 'inline-size'} as const satisfies Html.Style
 
-// A subgrid row of its parent's columns.
-export const subgrid = {...grid, gridColumn: '1 / -1', gridTemplateColumns: 'subgrid'} as const satisfies Html.Style
-
 // A short note under a form or table.
 export const caption = {...muted, fontSize: '13px'} as const satisfies Html.Style
 
-// A pane's empty, failed or waiting message, centred in its place.
+// A pane's empty, failed or waiting message: quiet body text where the first row would stand, with its action under it, so the layout never jumps.
 export const statusMessage = {
 	...row,
 	...muted,
+	alignItems: 'flex-start',
 	flexDirection: 'column',
-	fontFamily: 'var(--font-mono)',
-	fontSize: '12px',
-	gap: '12px',
-	justifyContent: 'center',
-	textAlign: 'center'
+	gap: '12px'
 } as const satisfies Html.Style
 
 // A sheet's fields stacked over its actions.

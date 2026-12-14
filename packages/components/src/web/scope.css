@@ -108,7 +108,7 @@
 
 /* Inside its app's group a row drops the mark and starts under the group's name: the chevron's 16 px and the mark's 16 px, each with its 8 px gap. */
 .scope-op[data-nested] .scope-op-name {
-	padding-inline-start: 48px;
+	padding-inline-start: calc(16px + 8px + 16px + 8px);
 }
 
 .scope-mark {
@@ -139,9 +139,10 @@
 	color: var(--ink3);
 }
 
+/* The row's 8 px inset, then the nested name's start. */
 .scope-more {
 	color: var(--ink2);
-	padding-inline-start: 56px;
+	padding-inline-start: calc(8px + 16px + 8px + 16px + 8px);
 }
 
 .scope-op-line {
@@ -199,8 +200,9 @@
 		font-weight: 400;
 	}
 
+	/* The chevron and its gap, then the 32 px mark. */
 	.scope-op[data-nested] .scope-op-name {
-		padding-inline-start: 56px;
+		padding-inline-start: calc(16px + 8px + 32px);
 	}
 
 	.scope-app,
@@ -317,7 +319,7 @@
 
 .scope-key > i {
 	background: var(--error);
-	border-radius: 1px;
+	border-radius: 0;
 	height: 8px;
 	width: 8px;
 }
