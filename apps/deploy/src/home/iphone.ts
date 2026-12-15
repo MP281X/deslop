@@ -4,8 +4,7 @@ import {percentOf} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {list, meter, row, section, stateMark} from '@deslop/components/native/pane'
-import {segments} from '@deslop/components/native/range'
+import {list, meter, row, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -19,7 +18,7 @@ import {SECTIONS, markOf, shown, symbolOf} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {noticeRow} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
-import {MACHINE, NEARLY_FULL} from '#machine/screen.ts'
+import {MACHINE, NEARLY_FULL, RESOURCE_SYMBOLS, type Resource} from '#machine/screen.ts'
 import {NO_USAGE, bytesLabel, meansOf} from '#metrics/screen.ts'
 import type {Usage} from '#metrics/screen.ts'
 
@@ -87,34 +86,22 @@ function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, 
 	})
 }
 
-function gauge(theme: Theme, label: string, value: Option.Option<number>, capacity: number) {
+function gauge(theme: Theme, label: Resource, value: Option.Option<number>, capacity: number) {
 	const fraction = Option.filter(value, () => capacity > 0)
 	const amount = shown(value, label === 'CPU' ? percentOf : bytesLabel)
 	const share = Option.match(fraction, {onNone: Function.constant(0), onSome: used => used / capacity})
-	const tone = share >= NEARLY_FULL ? 'warning' : 'healthy'
+	const tone = share >= NEARLY_FULL ? 'warning' : 'ink'
 	const percent = Option.isSome(fraction) ? percentOf(share * 100) : '—'
-	return system
-		.Column<never>()
+	return meter<never>(system, theme.scheme, share, {
+		label: `${label} ${amount}${amount === percent ? '' : `, ${percent}`}`,
+		ring: {size: 52, symbol: RESOURCE_SYMBOLS[label]},
+		tone: Option.isNone(fraction) ? 'inactive' : tone
+	})
 		.key(label)
-		.prop('spacing', 6)
-		.prop('modifiers', [
-			Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
-			Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-			Modifier.cases.accessibilityLabel.make({label: `${label} ${amount}${amount === percent ? '' : `, ${percent}`}`})
-		])
-		.children(
-			meter<never>(system, theme.scheme, share, {label, ring: 56, tone: Option.isNone(fraction) ? 'inactive' : tone}),
-			text(label, [SECONDARY])
-		)
+		.prop('modifiers', [Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})])
 }
 
-function machineSection(
-	screen: DeployScreen,
-	machine: Option.Option.Value<DeployScreen['machine']>,
-	usage: Usage,
-	theme: Theme
-) {
-	const online = Option.isNone(screen.listStatus)
+function machineSection(machine: Option.Option.Value<DeployScreen['machine']>, usage: Usage, theme: Theme) {
 	const gauges = (theme.large ? system.Column<never>() : system.Stack<never>().prop('alignment', 'top'))
 		.key(MACHINE)
 		.prop('spacing', 4)
@@ -136,24 +123,9 @@ function machineSection(
 			system
 				.Slot<never>()
 				.prop('name', 'header')
-				.children(
-					// A custom header takes the list header's ink itself; the state keeps its own colour.
-					system
-						.Stack<never>()
-						.prop('spacing', 4)
-						.prop('modifiers', [SECONDARY])
-						.children(
-							text(machine.name),
-							system.Spacer<never>().prop('minLength', 0),
-							online && stateMark<never>(system, theme.scheme, 'healthy', 'Online')
-						)
-				),
+				.children(text(machine.name, [SECONDARY])),
 			system.Slot<never>().prop('name', 'content').children(gauges)
 		)
-}
-
-export function pageSwitch(screen: DeployScreen) {
-	return segments<never>(system, {...screen.pages, choose: screen.choose, key: 'pages', standalone: true})
 }
 
 export function home(screen: DeployScreen, directory: Directory, layout: ColumnLayout) {
@@ -172,10 +144,7 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 	return list<never>(system, {
 		key: 'home',
 		rows: [
-			pageSwitch(screen),
-			...Option.toArray(
-				Option.map(screen.machine, machine => machineSection(screen, machine, means.machine, directory.theme))
-			),
+			...Option.toArray(Option.map(screen.machine, machine => machineSection(machine, means.machine, directory.theme))),
 			PaneRead.is('Failed')(screen.historyRead) &&
 				section<never>(
 					system,

@@ -17,7 +17,7 @@ import {Icon, embedded} from './style.ts'
 import {visuallyHidden} from './styles.ts'
 
 import type {Figure} from '#src/shared/format.ts'
-import type {InkedBrand, State, Tone} from '#src/shared/tokens.ts'
+import type {InkedBrand, MeterTone, State, Tone} from '#src/shared/tokens.ts'
 import {brandInk, colors} from '#src/shared/tokens.ts'
 
 // Each state's glyph: a tinted shape under its stroke, so the colour never stands alone. The iPhone draws the same states with `STATE_SYMBOLS`.
@@ -191,7 +191,7 @@ export type MeterOptions = {
 	readonly ring?: number
 	// The ring's line as a share of its radius, thicker for a larger ring.
 	readonly thickness?: number
-	readonly tone?: Tone
+	readonly tone?: MeterTone
 }
 
 export function meter<M>(h: Html.H<M>, fraction: number, options: MeterOptions = {}) {

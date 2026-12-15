@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, Predicate, Schema} from 'effect'
+import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {Beside} from './beside.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
@@ -49,6 +49,7 @@ export const ToolbarPlacement = Schema.Literals([
 	'largeSubtitle',
 	'primaryAction',
 	'principal',
+	'range',
 	'topBarLeading',
 	'topBarTrailing'
 ])
@@ -97,8 +98,10 @@ function column<M>(
 	})
 	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
 	const extra = place.extra ?? Option.none()
-	const subtitle = Option.orElse(Option.fromUndefinedOr(pane.subtitle), () =>
-		Option.liftPredicate(' ', () => pane.subtitled === true && PaneRead.is('Loading')(pane.read))
+	const heading = pipe(
+		Option.fromUndefinedOr(pane.subtitle),
+		Option.orElse(() => Option.liftPredicate(' ', () => pane.subtitled === true && PaneRead.is('Loading')(pane.read))),
+		Option.orElse(() => Option.liftPredicate('', () => place.beside))
 	)
 	const accessory = Option.liftPredicate(
 		pane.accessory,
@@ -110,7 +113,7 @@ function column<M>(
 		.children(
 			content,
 			...Option.toArray(
-				Option.map(subtitle, line => {
+				Option.map(heading, line => {
 					// The system's navigationSubtitle ignores the text colour. Both placements use the same legible ink.
 					const caption = ui
 						.Text<M>()
@@ -132,18 +135,18 @@ function column<M>(
 									.Text<M>()
 									.prop('text', pane.title)
 									.prop('modifiers', [
-										Modifier.cases.font.make({textStyle: Option.some('headline')}),
+										Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('semibold')}),
 										Modifier.cases.minimumScaleFactor.make({factor: 0.83}),
 										Modifier.cases.lineLimit.make({limit: 1})
 									]),
-								caption
+								String.isNonEmpty(line) && caption
 							)
 					)
 				})
 			),
 			...Option.toArray(
 				Option.map(Option.fromUndefinedOr(pane.range), range =>
-					toolbarItem<M>('range', {placement: 'topBarTrailing', prominent: true}).children(rangeMenu<M>(ui, range))
+					toolbarItem<M>('range', {placement: 'range', prominent: true}).children(rangeMenu<M>(ui, range))
 				)
 			),
 			...Array.flatMap(

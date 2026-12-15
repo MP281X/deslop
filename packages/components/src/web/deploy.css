@@ -196,9 +196,23 @@
 	align-items: center;
 	column-gap: 12px;
 	display: grid;
-	grid-template-columns: 44px minmax(0, 1fr);
+	grid-template-columns: auto minmax(0, 1fr);
 }
 
+.deploy-band:has(.deploy-dial) {
+	grid-template-columns: 52px minmax(0, 1fr);
+}
+.deploy-dial {
+	display: grid;
+	place-items: center;
+	color: var(--ink);
+}
+.deploy-dial > * {
+	grid-area: 1/1;
+}
+.deploy-dial .design-meter[data-ring] {
+	background: conic-gradient(from 225deg, currentColor calc(var(--amount) * 0.75), var(--track) 0 75%, transparent 0);
+}
 .deploy-band-sum b {
 	display: block;
 	font: 600 14px/20px var(--font-sans);

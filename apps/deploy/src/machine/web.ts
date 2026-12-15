@@ -16,6 +16,7 @@ import {
 } from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
+import {Icon} from '@deslop/components/web'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
@@ -29,8 +30,18 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, NEARLY_FULL, boardOfHistory, cpuAt, memoryAt, readingTime} from './screen.ts'
-import type {Board, HistoryNotice} from './screen.ts'
+import {
+	MACHINE,
+	NEARLY_FULL,
+	RESOURCE_SYMBOLS,
+	type Resource,
+	boardOfHistory,
+	cpuAt,
+	memoryAt,
+	readingTime,
+	type Board,
+	type HistoryNotice
+} from './screen.ts'
 
 import type {ItemId} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
@@ -137,28 +148,28 @@ function band(
 	options: {
 		readonly chart?: View.Input<never> | undefined
 		readonly fraction: number
-		readonly mark?: View.Input<never>
-		readonly note: string
+		readonly mark?: View.Content<never>
+		readonly note: Resource
 		readonly value: Figure
 	}
 ) {
-	const tone = options.fraction >= NEARLY_FULL ? 'warning' : 'healthy'
+	const tone = options.fraction >= NEARLY_FULL ? 'warning' : 'ink'
+	const label = `${options.note} ${figureText(options.value)}`
 	return h.div
 		.key(key)
 		.class('deploy-band')
 		.children(
-			h.div
-				.class('deploy-band-sum')
-				.children(
-					options.mark ??
-						meter(h, options.fraction, {
-							label: `${options.note} ${figureText(options.value)}`,
-							ring: 44,
-							thickness: 0.24,
-							tone
-						}),
-					h.b.attr('title', figureText(options.value)).children(options.note)
-				),
+			h.div.class('deploy-band-sum').children(
+				Predicate.isUndefined(options.mark)
+					? h.span
+							.class('deploy-dial')
+							.attr('title', label)
+							.children(
+								meter(h, options.fraction, {label, ring: 52, thickness: 0.16, tone}),
+								Icon(h, RESOURCE_SYMBOLS[options.note], 20)
+							)
+					: [options.mark, h.b.attr('title', figureText(options.value)).children(options.note)]
+			),
 			options.chart
 		)
 }
@@ -194,7 +205,7 @@ export function withChart(
 			? momentLabel(board, screen.historyRange, selected.index)
 			: readingTime(selected.moment)
 		function line(
-			key: string,
+			key: Resource,
 			points: readonly Option.Option<number>[],
 			value: Option.Option<number>,
 			format: (reading: number) => Figure
@@ -223,7 +234,7 @@ export function withChart(
 							times
 						}),
 				fraction: 0,
-				mark: LogoTile(h, {symbol: key === 'CPU' ? 'waveform.path.ecg' : 'server.rack'}),
+				mark: LogoTile(h, {symbol: RESOURCE_SYMBOLS[key]}),
 				note: key,
 				value: figure
 			})
@@ -312,7 +323,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 							)
 						}
 					}),
-				lead: LogoTile(h, {state: 'healthy', symbol: 'server.rack'}),
+				lead: LogoTile(h, {symbol: 'server.rack'}),
 				read: screen.historyRead,
 
 				title: machine.name

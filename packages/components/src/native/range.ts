@@ -24,7 +24,6 @@ export function segments<M>(
 		readonly key: string
 		readonly label: string
 		readonly selected: string
-		readonly standalone?: boolean
 	}
 ) {
 	const picker = ui
@@ -33,12 +32,6 @@ export function segments<M>(
 		.prop('label', options.label)
 		.prop('selection', options.selected)
 		.prop('modifiers', [
-			...(options.standalone === true
-				? [
-						Modifier.cases.listRowBackground.make({color: '#00000000'}),
-						Modifier.cases.listRowSeparator.make({visibility: 'hidden'})
-					]
-				: []),
 			Modifier.cases.pickerStyle.make({style: options.inline === true ? 'inline' : 'segmented'}),
 			Modifier.cases.labelsHidden.make({}),
 			Modifier.cases.disabled.make({disabled: options.disabled === true})
@@ -71,6 +64,7 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 		.key('range')
 		.prop('modifiers', [
 			neutralTint,
+			Modifier.cases.controlSize.make({size: 'small'}),
 			Modifier.cases.fixedSize.make({horizontal: true}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
 			Modifier.cases.accessibilityLabel.make({label: `Range, ${rangeLabel(options.selected)}`})
@@ -84,7 +78,7 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 						.Text<M>()
 						.prop('text', compactRangeLabel(options.selected))
 						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
+							Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
 							Modifier.cases.monospacedDigit.make({})
 						])
 				),

@@ -7,12 +7,12 @@ import {
 	Option,
 	Predicate,
 	Record,
+	Schema,
 	String,
 	Struct,
 	Tuple,
 	pipe
 } from 'effect'
-import type {Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -31,6 +31,9 @@ import type {MetricsRead} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
 
+export type Resource = typeof Resource.Type
+export const Resource = Schema.Literals(['CPU', 'RAM', 'Disk'])
+export const RESOURCE_SYMBOLS = {CPU: 'cpu', Disk: 'internaldrive', RAM: 'memorychip'} as const
 // Past this share of what there is, a meter turns amber.
 export const NEARLY_FULL = 0.9
 

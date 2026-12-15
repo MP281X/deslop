@@ -8,6 +8,7 @@ enum PaneToolbarPlacement: String, Enumerable {
   case largeSubtitle
   case primaryAction
   case principal
+  case range
   case topBarLeading
   case topBarTrailing
 
@@ -17,7 +18,7 @@ enum PaneToolbarPlacement: String, Enumerable {
     case .primaryAction: .primaryAction
     case .principal: .principal
     case .topBarLeading: .topBarLeading
-    case .topBarTrailing: .topBarTrailing
+    case .range, .topBarTrailing: .topBarTrailing
     }
   }
 }
@@ -37,7 +38,14 @@ struct PaneToolbarItemView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    Children()
+    if props.placement == .range {
+      Children()
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .frame(minWidth: 44, minHeight: 44)
+    } else {
+      Children()
+    }
   }
 }
 
@@ -71,6 +79,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
       titled.toolbar {
         ForEach(items) { item in
           ToolbarItem(placement: item.view.props.placement.placement) { item.view }
+            .sharedBackgroundVisibility(item.view.props.placement == .range ? .hidden : .automatic)
             .visibilityPriority(item.view.props.prominent ? .high : .automatic)
         }
       }
@@ -78,6 +87,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
       titled.toolbar {
         ForEach(items) { item in
           ToolbarItem(placement: item.view.props.placement.placement) { item.view }
+            .sharedBackgroundVisibility(item.view.props.placement == .range ? .hidden : .automatic)
         }
       }
     }
@@ -85,6 +95,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
     titled.toolbar {
       ForEach(items) { item in
         ToolbarItem(placement: item.view.props.placement.placement) { item.view }
+          .sharedBackgroundVisibility(item.view.props.placement == .range ? .hidden : .automatic)
       }
     }
 #endif

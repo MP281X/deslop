@@ -10,6 +10,9 @@ export const Scheme = Schema.Literals(['light', 'dark'])
 export type Tone = typeof Tone.Type
 export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new', 'scheduled'])
 
+export type MeterTone = typeof MeterTone.Type
+export const MeterTone = Schema.Literals([...Tone.literals, 'ink'])
+
 // Every state has its own tone: new work is violet, scheduled work teal, beside the five shared tones.
 export type State = typeof State.Type
 export const State = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new', 'scheduled'])

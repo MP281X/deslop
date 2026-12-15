@@ -74,7 +74,7 @@ export function usageRow(
 		readonly key: string
 		readonly mark: ReturnType<typeof LogoTile<never>>
 		readonly reason?: string | undefined
-		readonly state: ReturnType<typeof Row.State<never>>
+		readonly state?: ReturnType<typeof Row.State<never>>
 		readonly target?: Target<never> | undefined
 		readonly title: string
 		readonly tone?: Tone | undefined
@@ -120,11 +120,12 @@ export function usageRow(
 		)
 }
 
-function status(h: WebHost, tone: App['status']['tone'], label: string) {
-	return Row.Status(h, {tone}).attrs({'aria-label': label, role: 'img', title: label}).children(stateMark(h, tone))
-}
 function appState(h: WebHost, app: App, options: {readonly overview: boolean}) {
-	if (options.overview) return status(h, app.status.tone, app.status.text)
+	if (options.overview) {
+		return Row.Status(h, {tone: app.status.tone})
+			.attrs({'aria-label': app.status.text, role: 'img', title: app.status.text})
+			.children(stateMark(h, app.status.tone))
+	}
 	const badge = Option.getOrUndefined(app.badge)
 	if (badge?.symbol === 'arrow.clockwise' && app.item.health === 'quiet') {
 		return Row.Status(h, {tone: badge.tone === 'quiet' ? 'progress' : badge.tone})
@@ -242,7 +243,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 								current: screen.machineSelected,
 								key: MACHINE,
 								mark: LogoTile(h, {symbol: 'server.rack'}),
-								state: status(h, 'healthy', 'Online'),
+
 								target: open.link,
 								title: machine.name
 							},

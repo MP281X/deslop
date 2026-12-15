@@ -18,7 +18,7 @@ import type {Theme} from './theme.ts'
 import {STATE_SYMBOLS} from '#src/shared/model.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {drawsChart} from '#src/shared/slots.ts'
-import {iphonePalettes, type State, type Scheme, type Tone} from '#src/shared/tokens.ts'
+import {iphonePalettes, type State, type Scheme, type MeterTone} from '#src/shared/tokens.ts'
 
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
 
@@ -449,18 +449,30 @@ export function stateLabel<M>(ui: SwiftUI, scheme: Scheme, state: State, label: 
 		])
 }
 
-const ring = packageView<{label: string; size: number; tint: string; value: number}>('MeterRingView', {})
+const ring = packageView<{label: string; size: number; symbol: string; tint: string; value: number}>(
+	'MeterRingView',
+	{}
+)
 
 export function meter<M>(
 	ui: SwiftUI,
 	scheme: Scheme,
 	fraction: number,
-	options: {readonly label: string; readonly ring?: number; readonly tone?: Tone}
+	options: {
+		readonly label: string
+		readonly ring?: {readonly size: number; readonly symbol: string}
+		readonly tone?: MeterTone
+	}
 ) {
 	const tint = iphonePalettes[scheme][options.tone ?? 'ink2']
 	const value = Number.clamp(fraction, {maximum: 1, minimum: 0})
 	if (Predicate.isNotUndefined(options.ring)) {
-		return ring<M>().prop('label', options.label).prop('size', options.ring).prop('tint', tint).prop('value', value)
+		return ring<M>()
+			.prop('label', options.label)
+			.prop('size', options.ring.size)
+			.prop('symbol', options.ring.symbol)
+			.prop('tint', tint)
+			.prop('value', value)
 	}
 	return ui
 		.Progress<M>()
