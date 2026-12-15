@@ -2,7 +2,7 @@ import {Array, Duration, Function, Number, Option, Predicate, pipe} from 'effect
 
 import type {View} from 'effect/ui'
 
-import {momentLabel, ticksOf} from '@deslop/components/board'
+import {momentLabel, slotIndex, ticksOf} from '@deslop/components/board'
 import {Figure, compactCountFormat, countFormat, durationOf, percentFigure} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
@@ -13,7 +13,7 @@ import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, meter} from '@deslop/components/web/row'
-import {chartCell, list, section} from '@deslop/components/web/split'
+import {chartCell, figureSection, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -23,7 +23,6 @@ import {
 	barsOf,
 	callsOver,
 	dollarTick,
-	indexOf,
 	keyOver,
 	lookupRead,
 	problemOf,
@@ -236,7 +235,7 @@ function metrics(h: WebHost, items: readonly {readonly label: string; readonly v
 
 // A chart under its name and what one bar measures, such as "$ per 24 min".
 function chartSection(h: WebHost, title: string, unit: string, chart: MirrorOptions) {
-	return section(
+	return figureSection(
 		h,
 		'chart',
 		title,
@@ -407,7 +406,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 						props: {first: board.first, range: screen.directory.usagePeriod},
 						view: state =>
 							rows({
-								at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)),
+								at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => slotIndex(board, slot)),
 								watch: state.watch
 							})
 					})

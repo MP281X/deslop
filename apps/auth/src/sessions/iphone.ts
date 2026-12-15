@@ -1,6 +1,7 @@
 import {Function, Option} from 'effect'
 
-import {compactCountFormat} from '@deslop/components/format'
+import {slotIndex} from '@deslop/components/board'
+import {compactCountFormat, figureText} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -14,7 +15,7 @@ import {endId} from './screen.ts'
 import type {Ending} from './screen.ts'
 
 import type {Board, BoardRow} from '#home/screen.ts'
-import {SESSION_LABELS, countOver, indexOf, sessionBars, sessionName, spanOf, totalOf} from '#home/screen.ts'
+import {SESSION_LABELS, countOver, daysLeftFigure, sessionBars, sessionName, spanOf, totalOf} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 export function endItem(session: BoardRow, from: Ending['from']) {
@@ -51,7 +52,7 @@ export function sessionDetail(h: PhoneHost, screen: ListedScreen, theme: Theme, 
 				session.counts,
 				spanOf(
 					board,
-					Option.flatMap(state.slot, slot => indexOf(board, slot))
+					Option.flatMap(state.slot, slot => slotIndex(board, slot))
 				)
 			)
 			const cell = chartCell<never>(system, theme, {
@@ -79,7 +80,11 @@ export function sessionDetail(h: PhoneHost, screen: ListedScreen, theme: Theme, 
 							name: SESSION_LABELS.lastActive,
 							value: Option.getOrElse(session.seen, Function.constant('—'))
 						}),
-						fact<never>(system, theme, {id: 'expiry', name: 'Ends in', value: `${session.daysLeft} d`})
+						fact<never>(system, theme, {
+							id: 'expiry',
+							name: 'Ends in',
+							value: figureText(daysLeftFigure(session.daysLeft, ''))
+						})
 					])
 				]
 			})

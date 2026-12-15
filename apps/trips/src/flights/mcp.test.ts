@@ -47,7 +47,7 @@ const flight = Flight.make(BOOKED)
 it('tells a leg by route, times and what changed, and never who travels or their booking', () => {
 	assert.deepStrictEqual(legsOf([flight], now), [
 		SummaryLeg.make({
-			changes: ['Leaves 20 min late', 'Gate moved from A3 to B12'],
+			changes: ['Leaves 20\u00a0min late', 'Gate moved from A3 to B12'],
 			date: 'Mon 23 Nov',
 			departs: '10:20',
 			mode: 'flight',

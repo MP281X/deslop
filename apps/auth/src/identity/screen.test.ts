@@ -81,11 +81,9 @@ it('leaves a person’s page only when Auth answers without them, not on the sav
 		name: 'member',
 		requestedAt: Option.none(),
 		role: 'Member',
+		sessions: [],
 		since: Option.none()
 	})
-	assert.deepStrictEqual(
-		leaveGone(route, {people: savedRead([member], DateTime.makeUnsafe(0), {waiting: true})}, DEVELOPER.id),
-		[]
-	)
-	assert.strictEqual(leaveGone(route, {people: AsyncResult.success([member])}, DEVELOPER.id).length, 1)
+	assert.deepStrictEqual(leaveGone(route, {people: savedRead([member], DateTime.makeUnsafe(0), {waiting: true})}), [])
+	assert.strictEqual(leaveGone(route, {people: AsyncResult.success([member])}).length, 1)
 })

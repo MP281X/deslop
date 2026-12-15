@@ -113,24 +113,6 @@
 	}
 }
 
-/* The open leg's number stays whole beside its headline; a long headline ends in an ellipsis instead. */
-[data-app='trips'] h1:has(+ .split-status) {
-	flex-shrink: 0;
-}
-[data-app='trips'] .split-status {
-	flex: 0 1 auto;
-	overflow: hidden;
-}
-[data-app='trips'] .split-status .design-row-status {
-	min-width: 0;
-}
-[data-app='trips'] .split-status .design-row-status > span {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
 /* The leg open: its route large, the line under it, then its calls beside its facts. */
 .trips-title {
 	font: 600 20px/28px var(--font-sans);

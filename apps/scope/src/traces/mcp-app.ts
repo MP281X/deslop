@@ -197,7 +197,7 @@ function spanView(
 					Row.Labels(h).children(
 						Row.Title(h, {text: diagnostic.title, wrap: true}),
 						Row.Line(h, {wrap: true}).children(
-							`${appName(span.service)} · +${milliseconds(Duration.toMillis(span.offsetMs))} ms`
+							`${appName(span.service)} · +${milliseconds(Duration.toMillis(span.offsetMs))}`
 						)
 					)
 				),

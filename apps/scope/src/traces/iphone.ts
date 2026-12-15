@@ -130,7 +130,7 @@ function tick(layout: Chart, at: number, place: ReturnType<typeof placement>) {
 	return system
 		.Text<never>()
 		.key(`tick:${at}`)
-		.prop('text', place.last ? `${unit.show(at)} ${unit.label}` : unit.show(at))
+		.prop('text', place.last ? unit.figure(unit.show(at)) : unit.show(at))
 		.prop('modifiers', [
 			Modifier.cases.font.make({textStyle: Option.some('caption')}),
 			Modifier.cases.monospacedDigit.make({}),

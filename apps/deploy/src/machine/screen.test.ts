@@ -4,7 +4,7 @@ import {Array, DateTime, Duration, Number, Option, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {historyNotice, boardOf, cpuAt as cpuReading, indexOf, linePoints, memoryAt, usedLabel} from './screen.ts'
+import {historyNotice, boardOf, cpuAt as cpuReading, linePoints, memoryAt, usedLabel} from './screen.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import {AppSample, Disk, MachineHistory, Sample} from '#metrics/contract.ts'
@@ -66,12 +66,6 @@ it('puts each sample in the slot its time lies in, the newest last, and leaves u
 	assert.deepStrictEqual(board.moments[54], Option.none())
 })
 
-it('keeps a chosen moment by its calendar slot, which leaves the window when it ages out', () => {
-	assert.deepStrictEqual(indexOf(board, board.first + 12), Option.some(12))
-	assert.deepStrictEqual(indexOf(board, Number.decrement(board.first)), Option.none())
-	assert.deepStrictEqual(indexOf(board, Number.increment(board.first + 59)), Option.none())
-})
-
 it('draws the machine’s CPU on a scale of the whole machine, and a service’s memory under its own peak', () => {
 	const busiest = Array.filter(linePoints(board, 'blue', Option.none(), cpuReading), bar => bar.x === 49)
 	assert.strictEqual(Number.sumAll(Array.map(busiest, Struct.get('y'))), 0.8)
@@ -87,8 +81,8 @@ it('draws the machine’s CPU on a scale of the whole machine, and a service’s
 })
 
 it('words used bytes as the board shows them', () => {
-	assert.strictEqual(usedLabel(16 * GB, 64 * GB), '16.0 / 64.0 GB')
-	assert.strictEqual(usedLabel(450e6, 0), '450 MB')
+	assert.strictEqual(usedLabel(16 * GB, 64 * GB), '16.0 / 64.0\u00a0GB')
+	assert.strictEqual(usedLabel(450e6, 0), '450\u00a0MB')
 })
 
 it('judges a live history by its sampling time even as it awaits the next sample', () => {

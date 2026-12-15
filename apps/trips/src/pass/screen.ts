@@ -152,7 +152,11 @@ function statusOf(flight: Flight, now: DateTime.Utc) {
 		return {
 			arrived: false,
 			problem: 'warning' as const,
-			text: line([change, state, Option.liftPredicate(`Delayed ${minutes} min`, () => minutes >= 5)])
+			text: line([
+				change,
+				state,
+				Option.liftPredicate(`Delayed ${spanOf(Duration.minutes(minutes))}`, () => minutes >= 5)
+			])
 		}
 	}
 	return {arrived: false, problem: undefined, text: Option.getOrElse(state, Function.constant('On time'))}

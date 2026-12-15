@@ -1,4 +1,4 @@
-import {Array, DateTime, Number, pipe} from 'effect'
+import {Array, DateTime, Number, Option, pipe} from 'effect'
 
 import {inZone} from '#src/shared/format.ts'
 
@@ -28,6 +28,11 @@ export function momentOf(range: string, slot: number, epochMs: number) {
 
 // A board's time axis: the slot number of its first moment, counted in whole slots from the epoch, and one slot's length in milliseconds.
 export type Axis = {readonly first: number; readonly moments: readonly unknown[]; readonly slot: number}
+
+// The index of a slot number on a board; a slot that has left the window has none.
+export function slotIndex(board: Omit<Axis, 'slot'>, slot: number) {
+	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < board.moments.length)
+}
 
 // The time a slot's index stands for: the slot's start, as readings are grouped into whole slots from the epoch.
 export function momentLabel(board: Omit<Axis, 'moments'>, range: string, index: number) {

@@ -21,11 +21,13 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {
 	ageOf,
+	Figure,
 	agoOf,
 	countFormat,
 	countOf,
 	durationFigure,
 	durationOf,
+	figureText,
 	fractionFormat,
 	shortHash
 } from '@deslop/components/format'
@@ -218,9 +220,18 @@ export function detailReadOf(
 	return READY
 }
 
+// Milliseconds to a tenth, as a trace measures a span; one too short to read as more than nothing says so.
+function millisecondDigits(ms: number) {
+	return ms > 0 && ms < 0.1 ? '<0.1' : fractionFormat.format(ms)
+}
+
+// A figure in a waterfall's unit, its digits and unit joined by the shared figure form.
+function inUnit(digits: string, unit: string) {
+	return figureText(Figure.make({prefix: '', slot: 'duration', unit, value: digits}))
+}
+
 export function milliseconds(ms: number) {
-	if (ms > 0 && ms < 0.1) return '<0.1'
-	return fractionFormat.format(ms)
+	return inUnit(millisecondDigits(ms), 'ms')
 }
 
 // What a screen reader says for a span: its name, app, runtime, duration and start, then its state when it is not passed, with why.
@@ -231,7 +242,7 @@ export function spanLabel(span: TraceSpan, state: SpanState, value: string, side
 		state === 'passed'
 			? ''
 			: Option.match(diagnosis(span), {onNone: () => `, ${word}`, onSome: message => `, ${word}: ${message}`})
-	return `${span.name}, ${appName(span.service)}${runtime}, ${value} ms at ${milliseconds(Duration.toMillis(span.offsetMs))} ms${reason}`
+	return `${span.name}, ${appName(span.service)}${runtime}, ${value} at ${milliseconds(Duration.toMillis(span.offsetMs))}${reason}`
 }
 
 export function resize(payload: unknown) {
@@ -295,15 +306,16 @@ export function unitOf(duration: Duration.Duration) {
 			// A ruler's figure, `tick`: whole milliseconds, else the unit to a tenth.
 			onNone: () => ({
 				factor: 1,
+				figure: (digits: string) => inUnit(digits, 'ms'),
 				label: 'ms',
-				show: milliseconds,
+				show: millisecondDigits,
 				tick: (ms: number) => countFormat.format(Number.round(ms, 0))
 			}),
 			onSome: unit => {
 				function show(ms: number) {
 					return fractionFormat.format(ms / unit.factor)
 				}
-				return {...unit, show, tick: show}
+				return {...unit, figure: (digits: string) => inUnit(digits, unit.label), show, tick: show}
 			}
 		})
 	)

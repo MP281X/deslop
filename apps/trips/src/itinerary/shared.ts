@@ -70,6 +70,11 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 	})
 }
 
+// A move between two gates or platforms, such as "platform 4 → 7"; one that stays put names its post once, "platform 4".
+export function postMove(label: string, from: string, to: string) {
+	return from === to ? `${label} ${to}` : `${label} ${from} → ${to}`
+}
+
 export function stationChange(feeder: Flight, flight: Flight) {
 	return Option.liftPredicate(`${feeder.to.name} → ${flight.from.name}`, () => !samePlace(feeder.to, flight.from))
 }
@@ -82,7 +87,7 @@ export function boardingPost(flight: Flight, now: DateTime.Utc, options: {readon
 		Option.orElse(() =>
 			Option.match(gate.previous, {
 				onNone: () => labelled(postOf(flight), gate.current),
-				onSome: old => Option.map(gate.current, current => `${postOf(flight)} ${old} → ${current}`)
+				onSome: old => Option.map(gate.current, current => postMove(postOf(flight), old, current))
 			})
 		)
 	)

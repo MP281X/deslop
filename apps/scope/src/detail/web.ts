@@ -9,13 +9,13 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
 import {Row, meter, quantity, stateMark} from '@deslop/components/web/row'
-import {chartCell, headerActions, list, section} from '@deslop/components/web/split'
+import {chartCell, figureSection, headerActions, legend, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'
 
-import {boardOfActivity} from '#activity/screen.ts'
-import type {Row as ActivityRow} from '#activity/screen.ts'
+import {boardOfActivity, figuresAt} from '#activity/screen.ts'
+import type {Row as ActivityRow, OperationUse} from '#activity/screen.ts'
 import {appTile, boardChart, picking} from '#activity/web.ts'
 import {operationFigures} from '#directory/screen.ts'
 import {levelMark, retryRow} from '#list/web.ts'
@@ -106,9 +106,9 @@ function runs(h: WebHost, screen: ScopeScreen) {
 	)
 }
 
-// The range's figures for the operation: its runs, its failed runs beside their share as a ring, and its p95.
-function figures(h: WebHost, heading: Option.Option.Value<ScopeScreen['operationHeading']>) {
-	const said = operationFigures(heading, heading.p95)
+// The operation's figures over the range, or all of the picked moment: its runs, its failed runs beside their share as a ring, and its p95.
+function figures(h: WebHost, moment: OperationUse) {
+	const said = operationFigures(moment)
 	return h.dl
 		.key('figures')
 		.class('scope-figures')
@@ -171,7 +171,13 @@ function runTitle(found: Ready, options: {readonly picked: boolean}) {
 }
 
 // The operation: why its trace failed, its figures, its runs over the range beside its slowest runs, the trace's waterfall, then the chosen span. Until the chosen run's trace is read, the figures, chart and runs stay drawn from the operation, and only the waterfall waits.
-function body(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>, chart: View.Input<never>) {
+function body(
+	h: WebHost,
+	screen: ScopeScreen,
+	ready: Option.Option<Ready>,
+	chart: View.Input<never>,
+	moment: Option.Option<OperationUse> = Option.none()
+) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const key = heading?.name ?? Option.match(ready, {onNone: Function.constant(''), onSome: found => found.title})
 	const picked = Option.isSome(screen.route.search.trace)
@@ -185,13 +191,19 @@ function body(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>, char
 				Option.map(failure => failureLine(h, failure))
 			)
 		),
-		Predicate.isNotUndefined(heading) && figures(h, heading),
+		Predicate.isNotUndefined(heading) &&
+			figures(
+				h,
+				Option.getOrElse(moment, () => heading)
+			),
 		h.div.key('columns').class('scope-columns').children(chart, runs(h, screen)),
 		Option.match(ready, {
-			onNone: () => section(h, 'waterfall', 'Spans', bones(h, 'spans', 6)),
+			onNone: () => figureSection(h, 'waterfall', 'Spans', bones(h, 'spans', 6)),
 			onSome: found =>
 				Array.isReadonlyArrayNonEmpty(found.chart.spans) &&
-				section(h, 'waterfall', runTitle(found, {picked}), spanChart(h, screen, found.chart), {trailing: found.facts})
+				figureSection(h, 'waterfall', runTitle(found, {picked}), spanChart(h, screen, found.chart), {
+					trailing: found.facts
+				})
 		}),
 		list(h, {
 			key: `span:${key}`,
@@ -224,7 +236,7 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 									h,
 									screen,
 									ready,
-									section(
+									figureSection(
 										h,
 										'chart',
 										'Runs',
@@ -240,14 +252,14 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 										{
 											caption: `per ${durationOf(Duration.millis(drawn.board.slot))}`,
 											// The passed runs green over the failed ones red, keyed at the heading's end.
-											trailing: h.span
-												.class('scope-legend')
-												.children(
-													h.span.children(h.i.style({background: colors.healthy}), 'passed'),
-													h.span.children(h.i.style({background: colors.error}), 'failed')
-												)
+											trailing: legend(h, [
+												{color: colors.healthy, label: 'passed'},
+												{color: colors.error, label: 'failed'}
+											])
 										}
-									)
+									),
+									// The figures follow the picked moment as the chart's readout does, the p95 with them.
+									Option.some(figuresAt(Option.fromUndefinedOr(drawn.board.rows[index]), picked.at, own.heading))
 								)
 							)
 					})
@@ -262,7 +274,7 @@ function header(h: WebHost, heading: ScopeScreen['operationHeading']) {
 	return Option.match(heading, {
 		onNone: () => ({code: true}),
 		onSome: found => {
-			const state = operationFigures(found, found.p95).state
+			const state = operationFigures(found).state
 			return {code: true, lead: appTile(h, found.app), status: Row.State(h, state.tone, state.label)}
 		}
 	})

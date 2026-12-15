@@ -271,7 +271,7 @@ it('puts a changed platform in compact view and carries the next scheduled bus w
 	)
 	const props = projection(journey, stepOf(journey, now), now)
 	assert.deepStrictEqual(props.steps[0]?.compact, Option.some('P9'))
-	assert.strictEqual(props.steps[0]?.next, 'FlixBus N34 13:40 · 2 h 05 min')
+	assert.strictEqual(props.steps[0]?.next, 'FlixBus N34 13:40 · 2\u00a0h\u00a005\u00a0min')
 	assert.deepStrictEqual(props.legs[1]?.status, Option.some('Scheduled'))
 	assert.strictEqual(props.done.verb, 'Scheduled arrival')
 })

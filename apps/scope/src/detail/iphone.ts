@@ -1,5 +1,6 @@
 import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
+import {slotIndex} from '@deslop/components/board'
 import {figureText} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
@@ -15,7 +16,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
-import {boardOfActivity, indexOf} from '#activity/screen.ts'
+import {boardOfActivity, figuresAt} from '#activity/screen.ts'
 import {operationFigures, operationLine} from '#directory/screen.ts'
 import {logRow, retryRow} from '#list/iphone.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
@@ -234,17 +235,15 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 		key: `detail:${heading.name}`,
 		props: {first: screen.activity?.first ?? 0, span: screen.activityRange},
 		view: state => {
-			const moment = pipe(
-				Option.all({drawn, index, slot: Option.filter(state.slot, () => !held)}),
-				Option.flatMap(found =>
-					Option.flatMap(indexOf(found.drawn.board, found.slot), at =>
-						Option.fromUndefinedOr(found.drawn.board.rows[found.index]?.slots[at])
-					)
-				),
-				Option.getOrElse(() => ({failures: heading.failures, runs: heading.runs}))
+			const picked = Option.all({drawn, index, slot: Option.filter(state.slot, () => !held)})
+			// The web's figures: runs, failed runs with their share, and p95, all of the scrubbed moment or all of the range.
+			const said = operationFigures(
+				figuresAt(
+					Option.flatMap(picked, found => Option.fromUndefinedOr(found.drawn.board.rows[found.index])),
+					Option.flatMap(picked, found => slotIndex(found.drawn.board, found.slot)),
+					heading
+				)
 			)
-			// The web's figures: runs, failed runs with their share, and the range's p95.
-			const said = operationFigures(moment, heading.p95)
 			const cell = chartCell<never>(system, theme, {
 				chart: held ? {...chart, readouts: []} : chart,
 				figures: [
@@ -287,7 +286,7 @@ function emptyDetail(screen: ScopeScreen) {
 export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	// Whether the operation is failing, as the web's header says beside its name.
-	const state = Predicate.isUndefined(heading) ? undefined : operationFigures(heading, heading.p95).state
+	const state = Predicate.isUndefined(heading) ? undefined : operationFigures(heading).state
 	const accessory = Predicate.isUndefined(state)
 		? undefined
 		: system

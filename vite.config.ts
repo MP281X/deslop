@@ -40,6 +40,11 @@ const REPOSITORY_SYNTAX = [
 		message:
 			'Format a date with inZone from @deslop/components/format, which keeps one form for every surface: DateTime.format builds its own options, so one date reads two ways.',
 		selector: 'CallExpression[callee.object.name="DateTime"][callee.property.name="format"]'
+	},
+	{
+		message:
+			'Write a length of time with spanOf, ageOf or durationOf from @deslop/components/format: they join its number and unit with a no-break space, so a line never splits them.',
+		selector: 'TemplateElement[value.raw=/^ (?:min|h|d|ms)(?![\\w])/u]'
 	}
 ]
 

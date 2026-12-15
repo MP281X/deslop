@@ -82,7 +82,20 @@ it('puts each unit in its slot and keeps one precision per unit', () => {
 			],
 			figureText
 		),
-		['<0.1 %', '6.6 %', '100 %', '<1 MB', '86 MB', '5.4 GB', '433 GB', '1,837 GB', '<1 ms', '8.2 h', '$0.03', '<$0.01']
+		[
+			'<0.1\u00a0%',
+			'6.6\u00a0%',
+			'100\u00a0%',
+			'<1\u00a0MB',
+			'86\u00a0MB',
+			'5.4\u00a0GB',
+			'433\u00a0GB',
+			'1,837\u00a0GB',
+			'<1\u00a0ms',
+			'8.2\u00a0h',
+			'$0.03',
+			'<$0.01'
+		]
 	)
 })
 
@@ -93,7 +106,15 @@ it('writes ages and spans in the units a duration reads in', () => {
 			...Array.map([20, 300, 7 * 3600, 2 * 86_400], seconds => agoOf(DateTime.subtract(now, {seconds}), now)),
 			...Array.map([Duration.seconds(20), Duration.minutes(45), Duration.minutes(123)], spanOf)
 		],
-		['Just now', '5 min ago', '7 h ago', '2 d ago', '<1 min', '45 min', '2 h 03 min']
+		[
+			'Just now',
+			'5\u00a0min ago',
+			'7\u00a0h ago',
+			'2\u00a0d ago',
+			'<1\u00a0min',
+			'45\u00a0min',
+			'2\u00a0h\u00a003\u00a0min'
+		]
 	)
 })
 
@@ -106,10 +127,10 @@ it('keeps both ends of a long identifier', () => {
 
 it('names every range the same way', () => {
 	assert.deepStrictEqual(Array.map(['10m', '1h', '24h', '7d', '30d'], rangeLabel), [
-		'10 min',
-		'1 h',
-		'24 h',
-		'7 d',
-		'30 d'
+		'10\u00a0min',
+		'1\u00a0h',
+		'24\u00a0h',
+		'7\u00a0d',
+		'30\u00a0d'
 	])
 })

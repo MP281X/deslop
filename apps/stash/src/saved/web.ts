@@ -4,7 +4,7 @@ import {Control} from '@deslop/components/model'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {facts, headerActions, section} from '@deslop/components/web/split'
+import {facts, figureSection, headerActions} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {StashScreen} from '#app'
@@ -150,7 +150,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 										: [])
 								]),
 								Array.isReadonlyArrayNonEmpty(paragraphs) &&
-									section(
+									figureSection(
 										h,
 										'kept',
 										found.summaryOnly ? 'Offline · Summary' : 'Description',

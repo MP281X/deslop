@@ -130,7 +130,6 @@
 }
 [data-opm] .opm-detail > .split-facts {
 	grid-area: facts;
-	grid-template-columns: 104px minmax(0, 1fr);
 }
 
 /* How far it was read: the ring with its share inside, then the page reached over what is left. */

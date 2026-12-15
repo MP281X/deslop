@@ -1,8 +1,8 @@
-import {Array, DateTime, Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {clockIn, inZone} from '@deslop/components/format'
+import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
@@ -93,9 +93,15 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 		return SummaryLeg.make({
 			changes: Array.getSomes([
 				Option.map(troubleOf(flight, now), Struct.get('reason')),
-				Option.liftPredicate(`Leaves ${delay} min late`, () => going && !cancelledOf(flight) && delay >= 5),
-				Option.liftPredicate(`Leaves ${-delay} min early`, () => going && delay <= -5),
-				Option.liftPredicate(`Arrives ${landing} min late`, () => !cancelledOf(flight) && landing >= 15 && delay < 5),
+				Option.liftPredicate(
+					`Leaves ${spanOf(Duration.minutes(delay))} late`,
+					() => going && !cancelledOf(flight) && delay >= 5
+				),
+				Option.liftPredicate(`Leaves ${spanOf(Duration.minutes(-delay))} early`, () => going && delay <= -5),
+				Option.liftPredicate(
+					`Arrives ${spanOf(Duration.minutes(landing))} late`,
+					() => !cancelledOf(flight) && landing >= 15 && delay < 5
+				),
 				Option.flatMap(gate.previous, previous =>
 					Option.map(gate.current, current => `${postOf(flight)} moved from ${previous} to ${current}`)
 				),

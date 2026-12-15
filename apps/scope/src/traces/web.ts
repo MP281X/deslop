@@ -85,7 +85,7 @@ export function waterfall(
 					return host.div
 						.key(line.id)
 						.class('design-time-scale')
-						.attr('aria-label', `${unit.show(line.start)} to ${unit.show(line.end)} ${unit.label}`)
+						.attr('aria-label', `${unit.show(line.start)} to ${unit.figure(unit.show(line.end))}`)
 						.children(
 							host.span,
 							host.span
@@ -94,7 +94,7 @@ export function waterfall(
 								.children(
 									host.span.children(unit.tick(line.start)),
 									host.span.children(unit.tick((line.start + line.end) / 2)),
-									host.span.children(`${unit.tick(line.end)} ${unit.label}`)
+									host.span.children(unit.figure(unit.tick(line.end)))
 								),
 							host.span
 						)

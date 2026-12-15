@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, Schema, Stri
 import type {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {ageOf, agoOf} from '@deslop/components/format'
+import {Figure, ageOf, agoOf, countFormat} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -44,6 +44,11 @@ export function leaseOf(lastSeenAt: DateTime.Utc, now: DateTime.Utc) {
 	const endsAt = DateTime.add(lastSeenAt, {days: IDLE_DAYS})
 	const left = DateTime.toEpochMillis(endsAt) - DateTime.toEpochMillis(now)
 	return {daysLeft: Number.max(0, Math.ceil(left / Duration.toMillis(Duration.days(1)))), endsAt}
+}
+
+// The whole days a session has left as one figure, the same on the web and the iPhone, such as `in 30 d`.
+export function daysLeftFigure(daysLeft: number, prefix: string) {
+	return Figure.make({prefix, slot: 'none', unit: 'd', value: countFormat.format(daysLeft)})
 }
 
 // Sessions that made requests in the range first, then the newest lease first.
@@ -93,11 +98,6 @@ function sum(counts: readonly Count[]) {
 
 export function totalOf(count: Count) {
 	return count.allowed + count.denied
-}
-
-// The index of a slot number; a slot that has left the window has none.
-export function indexOf(board: Board, slot: number) {
-	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < board.slots)
 }
 
 // One request count over a span of slots: those a finger is on, else the whole range.

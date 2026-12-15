@@ -3,6 +3,9 @@ import {Array, DateTime, Duration, MutableHashMap, Number, Option, Predicate, Sc
 // A content hash or id, such as a commit, a trace id or a digest: hex with at least one letter, so a long number such as a nanosecond time stays whole, alone or after its algorithm's name, or a UUID.
 const HASH = /^(?<algorithm>[a-z0-9]+:)?(?:(?=[0-9]*[a-f])[0-9a-f]{16,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu
 
+// The space between a number and its unit, such as `2 h 03 min` or `25 %`: a line wraps around a figure, never inside it, on every surface.
+const UNIT_SPACE = '\u00a0'
+
 // Each step of a compact count, the largest first.
 const COMPACT_STEPS = [
 	{size: 1e12, suffix: 'T'},
@@ -98,9 +101,9 @@ export function inZone(at: DateTime.DateTime, kind: DateKind) {
 export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 	const minutes = Number.max(0, Math.floor(Duration.toMinutes(DateTime.distance(since, now))))
 	if (minutes < 1) return 'now'
-	if (minutes < 60) return `${minutes} min`
-	if (minutes < 1440) return `${Math.floor(minutes / 60)} h`
-	return `${Math.floor(minutes / 1440)} d`
+	if (minutes < 60) return `${minutes}${UNIT_SPACE}min`
+	if (minutes < 1440) return `${Math.floor(minutes / 60)}${UNIT_SPACE}h`
+	return `${Math.floor(minutes / 1440)}${UNIT_SPACE}d`
 }
 
 // How long ago as a sentence reads it: "Just now", "5 min ago", "3 h ago".
@@ -112,9 +115,9 @@ export function agoOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 // A length of time as a timetable writes it: "45 min", "<1 min", then hours with two-digit minutes, "2 h 03 min".
 export function spanOf(span: Duration.Duration) {
 	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
-	if (minutes === 0 && Duration.isPositive(span)) return '<1 min'
-	if (minutes < 60) return `${minutes} min`
-	return `${Math.floor(minutes / 60)} h ${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')} min`
+	if (minutes === 0 && Duration.isPositive(span)) return `<1${UNIT_SPACE}min`
+	if (minutes < 60) return `${minutes}${UNIT_SPACE}min`
+	return `${Math.floor(minutes / 60)}${UNIT_SPACE}h${UNIT_SPACE}${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')}${UNIT_SPACE}min`
 }
 
 // A number as the system shows it: the digits in ink, then the unit one step dimmer in a slot as wide as the column's widest unit, so a column's digits end on one edge. `prefix` sits before the digits with no gap, as `$`.
@@ -127,7 +130,7 @@ export class Figure extends Schema.Class<Figure, {readonly brand: unique symbol}
 
 // The figure as plain text, for a surface that sets its own colours: a space before the unit, none after a prefix.
 export function figureText(figure: Figure) {
-	return `${figure.prefix}${figure.value}${String.isEmpty(figure.unit) ? '' : ` ${figure.unit}`}`
+	return `${figure.prefix}${figure.value}${String.isEmpty(figure.unit) ? '' : `${UNIT_SPACE}${figure.unit}`}`
 }
 
 // A share of a whole, to a tenth: "6.6 %", a whole share without one, "100 %", and "<0.1 %" for a share too small to read as more than nothing.
@@ -203,7 +206,7 @@ export function rangeLabel(range: string) {
 		Option.match({
 			onNone: () => range,
 			onSome: found =>
-				`${found.groups?.['count'] ?? ''} ${found.groups?.['unit'] === 'm' ? 'min' : (found.groups?.['unit'] ?? '')}`
+				`${found.groups?.['count'] ?? ''}${UNIT_SPACE}${found.groups?.['unit'] === 'm' ? 'min' : (found.groups?.['unit'] ?? '')}`
 		})
 	)
 }

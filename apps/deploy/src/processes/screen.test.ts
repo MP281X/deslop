@@ -62,9 +62,9 @@ it('lists each executable once with what its live instances hold together, heavi
 	assert.deepStrictEqual(
 		Array.map(rows, row => [row.label, row.value]),
 		[
-			['node', '— · 55 MB'],
-			['supervisor', '— · 45 MB'],
-			['queue', '— · 20 MB']
+			['node', '— · 55\u00a0MB'],
+			['supervisor', '— · 45\u00a0MB'],
+			['queue', '— · 20\u00a0MB']
 		]
 	)
 })
@@ -78,7 +78,7 @@ it('adds what stopped in the last hour after the live processes, marked stopped,
 	assert.deepStrictEqual(
 		Array.map(rows, row => [row.label, row.value]),
 		[
-			['server', '— · 10 MB'],
+			['server', '— · 10\u00a0MB'],
 			['retired', 'Stopped']
 		]
 	)

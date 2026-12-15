@@ -1,6 +1,6 @@
 import {Number, Array, Function, Option, Struct, pipe} from 'effect'
 
-import {SLOTS} from '@deslop/components/board'
+import {SLOTS, slotIndex} from '@deslop/components/board'
 import {percentOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
@@ -13,7 +13,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, boardOfHistory, indexOf, memoryAt, linePoints, cpuAt, readingTime} from './screen.ts'
+import {MACHINE, boardOfHistory, memoryAt, linePoints, cpuAt, readingTime} from './screen.ts'
 import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -103,7 +103,7 @@ function historyCells(
 // What the moment under a finger read, else the latest: every number follows it.
 export function momentAt(board: Board, slot: Option.Option<number>) {
 	return pipe(
-		Option.flatMap(slot, found => indexOf(board, found)),
+		Option.flatMap(slot, found => slotIndex(board, found)),
 		Option.getOrElse(() =>
 			pipe(
 				board.moments,

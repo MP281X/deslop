@@ -2,7 +2,7 @@ import {Number, Order, Predicate, Array, Function, Option, Struct, pipe} from 'e
 
 import type {View} from 'effect/ui'
 
-import {SLOTS, momentLabel} from '@deslop/components/board'
+import {SLOTS, momentLabel, slotIndex} from '@deslop/components/board'
 import {capacityTicks, roundScale} from '@deslop/components/chart'
 import {
 	Figure,
@@ -29,7 +29,7 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, NEARLY_FULL, loadFigure, boardOfHistory, cpuAt, indexOf, memoryAt, readingTime} from './screen.ts'
+import {MACHINE, NEARLY_FULL, loadFigure, boardOfHistory, cpuAt, memoryAt, readingTime} from './screen.ts'
 import type {Board, HistoryNotice} from './screen.ts'
 
 import type {ItemId} from '#inventory/contract.ts'
@@ -121,7 +121,7 @@ export function picking(
 		key,
 		props: {first: board.first, range: screen.historyRange},
 		view: state =>
-			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)), watch: state.watch})
+			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => slotIndex(board, slot)), watch: state.watch})
 	})
 }
 

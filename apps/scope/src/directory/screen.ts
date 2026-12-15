@@ -1,7 +1,7 @@
 import {Array, Number, Option, String, pipe} from 'effect'
 import type {Duration} from 'effect'
 
-import {countFormat, durationFigure, figureText, percentFigure} from '@deslop/components/format'
+import {Figure, countFormat, durationFigure, figureText, percentFigure} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 
@@ -55,12 +55,20 @@ export function operationHeading(active: Option.Option<ActiveOperation>) {
 }
 
 // The operation's figures as web and iPhone say them: its runs, its failed runs with their share of every run, its p95, and whether it is failing.
-export function operationFigures(counts: {readonly failures: number; readonly runs: number}, p95: Duration.Duration) {
+export function operationFigures(counts: {
+	readonly failures: number
+	readonly p95: Duration.Duration
+	readonly runs: number
+}) {
 	const share = counts.failures / Number.max(1, counts.runs)
 	return {
 		failed: countFormat.format(counts.failures),
 		failing: counts.failures > 0,
-		p95: durationFigure(p95),
+		// A moment without runs measured nothing, so its p95 is a dash rather than a zero.
+		p95:
+			counts.runs === 0
+				? Figure.make({prefix: '', slot: 'duration', unit: '', value: '—'})
+				: durationFigure(counts.p95),
 		runs: countFormat.format(counts.runs),
 		share,
 		shareText: figureText(percentFigure(share * 100)),

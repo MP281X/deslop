@@ -17,7 +17,7 @@ import {
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 
-import {bookedPlaces, boardingPost, changeWords, stationChange, troubleOf} from './shared.ts'
+import {bookedPlaces, boardingPost, changeWords, postMove, stationChange, troubleOf} from './shared.ts'
 import type {ProblemStatus} from './shared.ts'
 
 import {comingOf, journeyOf, pastOf} from '#connections/shared.ts'
@@ -126,12 +126,12 @@ function legOf(
 		Option.orElse(() =>
 			pipe(
 				line([
-					Option.liftPredicate(`+${delayOf(flight)} min`, () => late),
+					Option.liftPredicate(`+${spanOf(Duration.minutes(delayOf(flight)))}`, () => late),
 					Option.flatMap(previous, was =>
 						pipe(
 							posted,
 							Option.filter(() => changed),
-							Option.map(current => `${postOf(flight)} ${was} → ${current}`)
+							Option.map(current => postMove(postOf(flight), was, current))
 						)
 					)
 				]),
@@ -179,7 +179,10 @@ function legOf(
 		// What went wrong with the leg, else its delay, said beside it.
 		issue: Option.firstSomeOf([
 			Option.map(problem, found => ({status: found.status, text: found.reason}) satisfies LegNotice),
-			Option.liftPredicate({status: 'warning', text: `+${delayOf(flight)} min`} satisfies LegNotice, () => late)
+			Option.liftPredicate(
+				{status: 'warning', text: `+${spanOf(Duration.minutes(delayOf(flight)))}`} satisfies LegNotice,
+				() => late
+			)
 		]),
 		// Its time on board, for its share of the day's longest leg.
 		minutes: Duration.toMinutes(span),
@@ -210,7 +213,7 @@ function legOf(
 												: gateAt(next, now).current
 										}),
 										Option.filter(() => flight.mode === 'train' && next.mode === 'train' && options.current !== false),
-										Option.map(posts => `platform ${posts.from} → ${posts.to}`)
+										Option.map(posts => postMove('platform', posts.from, posts.to))
 									)
 								)
 							]),

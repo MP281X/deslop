@@ -2,6 +2,7 @@ import {Array, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import {slotIndex} from '@deslop/components/board'
 import type {MirrorUnit} from '@deslop/components/native/mirror'
 import {boardAxis} from '@deslop/components/native/mirror'
 import {chartCell, fact, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
@@ -16,7 +17,7 @@ import type {GatewayScreen} from '#app'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {problemOf, barsOf, indexOf, spanOf, spendDetail, spendLabel} from '#usage/screen.ts'
+import {problemOf, barsOf, spanOf, spendDetail, spendLabel} from '#usage/screen.ts'
 import type {Board, KeyUse, ListRead} from '#usage/screen.ts'
 
 // Reserve the height of the spend and its caption while they load.
@@ -50,7 +51,7 @@ export function spanned(directory: Directory, slot: Option.Option<number>) {
 		...found,
 		slots: spanOf(
 			found.board,
-			Option.flatMap(slot, at => indexOf(found.board, at))
+			Option.flatMap(slot, at => slotIndex(found.board, at))
 		)
 	}))
 }

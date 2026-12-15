@@ -102,6 +102,17 @@ function gauge(theme: Theme, label: string, value: Option.Option<number>, capaci
 	const share = Option.match(fraction, {onNone: Function.constant(0), onSome: used => used / capacity})
 	const tone = share >= NEARLY_FULL ? 'warning' : 'healthy'
 	const percent = Option.isSome(fraction) ? percentOf(share * 100) : '—'
+	// The label over its amount beside the detail, where a third of the column cannot hold both on one line; one line otherwise.
+	const captioned =
+		layout.beside || theme.large
+			? system
+					.Column<never>()
+					.prop('spacing', 0)
+					.children(text(label, [FOOTNOTE, SECONDARY]), text(amount, [FOOTNOTE, DIGITS]))
+			: system
+					.Stack<never>()
+					.prop('spacing', 4)
+					.children(text(`${label} ·`, [FOOTNOTE, SECONDARY]), text(amount, [FOOTNOTE, DIGITS]))
 	return system
 		.Column<never>()
 		.key(label)
@@ -109,7 +120,7 @@ function gauge(theme: Theme, label: string, value: Option.Option<number>, capaci
 		.prop('modifiers', [
 			Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
 			Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-			Modifier.cases.accessibilityLabel.make({label: `${label} ${amount}${label === 'CPU' ? '' : `, ${percent}`}`})
+			Modifier.cases.accessibilityLabel.make({label: `${label} ${amount}${amount === percent ? '' : `, ${percent}`}`})
 		])
 		.children(
 			system
@@ -127,16 +138,8 @@ function gauge(theme: Theme, label: string, value: Option.Option<number>, capaci
 						Modifier.cases.minimumScaleFactor.make({factor: 0.7})
 					])
 				),
-			// The label over its amount beside the detail, where a third of the column cannot hold both on one line; one line otherwise.
-			layout.beside || theme.large
-				? system
-						.Column<never>()
-						.prop('spacing', 0)
-						.children(text(label, [FOOTNOTE, SECONDARY]), text(amount, [FOOTNOTE, DIGITS]))
-				: system
-						.Stack<never>()
-						.prop('spacing', 4)
-						.children(text(`${label} ·`, [FOOTNOTE, SECONDARY]), text(amount, [FOOTNOTE, DIGITS]))
+			// The label alone where the ring already says the amount, as CPU's share; else its amount too.
+			amount === percent ? text(label, [FOOTNOTE, SECONDARY]) : captioned
 		)
 }
 

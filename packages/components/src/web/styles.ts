@@ -63,12 +63,12 @@ export const container = {containerType: 'inline-size'} as const satisfies Html.
 // A short note under a form or table.
 export const caption = {...muted, fontSize: '13px'} as const satisfies Html.Style
 
-// A pane's empty, failed or waiting message, centred in its place.
+// A pane's empty, failed or waiting message, centred in its place, in the sans label every sentence reads in; mono stays for identifiers.
 export const statusMessage = {
 	...row,
 	...muted,
 	flexDirection: 'column',
-	fontFamily: 'var(--font-mono)',
+	fontFamily: 'var(--font-sans)',
 	fontSize: '12px',
 	gap: '12px',
 	justifyContent: 'center',

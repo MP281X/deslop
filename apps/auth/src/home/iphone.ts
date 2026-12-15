@@ -1,6 +1,6 @@
 import {Array, Filter, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
-import {countOf} from '@deslop/components/format'
+import {countOf, figureText} from '@deslop/components/format'
 import {command, swipeRow} from '@deslop/components/native/commands'
 import {confirmFrom} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -14,7 +14,7 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {PaneRead, READY, shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
-import {NO_SESSIONS, Pane, detailRead, paneId, sessionName} from './screen.ts'
+import {NO_SESSIONS, Pane, daysLeftFigure, detailRead, paneId, sessionName} from './screen.ts'
 import type {Board, BoardRow} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
@@ -39,7 +39,7 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 			meter<never>(system, theme.scheme, session.daysLeft / IDLE_DAYS, {label: `Ends in ${days}`, ring: 18}),
 			system
 				.Text<never>()
-				.prop('text', `${session.daysLeft} d`)
+				.prop('text', figureText(daysLeftFigure(session.daysLeft, '')))
 				.prop('modifiers', [
 					SECONDARY,
 					Modifier.cases.monospacedDigit.make({}),

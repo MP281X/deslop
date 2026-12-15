@@ -2,7 +2,7 @@ import {Number, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {momentLabel, ticksOf} from '@deslop/components/board'
+import {momentLabel, slotIndex, ticksOf} from '@deslop/components/board'
 import {compactCountFormat} from '@deslop/components/format'
 import {colors} from '@deslop/components/tokens'
 import {BoardState} from '@deslop/components/web/mirror'
@@ -12,7 +12,6 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ScopeScreen} from '#app'
 
-import {indexOf} from './screen.ts'
 import type {Board} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
@@ -43,7 +42,7 @@ export function picking(
 		key,
 		props: {first: board.first, range: screen.activityRange},
 		view: state =>
-			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)), watch: state.watch})
+			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => slotIndex(board, slot)), watch: state.watch})
 	})
 }
 

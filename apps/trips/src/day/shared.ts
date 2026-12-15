@@ -124,7 +124,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 			problem: Option.firstSomeOf([
 				moved,
 				change,
-				Option.liftPredicate(`${delayOf(flight)} min late`, () => delayOf(flight) >= 5)
+				Option.liftPredicate(`${spanOf(Duration.minutes(delayOf(flight)))} late`, () => delayOf(flight) >= 5)
 			]),
 			verb: 'Departs in'
 		} satisfies DayStep
@@ -138,7 +138,10 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 			next: connection,
 			problem: Option.firstSomeOf([
 				change,
-				Option.liftPredicate(`${landingDelayOf(flight)} min late`, () => landingDelayOf(flight) >= 5)
+				Option.liftPredicate(
+					`${spanOf(Duration.minutes(landingDelayOf(flight)))} late`,
+					() => landingDelayOf(flight) >= 5
+				)
 			]),
 			verb: flight.mode === 'flight' ? 'Lands in' : 'Arrives in'
 		} satisfies DayStep

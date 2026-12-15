@@ -163,7 +163,10 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 }
 
 // A row in Swift: the system's labelled content, or its value under its name in a column narrower than the folded screen.
-const paneRow = packageView<{readonly gap: number; readonly marked: boolean}>('PaneRowView', {})
+const paneRow = packageView<{readonly acting: boolean; readonly gap: number; readonly marked: boolean}>(
+	'PaneRowView',
+	{}
+)
 
 // A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles keep one line, so comparable rows keep one height, and end in an ellipsis; accessibility sizes and `wrap` keep the whole text. Every row's divider starts at its text, after the mark, as in Settings.
 export function row<M>(
@@ -230,15 +233,15 @@ export function row<M>(
 			.prop('modifiers', modifiers)
 			.children(options.mark, text, value, action)
 	}
-	const label = ui.Stack<M>().prop('spacing', MARK_GAP).children(options.mark, text)
-	// A disclosure or ring must stay trailing, even when LabeledContent would move it below the name.
+	// An action stays trailing while the name keeps half the row, as a disclosure or ring always does; a column too narrow for both sets a wide one, such as Deny and Approve, under the name.
 	if (Predicate.isNotUndefined(action) && Predicate.isUndefined(value)) {
-		return ui
-			.Stack<M>()
+		return paneRow<M>()
 			.key(options.id)
-			.prop('spacing', 8)
 			.prop('modifiers', modifiers)
-			.children(label, ui.Spacer<M>().prop('minLength', 0), action)
+			.prop('acting', true)
+			.prop('gap', MARK_GAP)
+			.prop('marked', Predicate.isNotUndefined(options.mark) && options.mark !== false)
+			.children(options.mark, text, action)
 	}
 	// Beside a detail the value moves under the name, so the name keeps the width it has folded.
 	return paneRow<M>()

@@ -183,11 +183,6 @@ export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
 	})
 }
 
-// The index of a slot number; a slot that has left the window has none.
-export function indexOf(board: Board, slot: number) {
-	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < SLOTS)
-}
-
 // What the machine, or one service, held in a moment; none when the moment wasn't read.
 export function memoryAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
 	return Option.match(id, {

@@ -2,7 +2,7 @@ import {Number, Array, Duration, Function, HashSet, Option, Predicate, pipe} fro
 
 import type {View} from 'effect/ui'
 
-import {momentLabel, ticksOf} from '@deslop/components/board'
+import {momentLabel, slotIndex, ticksOf} from '@deslop/components/board'
 import '@deslop/components/web/auth.css'
 import {Figure, compactCountFormat, countFormat, durationOf, inZone, rangeLabel} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
@@ -15,7 +15,7 @@ import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, quantity} from '@deslop/components/web/row'
-import {chartCell, facts, headerActions, list, section} from '@deslop/components/web/split'
+import {chartCell, facts, figureSection, headerActions, legend, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {mono, muted} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -27,8 +27,8 @@ import {
 	Pane,
 	SESSION_LABELS,
 	countOver,
+	daysLeftFigure,
 	detailRead,
-	indexOf,
 	itemRead,
 	paneId,
 	sessionBars,
@@ -126,12 +126,12 @@ function columnHeads(h: WebHost, labels: readonly string[]) {
 
 // When a session ends by itself, as the list's last column: a ring of the lease left and `in 27 d`.
 function endsIn(h: WebHost, session: BoardRow, ring: number) {
-	return quantity(
-		h,
-		session.daysLeft / IDLE_DAYS,
-		Figure.make({prefix: 'in ', slot: 'none', unit: 'd', value: countFormat.format(session.daysLeft)}),
-		{ring, thickness: 0.3, tone: 'inactive', width: 48}
-	)
+	return quantity(h, session.daysLeft / IDLE_DAYS, daysLeftFigure(session.daysLeft, 'in '), {
+		ring,
+		thickness: 0.3,
+		tone: 'inactive',
+		width: 48
+	})
 }
 
 // A session's row: its device's glyph, its browser and device over where it is from and when it last did anything, Active or Idle over the range, its requests drawn against the busiest session's, and when it ends by itself.
@@ -277,7 +277,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 				props: {first: board.first, range: screen.home.range},
 				view: state => {
 					const picked: Picked = {
-						at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)),
+						at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => slotIndex(board, slot)),
 						watch: state.watch
 					}
 					const sent = countOver(session.counts, spanOf(board, picked.at))
@@ -298,7 +298,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 									metric(h, SESSION_LABELS.lastActive, Option.getOrElse(session.seen, Function.constant('—'))),
 									metric(h, 'Ends by itself', endsIn(h, session, 20))
 								),
-							section(
+							figureSection(
 								h,
 								'requests',
 								'Requests',
@@ -314,12 +314,10 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 								{
 									// How long one bar is beside the heading, and the allowed requests green over the denied ones red, keyed at its end, as every chart says them.
 									caption: `per ${durationOf(Duration.millis(board.slot))}`,
-									trailing: h.span
-										.class('auth-legend')
-										.children(
-											h.span.children(h.i.style({background: colors.healthy}), 'allowed'),
-											h.span.children(h.i.style({background: colors.error}), 'denied')
-										)
+									trailing: legend(h, [
+										{color: colors.healthy, label: 'allowed'},
+										{color: colors.error, label: 'denied'}
+									])
 								}
 							),
 							facts(h, 'facts', [

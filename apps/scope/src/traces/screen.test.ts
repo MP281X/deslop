@@ -152,7 +152,7 @@ it('labels a long trace in a unit it counts in tens, with grouped digits', () =>
 	const hours = unitOf(Duration.hours(9.7))
 	assert.deepStrictEqual([hours.label, hours.show(12_000_000)], ['min', '200'])
 	assert.deepStrictEqual([unitOf(Duration.hours(30)).label, unitOf(Duration.seconds(30)).label], ['h', 's'])
-	assert.strictEqual(milliseconds(1224.2), '1,224.2')
+	assert.strictEqual(milliseconds(1224.2), '1,224.2\u00a0ms')
 })
 
 it('marks a failure where it began and on the root, the spans it passed through passed, and words a span’s own failure once', () => {
@@ -185,7 +185,10 @@ it('marks a failure where it began and on the root, the spans it passed through 
 		Array.map(spans, found => ownFailure(tree, found)),
 		[Option.none(), Option.none(), Option.none(), Option.some({code: 'Span 4', text: 'Sign in required in'})]
 	)
-	assert.strictEqual(spanLabel(upstream, stateOf(upstream), '900', Option.none()), 'Span 2, gateway, 900 ms at 10 ms')
+	assert.strictEqual(
+		spanLabel(upstream, stateOf(upstream), milliseconds(900), Option.none()),
+		'Span 2, gateway, 900\u00a0ms at 10\u00a0ms'
+	)
 })
 
 it('folds the spans under a failure whose parents loop without walking them forever', () => {

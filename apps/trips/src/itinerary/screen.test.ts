@@ -64,11 +64,11 @@ it('shows the phase and puts a departure delay beside it until landing', () => {
 			status('11:20', 'landed', '09:20')
 		],
 		[
-			Option.some({arrived: false, problem: 'warning', text: 'Delayed 20 min'}),
-			Option.some({arrived: false, problem: 'warning', text: 'Boarding · Delayed 20 min'}),
+			Option.some({arrived: false, problem: 'warning', text: 'Delayed 20\u00a0min'}),
+			Option.some({arrived: false, problem: 'warning', text: 'Boarding · Delayed 20\u00a0min'}),
 			Option.some({arrived: false, problem: undefined, text: 'Taxiing'}),
-			Option.some({arrived: false, problem: 'warning', text: 'Taxiing · Delayed 20 min'}),
-			Option.some({arrived: false, problem: 'warning', text: 'In the air · Delayed 20 min'}),
+			Option.some({arrived: false, problem: 'warning', text: 'Taxiing · Delayed 20\u00a0min'}),
+			Option.some({arrived: false, problem: 'warning', text: 'In the air · Delayed 20\u00a0min'}),
 			Option.some({arrived: true, problem: undefined, text: 'Landed'})
 		]
 	)
@@ -85,7 +85,7 @@ it('says a leg nothing reports on arrived once its booked arrival passed, and it
 			Option.some({arrived: true, problem: undefined, text: 'Arrived'})
 		]
 	)
-	assert.include(after.summary, ' · 2 h 00 min')
+	assert.include(after.summary, ' · 2\u00a0h\u00a000\u00a0min')
 })
 
 function leg(id: FlightId, arrives: DateTime.Utc) {
@@ -196,7 +196,7 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 	assert.deepStrictEqual(list.sections[0]?.legs[0]?.ticket, Option.some(latest.id))
 	assert.deepStrictEqual(
 		list.sections[0]?.legs[1]?.transfer,
-		Option.some({text: '55 min to change · Stansted → Victoria', tight: false})
+		Option.some({text: '55\u00a0min to change · Stansted → Victoria', tight: false})
 	)
 	assert.isTrue(Option.isSome(boardingPass(inbound, all, at('23:40')).transfer))
 	assert.isTrue(Option.isNone(boardingPass(inbound, all, at('17:00')).transfer))
@@ -246,11 +246,11 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 			[205 / 295, 1]
 		]
 	)
-	const change = Option.some({text: 'change 55 min · Stansted → Victoria', tight: false})
+	const change = Option.some({text: 'change 55\u00a0min · Stansted → Victoria', tight: false})
 	// The coach is the next departure, so it is in progress before it leaves.
 	assert.deepStrictEqual(journeys(at('22:15')), [
 		{
-			duration: '4 h 55 min',
+			duration: '4\u00a0h\u00a055\u00a0min',
 			legs: [
 				{done: 0.5, onward: change, state: 'progress'},
 				{done: 0, onward: Option.none(), state: 'progress'}
@@ -261,7 +261,7 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 	// Once both legs are behind, the journey stays whole among the past ones.
 	assert.deepStrictEqual(journeys(DateTime.addDuration(at('10:00'), Duration.days(1))), [
 		{
-			duration: '4 h 55 min',
+			duration: '4\u00a0h\u00a055\u00a0min',
 			legs: [
 				{done: 1, onward: change, state: 'healthy'},
 				{done: 1, onward: Option.none(), state: 'healthy'}
@@ -527,18 +527,43 @@ it('groups a travel day under its route, with the next departure in progress and
 		{count: day?.count, duration: day?.duration, route: day?.route, state: day?.state},
 		{
 			count: '3 trains',
-			duration: '5 h 59 min',
+			duration: '5\u00a0h\u00a059\u00a0min',
 			route: 'Torino → Bolzano',
-			state: {state: 'progress', text: 'In 14 min'}
+			state: {state: 'progress', text: 'In 14\u00a0min'}
 		}
 	)
 	assert.deepStrictEqual(
 		Array.map(day?.legs ?? [], found => [found.state, Option.map(found.onward, Struct.get('text')), found.duration]),
 		[
-			[{state: 'healthy', text: 'Arrived 15:56'}, Option.some('change 23 min · platform 10 → 9'), '1 h 06 min'],
-			[{state: 'progress', text: 'In 14 min'}, Option.some('change 54 min'), '2 h 03 min'],
-			[{state: 'inactive', text: 'Scheduled'}, Option.none(), '1 h 33 min']
+			[
+				{state: 'healthy', text: 'Arrived 15:56'},
+				Option.some('change 23\u00a0min · platform 10 → 9'),
+				'1\u00a0h\u00a006\u00a0min'
+			],
+			[{state: 'progress', text: 'In 14\u00a0min'}, Option.some('change 54\u00a0min'), '2\u00a0h\u00a003\u00a0min'],
+			[{state: 'inactive', text: 'Scheduled'}, Option.none(), '1\u00a0h\u00a033\u00a0min']
 		]
+	)
+})
+
+it('names a platform once when the change stays on it', () => {
+	const same = [
+		dayTrain(
+			'a1000000-0000-4000-8000-000000002018',
+			[TORINO, MILANO],
+			['14:50', '15:56'],
+			Option.some(Schema.decodeSync(FlightTracking)({arrivalPlatform: '10', checkedAt: CHECKED, state: 'arrived'}))
+		),
+		dayTrain(
+			'a1000000-0000-4000-8000-000000009741',
+			[MILANO, VERONA],
+			['16:19', '18:22'],
+			Option.some(Schema.decodeSync(FlightTracking)({checkedAt: CHECKED, departureGate: '10', state: 'scheduled'}))
+		)
+	]
+	assert.deepStrictEqual(
+		Option.map(itinerary(same, rome('16:05'), []).sections[0]?.legs[0]?.onward ?? Option.none(), Struct.get('text')),
+		Option.some('change 23\u00a0min · platform 10')
 	)
 })
 

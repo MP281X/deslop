@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Number, Option, String, Struct, pipe} from 'effect'
 
-import {clockIn} from '@deslop/components/format'
+import {clockIn, spanOf} from '@deslop/components/format'
 
 import type {AlertCategory} from './contract.ts'
 
@@ -97,7 +97,9 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 								? `Now arrives ${arrivalClockOf(flight)}`
 								: `Now departs ${clockIn(departureOf(flight), flight.from.timeZone)}`,
 							category: 'delay',
-							title: left ? `${title} arrives ${delay} min late` : `${title} is ${delay} min late`,
+							title: left
+								? `${title} arrives ${spanOf(Duration.minutes(delay))} late`
+								: `${title} is ${spanOf(Duration.minutes(delay))} late`,
 							value: Option.some(left ? `lands ${delayBand}` : `${delayBand}`)
 						}) satisfies Alert
 				)
@@ -157,7 +159,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 								category: 'connection',
 								title:
 									change > 0
-										? `${change} min to change for ${titleOf(flight)}`
+										? `${spanOf(Duration.minutes(change))} to change for ${titleOf(flight)}`
 										: `${titleOf(flight)} may leave before ${titleOf(feeder)} ${verb}`,
 								value: Option.some(`${Math.floor(change / 15) * 15}`)
 							},

@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Function, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Struct, pipe} from 'effect'
 
-import {bars, momentLabel, momentOf, ticksOf} from '#src/shared/board.ts'
+import {bars, momentLabel, momentOf, slotIndex, ticksOf} from '#src/shared/board.ts'
 
 // The axis of a board of 60 slots a minute apart.
 const BOARD = {first: 1440 - 60, moments: Array.makeBy(60, Function.constUndefined), slot: 60_000}
@@ -55,4 +55,10 @@ it('spreads five ticks over a short board without naming a slot twice', () => {
 		Array.map(ticksOf({first: 0, moments: [1, 2, 3], slot: 60_000}, '1h'), Struct.get('x')),
 		[0, 1, 2]
 	)
+})
+
+it('keeps a slot by its number as the window slides, and has no index for one that has left', () => {
+	assert.deepStrictEqual(slotIndex(BOARD, BOARD.first + 12), Option.some(12))
+	assert.deepStrictEqual(slotIndex(BOARD, Number.decrement(BOARD.first)), Option.none())
+	assert.deepStrictEqual(slotIndex(BOARD, BOARD.first + 60), Option.none())
 })
