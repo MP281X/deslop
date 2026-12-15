@@ -1,17 +1,19 @@
 import {assert, it} from '@effect/vitest'
 
-import {Cause, Option} from 'effect'
+import {Cause, DateTime, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {savedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, AuthReason, DEVELOPER, UserId} from '@deslop/runtime/shared/auth'
 
 import {AuthRoute} from '#reads'
 
-import {accessState, returnAfter, sameSessionOwner, signed} from './screen.ts'
+import {accessState, leaveGone, returnAfter, sameSessionOwner, signed} from './screen.ts'
 import type {AccountRead} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
+import {Person} from '#people/contract.ts'
 import type {Role} from '#people/contract.ts'
 
 function accountOf(role: Role, id = DEVELOPER.id) {
@@ -58,4 +60,32 @@ it('sends him back to the app that asked only once he is in', () => {
 	assert.deepStrictEqual(returnAfter(asked, AsyncResult.success(Option.some(accountOf('Waiting')))), [])
 	assert.deepStrictEqual(returnAfter(asked, AsyncResult.success(Option.none())), [])
 	assert.deepStrictEqual(returnAfter(AuthRoute.Home({search: {}}), permitted), [])
+})
+
+it('leaves a person’s page only when Auth answers without them, not on the saved copy that omits people waiting to join', () => {
+	const waiting = UserId.make('tailnet:waiting')
+	const route = AuthRoute.Home({
+		search: {
+			error: Option.none(),
+			next: Option.none(),
+			page: Option.some('people'),
+			person: Option.some(waiting),
+			range: Option.none(),
+			session: Option.none()
+		}
+	})
+	const member = Person.make({
+		admin: false,
+		fullName: Option.none(),
+		id: UserId.make('tailnet:member'),
+		name: 'member',
+		requestedAt: Option.none(),
+		role: 'Member',
+		since: Option.none()
+	})
+	assert.deepStrictEqual(
+		leaveGone(route, {people: savedRead([member], DateTime.makeUnsafe(0), {waiting: true})}, DEVELOPER.id),
+		[]
+	)
+	assert.strictEqual(leaveGone(route, {people: AsyncResult.success([member])}, DEVELOPER.id).length, 1)
 })

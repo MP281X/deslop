@@ -320,13 +320,8 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 	)
 }
 
-// The trace's address, copied from the web detail's header.
-export const COPY_LINK = Control.cases.Command.make({
-	id: 'copy-trace',
-	label: 'Copy link',
-	primary: true,
-	symbol: Option.some('link')
-})
+// The trace's address, copied from the web detail's header: a symbol, as the iPhone keeps it in a menu rather than leading with it.
+export const COPY_LINK = Control.cases.Command.make({id: 'copy-trace', label: 'Copy link', symbol: Option.some('link')})
 
 export const COPY_MENU = Control.cases.Menu.make({
 	id: 'trace-menu',
