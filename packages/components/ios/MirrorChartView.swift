@@ -26,9 +26,11 @@ struct MirrorTick: Record {
 enum MirrorUnit: String, Enumerable {
   case count
   case bytes
+  case usd
 
   func label(_ value: Double) -> String {
     switch self {
+    case .usd: value.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(value > 0 && value < 1 ? 3...6 : 0...2)))
     case .count: value.formatted(.number.notation(.compactName).precision(.significantDigits(1...2)))
     case .bytes: Int64(value.rounded()).formatted(.byteCount(style: .decimal))
     }
@@ -36,6 +38,7 @@ enum MirrorUnit: String, Enumerable {
 
   func spoken(_ value: Double) -> String {
     switch self {
+    case .usd: "\(label(value)) US dollars"
     case .count: value.formatted()
     case .bytes: Int64(value.rounded()).formatted(.byteCount(style: .decimal))
     }

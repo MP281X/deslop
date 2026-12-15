@@ -10,7 +10,7 @@ import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 
 // What a chart's bars count, which its axis labels and VoiceOver name: things, as "20K", or bytes, as "20 GB".
 export type MirrorUnit = typeof MirrorUnit.Type
-export const MirrorUnit = Schema.Literals(['bytes', 'count'])
+export const MirrorUnit = Schema.Literals(['bytes', 'count', 'usd'])
 
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
