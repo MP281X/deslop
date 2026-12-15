@@ -1,4 +1,4 @@
-import {Array, Option, String, Struct} from 'effect'
+import {Array, Option, Predicate, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -54,21 +54,15 @@ function journeyStrip(h: WebHost, day: Day) {
 		)
 }
 
-// Under the route: the number, the leg's state where it says more than its bar, and the change to the next leg, in amber once it shrank.
-function legLine(h: WebHost, leg: DayLeg) {
-	return Row.Line(h).children(
-		leg.number,
-		loud(leg.state.state) && [
-			' · ',
-			h.span.style({color: colors[stateTone(leg.state.state)]}).children(leg.state.text)
-		],
-		...Option.toArray(
-			Option.map(leg.onward, change => [
-				' · ',
-				change.tight ? h.span.style({color: colors.warning}).children(change.text) : change.text
-			])
+// A leg's times: its departure, with the days it crossed since the day began, over its arrival; one line where the row is narrow.
+function legTimes(h: WebHost, leg: DayLeg, options: {readonly number?: string} = {}) {
+	return h.span
+		.class('trips-times')
+		.children(
+			h.b.children(leg.departs),
+			h.span.children(h.span.class('trips-dash').children(' – '), leg.arrives),
+			Predicate.isNotUndefined(options.number) && h.span.class('trips-call-number').children(' · ', options.number)
 		)
-	)
 }
 
 // The list: a line when nothing is ahead, then every travel day, the coming ones first.
@@ -124,10 +118,26 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 											}
 										}).children(
 											legTile(h, leg),
-											h.span
-												.class('trips-times')
-												.children(h.b.children(leg.departs), h.span.children(' – ', leg.arrives)),
-											Row.Labels(h).children(Row.Title(h, {text: leg.route}), legLine(h, leg)),
+											legTimes(h, leg),
+											Row.Labels(h).children(
+												Row.Title(h, {text: leg.route, wrap: true}),
+												// Under the route: the number, the leg's state where it says more than its bar, and the change to the next leg, in amber once it shrank. Each part keeps its words together and the line wraps between them, so a platform is never cut.
+												Row.Line(h, {wrap: true}).children(
+													Array.intersperse(
+														Array.getSomes([
+															Option.some(h.span.children(leg.number)),
+															Option.liftPredicate(
+																h.span.style({color: colors[stateTone(leg.state.state)]}).children(leg.state.text),
+																() => loud(leg.state.state)
+															),
+															Option.map(leg.onward, change =>
+																h.span.style(change.tight ? {color: colors.warning} : {}).children(change.text)
+															)
+														]),
+														' · '
+													)
+												)
+											),
 											quantity(h, leg.share, Figure.make({prefix: '', slot: 'none', unit: '', value: leg.duration}), {
 												stacked: true,
 												tone: stateTone(leg.state.state)
@@ -166,13 +176,7 @@ export function itineraryReply(h: WebHost, flights: Itinerary) {
 						.key(leg.id)
 						.class('trips-call')
 						.children(
-							h.span
-								.class('trips-times')
-								.children(
-									h.b.children(leg.departs),
-									h.span.class('trips-quiet').children(' – ', leg.arrives),
-									h.span.class('trips-call-number').children(' · ', leg.number)
-								),
+							legTimes(h, leg, {number: leg.number}),
 							h.span.class('trips-call-route').children(leg.route),
 							h.span.class('trips-call-number trips-quiet').children(leg.number),
 							// Its state, with where it is boarded once it is next.
