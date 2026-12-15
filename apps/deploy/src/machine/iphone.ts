@@ -1,7 +1,7 @@
 import {Number, Array, Function, Option, Struct, pipe} from 'effect'
 
 import {SLOTS} from '@deslop/components/board'
-import type {FigureOptions} from '@deslop/components/native/figures'
+import {percentOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/native/pane'
@@ -13,7 +13,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, boardOfHistory, indexOf, memoryAt, memoryBarsOf, readingTime} from './screen.ts'
+import {MACHINE, boardOfHistory, indexOf, memoryAt, linePoints, cpuAt, readingTime} from './screen.ts'
 import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -23,7 +23,7 @@ import {bytesLabel} from '#metrics/screen.ts'
 // What both columns draw from: the history as a board over the range, the label colour, and the scheme.
 export type Directory = {
 	readonly board: Option.Option<Board>
-	readonly ink: string
+	readonly lineColor: string
 	readonly range: DeployScreen['historyRange']
 	readonly theme: Theme
 }
@@ -35,7 +35,7 @@ export function directoryOf(screen: DeployScreen, theme: Theme) {
 			Option.flatMap(Struct.get('history')),
 			Option.map(history => boardOfHistory(history, screen.historyRange))
 		),
-		ink: iphonePalettes[theme.scheme].ink,
+		lineColor: iphonePalettes[theme.scheme].healthy,
 		range: screen.historyRange,
 		theme
 	} satisfies Directory
@@ -72,10 +72,14 @@ export function historyStatus(screen: DeployScreen, directory: Directory) {
 }
 
 // Only the plot waits for history. A detail carries its own notice when the list is out of sight.
-function historyCells(screen: DeployScreen, directory: Directory, chart: () => ReturnType<typeof chartCell<never>>) {
+function historyCells(
+	screen: DeployScreen,
+	directory: Directory,
+	chart: () => readonly ReturnType<typeof chartCell<never>>[]
+) {
 	if (Option.isSome(directory.board)) {
 		return [
-			chart(),
+			...chart(),
 			Option.getOrUndefined(
 				Option.map(screen.historyNotice, found =>
 					section<never>(system, 'history', '', noticeRow(screen, directory, 'history', found))
@@ -93,7 +97,7 @@ function historyCells(screen: DeployScreen, directory: Directory, chart: () => R
 			)
 		]
 	}
-	return [chart()]
+	return chart()
 }
 
 // What the moment under a finger read, else the latest: every number follows it.
@@ -111,81 +115,73 @@ export function momentAt(board: Board, slot: Option.Option<number>) {
 	)
 }
 
-// A detail's list under its memory chart, the machine's or one service's, where a finger across the bars names each moment. The list is there from the first frame: only the chart waits for the history, in a place kept for it.
+// The same selected moment drives the readouts of both lines.
 export function withChart(
 	h: PhoneHost,
 	screen: DeployScreen,
 	directory: Directory,
-	options: {
-		// The numbers beside memory in the chart's header, such as the service's CPU now.
-		readonly figures: readonly FigureOptions[]
-		readonly id: Option.Option<AppId>
-		readonly key: string
-	},
+	options: {readonly cpu: string; readonly id: Option.Option<AppId>; readonly key: string},
 	rows: (chart: ReturnType<typeof historyCells>) => ReturnType<typeof list<never>>
 ) {
-	const drawing = Option.map(directory.board, board => ({
-		...boardAxis(board, directory.range),
-		down: [],
-		unit: 'bytes' as const,
-		up: memoryBarsOf(board, directory.ink, options.id)
-	}))
+	const board = Option.getOrUndefined(directory.board)
+	const axis = Option.map(directory.board, found => boardAxis(found, directory.range))
+	const cpu = Option.map(directory.board, found => linePoints(found, directory.lineColor, options.id, cpuAt))
+	const memory = Option.map(directory.board, found => linePoints(found, directory.lineColor, options.id, memoryAt))
 	return BoardState(h, {
 		key: options.key,
-		props: {
-			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-			span: directory.range
-		},
+		props: {first: board?.first ?? 0, span: directory.range},
 		view: state =>
 			rows(
-				historyCells(screen, directory, () =>
-					chartCell<never>(system, directory.theme, {
-						chart: Option.getOrUndefined(drawing),
-						figures: options.figures,
-						pick: state.pick,
-						total: Option.some({
-							unit: `RAM · ${readingTime(Option.flatMap(directory.board, board => momentAt(board, state.slot)))}`,
-							value: shown(
-								memoryAt(
-									Option.flatMap(directory.board, board => momentAt(board, state.slot)),
-									options.id
-								),
-								bytesLabel
-							)
+				historyCells(screen, directory, () => {
+					const moment = Option.flatMap(directory.board, found => momentAt(found, state.slot))
+					const time = readingTime(moment)
+					function line(key: string, points: typeof cpu, value: string) {
+						const chart = Option.map(axis, found => ({
+							label: key,
+							...found,
+							down: [],
+							line: true,
+							unit: key === 'CPU' ? ('percent' as const) : ('bytes' as const),
+							up: Option.getOrElse(points, Array.empty)
+						}))
+						return chartCell<never>(system, directory.theme, {
+							chart: Option.getOrUndefined(chart),
+							key,
+							pick: state.pick,
+							total: Option.some({unit: `${key} · ${time}`, value})
 						})
-					})
-				)
+					}
+					return [
+						line('CPU', cpu, Option.isSome(state.slot) ? shown(cpuAt(moment, options.id), percentOf) : options.cpu),
+						line('RAM', memory, shown(memoryAt(moment, options.id), bytesLabel))
+					]
+				})
 			)
 	})
 }
 
-// The machine's page: its memory over the range, its disk and its load beside it.
+// The machine's CPU and RAM over the range, then its disk and its load.
 export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, read: screen.inventoryRead, title: ''}),
 		onSome: machine =>
 			({
 				content: () =>
-					withChart(
-						h,
-						screen,
-						directory,
-						{figures: [{label: 'CPU', value: machine.cpu}], id: Option.none(), key: `detail:${MACHINE}`},
-						chart =>
-							list<never>(system, {
-								key: MACHINE,
-								rows: [
-									...chart,
-									section<never>(system, 'resources', '', [
-										row<never>(system, directory.theme, {id: 'disk', name: 'Disk', value: machine.disk}),
-										...Option.toArray(
-											Option.map(screen.load, value =>
-												row<never>(system, directory.theme, {id: 'load', name: 'Load · 1 / 5 / 15 min', value})
-											)
+					withChart(h, screen, directory, {cpu: machine.cpu, id: Option.none(), key: `detail:${MACHINE}`}, chart =>
+						list<never>(system, {
+							key: MACHINE,
+							rows: [
+								...chart,
+								section<never>(system, 'resources', '', [
+									row<never>(system, directory.theme, {id: 'disk', name: 'Disk', value: machine.disk}),
+									...Option.toArray(
+										Option.map(screen.load, value =>
+											row<never>(system, directory.theme, {id: 'load', name: 'Load · 1 / 5 / 15 min', value})
 										)
-									])
-								]
-							})
+									)
+								])
+							]
+						})
 					),
 				read: READY,
 				title: machine.name
