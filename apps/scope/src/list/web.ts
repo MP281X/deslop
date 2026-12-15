@@ -199,7 +199,8 @@ function operationRow(h: WebHost, screen: ScopeScreen, operation: OperationRow, 
 									...(operation.failed
 										? [h.b.children(`${operation.failures} failed`), ` of ${operation.runs}`]
 										: [`${operation.runs} ${runsUnit(operation.count)}`]),
-									` · p95 ${operation.p95}`
+									' · ',
+									h.span.children(`p95 ${operation.p95}`)
 								)
 						)
 					),

@@ -2,7 +2,7 @@ import {Array, Duration, Function, Number, Option, Predicate, String, Struct, pi
 
 import type {View} from 'effect/ui'
 
-import {countFormat, durationFigure, durationOf, figureText, percentFigure} from '@deslop/components/format'
+import {durationOf} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -17,6 +17,7 @@ import type {ScopeScreen} from '#app'
 import {boardOfActivity} from '#activity/screen.ts'
 import type {Row as ActivityRow} from '#activity/screen.ts'
 import {appTile, boardChart, picking} from '#activity/web.ts'
+import {operationFigures} from '#directory/screen.ts'
 import {levelMark, retryRow} from '#list/web.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {failureLine, spanChart} from '#traces/web.ts'
@@ -63,69 +64,43 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 	]
 }
 
-// A detail part: its heading, a quiet note on the same baseline and, at its end, what holds for all of it, over its content.
-function part(
-	h: WebHost,
-	key: string,
-	title: string,
-	content: View.Input<never>,
-	facts: {readonly note?: string; readonly trailing?: View.Input<never>} = {}
-) {
-	return h.section
-		.key(key)
-		.class('scope-part')
-		.attr('aria-label', title)
-		.children(
-			h.div
-				.class('scope-part-head')
-				.children(
-					h.h2.children(title),
-					Predicate.isNotUndefined(facts.note) && h.span.children(facts.note),
-					Predicate.isNotUndefined(facts.trailing) && h.span.class('scope-part-end').children(facts.trailing)
-				),
-			content
-		)
-}
-
 // The slowest kept runs: each run's age, whether it passed or the span it failed in, and its duration as a bar in its state's colour; the one under the waterfall marked.
 function runs(h: WebHost, screen: ScopeScreen) {
 	const slowest = Array.take(screen.runs, SLOWEST)
 	if (!Array.isReadonlyArrayNonEmpty(slowest)) return false
 	const longest = Array.reduce(slowest, 1, (most, item) => Number.max(most, Duration.toMillis(item.duration)))
-	return part(
+	return section(
 		h,
 		'runs',
 		'Slowest runs',
-		h.div.attr('role', 'list').children(
-			Array.map(slowest, item =>
-				Row.Root(h, {key: item.id}).children(
-					Row.Content(h, {
-						current: item.id === screen.activeTrace,
-						label: pipe(
-							[item.title, item.line, Option.getOrElse(item.trailing, Function.constant(''))],
-							Array.filter(String.isNonEmpty),
-							Array.join(', ')
-						),
-						target: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)}
-					})
-						.class('scope-run')
-						.children(
-							h.span.class('scope-run-age').children(item.title),
-							h.span
-								.class('scope-run-state')
-								.children(
-									Option.match(item.failedIn, {
-										onNone: () => Row.State(h, 'healthy', 'Passed'),
-										onSome: broken =>
-											Row.Status(h, {tone: 'error'}).children(stateMark(h, 'error'), h.code.children(broken))
-									})
-								),
-							quantity(h, Duration.toMillis(item.duration) / longest, item.figure, {
-								tone: Option.isSome(item.failedIn) ? 'error' : 'healthy',
-								width: 48
-							})
-						)
-				)
+		Array.map(slowest, item =>
+			Row.Root(h, {key: item.id}).children(
+				Row.Content(h, {
+					current: item.id === screen.activeTrace,
+					label: pipe(
+						[item.title, item.line, Option.getOrElse(item.trailing, Function.constant(''))],
+						Array.filter(String.isNonEmpty),
+						Array.join(', ')
+					),
+					target: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)}
+				})
+					.class('scope-run')
+					.children(
+						h.span.class('scope-run-age').children(item.title),
+						h.span
+							.class('scope-run-state')
+							.children(
+								Option.match(item.failedIn, {
+									onNone: () => Row.State(h, 'healthy', 'Passed'),
+									onSome: broken =>
+										Row.Status(h, {tone: 'error'}).children(stateMark(h, 'error'), h.code.children(broken))
+								})
+							),
+						quantity(h, Duration.toMillis(item.duration) / longest, item.figure, {
+							tone: Option.isSome(item.failedIn) ? 'error' : 'healthy',
+							width: 48
+						})
+					)
 			)
 		)
 	)
@@ -133,24 +108,23 @@ function runs(h: WebHost, screen: ScopeScreen) {
 
 // The range's figures for the operation: its runs, its failed runs beside their share as a ring, and its p95.
 function figures(h: WebHost, heading: Option.Option.Value<ScopeScreen['operationHeading']>) {
-	const share = heading.failures / Number.max(1, heading.runs)
-	const p95 = durationFigure(heading.p95)
+	const said = operationFigures(heading, heading.p95)
 	return h.dl
 		.key('figures')
 		.class('scope-figures')
 		.children(
-			h.div.children(h.dt.children('Runs'), h.dd.children(countFormat.format(heading.runs))),
+			h.div.children(h.dt.children('Runs'), h.dd.children(said.runs)),
 			h.div.children(
 				h.dt.children('Failed'),
 				h.dd
-					.attr('data-failed', heading.failures > 0 ? '' : undefined)
+					.attr('data-failed', said.failing ? '' : undefined)
 					.children(
-						heading.failures > 0 && meter(h, share, {ring: 22, thickness: 0.32, tone: 'error'}),
-						countFormat.format(heading.failures),
-						heading.failures > 0 && h.i.children(figureText(percentFigure(share * 100)))
+						said.failing && meter(h, said.share, {ring: 22, thickness: 0.32, tone: 'error'}),
+						said.failed,
+						said.failing && h.i.children(said.shareText)
 					)
 			),
-			h.div.children(h.dt.children('p95'), h.dd.children(p95.value, h.i.children(p95.unit)))
+			h.div.children(h.dt.children('p95'), h.dd.children(said.p95.value, h.i.children(said.p95.unit)))
 		)
 }
 
@@ -213,10 +187,10 @@ function body(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>, char
 		Predicate.isNotUndefined(heading) && figures(h, heading),
 		h.div.key('columns').class('scope-columns').children(chart, runs(h, screen)),
 		Option.match(ready, {
-			onNone: () => part(h, 'waterfall', 'Spans', bones(h, 'spans', 6)),
+			onNone: () => section(h, 'waterfall', 'Spans', bones(h, 'spans', 6)),
 			onSome: found =>
 				Array.isReadonlyArrayNonEmpty(found.chart.spans) &&
-				part(h, 'waterfall', runTitle(found, {picked}), spanChart(h, screen, found.chart), {trailing: found.facts})
+				section(h, 'waterfall', runTitle(found, {picked}), spanChart(h, screen, found.chart), {trailing: found.facts})
 		}),
 		list(h, {
 			key: `span:${key}`,
@@ -249,7 +223,7 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 									h,
 									screen,
 									ready,
-									part(
+									section(
 										h,
 										'chart',
 										'Runs',
@@ -263,7 +237,7 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 											total: Option.none()
 										}),
 										{
-											note: `per ${durationOf(Duration.millis(drawn.board.slot))}`,
+											caption: `per ${durationOf(Duration.millis(drawn.board.slot))}`,
 											// The passed runs green over the failed ones red, keyed at the heading's end.
 											trailing: h.span
 												.class('scope-legend')
@@ -286,11 +260,10 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 function header(h: WebHost, heading: ScopeScreen['operationHeading']) {
 	return Option.match(heading, {
 		onNone: () => ({code: true}),
-		onSome: found => ({
-			code: true,
-			lead: appTile(h, found.app),
-			status: found.failures > 0 ? Row.State(h, 'error', 'Failing') : Row.State(h, 'healthy', 'Passing')
-		})
+		onSome: found => {
+			const state = operationFigures(found, found.p95).state
+			return {code: true, lead: appTile(h, found.app), status: Row.State(h, state.tone, state.label)}
+		}
 	})
 }
 

@@ -1,5 +1,7 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Number, Option, String, pipe} from 'effect'
+import type {Duration} from 'effect'
 
+import {countFormat, durationFigure, figureText, percentFigure} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 
@@ -50,6 +52,21 @@ export function operationHeading(active: Option.Option<ActiveOperation>) {
 		runs: found.operation.count,
 		side: SIDES[found.operation.runtime]
 	}))
+}
+
+// The operation's figures as web and iPhone say them: its runs, its failed runs with their share of every run, its p95, and whether it is failing.
+export function operationFigures(counts: {readonly failures: number; readonly runs: number}, p95: Duration.Duration) {
+	const share = counts.failures / Number.max(1, counts.runs)
+	return {
+		failed: countFormat.format(counts.failures),
+		failing: counts.failures > 0,
+		p95: durationFigure(p95),
+		runs: countFormat.format(counts.runs),
+		share,
+		shareText: figureText(percentFigure(share * 100)),
+		state:
+			counts.failures > 0 ? {label: 'Failing', tone: 'error' as const} : {label: 'Passing', tone: 'healthy' as const}
+	}
 }
 
 // Where the operation runs, such as `deploy · Server`, under its name in the detail's header.
