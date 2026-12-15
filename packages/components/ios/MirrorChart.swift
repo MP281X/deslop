@@ -49,6 +49,7 @@ struct MirrorChart: View {
   // What VoiceOver names the chart; swiping up or down moves the slot as a finger would, and reads its readout.
   let label: String
   let unit: MirrorUnit
+  let line: Bool
   // The slot under the finger, nil when it lifts.
   let scrubbing: (Int?) -> Void
   @State private var scrub: Double?
@@ -93,7 +94,7 @@ struct MirrorChart: View {
   }
 
   private var isEmpty: Bool {
-    !(up + down).contains { $0.y > 0 }
+    line ? up.isEmpty : !(up + down).contains { $0.y > 0 }
   }
 
   // While a finger scrubs, the bars of every other slot fade, so the one it reads stands out.
@@ -124,10 +125,22 @@ struct MirrorChart: View {
       // Adapt bar width to the slot density instead of relying on Swift Charts' sparse-data ratio.
       let barWidth = max(2, min(14, (max(bounds.size.width - 36, 40) / CGFloat(max(slots, 1))) * 0.62))
       Chart {
-        ForEach(Array(up.enumerated()), id: \.offset) { _, bar in
-          BarMark(x: .value("Time", bar.x), y: .value("Up", plotY(bar, raw: upRaw, axis: upFit)), width: .fixed(barWidth), stacking: .standard)
-            .foregroundStyle(bar.color.opacity(shade(bar)))
-            .cornerRadius(2)
+        ForEach(Array(up.enumerated()), id: \.offset) { index, bar in
+          let y = plotY(bar, raw: upRaw, axis: upFit)
+          if line {
+            // Each missing slot starts a new series, leaving a gap in the line.
+            LineMark(x: .value("Time", bar.x), y: .value("Up", y), series: .value("Run", Int(bar.x) - index))
+              .foregroundStyle(bar.color)
+            if (index == 0 || up[index - 1].x < bar.x - 1) && (index + 1 == up.count || up[index + 1].x > bar.x + 1) {
+              PointMark(x: .value("Time", bar.x), y: .value("Up", y))
+                .foregroundStyle(bar.color)
+                .symbolSize(12)
+            }
+          } else {
+            BarMark(x: .value("Time", bar.x), y: .value("Up", y), width: .fixed(barWidth), stacking: .standard)
+              .foregroundStyle(bar.color.opacity(shade(bar)))
+              .cornerRadius(2)
+          }
         }
         ForEach(Array(down.enumerated()), id: \.offset) { _, bar in
           BarMark(x: .value("Time", bar.x), y: .value("Down", -plotY(bar, raw: downRaw, axis: downFit)), width: .fixed(barWidth), stacking: .standard)
@@ -218,7 +231,9 @@ struct MirrorChart: View {
     if let slot, readouts.indices.contains(slot) {
       let values = [up, down].compactMap { bars -> String? in
         guard bars.contains(where: { $0.value != nil }) else { return nil }
-        let total = bars.filter { Int($0.x) == slot }.compactMap(\.value).reduce(0, +)
+        let values = bars.filter { Int($0.x) == slot }.compactMap(\.value)
+        if line && values.isEmpty { return "No reading" }
+        let total = values.reduce(0, +)
         return unit.spoken(total)
       }
       return ([readouts[slot]] + values).joined(separator: ", ")
