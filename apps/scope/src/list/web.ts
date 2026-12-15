@@ -10,7 +10,7 @@ import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
 import {Row, quantity, stateMark} from '@deslop/components/web/row'
-import {list, section} from '@deslop/components/web/split'
+import {list, rowList, section} from '@deslop/components/web/split'
 import {inlineRow, statusMessage} from '@deslop/components/web/styles'
 
 import type {ScopeScreen} from '#app'
@@ -281,9 +281,9 @@ function operationsTable(
 										h.span.class('scope-app-state').children(Row.State(h, 'healthy', 'All passing'))
 									),
 								group.open &&
-									h.div
+									rowList(h)
 										.class('scope-rows')
-										.attrs({'aria-label': group.app, role: 'list'})
+										.attr('aria-label', group.app)
 										.children(Array.map(group.rows, operation => operationRow(h, screen, operation, {nested: true}))),
 								group.hidden > 0 &&
 									screen

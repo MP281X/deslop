@@ -7,7 +7,7 @@ import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, quantity} from '@deslop/components/web/row'
 import type {Target} from '@deslop/components/web/row'
-import {list, section} from '@deslop/components/web/split'
+import {list, rowList, section} from '@deslop/components/web/split'
 import {visuallyHidden} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -195,7 +195,7 @@ export function workloadSections(
 						h.span.class('deploy-fold-count').children(summary.count),
 						h.span.class('deploy-fold-state').children(Row.State(h, summary.status.tone, summary.status.text))
 					),
-					h.div.attr('role', 'list').children(Array.map(rows, draw))
+					rowList(h).children(Array.map(rows, draw))
 				)
 		]
 	})

@@ -308,6 +308,11 @@ function sectionOf<M>(h: Html.H<M>, key: string, title: string, body: View.Input
 		)
 }
 
+// Rows the arrow keys move through with one Tab stop, such as a section's or an open group's inside a row.
+export function rowList<M>(h: Html.H<M>) {
+	return h.div.attr('role', 'list').onMount(RoveRows({}))
+}
+
 // A group of rows under its name, its count, a caption that reads its marks, such as per 1 h, and, at its end, what holds for all of it, such as All passing; a hairline parts it from the group before. Its rows are a list the arrow keys move through.
 export function section<M>(
 	h: Html.H<M>,
@@ -316,7 +321,7 @@ export function section<M>(
 	rows: View.Input<M>,
 	options: SectionOptions<M> = {}
 ) {
-	return sectionOf(h, key, title, h.div.attr('role', 'list').onMount(RoveRows({})).children(rows), options)
+	return sectionOf(h, key, title, rowList(h).children(rows), options)
 }
 
 // A group that holds one figure instead of rows, such as a chart, a waterfall or a passage, under the same heading; it is no list, so VoiceOver reads the figure as itself.
