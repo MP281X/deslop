@@ -1,6 +1,10 @@
 /* Stash on the shared shell: one ordered collection of saves, as rows under their day by default or as pictures on request, and the open save beside it. */
 
 /* A save's row: its picture or source mark, then its title, one line of what Stash kept and where it is from. Three lines, 20 + 20 + 16, with 8 above and below, beside a 64 × 48 mark. */
+.stash-row {
+	--stash-mark: 64px;
+}
+
 .stash-row > .design-row-content {
 	gap: 12px;
 }
@@ -88,7 +92,7 @@
 
 .stash-row .stash-image {
 	height: 48px;
-	width: 64px;
+	width: var(--stash-mark);
 }
 
 /* Pictures: each save a cell in the list's order, its picture over a title that wraps whole. */
@@ -319,6 +323,7 @@ a.stash-citation:is(:hover, :focus-visible) {
 		padding-block-end: 8px;
 	}
 	.stash-row > .split-button {
-		margin-inline-start: 84px;
+		/* The content's padding, the mark and the gap before the title. */
+		margin-inline-start: calc(8px + var(--stash-mark) + 12px);
 	}
 }
