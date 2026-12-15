@@ -20,7 +20,6 @@ defaults:
     shell: bash
 
 env:
-  DESLOP_DOMAIN: ${{ vars.DESLOP_DOMAIN }}
   APPLE_TEAM_ID: 99K7MQUK7F
   RELEASE_NUMBER: ${{ github.run_number }}
 
