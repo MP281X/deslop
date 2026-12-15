@@ -9,6 +9,16 @@ import {watch} from './layout.ts'
 // What the arrows walk: the menu's items.
 const MENU_STOPS = '[data-menu-item]:not(:disabled)'
 
+// The focused item's index, or -1, and the index an arrow key moves focus to from it.
+function arrowed(key: string, items: readonly HTMLElement[], orientation: ListNavigation.Orientation) {
+	const at = pipe(
+		items,
+		Array.findFirstIndex(item => item === document.activeElement),
+		Option.getOrElse(Function.constant(-1))
+	)
+	return {at, next: ListNavigation.target(key, {at, last: Number.decrement(items.length), orientation})}
+}
+
 function menuReturn(menu: HTMLElement) {
 	const origin = menu.parentElement?.querySelector<HTMLElement>('[data-menu-origin]')
 	if (Predicate.isNotNullish(origin)) return origin
@@ -40,16 +50,11 @@ export const NavigateMenu = Mount.makeStream(
 					return
 				}
 				const items = Array.fromIterable(node.querySelectorAll<HTMLElement>(MENU_STOPS))
-				const at = pipe(
-					items,
-					Array.findFirstIndex(item => item === document.activeElement),
-					Option.getOrElse(Function.constant(-1))
-				)
 				// Arrows wrap at either end; an empty menu has no target and keeps the key.
-				const next = ListNavigation.target(event.key, {at, last: Number.decrement(items.length)})
-				if (Predicate.isUndefined(next) || next < 0) return
+				const move = arrowed(event.key, items, 'vertical')
+				if (Predicate.isUndefined(move.next) || move.next < 0) return
 				event.preventDefault()
-				items[next]?.focus()
+				items[move.next]?.focus()
 			}
 			function onClick(event: MouseEvent) {
 				if (!(
@@ -191,15 +196,10 @@ function rove(name: string, stops: string, current: string, orientation: ListNav
 			}
 			function onKeyDown(event: KeyboardEvent) {
 				const all = items()
-				const at = pipe(
-					all,
-					Array.findFirstIndex(item => item === document.activeElement),
-					Option.getOrElse(Function.constant(-1))
-				)
-				const next = ListNavigation.target(event.key, {at, last: Number.decrement(all.length), orientation})
-				if (at < 0 || Predicate.isUndefined(next) || next < 0 || next === at) return
+				const move = arrowed(event.key, all, orientation)
+				if (move.at < 0 || Predicate.isUndefined(move.next) || move.next < 0 || move.next === move.at) return
 				event.preventDefault()
-				all[next]?.focus()
+				all[move.next]?.focus()
 				settle()
 			}
 			const observer = new MutationObserver(settle)

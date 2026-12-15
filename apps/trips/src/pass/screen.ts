@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import {clockIn} from '@deslop/components/format'
+import {clockIn, spanOf} from '@deslop/components/format'
 
 import {dateOf} from '#connections/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightList, FlightPhase} from '#flights/contract.ts'
@@ -40,7 +40,7 @@ import {MODE_SYMBOLS} from '#home/screen.ts'
 import {positionOf} from '#itinerary/screen.ts'
 import {boardingPost, stationChange, changeWords, departureTimes, inSpan, troubleOf} from '#itinerary/shared.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
-import {boardsAt, delayOf, divertedOf, spanLabel, stepOf} from '#journey/shared.ts'
+import {boardsAt, delayOf, divertedOf, stepOf} from '#journey/shared.ts'
 
 // The facts the strip keeps first when it has room for fewer.
 const STRIP_RANK: Record.ReadonlyRecord<string, number> = {
@@ -299,7 +299,7 @@ export function boardingPass(
 			was: times.was
 		},
 		ground,
-		line: `${dateOf(flight)} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
+		line: `${dateOf(flight)} · ${spanOf(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
 		links: [
 			...(flight.mode === 'bus'
 				? [
