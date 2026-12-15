@@ -7,59 +7,39 @@ import '@deslop/components/web/gateway.css'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
+import {stateMark} from '@deslop/components/web/row'
+import {PrimaryButton, headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
 import {GatewayRoute} from '#reads'
 
-import {ADD_LABEL, ADD_PLACEHOLDER, inputValue} from './shared.ts'
+import {inputValue} from './shared.ts'
 
-import {PROVIDERS} from '#ai-proxy/screen.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {ADD_ITEMS, EntrySheet, entryContent} from '#entry/screen.ts'
+import {ADD, ADD_ITEMS, entryWords, entryContent} from '#entry/screen.ts'
 import {boardOf} from '#usage/screen.ts'
 import {detail, home} from '#usage/web.ts'
 
-const ADD = 'gateway-add-entry'
+const ADD_FORM = 'gateway-add-entry'
 
 const RetryField = Mount.make('Gateway/RetryField', {}, (node: unknown) =>
 	Effect.sync(() => {
 		if (node instanceof HTMLElement) {
-			const form = node.closest('form')
+			const dialog = node.closest('dialog')
 			if (
 				node.ownerDocument.activeElement === node.ownerDocument.body ||
-				form?.contains(node.ownerDocument.activeElement) === true
+				dialog?.contains(node.ownerDocument.activeElement) === true
 			) {
-				form?.querySelector('input')?.focus()
+				dialog?.querySelector('input')?.focus()
 			}
 		}
 		return Component.noop
 	})
 )
 
-// What each sheet asks for: a key, a server's address, a provider's new key, or either where no sheet says which.
-function sheetLabel(open: Option.Option<EntrySheet>) {
-	return Option.match(open, {
-		onNone: () => ({label: ADD_LABEL, placeholder: ADD_PLACEHOLDER, title: ADD_LABEL}),
-		onSome: EntrySheet.match({
-			Key: () => ({label: 'Provider key', placeholder: 'oc_sk_…, sk-ant-… or sk-…', title: 'Add key'}),
-			Replace: found => ({
-				label: `New ${PROVIDERS[found.provider].name} key`,
-				placeholder: `Paste ${PROVIDERS[found.provider].prefix}…`,
-				title: `Replace ${PROVIDERS[found.provider].name} key`
-			}),
-			Server: () => ({label: 'MCP server URL', placeholder: 'https://…', title: 'Add server'})
-		})
-	})
-}
-
-// The sheet's one field a key or a server's address is pasted into, with its submit button and why it was refused.
-function addField(h: WebHost, screen: GatewayScreen) {
-	const entry = Option.getOrUndefined(screen.directory.entrySheet)
-	const label = Predicate.isNotUndefined(entry) && Predicate.isTagged(entry, 'Replace') ? 'Replace' : 'Add'
-	const field = sheetLabel(screen.directory.entrySheet)
+function addField(h: WebHost, screen: GatewayScreen, field: ReturnType<typeof entryWords>) {
 	return screen.directory
 		.submit(h.form, 'submit', (payload: unknown) => {
 			if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
@@ -67,7 +47,7 @@ function addField(h: WebHost, screen: GatewayScreen) {
 			}
 			return Option.liftPredicate(payload.fields.entry, Predicate.isString)
 		})
-		.attr('id', ADD)
+		.attrs({id: ADD_FORM, novalidate: ''})
 		.class('split-add gateway-add')
 		.children(
 			screen.directory
@@ -76,27 +56,28 @@ function addField(h: WebHost, screen: GatewayScreen) {
 				.attrs({
 					'aria-describedby': Option.isNone(screen.fieldError) ? undefined : 'gateway-add-error',
 					'aria-invalid': Option.isNone(screen.fieldError) ? undefined : 'true',
-					'aria-label': field.label,
+					'aria-label': field.field,
 					autocapitalize: 'none',
 					autocomplete: 'off',
-					autofocus: Predicate.isUndefined(entry) ? undefined : '',
+					autofocus: '',
 					enterkeyhint: 'go',
 					name: 'entry',
-					placeholder: field.placeholder,
+					placeholder: field.hint,
 					readonly: screen.busy || !screen.writable ? '' : undefined,
 					spellcheck: 'false',
 					// Masked as a key, shown as an address so a refused one can be corrected; the input keeps its text and focus as it turns.
 					type: entryContent(screen.directory.entrySheet, screen.directory.draft) === 'key' ? 'password' : 'url'
 				})
 				.value(screen.directory.draft),
-			h.button
-				.class('split-button')
-				.attrs({form: ADD, type: 'submit'})
-				.disabled(screen.busy || !screen.writable || String.isEmpty(screen.directory.draft))
-				.children(screen.adding ? 'Saving…' : label),
 			...pipe(
 				screen.fieldError,
-				Option.map(text => h.p.id('gateway-add-error').attr('role', 'alert').onMount(RetryField({})).children(text)),
+				Option.map(text =>
+					h.p
+						.id('gateway-add-error')
+						.attr('role', 'alert')
+						.onMount(RetryField({}))
+						.children(stateMark(h, 'error'), h.span.children(text))
+				),
 				Option.toArray
 			)
 		)
@@ -144,7 +125,7 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 										disabled: !screen.writable,
 										id: 'add',
 										items: ADD_ITEMS,
-										label: 'Add',
+										label: ADD,
 										primary: true,
 										symbol: Option.some('plus')
 									}),
@@ -159,18 +140,25 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 					retry: screen.retry
 				}),
 				...Option.toArray(
-					Option.map(screen.directory.entrySheet, entry =>
-						sheet(h, {
-							actions: screen.directory
-								.dismissSheet(h.button.class('split-button').attr('type', 'button').disabled(screen.busy), 'click')
-								.children('Cancel'),
-							body: addField(h, screen),
+					Option.map(screen.directory.entrySheet, entry => {
+						const field = entryWords(entry)
+						return sheet(h, {
+							actions: [
+								screen.directory
+									.dismissSheet(h.button.class('split-button').attr('type', 'button').disabled(screen.busy), 'click')
+									.children('Cancel'),
+								PrimaryButton(h, {
+									disabled: screen.busy || !screen.writable || String.isEmpty(screen.directory.draft),
+									form: ADD_FORM
+								}).children(screen.adding ? 'Saving…' : field.submit)
+							],
+							body: addField(h, screen, field),
 							dismiss: screen.directory.dismissSheet,
-							label: sheetLabel(Option.some(entry)).title,
+							label: field.title,
 							open: true,
 							pending: screen.busy
 						})
-					)
+					})
 				),
 				...Option.toArray(accountNotice(h, screen.signOutProblem))
 			)

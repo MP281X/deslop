@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Option, Result} from 'effect'
 
-import {EntrySheet, entryContent, entryOutcome} from './screen.ts'
+import {EntrySheet, entryContent, entryOutcome, entryWords} from './screen.ts'
 
 const add = {period: '7d' as const, sheet: Option.none<EntrySheet>()}
 const replace = {period: '7d' as const, sheet: Option.some(EntrySheet.cases.Replace.make({provider: 'openai'}))}
@@ -44,4 +44,12 @@ it('the native editor keeps its keyboard and accepts only its own entry type', (
 	assert.strictEqual(outcome(key, 'sk-test'), 'SaveKey')
 	assert.isTrue(Result.isFailure(entryOutcome(key, 'https://example.com/mcp')))
 	assert.isTrue(Result.isFailure(entryOutcome(server, 'sk-test')))
+	assert.strictEqual(outcome(server, 'not-a-url'), 'Enter an HTTPS MCP server URL.')
+})
+
+it('names the field and the action for the provider being replaced', () => {
+	const words = entryWords(EntrySheet.cases.Replace.make({provider: 'openai'}))
+	assert.strictEqual(words.title, 'Replace OpenAI key')
+	assert.strictEqual(words.field, 'New OpenAI key')
+	assert.strictEqual(words.submit, 'Replace')
 })
