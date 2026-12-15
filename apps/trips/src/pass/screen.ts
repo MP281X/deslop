@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import {clockIn, spanOf} from '@deslop/components/format'
+import {clockIn, inZone, spanOf} from '@deslop/components/format'
 
 import {dateOf} from '#connections/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightList, FlightPhase} from '#flights/contract.ts'
@@ -354,16 +354,8 @@ export function boardingPass(
 		),
 		// The leg in a line under its route: its date, time on board, stops, operator and place in its day, as "Fri 11 Dec · 1 h 33 min · 7 stops · Trenitalia · train 3 of 3".
 		summary: line([
-			Option.some(
-				DateTime.format(departureOf(flight), {
-					day: 'numeric',
-					locale: 'en-GB',
-					month: 'short',
-					timeZone: flight.from.timeZone,
-					weekday: 'short'
-				})
-			),
-			Option.some(spanOf(DateTime.distance(departureOf(flight), arrivalOf(flight)))),
+			Option.some(inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday')),
+			Option.some(departureOf(flight).pipe(DateTime.distance(arrivalOf(flight)), spanOf)),
 			pipe(
 				flight.live,
 				Option.flatMap(Struct.get('stops')),
