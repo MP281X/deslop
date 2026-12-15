@@ -18,7 +18,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {ageOf, countFormat, inZone} from '@deslop/components/format'
+import {ageOf, inZone} from '@deslop/components/format'
 import {appMarks, brandMarks} from '@deslop/components/marks'
 import type {CommandControl} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
@@ -51,13 +51,9 @@ export type InventoryRead = typeof InventoryRead.Type
 export const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: InventoryWatch})
 
 // This part of the screen's model, the messages that fill it, and the sheets that act on an app.
-export type Foldable = typeof Foldable.Type
-export const Foldable = Schema.Literals(['Containers', 'Jobs'])
-
-export const inventoryFields = {expanded: Schema.Record(Schema.String, Schema.Boolean), inventory: InventoryRead}
+export const inventoryFields = {inventory: InventoryRead}
 
 export const inventoryMessages = {
-	Expanded: {group: Foldable, open: Schema.Boolean},
 	Inventory: {result: InventoryRead},
 	OpenedLogs: {id: AppId, name: Schema.String},
 	Select: {id: ItemId}
@@ -121,37 +117,6 @@ export function problemOf(item: InventoryItem, now: DateTime.Utc) {
 		Option.flatMap(Struct.get('at')),
 		Option.match({onNone: () => reasonOf(item), onSome: at => `${reasonOf(item)} · ${ageOf(at, now)}`})
 	)
-}
-
-export function groupSummary(title: Foldable, apps: readonly ReturnType<typeof listItem>[]) {
-	const running = Array.countBy(apps, app => app.item.running)
-	const next = pipe(
-		apps,
-		Array.flatMap(app => Option.toArray(app.item.next)),
-		Array.match({
-			onEmpty: () => Option.none<DateTime.Utc>(),
-			onNonEmpty: found => Option.some(Array.min(found, DateTime.Order))
-		})
-	)
-	const containers: Status =
-		running === 0
-			? {text: 'All stopped', tone: 'inactive'}
-			: {text: `${countFormat.format(running)} running`, tone: 'healthy'}
-	const status = title === 'Jobs' ? schedule(next) : containers
-	const failed = Array.countBy(apps, app => app.item.health === 'error')
-	const warnings = Array.countBy(apps, app => app.item.health === 'warning')
-	const tone = failed > 0 ? ('error' as const) : ('warning' as const)
-	const warningLabel = warnings === 1 ? 'warning' : 'warnings'
-	const issue = failed > 0 ? `${countFormat.format(failed)} failed` : `${countFormat.format(warnings)} ${warningLabel}`
-	const attention = failed + warnings > 0
-	return {
-		// What the group does next, quiet after the problem that takes the colour, such as the jobs' next run.
-		after: attention ? Option.some(status.text) : Option.none<string>(),
-		attention,
-		count: countFormat.format(apps.length),
-		status: attention ? {text: issue, tone} : status,
-		symbol: title === 'Jobs' ? ('arrow.clockwise' as const) : ('cube' as const)
-	}
 }
 
 export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const

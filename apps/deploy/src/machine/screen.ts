@@ -17,7 +17,7 @@ import type {Schema} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, SLOTS} from '@deslop/components/board'
-import {Figure, figureText, inZone, percentOf} from '@deslop/components/format'
+import {inZone, percentOf} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -70,25 +70,6 @@ export function machineDetail(snapshot: InventoryWatch, history: Option.Option<M
 			onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
 		})
 	}
-}
-
-export function loadFigure(value: number) {
-	return Figure.make({prefix: '', slot: 'none', unit: '', value: value.toFixed(2)})
-}
-
-export function loadAverages(history: Option.Option<MachineHistory>) {
-	return pipe(
-		history,
-		Option.map(Struct.get('load')),
-		Option.filter(Array.isReadonlyArrayNonEmpty),
-		Option.map(values =>
-			pipe(
-				values,
-				Array.map(value => figureText(loadFigure(value))),
-				Array.join(' / ')
-			)
-		)
-	)
 }
 
 // One slot's readings: the machine's CPU and memory, and each service's memory, in bytes.

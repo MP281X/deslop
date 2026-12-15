@@ -1,6 +1,6 @@
-/* Auth: sessions and people as rows on one grid, each under the column labels that name its cells. A session's device glyph or a person's face leads; the state, the requests drawn as a bar and the lease drawn as a ring follow. A person's state, active sessions and since follow their name, then the acts an admin has for them. */
+/* Auth: sessions and people as rows on one grid, each under the column labels that name its cells. A session's device glyph, its state dot at the corner, or a person's face leads; a session's requests drawn as a bar follow. A person's state, active sessions and since follow their name, then the acts an admin has for them. */
 [data-app='auth'] {
-	--auth-session-columns: minmax(0, 1fr) 72px minmax(64px, 0.4fr) 80px;
+	--auth-session-columns: minmax(0, 1fr) minmax(64px, 0.4fr);
 
 	.auth-heads,
 	.auth-session > .design-row-content,
@@ -40,7 +40,7 @@
 		min-height: 28px;
 	}
 
-	.auth-heads:not(:has(+ .auth-person)) > :nth-child(n + 3),
+	.auth-heads:not(:has(+ .auth-person)) > :nth-child(2),
 	.auth-heads:has(+ .auth-person) > :nth-child(4),
 	.auth-person > .design-row-content > :last-child {
 		justify-self: end;
@@ -66,41 +66,11 @@
 		min-width: 0;
 	}
 
-	/* An idle session reads one step quieter than an active one. */
-	.auth-session:not([data-active]) .design-row-title {
-		color: var(--ink2);
-	}
-
-	.auth-session .design-quantity:last-child {
-		justify-self: end;
-	}
-
 	.auth-lease {
 		align-items: center;
 		display: inline-flex;
 		font-weight: 400;
 		gap: 4px;
-	}
-
-	/* A session's page: its figures across the top, each its label over its value. */
-	.auth-metrics {
-		align-items: end;
-		display: flex;
-		flex-wrap: wrap;
-		gap: 16px 24px;
-		padding-block: 8px 16px;
-	}
-
-	.auth-metrics strong {
-		align-items: center;
-		display: flex;
-		gap: 8px;
-	}
-
-	.auth-metrics .design-quantity {
-		column-gap: 8px;
-		font: inherit;
-		grid-template-columns: auto auto;
 	}
 
 	/* Ending a session cannot be undone, so its header action reads red. */
@@ -121,15 +91,14 @@
 		}
 	}
 
-	/* Narrow, a session keeps its name, its state and when it ends; its requests are on its page. */
+	/* Narrow, a session keeps its glyph with its state dot, its name and when it last did anything; its requests are on its page, so no column is left to label. */
 	@container (width < 480px) {
-		.auth-heads,
 		.auth-session > .design-row-content {
-			grid-template-columns: minmax(0, 1fr) 72px 80px;
+			grid-template-columns: minmax(0, 1fr);
 		}
 
-		.auth-heads:not(:has(+ .auth-person)) > :nth-child(3),
-		.auth-session > .design-row-content > .design-quantity:nth-child(3) {
+		.auth-heads:not(:has(+ .auth-person)),
+		.auth-session > .design-row-content > .design-meter {
 			display: none;
 		}
 
@@ -179,21 +148,6 @@
 		}
 
 		.auth-person :is(.design-row-line, .design-row-content > :nth-child(n + 3)) {
-			display: none;
-		}
-	}
-}
-
-/* Narrower still, as beside an open session on the Duo, a session keeps its name and when it ends; the open session beside it says its state. */
-@container (width < 320px) {
-	[data-app='auth'] {
-		.auth-heads:not(:has(+ .auth-person)),
-		.auth-session > .design-row-content {
-			grid-template-columns: minmax(0, 1fr) 80px;
-		}
-
-		.auth-heads:not(:has(+ .auth-person)) > :nth-child(2),
-		.auth-session > .design-row-content > .design-row-status {
 			display: none;
 		}
 	}

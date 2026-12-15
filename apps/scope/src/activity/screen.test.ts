@@ -1,11 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Option, Struct} from 'effect'
+import {Array, Duration, Struct} from 'effect'
 
 import {colors} from '@deslop/components/tokens'
 
 import {ActivityOverview, Count, OperationCount, SLOTS} from './contract.ts'
-import {boardOf, boardOfActivity, figuresAt} from './screen.ts'
+import {boardOf, boardOfActivity} from './screen.ts'
 
 import {AppName} from '#telemetry/contract.ts'
 
@@ -45,21 +45,6 @@ it('puts each slot at its index, the newest last, and leaves quiet slots empty',
 it('sums the apps at a moment', () => {
 	assert.strictEqual(board.moments[30]?.runs, 50)
 	assert.strictEqual(board.moments[30]?.failures, 5)
-})
-
-it("says a picked moment's runs, failures and p95 together, and the range's when none is picked", () => {
-	const range = {failures: 4, p95: Duration.millis(700), runs: 60}
-	assert.deepStrictEqual(figuresAt(Option.fromUndefinedOr(board.rows[0]), Option.some(30), range), {
-		failures: 4,
-		p95: Duration.millis(900),
-		runs: 40
-	})
-	assert.deepStrictEqual(figuresAt(Option.fromUndefinedOr(board.rows[0]), Option.some(5), range), {
-		failures: 0,
-		p95: Duration.zero,
-		runs: 0
-	})
-	assert.strictEqual(figuresAt(Option.fromUndefinedOr(board.rows[0]), Option.none(), range), range)
 })
 
 it('uses the same failure and run colours across services', () => {

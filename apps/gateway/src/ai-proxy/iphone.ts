@@ -18,7 +18,7 @@ import type {KeyRow} from './screen.ts'
 
 import {appMarkOf} from '#connections/screen.ts'
 import {REPLACE} from '#entry/screen.ts'
-import {RESERVED_SPEND, spanned, spendFigure, usageCell} from '#figure/iphone.ts'
+import {readingWidth, spanned, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
 import {keyOver, spendLabel, spendParts} from '#usage/screen.ts'
@@ -47,7 +47,7 @@ export function keyRow(
 			fraction: peak > 0 ? spend.cost / peak : 0,
 			tint: brandInks[key.provider][theme.scheme],
 			value: label,
-			width: theme.large ? 144 : 64
+			width: readingWidth(theme)
 		})
 	return row<never>(system, theme, {
 		action: rejected
@@ -79,7 +79,7 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 					onSome: maker => brandInks[maker][theme.scheme]
 				}),
 				value: spendLabel(part.use),
-				width: theme.large ? 144 : 64
+				width: readingWidth(theme)
 			})
 		}
 	}
@@ -157,14 +157,13 @@ export function keyColumn(h: PhoneHost, screen: GatewayScreen, theme: Theme, dir
 							...usageCell(screen, theme, {
 								drawn: Option.map(spent, found => ({
 									axis: found.drawing.axis,
-									figure: spendFigure(keyOver(found.board, found.slots, key.provider)),
+									incomplete: keyOver(found.board, found.slots, key.provider).missing > 0,
 									unit: 'usd' as const,
 									up: found.drawing.bars.keys[key.provider] ?? []
 								})),
 								failed: 'Couldn’t load spend',
 								pick: state.pick,
-								read: screen.aiUsage,
-								reserved: RESERVED_SPEND
+								read: screen.aiUsage
 							}),
 							...pipe(
 								spent,

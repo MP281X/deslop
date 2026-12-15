@@ -119,7 +119,8 @@ export function connectionsView(h: WebHost, view: ConnectionsView) {
 								calls: server.calls,
 								disclosure: view.single ? undefined : {expanded: Option.isSome(server.instructions), id: server.row.id},
 								key: server.row.id,
-								most
+								most,
+								precise: true
 							}),
 							// A server's instructions come from that server, so they are drawn as text only.
 							...Option.toArray(

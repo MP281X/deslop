@@ -367,13 +367,6 @@ export function tokensLabel(use: {readonly tokens: number; readonly tokensUncert
 	return compactCountFormat.format(use.tokens)
 }
 
-export function spendDetail(use: KeyUse) {
-	const tokens = `${tokensLabel(use)} tokens`
-	if (use.missing > 0) return `${tokens} · ${use.missing} incomplete`
-	if (use.costUncertain) return `${tokens} · estimated`
-	return tokens
-}
-
 // The grid counts millionths. Keep at least three decimal places below a dollar and all significant digits for tiny charges.
 export function dollarTick(millionths: number) {
 	const dollars = millionths / 1_000_000

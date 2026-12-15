@@ -22,12 +22,15 @@ final class ShareViewController: UIViewController {
 
 private struct ShareStatusView: View {
   let context: NSExtensionContext
+  private let content: [String]
   private let items: [NSItemProvider]
   @State private var phase: ShareStatus.Phase
 
   init(context: NSExtensionContext) {
     self.context = context
-    items = context.inputItems.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
+    let inputs = context.inputItems.compactMap { $0 as? NSExtensionItem }
+    content = inputs.compactMap { $0.attributedContentText?.string }
+    items = inputs.flatMap { $0.attachments ?? [] }
     _phase = State(initialValue: .sending("Sending \(SharedTicket.name(in: items))"))
   }
 
@@ -35,7 +38,7 @@ private struct ShareStatusView: View {
     ShareStatus(phase: phase) { context.completeRequest(returningItems: nil) }
       .task {
         do {
-          try await SharedTicket.queue(items)
+          try await SharedTicket.queue(items, content: content)
           context.completeRequest(returningItems: nil)
         } catch is CancellationError {
           return
@@ -56,11 +59,11 @@ private enum SharedTicket {
     providers.lazy.compactMap(\.suggestedName).first ?? "booking"
   }
 
-  // Every attached pass, PDF or image is a ticket, each queued on its own; text and links count only when nothing else was shared.
-  static func queue(_ providers: [NSItemProvider]) async throws {
+  // Some senders attach a preview to the booking text. Keep the text when the preview is the only image.
+  static func queue(_ providers: [NSItemProvider], content: [String]) async throws {
     let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
     guard let app, let queue = try? ShareQueue(app: app) else { throw failure("Open Trips once, then share again.") }
-    let tickets = providers.filter {
+    let attachments = providers.filter {
       $0.hasItemConformingToTypeIdentifier("com.apple.pkpass")
         || $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
         || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
@@ -68,11 +71,19 @@ private enum SharedTicket {
     // Every ticket is read before any is sent, so a share that fails here sends none.
     var bodies: [URL] = []
     do {
-      if tickets.isEmpty {
-        bodies.append(try queue.write(Data(try await text(from: providers).utf8), kind: "txt"))
+      if attachments.isEmpty {
+        let text = try await text(from: providers, content: content)
+        guard !text.isEmpty else { throw failure("Share booking text, a calendar event, an image, a PDF or a Wallet pass.") }
+        guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
+        bodies.append(try queue.write(Data(text.utf8), kind: "txt"))
       }
-      for provider in tickets {
-        let (data, kind) = try await read(provider)
+      for provider in attachments {
+        // A preview and the itinerary it accompanies are one import. A broken preview can still leave usable text.
+        var caption = ""
+        if attachments.count == 1, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+          caption = (try? await text(from: providers, content: content)) ?? ""
+        }
+        let (data, kind) = try await read(provider, caption: caption)
         bodies.append(try queue.write(data, kind: kind))
       }
     } catch {
@@ -94,37 +105,70 @@ private enum SharedTicket {
     session.finishTasksAndInvalidate()
   }
 
-  private static func read(_ provider: NSItemProvider) async throws -> (Data, String) {
+  private static func read(_ provider: NSItemProvider, caption: String) async throws -> (Data, String) {
     if provider.hasItemConformingToTypeIdentifier("com.apple.pkpass") {
       return (try await file(provider, "com.apple.pkpass"), "pkpass")
     }
     if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
       return (try await file(provider, UTType.pdf.identifier), "pdf")
     }
-    let item = try await provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil)
-    guard let data = jpeg(from: item) else { throw failure("This image can’t be read.") }
-    return (data, "jpg")
+    struct CaptionedImage: Encodable {
+      let image: Data
+      let text: String
+    }
+    guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil),
+      let data = jpeg(from: item, limit: caption.isEmpty ? ShareQueue.maxBytes : 2_600_000)
+    else {
+      if !caption.isEmpty && caption.utf16.count <= 60_000 { return (Data(caption.utf8), "txt") }
+      throw failure("This image can’t be read.")
+    }
+    guard !caption.isEmpty else { return (data, "jpg") }
+    guard caption.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    return (try encoder.encode(CaptionedImage(image: data, text: caption)), "captioned")
   }
 
-  private static func text(from providers: [NSItemProvider]) async throws -> String {
+  private static func text(from providers: [NSItemProvider], content: [String]) async throws -> String {
     var texts: [String] = []
-    for provider in providers {
-      if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-        let text = try await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) as? String
-      { texts.append(text) }
-      if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-        let url = try await provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) as? URL,
-        !url.isFileURL, !texts.contains(where: { $0.contains(url.absoluteString) })
-      { texts.append(url.absoluteString) }
+    func append(_ value: String) {
+      let line = value.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !line.isEmpty, !texts.contains(where: { $0.contains(line) }) { texts.append(line) }
     }
-    let text = texts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else { throw failure("Share booking text, an image, a PDF or a Wallet pass.") }
-    return text
+    content.forEach(append)
+    for provider in providers {
+      for type in [UTType.plainText.identifier, "public.comma-separated-values-text", "net.daringfireball.markdown",
+                   "com.apple.ical.ics", UTType.rtf.identifier, UTType.json.identifier,
+                   UTType.html.identifier, UTType.text.identifier]
+      where provider.hasItemConformingToTypeIdentifier(type) {
+        let item = try? await provider.loadItem(forTypeIdentifier: type, options: nil)
+        if let string = item as? String { append(string); break }
+        if let rich = item as? NSAttributedString { append(rich.string); break }
+        // Files gives a temporary URL. Read the bounded file representation while the provider still owns it.
+        let bytes: Data
+        if let data = item as? Data { bytes = data } else { bytes = try await file(provider, type) }
+        guard bytes.count <= ShareQueue.maxBytes else { throw failure("Larger than 4 MB · not sent") }
+        if type == UTType.rtf.identifier {
+          append(try NSAttributedString(data: bytes, options: [.documentType: NSAttributedString.DocumentType.rtf],
+                                        documentAttributes: nil).string)
+        } else {
+          let encoding: String.Encoding = bytes.starts(with: [0xff, 0xfe]) || bytes.starts(with: [0xfe, 0xff]) ? .utf16 : .utf8
+          guard let line = String(data: bytes, encoding: encoding) else { throw failure("This text file can’t be read.") }
+          append(line)
+        }
+        break
+      }
+      if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+        let url = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) as? URL,
+        ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+      { append(url.absoluteString) }
+    }
+    return texts.joined(separator: "\n")
   }
 
   // The file's size is checked before its bytes are read, and closing the sheet cancels the provider's copy.
   private static func file(_ provider: NSItemProvider, _ identifier: String) async throws -> Data {
-    let progress = Progress()
+    let progress = Progress(totalUnitCount: 1)
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
         progress.addChild(
@@ -148,7 +192,7 @@ private enum SharedTicket {
 
   // Every image, whatever the provider hands over, is drawn at most 4096 pixels on its long side, then smaller until
   // its JPEG fits the server's limit.
-  private static func jpeg(from item: NSSecureCoding) -> Data? {
+  private static func jpeg(from item: NSSecureCoding, limit: Int) -> Data? {
     let render: (CGFloat) -> UIImage?
     if let image = item as? UIImage {
       render = { side in
@@ -175,7 +219,7 @@ private enum SharedTicket {
     }
     for side: CGFloat in [4096, 2048, 1024] {
       guard let data = render(side)?.jpegData(compressionQuality: 0.85) else { return nil }
-      if data.count <= ShareQueue.maxBytes { return data }
+      if data.count <= limit { return data }
     }
     return nil
   }

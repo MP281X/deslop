@@ -11,6 +11,7 @@ struct ShareQueue: Sendable {
   static let types = [
     "pdf": "application/pdf",
     "jpg": "image/jpeg",
+    "captioned": "application/json",
     "pkpass": "application/vnd.apple.pkpass",
     "txt": "text/plain; charset=utf-8",
   ]

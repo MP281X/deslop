@@ -54,17 +54,25 @@ private struct ShareStatusView: View {
     let shared = try await SharedText.read(from: context, providers: &providers)
     let id = UUID().uuidString.lowercased()
     // A shared web page keeps its link even when it also offers an image.
-    if !shared.hasLink, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
+    if !shared.preferText, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
       try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
       return
     }
     guard !shared.text.isEmpty else {
       if providers.timedOut { throw ProviderFailure.timedOut }
-      throw NSError(domain: "Stash", code: 0, userInfo: [NSLocalizedDescriptionKey: "Share a link, text or a photo."])
+      throw NSError(
+        domain: "Stash", code: 0,
+        userInfo: [NSLocalizedDescriptionKey: "Share a link, text, a text or RTF file, a photo or a PDF."])
     }
+    // The server keeps a capture of at most 20,000 UTF-16 units, as JavaScript counts a string.
+    guard shared.text.utf16.count <= 20_000 else { throw TextTooLong() }
     let payload = try JSONEncoder().encode(Capture(id: id, text: shared.text))
     try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
   }
+}
+
+private struct TextTooLong: LocalizedError {
+  var errorDescription: String? { "The text is longer than the 20,000 characters Stash keeps." }
 }
 
 private struct Capture: Encodable {
@@ -101,13 +109,37 @@ private struct Upload {
 }
 
 private enum SharedText {
-  // TikTok and X share a link, Safari a link and its title or a selection, other apps plain text.
+  // TikTok and X share a link, Safari a link and its title or a selection, other apps plain text, Files a text or RTF
+  // document.
   static func read(from context: NSExtensionContext, providers: inout ShareProviders) async throws
-    -> (text: String, hasLink: Bool)
+    -> (text: String, preferText: Bool)
   {
     var texts: [String] = []
     var links: [String] = []
     for provider in providers.items {
+      if provider.registeredTypeIdentifiers.contains(UTType.pdf.identifier)
+      {
+        // Keep every page of a text document. Never silently turn a multi-page scan into just its cover.
+        let document: String = try await loaded(until: providers.deadline(for: provider)) { done in
+          provider.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, error in
+            guard let url, let pdf = PDFDocument(url: url) else { return done(nil, error) }
+            guard pdf.pageCount > 1 else { return done("", nil) }
+            var pages: [String] = []
+            var length = 0
+            for index in 0..<pdf.pageCount {
+              guard let page = pdf.page(at: index)?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !page.isEmpty else {
+                return done(nil, NSError(domain: "Stash", code: 0,
+                  userInfo: [NSLocalizedDescriptionKey: "This PDF has scanned pages. Share them one at a time."]))
+              }
+              length += page.utf16.count
+              guard length <= 20_000 else { return done(nil, TextTooLong()) }
+              pages.append(page)
+            }
+            done(pages.joined(separator: "\n\n"), nil)
+          }
+        }
+        if !document.isEmpty { return (document, true) }
+      }
       if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
         do {
           let url: URL = try await loaded(until: providers.deadline(for: provider)) { done in
@@ -118,9 +150,27 @@ private enum SharedText {
           providers.timedOut = true
         } catch { try Task.checkCancellation() }
       }
-      if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .plainText) == true }) {
+      if let type = provider.registeredTypeIdentifiers.first(where: {
+        UTType($0)?.conforms(to: .plainText) == true
+          || ["public.json", "public.comma-separated-values-text", "com.apple.ical.ics", "net.daringfireball.markdown"].contains($0)
+      }) {
         do {
           texts.append(try await registeredText(type, from: provider, until: providers.deadline(for: provider)))
+        } catch is ProviderFailure {
+          providers.timedOut = true
+        } catch let error as TextTooLong {
+          throw error
+        } catch { try Task.checkCancellation() }
+      } else if provider.registeredTypeIdentifiers.contains(where: { isRichText($0) }),
+        provider.canLoadObject(ofClass: NSAttributedString.self)
+      {
+        do {
+          let rich: String = try await loaded(until: providers.deadline(for: provider)) { done in
+            provider.loadObject(ofClass: NSAttributedString.self) { item, error in
+              done((item as? NSAttributedString)?.string, error)
+            }
+          }
+          texts.append(rich)
         } catch is ProviderFailure {
           providers.timedOut = true
         } catch { try Task.checkCancellation() }
@@ -135,8 +185,27 @@ private enum SharedText {
     return ((body + extra).joined(separator: "\n"), !links.isEmpty)
   }
 
+  // An RTF or RTFD document, such as one shared from Files or Pages, which the system reads as styled text.
+  private static func isRichText(_ type: String) -> Bool {
+    guard let found = UTType(type) else { return false }
+    return found.conforms(to: .rtf) || found.conforms(to: .rtfd) || found.conforms(to: .flatRTFD)
+  }
+
+  // A text file larger than this cannot fit in a capture, so it is not read into memory whole.
+  private static let largestTextFile = 1_000_000
+
+  // A text file the Files app shares arrives as its URL; its encoding is the one it declares, else UTF-8 or UTF-16.
+  private static func fileText(_ url: URL) throws -> String? {
+    guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
+    guard size <= largestTextFile else { throw TextTooLong() }
+    var encoding = String.Encoding.utf8
+    if let text = try? String(contentsOf: url, usedEncoding: &encoding) { return text }
+    guard let bytes = try? Data(contentsOf: url) else { return nil }
+    return String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16)
+  }
+
   // loadObject(ofClass: String.self) accepts only UTF-8 text, so the item is loaded by the type the provider registered,
-  // as a string, an attributed string or encoded bytes. loadItem has no Progress, so the cancellation is this one's.
+  // as a string, an attributed string, encoded bytes or a file. loadItem has no Progress, so the cancellation is this one's.
   private static func registeredText(_ type: String, from provider: NSItemProvider, until deadline: DispatchTime)
     async throws -> String
   {
@@ -149,6 +218,8 @@ private enum SharedText {
         case let string as String: text = string
         case let string as NSAttributedString: text = string.string
         case let bytes as Data: text = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16)
+        case let url as URL where url.isFileURL:
+          do { text = try SharedText.fileText(url) } catch { return done(nil, error) }
         default: text = nil
         }
         done(text, error)

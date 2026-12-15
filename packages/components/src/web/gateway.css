@@ -1,4 +1,4 @@
-/* Gateway's rows, on the page and beside list_mcp_connections: the mark, the name and its tail, the state with the action that answers it, then one column of bars and figures that lines up across keys, servers, apps and models. */
+/* Gateway's rows, on the page and beside list_mcp_connections: the mark, the name and its tail, the state as its coloured word with the action that answers it, then one column of bars and figures that lines up across keys, servers, apps and models at every width. */
 [data-app='gateway'] .gateway-row-content {
 	gap: 8px;
 }
@@ -23,32 +23,15 @@
 	white-space: nowrap;
 }
 
-/* States and actions share a column edge across servers. */
 [data-app='gateway'] .gateway-state {
-	flex: 0 0 96px;
-	margin-inline-start: auto;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
 }
-
-[data-app='gateway'] .gateway-state > span:last-child {
-	overflow-wrap: anywhere;
-	white-space: normal;
-}
-
-[data-app='gateway'] .gateway-row {
-	--gateway-action: 88px;
-}
-
-/* A row's action is drawn as every row's action is, outlined, on one width so states and actions keep their column edges. */
 [data-app='gateway'] .gateway-row > .split-button {
-	margin-inline-end: 0;
-	padding-inline: 4px;
-	width: var(--gateway-action);
+	margin-inline-end: 8px;
+	padding-inline: 8px;
 }
-
-[data-app='gateway'] .gateway-row:has(.gateway-state):not(:has(> .split-button)) > .gateway-row-content {
-	margin-inline-end: calc(var(--gateway-action) + 8px);
-}
-
 [data-app='gateway'] [data-instructions] {
 	background: none;
 	border: 0;
@@ -89,54 +72,13 @@
 	text-align: center;
 }
 
-/* What the whole range spent, the first line of the list. */
-[data-app='gateway'] .gateway-summary {
-	align-items: center;
-	color: var(--ink3);
-	display: flex;
-	font: 400 12px/16px var(--font-sans);
-	margin: 0;
-	min-height: 28px;
-}
-
-/* A pane's figures straight on the canvas, each under its label, with no boxes. */
-[data-app='gateway'] .gateway-metrics {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px 24px;
-	padding-block: 8px;
-}
-
-[data-app='gateway'] .gateway-metrics > .split-kpi {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-}
-
-[data-app='gateway'] .gateway-metrics strong {
-	align-items: center;
-	display: flex;
-	gap: 8px;
-}
-
-[data-app='gateway'] .split-list[data-columns] > .gateway-wide {
-	flex-basis: 100%;
-}
-
-/* Only a list too narrow for the name, its state and its action on one line moves the state and its glyph under the name, inside the row's one height. */
+/* Only a list too narrow for the name, its state and its action on one line moves the state under the name, inside the row's one height. */
 @container (width < 440px) {
 	[data-app='gateway'] .gateway-row-content > .design-row-labels:has(.gateway-state) {
 		align-items: stretch;
 		flex-direction: column;
 		gap: 0;
 		padding-block: 0;
-	}
-	[data-app='gateway'] .gateway-state {
-		flex: none;
-		margin-inline-start: 0;
-	}
-	[data-app='gateway'] .gateway-row:has(.gateway-state):not(:has(> .split-button)) > .gateway-row-content {
-		margin-inline-end: 0;
 	}
 }
 
@@ -152,19 +94,5 @@
 	[data-app='gateway'] .gateway-amount > .design-meter {
 		grid-row: 2;
 		width: 100%;
-	}
-
-	@media (width < 640px) {
-		[data-app='gateway'] .gateway-summary {
-			font-size: 13px;
-			line-height: 18px;
-		}
-	}
-}
-
-@container (width < 320px) {
-	[data-app='gateway'] .gateway-row:has(.gateway-state) .gateway-amount {
-		flex-basis: 32px;
-		min-width: 32px;
 	}
 }

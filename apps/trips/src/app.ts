@@ -26,7 +26,7 @@ import {
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
-import {Message, SUBMIT_TYPED, Writes, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
+import {Message, Writes, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
@@ -131,18 +131,6 @@ const Screen = definition.make({
 			Option.toArray
 		)
 
-		// Add opens the booking sheet from a full list too; the iPhone's sheet adds what was typed in it.
-		const add = toolbarButton(
-			Control.cases.Command.make({
-				disabled: pending || read.local || !loaded,
-				id: 'add',
-				label: 'Add booking',
-				primary: true,
-				symbol: Option.some('plus')
-			}),
-			Message.PasteVisibility({open: true})
-		)
-		const typedText = String.trim(model.paste.text)
 		const failure = pipe(
 			read.problem,
 			Option.filter(problem => !isDeniedCause(problem)),
@@ -154,25 +142,8 @@ const Screen = definition.make({
 			})
 		)
 		const loading = Option.isNone(read.problem) && Option.isNone(flights) && !notFound
-		const presses = [
-			...Array.flatMap(detailToolbar, Struct.get('messages')),
-			...add.messages,
-			{
-				id: SUBMIT_TYPED,
-				onPress: Message.Import({
-					dropped: false,
-					input: pipe(
-						typedText,
-						Option.liftPredicate(String.isNonEmpty),
-						Option.map(text => ImportIntent.cases.Text.make({text}))
-					)
-				})
-			}
-		]
-
+		const presses = Array.flatMap(detailToolbar, Struct.get('messages'))
 		return {
-			// The first booking's way in from the empty list: the sheet with its picker and text field.
-			addBooking: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
 			board,
 			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), Struct.get('signOut')) || read.signOut),
 			cancel: p.part((el, event: string) =>
@@ -275,9 +246,9 @@ const Screen = definition.make({
 				)
 			),
 			submitDisabled: pending,
-			// Bookings arrive by share, paste or drop, and by Add, which opens the sheet that takes a file or text.
+			// Bookings arrive by share, paste or drop.
 			toolbar: {
-				actions: [add.action],
+				actions: Array.empty<typeof Control.cases.Command.Type>(),
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(event, payload => {
 						const actionId = idOf(payload)
@@ -289,13 +260,6 @@ const Screen = definition.make({
 					})
 				)
 			},
-			// The iPhone sheet's text as typed, and each edit of it.
-			typeBooking: p.part((el, event: string, text: (payload: unknown) => Option.Option<string>) =>
-				el.on(event, payload =>
-					Option.getOrUndefined(Option.map(text(payload), found => Message.TypedBooking({text: found})))
-				)
-			),
-			typed: model.paste.text,
 			writes: model.writes
 		}
 	},

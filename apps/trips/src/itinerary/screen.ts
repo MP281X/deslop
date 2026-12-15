@@ -314,7 +314,7 @@ function daySection(
 	const first = Array.headNonEmpty(day)
 	const last = Array.lastNonEmpty(day)
 	const start = departureOf(first)
-	const whole = Number.max(1, Duration.toMillis(DateTime.distance(start, arrivalOf(last))))
+
 	const legs = Array.map(day, (flight, index) => legOf(day, index, now, HashMap.get(tickets, flight.id), options))
 	const longest = Number.max(
 		1,
@@ -328,28 +328,7 @@ function daySection(
 		count: `${day.length} ${day.length === 1 ? mode : plural}`,
 		duration: spanOf(DateTime.distance(start, arrivalOf(last))),
 		key: first.id,
-		legs: Array.map(legs, (leg, index) => {
-			const flight = day[index] ?? first
-			const from = Duration.toMillis(DateTime.distance(start, departureOf(flight)))
-			const span = Duration.toMillis(DateTime.distance(departureOf(flight), arrivalOf(flight)))
-			return {
-				...leg,
-				// Its share of the longest leg, drawn as a bar under its time on board.
-				share: leg.minutes / longest,
-				// Its place on the day's strip, and how much of it has passed.
-				strip: {
-					done:
-						leg.state.state === 'healthy' || leg.state.state === 'error'
-							? 1
-							: Number.clamp(Duration.toMillis(DateTime.distance(departureOf(flight), now)) / Number.max(1, span), {
-									maximum: 1,
-									minimum: 0
-								}),
-					start: from / whole,
-					width: span / whole
-				}
-			}
-		}),
+		legs: Array.map(legs, leg => ({...leg, share: leg.minutes / longest})),
 		// The cities it starts and ends in, or the stations when both are in one city.
 		route:
 			cityOf(first.from) === cityOf(last.to)

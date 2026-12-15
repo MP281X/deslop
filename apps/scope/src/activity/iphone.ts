@@ -1,4 +1,4 @@
-import {Option, Schema, pipe} from 'effect'
+import {Option, Predicate, Schema, pipe} from 'effect'
 
 import type {RangeOptions} from '@deslop/components/native/range'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
@@ -12,12 +12,14 @@ import type {ScopeScreen} from '#app'
 import {sourceMark} from './shared.ts'
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
-export function appTile(system: SwiftUI, scheme: Scheme, app: string, options: {readonly failing: boolean}) {
+export function appTile(system: SwiftUI, scheme: Scheme, app: string, options: {readonly failing?: boolean} = {}) {
 	return LogoTile<never>(system, {
 		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
 		scheme,
-		state: options.failing ? 'error' : 'healthy',
-		stateLabel: options.failing ? 'Failing' : 'Healthy',
+		...(Predicate.isNotUndefined(options.failing) && {
+			state: options.failing ? ('error' as const) : ('healthy' as const),
+			stateLabel: options.failing ? 'Failing' : 'Healthy'
+		}),
 		symbol: 'terminal',
 		tint: iphonePalettes[scheme].ink2
 	})

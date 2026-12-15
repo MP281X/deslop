@@ -267,6 +267,20 @@ it('keeps the saved place until visible art loads, and disregards a late load af
 	assert.isEmpty(visibleSaves(ready.model).updates)
 })
 
+function firstPage(model: ChaptersModel) {
+	return chaptersScreen(model, DateTime.makeUnsafe(0), {shown: Option.none(), viewer: true}).turns[0]?.pages[0]
+}
+
+it('marks a page drawn once its art loads and undrawn again when it fails', () => {
+	const model = open(manga(253, ['253/1', '253/2', '253/3']))
+	assert.isFalse(firstPage(model)?.drawn)
+	const drawn = imageOf(model, {aspect: 0.7, index: 0, src: '253/1'})
+	assert.isTrue(firstPage(drawn)?.drawn)
+	const failed = imageOf(drawn, {aspect: 0, index: 0, src: '253/1'})
+	assert.isFalse(firstPage(failed)?.drawn)
+	assert.isTrue(firstPage(failed)?.failed)
+})
+
 it('does not save a closing spread until both visible pages have loaded', () => {
 	const one = imageOf(
 		moved(

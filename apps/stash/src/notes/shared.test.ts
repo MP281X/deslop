@@ -89,3 +89,33 @@ it('reads saved Markdown as styled text and blocks, keeping links as words and d
 		'Read the note with bold and code and .'
 	)
 })
+
+it('reads a caption that flattened its list as its lead, its items and its hashtags', () => {
+	assert.deepStrictEqual(
+		markdownBlocks(
+			'5 libraries (Part 3): * Liquid Logo: chrome. * vgpu: WebGPU. * React Three Fiber: start here. #vibecoding #threejs'
+		),
+		[
+			{items: [], kind: 'paragraph', level: 0, text: '5 libraries (Part 3):'},
+			{
+				items: ['Liquid Logo: chrome.', 'vgpu: WebGPU.', 'React Three Fiber: start here.'],
+				kind: 'list',
+				level: 0,
+				text: ''
+			},
+			{items: [], kind: 'paragraph', level: 0, text: '#vibecoding #threejs'}
+		]
+	)
+	assert.deepStrictEqual(markdownBlocks('Steps:\n- One\n  still one\n• Two\nThanks'), [
+		{items: [], kind: 'paragraph', level: 0, text: 'Steps:'},
+		{items: ['One still one', 'Two'], kind: 'list', level: 0, text: ''},
+		{items: [], kind: 'paragraph', level: 0, text: 'Thanks'}
+	])
+	assert.deepStrictEqual(markdownBlocks('Price 2 * 3 is six.'), [
+		{items: [], kind: 'paragraph', level: 0, text: 'Price 2 * 3 is six.'}
+	])
+	assert.strictEqual(
+		runsText(inlineRuns('Use * this * and snake_case_name, *not* _that_.')),
+		'Use * this * and snake_case_name, not that.'
+	)
+})

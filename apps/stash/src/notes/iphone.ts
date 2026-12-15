@@ -24,7 +24,7 @@ import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
 import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
-import {tagMark, tagSymbol} from '#tags/iphone.ts'
+import {tagMark} from '#tags/iphone.ts'
 
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
@@ -90,19 +90,21 @@ function sourceBadge(note: ReturnType<typeof noteRow>, side: number, options: {r
 		)
 }
 
-// SwiftUI asks only when this revision comes on screen. The reader can open directly, without a list row.
+// SwiftUI asks only when this revision comes on screen. The reader can open directly, without a list row. The reader's picture fills a fixed frame, so a tall still never stands taller than the title beside it, and its source shows once, by the byline.
 function noteMark(
 	screen: StashScreen,
 	note: ReturnType<typeof noteRow>,
-	options: {readonly reader?: boolean; readonly side: number}
+	options: {readonly reader?: {readonly height: number; readonly width: number}; readonly side: number}
 ) {
-	const reader = options.reader === true && Option.isSome(note.picture)
-	const frame = reader
-		? [
-				Modifier.cases.aspectRatio.make({contentMode: 'fit', ratio: Option.some(4 / 3)}),
-				Modifier.cases.frame.make({maxWidth: Option.some(168), minWidth: Option.some(112)})
+	const reader = Predicate.isNotUndefined(options.reader)
+	const frame = Predicate.isUndefined(options.reader)
+		? [square(options.side)]
+		: [
+				Modifier.cases.frame.make({
+					height: Option.some(options.reader.height),
+					width: Option.some(options.reader.width)
+				})
 			]
-		: [square(options.side)]
 	const art = system
 		.Column<never>()
 		.prop('modifiers', [...frame, HIDDEN])
@@ -138,7 +140,7 @@ function noteMark(
 						.Overlay<never>()
 						.prop('alignment', 'bottomTrailing')
 						.prop('modifiers', [...frame, HIDDEN])
-						.children(art, image, sourceBadge(note, options.side >= 56 ? 18 : 15, {inset: true}))
+						.children(art, image, !reader && sourceBadge(note, options.side >= 56 ? 18 : 15, {inset: true}))
 				}
 			})
 	})
@@ -149,45 +151,26 @@ function deleteControl(id: string) {
 	return Control.cases.Command.make({destructive: true, id, label: 'Delete', symbol: Option.some('trash')})
 }
 
-// A note's row: the whole row opens its post when it has one, its ↗ trailing.
-function opening(
-	screen: StashScreen,
-	theme: Theme,
-	note: ReturnType<typeof noteRow>,
-	options: Omit<Parameters<typeof row<never>>[2], 'action'>
-) {
-	return Option.match(note.link, {
-		onNone: () => row<never>(system, theme, options),
-		onSome: () =>
-			linkRow<never>(system, theme, {...options, opens: 'outside'}, el =>
-				screen.openNote(
-					el.prop('modifiers', [
-						Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-						Modifier.cases.accessibilityLabel.make({
-							label: options.label ?? `${options.name}, ${note.mark.label}, ${note.byline}`
-						})
-					]),
-					'buttonPress',
-					note.id
-				)
-			)
-	})
-}
-
-// A saved note: the whole row opens its original post, its age under its title; a swipe or a long press deletes it, and the row waits in place until it goes.
+// A saved note: the whole row opens the saved article, its age under its title; a swipe or a long press deletes it, and the row waits in place until it goes.
 export function noteLink(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>, key: string) {
 	const pending = Array.contains(screen.waiting, note.id)
 	return swipeRow<never>(system, {
 		actions: screen.canCapture ? [deleteControl(`remove:${note.id}`)] : [],
 		choose: screen.rowChoice,
-		content: opening(screen, theme, note, {
-			id: key,
-			label: `${note.title}, ${note.mark.label}, ${note.line}`,
-			mark: noteMark(screen, note, {side: 40}),
-			name: note.title,
-			pending,
-			subtitle: note.line
-		}),
+		content: linkRow<never>(
+			system,
+			theme,
+			{
+				id: key,
+				label: `${note.title}, ${note.mark.label}, ${note.line}`,
+				mark: noteMark(screen, note, {side: 40}),
+				name: note.title,
+				opens: 'inside',
+				pending,
+				subtitle: note.line
+			},
+			el => screen.openArticle(el, 'buttonPress', note.id)
+		),
 		id: key,
 		pending
 	})
@@ -271,7 +254,25 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 					.Column<never>()
 					.prop('alignment', 'leading')
 					.prop('spacing', 4)
-					.children(opening(screen, theme, note, options), failure(screen, theme, note))
+					.children(
+						Option.match(note.link, {
+							onNone: () => row<never>(system, theme, options),
+							onSome: () =>
+								linkRow<never>(system, theme, {...options, opens: 'outside'}, el =>
+									screen.openNote(
+										el.prop('modifiers', [
+											Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+											Modifier.cases.accessibilityLabel.make({
+												label: `${options.name}, ${note.mark.label}, ${note.byline}`
+											})
+										]),
+										'buttonPress',
+										note.id
+									)
+								)
+						}),
+						failure(screen, theme, note)
+					)
 			: row<never>(system, theme, {
 					...options,
 					action,
@@ -399,7 +400,11 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 				.prop('spacing', 16)
 				.prop('modifiers', [Modifier.cases.rowAnchor.make({key: `head:${note.id}`}), LEADING, NO_SEPARATOR])
 				.children(
-					Option.isSome(note.picture) && noteMark(screen, note, {reader: true, side: 56}),
+					Option.isSome(note.picture) &&
+						noteMark(screen, note, {
+							reader: theme.large ? {height: 168, width: 224} : {height: 112, width: 112},
+							side: 56
+						}),
 					system
 						.Column<never>()
 						.prop('alignment', 'leading')
@@ -432,7 +437,6 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 				Option.toArray
 			)
 			const said = Array.isReadonlyArrayNonEmpty(body) ? body : summary
-			const quiet = iphonePalettes[theme.scheme].ink2
 			const tags = Array.map(found.tags, tag =>
 				screen.openTag(
 					system
@@ -442,7 +446,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 						.children(
 							row<never>(system, theme, {
 								id: `tag:${tag}`,
-								mark: tagMark(theme.scheme, tagSymbol(tag, storedSymbolOfTag(screen.home.tags, tag)), quiet),
+								mark: tagMark(theme.scheme, tag, storedSymbolOfTag(screen.home.tags, tag)),
 								name: tag
 							})
 						),

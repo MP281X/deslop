@@ -1,24 +1,7 @@
-/* Trips: each travel day under its date, route, time and state, then the day drawn on its own clock, then one row per leg. The detail draws the leg's calls beside its facts; the MCP reply draws the coming days. */
+/* Trips: each travel day under its date, route, time and state, then one row per leg. The detail draws the leg's calls beside its facts; the MCP reply draws the coming days. */
 .trips-quiet {
 	color: var(--ink3);
 	font-weight: 400;
-}
-
-/* A day's strip: each leg a bar placed on the day's clock, the gaps its changes. */
-.trips-strip {
-	height: 6px;
-	margin-block: 4px 8px;
-	position: relative;
-}
-.trips-strip > span {
-	inset-block: 0;
-	left: var(--start);
-	position: absolute;
-	width: var(--width);
-}
-.trips-strip .design-meter {
-	border-radius: 4px;
-	height: 6px;
 }
 
 /* The day's heading: its date in ink, its route quieter, then its legs and time beside its state. */
@@ -222,7 +205,7 @@
 	font-weight: 400;
 }
 
-/* The MCP reply: a day's heading, its strip with the time passed, then each leg and its state. */
+/* The MCP reply: a day's heading, then each leg and its state. */
 .trips-reply + .trips-reply {
 	border-top: 1px solid var(--hairline);
 	margin-top: 8px;
@@ -241,9 +224,6 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.trips-reply > .trips-strip {
-	margin-block: 4px 12px;
-}
 .trips-call {
 	align-items: center;
 	column-gap: 12px;
@@ -253,7 +233,7 @@
 	min-height: 32px;
 	padding-block: 4px;
 }
-.trips-strip + .trips-call {
+.trips-reply-head + .trips-call {
 	border-top: 1px solid var(--hairline);
 	padding-top: 4px;
 }

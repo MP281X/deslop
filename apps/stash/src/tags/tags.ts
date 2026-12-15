@@ -1,4 +1,4 @@
-import {Array, HashSet, Option, Predicate, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
+import {Array, HashSet, Option, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
 
 import {NamedTag, Organization, Rule, TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {NoteId, TagName} from '#notes/contract.ts'
@@ -27,20 +27,23 @@ export const ProviderOrganization = Schema.Struct({
 	tags: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(3))
 })
 
-// The symbol a new tag wears: the one the organizer chose when it is one the app draws, else a stable mark for its name.
-function symbolOf(item: {readonly symbol: Option.Option<string>; readonly tag: string}) {
-	const chosen = Option.getOrUndefined(item.symbol)
-	if (Predicate.isNotUndefined(chosen) && Schema.is(TagSymbol)(chosen)) return chosen
-	return tagSymbolOf(item.tag)
-}
-
 export function normalizeOrganization(found: ProviderOrganization) {
 	return Schema.decodeEffect(Organization)({
 		definitions: pipe(
 			found.definitions,
 			Array.map(item => {
 				const tag = tagLabel(item.tag)
-				return {definition: plainText(item.definition), symbol: symbolOf({symbol: item.symbol, tag}), tag}
+				const definition = plainText(item.definition)
+				return {
+					definition,
+					// The organizer's symbol when it is one the app draws, else the topic the name or definition says.
+					symbol: pipe(
+						item.symbol,
+						Option.filter(Schema.is(TagSymbol)),
+						Option.getOrElse(() => tagSymbolOf(tag, definition))
+					),
+					tag
+				}
 			}),
 			Array.filter(item => String.isNonEmpty(tagKey(item.tag)))
 		),

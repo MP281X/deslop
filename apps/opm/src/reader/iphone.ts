@@ -3,6 +3,7 @@ import {Number, Array, Option, Predicate, Struct} from 'effect'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
@@ -154,7 +155,10 @@ export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader'
 				Modifier.cases.readerChrome.make({hidden: true}),
 				Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')}),
 				// oxlint-disable-next-line @deslop/lint/app-styles -- Manga pages are white, so the reader's surround is always white.
-				Modifier.cases.background.make({style: '#ffffff'})
+				Modifier.cases.background.make({style: '#ffffff'}),
+				// On that white, the spinners and messages take the light scheme's inks; dark mode's would vanish into it.
+				Modifier.cases.tint.make({tint: iphonePalettes.light.ink2}),
+				Modifier.cases.foregroundStyle.make({style: iphonePalettes.light.ink})
 			])
 			.children(body(screen, reader)),
 		'globalEvent'

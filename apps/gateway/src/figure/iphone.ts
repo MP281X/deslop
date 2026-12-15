@@ -17,11 +17,8 @@ import type {GatewayScreen} from '#app'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {problemOf, barsOf, spanOf, spendDetail, spendLabel} from '#usage/screen.ts'
-import type {Board, KeyUse, ListRead} from '#usage/screen.ts'
-
-// Reserve the height of the spend and its caption while they load.
-export const RESERVED_SPEND = {detail: Option.some('0.0M tokens'), unit: '', value: '$00.00'}
+import {problemOf, barsOf, spanOf} from '#usage/screen.ts'
+import type {Board, ListRead} from '#usage/screen.ts'
 
 // What every scrub frame reuses: the time axis and the bars, drawn once from the board, not on every slot a finger crosses.
 export type Drawing = {readonly axis: ReturnType<typeof boardAxis>; readonly bars: ReturnType<typeof barsOf>}
@@ -33,9 +30,6 @@ export type Directory = {
 	readonly keys: readonly KeyRow[]
 	readonly servers: readonly ServerRow[]
 }
-
-// A chart's figure: the number, its unit beside it, and one more fact under it.
-export type Figure = {readonly detail: Option.Option<string>; readonly unit: string; readonly value: string}
 
 // The board's axis and bars, once per read.
 export function drawingOf(board: Board, period: TimeFrame, scheme: Scheme) {
@@ -56,9 +50,9 @@ export function spanned(directory: Directory, slot: Option.Option<number>) {
 	}))
 }
 
-// What was spent, with the tokens it bought under it.
-export function spendFigure(use: KeyUse) {
-	return {detail: Option.some(spendDetail(use)), unit: '', value: spendLabel(use)} satisfies Figure
+// Every row's bar takes one width so keys, servers, apps and models line up.
+export function readingWidth(theme: Theme) {
+	return theme.large ? 144 : 64
 }
 
 // Keep the chart and its range in place through loading, failed refreshes and retries.
@@ -68,7 +62,7 @@ export function usageCell(
 	options: {
 		readonly drawn: Option.Option<{
 			readonly axis: Drawing['axis']
-			readonly figure: Figure
+			readonly incomplete: boolean
 			readonly unit: MirrorUnit
 			readonly up: readonly MirrorBar[]
 		}>
@@ -76,22 +70,12 @@ export function usageCell(
 		readonly failed: string
 		readonly pick: View.Part<string, []>
 		readonly read: ListRead<unknown>
-		readonly reserved: Figure
 	}
 ) {
-	function quiet(text: string) {
-		return {color: iphonePalettes[theme.scheme].ink2, text}
-	}
 	return Option.match(options.drawn, {
 		onNone: () =>
 			Option.match(problemOf(options.read), {
-				onNone: () => [
-					chartCell<never>(system, theme, {
-						detail: Option.getOrUndefined(Option.map(options.reserved.detail, quiet)),
-						pick: options.pick,
-						total: Option.some(options.reserved)
-					})
-				],
+				onNone: () => [chartCell<never>(system, theme, {pick: options.pick, total: Option.none()})],
 				onSome: problem => [
 					section<never>(
 						system,
@@ -123,12 +107,16 @@ export function usageCell(
 				detail: pipe(
 					problemOf(options.read),
 					Option.map(problem => ({color: iphonePalettes[theme.scheme].error, text: problem.text})),
-					Option.orElse(() => Option.map(found.figure.detail, quiet)),
+					Option.orElse(() =>
+						found.incomplete
+							? Option.some({color: iphonePalettes[theme.scheme].warning, text: 'Incomplete spend'})
+							: Option.none()
+					),
 					Option.getOrUndefined
 				),
 				held: screen.directory.usagePeriod !== screen.directory.period,
 				pick: options.pick,
-				total: Option.some(found.figure)
+				total: Option.some({unit: '', value: found.unit === 'usd' ? 'Spend' : 'Calls'})
 			})
 		]
 	})

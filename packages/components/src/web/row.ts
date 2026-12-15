@@ -168,7 +168,7 @@ export const Row = {
 				role: 'listitem'
 			}),
 	State: <M>(h: Html.H<M>, state: State, label: string) =>
-		Row.Status(h, {tone: state}).children(stateMark(h, state), h.span.children(label)),
+		Row.Status(h, {tone: state}).children(h.span.children(label)),
 	// A state in its colour, such as Failed, over any shared style an app gives it.
 	Status: <M>(
 		h: Html.H<M>,

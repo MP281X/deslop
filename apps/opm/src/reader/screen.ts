@@ -261,7 +261,7 @@ export function imageOf<Model extends ChaptersModel>(
 	}
 }
 
-// The pages of a turn, each with where it lies in a spread and whether it has decoded.
+// The pages of a turn, each with where it lies in a spread and whether it has drawn.
 function pagesOf(
 	model: ChaptersModel,
 	reading: ReturnType<typeof chapterView>,
@@ -276,6 +276,7 @@ function pagesOf(
 			return Option.map(Option.fromUndefinedOr(reading.pages[index]), page => ({
 				...page,
 				aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
+				drawn: HashSet.has(model.loaded, index),
 				failed: HashSet.has(model.failed, page.src),
 				index,
 				side,

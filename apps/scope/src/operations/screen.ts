@@ -2,7 +2,6 @@ import {
 	Array,
 	Equal,
 	Filter,
-	HashSet,
 	Number,
 	Option,
 	Predicate,
@@ -18,8 +17,8 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
+import {APP_TITLES} from '@deslop/components/apps'
 import {countFormat, durationOf} from '@deslop/components/format'
-import {Control} from '@deslop/components/model'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -248,87 +247,27 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 
 export type OperationRow = ReturnType<typeof operationRows>[number]
 
-// The range's runs and failed runs, over every operation listed.
-export function operationTotals(rows: readonly OperationRow[]) {
-	return {
-		failed: Number.sumAll(Array.map(rows, Struct.get('failedCount'))),
-		runs: Number.sumAll(Array.map(rows, Struct.get('count')))
-	}
-}
-
 // The operations a search finds, by app or operation name, ignoring case and outer spaces.
 export function operationsMatching(rows: readonly OperationRow[], query: string) {
 	const text = pipe(query, String.trim, String.toLowerCase)
 	return Array.filter(rows, row => String.includes(String.toLowerCase(`${row.app} ${row.title}`), text))
 }
 
-// An open healthy app shows this many operations until its More row shows the rest.
-export const GROUP_SHOWN = 12
-
-// A toggle in the model's `toggled`: an app opened or closed by its disclosure, `all:` and the app for its More row, `spans` for the waterfall's shorter spans.
-export type GroupToggle = typeof GroupToggle.Type
-export const GroupToggle = Schema.Union([
-	Schema.TemplateLiteral(['open:', AppName]),
-	Schema.TemplateLiteral(['closed:', AppName]),
-	Schema.TemplateLiteral(['all:', AppName]),
-	Schema.Literal('spans')
-])
-
-// The toggles after one is pressed: an app's disclosure keeps only the state it was set to last, the others flip.
-export function toggle(toggled: readonly GroupToggle[], id: GroupToggle) {
-	const [kind, app] = String.split(id, ':')
-	if (kind === 'open' || kind === 'closed') {
-		return pipe(
-			toggled,
-			Array.filter(current => current !== `open:${app}` && current !== `closed:${app}`),
-			Array.append(id)
-		)
-	}
-	return Array.contains(toggled, id) ? Array.filter(toggled, current => current !== id) : Array.append(toggled, id)
-}
-
-// The list as the plan draws it: the failing operations on their own, then the healthy ones folded by app, the busiest first and open. An app also opens when it holds the open operation; an app's disclosure sets its state over either default, so choosing an operation never closes the app that holds it, and a search opens every app with all it finds.
-export function operationGroups(
-	rows: readonly OperationRow[],
-	options: {
-		readonly active: Option.Option<string>
-		readonly searched: boolean
-		readonly toggled: readonly GroupToggle[]
-	}
-) {
+// The list as the plan draws it: the failing operations on their own, then the healthy ones under their app, the busiest app first, every operation listed.
+export function operationGroups(rows: readonly OperationRow[]) {
 	const [failing, healthy] = Array.partition(rows, Filter.fromPredicate(Struct.get('failed')))
-	const toggled = HashSet.fromIterable<string>(options.toggled)
 	return {
 		failing,
 		healthy: pipe(
 			Array.groupBy(healthy, Struct.get('app')),
 			Record.toEntries,
-			Array.map(entry => ({app: AppName.make(entry[0]), members: entry[1]})),
-			Array.sortWith(group => Number.sumAll(Array.map(group.members, Struct.get('count'))), Order.flip(Order.Number)),
-			Array.map((group, index) => {
-				const at = Array.findFirstIndex(group.members, row => Option.contains(options.active, row.id))
-				const open =
-					options.searched ||
-					HashSet.has(toggled, `open:${group.app}`) ||
-					(!HashSet.has(toggled, `closed:${group.app}`) && (index === 0 || Option.isSome(at)))
-				// Every member once the open one lies past the first few, or the More row was pressed.
-				const listed =
-					options.searched ||
-					Option.exists(at, place => place >= GROUP_SHOWN) ||
-					HashSet.has(toggled, `all:${group.app}`)
-						? group.members
-						: Array.take(group.members, GROUP_SHOWN)
-				const shown = open ? listed : []
-				return {
-					app: group.app,
-					count: group.members.length,
-					hidden: open ? group.members.length - shown.length : 0,
-					open,
-					rows: shown
-				}
-			})
-		),
-		healthyCount: healthy.length
+			Array.map(entry => {
+				const [name, group] = entry
+				const title = Record.get<string, string>(APP_TITLES, name)
+				return {app: AppName.make(name), rows: group, title: Option.getOrElse(title, () => String.capitalize(name))}
+			}),
+			Array.sortWith(group => Number.sumAll(Array.map(group.rows, Struct.get('count'))), Order.flip(Order.Number))
+		)
 	}
 }
 
@@ -348,16 +287,6 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 		name => ({active: Option.contains(source, name), id: `app:${name}`, name})
 	)
 }
-
-// The trace's address, copied from the web detail's header: a symbol, as the iPhone keeps it in a menu rather than leading with it.
-export const COPY_LINK = Control.cases.Command.make({id: 'copy-trace', label: 'Copy link', symbol: Option.some('link')})
-
-export const COPY_MENU = Control.cases.Menu.make({
-	id: 'trace-menu',
-	items: [Control.cases.Command.make({id: 'copy-trace', label: 'Copy trace link'})],
-	label: 'Trace options',
-	symbol: Option.some('ellipsis')
-})
 
 export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
@@ -380,7 +309,6 @@ export const Model = Schema.Struct({
 	// The range the activity was read for, which stays on the board until the chosen range answers.
 	activityRange: TimeFrame,
 	chartWidth: Schema.Finite,
-	copyFailed: Schema.Option(TraceId),
 	diagnostics: DiagnosticStates,
 	knownSources: Schema.Array(AppName),
 	// The metric the URL names, with the range it was read for.
@@ -392,8 +320,8 @@ export const Model = Schema.Struct({
 	overview: OverviewRead,
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
-	// The groups opened or closed against their default, the apps showing all their operations, and the waterfall's shorter spans.
-	toggled: Schema.Array(GroupToggle),
+	// The waterfall's shorter spans are open.
+	spans: Schema.Boolean,
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
 })
 
@@ -403,9 +331,7 @@ export const Message = UiSchema.TaggedEnum({
 	Action: {id: Action},
 	Activity: {range: TimeFrame, result: ActivityRead},
 	Back: {},
-	Copied: {failed: Schema.Boolean, id: TraceId},
 	Diagnostic: DiagnosticUpdate.fields,
-	Group: {id: GroupToggle},
 	LogPage: {scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
 	Metric: {app: AppName, name: Schema.String},
@@ -417,6 +343,7 @@ export const Message = UiSchema.TaggedEnum({
 	Resize: {width: Schema.Finite},
 	Route: {route: ScopeRoute},
 	Span: {locator: SpanLocator},
+	Spans: {},
 	Trace: {id: TraceId},
 	TraceRead: {id: TraceId, result: TimelineResult}
 })
@@ -430,27 +357,19 @@ function pickedTrace(model: Model, selected: ReturnType<typeof selectionFor>) {
 	return Option.map(selected.activeTrace, Struct.get('id'))
 }
 
-function readOf(model: Model, id: Option.Option<TraceId>) {
-	return pipe(
-		model.trace,
-		Option.filter(trace => Option.contains(id, trace.id)),
-		Option.match({onNone: () => AsyncResult.initial(), onSome: trace => trace.result})
-	)
-}
-
 export function pickedTraceOf(model: Model) {
 	return pickedTrace(model, selectionFor(model))
-}
-
-export function traceReadOf(model: Model) {
-	return readOf(model, pickedTraceOf(model))
 }
 
 // The selection, its trace and the trace's read and diagnostics, from one selection.
 export function traceReadsOf(model: Model) {
 	const selected = selectionFor(model)
 	const id = pickedTrace(model, selected)
-	const read = readOf(model, id)
+	const read = pipe(
+		model.trace,
+		Option.filter(trace => Option.contains(id, trace.id)),
+		Option.match({onNone: () => AsyncResult.initial(), onSome: trace => trace.result})
+	)
 	return {
 		diagnostics: diagnosticReads(AsyncResult.value(read), selected.pickedSpan, model.diagnostics),
 		id,

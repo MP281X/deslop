@@ -1,4 +1,16 @@
-/* Deploy: the machine, then every service with its state and its CPU and RAM as bars against the heaviest, in aligned columns; containers and jobs fold away below. */
+/* Deploy: the machine, then every service with its state and its CPU and RAM as bars against the heaviest, in aligned columns. */
+[data-app='deploy'] .split-content > .split-segments {
+	display: flex;
+	width: 100%;
+	height: 36px;
+	padding: 4px;
+	border-radius: 8px;
+	margin-block: 4px 12px;
+}
+[data-app='deploy'] .split-content > .split-segments > button {
+	flex: 1;
+	font: 500 14px/20px var(--font-sans);
+}
 .deploy-head,
 .deploy-row-content {
 	--deploy-columns: minmax(0, 1fr) 84px minmax(92px, 0.6fr) minmax(100px, 0.65fr);
@@ -50,67 +62,6 @@
 	.deploy-machine.design-row:has(> [aria-current='true']) {
 		background: none;
 	}
-}
-
-/* Containers and jobs: a line each under a hairline, opening to their rows. */
-.deploy-folds {
-	border-block-start: 1px solid var(--hairline);
-	margin-block-start: 8px;
-	padding-block-start: 8px;
-}
-
-.deploy-fold > summary {
-	align-items: center;
-	border-radius: 6px;
-	cursor: pointer;
-	display: flex;
-	gap: 8px;
-	list-style: none;
-	margin-inline: -8px;
-	min-height: 36px;
-	padding-inline: 8px;
-}
-
-.deploy-fold > summary::-webkit-details-marker {
-	display: none;
-}
-
-@media (hover: hover) {
-	.deploy-fold > summary:hover {
-		background: var(--hover);
-	}
-}
-
-.deploy-fold-count {
-	color: var(--ink3);
-}
-
-.deploy-fold-state {
-	display: flex;
-	margin-inline-start: auto;
-	min-width: 0;
-}
-
-/* The next run after a problem stays quiet; only the problem takes the colour. */
-.deploy-fold-state > span:last-child:not(.design-row-status) {
-	color: var(--ink3);
-	font: 400 13px/20px var(--font-sans);
-	white-space: pre;
-}
-
-@container (width >= 440px) {
-	.deploy-fold > [role='list'] .deploy-name {
-		padding-inline-start: 24px;
-	}
-
-	.deploy-fold > [role='list'] .design-row-content:not(.deploy-row-content) > .design-tile {
-		margin-inline-start: 24px;
-	}
-}
-
-.deploy-fold-state > .design-row-status > span:last-child {
-	white-space: normal;
-	text-align: end;
 }
 
 /* Narrow, the state goes under the name and each number sits over its bar. */
@@ -173,20 +124,66 @@
 	}
 }
 
-/* The machine's pane: each reading a ring of its capacity with its figure, then its range across the rest of the pane. */
-.deploy-last {
-	color: var(--ink3);
-	font: 400 12px/16px var(--font-sans);
-	letter-spacing: 0;
-	white-space: nowrap;
+@container (width < 320px) {
+	.deploy-head {
+		display: none;
+	}
+	.deploy-row-content {
+		grid-template-areas: 'name name state' '. cpu ram';
+		grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
+		row-gap: 4px;
+	}
+	.deploy-name {
+		grid-column: 1 / -1;
+		padding-inline-end: calc(44px + 24px);
+	}
+	.deploy-state {
+		justify-self: end;
+		padding-inline-start: 0;
+	}
 }
-
+/* The app compares workloads at a glance. The MCP table keeps the measured values. */
+.deploy-row-content[data-overview] {
+	grid-template-columns: minmax(0, 1fr) 16px minmax(88px, 0.55fr) minmax(88px, 0.55fr);
+	grid-template-areas: 'name state cpu ram';
+}
+.deploy-gauge {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	color: var(--ink2);
+}
+.deploy-gauge .design-meter {
+	flex: 1;
+}
+.deploy-row-content[data-overview] .deploy-state {
+	padding: 0;
+}
+@container (width < 440px) {
+	.deploy-row-content[data-overview] {
+		grid-template-areas: 'name name name state' '. cpu ram ram';
+		grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 16px;
+		row-gap: 4px;
+	}
+	.deploy-row-content[data-overview] .deploy-name {
+		grid-area: name;
+		padding: 0;
+	}
+	.deploy-row-content[data-overview] .deploy-gauge:nth-of-type(3) {
+		grid-area: cpu;
+	}
+	.deploy-row-content[data-overview] .deploy-gauge:nth-of-type(4) {
+		grid-area: ram;
+	}
+}
+/* The machine's pane: each reading a ring of its capacity with its figure, then its range across the rest of the pane. */
 .deploy-band {
 	align-items: center;
 	border-block-start: 1px solid var(--hairline);
 	column-gap: 16px;
 	display: grid;
-	grid-template-columns: 148px minmax(0, 1fr);
+	grid-template-columns: 116px minmax(0, 1fr);
 	padding-block: 16px;
 }
 
@@ -204,39 +201,13 @@
 
 .deploy-band-sum b {
 	display: block;
-	font: 600 20px/24px var(--font-sans);
+	font: 600 14px/20px var(--font-sans);
 	letter-spacing: -0.02em;
-	white-space: nowrap;
-}
-
-.deploy-band-sum b .design-figure > i {
-	font: 400 13px/18px var(--font-sans);
-	letter-spacing: 0;
-}
-
-.deploy-band-sum small {
-	color: var(--ink3);
-	display: block;
-	font: 400 12px/16px var(--font-sans);
-	letter-spacing: 0;
 	white-space: nowrap;
 }
 
 .deploy-band-sum > .design-tile {
 	justify-self: center;
-}
-
-.deploy-loads {
-	column-gap: 24px;
-	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.deploy-loads small {
-	color: var(--ink3);
-	display: block;
-	font: 400 12px/16px var(--font-sans);
-	letter-spacing: 0;
 }
 
 [data-app='deploy'] .design-plot {

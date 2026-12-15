@@ -69,11 +69,6 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 							// Who is signed in and the way out, which the list's profile picture takes over.
 							toolbar: {
 								actions: [
-									Control.cases.Command.make({
-										id: 'show-page',
-										label: screen.exposuresPage ? 'Overview' : 'Exposures',
-										nativeSymbol: Option.some(screen.exposuresPage ? 'square.grid.2x2' : 'globe')
-									}),
 									...accountMenu({
 										account: screen.signOutAccount,
 										app: 'Deploy',

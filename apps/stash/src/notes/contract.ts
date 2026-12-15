@@ -1,10 +1,46 @@
-import {Result, Array, Function, Schema, String, Struct, pipe, Option} from 'effect'
+import {Result, Array, Function, HashSet, Schema, String, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
+
+// The words that name a topic, most specific first, so `agent-steering` wears the wheel and `design-trends` the sparkles before a broader word decides.
+const TOPIC_WORDS: readonly (readonly [TagSymbol, readonly string[]])[] = [
+	['textformat', ['font', 'fonts', 'lettering', 'type', 'typeface', 'typefaces', 'typography']],
+	['paintpalette', ['color', 'colors', 'colour', 'colours', 'palette', 'palettes']],
+	['steeringwheel', ['guardrails', 'steer', 'steering']],
+	['text.bubble', ['prompt', 'prompting', 'prompts']],
+	['wrench.and.screwdriver', ['integrations', 'mcp', 'plugin', 'plugins', 'tool', 'tooling', 'tools']],
+	['sparkles', ['fashion', 'trend', 'trending', 'trends']],
+	['pencil.and.ruler', ['figma', 'handoff', 'mockup', 'mockups', 'process', 'workflow', 'workflows']],
+	['wand.and.stars', ['art', 'generative', 'illustration', 'illustrations']],
+	[
+		'square.grid.2x2',
+		['component', 'components', 'interface', 'interfaces', 'layout', 'pattern', 'patterns', 'ui', 'ux']
+	],
+	['globe', ['browser', 'inspiration', 'showcase', 'sites', 'web', 'website', 'websites']],
+	['chart.line.uptrend.xyaxis', ['business', 'growth', 'income', 'marketing', 'revenue', 'sales', 'seo', 'startup']],
+	['checklist', ['effort', 'focus', 'habit', 'habits', 'motivation', 'productivity']],
+	['graduationcap', ['course', 'courses', 'education', 'learn', 'learning', 'tutorial', 'tutorials']],
+	['book.closed', ['book', 'books', 'reading', 'writing']],
+	['swift', ['apple', 'ios', 'iphone', 'swift', 'swiftui']],
+	['terminal', ['code', 'coding', 'programming', 'terminal']],
+	['gearshape.2', ['backend', 'databases', 'engineering', 'hosting', 'performance', 'security', 'software', 'testing']],
+	['brain.head.profile', ['agent', 'agents', 'thinking']],
+	['cpu', ['ai', 'llm', 'llms', 'ml', 'model', 'models']],
+	['cube', ['3d', 'webgl', 'webgpu']],
+	['desktopcomputer', ['computer', 'computers', 'devices', 'hardware', 'mac']],
+	['film', ['film', 'films', 'movie', 'movies', 'video', 'videos']],
+	['music.note', ['audio', 'music', 'podcast', 'podcasts', 'sound']],
+	['gamecontroller', ['game', 'games', 'gaming']],
+	['photo', ['camera', 'image', 'images', 'photo', 'photography', 'photos']],
+	['paintbrush.pointed', ['brand', 'branding', 'design', 'visual']],
+	['lightbulb', ['idea', 'ideas', 'insight', 'insights', 'tips']],
+	['link', ['links', 'resources']],
+	['theatermasks', ['culture', 'entertainment', 'fun', 'humor', 'humour']]
+]
 
 export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: unique symbol}>()('NotesError', {
 	cause: LocalCause,
@@ -192,39 +228,52 @@ export const TAG_SYMBOLS = [
 	'brain.head.profile',
 	'bubble.left.and.bubble.right',
 	'chart.line.uptrend.xyaxis',
+	'checklist',
+	'cpu',
 	'cube',
+	'desktopcomputer',
+	'film',
+	'gamecontroller',
+	'gearshape.2',
 	'globe',
 	'graduationcap',
 	'hammer',
 	'lightbulb',
 	'link',
-	'paintpalette',
+	'music.note',
 	'paintbrush.pointed',
+	'paintpalette',
+	'pencil.and.ruler',
 	'photo',
 	'puzzlepiece.extension',
 	'shippingbox',
 	'sparkles',
+	'square.grid.2x2',
+	'steeringwheel',
 	'swift',
+	'tag',
 	'terminal',
+	'text.bubble',
 	'textformat',
 	'theatermasks',
+	'wand.and.stars',
 	'wrench.and.screwdriver'
 ] as const
 
 export type TagSymbol = typeof TagSymbol.Type
 export const TagSymbol = Schema.Literals(TAG_SYMBOLS)
 
-// A tag's mark, stable for its name when the tag was made before symbols and never given one.
-export function tagSymbolOf(name: string) {
-	return (
-		TAG_SYMBOLS[
-			Array.reduce(
-				Array.fromIterable(name),
-				0,
-				(sum, character) =>
-					(sum * 31 + pipe(character, String.codePointAt(0), Option.getOrElse(Function.constant(0)))) % 997
-			) % TAG_SYMBOLS.length
-		] ?? 'book.closed'
+function topicOf(text: string) {
+	const words = pipe(text, String.toLowerCase, String.split(/[^\p{L}\p{N}]+/u), HashSet.fromIterable)
+	return Array.findFirst(TOPIC_WORDS, entry => Array.some(entry[1], word => HashSet.has(words, word)))
+}
+
+// A tag's mark when the organizer named none it can draw: the topic its name says, else the one its definition says, else a plain tag.
+export function tagSymbolOf(name: string, definition = ''): TagSymbol {
+	return pipe(
+		topicOf(name),
+		Option.orElse(() => topicOf(definition)),
+		Option.match({onNone: Function.constant('tag' as const), onSome: entry => entry[0]})
 	)
 }
 

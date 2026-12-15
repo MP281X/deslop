@@ -5,7 +5,7 @@ import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {headerActions, list, section} from '@deslop/components/web/split'
+import {list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
@@ -25,17 +25,15 @@ function unavailable(line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// The detail beside or over the list: the machine or the service chosen, else the first service. Its controls are what the service can do.
+// The detail beside or over the list: the machine or the service chosen, else the first service.
 export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
-	const controls = headerActions(h, {actions: screen.actions, choose: screen.choose})
 	const app = screen.detail
-	if (screen.machineSelected) {
-		const machine = machinePage(h, screen, directory)
-		return {...machine, controls: [machine.controls, controls]}
-	}
+	if (screen.machineSelected) return machinePage(h, screen, directory)
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
-		if (screen.exposuresPage && Option.isNone(screen.id)) return unavailable('No exposures')
+		if (screen.exposuresPage && Option.isNone(screen.id)) {
+			return unavailable('To expose a service, open Resources and choose a port.')
+		}
 		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not found')
 		return unavailable('No apps')
 	}
@@ -122,11 +120,10 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 					]
 				})
 			),
-		controls,
 		lead: cover(h, app.item),
 		read: READY,
-		status: Row.State(h, app.status.tone, app.status.text),
-		subtitle: app.request ?? Option.getOrElse(screen.listStatus, () => `Inventory ${screen.inventoryTime}`),
+		status: app.status.tone === 'healthy' ? undefined : Row.State(h, app.status.tone, app.status.text),
+		subtitle: app.request ?? Option.getOrUndefined(screen.listStatus),
 		title: app.name
 	} satisfies ColumnOptions<never>
 }

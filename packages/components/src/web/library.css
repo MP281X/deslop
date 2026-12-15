@@ -186,30 +186,28 @@
 	outline-offset: 2px;
 }
 
-/* Keep the whole picture at most its own size. Wide panes have room to read beside it. */
+/* The whole picture beside the words, which flow around it and on under it, so a tall still leaves no empty column beside a short story. It keeps its own proportions within a share of the pane and a share of the screen. */
 .stash-reader {
-	align-items: start;
-	display: grid;
-	gap: 16px;
-	grid-template-columns: minmax(0, 1fr);
+	display: flow-root;
 	padding-block: 8px 24px;
 }
 
 .stash-cover {
 	border-radius: 8px;
 	display: block;
-	max-height: 48dvh;
-	max-width: 100%;
+	float: inline-start;
+	margin: 0;
+	margin-block-end: 8px;
+	margin-inline-end: 16px;
+	max-height: min(40dvh, 320px);
+	max-width: 40%;
 }
 
 @container (width >= 960px) {
-	.stash-reader:has(.stash-cover) {
-		column-gap: 24px;
-		grid-template-columns: fit-content(50%) minmax(0, 1fr);
-	}
-
 	.stash-cover {
-		max-height: calc(100dvh - 80px);
+		margin-inline-end: 24px;
+		max-height: min(60dvh, 560px);
+		max-width: 50%;
 	}
 }
 
@@ -256,6 +254,11 @@
 	margin: 16px 0 4px;
 }
 
+/* A list, quote or code beside the picture keeps its bullets and rule clear of it. */
+.stash-reader .split-section :is(ul, blockquote, pre) {
+	display: flow-root;
+}
+
 .stash-reader .split-section ul {
 	padding-inline-start: 16px;
 }
@@ -275,8 +278,7 @@
 }
 
 .stash-notice {
-	grid-column: 1 / -1;
-	margin: 0;
+	margin: 0 0 16px;
 }
 
 .stash-tag {

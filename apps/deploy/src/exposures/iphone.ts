@@ -13,6 +13,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
+import {pageSwitch} from '#home/iphone.ts'
 import {failureOver, logsPage} from '#inventory/iphone.ts'
 import type {PhoneLeaf, SheetCommon} from '#inventory/iphone.ts'
 
@@ -108,6 +109,7 @@ export function exposuresList(screen: DeployScreen, theme: Theme) {
 	return list<never>(system, {
 		key: 'exposures',
 		rows: [
+			pageSwitch(screen),
 			section<never>(
 				system,
 				'https',
@@ -120,7 +122,12 @@ export function exposuresList(screen: DeployScreen, theme: Theme) {
 								theme,
 								{
 									id: site.id,
-									mark: LogoTile<never>(system, {scheme: theme.scheme, state: site.state.state, symbol: 'globe'}),
+									mark: LogoTile<never>(system, {
+										...site.mark,
+										scheme: theme.scheme,
+										state: site.state.state,
+										symbol: 'globe'
+									}),
 									name: site.host,
 									opens: 'inside',
 									subtitle: Option.getOrUndefined(site.line),

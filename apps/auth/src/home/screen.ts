@@ -68,6 +68,11 @@ export const SESSION_LABELS = {
 	lastActive: 'Last active'
 } as const
 
+// Whether a session made requests in the range, in one word and its tone, on every surface.
+export function sessionState(session: BoardRow) {
+	return session.active ? ({label: 'Active', state: 'healthy'} as const) : ({label: 'Idle', state: 'inactive'} as const)
+}
+
 // A session leads with its browser and the device it runs on.
 export function sessionName(session: BoardRow) {
 	if (session.device === 'Browser') return session.browser
@@ -93,11 +98,6 @@ function sum(counts: readonly Count[]) {
 
 export function totalOf(count: Count) {
 	return count.allowed + count.denied
-}
-
-// One request count over a span of slots: those a finger is on, else the whole range.
-export function spanOf(board: Board, at: Option.Option<number>) {
-	return Option.match(at, {onNone: () => Array.makeBy(board.slots, Function.identity), onSome: Array.of})
 }
 
 export function countOver(counts: readonly Count[], span: readonly number[]) {

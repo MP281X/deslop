@@ -104,7 +104,8 @@ export function viewPages(route: ScopeRoute, filter: BrowserParts) {
 				mark: Option.none(),
 				press: Option.some(((el, event) => filter.changeMode(el, event, mode.id)) satisfies Press),
 				share: Option.none(),
-				symbol: Option.some(mode.symbol)
+				symbol: Option.some(mode.symbol),
+				tint: Option.none()
 			}) satisfies NavPage
 	)
 }

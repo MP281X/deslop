@@ -23,6 +23,7 @@ import type {ruleSections} from './screen.ts'
 
 import type {noteRow} from '#home/screen.ts'
 import {sourceIcon, thumbnail} from '#notes/web.ts'
+import {opens} from '#saved/web.ts'
 
 // A note as a row, on the web and beside search_notes alike: its mark, title, and one-line description.
 export function noteLine(
@@ -136,12 +137,7 @@ export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 										noteLine(h, note, {
 											id: `note:${note.id}`,
 											mark: thumbnail(h, screen, note),
-											target: Option.getOrUndefined(
-												Option.map(note.link, href => ({
-													href,
-													open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
-												}))
-											)
+											target: opens(screen, note)
 										})
 									)
 								)

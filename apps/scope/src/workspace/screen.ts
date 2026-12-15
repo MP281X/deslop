@@ -12,7 +12,7 @@ import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Action, CopyTrace, ScopeRoute, keptNotice, paneRead, listedOf, rangeOf, tracePath, type Search} from '#reads'
+import {Action, ScopeRoute, keptNotice, paneRead, listedOf, rangeOf, type Search} from '#reads'
 
 import {activityRead, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {linksOf, operationHeading} from '#directory/screen.ts'
@@ -27,16 +27,11 @@ import {
 	routeDepth,
 	select,
 	sourceSearch,
-	toggle,
-	COPY_LINK,
-	COPY_MENU,
 	Message,
-	type GroupToggle,
 	Model,
 	pickedTraceOf,
 	searchForRange,
 	selectionFor,
-	traceReadOf,
 	traceReadsOf,
 	type scopeNavigation
 } from '#operations/screen.ts'
@@ -95,7 +90,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			activity: AsyncResult.initial(),
 			activityRange: rangeOf($.props.route.search),
 			chartWidth: 0,
-			copyFailed: Option.none(),
 			diagnostics: {span: Option.none(), trace: Option.none()},
 			knownSources: [],
 			metric: Option.none(),
@@ -104,7 +98,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			overview: AsyncResult.initial(),
 			route: $.props.route,
 			savedSignOut: false,
-			toggled: [],
+			spans: false,
 			trace: Option.none()
 		}),
 		parts: (p, model) => {
@@ -178,42 +172,14 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 							)
 					})
 				),
-				copyFailed: Option.exists(model.copyFailed, id => Option.contains(traced.id, id)),
-				copyTrace: p.part((el, event: string) => el.on(event, Message.Action({id: 'copy-trace'}))),
 				defaultId: Option.getOrUndefined(active),
 				depth: depth ?? 0,
 				detail,
-				// The web header's one action on a read trace: Copy link.
-				detailActions: pipe(
-					timeline,
-					Option.filter(TraceRead.isAnyOf(['Present'])),
-					Option.map(() => COPY_LINK),
-					Option.toArray
-				),
 				detailNotice:
 					keptNotice(traced.read, 'this trace') ??
 					(Option.isSome(traced.selected.activeOperation) ? (overviewNotice ?? activityNotice) : undefined),
 				detailRead: detailReadOf(detail, {listRead, opened, stale: Predicate.isNotUndefined(overviewNotice)}),
-				detailToolbar: pipe(
-					timeline,
-					Option.filter(TraceRead.isAnyOf(['Present'])),
-					Option.map(() => COPY_MENU),
-					Option.toArray
-				),
 				directorySource: directory,
-				// A native disclosure's own open state, toggled in the same `toggled` as the web's disclosure when it differs from what the list drew.
-				expand: p.part((el, event: string, app: AppName, open: boolean) =>
-					el.on(event, payload => {
-						if (
-							!Predicate.hasProperty(payload, 'isExpanded') ||
-							!Predicate.isBoolean(payload.isExpanded) ||
-							payload.isExpanded === open
-						) {
-							return undefined
-						}
-						return Message.Group({id: payload.isExpanded ? `open:${app}` : `closed:${app}`})
-					})
-				),
 				inspecting: Option.isSome(traced.selected.pickedSpan),
 				links: linksOf(model.route.search, traced.selected.activeKey),
 				listRead,
@@ -258,9 +224,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					)
 				},
 				signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
-				// One app's disclosure, its More row or the waterfall's shorter spans, toggled.
-				toggleGroup: p.part((el, event: string, id: GroupToggle) => el.on(event, Message.Group({id}))),
-				toggled: model.toggled,
+				spans: model.spans,
+				// The waterfall's shorter spans, opened or folded.
+				toggleSpans: p.part((el, event: string) => el.on(event, Message.Spans())),
 				toolbar: {actions: [], choose: p.part(chooseToolbar(Action, Message.Action))}
 			}
 		},
@@ -268,22 +234,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: ($, message) => {
-				if (message.id === 'copy-trace') {
-					return pipe(
-						AsyncResult.value(traceReadOf($.model)),
-						Option.filter(TraceRead.isAnyOf(['Present'])),
-						Option.match({
-							onNone: () => $.model,
-							onSome: read =>
-								$.run(
-									Command.match(CopyTrace.make({path: tracePath(read.trace.id)}), {
-										onFailure: () => Message.Copied({failed: true, id: read.trace.id}),
-										onSuccess: () => Message.Copied({failed: false, id: read.trace.id})
-									})
-								)
-						})
-					)
-				}
 				if (message.id === 'dismissed') return back($, {dismissed: true})
 				if (message.id === 'all-apps') {
 					return navigate($, sourceSearch($.model.route.search, Option.none()))
@@ -302,16 +252,11 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				return $.evolve(activityRead($.model, message))
 			},
 			Back: $ => back($, {dismissed: false}),
-			Copied: ($, message) => {
-				if (!Option.contains(pickedTraceOf($.model), message.id)) return $.model
-				return $.evolve({copyFailed: message.failed ? Option.some(message.id) : Option.none()})
-			},
 			Diagnostic: ($, message) =>
 				Option.match(recordDiagnostic($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
 					onNone: () => $.model,
 					onSome: diagnostics => $.evolve({diagnostics})
 				}),
-			Group: ($, message) => $.evolve({toggled: toggle($.model.toggled, message.id)}),
 			LogPage: ($, message) =>
 				Option.match(changePage($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
 					onNone: () => $.model,
@@ -360,7 +305,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			},
 			Route: ($, message) =>
 				slide(
-					$.evolve({...readsOnRoute($.model, message.route), copyFailed: Option.none(), route: message.route}),
+					$.evolve({...readsOnRoute($.model, message.route), route: message.route}),
 					route => (routeDepth(route) ?? 0) > 0,
 					$.model.route,
 					message.route
@@ -370,6 +315,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					onNone: () => $.model,
 					onSome: trace => selectTrace($, trace, Option.some(message.locator))
 				}),
+			Spans: $ => $.evolve({spans: !$.model.spans}),
 			Trace: ($, message) => selectTrace($, message.id, Option.none()),
 			TraceRead: ($, message) => {
 				if (!Option.contains(pickedTraceOf($.model), message.id)) return $.model

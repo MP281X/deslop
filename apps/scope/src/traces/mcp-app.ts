@@ -19,6 +19,7 @@ import {Tool, Toolkit} from 'effect/ai'
 
 import {agoOf, countOf, durationOf, inZone} from '@deslop/components/format'
 import type {Tone} from '@deslop/components/tokens'
+import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {list} from '@deslop/components/web/split'
@@ -201,7 +202,13 @@ function spanView(
 						)
 					)
 				),
-				Row.Action(h).attr('data-share', SpanLocator.key(span)).children('Share span ID with agent')
+				Row.Action(h)
+					.attrs({
+						'aria-label': 'Share span ID with agent',
+						'data-share': SpanLocator.key(span),
+						title: 'Share span ID with agent'
+					})
+					.children(Icon(h, 'square.and.arrow.up', 16))
 			),
 			...Option.toArray(Option.map(detail.failure, failure => failureLine(h, failure))),
 			...Array.map(diagnostic.fields, field =>
@@ -308,7 +315,9 @@ out.addEventListener('click', async event => {
     share.disabled = true
     try {
       await app.latest(app.tell('Trace ' + traceId + ', span ' + spanId))
-      share.textContent = 'Span ID shared'
+      share.setAttribute('aria-label', 'Span ID shared')
+      share.title = 'Span ID shared'
+      share.textContent = '✓'
     } catch {
       share.disabled = false
       share.textContent = 'Couldn’t share span ID. Retry'
@@ -326,7 +335,7 @@ out.addEventListener('click', async event => {
       for (const row of waterfall.querySelectorAll('[data-short][aria-expanded="true"]')) {
         row.setAttribute('aria-expanded', 'false')
         row.removeAttribute('data-inspected')
-        row.nextElementSibling.remove()
+        row.nextElementSibling.hidden = true
       }
     }
     return
@@ -336,11 +345,20 @@ out.addEventListener('click', async event => {
   const opening = button.getAttribute('aria-expanded') !== 'true'
   button.setAttribute('aria-expanded', String(opening))
   button.toggleAttribute('data-inspected', opening)
-  if (!opening) return button.nextElementSibling.remove()
+  // One pane per row. Collapse keeps the answer, including an in-flight read, until the trace changes.
+  const existing = button.nextElementSibling
+  if (existing?.hasAttribute('data-span-detail')) {
+    existing.hidden = !opening
+    if (!opening || !existing.hasAttribute('data-failed')) return
+    existing.remove()
+  }
+  if (!opening) return
   const pane = document.createElement('div')
+  pane.setAttribute('data-span-detail', '')
   pane.setAttribute('aria-live', 'polite')
-  pane.textContent = 'Loading…'
+  pane.setAttribute('aria-busy', 'true')
   button.after(pane)
+  const wait = setTimeout(() => { pane.textContent = 'Loading…' }, 300)
   const [traceId, spanId] = button.dataset.spanKey.split(':')
   const id = button.closest('[data-trace]').dataset.trace
   try {
@@ -348,7 +366,11 @@ out.addEventListener('click', async event => {
     if (typeof detail?.html !== 'string') throw new Error('The span could not be read.')
     if (pane.isConnected) pane.innerHTML = detail.html
   } catch (error) {
-    if (pane.isConnected) pane.textContent = error.message
+    pane.setAttribute('data-failed', '')
+    pane.textContent = error.message
+  } finally {
+    clearTimeout(wait)
+    pane.removeAttribute('aria-busy')
   }
 })
 `,

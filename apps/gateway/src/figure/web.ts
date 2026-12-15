@@ -2,11 +2,11 @@ import {Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import type {Figure} from '@deslop/components/format'
+import {figureText, type Figure} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
 import type {InkedBrand, State} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, quantity} from '@deslop/components/web/row'
+import {Row, meter, quantity, stateMark} from '@deslop/components/web/row'
 import type {Target} from '@deslop/components/web/row'
 
 // A row's answer to what it needs, such as Sign in or Replace, as the split's small button.
@@ -27,6 +27,7 @@ export type RowControlsOptions = {
 	readonly current?: boolean | undefined
 	readonly disclosure?: {readonly expanded: boolean; readonly id: string} | undefined
 	readonly key: string
+	readonly precise?: boolean
 	readonly target?: Target<never> | undefined
 }
 
@@ -57,24 +58,33 @@ export function gatewayRow(h: WebHost, options: GatewayRowOptions) {
 	return Row.Root(h, {key: options.key})
 		.class('gateway-row')
 		.children(
-			content
-				.class('gateway-row-content')
-				.children(
-					Predicate.isNotUndefined(options.disclosure) && Row.Disclosure(h),
-					options.mark,
-					Row.Labels(h).children(
-						Row.Title(h, {text: options.name}),
-						Predicate.isNotUndefined(options.tail) && h.span.class('gateway-tail').children(options.tail),
-						Predicate.isNotUndefined(options.state) &&
-							Row.State(h, options.state.state, options.state.label)
-								.class('gateway-state')
-								.attr('title', Option.getOrUndefined(options.state.problem))
-					)
-				),
+			content.class('gateway-row-content').children(
+				Predicate.isNotUndefined(options.disclosure) && Row.Disclosure(h),
+				options.mark,
+				Row.Labels(h).children(
+					Row.Title(h, {text: options.name}),
+					Predicate.isNotUndefined(options.tail) && h.span.class('gateway-tail').children(options.tail),
+					Predicate.isNotUndefined(options.state) &&
+						h.span
+							.class('gateway-state')
+							.attrs({
+								'aria-label': options.state.label,
+								role: 'img',
+								title: Option.getOrElse(options.state.problem, () => options.state?.label)
+							})
+							.children(stateMark(h, options.state.state))
+				)
+			),
 			options.action,
-			quantity(h, options.amount.fraction, options.amount.figure, {
-				...(Predicate.isNotUndefined(options.brand) && {brand: options.brand}),
-				width: 64
-			}).class('gateway-amount')
+			options.precise === true
+				? quantity(h, options.amount.fraction, options.amount.figure, {
+						...(Predicate.isNotUndefined(options.brand) && {brand: options.brand}),
+						width: 64
+					}).class('gateway-amount')
+				: Predicate.isUndefined(options.action) &&
+						meter(h, options.amount.fraction, {
+							...(Predicate.isNotUndefined(options.brand) && {brand: options.brand}),
+							label: figureText(options.amount.figure)
+						}).class('gateway-amount')
 		)
 }

@@ -37,11 +37,6 @@ import {diagnosticSubscriptions} from '#telemetry/screen.ts'
 const NONE = Count.Total.initialValue
 const QUIET: OperationUse = {...NONE, p95: Duration.zero}
 
-// The unit under a count of runs, one run or several.
-export function runsUnit(runs: number) {
-	return runs === 1 ? 'run' : 'runs'
-}
-
 export type Moment = Use & {readonly apps: Readonly<Record<string, Use>>}
 
 // An operation's runs and failures, and its p95, over a slot or the whole range.
@@ -95,15 +90,6 @@ export function boardOf(activity: ActivityOverview) {
 		})),
 		slot: activity.slot
 	} satisfies Board
-}
-
-// What an operation's figures say: the picked moment's runs, failures and p95, else the range's, so every figure follows a pick together.
-export function figuresAt(row: Option.Option<Row>, at: Option.Option<number>, range: OperationUse) {
-	return pipe(
-		Option.all({at, row}),
-		Option.flatMap(found => Option.fromUndefinedOr(found.row.slots[found.at])),
-		Option.getOrElse(() => range)
-	)
 }
 
 // Which colours an app's bars take: both schemes at once on the web, where the page picks one, or the native scheme's own.

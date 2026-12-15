@@ -60,7 +60,26 @@ function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 	})
 }
 
+export type CaptionedImage = typeof CaptionedImage.Type
+export const CaptionedImage = Schema.fromJsonString(
+	Schema.Struct({
+		image: Schema.Uint8ArrayFromBase64.check(Schema.isMinLength(1), Schema.isMaxLength(IMAGE_BYTES)),
+		text: TicketSource.cases.text.fields.text
+	})
+)
+
 const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.Effect<BookingSource, FlightsError>> = {
+	'application/json': bytes =>
+		Effect.mapBoth(Schema.decodeEffect(CaptionedImage)(new TextDecoder().decode(bytes)), {
+			onFailure: cause =>
+				FlightsError.make({cause: Option.some(cause), message: 'The shared image or text is invalid.'}),
+			onSuccess: input =>
+				BookingSource.cases.read.make({
+					caption: Option.some(input.text),
+					source: TicketSource.cases.image.make({image: input.image}),
+					walletPass: false
+				})
+		}),
 	'application/pdf': bytes => ticket(TicketSource.cases.pdf.makeEffect({pdf: bytes})),
 	'application/vnd.apple.pkpass': passBooking,
 	'image/jpeg': bytes => ticket(TicketSource.cases.image.makeEffect({image: bytes})),

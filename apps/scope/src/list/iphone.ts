@@ -1,21 +1,10 @@
-import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {countFormat, inZone, percentOf} from '@deslop/components/format'
+import {inZone} from '@deslop/components/format'
 import type {Press, SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {
-	countedSection,
-	disclosure,
-	linkRow,
-	list,
-	opensMark,
-	readingBar,
-	row,
-	rowAction,
-	section,
-	stateMark
-} from '@deslop/components/native/pane'
+import {linkRow, list, opensMark, meter, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, loadingSection, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -188,94 +177,37 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 	]
 }
 
-function failingRow(theme: Theme, operation: OperationRow) {
-	const percent = operation.failureShare * 100
-	const value = percent >= 10 ? `${Number.round(percent, 0)} %` : percentOf(percent)
-	// The failed share sits under the name, so only the chevron trails and the name keeps the row's width beside a detail too.
-	return row<never>(system, theme, {
-		action: opensMark<never>(system, 'inside'),
-		figures: readingBar<never>(system, theme.scheme, {
-			fraction: operation.failureShare,
-			tone: 'error',
-			value,
-			width: theme.large ? 120 : 52
-		}),
-		id: operation.id,
-		label: operation.label,
-		mark: appTile(system, theme.scheme, operation.app, {failing: true}),
-		name: operation.title,
-		subtitle: `${operation.failures} failed`,
-		subtitleColor: iphonePalettes[theme.scheme].error,
-		subtitleDetail: ` of ${operation.runs} · p95 ${operation.p95}`
-	})
-}
-
-function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, selected: Option.Option<string>) {
+// The failing operations, then the healthy ones under their app, every one listed.
+function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 	if (PaneRead.is('Loading')(screen.listRead)) return [loadingSection<never>(system, 'operations')]
 	const query = String.trim(filter.value)
-	const searched = String.isNonEmpty(query)
-	const groups = operationGroups(operationsMatching(screen.operations, query), {
-		active: selected,
-		searched,
-		toggled: screen.toggled
-	})
+	const operations = operationsMatching(screen.operations, query)
+	const groups = operationGroups(operations)
+	function operationRow(operation: OperationRow) {
+		return row<never>(system, theme, {
+			figures:
+				operation.failed &&
+				meter<never>(system, theme.scheme, operation.failureShare, {label: operation.label, tone: 'error'}),
+			id: operation.id,
+			label: operation.label,
+			mark: appTile(system, theme.scheme, operation.app, operation.failed ? {} : {failing: false}),
+			name: operation.title
+		})
+	}
 	const notice = screen.overviewNotice ?? screen.activityNotice
 	return [
 		Predicate.isNotUndefined(notice) && retryRow(theme, notice, screen.retry),
 		Array.isReadonlyArrayNonEmpty(groups.failing) &&
-			countedSection<never>(
-				system,
-				theme,
-				'failing',
-				'Failing',
-				'Failed',
-				Array.map(groups.failing, operation => failingRow(theme, operation))
-			),
-		Array.isReadonlyArrayNonEmpty(groups.healthy) &&
-			section<never>(
-				system,
-				'healthy',
-				'Healthy',
-				Array.map(groups.healthy, group => {
-					const rows = [
-						...Array.map(group.rows, operation =>
-							row<never>(system, theme, {
-								action: opensMark<never>(system, 'inside'),
-								id: operation.id,
-								mark: stateMark<never>(system, theme.scheme, 'healthy', 'Passed'),
-								name: operation.title,
-								subtitle: `${operation.runs} runs · p95 ${operation.p95}`
-							})
-						),
-						group.hidden > 0 &&
-							row<never>(system, theme, {
-								action: rowAction<never>(system, {disabled: false, label: 'Show All'}, el =>
-									screen.toggleGroup(el, 'buttonPress', `all:${group.app}`)
-								),
-								id: `all:${group.app}`,
-								name: `${countFormat.format(group.hidden)} more`
-							})
-					]
-					return disclosure<never>(
-						system,
-						{
-							key: `${searched ? 'match' : 'group'}:${group.app}`,
-							mark: appTile(system, theme.scheme, group.app, {failing: false}),
-							open: group.open,
-							rows,
-							title: group.app,
-							value: countFormat.format(group.count)
-						},
-						el => (searched ? el : screen.expand(el, 'isExpandedChange', group.app, group.open))
-					)
-				})
-			),
+			section<never>(system, 'failing', 'Failure rate', Array.map(groups.failing, operationRow)),
+		...Array.map(groups.healthy, group =>
+			section<never>(system, `app:${group.app}`, group.title, Array.map(group.rows, operationRow))
+		),
 		Predicate.isUndefined(notice) &&
 			Array.isReadonlyArrayEmpty(groups.failing) &&
 			Array.isReadonlyArrayEmpty(groups.healthy) &&
 			listMessage<never>(system, {
 				symbol: 'magnifyingglass',
-				title: searched ? `No Results for “${query}”` : 'No runs in this range'
+				title: String.isNonEmpty(query) ? `No Results for “${query}”` : 'No runs in this range'
 			})
 	]
 }
@@ -290,7 +222,7 @@ export function home(h: PhoneHost, screen: ScopeScreen, theme: Theme, filter: Br
 	const rows = {
 		logs: () => logResults(screen, theme, filter),
 		metrics: () => metricResults(screen, theme, filter),
-		operations: () => operationRows(screen, theme, filter, id)
+		operations: () => operationRows(screen, theme, filter)
 	}
 	return list<never>(system, {
 		key: 'home',

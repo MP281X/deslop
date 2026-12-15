@@ -105,7 +105,6 @@ export const ExpoView = Schema.Literals([
 	'Column',
 	'Confirmation',
 	'ContextMenu',
-	'Disclosure',
 	'Field',
 	'Group',
 	'Host',
@@ -164,11 +163,6 @@ const EXPO_VIEWS = {
 		name: 'ConfirmationDialogView'
 	},
 	ContextMenu: {name: 'ContextMenu'},
-	// The system's disclosure group: its label slot is the row that folds. A tap opens or closes it in place and says so as `isExpandedChange`.
-	Disclosure: {
-		events: {topIsExpandedChange: (node, payload, host) => host.fire(node, 'isExpandedChange', payload)},
-		name: 'DisclosureGroupView'
-	},
 	Field: {events: fieldEvents, name: 'TextFieldView'},
 	Group: {events: contentEvents, name: 'GroupView'},
 	Host: {name: 'HostView'},

@@ -182,3 +182,21 @@
 		flex-direction: column;
 	}
 }
+
+/* A chapter or page on its way: a turning ring where the page will stand, shown only once a load outlasts 300 ms, as every wait is. */
+@keyframes opm-turn {
+	to {
+		rotate: 1turn;
+	}
+}
+
+[data-opm] .opm-spinner {
+	animation:
+		opm-turn 1s linear infinite,
+		split-wait 1ms linear 300ms backwards;
+	background: conic-gradient(transparent, var(--ink3));
+	border-radius: 50%;
+	height: 24px;
+	mask: radial-gradient(farthest-side, transparent calc(100% - 4px), currentColor calc(100% - 4px));
+	width: 24px;
+}

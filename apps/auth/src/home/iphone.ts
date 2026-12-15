@@ -1,4 +1,4 @@
-import {Array, Filter, Function, HashSet, Option, Predicate, pipe} from 'effect'
+import {Array, Filter, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {countOf} from '@deslop/components/format'
 import {command, swipeRow} from '@deslop/components/native/commands'
@@ -11,9 +11,8 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {PaneRead, READY, shownItem} from '@deslop/components/panes'
-import {iphonePalettes} from '@deslop/components/tokens'
 
-import {NO_SESSIONS, Pane, detailRead, paneId, sessionName} from './screen.ts'
+import {NO_SESSIONS, Pane, detailRead, paneId, sessionName, sessionState} from './screen.ts'
 import type {Board, BoardRow} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
@@ -32,6 +31,7 @@ export type Directory = {
 function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layout: ColumnLayout) {
 	const id = paneId(Pane.cases.Session.make({id: session.id}))
 	const pending = HashSet.has(screen.endPending, session.id)
+	const state = sessionState(session)
 	return swipeRow<never>(system, {
 		actions: session.current ? [] : [endItem(session, 'list')],
 		choose: screen.chooseSession,
@@ -41,17 +41,18 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 			id,
 			mark: LogoTile<never>(system, {
 				scheme: theme.scheme,
-				state: session.active ? 'healthy' : 'inactive',
+				// The dot is the row's one state cue, so VoiceOver reads its word.
+				state: state.state,
+				stateLabel: state.label,
 				symbol: deviceSymbol(session.device)
 			}),
 			name: sessionName(session),
 			pending,
-			subtitle: session.active ? 'Active' : 'Idle',
-			subtitleColor: session.active ? iphonePalettes[theme.scheme].healthy : undefined,
-			subtitleDetail: pipe(
+			subtitle: pipe(
 				[...Option.toArray(session.seen), ...(session.current ? ['This browser'] : [])],
-				Array.map(activity => ` · ${activity}`),
-				Array.join('')
+				Array.join(' · '),
+				Option.liftPredicate(String.isNonEmpty),
+				Option.getOrUndefined
 			)
 		}),
 		id,

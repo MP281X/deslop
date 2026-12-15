@@ -1,7 +1,5 @@
 import {Function, Option} from 'effect'
 
-import {slotIndex} from '@deslop/components/board'
-import {compactCountFormat} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -15,7 +13,7 @@ import {endId} from './screen.ts'
 import type {Ending} from './screen.ts'
 
 import type {Board, BoardRow} from '#home/screen.ts'
-import {SESSION_LABELS, countOver, sessionBars, sessionName, spanOf, totalOf} from '#home/screen.ts'
+import {SESSION_LABELS, sessionBars, sessionName} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 export function endItem(session: BoardRow, from: Ending['from']) {
@@ -48,25 +46,7 @@ export function sessionDetail(h: PhoneHost, screen: ListedScreen, theme: Theme, 
 		key: `detail:${session.id}`,
 		props: {first: board.first, span: screen.home.range},
 		view: state => {
-			const sent = countOver(
-				session.counts,
-				spanOf(
-					board,
-					Option.flatMap(state.slot, slot => slotIndex(board, slot))
-				)
-			)
-			const cell = chartCell<never>(system, theme, {
-				chart,
-				figures: [
-					{
-						color: sent.denied > 0 ? palette.error : undefined,
-						label: 'Denied',
-						value: compactCountFormat.format(sent.denied)
-					}
-				],
-				pick: state.pick,
-				total: Option.some({unit: 'Requests', value: compactCountFormat.format(totalOf(sent))})
-			})
+			const cell = chartCell<never>(system, theme, {chart, pick: state.pick, total: Option.none()})
 			return list<never>(system, {
 				key: `session:${session.id}`,
 				rows: [

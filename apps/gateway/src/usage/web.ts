@@ -1,9 +1,7 @@
 import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
-
 import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/board'
-import {Figure, compactCountFormat, countFormat, percentFigure} from '@deslop/components/format'
+import {Figure, countFormat} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
@@ -12,7 +10,7 @@ import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, meter, stateMark} from '@deslop/components/web/row'
+import {Row, stateMark} from '@deslop/components/web/row'
 import {chartCell, figureSection, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -28,12 +26,9 @@ import {
 	problemOf,
 	spanOf,
 	spendAmount,
-	spendLabel,
-	spendParts,
-	tokensLabel,
-	totalOver
+	spendParts
 } from './screen.ts'
-import type {Board, KeyUse, ListRead} from './screen.ts'
+import type {Board, ListRead} from './screen.ts'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {keySpendSections, spendSections} from '#ai-proxy/web.ts'
@@ -119,13 +114,7 @@ function keyState(key: KeyRow) {
 	)
 }
 
-// What the whole range spent, said once over the list: "~$0.03 estimated · 81.9K tokens".
-function summaryOf(use: KeyUse) {
-	const spent = spendLabel(use)
-	return `${use.costUncertain ? `${spent} estimated` : spent} · ${tokensLabel(use)} tokens`
-}
-
-// The home: a list read that failed, what the range spent, then every key and server on one row with its state and its bar, then the spend by app and by model.
+// The home: a list read that failed, then every key and server on one row with its state and its bar, then the spend by app and by model.
 export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	// A range change keeps the old board until the next read. Never label old spend as the new range.
 	const current = pipe(
@@ -160,14 +149,6 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 		key: 'home',
 		rows: [
 			retryRows(h, screen, [screen.servers, screen.keys, screen.aiUsage, screen.mcpUsage]),
-			...Option.toArray(
-				Option.map(spent, found =>
-					h.p
-						.key('summary')
-						.class('gateway-summary')
-						.children(summaryOf(totalOver(found.board, found.slots)))
-				)
-			),
 			Array.isReadonlyArrayNonEmpty(directory.keys) &&
 				section(
 					h,
@@ -226,18 +207,6 @@ function unavailable(lists: readonly ListRead<unknown>[], line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// The pane's figures straight on the canvas, each under its label.
-function metrics(h: WebHost, items: readonly {readonly label: string; readonly value: View.Input<never>}[]) {
-	return h.div
-		.key('metrics')
-		.class('split-kpis gateway-metrics')
-		.children(
-			Array.map(items, item =>
-				h.div.key(item.label).class('split-kpi').children(h.small.children(item.label), h.strong.children(item.value))
-			)
-		)
-}
-
 // A chart under its name and what one bar measures, such as "$ per 24 min", or the picked bar's moment.
 function chartSection(h: WebHost, title: string, unit: string, chart: MirrorOptions) {
 	return figureSection(
@@ -271,22 +240,10 @@ function usageRows(
 	return DirectoryPane.match(pane, {
 		Key: key => {
 			if (Option.isNone(screen.aiUsage.value)) return []
-			const use = keyOver(board, slots, key.provider)
-			const total = totalOver(board, slots).cost
-			const share = total > 0 ? use.cost / total : 0
+
 			return [
-				metrics(h, [
-					{label: use.costUncertain ? 'Estimated spend' : 'Spend', value: Row.Figure(h, spendAmount(use))},
-					{label: 'Tokens', value: tokensLabel(use)},
-					{
-						label: 'Share of spend',
-						value: [
-							meter(h, share, {brand: key.provider, ring: 20, thickness: 0.3}),
-							Row.Figure(h, percentFigure(share * 100))
-						]
-					},
-					...(use.missing > 0 ? [{label: 'Incomplete', value: countFormat.format(use.missing)}] : [])
-				]),
+				keyOver(board, slots, key.provider).missing > 0 &&
+					Row.Status(h, {tone: 'warning'}).children('Incomplete spend'),
 				// The grid measures integer steps, so it is given millionths of a dollar.
 				chartSection(
 					h,
@@ -304,17 +261,7 @@ function usageRows(
 		},
 		Server: server => {
 			if (Option.isNone(screen.mcpUsage.value)) return []
-			const tools = pipe(
-				directory.servers,
-				Array.findFirst(found => found.id === server.id),
-				Option.map(found => found.names.length),
-				Option.getOrElse(Function.constant(0))
-			)
 			return [
-				metrics(h, [
-					{label: 'Calls', value: compactCountFormat.format(callsOver(board, slots, server.id))},
-					{label: 'Tools', value: countFormat.format(tools)}
-				]),
 				chartSection(
 					h,
 					'Calls',

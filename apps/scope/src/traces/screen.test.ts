@@ -107,11 +107,10 @@ it('keeps a single app and instant spans on the whole request clock', () => {
 	)
 })
 
-it('draws a waterfall along about four round figures', () => {
-	assert.deepStrictEqual(waterfallTicks(100), [0, 50, 100])
-	assert.deepStrictEqual(waterfallTicks(54), [0, 20, 40])
-	assert.deepStrictEqual(waterfallTicks(12_000), [0, 5000, 10_000])
-	assert.deepStrictEqual(waterfallTicks(0), [0])
+it('anchors the ruler at the actual end of the trace or zoomed interval', () => {
+	assert.deepStrictEqual(waterfallTicks(0, 95), [0, 47.5, 95])
+	assert.deepStrictEqual(waterfallTicks(10, 54), [10, 32, 54])
+	assert.deepStrictEqual(waterfallTicks(0, 0), [0, 0, 0])
 })
 
 // A span a failure passed through, with the status line Effect leaves on it.

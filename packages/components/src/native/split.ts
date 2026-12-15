@@ -98,7 +98,7 @@ function column<M>(
 	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
 	const extra = place.extra ?? Option.none()
 	const subtitle = Option.orElse(Option.fromUndefinedOr(pane.subtitle), () =>
-		Option.liftPredicate(' ', () => place.beside || (pane.subtitled === true && PaneRead.is('Loading')(pane.read)))
+		Option.liftPredicate(' ', () => pane.subtitled === true && PaneRead.is('Loading')(pane.read))
 	)
 	const accessory = Option.liftPredicate(
 		pane.accessory,
@@ -116,7 +116,7 @@ function column<M>(
 						.Text<M>()
 						.prop('text', line)
 						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('caption')}),
+							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
 							SECONDARY,
 							Modifier.cases.lineLimit.make({limit: 1})
 						])
