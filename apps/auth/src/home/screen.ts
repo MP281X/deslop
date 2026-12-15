@@ -61,6 +61,14 @@ const sessionOrder = pipe(
 	)
 )
 
+// Each fact of a session's one word, on its page on every surface.
+export const SESSION_LABELS = {
+	address: 'Address',
+	browser: 'Browser',
+	device: 'Device',
+	lastActive: 'Last active'
+} as const
+
 // A session leads with its browser and the device it runs on.
 export function sessionName(session: BoardRow) {
 	if (session.device === 'Browser') return session.browser

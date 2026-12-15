@@ -94,11 +94,23 @@
 		grid-template-columns: auto auto;
 	}
 
+	/* The chart's key at its heading's end, a square of each series' colour beside its quiet name, as Scope's. */
 	.auth-legend {
-		align-items: center;
 		display: inline-flex;
 		font-weight: 400;
 		gap: 12px;
+	}
+
+	.auth-legend > span {
+		align-items: center;
+		display: inline-flex;
+		gap: 4px;
+	}
+
+	.auth-legend i {
+		display: inline-block;
+		height: 8px;
+		width: 8px;
 	}
 
 	/* Ending a session cannot be undone, so its header action reads red. */

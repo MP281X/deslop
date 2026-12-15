@@ -1,10 +1,10 @@
-import {Number, Array, Function, HashSet, Option, Predicate, pipe} from 'effect'
+import {Number, Array, Duration, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import '@deslop/components/web/auth.css'
-import {Figure, compactCountFormat, countFormat, inZone, rangeLabel} from '@deslop/components/format'
+import {Figure, compactCountFormat, countFormat, durationOf, inZone, rangeLabel} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
@@ -25,6 +25,7 @@ import {AuthRoute} from '#reads'
 import {
 	NO_SESSIONS,
 	Pane,
+	SESSION_LABELS,
 	countOver,
 	detailRead,
 	indexOf,
@@ -260,12 +261,6 @@ function unavailable(line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// How long one bar of a range's chart is, such as `1 h`.
-function slotLabel(board: Board) {
-	const minutes = board.slot / 60_000
-	return minutes < 60 ? `${minutes} min` : `${minutes / 60} h`
-}
-
 // A figure under its label, as the detail's metrics read across its top.
 function metric(h: WebHost, label: string, value: View.Input<never>) {
 	return h.div.key(label).class('split-kpi').children(h.small.children(label), h.strong.children(value))
@@ -300,7 +295,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 											'Denied',
 											Row.Status(h, {tone: 'error'}).children(compactCountFormat.format(sent.denied))
 										),
-									metric(h, 'Last active', Option.getOrElse(session.seen, Function.constant('—'))),
+									metric(h, SESSION_LABELS.lastActive, Option.getOrElse(session.seen, Function.constant('—'))),
 									metric(h, 'Ends by itself', endsIn(h, session, 20))
 								),
 							section(
@@ -308,7 +303,6 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 								'requests',
 								'Requests',
 								chartCell(h, {
-									caption: `Each bar is ${slotLabel(board)}`,
 									chart: boardChart(board, screen, picked, {
 										...bars,
 										counts: session.counts,
@@ -318,18 +312,20 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 									total: Option.none()
 								}),
 								{
+									// How long one bar is beside the heading, and the allowed requests green over the denied ones red, keyed at its end, as every chart says them.
+									caption: `per ${durationOf(Duration.millis(board.slot))}`,
 									trailing: h.span
 										.class('auth-legend')
 										.children(
-											Row.Status(h, {tone: 'healthy'}).children(Icon(h, 'circle.fill', 8), 'allowed'),
-											Row.Status(h, {tone: 'error'}).children(Icon(h, 'circle.fill', 8), 'denied')
+											h.span.children(h.i.style({background: colors.healthy}), 'allowed'),
+											h.span.children(h.i.style({background: colors.error}), 'denied')
 										)
 								}
 							),
 							facts(h, 'facts', [
-								{label: 'Browser', symbol: 'globe', value: session.browser},
-								{label: 'Device', symbol: deviceSymbol(session.device), value: session.device},
-								{label: 'Address', symbol: 'link', value: h.span.style(mono).children(session.address)},
+								{label: SESSION_LABELS.browser, symbol: 'globe', value: session.browser},
+								{label: SESSION_LABELS.device, symbol: deviceSymbol(session.device), value: session.device},
+								{label: SESSION_LABELS.address, symbol: 'link', value: h.span.style(mono).children(session.address)},
 								{
 									label: 'Ends',
 									symbol: 'clock',
