@@ -9,13 +9,12 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
-import {inlineError, milliseconds, spanLabel, unitOf, waterfallTicks} from './screen.ts'
-import type {Chart} from './screen.ts'
+import {SPAN_STATES, milliseconds, spanLabel, spanStates, unitOf, waterfallTicks} from './screen.ts'
+import type {Chart, SpanState} from './screen.ts'
 
 import {SpanLocator, sideOf} from '#telemetry/contract.ts'
 import type {TraceSpan} from '#telemetry/contract.ts'
 
-const SPAN_TONE = {denied: 'warning', failed: 'error', ok: 'healthy'} as const
 const TRACK = 5
 // The width a tick's label has to itself under the track.
 const TICK = 48
@@ -44,17 +43,17 @@ function spanRow(
 	screen: ScopeScreen,
 	span: TraceSpan,
 	layout: Chart,
-	look: {readonly first: boolean; readonly scheme: Scheme}
+	look: {readonly first: boolean; readonly scheme: Scheme; readonly state: SpanState}
 ) {
 	const palette = iphonePalettes[look.scheme]
 	const total = Number.max(1, Duration.toMillis(layout.duration))
-	const tone = SPAN_TONE[span.status]
+	const tone = SPAN_STATES[look.state].tone
 	const width = Number.max(1, layout.width)
 	const value = durationOf(span.durationMs)
 	const label = spanLabel(
 		span,
+		look.state,
 		milliseconds(Duration.toMillis(span.durationMs)),
-		inlineError(Option.some(span)),
 		sideOf(span.service, span.runtime)
 	)
 	const column = system
@@ -81,7 +80,7 @@ function spanRow(
 			.prop('spacing', 6)
 			.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(Number.min(span.depth, 4) * 12)})])
 			.children(
-				stateMark<never>(system, look.scheme, tone, span.status),
+				stateMark<never>(system, look.scheme, tone, SPAN_STATES[look.state].label),
 				system
 					.Text<never>()
 					.prop('text', span.name)
@@ -147,8 +146,11 @@ export function spanRows(screen: ScopeScreen, layout: Chart, look: {readonly sch
 	const unit = unitOf(layout.duration)
 	// Round figures in the unit the labels show.
 	const ticks = Array.map(waterfallTicks(Duration.toMillis(layout.duration) / unit.factor), at => at * unit.factor)
+	const stateOf = spanStates(layout.spans)
 	return [
-		...Array.map(layout.spans, (span, index) => spanRow(screen, span, layout, {...look, first: index === 0})),
+		...Array.map(layout.spans, (span, index) =>
+			spanRow(screen, span, layout, {...look, first: index === 0, state: stateOf(span)})
+		),
 		system
 			.Overlay<never>()
 			.key('scale')
