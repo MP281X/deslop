@@ -137,7 +137,9 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 					.prop('text', options.name)
 					.prop('modifiers', [
 						Modifier.cases.font.make({textStyle: Option.some(options.headline === true ? 'headline' : 'body')}),
-						...(options.wrap === true ? Array.empty<Modifier>() : lines),
+						...(!Array.isReadonlyArrayEmpty(lines) && options.wrap !== true
+							? [Modifier.cases.lineLimit.make({limit: options.nameLines ?? 1})]
+							: []),
 						...(Predicate.isUndefined(options.color)
 							? Array.empty<Modifier>()
 							: [Modifier.cases.foregroundStyle.make({style: options.color})])
@@ -176,6 +178,7 @@ export function row<M>(
 		readonly label?: string
 		readonly mark?: Leaf<M> | undefined
 		readonly name: string
+		readonly nameLines?: number
 		// An action on this row is in flight: the row waits in place, dimmed, a spinner in its trailing place, until the write lands or fails; every other row stays usable.
 		readonly pending?: boolean | undefined
 		// A quiet line under the name, such as a train number or last active time.
@@ -486,6 +489,28 @@ export function stateMark<M>(ui: SwiftUI, scheme: Scheme, state: State, label: s
 			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][stateTone(state)]}),
 			Modifier.cases.accessibilityLabel.make({label})
 		])
+}
+
+// A state with its word, read once by VoiceOver.
+export function stateLabel<M>(ui: SwiftUI, scheme: Scheme, state: State, label: string) {
+	return ui
+		.Stack<M>()
+		.prop('spacing', 4)
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][stateTone(state)]}),
+			Modifier.cases.fixedSize.make({horizontal: true})
+		])
+		.children(
+			ui
+				.Image<M>()
+				.prop('systemName', STATE_SYMBOLS[state])
+				.prop('modifiers', [
+					Modifier.cases.font.make({textStyle: Option.some('caption2')}),
+					Modifier.cases.accessibilityHidden.make({hidden: true})
+				]),
+			ui.Text<M>().prop('text', label)
+		)
 }
 
 const ring = packageView<{label: string; size: number; tint: string; value: number}>('MeterRingView', {})
