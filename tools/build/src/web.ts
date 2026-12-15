@@ -31,7 +31,7 @@ const PROFILE_HEAD = [
 ]
 
 class Web extends Schema.Class<Web, {readonly brand: unique symbol}>('build/Web')({
-	document: Schema.OptionFromOptional(Schema.Literal('profile')),
+	document: Schema.OptionFromOptional(Schema.Literals(['profile', 'rendered'])),
 	heap: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(512))),
 	// `default` leaves the on-screen keyboard over the page instead of resizing it.
 	interactiveWidget: Schema.OptionFromOptional(Schema.Literal('default')),
@@ -93,11 +93,51 @@ class WebBuildError extends Schema.TaggedError<WebBuildError, {readonly brand: u
 	message: Schema.String
 }) {}
 
+class PageModule extends Schema.Class<PageModule, {readonly brand: unique symbol}>('build/PageModule')({
+	page: Schema.declare((value): value is Effect.Effect<unknown> => Effect.isEffect(value))
+}) {}
+class Page extends Schema.Class<Page, {readonly brand: unique symbol}>('build/Page')({
+	body: Schema.NonEmptyString,
+	description: Schema.NonEmptyString,
+	lang: Schema.NonEmptyString,
+	stylesheet: Schema.NonEmptyString,
+	theme: Schema.NonEmptyString
+}) {}
+
+// Render the entire public document at build time without shipping the renderer to visitors.
+const renderedFrame = Effect.fnUntraced(function* (entry: string, title: string) {
+	const content = yield* Effect.tryPromise<unknown, WebBuildError>({
+		catch: cause => WebBuildError.make({cause, message: `Failed to import ${entry}`}),
+		try: () => import(entry)
+	}).pipe(
+		Effect.flatMap(Schema.decodeUnknownEffect(PageModule)),
+		Effect.flatMap(module => module.page),
+		Effect.flatMap(Schema.decodeUnknownEffect(Page)),
+		Effect.mapError(cause => WebBuildError.make({cause, message: `Failed to render page from ${entry}`}))
+	)
+	return {
+		head: [
+			'<meta charset="UTF-8" />',
+			'<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />',
+			...ICON_LINKS,
+			`<title>${escaped(title)}</title>`,
+			`<meta name="description" content="${escaped(content.description)}" />`,
+			`<meta name="theme-color" content="${escaped(content.theme)}" />`,
+			`<link rel="stylesheet" href="${escaped(content.stylesheet)}" />`
+		],
+		html: `<html lang="${escaped(content.lang)}">`,
+		root: content.body
+	}
+})
+
 const buildApp = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const fs = yield* FileSystem.FileSystem
 	const web = (yield* Schema.decodeEffect(WebManifest)(yield* fs.readFileString('package.json'))).config.web
-	const frame = frameOf(web)
+	const rendered = Option.contains(web.document, 'rendered')
+	const frame = yield* rendered
+		? renderedFrame(path.resolve('src/web/main.ts'), web.title)
+		: Effect.succeed(frameOf(web))
 	const html = `<!doctype html>
 ${frame.html}
 	<head>
@@ -105,7 +145,7 @@ ${frame.html}
 	</head>
 	<body>
 		${frame.root}
-		<script type="module" src="/src/web/main.ts"></script>
+		${rendered ? '' : '<script type="module" src="/src/web/main.ts"></script>'}
 	</body>
 </html>
 `
@@ -131,6 +171,7 @@ ${frame.html}
 		},
 		generateBundle: {
 			handler(_options, bundle) {
+				if (rendered) return
 				const index = bundle['index.html']
 				if (index?.type !== 'asset') return this.error('Missing index.html for the offline cache')
 				const files = pipe(
@@ -150,7 +191,7 @@ ${frame.html}
 		name: 'app-document',
 		resolveId: id => (id === indexPath ? id : undefined),
 		transformIndexHtml() {
-			if (Option.contains(web.document, 'profile')) return []
+			if (Option.isSome(web.document)) return []
 			return [
 				{children: FIRST_PAINT, injectTo: 'head', tag: 'style'},
 				...Array.map(Scheme.literals, scheme => ({
@@ -163,7 +204,12 @@ ${frame.html}
 	}
 	yield* Effect.tryPromise({
 		catch: cause => WebBuildError.make({cause, message: 'Vite build failed'}),
-		try: () => build({build: {outDir: 'dist/client'}, plugins: [document, ...plugins]})
+		try: () =>
+			build({
+				build: {modulePreload: !rendered, outDir: 'dist/client'},
+				plugins: [document, ...plugins],
+				publicDir: rendered ? 'src/web/public' : 'public'
+			})
 	})
 	yield* Effect.tryPromise({
 		catch: cause => WebBuildError.make({cause, message: 'Server pack failed'}),

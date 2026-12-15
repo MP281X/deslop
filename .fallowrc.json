@@ -38,7 +38,6 @@
 				"name": "client",
 				"patterns": [
 					"apps/*/src/{iphone,web}/**",
-					"sites/*/**",
 					"apps/*/src/{app,reads}.ts",
 					"apps/*/src/*/iphone.ts",
 					"packages/components/src/native/**",
@@ -126,7 +125,8 @@
 		{"file": "apps/*/src/targets/*/expo-target.config.js", "exports": ["*"]},
 		{"file": "apps/*/src/push/iphone-config.ts", "exports": ["iphoneVariant"]},
 		{"file": "apps/*/src/modules/*/plugins.ts", "exports": ["appleTargets"]},
-		// Portfolio contributes its document plugin when its manifest selects the profile.
+		// The web builder imports only the document selected by each app manifest.
+		{"file": "apps/purcit-in-osteria/src/web/main.ts", "exports": ["page"]},
 		{"file": "apps/portfolio/src/profile/document.ts", "exports": ["profilePlugins"]}
 	],
 	"ignorePatterns": ["**/*.gen.ts", "agents/**", "!tools/build/**"],

@@ -1,0 +1,67 @@
+{
+	"name": "@deslop/purcit-in-osteria",
+	"version": "0.1.0",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/MP281X/deslop.git",
+		"directory": "apps/purcit-in-osteria"
+	},
+	"bin": {
+		"purcit-in-osteria": "dist/server.js"
+	},
+	"files": [
+		"dist"
+	],
+	"type": "module",
+	"sideEffects": [
+		"./src/iphone/main.ts",
+		"./src/server.ts",
+		"./src/web/main.ts",
+		"./dist/server.js",
+		"./dist/client/**/*.js",
+		"./dist/**/*.css"
+	],
+	"main": "src/iphone/main.ts",
+	"imports": {
+		"#festival/*": "./src/festival/*"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "deslop-web && deslop-iphone",
+		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+	},
+	"devDependencies": {
+		"@deslop/build": "workspace:*",
+		"@deslop/components": "workspace:*",
+		"@deslop/runtime": "workspace:*",
+		"@effect/ui-native": "latest",
+		"effect": "latest",
+		"expo": "latest",
+		"react": "latest",
+		"react-native": "catalog:"
+	},
+	"config": {
+		"iphone": {
+			"ios": {
+				"icon": "./src/web/apple-touch-icon.png",
+				"supportsTablet": true
+			},
+			"name": "El Purcît in Ostarie"
+		},
+		"port": 5110,
+		"web": {
+			"title": "El Purcît in Ostarie",
+			"document": "rendered"
+		}
+	},
+	"engines": {
+		"node": ">=26"
+	},
+	"expo": {
+		"autolinking": {
+			"nativeModulesDir": "./src/modules"
+		}
+	}
+}
