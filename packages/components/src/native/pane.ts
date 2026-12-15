@@ -181,7 +181,15 @@ export function row<M>(
 					.Text<M>()
 					.prop('text', options.value)
 					.prop('modifiers', [SECONDARY, Modifier.cases.monospacedDigit.make({}), ...lines])
-	const action = pending ? ui.Progress<M>().key('pending') : options.action
+	// An action keeps its own width, so a narrow column shortens the name rather than wrapping a button's word.
+	const sized =
+		Predicate.isUndefined(options.action) || options.action === false
+			? undefined
+			: ui
+					.Stack<M>()
+					.prop('modifiers', [Modifier.cases.fixedSize.make({horizontal: true})])
+					.children(options.action)
+	const action = pending ? ui.Progress<M>().key('pending') : sized
 	const modifiers = [
 		Modifier.cases.rowAnchor.make({key: options.id}),
 		Modifier.cases.tag.make({tag: options.id}),
@@ -229,6 +237,14 @@ export function fact<M>(ui: SwiftUI, theme: Theme, options: Omit<Parameters<type
 }
 
 // A row's one action, iOS 26's prominent Liquid Glass pill in the label colour, such as Sign In: the one control the row asks for.
+// The one action a row or a question leads with: a filled capsule in the neutral tint, its word in the background's ink, so it reads with or without transparency.
+export const PROMINENT_ACTION = [
+	Modifier.cases.foregroundStyle.make({style: PlatformColor('systemBackground')}),
+	Modifier.cases.buttonStyle.make({style: 'glassProminent'}),
+	Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
+	neutralTint
+]
+
 export function rowAction<M>(
 	ui: SwiftUI,
 	options: {readonly disabled: boolean; readonly label: string},
@@ -240,11 +256,8 @@ export function rowAction<M>(
 			.prop('label', options.label)
 			.prop('modifiers', [
 				Modifier.cases.disabled.make({disabled: options.disabled}),
-				Modifier.cases.foregroundStyle.make({style: PlatformColor('systemBackground')}),
-				Modifier.cases.buttonStyle.make({style: 'glassProminent'}),
-				Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
+				...PROMINENT_ACTION,
 				Modifier.cases.controlSize.make({size: 'small'}),
-				neutralTint,
 				Modifier.cases.fixedSize.make({horizontal: true})
 			])
 	)
