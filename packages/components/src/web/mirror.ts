@@ -267,7 +267,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		.attr('data-summary', options.summary === true ? '' : undefined)
 		.attr('data-held', held ? '' : undefined)
 		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
-		.style({'--mirror-height': options.height, color: colors.ink3, font: '12px/14px var(--font-mono)'})
+		.style({'--mirror-height': options.height, color: colors.ink3, font: '400 13px/20px var(--font-sans)'})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.watch), {
 				onNone: Function.constant(plot),
