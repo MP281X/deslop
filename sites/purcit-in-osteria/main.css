@@ -1,0 +1,356 @@
+@font-face {
+	font-family: Fraunces;
+	src: url('fraunces.woff2') format('woff2');
+	font-display: swap;
+}
+@font-face {
+	font-family: Yellowtail;
+	src: url('yellowtail.woff2') format('woff2');
+	font-display: swap;
+}
+@font-face {
+	font-family: Barlow;
+	src: url('barlow-condensed.woff2') format('woff2');
+	font-display: swap;
+}
+* {
+	box-sizing: border-box;
+}
+html,
+body {
+	overscroll-behavior: none;
+}
+html {
+	--notte: #0c2262;
+	--carta: #fff2d8;
+	--luce: #ffcd78;
+	background: var(--notte);
+	color: var(--carta);
+	-webkit-text-size-adjust: 100%;
+}
+body,
+h1,
+p {
+	margin: 0;
+}
+body::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: url('carta.webp');
+	opacity: 0.045;
+	mix-blend-mode: hard-light;
+}
+body {
+	position: relative;
+	min-height: 100svh;
+	display: grid;
+	grid-template-rows: 1fr auto;
+	font-family: Barlow, sans-serif;
+}
+main {
+	position: relative;
+	isolation: isolate;
+	display: grid;
+	overflow: clip;
+	text-align: center;
+	align-content: end;
+	grid-template-columns: 100%;
+}
+.tavolata {
+	aspect-ratio: 1884/835;
+	background: url('tavolata.webp') center bottom / cover no-repeat;
+	mask-image: linear-gradient(transparent, black 10%);
+	z-index: -1;
+}
+.verticale .tavolata {
+	aspect-ratio: 4/5;
+	background-image: url('tavolata-verticale.webp');
+}
+.titolo {
+	padding: 3vw 0 0;
+	margin-bottom: -16vw;
+}
+.titolo p:first-child,
+i {
+	color: var(--luce);
+	font:
+		1em/1.1 Yellowtail,
+		cursive;
+}
+.titolo p:first-child {
+	font-size: max(1.7rem, 3.2vw);
+}
+.titolo p:last-child {
+	font-size: max(1.35rem, 2.2vw);
+	letter-spacing: 0.02em;
+}
+h1 {
+	font:
+		400 7.4vw/1 Fraunces,
+		Georgia,
+		serif;
+	transform: rotate(-2.2deg);
+	letter-spacing: -0.025em;
+	width: fit-content;
+	margin: 0.13em auto 0.25em;
+}
+i {
+	font-size: 0.79em;
+}
+footer {
+	background: var(--carta);
+	color: var(--notte);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: clamp(1rem, 2.2vw, 3.5rem) 5vw;
+	font-size: clamp(1.25rem, 1.65vw, 2.5rem);
+}
+footer p {
+	font:
+		400 1.18em/1.2 Fraunces,
+		Georgia,
+		serif;
+	letter-spacing: -0.03em;
+}
+footer span {
+	font:
+		0.78em/1.3 Barlow,
+		sans-serif;
+	letter-spacing: normal;
+	margin-left: 0.5em;
+}
+nav {
+	display: flex;
+	gap: 3vw;
+}
+a {
+	color: #922b1e;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 48px;
+	text-underline-offset: 0.2em;
+	text-decoration-thickness: 0.075em;
+	-webkit-tap-highlight-color: transparent;
+	touch-action: manipulation;
+}
+a:focus-visible {
+	outline: 3px solid currentColor;
+	outline-offset: 3px;
+}
+@media (hover: hover) {
+	a:hover {
+		color: var(--notte);
+		text-underline-offset: 0.28em;
+	}
+}
+a:active {
+	color: var(--notte);
+	text-decoration-thickness: 0.15em;
+	transition: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+	a {
+		transition:
+			color 0.16s ease,
+			text-underline-offset 0.16s ease;
+	}
+	.tavolata {
+		animation: sera 0.8s ease-out;
+	}
+	@keyframes sera {
+		from {
+			opacity: 0.78;
+		}
+	}
+}
+@media (min-width: 760px) and (height > 32rem) and (min-aspect-ratio: 1/1) {
+	.verticale main {
+		grid-template-columns: 48% 52%;
+		align-items: center;
+		align-content: stretch;
+	}
+	.verticale .titolo {
+		margin: 0;
+		padding: 3rem 0 3rem 3vw;
+	}
+	.verticale h1 {
+		font-size: 8.7vw;
+		line-height: 0.96;
+		margin: 0.25em auto 0.34em;
+	}
+	.verticale h1 span {
+		display: block;
+		font-size: 0.87em;
+	}
+	.verticale .tavolata {
+		align-self: stretch;
+		aspect-ratio: auto;
+		background-position: center bottom;
+		mask-image: linear-gradient(to right, transparent, black 25%);
+	}
+}
+@media (max-width: 759px), (aspect-ratio < 1) {
+	main {
+		align-content: center;
+		grid-template-rows: 1fr auto;
+	}
+	.titolo {
+		align-self: center;
+		padding-top: 5vw;
+		margin-bottom: -11vw;
+	}
+	.verticale .titolo {
+		margin-bottom: -33vw;
+	}
+	h1 {
+		font-size: 17vw;
+		line-height: 0.93;
+		margin: 0.15em auto 0.26em;
+	}
+	h1 span {
+		display: block;
+		font-size: 0.9em;
+	}
+	.titolo p:first-child {
+		font-size: max(1.65rem, 8vw);
+	}
+	.titolo p:last-child {
+		font-size: max(1.3rem, 5.8vw);
+	}
+	.tavolata {
+		aspect-ratio: 1.46;
+		mask-image: linear-gradient(transparent, black 7%);
+		background-position: 85% bottom;
+	}
+	.verticale .tavolata {
+		aspect-ratio: 4/5;
+	}
+	footer {
+		justify-content: center;
+		padding: 0.55em 4vw max(0.55em, env(safe-area-inset-bottom));
+		font-size: clamp(1.13rem, 4.8vw, 1.6rem);
+	}
+	footer p {
+		display: none;
+	}
+	nav {
+		gap: 1em 7vw;
+		justify-content: center;
+		flex-wrap: wrap;
+	}
+}
+
+@media (min-width: 760px) and (height > 32rem) and (min-aspect-ratio: 7/4) {
+	.verticale main {
+		grid-template-columns: 1fr min(52vw, 93svh);
+	}
+	.verticale .tavolata {
+		mask-image: linear-gradient(to right, transparent, black 17%);
+	}
+	html:not(.verticale) main {
+		container-type: size;
+		min-height: 20rem;
+	}
+	html:not(.verticale) .tavolata {
+		width: min(100%, 253cqh);
+		margin-inline: auto;
+		mask-image: linear-gradient(to right, transparent, black 8% 92%, transparent);
+	}
+	html:not(.verticale) .titolo {
+		position: absolute;
+		padding: 0;
+		bottom: min(29vw, 72cqh);
+		width: 100%;
+		margin: 0;
+	}
+	html:not(.verticale) h1 {
+		font-size: 11cqh;
+		margin: 0.08em auto 0.19em;
+	}
+	html:not(.verticale) .titolo p:first-child {
+		font-size: 5.2cqh;
+	}
+	html:not(.verticale) .titolo p:last-child {
+		font-size: max(1.2rem, 4.2cqh);
+	}
+}
+@media (min-aspect-ratio: 31/50) and (max-width: 759px), (31/50 <= aspect-ratio < 1) {
+	.titolo {
+		padding-top: 2vw;
+	}
+	h1 {
+		font-size: 12.7vw;
+		margin: 0.1em auto 0.18em;
+	}
+	.titolo p:first-child {
+		font-size: 6vw;
+	}
+	.titolo p:last-child {
+		font-size: 4.7vw;
+	}
+	.verticale .titolo {
+		margin-bottom: -23vw;
+	}
+	.verticale .tavolata {
+		aspect-ratio: 1/1.1;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	body::after {
+		display: none;
+	}
+}
+
+@media (orientation: landscape) and (max-height: 32rem) {
+	footer {
+		justify-content: center;
+		padding: 0.4rem;
+		font-size: 1.2rem;
+	}
+	footer p {
+		display: none;
+	}
+	nav {
+		gap: 8vw;
+	}
+	main {
+		grid-template-columns: 1fr min(55vw, 91svh);
+		grid-template-rows: auto;
+		align-content: stretch;
+		min-height: 13rem;
+	}
+	html .titolo,
+	.verticale .titolo {
+		padding: 0.5rem 0 0.5rem 2vw;
+		margin: 0;
+		align-self: center;
+	}
+	h1 {
+		font-size: min(8vw, 15svh);
+		line-height: 1;
+		margin: 0.16em auto 0.23em;
+	}
+	h1 span {
+		display: block;
+		font-size: 0.88em;
+	}
+	.titolo p:first-child {
+		font-size: max(1.25rem, 6.6svh);
+	}
+	.titolo p:last-child {
+		font-size: max(1.1rem, 5.6svh);
+	}
+	.tavolata,
+	.verticale .tavolata {
+		width: 100%;
+		aspect-ratio: auto;
+		align-self: stretch;
+		background-position: 79% bottom;
+		mask-image: linear-gradient(to right, transparent, black 20%);
+	}
+}

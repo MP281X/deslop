@@ -38,6 +38,7 @@
 				"name": "client",
 				"patterns": [
 					"apps/*/src/{iphone,web}/**",
+					"sites/*/**",
 					"apps/*/src/{app,reads}.ts",
 					"apps/*/src/*/iphone.ts",
 					"packages/components/src/native/**",
