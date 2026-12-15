@@ -15,7 +15,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {SECTIONS, markOf, shown, symbolOf} from '#inventory/screen.ts'
+import {SECTIONS, groupSummary, markOf, shown, symbolOf} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {noticeRow} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
@@ -50,7 +50,13 @@ function serviceValues(theme: Theme, app: App, usage: Usage, peak: Scale) {
 				})
 		})
 	}
-	if (app.job) return text(Option.isSome(app.item.next) ? `Next ${app.next}` : app.next, [DIGITS, SECONDARY])
+	if (app.job) {
+		return text(app.next.text, [
+			DIGITS,
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][app.next.tone]})
+		])
+	}
+	if (app.item.kind === 'port') return undefined
 	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 		.prop('spacing', 4)
 		.children(reading('cpu', percentOf), reading('memory', bytesLabel))
@@ -58,19 +64,17 @@ function serviceValues(theme: Theme, app: App, usage: Usage, peak: Scale) {
 
 function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, peak: Scale, layout: ColumnLayout) {
 	const mark = markOf(app.title, Option.some(app.item))
-	const stopped = !app.job && app.item.kind !== 'port' && !app.item.running
 	const badge = Option.getOrUndefined(app.badge)
-	const tone = badge?.tone ?? app.item.health
-	const normal = stopped ? 'inactive' : 'healthy'
-	const state = tone === 'quiet' ? normal : tone
+	const state = badge?.tone === 'quiet' ? 'progress' : (badge?.tone ?? app.status.tone)
 	const icon = LogoTile<never>(system, {
 		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
 		scheme: theme.scheme,
 		state,
-		stateLabel: Predicate.isUndefined(badge) && !stopped ? app.item.state : undefined,
-		symbol: symbolOf(app.title)
+		stateLabel: app.status.text,
+		symbol: app.job ? 'arrow.clockwise' : symbolOf(app.title)
 	})
 	const values = serviceValues(theme, app, usage, peak)
+	const running = app.job && app.item.running ? app.status.text : undefined
 	return swipeRow<never>(system, {
 		actions: app.swipe,
 		choose: screen.choose,
@@ -83,8 +87,9 @@ function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, 
 			id: app.id,
 			mark: icon,
 			name: app.title,
-			subtitle: badge?.label ?? (stopped ? 'Stopped' : undefined),
-			subtitleColor: tone === 'quiet' ? undefined : iphonePalettes[theme.scheme][tone]
+			subtitle: Predicate.isNotUndefined(app.reason) ? `${app.status.text} · ${app.reason}` : (badge?.label ?? running),
+			subtitleColor: iphonePalettes[theme.scheme][state],
+			wrap: Predicate.isNotUndefined(app.reason)
 		}),
 		id: app.id,
 		tint: iphonePalettes[theme.scheme].ink
@@ -96,7 +101,7 @@ function gauge(theme: Theme, label: string, value: Option.Option<number>, capaci
 	const amount = shown(value, label === 'CPU' ? percentOf : bytesLabel)
 	const share = Option.match(fraction, {onNone: Function.constant(0), onSome: used => used / capacity})
 	const tone = share >= NEARLY_FULL ? 'warning' : 'healthy'
-	const percent = Option.isSome(fraction) ? `${Number.round(share * 100, 0)}%` : '—'
+	const percent = Option.isSome(fraction) ? percentOf(share * 100) : '—'
 	return system
 		.Column<never>()
 		.key(label)
@@ -251,15 +256,19 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 				const group = sections[title] ?? []
 				if (Array.isReadonlyArrayEmpty(group)) return false
 				const foldable = title === 'Jobs' || title === 'Containers'
+				const summary = foldable ? groupSummary(title, Array.map(group, Struct.get('app'))) : undefined
 				const open = foldable
-					? Option.getOrElse(screen.expanded(title), () =>
-							Array.some(group, entry => Option.contains(screen.selection.id, entry.app.id))
+					? Option.getOrElse(
+							screen.expanded(title),
+							() =>
+								summary?.attention === true ||
+								Array.some(group, entry => Option.contains(screen.selection.id, entry.app.id))
 						)
 					: true
 				const rows = open
 					? Array.map(group, entry => serviceRow(screen, directory.theme, entry.app, entry.usage, peak, layout))
 					: []
-				if (foldable) {
+				if (foldable && Predicate.isNotUndefined(summary)) {
 					return section<never>(
 						system,
 						title,
@@ -270,12 +279,13 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 								key: title,
 								mark: LogoTile<never>(system, {
 									scheme: directory.theme.scheme,
-									symbol: title === 'Jobs' ? 'clock' : 'cube'
+									state: summary.status.tone,
+									symbol: summary.symbol
 								}),
 								open,
 								rows,
-								title,
-								value: `${group.length}`
+								title: `${title} ${summary.count}`,
+								value: summary.status.text
 							},
 							el => screen.expand(el, 'isExpandedChange', title)
 						)
