@@ -51,12 +51,14 @@ final class ReadingPosition {
     }
   }
 
-  // A place waits to be restored, or its restore has not landed yet.
-  var resuming: Bool { top != nil || restoring }
+  // A place waits to be restored, or a restore has not landed yet.
+  var resuming: Bool { top != nil || restoring > 0 }
   // The reader left this list scrolled, or a place waits to be restored.
   var placed: Bool { resuming || read != nil }
-  private var restoring = false
-  // Called once a restore has landed, so a title held over the list can let go.
+  // A fold passes through a bent hinge, so a second restore can start before
+  // the first lands; only the last to land lets a held title go.
+  private var restoring = 0
+  // Called once every restore has landed, so a title held over the list can let go.
   var settled: (() -> Void)?
 
   // A list the reader has not scrolled since its restore keeps the place it
@@ -111,12 +113,14 @@ final class ReadingPosition {
     guard let top, let view = list else { return }
     self.top = nil
     read = top
-    restoring = true
+    restoring += 1
     // Read the new cell sizes and bar after layout. Never interrupt a drag or its momentum.
     DispatchQueue.main.async { [weak self, weak view] in
       defer {
-        self?.restoring = false
-        self?.settled?()
+        if let self {
+          restoring -= 1
+          if restoring == 0 { settled?() }
+        }
       }
       guard let view, self?.list === view, !view.isTracking, !view.isDecelerating,
         top.index.section < view.numberOfSections,
