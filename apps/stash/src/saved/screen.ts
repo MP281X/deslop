@@ -3,13 +3,12 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import type {Component} from 'effect/ui'
-import {Command, Router} from 'effect/ui'
 
 import {dayOf, inZone} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {Action, StashRoute, articleOf, homeOf, newestTag, tagOf} from '#reads'
+import {Action, StashRoute, articleOf, navigation, parentOf, newestTag, tagOf, rangeOf} from '#reads'
 
 import {Message, paneOf, settle, tagOfRowId, tagPreviews, valueOf} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
@@ -92,18 +91,18 @@ export function showing(model: Model, next: Model) {
 	return {...next, page: AsyncResult.initial()} satisfies Model
 }
 
+export function articleSearch(model: Model) {
+	return {range: Option.some(rangeOf(model.route)), tag: shownTag(model)}
+}
+
 export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {
 	if (Option.contains(articleOf($.model.route), id)) return $.model
-	const route = StashRoute.Article({params: {id}})
-	return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
-		Command.asNoop(isDetail($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
-	)
+	const route = StashRoute.Article({params: {id}, search: articleSearch($.model)})
+	return $.run(navigation.issue('select', $.model.route, route))
 }
 
 export function back($: Component.Step<Model, Message, never>) {
-	return $.evolve({hasListBehind: false}).run(
-		$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
-	)
+	return $.run(navigation.issue('back', $.model.route, parentOf($.model.route)))
 }
 
 export function settled($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'Settled'}>) {

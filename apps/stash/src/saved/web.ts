@@ -33,7 +33,7 @@ function retry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryR
 // The save's own page beside the list, opened in place by a plain click.
 export function opens(screen: StashScreen, note: Pick<ReturnType<typeof libraryRow>, 'id'>) {
 	return {
-		href: StashRoute.Article.href({params: {id: note.id}}),
+		href: StashRoute.Article.href({params: {id: note.id}, search: screen.source}),
 		open: (link: ReturnType<typeof RowLink<never>>) => screen.openArticle(link, ROW_OPEN, note.id)
 	}
 }

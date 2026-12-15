@@ -106,7 +106,7 @@ export class Badge extends Schema.Class<Badge, {readonly brand: unique symbol}>(
 	tone: InventoryItem.members[0].fields.health
 }) {}
 
-// The hour's recorded starts come first, then why the row needs a look. Starts are read only for the service whose history is open.
+// The hour's recorded starts come first, then why the row needs a look. The list reads them together and the detail reads the selected app.
 export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
 	const reason = item.health === 'quiet' ? undefined : reasonOf(item)
 	const recent = Array.filter(restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)

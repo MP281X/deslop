@@ -107,14 +107,10 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
-			const range = Option.some(screen.home.range)
 			return h.div.children(
 				splitPane(h, {
 					app: 'stash',
-					back: Option.map(screen.selection.id, () => ({
-						href: StashRoute.Home.href({search: {range}}),
-						press: screen.selection.back
-					})),
+					back: Option.map(screen.selection.id, () => ({href: screen.parent, press: screen.selection.back})),
 					detail: screen.articleOpen ? article(h, screen) : detail(h, screen),
 					detailKey: screen.selection.id,
 					list: {

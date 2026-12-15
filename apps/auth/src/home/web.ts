@@ -52,13 +52,10 @@ function opening(screen: ListedScreen, pane: Pane) {
 		id,
 		link: {
 			href: AuthRoute.Home.href({
-				search: {
-					range: Option.some(screen.home.range),
-					...Pane.match(pane, {
-						Person: found => ({person: Option.some(found.id)}),
-						Session: found => ({session: Option.some(found.id)})
-					})
-				}
+				search: Pane.match(pane, {
+					Person: found => ({person: Option.some(found.id)}),
+					Session: found => ({session: Option.some(found.id)})
+				})
 			}),
 			open: (link: ReturnType<typeof RowLink<never>>) => screen.directory.open(link, ROW_OPEN, pane)
 		}

@@ -60,7 +60,7 @@ function gauge(
 							onSome: found =>
 								meter<never>(system, theme.scheme, found / options.whole, {
 									label: `${label} ${cpu ? percentOf(found) : bytesLabel(found)}`,
-									tone: cpu ? 'progress' : 'new'
+									tone: cpu ? 'progress' : 'scheduled'
 								})
 						})
 					)

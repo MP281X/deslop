@@ -5,6 +5,7 @@ import {
 	Context,
 	DateTime,
 	Effect,
+	Equal,
 	Function,
 	Layer,
 	Option,
@@ -20,12 +21,13 @@ import {
 } from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {Command, Route, Router} from 'effect/ui'
+import {Command, Route} from 'effect/ui'
 
 import {foldDeltas, keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
+import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -35,7 +37,10 @@ import {CaptureOffer, Clipboard} from '#notes/shared.ts'
 
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
-	Article: Route.make('/saves/:id', {params: {id: NoteId}}),
+	Article: Route.make('/saves/:id', {
+		params: {id: NoteId},
+		search: {range: Schema.OptionFromOptional(TimeFrame), tag: Schema.OptionFromOptional(TagName)}
+	}),
 	Home: Route.make('/', {search: {range: Schema.OptionFromOptional(TimeFrame)}}),
 	NotFound: Route.make('/*'),
 	Tag: Route.make('/tags/:tag', {params: {tag: TagName}, search: {range: Schema.OptionFromOptional(TimeFrame)}})
@@ -43,7 +48,7 @@ export const StashRoute = Route.union({
 
 export function rangeOf(route: StashRoute): TimeFrame {
 	return StashRoute.match(route, {
-		Article: Function.constant('7d' as const),
+		Article: found => Option.getOrElse(found.search.range, Function.constant('7d' as const)),
 		Home: found => Option.getOrElse(found.search.range, Function.constant('7d' as const)),
 		NotFound: Function.constant('7d' as const),
 		Tag: found => Option.getOrElse(found.search.range, Function.constant('7d' as const))
@@ -226,10 +231,9 @@ const makeReads = Effect.fnUntraced(function* () {
 			const shownId = Option.orElse(articleOf(route), () =>
 				home ? Option.map(newest, Struct.get('id')) : Option.none()
 			)
-			const shown =
-				home && Option.isNone(newest)
-					? newestTag(Option.getOrElse(feed, Array.empty), Option.getOrElse(listed, Array.empty))
-					: tagOf(route)
+			const shown = home
+				? newestTag(Option.getOrElse(feed, Array.empty), Option.getOrElse(listed, Array.empty))
+				: tagOf(route)
 			const article = Option.map(
 				Option.all({body: Option.flatMap(shownId, id => read(articleAtoms(id))), id: shownId}),
 				found => SavedArticle.make(found)
@@ -450,10 +454,32 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 	)
 }
 
-// Leaves a tag's page for the home, keeping the range on screen.
-export function homeOf(route: StashRoute) {
-	return Command.asNoop(Router.push(StashRoute, StashRoute.Home({search: {range: Option.some(rangeOf(route))}})))
+// A source opened from a tag is one level deeper. Direct links and reloads can restore its parent too.
+function sourceTag(route: StashRoute) {
+	return StashRoute.isAnyOf(['Article'])(route) ? route.search.tag : Option.none<TagName>()
 }
+
+export function parentOf(route: StashRoute) {
+	const search = {range: Option.some(rangeOf(route))}
+	return Option.match(sourceTag(route), {
+		onNone: () => StashRoute.Home({search}),
+		onSome: tag => StashRoute.Tag({params: {tag}, search})
+	})
+}
+
+function depthOf(route: StashRoute) {
+	if (StashRoute.isAnyOf(['Home'])(route)) return Option.some(0)
+	return Option.some(Option.isSome(sourceTag(route)) ? 2 : 1)
+}
+
+export const navigation = workspaceNavigation(
+	StashRoute,
+	depthOf,
+	(previous, target) =>
+		previous._tag === target._tag &&
+		rangeOf(previous) === rangeOf(target) &&
+		Equal.equals(tagOf(previous), tagOf(target))
+)
 
 export const layerStash = Layer.provideMerge(
 	Layer.mergeAll(LoadPicture.layer, Run.layer, ReadPaste.layer, Settle.layer),

@@ -64,11 +64,11 @@ export class Asking extends Schema.Class<Asking, {readonly brand: unique symbol}
 	id: UserId
 }) {}
 
-// Each act's words and mark, the same on every surface. Those that ask first end in `…`.
+// Each act's words and mark, the same on every surface.
 export const ACTS = {
 	approve: {destructive: false, label: 'Approve', symbol: 'checkmark'},
-	deny: {destructive: true, label: 'Deny…', symbol: 'xmark'},
-	remove: {destructive: true, label: 'Remove…', symbol: 'trash'}
+	deny: {destructive: true, label: 'Deny', symbol: 'xmark'},
+	remove: {destructive: true, label: 'Remove', symbol: 'trash'}
 } as const satisfies Record<
 	PersonAct,
 	{readonly destructive: boolean; readonly label: string; readonly symbol: SymbolName}

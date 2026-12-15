@@ -186,7 +186,8 @@ export function shortEndsOf(flight: Flight) {
 			Option.map(name => String.trim(String.slice(name, city.length))),
 			Option.filter(String.isNonEmpty),
 			Option.match({
-				onNone: () => (place.name === city && !within ? prefix : place.name),
+				// The station and its city may be in different languages. Prefer an unambiguous code to a clipped pair of full names.
+				onNone: () => (!within && (place.name === city || Option.isSome(place.code)) ? prefix : place.name),
 				onSome: part => (within ? part : `${prefix} ${String.replace(part, /\bCentrale\b/u, 'C.le')}`)
 			})
 		)

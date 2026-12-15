@@ -142,6 +142,9 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const exposuresPage = Option.exists(home, route => Option.isSome(route.search.page))
 	const exposures = exposureRows(rows)
 	const listStatus = denied ? Option.some('Inventory access denied') : inventoryStatus(model.inventory)
+	const startsFailure =
+		AsyncResult.isFailure(model.starts) ||
+		Option.exists(AsyncResult.value(model.starts), found => Option.isSome(found.error))
 	const age = denied ? Option.none<string>() : inventoryAge(model.inventory, now)
 	return {
 		// How old the list is once it isn't live, beside its first heading.
@@ -195,11 +198,11 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// An old list's age says enough: its history is as old.
 		notice: Option.isSome(snapshot)
 			? Option.getOrUndefined(
-					Option.orElse(listStatus, () =>
-						(exposuresPage && Option.isNone(id)) || Option.isSome(age)
-							? Option.none()
-							: historyNotice(model.metrics, now)
-					)
+					Option.orElse(listStatus, () => {
+						if (!exposuresPage && startsFailure) return Option.some('Couldn’t load app starts')
+						if ((exposuresPage && Option.isNone(id)) || Option.isSome(age)) return Option.none()
+						return historyNotice(model.metrics, now)
+					})
 				)
 			: undefined,
 		reads: [model.inventory, model.metrics, model.appHistory],

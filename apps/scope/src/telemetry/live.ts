@@ -22,7 +22,7 @@ export function slotWake(range: TimeFrame) {
 
 // The tail every live telemetry read shares: only changed answers, as a span and one replaying stream.
 export function sharedTail<A, E>(options: {
-	readonly range: TimeFrame
+	readonly range: string
 	readonly same: Equivalence.Equivalence<A>
 	readonly span: string
 }) {

@@ -13,7 +13,7 @@ import {slide} from '@deslop/runtime/client/workspace'
 import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {AuthReads, AuthRoute, EndSession, StartSignIn, navigation, isDetail, isHome, rangeOf} from './reads.ts'
+import {AuthReads, AuthRoute, EndSession, StartSignIn, navigation, isDetail, isHome} from './reads.ts'
 
 import {Pane, homeOf, openId, paneFromId, shownPane} from '#home/screen.ts'
 import {
@@ -214,10 +214,10 @@ const Screen = Component.define({
 				pipe(
 					member,
 					Option.map(found =>
-						Subscription.make('requests', [found.id, rangeOf($.model.route)] as const, deps =>
+						Subscription.make('requests', found.id, id =>
 							observeRead(
-								AuthReads.useSync(reads => reads.requests(deps[1])),
-								result => Message.Requests({range: deps[1], result, viewer: deps[0]})
+								AuthReads.useSync(reads => reads.requests(id)),
+								result => Message.Requests({result, viewer: id})
 							)
 						)
 					),
@@ -328,7 +328,7 @@ const Screen = Component.define({
 		Pick: ($, message) =>
 			Option.match(pickStep($.model, message.pane), {onNone: () => $.model, onSome: step => $.run(step)}),
 		Requests: ($, message) => {
-			if (!isMember($.model.account, message.viewer) || message.range !== rangeOf($.model.route)) return $.model
+			if (!isMember($.model.account, message.viewer)) return $.model
 			return $.evolve({requests: message.result})
 		},
 		Route: ($, message) => {
@@ -337,7 +337,6 @@ const Screen = Component.define({
 				// What failed on an item is said on its page until another opens.
 				admission: moved ? Option.filter($.model.admission, Struct.get('pending')) : $.model.admission,
 				endFailed: moved ? Option.none() : $.model.endFailed,
-				requests: rangeOf(message.route) === rangeOf($.model.route) ? $.model.requests : AsyncResult.initial(),
 				route: message.route
 			})
 			if (isDetail($.model.route) !== isDetail(message.route)) {

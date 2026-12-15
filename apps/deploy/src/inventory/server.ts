@@ -277,7 +277,6 @@ export class Inventory extends Context.Service<
 				snapshot: SubscriptionRef.get(snapshot),
 				// Every owned app's lifecycle in one read of this boot, as many entries as each app's own read takes: an earlier run is evidence only within the boot.
 				starts: Effect.fn('Inventory.starts')(function* (time) {
-					yield* ensureFresh
 					const units = pipe(
 						(yield* SubscriptionRef.get(snapshot)).items,
 						Array.filterMap(Filter.fromPredicateOption(item => Option.flatMap(ownerOf(item), appUnit))),

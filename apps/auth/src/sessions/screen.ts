@@ -5,7 +5,6 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {agoOf} from '@deslop/components/format'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthReadFailure, readValue} from '#reads'
 
@@ -63,7 +62,7 @@ export const sessionsMessages = {
 	AskEndSession: {from: EndSource, id: SessionId},
 	CancelEndSession: {},
 	EndSession: {id: SessionId},
-	Requests: {range: TimeFrame, result: RequestsRead, viewer: UserId},
+	Requests: {result: RequestsRead, viewer: UserId},
 	SessionEndFailed: {id: SessionId, viewer: UserId},
 	SessionEnded: {viewer: UserId},
 	Sessions: {result: SessionsRead, viewer: UserId}

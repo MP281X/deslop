@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {dayOf, inZone} from '@deslop/components/format'
 
-import {Action, SavedArticle, SavedStash, StashRoute} from '#reads'
+import {Action, SavedArticle, SavedStash, StashRoute, parentOf} from '#reads'
 
 import {
 	availablePicture,
@@ -180,9 +180,9 @@ it('drops the previous article body before showing the next title', () => {
 	const model = {
 		...listing(AsyncResult.success([first, {...first, id: second, summary: 'Second summary', title: 'Second'}])),
 		article: AsyncResult.success('First article'),
-		route: StashRoute.Article({params: {id: ID}})
+		route: StashRoute.Article({params: {id: ID}, search: {}})
 	}
-	const next = showing(model, {...model, route: StashRoute.Article({params: {id: second}})})
+	const next = showing(model, {...model, route: StashRoute.Article({params: {id: second}, search: {}})})
 	assert.isTrue(AsyncResult.isInitial(next.article))
 	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).body, 'Second summary')
 })
@@ -232,7 +232,7 @@ it('opens the home on the newest save that opens, keeps its body when that save 
 	assert.deepStrictEqual(shownTag(home), Option.none())
 	assert.isFalse(reading(home, tagged.createdAt).articleOpen)
 	const read = {...home, article: AsyncResult.success('The body')}
-	const chosen = showing(read, {...read, route: StashRoute.Article({params: {id: second}})})
+	const chosen = showing(read, {...read, route: StashRoute.Article({params: {id: second}, search: {}})})
 	assert.strictEqual(Option.getOrThrow(reading(chosen, tagged.createdAt).article).body, 'The body')
 	const unread = {...listing(AsyncResult.success([note('failed')])), feed: AsyncResult.success([])}
 	assert.deepStrictEqual(shownArticle(unread), Option.none())
@@ -240,7 +240,7 @@ it('opens the home on the newest save that opens, keeps its body when that save 
 
 it('shows the summary while the body loads, and calls it a summary only when the body will not come', () => {
 	const ready = {...note('ready'), summary: 'The summary'}
-	const model = {...listing(AsyncResult.success([ready])), route: StashRoute.Article({params: {id: ID}})}
+	const model = {...listing(AsyncResult.success([ready])), route: StashRoute.Article({params: {id: ID}, search: {}})}
 	const loading = reading(model, ready.createdAt)
 	assert.strictEqual(loading.articleRead._tag, 'Ready')
 	assert.strictEqual(Option.getOrThrow(loading.article).body, 'The summary')
@@ -338,4 +338,11 @@ it('names the author without a status on completed saves', () => {
 	assert.isUndefined(row('2026-12-14T02:00:00Z').indicator)
 	assert.isUndefined(row('2026-12-13T11:00:00Z').indicator)
 	assert.strictEqual(row('2026-12-14T02:00:00Z').byline, 'Lena Ruiz')
+})
+
+it('restores a source’s tag and range from its address, then returns to the list', () => {
+	const source = Option.getOrThrow(StashRoute.parse(`/saves/${ID}?tag=Travel&range=24h`))
+	const parent = parentOf(source)
+	assert.strictEqual(StashRoute.print(parent), '/tags/Travel?range=24h')
+	assert.strictEqual(StashRoute.print(parentOf(parent)), '/?range=24h')
 })

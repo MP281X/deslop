@@ -86,7 +86,6 @@ export const Model = Schema.Struct({
 	deleting: Schema.Option(NoteId),
 	duplicate: Schema.Option(NoteId),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
-	hasListBehind: Schema.Boolean,
 	// Whether the web's list is on screen, so `/` opens a search only where it can show.
 	listShown: Schema.Boolean,
 	notes: ReadNotes,
@@ -152,7 +151,6 @@ export function initialModel(route: StashRoute): Model {
 		deleting: Option.none(),
 		duplicate: Option.none(),
 		feed: AsyncResult.initial(),
-		hasListBehind: false,
 		listShown: false,
 		notes: AsyncResult.initial(),
 		page: AsyncResult.initial(),

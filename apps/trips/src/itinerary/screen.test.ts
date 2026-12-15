@@ -579,9 +579,21 @@ it('tells a train’s stations apart by their province codes and own names, and 
 				{...roma, name: 'Roma Termini'}
 			),
 			rideEnds({...roma, name: 'Roma Termini'}, {...roma, name: 'Roma Tiburtina'}),
-			rideEnds({city: 'Bergamo', code: 'BG', name: 'Bergamo', timeZone: 'Europe/Rome'}, {...roma, name: 'Roma Termini'})
+			rideEnds(
+				{city: 'Bergamo', code: 'BG', name: 'Bergamo', timeZone: 'Europe/Rome'},
+				{...roma, name: 'Roma Termini'}
+			),
+			rideEnds(
+				{city: 'Venice', code: 'VE', name: 'Venezia Santa Lucia', timeZone: 'Europe/Rome'},
+				{city: 'Milan', code: 'MI', name: 'Milano Centrale', timeZone: 'Europe/Rome'}
+			)
 		],
-		[Option.some('MI C.le → RM Termini'), Option.some('Termini → Tiburtina'), Option.some('BG → RM Termini')]
+		[
+			Option.some('MI C.le → RM Termini'),
+			Option.some('Termini → Tiburtina'),
+			Option.some('BG → RM Termini'),
+			Option.some('VE → MI')
+		]
 	)
 })
 

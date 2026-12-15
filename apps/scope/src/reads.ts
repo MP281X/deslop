@@ -111,7 +111,7 @@ export type ScopeRoute = typeof ScopeRoute.Type
 export type Search = ScopeRoute['search']
 
 export function rangeOf(search: Search) {
-	return Option.getOrElse(search.range, Function.constant('24h' as const))
+	return Option.getOrElse(search.range, Function.constant('1h' as const))
 }
 
 // What the list shows: the URL's view, or the metrics beside a metric a link opened without one.

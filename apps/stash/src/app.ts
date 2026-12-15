@@ -1,4 +1,4 @@
-import {Array, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -26,6 +26,8 @@ import {
 	activated,
 	articleOf,
 	dropped,
+	navigation,
+	parentOf,
 	rangeOf,
 	tagOf
 } from './reads.ts'
@@ -69,7 +71,8 @@ import {
 	showing,
 	shownArticle,
 	shownRead,
-	shownTag
+	shownTag,
+	articleSearch
 } from '#saved/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
@@ -172,6 +175,7 @@ const Screen = Component.define({
 			),
 			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
 			pageRead: paneOf(model.page),
+			parent: StashRoute.print(parentOf(model.route)),
 			pending: writing(model),
 			// The file this device keeps for a row's picture, by the picture's key.
 			picture: (note: Parameters<typeof availablePicture>[1]) => availablePicture(model.thumbnails, note),
@@ -208,6 +212,7 @@ const Screen = Component.define({
 			}),
 			shownRead: shownRead(model),
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
+			source: articleSearch(model),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toolbarChoose: p.part(chooseToolbar(HomeView, input => Message.ShowAs({view: input.id}))),
 			// Saves or tags, which the list's toolbar switches between.
@@ -338,9 +343,7 @@ const Screen = Component.define({
 		Open: ($, input) => {
 			if (Option.contains(tagOf($.model.route), input.tag)) return $.model
 			const route = StashRoute.Tag({params: {tag: input.tag}, search: {range: Option.some(rangeOf($.model.route))}})
-			return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
-				Command.asNoop(isDetail($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
-			)
+			return $.run(navigation.issue('select', $.model.route, route))
 		},
 		OpenArticle: ($, input) => openArticle($, input.id),
 		OpenSearch: $ => $.evolve({searchOpen: true}).run(SearchField.focus),
@@ -394,7 +397,7 @@ const app = shellApp({
 	name: 'Stash',
 	props: Schema.Struct({route: StashRoute}),
 	screen: Screen,
-	workspace: Layer.empty
+	workspace: navigation.layer
 })
 
 // Sign out is the shell's: the toolbar's choice of it signs out rather than reaching the screen, and waits for a pending write.

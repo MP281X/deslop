@@ -50,7 +50,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 		splitPane(h, {
 			app: 'auth',
 			back: Option.map(screen.directory.selected, () => ({
-				href: AuthRoute.Home.href({search: {range: Option.some(screen.home.range)}}),
+				href: AuthRoute.Home.href({search: {}}),
 				press: screen.directory.back
 			})),
 			beside: true,

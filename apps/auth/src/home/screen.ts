@@ -7,8 +7,9 @@ import {ageOf, agoOf} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {isHome, rangeOf, readValue} from '#reads'
+import {isHome, REQUEST_WINDOW, readValue} from '#reads'
 import type {AuthRoute, Reader} from '#reads'
 
 import type {SignedAccount} from '#identity/contract.ts'
@@ -142,13 +143,12 @@ export function openId(route: AuthRoute) {
 }
 
 // The requests of a range as slots, newest last, and what each session and device sent in them; none until a signed-in person's sessions and their requests are both read, so no count is drawn as zero while it is still on its way.
-function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
+export function requestBoard(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>, range: TimeFrame) {
 	const listed = readValue(model.sessions)
 	const sent = readValue(model.requests)
 	if (Option.isNone(viewer) || Option.isNone(listed) || Option.isNone(sent)) return Option.none<Board>()
 	const sessions = Option.getOrElse(listed, Array.empty)
 	const requests = Option.getOrElse(sent, Array.empty)
-	const range = rangeOf(model.route)
 	const slots = SLOTS[range]
 	const slot = SLOT_MINUTES[range] * 60_000
 	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(slots)
@@ -228,9 +228,9 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
 	const reads = readsOf(model, viewer)
 	return {
-		board: boardOf(model, now, viewer),
+		board: requestBoard(model, now, viewer, REQUEST_WINDOW),
 		paneReads: reads.pane,
-		range: rangeOf(model.route),
+		range: REQUEST_WINDOW,
 		read: reads.list,
 		stale: isSavedRead(model.account) ? savedNotice(model.account) : reads.stale
 	}

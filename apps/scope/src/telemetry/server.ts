@@ -495,7 +495,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					.pipe(
 						Stream.merge(slotWake('1h')),
 						liveRead(readIncidents),
-						sharedTail({range: '30d', same: Schema.toEquivalence(Incidents), span: 'Telemetry.watchIncidents'})
+						sharedTail({range: '10d', same: Schema.toEquivalence(Incidents), span: 'Telemetry.watchIncidents'})
 					)
 		})
 		const diagnostics = yield* diagnosticReads(sql)
