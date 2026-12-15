@@ -51,3 +51,13 @@ panel('Row stays put', [
 - **Captures.** `shot(key, alt, w, h, ...marks)` shows an image of `w` by `h` with marks as `[tone, x, y, width, height]` in those coordinates. `clip(key, poster, alt, w, h)` shows a recording that rests on a poster of its end state. Match start, duration and viewport across clips. Pass images and clips as arguments to the builder and name them by basename. `file(key)` gives a mock the URL of one.
 - **Marks.** Put `data-mark="add|chg|del|tap"` on the changed element itself. Its dashes reach 4px past it on screen, which is 8px of a mock drawn at twice its column. Where a crop or the mock's own clipping would cut them, the mark turns inward at `outline-offset: -2px` and keeps all four sides.
 - **Theme.** The chrome uses T3's theme variables only and follows T3's light and dark. A mock keeps its own app's colours in both.
+
+## Accepted frames
+
+Reuse an exact clean screenshot if available. Otherwise keep the exact local Duo HTML shown for approval until handoff. Give revisions separate output paths. Add `--frame SECTION CHOICE STEP` for one accepted still. Use the displayed section number, variant letter (`After` for a comparison or `Only` for a single unlettered result) and one-based step. This extracts the second step of variant B in section 52.
+
+```sh
+python3 agents/skills/visuals/references/build.py /tmp/read.html --frame 52 B 2
+```
+
+Pass the separate frame page to `html_preview` at the intended screen width. Check for errors, clipping and any mismatch with the approved state. Only the inspected PNG goes to the main thread. The local HTML still contains all the source material.

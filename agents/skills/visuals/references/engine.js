@@ -118,6 +118,7 @@ addEventListener('resize', fitAll)
 // Safari on a fold resizes the window at the panel's width and settles its columns later, with no resize of its own, so each crop refits whenever its own box changes.
 const refit = new ResizeObserver(entries => entries.forEach(entry => fit(entry.target)))
 
+if (FRAME && (FRAME.section < FIRST || FRAME.section >= FIRST + COUNT)) throw Error('Section outside this page')
 let cursor = 0
 // A column is [label, cell] or, for a journey, [label, [step, cell], …]. After and Before sit side by side, other labels are lettered variants in a rail, and journeys run down one column each.
 function panel(title, columns, note = '') {
@@ -135,8 +136,27 @@ function panel(title, columns, note = '') {
 		throw Error('Unmatched steps')
 	const variants = list.filter(([label]) => !SIDES[label]).length > 1
 	let letter = 0
-	const cells = list.map(([label, ...rest]) => {
-		const badge = SIDES[label] ?? (variants ? '<b>' + String.fromCharCode(65 + letter++) + '</b>' : '')
+	const labels = list.map(([label]) => (SIDES[label] ? label : variants ? String.fromCharCode(65 + letter++) : 'Only'))
+	if (FRAME) {
+		if (no !== FRAME.section) return
+		if (labels.filter(label => label === FRAME.choice).length !== 1) throw Error('Expected one accepted column')
+		const column = list[labels.indexOf(FRAME.choice)]
+		const cell = column[FRAME.step]
+		if (!cell) throw Error('Missing accepted frame')
+		const template = document.createElement('template')
+		template.innerHTML = journey ? cell[1] : cell
+		const frame = template.content.firstElementChild
+		if (!frame?.matches('.crop') || frame.querySelector('video')) throw Error('Expected an accepted still')
+		frame.querySelectorAll('[data-mark]').forEach(el => el.removeAttribute('data-mark'))
+		frame.style.cssText = 'border:0;border-radius:0'
+		// The preview gutter belongs to the comparison, outside the target viewport.
+		document.documentElement.style.padding = '0'
+		document.body.append(frame)
+		refit.observe(frame)
+		return
+	}
+	const cells = list.map(([label, ...rest], index) => {
+		const badge = SIDES[label] ?? (variants ? '<b>' + labels[index] + '</b>' : '')
 		const side = SIDES[label] ? ' ' + label.toLowerCase() : ''
 		return (
 			'<p class="cap' +
