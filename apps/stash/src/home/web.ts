@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, String} from 'effect'
+import {Array, Filter, Function, Number, Option, String, Struct, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -46,6 +46,27 @@ function tagRow(h: WebHost, screen: StashScreen, tag: TagName, value: string) {
 
 function entries(h: WebHost, screen: StashScreen, notes: readonly ReturnType<typeof libraryRow>[]) {
 	return Array.map(notes, note => entry(h, screen, note))
+}
+
+// Keep saves without pictures accessible as compact rows below the gallery.
+function pictures(h: WebHost, screen: StashScreen) {
+	const [pictured, without] = pipe(
+		screen.home.days,
+		Array.flatMap(Struct.get('rows')),
+		Array.partition(Filter.fromPredicate(note => Option.isSome(screen.picture(note))))
+	)
+	return list(h, {
+		key: 'gallery',
+		rows: [
+			Array.isReadonlyArrayNonEmpty(pictured) &&
+				h.div
+					.key('pictures')
+					.class('stash-pictures')
+					.attr('role', 'list')
+					.children(Array.map(pictured, note => cell(h, screen, note))),
+			Array.isReadonlyArrayNonEmpty(without) && section(h, 'without', 'Without pictures', entries(h, screen, without))
+		]
+	})
 }
 
 // A search shows the tags it names, then the notes it finds, in place of the home.
@@ -121,13 +142,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							Option.match(screen.home.results, {
 								onNone: () =>
 									screen.view === 'pictures'
-										? h.div
-												.key('pictures')
-												.class('stash-pictures')
-												.attr('role', 'list')
-												.children(
-													Array.flatMap(screen.home.days, day => Array.map(day.rows, note => cell(h, screen, note)))
-												)
+										? pictures(h, screen)
 										: list(h, {
 												key: 'days',
 												rows: Array.map(screen.home.days, day =>

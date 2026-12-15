@@ -27,6 +27,7 @@ import {ProviderOrganization, cited, normalizeOrganization} from './tags.ts'
 import {fitText} from '#notes/content.ts'
 import {NoteId, NotesError, Rule} from '#notes/contract.ts'
 import type {Lesson, Organization, Picture, TagEntry} from '#notes/contract.ts'
+import {ORGANIZER_DENIED, ORGANIZER_FAILED} from '#notes/shared.ts'
 import type {Linked} from '#sources/document.ts'
 
 // What one note's reading spent, in tokens, so its cost can be told.
@@ -83,18 +84,18 @@ export const Lessons = Schema.fromJsonString(
 	})
 )
 
-// A provider's own failure is not an instruction; a setup problem keeps the gateway's instruction.
+// A provider response can contain headers and URLs. Keep it in the redacted cause.
 function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | NotesError | Schema.SchemaError) {
 	if (Predicate.isTagged(cause, 'NotesError')) return cause
+	const message =
+		Predicate.isTagged(cause, 'AiError') && Predicate.isTagged(cause.reason, 'AuthenticationError')
+			? ORGANIZER_DENIED
+			: ORGANIZER_FAILED
 	return NotesError.make({
 		cause: Option.some(Redacted.make(cause)),
-		message: Option.getOrElse(
-			Predicate.isTagged(cause, 'SchemaError') ||
-				(Predicate.isTagged(cause, 'AiError') && Predicate.isTagged(cause.reason, 'InternalProviderError'))
-				? Option.none<string>()
-				: aiFailure(cause),
-			Function.constant('Stash could not organize this note.')
-		),
+		message: Predicate.isTagged(cause, 'AiUnavailableError')
+			? Option.getOrElse(aiFailure(cause), Function.constant('AI processing is unavailable.'))
+			: message,
 		// The AI's setup is no answer of the model's, so it is classified apart.
 		reason: Option.some(Predicate.isTagged(cause, 'AiUnavailableError') ? 'Unavailable' : 'Model')
 	})

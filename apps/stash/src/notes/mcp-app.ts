@@ -1,7 +1,6 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
-import type {State} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {list} from '@deslop/components/web/split'
@@ -10,20 +9,8 @@ import {LogoTile} from '@deslop/components/web/tile'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
-import type {NoteId, NoteItem} from './contract.ts'
-
-import type {noteRow} from '#home/screen.ts'
-
-type Shown = {readonly label: string; readonly state: State}
-
-// A note still being read, or whose read failed, says so in its state's colour in place of where it is from: amber while asking again can help, red once it cannot.
-function stateOf(note: NotesPage['notes'][number]) {
-	if (note.status === 'organizing') return Option.some({label: 'Reading', state: 'progress'} satisfies Shown)
-	if (note.status === 'failed') {
-		return Option.some({label: 'Failed', state: note.retryable ? 'warning' : 'error'} satisfies Shown)
-	}
-	return Option.none<Shown>()
-}
+import type {NoteId} from './contract.ts'
+import {RETRY, type libraryRow} from './screen.ts'
 
 // The rest of the notes and Read on add their rows under the last; a note's row reads it under itself and closes it again. Each button waits while it reads, and a read that lands after the page moved on is dropped.
 const SCRIPT = `
@@ -37,11 +24,33 @@ const busy = async (button, work) => {
   button.disabled = true
   try { await work() } catch (error) { if (button.isConnected) failed(error.message) } finally { button.disabled = false }
 }
-out.addEventListener('click', event => {
+out.addEventListener('click', async event => {
   const button = event.target.closest('button')
   if (!button || button.disabled) return
-  const {more, next, note, read} = button.dataset
-  const item = button.closest('[role=listitem]')
+  const {more, next, note, read, retry} = button.dataset
+  let item = button.closest('[role=listitem]')
+  if (retry !== undefined) {
+    button.disabled = true
+    problemBox.textContent = ''
+    try {
+      let method = 'retry_note'
+      do {
+        const view = await app.latest(app.call(method, {id: retry}))
+        if (!item.isConnected) return
+        const fresh = rows(view.html).find(row => row.matches?.('[role=listitem]'))
+        if (!fresh) throw new Error('The save could not be refreshed.')
+        const focused = item.contains(document.activeElement)
+        for (const shown of out.querySelectorAll('[data-doc="' + CSS.escape(retry) + '"]')) shown.remove()
+        item.replaceWith(fresh)
+        item = fresh
+        if (focused) item.querySelector('[data-read]').focus({preventScroll:true})
+        method = 'note_row'
+      } while (item.hasAttribute('data-reading'))
+    } catch (error) {
+      if (item.isConnected) failed(error.message)
+    } finally { button.disabled = false }
+    return
+  }
   if (more !== undefined) return busy(button, async () => {
     const page = await app.latest(app.call('notes_rows', JSON.parse(more)))
     if (item.isConnected) item.replaceWith(...rows(page.html))
@@ -105,48 +114,54 @@ export type NotesPage = {
 	readonly notes: readonly {
 		// The note's picture as a data URL, since the page loads nothing from Stash or elsewhere.
 		readonly picture: Option.Option<string>
-		// Whether reading a failed note again can help.
-		readonly retryable: boolean
-		readonly row: ReturnType<typeof noteRow>
-		readonly status: NoteItem['status']
+		readonly row: ReturnType<typeof libraryRow>
 	}[]
 	readonly query: string
 	// How many match after these rows.
 	readonly remaining: number
 }
 
-// A note as one row: its picture or, without one, its source's mark at the same size; its title over what Stash kept; where it is from and the day it was saved. In a narrow reply the title takes two lines over its source and day. The row reads the note in place. A next page's rows alone take the place of the row that counts the rest.
+// The first read and a retry draw the same row, including its picture and failure reason.
+export function noteView(h: WebHost, note: NotesPage['notes'][number]) {
+	const failed = note.row.status === 'failed'
+	const state = Predicate.isUndefined(note.row.indicator)
+		? undefined
+		: Row.State(h, note.row.indicator.state, note.row.indicator.label)
+	return Row.Root(h, {key: `note:${note.row.id}`})
+		.attrs({'data-reading': note.row.status === 'organizing' ? '' : undefined})
+		.children(
+			h.button
+				.class('stash-note')
+				.attrs({'aria-expanded': 'false', 'data-read': note.row.id, type: 'button'})
+				.children(
+					h.span
+						.class('stash-mark')
+						.attr('aria-hidden', 'true')
+						.children(
+							Option.match(note.picture, {
+								onNone: () => LogoTile(h, {...note.row.mark, symbol: note.row.mark.symbol ?? 'link'}),
+								onSome: source => h.img.attrs({alt: '', src: source})
+							})
+						),
+					h.span
+						.class('stash-note-words')
+						.children(
+							h.span.class('stash-note-title').children(note.row.title),
+							failed
+								? h.span.class('stash-reason').children(note.row.line)
+								: h.span.class('stash-note-line').children(note.row.description),
+							h.span.class('stash-note-short').children(state ?? note.row.mark.label, ` · ${note.row.day}`)
+						),
+					h.span.class('stash-note-from').children(state ?? note.row.byline),
+					h.span.class('stash-note-day').children(note.row.day)
+				),
+			failed && Row.Action(h).attr('data-retry', note.row.id).children(RETRY)
+		)
+}
+
 export function pageRows(h: WebHost, page: NotesPage) {
 	return [
-		...Array.map(page.notes, note => {
-			const state = Option.map(stateOf(note), found => Row.State(h, found.state, found.label))
-			return Row.Root(h, {key: `note:${note.row.id}`}).children(
-				h.button
-					.class('stash-note')
-					.attrs({'aria-expanded': 'false', 'data-read': note.row.id, type: 'button'})
-					.children(
-						h.span
-							.class('stash-mark')
-							.attr('aria-hidden', 'true')
-							.children(
-								Option.match(note.picture, {
-									onNone: () => LogoTile(h, {...note.row.mark, symbol: note.row.mark.symbol ?? 'link'}),
-									onSome: source => h.img.attrs({alt: '', src: source})
-								})
-							),
-						h.span.class('stash-note-words').children(
-							h.span.class('stash-note-title').children(note.row.title),
-							h.span.class('stash-note-line').children(note.row.description),
-							h.span.class('stash-note-short').children(
-								Option.getOrElse(state, () => note.row.mark.label),
-								` · ${note.row.day}`
-							)
-						),
-						h.span.class('stash-note-from').children(Option.getOrElse(state, () => note.row.byline)),
-						h.span.class('stash-note-day').children(note.row.day)
-					)
-			)
-		}),
+		...Array.map(page.notes, note => noteView(h, note)),
 		...Option.toArray(
 			Option.map(page.more, more =>
 				Row.Root(h, {key: `more:${more}`})
@@ -212,14 +227,14 @@ export const notesResource = layerMcpView({
 	read: 'notes_rows',
 	script: SCRIPT,
 	style: `
-.stash-note{display:grid;grid-template-columns:44px minmax(0,1fr) 180px 56px;column-gap:12px;align-items:center;width:100%;min-height:44px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:start;cursor:pointer}
+.stash-note{display:grid;min-width:0;grid-template-columns:44px minmax(0,1fr) minmax(80px,.5fr) 96px;column-gap:12px;align-items:center;width:100%;min-height:44px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:start;cursor:pointer}
 .stash-note:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}
 .stash-note:disabled{cursor:default;color:var(--ink3)}
 .stash-mark{display:grid;place-items:center;width:44px;height:33px;border-radius:4px;overflow:hidden;background:var(--tile)}
 .stash-mark>img{width:100%;height:100%;object-fit:cover}
 #out .stash-mark>.design-tile{width:100%;height:100%;border-radius:4px}
 .stash-note-words{display:grid;min-width:0}
-.stash-note-words>span,.stash-note-from,.stash-note-day{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stash-note-words>span:where(:not(.stash-reason)),.stash-note-from,.stash-note-day{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stash-note-line,.stash-note-short{color:var(--ink3);font-size:12px;line-height:16px}
 .stash-note-short{display:none}
 .stash-note-from,.stash-note-day{color:var(--ink3)}
@@ -230,6 +245,10 @@ export const notesResource = layerMcpView({
 .stash-doc{max-height:60vh;overflow:auto;overflow-wrap:anywhere}
 .stash-doc h3{margin:8px 0 4px;font:600 13px/20px var(--font-sans)}
 .stash-doc p{margin:0 0 8px;white-space:pre-wrap}
+@container view (width >= 560px){
+#out [role=list]:has([data-retry]) .design-row:has(>[data-read]){display:grid;grid-template-columns:minmax(0,1fr) 64px}
+#out [data-retry]{margin-inline-end:0}
+}
 @container view (width < 560px){
 .stash-note{grid-template-columns:44px minmax(0,1fr);padding:4px 0}
 .stash-note-words>.stash-note-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}

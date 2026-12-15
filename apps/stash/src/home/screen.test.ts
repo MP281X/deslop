@@ -23,7 +23,7 @@ import {
 import type {Model} from './screen.ts'
 
 import {NoteId, NoteItem, Page, TagItem, TagName} from '#notes/contract.ts'
-import {daysOf, failedNote} from '#notes/screen.ts'
+import {daysOf, libraryRow} from '#notes/screen.ts'
 import {reading, showing} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
@@ -105,22 +105,31 @@ it('identifies a saved photo even when the organizer was unavailable', () => {
 	}
 	const now = DateTime.makeUnsafe(1000)
 	for (const issue of ['Start the app with --domain', 'AI processing is unavailable.']) {
-		const row = failedNote(
+		const row = libraryRow(
 			NoteItem.make({...photo, failure: Option.some('Unavailable' as const), issue: Option.some(issue)}),
 			now
 		)
 		assert.strictEqual(row.title, `Photo · ${dayOf(photo.createdAt, now)} ${inZone(photo.createdAt, 'second')}`)
 		assert.deepStrictEqual(row.picture, Option.some(`/api/images/${ID}/original`))
 		assert.strictEqual(row.line, 'AI unavailable')
-		assert.isTrue(row.canRetry)
 	}
 })
 
-it('offers no Retry for a read classified as never succeeding, whatever its words', () => {
-	const post = {...note('failed'), failure: Option.some('Permanent' as const), issue: Option.some('Any words')}
-	const row = failedNote(NoteItem.make(post), post.createdAt)
-	assert.isFalse(row.canRetry)
-	assert.strictEqual(row.line, 'Any words')
+it('shows the same failed state with a readable reason for temporary and permanent failures', () => {
+	const post = note('failed')
+	for (const scenario of [
+		['Permanent', 'The post is private.', 'The post is private.'],
+		['Transient', 'InsufficientPermissions: HTTP 403 (POST https://example.com)', 'The organizer was denied access.'],
+		['Transient', 'The provider said: https://example.com', 'Stash could not organize this save.']
+	] as const) {
+		const [failure, issue, reason] = scenario
+		const row = libraryRow(
+			NoteItem.make({...post, failure: Option.some(failure), issue: Option.some(issue)}),
+			post.createdAt
+		)
+		assert.deepStrictEqual(row.indicator, {label: 'Failed', state: 'error'})
+		assert.strictEqual(row.line, reason)
+	}
 })
 
 it('finds no tag for lone punctuation, as the search finds no note', () => {
@@ -131,10 +140,9 @@ it('finds no tag for lone punctuation, as the search finds no note', () => {
 
 it('preserves the link and offers another read when its site did not answer', () => {
 	const post = {...note('failed'), issue: Option.some('The link could not be loaded.')}
-	const row = failedNote(NoteItem.make(post), post.createdAt)
+	const row = libraryRow(NoteItem.make(post), post.createdAt)
 	assert.deepStrictEqual(row.link, post.url)
 	assert.strictEqual(row.line, 'The link could not be loaded.')
-	assert.isTrue(row.canRetry)
 })
 
 it('withdraws a delete question if another read starts or the save disappears', () => {
@@ -268,7 +276,7 @@ it('heads a day with its weekday this year and its year before', () => {
 it('marks a save new for its first day and names where it is from', () => {
 	const now = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
 	function row(at: string) {
-		return noteRow(
+		return libraryRow(
 			NoteItem.make({
 				...note('ready'),
 				author: Option.some('Lena Ruiz'),
@@ -278,7 +286,7 @@ it('marks a save new for its first day and names where it is from', () => {
 			now
 		)
 	}
-	assert.isTrue(row('2026-12-14T02:00:00Z').fresh)
-	assert.isFalse(row('2026-12-13T11:00:00Z').fresh)
+	assert.deepStrictEqual(row('2026-12-14T02:00:00Z').indicator, {label: 'New', state: 'new'})
+	assert.isUndefined(row('2026-12-13T11:00:00Z').indicator)
 	assert.strictEqual(row('2026-12-14T02:00:00Z').byline, 'TikTok · Lena Ruiz')
 })

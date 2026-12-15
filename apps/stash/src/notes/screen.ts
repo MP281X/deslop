@@ -1,4 +1,4 @@
-import {Array, Function, Option, Record, Schema, pipe} from 'effect'
+import {Array, Function, Option, Record, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -10,9 +10,13 @@ import {Action, ShareId} from '#reads'
 
 import {NoteId} from './contract.ts'
 import type {NoteItem} from './contract.ts'
+import {ORGANIZER_DENIED, ORGANIZER_FAILED} from './shared.ts'
 
 import {Message, noteRow, savedDay} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
+
+export const READING = {label: 'Reading', state: 'progress'} as const
+export const RETRY = 'Retry'
 
 // The picker and the drop target take saves under the same signed-in account.
 export function admittedToStash(account: Model['account']) {
@@ -32,19 +36,25 @@ export function rowMessage(choice: RowChoice) {
 	return Message.Run({action: kind === 'retry' ? Action.cases.Retry.make({id}) : Action.cases.Remove.make({id})})
 }
 
-// A failed read follows a successful save. The server classified the failure, so Retry follows that, not the issue's words.
-export function failedNote(note: NoteItem, now: DateTime.Utc) {
-	const row = noteRow(note, now)
-	const unavailable = Option.contains(note.failure, 'Unavailable')
-	const issue = Option.getOrElse(note.issue, Function.constant('Stash couldn’t organize it.'))
-	return {...row, canRetry: !Option.contains(note.failure, 'Permanent'), line: unavailable ? 'AI unavailable' : issue}
+// Older saves can contain a provider response, including request URLs, instead of a reason.
+function reasonOf(note: NoteItem) {
+	if (Option.contains(note.failure, 'Unavailable')) return 'AI unavailable'
+	const issue = Option.getOrElse(note.issue, Function.constant(''))
+	if (Option.isSome(String.match(issue, /InsufficientPermissions|HTTP 403/iu))) {
+		return ORGANIZER_DENIED
+	}
+	if (Option.isSome(String.match(issue, /^(?:The |This |Stash |Only |An |Tagging )[^:/{}\n]{1,160}\.$/u))) return issue
+	return ORGANIZER_FAILED
 }
 
-// A save stays on its own date as it moves from reading to ready or needs attention.
+// Every failed save can be retried by hand. Its classification only limits automatic retries.
 export function libraryRow(note: NoteItem, now: DateTime.Utc) {
-	if (note.status === 'failed') return {...failedNote(note, now), status: note.status}
-	if (note.status === 'organizing') return {...noteRow(note, now), status: note.status}
-	return {...noteRow(note, now), status: note.status}
+	const row = noteRow(note, now)
+	if (note.status === 'failed') {
+		return {...row, indicator: {label: 'Failed', state: 'error'} as const, line: reasonOf(note), status: note.status}
+	}
+	if (note.status === 'organizing') return {...row, indicator: READING, status: note.status}
+	return {...row, indicator: row.fresh ? ({label: 'New', state: 'new'} as const) : undefined, status: note.status}
 }
 
 // The stream is newest first. Group adjacent saves by the same device-local day on both hosts.

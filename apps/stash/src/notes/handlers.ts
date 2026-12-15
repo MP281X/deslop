@@ -23,12 +23,12 @@ import {
 } from './contract.ts'
 import type {Image} from './contract.ts'
 import {documentOf} from './document.ts'
-import {NOTES, NOTE_TEXT, pageRows, noteTextView, notesView, readingBlocks} from './mcp-app.ts'
+import {NOTES, NOTE_TEXT, pageRows, noteTextView, noteView, notesView, readingBlocks} from './mcp-app.ts'
+import {libraryRow} from './screen.ts'
 import {Notes} from './server.ts'
 import {openTarget} from './shared.ts'
 import {asNotesError} from './writes.ts'
 
-import {noteRow} from '#home/screen.ts'
 import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
 import {Reader} from '#organizing/read.ts'
@@ -130,6 +130,25 @@ export const notesTools = Toolkit.make(
 		success: McpFragment
 	})
 		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(NOTES)),
+	Tool.make('note_row', {
+		description: 'Wait for a retried save and refresh its row in place.',
+		failure: NotesError,
+		parameters: Schema.Struct({id: NoteId}),
+		success: McpFragment
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(NOTES)),
+	Tool.make('retry_note', {
+		dependencies: [CurrentUser],
+		description: 'Ask Stash to read a failed save again for the notes page.',
+		failure: NotesError,
+		parameters: Schema.Struct({id: NoteId}),
+		success: McpFragment
+	})
+		.annotate(Tool.Destructive, false)
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appOnly(NOTES)),
 	// A piece of one note's text as the notes page shows it in place.
@@ -234,7 +253,7 @@ const inlinePicture = Effect.fnUntraced(function* (
 	notes: Notes['Service'],
 	media: Media['Service'],
 	note: NoteItem,
-	row: ReturnType<typeof noteRow>
+	row: ReturnType<typeof libraryRow>
 ) {
 	const stored = pipe(
 		row.picture,
@@ -267,7 +286,24 @@ export const notesToolHandlers = notesTools.toLayer(
 		const pages = yield* Pages
 		const reader = yield* Reader
 		const media = yield* Media
+		const shownNote = Effect.fnUntraced(function* (note: NoteItem, now: DateTime.Utc) {
+			const row = libraryRow(note, now)
+			return {picture: yield* inlinePicture(notes, media, note, row), row}
+		})
+		const refresh = Effect.fnUntraced(function* (id: NoteId) {
+			const note = yield* shownNote(yield* listing.item(id), yield* DateTime.now)
+			return yield* renderMcp(h => noteView(h, note))
+		})
 		return notesTools.of({
+			note_row: Effect.fnUntraced(function* (input) {
+				// Return before the host's 30 s deadline. While still reading, only this row waits again.
+				yield* listing.article(input.id).pipe(
+					Stream.filter(note => note.status !== 'organizing'),
+					Stream.runHead,
+					Effect.timeoutOption('15 seconds')
+				)
+				return yield* refresh(input.id)
+			}),
 			note_text: Effect.fnUntraced(function* (input) {
 				const note = yield* notes.get(input.id)
 				const piece = pieceOf(documentOf(note), {limit: NOTE_TEXT, offset: input.offset})
@@ -299,19 +335,7 @@ export const notesToolHandlers = notesTools.toLayer(
 				const rows = {
 					more,
 					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- inlinePicture recovers each note's own failure as its source mark, so no row fails.
-					notes: yield* Effect.forEach(
-						page.items,
-						Effect.fnUntraced(function* (note) {
-							const row = noteRow(note, now)
-							return {
-								picture: yield* inlinePicture(notes, media, note, row),
-								retryable: !Option.contains(note.failure, 'Permanent'),
-								row,
-								status: note.status
-							}
-						}),
-						{concurrency: 4}
-					),
+					notes: yield* Effect.forEach(page.items, note => shownNote(note, now), {concurrency: 4}),
 					query,
 					remaining: Number.max(0, page.total - shown)
 				}
@@ -334,6 +358,11 @@ export const notesToolHandlers = notesTools.toLayer(
 						pipe(read.pictures, Array.get(position), Effect.fromOption, Effect.mapError(Function.constant(noPicture))),
 					context.modelOutput
 				)
+			}),
+			retry_note: Effect.fnUntraced(function* (input) {
+				const user = yield* CurrentUser
+				yield* notes.retry(user.id, input.id)
+				return yield* refresh(input.id)
 			}),
 			search_notes: input =>
 				Effect.map(

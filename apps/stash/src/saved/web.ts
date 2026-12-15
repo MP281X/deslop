@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 
 import {Control} from '@deslop/components/model'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
@@ -10,26 +10,21 @@ import type {ColumnOptions} from '@deslop/components/web/split'
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import type {libraryRow} from '#notes/screen.ts'
+import {READING, RETRY, type libraryRow} from '#notes/screen.ts'
 import {image, sourceIcon, thumbnail} from '#notes/web.ts'
 
 // What a save's row says of it beyond its words: still being read, a read that failed, or saved in the last day.
 function state(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
-	if (note.status === 'organizing' || Array.contains(screen.waiting, note.id)) {
-		return Row.State(h, 'progress', 'Reading').attr('role', 'status')
-	}
-	if (note.status === 'failed') {
-		return Row.State(h, note.canRetry ? 'warning' : 'error', 'Failed').attr('role', 'status')
-	}
-	return note.fresh && Row.State(h, 'new', 'New')
+	const indicator = Array.contains(screen.waiting, note.id) ? READING : note.indicator
+	return Predicate.isNotUndefined(indicator) && Row.State(h, indicator.state, indicator.label).attr('role', 'status')
 }
 
 function retry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	return (
 		note.status === 'failed' &&
-		note.canRetry &&
+		!Array.contains(screen.waiting, note.id) &&
 		screen.canCapture &&
-		screen.retryNote(Row.Action(h), 'click', note.id).children('Retry')
+		screen.retryNote(Row.Action(h), 'click', note.id).children(RETRY)
 	)
 }
 
@@ -56,14 +51,18 @@ export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof l
 					Row.Title(h, {text: note.title}),
 					// A failed read says why in place of what Stash kept.
 					note.status === 'failed'
-						? h.span.class('stash-summary').attr('title', note.line).children(note.line)
+						? h.span.class('stash-reason').children(note.line)
 						: String.isNonEmpty(note.description) &&
 								note.description !== note.title &&
 								h.span.class('stash-summary').children(note.description),
 					// Where the save is from: its source's mark, then the source and who posted it.
 					Row.Line(h)
 						.class('stash-byline')
-						.children(sourceIcon(h, note), h.span.children(note.byline), state(h, screen, note))
+						.children(
+							Option.isSome(screen.picture(note)) && sourceIcon(h, note),
+							h.span.children(note.byline),
+							state(h, screen, note)
+						)
 				)
 			),
 			retry(h, screen, note)
@@ -88,7 +87,8 @@ export function cell(h: WebHost, screen: StashScreen, note: ReturnType<typeof li
 					thumbnail(h, screen, note),
 					h.span.class('stash-cell-title').children(note.title),
 					Row.Line(h).children(`${note.day} · ${note.byline}`),
-					state(h, screen, note)
+					state(h, screen, note),
+					note.status === 'failed' && h.span.class('stash-reason').children(note.line)
 				),
 			retry(h, screen, note)
 		)
@@ -135,26 +135,28 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 									.class('stash-notice')
 									.attr('role', 'status')
 									.children(Row.State(h, 'new', 'Already saved')),
-							Option.isSome(note.picture) && h.span.class('stash-cover').children(image(h, screen, note)),
-							h.h2.children(note.title),
-							String.isNonEmpty(note.description) && h.p.class('stash-standfirst').children(note.description),
-							note.status !== 'ready' &&
-								h.p
-									.class('stash-standfirst')
-									.children(shownState, note.status === 'failed' && note.line, retry(h, screen, note)),
-							facts(h, 'facts', [
-								{label: 'Saved', symbol: 'clock', value: note.saved},
-								...(Array.isReadonlyArrayNonEmpty(found.tags)
-									? [{label: 'Tags', symbol: 'list.bullet' as const, value: tags}]
-									: [])
-							]),
-							Array.isReadonlyArrayNonEmpty(paragraphs) &&
-								section(
-									h,
-									'kept',
-									found.summaryOnly ? 'Offline · Summary' : 'Description',
-									Array.map(paragraphs, (block, index) => h.p.key(`${index}`).children(block))
-								)
+							image(h, screen, note)?.class('stash-cover'),
+							h.div.class('stash-story').children(
+								h.h2.children(note.title),
+								String.isNonEmpty(note.description) && h.p.class('stash-standfirst').children(note.description),
+								note.status !== 'ready' &&
+									h.p
+										.class('stash-standfirst')
+										.children(shownState, note.status === 'failed' && note.line, retry(h, screen, note)),
+								facts(h, 'facts', [
+									{label: 'Saved', symbol: 'clock', value: note.saved},
+									...(Array.isReadonlyArrayNonEmpty(found.tags)
+										? [{label: 'Tags', symbol: 'list.bullet' as const, value: tags}]
+										: [])
+								]),
+								Array.isReadonlyArrayNonEmpty(paragraphs) &&
+									section(
+										h,
+										'kept',
+										found.summaryOnly ? 'Offline · Summary' : 'Description',
+										Array.map(paragraphs, (block, index) => h.p.key(`${index}`).children(block))
+									)
+							)
 						),
 				controls: headerActions(h, {
 					actions: [
