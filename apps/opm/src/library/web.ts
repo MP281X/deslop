@@ -1,9 +1,9 @@
 import {Array, Function, HashSet, Number, Option, Predicate, String, pipe} from 'effect'
 
-import {countOf} from '@deslop/components/format'
+import {countOf, percentOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {PaneRead} from '@deslop/components/panes'
-import type {State, Tone} from '@deslop/components/tokens'
+import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -24,14 +24,6 @@ import {toolbarOf} from '#navigation/screen.ts'
 // The series as a glyph where a cover is missing or failed: a book for the manga and a globe for the web.
 const SERIES_GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
-// A chapter's state as it is drawn: new and part read in blue, read in green, unread in grey.
-const STATES = {
-	new: {label: 'New', state: 'new'},
-	read: {label: 'Read', state: 'healthy'},
-	reading: {label: 'Reading', state: 'progress'},
-	unread: {label: 'Unread', state: 'inactive'}
-} as const satisfies Record<ChapterRow['state'], {readonly label: string; readonly state: State}>
-
 // The bar's tone: blue while part read, green once read.
 const BAR_TONES = {new: 'inactive', read: 'healthy', reading: 'progress', unread: 'inactive'} as const satisfies Record<
 	ChapterRow['state'],
@@ -49,12 +41,7 @@ function stateOf(chapter: ChapterRow) {
 // The row's link says the chapter once, with its status, where the cover and bar only decorate.
 function spokenRow(chapter: ChapterRow) {
 	return pipe(
-		[
-			chapter.data.title,
-			chapter.name === chapter.data.title ? '' : chapter.name,
-			STATES[chapter.state].label,
-			stateOf(chapter)
-		],
+		[chapter.data.title, chapter.name === chapter.data.title ? '' : chapter.name, chapter.status, stateOf(chapter)],
 		Array.filter(String.isNonEmpty),
 		Array.join(', ')
 	)
@@ -91,13 +78,12 @@ function readLink(h: WebHost, screen: OpmScreen, chapter: ChapterRow, label: str
 
 // What a chapter's row says after its cover, in the web list and the MCP view alike: its number over a quiet line, its state, how far it was read as a bar, then the page reached in blue or its day in grey.
 export function chapterCells(h: WebHost, chapter: ChapterRow, line: string) {
-	const state = STATES[chapter.state]
 	return [
 		Row.Labels(h).children(
 			Row.Title(h, {text: chapter.data.title}),
 			String.isNonEmpty(line) && Row.Line(h).children(line)
 		),
-		Row.State(h, state.state, state.label),
+		Row.State(h, chapter.indicator, chapter.status),
 		meter(h, chapter.ratio, {tone: BAR_TONES[chapter.state]}),
 		Row.Value(h, {
 			text: chapter.progress?.text ?? chapter.date,
@@ -179,7 +165,6 @@ export function chapterList(h: WebHost, screen: OpmScreen, read: PaneRead) {
 // How far the chapter was read: a ring with its share, the page reached and what is left, or its length where it was not begun.
 function progressOf(h: WebHost, chapter: ChapterRow) {
 	if (chapter.pages === 0) return undefined
-	const state = STATES[chapter.state]
 	const left = chapter.pages - Number.round(chapter.ratio * chapter.pages, 0)
 	return h.div.class('opm-progress').children(
 		h.span
@@ -187,11 +172,11 @@ function progressOf(h: WebHost, chapter: ChapterRow) {
 			.attr('aria-hidden', 'true')
 			.children(
 				meter(h, chapter.ratio, {ring: 56, thickness: 0.2, tone: BAR_TONES[chapter.state]}),
-				h.b.children(`${Number.round(chapter.ratio * 100, 0)}%`)
+				h.b.children(percentOf(Number.round(chapter.ratio * 100, 0)))
 			),
 		h.div.children(
 			h.strong.children(chapter.progress?.line ?? countOf(chapter.pages, 'page', 'pages')),
-			h.small.children(chapter.state === 'reading' ? `${countOf(left, 'page', 'pages')} left` : state.label)
+			h.small.children(chapter.state === 'reading' ? `${countOf(left, 'page', 'pages')} left` : chapter.status)
 		)
 	)
 }
@@ -214,7 +199,6 @@ export function chapterDetail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 	if (Predicate.isUndefined(chapter)) {
 		return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
 	}
-	const state = STATES[chapter.state]
 	const mark: ChapterRow['mark'] = chapter.mark
 	return {
 		content: () =>
@@ -231,20 +215,13 @@ export function chapterDetail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 			headerActions(h, {
 				actions: Predicate.isUndefined(mark)
 					? []
-					: [
-							Control.cases.Menu.make({
-								id: 'chapter',
-								items: [{...mark, label: `Mark ${String.toLowerCase(mark.label)}`}],
-								label: 'More',
-								symbol: Option.some('ellipsis')
-							})
-						],
+					: [Control.cases.Menu.make({id: 'chapter', items: [mark], label: 'More', symbol: Option.some('ellipsis')})],
 				choose: screen.choose
 			})
 		],
 		lead: cover(h, screen, chapter, {height: 28, width: 20}),
 		read,
-		status: Row.State(h, state.state, state.label),
+		status: Row.State(h, chapter.indicator, chapter.status),
 		title: chapter.data.title
 	} satisfies ColumnOptions<never>
 }

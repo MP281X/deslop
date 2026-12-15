@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, Option, Struct, Tuple} from 'effect'
+import {Array, DateTime, HashMap, Option, Predicate, Struct, Tuple} from 'effect'
 
 import {
 	ProgressVersion,
@@ -68,6 +68,19 @@ it('marks the chapters newer than the newest opened and fills each line to how f
 	)
 	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [true, false, false, false])
 	assert.deepStrictEqual(Array.map(rows, Struct.get('ratio')), [0, 0.4, 1, 0])
+	assert.deepStrictEqual(Array.map(rows, Struct.get('status')), ['New', 'Reading', 'Read', 'Unread'])
+	assert.isTrue(Array.every(rows, row => Predicate.isUndefined(row.mark)))
+})
+
+it('offers the opposite mark for each chapter when the shelf can write', () => {
+	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(0), {
+		...saved([{done: true, number: 244, page: 9}]),
+		canMark: true
+	})
+	assert.deepStrictEqual(
+		Array.map(rows, row => row.mark?.label),
+		['Mark read', 'Mark unread', 'Mark read', 'Mark read']
+	)
 })
 
 it('marks no chapter new before any is opened', () => {

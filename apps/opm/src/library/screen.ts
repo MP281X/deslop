@@ -20,6 +20,7 @@ import {Route} from 'effect/ui'
 
 import {dayOf, isSameDay} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
+import type {State} from '@deslop/components/tokens'
 
 import {
 	ChapterNumberFromString,
@@ -36,6 +37,13 @@ import {
 } from '#chapters/contract.ts'
 import {PlannedSave, PlaceState, baseOf, isPending, shownReading} from '#chapters/shared.ts'
 import type {Progress, Places} from '#chapters/shared.ts'
+
+const STATES = {
+	new: {label: 'New', state: 'new'},
+	read: {label: 'Read', state: 'healthy'},
+	reading: {label: 'Reading', state: 'progress'},
+	unread: {label: 'Unread', state: 'inactive'}
+} as const satisfies Record<ReturnType<typeof stateOf>, {readonly label: string; readonly state: State}>
 
 export class Library extends Schema.Class<Library, {readonly brand: unique symbol}>('opm/Library')({
 	adjacent: Schema.HashMap(ChapterKey, ChapterEntry),
@@ -101,12 +109,12 @@ function rowOf(
 	const toggle = done
 		? Control.cases.Command.make({
 				id: `unread:${ChapterIdentity.format(entry)}`,
-				label: 'Unread',
+				label: 'Mark unread',
 				symbol: Option.some('xmark')
 			})
 		: Control.cases.Command.make({
 				id: `read:${ChapterIdentity.format(entry)}`,
-				label: 'Read',
+				label: 'Mark read',
 				symbol: Option.some('checkmark')
 			})
 	const title = `Chapter ${entry.number}`
@@ -121,6 +129,7 @@ function rowOf(
 		// A chapter newer than any opened and not opened itself.
 		fresh: options.fresh,
 		identity: keyOf(entry),
+		indicator: STATES[state].state,
 		mark: Predicate.isUndefined(options.mark) ? undefined : {...toggle, disabled: options.mark === 'saving'},
 		muted: done,
 		// The chapter's own name, or its number alone where the source gives none.
@@ -133,13 +142,7 @@ function rowOf(
 		ratio: done ? 1 : (progress?.ratio ?? 0),
 		series: entry.series,
 		state,
-		// What the status glyph says to a screen reader.
-		status: {
-			new: 'New',
-			read: 'Read',
-			reading: `${Number.round((progress?.ratio ?? 0) * 100, 0)}% read`,
-			unread: 'Unread'
-		}[state]
+		status: STATES[state].label
 	}
 }
 

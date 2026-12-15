@@ -13,25 +13,49 @@ import type {AppUri} from '@deslop/runtime/server/mcp-app'
 import {SERIES_NAMES} from './contract.ts'
 import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
 
+import type {ChapterRow} from '#library/screen.ts'
 import {indexLibrary, libraryRows, listedSeries, resumeOf} from '#library/screen.ts'
 import {chapterCells} from '#library/web.ts'
 
 export const LATEST: AppUri = 'ui://opm/latest'
 
-// The web list's columns at the reply's widths: the series beside the chapter's number in a wide reply, under it in a narrow one, where the state and page share a line over the bar.
+// After each mark, read the shelf again. The next chapter to pick up may have changed.
+const SCRIPT = `
+out.addEventListener('click', event => {
+  const button = event.target.closest('button[data-series]')
+  if (!button || button.disabled) return
+  const {number, read, series} = button.dataset
+  write(app.call('mark_chapter', {number: Number(number), read: read === 'true', series}), '[data-series="' + series + '"][data-number="' + number + '"]')
+})
+`
+
+function markButton(h: WebHost, chapter: ChapterRow) {
+	if (Predicate.isUndefined(chapter.mark)) return undefined
+	return Row.Action(h, {disabled: chapter.mark.disabled})
+		.attrs({
+			'aria-label': `${chapter.mark.label}, ${SERIES_NAMES[chapter.series]} ${chapter.data.title}`,
+			'data-number': chapter.number,
+			'data-read': chapter.state === 'read' ? 'false' : 'true',
+			'data-series': chapter.series
+		})
+		.children(chapter.mark.label)
+}
+
+// Keep a place for the mark action beside the chapter at both reply widths.
 const STYLE = `
 #out .opm-chapter{min-height:44px}
-#out .opm-chapter>.design-row-content{grid-template-columns:24px minmax(0,1fr) 96px minmax(120px,.8fr) 64px}
+#out .opm-chapter>.split-button{width:104px;margin:0}
+#out .opm-chapter>.design-row-content{grid-template-columns:24px minmax(0,1fr) 80px minmax(64px,.8fr) 96px}
 #out .opm-chapter .opm-cover{width:24px;height:34px}
-#out .opm-chapter .design-row-title{flex:none}
-@container view (width >= 560px){
+@container view (width >= 640px){
 #out .opm-chapter .design-row-labels{flex-direction:row;align-items:baseline;gap:8px}
 #out .opm-chapter .design-row-line{font-size:13px;line-height:20px}
 }
 @container view (width < 560px){
-#out .opm-chapter>.design-row-content{grid-template-areas:'cover name state value' 'cover name bar bar';grid-template-columns:24px minmax(0,1fr) auto auto;row-gap:4px}
-#out .opm-chapter .design-row-status,#out .opm-chapter .design-row-value{align-self:end}
-#out .opm-chapter .design-meter{align-self:start;width:132px;justify-self:end}
+#out .opm-chapter>.design-row-content{grid-template-areas:'cover name state' 'cover name value' 'cover bar bar';grid-template-columns:24px minmax(0,1fr) auto;gap:0 8px;padding-block:4px}
+#out .opm-chapter .design-row-status{justify-self:end}
+#out .opm-chapter .design-row-value{font-size:12px}
+#out .opm-chapter .design-row-title{white-space:normal}
 }
 `
 
@@ -45,7 +69,7 @@ export function latestView(
 	}
 ) {
 	const library = indexLibrary(catalogue.entries)
-	const selection = {canMark: false, places: HashMap.empty(), positions: catalogue.positions}
+	const selection = {canMark: true, places: HashMap.empty(), positions: catalogue.positions}
 	const shelves = {
 		manga: libraryRows(library, 'manga', catalogue.now, selection),
 		webcomic: libraryRows(library, 'webcomic', catalogue.now, selection)
@@ -68,7 +92,8 @@ export function latestView(
 										.children(Icon(h, 'book.closed.fill', 14))
 								: thumbnail(h, chapter.cover, {height: 34, width: 24}).class('opm-cover'),
 							chapterCells(h, chapter, SERIES_NAMES[series])
-						)
+						),
+						markButton(h, chapter)
 					)
 			)
 		)
@@ -93,6 +118,7 @@ export const latestResource = layerMcpView({
 		'https://mangaberri.com',
 		'https://opm-images.anwinsharon.com'
 	],
+	script: SCRIPT,
 	style: STYLE,
 	tool: 'latest_chapters',
 	uri: LATEST
