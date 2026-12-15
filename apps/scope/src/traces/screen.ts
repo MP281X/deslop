@@ -415,16 +415,26 @@ export function shownSpans(spans: readonly TraceSpan[], duration: Duration.Durat
 		SpanLocator.key(span),
 		Option.map(span.parent, SpanLocator.key)
 	])
-	// A failure and every span above it.
+	// A failure and every span above it. A walk stops at a span it has already kept, so parents that loop end it.
 	const failing = pipe(
 		spans,
 		Array.filter(span => span.status === 'failed'),
-		Array.flatMap(span =>
-			Array.unfold(Option.some(SpanLocator.key(span)), current =>
-				Option.map(current, key => Tuple.make(key, Option.flatten(Record.get(parents, key))))
+		Array.reduce(HashSet.empty<string>(), (kept, span) =>
+			pipe(
+				Array.unfold({at: Option.some(SpanLocator.key(span)), kept}, state =>
+					pipe(
+						state.at,
+						Option.filter(key => !HashSet.has(state.kept, key)),
+						Option.map(key => {
+							const next = HashSet.add(state.kept, key)
+							return Tuple.make(next, {at: Option.flatten(Record.get(parents, key)), kept: next})
+						})
+					)
+				),
+				Array.last,
+				Option.getOrElse(() => kept)
 			)
-		),
-		HashSet.fromIterable
+		)
 	)
 	const kept = pipe(
 		spans,

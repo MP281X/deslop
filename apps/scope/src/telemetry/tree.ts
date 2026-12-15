@@ -180,7 +180,8 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 				depth: step.depth,
 				durationMs: spanDuration(step.node.span),
 				offsetMs: DateTime.distance(timing.start, step.node.span.start),
-				parent: Option.map(step.node.parent, parent => SpanLocator.of(parent.span))
+				// The span the walk reached it from, so a span that starts its own branch where parents loop has none and no parent chain loops.
+				parent: step.depth === 0 ? Option.none() : Option.map(step.node.parent, parent => SpanLocator.of(parent.span))
 			})
 		),
 		start: timing.start
