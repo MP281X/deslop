@@ -1,7 +1,7 @@
 import {String, Array, Function, Option, Predicate} from 'effect'
 
 import {PaneRead, READY} from '@deslop/components/panes'
-import {kpiStrip} from '@deslop/components/web/hero'
+import {colors} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {headerActions, list, section} from '@deslop/components/web/split'
@@ -11,7 +11,7 @@ import type {DeployScreen} from '#app'
 
 import {tracesSite} from './screen.ts'
 
-import {itemOwner} from '#inventory/shared.ts'
+import {cover} from '#inventory/web.ts'
 import {machinePage, noticeSection, problemRow, toneOf, withChart} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 
@@ -34,6 +34,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	}
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
+		if (screen.exposuresPage && Option.isNone(screen.id)) return unavailable('No exposures')
 		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not found')
 		return unavailable('No apps')
 	}
@@ -55,81 +56,76 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 		})
 	]
 	return {
-		// A service's page: its CPU over its memory chart, active processes, links and facts.
 		content: () =>
-			withChart(
-				h,
-				screen,
-				directory,
-				`detail:${app.item.id}`,
-				{id: Option.some(itemOwner(app.item)), label: `${app.name} memory`},
-				chart =>
-					list(h, {
-						columns: true,
-						key: app.item.id,
-						rows: [
-							!app.scheduled &&
-								kpiStrip(h, 'kpis', [
-									{label: 'CPU', value: app.cpu},
-									{label: 'Inventory', value: screen.inventoryTime}
-								]),
-							app.charted && chart,
-							app.charted && noticeSection(h, screen, 'history', screen.historyNotice),
-							Option.isSome(app.hourProblem) &&
-								section(h, 'hour', '', problemRow(h, screen, 'hour-problem', app.hourProblem)),
-							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
-								section(h, 'processes', app.processTitle, [
-									...Array.map(app.processes, process =>
-										Row.Root(h, {key: process.key}).children(
-											Row.Content(h).children(
-												Row.Title(h, {text: process.label, wrap: true}),
-												!String.isEmpty(process.value) && Row.Value(h, {text: process.value, wrap: true})
-											)
-										)
-									),
-									problemRow(h, screen, 'processes-problem', app.processProblem)
-								]),
-							Array.isReadonlyArrayNonEmpty(links) &&
-								section(
-									h,
-									'links',
-									'',
-									Array.map(links, link =>
-										Row.Root(h, {key: link.id}).children(
-											Row.Content(h).children(
-												Predicate.isUndefined(link.line) || String.isEmpty(link.line)
-													? Row.Title(h, {text: link.name, tone: link.tone})
-													: Row.Labels(h).children(
-															Row.Title(h, {text: link.name, tone: link.tone}),
-															Row.Line(h).children(link.line)
-														)
-											),
-											// One Open that goes there, as a link out.
-											Row.ActionLink(h, {href: link.url}).children('Open')
+			withChart(h, screen, directory, app, chart =>
+				list(h, {
+					columns: true,
+					key: app.item.id,
+					rows: [
+						Predicate.isNotUndefined(app.reason) &&
+							h.div
+								.key('problem')
+								.class('split-chart')
+								.style({color: colors[app.status.tone], overflowWrap: 'anywhere'})
+								.children(app.reason),
+						...chart,
+						app.charted && noticeSection(h, screen, 'history', screen.historyNotice),
+						Option.isSome(app.hourProblem) &&
+							section(h, 'hour', '', problemRow(h, screen, 'hour-problem', app.hourProblem)),
+						(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
+							section(h, 'processes', app.processTitle, [
+								...Array.map(app.processes, process =>
+									Row.Root(h, {key: process.key}).children(
+										Row.Content(h).children(
+											Row.Title(h, {text: process.label, wrap: true}),
+											!String.isEmpty(process.value) && Row.Value(h, {text: process.value, wrap: true})
 										)
 									)
 								),
-							(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
-								section(h, 'facts', 'Details', [
-									problemRow(h, screen, 'restarts-problem', app.restartProblem),
-									...Array.map(app.facts, fact =>
-										Row.Root(h, {key: fact.id}).children(
-											Row.Content(h).children(
-												Row.Title(h, {text: fact.label}),
-												!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value})
-											)
-										)
+								problemRow(h, screen, 'processes-problem', app.processProblem)
+							]),
+						Array.isReadonlyArrayNonEmpty(links) &&
+							section(
+								h,
+								'links',
+								'',
+								Array.map(links, link =>
+									Row.Root(h, {key: link.id}).children(
+										Row.Content(h).children(
+											Predicate.isUndefined(link.line) || String.isEmpty(link.line)
+												? Row.Title(h, {text: link.name, tone: link.tone})
+												: Row.Labels(h).children(
+														Row.Title(h, {text: link.name, tone: link.tone}),
+														Row.Line(h, {wrap: true}).children(link.line)
+													)
+										),
+										// One Open that goes there, as a link out.
+										Row.ActionLink(h, {href: link.url}).children('Open')
 									)
-								])
-						]
-					})
+								)
+							),
+						(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
+							section(h, 'facts', 'Details', [
+								problemRow(h, screen, 'restarts-problem', app.restartProblem),
+								...Array.map(app.facts, fact =>
+									Row.Root(h, {key: fact.id}).children(
+										Row.Content(h).children(
+											Row.Title(h, {text: fact.label}),
+											!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value, wrap: true})
+										),
+										Option.isSome(fact.action) &&
+											screen.choose(Row.Action(h), 'click', () => fact.action).children('Expose')
+									)
+								)
+							])
+					]
+				})
 			),
 		controls,
+		lead: cover(h, app.item),
 		read: READY,
-		subtitle: Array.join(
-			[...Option.toArray(Option.fromUndefinedOr(app.subtitle)), ...Option.toArray(screen.listStatus)],
-			' · '
-		),
+		status: Row.State(h, app.status.tone, app.status.text),
+		subtitle: app.request ?? Option.getOrElse(screen.listStatus, () => `Inventory ${screen.inventoryTime}`),
 		title: app.name
 	} satisfies ColumnOptions<never>
 }

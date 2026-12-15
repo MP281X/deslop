@@ -4,7 +4,7 @@ import {Array, DateTime, Duration, Number, Option, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {historyNotice, boardOf, cpuBarsOf, cpuLabel, indexOf, memoryBarsOf, usedLabel} from './screen.ts'
+import {historyNotice, boardOf, cpuAt as cpuReading, indexOf, linePoints, memoryAt, usedLabel} from './screen.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import {AppSample, Disk, MachineHistory, Sample} from '#metrics/contract.ts'
@@ -73,9 +73,9 @@ it('keeps a chosen moment by its calendar slot, which leaves the window when it 
 })
 
 it('draws the machine’s CPU on a scale of the whole machine, and a service’s memory under its own peak', () => {
-	const busiest = Array.filter(cpuBarsOf(board, 'blue'), bar => bar.x === 49)
+	const busiest = Array.filter(linePoints(board, 'blue', Option.none(), cpuReading), bar => bar.x === 49)
 	assert.strictEqual(Number.sumAll(Array.map(busiest, Struct.get('y'))), 0.8)
-	const memory = memoryBarsOf(board, 'blue', Option.some(web))
+	const memory = linePoints(board, 'blue', Option.some(web), memoryAt)
 	assert.deepStrictEqual(
 		Array.map(memory, bar => [bar.x, bar.value, bar.y]),
 		[
@@ -86,11 +86,8 @@ it('draws the machine’s CPU on a scale of the whole machine, and a service’s
 	)
 })
 
-it('words CPU and used bytes as the board shows them', () => {
-	assert.strictEqual(cpuLabel(26.4), '26%')
-	assert.strictEqual(cpuLabel(0.14), '0.1%')
-	assert.strictEqual(cpuLabel(0.01), '0%')
-	assert.strictEqual(usedLabel(16 * GB, 64 * GB), '16 / 64 GB')
+it('words used bytes as the board shows them', () => {
+	assert.strictEqual(usedLabel(16 * GB, 64 * GB), '16.0 / 64.0 GB')
 	assert.strictEqual(usedLabel(450e6, 0), '450 MB')
 })
 
@@ -98,4 +95,10 @@ it('judges a live history by its sampling time even as it awaits the next sample
 	const stream = AsyncResult.success(history, {waiting: true})
 	assert.deepStrictEqual(historyNotice(stream, now), Option.none())
 	assert.isTrue(Option.isSome(historyNotice(stream, DateTime.add(now, {seconds: 91}))))
+})
+
+it('keeps a measured zero in the service line and leaves unread slots out', () => {
+	const idle = Struct.assign(history, {samples: [sample(0, 0, [app(web, 0, 0)])]})
+	const points = linePoints(boardOf(idle, '24h'), 'blue', Option.some(web), cpuReading)
+	assert.deepStrictEqual(points, [{color: 'blue', value: 0, x: 59, y: 0}])
 })
