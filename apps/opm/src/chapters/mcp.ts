@@ -73,7 +73,7 @@ export const latestTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(LATEST)),
 	Tool.make('recent_chapters', {
-		description: 'Each series’ newest chapters with their reading state, for the latest chapters page.',
+		description: 'Each series’ newest chapter and the one to pick up, for the latest chapters page.',
 		failure: ChaptersError,
 		parameters: Tool.EmptyParams,
 		success: McpFragment

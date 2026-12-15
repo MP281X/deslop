@@ -1,6 +1,7 @@
-import {Function, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import '@deslop/components/web/deploy.css'
+import type {Press} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -12,9 +13,21 @@ import type {DeployScreen} from '#app'
 import {DeployRoute} from '#reads'
 
 import {detail} from '#app-detail/web.ts'
-import {dialogSheet} from '#exposures/web.ts'
+import {dialogSheet, exposuresList} from '#exposures/web.ts'
 import {home} from '#home/web.ts'
 import {accountToolbar, directoryOf} from '#machine/web.ts'
+
+// A sidebar page's address, over the range on screen.
+function pageHref(screen: DeployScreen, options: {readonly exposures: boolean}) {
+	return DeployRoute.print(
+		DeployRoute.Home({
+			search: {
+				page: options.exposures ? Option.some('exposures' as const) : Option.none(),
+				range: Option.some(screen.range)
+			}
+		})
+	)
+}
 
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function DeployPage(h: WebHost, screen: DeployScreen) {
@@ -26,21 +39,32 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 				splitPane(h, {
 					app: 'deploy',
 					back: Option.map(screen.selection.id, () => ({
-						href: DeployRoute.print(DeployRoute.Home({search: {range: Option.some(screen.range)}})),
+						href: pageHref(screen, {exposures: screen.exposuresPage}),
 						press: screen.selection.back
 					})),
+					beside: true,
 					detail: detail(h, screen, directory),
 					detailKey: screen.selection.id,
 					list: {
-						content: () => home(h, screen, directory),
+						content: () => (screen.exposuresPage ? exposuresList(h, screen) : home(h, screen, directory)),
 						controls: [
-							rangeControl(h, {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}),
+							!screen.exposuresPage &&
+								rangeControl(h, {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}),
 							headerActions(h, accountToolbar(screen))
 						],
 						read: screen.inventoryRead,
 						title: 'Deploy'
 					},
 					notice: PaneRead.is('Failed')(screen.inventoryRead) ? undefined : Option.getOrUndefined(screen.listStatus),
+					pages: Array.map([false, true], exposures => ({
+						count: exposures ? Option.liftPredicate(screen.exposures.length, count => count > 0) : Option.none(),
+						current: screen.exposuresPage === exposures,
+						href: pageHref(screen, {exposures}),
+						label: exposures ? 'Exposures' : 'Overview',
+						mark: Option.none(),
+						press: Option.some<Press>((el, event) => screen.page(el, event, exposures)),
+						share: Option.none()
+					})),
 					retry: screen.retry
 				}),
 				dialogSheet(h, screen),

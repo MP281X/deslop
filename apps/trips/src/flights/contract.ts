@@ -144,6 +144,8 @@ export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand
 	aircraft: absent(Schema.String),
 	arrivalActual: absent(DateTimeUtcFromFiniteMillis),
 	arrivalEstimated: absent(DateTimeUtcFromFiniteMillis),
+	// The platform a train reaches, so the change to the next one names both.
+	arrivalPlatform: absent(Schema.String),
 	checkedAt: DateTimeUtcFromFiniteMillis,
 	departureActual: absent(DateTimeUtcFromFiniteMillis),
 	departureEstimated: absent(DateTimeUtcFromFiniteMillis),

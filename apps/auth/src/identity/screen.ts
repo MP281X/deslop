@@ -47,6 +47,8 @@ const identityMessages = {
 	Account: {result: AccountRead},
 	// The failure an alert said is acknowledged.
 	DismissFailure: {},
+	// The web's sidebar: the People page, or the sessions on the home.
+	ShowPage: {people: Schema.Boolean},
 	SignIn: {},
 	SignInFailed: {error: AuthError}
 }
@@ -255,8 +257,8 @@ function homeWith(route: Extract<AuthRoute, {_tag: 'Home'}>, item: Option.Option
 				onNone: () => none,
 				onSome: pane =>
 					Pane.match(pane, {
-						Person: found => ({...none, person: Option.some(found.id)}),
-						Session: found => ({...none, session: Option.some(found.id)})
+						Person: found => ({...none, page: Option.some('people' as const), person: Option.some(found.id)}),
+						Session: found => ({...none, page: Option.none<'people'>(), session: Option.some(found.id)})
 					})
 			})
 		}
@@ -276,7 +278,7 @@ export function pickStep(model: Model, picked: Option.Option<Pane>) {
 	})
 }
 
-// The open item a read no longer holds, removed, denied or ended anywhere, leaves its page for the list.
+// The open item a live read no longer holds, removed, denied or ended anywhere, leaves its page for the list. The device's saved copy is no answer: it leaves out people waiting to join, so a link to one would otherwise close before Auth answers.
 export function leaveGone(
 	route: AuthRoute,
 	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead},
@@ -288,12 +290,14 @@ export function leaveGone(
 			Person: found =>
 				pipe(
 					Option.fromUndefinedOr(reads.people),
+					Option.filter(read => !isSavedRead(read)),
 					Option.flatMap(readValue),
 					Option.exists(rows => !Array.some(rows, person => person.id === found.id && person.id !== viewer))
 				),
 			Session: found =>
 				pipe(
 					Option.fromUndefinedOr(reads.sessions),
+					Option.filter(read => !isSavedRead(read)),
 					Option.flatMap(readValue),
 					Option.exists(rows => !Array.some(rows, session => session.id === found.id))
 				)

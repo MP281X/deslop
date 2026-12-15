@@ -1,10 +1,21 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Option} from 'effect'
+import {Array, Duration, Option, Struct} from 'effect'
 
 import {ScopeRoute, viewOf, viewSearch} from '#reads'
 
-import {appChoices, directorySource, operationRows, parentSearch, select, selectionOf, sourceSearch} from './screen.ts'
+import {
+	GROUP_SHOWN,
+	appChoices,
+	directorySource,
+	operationGroups,
+	operationRows,
+	operationTotals,
+	parentSearch,
+	select,
+	selectionOf,
+	sourceSearch
+} from './screen.ts'
 
 import {metricSearch} from '#metrics/screen.ts'
 import {AppName, OperationKey} from '#telemetry/contract.ts'
@@ -91,6 +102,10 @@ it('keeps All independent of the selected operation source and still filters one
 	assert.deepStrictEqual(directorySource(sourceSearch(restricted, Option.none())), Option.none())
 })
 
+function operation(name: string, count: number, failures: number) {
+	return {count, failures, name, p50Ms: Duration.zero, p95Ms: Duration.zero, runtime: 'server' as const, traces: []}
+}
+
 function print(search: ScopeRoute['search']) {
 	return ScopeRoute.print(ScopeRoute.Home({search}))
 }
@@ -109,8 +124,62 @@ it('puts the listâ€™s view in the URL and returns to it from a metric or a logâ€
 	)
 	const logs = viewSearch(listed, 'logs')
 	assert.strictEqual(print(logs), '/?all=1&range=1h&view=logs')
+	// The logs and metrics open with nothing beside them: the chosen operation stays with the operations.
+	const chosen = Option.getOrThrow(
+		ScopeRoute.parse('/?source=stash&operation=ListNotes&side=server&pane=Traces&range=1h')
+	).search
+	assert.strictEqual(print(viewSearch(chosen, 'logs')), '/?range=1h&source=stash&view=logs')
+	const listing = Option.some({apps: [{name: source, operations: [operation('ListNotes', 1, 0)]}]})
+	assert.isTrue(Option.isSome(selectionOf(listing, listed, Option.none()).activeOperation))
+	assert.isTrue(Option.isNone(selectionOf(listing, logs, Option.none()).activeOperation))
 	// A metric a link opened without a view still lists the metrics, and Back lands on them.
 	const linked = Option.getOrThrow(ScopeRoute.parse('/?source=stash&metric=rpc.requests')).search
 	assert.strictEqual(viewOf(linked), 'metrics')
 	assert.strictEqual(print(parentSearch(linked, {dismissed: true})), '/?source=stash&view=metrics')
+})
+
+it('lists failing operations alone and folds the healthy ones by app, the busiest app open with its first few', () => {
+	const trips = AppName.make('trips')
+	const rows = operationRows(
+		Option.some({
+			apps: [
+				{name: source, operations: [operation('Notes.organize', 3, 3), operation('Notes.read', 5, 0)]},
+				{name: trips, operations: Array.makeBy(GROUP_SHOWN + 2, index => operation(`Push.round${index}`, 100, 0))}
+			]
+		}),
+		Option.none()
+	)
+	assert.deepStrictEqual(operationTotals(rows), {failed: 3, runs: 8 + (GROUP_SHOWN + 2) * 100})
+	const groups = operationGroups(rows, {active: Option.none(), searched: false, toggled: []})
+	assert.deepStrictEqual(Array.map(groups.failing, Struct.get('title')), ['Notes.organize'])
+	assert.strictEqual(groups.healthyCount, GROUP_SHOWN + 3)
+	assert.deepStrictEqual(
+		Array.map(groups.healthy, group => [group.app, group.open, group.rows.length, group.hidden]),
+		[
+			[trips, true, GROUP_SHOWN, 2],
+			[source, false, 0, 0]
+		]
+	)
+	// A toggle flips each default; the More row shows the rest; the open operation opens its app.
+	const toggled = operationGroups(rows, {
+		active: Option.none(),
+		searched: false,
+		toggled: [trips, source, `all:${source}`]
+	})
+	assert.deepStrictEqual(
+		Array.map(toggled.healthy, group => [group.open, group.rows.length]),
+		[
+			[false, 0],
+			[true, 1]
+		]
+	)
+	const last = Option.getOrThrow(Array.findLast(rows, row => row.app === trips))
+	const opened = operationGroups(rows, {active: Option.some(last.id), searched: false, toggled: []})
+	assert.deepStrictEqual(
+		Array.map(opened.healthy, group => [group.open, group.hidden]),
+		[
+			[true, 0],
+			[false, 0]
+		]
+	)
 })

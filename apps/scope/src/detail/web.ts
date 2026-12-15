@@ -1,13 +1,14 @@
-import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
+import type {View} from 'effect/ui'
+
+import {durationOf} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
-import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
-import {Row} from '@deslop/components/web/row'
+import {Row, meter, quantity, stateMark} from '@deslop/components/web/row'
 import {chartCell, headerActions, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
@@ -15,13 +16,16 @@ import type {ScopeScreen} from '#app'
 
 import {boardOfActivity} from '#activity/screen.ts'
 import type {Row as ActivityRow} from '#activity/screen.ts'
-import {boardChart, picking} from '#activity/web.ts'
-import {operationLine} from '#directory/screen.ts'
+import {appTile, boardChart, picking} from '#activity/web.ts'
+import {operationFigures} from '#directory/screen.ts'
 import {levelMark, retryRow} from '#list/web.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
-import {spanChart} from '#traces/web.ts'
+import {failureLine, spanChart} from '#traces/web.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
+
+// The slowest runs listed beside the chart.
+const SLOWEST = 5
 
 // A detail with nothing to show: one centred line.
 function unavailable(line: string) {
@@ -60,31 +64,68 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 	]
 }
 
-// The runs of the operation, a failed one naming its failing span under its age, the one under the waterfall marked.
+// The slowest kept runs: each run's age, whether it passed or the span it failed in, and its duration as a bar in its state's colour; the one under the waterfall marked.
 function runs(h: WebHost, screen: ScopeScreen) {
-	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
+	const slowest = Array.take(screen.runs, SLOWEST)
+	if (!Array.isReadonlyArrayNonEmpty(slowest)) return false
+	const longest = Array.reduce(slowest, 1, (most, item) => Number.max(most, Duration.toMillis(item.duration)))
 	return section(
 		h,
 		'runs',
-		'Runs · slowest first',
-		Array.map(screen.runs, item => {
-			const title = Row.Title(h, {text: item.title, tone: Option.isSome(item.problem) ? 'error' : undefined})
-			return Row.Root(h, {key: item.id}).children(
+		'Slowest runs',
+		Array.map(slowest, item =>
+			Row.Root(h, {key: item.id}).children(
 				Row.Content(h, {
 					current: item.id === screen.activeTrace,
+					label: pipe(
+						[item.title, item.line, Option.getOrElse(item.trailing, Function.constant(''))],
+						Array.filter(String.isNonEmpty),
+						Array.join(', ')
+					),
 					target: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)}
-				}).children(
-					String.isEmpty(item.line) ? title : Row.Labels(h).children(title, Row.Line(h).children(item.line)),
-					...pipe(
-						item.trailing,
-						Option.filter(String.isNonEmpty),
-						Option.map(value => Row.Value(h, {text: value})),
-						Option.toArray
+				})
+					.class('scope-run')
+					.children(
+						h.span.class('scope-run-age').children(item.title),
+						h.span
+							.class('scope-run-state')
+							.children(
+								Option.match(item.failedIn, {
+									onNone: () => Row.State(h, 'healthy', 'Passed'),
+									onSome: broken =>
+										Row.Status(h, {tone: 'error'}).children(stateMark(h, 'error'), h.code.children(broken))
+								})
+							),
+						quantity(h, Duration.toMillis(item.duration) / longest, item.figure, {
+							tone: Option.isSome(item.failedIn) ? 'error' : 'healthy',
+							width: 48
+						})
 					)
-				)
 			)
-		})
+		)
 	)
+}
+
+// The range's figures for the operation: its runs, its failed runs beside their share as a ring, and its p95.
+function figures(h: WebHost, heading: Option.Option.Value<ScopeScreen['operationHeading']>) {
+	const said = operationFigures(heading, heading.p95)
+	return h.dl
+		.key('figures')
+		.class('scope-figures')
+		.children(
+			h.div.children(h.dt.children('Runs'), h.dd.children(said.runs)),
+			h.div.children(
+				h.dt.children('Failed'),
+				h.dd
+					.attr('data-failed', said.failing ? '' : undefined)
+					.children(
+						said.failing && meter(h, said.share, {ring: 22, thickness: 0.32, tone: 'error'}),
+						said.failed,
+						said.failing && h.i.children(said.shareText)
+					)
+			),
+			h.div.children(h.dt.children('p95'), h.dd.children(said.p95.value, h.i.children(said.p95.unit)))
+		)
 }
 
 // The selected span's attributes and logs.
@@ -122,87 +163,43 @@ function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 	]
 }
 
-// Keep the diagnostic ahead of the chart and the list of runs. Until the chosen run's trace is read, its figures, chart and runs stay drawn from the operation, and only its waterfall waits.
-function body(
-	h: WebHost,
-	screen: ScopeScreen,
-	ready: Option.Option<Ready>,
-	chart: ReturnType<typeof chartCell<never>>
-) {
-	const key = Option.match(screen.operationHeading, {
-		onNone: () => Option.match(ready, {onNone: Function.constant(''), onSome: found => found.title}),
-		onSome: found => found.name
-	})
+// What the waterfall's trace is: the latest failure the operation opened on, a failed run picked from its runs, or a run.
+function runTitle(found: Ready, options: {readonly picked: boolean}) {
+	if (Option.isNone(found.failure)) return 'Run'
+	return options.picked ? 'Failed run' : 'Latest failure'
+}
+
+// The operation: why its trace failed, its figures, its runs over the range beside its slowest runs, the trace's waterfall, then the chosen span. Until the chosen run's trace is read, the figures, chart and runs stay drawn from the operation, and only the waterfall waits.
+function body(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>, chart: View.Input<never>) {
+	const heading = Option.getOrUndefined(screen.operationHeading)
+	const key = heading?.name ?? Option.match(ready, {onNone: Function.constant(''), onSome: found => found.title})
+	const picked = Option.isSome(screen.route.search.trace)
 	return h.div.key(`operation:${key}`).children(
 		screen.copyFailed && retryRow(h, 'Couldn’t copy trace link', screen.copyTrace),
 		Predicate.isNotUndefined(screen.detailNotice) && retryRow(h, screen.detailNotice, screen.retry),
 		...Option.toArray(
 			pipe(
 				ready,
-				Option.flatMap(Struct.get('span')),
-				Option.flatMap(found =>
-					Option.map(found.failure, error =>
-						section(h, 'failure', found.title, [
-							Row.Root(h, {key: 'failure'}).children(
-								Row.Content(h).children(Row.Title(h, {text: error.title, tone: 'error'}))
-							),
-							Row.Root(h, {key: 'failure:message'}).children(
-								Row.Content(h).children(Row.Title(h, {text: error.message, tone: 'error', wrap: true}))
-							)
-						])
-					)
-				)
+				Option.flatMap(Struct.get('failure')),
+				Option.map(failure => failureLine(h, failure))
 			)
 		),
-		list(h, {
-			columns: true,
-			key: `runs:${key}`,
-			rows: [
-				kpiStrip(h, 'kpis', [
-					// Every run of the range, not only the kept ones listed below.
-					...Option.match(screen.operationHeading, {
-						onNone: Array.empty,
-						onSome: found => [
-							{label: 'Runs', value: countFormat.format(found.runs)},
-							{
-								color: found.failures > 0 ? colors.error : undefined,
-								label: 'Failed',
-								value: countFormat.format(found.failures)
-							}
-						]
-					}),
-					{
-						label: 'Spans',
-						value: Option.match(ready, {
-							onNone: Function.constant('—'),
-							onSome: found => countFormat.format(found.chart.spans.length)
-						})
-					}
-				]),
-				chart
-			]
-		}),
-		...Option.match(ready, {
-			onNone: () => [list(h, {key: `waterfall:${key}`, rows: section(h, 'waterfall', '', bones(h, 'spans', 6))})],
+		Predicate.isNotUndefined(heading) && figures(h, heading),
+		h.div.key('columns').class('scope-columns').children(chart, runs(h, screen)),
+		Option.match(ready, {
+			onNone: () => section(h, 'waterfall', 'Spans', bones(h, 'spans', 6)),
 			onSome: found =>
-				Array.isReadonlyArrayNonEmpty(found.chart.spans)
-					? [
-							list(h, {
-								key: `waterfall:${key}`,
-								rows: section(h, 'waterfall', found.line, spanChart(h, screen, found.chart))
-							})
-						]
-					: []
+				Array.isReadonlyArrayNonEmpty(found.chart.spans) &&
+				section(h, 'waterfall', runTitle(found, {picked}), spanChart(h, screen, found.chart), {trailing: found.facts})
 		}),
 		list(h, {
-			columns: true,
 			key: `span:${key}`,
-			rows: [runs(h, screen), ...Option.match(ready, {onNone: Array.empty, onSome: found => span(h, screen, found)})]
+			rows: Option.match(ready, {onNone: Array.empty, onSome: found => span(h, screen, found)})
 		})
 	)
 }
 
-// The operation's pane: the chart cut to it from the list's, over its body.
+// The operation's pane: the chart cut to it from the list's runs, over its body.
 function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>) {
 	return Option.match(
 		Option.all({activity: Option.fromUndefinedOr(screen.activity), heading: screen.operationHeading}),
@@ -226,16 +223,30 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 									h,
 									screen,
 									ready,
-									chartCell(h, {
-										...(own.heading.failures > 0 && {caption: 'Runs above the line · Failed runs below'}),
-										chart: boardChart(drawn.board, screen, picked, {
-											down: drawn.bars.rows[index]?.down ?? [],
-											height: 'clamp(160px, 28dvh, 320px)',
-											label: `${own.heading.name} runs`,
-											up: drawn.bars.rows[index]?.up ?? []
+									section(
+										h,
+										'chart',
+										'Runs',
+										chartCell(h, {
+											chart: boardChart(drawn.board, screen, picked, {
+												down: [],
+												height: '72px',
+												label: `${own.heading.name} runs`,
+												up: drawn.bars.rows[index]?.stacked ?? []
+											}),
+											total: Option.none()
 										}),
-										total: Option.none()
-									})
+										{
+											caption: `per ${durationOf(Duration.millis(drawn.board.slot))}`,
+											// The passed runs green over the failed ones red, keyed at the heading's end.
+											trailing: h.span
+												.class('scope-legend')
+												.children(
+													h.span.children(h.i.style({background: colors.healthy}), 'passed'),
+													h.span.children(h.i.style({background: colors.error}), 'failed')
+												)
+										}
+									)
 								)
 							)
 					})
@@ -243,6 +254,17 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 			}
 		}
 	)
+}
+
+// The detail's header: the app's mark, the operation's name in mono, and whether it is failing.
+function header(h: WebHost, heading: ScopeScreen['operationHeading']) {
+	return Option.match(heading, {
+		onNone: () => ({code: true}),
+		onSome: found => {
+			const state = operationFigures(found, found.p95).state
+			return {code: true, lead: appTile(h, found.app), status: Row.State(h, state.tone, state.label)}
+		}
+	})
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.
@@ -253,11 +275,11 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 		return {
 			// The operation's own chart is the list's, cut to it.
 			content: () => operation(h, screen, Option.some(found)),
-			controls: Array.isReadonlyArrayNonEmpty(screen.detailToolbar)
-				? headerActions(h, {actions: screen.detailToolbar, choose: screen.toolbar.choose})
+			controls: Array.isReadonlyArrayNonEmpty(screen.detailActions)
+				? headerActions(h, {actions: screen.detailActions, choose: screen.toolbar.choose})
 				: undefined,
+			...header(h, screen.operationHeading),
 			read: screen.detailRead,
-			subtitle: Predicate.isUndefined(heading) ? found.line : operationLine(heading),
 			title: heading?.name ?? found.title
 		}
 	}
@@ -265,8 +287,8 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 	if (found.state !== 'empty') {
 		return {
 			content: Function.constUndefined,
+			...header(h, screen.operationHeading),
 			read: screen.detailRead,
-			subtitle: Predicate.isUndefined(heading) ? undefined : operationLine(heading),
 			title: heading?.name ?? '',
 			waiting: Predicate.isUndefined(heading) ? undefined : () => operation(h, screen, Option.none())
 		}

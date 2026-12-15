@@ -37,6 +37,7 @@ import {LOCAL_ONLY, isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
 
 import {publicUrl, sticky} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
+import type {Image} from '#notes/contract.ts'
 import {isYouTube} from '#notes/shared.ts'
 
 const NOTE_DEADLINE = Duration.hours(1)
@@ -201,23 +202,22 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			)
 		}, timeStills('Media.decodeStills'))
 
-		return {
-			budget: Effect.withSpan(
-				Effect.gen(function* () {
-					const folder = path.join(scratch, `note-${yield* Ref.getAndUpdate(budgets, Number.increment)}`)
-					yield* Effect.addFinalizer(() =>
-						Effect.ignore(fs.remove(folder, {force: true, recursive: true}), {
-							log: 'Warn',
-							message: "A note's media folder stays until the next start"
-						})
-					)
-					return MediaBudget.make({
-						deadline: DateTime.addDuration(yield* DateTime.now, NOTE_DEADLINE),
-						directory: folder
+		const allowance = Effect.withSpan(
+			Effect.gen(function* () {
+				const folder = path.join(scratch, `note-${yield* Ref.getAndUpdate(budgets, Number.increment)}`)
+				yield* Effect.addFinalizer(() =>
+					Effect.ignore(fs.remove(folder, {force: true, recursive: true}), {
+						log: 'Warn',
+						message: "A note's media folder stays until the next start"
 					})
-				}),
-				'Media.budget'
-			),
+				)
+				return MediaBudget.make({deadline: DateTime.addDuration(yield* DateTime.now, NOTE_DEADLINE), directory: folder})
+			}),
+			'Media.budget'
+		)
+
+		return {
+			budget: allowance,
 			fetch,
 			frames: Effect.fn('Media.frames')(
 				function* (budget: MediaBudget, link: string) {
@@ -334,6 +334,47 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			lengthOf,
 			probe,
 			run,
+			// A picture small enough to send inside a page that loads nothing itself: 88 × 66 for a 44 × 33 mark on a dense screen, cropped near its top, where a post's face or headline sits.
+			thumbnail: Effect.fn('Media.thumbnail')(
+				function* (picture: Image) {
+					const own = yield* allowance
+					const work = yield* workspace(own, 'deslop-thumbnail-')
+					const input = path.join(work, 'picture')
+					yield* fs.writeFile(input, picture.bytes)
+					const result = yield* run(
+						own,
+						'ffmpeg',
+						[
+							'-v',
+							'error',
+							...LOCAL_ONLY,
+							'-i',
+							input,
+							'-vf',
+							'scale=88:66:force_original_aspect_ratio=increase,crop=88:66:(iw-88)/2:(ih-66)/5',
+							'-frames:v',
+							'1',
+							'-q:v',
+							'5',
+							'-f',
+							'image2pipe',
+							'-c:v',
+							'mjpeg',
+							'pipe:1'
+						],
+						{output: ByteSize.kibibytes(256), stdin: Option.none()}
+					)
+					if (result.exitCode !== 0) {
+						return yield* MediaError.make({
+							message: `ffmpeg cannot shrink the picture: ${result.stderr}`,
+							reason: Option.none()
+						})
+					}
+					return result.stdout
+				},
+				Effect.scoped,
+				withProcesses
+			),
 			withProcesses,
 			workspace
 		}

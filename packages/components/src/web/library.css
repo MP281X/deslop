@@ -1,336 +1,329 @@
-/* Stash reads like a dated magazine on the shared shell: saves in one reading column grouped by day, topics in a rail beside them when the list is wide enough, and the open save as a long-form article. */
-[data-stash] {
-	--stash-rail: 248px;
+/* Stash on the shared shell: one ordered collection of saves, as rows under their day by default or as pictures on request, and the open save beside it. */
+
+/* A save's row: its picture or source mark, then its title, one line of what Stash kept and where it is from. Three lines, 20 + 20 + 16, with 8 above and below, beside a 64 × 48 mark. */
+.stash-row {
+	--stash-mark: 64px;
 }
 
-.stash-photo {
+.stash-row > .design-row-content {
+	gap: 12px;
+}
+
+.stash-row .design-row-labels {
+	padding-block: 8px;
+}
+
+:is(.stash-row, .stash-cell) .design-row-title,
+.stash-cell-title {
+	font-weight: 500;
+}
+
+.stash-reason {
+	color: var(--ink2);
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+.stash-summary {
+	color: var(--ink2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Where a save is from: its source's mark at the line's height, then the source and who posted it. */
+.stash-byline {
 	align-items: center;
-	cursor: pointer;
-	display: inline-flex;
-	height: 44px;
-}
-.stash-photo input {
-	height: 100%;
-}
-.stash-photo:has(input:disabled) {
-	cursor: default;
-	opacity: 0.45;
-}
-@media (hover: hover) {
-	.stash-photo:not(:has(input:disabled)):hover {
-		background: var(--hover);
-	}
-}
-.stash-photo:has(input:focus-visible) {
-	outline: 2px solid var(--ink);
-	outline-offset: -2px;
-}
-
-/* The library: a reading column of days, and the topics beside it once the list has room. */
-.stash-library {
-	column-gap: 24px;
-	grid-template-columns: minmax(0, 1fr);
-}
-@container (width >= 980px) {
-	.stash-library {
-		grid-template-columns: minmax(0, 1fr) var(--stash-rail);
-	}
-	.stash-topics {
-		align-self: start;
-		border-inline-start: 1px solid var(--hairline);
-		padding-inline-start: 16px;
-		position: sticky;
-		top: 0;
-	}
-}
-
-/* A day: its date as a dateline in the margin, then its saves. */
-.stash-day {
-	border-top: 1px solid var(--hairline);
-	display: grid;
-	grid-template-columns: 64px minmax(0, 1fr);
-}
-.stash-day:first-child {
-	border-top: 0;
-}
-.stash-day > h2 {
-	align-items: flex-start;
-	color: var(--ink3);
 	display: flex;
-	flex-direction: column;
-	font: 500 13px/1.2 var(--font-sans);
-	gap: 0;
-	letter-spacing: 0.02em;
-	margin: 0;
-	padding-top: 16px;
-	text-transform: uppercase;
-}
-.stash-day > h2 span:first-child {
-	color: var(--ink);
-	font: 600 16px/1.1 var(--font-sans);
-	font-variant-numeric: tabular-nums;
-	letter-spacing: -0.03em;
-	text-transform: none;
+	gap: 8px;
 }
 
-/* A save: byline, headline, standfirst and its picture to the right. */
-.stash-entry {
-	border-top: 1px solid var(--hairline);
-	column-gap: 16px;
-	grid-template-columns: minmax(0, 1fr) auto;
-	padding: 16px 0;
+.stash-byline > .design-tile {
+	border-radius: 4px;
+	height: 16px;
+	width: 16px;
 }
-.stash-day [role='list'] > .stash-entry:first-child {
-	border-top: 0;
+
+.stash-byline > .design-tile > img {
+	height: 12px;
+	width: 12px;
 }
-.stash-source {
-	color: var(--ink3);
-	margin-bottom: 4px;
-	text-decoration: none;
+
+.stash-byline > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
-.stash-title {
-	color: var(--ink);
-	display: block;
-	font: 600 16px/1.3 var(--font-sans);
-	text-decoration: none;
-	text-wrap: pretty;
+
+.stash-byline > .design-row-status {
+	font-size: 12px;
+	line-height: 16px;
+	margin-inline-start: auto;
 }
-/* The headline's link covers the whole save, under the byline and Retry. */
-.stash-title::after {
-	content: '';
+
+/* A mark: the save's picture, or its source's mark at the same size until or unless one is painted. */
+.stash-image {
+	--tile-icon-size: 24px;
+	border-radius: 4px;
+	display: grid;
+	flex: none;
+	height: 24px;
+	overflow: hidden;
+	place-items: center;
+	position: relative;
+	width: 24px;
+}
+
+.stash-image > [data-artwork] {
+	border-radius: inherit;
+	height: 100%;
 	inset: 0;
 	position: absolute;
+	width: 100%;
 }
-.stash-title[aria-current] {
-	color: var(--ink);
-}
-.stash-title[aria-current]::before {
-	background: var(--ink);
-	content: '';
-	inset: 18px auto 18px -12px;
+
+.stash-image > img {
+	height: 100%;
+	inset: 0;
+	object-fit: cover;
+	object-position: 50% 20%;
 	position: absolute;
-	width: 2px;
+	width: 100%;
 }
-.stash-title:focus-visible {
-	outline: none;
+
+.stash-row .stash-image {
+	height: 48px;
+	width: var(--stash-mark);
 }
-.stash-title:focus-visible::after {
+
+/* Pictures: each save a cell in the list's order, its picture over a title that wraps whole. */
+.stash-pictures {
+	align-items: start;
+	display: grid;
+	gap: 24px 16px;
+	grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+	padding-block: 8px 24px;
+}
+
+.stash-cell {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+
+.stash-cell > a {
+	border-radius: 6px;
+	color: inherit;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	text-decoration: none;
+}
+
+.stash-cell > a[aria-busy] {
+	color: var(--ink3);
+}
+
+.stash-cell .stash-image {
+	aspect-ratio: 4 / 3;
+	border-radius: 6px;
+	height: auto;
+	margin-block-end: 4px;
+	width: 100%;
+}
+
+.stash-cell-title {
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+
+.stash-cell > a > .design-row-status {
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.stash-cell > a[aria-current] .stash-image {
 	outline: 2px solid var(--ink);
 	outline-offset: 2px;
 }
+
+.stash-cell > a:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+}
+
+.stash-cell > .split-button {
+	align-self: flex-start;
+}
+
 @media (hover: hover) {
-	.stash-entry:hover .stash-title,
-	a.stash-source:hover {
+	.stash-cell > a:not([aria-current]):hover .stash-cell-title {
 		text-decoration: underline;
 		text-underline-offset: 3px;
 	}
-	a.stash-source:hover {
-		color: var(--ink);
-	}
-}
-.stash-copy p {
-	color: var(--ink3);
-	display: -webkit-box;
-	font: 400 16px/1.45 var(--font-sans);
-	margin: 4px 0 0;
-	overflow: hidden;
-	text-wrap: pretty;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 3;
-}
-.stash-image {
-	position: relative;
-	display: grid;
-	flex: none;
-	border-radius: 10px;
-	width: 40px;
-	aspect-ratio: 1;
-}
-.stash-image > [data-artwork] {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	border: 0;
-}
-.stash-image > img {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-}
-.stash-entry .stash-image {
-	aspect-ratio: 4 / 3;
-	background: var(--canvas);
-	border: 1px solid var(--hairline);
-	box-sizing: border-box;
-	width: clamp(88px, 22cqw, 168px);
 }
 
-:is(.stash-reader, .stash-entry) .stash-image {
-	--tile-icon-size: 28px;
+/* The photo picker: a toolbar symbol whose file input covers it. */
+.stash-photo {
+	cursor: pointer;
+	position: relative;
 }
-.stash-citation {
+
+.stash-photo > input {
+	cursor: pointer;
+	inset: 0;
+	opacity: 0;
+	position: absolute;
+}
+
+.stash-photo:has(input:disabled) {
 	color: var(--ink3);
-	display: flex;
+	cursor: default;
+}
+
+.stash-photo:has(input:focus-visible) {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+}
+
+/* Keep the whole picture at most its own size. Wide panes have room to read beside it. */
+.stash-reader {
+	align-items: start;
+	display: grid;
+	gap: 16px;
+	grid-template-columns: minmax(0, 1fr);
+	padding-block: 8px 24px;
+}
+
+.stash-cover {
+	border-radius: 8px;
+	display: block;
+	max-height: 48dvh;
+	max-width: 100%;
+}
+
+@container (width >= 960px) {
+	.stash-reader:has(.stash-cover) {
+		column-gap: 24px;
+		grid-template-columns: fit-content(50%) minmax(0, 1fr);
+	}
+
+	.stash-cover {
+		max-height: calc(100dvh - 80px);
+	}
+}
+
+.stash-story > h2 {
+	font: 600 20px/28px var(--font-sans);
+	letter-spacing: -0.02em;
+	margin: 0;
+	text-wrap: balance;
+}
+
+.stash-standfirst {
 	align-items: center;
-	font-size: 14px;
-	font-weight: 400;
+	color: var(--ink2);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 8px 0 0;
+	text-wrap: pretty;
+}
+
+.stash-story > .split-facts {
+	margin-block-start: 12px;
+}
+
+.stash-story > .split-section {
+	padding-block-start: 16px;
+}
+
+.stash-story > .split-section > h2 {
+	color: var(--ink);
+	font-weight: 500;
+}
+
+.stash-reader .split-section p {
+	color: var(--ink2);
+	margin: 0 0 8px;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+	white-space: pre-wrap;
+}
+
+.stash-notice {
+	grid-column: 1 / -1;
+	margin: 0;
+}
+
+.stash-tag {
+	color: inherit;
 	text-decoration: none;
 }
+
+.stash-dot {
+	color: var(--ink3);
+}
+
+@media (hover: hover) {
+	.stash-tag:hover {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+}
+
+/* A rule's note, cited under it. */
+.stash-citation {
+	align-items: center;
+	color: var(--ink3);
+	display: flex;
+	text-decoration: none;
+}
+
 a.stash-citation > :last-child {
 	margin-inline-start: auto;
 }
+
 a.stash-citation:is(:hover, :focus-visible) {
 	color: inherit;
 	text-decoration: underline;
 	text-underline-offset: 3px;
 }
 
-/* Narrow lists: the date runs inline above its saves, and the picture sits beside the headline. */
-@container (width <= 520px) {
-	.stash-day {
-		display: block;
-	}
-	.stash-day > h2 {
-		align-items: baseline;
-		flex-direction: row;
-		gap: 4px;
-		padding-top: 12px;
-	}
-	.stash-day > h2 span:first-child {
-		font: inherit;
-		letter-spacing: inherit;
-	}
-	.stash-entry {
-		column-gap: 12px;
-		padding: 12px 0 16px;
-	}
-	.stash-copy {
-		display: contents;
-	}
-	.stash-heading {
-		align-self: center;
-	}
-	.stash-entry .stash-image {
-		grid-column: 2;
-		grid-row: 1;
-		width: 24cqw;
-	}
-	.stash-copy p,
-	.stash-entry .stash-progress {
-		grid-column: 1 / -1;
-	}
-	.stash-title[aria-current]::before {
-		inset: 14px auto 16px -8px;
-	}
-}
-
-/* A save still being read, or one whose read failed, with Retry. */
-.stash-progress {
-	color: var(--warning);
-	font: 500 13px/1.3 var(--font-sans);
-	gap: 4px;
-	min-height: 44px;
-}
-.stash-progress > svg {
-	flex: none;
-}
-.stash-progress button {
-	background: none;
-	border: 0;
-	color: var(--ink);
-	cursor: pointer;
-	font: inherit;
-	font-weight: 600;
-	min-height: 44px;
-	padding: 0 8px;
-}
-@media (hover: hover) {
-	.stash-progress button:hover {
-		text-decoration: underline;
-	}
-}
-
-/* The open save as an article at reading width. */
-.stash-reader {
-	box-sizing: border-box;
-	font-family: var(--font-sans);
-	margin-inline: auto;
-}
-.stash-reader h2 {
-	font: 600 20px/1.2 var(--font-sans);
-	letter-spacing: -0.03em;
-	margin: 4px 0 16px;
-	text-wrap: balance;
-}
-.stash-reader .stash-image {
-	background: var(--canvas);
-	border: 1px solid var(--hairline);
-	box-sizing: border-box;
-	display: block;
-	margin: 0 auto 24px;
-	max-height: min(48dvh, 440px);
-	width: 100%;
-	aspect-ratio: 2.2;
-}
-.stash-reader .stash-image > img {
-	background: var(--canvas);
-	object-fit: contain;
-}
-.stash-reader p {
-	font: 400 16px/1.6 var(--font-sans);
-	margin: 0 0 1em;
-	text-wrap: pretty;
-	white-space: pre-wrap;
-}
-.stash-reader > .stash-source:not(a) {
-	margin-bottom: 16px;
-}
-.stash-tags {
-	border-top: 1px solid var(--hairline);
-	display: flex;
-	margin-top: 24px;
-	padding-top: 16px;
-}
-.stash-tags a {
-	align-items: center;
-	border: 1px solid var(--hairline);
-	color: var(--ink);
-	display: inline-flex;
-	font: 500 13px/1 var(--font-sans);
-	min-height: 32px;
-	padding-inline: 8px;
-	text-decoration: none;
-}
-@media (hover: hover) {
-	.stash-tags a:hover {
-		background: var(--hover);
-		border-color: var(--ink);
-	}
-}
-.stash-tags a:focus-visible {
-	outline: 2px solid var(--ink);
-	outline-offset: -2px;
-}
-.stash-remove {
-	background: none;
-	color: var(--ink3);
-	cursor: pointer;
-}
-@media (hover: hover) {
-	.stash-remove:hover:not(:disabled) {
-		background: var(--hover);
-		color: var(--error);
-	}
-}
-.stash-remove:disabled {
-	cursor: default;
-	opacity: 0.45;
-}
-
 .stash-preview {
 	max-height: 40dvh;
 	object-fit: contain;
+}
+
+/* Folded: the title takes two lines over the byline beside its mark, and the summary waits for the save's page. */
+@container (width < 440px) {
+	.stash-row > .design-row-content {
+		min-height: calc(2 * 44px);
+	}
+	.stash-row .design-row-labels {
+		gap: 4px;
+	}
+	.stash-row .design-row-title {
+		-webkit-box-orient: vertical;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		white-space: normal;
+	}
+	.stash-row .stash-summary {
+		display: none;
+	}
+}
+
+/* On a narrow split, the reason and source keep the width of the title. */
+@container (width < 340px) {
+	.stash-row:has(> .split-button) {
+		align-items: start;
+		flex-direction: column;
+		gap: 0;
+		padding-block-end: 8px;
+	}
+	.stash-row > .split-button {
+		/* The content's padding, the mark and the gap before the title. */
+		margin-inline-start: calc(8px + var(--stash-mark) + 12px);
+	}
 }

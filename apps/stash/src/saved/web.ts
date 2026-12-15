@@ -1,176 +1,196 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
-import {colors} from '@deslop/components/tokens'
-import {Icon} from '@deslop/components/web'
+import {Control} from '@deslop/components/model'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
+import {Row} from '@deslop/components/web/row'
+import {facts, headerActions, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {breaks, grid, inlineRow, positioned, row, wraps} from '@deslop/components/web/styles'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
 import type {libraryRow} from '#notes/screen.ts'
-import {sourceIcon, thumbnail} from '#notes/web.ts'
+import {image, sourceIcon, thumbnail} from '#notes/web.ts'
 
-function progress(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
-	if (note.status === 'ready') return undefined
-	const pending = Array.contains(screen.waiting, note.id)
-	if (note.status === 'organizing' || pending) {
-		return h.div
-			.class('stash-progress')
-			.style({...row, ...positioned, zIndex: '1'})
-			.attr('role', 'status')
-			.children('Reading…')
+// What a save's row says of it beyond its words: still being read, a read that failed, or saved in the last day.
+function state(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+	if (note.status === 'organizing' || Array.contains(screen.waiting, note.id)) {
+		return Row.State(h, 'progress', 'Reading').attr('role', 'status')
 	}
-	return h.div
-		.class('stash-progress')
-		.style({...row, ...positioned, zIndex: '1'})
-		.attr('role', 'status')
-		.children(
-			Icon(h, 'exclamationmark.circle', 16),
-			note.line,
-			screen.canCapture &&
-				note.canRetry &&
-				screen.retryNote(h.button.attr('type', 'button'), 'click', note.id).children('Retry')
-		)
+	if (note.status === 'failed') {
+		return Row.State(h, note.canRetry ? 'warning' : 'error', 'Failed').attr('role', 'status')
+	}
+	return note.fresh && Row.State(h, 'new', 'New')
 }
 
-function source(h: WebHost, note: ReturnType<typeof libraryRow>) {
-	const label = Option.getOrElse(note.author, () => (note.status === 'ready' ? note.line : ''))
-	const mark = sourceIcon(h, note)
-	return Option.match(note.link, {
-		onNone: () =>
-			h.span
-				.class('stash-source')
-				.style({...inlineRow, ...positioned, font: '400 13px/1.35 var(--font-sans)', gap: '4px', zIndex: '1'})
-				.children(mark, label),
-		onSome: href =>
-			h.a
-				.class('stash-source')
-				.style({...inlineRow, ...positioned, font: '400 13px/1.35 var(--font-sans)', gap: '4px', zIndex: '1'})
-				.attrs({
-					'aria-label': `Open ${note.title} on ${note.mark.label} ${label}`,
-					href,
-					rel: 'noreferrer',
-					target: '_blank'
-				})
-				.children(mark, label, Icon(h, 'arrow.up.right', 12))
-	})
+function retry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+	return (
+		note.status === 'failed' &&
+		note.canRetry &&
+		screen.canCapture &&
+		screen.retryNote(Row.Action(h), 'click', note.id).children('Retry')
+	)
 }
 
-// Two real links: the title opens the saved copy, the byline opens the publisher.
-export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
-	const href = StashRoute.Article.href({params: {id: note.id}})
-	const active = Option.contains(screen.selection.id, `save:${note.id}`)
-	return h.article
-		.key(note.id)
-		.class('stash-entry')
-		.style({
-			...grid,
-			...breaks,
-			...positioned,
-			alignItems: 'start',
-			containIntrinsicBlockSize: 'auto 120px',
-			contentVisibility: 'auto'
-		})
-		.attr('role', 'listitem')
-		.children(
-			h.div.class('stash-copy').children(
-				h.div.class('stash-heading').children(
-					source(h, note),
-					screen
-						.openArticle(
-							RowLink(h, Option.some(href))
-								.class('stash-title')
-								.style({letterSpacing: '-0.02em'})
-								.attr('aria-current', active ? 'page' : undefined),
-							ROW_OPEN,
-							note.id
-						)
-						.children(note.title)
-				),
-				progress(h, screen, note),
-				String.isNonEmpty(note.description) && note.description !== note.title && h.p.children(note.description)
-			),
-			Option.isSome(note.picture) && thumbnail(h, screen, note)
-		)
-}
-
-export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
+// The save's own page beside the list, opened in place by a plain click.
+function opens(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	return {
-		content: () =>
-			Option.getOrUndefined(
-				Option.map(screen.article, found =>
-					h.article
-						.key(found.note.id)
-						.class('stash-reader')
-						.style({...breaks, maxWidth: 'var(--stash-measure)', padding: '24px var(--gutter)'})
-						.children(
-							found.duplicate &&
-								h.div
-									.style({
-										...row,
-										color: colors.ink,
-										font: '500 13px/1.3 var(--font-sans)',
-										gap: '4px',
-										marginBottom: '16px'
-									})
-									.attr('role', 'status')
-									.children(Icon(h, 'checkmark', 15), 'Already saved'),
-							source(h, found.note),
-							h.h2.children(found.note.title),
-							Option.isSome(found.note.picture) && thumbnail(h, screen, found.note),
-							progress(h, screen, found.note),
-							found.summaryOnly &&
-								h.div
-									.class('stash-source')
-									.style({...inlineRow, ...positioned, font: '400 13px/1.35 var(--font-sans)', gap: '4px', zIndex: '1'})
-									.children('Offline · Summary'),
-							pipe(
-								found.body,
-								String.split(/\n{2,}/u),
-								Array.filter(String.isNonEmpty),
-								Array.map(block => h.p.children(block))
-							),
-							h.div
-								.class('stash-tags')
-								.style({...wraps, gap: '8px'})
-								.children(
-									Array.map(found.tags, tag =>
-										screen
-											.openTag(
-												RowLink(
-													h,
-													Option.some(
-														StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}})
-													)
-												),
-												ROW_OPEN,
-												tag
-											)
-											.children(`#${tag}`)
-									)
-								)
-						)
+		href: StashRoute.Article.href({params: {id: note.id}}),
+		open: (link: ReturnType<typeof RowLink<never>>) => screen.openArticle(link, ROW_OPEN, note.id)
+	}
+}
+
+function current(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+	return Option.contains(screen.selection.id, `save:${note.id}`)
+}
+
+// A save in the list: its picture or, without one, its source's mark at the same size, so every row starts on one edge; then its title, what Stash kept of it, and where it is from with its state at the line's end, so the title keeps the row's width.
+export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+	return Row.Root(h, {busy: Array.contains(screen.waiting, note.id), key: note.id})
+		.class('stash-row')
+		.children(
+			Row.Content(h, {current: current(screen, note), target: opens(screen, note)}).children(
+				thumbnail(h, screen, note),
+				Row.Labels(h).children(
+					Row.Title(h, {text: note.title}),
+					// A failed read says why in place of what Stash kept.
+					note.status === 'failed'
+						? h.span.class('stash-summary').attr('title', note.line).children(note.line)
+						: String.isNonEmpty(note.description) &&
+								note.description !== note.title &&
+								h.span.class('stash-summary').children(note.description),
+					// Where the save is from: its source's mark, then the source and who posted it.
+					Row.Line(h)
+						.class('stash-byline')
+						.children(sourceIcon(h, note), h.span.children(note.byline), state(h, screen, note))
 				)
 			),
-		controls: Option.getOrUndefined(
-			Option.map(screen.article, found =>
-				screen
-					.askDelete(
-						h.button
-							.class('stash-remove')
-							.style({...grid, border: '0', height: '44px', placeItems: 'center', width: '44px'})
-							.attrs({'aria-label': 'Delete save', title: 'Delete save', type: 'button'})
-							.disabled(!screen.canCapture || Array.contains(screen.waiting, found.note.id)),
-						'click',
-						found.note.id
-					)
-					.children(Icon(h, 'trash', 18))
+			retry(h, screen, note)
+		)
+}
+
+// The same collection as pictures: each save a cell, its picture or source mark over a title that wraps whole, then the day and where it is from.
+export function cell(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+	const link = opens(screen, note)
+	return h.div
+		.key(note.id)
+		.class('stash-cell')
+		.attr('role', 'listitem')
+		.children(
+			link
+				.open(RowLink(h, Option.some(link.href)))
+				.attrs({
+					'aria-busy': Array.contains(screen.waiting, note.id) ? 'true' : undefined,
+					'aria-current': current(screen, note) ? 'true' : undefined
+				})
+				.children(
+					thumbnail(h, screen, note),
+					h.span.class('stash-cell-title').children(note.title),
+					Row.Line(h).children(`${note.day} · ${note.byline}`),
+					state(h, screen, note)
+				),
+			retry(h, screen, note)
+		)
+}
+
+// The open save: its picture across the pane, the title and what Stash kept, when it was saved and its tags, then the post's own words. Open leaves for the post; More holds Delete.
+export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
+	return Option.match(screen.article, {
+		onNone: () => ({content: Function.constUndefined, read: screen.articleRead, title: ''}),
+		onSome: found => {
+			const note = found.note
+			const paragraphs = pipe(
+				found.body,
+				String.split(/\n{2,}/u),
+				Array.map(String.trim),
+				Array.filter(block => String.isNonEmpty(block) && block !== note.description)
 			)
-		),
-		read: screen.articleRead,
-		title: ''
-	}
+			// Tags read as one line, a quiet dot between each.
+			const tags = Array.flatMap(found.tags, (tag, index) => [
+				index > 0 && h.span.key(`${tag}:dot`).class('stash-dot').attr('aria-hidden', 'true').children('·'),
+				screen
+					.openTag(
+						RowLink(
+							h,
+							Option.some(StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}))
+						)
+							.key(tag)
+							.class('stash-tag'),
+						ROW_OPEN,
+						tag
+					)
+					.children(tag)
+			])
+			const waiting = Array.contains(screen.waiting, note.id)
+			const shownState = state(h, screen, note)
+			return {
+				content: () =>
+					h.article
+						.key(note.id)
+						.class('stash-reader')
+						.children(
+							found.duplicate &&
+								h.p
+									.class('stash-notice')
+									.attr('role', 'status')
+									.children(Row.State(h, 'new', 'Already saved')),
+							Option.isSome(note.picture) && h.span.class('stash-cover').children(image(h, screen, note)),
+							h.h2.children(note.title),
+							String.isNonEmpty(note.description) && h.p.class('stash-standfirst').children(note.description),
+							note.status !== 'ready' &&
+								h.p
+									.class('stash-standfirst')
+									.children(shownState, note.status === 'failed' && note.line, retry(h, screen, note)),
+							facts(h, 'facts', [
+								{label: 'Saved', symbol: 'clock', value: note.saved},
+								...(Array.isReadonlyArrayNonEmpty(found.tags)
+									? [{label: 'Tags', symbol: 'list.bullet' as const, value: tags}]
+									: [])
+							]),
+							Array.isReadonlyArrayNonEmpty(paragraphs) &&
+								section(
+									h,
+									'kept',
+									found.summaryOnly ? 'Offline · Summary' : 'Description',
+									Array.map(paragraphs, (block, index) => h.p.key(`${index}`).children(block))
+								)
+						),
+				controls: headerActions(h, {
+					actions: [
+						...Option.toArray(
+							Option.map(note.link, href =>
+								Control.cases.Link.make({
+									href,
+									id: 'open',
+									label: `Open on ${note.mark.label}`,
+									primary: true,
+									symbol: Option.some('arrow.up.right'),
+									webLabel: Option.some('Open')
+								})
+							)
+						),
+						Control.cases.Menu.make({
+							disabled: !screen.canCapture || waiting,
+							id: 'save-more',
+							items: [
+								Control.cases.Command.make({
+									destructive: true,
+									id: `ask:${note.id}`,
+									label: 'Delete',
+									symbol: Option.some('trash')
+								})
+							],
+							label: 'More',
+							symbol: Option.some('ellipsis')
+						})
+					],
+					choose: screen.rowChoice
+				}),
+				lead: sourceIcon(h, note),
+				read: screen.articleRead,
+				title: note.byline
+			}
+		}
+	})
 }

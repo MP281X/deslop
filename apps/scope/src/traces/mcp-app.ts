@@ -1,19 +1,33 @@
-import {Array, Duration, Effect, Function, Number, Option, Order, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 import type {Record} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {durationOf, inZone} from '@deslop/components/format'
+import {countOf, durationOf, inZone} from '@deslop/components/format'
 import type {Tone} from '@deslop/components/tokens'
-import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {list, section} from '@deslop/components/web/split'
+import {list} from '@deslop/components/web/split'
 import {McpFragment, appOnly, appView, layerMcpView, renderMcp} from '@deslop/runtime/server/mcp-app'
 
-import {milliseconds} from './screen.ts'
-import {waterfall} from './web.ts'
+import {agoOf, failureOf, milliseconds} from './screen.ts'
+import {failureLine, waterfall} from './web.ts'
 
+import {appTile} from '#activity/web.ts'
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog} from '#search/results.ts'
 import {AppName, SpanId, SpanLocator, TelemetryError, TraceId, appName} from '#telemetry/contract.ts'
@@ -125,45 +139,41 @@ export function verdictOf(tree: TraceTree, failureLogs: readonly DiagnosticLog[]
 	})
 }
 
-function traceView(h: WebHost, tree: TraceTree) {
-	const failed = Option.flatMap(tree.failure, failure =>
-		Array.findFirst(tree.spans, span => SpanLocator.same(span, failure))
+// The trace as the reply shows it: its operation's mark and name with whether it failed, its age, length and spans, why it failed, then every span on the trace's time.
+function traceView(h: WebHost, tree: TraceTree, now: DateTime.Utc) {
+	const root = Array.findFirst(tree.spans, span => span.depth === 0)
+	const failure = Option.flatMap(tree.failure, locator =>
+		Array.findFirst(tree.spans, span => SpanLocator.same(span, locator))
 	)
-
 	return list(h, {
 		key: tree.id,
 		rows: [
-			kpiStrip(h, 'kpis', [
-				{label: 'Spans', value: `${tree.spans.length}`},
-				{
-					label: 'Duration',
-					value:
-						Duration.toMillis(tree.durationMs) < 1
-							? `${milliseconds(Duration.toMillis(tree.durationMs))} ms`
-							: durationOf(tree.durationMs)
-				},
-				{label: 'Trace', value: String.slice(tree.id, 0, 7)}
-			]),
-			Option.getOrUndefined(
-				Option.map(failed, span =>
-					Row.Root(h, {key: 'failure'}).children(
-						Row.Content(h).children(
-							Row.Title(h, {text: `Failed in ${span.name} · ${appName(span.service)}`, tone: 'error', wrap: true})
+			h.div
+				.key('head')
+				.class('scope-trace-head')
+				.children(
+					...Option.toArray(Option.map(root, span => appTile(h, appName(span.service)))),
+					h.code.children(Option.match(root, {onNone: () => String.slice(tree.id, 0, 7), onSome: Struct.get('name')})),
+					h.span
+						.class('scope-trace-state')
+						.children(
+							Option.isSome(tree.failure) ? Row.State(h, 'error', 'Failed') : Row.State(h, 'healthy', 'Passed')
+						),
+					h.span
+						.class('scope-trace-facts')
+						.children(
+							Array.join(
+								[agoOf(tree.start, now), durationOf(tree.durationMs), countOf(tree.spans.length, 'span', 'spans')],
+								' · '
+							)
 						)
-					)
-				)
-			),
-			section(
-				h,
-				'waterfall',
-				'',
-				Array.isReadonlyArrayEmpty(tree.spans)
-					? Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No spans recorded'})))
-					: waterfall(h, {active: Option.none(), duration: tree.durationMs, spans: tree.spans}, {}).attr(
-							'data-trace',
-							tree.id
-						)
-			)
+				),
+			...Option.toArray(Option.map(failure, span => failureLine(h, failureOf(span)))),
+			Array.isReadonlyArrayEmpty(tree.spans)
+				? Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No spans recorded'})))
+				: waterfall(h, {active: Option.none(), duration: tree.durationMs, spans: tree.spans}, {open: false})
+						.key('waterfall')
+						.attr('data-trace', tree.id)
 		]
 	})
 }
@@ -291,7 +301,8 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			}),
 			trace_waterfall: Effect.fnUntraced(function* (input: TraceInput) {
 				const read = yield* telemetry.readTimeline(input.id)
-				return yield* renderMcp(h => traceView(h, read.tree))
+				const now = yield* DateTime.now
+				return yield* renderMcp(h => traceView(h, read.tree, now))
 			}, asTelemetryError)
 		})
 	})
@@ -336,7 +347,6 @@ out.addEventListener('click', async event => {
   }
 })
 `,
-	style: '.design-time-waterfall{margin-inline:16px}',
 	tool: 'show_trace',
 	uri: WATERFALL
 })

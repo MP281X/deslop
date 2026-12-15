@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, DateTime, Duration, Function, Option, String, Struct, pipe} from 'effect'
+import {Number, Array, DateTime, Duration, Function, HashSet, Option, String, Struct, pipe} from 'effect'
 
-import {TimelineRow, Track, timelineOf, waterfallTicks} from './screen.ts'
+import {TimelineRow, Track, brokenSpans, failureOf, shownSpans, timelineOf, waterfallTicks} from './screen.ts'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan} from '#telemetry/contract.ts'
 
@@ -98,4 +98,38 @@ it('draws a waterfall along about four round figures', () => {
 	assert.deepStrictEqual(waterfallTicks(54), [0, 20, 40])
 	assert.deepStrictEqual(waterfallTicks(12_000), [0, 5000, 10_000])
 	assert.deepStrictEqual(waterfallTicks(0), [0])
+})
+
+// A span a failure passed through, with the status line Effect leaves on it.
+function failed(found: TraceSpan, error: string) {
+	return TraceSpan.make({
+		...Struct.pick(found, Struct.keys(TraceSpan.fields)),
+		error: Option.some(error),
+		status: 'failed'
+	})
+}
+
+it('marks where a failure began, says it as an HTTP status from its request, and folds the shorter spans', () => {
+	const status = 'StatusCode error (404 POST https://api.example.com/mcp)'
+	const root = failed(span(1, '@deslop/gateway-server', 0, 1000, Option.none()), status)
+	const upstream = failed(span(2, '@deslop/gateway-server', 10, 900, Option.some(root)), status)
+	const request = failed(span(3, '@deslop/gateway-server', 20, 200, Option.some(upstream)), status)
+	const passed = span(4, '@deslop/gateway-server', 300, 200, Option.some(upstream))
+	const spans = [
+		root,
+		upstream,
+		request,
+		passed,
+		...Array.makeBy(3, index => span(10 + index, '@deslop/gateway-server', 600, 0.1, Option.some(passed)))
+	]
+	assert.deepStrictEqual(Array.fromIterable(brokenSpans(spans)), [SpanLocator.key(request)])
+	assert.deepStrictEqual(failureOf(request), {code: 'POST api.example.com/mcp', text: 'HTTP 404 from'})
+	assert.deepStrictEqual(failureOf(failed(passed, 'Timeout')), {code: 'Span 4', text: 'Timeout in'})
+	const folded = shownSpans(spans, root.durationMs)
+	assert.strictEqual(folded.hidden, 3)
+	assert.deepStrictEqual(
+		Array.map(spans, found => folded.shown(SpanLocator.key(found))),
+		[true, true, true, true, false, false, false]
+	)
+	assert.isTrue(HashSet.isEmpty(brokenSpans([passed])))
 })

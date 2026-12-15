@@ -1,234 +1,337 @@
-/* Trips' list: the next leg large, the change before each leg, then one line per leg. The page sets the tokens and the list's inline padding. */
-.trips-board {
+/* Trips: each travel day under its date, route, time and state, then the day drawn on its own clock, then one row per leg. The detail draws the leg's calls beside its facts; the MCP reply draws the coming days. */
+.trips-quiet {
+	color: var(--ink3);
+	font-weight: 400;
+}
+
+/* A day's strip: each leg a bar placed on the day's clock, the gaps its changes. */
+.trips-strip {
+	height: 6px;
+	margin-block: 4px 8px;
+	position: relative;
+}
+.trips-strip > span {
+	inset-block: 0;
+	left: var(--start);
+	position: absolute;
+	width: var(--width);
+}
+.trips-strip .design-meter {
+	border-radius: 4px;
+	height: 6px;
+}
+
+/* The day's heading: its date in ink, its route quieter, then its legs and time beside its state. */
+.trips-day > h2 > span:first-child {
 	color: var(--ink);
+}
+.trips-day > h2 > * {
+	white-space: nowrap;
+}
+.trips-day > h2 > .split-count {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.trips-day > h2 > .split-trailing {
+	align-items: center;
+	flex: none;
+	gap: 12px;
+}
+/* Narrow, the legs and time and the state move under the date and route rather than cut the route. */
+@container (width < 440px) {
+	.trips-day-count {
+		display: none;
+	}
+	.trips-day > h2 {
+		flex-wrap: wrap;
+		padding-block: 4px;
+	}
+	.trips-day > h2 > .split-count {
+		overflow: visible;
+	}
+}
+
+/* A leg: its mark, its departure over its arrival, its stations over its line, and its time on board over its bar. The stations and the line wrap rather than cut a destination or a platform. */
+.trips-leg {
+	min-height: 52px;
+}
+.trips-leg > .design-row-content {
+	align-items: center;
+	column-gap: 12px;
+	display: grid;
+	grid-template-columns: 24px 5.5em minmax(0, 1fr) 104px;
+}
+.trips-leg .design-row-line > span {
+	display: inline-block;
+	max-width: 100%;
+}
+.trips-times {
 	font-variant-numeric: tabular-nums;
-	letter-spacing: -0.02em;
-	line-height: 1.26;
-	grid-template-columns: minmax(0, 1fr);
-	gap: 24px;
+	white-space: nowrap;
 }
-.trips-board a {
-	color: inherit;
-	text-decoration: none;
+.trips-times > b {
+	font-weight: 600;
 }
-.trips-board a:focus-visible {
-	outline: 1px solid var(--ink);
-	outline-offset: 2px;
+.trips-times > span:nth-child(2) {
+	color: var(--ink3);
 }
 
-.trips-alert {
-	color: var(--error);
+/* Beside the stations, the departure sits over the arrival, so a leg that crosses midnight (00:06 +1) keeps to its column. */
+:is(.trips-leg, .trips-call) .trips-times {
+	display: grid;
+}
+:is(.trips-leg, .trips-call) .trips-dash {
+	display: none;
 }
 
-.trips-alert[data-tone='warning'] {
-	color: var(--warning);
+/* Narrow, the times sit over the stations and the bar keeps its column. */
+@container (width < 440px) {
+	.trips-leg > .design-row-content {
+		grid-template-areas: 'tile times time' 'tile labels time';
+		grid-template-columns: 24px minmax(0, 1fr) 72px;
+		padding-block: 8px;
+		row-gap: 0;
+	}
+	.trips-leg .design-tile {
+		align-self: start;
+		grid-area: tile;
+	}
+	.trips-leg .trips-times {
+		display: block;
+		grid-area: times;
+	}
+	.trips-leg .trips-dash {
+		display: inline;
+	}
+	.trips-leg .design-row-labels {
+		grid-area: labels;
+		padding-block: 0;
+	}
+	.trips-leg .design-quantity {
+		grid-area: time;
+	}
 }
 
-.trips-feature {
+/* The open leg's number stays whole beside its headline; a long headline ends in an ellipsis instead. */
+[data-app='trips'] h1:has(+ .split-status) {
+	flex-shrink: 0;
+}
+[data-app='trips'] .split-status {
+	flex: 0 1 auto;
+	overflow: hidden;
+}
+[data-app='trips'] .split-status .design-row-status {
 	min-width: 0;
 }
-@container (width >= 860px) {
-	.trips-board:has(.trips-feature + .trips-days) {
-		grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
-		gap: 24px;
-	}
-	.trips-feature + .trips-days {
-		border-inline-start: 1px solid var(--hairline);
-		padding-inline-start: 24px;
-	}
+[data-app='trips'] .split-status .design-row-status > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-.trips-board h2 {
-	font-size: 16px;
-	letter-spacing: -0.025em;
-	font-weight: 600;
-	margin: 0 0 16px;
+/* The leg open: its route large, the line under it, then its calls beside its facts. */
+.trips-title {
+	font: 600 20px/28px var(--font-sans);
+	letter-spacing: -0.02em;
+	margin: 0;
+	text-wrap: balance;
 }
-.trips-day + .trips-day {
+.trips-summary {
+	color: var(--ink2);
+	margin: 4px 0 0;
+}
+.trips-detail {
+	align-items: start;
+	display: grid;
+	gap: 24px;
+	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 	margin-block-start: 24px;
 }
-.trips-next {
-	display: block;
-}
-.trips-next h2 {
-	font-size: 20px;
-}
-.trips-by {
-	display: flex;
-	align-items: baseline;
-	gap: 4px 8px;
-	margin: 0 0 24px;
-	color: var(--ink3);
-	font-size: 14px;
-}
-.trips-by b {
-	color: var(--ink);
-	font-weight: 600;
-}
-.trips-by span {
+.trips-link {
+	align-items: center;
+	color: inherit;
 	display: inline-flex;
-	align-items: center;
-	margin-inline-start: auto;
 	gap: 4px;
+	text-decoration: none;
 }
-.trips-next:is(:hover, [aria-current]) .trips-by span {
-	color: var(--ink2);
-}
-.trips-route {
-	grid-template-columns: minmax(0, 1fr) minmax(44px, 25%) minmax(0, 1fr);
-	gap: 8px;
-}
-.trips-route[data-mode='flight'] {
-	grid-template-columns: minmax(0, 1fr) 36% minmax(0, 1fr);
-}
-.trips-end {
-	align-items: start;
-}
-.trips-end:last-child {
-	align-items: end;
-	text-align: end;
-}
-.trips-end strong {
-	font: 620 clamp(20px, 5.5cqw, 38px)/1.07 var(--font-sans);
-	letter-spacing: -0.045em;
-}
-.trips-route[data-mode='flight'] strong {
-	font-size: 20px;
-	letter-spacing: -0.065em;
-}
-
-.trips-city {
+.trips-link > span {
 	color: var(--ink3);
 }
-.trips-city:empty {
-	display: none;
-}
-.trips-track {
-	color: var(--ink2);
+
+/* A fact with a quiet line under it: the onward leg over its change, a traveller over their booking code. */
+.trips-pair {
 	display: grid;
-	margin-block-start: 1cqw;
+	justify-items: start;
 }
-.trips-track::before,
-.trips-track > span {
-	grid-area: 1/1;
+.trips-link.trips-pair {
+	display: grid;
+	gap: 0;
 }
-.trips-track::before {
+.trips-pair > span:first-child {
+	color: var(--ink);
+}
+.trips-pair > span:last-child:not(:first-child) {
+	color: var(--ink3);
+}
+
+/* The calls on one line: the time, a dot on the line, the station; the two ends larger. */
+.trips-stops {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.trips-stops > li {
+	align-items: center;
+	color: var(--ink2);
+	column-gap: 12px;
+	display: grid;
+	grid-template-columns: 40px 16px minmax(0, 1fr);
+	min-height: 24px;
+}
+.trips-stops > li[data-end] {
+	color: var(--ink);
+	font-weight: 500;
+	min-height: 32px;
+}
+.trips-stops > li > i {
+	align-self: stretch;
+	position: relative;
+}
+.trips-stops > li > i::before {
+	background: var(--stop);
+	bottom: 0;
 	content: '';
-	width: 100%;
-	margin-top: 12px;
-	border-top: 1.5px dashed color-mix(in srgb, currentColor 60%, transparent);
+	left: calc(50% - 1px);
+	opacity: 0.6;
+	position: absolute;
+	top: 0;
+	width: 1px;
 }
-[data-mode='flight'] .trips-track::before {
+.trips-stops > li:first-child > i::before {
+	top: 50%;
+}
+.trips-stops > li:last-child > i::before {
+	bottom: 50%;
+}
+.trips-stops > li > i::after {
+	background: var(--stop);
 	border-radius: 50%;
-	height: 9cqw;
+	box-shadow: 0 0 0 3px var(--canvas);
+	content: '';
+	height: 5px;
+	left: 50%;
+	position: absolute;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	width: 5px;
 }
-.trips-track > span {
-	box-shadow: 0 0 0 5px var(--canvas);
+.trips-stops > li[data-end] > i::after {
+	height: 9px;
+	width: 9px;
+}
+.trips-stops > li > span:last-child {
+	align-items: baseline;
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+}
+.trips-stops > li > span:last-child > :is(span, s) {
+	color: var(--ink3);
+	font-weight: 400;
 }
 
-.trips-fact dt {
-	display: flex;
+/* The MCP reply: a day's heading, its strip with the time passed, then each leg and its state. */
+.trips-reply + .trips-reply {
+	border-top: 1px solid var(--hairline);
+	margin-top: 8px;
+	padding-top: 8px;
+}
+.trips-reply-head {
 	align-items: center;
-	gap: 4px;
-	font-size: 13px;
-	color: var(--ink3);
-}
-.trips-fact dd {
-	font-size: 20px;
-	font-weight: 600;
-	margin: 4px 0 0;
-	overflow-wrap: anywhere;
-	letter-spacing: -0.035em;
-}
-.trips-fact s {
-	color: var(--ink3);
-	font-size: 14px;
-	font-weight: 400;
-	margin-inline-end: 8px;
-}
-.trips-fact[data-changed] :is(dd, dt) {
-	color: var(--warning);
-}
-.trips-actions {
 	display: flex;
+	gap: 8px;
+	min-height: 28px;
 }
-.trips-actions:empty {
+.trips-reply-head > span:nth-child(2) {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.trips-reply > .trips-strip {
+	margin-block: 4px 12px;
+}
+.trips-call {
+	align-items: center;
+	column-gap: 12px;
+	display: grid;
+	grid-template-areas: 'times route number state';
+	grid-template-columns: 5.5em minmax(0, 1fr) 72px 196px;
+	min-height: 32px;
+	padding-block: 4px;
+}
+.trips-strip + .trips-call {
+	border-top: 1px solid var(--hairline);
+	padding-top: 4px;
+}
+.trips-call > .trips-times {
+	grid-area: times;
+}
+.trips-call-route {
+	grid-area: route;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.trips-call > .trips-call-number {
+	grid-area: number;
+}
+.trips-times > .trips-call-number,
+.trips-call-post {
 	display: none;
 }
-.trips-actions .trips-action {
-	min-height: 44px;
-	font-size: 14px;
-	padding-inline: 16px;
-}
-.trips-actions button.trips-action {
-	background: var(--ink2);
-	color: var(--canvas);
-	border-color: transparent;
-	font-weight: 600;
-}
-/* The change before a leg, ruled out to the edge. */
-.trips-transfer {
-	color: var(--ink3);
-}
-.trips-transfer[data-tight] {
-	color: var(--warning);
-}
-.trips-transfer::after {
-	background: var(--hairline);
-	content: '';
-	flex: 1;
-	height: 1px;
-}
-
-/* A leg in one line. */
-.trips-leg {
-	align-items: center;
+.trips-call-state {
 	display: grid;
-	gap: 8px;
-	grid-template-columns: minmax(4.5em, max-content) 22px minmax(0, 1fr) auto;
-}
-.trips-leg[aria-current] {
-	background: var(--selected);
-	box-shadow: 0 0 0 6px var(--selected);
-}
-@media (hover: hover) {
-	.trips-board .trips-leg:not([aria-current]):hover {
-		background: color-mix(in srgb, var(--ink) 5%, transparent);
-		box-shadow: 0 0 0 6px color-mix(in srgb, var(--ink) 5%, transparent);
-	}
+	grid-area: state;
+	justify-items: start;
+	min-width: 0;
 }
 
-.trips-clock:last-child {
-	text-align: end;
-}
-.trips-mode {
-	color: var(--ink3);
-}
-.trips-leg[data-status='warning'] .trips-mode {
-	color: var(--warning);
-}
-.trips-leg[data-status='error'] :is(.trips-mode, .trips-name) {
-	color: var(--error);
-}
-
-/* At the largest text the line stacks, so nothing is cut. */
-@container (width < 340px) {
-	.trips-leg {
-		grid-template-columns: 22px minmax(0, 1fr);
+/* A phone's reply: the times and number over the stations, the state at the end. */
+@container (width < 560px) {
+	.trips-call {
+		grid-template-areas: 'times state' 'route state';
+		grid-template-columns: minmax(0, 1fr) auto;
+		padding-block: 4px;
 	}
-	.trips-leg > .trips-clock:first-child {
-		grid-column: 1 / -1;
-	}
-	.trips-leg > .trips-clock:last-child {
-		grid-column: 2;
-		text-align: start;
-	}
-	.trips-route,
-	.trips-route[data-mode='flight'] {
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	}
-	.trips-track {
+	.trips-call > .trips-call-number,
+	.trips-call-inline {
 		display: none;
+	}
+	.trips-call .trips-times {
+		display: block;
+	}
+	.trips-call .trips-dash,
+	.trips-times > .trips-call-number {
+		display: inline;
+	}
+	.trips-call-route {
+		color: var(--ink3);
+		white-space: normal;
+	}
+	.trips-call-state {
+		justify-items: end;
+	}
+	.trips-call-post {
+		display: block;
+		font-size: 12px;
+		line-height: 16px;
 	}
 }
 

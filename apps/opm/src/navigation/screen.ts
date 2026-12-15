@@ -34,7 +34,8 @@ import {ChapterKey, ChapterIdentity, ReadingIntent, Series, keyOf} from '#chapte
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {MarkChoice, OpmRoute, libraryOf, targetOf} from '#library/screen.ts'
+import {MarkChoice, OpmRoute, libraryOf, resumeOf, targetOf} from '#library/screen.ts'
+import type {ChapterRow} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
@@ -67,9 +68,12 @@ export const Model = Schema.Struct({
 // What a series' Back chooses: the home again.
 export const LEAVE_SERIES = 'leave-series'
 
+// What the web detail's Back chooses: the list again.
+export const LEAVE_CHAPTER = 'leave-chapter'
+
 export type Step = typeof Step.Type
-// What OPM's controls name besides a chapter's Read or Unread: a series or the way back from one, Back out of a chapter, or a page turn.
-export const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, 'back'])])
+// What OPM's controls name besides a chapter's Read or Unread: a series or the way back from one or from a chapter's detail, or Back out of a chapter.
+export const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, LEAVE_CHAPTER, 'back'])])
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
@@ -86,6 +90,7 @@ export const Message = UiSchema.TaggedEnum({
 	Mark: {mark: MarkChoice},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
 	PageRetry: {src: Schema.String},
+	Preview: {chapter: ChapterKey},
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
 	SaveSeen: {sequence: Schema.Natural},
@@ -204,6 +209,9 @@ export function chapterParts(
 				)
 		})
 	)
+	const picked = Option.flatMap(libraryOf(model.route).search.selected, number =>
+		Array.findFirst(chapters.chapters.rows, row => row.data.number === number)
+	)
 	return {
 		...chapters,
 		// The chapter a native list's selection opens.
@@ -264,6 +272,17 @@ export function chapterParts(
 		),
 		// The chapters on screen are the copy saved on this device, as the account is not admitted.
 		offline: Option.isSome(model.offline),
+		// The chapter the web's detail shows: the one chosen in the list, else the one to pick up, beside the list where there is room.
+		preview: {chapter: Option.orElse(picked, () => resumeOf(chapters.chapters.rows)), chosen: Option.isSome(picked)},
+		// Where a chapter's row in the web list leads: its detail.
+		previewHref: (row: ChapterRow) =>
+			OpmRoute.print(
+				OpmRoute.Library({
+					params: {},
+					search: {chapter: Option.none(), selected: Option.some(row.data.number), series: Option.some(chapters.series)}
+				})
+			),
+		previewed: p.part((el, event: string, id: ChapterKey) => el.on(event, Message.Preview({chapter: id}))),
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
 		readerBack: p.part((el, event: string) =>
 			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Chosen({id: 'back'}) : undefined))

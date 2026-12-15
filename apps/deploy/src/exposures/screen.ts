@@ -1,11 +1,14 @@
-import {Array, Function, Option, Schema, pipe} from 'effect'
+import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {ReachInput} from './contract.ts'
 
 import {InventoryItem} from '#inventory/contract.ts'
+import {host, reasonOf, shown} from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
+import {workloadName} from '#inventory/shared.ts'
+import type {Row} from '#inventory/shared.ts'
 import {machineHost} from '#machine/screen.ts'
 
 // The sheet that publishes a port, and the messages that fill it.
@@ -40,11 +43,11 @@ export function exposeSheet(
 	// Where the sheet would publish the port: the machine's tailnet name and the port, or the app's own name on its Auth domain.
 	const address =
 		dialog.kind === 'public'
-			? Option.map(dialog.port.publicHost, host => `https://${host}`)
+			? Option.map(dialog.port.publicHost, name => `https://${name}`)
 			: pipe(
 					AsyncResult.value(inventory),
 					Option.flatMap(machineHost),
-					Option.map(host => `https://${host}:${port}`)
+					Option.map(name => `https://${name}:${port}`)
 				)
 	return {
 		...dialog,
@@ -56,4 +59,28 @@ export function exposeSheet(
 			? Option.getOrElse(address, Function.constant('No tailnet address'))
 			: 'Waiting for current port ownership'
 	}
+}
+
+// Every HTTPS address Deploy owns: its host, then the service it reaches and why the machine does not serve it as saved, and who reaches it in its state's colour. A row opens the service.
+export function exposureRows(rows: readonly Row[]) {
+	return Array.flatMap(rows, row =>
+		Array.map(row.exposures, site => {
+			const service = Option.liftPredicate(workloadName(row.item), () => row.item.kind !== 'exposure')
+			return {
+				host: Option.match(site.url, {onNone: () => shown(site.port, port => `Port ${port}`), onSome: host}),
+				id: site.id,
+				line: pipe(
+					[service, Option.liftPredicate(reasonOf(site), () => site.health !== 'quiet')],
+					Array.getSomes,
+					Array.join(' · '),
+					Option.liftPredicate(String.isNonEmpty)
+				),
+				opens: row.item.id,
+				state: {
+					state: site.health === 'quiet' ? ('healthy' as const) : site.health,
+					text: Option.contains(site.publicAccess, true) ? 'Public' : 'Tailnet'
+				}
+			}
+		})
+	)
 }

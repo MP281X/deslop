@@ -28,7 +28,10 @@ function unavailable(line: string) {
 export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const controls = headerActions(h, {actions: screen.actions, choose: screen.choose})
 	const app = screen.detail
-	if (screen.machineSelected) return {...machinePage(h, screen, directory), controls}
+	if (screen.machineSelected) {
+		const machine = machinePage(h, screen, directory)
+		return {...machine, controls: [machine.controls, controls]}
+	}
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
 		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not found')

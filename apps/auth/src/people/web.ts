@@ -1,60 +1,32 @@
-import {String, Array, Filter, Function, Option, Predicate} from 'effect'
-
-import type {View} from 'effect/ui'
+import {Function, Option} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {section} from '@deslop/components/web/split'
+import {facts} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 import {caption} from '@deslop/components/web/styles'
 
-import {waitingLine} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 
 import type {DirectoryScreen} from '#identity/screen.ts'
 
-// A person's row: their picture and name, and for someone waiting that they ask to join and for how long, in the warning colour. What it does, the MCP view gives it.
-export function personRow(h: WebHost, person: AuthRow, action: View.Input<never>) {
-	const title = Row.Title(h, {text: person.item.title, tone: person.waiting ? 'warning' : undefined})
-	const line = waitingLine(person)
-	const value = person.waiting ? Option.getOrUndefined(person.item.trailing) : undefined
-	return Row.Root(h, {key: person.item.id}).children(
-		Row.Content(h).children(
-			Row.Avatar(h, person.mark),
-			Predicate.isUndefined(line) || String.isEmpty(line)
-				? title
-				: Row.Labels(h).children(title, Row.Line(h).children(line)),
-			Predicate.isNotUndefined(value) && !String.isEmpty(value) && Row.Value(h, {text: value})
-		),
-		action
-	)
+// A person's role in its colour: waiting for an answer in amber, Admin in blue, Member in green.
+export function roleMark(h: WebHost, person: AuthRow) {
+	if (person.waiting) return Row.State(h, 'warning', 'Waiting')
+	return Row.Status(h, {tone: person.facts.role === 'Admin' ? 'progress' : 'healthy'}).children(person.facts.role)
 }
 
-// Who waits for an answer, untitled and first, and everyone else under People; either is false when nobody is in it.
-export function peopleSections(h: WebHost, people: readonly AuthRow[], draw: (person: AuthRow) => View.Content<never>) {
-	const [members, waiting] = Array.partition(
-		people,
-		Filter.fromPredicate((person: AuthRow) => !person.waiting)
-	)
-	return {
-		members: Array.isReadonlyArrayNonEmpty(members) && section(h, 'people', 'People', Array.map(members, draw)),
-		waiting: Array.isReadonlyArrayNonEmpty(waiting) && section(h, 'answer', '', Array.map(waiting, draw))
-	}
-}
-
-// A person's page: when they asked to join, or since when they have been in. Approve and Deny are its header menu's.
+// A person's page: their handle, how they sign in, and when they asked to join or since when they have been in. Approve and Deny are its header's.
 export function personPage(h: WebHost, person: AuthRow) {
-	return section(
-		h,
-		'person',
-		'',
-		Row.Root(h, {key: 'since'}).children(
-			Row.Content(h).children(
-				Row.Title(h, {text: person.waiting ? 'Requested' : 'Joined'}),
-				Row.Value(h, {text: Option.getOrElse(person.item.trailing, Function.constant('—'))})
-			)
-		)
-	)
+	return facts(h, 'person', [
+		{label: 'Handle', symbol: 'info.circle', value: person.facts.username},
+		{label: 'Sign-in', symbol: person.facts.signIn === 'GitHub' ? 'globe' : 'lock', value: person.facts.signIn},
+		{
+			label: person.waiting ? 'Requested' : 'Joined',
+			symbol: 'clock',
+			value: Option.getOrElse(person.item.trailing, Function.constant('—'))
+		}
+	])
 }
 
 // The question before a waiting person is turned away.

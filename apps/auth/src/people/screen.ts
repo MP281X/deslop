@@ -166,11 +166,6 @@ function personRow(person: Person, now: DateTime.Utc) {
 	} satisfies AuthRow
 }
 
-// Under a waiting person's name: that they ask to join.
-export function waitingLine(person: AuthRow) {
-	return Option.getOrUndefined(Option.map(person.item.problem, Struct.get('reason')))
-}
-
 // The sheet that asks before a waiting person is denied, for as long as they are still waiting.
 export function denialOf(people: PeopleRead, target: Option.Option<AdmissionTarget>) {
 	return Option.flatMap(target, asked =>
@@ -180,6 +175,11 @@ export function denialOf(people: PeopleRead, target: Option.Option<AdmissionTarg
 			Option.map(person => ({id: person.id, label: `Deny @${person.name}?`}))
 		)
 	)
+}
+
+// Every person as a row, in the order read.
+export function peopleRows(people: readonly Person[], now: DateTime.Utc) {
+	return Array.map(people, person => personRow(person, now))
 }
 
 // The people an admin lists beside their own sessions: everyone but the viewer, those waiting for approval first.

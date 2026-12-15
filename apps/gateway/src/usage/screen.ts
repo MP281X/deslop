@@ -18,15 +18,17 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {bars} from '@deslop/components/board'
-import {compactCountFormat, usdOf} from '@deslop/components/format'
+import {Figure, compactCountFormat, figureText, usdFigure} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import type {InkedBrand} from '@deslop/components/tokens'
+import {brandInk} from '@deslop/components/tokens'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AiUsageBucket} from '#ai-metering/contract.ts'
 import type {AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiKeyEntry, AiProvider} from '#ai-proxy/contract.ts'
-import {PROVIDER_ORDER} from '#ai-proxy/screen.ts'
+import {PROVIDER_ORDER, appName, modelOf} from '#ai-proxy/screen.ts'
 import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '#connections/contract.ts'
 
 // A slot holds this many of a range's buckets: the buckets of a day or a week would crowd a chart.
@@ -102,7 +104,13 @@ export type Moment = {
 }
 
 // What one app or one model spent and counted over a span.
-export type Part = {readonly name: string; readonly use: KeyUse}
+export type Part = {
+	readonly brand: Option.Option<InkedBrand>
+	readonly fraction: number
+	readonly label: string
+	readonly name: string
+	readonly use: KeyUse
+}
 
 export type Board = {
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
@@ -267,14 +275,28 @@ export function totalOver(board: Board, span: readonly number[]) {
 }
 
 // What each name some calls carry spent and counted, by name, so a row keeps its place as the figures change under a finger.
-function partsOf(buckets: readonly AiUsageBucket[], name: (bucket: AiUsageBucket) => Option.Option<string>) {
-	return pipe(
+function partsOf(
+	buckets: readonly AiUsageBucket[],
+	name: (bucket: AiUsageBucket) => Option.Option<string>,
+	display: (id: string) => ReturnType<typeof modelOf>
+) {
+	const parts = pipe(
 		Array.flatMap(buckets, bucket => Option.toArray(Option.map(name(bucket), found => ({bucket, name: found})))),
 		Array.groupBy(Struct.get('name')),
 		Record.toEntries,
-		Array.map(entry => ({name: entry[0], use: useOf(Array.map(entry[1], Struct.get('bucket')))}) satisfies Part),
+		Array.map(entry => ({name: entry[0], use: useOf(Array.map(entry[1], Struct.get('bucket')))})),
 		Array.sortWith(Struct.get('name'), Order.String)
 	)
+	const peak = Array.reduce(parts, 0, (cost, part) => Number.max(cost, part.use.cost))
+	return Array.map(parts, part => {
+		const shown = display(part.name)
+		return {
+			...part,
+			brand: shown.brand,
+			fraction: peak > 0 ? part.use.cost / peak : 0,
+			label: shown.name
+		} satisfies Part
+	})
 }
 
 // What each app and each model spent and counted over the span, through one key or through all of them.
@@ -294,11 +316,18 @@ export function spendParts(
 				Option.match(provider, {onNone: Function.constTrue, onSome: found => Option.contains(bucket.provider, found)})
 		)
 	)
-	return {apps: partsOf(buckets, bucket => bucket.app), models: partsOf(buckets, bucket => bucket.model)}
+	return {
+		apps: partsOf(
+			buckets,
+			bucket => bucket.app,
+			id => ({brand: Option.none(), name: appName(id)})
+		),
+		models: partsOf(buckets, bucket => bucket.model, modelOf)
+	}
 }
 
 // The bars of the home's spend and of each key's and server's own, all on one scale per kind.
-export function barsOf(board: Board, color: string) {
+export function barsOf(board: Board, color: string, providerInk: (provider: AiProvider) => string = brandInk) {
 	const keyMost = peakOf(
 		1e-6,
 		Array.flatMap(board.moments, moment => Array.map(board.keys, provider => moment.keys[provider]?.cost ?? 0))
@@ -311,7 +340,7 @@ export function barsOf(board: Board, color: string) {
 		keys: Record.fromIterableWith(board.keys, provider => [
 			provider,
 			Array.flatMap(board.moments, (moment, at) =>
-				bars(at, [{color, value: moment.keys[provider]?.cost ?? 0}], keyMost)
+				bars(at, [{color: providerInk(provider), value: moment.keys[provider]?.cost ?? 0}], keyMost)
 			)
 		]),
 		servers: Record.fromIterableWith(board.servers, id => [
@@ -324,11 +353,17 @@ export function barsOf(board: Board, color: string) {
 	}
 }
 
-export function spendLabel(use: KeyUse) {
-	if (use.missing > 0 && use.cost === 0) return '~Unknown'
+export function spendAmount(use: KeyUse) {
+	if (use.missing > 0 && use.cost === 0) return Figure.make({prefix: '~', slot: 'none', unit: '', value: 'Unknown'})
 	// Grouping the same calls by slot or by app introduces sub-nanodollar roundoff at half cents.
-	const amount = usdOf(use.cost < 0.01 ? use.cost : pipe(use.cost, Number.round(10), Number.round(2)))
-	return use.costUncertain ? `~${amount}` : amount
+	const amount = usdFigure(use.cost < 0.01 ? use.cost : pipe(use.cost, Number.round(10), Number.round(2)))
+	return use.costUncertain
+		? Figure.make({prefix: `~${amount.prefix}`, slot: amount.slot, unit: amount.unit, value: amount.value})
+		: amount
+}
+
+export function spendLabel(use: KeyUse) {
+	return figureText(spendAmount(use))
 }
 
 // A token count, compacted; `~` marks one that leaves out calls whose count nobody reported.
@@ -342,4 +377,12 @@ export function spendDetail(use: KeyUse) {
 	if (use.missing > 0) return `${tokens} · ${use.missing} incomplete`
 	if (use.costUncertain) return `${tokens} · estimated`
 	return tokens
+}
+
+// The grid counts millionths. Keep at least three decimal places below a dollar and all significant digits for tiny charges.
+export function dollarTick(millionths: number) {
+	const dollars = millionths / 1_000_000
+	if (dollars === 0) return '0'
+	if (dollars >= 1) return String.String(dollars)
+	return millionths % 1000 === 0 ? dollars.toFixed(3) : String.String(dollars)
 }

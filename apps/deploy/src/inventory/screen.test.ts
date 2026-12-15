@@ -6,12 +6,12 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {Control} from '@deslop/components/model'
 
-import {InventoryItem, InventoryWatch, ItemId, LogFrame, Process, SourceRead, UnitId} from './contract.ts'
+import {ExposureName, InventoryItem, InventoryWatch, ItemId, LogFrame, Process, SourceRead, UnitId} from './contract.ts'
 import {absenceConfirmed, badgeOf, rowsOf} from './screen.ts'
 import {logLines} from './shared.ts'
 
 import {actionsOf, appDetail, exposeRequest, freePorts, rowMenu, splitAction} from '#app-detail/screen.ts'
-import {reachKinds} from '#exposures/screen.ts'
+import {exposureRows, reachKinds} from '#exposures/screen.ts'
 
 const SERVICE = InventoryItem.make({
 	active: true,
@@ -266,5 +266,38 @@ it('puts a Restart he sent before recorded starts, and recorded starts before wh
 	assert.strictEqual(
 		Option.getOrThrow(badgeOf(SERVICE, now, {request: Option.none(), restarts: Array.take(starts, 2)})).tone,
 		'quiet'
+	)
+})
+
+// An HTTPS address on port 5173, served unless broken.
+function site(name: string, options: {readonly broken?: boolean; readonly public?: boolean}) {
+	return InventoryItem.make({
+		detail: options.broken === true ? 'Port changed owner' : '',
+		health: options.broken === true ? 'error' : 'quiet',
+		id: ItemId.make(`exposure:${name}`),
+		kind: 'exposure',
+		name: ExposureName.make(name),
+		port: Option.some(5173),
+		publicAccess: Option.some(options.public === true),
+		state: 'active',
+		url: Option.some(`https://${name}.example.com/`)
+	})
+}
+
+it('lists every exposure under the service it reaches, who reaches it, or why it is not served, and an unowned one alone', () => {
+	const served = site('app', {public: true})
+	const broken = site('old', {broken: true})
+	const loose = site('docs', {})
+	const rows = exposureRows([
+		{exposures: [served, broken], item: SERVICE, listeners: []},
+		{exposures: [loose], item: loose, listeners: []}
+	])
+	assert.deepStrictEqual(
+		Array.map(rows, found => [found.host, found.line, found.opens, found.state]),
+		[
+			['app.example.com', Option.some('app'), SERVICE.id, {state: 'healthy', text: 'Public'}],
+			['old.example.com', Option.some('app · Port changed owner'), SERVICE.id, {state: 'error', text: 'Tailnet'}],
+			['docs.example.com', Option.none(), loose.id, {state: 'healthy', text: 'Tailnet'}]
+		]
 	)
 })

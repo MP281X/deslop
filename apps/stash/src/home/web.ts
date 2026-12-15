@@ -1,32 +1,33 @@
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Number, Option, String} from 'effect'
 
 import {Mount} from 'effect/ui'
+import type {View} from 'effect/ui'
 
-import {countFormat} from '@deslop/components/format'
+import {countOf} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import '@deslop/components/web/library.css'
 import {colors} from '@deslop/components/tokens'
-import {Icon} from '@deslop/components/web'
+import {ICON_SIZE, Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {WatchLayout} from '@deslop/components/web/layout'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {headerActions, list, section, searchField, sheet, splitPane} from '@deslop/components/web/split'
-import {breaks, grid, muted, statusMessage} from '@deslop/components/web/styles'
+import {headerActions, list, searchField, section, sheet, splitPane, viewControl} from '@deslop/components/web/split'
+import {breaks, statusMessage} from '@deslop/components/web/styles'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {Message, tagRowId} from './screen.ts'
+import {Message, tagOfRowId, tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
 import {image} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
-import {article, entry} from '#saved/web.ts'
+import {article, cell, entry} from '#saved/web.ts'
 
 const components = webComponents<never>()
 
@@ -78,7 +79,7 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 					.attr('role', 'status')
 					.children(results.loading ? 'Searching notes…' : `No results for “${String.trim(screen.searchText)}”`)
 		]
-	}).class('stash-results')
+	})
 }
 
 // A tag's rules sit beside the list of saves, so the home and a tag's page are one screen.
@@ -86,13 +87,15 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
-			// Every tag with all its notes, the busiest first, as the iPhone and a tag's page count them.
-			const tags = Array.map(screen.home.tags, tag => tagRow(h, screen, tag.name, countFormat.format(tag.count)))
+			const range = Option.some(screen.home.range)
+			const shownTag = Option.flatMap(screen.selection.id, tagOfRowId)
+			// Each tag's bar is its share of the busiest tag's saves.
+			const busiest = Array.reduce(screen.home.tags, 1, (most, tag) => Number.max(most, tag.count))
 			return h.div.children(
 				splitPane(h, {
 					app: 'stash',
 					back: Option.map(screen.selection.id, () => ({
-						href: StashRoute.Home.href({search: {range: Option.some(screen.home.range)}}),
+						href: StashRoute.Home.href({search: {range}}),
 						press: screen.selection.back
 					})),
 					detail: screen.articleOpen ? article(h, screen) : detail(h, screen),
@@ -101,18 +104,13 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 						content: () => [
 							empty &&
 								h.p
-									.style({
-										...muted,
-										font: '400 16px/1.4 var(--font-sans)',
-										margin: '24px auto',
-										maxWidth: 'var(--stash-measure)',
-										textAlign: 'center'
-									})
+									.key('empty')
+									.class('split-state')
+									.style(statusMessage)
 									.children('Paste a link or drop a photo to save it.'),
 							...Option.toArray(
 								Option.map(screen.actionProblem, problem =>
 									Row.Root(h, {key: 'problem'})
-										.class('stash-problem')
 										.attr('role', 'alert')
 										.children(
 											Row.Content(h).children(Row.Title(h, {text: problem, tone: 'error', wrap: true})),
@@ -122,51 +120,50 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							),
 							Option.match(screen.home.results, {
 								onNone: () =>
-									// The days in one reading column, and the topics in a rail beside them once the list is wide.
-									h.div
-										.class('stash-library')
-										.style({...grid, fontFamily: 'var(--font-sans)', justifyContent: 'center', paddingBottom: '24px'})
-										.children(
-											h.div.key('days').children(
-												Array.map(screen.home.days, day =>
-													h.section
-														.key(day.key)
-														.class('stash-day')
-														.children(
-															h.h2.children(
-																pipe(
-																	day.label,
-																	String.split(' '),
-																	Array.map(part => h.span.children(part))
-																)
-															),
-															h.div.attr('role', 'list').children(entries(h, screen, day.rows))
-														)
+									screen.view === 'pictures'
+										? h.div
+												.key('pictures')
+												.class('stash-pictures')
+												.attr('role', 'list')
+												.children(
+													Array.flatMap(screen.home.days, day => Array.map(day.rows, note => cell(h, screen, note)))
 												)
-											),
-											Array.isReadonlyArrayNonEmpty(tags) &&
-												h.aside
-													.key('topics')
-													.class('stash-topics')
-													.attr('aria-label', 'Tags')
-													.children(section(h, 'tags', 'Tags', tags))
-										),
+										: list(h, {
+												key: 'days',
+												rows: Array.map(screen.home.days, day =>
+													section(h, day.key, day.label, entries(h, screen, day.rows), {
+														trailing: countOf(day.rows.length, 'save', 'saves')
+													})
+												)
+											}),
 								onSome: results => found(h, screen, results)
 							})
 						],
 						controls: [
-							h.label
-								.class('split-file stash-photo')
-								.style({borderRadius: '6px', color: colors.ink, justifyContent: 'center', width: '44px'})
-								.attr('title', 'Choose photo')
-								.children(
-									Icon(h, 'photo', 19),
-									screen
-										.choosePhoto(h.input, 'change', photo)
-										.attrs({accept: 'image/*', 'aria-label': 'Choose photo', type: 'file'})
-										.disabled(!screen.canCapture)
-										.value('')
-								),
+							!empty &&
+								Option.isNone(screen.home.results) &&
+								viewControl(h, {
+									choose: screen.viewChoose,
+									label: 'Show saves as',
+									selected: screen.view,
+									views: [
+										{id: 'list', label: 'List', symbol: 'list.bullet'},
+										{id: 'pictures', label: 'Pictures', symbol: 'square.grid.2x2'}
+									]
+								}),
+							h.div.class('design-toolbar').children(
+								h.label
+									.class('design-control design-icon-control design-toolbar-symbol stash-photo')
+									.attr('title', 'Choose photo')
+									.children(
+										Icon(h, 'photo', ICON_SIZE),
+										screen
+											.choosePhoto(h.input, 'change', photo)
+											.attrs({accept: 'image/*', 'aria-label': 'Choose photo', type: 'file'})
+											.disabled(!screen.canCapture)
+											.value('')
+									)
+							),
 							headerActions(h, screen.toolbar)
 						],
 						read: screen.notesRead,
@@ -188,15 +185,39 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 										autocomplete: 'off',
 										enterkeyhint: 'search',
 										name: 'search',
-										placeholder: 'Search',
+										placeholder: `Search ${countOf(screen.home.notes.length, 'save', 'saves')}`,
 										spellcheck: 'false',
 										type: 'search'
 									})
-									.value(screen.searchText)
+									.value(screen.searchText),
+								{shortcut: '/'}
 							),
-						subtitle: screen.saved,
 						title: 'Stash'
 					},
+					notice: screen.saved,
+					// Every save, then every tag with all its notes, the busiest first, as the iPhone and a tag's page count them.
+					pages: [
+						{
+							count: Option.some(screen.home.notes.length),
+							current: Option.isNone(shownTag) && !screen.articleOpen,
+							href: StashRoute.Home.href({search: {range}}),
+							label: 'All saves',
+							mark: Option.none(),
+							press: Option.some(screen.selection.back),
+							share: Option.none()
+						},
+						...Array.map(screen.home.tags, tag => ({
+							count: Option.some(tag.count),
+							current: Option.contains(shownTag, tag.name),
+							href: StashRoute.Tag.href({params: {tag: tag.name}, search: {range}}),
+							label: tag.name,
+							mark: Option.none(),
+							press: Option.some(<B extends View.PartTarget<string>>(link: B, event: string) =>
+								screen.openTag(link, event, tag.name)
+							),
+							share: Option.some(tag.count / busiest)
+						}))
+					],
 					retry: screen.retry
 				}).attr('data-stash', ''),
 				...Option.toArray(

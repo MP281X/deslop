@@ -344,12 +344,16 @@ export function routeDepth(route: DeployRoute) {
 export function listRoute(route: DeployRoute, state: {readonly missing: boolean}) {
 	if (!DeployRoute.isAnyOf(['Home'])(route)) return DeployRoute.Home({search: {}})
 	if (Option.isNone(route.search.app) || !isDetail(route) || state.missing) {
-		return DeployRoute.Home({search: {range: route.search.range}})
+		return DeployRoute.Home({search: {page: route.search.page, range: route.search.range}})
 	}
 	if (Option.isSome(route.search.from)) {
-		return DeployRoute.Home({search: {app: route.search.from, pane: Option.some('process'), range: route.search.range}})
+		return DeployRoute.Home({
+			search: {app: route.search.from, page: route.search.page, pane: Option.some('process'), range: route.search.range}
+		})
 	}
-	return DeployRoute.Home({search: {app: route.search.app, pane: Option.some('apps'), range: route.search.range}})
+	return DeployRoute.Home({
+		search: {app: route.search.app, page: route.search.page, pane: Option.some('apps'), range: route.search.range}
+	})
 }
 
 // The link to an app's traces in Scope, over the range on screen; none while the server names no Scope.
@@ -379,6 +383,12 @@ export function selectRoute(route: Extract<DeployRoute, {_tag: 'Home'}>, id: Ite
 		Option.flatMap(() => route.search.app)
 	)
 	return DeployRoute.Home({
-		search: {app: Option.some(id), from, pane: Option.some('process'), range: route.search.range}
+		search: {
+			app: Option.some(id),
+			from,
+			page: route.search.page,
+			pane: Option.some('process'),
+			range: route.search.range
+		}
 	})
 }

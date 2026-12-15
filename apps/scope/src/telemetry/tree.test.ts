@@ -126,6 +126,21 @@ it('attaches a linked trace beneath the span that started it', () => {
 	)
 })
 
+it('gives a span whose parents loop no parent, so no walk up its parents loops', () => {
+	const looped = [
+		spanOf({name: 'first', parentSpanId: '0000000000000002', status: 'failed'}),
+		spanOf({name: 'second', parentSpanId: '0000000000000001', spanId: '0000000000000002', start: 5})
+	]
+	const tree = traceTree(TraceId.make(A), looped, DateTime.makeUnsafe(0), [])
+	assert.deepStrictEqual(
+		Array.map(tree.spans, span => [span.name, span.depth, Option.map(span.parent, Struct.get('spanId'))]),
+		[
+			['first', 0, Option.none()],
+			['second', 1, Option.some(SpanId.make('0000000000000001'))]
+		]
+	)
+})
+
 it('counts operations in the selected range while keeping retained app tabs', () => {
 	assert.sameDeepMembers(
 		Array.map(overviewOfInputs(Array.take(INPUTS, 1)).apps, app => [

@@ -195,3 +195,20 @@ export function meter<M>(h: Html.H<M>, fraction: number, options: MeterOptions =
 			width: Predicate.isUndefined(options.ring) ? undefined : `${options.ring}px`
 		})
 }
+
+// A quantity drawn and said: its bar or ring, then its number, the number over the bar where `stacked`. `width` is the number's column, as wide as its widest figure.
+export function quantity<M>(
+	h: Html.H<M>,
+	fraction: number,
+	figure: Figure,
+	options: MeterOptions & {readonly stacked?: boolean; readonly width?: number} = {}
+) {
+	return h.span
+		.class('design-quantity')
+		.attrs({
+			'data-ring': Predicate.isUndefined(options.ring) ? undefined : '',
+			'data-stacked': options.stacked === true ? '' : undefined
+		})
+		.style({'--figure-width': Predicate.isUndefined(options.width) ? undefined : `${options.width}px`})
+		.children(meter(h, fraction, options), Row.Figure(h, figure))
+}

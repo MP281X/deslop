@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
@@ -32,10 +32,12 @@ export const SearchMessage = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
 	// The search folded back into the header: its text cleared, back to the operations.
 	Closed: {},
-	// A view chosen from the web's menu or the iPhone's scopes: a page of its own in the history.
+	// A scope chosen under the iPhone's field: the same text searched in another view, a page of its own in the history.
 	Mode: {mode: BrowserMode},
 	// The header's search opened over the list.
 	Opened: {},
+	// A page chosen from the web's sidebar: another view with its own search, so the text and an opened field stay behind.
+	Page: {mode: BrowserMode},
 	Read: {key: Schema.String, result: LogRead},
 	Resume: SearchDraft.fields,
 	// The list is back on the operations after a close, so the header's search button can take focus.
@@ -56,7 +58,7 @@ function readKey(props: {readonly app: Option.Option<AppName>; readonly range: T
 	return `${props.range}:${Option.getOrElse(props.app, Function.constant(''))}:${String.trim(text)}`
 }
 
-// A change of view pushes an entry, so the browser's Back returns to the list it left; the log text stays in the field.
+// A change of view pushes an entry, so the browser's Back returns to the list it left.
 function changeView(route: ScopeRoute, mode: BrowserMode) {
 	const next = viewSearch(route.search, mode)
 	return Command.asNoop(
@@ -65,7 +67,11 @@ function changeView(route: ScopeRoute, mode: BrowserMode) {
 			route,
 			{
 				metric: Option.getOrUndefined(Option.map(next.metric, Option.some)),
+				operation: Option.getOrUndefined(Option.map(next.operation, Option.some)),
 				pane: Option.getOrUndefined(Option.map(next.pane, Option.some)),
+				side: Option.getOrUndefined(Option.map(next.side, Option.some)),
+				span: Option.getOrUndefined(Option.map(next.span, Option.some)),
+				trace: Option.getOrUndefined(Option.map(next.trace, Option.some)),
 				view: Option.getOrUndefined(Option.map(next.view, Option.some))
 			},
 			{history: 'push'}
@@ -113,25 +119,13 @@ export const SourceBrowser = Component.define({
 		const current = model.answers === readKey(p.props, model.value)
 		const view = viewOf(p.props.route.search)
 		return {
-			changeMode: p.part((el, event: string, mode: BrowserMode) => el.on(event, SearchMessage.Mode({mode}))),
+			changeMode: p.part((el, event: string, mode: BrowserMode) => el.on(event, SearchMessage.Page({mode}))),
 			// The search's scope chosen under the iPhone's field: `operations`, `logs` or `metrics`.
 			chooseMode: p.part((el, event: string) =>
 				el.on(event, payload => {
 					if (Schema.is(Schema.Struct({value: BrowserMode}))(payload)) return SearchMessage.Mode({mode: payload.value})
 					return undefined
 				})
-			),
-			// The web header's View menu: the item it names is the mode, `operations`, `metrics` or `logs`.
-			chooseView: p.part((el, event: string, idOf: (payload: unknown) => Option.Option<string>) =>
-				el.on(event, payload =>
-					Option.getOrUndefined(
-						pipe(
-							idOf(payload),
-							Option.filter(Schema.is(BrowserMode)),
-							Option.map(mode => SearchMessage.Mode({mode}))
-						)
-					)
-				)
 			),
 			close: p.part((el, event: string) => el.on(event, SearchMessage.Closed())),
 			// The search form's keydown: Escape closes it from the field or its buttons.
@@ -188,12 +182,16 @@ export const SourceBrowser = Component.define({
 			}
 			return $.evolve({opened: false, returning: true, value: ''}).run(changeView($.props.route, 'operations'))
 		},
-		// The text stays across a change of mode, as Mail keeps it across mailboxes.
+		// The text stays across a change of scope, as the system's scope bar searches the same text.
 		Mode: ($, input) =>
 			viewOf($.props.route.search) === input.mode
 				? $.model
 				: $.evolve({returning: false}).run(changeView($.props.route, input.mode)),
 		Opened: $ => $.evolve({opened: true, returning: false}).run(SearchField.focus),
+		Page: ($, input) =>
+			viewOf($.props.route.search) === input.mode
+				? $.model
+				: $.evolve({opened: false, returning: false, value: ''}).run(changeView($.props.route, input.mode)),
 		Read: ($, input) => {
 			if (viewOf($.props.route.search) !== 'logs' || input.key !== readKey($.props, $.model.value)) return $.model
 			// A read asked again for the same text keeps its answer until the new one lands.

@@ -5,6 +5,13 @@ const LENGTH = /(?<![\w.#-])-?(?<number>\d*\.?\d+)(?<unit>px|rem)\b/gu
 const SHORTHAND = /^(?:(?<weight>\d{3}|bold)\s+)?(?<size>\d*\.?\d+(?:px|rem))/u
 // A declaration, or a comment or @font-face rule whose declarations describe rather than style.
 const DECLARATION = /\/\*[\s\S]*?\*\/|@font-face\s*\{[^}]*\}|(?<property>[a-z-]+)\s*:\s*(?<value>[^;{}]+)[;}]/gu
+const COMMENT = /\/\*[\s\S]*?\*\//gu
+// The selector list of the innermost rule still open at the end of a stylesheet's prefix.
+const RULE_HEAD = /(?<selector>[^{};]*)\{[^{}]*$/u
+// The document root: the house page sets its scheme there and an MCP App's host replaces it there.
+const DOCUMENT_ROOT = /^(?:html(?:\[[^\]]*\])*|:root)$/u
+// Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
+const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
 // Deslop's design scale, the one every web view, stylesheet and MCP App uses. Type roles: label 12/16, mono 13/20, body 14/20 (16/24 folded), title 20/28.
 const FONT_SIZES = [12, 13, 14, 15, 16, 20]
@@ -131,6 +138,27 @@ export function offScale(property: string, value: string): Option.Option<string>
 	return Option.none()
 }
 
+// A colour scheme set below the root, read from the stylesheet before its declaration, resets what the page or the host chose for everything inside it.
+function schemeOffRoot(before: string) {
+	return pipe(
+		before,
+		String.replaceAll(COMMENT, ''),
+		String.match(RULE_HEAD),
+		Option.flatMapNullishOr(head => head.groups?.['selector']),
+		Option.exists(selector =>
+			pipe(
+				selector,
+				String.split(','),
+				Array.every(part => DOCUMENT_ROOT.test(String.trim(part)))
+			)
+		)
+	)
+		? Option.none()
+		: Option.some(
+				'color-scheme belongs on html or :root, where the page or an MCP App host sets it; below the root it overrides the host theme.'
+			)
+}
+
 // Each declaration of a stylesheet that is off the scale, by line.
 export function stylesheetFindings(css: string) {
 	return pipe(
@@ -143,6 +171,12 @@ export function stylesheetFindings(css: string) {
 					Option.fromUndefinedOr(found.groups?.['property']),
 					Option.flatMap(property => {
 						const value = found.groups?.['value'] ?? ''
+						if (property === 'color-scheme') return schemeOffRoot(String.slice(css, 0, found.index))
+						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
+							return Option.some(
+								`content ${String.trim(value)} is read aloud as part of its element's name. Give the glyph empty alternative text: content: ${String.trim(value)} / ''.`
+							)
+						}
 						return literalColour(property, value)
 							? Option.some(`${property} uses a literal colour. Use a colour role from @deslop/components/tokens.`)
 							: offScale(property, value)

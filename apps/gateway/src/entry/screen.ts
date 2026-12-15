@@ -10,6 +10,11 @@ import {Action} from '#reads'
 import {AiKeySecret, AiProvider, AiSetKey, keyProvider} from '#ai-proxy/contract.ts'
 import {PROVIDERS} from '#ai-proxy/screen.ts'
 
+const ADD_KEY = 'Add key'
+const ADD_SERVER = 'Add server'
+export const REPLACE = 'Replace'
+export const ADD = 'Add'
+
 // A key pasted whole grows the field by at least this much at once; typing never does.
 export const PASTED_LENGTH = 20
 
@@ -17,13 +22,29 @@ export type AddChoice = typeof AddChoice.Type
 export const AddChoice = Schema.Literals(['add-key', 'add-server'])
 
 export const ADD_ITEMS = [
-	Control.cases.Command.make({id: 'add-key', label: 'Add Key'}),
-	Control.cases.Command.make({id: 'add-server', label: 'Add Server'})
+	Control.cases.Command.make({id: 'add-key', label: ADD_KEY}),
+	Control.cases.Command.make({id: 'add-server', label: ADD_SERVER})
 ]
 
 // Native fields keep the same keyboard and masking for the entire edit. The web's inline field accepts either.
 export type EntrySheet = typeof EntrySheet.Type
 export const EntrySheet = Schema.TaggedUnion({Key: {}, Replace: {provider: AiProvider}, Server: {}})
+
+export function entryWords(sheet: EntrySheet) {
+	return EntrySheet.match(sheet, {
+		Key: () => ({field: 'Provider key', hint: 'oc_sk_…, sk-ant-… or sk-…', submit: ADD, title: ADD_KEY}),
+		Replace: found => {
+			const provider = PROVIDERS[found.provider]
+			return {
+				field: `New ${provider.name} key`,
+				hint: `Paste a key starting with ${provider.prefix}`,
+				submit: REPLACE,
+				title: `Replace ${provider.name} key`
+			}
+		},
+		Server: () => ({field: 'MCP server URL', hint: 'https://example.com/mcp', submit: ADD, title: ADD_SERVER})
+	})
+}
 
 // How the field draws its draft: masked as a key, or plainly as an address so a refused one can be corrected. A key's Replace takes a key alone; the Add field shows its draft only once it has a character no key has and does not begin as one, so a mistyped or refused key stays masked.
 export type EntryContent = typeof EntryContent.Type
@@ -53,14 +74,15 @@ export function entryOutcome(
 	const key = Option.liftPredicate(value, Schema.is(AiKeySecret))
 	return Option.match(replaced, {
 		onNone: () => {
-			if (Option.exists(open.sheet, EntrySheet.isAnyOf(['Server'])) && Option.isSome(key)) {
-				return Result.fail('Enter an HTTPS MCP server URL.')
-			}
+			const server = Option.exists(open.sheet, EntrySheet.isAnyOf(['Server']))
 			if (Option.exists(open.sheet, EntrySheet.isAnyOf(['Key'])) && Option.isNone(key)) {
 				return Result.fail('Enter an OpenCode, Anthropic or OpenAI key.')
 			}
-			if (Option.isSome(key)) return Result.succeed(Action.cases.SaveKey.make({input: AiSetKey.make({secret: entry})}))
+			if (!server && Option.isSome(key)) {
+				return Result.succeed(Action.cases.SaveKey.make({input: AiSetKey.make({secret: entry})}))
+			}
 			if (Result.isFailure(Url.fromString(value))) {
+				if (server) return Result.fail('Enter an HTTPS MCP server URL.')
 				return Result.fail(
 					'Enter a full HTTPS MCP URL, an OpenCode key (oc_sk_), an Anthropic key (sk-ant-), or an OpenAI key (sk-).'
 				)
