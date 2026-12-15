@@ -103,7 +103,8 @@ struct PaneColumnView: ExpoSwiftUI.View {
         item.view
           .padding(.horizontal, 16)
           .padding(.vertical, 6)
-          .background(.bar)
+          // Keep the picker opaque over scrolling rows without tinting the title or Duo's status rail.
+          .background(Color(uiColor: .systemGroupedBackground), ignoresSafeAreaEdges: .top)
       }
     }
     .toolbar {
