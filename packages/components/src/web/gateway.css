@@ -3,9 +3,14 @@
 	gap: 8px;
 }
 
-[data-app='gateway'] .gateway-row-content > .design-row-title {
+[data-app='gateway'] .gateway-row-content > .design-row-labels {
+	align-items: center;
+	flex-direction: row;
+	gap: 8px;
+}
+
+[data-app='gateway'] .design-row-labels > .design-row-title {
 	flex: 0 1 auto;
-	min-width: 48px;
 }
 
 [data-app='gateway'] .gateway-tail {
@@ -18,25 +23,72 @@
 	white-space: nowrap;
 }
 
-/* The state sits at the end of the name's cell, beside the action that answers it. */
-[data-app='gateway'] .gateway-row-content > .gateway-state {
+/* States and actions share a column edge across servers. */
+[data-app='gateway'] .gateway-state {
+	flex: 0 0 96px;
 	margin-inline-start: auto;
 }
 
-[data-app='gateway'] .gateway-row > .split-button {
-	margin-inline-end: 0;
+[data-app='gateway'] .gateway-state > span:last-child {
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 
-/* One bar column on every row, its figure 48 px wide, so the groups' bars start and end on the same edges. */
+[data-app='gateway'] .gateway-row > .split-button {
+	border-color: transparent;
+	margin-inline-end: 0;
+	padding-inline: 4px;
+	width: 88px;
+}
+
+[data-app='gateway'] .gateway-row:has(.gateway-state):not(:has(> .split-button)) > .gateway-row-content {
+	margin-inline-end: 96px;
+}
+
+[data-app='gateway'] [data-instructions] {
+	background: none;
+	border: 0;
+	cursor: pointer;
+	font: inherit;
+	padding: 0;
+	text-align: start;
+}
+[data-app='gateway'] [data-instructions]::before {
+	color: var(--ink3);
+	content: '▸';
+}
+[data-app='gateway'] [data-instructions][aria-expanded='true']::before {
+	content: '▾';
+}
+
+@media (width >= 640px) {
+	[data-app='gateway'] .gateway-detail-action {
+		display: none;
+	}
+}
+
+.gateway-add > [role='alert'] {
+	align-items: flex-start;
+	display: flex;
+	gap: 8px;
+}
+
 [data-app='gateway'] .gateway-amount {
 	flex: 0 0 40%;
 	margin-inline-end: 8px;
 	min-width: 112px;
-	--figure-width: 48px;
 }
 
-[data-app='gateway'] .gateway-row-content .gateway-line {
-	display: none;
+[data-app='gateway'] .split-chart:has(> small) {
+	position: relative;
+}
+
+[data-app='gateway'] .split-chart > small {
+	inset: 0;
+	align-content: center;
+	pointer-events: none;
+	position: absolute;
+	text-align: center;
 }
 
 /* What the whole range spent, the first line of the list. */
@@ -73,7 +125,22 @@
 	flex-basis: 100%;
 }
 
-/* Folded, the bar gives way: the figure stands over its bar, and where the row says it under the name, the name's line carries it alone. */
+/* In a narrow list the state and its glyph move together under the name. */
+@container (width < 560px) {
+	[data-app='gateway'] .gateway-row-content > .design-row-labels:has(.gateway-state) {
+		align-items: stretch;
+		flex-direction: column;
+		gap: 0;
+	}
+	[data-app='gateway'] .gateway-state {
+		flex: none;
+		margin-inline-start: 0;
+	}
+	[data-app='gateway'] .gateway-row:has(.gateway-state):not(:has(> .split-button)) > .gateway-row-content {
+		margin-inline-end: 0;
+	}
+}
+
 @container (width < 440px) {
 	[data-app='gateway'] .gateway-amount {
 		flex-basis: 56px;
@@ -88,14 +155,6 @@
 		width: 100%;
 	}
 
-	[data-app='gateway'] .gateway-row[data-line] > .gateway-amount {
-		display: none;
-	}
-
-	[data-app='gateway'] .gateway-row-content .gateway-line {
-		display: block;
-	}
-
 	@media (width < 640px) {
 		[data-app='gateway'] .gateway-summary {
 			font-size: 13px;
@@ -104,9 +163,9 @@
 	}
 }
 
-/* Narrower still, a state with its action beside it keeps its coloured glyph and the button says the rest. */
 @container (width < 320px) {
-	[data-app='gateway'] .gateway-row:has(> .split-button) .gateway-state > span:last-child {
-		display: none;
+	[data-app='gateway'] .gateway-row:has(.gateway-state) .gateway-amount {
+		flex-basis: 32px;
+		min-width: 32px;
 	}
 }
