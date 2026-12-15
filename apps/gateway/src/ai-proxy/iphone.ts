@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
@@ -14,10 +14,10 @@ import {brandInks, iphonePalettes} from '@deslop/components/tokens'
 import type {GatewayScreen} from '#app'
 
 import type {AiProvider} from './contract.ts'
-import {appName} from './screen.ts'
 import type {KeyRow} from './screen.ts'
 
 import {markOf} from '#connections/screen.ts'
+import {REPLACE} from '#entry/screen.ts'
 import {RESERVED_SPEND, spanned, spendFigure, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
@@ -51,7 +51,7 @@ export function keyRow(
 		})
 	return row<never>(system, theme, {
 		action: rejected
-			? rowAction<never>(system, {disabled: screen.busy || !screen.writable, label: 'Replace'}, el =>
+			? rowAction<never>(system, {disabled: screen.busy || !screen.writable, label: REPLACE}, el =>
 					screen.replace(el, 'buttonPress', key.provider)
 				)
 			: system
@@ -67,15 +67,22 @@ export function keyRow(
 	})
 }
 
-function modelTile(scheme: Scheme, name: string) {
-	const id = String.toLowerCase(name)
-	if (String.startsWith(id, 'claude-')) return LogoTile<never>(system, {brand: 'claude', scheme})
-	if (String.startsWith(id, 'gpt-')) return LogoTile<never>(system, {brand: 'openai', scheme})
-	return LogoTile<never>(system, {scheme, symbol: 'cpu'})
-}
-
 // What was spent by app and by model, each row ending in its spend: the home's over every key, a key's page over its own.
 export function spendSections(theme: Theme, parts: {readonly apps: readonly Part[]; readonly models: readonly Part[]}) {
+	function reading(part: Part) {
+		if (part.use.missing > 0 && part.use.cost === 0) return {value: spendLabel(part.use)}
+		return {
+			action: readingBar<never>(system, theme.scheme, {
+				fraction: part.fraction,
+				tint: Option.match(part.brand, {
+					onNone: () => iphonePalettes[theme.scheme].ink2,
+					onSome: maker => brandInks[maker][theme.scheme]
+				}),
+				value: spendLabel(part.use),
+				width: theme.large ? 144 : 64
+			})
+		}
+	}
 	return [
 		Array.isReadonlyArrayNonEmpty(parts.apps) &&
 			section<never>(
@@ -92,8 +99,8 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 							symbol: 'app',
 							tint: iphonePalettes[theme.scheme].ink2
 						}),
-						name: appName(app.name),
-						value: spendLabel(app.use)
+						name: app.label,
+						...reading(app)
 					})
 				)
 			),
@@ -105,10 +112,13 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 				Array.map(parts.models, model =>
 					fact<never>(system, theme, {
 						id: `model:${model.name}`,
-						mark: modelTile(theme.scheme, model.name),
-						name: model.name,
-						value: spendLabel(model.use),
-						// A model id's dated suffix is what tells two apart.
+						mark: LogoTile<never>(system, {
+							...Option.getOrUndefined(Option.map(model.brand, brand => ({brand}))),
+							scheme: theme.scheme,
+							symbol: 'bolt'
+						}),
+						name: model.label,
+						...reading(model),
 						wrap: true
 					})
 				)
@@ -126,7 +136,7 @@ export function keyColumn(h: PhoneHost, screen: GatewayScreen, theme: Theme, dir
 		value: key.masked
 	}
 	const credential = screen.writable
-		? linkRow<never>(system, theme, {...masked, name: 'Replace Key', opens: 'inside'}, el =>
+		? linkRow<never>(system, theme, {...masked, name: REPLACE, opens: 'inside'}, el =>
 				screen.replace(el, 'buttonPress', key.provider)
 			)
 		: fact<never>(system, theme, {...masked, name: 'Key'})
@@ -148,9 +158,10 @@ export function keyColumn(h: PhoneHost, screen: GatewayScreen, theme: Theme, dir
 								drawn: Option.map(spent, found => ({
 									axis: found.drawing.axis,
 									figure: spendFigure(keyOver(found.board, found.slots, key.provider)),
+									unit: 'usd' as const,
 									up: found.drawing.bars.keys[key.provider] ?? []
 								})),
-								failed: 'Couldn’t Load Spend',
+								failed: 'Couldn’t load spend',
 								pick: state.pick,
 								read: screen.aiUsage,
 								reserved: RESERVED_SPEND

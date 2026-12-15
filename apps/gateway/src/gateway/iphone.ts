@@ -10,7 +10,6 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
-import {iphonePalettes} from '@deslop/components/tokens'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
@@ -18,7 +17,7 @@ import type {GatewayScreen} from '#app'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {entrySheet} from '#entry/iphone.ts'
-import {ADD_ITEMS} from '#entry/screen.ts'
+import {ADD, ADD_ITEMS} from '#entry/screen.ts'
 import {drawingOf} from '#figure/iphone.ts'
 import {detail, home} from '#usage/iphone.ts'
 import {boardOf} from '#usage/screen.ts'
@@ -29,7 +28,6 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}), {
 			onNone: () => {
-				const ink = iphonePalettes[theme.scheme].ink
 				const board = boardOf(screen.directory.usagePeriod, {
 					ai: screen.aiUsage.value,
 					keys: screen.keys.value,
@@ -39,7 +37,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				const directory = {
 					board,
 					// Both detail charts share the range and its slots.
-					drawing: Option.map(board, found => drawingOf(found, screen.directory.usagePeriod, ink)),
+					drawing: Option.map(board, found => drawingOf(found, screen.directory.usagePeriod, theme.scheme)),
 					keys: Option.getOrElse(screen.keys.rows, Array.empty<KeyRow>),
 					servers: Option.getOrElse(screen.servers.rows, Array.empty<ServerRow>)
 				}
@@ -61,7 +59,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 											disabled: !screen.writable,
 											id: 'add',
 											items: ADD_ITEMS,
-											label: 'Add',
+											label: ADD,
 											primary: true,
 											symbol: Option.some('plus')
 										})
@@ -75,7 +73,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 										onNone: () =>
 											Option.getOrUndefined(
 												Option.map(screen.fieldError, cause =>
-													failureAlert({cause, dismiss: screen.directory.dismissSheet, title: 'Couldn’t Save'})
+													failureAlert({cause, dismiss: screen.directory.dismissSheet, title: 'Couldn’t save'})
 												)
 											),
 										onSome: sheet => entrySheet(h, screen, theme.scheme, sheet)

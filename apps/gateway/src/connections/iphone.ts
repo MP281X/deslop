@@ -132,9 +132,10 @@ export function serverColumn(
 										unit: 'calls',
 										value: countFormat.format(callsOver(found.board, found.slots, server.id))
 									},
+									unit: 'count' as const,
 									up: found.drawing.bars.servers[server.id] ?? []
 								})),
-								failed: 'Couldn’t Load Calls',
+								failed: 'Couldn’t load calls',
 								pick: state.pick,
 								read: screen.mcpUsage,
 								reserved: {detail: Option.none(), unit: 'calls', value: '000'}

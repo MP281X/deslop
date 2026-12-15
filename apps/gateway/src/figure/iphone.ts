@@ -2,12 +2,14 @@ import {Array, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import type {MirrorUnit} from '@deslop/components/native/mirror'
 import {boardAxis} from '@deslop/components/native/mirror'
 import {chartCell, fact, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import type {MirrorBar} from '@deslop/components/slots'
-import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
+import {brandInks, iphonePalettes} from '@deslop/components/tokens'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
@@ -35,8 +37,11 @@ export type Directory = {
 export type Figure = {readonly detail: Option.Option<string>; readonly unit: string; readonly value: string}
 
 // The board's axis and bars, once per read.
-export function drawingOf(board: Board, period: TimeFrame, ink: string) {
-	return {axis: boardAxis(board, period), bars: barsOf(board, ink)} satisfies Drawing
+export function drawingOf(board: Board, period: TimeFrame, scheme: Scheme) {
+	return {
+		axis: boardAxis(board, period),
+		bars: barsOf(board, iphonePalettes[scheme].ink2, provider => brandInks[provider][scheme])
+	} satisfies Drawing
 }
 
 // The slots every figure spans: the one a finger is on, else the whole range; with the drawing they are drawn on.
@@ -63,6 +68,7 @@ export function usageCell(
 		readonly drawn: Option.Option<{
 			readonly axis: Drawing['axis']
 			readonly figure: Figure
+			readonly unit: MirrorUnit
 			readonly up: readonly MirrorBar[]
 		}>
 		// What a read that failed with nothing held is titled, such as “Couldn’t Load Spend”.
@@ -106,7 +112,13 @@ export function usageCell(
 		onSome: found => [
 			chartCell<never>(system, theme, {
 				// Bars over the board's slots: time along the foot, and a finger across them names each slot.
-				chart: {...found.axis, down: [], up: found.up},
+				chart: {
+					...found.axis,
+					down: [],
+					label: found.unit === 'usd' ? 'Spend' : 'Calls',
+					unit: found.unit,
+					up: found.up
+				},
 				detail: pipe(
 					problemOf(options.read),
 					Option.map(problem => ({color: iphonePalettes[theme.scheme].error, text: problem.text})),
