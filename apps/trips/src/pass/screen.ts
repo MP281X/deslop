@@ -159,15 +159,12 @@ function statusOf(flight: Flight, now: DateTime.Utc) {
 }
 
 // The pass's headline in the system's colours: green once the leg is over, a problem's colour, else quiet, as any normal state is.
-export function headlineOf(status: {
-	readonly arrived: boolean
-	readonly problem: ProblemStatus | undefined
-	readonly text: string
-}) {
-	return {
-		state: status.arrived ? 'healthy' : (status.problem ?? 'inactive'),
-		text: status.text
-	} satisfies LegState
+export function headlineOf(pass: BoardingPass) {
+	return Option.map(
+		pass.status,
+		status =>
+			({state: status.arrived ? 'healthy' : (status.problem ?? 'inactive'), text: status.text}) satisfies LegState
+	)
 }
 
 // Only airports come from a directory with verified coordinates. A station name alone is ambiguous.
