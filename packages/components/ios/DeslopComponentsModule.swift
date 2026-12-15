@@ -45,6 +45,7 @@ public class DeslopComponentsModule: Module {
     ExpoUIView(PaneSplitView.self)
     ExpoUIView(PaneColumnView.self)
     ExpoUIView(PaneToolbarItemView.self)
+    ExpoUIView(PaneRowView.self)
 
     // Never unregistered: after an update reload the old module is destroyed after the new one registered, and would remove it.
     OnCreate {

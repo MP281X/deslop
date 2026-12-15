@@ -253,6 +253,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
       AnyView(view)
         .environment(\.readingPosition, position)
         .environment(\.paneBeside, width == .regular)
+        // The list beside the detail is narrower than the folded screen.
+        .environment(\.paneNarrow, index == 0 && width == .regular && !(bent && portrait))
     }
   }
 }

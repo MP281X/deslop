@@ -147,6 +147,9 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 	)
 }
 
+// A row in Swift: the system's labelled content, or its value under its name in a column narrower than the folded screen.
+const paneRow = packageView<{readonly gap: number; readonly marked: boolean}>('PaneRowView', {})
+
 // A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles keep one line, so comparable rows keep one height, and end in an ellipsis; accessibility sizes and `wrap` keep the whole text. Every row's divider starts at its text, after the mark, as in Settings.
 export function row<M>(
 	ui: SwiftUI,
@@ -207,16 +210,16 @@ export function row<M>(
 			.prop('modifiers', modifiers)
 			.children(label, ui.Spacer<M>().prop('minLength', 0), action)
 	}
-	return ui
-		.Labeled<M>()
+	// Beside a detail the value moves under the name, so the name keeps the width it has folded.
+	return paneRow<M>()
 		.key(options.id)
 		.prop('modifiers', modifiers)
+		.prop('gap', MARK_GAP)
+		.prop('marked', Predicate.isNotUndefined(options.mark) && options.mark !== false)
 		.children(
-			ui.Slot<M>().prop('name', 'label').children(label),
-			ui
-				.Slot<M>()
-				.prop('name', 'content')
-				.children(Predicate.isUndefined(action) ? value : ui.Stack<M>().prop('spacing', 8).children(value, action))
+			options.mark,
+			text,
+			Predicate.isUndefined(action) ? value : ui.Stack<M>().prop('spacing', 8).children(value, action)
 		)
 }
 
