@@ -14,6 +14,7 @@ import {
 	Option,
 	Order,
 	Predicate,
+	Record,
 	Ref,
 	Schema,
 	Semaphore,
@@ -35,7 +36,7 @@ import {Lookups} from './contract.ts'
 import type {FaFlight, FaFlights} from './contract.ts'
 import {FlightAware} from './flightaware.ts'
 import {migrations} from './migrations.ts'
-import {designatorOf, flightTracking, isDue, lookupGroups, reportOf, trackingIdentity, unchangedAt} from './status.ts'
+import {designatorOf, flightTracking, isDue, lookupGroups, reportOf, trackingIdentity, unchangedIn} from './status.ts'
 import type {LookupKey, TrackingIdentity} from './status.ts'
 import {BROWSER, Italo, TrenitaliaRun, VIAGGIATRENO, followed, italoTracking, trenitaliaTracking} from './trains.ts'
 
@@ -168,13 +169,11 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			const reports = Semaphore.withPermit(
 				turns,
 				Effect.gen(function* () {
-					const items = Array.getSomes(
-						Array.zipWith(
-							group,
-							yield* pipe(group, Array.map(Struct.get('id')), Effect.forEach(flights.find, {concurrency: 1})),
-							unchangedAt(yield* DateTime.now)
-						)
+					const found = Record.fromIterableBy(
+						yield* flights.findMany(Array.map(group, Struct.get('id'))),
+						Struct.get('id')
 					)
+					const items = unchangedIn(group, found, yield* DateTime.now)
 					if (!Array.isArrayNonEmpty(items)) return []
 					return Array.getSomes(Array.map(items, reportOf((yield* lookup(Array.headNonEmpty(items), now)).flights)))
 				})

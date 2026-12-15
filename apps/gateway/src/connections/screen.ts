@@ -24,6 +24,17 @@ export const connectionsMessages = {
 	Servers: {result: ServersRead}
 }
 
+const MARKS_BY_APP: Readonly<Record<string, string>> = appMarks
+
+// Our own app's icon, the one mark every surface gives a host at our app domain.
+export function appMarkOf(app: string) {
+	return pipe(
+		MARKS_BY_APP,
+		Record.get(app),
+		Option.map(source => ({pixel: true, source}) satisfies MarkOptions)
+	)
+}
+
 // What stands for each server by the host it really answers on: our own app's icon at its `<app>.mp281x.xyz`, else the official logo of the service at its own host. The icons are small pixel art.
 const MARKS: Readonly<Record<string, MarkOptions>> = {
 	'api.mobbin.com': {brand: 'mobbin'},
@@ -73,6 +84,7 @@ export function serverState(server: ServerRow) {
 export function reasonOf(server: Schema.Struct.Type<typeof ConnectionItem.fields>) {
 	if (server.status === 'Expired') return Option.some(EXPIRED)
 	if (server.status === 'Renewal unconfirmed') return Option.some(server.status)
+	if (server.status === 'Renewal due') return Option.some('Authorization is due to renew')
 	return pipe(
 		server.error,
 		Option.map(failureMessage),
@@ -117,6 +129,13 @@ export function serverRows(
 								Unavailable: () => Flag.error('Unavailable'),
 								Unknown: () => Flag.error('Failed')
 							})
+						),
+						Option.orElse(() =>
+							pipe(
+								server.status,
+								Option.liftPredicate(status => status === 'Renewal due'),
+								Option.map(() => Flag.warning('Renewal due'))
+							)
 						),
 						Option.orElse(() =>
 							pipe(

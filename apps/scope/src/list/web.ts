@@ -125,7 +125,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 											screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
 									}
 								}).children(
-									appTile(h, metric.app),
+									appTile(h, metric.app, {failing: metric.failing}),
 									metric.series > 1
 										? Row.Labels(h).children(title, Row.Line(h).children(`${metric.series} label sets`))
 										: title,

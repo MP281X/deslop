@@ -6,7 +6,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
-import {markOf} from '#connections/screen.ts'
+import {appMarkOf} from '#connections/screen.ts'
 import {gatewayRow} from '#figure/web.ts'
 import {spendAmount} from '#usage/screen.ts'
 import type {Part} from '#usage/screen.ts'
@@ -30,7 +30,7 @@ function appRows(h: WebHost, apps: readonly Part[]) {
 		'app',
 		apps,
 		// Each app by its icon, as its own server is.
-		app => LogoTile(h, {...Option.getOrUndefined(markOf(Option.some({host: `${app.name}.mp281x.xyz`}))), symbol: 'app'})
+		app => LogoTile(h, {...Option.getOrUndefined(appMarkOf(app.name)), symbol: 'app'})
 	)
 }
 

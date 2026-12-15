@@ -88,5 +88,7 @@ export const migrations = {
 		yield* sql`INSERT INTO grants_new SELECT serverId, accessToken, refreshToken, expiresAt, clientId, tokenEndpoint, 0 FROM connection_grants`
 		yield* sql`DROP TABLE connection_grants`
 		yield* sql`ALTER TABLE grants_new RENAME TO connection_grants`
-	})
+	}),
+	// The usage sweep deletes by call time.
+	'0007_mcp_calls_at': Effect.flatMap(SqlClient.SqlClient, sql => sql`CREATE INDEX mcp_calls_at ON mcp_calls (at)`)
 }

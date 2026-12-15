@@ -29,11 +29,11 @@ import {
 	ChapterKey,
 	ReadingIntent,
 	isNewRelease,
+	newestOpened,
 	keyOf,
 	readingAt,
 	Position,
-	ChapterIdentity,
-	type ChapterNumber
+	ChapterIdentity
 } from '#chapters/contract.ts'
 import {PlannedSave, PlaceState, baseOf, isPending, shownReading} from '#chapters/shared.ts'
 import type {Progress, Places} from '#chapters/shared.ts'
@@ -57,6 +57,9 @@ export function coverOf(model: {library: Library}, id: ChapterKey) {
 }
 
 export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: HashMap.empty(), manga: [], webcomic: []})
+
+// The series as a glyph where a cover is missing or failed: a book for the manga and a globe for the web.
+export const SERIES_GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
 function neighbours(items: readonly ChapterEntry[]) {
 	return pipe(items, Array.drop(1), Array.zip(items))
@@ -259,14 +262,12 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	) {
 		return previous.rows
 	}
-	const latest = pipe(
-		entries,
-		Array.filter(chapter => Position.reading(positionOf(chapter, saved)) !== 'unread'),
-		Array.map(Struct.get('number')),
-		Array.match({
-			onEmpty: Option.none<ChapterNumber>,
-			onNonEmpty: numbers => Option.some(Array.max(numbers, Order.Number))
-		})
+	const latest = newestOpened(
+		pipe(
+			entries,
+			Array.filter(chapter => Position.reading(positionOf(chapter, saved)) !== 'unread'),
+			Array.map(Struct.get('number'))
+		)
 	)
 	const rows = Array.map(entries, (chapter, index) => {
 		const progress = positionOf(chapter, saved)

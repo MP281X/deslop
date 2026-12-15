@@ -16,6 +16,13 @@ import {pushSessions} from './sessions.ts'
 import type {FlightsError} from '#flights/contract.ts'
 import {FlightId} from '#flights/contract.ts'
 
+export function deliveryRows(
+	rows: readonly Omit<typeof SentAlert.insert.Type, 'disposition'>[],
+	token: Device['token']
+) {
+	return Array.map(rows, row => ({...row, disposition: 'accepted' as const, token}))
+}
+
 export function asPushError(message: string) {
 	return Effect.mapError(
 		(
@@ -90,10 +97,10 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			Result: AlertDelivery,
 			execute: id => sql`SELECT * FROM ${sql(AlertDelivery.table)} WHERE flightId = ${id} ORDER BY sentAt`
 		})
-		const recordDelivery = SqlSchema.void({
-			Request: AlertDelivery.insert,
-			execute: row =>
-				sql`INSERT INTO ${sql(AlertDelivery.table)} ${sql.insert(row)} ON CONFLICT DO UPDATE SET sentAt = excluded.sentAt, disposition = excluded.disposition`
+		const recordDeliveries = SqlSchema.void({
+			Request: Schema.NonEmptyArray(AlertDelivery.insert),
+			execute: rows =>
+				sql`INSERT INTO ${sql(AlertDelivery.table)} ${sql.insert(Array.map(rows, row => ({...row})))} ON CONFLICT DO UPDATE SET sentAt = excluded.sentAt, disposition = excluded.disposition`
 		})
 		// Only Apple's acceptance records a receipt as accepted.
 		const forgetAbandonedExcept = SqlSchema.void({
@@ -132,11 +139,12 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 				_proof: Delivered
 			) {
 				if (Array.isReadonlyArrayEmpty(rows)) return
-				for (const device of yield* listDevices()) {
-					if (device.phone === target.phone && device.bundle === target.bundle) {
-						for (const row of rows) yield* recordDelivery({...row, disposition: 'accepted', token: device.token})
-					}
-				}
+				const deliveries = pipe(
+					yield* listDevices(),
+					Array.filter(device => device.phone === target.phone && device.bundle === target.bundle),
+					Array.flatMap(device => deliveryRows(rows, device.token))
+				)
+				if (Array.isReadonlyArrayNonEmpty(deliveries)) yield* recordDeliveries(deliveries)
 			}, asPushSaveError),
 			register: Effect.fn('Push.register')(function* (
 				device: typeof Device.insert.Type,

@@ -7,6 +7,7 @@ import {
 	MutableHashMap,
 	MutableHashSet,
 	MutableRef,
+	Number,
 	Option,
 	Order,
 	Predicate,
@@ -295,13 +296,14 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 			pipe(
 				Array.fromIterable(MutableHashMap.values(saved)),
 				Array.sortWith(Struct.get('modified'), Order.flip(Order.Number)),
-				Array.reduce(0, (size, entry, position) => {
-					const total = size + entry.size
-					if ((total > limits.bytes || position >= limits.files) && !HashSet.has(pinned, entry.uri)) {
+				Array.reduce({bytes: 0, files: 0}, (kept, entry) => {
+					const next = {bytes: kept.bytes + entry.size, files: Number.increment(kept.files)}
+					if ((next.bytes > limits.bytes || next.files > limits.files) && !HashSet.has(pinned, entry.uri)) {
 						MutableHashMap.remove(saved, entry.uri)
 						erase(entry.dir)
+						return kept
 					}
-					return total
+					return next
 				})
 			)
 		})

@@ -45,8 +45,8 @@ export const Role = Schema.Literals([
 export const webPalettes = {
 	dark: {
 		canvas: '#0b0b0d',
-		// A control's edge.
-		edge: 'rgba(255,255,255,.16)',
+		// A control's edge: at least 3:1 against every surface so a control's boundary is visible.
+		edge: 'rgba(255,255,255,.4)',
 		error: '#ff645f',
 		hairline: 'rgba(255,255,255,.08)',
 		healthy: '#3ecf8e',
@@ -68,7 +68,8 @@ export const webPalettes = {
 	},
 	light: {
 		canvas: '#ffffff',
-		edge: 'rgba(0,0,0,.16)',
+		// A control's edge: at least 3:1 against every surface so a control's boundary is visible.
+		edge: 'rgba(0,0,0,.5)',
 		error: '#c4302b',
 		hairline: 'rgba(0,0,0,.08)',
 		healthy: '#146c44',

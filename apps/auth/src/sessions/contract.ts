@@ -48,6 +48,12 @@ export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
 	static readonly table = 'cookie_sessions'
 }
 
+// What the people list needs of a live session: who it belongs to and when it last did something.
+export class LiveSession extends Schema.Class<LiveSession, {readonly brand: unique symbol}>('auth/LiveSession')({
+	lastActivityAt: CookieSession.fields.lastActivityAt,
+	userId: CookieSession.fields.userId
+}) {}
+
 // What one session sent in one clock minute as stored, the minute counted in whole minutes since the epoch.
 export class RequestCount extends Model.Class<RequestCount>('RequestCount')({
 	allowed: Schema.Int,

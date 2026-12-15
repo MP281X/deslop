@@ -62,7 +62,8 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 					label: people ? 'People' : 'Sessions',
 					mark: Option.none(),
 					press: Option.some<Press>((el, event) => screen.page(el, event, people)),
-					share: Option.none()
+					share: Option.none(),
+					symbol: Option.some(people ? ('key' as const) : ('desktopcomputer' as const))
 				}))
 			: []
 	return h.div.children(

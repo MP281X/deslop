@@ -12,7 +12,7 @@ import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, meter} from '@deslop/components/web/row'
+import {Row, meter, stateMark} from '@deslop/components/web/row'
 import {chartCell, figureSection, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -88,7 +88,7 @@ function retryRows(h: WebHost, screen: GatewayScreen, reads: readonly ListRead<u
 		Array.map(reads, read =>
 			Option.map(problemOf(read), problem =>
 				Row.Root(h, {key: problem.text}).children(
-					Row.Content(h).children(Row.Title(h, {text: problem.text, tone: 'error', wrap: true})),
+					Row.Content(h).children(stateMark(h, 'error'), Row.Title(h, {text: problem.text, tone: 'error', wrap: true})),
 					problem.retry && screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
 				)
 			)
@@ -127,10 +127,15 @@ function summaryOf(use: KeyUse) {
 
 // The home: a list read that failed, what the range spent, then every key and server on one row with its state and its bar, then the spend by app and by model.
 export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
-	const span = Option.map(directory.board, board => ({board, slots: spanOf(board, Option.none())}))
+	// A range change keeps the old board until the next read. Never label old spend as the new range.
+	const current = pipe(
+		directory.board,
+		Option.map(board => ({board, slots: spanOf(board, Option.none())})),
+		Option.filter(() => screen.directory.usagePeriod === screen.directory.period)
+	)
 	// Each figure is drawn only from its own read: an AI read that failed leaves the keys at —, not at nothing spent.
-	const spent = Option.filter(span, () => Option.isSome(screen.aiUsage.value))
-	const called = Option.filter(span, () => Option.isSome(screen.mcpUsage.value))
+	const spent = Option.filter(current, () => Option.isSome(screen.aiUsage.value))
+	const called = Option.filter(current, () => Option.isSome(screen.mcpUsage.value))
 	const shown = Option.map(shownPane(screen.directory.pane, directory), paneId)
 	function keySpend(key: KeyRow) {
 		return Option.map(spent, found => keyOver(found.board, found.slots, key.provider))
@@ -383,6 +388,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 							'',
 							Row.Root(h, {key: 'attention'}).children(
 								Row.Content(h).children(
+									stateMark(h, selected.item.state?.state ?? 'error'),
 									Row.Title(h, {text: problem, tone: stateTone(selected.item.state?.state ?? 'error'), wrap: true})
 								)
 							)

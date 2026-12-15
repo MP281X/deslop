@@ -62,6 +62,8 @@ export type NavPage = {
 	readonly press: Option.Option<Press>
 	// The page's part of the busiest page, drawn as a short bar before its count, such as a tag's saves.
 	readonly share: Option.Option<number>
+	// A glyph before the label where the page has no picture.
+	readonly symbol: Option.Option<SymbolName>
 }
 
 // Another app's address: this page's host with its first label swapped, as `scope.example.com` from `deploy.example.com`. A host without a parent domain, such as a local preview, reaches no other app.
@@ -247,6 +249,7 @@ export function splitPane<M>(
 													h.img.class('split-nav-mark').attrs({alt: '', height: '16', src: source, width: '12'})
 												)
 											),
+											Option.getOrUndefined(Option.map(page.symbol, symbol => Icon(h, symbol, 14))),
 											h.span.children(page.label),
 											Option.getOrUndefined(Option.map(page.share, share => meter(h, share).class('split-nav-share'))),
 											Option.getOrUndefined(

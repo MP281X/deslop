@@ -61,7 +61,6 @@ ln -sfn $r/codex/config.toml ~/.codex/config.toml
 if [ "$(readlink ~/.codex/instructions.md)" = "$r/preferences.md" ] && ! grep -q '^model_instructions_file' ~/.codex/config.toml; then
   unlink ~/.codex/instructions.md
 fi
-if [ "$(readlink ~/.codex/rules/deny.rules)" = "$r/codex/deny.rules" ]; then unlink ~/.codex/rules/deny.rules; fi
 ln -sfn $r/preferences.md ~/.gemini/AGENTS.md
 if [ -d ~/.gemini/config/skills ] && [ ! -L ~/.gemini/config/skills ]; then mv -T ~/.gemini/config/skills ~/.gemini/config/skills.old; fi
 ln -sfn $r/skills ~/.gemini/config/skills

@@ -406,6 +406,9 @@ export function sideOf(service: ServiceName | AppName, value: Runtime) {
 export type LogLevel = typeof LogLevel.Type
 export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'warn'])
 
+// The lowest OTLP severity that reads as each level, shared by the display and the log search.
+export const LOG_LEVELS = {debug: 5, error: 17, info: 9, trace: 1, warn: 13} as const satisfies Record<LogLevel, number>
+
 export class SourceLogQuery extends Schema.Class<SourceLogQuery, {readonly brand: unique symbol}>(
 	'scope/SourceLogQuery'
 )({

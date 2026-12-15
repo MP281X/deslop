@@ -1,6 +1,6 @@
 import {Array, HashSet, Option, String, pipe} from 'effect'
 
-import {SpanLocator} from './contract.ts'
+import {LOG_LEVELS, SpanLocator} from './contract.ts'
 import type {LogLevel, TraceSpan} from './contract.ts'
 
 // The diagnostic a failed span is remembered by: its exception's message or its status line, first line only, no stack trace.
@@ -15,10 +15,10 @@ export function diagnosis(span: {readonly error: Option.Option<string>; readonly
 
 // A log's level from its OTLP severity number: 17 and above is an error.
 export function logLevelOf(severity: number): LogLevel {
-	if (severity >= 17) return 'error'
-	if (severity >= 13) return 'warn'
-	if (severity >= 9) return 'info'
-	if (severity >= 5) return 'debug'
+	if (severity >= LOG_LEVELS.error) return 'error'
+	if (severity >= LOG_LEVELS.warn) return 'warn'
+	if (severity >= LOG_LEVELS.info) return 'info'
+	if (severity >= LOG_LEVELS.debug) return 'debug'
 	return 'trace'
 }
 

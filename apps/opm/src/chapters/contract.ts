@@ -1,4 +1,5 @@
 import {
+	Array,
 	Function,
 	HashMap,
 	Number,
@@ -184,8 +185,16 @@ export type ReadingWrite = typeof ReadingWrite.Type
 export const ReadingWrite = Schema.TaggedUnion({Saved: {base: ProgressVersion}, Stale: {base: ProgressVersion}})
 
 // A release is new while unread and newer than the newest chapter opened; before any is opened, none is.
-export function isNewRelease(reading: Reading, number: ChapterNumber, newestOpened: Option.Option<ChapterNumber>) {
-	return reading === 'unread' && Option.exists(newestOpened, opened => number > opened)
+export function isNewRelease(reading: Reading, number: ChapterNumber, newest: Option.Option<ChapterNumber>) {
+	return reading === 'unread' && Option.exists(newest, opened => number > opened)
+}
+
+// The newest chapter the reader opened, none before any is.
+export function newestOpened(numbers: readonly ChapterNumber[]) {
+	return Array.match(numbers, {
+		onEmpty: Option.none<ChapterNumber>,
+		onNonEmpty: owned => Option.some(Array.max(owned, Order.Number))
+	})
 }
 
 export type Manifest = typeof Manifest.Type

@@ -135,6 +135,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'content',
 		'document',
 		'identity',
+		'image',
 		'lessons',
 		'openUrlOrder',
 		'readAt',
@@ -143,6 +144,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'retries',
 		'retryAt',
 		'screenText',
+		'source',
 		'status',
 		'text',
 		'topics',
@@ -150,8 +152,6 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	]),
 	// The first picture of the document, the cover of a note not read whole yet.
 	picture: Model.FieldOption(Schema.String),
-	// Whether the note was read whole, so its document and pictures exist.
-	read: Model.BooleanSqlite,
 	status: NoteStatus,
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}

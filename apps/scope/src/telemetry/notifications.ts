@@ -35,12 +35,10 @@ export const scopeNotifications = layerNotifications({
 	eligible: Function.constTrue,
 	events: Stream.tick('1 minute'),
 	read: () =>
-		Effect.map(incidentSignals, signals => [
-			Notice.make({
-				audience: 'members',
-				body: 'Review recent operations.',
-				keys: [...(signals.failures ? ['failures'] : []), ...(signals.slow ? ['slow'] : [])],
-				title: signals.failures ? 'Repeated failures' : 'Sustained high latency'
-			})
-		])
+		Effect.map(incidentSignals, signals => {
+			if (!signals.failures && !signals.slow) return []
+			const keys = [...(signals.failures ? ['failures'] : []), ...(signals.slow ? ['slow'] : [])]
+			const title = signals.failures ? 'Repeated failures' : 'Sustained high latency'
+			return [Notice.make({audience: 'members', body: 'Review recent operations.', keys, title})]
+		})
 })

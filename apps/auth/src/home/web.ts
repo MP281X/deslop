@@ -161,7 +161,7 @@ function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, busiest
 					h,
 					sent / busiest,
 					Figure.make({prefix: '', slot: 'none', unit: '', value: countFormat.format(sent)}),
-					{label: `${countFormat.format(sent)} requests`, tone: 'healthy', width: 24}
+					{label: `${countFormat.format(sent)} requests`, width: 24}
 				),
 				endsIn(h, session, 16)
 			)

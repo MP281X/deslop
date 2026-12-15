@@ -167,5 +167,7 @@ export const migrations = {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE ai_calls ADD COLUMN id TEXT`
 		yield* sql`CREATE UNIQUE INDEX ai_calls_id ON ai_calls (id) WHERE id IS NOT NULL`
-	})
+	}),
+	// The usage sweep deletes by call time, not by owner or key.
+	'0015_ai_calls_at': Effect.flatMap(SqlClient.SqlClient, sql => sql`CREATE INDEX ai_calls_at ON ai_calls (at)`)
 }

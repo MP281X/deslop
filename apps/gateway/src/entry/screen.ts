@@ -1,7 +1,5 @@
 import {Option, Redacted, Result, Schema, String} from 'effect'
 
-import {Url} from 'effect/http'
-
 import {Control} from '@deslop/components/model'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -9,6 +7,7 @@ import {Action} from '#reads'
 
 import {AiKeySecret, AiProvider, AiSetKey, keyProvider} from '#ai-proxy/contract.ts'
 import {PROVIDERS} from '#ai-proxy/screen.ts'
+import {ServerUrl} from '#connections/contract.ts'
 
 const ADD_KEY = 'Add key'
 const ADD_SERVER = 'Add server'
@@ -81,7 +80,7 @@ export function entryOutcome(
 			if (!server && Option.isSome(key)) {
 				return Result.succeed(Action.cases.SaveKey.make({input: AiSetKey.make({secret: entry})}))
 			}
-			if (Result.isFailure(Url.fromString(value))) {
+			if (!Schema.is(ServerUrl)(value)) {
 				if (server) return Result.fail('Enter an HTTPS MCP server URL.')
 				return Result.fail(
 					'Enter a full HTTPS MCP URL, an OpenCode key (oc_sk_), an Anthropic key (sk-ant-), or an OpenAI key (sk-).'

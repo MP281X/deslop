@@ -15,14 +15,11 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {listedSeries, resumeOf} from './screen.ts'
+import {SERIES_GLYPHS, listedSeries, resumeOf} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
 import {RESUME} from '#navigation/screen.ts'
-
-// A glyph for each series when it has no cover: a book for the manga and a globe for the web.
-const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
 // A cover's size in every chapter row.
 const CHAPTER_COVER = {height: 42, width: 30}
@@ -57,7 +54,7 @@ function coverMark(
 					.Stack<never>()
 					.prop('modifiers', [frame, ...quiet])
 					.children(
-						LogoTile<never>(system, {scheme, symbol: GLYPHS[chapter.series], tint: iphonePalettes[scheme].ink2})
+						LogoTile<never>(system, {scheme, symbol: SERIES_GLYPHS[chapter.series], tint: iphonePalettes[scheme].ink2})
 					),
 			onSome: src =>
 				screen.coverFailed(

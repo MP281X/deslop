@@ -73,7 +73,7 @@ export default defineConfig({
 		arrowParens: 'avoid',
 		bracketSpacing: false,
 		// Icon Composer writes and reads its own JSON layout; the prototype stays dense because agents read it into context.
-		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**', 'agents/skills/visuals/references/prototype.html'],
+		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**'],
 		objectWrap: 'collapse',
 		printWidth: 120,
 		semi: false,

@@ -12,7 +12,7 @@ import type {SignInMode} from '#client/shell.ts'
 import {SignOutOutcome, askAgainUnanswered} from '#client/sign-out.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {signInUrl} from '#shared/auth.ts'
+import {isSignOutConfirmed, signInUrl} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
@@ -22,7 +22,7 @@ export const readPageAccount = readAccount('', Headers.empty)
 export const endPageSession = askAgainUnanswered(
 	fetchDecoded(
 		HttpClientRequest.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}),
-		response => Effect.succeed(response.status === 204),
+		response => Effect.succeed(isSignOutConfirmed(response.status)),
 		'10 seconds'
 	)
 ).pipe(

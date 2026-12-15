@@ -95,6 +95,21 @@ export const makeCatalogue = Effect.gen(function* () {
 			WHERE series = ${chapter.series} AND number = ${chapter.number}
 		`
 	})
+	// A manifest's page count without decoding its URLs; invalid or empty pages read as none.
+	const readPageCount = SqlSchema.findOneOption({
+		Request: ChapterIdentity,
+		Result: Schema.Struct({pageCount: Schema.OptionFromNullOr(Schema.Natural)}),
+		execute: chapter => sql`
+			SELECT CASE
+				WHEN json_valid(pages) AND json_type(pages) = 'array'
+					AND json_array_length(pages) > 0
+					AND NOT EXISTS (SELECT 1 FROM json_each(pages) WHERE json_each.type <> 'text' OR json_each.value = '')
+				THEN json_array_length(pages)
+			END AS pageCount
+			FROM chapters
+			WHERE series = ${chapter.series} AND number = ${chapter.number}
+		`
+	})
 
 	const positions = yield* Effect.mapError(
 		SqlSchema.findAll({
@@ -178,13 +193,12 @@ export const makeCatalogue = Effect.gen(function* () {
 				const base = ProgressVersion.make({epoch, version: point?.version ?? 0})
 				// Another reader's commit is not the base this intent was decided against.
 				if (!Equal.equals(save.base, base)) return ReadingWrite.cases.Stale.make({base})
-				const count = yield* readManifest(chapter).pipe(
+				const count = yield* readPageCount(chapter).pipe(
 					Effect.flatMap(Effect.fromOption),
-					Effect.flatMap(row => Effect.fromOption(Schema.decodeOption(ManifestPages)(row.pages))),
-					Effect.mapBoth({
-						onFailure: cause => ReadingError.make({cause: Option.some(cause), message: 'The chapter is unavailable.'}),
-						onSuccess: pages => pages.length
-					})
+					Effect.flatMap(row => Effect.fromOption(row.pageCount)),
+					Effect.mapError(cause =>
+						ReadingError.make({cause: Option.some(cause), message: 'The chapter is unavailable.'})
+					)
 				)
 				const reading = Position.commit(save.intent, count, before)
 				if (Result.isFailure(reading)) {

@@ -313,7 +313,8 @@ export const lint: OxlintConfig & {
 		...typescriptRules,
 		'unicorn/catch-error-name': 'error',
 		'unicorn/consistent-empty-array-spread': 'error',
-		'unicorn/consistent-function-scoping': 'error',
+		// no-pass-through-name owns function scope: it inlines single-use helpers and trivial bodies.
+		'unicorn/consistent-function-scoping': 'off',
 		'unicorn/consistent-template-literal-escape': 'error',
 		'unicorn/filename-case': ['error', {case: 'kebabCase', ignore: [], multipleFileExtensions: false}],
 		'unicorn/no-abusive-eslint-disable': 'error',

@@ -24,6 +24,11 @@ export const sessionsMigrations = Layer.effectDiscard(
 				SqlClient.SqlClient,
 				sql =>
 					sql`CREATE TABLE session_requests (sessionId TEXT NOT NULL, minute INTEGER NOT NULL, allowed INTEGER NOT NULL, denied INTEGER NOT NULL, PRIMARY KEY (sessionId, minute)) STRICT, WITHOUT ROWID`
+			),
+			// The live-sessions read for people filters by lease and returns only who and when.
+			'0005_live_sessions': Effect.flatMap(
+				SqlClient.SqlClient,
+				sql => sql`CREATE INDEX cookie_sessions_live ON cookie_sessions (lastSeenAt, userId, lastActivityAt)`
 			)
 		}),
 		table: 'cookie_sessions_migrations'

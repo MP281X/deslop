@@ -14,7 +14,7 @@ import {SERIES_NAMES} from './contract.ts'
 import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
 
 import type {ChapterRow} from '#library/screen.ts'
-import {indexLibrary, libraryRows, listedSeries, resumeOf} from '#library/screen.ts'
+import {SERIES_GLYPHS, indexLibrary, libraryRows, listedSeries, resumeOf} from '#library/screen.ts'
 import {chapterCells} from '#library/web.ts'
 
 export const LATEST: AppUri = 'ui://opm/latest'
@@ -89,7 +89,7 @@ export function latestView(
 								? h.span
 										.class('opm-cover')
 										.attrs({'aria-hidden': 'true', 'data-missing': ''})
-										.children(Icon(h, 'book.closed.fill', 14))
+										.children(Icon(h, SERIES_GLYPHS[chapter.series], 14))
 								: thumbnail(h, chapter.cover, {height: 34, width: 24}).class('opm-cover'),
 							chapterCells(h, chapter, SERIES_NAMES[series])
 						),

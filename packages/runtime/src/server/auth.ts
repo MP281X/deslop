@@ -1,4 +1,5 @@
 import {
+	Array,
 	Struct,
 	Brand,
 	Cache,
@@ -15,6 +16,8 @@ import {
 } from 'effect'
 import type {Tracer} from 'effect'
 
+import {Digest} from 'effect/crypto'
+import {Base64Url} from 'effect/encoding'
 import {
 	Cookies,
 	Headers,
@@ -171,50 +174,77 @@ export class Auth extends Context.Service<
 				)
 			}
 			const issuer = domain.value.auth
-			return Layer.effectContext(
-				Effect.gen(function* () {
-					const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
-					const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
-						if (response.status === 401 || response.status === 403) {
-							const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
-							if (response.status === 403) {
-								return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
+			return Layer.provide(
+				Layer.effectContext(
+					Effect.gen(function* () {
+						const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+						const digest = yield* Digest.Digest
+						const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+							if (response.status === 401 || response.status === 403) {
+								const message = Option.getOrElse(
+									yield* Effect.option(response.text),
+									Function.constant('Sign in first')
+								)
+								if (response.status === 403) {
+									return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
+								}
+								return yield* AuthError.make({message, reason: AuthReason.cases.SignIn.make({})})
 							}
-							return yield* AuthError.make({message, reason: AuthReason.cases.SignIn.make({})})
+							return yield* HttpClientResponse.schemaBodyJson(Account)(
+								yield* HttpClientResponse.filterStatusOk(response)
+							)
+						})
+						function identify(body: string) {
+							return fetchDecoded(
+								HttpClientRequest.bodyText(
+									HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
+									body,
+									'application/json'
+								),
+								read,
+								'10 seconds'
+							).pipe(
+								Effect.provideService(HttpClient.HttpClient, client),
+								// Only Auth's 401 or 403 refuses a caller.
+								outageUnlessRefused('The authorization service is temporarily unavailable')
+							)
 						}
-						return yield* HttpClientResponse.schemaBodyJson(Account)(yield* HttpClientResponse.filterStatusOk(response))
+						// A refusal is asked again at once, so a sign-in shows on the next request.
+						const answers = yield* Cache.makeWith(identify, {
+							capacity: 1024,
+							timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
+						})
+						function lookup(options: {readonly refresh: boolean}) {
+							return Effect.fn('Auth.account')(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
+								const request = identifyRequestOf(headers, purpose)
+								const body = yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request)
+								if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(body)
+								// The cache key holds a fingerprint of the session secret, never the secret itself.
+								const session = yield* Option.match(request.session, {
+									onNone: () => Effect.succeed(''),
+									onSome: secret =>
+										Effect.map(
+											digest.digest(Digest.sha256, new TextEncoder().encode(Redacted.value(secret))),
+											Base64Url.encode
+										)
+								})
+								const key = Array.join(
+									[
+										Option.getOrElse(request.address, Function.constant('')),
+										Option.getOrElse(request.onBehalfOf, Function.constant('')),
+										purpose,
+										session
+									],
+									'\u0000'
+								)
+								if (options.refresh) yield* Cache.invalidate(answers, key)
+								return yield* Cache.get(answers, key)
+							}, asAuthError('The request could not be read'))
+						}
+						return Auth.makeContext(lookup({refresh: false}), lookup({refresh: true}))
 					})
-					function identify(body: string) {
-						return fetchDecoded(
-							HttpClientRequest.bodyText(
-								HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
-								body,
-								'application/json'
-							),
-							read,
-							'10 seconds'
-						).pipe(
-							Effect.provideService(HttpClient.HttpClient, client),
-							// Only Auth's 401 or 403 refuses a caller.
-							outageUnlessRefused('The authorization service is temporarily unavailable')
-						)
-					}
-					// A refusal is asked again at once, so a sign-in shows on the next request.
-					const answers = yield* Cache.makeWith(identify, {
-						capacity: 1024,
-						timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
-					})
-					function lookup(options: {readonly refresh: boolean}) {
-						return Effect.fn('Auth.account')(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
-							const request = identifyRequestOf(headers, purpose)
-							const key = yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request)
-							if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(key)
-							if (options.refresh) yield* Cache.invalidate(answers, key)
-							return yield* Cache.get(answers, key)
-						}, asAuthError('The request could not be read'))
-					}
-					return Auth.makeContext(lookup({refresh: false}), lookup({refresh: true}))
-				})
+				),
+				Digest.layerWebCrypto
 			)
 		})
 	)

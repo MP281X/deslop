@@ -25,7 +25,7 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 import {ProviderOrganization, cited, normalizeOrganization} from './tags.ts'
 
 import {fitText} from '#notes/content.ts'
-import {NoteId, NotesError, Rule} from '#notes/contract.ts'
+import {NoteId, NotesError, Rule, TAG_SYMBOLS} from '#notes/contract.ts'
 import type {Lesson, Organization, Picture, TagEntry} from '#notes/contract.ts'
 import {ORGANIZER_DENIED, ORGANIZER_FAILED} from '#notes/shared.ts'
 import type {Linked} from '#sources/document.ts'
@@ -266,7 +266,7 @@ export class Organizer extends Context.Service<
 title: the subject in plain words, at most 60 characters, the words he would search for first; no source name, no clickbait.
 summary: one sentence, at most 160 characters: the single most useful finding, with its key number when there is one.
 tags: 1 to 3 tags for the main topics, never a side mention. Reuse the nearest tag in use whenever one is close. Create a new tag only for a post unrelated to every tag in use, as broad as the tags in use so that many future posts share it: lowercase, one word or hyphenated. Never narrower than or a variant of a tag in use, never a source or format such as tiktok or video.
-definitions: for each new tag, one sentence of at most 160 characters saying which posts belong under it, and symbol: the one SF Symbol that best fits it, exactly one of: book.closed, brain.head.profile, bubble.left.and.bubble.right, chart.line.uptrend.xyaxis, cube, globe, graduationcap, hammer, lightbulb, link, paintpalette, paintbrush.pointed, photo, puzzlepiece.extension, shippingbox, sparkles, swift, terminal, textformat, theatermasks, wrench.and.screwdriver.
+definitions: for each new tag, one sentence of at most 160 characters saying which posts belong under it, and symbol: the one SF Symbol that best fits it, exactly one of: ${Array.join(TAG_SYMBOLS, ', ')}.
 lessons: 0 to 6 rules the post teaches that he would apply, each a short heading of 1 to 4 words naming what it is about ("Pricing pages", "Radius") and one imperative line of at most 25 words with its deciding number or condition ("Highlight one plan; show the yearly saving"). Only what the post itself shows or argues; none for news, opinions or showcases without a rule.
 
 Use only facts in the post. Keep every claim's scope, condition and certainty. Write in English.`,

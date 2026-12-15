@@ -627,8 +627,9 @@
 	padding: 0 4px 0 8px;
 }
 
-.split-search:focus-within {
-	border-color: var(--ink);
+.split-search:has(:focus-visible) {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
 }
 
 .split-search > input {
@@ -644,7 +645,7 @@
 	padding: 0;
 }
 
-/* The field's own border marks its focus, so the input inside draws no second ring. */
+/* The search wrapper draws one focus ring around the whole field. */
 .split .split-search > input:focus-visible {
 	outline: none;
 }
@@ -820,6 +821,12 @@
 }
 
 @media (pointer: coarse) {
+	.split-nav,
+	.split-back,
+	.split-head :is(.design-toolbar, .split-views) .design-control.design-toolbar-symbol {
+		min-height: 44px;
+		min-width: 44px;
+	}
 	.split-sheet :is(input, select) {
 		min-height: 44px;
 	}
@@ -914,14 +921,6 @@
 	font-style: normal;
 	letter-spacing: -0.01em;
 	margin-inline-start: 0.22em;
-}
-
-.split-thumb {
-	border-radius: 4px;
-	flex: none;
-	height: 28px;
-	object-fit: cover;
-	width: 28px;
 }
 
 /* A group: its label says what the rows are, nothing more. */
@@ -1069,7 +1068,6 @@
 .split-add > input:focus-visible,
 .split-field > select:focus-visible {
 	border-color: var(--ink);
-	outline: none;
 }
 
 .split-add > p {
@@ -1192,24 +1190,6 @@
 	cursor: default;
 }
 
-/* Row marks beside the name: a dot while an item is new, a portrait cover. */
-.split-dot {
-	background: var(--ink2);
-	border-radius: 50%;
-	flex: none;
-	height: 8px;
-	width: 8px;
-}
-
-.split-cover {
-	border-radius: 4px;
-	flex: none;
-	height: 28px;
-	object-fit: cover;
-	object-position: center top;
-	width: 20px;
-}
-
 /* A narrow header keeps its first action and folds the rest into one More menu, so the title stays readable. */
 .split-head .design-toolbar-overflow {
 	display: none;
@@ -1235,32 +1215,6 @@
 	.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) > :not(.split-action-label) {
 		display: none;
 	}
-}
-
-/* A summary's big figure over its chart. */
-.summary-plot {
-	align-items: end;
-	display: grid;
-	gap: 24px;
-	grid-template-columns: fit-content(45%) minmax(0, 1fr);
-}
-
-.summary-plot > div:first-child > strong {
-	display: block;
-	font: 600 20px/28px var(--font-sans);
-	letter-spacing: -0.02em;
-	overflow-wrap: anywhere;
-}
-
-.summary-plot > div:first-child > small {
-	align-items: center;
-	color: var(--ink3);
-	display: flex;
-	flex-wrap: wrap;
-	font: 400 12px/16px var(--font-sans);
-	gap: 8px;
-	letter-spacing: 0;
-	margin-top: 4px;
 }
 
 /* A reader fills the screen: the pane's header with Back, then the pages. */
@@ -1361,15 +1315,6 @@
 @media (width < 640px) {
 	.split[data-beside]:not([data-open]) .design-row:has(> [aria-current]) {
 		background: none;
-	}
-}
-
-/* A small button where a pointer is fine: 28 px, for an action that sits on a heading's line. */
-@media (width >= 640px) and (pointer: fine) {
-	.split-small {
-		font: 500 12px/16px var(--font-sans);
-		min-height: 28px;
-		padding-inline: 8px;
 	}
 }
 
