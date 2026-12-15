@@ -233,12 +233,6 @@
 		min-width: 0;
 	}
 
-	.auth-people-row .design-row-avatar {
-		font-size: 11px;
-		height: 24px;
-		width: 24px;
-	}
-
 	.auth-people-actions {
 		display: flex;
 		flex: none;
