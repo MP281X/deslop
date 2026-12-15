@@ -53,7 +53,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 							headerActions(h, accountToolbar(screen))
 						],
 						read: screen.inventoryRead,
-						title: 'Deploy'
+						title: screen.title
 					},
 					notice: PaneRead.is('Failed')(screen.inventoryRead) ? undefined : Option.getOrUndefined(screen.listStatus),
 					pages: Array.map([false, true], exposures => ({

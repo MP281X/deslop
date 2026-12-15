@@ -102,6 +102,7 @@ const Screen = Component.define({
 					const action = Option.getOrUndefined(id(value))
 					if (Predicate.isUndefined(action)) return undefined
 					if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
+					if (action === 'show-page') return Message.ShowPage({exposures: !screen.exposuresPage})
 					if (action === 'ask-alerts') return Message.AskAlerts()
 					if (action === 'close') return Message.ClosedDialog()
 					if (action === 'expose') return Message.Expose()
@@ -409,7 +410,12 @@ const Screen = Component.define({
 					Router.patchSearch(
 						DeployRoute,
 						$.model.route,
-						{page: message.exposures ? Option.some('exposures' as const) : Option.none()},
+						{
+							app: Option.none(),
+							from: Option.none(),
+							page: message.exposures ? Option.some('exposures' as const) : Option.none(),
+							pane: Option.none()
+						},
 						{history: 'push', scroll: false}
 					)
 				)
