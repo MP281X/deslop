@@ -94,8 +94,11 @@ function legOf(
 	const problem = troubleOf(flight, now)
 	const going = !arrived(flight, now)
 	const late = going && delayOf(flight) >= 5
+	// A saved board's gate, or a stale one, is only the last known: never current, never a change.
 	const gate = gateAt(flight, now)
-	const changed = going && Option.isSome(gate.previous)
+	const posted = Option.filter(gate.current, () => Option.isNone(lastKnownGate(flight, now, options)))
+	const previous = Option.flatMap(posted, () => gate.previous)
+	const changed = going && Option.isSome(previous)
 	const feeder = pipe(
 		day,
 		Array.get(Number.decrement(index)),
@@ -124,11 +127,11 @@ function legOf(
 			pipe(
 				line([
 					Option.liftPredicate(`+${delayOf(flight)} min`, () => late),
-					Option.flatMap(gate.previous, previous =>
+					Option.flatMap(previous, was =>
 						pipe(
-							gate.current,
+							posted,
 							Option.filter(() => changed),
-							Option.map(current => `${postOf(flight)} ${previous} → ${current}`)
+							Option.map(current => `${postOf(flight)} ${was} → ${current}`)
 						)
 					)
 				]),
@@ -156,7 +159,7 @@ function legOf(
 		() =>
 			({
 				state: 'inactive',
-				text: Option.getOrElse(labelled(postOf(flight), gate.current), Function.constant('Scheduled'))
+				text: Option.getOrElse(boardingPost(flight, now, options), Function.constant('Scheduled'))
 			}) satisfies LegState
 	)
 	return {
@@ -217,8 +220,12 @@ function legOf(
 				)
 			)
 		),
-		// Where it is boarded, once posted and while it is still to go: "Platform 9".
-		post: Option.filter(labelled(postOf(flight), gate.current), () => going && !cancelledOf(flight)),
+		// Where it is boarded, once posted and while it is still to go: "Platform 9", else "Last known platform 9".
+		post: pipe(
+			labelled(postOf(flight), posted),
+			Option.orElse(() => Option.map(lastKnownGate(flight, now, options), last => `${last.label} ${last.value}`)),
+			Option.filter(() => going && !cancelledOf(flight))
+		),
 		// Its two stations by name; a flight's by their codes.
 		route: flight.mode === 'flight' ? `${ends.from} → ${ends.to}` : `${flight.from.name} → ${flight.to.name}`,
 		state,

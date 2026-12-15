@@ -420,6 +420,40 @@ it('names the last known gate with its checked time when the gate expired or the
 	assert.deepStrictEqual(lastKnownGate(fresh, at('12:00'), {current: false}), Option.none())
 })
 
+// The day's first leg as the list draws it.
+function legOn(flight: Flight, options: {readonly current: boolean}) {
+	return Option.getOrThrow(
+		Array.head(itinerary([flight], at('08:05'), [], {current: options.current}).sections[0]?.legs ?? [])
+	)
+}
+
+it('reads a saved board’s gate change as the last known gate in the list, as the pass does', () => {
+	const live = Schema.decodeSync(FlightTracking)({
+		checkedAt: DateTime.toEpochMillis(at('08:00')),
+		departureGate: 'B14',
+		previousGate: 'B12',
+		state: 'scheduled'
+	})
+	const moved = Flight.make({...BOOKED, live: Option.some(live)})
+	// Live, the change is current and needs attention.
+	const fresh = legOn(moved, {current: true})
+	assert.deepStrictEqual(
+		[fresh.changed, fresh.post, fresh.state],
+		[true, Option.some('Gate B14'), {state: 'warning', text: 'Gate B12 → B14'}]
+	)
+	// Saved, the same gate is only the last one known, in the words the pass uses.
+	const saved = legOn(moved, {current: false})
+	const pass = boardingPass(moved, [moved], at('08:05'), {current: false})
+	assert.deepStrictEqual(
+		[saved.changed, saved.post, saved.issue],
+		[false, Option.some('Last known gate B14'), Option.none()]
+	)
+	assert.deepStrictEqual(
+		Array.findFirst(pass.details, fact => fact.label === 'Last known gate'),
+		Option.some({label: 'Last known gate', value: 'B14 · checked 09:00'})
+	)
+})
+
 it('says which tickets this device holds', () => {
 	const flight = leg(FlightId.make(uuid(1)), at('11:00'))
 	const pass = boardingPass(flight, [flight], at('08:00'), {
