@@ -61,11 +61,11 @@ function journeyStep(layer, targets, pointer, removed) {
 		}
 		// What the step removes is boxed where it still is, and must be there.
 		function gone() {
-			const boxes = targets.boxesOf(step.del)
-			if (step.del !== undefined && boxes.length === 0) {
-				throw new Error(`nothing to remove: ${step.del} is not on the page`)
+			for (const target of [step.del ?? []].flat()) {
+				const boxes = targets.boxesOf(target)
+				if (!boxes.length) throw new Error(`nothing to remove: ${target} is not on the page`)
+				removed.push(...boxes)
 			}
-			removed.push(...boxes)
 		}
 		// A tap, drag, swipe or hold passes when the page responds or `sample`, taken once aimed, changes.
 		/** @param {string} kind @param {Element} element @param {(box: number[]) => {x: number, y: number}} pointOf @param {(target: Element, point: {x: number, y: number}) => void | Promise<void>} perform @param {(point: {x: number, y: number}) => string} sample */
@@ -105,8 +105,10 @@ function journeyStep(layer, targets, pointer, removed) {
 		}
 		if (step.type !== undefined) {
 			const field = await targets.find(step.into, 'input,textarea', 0)
+			unseen()
 			gone()
 			await pointer.click(field)
+			unseen()
 			await pointer.typeFrom(field, step.type, 1)
 			await targets.sleep(150)
 			if (field.value !== step.type) throw new Error('the field did not keep the typed text')
@@ -174,6 +176,13 @@ function journeyStep(layer, targets, pointer, removed) {
 		}
 		// What the step adds or changes must be there once it has run.
 		await Promise.all([step.add ?? [], step.chg ?? []].flat(2).map(target => targets.find(target, pool, 0)))
+		if (step.del !== undefined && !(await waitForChange(() => !targets.boxesOf(step.del).length, 0))) {
+			throw new Error(`still visible: ${step.del}`)
+		}
+		// Check the recorded end state too, after transient updates have settled.
+		await targets.sleep(900)
+		if (step.see !== undefined && !targets.query(step.see, pool)) throw new Error(`result disappeared: ${step.see}`)
+		if (targets.boxesOf(step.del).length) throw new Error(`still visible: ${step.del}`)
 		if (step.say !== undefined) results.push('shown')
 		return results.join(', ')
 	}

@@ -16,4 +16,4 @@ One developer, one user. Break routes, RPCs, keys and stored shapes rather than 
 - **Web.** 3440×1440, 1512×982 and Duo folded (466×678, Safari width 382) and open (669×951).
 - **Native.** Use the Duo Simulator for iPhone views and native features. Fold mid-gesture, reverse and resume. Check jumps, keyboard focus, contrast, light/dark and reduced motion/transparency. Record both poses for fold-sensitive changes.
 - **Stacks.** Default to one PR. When a large feature warrants a stack, treat it as one delivery unless the user specifies otherwise. Run full validation, builds and integrated review on the stack tip. Keep lower layers coherent and run targeted checks. Revalidate the combined result whenever a layer changes.
-- **Agent changes.** Replay real requests. Fix stale references. Refresh [agent links](agents/skills/worker/references/maintenance.md#agent-links) when adding or removing a skill.
+- **Agent changes.** Replay [relevant requests](agents/replays.md). Fix stale references. Refresh [agent links](agents/skills/worker/references/maintenance.md#agent-links) when adding or removing a skill.

@@ -137,24 +137,7 @@ function panel(title, columns, note = '') {
 	const variants = list.filter(([label]) => !SIDES[label]).length > 1
 	let letter = 0
 	const labels = list.map(([label]) => (SIDES[label] ? label : variants ? String.fromCharCode(65 + letter++) : 'Only'))
-	if (FRAME) {
-		if (no !== FRAME.section) return
-		if (labels.filter(label => label === FRAME.choice).length !== 1) throw Error('Expected one accepted column')
-		const column = list[labels.indexOf(FRAME.choice)]
-		const cell = column[FRAME.step]
-		if (!cell) throw Error('Missing accepted frame')
-		const template = document.createElement('template')
-		template.innerHTML = journey ? cell[1] : cell
-		const frame = template.content.firstElementChild
-		if (!frame?.matches('.crop') || frame.querySelector('video')) throw Error('Expected an accepted still')
-		frame.querySelectorAll('[data-mark]').forEach(el => el.removeAttribute('data-mark'))
-		frame.style.cssText = 'border:0;border-radius:0'
-		// The preview gutter belongs to the comparison, outside the target viewport.
-		document.documentElement.style.padding = '0'
-		document.body.append(frame)
-		refit.observe(frame)
-		return
-	}
+	if (FRAME && no !== FRAME.section) return
 	const cells = list.map(([label, ...rest], index) => {
 		const badge = SIDES[label] ?? (variants ? '<b>' + labels[index] + '</b>' : '')
 		const side = SIDES[label] ? ' ' + label.toLowerCase() : ''
@@ -173,6 +156,7 @@ function panel(title, columns, note = '') {
 	const rows = Array.from({length: steps}, () => (journey ? 'auto 1fr' : '1fr')).join(' auto ')
 	const rail = !journey && list.some(([label]) => !SIDES[label])
 	const section = document.createElement('section')
+	if (FRAME) section.style.setProperty('--gap', FRAME.viewport < 640 ? '8px' : '12px')
 	section.innerHTML =
 		'<header><b>' +
 		no +
@@ -191,6 +175,31 @@ function panel(title, columns, note = '') {
 		'">' +
 		cells.join('') +
 		'</div>'
+	if (FRAME) {
+		if (labels.filter(label => label === FRAME.choice).length !== 1) throw Error('Expected one accepted column')
+		if (FRAME.step > steps) throw Error('Missing accepted frame')
+		const index = labels.indexOf(FRAME.choice) * steps + FRAME.step - 1
+		const frames = section.querySelectorAll('.grid > .crop')
+		const frame = frames[index]
+		if (frames.length !== list.length * steps || !frame || frame.querySelector('video')) {
+			throw Error('Expected an accepted still')
+		}
+		// Measure the original column before removing its neighbours and the preview gutter.
+		const gutter = innerWidth - document.body.getBoundingClientRect().width
+		section.style.width = FRAME.viewport - gutter + 'px'
+		document.body.append(section)
+		const mock = frame.querySelector('.draw')
+		const width = Math.max(frame.firstElementChild.getBoundingClientRect().width, Number(mock?.dataset.w ?? 0))
+		if (mock) mock.dataset.w = String(width)
+		frame.style.maxWidth = width + 'px'
+		frame.querySelectorAll('[data-mark]').forEach(el => el.removeAttribute('data-mark'))
+		frame.style.border = '0'
+		frame.style.borderRadius = '0'
+		document.documentElement.style.padding = '0'
+		section.replaceWith(frame)
+		refit.observe(frame)
+		return
+	}
 	const videos = section.querySelectorAll('video')
 	if (videos.length) {
 		const button = document.createElement('button')

@@ -35,7 +35,6 @@ async function play(steps) {
 		if (result.error !== undefined) {
 			return {marks, outcomes: [...outcomes, `${index + 1} ${label}: failed, ${result.error}`]}
 		}
-		await targets.sleep(900)
 		const pressed = pointer.taps.at(-1)
 		// What the step left open stays in frame when the recording is cut.
 		const open = [
