@@ -1232,7 +1232,7 @@
 }
 
 @container (width < 440px) {
-	.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) > svg {
+	.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) > :not(.split-action-label) {
 		display: none;
 	}
 }
