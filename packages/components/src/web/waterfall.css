@@ -44,7 +44,8 @@ button.design-time-row:focus-visible {
 	outline-offset: -2px;
 }
 
-.design-time-row[data-short] {
+/* A short span waits behind the fold row until the waterfall opens. */
+.design-time-waterfall:not([data-open]) > .design-time-row[data-short] {
 	display: none;
 }
 
@@ -70,7 +71,7 @@ button.design-time-row:focus-visible {
 	flex: none;
 }
 
-/* The bar: green where the span passed, red where it failed. */
+/* The bar: green where the span passed, red where it failed, amber where it was denied. */
 .design-time-track {
 	height: 4px;
 	min-width: 0;
@@ -88,8 +89,13 @@ button.design-time-row:focus-visible {
 	width: var(--width);
 }
 
-.design-time-row[data-failed] .design-time-track > i {
+.design-time-row[data-state='failed'] .design-time-track > i {
 	background: var(--error);
+	opacity: 1;
+}
+
+.design-time-row[data-state='denied'] .design-time-track > i {
+	background: var(--warning);
 	opacity: 1;
 }
 
