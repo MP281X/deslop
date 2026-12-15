@@ -1,7 +1,6 @@
-import {Array, Option, Schema, pipe} from 'effect'
+import {Array, Option} from 'effect'
 
 import {countOf} from '@deslop/components/format'
-import type {SFSymbol} from '@deslop/components/model'
 import {text} from '@deslop/components/native/grouped'
 import {SECONDARY, Modifier} from '@deslop/components/native/modifiers'
 import {list, section} from '@deslop/components/native/pane'
@@ -9,14 +8,10 @@ import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
-import {TagSymbol, tagSymbolOf} from '#notes/contract.ts'
-import type {TagName} from '#notes/contract.ts'
 import {noteLink, sourceIcon} from '#notes/iphone.ts'
 import {absenceConfirmed} from '#rules/screen.ts'
 import type {ruleSections} from '#rules/screen.ts'
@@ -131,16 +126,16 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 					list<never>(system, {
 						key: `rules:${tag}`,
 						rows: [
-							rules(screen, theme, {key: 'added', title: 'Added'}, found.added),
-							rules(screen, theme, {key: 'changed', title: 'Changed'}, found.changed),
-							rules(screen, theme, {key: 'rest', title: 'Rules'}, found.rest),
 							Array.isReadonlyArrayNonEmpty(found.notes) &&
 								section<never>(
 									system,
 									'notes',
 									'Notes',
 									Array.map(found.notes, note => noteLink(screen, theme, note, `note:${note.id}`))
-								)
+								),
+							rules(screen, theme, {key: 'added', title: 'Added'}, found.added),
+							rules(screen, theme, {key: 'changed', title: 'Changed'}, found.changed),
+							rules(screen, theme, {key: 'rest', title: 'Rules'}, found.rest)
 						]
 					}),
 				noun: 'Rules',
@@ -150,18 +145,4 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 			}
 		}
 	})
-}
-
-// The symbol a tag's row wears: the one the organizer stored when it is one the app draws, else the stable mark for its name.
-export function tagSymbol(tag: TagName, stored: Option.Option<string>): SFSymbol {
-	return pipe(
-		stored,
-		Option.filter(found => Schema.is(TagSymbol)(found)),
-		Option.getOrElse(() => tagSymbolOf(tag))
-	) satisfies SFSymbol
-}
-
-// A tag's mark, drawn as the system draws a symbol in a tile.
-export function tagMark(scheme: Scheme, symbol: SFSymbol, tint: string) {
-	return LogoTile<never>(system, {scheme, symbol, tint})
 }

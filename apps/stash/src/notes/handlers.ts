@@ -22,7 +22,7 @@ import {
 	unsupportedUpload
 } from './contract.ts'
 import type {Image} from './contract.ts'
-import {documentOf} from './document.ts'
+import {articleOf, documentOf} from './document.ts'
 import {NOTES, NOTE_TEXT, pageRows, noteTextView, noteView, notesView, readingBlocks} from './mcp-app.ts'
 import {libraryRow} from './screen.ts'
 import {Notes} from './server.ts'
@@ -42,15 +42,7 @@ export const notesHandlers = NotesRpcs.toLayer(
 		const pages = yield* Pages
 
 		return NotesRpcs.of({
-			'notes.article': input =>
-				Stream.map(listing.article(input.id), note =>
-					pipe(
-						readingBlocks(documentOf(note)),
-						Array.map(Struct.get('text')),
-						Array.filter((text, index) => index !== 0 || text !== note.title),
-						Array.join('\n\n')
-					)
-				),
+			'notes.article': input => Stream.map(listing.article(input.id), articleOf),
 			'notes.capture': input =>
 				Effect.flatMap(CurrentUser, user => Effect.map(notes.capture(user.id, input), Struct.get('id'))),
 			'notes.events': () => listing.events,

@@ -6,8 +6,7 @@ import type {PaneLeaf, Press} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
 
 import type {AuthScreen} from '#app'
 
@@ -78,11 +77,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 			detailKey: screen.directory.selected,
 			list: {
 				content: () => home(h, screen, directory),
-				controls: [
-					!screen.home.people &&
-						rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range}),
-					headerActions(h, screen.toolbar)
-				],
+				controls: [headerActions(h, screen.toolbar)],
 				read: screen.home.people ? screen.home.paneReads.Person : screen.home.read,
 				title: 'Auth'
 			},

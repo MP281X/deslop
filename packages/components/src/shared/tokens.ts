@@ -8,15 +8,11 @@ export type Scheme = typeof Scheme.Type
 export const Scheme = Schema.Literals(['light', 'dark'])
 
 export type Tone = typeof Tone.Type
-export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive'])
+export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new', 'scheduled'])
 
+// Every state has its own tone: new work is violet, scheduled work teal, beside the five shared tones.
 export type State = typeof State.Type
-// Beside the tones' own states, a new item and a scheduled one take the blue of work in progress, each with its own mark.
-export const State = Schema.Literals([...Tone.literals, 'new', 'scheduled'])
-
-export function stateTone(state: State) {
-	return state === 'new' || state === 'scheduled' ? 'progress' : state
-}
+export const State = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new', 'scheduled'])
 
 export type Role = typeof Role.Type
 export const Role = Schema.Literals([
@@ -31,9 +27,11 @@ export const Role = Schema.Literals([
 	'ink2',
 	'ink3',
 	'mark',
+	'new',
 	'overlay',
 	'pressed',
 	'progress',
+	'scheduled',
 	'scrim',
 	'selected',
 	'tile',
@@ -57,9 +55,11 @@ export const webPalettes = {
 		ink3: '#8b8b94',
 		// The strike through an unavailable option or a disabled edge. Never text.
 		mark: '#4b4b52',
+		new: '#d0aaff',
 		overlay: '#17171a',
 		pressed: 'rgba(255,255,255,.1)',
 		progress: '#5b9dff',
+		scheduled: '#66e0d5',
 		scrim: 'rgba(0,0,0,.5)',
 		selected: 'rgba(255,255,255,.06)',
 		tile: '#1e1e22',
@@ -79,9 +79,11 @@ export const webPalettes = {
 		ink2: '#4b4b52',
 		ink3: '#6b6b74',
 		mark: '#c4c4cc',
+		new: '#5b21a8',
 		overlay: '#ffffff',
 		pressed: 'rgba(0,0,0,.08)',
 		progress: '#1558b6',
+		scheduled: '#005f5f',
 		scrim: 'rgba(0,0,0,.5)',
 		selected: 'rgba(0,0,0,.05)',
 		tile: '#f1f1f3',
@@ -102,7 +104,9 @@ export const iphonePalettes = {
 		ink: '#ffffff',
 		ink2: '#b0b0b7',
 		ink3: '#5a5a5e',
+		new: '#d0aaff',
 		progress: '#56aaff',
+		scheduled: '#66e0d5',
 		tile: '#2c2c2e',
 		warning: '#ff9f0a'
 	},
@@ -116,7 +120,9 @@ export const iphonePalettes = {
 		ink: '#000000',
 		ink2: '#545459',
 		ink3: '#c4c4c7',
+		new: '#5b21a8',
 		progress: '#0040dd',
+		scheduled: '#005f5f',
 		tile: '#e5e5ea',
 		warning: '#a62a00'
 	}

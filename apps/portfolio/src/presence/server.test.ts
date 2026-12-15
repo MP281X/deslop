@@ -13,7 +13,8 @@ import {
 	Stream,
 	String,
 	Struct,
-	SubscriptionRef
+	SubscriptionRef,
+	pipe
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
@@ -240,14 +241,27 @@ it.effect(
 )
 
 it.effect(
-	'leaves a stationary room quiet and resumes on the next meaningful move',
+	'keeps bots moving with the clock while a room is occupied and resumes on the next meaningful move',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const reader = yield* tab(presence, GUEST, 1)
 		yield* publish
-		const before = yield* Ref.get(reader.read)
-		yield* TestClock.adjust('3 seconds')
-		assert.strictEqual((yield* Ref.get(reader.read)) - before, 0)
+		const first = (yield* reader.latest).bots
+		yield* TestClock.adjust('1 second')
+		const moved = yield* reader.latest
+		assert.isTrue((yield* Ref.get(reader.read)) > 0)
+		assert.notStrictEqual(
+			pipe(
+				moved.bots,
+				Array.findFirst(bot => bot.id === 'server-alpha'),
+				Option.map(Struct.get('x'))
+			),
+			pipe(
+				first,
+				Array.findFirst(bot => bot.id === 'server-alpha'),
+				Option.map(Struct.get('x'))
+			)
+		)
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
 		yield* publish
 		assert.isTrue(at(reader.own, 0.3, 0.4)(yield* reader.latest))

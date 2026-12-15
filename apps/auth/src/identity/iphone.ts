@@ -12,7 +12,6 @@ import {system} from '@deslop/components/native/swift-ui'
 import {frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
 import {problemScreen} from '@deslop/components/shell'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
 
@@ -20,7 +19,6 @@ import {accessProblem} from './screen.ts'
 
 import {detail, home} from '#home/iphone.ts'
 import type {Directory} from '#home/iphone.ts'
-import {IDLE_DAYS} from '#sessions/shared.ts'
 
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
 export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.Content<never> {
@@ -51,10 +49,9 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 			detail: detail(h, screen, directory),
 			list: {
 				content: layout => home(screen, directory, layout),
-				range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range},
 				read: screen.home.read,
-				// A failed refresh takes the place of the idle limit.
-				subtitle: Option.getOrElse(screen.home.stale, () => `${IDLE_DAYS}-day idle limit`),
+				// A failed refresh keeps its notice; nothing else belongs above the title.
+				subtitle: Option.getOrUndefined(screen.home.stale),
 				title: 'Auth',
 				toolbar: screen.toolbar
 			},

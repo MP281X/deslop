@@ -1,11 +1,10 @@
 import {Array, Filter, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
-import {countOf, figureText} from '@deslop/components/format'
+import {countOf} from '@deslop/components/format'
 import {command, swipeRow} from '@deslop/components/native/commands'
 import {confirmFrom} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {countedSection, fact, list, meter, opensMark, row, section} from '@deslop/components/native/pane'
+import {countedSection, fact, list, opensMark, row, section} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -14,14 +13,14 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {PaneRead, READY, shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
-import {NO_SESSIONS, Pane, daysLeftFigure, detailRead, paneId, sessionName} from './screen.ts'
+import {NO_SESSIONS, Pane, detailRead, paneId, sessionName} from './screen.ts'
 import type {Board, BoardRow} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 import {memberEntry, personPage, removeAccessory, requestEntry} from '#people/iphone.ts'
 import type {AuthRow} from '#people/screen.ts'
 import {endItem, endQuestion, sessionDetail} from '#sessions/iphone.ts'
-import {deviceSymbol, IDLE_DAYS} from '#sessions/shared.ts'
+import {deviceSymbol} from '#sessions/shared.ts'
 
 // What both columns draw from: the board of the viewer's own sessions over the range, and the people.
 export type Directory = {
@@ -31,22 +30,6 @@ export type Directory = {
 }
 
 function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layout: ColumnLayout) {
-	const days = countOf(session.daysLeft, 'day', 'days')
-	const end = system
-		.Stack<never>()
-		.prop('spacing', 8)
-		.children(
-			meter<never>(system, theme.scheme, session.daysLeft / IDLE_DAYS, {label: `Ends in ${days}`, ring: 18}),
-			system
-				.Text<never>()
-				.prop('text', figureText(daysLeftFigure(session.daysLeft, '')))
-				.prop('modifiers', [
-					SECONDARY,
-					Modifier.cases.monospacedDigit.make({}),
-					Modifier.cases.accessibilityHidden.make({hidden: true})
-				]),
-			!layout.beside && opensMark<never>(system, 'inside')
-		)
 	const id = paneId(Pane.cases.Session.make({id: session.id}))
 	const pending = HashSet.has(screen.endPending, session.id)
 	return swipeRow<never>(system, {
@@ -54,7 +37,7 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 		choose: screen.chooseSession,
 		confirmation: endQuestion(screen, session, 'list'),
 		content: row<never>(system, theme, {
-			action: end,
+			action: layout.beside ? undefined : opensMark<never>(system, 'inside'),
 			id,
 			mark: LogoTile<never>(system, {
 				scheme: theme.scheme,
@@ -76,7 +59,7 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 	})
 }
 
-// The home: who is waiting for an answer, then everyone else with their state, then every browser session with its time left.
+// The home: who is waiting for an answer, then everyone else with their state, then every browser session.
 export function home(screen: ListedScreen, directory: Directory, layout: ColumnLayout) {
 	const [members, waiting] = Array.partition(
 		directory.people,
@@ -107,7 +90,7 @@ export function home(screen: ListedScreen, directory: Directory, layout: ColumnL
 						directory.theme,
 						'sessions',
 						countOf(board.rows.length, 'session', 'sessions'),
-						'Ends in',
+						'',
 						Array.isReadonlyArrayNonEmpty(board.rows)
 							? Array.map(board.rows, session => sessionRow(screen, directory.theme, session, layout))
 							: fact<never>(system, directory.theme, {

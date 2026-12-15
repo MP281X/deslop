@@ -4,11 +4,10 @@ import type {View} from 'effect/ui'
 
 import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/board'
 import '@deslop/components/web/auth.css'
-import {Figure, compactCountFormat, countFormat, inZone, rangeLabel} from '@deslop/components/format'
+import {Figure, compactCountFormat, countFormat, rangeLabel} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
-import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
@@ -17,7 +16,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row, quantity} from '@deslop/components/web/row'
 import {chartCell, facts, figureSection, headerActions, legend, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {mono, muted} from '@deslop/components/web/styles'
+import {mono} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import {AuthRoute} from '#reads'
@@ -27,7 +26,6 @@ import {
 	Pane,
 	SESSION_LABELS,
 	countOver,
-	daysLeftFigure,
 	detailRead,
 	itemRead,
 	paneId,
@@ -42,7 +40,7 @@ import type {ListedScreen} from '#identity/screen.ts'
 import {PERSON_LABELS} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
 import {actButtons, sessionsCell} from '#people/web.ts'
-import {IDLE_DAYS, deviceSymbol} from '#sessions/shared.ts'
+import {deviceSymbol} from '#sessions/shared.ts'
 import {endAction} from '#sessions/web.ts'
 
 // What both columns draw from: the board of the viewer's own sessions over the range, and the people.
@@ -124,17 +122,7 @@ function columnHeads(h: WebHost, labels: readonly string[]) {
 		.children(Array.map(labels, label => h.span.key(label).children(label)))
 }
 
-// When a session ends by itself, as the list's last column: a ring of the lease left and `in 27 d`.
-function endsIn(h: WebHost, session: BoardRow, ring: number) {
-	return quantity(h, session.daysLeft / IDLE_DAYS, daysLeftFigure(session.daysLeft, 'in '), {
-		ring,
-		thickness: 0.3,
-		tone: 'inactive',
-		width: 48
-	})
-}
-
-// A session's row: its device's glyph, its browser and device over where it is from and when it last did anything, Active or Idle over the range, its requests drawn against the busiest session's, and when it ends by itself.
+// A session's row: its device's glyph, its browser and device over where it is from and when it last did anything, Active or Idle over the range, and its requests drawn against the busiest session's.
 function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, busiest: number) {
 	const sent = sentOver(session)
 	const place = opening(screen, Pane.cases.Session.make({id: session.id}))
@@ -162,13 +150,12 @@ function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, busiest
 					sent / busiest,
 					Figure.make({prefix: '', slot: 'none', unit: '', value: countFormat.format(sent)}),
 					{label: `${countFormat.format(sent)} requests`, width: 24}
-				),
-				endsIn(h, session, 16)
+				)
 			)
 		)
 }
 
-// The viewer's sessions over the range under one heading that says when idle ones end, each row drawn against the busiest one. An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
+// The viewer's sessions over the range, each row drawn against the busiest one. An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
 function sessionsList(h: WebHost, screen: ListedScreen, board: Board) {
 	const busiest = Array.reduce(board.rows, 1, (peak, row) => Number.max(peak, sentOver(row)))
 	return section(
@@ -177,7 +164,7 @@ function sessionsList(h: WebHost, screen: ListedScreen, board: Board) {
 		'Sessions',
 		Array.isReadonlyArrayNonEmpty(board.rows)
 			? [
-					columnHeads(h, ['Device', 'State', 'Requests', 'Ends']),
+					columnHeads(h, ['Device', 'State', 'Requests']),
 					...Array.map(board.rows, session => sessionRow(h, screen, session, busiest))
 				]
 			: Row.Root(h, {key: 'no-sessions'}).children(
@@ -188,12 +175,7 @@ function sessionsList(h: WebHost, screen: ListedScreen, board: Board) {
 						)
 					)
 				),
-		{
-			count: board.rows.length,
-			trailing: h.span
-				.class('auth-lease')
-				.children(Icon(h, 'arrow.clockwise', 14), `Idle sessions end after ${IDLE_DAYS} days`)
-		}
+		{count: board.rows.length}
 	)
 }
 
@@ -266,7 +248,7 @@ function metric(h: WebHost, label: string, value: View.Input<never>) {
 	return h.div.key(label).class('split-kpi').children(h.small.children(label), h.strong.children(value))
 }
 
-// A session's page: its requests over the range, when it was last active and when it ends by itself; its requests as bars, allowed up and denied down; then what it is and where from. End session unless it is this browser.
+// A session's page: its requests over the range and when it was last active, its requests as bars, allowed up and denied down; then what it is and where from. End session unless it is this browser.
 function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Board, session: BoardRow) {
 	const bars = sessionBars(board, Option.some(session), colors.healthy, colors.error)
 	return {
@@ -295,8 +277,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 											'Denied',
 											Row.Status(h, {tone: 'error'}).children(compactCountFormat.format(sent.denied))
 										),
-									metric(h, SESSION_LABELS.lastActive, Option.getOrElse(session.seen, Function.constant('—'))),
-									metric(h, 'Ends by itself', endsIn(h, session, 20))
+									metric(h, SESSION_LABELS.lastActive, Option.getOrElse(session.seen, Function.constant('—')))
 								),
 							figureSection(
 								h,
@@ -323,15 +304,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 							facts(h, 'facts', [
 								{label: SESSION_LABELS.browser, symbol: 'globe', value: session.browser},
 								{label: SESSION_LABELS.device, symbol: deviceSymbol(session.device), value: session.device},
-								{label: SESSION_LABELS.address, symbol: 'link', value: h.span.style(mono).children(session.address)},
-								{
-									label: 'Ends',
-									symbol: 'clock',
-									value: [
-										h.span.key('date').children(inZone(session.endsAt, 'weekday')),
-										h.span.key('why').style(muted).children(`${IDLE_DAYS} days after its last request`)
-									]
-								}
+								{label: SESSION_LABELS.address, symbol: 'link', value: h.span.style(mono).children(session.address)}
 							])
 						]
 					})

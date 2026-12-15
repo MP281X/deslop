@@ -47,7 +47,7 @@ function coverMark(
 	const quiet = options.quiet ? [RECEDED, HIDDEN] : [HIDDEN]
 	return pipe(
 		Option.fromUndefinedOr(chapter.cover),
-		Option.filter(src => !HashSet.has(screen.failedArt, src)),
+		Option.filter(src => String.isNonEmpty(src) && !HashSet.has(screen.failedArt, src)),
 		Option.match({
 			onNone: () =>
 				system
@@ -58,7 +58,12 @@ function coverMark(
 					),
 			onSome: src =>
 				screen.coverFailed(
-					thumbnail<never>(system, src, {...options.size, dim: options.quiet}),
+					thumbnail<never>(system, src, {
+						...options.size,
+						background: iphonePalettes[scheme].tile,
+						dim: options.quiet,
+						progress: true
+					}),
 					'error',
 					chapter.identity,
 					src
@@ -70,9 +75,9 @@ function coverMark(
 function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 	const palette = iphonePalettes[scheme]
 	const reading = chapter.state === 'reading'
-	const value = chapter.progress?.text ?? chapter.date
+	const value = chapter.progress?.line ?? chapter.date
 	if (String.isEmpty(value)) return undefined
-	const label = system
+	return system
 		.Text<never>()
 		.prop('text', value)
 		.prop('modifiers', [
@@ -82,14 +87,8 @@ function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 			}),
 			Modifier.cases.monospacedDigit.make({}),
 			Modifier.cases.foregroundStyle.make({style: reading ? palette.progress : palette.ink2}),
-			Modifier.cases.lineLimit.make({limit: 1}),
-			...(reading ? [Modifier.cases.accessibilityLabel.make({label: chapter.progress?.line ?? value})] : [])
+			Modifier.cases.lineLimit.make({limit: 1})
 		])
-	if (!reading) return label
-	return system
-		.Stack<never>()
-		.prop('spacing', 8)
-		.children(label, meter<never>(system, scheme, chapter.ratio, {label: chapter.status, ring: 18, tone: 'progress'}))
 }
 
 // A chapter: its cover, number and name, its day or the page reached in blue, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
@@ -101,7 +100,10 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 		content: row<never>(system, theme, {
 			action: chapterEnd(theme.scheme, chapter),
 			color: chapter.muted ? palette.ink2 : undefined,
-			figures: stateLabel<never>(system, theme.scheme, chapter.indicator, chapter.status),
+			figures:
+				chapter.state === 'reading'
+					? undefined
+					: stateLabel<never>(system, theme.scheme, chapter.indicator, chapter.status),
 			id: chapter.data.id,
 			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
 			name: chapter.display
@@ -170,7 +172,7 @@ function readBar(scheme: Scheme, chapter: ChapterRow) {
 function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 	const palette = iphonePalettes[theme.scheme]
 	const secondary = Modifier.cases.foregroundStyle.make({style: palette.ink2})
-	const position = Predicate.isUndefined(chapter.progress) ? chapter.date : String.uncapitalize(chapter.progress.line)
+	const position = Predicate.isUndefined(chapter.progress) ? chapter.date : chapter.progress.line
 	const series = SERIES_NAMES[chapter.series]
 	return homeRow(theme, {
 		// The same chapter can also be the latest release. Keep the two scroll targets distinct.
@@ -188,7 +190,7 @@ function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 						Modifier.cases.foregroundStyle.make({style: chapter.state === 'reading' ? palette.progress : palette.ink2})
 					])
 				),
-			readBar(theme.scheme, chapter)
+			...(chapter.state === 'reading' ? [readBar(theme.scheme, chapter)] : [])
 		],
 		mark: coverMark(screen, theme.scheme, chapter, {quiet: false, size: {height: 77, width: 54}})
 	})
@@ -214,7 +216,7 @@ function latestRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, layout:
 			lines: [
 				line(theme, chapter.data.title, chapter.muted ? [secondary, NAME_FIT] : [NAME_FIT]),
 				layout.beside ? system.Stack<never>().prop('spacing', 8).children(state, where) : where,
-				readBar(theme.scheme, chapter)
+				...(chapter.state === 'reading' ? [readBar(theme.scheme, chapter)] : [])
 			],
 			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER})
 		}),
@@ -258,19 +260,15 @@ export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
 						lines: [
 							line(theme, SERIES_NAMES[series], [NAME_FIT]),
 							...Option.toArray(
-								Option.map(resume, chapter =>
-									line(
-										theme,
-										pipe(
-											[chapter.data.title, String.uncapitalize(chapter.progress?.line ?? '')],
-											Array.filter(String.isNonEmpty),
-											Array.join(' · ')
-										),
-										[SUBHEADLINE, secondary, Modifier.cases.monospacedDigit.make({})]
-									)
-								)
+								Option.map(resume, chapter => line(theme, chapter.data.title, [SUBHEADLINE, secondary]))
 							),
-							...Option.toArray(Option.map(resume, chapter => readBar(theme.scheme, chapter)))
+							...Option.toArray(
+								pipe(
+									resume,
+									Option.filter(chapter => chapter.state === 'reading'),
+									Option.map(chapter => readBar(theme.scheme, chapter))
+								)
+							)
 						],
 						mark: Option.getOrUndefined(
 							Option.map(resume, chapter =>

@@ -132,14 +132,7 @@ export function serverColumn(
 									system,
 									'tools',
 									'Tools',
-									Array.map(server.names, name =>
-										row<never>(system, theme, {
-											id: `tool:${name}`,
-											mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'wrench'}),
-											name,
-											wrap: true
-										})
-									)
+									Array.map(server.names, name => row<never>(system, theme, {id: `tool:${name}`, name, wrap: true}))
 								)
 						]
 					})

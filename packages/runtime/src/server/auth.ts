@@ -7,9 +7,11 @@ import {
 	Effect,
 	Exit,
 	Function,
+	HashMap,
 	Layer,
 	Option,
 	Redacted,
+	Ref,
 	Result,
 	Schema,
 	pipe
@@ -61,6 +63,12 @@ import {Account} from '#shared/schema.ts'
 const ADMIN_ONLY = 'Only an admin may perform this action'
 
 const admin = Brand.nominal<Admin>()
+
+// The bodies the identify cache resolves safe keys to; bounded so long-lived servers do not keep every session request.
+function rememberBody(bodies: HashMap.HashMap<string, string>, key: string, body: string) {
+	const next = HashMap.set(bodies, key, body)
+	return HashMap.size(next) > 4096 ? HashMap.set(HashMap.empty<string, string>(), key, body) : next
+}
 
 export const requireAdmin = Effect.fn('Auth.requireAdmin')(function* (user: User, message: string) {
 	if (user.admin) return admin(user)
@@ -209,11 +217,19 @@ export class Auth extends Context.Service<
 								outageUnlessRefused('The authorization service is temporarily unavailable')
 							)
 						}
-						// A refusal is asked again at once, so a sign-in shows on the next request.
-						const answers = yield* Cache.makeWith(identify, {
-							capacity: 1024,
-							timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
-						})
+						// The cache receives the safe key, not the request; the bodies map resolves the key to the JSON sent to Auth.
+						const bodies = yield* Ref.make(HashMap.empty<string, string>())
+						const answers = yield* Cache.makeWith(
+							Effect.fnUntraced(function* (key: string) {
+								const body = HashMap.get(yield* Ref.get(bodies), key)
+								if (Option.isNone(body)) return yield* Effect.die('No identify request for cache key')
+								return yield* identify(body.value)
+							}),
+							{
+								capacity: 1024,
+								timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
+							}
+						)
 						function lookup(options: {readonly refresh: boolean}) {
 							return Effect.fn('Auth.account')(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
 								const request = identifyRequestOf(headers, purpose)
@@ -237,6 +253,8 @@ export class Auth extends Context.Service<
 									],
 									'\u0000'
 								)
+								const stored = yield* Ref.get(bodies)
+								yield* Ref.set(bodies, rememberBody(stored, key, body))
 								if (options.refresh) yield* Cache.invalidate(answers, key)
 								return yield* Cache.get(answers, key)
 							}, asAuthError('The request could not be read'))

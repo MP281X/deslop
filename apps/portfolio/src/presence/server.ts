@@ -13,11 +13,11 @@ import {
 	Option,
 	Predicate,
 	Record,
+	Schedule,
 	Stream,
 	String,
 	Struct,
 	SubscriptionRef,
-	Tuple,
 	pipe
 } from 'effect'
 
@@ -50,6 +50,24 @@ const SERVER_BOTS = [
 	}
 ] as const
 
+// Both bots wander around the room's centre on the room's own clock while anyone is present.
+function sceneAt(visitors: Visitors, seconds: number) {
+	return {
+		bots: Array.isReadonlyArrayEmpty(visitors)
+			? Array.empty<Visitor>()
+			: Array.map(SERVER_BOTS, bot =>
+					Visitor.make({
+						color: bot.color,
+						id: bot.id,
+						name: bot.name,
+						x: 0.5 + 0.4 * Math.sin(seconds * bot.xFreq + bot.xPhase),
+						y: 0.5 + 0.4 * Math.cos(seconds * bot.yFreq + bot.yPhase)
+					})
+				),
+		visitors
+	} satisfies {bots: Visitors; visitors: Visitors}
+}
+
 export class Presence extends Context.Service<
 	Presence,
 	{
@@ -75,28 +93,23 @@ export class Presence extends Context.Service<
 			}>({guests: {}, visitors: []})
 			// What every joined socket reads: the room at most once per 50 ms, however many cursors changed in between.
 			const published = yield* SubscriptionRef.make<{bots: Visitors; visitors: Visitors}>({bots: [], visitors: []})
-			yield* SubscriptionRef.changes(room).pipe(
-				Stream.map(scene => scene.visitors),
-				// A second tab of a present guest changes no cursor.
-				Stream.changesWith((previous, next) => previous === next),
+			// The bots follow the clock, not the cursor: a room with visitors publishes their new positions every 50 ms whether or not anyone moves. An empty room stops the clock.
+			yield* Stream.merge(
+				SubscriptionRef.changes(room).pipe(
+					Stream.map(scene => scene.visitors),
+					// A second tab of a present guest changes no cursor.
+					Stream.changesWith((previous, next) => previous === next)
+				),
+				Stream.fromSchedule(Schedule.spaced(MOVE_SPACING)).pipe(
+					Stream.mapEffect(() => Effect.map(SubscriptionRef.get(room), scene => scene.visitors)),
+					Stream.filter(Array.isReadonlyArrayNonEmpty)
+				)
+			).pipe(
 				Stream.buffer({capacity: 1, strategy: 'sliding'}),
-				Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
-				// Advance both marks one frame with each published change. An idle room needs no clock.
-				Stream.mapAccum(Function.constant(0), (seconds, visitors) => {
-					const vacant = Array.isReadonlyArrayEmpty(visitors)
-					const bots = vacant
-						? []
-						: Array.map(SERVER_BOTS, bot =>
-								Visitor.make({
-									color: bot.color,
-									id: bot.id,
-									name: bot.name,
-									x: 0.5 + 0.4 * Math.sin(seconds * bot.xFreq + bot.xPhase),
-									y: 0.5 + 0.4 * Math.cos(seconds * bot.yFreq + bot.yPhase)
-								})
-							)
-					return Tuple.make(vacant ? 0 : seconds + Duration.toSeconds(MOVE_SPACING), [{bots, visitors}])
-				}),
+				Stream.throttle({cost: Function.constant(1), duration: '50 millis', units: 1}),
+				Stream.mapEffect(visitors =>
+					Effect.map(DateTime.now, now => sceneAt(visitors, DateTime.toEpochMillis(now) / 1000))
+				),
 				Stream.runForEach(scene => SubscriptionRef.set(published, scene)),
 				Effect.forkScoped
 			)

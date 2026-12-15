@@ -19,7 +19,7 @@ import type {Theme} from './theme.ts'
 import {STATE_SYMBOLS} from '#src/shared/model.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {drawsChart} from '#src/shared/slots.ts'
-import {iphonePalettes, stateTone, type State, type Scheme, type Tone} from '#src/shared/tokens.ts'
+import {iphonePalettes, type State, type Scheme, type Tone} from '#src/shared/tokens.ts'
 
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
 
@@ -90,10 +90,11 @@ export function countedSection<M>(
 					header.prop('modifiers', [SECONDARY]).children(
 						ui.Text<M>().prop('text', title),
 						!theme.large && ui.Spacer<M>(),
-						ui
-							.Text<M>()
-							.prop('text', unit)
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')})])
+						String.isNonEmpty(unit) &&
+							ui
+								.Text<M>()
+								.prop('text', unit)
+								.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')})])
 					)
 				),
 			ui.Slot<M>().prop('name', 'content').children(rows)
@@ -493,7 +494,7 @@ export function stateMark<M>(ui: SwiftUI, scheme: Scheme, state: State, label: s
 		.Image<M>()
 		.prop('systemName', STATE_SYMBOLS[state])
 		.prop('modifiers', [
-			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][stateTone(state)]}),
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][state]}),
 			Modifier.cases.accessibilityLabel.make({label})
 		])
 }
@@ -505,7 +506,7 @@ export function stateLabel<M>(ui: SwiftUI, scheme: Scheme, state: State, label: 
 		.prop('spacing', 4)
 		.prop('modifiers', [
 			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][stateTone(state)]}),
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][state]}),
 			Modifier.cases.fixedSize.make({horizontal: true})
 		])
 		.children(

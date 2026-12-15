@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Option} from 'effect'
+import {Array, DateTime, Option} from 'effect'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {newNote} from './changes.ts'
 import {Note, NoteId} from './contract.ts'
-import {documentOf} from './document.ts'
+import {articleOf, documentOf} from './document.ts'
 
 const READ = {
 	...newNote(
@@ -35,4 +35,30 @@ it('shows words shared after the read once each, and none the document already h
 		),
 		'# Post\n\n> worth a look\n\nThe body.\n\n> see pricing'
 	)
+})
+
+it('shows a note’s own Markdown without its title, source metadata, duplicate description or agent transcript', () => {
+	const note = Note.make({
+		...READ,
+		document: Option.some(
+			Array.join(
+				[
+					'# Post',
+					'https://example.com/post',
+					'Lena Ruiz · https://example.com/lena',
+					'A short summary.',
+					'## The short version',
+					'Some **bold** text.',
+					'- One\n- Two',
+					'> A quote',
+					'### Transcript',
+					'The agent’s transcript.',
+					'![cover](https://example.com/cover.jpg)'
+				],
+				'\n\n'
+			)
+		),
+		summary: 'A short summary.'
+	})
+	assert.strictEqual(articleOf(note), '## The short version\n\nSome **bold** text.\n\n- One\n- Two\n\n> A quote')
 })

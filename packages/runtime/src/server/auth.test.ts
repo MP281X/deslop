@@ -1,7 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Effect, Layer, Number, Option, Ref, Struct, pipe} from 'effect'
-import type {Schema} from 'effect'
+import {Array, Context, Effect, Layer, Number, Option, Predicate, Ref, Schema, Struct} from 'effect'
 
 import {Headers, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import type {HttpRouter} from 'effect/http'
@@ -22,18 +21,24 @@ it.effect(
 	'verification reuses its answer but two uses by the same browser both reach Auth',
 	Effect.fnUntraced(function* () {
 		const lookups = yield* Ref.make(0)
-		const client = HttpClient.make(request =>
-			pipe(
-				lookups,
-				Ref.update(Number.increment),
-				Effect.as(
-					HttpClientResponse.fromWeb(
-						request,
-						HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe(Struct.assign(DEVELOPER, {signOut: true})))
-					)
-				)
-			)
-		)
+		const Identify = Schema.fromJsonString(Schema.Struct({purpose: Schema.String}))
+		const client = HttpClient.make(request => {
+			const body: typeof request.body = request.body
+			if (!Predicate.isTagged(body, 'Uint8Array')) return Effect.die('Identify must send a JSON body')
+			return Option.match(Schema.decodeOption(Identify)(new TextDecoder().decode(body.body)), {
+				onNone: () => Effect.die('Identify must send an IdentifyRequest JSON body'),
+				onSome: decoded =>
+					Array.contains(['use', 'verify'], decoded.purpose)
+						? Effect.gen(function* () {
+								yield* Ref.update(lookups, Number.increment)
+								return HttpClientResponse.fromWeb(
+									request,
+									HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe(Struct.assign(DEVELOPER, {signOut: true})))
+								)
+							})
+						: Effect.die('Identify must send an IdentifyRequest JSON body')
+			})
+		})
 		const auth = Context.get(
 			yield* Layer.build(
 				Layer.provide(Auth.layer, [

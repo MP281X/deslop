@@ -11,7 +11,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {PaneRead, shownItem} from '@deslop/components/panes'
-import {iphonePalettes, stateTone} from '@deslop/components/tokens'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
@@ -53,7 +53,7 @@ function serviceValues(theme: Theme, app: App, usage: Usage, peak: Scale) {
 	if (app.job) {
 		return text(app.next.text, [
 			DIGITS,
-			Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][stateTone(app.next.tone)]})
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][app.next.tone]})
 		])
 	}
 	if (app.item.kind === 'port') return undefined
@@ -88,7 +88,7 @@ function serviceRow(screen: DeployScreen, theme: Theme, app: App, usage: Usage, 
 			mark: icon,
 			name: app.title,
 			subtitle: Predicate.isNotUndefined(app.reason) ? `${app.status.text} · ${app.reason}` : (badge?.label ?? running),
-			subtitleColor: iphonePalettes[theme.scheme][stateTone(state)],
+			subtitleColor: iphonePalettes[theme.scheme][state],
 			wrap: Predicate.isNotUndefined(app.reason)
 		}),
 		id: app.id,

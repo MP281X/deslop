@@ -1,4 +1,5 @@
 import ImageIO
+import PDFKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -159,12 +160,30 @@ private enum SharedText {
 
 private enum SharedPhoto {
   static func jpeg(from providers: inout ShareProviders) async throws -> Data? {
-    guard let provider = providers.items.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) })
-    else { return nil }
-    guard let jpeg = try await jpeg(from: provider, until: providers.deadline(for: provider)) else {
+    if let provider = providers.items.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
+      do {
+        if let jpeg = try await jpeg(from: provider, until: providers.deadline(for: provider)) { return jpeg }
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch let error as ProviderFailure {
+        throw error
+      } catch {
+        try Task.checkCancellation()
+      }
+      // Some ticket apps register a PDF under an image type; its first page still makes a readable save.
+      if let page = try? await document(from: provider, until: providers.deadline(for: provider)) { return page }
       throw CocoaError(.fileReadCorruptFile)
     }
-    return jpeg
+    if let provider = providers.items.first(where: {
+      $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
+        || $0.registeredTypeIdentifiers.contains { UTType($0)?.conforms(to: .pdf) == true }
+    }) {
+      guard let page = try await document(from: provider, until: providers.deadline(for: provider)) else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
+      return page
+    }
+    return nil
   }
 
   // A full-size photo decoded at once can pass the extension's memory limit, so every photo is downsampled to 4096
@@ -175,15 +194,8 @@ private enum SharedPhoto {
     do {
       let fromFile: Data = try await loaded(until: deadline) { done in
         provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
-          let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 4096,
-          ]
-          guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-          else { return done(nil, error) }
-          done(UIImage(cgImage: image).jpegData(compressionQuality: 0.85), nil)
+          guard let url, let data = rasterize(url) else { return done(nil, error) }
+          done(data, nil)
         }
       }
       return fromFile
@@ -198,6 +210,49 @@ private enum SharedPhoto {
         guard let image = item as? UIImage else { return done(nil, error) }
         done(resize(image), nil)
       }
+    }
+  }
+
+  // A PDF ticket's first page as a JPEG, so a shared ticket keeps its code in the photo Stash already stores.
+  private static func document(from provider: NSItemProvider, until deadline: DispatchTime) async throws -> Data? {
+    let type =
+      provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .pdf) == true } ?? UTType.pdf.identifier
+    return try await loaded(until: deadline) { done in
+      provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
+        guard let url, let data = rasterize(url) else { return done(nil, error) }
+        done(data, nil)
+      }
+    }
+  }
+
+  // Decode a picture off the main thread's scale, or draw a document's first page when the file is a PDF.
+  private static func rasterize(_ url: URL) -> Data? {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: 4096,
+    ]
+    if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    {
+      return UIImage(cgImage: image).jpegData(compressionQuality: 0.85)
+    }
+    guard let document = PDFDocument(url: url), let page = document.page(at: 0) else { return nil }
+    let bounds = page.bounds(for: .mediaBox)
+    let longest = max(bounds.width, bounds.height, 1)
+    let scale = min(6, 4096 / longest)
+    let size = CGSize(width: ceil(bounds.width * scale), height: ceil(bounds.height * scale))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { context in
+      UIColor.white.setFill()
+      context.fill(CGRect(origin: .zero, size: size))
+      context.cgContext.saveGState()
+      context.cgContext.translateBy(x: 0, y: size.height)
+      context.cgContext.scaleBy(x: scale, y: -scale)
+      page.draw(with: .mediaBox, to: context.cgContext)
+      context.cgContext.restoreGState()
     }
   }
 

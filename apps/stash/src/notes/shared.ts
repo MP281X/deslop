@@ -1,4 +1,18 @@
-import {Array, Effect, Filter, Match, Option, Predicate, Random, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	Filter,
+	Function,
+	Match,
+	Option,
+	Predicate,
+	Random,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {NoteId, NotesError} from './contract.ts'
 import type {NoteItem} from './contract.ts'
@@ -22,6 +36,12 @@ const TRACKING_PARAMETERS = [
 
 // A post's address, under its author's handle or without one.
 const X_POST = /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
+
+const MARKDOWN_INLINE = /!\[[^\]]*\]\([^)]*\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|`[^`\n]+`|\[[^\]]+\]\([^)]*\)/gu
+const LIST_LINE = /^(?:[-*]|\d+\.)\s+(?<item>.*)$/u
+const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
+const IMAGE_ONLY = /^!\[[^\]]*\]\([^)]*\)$/u
+const LINK_LABEL = /^\[(?<label>[^\]]+)\]/u
 
 export const ORGANIZER_DENIED = 'The organizer was denied access.'
 export const ORGANIZER_FAILED = 'Stash could not organize this save.'
@@ -247,4 +267,140 @@ export class Query extends Schema.Class<Query, {readonly brand: unique symbol}>(
 	static isBlank(query: typeof Query.Encoded) {
 		return Array.isReadonlyArrayEmpty(query.tags) && Array.isReadonlyArrayEmpty(query.terms)
 	}
+}
+
+export type MarkdownKind = typeof MarkdownKind.Type
+export const MarkdownKind = Schema.Literals(['code', 'heading', 'list', 'paragraph', 'quote'])
+
+// One styled span of a note's own words.
+export type MarkdownRun = {
+	readonly bold: boolean
+	readonly code: boolean
+	readonly italic: boolean
+	readonly text: string
+}
+
+export type MarkdownBlock = {
+	readonly items: readonly string[]
+	readonly kind: MarkdownKind
+	readonly level: number
+	readonly text: string
+}
+
+function tokenRun(token: string) {
+	if (String.startsWith(token, '![')) return {bold: false, code: false, italic: false, text: ''}
+	if (String.startsWith(token, '**')) {
+		return {bold: true, code: false, italic: false, text: String.slice(token, 2, -2)}
+	}
+	if (String.startsWith(token, '*') || String.startsWith(token, '_')) {
+		return {bold: false, code: false, italic: true, text: String.slice(token, 1, -1)}
+	}
+	if (String.startsWith(token, '`')) {
+		return {bold: false, code: true, italic: false, text: String.slice(token, 1, -1)}
+	}
+	return {
+		bold: false,
+		code: false,
+		italic: false,
+		text: pipe(
+			token,
+			String.match(LINK_LABEL),
+			Option.match({onNone: Function.constant(''), onSome: found => found.groups?.['label'] ?? ''})
+		)
+	}
+}
+
+// Saved text is untrusted: its Markdown is read as styled text, with images dropped and links kept only as their words.
+export function inlineRuns(text: string): readonly MarkdownRun[] {
+	const [end, chunks] = Array.mapAccum(
+		Array.fromIterable(String.matchAll(text, MARKDOWN_INLINE)),
+		{from: 0},
+		(state, match) => {
+			const at = match.index ?? 0
+			const token = match[0]
+			return Tuple.make(
+				{from: at + token.length},
+				Array.filter(
+					[{bold: false, code: false, italic: false, text: String.slice(text, state.from, at)}, tokenRun(token)],
+					run => String.isNonEmpty(run.text)
+				)
+			)
+		}
+	)
+	const tail: MarkdownRun = {bold: false, code: false, italic: false, text: String.slice(text, end.from)}
+	return pipe(
+		chunks,
+		Array.flatMap(Function.identity),
+		Array.append(tail),
+		Array.filter(run => String.isNonEmpty(run.text))
+	)
+}
+
+export function runsText(runs: readonly MarkdownRun[]) {
+	return pipe(runs, Array.map(Struct.get('text')), Array.join(''))
+}
+
+function blank(kind: MarkdownKind, fields: Partial<MarkdownBlock> = {}) {
+	return {
+		items: fields.items ?? Array.empty<string>(),
+		kind,
+		level: fields.level ?? 0,
+		text: fields.text ?? ''
+	} satisfies MarkdownBlock
+}
+
+function listItems(block: string) {
+	const lines = pipe(String.split(block, '\n'), Array.map(String.trim), Array.filter(String.isNonEmpty))
+	const items = Array.map(lines, line =>
+		pipe(
+			line,
+			String.match(LIST_LINE),
+			Option.map(found => String.trim(found.groups?.['item'] ?? ''))
+		)
+	)
+	return Array.isReadonlyArrayNonEmpty(lines) && Array.every(items, Option.isSome)
+		? Option.some(Array.getSomes(items))
+		: Option.none<readonly string[]>()
+}
+
+// A note's Markdown as headings, paragraphs, quotes, lists and code, in reading order.
+export function markdownBlocks(markdown: string): readonly MarkdownBlock[] {
+	return pipe(
+		String.split(markdown, /\n{2,}/u),
+		Array.map(String.trim),
+		Array.filter(String.isNonEmpty),
+		Array.map(block => {
+			if (String.startsWith(block, '```')) {
+				return blank('code', {text: pipe(block, String.replace(/^```[^\n]*\n?/u, ''), String.replace(/\n?```$/u, ''))})
+			}
+			return pipe(
+				block,
+				String.match(MARKDOWN_HEADING),
+				Option.match({
+					onNone: () => {
+						const lines = pipe(String.split(block, '\n'), Array.map(String.trim), Array.filter(String.isNonEmpty))
+						if (Array.isReadonlyArrayNonEmpty(lines) && Array.every(lines, line => String.startsWith(line, '> '))) {
+							return blank('quote', {
+								text: pipe(
+									lines,
+									Array.map(line => String.trim(String.slice(line, 2))),
+									Array.join('\n')
+								)
+							})
+						}
+						return Option.match(listItems(block), {
+							onNone: () => blank('paragraph', {text: block}),
+							onSome: items => blank('list', {items})
+						})
+					},
+					onSome: found =>
+						blank('heading', {
+							level: found.groups?.['hashes']?.length ?? 1,
+							text: String.trim(found.groups?.['title'] ?? '')
+						})
+				})
+			)
+		}),
+		Array.filter(block => block.kind !== 'paragraph' || Option.isNone(String.match(block.text, IMAGE_ONLY)))
+	)
 }

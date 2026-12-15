@@ -41,13 +41,18 @@ struct PaneRowView: ExpoSwiftUI.View {
         rest[1]
       }
     } else if narrow {
-      HStack(spacing: props.gap) {
-        mark
-        VStack(alignment: .leading, spacing: 4) {
-          rest.first
-          if rest.count > 1 { rest[1] }
+      if rest.count > 1 {
+        ActionRowLayout(gap: props.gap, marked: mark != nil) {
+          if let mark { mark }
+          rest[0]
+          rest[1]
         }
-        Spacer(minLength: 0)
+      } else {
+        HStack(spacing: props.gap) {
+          mark
+          rest.first
+          Spacer(minLength: 0)
+        }
       }
     } else {
       LabeledContent {

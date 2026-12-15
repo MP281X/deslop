@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, String} from 'effect'
 
 import {Control} from '@deslop/components/model'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
@@ -11,6 +11,7 @@ import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
 import {READING, RETRY, type libraryRow} from '#notes/screen.ts'
+import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
 import {image, sourceIcon, thumbnail} from '#notes/web.ts'
 
 // What a save's row says of it beyond its words: still being read, a read that failed, or saved in the last day.
@@ -59,8 +60,8 @@ export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof l
 					Row.Line(h)
 						.class('stash-byline')
 						.children(
-							Option.isSome(screen.picture(note)) && sourceIcon(h, note),
-							h.span.children(note.byline),
+							sourceIcon(h, note),
+							String.isNonEmpty(note.byline) && h.span.children(note.byline),
 							state(h, screen, note)
 						)
 				)
@@ -86,12 +87,33 @@ export function cell(h: WebHost, screen: StashScreen, note: ReturnType<typeof li
 				.children(
 					thumbnail(h, screen, note),
 					h.span.class('stash-cell-title').children(note.title),
-					Row.Line(h).children(`${note.day} · ${note.byline}`),
+					Row.Line(h).children(String.isNonEmpty(note.byline) ? `${note.day} · ${note.byline}` : note.day),
 					state(h, screen, note),
 					note.status === 'failed' && h.span.class('stash-reason').children(note.line)
 				),
 			retry(h, screen, note)
 		)
+}
+
+function inline(h: WebHost, text: string) {
+	return Array.map(inlineRuns(text), (run, index) => {
+		if (run.bold) return h.strong.key(`${index}`).children(run.text)
+		if (run.code) return h.code.key(`${index}`).children(run.text)
+		if (run.italic) return h.em.key(`${index}`).children(run.text)
+		return run.text
+	})
+}
+
+function block(h: WebHost, content: ReturnType<typeof markdownBlocks>[number], index: number) {
+	if (content.kind === 'heading') return h.h3.key(`${index}`).children(inline(h, content.text))
+	if (content.kind === 'list') {
+		return h.ul
+			.key(`${index}`)
+			.children(...Array.map(content.items, (item, at) => h.li.key(`${at}`).children(inline(h, item))))
+	}
+	if (content.kind === 'quote') return h.blockquote.key(`${index}`).children(inline(h, content.text))
+	if (content.kind === 'code') return h.pre.key(`${index}`).children(h.code.children(content.text))
+	return h.p.key(`${index}`).children(inline(h, content.text))
 }
 
 // The open save: its picture across the pane, the title and what Stash kept, when it was saved and its tags, then the post's own words. Open leaves for the post; More holds Delete.
@@ -100,12 +122,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 		onNone: () => ({content: Function.constUndefined, read: screen.articleRead, title: ''}),
 		onSome: found => {
 			const note = found.note
-			const paragraphs = pipe(
-				found.body,
-				String.split(/\n{2,}/u),
-				Array.map(String.trim),
-				Array.filter(block => String.isNonEmpty(block) && block !== note.description)
-			)
+			const body = Array.map(markdownBlocks(found.body), (content, index) => block(h, content, index))
 			// Tags read as one line, a quiet dot between each.
 			const tags = Array.flatMap(found.tags, (tag, index) => [
 				index > 0 && h.span.key(`${tag}:dot`).class('stash-dot').attr('aria-hidden', 'true').children('·'),
@@ -136,27 +153,24 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 									.attr('role', 'status')
 									.children(Row.State(h, 'new', 'Already saved')),
 							image(h, screen, note)?.class('stash-cover'),
-							h.div.class('stash-story').children(
-								h.h2.children(note.title),
-								String.isNonEmpty(note.description) && h.p.class('stash-standfirst').children(note.description),
-								note.status !== 'ready' &&
-									h.p
-										.class('stash-standfirst')
-										.children(shownState, note.status === 'failed' && note.line, retry(h, screen, note)),
-								facts(h, 'facts', [
-									{label: 'Saved', symbol: 'clock', value: note.saved},
-									...(Array.isReadonlyArrayNonEmpty(found.tags)
-										? [{label: 'Tags', symbol: 'list.bullet' as const, value: tags}]
-										: [])
-								]),
-								Array.isReadonlyArrayNonEmpty(paragraphs) &&
-									figureSection(
-										h,
-										'kept',
-										found.summaryOnly ? 'Offline · Summary' : 'Description',
-										Array.map(paragraphs, (block, index) => h.p.key(`${index}`).children(block))
-									)
-							)
+							h.div
+								.class('stash-story')
+								.children(
+									h.h2.children(note.title),
+									String.isNonEmpty(note.description) && h.p.class('stash-standfirst').children(note.description),
+									note.status !== 'ready' &&
+										h.p
+											.class('stash-standfirst')
+											.children(shownState, note.status === 'failed' && note.line, retry(h, screen, note)),
+									facts(h, 'facts', [
+										{label: 'Saved', symbol: 'clock', value: note.saved},
+										...(Array.isReadonlyArrayNonEmpty(found.tags)
+											? [{label: 'Tags', symbol: 'list.bullet' as const, value: tags}]
+											: [])
+									]),
+									Array.isReadonlyArrayNonEmpty(body) &&
+										figureSection(h, 'kept', found.summaryOnly ? 'Offline · Summary' : 'Description', body)
+								)
 						),
 				controls: headerActions(h, {
 					actions: [
@@ -191,7 +205,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 				}),
 				lead: sourceIcon(h, note),
 				read: screen.articleRead,
-				title: note.byline
+				title: String.isNonEmpty(note.byline) ? note.byline : note.mark.label
 			}
 		}
 	})

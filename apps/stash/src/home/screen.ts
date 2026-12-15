@@ -348,8 +348,8 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const author = Option.flatMap(note.author, caption)
 	return {
 		author,
-		// Where the save is from and who posted it, as "TikTok · lena.makes".
-		byline: Array.join([mark.label, ...Option.toArray(author)], ' · '),
+		// Who posted it, as "lena.makes"; the source is carried by its mark.
+		byline: Option.getOrElse(author, Function.constant('')),
 		cover,
 		// The day it was saved, as "13 Dec".
 		day: dayOf(note.createdAt, now),
