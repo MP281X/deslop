@@ -13,17 +13,10 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {StashScreen} from '#app'
 
 import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
-import {failedRow, readingRow, saveRow, unsentRow} from '#notes/iphone.ts'
-import type {libraryRow} from '#notes/screen.ts'
+import {saveRow, unsentRow} from '#notes/iphone.ts'
 import {tagMark, tagSymbol} from '#rules/iphone.ts'
 
 type Home = StashScreen['home']
-
-function entry(screen: StashScreen, theme: Theme, note: ReturnType<typeof libraryRow>, layout: ColumnLayout) {
-	if (note.status === 'failed') return failedRow(screen, theme, note)
-	if (note.status === 'organizing') return readingRow(screen, theme, note)
-	return saveRow(screen, theme, note, layout)
-}
 
 // The browsing home: what needs a look, the saves still being read, every ready save newest first under its day, then every tag with its saves, each opening its page.
 function browse(screen: StashScreen, theme: Theme, home: Home, layout: ColumnLayout) {
@@ -36,7 +29,7 @@ function browse(screen: StashScreen, theme: Theme, home: Home, layout: ColumnLay
 			`day:${day.key}`,
 			day.label,
 			countOf(day.rows.length, 'save', 'saves'),
-			Array.map(day.rows, note => entry(screen, theme, note, layout))
+			Array.map(day.rows, note => saveRow(screen, theme, note, layout))
 		)
 	)
 	const tags = Array.map(home.tags, tag =>
@@ -74,7 +67,7 @@ function results(
 			value: match.line
 		})
 	)
-	const notes = Array.map(found.rows, note => entry(screen, theme, note, layout))
+	const notes = Array.map(found.rows, note => saveRow(screen, theme, note, layout))
 	const listed = Array.isReadonlyArrayNonEmpty(named) || Array.isReadonlyArrayNonEmpty(notes)
 	return [
 		Array.isReadonlyArrayNonEmpty(named) && section<never>(system, 'named', 'Tags', named),
