@@ -6,15 +6,19 @@ import {
 	TimelineRow,
 	Track,
 	brokenSpans,
-	failureOf,
+	foldLabel,
 	milliseconds,
+	ownFailure,
+	spanLabel,
+	spanStates,
 	shownSpans,
 	timelineOf,
 	unitOf,
 	waterfallTicks
 } from './screen.ts'
 
-import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan} from '#telemetry/contract.ts'
+import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import {failureOf} from '#telemetry/screen.ts'
 
 function span(id: number, service: string, start: number, duration: number, parent: Option.Option<TraceSpan>) {
 	const time = Duration.millis(duration)
@@ -149,4 +153,50 @@ it('labels a long trace in a unit it counts in tens, with grouped digits', () =>
 	assert.deepStrictEqual([hours.label, hours.show(12_000_000)], ['min', '200'])
 	assert.deepStrictEqual([unitOf(Duration.hours(30)).label, unitOf(Duration.seconds(30)).label], ['h', 's'])
 	assert.strictEqual(milliseconds(1224.2), '1,224.2')
+})
+
+it('marks a failure where it began and on the root, the spans it passed through passed, and words a span’s own failure once', () => {
+	const status = 'StatusCode error (404 POST https://api.example.com/mcp)'
+	const root = failed(span(1, '@deslop/gateway-server', 0, 1000, Option.none()), status)
+	const upstream = failed(span(2, '@deslop/gateway-server', 10, 900, Option.some(root)), status)
+	const request = failed(span(3, '@deslop/gateway-server', 20, 200, Option.some(upstream)), status)
+
+	const spans = [
+		root,
+		upstream,
+		request,
+		TraceSpan.make({
+			...Struct.pick(span(4, '@deslop/gateway-server', 300, 200, Option.some(upstream)), Struct.keys(TraceSpan.fields)),
+			error: Option.some('Sign in required'),
+			status: 'denied'
+		})
+	]
+	const stateOf = spanStates(spans)
+	assert.deepStrictEqual(Array.map(spans, stateOf), ['failed', 'passed', 'failed', 'denied'])
+	const tree = TraceTree.make({
+		durationMs: root.durationMs,
+		failure: Option.some(SpanLocator.of(request)),
+		id: root.traceId,
+		spans,
+		start: root.start
+	})
+	// The failure line already says the request's and the root's failure; the denied span says its own.
+	assert.deepStrictEqual(
+		Array.map(spans, found => ownFailure(tree, found)),
+		[Option.none(), Option.none(), Option.none(), Option.some({code: 'Span 4', text: 'Sign in required in'})]
+	)
+	assert.strictEqual(spanLabel(upstream, stateOf(upstream), '900', Option.none()), 'Span 2, gateway, 900 ms at 10 ms')
+})
+
+it('folds the spans under a failure whose parents loop without walking them forever', () => {
+	const first = failed(span(1, '@deslop/gateway-server', 0, 1000, Option.none()), 'Timeout')
+	const second = span(2, '@deslop/gateway-server', 10, 900, Option.some(first))
+	const looped = [
+		TraceSpan.make({...Struct.pick(first, Struct.keys(TraceSpan.fields)), parent: Option.some(SpanLocator.of(second))}),
+		second,
+		...Array.makeBy(3, index => span(10 + index, '@deslop/gateway-server', 600, 0.1, Option.some(second)))
+	]
+	const folded = shownSpans(looped, first.durationMs)
+	assert.strictEqual(folded.hidden, 3)
+	assert.deepStrictEqual(foldLabel({hidden: folded.hidden, open: false}), '3 shorter spans')
 })

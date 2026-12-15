@@ -142,9 +142,10 @@ function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 					Predicate.isNotUndefined(field.url) && Row.ActionLink(h, {href: field.url}).children('Open')
 				)
 			)
+	const failure = Option.map(ready.spanFailure, said => failureLine(h, said))
 	return [
-		...(Predicate.isNotUndefined(found) && Array.isReadonlyArrayNonEmpty(rows)
-			? [section(h, 'span', found.title, rows)]
+		...(Predicate.isNotUndefined(found) && (Array.isReadonlyArrayNonEmpty(rows) || Option.isSome(failure))
+			? [section(h, 'span', found.title, [...Option.toArray(failure), ...rows])]
 			: []),
 		...(ready.spanMissing
 			? [

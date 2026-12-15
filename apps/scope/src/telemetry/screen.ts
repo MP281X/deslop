@@ -24,7 +24,7 @@ import {ScopeReadFailure, ScopeReads} from '#reads'
 
 import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, SpanLocator, TraceRead} from './contract.ts'
 import type {Attributes, TraceId, TraceSpan, TraceTree} from './contract.ts'
-import {logLevelOf} from './shared.ts'
+import {diagnosis, logLevelOf} from './shared.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
 const HTTP_ATTRIBUTES = [
@@ -36,21 +36,6 @@ const HTTP_ATTRIBUTES = [
 	'url.path',
 	'url.scheme'
 ] as const
-
-const STATUS: Record<string, string> = {
-	400: 'Bad Request',
-	401: 'Unauthorized',
-	403: 'Forbidden',
-	404: 'Not Found',
-	407: 'Proxy Authentication Required',
-	409: 'Conflict',
-	422: 'Unprocessable Entity',
-	429: 'Too Many Requests',
-	500: 'Server Error',
-	502: 'Bad Gateway',
-	503: 'Unavailable',
-	504: 'Gateway Timeout'
-}
 
 export type DiagnosticResult = typeof DiagnosticResult.Type
 export const DiagnosticResult = AsyncResult.Schema({error: ScopeReadFailure, success: DiagnosticRead})
@@ -281,37 +266,24 @@ function httpUrl(value: string) {
 	return undefined
 }
 
-export function spanDetail(span: TraceSpan, values: Attributes) {
-	const failure = pipe(
-		span.error,
-		Option.orElse(() => span.exception),
-		Option.map(message =>
-			pipe(
-				message,
-				String.match(/^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/[^\s)]+)\)$/u),
-				Option.match({
-					onNone: () => ({message, title: span.status === 'denied' ? 'Denied' : 'Error'}),
-					onSome: parts => {
-						const address = parts.groups?.['address'] ?? ''
-						const label = pipe(
-							httpUrl(address),
-							Option.fromUndefinedOr,
-							Option.map(urlLabel),
-							Option.getOrElse(() => address)
-						)
-						return {
-							message: `${parts[2]} ${label} · ${parts[1]}`,
-							title: pipe(
-								STATUS,
-								Record.get(parts[1] ?? ''),
-								Option.getOrElse(() => `HTTP ${parts[1]}`)
-							)
-						}
-					}
-				})
-			)
-		)
+// Why a span failed, in one line every surface words alike: an HTTP status from the request it names, such as `HTTP 404 from` and `POST api.example.com/mcp`, else its diagnosis in the span it names.
+export function failureOf(span: TraceSpan) {
+	const message = Option.getOrElse(diagnosis(span), Function.constant('Failed without a message'))
+	return pipe(
+		message,
+		String.match(/^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/[^\s)]+)\)$/u),
+		Option.flatMap(parts =>
+			Option.map(Option.fromUndefinedOr(httpUrl(parts.groups?.['address'] ?? '')), url => ({
+				code: `${parts.groups?.['method'] ?? ''} ${urlLabel(url)}`,
+				text: `HTTP ${parts.groups?.['status'] ?? ''} from`
+			}))
+		),
+		Option.getOrElse(() => ({code: span.name, text: `${message} in`}))
 	)
+}
+
+// A span's attributes, without what its failure already says, and its name.
+export function spanDetail(span: TraceSpan, values: Attributes) {
 	const failing = span.status === 'failed'
 	const attributes = pipe(
 		Record.toEntries(values),
@@ -332,7 +304,6 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 		})
 	)
 	return {
-		failure,
 		fields: pipe(
 			attributes,
 			Array.filter(
