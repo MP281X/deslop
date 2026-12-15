@@ -14,6 +14,12 @@
 	font-weight: 500;
 }
 
+.stash-reason {
+	color: var(--ink2);
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
 .stash-summary {
 	color: var(--ink2);
 	overflow: hidden;
@@ -176,31 +182,34 @@
 	outline-offset: 2px;
 }
 
-/* The open save: its picture across the pane, no taller than half the window so the title stays in view, the title, what Stash kept, then its facts and the post. */
+/* Keep the whole picture at most its own size. Wide panes have room to read beside it. */
 .stash-reader {
-	display: flex;
-	flex-direction: column;
+	align-items: start;
+	display: grid;
+	gap: 16px;
+	grid-template-columns: minmax(0, 1fr);
 	padding-block: 8px 24px;
 }
 
 .stash-cover {
-	aspect-ratio: 520 / 307;
-	background: var(--selected);
 	border-radius: 8px;
 	display: block;
-	margin-block-end: 16px;
 	max-height: 48dvh;
-	overflow: hidden;
+	max-width: 100%;
 }
 
-.stash-cover > img {
-	display: block;
-	height: 100%;
-	object-fit: cover;
-	width: 100%;
+@container (width >= 960px) {
+	.stash-reader:has(.stash-cover) {
+		column-gap: 24px;
+		grid-template-columns: fit-content(50%) minmax(0, 1fr);
+	}
+
+	.stash-cover {
+		max-height: calc(100dvh - 80px);
+	}
 }
 
-.stash-reader > h2 {
+.stash-story > h2 {
 	font: 600 20px/28px var(--font-sans);
 	letter-spacing: -0.02em;
 	margin: 0;
@@ -217,15 +226,15 @@
 	text-wrap: pretty;
 }
 
-.stash-reader > .split-facts {
+.stash-story > .split-facts {
 	margin-block-start: 12px;
 }
 
-.stash-reader > .split-section {
+.stash-story > .split-section {
 	padding-block-start: 16px;
 }
 
-.stash-reader > .split-section > h2 {
+.stash-story > .split-section > h2 {
 	color: var(--ink);
 	font-weight: 500;
 }
@@ -239,7 +248,8 @@
 }
 
 .stash-notice {
-	margin: 0 0 8px;
+	grid-column: 1 / -1;
+	margin: 0;
 }
 
 .stash-tag {
@@ -282,7 +292,7 @@ a.stash-citation:is(:hover, :focus-visible) {
 }
 
 /* Folded: the title takes two lines over the byline beside its mark, and the summary waits for the save's page. */
-@media (width < 640px) {
+@container (width < 440px) {
 	.stash-row > .design-row-content {
 		min-height: calc(2 * 44px);
 	}
@@ -297,5 +307,18 @@ a.stash-citation:is(:hover, :focus-visible) {
 	}
 	.stash-row .stash-summary {
 		display: none;
+	}
+}
+
+/* On a narrow split, the reason and source keep the width of the title. */
+@container (width < 340px) {
+	.stash-row:has(> .split-button) {
+		align-items: start;
+		flex-direction: column;
+		gap: 0;
+		padding-block-end: 8px;
+	}
+	.stash-row > .split-button {
+		margin-inline-start: 84px;
 	}
 }
