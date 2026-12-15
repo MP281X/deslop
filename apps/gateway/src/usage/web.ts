@@ -6,7 +6,7 @@ import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/b
 import {Figure, compactCountFormat, countFormat, percentFigure} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
-import {colors, stateTone} from '@deslop/components/tokens'
+import {colors} from '@deslop/components/tokens'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
@@ -389,7 +389,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 							Row.Root(h, {key: 'attention'}).children(
 								Row.Content(h).children(
 									stateMark(h, selected.item.state?.state ?? 'error'),
-									Row.Title(h, {text: problem, tone: stateTone(selected.item.state?.state ?? 'error'), wrap: true})
+									Row.Title(h, {text: problem, tone: selected.item.state?.state ?? 'error', wrap: true})
 								)
 							)
 						).class('gateway-wide')

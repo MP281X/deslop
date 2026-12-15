@@ -171,7 +171,7 @@ it.layer(AtomRegistry.layer)(test => {
 			const failed = registry.get(placesAtom)
 			assert.deepStrictEqual(stateOf(registry, placesAtom), Option.some('Failed'))
 			assert.isFalse(row(failed).muted)
-			assert.deepStrictEqual(row(failed).progress?.text, '9 / 10')
+			assert.deepStrictEqual(row(failed).progress?.line, 'Page 9 of 10')
 
 			// A restarted server keeps the unsent intent and its problem, never sends it again by itself.
 			const restarted = Progress.make(Struct.assign(progress, {epoch: 'b', version: 0}))

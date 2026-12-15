@@ -14,7 +14,7 @@ import type {StashScreen} from '#app'
 
 import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
 import {saveRow, unsentRow} from '#notes/iphone.ts'
-import {tagMark, tagSymbol} from '#rules/iphone.ts'
+import {tagMark, tagSymbol} from '#tags/iphone.ts'
 
 type Home = StashScreen['home']
 
@@ -47,8 +47,8 @@ function browse(screen: StashScreen, theme: Theme, home: Home, layout: ColumnLay
 	)
 	return [
 		Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
-		...days,
-		Array.isReadonlyArrayNonEmpty(tags) && section<never>(system, 'tags', 'Tags', tags)
+		Array.isReadonlyArrayNonEmpty(tags) && section<never>(system, 'tags', 'Tags', tags),
+		...days
 	]
 }
 

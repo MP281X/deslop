@@ -70,7 +70,6 @@ public final class TripsActivityModule: Module {
                 preview.topAnchor.constraint(equalTo: area.topAnchor),
                 preview.bottomAnchor.constraint(equalTo: area.bottomAnchor)
             ])
-            ticket.navigationItem.title = "Ticket"
             ticket.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak ticket] _ in
                 ticket?.dismiss(animated: true)
             })

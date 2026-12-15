@@ -21,12 +21,12 @@ import {LogoTile} from '@deslop/components/web/tile'
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {Message, tagOfRowId, tagRowId} from './screen.ts'
+import {Message, storedSymbolOfTag, tagOfRowId, tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
-import {image} from '#notes/web.ts'
+import {image, tagIcon} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {article, cell, entry} from '#saved/web.ts'
 
@@ -42,7 +42,7 @@ function tagRow(h: WebHost, screen: StashScreen, tag: TagName, value: string) {
 				open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
 			}
 		}).children(
-			LogoTile(h, {symbol: 'tag', tint: colors.ink2}),
+			LogoTile(h, {symbol: tagIcon(tag, storedSymbolOfTag(screen.home.tags, tag)), tint: colors.ink2}),
 			Row.Title(h, {text: tag}),
 			!String.isEmpty(value) && Row.Value(h, {text: value})
 		)
@@ -237,7 +237,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 								screen.openTag(link, event, tag.name)
 							),
 							share: Option.some(tag.count / busiest),
-							symbol: Option.some('tag' as const)
+							symbol: Option.some(tagIcon(tag.name, tag.symbol))
 						}))
 					],
 					retry: screen.retry

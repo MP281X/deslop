@@ -301,5 +301,5 @@ it('marks a save new for its first day and names where it is from', () => {
 	}
 	assert.deepStrictEqual(row('2026-12-14T02:00:00Z').indicator, {label: 'New', state: 'new'})
 	assert.isUndefined(row('2026-12-13T11:00:00Z').indicator)
-	assert.strictEqual(row('2026-12-14T02:00:00Z').byline, 'TikTok · Lena Ruiz')
+	assert.strictEqual(row('2026-12-14T02:00:00Z').byline, 'Lena Ruiz')
 })

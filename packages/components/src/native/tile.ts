@@ -6,7 +6,7 @@ import type {SwiftUI} from './swift-ui.ts'
 import {brandMarks, type MarkOptions} from '#src/shared/marks.ts'
 import type {SFSymbol} from '#src/shared/model.ts'
 import type {Scheme, State} from '#src/shared/tokens.ts'
-import {IPHONE_MARK, iphonePalettes, stateTone} from '#src/shared/tokens.ts'
+import {IPHONE_MARK, iphonePalettes} from '#src/shared/tokens.ts'
 
 export type LogoOptions = MarkOptions & {
 	// A small secondary SF Symbol placed at the bottom-trailing corner, such as a device icon beside a browser mark.
@@ -32,18 +32,28 @@ const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 export function thumbnail<M>(
 	ui: SwiftUI,
 	source: string,
-	options: {readonly dim?: boolean; readonly height: number; readonly radius?: number; readonly width: number}
+	options: {
+		readonly background?: string
+		readonly dim?: boolean
+		readonly height: number
+		readonly progress?: boolean
+		readonly radius?: number
+		readonly width: number
+	}
 ) {
 	return ui.sourceImage<M>(
 		source,
 		[
 			Modifier.cases.frame.make({height: Option.some(options.height), width: Option.some(options.width)}),
+			...(Predicate.isUndefined(options.background)
+				? []
+				: [Modifier.cases.background.make({style: options.background})]),
 			Modifier.cases.clipped.make({}),
 			Modifier.cases.cornerRadius.make({radius: options.radius ?? 6}),
 			Modifier.cases.opacity.make({value: options.dim === true ? 0.45 : 1}),
 			HIDDEN
 		],
-		{fill: true}
+		{fill: true, progress: options.progress === true}
 	)
 }
 
@@ -112,7 +122,7 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 					.Stack<M>()
 					.prop('modifiers', [
 						Modifier.cases.frame.make({height: Option.some(10), width: Option.some(10)}),
-						Modifier.cases.background.make({shape: Option.some('circle'), style: palette[stateTone(options.state)]}),
+						Modifier.cases.background.make({shape: Option.some('circle'), style: palette[options.state]}),
 						Modifier.cases.padding.make({all: Option.some(2)}),
 						Modifier.cases.background.make({shape: Option.some('circle'), style: palette.group}),
 						Modifier.cases.offset.make({x: 5, y: 5}),

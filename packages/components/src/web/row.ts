@@ -18,7 +18,7 @@ import {visuallyHidden} from './styles.ts'
 
 import type {Figure} from '#src/shared/format.ts'
 import type {InkedBrand, State, Tone} from '#src/shared/tokens.ts'
-import {brandInk, colors, stateTone} from '#src/shared/tokens.ts'
+import {brandInk, colors} from '#src/shared/tokens.ts'
 
 // Each state's glyph: a tinted shape under its stroke, so the colour never stands alone. The iPhone draws the same states with `STATE_SYMBOLS`.
 const STATE_GLYPHS = {
@@ -36,7 +36,7 @@ export function stateMark<M>(h: Html.H<M>, state: State) {
 		.attr('aria-hidden', 'true')
 		.style({
 			backgroundColor: 'currentColor',
-			color: colors[stateTone(state)],
+			color: colors[state],
 			display: 'inline-block',
 			flex: 'none',
 			height: '14px',
@@ -168,7 +168,7 @@ export const Row = {
 				role: 'listitem'
 			}),
 	State: <M>(h: Html.H<M>, state: State, label: string) =>
-		Row.Status(h, {tone: stateTone(state)}).children(stateMark(h, state), h.span.children(label)),
+		Row.Status(h, {tone: state}).children(stateMark(h, state), h.span.children(label)),
 	// A state in its colour, such as Failed, over any shared style an app gives it.
 	Status: <M>(
 		h: Html.H<M>,

@@ -52,7 +52,7 @@ function cover(
 	size: {readonly height: number; readonly width: number}
 ) {
 	const src: ChapterRow['cover'] = chapter.cover
-	if (Predicate.isUndefined(src) || HashSet.has(screen.failedArt, src)) {
+	if (Predicate.isUndefined(src) || String.isEmpty(src) || HashSet.has(screen.failedArt, src)) {
 		return h.span
 			.key(`none:${chapter.data.id}`)
 			.class('opm-cover')
@@ -84,10 +84,10 @@ export function chapterCells(h: WebHost, chapter: ChapterRow, line: string) {
 			Row.Title(h, {text: chapter.data.title}),
 			String.isNonEmpty(line) && Row.Line(h).children(line)
 		),
-		Row.State(h, chapter.indicator, chapter.status),
+		chapter.state === 'reading' ? undefined : Row.State(h, chapter.indicator, chapter.status),
 		meter(h, chapter.ratio, {tone: BAR_TONES[chapter.state]}),
 		Row.Value(h, {
-			text: chapter.progress?.text ?? chapter.date,
+			text: chapter.progress?.line ?? chapter.date,
 			tone: chapter.state === 'reading' ? 'progress' : undefined
 		})
 	]

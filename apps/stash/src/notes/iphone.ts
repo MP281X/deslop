@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
+import {Array, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
@@ -6,6 +6,7 @@ import {Control} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
 import {fact, linkRow, list, opensMark, row, rowAction, section, stateLabel} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
@@ -18,9 +19,12 @@ import type {Scheme} from '@deslop/components/tokens'
 import type {StashScreen} from '#app'
 
 import {RETRY, type libraryRow} from './screen.ts'
+import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
+import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
-import {tagRowId} from '#home/screen.ts'
+import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
+import {tagMark, tagSymbol} from '#tags/iphone.ts'
 
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
@@ -56,6 +60,33 @@ function sourceArt(note: ReturnType<typeof noteRow>, side: number) {
 						.Image<never>()
 						.prop('systemName', note.mark.symbol)
 						.prop('modifiers', [Modifier.cases.font.make({size: Option.some(18)}), SECONDARY])
+		)
+}
+
+// A small source mark over a picture: the app a save came from, drawn as its icon instead of its name.
+function sourceBadge(note: ReturnType<typeof noteRow>, side: number, options: {readonly inset: boolean}) {
+	return system
+		.Stack<never>()
+		.prop('modifiers', [
+			square(side),
+			...(options.inset ? [Modifier.cases.offset.make({x: -2, y: -2})] : []),
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(4),
+				shape: Option.some('roundedRectangle'),
+				style:
+					Predicate.hasProperty(note.mark, 'pale') && note.mark.pale
+						? iphonePalettes.dark.group
+						: PlatformColor('systemGray5')
+			}),
+			HIDDEN
+		])
+		.children(
+			Predicate.hasProperty(note.mark, 'source')
+				? system.sourceImage<never>(note.mark.source, [square(Number.round(side * 0.72, 0))])
+				: system
+						.Image<never>()
+						.prop('systemName', note.mark.symbol)
+						.prop('modifiers', [Modifier.cases.font.make({size: Option.some(Number.round(side * 0.62, 0))}), SECONDARY])
 		)
 }
 
@@ -105,8 +136,9 @@ function noteMark(
 					)
 					return system
 						.Overlay<never>()
+						.prop('alignment', 'bottomTrailing')
 						.prop('modifiers', [...frame, HIDDEN])
-						.children(art, image)
+						.children(art, image, sourceBadge(note, options.side >= 56 ? 18 : 15, {inset: true}))
 				}
 			})
 	})
@@ -131,7 +163,9 @@ function opening(
 				screen.openNote(
 					el.prop('modifiers', [
 						Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-						Modifier.cases.accessibilityLabel.make({label: options.label ?? `${options.name}, ${note.byline}`})
+						Modifier.cases.accessibilityLabel.make({
+							label: options.label ?? `${options.name}, ${note.mark.label}, ${note.byline}`
+						})
 					]),
 					'buttonPress',
 					note.id
@@ -221,7 +255,7 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 		name: note.title,
 		nameLines: 2,
 		pending,
-		subtitle: note.byline
+		subtitle: String.isNonEmpty(note.byline) ? note.byline : note.line
 	}
 	if (note.status === 'organizing') {
 		return row<never>(system, theme, {
@@ -267,6 +301,78 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 	})
 }
 
+function articleLine(
+	runs: readonly MarkdownRun[],
+	options: {
+		readonly anchor?: Modifier
+		readonly color?: string
+		readonly textStyle?: TextStyle
+		readonly weight?: FontWeight
+	}
+) {
+	const style = options.textStyle ?? 'body'
+	const base = [
+		...(Predicate.isUndefined(options.anchor) ? [] : [options.anchor]),
+		Modifier.cases.font.make({
+			textStyle: Option.some(style),
+			...(Predicate.isUndefined(options.weight) ? {} : {weight: Option.some(options.weight)})
+		}),
+		...(Predicate.isUndefined(options.color) ? [] : [Modifier.cases.foregroundStyle.make({style: options.color})]),
+		LEADING,
+		NO_SEPARATOR
+	]
+	if (!Array.some(runs, run => run.bold || run.code)) return text(runsText(runs), base)
+	return system
+		.Text<never>()
+		.prop('modifiers', base)
+		.children(
+			...Array.map(runs, run =>
+				system
+					.Text<never>()
+					.prop('text', run.text)
+					.prop('modifiers', [
+						Modifier.cases.font.make({
+							...(run.code ? {design: Option.some('monospaced')} : {}),
+							textStyle: Option.some(style),
+							weight: Option.some(run.bold || options.weight === 'semibold' ? 'semibold' : 'regular')
+						})
+					])
+			)
+		)
+}
+
+function articleBlock(block: MarkdownBlock, index: number, note: ReturnType<typeof noteRow>, theme: Theme) {
+	const anchor = Modifier.cases.rowAnchor.make({key: `body:${note.id}:${index}`})
+	if (block.kind === 'heading') {
+		const style: TextStyle = block.level <= 2 ? 'title3' : 'headline'
+		return articleLine(inlineRuns(block.text), {anchor, textStyle: style, weight: 'semibold'})
+	}
+	if (block.kind === 'quote') {
+		return articleLine(inlineRuns(block.text), {anchor, color: iphonePalettes[theme.scheme].ink2})
+	}
+	if (block.kind === 'list') {
+		return system
+			.Column<never>()
+			.prop('alignment', 'leading')
+			.prop('spacing', 4)
+			.prop('modifiers', [anchor, LEADING, NO_SEPARATOR])
+			.children(
+				...Array.map(block.items, (item, at) =>
+					articleLine([{bold: false, code: false, italic: false, text: '• '}, ...inlineRuns(item)], {}).key(`${at}`)
+				)
+			)
+	}
+	if (block.kind === 'code') {
+		return text(block.text, [
+			anchor,
+			Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('subheadline')}),
+			LEADING,
+			NO_SEPARATOR
+		])
+	}
+	return articleLine(inlineRuns(block.text), {anchor})
+}
+
 // A saved article read whole: its picture, where it is from, its title, what Stash kept of it and its tags, with the original post in the toolbar.
 export function article(screen: StashScreen, theme: Theme): ColumnOptions<never> {
 	return Option.match(screen.article, {
@@ -283,11 +389,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 		}),
 		onSome: found => {
 			const note = found.note
-			const paragraphs = pipe(
-				String.split(found.body, /\n{2,}/u),
-				Array.map(String.trim),
-				Array.filter(String.isNonEmpty)
-			)
+			const blocks = markdownBlocks(found.body)
 			const head = (
 				theme.large
 					? system.Column<never>().prop('alignment', 'leading')
@@ -306,18 +408,21 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 							text(note.title, [
 								Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('bold')})
 							]),
-							text(note.byline, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
+							system
+								.Stack<never>()
+								.prop('spacing', 6)
+								.children(
+									sourceBadge(note, 20, {inset: false}),
+									String.isNonEmpty(note.byline) &&
+										text(note.byline, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY])
+								),
+							String.isNonEmpty(note.description) &&
+								note.description !== note.title &&
+								text(note.description, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
 							found.summaryOnly && text('Offline · Summary', [SECONDARY])
 						)
 				)
-			const body = Array.map(paragraphs, (paragraph, index) =>
-				text(paragraph, [
-					Modifier.cases.rowAnchor.make({key: `body:${note.id}:${index}`}),
-					Modifier.cases.font.make({textStyle: Option.some('body')}),
-					LEADING,
-					NO_SEPARATOR
-				]).key(`body:${index}`)
-			)
+			const body = Array.map(blocks, (block, index) => articleBlock(block, index, note, theme).key(`body:${index}`))
 			// Without a kept body, the organizer's summary stands for it.
 			const summary = pipe(
 				Option.liftPredicate(String.trim(note.description), String.isNonEmpty),
@@ -327,6 +432,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 				Option.toArray
 			)
 			const said = Array.isReadonlyArrayNonEmpty(body) ? body : summary
+			const quiet = iphonePalettes[theme.scheme].ink2
 			const tags = Array.map(found.tags, tag =>
 				screen.openTag(
 					system
@@ -336,7 +442,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 						.children(
 							row<never>(system, theme, {
 								id: `tag:${tag}`,
-								mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'tag'}),
+								mark: tagMark(theme.scheme, tagSymbol(tag, storedSymbolOfTag(screen.home.tags, tag)), quiet),
 								name: tag
 							})
 						),

@@ -377,6 +377,10 @@ body,
 	}
 }
 @media screen and (prefers-reduced-motion: no-preference) {
+	/* Scenes arrive every 50 ms; the short ease hides the step without lagging the pointer. */
+	.portfolio-cursor:not(.own) {
+		transition: transform 90ms linear;
+	}
 	.portfolio-stage {
 		display: contents;
 	}

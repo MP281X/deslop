@@ -243,12 +243,35 @@
 	font-weight: 500;
 }
 
-.stash-reader .split-section p {
+.stash-reader .split-section :is(p, ul, blockquote, pre) {
 	color: var(--ink2);
 	margin: 0 0 8px;
 	overflow-wrap: anywhere;
 	text-wrap: pretty;
 	white-space: pre-wrap;
+}
+
+.stash-reader .split-section h3 {
+	font: 600 15px/20px var(--font-sans);
+	margin: 16px 0 4px;
+}
+
+.stash-reader .split-section ul {
+	padding-inline-start: 16px;
+}
+
+.stash-reader .split-section li {
+	margin: 4px 0;
+}
+
+.stash-reader .split-section blockquote {
+	border-inline-start: 2px solid var(--hairline);
+	padding-inline-start: 12px;
+}
+
+.stash-reader .split-section code {
+	font-family: var(--font-mono);
+	font-size: 13px;
 }
 
 .stash-notice {

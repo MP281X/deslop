@@ -4,7 +4,7 @@ import {deleteItem} from '@deslop/components/components'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {colors, stateTone} from '@deslop/components/tokens'
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -97,7 +97,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 								Array.findFirst(leg => leg.id === found.id)
 							)
 						),
-						Option.match({onNone: () => colors.inactive, onSome: leg => colors[stateTone(leg.state.state)]})
+						Option.match({onNone: () => colors.inactive, onSome: leg => colors[leg.state.state]})
 					)
 					return list(h, {
 						key: `flight:${found.id}`,
@@ -172,7 +172,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 														.style(
 															Option.match(next.status, {
 																onNone: () => ({}),
-																onSome: status => ({color: colors[stateTone(status)]})
+																onSome: status => ({color: colors[status]})
 															})
 														)
 														.children(line([Option.some(next.name), next.value])),
@@ -207,7 +207,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 																.style(
 																	Option.match(traveller.status, {
 																		onNone: () => ({}),
-																		onSome: status => ({color: colors[stateTone(status)]})
+																		onSome: status => ({color: colors[status]})
 																	})
 																)
 																.children(line([Option.some(traveller.name), traveller.value])),

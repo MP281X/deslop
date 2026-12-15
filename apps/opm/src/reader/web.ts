@@ -142,7 +142,15 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		.onMount(ReaderFocus({}))
 		.key(reader.id)
 		.class('split-page')
-		.style({...positioned, ...clipped, minHeight: '0', touchAction: 'none', userSelect: 'none'})
+		.style({
+			...positioned,
+			...clipped,
+			// oxlint-disable-next-line @deslop/lint/app-styles -- Manga pages are white, so the reader's surround is always white.
+			background: '#ffffff',
+			minHeight: '0',
+			touchAction: 'none',
+			userSelect: 'none'
+		})
 		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
 		.children(
 			!reader.ready &&

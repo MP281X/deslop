@@ -2,7 +2,17 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, HashSet, Option} from 'effect'
 
-import {captureKey, captureTarget, captureUrl, imageKey, linkKey, openTarget} from './shared.ts'
+import {
+	captureKey,
+	captureTarget,
+	captureUrl,
+	imageKey,
+	inlineRuns,
+	linkKey,
+	markdownBlocks,
+	openTarget,
+	runsText
+} from './shared.ts'
 
 it('opens the exact saved target independently of the link used to join notes', () => {
 	const first = 'https://youtu.be/USeyDcWyVCc?t=90'
@@ -59,4 +69,23 @@ it('names one post, link, text or photo the same however it was shared, and keep
 	assert.strictEqual(HashSet.size(HashSet.fromIterable(Array.map(apart, captureKey))), apart.length)
 	assert.strictEqual(captureKey('https://x.com/alias/status/123'), linkKey('https://x.com/alias/status/123'))
 	assert.notStrictEqual(imageKey('00'), captureKey('00'))
+})
+
+it('reads saved Markdown as styled text and blocks, keeping links as words and dropping pictures', () => {
+	assert.deepStrictEqual(
+		markdownBlocks(
+			'## The short version\n\nA paragraph.\n\n- One\n- Two\n\n> Quoted\n\n```\nconst x = 1\n```\n\n![cover](https://example.com/x.jpg)'
+		),
+		[
+			{items: [], kind: 'heading', level: 2, text: 'The short version'},
+			{items: [], kind: 'paragraph', level: 0, text: 'A paragraph.'},
+			{items: ['One', 'Two'], kind: 'list', level: 0, text: ''},
+			{items: [], kind: 'quote', level: 0, text: 'Quoted'},
+			{items: [], kind: 'code', level: 0, text: 'const x = 1'}
+		]
+	)
+	assert.strictEqual(
+		runsText(inlineRuns('Read [the note](https://example.com) with **bold** and `code` and ![picture](x).')),
+		'Read the note with bold and code and .'
+	)
 })

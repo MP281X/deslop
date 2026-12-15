@@ -152,7 +152,9 @@ export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader'
 			.Group<never>()
 			.prop('modifiers', [
 				Modifier.cases.readerChrome.make({hidden: true}),
-				Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')})
+				Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')}),
+				// oxlint-disable-next-line @deslop/lint/app-styles -- Manga pages are white, so the reader's surround is always white.
+				Modifier.cases.background.make({style: '#ffffff'})
 			])
 			.children(body(screen, reader)),
 		'globalEvent'

@@ -3,7 +3,7 @@ import {Array, Option, Predicate, String, Struct} from 'effect'
 import type {View} from 'effect/ui'
 
 import {Figure} from '@deslop/components/format'
-import {colors, stateTone} from '@deslop/components/tokens'
+import {colors} from '@deslop/components/tokens'
 import type {State} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -27,12 +27,12 @@ function loud(state: State) {
 
 // A leg's mark: its mode's glyph, in its state's colour when it is next, under way or wrong.
 function legTile(h: WebHost, leg: DayLeg) {
-	return LogoTile(h, {symbol: leg.symbol, ...(loud(leg.state.state) ? {tint: colors[stateTone(leg.state.state)]} : {})})
+	return LogoTile(h, {symbol: leg.symbol, ...(loud(leg.state.state) ? {tint: colors[leg.state.state]} : {})})
 }
 
 // A leg's state: the system's mark in its colour, or a clock in grey while the leg is only scheduled.
 export function legStatus(h: WebHost, state: LegState, text: View.Input<never> = state.text) {
-	return Row.Status(h, {tone: stateTone(state.state)}).children(
+	return Row.Status(h, {tone: state.state}).children(
 		state.state === 'inactive' ? Icon(h, 'clock', 14) : stateMark(h, state.state),
 		h.span.children(text)
 	)
@@ -49,7 +49,7 @@ function journeyStrip(h: WebHost, day: Day) {
 				h.span
 					.key(leg.id)
 					.style({'--start': `${leg.strip.start * 100}%`, '--width': `${leg.strip.width * 100}%`})
-					.children(meter(h, leg.strip.done, {tone: stateTone(leg.state.state)}))
+					.children(meter(h, leg.strip.done, {tone: leg.state.state}))
 			)
 		)
 }
@@ -128,7 +128,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 														Array.getSomes([
 															Option.some(h.span.children(leg.number)),
 															Option.liftPredicate(
-																h.span.style({color: colors[stateTone(leg.state.state)]}).children(leg.state.text),
+																h.span.style({color: colors[leg.state.state]}).children(leg.state.text),
 																() => loud(leg.state.state)
 															),
 															Option.map(leg.onward, change =>
@@ -140,7 +140,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 											),
 											quantity(h, leg.share, Figure.make({prefix: '', slot: 'none', unit: '', value: leg.duration}), {
 												stacked: true,
-												tone: stateTone(leg.state.state)
+												tone: leg.state.state
 											})
 										)
 									)
