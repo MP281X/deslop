@@ -26,7 +26,7 @@ import {asAuthError, AuthError, AuthReason, GitHubId, GitHubIdFromString, UserId
 import type {Admin} from '@deslop/runtime/shared/auth'
 
 import type {AdmitParams, Role} from './contract.ts'
-import {Person, Binding, Member, MemberStatus, PeopleReadError} from './contract.ts'
+import {Person, Binding, ListedPerson, Member, MemberStatus, PeopleReadError} from './contract.ts'
 import {peopleMigrations} from './migrations.ts'
 
 import {Sessions} from '#sessions/server.ts'
@@ -87,24 +87,27 @@ export function roleOf(admins: readonly GitHubId[], id: UserId, row: Option.Opti
 	return 'Waiting' as const
 }
 
-// A stored person as listed, with when each of their live browser sessions last made a request.
-function personOf(admins: readonly GitHubId[], row: Member, sessions: readonly Option.Option<DateTime.Utc>[] = []) {
+// A stored person's facts, as an admin's write returns them and the list shows them.
+function personFields(admins: readonly GitHubId[], row: Member) {
 	const listed = Option.contains<MemberStatus>(row.status, 'Waiting') ? ('Waiting' as const) : ('Member' as const)
-	return Person.make({
+	return {
 		admin: isAdmin(admins, row.id),
 		...Struct.pick(row, ['id', 'name']),
 		fullName: Option.filter(row.fullName, String.isNonEmpty),
 		requestedAt: row.requestedAt,
 		// People lists someone as waiting only while their browser asks, whatever the tailnet lets them do.
 		role: isAdmin(admins, row.id) ? ('Admin' as const) : listed,
-		sessions,
 		since: row.since
-	})
+	}
+}
+
+function personOf(admins: readonly GitHubId[], row: Member) {
+	return Person.make(personFields(admins, row))
 }
 
 // Requests use their own dates; other accounts and tied requests keep the order of the rows.
-const roleOrder = Order.mapInput(Number.Order, (person: Person) => ROLE_ORDER[person.role])
-const newestRequest = Order.mapInput(Order.flip(Number.Order), (person: Person) =>
+const roleOrder = Order.mapInput(Number.Order, (person: ListedPerson) => ROLE_ORDER[person.role])
+const newestRequest = Order.mapInput(Order.flip(Number.Order), (person: ListedPerson) =>
 	pipe(
 		person.requestedAt,
 		Option.orElse(() => person.since),
@@ -125,14 +128,14 @@ export class People extends Context.Service<
 		readonly bind: (tailnetId: TailnetUserId, id: UserId) => Effect.Effect<void, AuthError>
 		readonly bound: (tailnetId: TailnetUserId) => Effect.Effect<Option.Option<Member>, AuthError>
 		readonly find: (id: UserId) => Effect.Effect<Option.Option<Member>, AuthError>
-		readonly list: (admin: Admin) => Effect.Effect<Person[], PeopleReadError>
+		readonly list: (admin: Admin) => Effect.Effect<ListedPerson[], PeopleReadError>
 		readonly register: (
 			user: {readonly id: UserId; readonly name: string},
 			fullName: Option.Option<string>,
 			tailnet: boolean
 		) => Effect.Effect<Member, AuthError>
 		readonly remove: (id: UserId, admin: Admin) => Effect.Effect<Person, AuthError>
-		readonly watch: (admin: Admin) => Stream.Stream<readonly Person[], PeopleReadError>
+		readonly watch: (admin: Admin) => Stream.Stream<readonly ListedPerson[], PeopleReadError>
 	}
 >()('@deslop/auth/people/server/People') {
 	static readonly migrations = peopleMigrations
@@ -187,7 +190,9 @@ export class People extends Context.Service<
 						function sessionsOf(id: UserId) {
 							return Array.map(activity[id] ?? [], Struct.get('lastActivityAt'))
 						}
-						const known = Array.map(yield* all(), row => personOf(admins, row, sessionsOf(row.id)))
+						const known = Array.map(yield* all(), row =>
+							ListedPerson.make({...personFields(admins, row), sessions: sessionsOf(row.id)})
+						)
 						const knownIds = HashSet.fromIterable(Array.map(known, person => person.id))
 						return Array.sort(
 							[
@@ -195,7 +200,7 @@ export class People extends Context.Service<
 									admins,
 									Array.filter(id => !HashSet.has(knownIds, `github:${id}`)),
 									Array.map(id =>
-										Person.make({
+										ListedPerson.make({
 											admin: true,
 											fullName: Option.none(),
 											id: UserId.make(`github:${id}`),
@@ -329,7 +334,7 @@ export class People extends Context.Service<
 									Stream.mapEffect(() => list(admin))
 								)
 							),
-							Stream.changesWith(Schema.toEquivalence(Schema.Array(Person))),
+							Stream.changesWith(Schema.toEquivalence(Schema.Array(ListedPerson))),
 							Stream.buffer({capacity: 1, strategy: 'sliding'})
 						)
 				})

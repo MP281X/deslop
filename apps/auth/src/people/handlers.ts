@@ -1,4 +1,4 @@
-import {DateTime, Effect, Schema, Stream} from 'effect'
+import {Array, DateTime, Effect, Schema, Stream, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -69,7 +69,8 @@ export const peopleToolHandlers = peopleTools.toLayer(
 			list_people: () =>
 				peopleAdmin.pipe(
 					Effect.flatMap(people.list),
-					Effect.map(listed => ({people: listed}))
+					// The model gets each person without their sessions' activity.
+					Effect.map(listed => ({people: Array.map(listed, person => Person.make(Struct.omit(person, ['sessions'])))}))
 				),
 			// Everyone list_people returns, the admin too, drawn as the web app draws them.
 			people_rows: Effect.fnUntraced(function* () {

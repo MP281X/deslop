@@ -15,7 +15,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {Account, AdmitParams, PeopleReadError, Person} from '#people/contract.ts'
+import {Account, AdmitParams, ListedPerson, PeopleReadError} from '#people/contract.ts'
 
 export type AuthReadFailure = typeof AuthReadFailure.Type
 export const AuthReadFailure = Schema.Union([
@@ -79,7 +79,7 @@ export function readValue<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 }
 
 class SavedDirectory extends Schema.Class<SavedDirectory, {readonly brand: unique symbol}>('auth/SavedDirectory')({
-	people: Schema.Array(Person),
+	people: Schema.Array(ListedPerson),
 	viewer: Account
 }) {}
 

@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError, AuthReason, UserId} from '@deslop/runtime/shared/auth'
 
-import {PeopleReadError, Person} from './contract.ts'
+import {ListedPerson, PeopleReadError} from './contract.ts'
 import type {Role} from './contract.ts'
 import {actsFor, actsOn, peopleOf, peopleRows, personSessions, problem} from './screen.ts'
 
@@ -18,8 +18,8 @@ function hoursAgo(hours: number) {
 	return DateTime.makeUnsafe(DateTime.toEpochMillis(NOW) - hours * HOUR)
 }
 
-function personOf(id: string, name: string, role: Role, fields: Partial<Person> = {}) {
-	return Person.make({
+function personOf(id: string, name: string, role: Role, fields: Partial<ListedPerson> = {}) {
+	return ListedPerson.make({
 		admin: role === 'Admin',
 		fullName: Option.none(),
 		id: UserId.make(id),

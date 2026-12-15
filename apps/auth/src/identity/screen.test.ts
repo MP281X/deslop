@@ -13,7 +13,7 @@ import {accessState, leaveGone, returnAfter, sameSessionOwner, signed} from './s
 import type {AccountRead} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {Person} from '#people/contract.ts'
+import {ListedPerson} from '#people/contract.ts'
 import type {Role} from '#people/contract.ts'
 
 function accountOf(role: Role, id = DEVELOPER.id) {
@@ -74,7 +74,7 @@ it('leaves a person’s page only when Auth answers without them, not on the sav
 			session: Option.none()
 		}
 	})
-	const member = Person.make({
+	const member = ListedPerson.make({
 		admin: false,
 		fullName: Option.none(),
 		id: UserId.make('tailnet:member'),

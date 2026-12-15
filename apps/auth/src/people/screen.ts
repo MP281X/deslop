@@ -14,13 +14,13 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import type {Reader} from '#reads'
 import {AuthReadFailure, readValue} from '#reads'
 
-import {PeopleReadError, Person} from './contract.ts'
+import {ListedPerson, PeopleReadError} from './contract.ts'
 import type {Role} from './contract.ts'
 
 export type PeopleRead = typeof PeopleRead.Type
 export const PeopleRead = AsyncResult.Schema({
 	error: Schema.Union([AuthReadFailure, PeopleReadError]),
-	success: Schema.Array(Person)
+	success: Schema.Array(ListedPerson)
 })
 
 export class AdmissionTarget extends Schema.Class<AdmissionTarget, {readonly brand: unique symbol}>(
@@ -219,7 +219,7 @@ export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reade
 	})
 }
 
-function personRow(person: Person, now: DateTime.Utc) {
+function personRow(person: ListedPerson, now: DateTime.Utc) {
 	const waiting = person.role === 'Waiting'
 	const login = `@${person.name}`
 	const signIn: SignInWay = String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet'
@@ -289,13 +289,13 @@ export function questionOf(people: PeopleRead, asking: Option.Option<Asking>) {
 }
 
 // Every person as a row, in the order read: those waiting first, then admins, then members.
-export function peopleRows(people: readonly Person[], now: DateTime.Utc) {
+export function peopleRows(people: readonly ListedPerson[], now: DateTime.Utc) {
 	return Array.map(people, person => personRow(person, now))
 }
 
 // The people an admin lists, themselves included, from the last read.
 export function peopleOf(people: PeopleRead, now: DateTime.Utc) {
-	return peopleRows(Option.getOrElse(readValue(people), Array.empty<Person>), now)
+	return peopleRows(Option.getOrElse(readValue(people), Array.empty<ListedPerson>), now)
 }
 
 // What an act's control names, which `Answer` reads back.
