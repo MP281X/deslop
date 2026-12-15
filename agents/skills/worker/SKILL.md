@@ -1,38 +1,32 @@
 ---
 name: worker
-description: 'PR/MR stacks, CI, releases, Worker, MacBook, previews and maintenance. Dual accounts, Jira, work mail, calendar, VPN and AWS.'
+description: 'Delivery, PR/MR tracking, stacks, cleanup, CI, releases, Worker, MacBook, previews and maintenance. Dual accounts, Jira, work mail, calendar, VPN and AWS.'
 ---
 
 # Worker
 
 ## Delivery
 
-Start with one draft. Split broad changes by review topic into a native stack of at most three layers. Keep related edits, tests and lint rules together. Fix the owning layer and restack above it. Pushing reordered heads against old targets can close PRs and delete branches.
+Reuse the branch and draft. Split a large feature only for a clear reviewer benefit. Keep [native stacks](references/stacks.md) small, at most three layers. Shared files and frequent restacking favour one draft.
 
-Use T3’s `pull_request_*` and CI tools first. Use host APIs for missing capabilities. CLI alternatives below require permission and local version support. Push only your branches, with `--force-with-lease=refs/heads/BRANCH:EXPECTED_SHA` on each rewritten head. Open drafts bottom first, each targeting its parent.
+- **Publish.** Let pre-commit run local checks once. Retry after fixes. Use T3’s PR and CI tools first. Use host APIs for missing capabilities. Push only your branches, with `--force-with-lease=refs/heads/BRANCH:EXPECTED_SHA` for rewrites. Use the repo template for observable results, evidence and material risks only.
+- **Track.** T3’s `pull_request_create` links automatically. Immediately link adopted, externally created or updated PRs, including every stack layer. Verify the main thread’s `list_thread_pull_requests` against the host. Watch pending checks or reviews once the heads are current. Stop watching before handback.
+- **Replace.** Close your superseded drafts once the linked replacement covers their work and no open delivery depends on them. Record the replacement URL and superseded tip on the old draft before closing. Preserve unique work, evidence and review feedback. Stop obsolete watches, clear stale links for those drafts and verify the host and T3 agree. Unlinking alone leaves drafts open.
+- Put proof on the affected PR/MR. Match performance measurements on identical inputs, diagram architecture, show accepted and rejected lint examples and give observable backend outputs. For UI follow [visuals](../visuals/SKILL.md#evidence). For uploads see [Screenshots and video](#screenshots-and-video).
+- Keep drafts until owner approval or complete verified proof that the change is bug free. Before marking ready, refresh the default branch and verify jobs and reviews on the exact heads. Restack and recheck the tip after a partial merge. Diagnose releases from the default-branch run. After merging, do the authorized follow-up from the repo’s `.github/releasing.md` in the T3 Code browser.
 
-| Operation      | GitHub                                                       | GitLab (experimental stacks)                                                             |
-| -------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Start or adopt | `gh stack init bottom … top` for branches                    | [`glab stack infer --all --name NAME main..HEAD`][infer]                                 |
-| Existing stack | `gh stack checkout NUMBER`                                   | `glab stack switch NAME`, then `glab stack move`                                         |
-| Restack        | `gh stack rebase` or rebase children in order                | `glab stack amend`, then `glab stack sync --skip-push --update-base`                     |
-| Publish        | Register existing PRs via [stacks] or `gh stack link 12 13`  | Push with Git, then open missing draft MRs in T3                                         |
-| Attach         | [`gh pr edit N --attach ./proof.mp4`][gh-edit]               | [`glab mr update N --attach ./proof.mp4`][gl-edit] (experimental)                        |
-| Rendered body  | [`GET /repos/{owner}/{repo}/pulls/N`][gh-body] → `body_html` | [`GET /projects/:id/merge_requests/:iid?render_html=true`][gl-body] → `description_html` |
+## Screenshots and video
 
-- **GitHub.** Use `Accept: application/vnd.github.html+json` for rendered bodies. Under `/repos/{owner}/{repo}`, check `GET /stacks?pull_request=N` before creating a stack with `POST /stacks` and ordered PR numbers, e.g. `{"pull_requests":[12,13]}`.
-- **GitLab.** Check `glab stack list` first. Infer appends to the selected stack regardless of checkout. Start the range at the current local default branch. [Sync][sync] adds the remote prefix and may remove merged local branches. Keep `--skip-push` to avoid implicit leases and automatic MR creation.
-- **After every change.** Verify the host’s open layers bottom to top, head SHAs, targets through the default branch and whole-stack merge path. Check T3’s stack option on the GitHub tip or inspect GitLab’s actual MR chain. Flag any limit preventing a single merge. Never test by merging.
-- Put proof on the affected PR/MR. Match performance measurements on identical inputs, diagram architecture, show accepted and rejected lint examples and give observable backend outputs. For UI follow [visuals](../visuals/SKILL.md#evidence). Verify hosted rendering and playback after updating the body.
-- Before marking ready, refresh the default branch and verify jobs and reviews on the exact heads. Restack and recheck the tip after a partial merge. Diagnose releases from the default-branch run. After merging, do the authorized follow-up from the repo’s `.github/releasing.md` in the T3 Code browser.
+Use inspected, sanitized files on the intended review only. Use T3 where supported. With permission and local CLI support, repeat `--attach FILE` for each still or clip.
 
-[stacks]: https://docs.github.com/en/rest/pulls/stacks
-[infer]: https://docs.gitlab.com/cli/stack/infer/
-[sync]: https://docs.gitlab.com/cli/stack/sync/
-[gh-edit]: https://cli.github.com/manual/gh_pr_edit
-[gl-edit]: https://docs.gitlab.com/cli/mr/update/
-[gh-body]: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
-[gl-body]: https://docs.gitlab.com/api/merge_requests/#get-single-merge-request
+- GitHub [upload](https://cli.github.com/manual/gh_pr_edit) with `gh pr edit N --attach ./after.png --attach ./proof.mp4`. Read `body_html` from `GET /repos/{owner}/{repo}/pulls/N` with `Accept: application/vnd.github.html+json`.
+- GitLab [upload](https://docs.gitlab.com/cli/mr/update/) with `glab mr update N --attach ./after.png --attach ./proof.mp4` (experimental). Read `description_html` from `GET /projects/:id/merge_requests/:iid?render_html=true`.
+
+After partial failure, reread the body and retry only missing files. Keep hosted URLs when arranging the template. Never leave local paths. Reopen the rendered review, check every image against its build and play each hosted video through the outcome.
+
+## Cleanup
+
+Release your own temporary files, previews, processes and scratch resources as soon as their last consumer finishes. Keep published proof usable. Give the lead the integrated result before releasing an isolated checkout. Leave active checkouts and unique work intact. For obsolete branches and worktrees use the [maintenance safeguards](references/maintenance.md#reconcile). Nightly maintenance catches leftovers. Never settle a user thread just to make it eligible.
 
 ## Hosts
 
@@ -42,4 +36,4 @@ Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`. Reuse existing sessions and keep-aw
 - `matteopaludgnach@macbook-pro`: Duo Simulator. Scratch builds use `xyz.mp281x.scratch.<app>` and matching extension IDs. Re-sign with `codesign -f -s -`, extensions first, to drop restricted entitlements.
 - Project `preview` and `stop` scripts use isolated data and ports 20000–29999. Deslop needs `APP=<app>` at the worktree root. Expose phone previews only on the tailnet.
 
-[Dual](references/dual.md) for personal access, previews and traces. [Maintenance](references/maintenance.md) for provisioning, updates, cleanup, health checks and agent links.
+[Dual](references/dual.md) for personal access, previews and traces. [Provisioning](references/provisioning.md) for machine setup. [Maintenance](references/maintenance.md) for updates, cleanup, health checks and agent links.

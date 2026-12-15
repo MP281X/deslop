@@ -1,6 +1,24 @@
 #!/bin/sh
 # T3 accepts an agy executable, not additional ACP arguments.
+set -e
 if [ "$1" = acp ]; then
+  # T3 can create a profile after the last maintenance run.
+  case ${GEMINI_HOME:-} in
+    "$HOME"/.t3/userdata/providers/antigravity/*)
+      mkdir -p "$GEMINI_HOME/config"
+      for file in config.json hooks.json; do
+        source=$HOME/.gemini/config/$file
+        target=$GEMINI_HOME/config/$file
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+          ln -sT "$source" "$target" || test "$source" -ef "$target"
+        fi
+        if [ ! -f "$source" ] || ! [ "$source" -ef "$target" ]; then
+          echo "Check Antigravity settings at $target before launching" >&2
+          exit 1
+        fi
+      done
+      ;;
+  esac
   set -- "$@" --include-default-customizations=false
 fi
 exec "$HOME/.local/bin/agy" "$@"
