@@ -1,8 +1,8 @@
-import {Array, DateTime, Function, Number, Option, Record, Schema, Struct, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
-import {Figure, inZone, memoryFigure, percentFigure, rangeLabel} from '@deslop/components/format'
-import type {SymbolName} from '@deslop/components/model'
-import type {State} from '@deslop/components/tokens'
+import {Figure, memoryFigure, percentFigure, rangeLabel} from '@deslop/components/format'
+import {colors} from '@deslop/components/tokens'
+import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, quantity} from '@deslop/components/web/row'
@@ -13,6 +13,7 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
+import {Foldable, groupSummary} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
 import {MACHINE} from '#machine/screen.ts'
@@ -59,12 +60,14 @@ function reading(
 export function usageRow(
 	h: WebHost,
 	unit: {
-		readonly current?: boolean
+		readonly current?: boolean | undefined
 		readonly key: string
 		readonly mark: ReturnType<typeof LogoTile<never>>
+		readonly reason?: string | undefined
 		readonly state: ReturnType<typeof Row.State<never>>
 		readonly target?: Target<never> | undefined
 		readonly title: string
+		readonly tone?: Tone | undefined
 	},
 	usage: Usage,
 	scale: {readonly cpu: number; readonly memory: number; readonly ring: boolean}
@@ -75,7 +78,17 @@ export function usageRow(
 			Row.Content(h, {current: unit.current, target: unit.target})
 				.class('deploy-row-content')
 				.children(
-					h.span.class('deploy-name').children(unit.mark, Row.Title(h, {text: unit.title})),
+					h.span.class('deploy-name').children(
+						unit.mark,
+						Predicate.isUndefined(unit.reason)
+							? Row.Title(h, {text: unit.title})
+							: Row.Labels(h).children(
+									Row.Title(h, {text: unit.title, wrap: true}),
+									Row.Line(h, {wrap: true})
+										.style({color: colors[unit.tone ?? 'warning']})
+										.children(unit.reason)
+								)
+					),
 					h.span.class('deploy-state').children(unit.state),
 					reading(h, 'CPU', usage.cpu, {figure: percentFigure, ring: scale.ring, whole: scale.cpu, width: 48}),
 					reading(h, 'RAM', usage.memory, {
@@ -88,87 +101,34 @@ export function usageRow(
 		)
 }
 
-function unitRow(
-	h: WebHost,
-	screen: DeployScreen,
-	unit: {
-		readonly id: App['id']
-		readonly mark: ReturnType<typeof LogoTile<never>>
-		readonly state: ReturnType<typeof Row.State<never>>
-		readonly title: string
-	},
-	usage: Usage,
-	scale: {readonly cpu: number; readonly memory: number; readonly ring: boolean}
-) {
-	const open = opening(screen, unit.id)
-	return usageRow(
-		h,
-		{
-			// The machine is the detail shown beside the list until a service is chosen.
-			current: open.active || (unit.id === MACHINE && screen.machineSelected),
-			key: unit.id,
-			mark: unit.mark,
-			state: unit.state,
-			target: open.link,
-			title: unit.title
-		},
-		usage,
-		scale
-	)
-}
-
-// What a service is doing, in its state's colour: a badge when it has one, else whether it runs or when it runs next.
-export function appState(h: WebHost, app: App) {
-	const running: State = app.item.running ? 'healthy' : 'inactive'
-	const word = app.item.running ? 'Running' : 'Stopped'
-	return Option.match(app.badge, {
-		onNone: () => (app.job ? Row.State(h, 'progress', `Next ${app.next}`) : Row.State(h, running, word)),
-		onSome: found =>
-			Row.Status(h, {tone: found.tone === 'quiet' ? undefined : found.tone})
-				.attr('title', found.label)
-				.children(Icon(h, found.symbol, 14), h.span.children(found.text))
-	})
-}
-
-// Containers and jobs: one line each with their count and what holds for all of them, opening to their rows.
-function fold(
-	h: WebHost,
-	options: {
-		readonly key: string
-		readonly rows: readonly ReturnType<typeof unitRow>[]
-		readonly state: readonly [State, string]
-		readonly symbol: SymbolName
-		readonly title: string
+function appState(h: WebHost, app: App) {
+	const badge = Option.getOrUndefined(app.badge)
+	if (badge?.symbol === 'arrow.clockwise' && app.item.health === 'quiet') {
+		return Row.Status(h, {tone: badge.tone === 'quiet' ? 'progress' : badge.tone})
+			.attr('title', badge.label)
+			.children(Icon(h, badge.symbol, 14), h.span.children(badge.text))
 	}
-) {
-	return h.details
-		.key(options.key)
-		.class('deploy-fold')
-		.children(
-			h.summary.children(
-				h.span.class('deploy-chevron').children(Icon(h, 'chevron.right', 12)),
-				LogoTile(h, {symbol: options.symbol}),
-				h.span.class('deploy-fold-title').children(options.title),
-				h.span.class('deploy-fold-count').children(`${options.rows.length}`),
-				h.span.class('deploy-fold-state').children(Row.State(h, ...options.state))
-			),
-			h.div.attr('role', 'list').children(options.rows)
-		)
+	return Row.State(h, app.status.tone, app.status.text)
 }
 
-// The list: the range's mean for the machine, then every service and app with its state and its CPU and RAM drawn against the heaviest, then containers and jobs folded away.
-export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
-	const groups = Array.groupBy(screen.list, Struct.get('section'))
+// The same readings, exceptions and disclosures in the standalone list and the MCP App.
+export function workloadSections(
+	h: WebHost,
+	apps: readonly App[],
+	means: Directory['means'],
+	screen: Option.Option<DeployScreen>
+) {
+	const groups = Array.groupBy(apps, Struct.get('section'))
 	function usageOf(app: App) {
 		return pipe(
-			directory.means,
-			Option.flatMap(means => Record.get(means.apps, itemOwner(app.item))),
+			means,
+			Option.flatMap(found => Record.get(found.apps, itemOwner(app.item))),
 			Option.getOrElse(Function.constant(NO_USAGE))
 		)
 	}
 	const drawn = pipe(
-		DrawnGroup.literals,
-		Array.flatMap(title => groups[title] ?? []),
+		apps,
+		Array.filter(app => !app.job),
 		Array.map(usageOf)
 	)
 	function peakOf(read: (usage: Usage) => Option.Option<number>) {
@@ -180,51 +140,109 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 	}
 	const scale = {cpu: peakOf(Struct.get('cpu')), memory: peakOf(Struct.get('memory')), ring: false}
 	function draw(app: App) {
-		return unitRow(
+		const open = Option.getOrUndefined(Option.map(screen, found => opening(found, app.id)))
+		const target = {current: open?.active, target: open?.link}
+		const mark = cover(h, app.item)
+		if (app.job || app.item.kind === 'port') {
+			return Row.Root(h, {key: app.id}).children(
+				Row.Content(h, target).children(
+					mark,
+					Row.Labels(h).children(
+						Row.Title(h, {text: app.title, wrap: Predicate.isNotUndefined(app.reason)}),
+						Predicate.isNotUndefined(app.reason) &&
+							Row.Line(h, {wrap: true}).style({color: colors[app.status.tone]}).children(app.reason),
+						app.job && app.status.text !== app.next.text && Row.Line(h).children(app.next.text)
+					),
+					appState(h, app)
+				)
+			)
+		}
+		return usageRow(
 			h,
-			screen,
-			{id: app.id, mark: cover(h, app.item), state: appState(h, app), title: app.title},
+			{
+				...target,
+				key: app.id,
+				mark,
+				reason: app.reason,
+				state: appState(h, app),
+				title: app.title,
+				tone: app.status.tone
+			},
 			usageOf(app),
 			scale
 		)
 	}
-	const containers = groups['Containers'] ?? []
-	const jobs = groups['Jobs'] ?? []
-	const running = Array.countBy(containers, app => app.item.running)
-	const next = pipe(
-		jobs,
-		Array.flatMap(app => Option.toArray(app.item.next)),
-		Array.match({
-			onEmpty: () => Option.none<DateTime.Utc>(),
-			onNonEmpty: found => Option.some(Array.min(found, DateTime.Order))
-		})
-	)
+	const folds = Array.flatMap(Foldable.literals, title => {
+		const rows = groups[title] ?? []
+		if (Array.isReadonlyArrayEmpty(rows)) return []
+		const summary = groupSummary(title, rows)
+		return [
+			h.details
+				.key(title)
+				.class('deploy-fold')
+				.attr(
+					'open',
+					summary.attention ||
+						Array.some(rows, row => Option.exists(screen, found => Option.contains(found.id, row.id)))
+						? ''
+						: undefined
+				)
+				.children(
+					h.summary.children(
+						h.span.class('deploy-chevron').children(Icon(h, 'chevron.right', 12)),
+						LogoTile(h, {symbol: summary.symbol}),
+						h.span.class('deploy-fold-title').children(title),
+						h.span.class('deploy-fold-count').children(summary.count),
+						h.span.class('deploy-fold-state').children(Row.State(h, summary.status.tone, summary.status.text))
+					),
+					h.div.attr('role', 'list').children(Array.map(rows, draw))
+				)
+		]
+	})
+	return [
+		...Array.map(DrawnGroup.literals, title => {
+			const rows = groups[title] ?? []
+			return (
+				Array.isReadonlyArrayNonEmpty(rows) && section(h, title, title, Array.map(rows, draw), {count: rows.length})
+			)
+		}),
+		Array.isArrayNonEmpty(folds) && h.div.key('folds').class('deploy-folds').children(folds)
+	]
+}
+
+export function usageHead(h: WebHost, range: DeployScreen['historyRange']) {
+	return h.div
+		.key('head')
+		.class('deploy-head')
+		.attr('aria-hidden', 'true')
+		.children(
+			h.span.children(`${rangeLabel(range)} mean`),
+			h.span.attr('data-state', '').children('State'),
+			h.span.children('CPU'),
+			h.span.children('RAM')
+		)
+}
+
+export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
+	const open = opening(screen, MACHINE)
 	return list(h, {
 		key: 'home',
 		rows: [
-			h.div
-				.key('head')
-				.class('deploy-head')
-				.attr('aria-hidden', 'true')
-				.children(
-					h.span.children(`${rangeLabel(screen.historyRange)} mean`),
-					h.span.attr('data-state', '').children('State'),
-					h.span.children('CPU'),
-					h.span.children('RAM')
-				),
+			usageHead(h, screen.historyRange),
 			...Option.toArray(
 				Option.map(screen.machine, (machine: Machine) =>
 					section(
 						h,
 						'machine',
 						'',
-						unitRow(
+						usageRow(
 							h,
-							screen,
 							{
-								id: MACHINE,
+								current: screen.machineSelected,
+								key: MACHINE,
 								mark: LogoTile(h, {symbol: 'server.rack'}),
 								state: Row.State(h, 'healthy', 'Online'),
+								target: open.link,
 								title: machine.name
 							},
 							Option.match(directory.means, {onNone: Function.constant(NO_USAGE), onSome: Struct.get('machine')}),
@@ -233,40 +251,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 					)
 				)
 			),
-			...Array.map(DrawnGroup.literals, title => {
-				const apps = groups[title] ?? []
-				return (
-					Array.isReadonlyArrayNonEmpty(apps) && section(h, title, title, Array.map(apps, draw), {count: apps.length})
-				)
-			}),
-			(Array.isReadonlyArrayNonEmpty(containers) || Array.isReadonlyArrayNonEmpty(jobs)) &&
-				h.div
-					.key('folds')
-					.class('deploy-folds')
-					.children(
-						Array.isReadonlyArrayNonEmpty(containers) &&
-							fold(h, {
-								key: 'containers',
-								rows: Array.map(containers, draw),
-								state:
-									running === 0
-										? Tuple.make<[State, string]>('inactive', 'All stopped')
-										: Tuple.make<[State, string]>('healthy', `${running} running`),
-								symbol: 'cube',
-								title: 'Containers'
-							}),
-						Array.isReadonlyArrayNonEmpty(jobs) &&
-							fold(h, {
-								key: 'jobs',
-								rows: Array.map(jobs, draw),
-								state: Option.match(next, {
-									onNone: () => Tuple.make<[State, string]>('inactive', 'None scheduled'),
-									onSome: at => Tuple.make<[State, string]>('progress', `Next ${inZone(at, 'minute')}`)
-								}),
-								symbol: 'arrow.clockwise',
-								title: 'Jobs'
-							})
-					)
+			...workloadSections(h, screen.list, directory.means, Option.some(screen))
 		]
 	})
 }

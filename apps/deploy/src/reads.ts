@@ -87,8 +87,10 @@ export function selectedRange(route: DeployRoute) {
 	return Option.none<TimeFrame>()
 }
 
+export const DEFAULT_RANGE = '24h' as const
+
 export function rangeOf(route: DeployRoute): TimeFrame {
-	return Option.getOrElse(selectedRange(route), Function.constant('24h' as const))
+	return Option.getOrElse(selectedRange(route), Function.constant(DEFAULT_RANGE))
 }
 
 // What the device keeps for the next launch: the list, the chart of the last range read and the newest twenty restarts of the last app opened. No failures, processes, logs or errors that could be stale.
