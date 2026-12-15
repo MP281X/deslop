@@ -98,10 +98,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
     .navigationTitle(props.title)
     // The props arrive after a fold, so a large title held over from the cover
     // would lay the list out under it and cost the open list its top margin.
-    .navigationBarTitleDisplayMode(hold.large(props.large && !beside, resuming: position?.resuming == true) ? .large : .inline)
-    // The rail remains available when the scrolled list loses its title.
-    // Keep the detail's bar and back button even while it scrolls.
-    .toolbarVisibility(hold.held && position?.isSidebar == true ? .hidden : .automatic, for: .navigationBar)
+    .navigationBarTitleDisplayMode(hold.large(props.large && !beside, position: position) ? .large : .inline)
     .background(ListFinder(hold: hold))
   }
 
@@ -116,37 +113,53 @@ struct PaneColumnView: ExpoSwiftUI.View {
   }
 }
 
-// A restored list can get its title before the list itself attaches. Keep
-// the title collapsed until the user scrolls back to the top, just as on
-// the cover display before the fold.
+// A fold can mount a new list whose place is restored after its title is
+// laid out, and the system would then draw a large title over the restored
+// rows. A list that turns large holds its title collapsed until the list
+// has attached, any restore has landed, and the reader is at the top.
 @MainActor
 private final class TitleHold: ObservableObject {
   weak var list: UIScrollView? {
     didSet { if list !== oldValue { observe() } }
   }
+  weak var position: ReadingPosition?
   private var seen = false
   private(set) var held = false
   private var observation: NSKeyValueObservation?
 
-  func large(_ large: Bool, resuming: Bool) -> Bool {
+  func large(_ large: Bool, position: ReadingPosition?) -> Bool {
+    if self.position !== position {
+      self.position = position
+      position?.settled = { [weak self] in
+        if let self, let list = self.list { self.release(list) }
+      }
+    }
     if large != seen {
       seen = large
-      held = large && (resuming || list.map(Self.scrolled) == true)
+      // Only a list the reader left scrolled, or one about to be restored,
+      // holds; a list opening at its top shows its large title at once.
+      held = large && (position?.placed == true || list.map(Self.scrolled) == true)
       observe()
     }
     return large && !held
   }
 
   private func observe() {
-    observation = held
-      ? list?.observe(\.contentOffset) { [weak self] list, _ in
-        MainActor.assumeIsolated { self?.release(list) }
-      }
-      : nil
+    guard held, let list else {
+      observation = nil
+      return
+    }
+    observation = list.observe(\.contentOffset) { [weak self] list, _ in
+      MainActor.assumeIsolated { self?.release(list) }
+    }
+    // A list that is at the top with nothing to restore lets go at once.
+    DispatchQueue.main.async { [weak self, weak list] in
+      if let list { self?.release(list) }
+    }
   }
 
   private func release(_ list: UIScrollView) {
-    guard held, !Self.scrolled(list) else { return }
+    guard held, list === self.list, position?.resuming != true, !Self.scrolled(list) else { return }
     held = false
     observation = nil
     objectWillChange.send()
@@ -169,8 +182,8 @@ private struct ListFinder: UIViewRepresentable {
     override func layoutSubviews() {
       super.layoutSubviews()
       let list = columnScrollView
-      hold?.list = list
       position?.attach(list)
+      hold?.list = list
     }
   }
 

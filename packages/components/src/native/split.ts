@@ -162,11 +162,10 @@ function column<M>(
 			),
 			...Option.toArray(
 				Option.map(place.profile, avatar =>
+					// The list's actions take the trailing edge, so its account leads, folded or open. One placement keeps one item across a fold: a moved item is a new one, and the system can drop it from the bar.
 					toolbarItem<M>('profile', {
 						placement:
-							place.beside && Predicate.isUndefined(place.extra) && Option.isSome(toolbar)
-								? 'topBarLeading'
-								: 'topBarTrailing',
+							Predicate.isUndefined(place.extra) && Option.isSome(toolbar) ? 'topBarLeading' : 'topBarTrailing',
 						prominent: true
 					}).children(avatar)
 				)
@@ -175,7 +174,10 @@ function column<M>(
 }
 
 // The system's split in Swift, its first child the list and its second the detail.
-const split = packageView<{readonly scopedSearch: boolean}>('PaneSplitView', {})
+const split = packageView<{readonly detailPlace: string; readonly listPlace: string; readonly scopedSearch: boolean}>(
+	'PaneSplitView',
+	{}
+)
 
 // One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold, and anchors each list across changes in orientation; the screen gives only what each column shows and how its writes ended.
 export function splitPane<M>(
@@ -221,6 +223,9 @@ export function splitPane<M>(
 					.children(
 						split<M>()
 							.prop('scopedSearch', options.scopedSearch === true)
+							// A split mounted in this one's place, such as after OPM's reader, resumes a column only while it shows the same thing.
+							.prop('listPlace', options.list.title)
+							.prop('detailPlace', options.detail.title)
 							.children(
 								ui
 									.Group<M>()

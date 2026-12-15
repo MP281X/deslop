@@ -5,12 +5,18 @@ import UIKit
 
 final class PaneSplitProps: UIBaseViewProps {
   @Field var scopedSearch = false
+  // What each column shows, so a split mounted in this one's place resumes
+  // only the columns that still show the same thing.
+  @Field var listPlace = ""
+  @Field var detailPlace = ""
 }
 
 // The split owns both reading positions. A rebuilt List can restore the same row
 // even when the new width changes every preceding row's height.
 @MainActor
 final class ReadingPosition {
+  // The row at the top of what the reader sees, and how far into it the
+  // line under the bar falls.
   typealias Place = (index: IndexPath, fraction: CGFloat)
 
   private weak var list: UICollectionView?
@@ -20,44 +26,65 @@ final class ReadingPosition {
   private var read: Place?
   private var observation: NSKeyValueObservation?
 
-  let isSidebar: Bool
+  // What the column shows, such as its title. Only a column showing the same
+  // thing takes over a place, so another screen or item opens at its own top.
+  var key = ""
 
   // React mounts a new split when the tree above it changes, such as OPM
   // pushing its reader. The old split hands its place to a list already
-  // showing, or leaves it for the next list to attach.
+  // showing the same thing, or leaves it for the next one to attach.
   private static let live = NSHashTable<ReadingPosition>.weakObjects()
-  private static var carried: [Bool: Place] = [:]
+  private static var carried: [String: Place] = [:]
 
-  init(isSidebar: Bool) {
-    self.isSidebar = isSidebar
+  init() {
     Self.live.add(self)
   }
 
   // Give this split's place to the split that replaces it.
   func handOff() {
-    guard let read else { return }
-    let shown = Self.live.allObjects.filter { $0 !== self && $0.isSidebar == isSidebar && $0.list != nil }
-    if shown.isEmpty { Self.carried[isSidebar] = read }
+    guard let read, !key.isEmpty else { return }
+    let shown = Self.live.allObjects.filter { $0 !== self && $0.key == key && $0.list != nil }
+    if shown.isEmpty { Self.carried[key] = read }
     for next in shown {
       next.top = read
       next.restore()
     }
   }
 
-  var resuming: Bool { top != nil }
+  // A place waits to be restored, or its restore has not landed yet.
+  var resuming: Bool { top != nil || restoring }
+  // The reader left this list scrolled, or a place waits to be restored.
+  var placed: Bool { resuming || read != nil }
+  private var restoring = false
+  // Called once a restore has landed, so a title held over the list can let go.
+  var settled: (() -> Void)?
 
-  func save(cover: Bool = false) {
-    top = list.flatMap { Self.place(of: $0, cover: cover) }
+  // A list the reader has not scrolled since its restore keeps the place it
+  // was given, so a display too short to reach it, such as the cover at the
+  // end of a list, does not move it on the way back.
+  func save() {
+    top = read ?? list.flatMap(Self.place(of:))
+  }
+
+  // The line under whatever covers the list's top, in the list's own
+  // coordinates: the navigation bar's bottom edge, whether it shows a large
+  // title, an inline one or none, or the safe area's top without a bar.
+  private static func visibleTop(of list: UIScrollView) -> CGFloat {
+    let safe = list.contentOffset.y + list.safeAreaInsets.top
+    var responder: UIResponder? = list
+    while let current = responder, !(current is UIViewController) {
+      responder = current.next
+    }
+    guard let bar = (responder as? UIViewController)?.navigationController?.navigationBar,
+      bar.window != nil, !bar.isHidden, bar.alpha > 0 else { return safe }
+    return max(list.contentOffset.y, bar.convert(CGPoint(x: 0, y: bar.bounds.maxY), to: list).y)
   }
 
   // Expo builds a List with a ForEach of its own child identities. The id on
   // a nested label is invisible to ScrollViewReader, so use the visible cell.
-  private static func place(of list: UICollectionView, cover: Bool) -> Place? {
-    let edge = list.contentOffset.y + list.adjustedContentInset.top
-    guard edge > 1 else { return nil }
-    // A collapsed cover title scrolls away with the list. Only a fixed bar
-    // obscures the top inset while reading.
-    let visible = cover ? max(0, list.contentOffset.y) : edge
+  private static func place(of list: UICollectionView) -> Place? {
+    guard list.contentOffset.y + list.adjustedContentInset.top > 1 else { return nil }
+    let visible = visibleTop(of: list)
     guard let index = list.indexPathsForVisibleItems.filter({
       (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > visible
     }).min(), let frame = list.layoutAttributesForItem(at: index)?.frame, frame.height > 0 else { return nil }
@@ -68,13 +95,13 @@ final class ReadingPosition {
     guard let view = scroll as? UICollectionView, view !== list else { return }
     list = view
     read = nil
-    if top == nil { top = Self.carried.removeValue(forKey: isSidebar) }
+    if top == nil, !key.isEmpty { top = Self.carried.removeValue(forKey: key) }
     // Only the reader's own scrolling moves the place; a list torn down or
     // rebuilt moves its offset without being read there.
     observation = view.observe(\.contentOffset) { [weak self] list, _ in
       MainActor.assumeIsolated {
         guard list.isTracking || list.isDecelerating else { return }
-        self?.read = Self.place(of: list, cover: false)
+        self?.read = Self.place(of: list)
       }
     }
     restore()
@@ -84,8 +111,13 @@ final class ReadingPosition {
     guard let top, let view = list else { return }
     self.top = nil
     read = top
-    // Read the new cell sizes after layout. Never interrupt a drag or its momentum.
+    restoring = true
+    // Read the new cell sizes and bar after layout. Never interrupt a drag or its momentum.
     DispatchQueue.main.async { [weak self, weak view] in
+      defer {
+        self?.restoring = false
+        self?.settled?()
+      }
       guard let view, self?.list === view, !view.isTracking, !view.isDecelerating,
         top.index.section < view.numberOfSections,
         top.index.item < view.numberOfItems(inSection: top.index.section) else { return }
@@ -94,7 +126,8 @@ final class ReadingPosition {
       view.layoutIfNeeded()
       guard let frame = view.layoutAttributesForItem(at: top.index)?.frame else { return }
       let inset = view.adjustedContentInset
-      let offset = frame.minY + frame.height * top.fraction - inset.top
+      let covered = Self.visibleTop(of: view) - view.contentOffset.y
+      let offset = frame.minY + frame.height * top.fraction - covered
       let end = view.contentSize.height + inset.bottom - view.bounds.height
       view.contentOffset.y = max(-inset.top, min(offset, end))
     }
@@ -119,8 +152,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
   @State private var bent = false
   @Environment(\.horizontalSizeClass) private var width
   @State private var portrait = false
-  @State private var listPosition = ReadingPosition(isSidebar: true)
-  @State private var detailPosition = ReadingPosition(isSidebar: false)
+  @State private var listPosition = ReadingPosition()
+  @State private var detailPosition = ReadingPosition()
   @FocusState private var searching: Bool
   @State private var refocus = false
 
@@ -129,8 +162,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    split.onChange(of: width) { previous, _ in
-      listPosition.save(cover: previous == .compact)
+    split.onChange(of: width) {
+      listPosition.save()
       detailPosition.save()
       // The outgoing search field can lose focus before the new bar attaches.
       if searching || refocus {
@@ -204,11 +237,13 @@ struct PaneSplitView: ExpoSwiftUI.View {
   }
 
   private var detail: some View {
-    column(1, position: detailPosition)
+    detailPosition.key = props.detailPlace.isEmpty ? "" : "detail:\(props.detailPlace)"
+    return column(1, position: detailPosition)
   }
 
   private var list: some View {
-    column(0, position: listPosition).searchFocused($searching)
+    listPosition.key = props.listPlace.isEmpty ? "" : "list:\(props.listPlace)"
+    return column(0, position: listPosition).searchFocused($searching)
   }
 
   @ViewBuilder
