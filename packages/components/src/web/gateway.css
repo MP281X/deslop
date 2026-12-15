@@ -59,10 +59,10 @@
 }
 [data-app='gateway'] [data-instructions]::before {
 	color: var(--ink3);
-	content: '▸';
+	content: '▸' / '';
 }
 [data-app='gateway'] [data-instructions][aria-expanded='true']::before {
-	content: '▾';
+	content: '▾' / '';
 }
 
 @media (width >= 640px) {

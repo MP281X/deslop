@@ -1,10 +1,10 @@
 /* The shell: one canvas with a sidebar, a list and a detail, divided by hairlines.
    Text starts 24 px from a region's edge (16 px folded); fills and bordered controls reach 8 px past it, so their contents stay on the gutter.
    Type roles, spacing, radii and colours come from shared/tokens.ts; static analysis rejects any other value. */
+/* The scheme is the document's alone, so the house page follows the system and an MCP App follows its host's theme. */
 .split,
 .split-sheet,
 .split-reader {
-	color-scheme: light dark;
 	font: 400 14px/20px var(--font-sans);
 	letter-spacing: -0.01em;
 	font-variant-numeric: tabular-nums;
