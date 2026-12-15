@@ -270,7 +270,7 @@ function operationsTable(
 							.attr('role', 'listitem')
 							.children(
 								screen
-									.toggleGroup(h.button, 'click', group.app)
+									.toggleGroup(h.button, 'click', group.open ? `closed:${group.app}` : `open:${group.app}`)
 									.class('scope-app')
 									.attrs({'aria-expanded': group.open ? 'true' : 'false', type: 'button'})
 									.children(

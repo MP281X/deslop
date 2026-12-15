@@ -265,11 +265,29 @@ export function operationsMatching(rows: readonly OperationRow[], query: string)
 // An open healthy app shows this many operations until its More row shows the rest.
 export const GROUP_SHOWN = 12
 
-// A toggle in the model's `toggled`: an app's disclosure, `all:` and the app for its More row, `spans` for the waterfall's shorter spans.
+// A toggle in the model's `toggled`: an app opened or closed by its disclosure, `all:` and the app for its More row, `spans` for the waterfall's shorter spans.
 export type GroupToggle = typeof GroupToggle.Type
-export const GroupToggle = Schema.Union([AppName, Schema.TemplateLiteral(['all:', AppName]), Schema.Literal('spans')])
+export const GroupToggle = Schema.Union([
+	Schema.TemplateLiteral(['open:', AppName]),
+	Schema.TemplateLiteral(['closed:', AppName]),
+	Schema.TemplateLiteral(['all:', AppName]),
+	Schema.Literal('spans')
+])
 
-// The list as the plan draws it: the failing operations on their own, then the healthy ones folded by app, the busiest first and open. An app also opens when it holds the open operation; a toggle flips either default, and a search opens every app with all it finds.
+// The toggles after one is pressed: an app's disclosure keeps only the state it was set to last, the others flip.
+export function toggle(toggled: readonly GroupToggle[], id: GroupToggle) {
+	const [kind, app] = String.split(id, ':')
+	if (kind === 'open' || kind === 'closed') {
+		return pipe(
+			toggled,
+			Array.filter(current => current !== `open:${app}` && current !== `closed:${app}`),
+			Array.append(id)
+		)
+	}
+	return Array.contains(toggled, id) ? Array.filter(toggled, current => current !== id) : Array.append(toggled, id)
+}
+
+// The list as the plan draws it: the failing operations on their own, then the healthy ones folded by app, the busiest first and open. An app also opens when it holds the open operation; an app's disclosure sets its state over either default, so choosing an operation never closes the app that holds it, and a search opens every app with all it finds.
 export function operationGroups(
 	rows: readonly OperationRow[],
 	options: {
@@ -289,7 +307,10 @@ export function operationGroups(
 			Array.sortWith(group => Number.sumAll(Array.map(group.members, Struct.get('count'))), Order.flip(Order.Number)),
 			Array.map((group, index) => {
 				const at = Array.findFirstIndex(group.members, row => Option.contains(options.active, row.id))
-				const open = options.searched || (index === 0 || Option.isSome(at)) !== HashSet.has(toggled, group.app)
+				const open =
+					options.searched ||
+					HashSet.has(toggled, `open:${group.app}`) ||
+					(!HashSet.has(toggled, `closed:${group.app}`) && (index === 0 || Option.isSome(at)))
 				// Every member once the open one lies past the first few, or the More row was pressed.
 				const listed =
 					options.searched ||
