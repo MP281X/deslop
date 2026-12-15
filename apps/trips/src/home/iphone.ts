@@ -1,4 +1,4 @@
-import {Array, Function, Option, Struct, pipe} from 'effect'
+import {Array, Function, Option, String, Struct} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import {Control} from '@deslop/components/model'
@@ -60,16 +60,9 @@ function alert(scheme: Scheme, found: LegNotice, symbol: SFSymbol = 'exclamation
 function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 	const moved = Option.filter(leg.post, () => leg.changed)
 	const tight = Option.filter(leg.onward, Struct.get('tight'))
-	const footer = line([
-		Option.some(leg.number),
-		Option.filter(leg.post, () => !leg.changed),
-		Option.some(leg.duration),
-		pipe(
-			leg.onward,
-			Option.filter(found => !found.tight),
-			Option.map(Struct.get('text'))
-		)
-	])
+	const footer = line([Option.some(leg.number), Option.filter(leg.post, () => !leg.changed), Option.some(leg.duration)])
+	// The change after it on its own line, so the platforms it crosses are never cut.
+	const change = Option.filter(leg.onward, found => !found.tight)
 	const label = Array.join(
 		Array.getSomes([
 			Option.some(`${leg.departs} ${leg.from}, ${leg.arrives} ${leg.to}, ${leg.number}`),
@@ -124,6 +117,7 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 							)
 					]),
 			text(footer, [FOOTNOTE, SECONDARY, DIGITS, ...fit]),
+			...Option.toArray(Option.map(change, found => text(found.text, [FOOTNOTE, SECONDARY, DIGITS, ...fit]))),
 			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found))),
 			...Option.toArray(Option.map(moved, post => alert(theme.scheme, {status: 'warning', text: post}))),
 			...Option.toArray(Option.map(tight, found => alert(theme.scheme, {status: 'warning', text: found.text}, 'clock')))
@@ -187,38 +181,46 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 					})
 				),
 			...Array.map(flights.sections, part =>
-				countedSection<never>(system, theme, part.key, part.title, `${part.route} · ${part.duration}`, [
-					segmentedMeter<never>()
-						.key(`strip:${part.key}`)
-						.prop(
-							'segments',
-							Array.map(part.legs, leg => ({
-								end: leg.strip.start + leg.strip.width,
-								start: leg.strip.start,
-								tint: iphonePalettes[theme.scheme][leg.strip.done >= 1 ? 'healthy' : 'progress'],
-								value: leg.strip.done
-							}))
-						),
-					...Array.map(part.legs, leg => {
-						const ask = Option.filter(asked, dialog => dialog.id === leg.id)
-						const pending = Option.exists(ask, Struct.get('pending'))
-						return swipeRow(system, {
-							actions: legActions(screen, leg),
-							choose: screen.legAction,
-							confirmation: {
-								action: 'Delete',
-								asked: Option.exists(ask, dialog => !dialog.pending),
-								confirm: (el, event) => screen.confirm(el, event, leg.id),
-								dismiss: screen.dismiss,
-								title: `Delete ${Option.match(ask, {onNone: () => leg.name, onSome: dialog => dialog.name})}?`
-							},
-							content: legRow(theme, leg, {pending}),
-							id: leg.id,
-							pending,
-							tint: iphonePalettes[theme.scheme].ink
+				// The day's length keeps its words together, so a narrow header breaks before it, never inside it.
+				countedSection<never>(
+					system,
+					theme,
+					part.key,
+					part.title,
+					`${part.route} · ${String.replaceAll(part.duration, ' ', '\u00a0')}`,
+					[
+						segmentedMeter<never>()
+							.key(`strip:${part.key}`)
+							.prop(
+								'segments',
+								Array.map(part.legs, leg => ({
+									end: leg.strip.start + leg.strip.width,
+									start: leg.strip.start,
+									tint: iphonePalettes[theme.scheme][leg.strip.done >= 1 ? 'healthy' : 'progress'],
+									value: leg.strip.done
+								}))
+							),
+						...Array.map(part.legs, leg => {
+							const ask = Option.filter(asked, dialog => dialog.id === leg.id)
+							const pending = Option.exists(ask, Struct.get('pending'))
+							return swipeRow(system, {
+								actions: legActions(screen, leg),
+								choose: screen.legAction,
+								confirmation: {
+									action: 'Delete',
+									asked: Option.exists(ask, dialog => !dialog.pending),
+									confirm: (el, event) => screen.confirm(el, event, leg.id),
+									dismiss: screen.dismiss,
+									title: `Delete ${Option.match(ask, {onNone: () => leg.name, onSome: dialog => dialog.name})}?`
+								},
+								content: legRow(theme, leg, {pending}),
+								id: leg.id,
+								pending,
+								tint: iphonePalettes[theme.scheme].ink
+							})
 						})
-					})
-				])
+					]
+				)
 			)
 		],
 		// Beside the open detail, the leg it shows is selected before any tap.
