@@ -42,23 +42,9 @@ import {DiagnosticRead, Side, SpanLocator, TraceRead, TraceSpan, appName, sideOf
 import type {OperationTrace, TraceId, TraceTree} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {failureOf, logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
-import {diagnosis} from '#telemetry/shared.ts'
+import {brokenSpans, diagnosis} from '#telemetry/shared.ts'
 
 const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
-
-// Where a failure began: each failed span with no failed child, as Effect marks every span a failure passes through as failed.
-export function brokenSpans(spans: readonly TraceSpan[]) {
-	const failed = Array.filter(spans, span => span.status === 'failed')
-	const parents = HashSet.fromIterable(
-		Array.flatMap(failed, span => Option.toArray(Option.map(span.parent, SpanLocator.key)))
-	)
-	return pipe(
-		failed,
-		Array.map(SpanLocator.key),
-		Array.filter(key => !HashSet.has(parents, key)),
-		HashSet.fromIterable
-	)
-}
 
 export type SpanState = typeof SpanState.Type
 export const SpanState = Schema.Literals(['failed', 'denied', 'passed'])
@@ -70,12 +56,17 @@ export const SPAN_STATES = {
 	passed: {label: 'Passed', tone: 'healthy'}
 } as const satisfies Record<SpanState, {readonly label: string; readonly tone: Tone}>
 
-// Each span's one state on web, MCP and iPhone: failed where a failure began and on a failed trace's root, denied where only a sign-in was missing, and passed otherwise, the spans a failure only passed through included.
+// Each span's one state on web, MCP and iPhone: failed where a failure began and on the root of that span's branch, denied where only a sign-in was missing, and passed otherwise, the spans a failure only passed through and other branches' roots included.
 export function spanStates(spans: readonly TraceSpan[]) {
 	const broken = brokenSpans(spans)
-	const failed = HashSet.size(broken) > 0
+	// The walk lists each root before the spans under it, so the latest root seen is the one a span hangs from.
+	const failedRoots = Array.reduce(spans, {failed: HashSet.empty<string>(), root: ''}, (state, span) => {
+		const root = span.depth === 0 ? SpanLocator.key(span) : state.root
+		return {failed: HashSet.has(broken, SpanLocator.key(span)) ? HashSet.add(state.failed, root) : state.failed, root}
+	}).failed
 	return (span: TraceSpan) => {
-		if (HashSet.has(broken, SpanLocator.key(span)) || (failed && span.depth === 0)) return 'failed' as const
+		const key = SpanLocator.key(span)
+		if (HashSet.has(broken, key) || HashSet.has(failedRoots, key)) return 'failed' as const
 		return span.status === 'denied' ? ('denied' as const) : ('passed' as const)
 	}
 }

@@ -5,7 +5,6 @@ import {Number, Array, DateTime, Duration, Function, HashSet, Option, String, St
 import {
 	TimelineRow,
 	Track,
-	brokenSpans,
 	foldLabel,
 	milliseconds,
 	ownFailure,
@@ -19,6 +18,7 @@ import {
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {failureOf} from '#telemetry/screen.ts'
+import {brokenSpans} from '#telemetry/shared.ts'
 
 function span(id: number, service: string, start: number, duration: number, parent: Option.Option<TraceSpan>) {
 	const time = Duration.millis(duration)
@@ -173,6 +173,22 @@ it('marks a failure where it began and on the root, the spans it passed through 
 	]
 	const stateOf = spanStates(spans)
 	assert.deepStrictEqual(Array.map(spans, stateOf), ['failed', 'passed', 'failed', 'denied'])
+	// Another branch's root keeps its own state when only one branch failed.
+	const healthy = span(5, '@deslop/gateway-server', 0, 50, Option.none())
+	const denied = TraceSpan.make({
+		...Struct.pick(healthy, Struct.keys(TraceSpan.fields)),
+		spanId: SpanId.make('0000000000000006'),
+		status: 'denied'
+	})
+	const roots = [healthy, ...spans, denied]
+	assert.deepStrictEqual(Array.map(roots, spanStates(roots)), [
+		'passed',
+		'failed',
+		'passed',
+		'failed',
+		'denied',
+		'denied'
+	])
 	const tree = TraceTree.make({
 		durationMs: root.durationMs,
 		failure: Option.some(SpanLocator.of(request)),

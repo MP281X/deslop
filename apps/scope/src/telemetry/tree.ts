@@ -26,6 +26,7 @@ import {
 	appName
 } from './contract.ts'
 import type {AppName, CountedOperation, OperationTrace, SpanMetadata, TraceId} from './contract.ts'
+import {brokenSpans} from './shared.ts'
 
 import {Count} from '#activity/contract.ts'
 import type {Use} from '#activity/contract.ts'
@@ -121,47 +122,36 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 		Array.groupBy(entry => `${entry.parent}`)
 	)
 	// One walk from the roots in start order, each span's children after it; a span whose parents loop through links starts its own branch.
-	const walk = Array.getSomes(
-		Array.unfold<{pending: Pending; seen: HashSet.HashSet<number>}, Option.Option<{depth: number; node: TreeNode}>>(
-			{
-				pending: pendingOf(
-					Array.map([...Array.filter(nodes, node => Option.isNone(node.parent)), ...nodes], node => ({depth: 0, node})),
-					Option.none()
-				),
-				seen: HashSet.empty<number>()
-			},
-			state =>
-				Option.map(state.pending, top => {
-					if (HashSet.has(state.seen, top.node.index)) return Tuple.make(Option.none(), {...state, pending: top.rest})
-					const next = pipe(
-						children,
-						Record.get(`${top.node.index}`),
-						Option.getOrElse(() => []),
-						Array.map(entry => ({depth: Number.increment(top.depth), node: entry.child}))
-					)
-					return Tuple.make(Option.some(top), {
-						pending: pendingOf(next, top.rest),
-						seen: HashSet.add(state.seen, top.node.index)
+	const walked = Array.map(
+		Array.getSomes(
+			Array.unfold<{pending: Pending; seen: HashSet.HashSet<number>}, Option.Option<{depth: number; node: TreeNode}>>(
+				{
+					pending: pendingOf(
+						Array.map([...Array.filter(nodes, node => Option.isNone(node.parent)), ...nodes], node => ({
+							depth: 0,
+							node
+						})),
+						Option.none()
+					),
+					seen: HashSet.empty<number>()
+				},
+				state =>
+					Option.map(state.pending, top => {
+						if (HashSet.has(state.seen, top.node.index)) return Tuple.make(Option.none(), {...state, pending: top.rest})
+						const next = pipe(
+							children,
+							Record.get(`${top.node.index}`),
+							Option.getOrElse(() => []),
+							Array.map(entry => ({depth: Number.increment(top.depth), node: entry.child}))
+						)
+						return Tuple.make(Option.some(top), {
+							pending: pendingOf(next, top.rest),
+							seen: HashSet.add(state.seen, top.node.index)
+						})
 					})
-				})
-		)
-	)
-	// Effect marks every span a failure passed through as failed, so where it broke is the failed span with no failed child.
-	const failedSpans = Array.filter(ordered, span => span.status === 'failed')
-	const parents = HashSet.fromIterable(Array.getSomes(Array.map(failedSpans, SpanLocator.parentOf)))
-	const broken = pipe(
-		failedSpans,
-		Array.filter(span => !HashSet.has(parents, SpanLocator.of(span))),
-		Array.match({
-			onEmpty: () => Option.none<SpanMetadata>(),
-			onNonEmpty: candidates => Option.some(Array.min(candidates, byStart))
-		})
-	)
-	return TraceTree.make({
-		durationMs: timing.durationMs,
-		failure: Option.map(broken, SpanLocator.of),
-		id,
-		spans: Array.map(walk, step =>
+			)
+		),
+		step =>
 			TraceSpan.make({
 				...Struct.pick(step.node.span, [
 					'duration',
@@ -183,9 +173,18 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 				// The span the walk reached it from, so a span that starts its own branch where parents loop has none and no parent chain loops.
 				parent: step.depth === 0 ? Option.none() : Option.map(step.node.parent, parent => SpanLocator.of(parent.span))
 			})
-		),
-		start: timing.start
-	})
+	)
+	// The earliest span where a failure began, read from the walked tree as the rows read it.
+	const broken = brokenSpans(walked)
+	const failure = pipe(
+		walked,
+		Array.filter(span => HashSet.has(broken, SpanLocator.key(span))),
+		Array.match({
+			onEmpty: () => Option.none<SpanLocator>(),
+			onNonEmpty: candidates => Option.some(SpanLocator.of(Array.min(candidates, byStart)))
+		})
+	)
+	return TraceTree.make({durationMs: timing.durationMs, failure, id, spans: walked, start: timing.start})
 }
 
 // An operation's counts over the range and the traces kept of it.
