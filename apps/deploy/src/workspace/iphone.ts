@@ -14,7 +14,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import type {DeployScreen} from '#app'
 
 import {detail} from '#app-detail/iphone.ts'
-import {dialogSheet, failureSheet} from '#exposures/iphone.ts'
+import {dialogSheet, exposuresList, failureSheet} from '#exposures/iphone.ts'
 import {home} from '#home/iphone.ts'
 import {directoryOf, historyStatus} from '#machine/iphone.ts'
 
@@ -57,15 +57,23 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, directory),
 						list: {
-							accessory: historyStatus(screen, directory),
-							content: layout => home(screen, directory, layout),
-							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range},
+							accessory: screen.exposuresPage ? undefined : historyStatus(screen, directory),
+							content: layout =>
+								screen.exposuresPage ? exposuresList(screen, theme) : home(screen, directory, layout),
+							...(!screen.exposuresPage && {
+								range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}
+							}),
 							read: screen.inventoryRead,
 							subtitle: Option.getOrUndefined(screen.listStatus),
-							title: 'Deploy',
+							title: screen.title,
 							// Who is signed in and the way out, which the list's profile picture takes over.
 							toolbar: {
 								actions: [
+									Control.cases.Command.make({
+										id: 'show-page',
+										label: screen.exposuresPage ? 'Overview' : 'Exposures',
+										nativeSymbol: Option.some(screen.exposuresPage ? 'square.grid.2x2' : 'globe')
+									}),
 									...accountMenu({
 										account: screen.signOutAccount,
 										app: 'Deploy',
@@ -75,7 +83,7 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 										? [
 												Control.cases.Command.make({
 													id: 'ask-alerts',
-													label: 'Enable Service Alerts',
+													label: 'Enable service alerts',
 													nativeSymbol: Option.some('bell')
 												})
 											]
