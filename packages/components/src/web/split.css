@@ -341,6 +341,11 @@
 	text-overflow: ellipsis;
 }
 
+/* The list's title is the app's or page's short name: it keeps its width, and the search beside it gives way first. */
+.split [data-pane='list'] .split-head > h1 {
+	flex-shrink: 0;
+}
+
 .split-subtitle {
 	color: var(--ink3);
 	overflow: hidden;
@@ -358,9 +363,10 @@
 	display: none;
 }
 
-/* A narrow column's header keeps its title and controls; the list's facts read as the first line of the list. */
+/* A narrow column's header keeps its title and controls; the list's facts and the open item's state read as the first line under it. */
 @container (width < 440px) {
-	.split-subtitle {
+	.split-subtitle,
+	.split-head > .split-status {
 		display: none;
 	}
 
@@ -550,6 +556,7 @@
 
 .split-range .split-segments > span {
 	color: var(--ink3);
+	display: flex;
 	margin-inline: 4px;
 }
 
@@ -712,11 +719,12 @@
 	}
 }
 
-/* Facts: a label in its column and its value beside it, straight on the pane. */
+/* Facts: a label in its column and its value beside it, straight on the pane. The column is as wide as the longest label, so none wraps, up to half the pane. */
 .split-facts {
 	align-items: center;
+	column-gap: 16px;
 	display: grid;
-	grid-template-columns: 120px minmax(0, 1fr);
+	grid-template-columns: fit-content(50%) minmax(0, 1fr);
 	margin: 0;
 }
 
@@ -964,11 +972,42 @@
 	min-width: 0;
 }
 
-/* The open item's state beside its title. */
+/* A chart's key at its heading's end, a square of each series' colour beside its quiet name. */
+.split-legend {
+	display: inline-flex;
+	font-weight: 400;
+	gap: 12px;
+}
+
+.split-legend > span {
+	align-items: center;
+	display: inline-flex;
+	gap: 4px;
+}
+
+.split-legend i {
+	display: inline-block;
+	height: 8px;
+	width: 8px;
+}
+
+/* The open item's state beside its title. Where the header runs short, the state gives way first, down to its mark, and the title keeps the rest. */
 .split-status {
 	display: inline-flex;
-	flex: none;
+	flex: 0 1000 auto;
 	min-width: 0;
+	overflow: hidden;
+}
+
+.split-status .design-row-status {
+	min-width: 0;
+}
+
+.split-status .design-row-status > span:last-child {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* A chart: one linear scale gives the marks, the grid and the labels. */
@@ -1189,8 +1228,14 @@
 	}
 }
 
-.split-action-label {
+/* A primary action says its word where the header has room; the one it leads with says it at every width. */
+.split-action-label:not([data-lead]) {
 	display: none;
+}
+
+.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label[data-lead]) {
+	border-color: var(--edge);
+	padding-inline: 12px;
 }
 
 @container (width >= 440px) {
@@ -1198,7 +1243,7 @@
 		border-color: var(--edge);
 		padding-inline: 12px;
 	}
-	.split-action-label {
+	.split-action-label:not([data-lead]) {
 		display: inline;
 	}
 }

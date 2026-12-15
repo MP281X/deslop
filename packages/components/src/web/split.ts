@@ -1,6 +1,6 @@
 import './split.css'
 
-import {Array, Function, HashSet, Number, Option, Predicate, String, Struct} from 'effect'
+import {Array, Function, HashSet, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -169,6 +169,8 @@ function column<M>(
 								Predicate.isNotUndefined(pane.subtitle) &&
 								!String.isEmpty(pane.subtitle) &&
 								h.p.key('note').class('split-note').children(pane.subtitle),
+							// So does the open item's state, so a narrow header keeps its whole title beside its actions.
+							Predicate.isNotUndefined(pane.status) && h.p.key('status').class('split-note').children(pane.status),
 							pane.content()
 						)
 			})
@@ -280,18 +282,13 @@ export function list<M>(
 		.children(options.rows)
 }
 
-// A group of rows under its name, its count, a caption that reads its marks, such as per 1 h, and, at its end, what holds for all of it, such as All passing; a hairline parts it from the group before.
-export function section<M>(
-	h: Html.H<M>,
-	key: string,
-	title: string,
-	rows: View.Input<M>,
-	options: {
-		readonly caption?: string | undefined
-		readonly count?: number | undefined
-		readonly trailing?: View.Input<M>
-	} = {}
-) {
+export type SectionOptions<M> = {
+	readonly caption?: string | undefined
+	readonly count?: number | undefined
+	readonly trailing?: View.Input<M>
+}
+
+function sectionOf<M>(h: Html.H<M>, key: string, title: string, body: View.Input<M>, options: SectionOptions<M>) {
 	return h.div
 		.key(key)
 		.class('split-section')
@@ -307,7 +304,38 @@ export function section<M>(
 						Predicate.isNotUndefined(options.caption) && h.span.class('split-count').children(options.caption),
 						Predicate.isNotUndefined(options.trailing) && h.span.class('split-trailing').children(options.trailing)
 					),
-			h.div.attr('role', 'list').onMount(RoveRows({})).children(rows)
+			body
+		)
+}
+
+// A group of rows under its name, its count, a caption that reads its marks, such as per 1 h, and, at its end, what holds for all of it, such as All passing; a hairline parts it from the group before. Its rows are a list the arrow keys move through.
+export function section<M>(
+	h: Html.H<M>,
+	key: string,
+	title: string,
+	rows: View.Input<M>,
+	options: SectionOptions<M> = {}
+) {
+	return sectionOf(h, key, title, h.div.attr('role', 'list').onMount(RoveRows({})).children(rows), options)
+}
+
+// A group that holds one figure instead of rows, such as a chart, a waterfall or a passage, under the same heading; it is no list, so VoiceOver reads the figure as itself.
+export function figureSection<M>(
+	h: Html.H<M>,
+	key: string,
+	title: string,
+	figure: View.Input<M>,
+	options: SectionOptions<M> = {}
+) {
+	return sectionOf(h, key, title, h.div.children(figure), options)
+}
+
+// A chart's key at its heading's end: a square of each series' colour beside its quiet name, such as passed and failed.
+export function legend<M>(h: Html.H<M>, series: readonly {readonly color: string; readonly label: string}[]) {
+	return h.span
+		.class('split-legend')
+		.children(
+			Array.map(series, item => h.span.key(item.label).children(h.i.style({background: item.color}), item.label))
 		)
 }
 
@@ -339,7 +367,8 @@ export function segments<M>(
 		.attrs({'aria-label': options.label, role: 'group'})
 		.onMount(RoveSegments({}))
 		.children(
-			Predicate.isNotUndefined(options.lead) && Icon(h, options.lead, 14),
+			// The symbol sits in its own box, so a narrow header can drop it and give its width to the segments.
+			Predicate.isNotUndefined(options.lead) && h.span.key('lead').children(Icon(h, options.lead, 14)),
 			Array.map(options.choices, choice =>
 				options.choose(
 					h.button
@@ -442,6 +471,13 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	const narrow = narrowOverflow(checkedActions(toolbar.actions))
 	const folded = HashSet.fromIterable(Array.map(narrow.folded, Struct.get('id')))
 	const narrowId = `design-menu-split-${narrow.id}`
+	const leadId = Option.getOrUndefined(
+		pipe(
+			toolbar.actions,
+			Array.findFirst(action => action.primary && !(Control.isAnyOf(['Command'])(action) && action.destructive)),
+			Option.map(Struct.get('id'))
+		)
+	)
 	return h.div
 		.class('design-toolbar')
 		.style(wraps)
@@ -457,7 +493,12 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 					onNone: () => label,
 					onSome: name => [
 						Icon(h, name, ICON_SIZE),
-						action.primary && h.span.class('split-action-label').children(label)
+						action.primary &&
+							h.span
+								.class('split-action-label')
+								// The action a header leads with keeps its word at every width, as the iPhone's Approve does; a destructive one reads as its symbol in red where the header is narrow.
+								.attr('data-lead', action.id === leadId ? '' : undefined)
+								.children(label)
 					]
 				})
 				if (Control.isAnyOf(['Link'])(action) && !action.disabled) {
