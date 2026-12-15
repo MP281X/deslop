@@ -38,13 +38,21 @@
 	flex: none;
 	gap: 12px;
 }
+/* Narrow, the legs and time and the state move under the date and route rather than cut the route. */
 @container (width < 440px) {
 	.trips-day-count {
 		display: none;
 	}
+	.trips-day > h2 {
+		flex-wrap: wrap;
+		padding-block: 4px;
+	}
+	.trips-day > h2 > .split-count {
+		overflow: visible;
+	}
 }
 
-/* A leg: its mark, its times, its stations over its line, and its time on board over its bar. */
+/* A leg: its mark, its departure over its arrival, its stations over its line, and its time on board over its bar. The stations and the line wrap rather than cut a destination or a platform. */
 .trips-leg {
 	min-height: 52px;
 }
@@ -52,7 +60,11 @@
 	align-items: center;
 	column-gap: 12px;
 	display: grid;
-	grid-template-columns: 24px 92px minmax(0, 1fr) 104px;
+	grid-template-columns: 24px 5.5em minmax(0, 1fr) 104px;
+}
+.trips-leg .design-row-line > span {
+	display: inline-block;
+	max-width: 100%;
 }
 .trips-times {
 	font-variant-numeric: tabular-nums;
@@ -61,8 +73,16 @@
 .trips-times > b {
 	font-weight: 600;
 }
-.trips-leg .trips-times > span {
+.trips-times > span:nth-child(2) {
 	color: var(--ink3);
+}
+
+/* Beside the stations, the departure sits over the arrival, so a leg that crosses midnight (00:06 +1) keeps to its column. */
+:is(.trips-leg, .trips-call) .trips-times {
+	display: grid;
+}
+:is(.trips-leg, .trips-call) .trips-dash {
+	display: none;
 }
 
 /* Narrow, the times sit over the stations and the bar keeps its column. */
@@ -78,7 +98,11 @@
 		grid-area: tile;
 	}
 	.trips-leg .trips-times {
+		display: block;
 		grid-area: times;
+	}
+	.trips-leg .trips-dash {
+		display: inline;
 	}
 	.trips-leg .design-row-labels {
 		grid-area: labels;
@@ -213,8 +237,9 @@
 	column-gap: 12px;
 	display: grid;
 	grid-template-areas: 'times route number state';
-	grid-template-columns: 92px minmax(0, 1fr) 72px 196px;
+	grid-template-columns: 5.5em minmax(0, 1fr) 72px 196px;
 	min-height: 32px;
+	padding-block: 4px;
 }
 .trips-strip + .trips-call {
 	border-top: 1px solid var(--hairline);
@@ -255,11 +280,16 @@
 	.trips-call-inline {
 		display: none;
 	}
+	.trips-call .trips-times {
+		display: block;
+	}
+	.trips-call .trips-dash,
 	.trips-times > .trips-call-number {
 		display: inline;
 	}
 	.trips-call-route {
 		color: var(--ink3);
+		white-space: normal;
 	}
 	.trips-call-state {
 		justify-items: end;
