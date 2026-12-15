@@ -1,6 +1,6 @@
 import './split.css'
 
-import {Array, Function, HashSet, Number, Option, Predicate, String, Struct} from 'effect'
+import {Array, Function, HashSet, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -249,7 +249,13 @@ export function splitPane<M>(
 													h.img.class('split-nav-mark').attrs({alt: '', height: '16', src: source, width: '12'})
 												)
 											),
-											Option.getOrUndefined(Option.map(page.symbol, symbol => Icon(h, symbol, 14))),
+											Option.getOrUndefined(
+												pipe(
+													page.symbol,
+													Option.filter(() => Option.isNone(page.mark)),
+													Option.map(symbol => Icon(h, symbol, 14))
+												)
+											),
 											h.span.children(page.label),
 											Option.getOrUndefined(Option.map(page.share, share => meter(h, share).class('split-nav-share'))),
 											Option.getOrUndefined(
