@@ -4,7 +4,7 @@ import {Array, Duration, Function, Number, Option, Predicate, Record, Schema, St
 import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition} from '@deslop/components/chart'
-import {countFormat, fractionFormat} from '@deslop/components/format'
+import {figureText, memoryFigure} from '@deslop/components/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployReadFailure, rangeOf} from '#reads'
@@ -79,8 +79,7 @@ export function appCpu(item: InventoryItem, latest: Option.Option<Sample>) {
 
 // Bytes in decimal units, as Apple's platforms count them: MB under a gigabyte, GB from one.
 export function bytesLabel(bytes: number) {
-	if (bytes < 1e9) return `${countFormat.format(bytes / 1e6)} MB`
-	return `${fractionFormat.format(bytes / 1e9)} GB`
+	return figureText(memoryFigure(bytes / 1e6))
 }
 
 // Restarts in the last ten minutes of the chart.
