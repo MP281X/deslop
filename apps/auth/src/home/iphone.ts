@@ -1,4 +1,4 @@
-import {Array, Filter, Function, HashSet, Option, Predicate, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
 import {command, swipeRow} from '@deslop/components/native/commands'
 import {confirmFrom} from '@deslop/components/native/confirmation'
@@ -42,10 +42,10 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 				scheme: theme.scheme,
 				// The dot is the row's one state cue, so VoiceOver reads its word.
 				state: state.state,
-				stateLabel: state.label,
+				stateLabel: `${session.device}, ${state.label}`,
 				symbol: deviceSymbol(session.device)
 			}),
-			name: sessionName(session),
+			name: session.browser,
 			pending,
 			// When it last did anything, or that it is this browser.
 			value: session.current ? 'This browser' : Option.getOrUndefined(session.seen)
@@ -57,26 +57,22 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 
 // The home: who is waiting for an answer, then everyone else with their state, then every browser session.
 export function home(screen: ListedScreen, directory: Directory, layout: ColumnLayout) {
-	const [members, waiting] = Array.partition(
-		directory.people,
-		Filter.fromPredicate((person: AuthRow) => !person.waiting)
-	)
 	return list<never>(system, {
 		key: 'home',
 		rows: [
-			Array.isReadonlyArrayNonEmpty(waiting) &&
+			Array.isReadonlyArrayNonEmpty(screen.waiting) &&
 				section<never>(
 					system,
 					'answer',
 					'Access requests',
-					Array.map(waiting, person => requestEntry(screen, directory.theme, person))
+					Array.map(screen.waiting, person => requestEntry(screen, directory.theme, person))
 				),
-			Array.isReadonlyArrayNonEmpty(members) &&
+			Array.isReadonlyArrayNonEmpty(screen.members) &&
 				section<never>(
 					system,
 					'people',
 					'People',
-					Array.map(members, person => memberEntry(screen, directory.theme, person))
+					Array.map(screen.members, person => memberEntry(screen, directory.theme, person))
 				),
 			// An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
 			...Option.toArray(

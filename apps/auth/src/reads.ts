@@ -33,8 +33,6 @@ export const AuthRoute = Route.union({
 		search: {
 			error: Schema.OptionFromOptional(Schema.String),
 			next: Schema.OptionFromOptional(Schema.String),
-			// The web's People page; without it the home lists sessions.
-			page: Schema.OptionFromOptional(Schema.Literal('people')),
 			person: Schema.OptionFromOptional(UserId),
 			range: Schema.OptionFromOptional(TimeFrame),
 			session: Schema.OptionFromOptional(SessionId)
@@ -46,13 +44,8 @@ export const AuthRoute = Route.union({
 export const isHome = AuthRoute.isAnyOf(['Home'])
 
 export function rangeOf(route: AuthRoute): TimeFrame {
-	if (!isHome(route)) return '24h'
-	return Option.getOrElse(route.search.range, Function.constant('24h'))
-}
-
-// The web lists people on their own page, and sessions on the home.
-export function isPeoplePage(route: AuthRoute) {
-	return isHome(route) && Option.isSome(route.search.page)
+	if (!isHome(route)) return '1h'
+	return Option.getOrElse(route.search.range, Function.constant('1h'))
 }
 
 export function isDetail(route: AuthRoute) {

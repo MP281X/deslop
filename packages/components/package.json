@@ -28,6 +28,7 @@
 		"./web": "./src/web/style.ts",
 		"./web/auth.css": "./src/web/auth.css",
 		"./web/components": "./src/web/components.ts",
+		"./web/controls": "./src/web/controls.ts",
 		"./web/deploy.css": "./src/web/deploy.css",
 		"./web/drop": "./src/web/drop.ts",
 		"./web/fonts.css": "./src/web/fonts.css",

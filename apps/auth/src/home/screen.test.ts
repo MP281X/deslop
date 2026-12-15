@@ -158,10 +158,10 @@ it('splits the requests by session and device, and ignores sessions that are gon
 	assert.deepStrictEqual(board.moments[20], {allowed: 7, denied: 3})
 })
 
-it('lists sessions with requests in the range first, then the newest lease, each with the whole days it has left', () => {
+it('preserves the server’s most-recent-activity order across ranges and keeps lease days', () => {
 	const phoneAgent = 'Mozilla/5.0 (iPhone) Safari/604.1'
 	const board = boardOf(
-		[session('old', phoneAgent, 649), session('fresh', phoneAgent, 1), session('busy', phoneAgent, 72)],
+		[session('fresh', phoneAgent, 1), session('busy', phoneAgent, 72), session('old', phoneAgent, 649)],
 		[sent('busy', 2, 1, 0)],
 		'24h',
 		now
@@ -169,13 +169,13 @@ it('lists sessions with requests in the range first, then the newest lease, each
 	assert.deepStrictEqual(
 		Array.map(board.rows, row => [row.id, row.active, row.daysLeft]),
 		[
-			['busy', true, 27],
 			['fresh', false, 30],
+			['busy', true, 27],
 			['old', false, 3]
 		]
 	)
 	assert.strictEqual(
-		DateTime.toEpochMillis(board.rows[1]?.endsAt ?? now),
+		DateTime.toEpochMillis(board.rows[0]?.endsAt ?? now),
 		DateTime.toEpochMillis(now) - HOUR + 30 * 24 * HOUR
 	)
 })

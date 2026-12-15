@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import type {AsyncResult} from 'effect/reactivity'
 
@@ -8,7 +8,7 @@ import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
-import {isHome, isPeoplePage, rangeOf, readValue} from '#reads'
+import {isHome, rangeOf, readValue} from '#reads'
 import type {AuthRoute, Reader} from '#reads'
 
 import type {SignedAccount} from '#identity/contract.ts'
@@ -45,20 +45,6 @@ export function leaseOf(lastSeenAt: DateTime.Utc, now: DateTime.Utc) {
 	const left = DateTime.toEpochMillis(endsAt) - DateTime.toEpochMillis(now)
 	return {daysLeft: Number.max(0, Math.ceil(left / Duration.toMillis(Duration.days(1)))), endsAt}
 }
-
-// Sessions that made requests in the range first, then the newest lease first.
-const sessionOrder = pipe(
-	Order.Boolean,
-	Order.flip,
-	Order.mapInput((row: BoardRow) => row.active),
-	Order.combine(
-		pipe(
-			DateTime.Order,
-			Order.flip,
-			Order.mapInput((row: BoardRow) => row.endsAt)
-		)
-	)
-)
 
 // Each fact of a session's one word, on its page on every surface.
 export const SESSION_LABELS = {
@@ -167,29 +153,25 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 	const slot = SLOT_MINUTES[range] * 60_000
 	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(slots)
 	const bySession = Array.groupBy(requests, Struct.get('session'))
-	const rows = pipe(
-		sessions,
-		Array.map(session => {
-			const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
-				String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
-			)
-			const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
-			const counts = Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? []))
-			return {
-				active: totalOf(sum(counts)) > 0,
-				address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
-				age: Option.map(session.lastActivityAt, at => ageOf(at, now)),
-				browser: browserOf(session.browser),
-				counts,
-				current: session.current,
-				device,
-				id: session.id,
-				seen: Option.map(session.lastActivityAt, at => agoOf(at, now)),
-				...leaseOf(session.lastSeenAt, now)
-			} satisfies BoardRow
-		}),
-		Array.sort(sessionOrder)
-	)
+	const rows = Array.map(sessions, session => {
+		const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
+			String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
+		)
+		const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
+		const counts = Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? []))
+		return {
+			active: totalOf(sum(counts)) > 0,
+			address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
+			age: Option.map(session.lastActivityAt, at => ageOf(at, now)),
+			browser: browserOf(session.browser),
+			counts,
+			current: session.current,
+			device,
+			id: session.id,
+			seen: Option.map(session.lastActivityAt, at => agoOf(at, now)),
+			...leaseOf(session.lastSeenAt, now)
+		} satisfies BoardRow
+	})
 	return Option.some({
 		first,
 		moments: Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE))),
@@ -248,8 +230,6 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 	return {
 		board: boardOf(model, now, viewer),
 		paneReads: reads.pane,
-		// The web's People page is open, in place of the sessions.
-		people: isPeoplePage(model.route),
 		range: rangeOf(model.route),
 		read: reads.list,
 		stale: isSavedRead(model.account) ? savedNotice(model.account) : reads.stale

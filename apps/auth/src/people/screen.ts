@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Option, Schema, SchemaGetter, String, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Filter, Function, Option, Schema, SchemaGetter, String, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -9,7 +9,6 @@ import type {State} from '@deslop/components/tokens'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId, avatarOf} from '@deslop/runtime/shared/auth'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {Reader} from '#reads'
 import {AuthReadFailure, readValue} from '#reads'
@@ -86,14 +85,10 @@ export const QUESTIONS = {
 
 // What an admin can do to someone in a role: answer a request, remove a member, nothing to an admin.
 export function actsFor(role: Role): readonly PersonAct[] {
-	if (role === 'Waiting') return ['deny', 'approve']
+	if (role === 'Waiting') return ['approve', 'deny']
 	if (role === 'Member') return ['remove']
 	return []
 }
-
-// What Auth's toolbar names: the home's range, or an act on a person.
-export type Choice = typeof Choice.Type
-export const Choice = Schema.Union([TimeFrame, Answer])
 
 // The people an admin sees, their write to one and the person they are asked to confirm denying or removing, with the messages that fill them.
 export const peopleFields = {
@@ -105,7 +100,6 @@ export const peopleMessages = {
 	Admission: {error: Schema.OptionFromOptionalKey(Schema.String), id: UserId, viewer: UserId},
 	Answer: {answer: Answer},
 	CancelAsk: {},
-	Choose: {id: TimeFrame},
 	Confirm: {act: AskedAct, id: UserId},
 	People: {result: PeopleRead, viewer: UserId}
 }
@@ -289,6 +283,15 @@ export function peopleRows(people: readonly ListedPerson[], now: DateTime.Utc) {
 	return Array.map(people, person => personRow(person, now))
 }
 
+// A waiting person has an answer menu instead of opening a member page.
+export function peopleGroups(people: readonly AuthRow[]) {
+	const [waiting, members] = Array.partition(
+		people,
+		Filter.fromPredicate((person: AuthRow) => person.waiting)
+	)
+	return {members, waiting}
+}
+
 // The people an admin lists, themselves included, from the last read.
 export function peopleOf(people: PeopleRead, now: DateTime.Utc) {
 	return peopleRows(Option.getOrElse(readValue(people), Array.empty<ListedPerson>), now)
@@ -299,25 +302,28 @@ export function answerId(act: PersonAct, id: UserId) {
 	return `${act}:${id}` as const
 }
 
+export function personCommands(
+	person: {readonly id: UserId; readonly role: Role},
+	options: {readonly disabled: boolean}
+) {
+	return Array.map(actsFor(person.role), act =>
+		Control.cases.Command.make({
+			destructive: ACTS[act].destructive,
+			disabled: options.disabled,
+			id: answerId(act, person.id),
+			label: ACTS[act].label,
+			primary: true,
+			symbol: Option.some(ACTS[act].symbol)
+		})
+	)
+}
+
 // An admin's acts on a person as controls, each with its word, disabled while a write is on its way; each ID names the person it acts on.
 export function actsOn(people: PeopleRead, id: UserId, admission: Option.Option<Admission>) {
 	const pending = isPending(admission)
 	return pipe(
 		readValue(people),
 		Option.flatMap(rows => Array.findFirst(rows, person => person.id === id)),
-		Option.match({
-			onNone: Array.empty<CommandControl>,
-			onSome: person =>
-				Array.map(actsFor(person.role), act =>
-					Control.cases.Command.make({
-						destructive: ACTS[act].destructive,
-						disabled: pending,
-						id: answerId(act, person.id),
-						label: ACTS[act].label,
-						primary: true,
-						symbol: Option.some(ACTS[act].symbol)
-					})
-				)
-		})
+		Option.match({onNone: Array.empty<CommandControl>, onSome: person => personCommands(person, {disabled: pending})})
 	)
 }

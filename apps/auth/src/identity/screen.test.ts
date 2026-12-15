@@ -68,7 +68,6 @@ it('leaves a person’s page only when Auth answers without them, not on the sav
 		search: {
 			error: Option.none(),
 			next: Option.none(),
-			page: Option.some('people'),
 			person: Option.some(waiting),
 			range: Option.none(),
 			session: Option.none()

@@ -6,14 +6,14 @@ import {confirmFrom} from '@deslop/components/native/confirmation'
 import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {TextStyle} from '@deslop/components/native/modifiers'
-import {PROMINENT_ACTION, list, row, section} from '@deslop/components/native/pane'
+import {fact, list, opensMark, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
-import {ACTS, QUESTIONS, answerId} from './screen.ts'
-import type {AskedAct, AuthRow, PersonAct} from './screen.ts'
+import {ACTS, QUESTIONS, answerId, personCommands} from './screen.ts'
+import type {AskedAct, AuthRow} from './screen.ts'
 
 import {Pane, paneId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
@@ -46,37 +46,6 @@ function portrait(scheme: Scheme, person: AuthRow, face: Face) {
 		)
 }
 
-// Both acts say their word, as on the web: Deny… as a glass capsule in red, Approve as the filled capsule, the one to take.
-function answerButton(
-	screen: ListedScreen,
-	theme: Theme,
-	person: AuthRow,
-	act: PersonAct,
-	options: {readonly disabled: boolean}
-) {
-	const id = answerId(act, person.id)
-	const look =
-		act === 'approve'
-			? PROMINENT_ACTION
-			: [
-					Modifier.cases.buttonStyle.make({style: 'glass'}),
-					Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
-					Modifier.cases.tint.make({tint: iphonePalettes[theme.scheme].error})
-				]
-	const button = system
-		.Button<never>()
-		.key(id)
-		.prop('label', ACTS[act].label)
-		.prop('modifiers', [
-			...look,
-			Modifier.cases.accessibilityLabel.make({label: `${ACTS[act].label} ${person.handle}`}),
-			Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-			Modifier.cases.controlSize.make({size: 'large'}),
-			Modifier.cases.disabled.make({disabled: options.disabled})
-		])
-	return screen.toolbar.choose(button, 'buttonPress', () => (options.disabled ? Option.none() : Option.some(id)))
-}
-
 // The question before a person is denied or removed, grown out of what asked it.
 function question(screen: ListedScreen, person: AuthRow, act: AskedAct) {
 	if (screen.kind !== 'directory') return Option.none()
@@ -94,43 +63,50 @@ function question(screen: ListedScreen, person: AuthRow, act: AskedAct) {
 	)
 }
 
-// A person waiting to join: their face and name over their handle and how they sign in, and Deny and Approve, so answering takes one tap from the list. Deny asks first, and while the answer is on its way the row waits in place.
+// The entire request opens the system menu. Deny alone asks for confirmation.
 export function requestEntry(screen: ListedScreen, theme: Theme, person: AuthRow) {
-	const disabled = Option.isSome(screen.answering)
-	return row<never>(system, theme, {
-		action: Option.getOrUndefined(
-			Option.map(question(screen, person, 'deny'), asked =>
-				system
-					.Stack<never>()
-					.key('answers')
-					.prop('spacing', 8)
-					.children(
-						confirmFrom<never>(system, answerButton(screen, theme, person, 'deny', {disabled}), asked),
-						answerButton(screen, theme, person, 'approve', {disabled})
-					)
-			)
-		),
-		id: paneId(Pane.cases.Person.make({id: person.id})),
-		label: `${person.name}, ${person.state.text}, ${person.line}`,
+	const id = paneId(Pane.cases.Person.make({id: person.id}))
+	const pending = Option.contains(screen.answering, person.id)
+	const asked = question(screen, person, 'deny')
+	const label = `Allow ${person.handle} to sign in?`
+	const content = fact<never>(system, theme, {
+		action: pending ? system.Progress<never>() : Option.isSome(asked) && opensMark<never>(system, 'inside'),
+		id,
 		mark: portrait(theme.scheme, person, {initial: 'subheadline', size: 40}),
 		name: person.name,
-		pending: Option.contains(screen.answering, person.id),
-		subtitle: person.state.text,
-		subtitleColor: iphonePalettes[theme.scheme].warning,
-		subtitleDetail: ` · ${person.line}`
+		subtitle: person.line
+	})
+	return Option.match(asked, {
+		onNone: () => content,
+		onSome: confirmation => {
+			const disabled = Option.isSome(screen.answering)
+			const menu = system
+				.Menu<never>()
+				.key(id)
+				.prop('label', label)
+				.prop('modifiers', [Modifier.cases.disabled.make({disabled}), Modifier.cases.accessibilityLabel.make({label})])
+				.children(
+					system.Slot<never>().prop('name', 'label').children(content),
+					system
+						.Button<never>()
+						.key('prompt')
+						.prop('label', label)
+						.prop('modifiers', [Modifier.cases.disabled.make({disabled: true})]),
+					Array.map(personCommands(person, {disabled}), item => command<never>(system, item, screen.toolbar.choose))
+				)
+			return confirmFrom<never>(system, menu, confirmation).key(id)
+		}
 	})
 }
 
-// Someone in: their face and name over their state, Active in green, and the line that tells them apart.
+// A member's role and identity stay visible. Activity belongs on their page.
 export function memberEntry(screen: ListedScreen, theme: Theme, person: AuthRow) {
 	return row<never>(system, theme, {
 		id: paneId(Pane.cases.Person.make({id: person.id})),
 		mark: portrait(theme.scheme, person, {initial: 'subheadline', size: 40}),
 		name: person.name,
 		pending: Option.contains(screen.answering, person.id),
-		subtitle: person.state.text,
-		subtitleColor: person.state.tone === 'healthy' ? iphonePalettes[theme.scheme].healthy : undefined,
-		subtitleDetail: ` · ${person.line}`
+		subtitle: person.line
 	})
 }
 

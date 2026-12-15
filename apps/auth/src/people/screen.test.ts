@@ -9,7 +9,7 @@ import {AuthError, AuthReason, UserId} from '@deslop/runtime/shared/auth'
 
 import {ListedPerson, PeopleReadError} from './contract.ts'
 import type {Role} from './contract.ts'
-import {actsFor, actsOn, peopleOf, peopleRows, personSessions, problem} from './screen.ts'
+import {actsFor, actsOn, peopleGroups, peopleOf, peopleRows, personSessions, problem} from './screen.ts'
 
 const HOUR = 3_600_000
 
@@ -52,7 +52,7 @@ it('a failed directory refresh keeps the permitted person but an actual refusal 
 })
 
 it('an admin answers a waiting person, removes a member and does nothing to another admin', () => {
-	assert.deepStrictEqual(actsFor('Waiting'), ['deny', 'approve'])
+	assert.deepStrictEqual(actsFor('Waiting'), ['approve', 'deny'])
 	assert.deepStrictEqual(actsFor('Member'), ['remove'])
 	assert.deepStrictEqual(actsFor('Admin'), [])
 })
@@ -116,4 +116,19 @@ it('counts the sessions with a request in the last day as active, and keeps the 
 		Option.some(DateTime.toEpochMillis(NOW) - 3 * HOUR)
 	)
 	assert.isTrue(Option.isNone(personSessions([Option.none()], NOW).lastActive))
+})
+
+it('only waiting people go to the request menu, preserving the order of the other people', () => {
+	const groups = peopleGroups(
+		peopleRows(
+			[
+				personOf('github:1', 'owner', 'Admin'),
+				personOf('github:2', 'alex', 'Waiting'),
+				personOf('github:3', 'sam', 'Member')
+			],
+			NOW
+		)
+	)
+	assert.deepStrictEqual(Array.map(groups.waiting, Struct.get('handle')), ['@alex'])
+	assert.deepStrictEqual(Array.map(groups.members, Struct.get('handle')), ['@owner', '@sam'])
 })

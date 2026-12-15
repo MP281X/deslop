@@ -1,18 +1,19 @@
-import {Array, Option, Struct, pipe} from 'effect'
+import {Array, Option, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import type {PaneLeaf, Press} from '@deslop/components/model'
+import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
 
 import type {AuthScreen} from '#app'
+import {AuthRoute} from '#reads'
 
 import {accessProblem} from './screen.ts'
 
-import {detail, home, pageHref} from '#home/web.ts'
+import {detail, home} from '#home/web.ts'
 import type {Directory} from '#home/web.ts'
 import {AskSheet} from '#people/web.ts'
 import {EndingSheet} from '#sessions/web.ts'
@@ -45,32 +46,11 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 		})
 	}
 	const directory = {board: screen.home.board, people: screen.people} satisfies Directory
-	// An admin's two pages: their own sessions, and the people, counting who waits for an answer.
-	const pages =
-		screen.kind === 'directory'
-			? Array.map([false, true], people => ({
-					count: people
-						? pipe(
-								screen.people,
-								Array.countBy(Struct.get('waiting')),
-								Option.liftPredicate(waiting => waiting > 0)
-							)
-						: Option.none(),
-					current: screen.home.people === people,
-					href: pageHref(screen, {people}),
-					label: people ? 'People' : 'Sessions',
-					mark: Option.none(),
-					press: Option.some<Press>((el, event) => screen.page(el, event, people)),
-					share: Option.none(),
-					symbol: Option.some(people ? ('key' as const) : ('desktopcomputer' as const)),
-					tint: Option.none()
-				}))
-			: []
 	return h.div.children(
 		splitPane(h, {
 			app: 'auth',
 			back: Option.map(screen.directory.selected, () => ({
-				href: pageHref(screen, {people: screen.home.people}),
+				href: AuthRoute.Home.href({search: {range: Option.some(screen.home.range)}}),
 				press: screen.directory.back
 			})),
 			beside: true,
@@ -79,11 +59,10 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 			list: {
 				content: () => home(h, screen, directory),
 				controls: [headerActions(h, screen.toolbar)],
-				read: screen.home.people ? screen.home.paneReads.Person : screen.home.read,
+				read: screen.home.read,
 				title: 'Auth'
 			},
 			notice: Option.getOrUndefined(screen.home.stale),
-			pages,
 			retry: screen.retry
 		}),
 		sheet(

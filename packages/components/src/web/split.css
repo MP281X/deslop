@@ -1,4 +1,4 @@
-/* The shell: one canvas with a list and a detail, divided by hairlines.
+/* The shell keeps the list beside the reading column even on an ultrawide display.
    Text starts 24 px from a region's edge (16 px folded); fills and bordered controls reach 8 px past it, so their contents stay on the gutter.
    Type roles, spacing, radii and colours come from shared/tokens.ts; static analysis rejects any other value. */
 /* The scheme is the document's alone, so the house page follows the system and an MCP App follows its host's theme. */
@@ -17,6 +17,8 @@
 	color: var(--ink);
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
+	margin-inline: auto;
+	max-inline-size: 1072px;
 	/* The root pads the viewport by its safe areas. */
 	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 	overflow: hidden;
@@ -32,7 +34,7 @@
 /* Keep the list and detail side by side. App pages open from the list header. */
 @media (width >= 640px) {
 	.split:is([data-open], [data-beside]) {
-		grid-template-columns: minmax(300px, 5fr) minmax(0, 7fr);
+		grid-template-columns: clamp(300px, 36%, 328px) minmax(0, 1fr);
 	}
 	.split[data-open] > [data-pane='list'],
 	.split[data-beside] > [data-pane='detail'] {
@@ -44,6 +46,14 @@
 	.split:is([data-open], [data-beside]) .split-back {
 		display: none;
 	}
+}
+
+/* Charts and traces use more horizontal space than prose. */
+.split:has([data-pane='detail'] :is(.split-chart, .split-waterfall, .split-kpis)) {
+	max-inline-size: 1440px;
+}
+.split:not([data-open], [data-beside]) {
+	max-inline-size: 744px;
 }
 
 /* Only the visible title needs an outage indicator. */
@@ -252,6 +262,16 @@
 	padding-block: 0 24px;
 }
 
+/* Each pane adapts to its own width, including the sidebar on a desktop. */
+@container (width < 480px) {
+	.split-column > :is(.split-head, .split-content, .split-state) {
+		--inset: 16px;
+	}
+	.split-column > .split-head {
+		gap: 8px;
+	}
+}
+
 /* A header: the title and its quiet facts share a baseline, controls sit at the end. */
 .split-head {
 	align-items: center;
@@ -274,9 +294,11 @@
 	text-overflow: ellipsis;
 }
 
-/* The list's title is the app's or page's short name: it keeps its width, and the search beside it gives way first. */
+/* Keep the title and controls accessible when a name or search field is long. */
 .split [data-pane='list'] .split-head > h1 {
-	flex-shrink: 0;
+	font-size: 28px;
+	line-height: 32px;
+	letter-spacing: -0.03em;
 }
 
 .split-subtitle {
@@ -700,11 +722,7 @@
 		min-height: 56px;
 		padding-inline-end: 8px;
 	}
-	.split [data-pane='list'] .split-head > h1 {
-		font-size: 20px;
-		line-height: 28px;
-		letter-spacing: -0.02em;
-	}
+
 	.split-head {
 		min-height: 56px;
 		padding-inline-end: 8px;
@@ -892,6 +910,52 @@
 		font-size: 13px;
 		line-height: 18px;
 		min-height: 32px;
+	}
+}
+
+/* Only lists of peers get grouped. Leave charts, forms and reading surfaces on the canvas. */
+:where([data-pane='list']) .split-section > [role='list']:has(> .design-row) {
+	background: var(--group);
+	border-radius: 16px;
+	padding-inline: 8px;
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row {
+	min-height: 48px;
+	border-radius: 0;
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row:first-child {
+	border-start-start-radius: 16px;
+	border-start-end-radius: 16px;
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row:last-child {
+	border-end-start-radius: 16px;
+	border-end-end-radius: 16px;
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row + .design-row {
+	box-shadow: inset 0 1px var(--hairline);
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row > .design-row-content {
+	padding-inline: 12px;
+	border-radius: inherit;
+}
+[data-pane='list'] .split-head {
+	min-height: 64px;
+}
+[data-pane='list'] .split-section + .split-section {
+	border: 0;
+	margin-block-start: 16px;
+	padding-block-start: 0;
+}
+[data-pane='list'] .split-section > h2 {
+	color: var(--ink2);
+	font-size: 13px;
+	line-height: 18px;
+	min-height: 32px;
+	padding-inline: 8px;
+}
+@media (width >= 640px) {
+	[data-pane='list'] .split-list {
+		font-size: 15px;
 	}
 }
 

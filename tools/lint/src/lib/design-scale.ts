@@ -13,12 +13,12 @@ const DOCUMENT_ROOT = /^(?:html(?:\[[^\]]*\])*|:root)$/u
 // Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
-// Deslop's design scale, the one every web view, stylesheet and MCP App uses. Type roles: label 12/16, mono 13/20, body 14/20 (16/24 folded), title 20/28.
-const FONT_SIZES = [12, 13, 14, 15, 16, 20]
+// Deslop's design scale, the one every web view, stylesheet and MCP App uses. Type roles: label 12/16, mono 13/20, body 14/20 (16/24 folded), title 20/28, large navigation title 28/32.
+const FONT_SIZES = [12, 13, 14, 15, 16, 20, 28]
 // Regular text, a strong word or a control's label, and a heading.
 const FONT_WEIGHTS = [400, 500, 600]
-// Concentric: a 4 px segment inside a 6 px control, a 6 px item inset 4 px inside a 10 px overlay.
-const RADII = [0, 4, 6, 8, 10]
+// Concentric: a 4 px segment inside a 6 px control, a 6 px item inset 4 px inside a 10 px overlay, 16 px around a group.
+const RADII = [0, 4, 6, 8, 10, 16]
 // Five steps on a 4 px grid.
 const SPACE = [0, 4, 8, 12, 16, 24]
 // A small control 28, a row 32, a touch target 44 and a header bar 48. A derived distance is written as its derivation from the steps, the control heights and the 1 px hairline, as `calc((48px - 28px) / 2)`.
@@ -172,6 +172,20 @@ export function stylesheetFindings(css: string) {
 					Option.fromUndefinedOr(found.groups?.['property']),
 					Option.flatMap(property => {
 						const value = found.groups?.['value'] ?? ''
+						if (
+							property === 'grid-template-columns' &&
+							Option.isSome(String.match(value, /^(?:minmax\([^,]+,\s*[\d.]+fr\)|[\d.]+fr)\s+\S/u)) &&
+							pipe(
+								String.slice(css, 0, found.index),
+								String.match(RULE_HEAD),
+								Option.flatMapNullishOr(head => head.groups?.['selector']),
+								Option.exists(selector => Option.isSome(String.match(selector, /\.split(?:$|[:.\s[])/u)))
+							)
+						) {
+							return Option.some(
+								'Cap the list track in the shared split view. A fractional sidebar keeps growing with the desktop.'
+							)
+						}
 						if (property === 'color-scheme') return schemeOffRoot(String.slice(css, 0, found.index))
 						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
 							return Option.some(
