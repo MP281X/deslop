@@ -15,7 +15,7 @@ const NOTE_UPDATE = {event: 'UPDATE', note: 'new.id', table: 'notes', trigger: '
 const SEEDED = {
 	'ai-coding': 'Coding with AI assistants and agents: workflows, tools, MCP, reviews and automation around them.',
 	'ai-models': 'AI models and the apps and APIs that serve them: releases, comparisons, costs and limits.',
-	color: 'Colour iphonePalettes, contrast and how to pick and pair colours in interfaces.',
+	color: 'Colour palettes, contrast and how to pick and pair colours in interfaces.',
 	'design-trends': 'Visual styles in fashion, such as liquid glass, bento grids and big type, and examples of them.',
 	'design-workflow': 'How designers work: tools, handoff, mockups and process.',
 	engineering:
@@ -40,7 +40,7 @@ const FOLDED = {
 	'behavioral-design': 'growth',
 	'cloud-hosting': 'engineering',
 	'code-review': 'ai-coding',
-	'color-iphonePalettes': 'color',
+	'color-palettes': 'color',
 	databases: 'engineering',
 	'design-trends': 'design-trends',
 	'design-workflow': 'design-workflow',
