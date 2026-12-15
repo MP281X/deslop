@@ -210,7 +210,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const feedAtom = liveAtom(shell, Client, 'pages.feed')
 	const articleAtoms = Atom.family((id: NoteId) => liveAtom(shell, Client, 'notes.article', {id}))
 	const pageAtoms = Atom.family((tag: TagName) => liveAtom(shell, Client, 'pages.page', {tag}))
-	// The detail open now joins what the copy kept: a home's page is the one its detail opens on.
+	// The detail open now joins what the copy kept: a home's save is the newest ready one its detail opens on, and its page the newest tag's only with no such save.
 	const saved = yield* deviceView(
 		shell,
 		SavedStash,
@@ -218,11 +218,20 @@ const makeReads = Effect.fnUntraced(function* () {
 		(read, route, previous) => {
 			const listed = read(notes)
 			const feed = Option.orElse(read(feedAtom), () => Option.flatMap(previous, Struct.get('feed')))
-			const shown = StashRoute.isAnyOf(['Home'])(route)
-				? newestTag(Option.getOrElse(feed, Array.empty), Option.getOrElse(listed, Array.empty))
-				: tagOf(route)
+			const home = StashRoute.isAnyOf(['Home'])(route)
+			const newest = Option.flatMap(
+				listed,
+				Array.findFirst(note => note.status === 'ready')
+			)
+			const shownId = Option.orElse(articleOf(route), () =>
+				home ? Option.map(newest, Struct.get('id')) : Option.none()
+			)
+			const shown =
+				home && Option.isNone(newest)
+					? newestTag(Option.getOrElse(feed, Array.empty), Option.getOrElse(listed, Array.empty))
+					: tagOf(route)
 			const article = Option.map(
-				Option.all({body: Option.flatMap(articleOf(route), id => read(articleAtoms(id))), id: articleOf(route)}),
+				Option.all({body: Option.flatMap(shownId, id => read(articleAtoms(id))), id: shownId}),
 				found => SavedArticle.make(found)
 			)
 			const page = Option.flatMap(shown, tag => read(pageAtoms(tag)))

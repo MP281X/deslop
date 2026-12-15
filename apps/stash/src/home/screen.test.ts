@@ -24,7 +24,7 @@ import type {Model} from './screen.ts'
 
 import {NoteId, NoteItem, Page, TagItem, TagName} from '#notes/contract.ts'
 import {daysOf, libraryRow} from '#notes/screen.ts'
-import {reading, showing} from '#saved/screen.ts'
+import {reading, showing, shownArticle, shownTag} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
 
@@ -203,6 +203,20 @@ it('tries the saved cover when a picture fails and keeps a fresh revision indepe
 	assert.deepStrictEqual(availablePicture({...warm, [path]: 'failed'}, row), Option.some(cover))
 	assert.deepStrictEqual(keptFile(warm, cover), Option.some('file:///original.jpg'))
 	assert.deepStrictEqual(availablePicture({[cover]: 'failed', [path]: 'failed'}, row), Option.none())
+})
+
+it('opens the home on the newest save that opens, keeps its body when that save is chosen, and shows no tag beside it', () => {
+	const second = NoteId.make('00000000-0000-4000-8000-000000000002')
+	const tagged = {...note('ready'), id: second, tags: [TagName.make('cooking')]}
+	const home = {...listing(AsyncResult.success([note('failed'), tagged])), feed: AsyncResult.success([])}
+	assert.deepStrictEqual(shownArticle(home), Option.some(second))
+	assert.deepStrictEqual(shownTag(home), Option.none())
+	assert.isFalse(reading(home, tagged.createdAt).articleOpen)
+	const read = {...home, article: AsyncResult.success('The body')}
+	const chosen = showing(read, {...read, route: StashRoute.Article({params: {id: second}})})
+	assert.strictEqual(Option.getOrThrow(reading(chosen, tagged.createdAt).article).body, 'The body')
+	const unread = {...listing(AsyncResult.success([note('failed')])), feed: AsyncResult.success([])}
+	assert.deepStrictEqual(shownArticle(unread), Option.none())
 })
 
 it('shows the summary while the body loads, and calls it a summary only when the body will not come', () => {

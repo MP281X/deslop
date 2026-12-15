@@ -1,4 +1,4 @@
-import {Array, Option, String} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import {countFormat, countOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -125,7 +125,11 @@ export function saved(h: PhoneHost, screen: StashScreen, theme: Theme, layout: C
 			id: shownItem({
 				beside: layout.beside,
 				chosen: screen.selection.id,
-				opensOn: Option.map(screen.detail, shown => tagRowId(shown.tag))
+				opensOn: pipe(
+					screen.article,
+					Option.map(shown => `save:${shown.note.id}`),
+					Option.orElse(() => Option.map(screen.detail, shown => tagRowId(shown.tag)))
+				)
 			}),
 			select: screen.chosen
 		}
