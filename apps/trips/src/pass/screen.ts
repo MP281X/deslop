@@ -15,6 +15,7 @@ import {
 } from 'effect'
 
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
 
 import type {DocumentId, Flight, FlightDocument, FlightList, FlightPhase} from '#flights/contract.ts'
 import {
@@ -88,11 +89,12 @@ export function endCity(pass: BoardingPass, end: Omit<BoardingPass['from'], 'was
 }
 
 // A fact the pass knows, none when it does not.
-function fact(label: string, value: Option.Option<string>) {
-	return Option.map(value, found => ({label, value: found}))
+function fact(label: string, symbol: SymbolName, value: Option.Option<string>) {
+	return Option.map(value, found => ({label, symbol, value: found}))
 }
 
-export type PassFact = {readonly label: string; readonly value: string}
+// A fact about the leg with the symbol its row leads with.
+export type PassFact = {readonly label: string; readonly symbol: SymbolName; readonly value: string}
 
 // The strip's facts for its width, each a single short value in the pass's own order, and the rest as rows under it: four on a phone, three beside the list. When it has room for fewer, it keeps boarding, the gate or platform and the seat before the terminal and the group.
 export function passFacts(
@@ -233,6 +235,7 @@ export function boardingPass(
 	const known = Array.getSomes([
 		fact(
 			'Boarding',
+			'clock',
 			pipe(
 				flight.boardingAt,
 				Option.filter(() => !ground),
@@ -241,6 +244,7 @@ export function boardingPass(
 		),
 		fact(
 			'Terminal',
+			'location',
 			pipe(
 				flight.live,
 				Option.flatMap(Struct.get('departureTerminal')),
@@ -249,11 +253,13 @@ export function boardingPass(
 		),
 		fact(
 			postOf(flight),
+			'door.left.hand.open',
 			Option.filter(gate.current, () => current)
 		),
-		fact(Option.exists(seats, String.includes(',')) ? 'Seats' : 'Seat', seats),
+		fact(Option.exists(seats, String.includes(',')) ? 'Seats' : 'Seat', 'chair', seats),
 		fact(
 			'Group',
+			'list.bullet',
 			Option.filter(
 				travellersLine(flight, traveller => traveller.boardingGroup),
 				() => !ground
@@ -293,8 +299,12 @@ export function boardingPass(
 		// What the pass counts down to, under its status.
 		countdown: countdownOf(flight, now, {ground}),
 		details: Array.getSomes([
-			Option.map(lastGate, last => ({label: last.label, value: `${last.value} · checked ${last.checked}`})),
-			fact('Aircraft', Option.flatMap(flight.live, Struct.get('aircraft')))
+			Option.map(lastGate, last => ({
+				label: last.label,
+				symbol: 'door.left.hand.open' as const,
+				value: `${last.value} · checked ${last.checked}`
+			})),
+			fact('Aircraft', 'airplane', Option.flatMap(flight.live, Struct.get('aircraft')))
 		]),
 		documents: Array.map(matchingDocs, (doc, index) => {
 			const kind = (

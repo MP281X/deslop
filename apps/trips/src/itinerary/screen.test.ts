@@ -406,7 +406,7 @@ it('names the last known gate with its checked time when the gate expired or the
 	assert.isFalse(Array.some(pass.facts, fact => fact.label === 'Gate'))
 	assert.deepStrictEqual(
 		Array.findFirst(pass.details, fact => fact.label === 'Last known gate'),
-		Option.some({label: 'Last known gate', value: 'B12 · checked 09:00'})
+		Option.some({label: 'Last known gate', symbol: 'door.left.hand.open', value: 'B12 · checked 09:00'})
 	)
 	// An expired gate stops being advertised, and the list names it as the last one known.
 	const expired = gated(Option.some('B12'), '06:00')
@@ -450,7 +450,7 @@ it('reads a saved board’s gate change as the last known gate in the list, as t
 	)
 	assert.deepStrictEqual(
 		Array.findFirst(pass.details, fact => fact.label === 'Last known gate'),
-		Option.some({label: 'Last known gate', value: 'B14 · checked 09:00'})
+		Option.some({label: 'Last known gate', symbol: 'door.left.hand.open', value: 'B14 · checked 09:00'})
 	)
 })
 

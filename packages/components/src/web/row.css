@@ -149,6 +149,27 @@
 		white-space: pre-wrap;
 	}
 
+	/* A wrapped line's parts sit one separator to the left of the line, which clips it, so the part that starts each line hides its separator. */
+	.design-row-parts {
+		display: flex;
+		flex-wrap: wrap;
+		margin-inline-start: -12px;
+		width: calc(100% + 12px);
+	}
+	/* A part that wraps hangs its later lines past the separator, inside the clip. */
+	.design-row-part {
+		min-width: 0;
+		padding-inline-start: 12px;
+		text-indent: -12px;
+	}
+	.design-row-separator {
+		display: inline-block;
+		text-align: center;
+		text-indent: 0;
+		white-space: pre;
+		width: 12px;
+	}
+
 	.design-row:has([data-wrap]) > .design-row-content > :is(.design-row-title, .design-row-labels) {
 		flex: 1 1 0;
 	}

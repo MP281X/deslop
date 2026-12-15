@@ -62,10 +62,6 @@
 	display: grid;
 	grid-template-columns: 24px 5.5em minmax(0, 1fr) 104px;
 }
-.trips-leg .design-row-line > span {
-	display: inline-block;
-	max-width: 100%;
-}
 .trips-times {
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;

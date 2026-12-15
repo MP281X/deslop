@@ -147,9 +147,13 @@ export function detail(h: WebHost, screen: TripsScreen) {
 									...pipe(
 										found.board.facts,
 										Array.filter(fact => fact.label !== 'Platform'),
-										Array.map(fact => ({label: fact.label, value: fact.value}))
+										Array.map(fact => ({label: fact.label, symbol: fact.symbol, value: fact.value}))
 									),
-									...Array.map(found.board.details, fact => ({label: fact.label, value: fact.value})),
+									...Array.map(found.board.details, fact => ({
+										label: fact.label,
+										symbol: fact.symbol,
+										value: fact.value
+									})),
 									// The onward leg opens over this one, so Back returns to it, as on the iPhone.
 									...Option.toArray(
 										Option.map(found.board.connection, next => ({

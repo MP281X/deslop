@@ -1,7 +1,8 @@
 import './row.css'
 
-import {Number, Option, Predicate, String} from 'effect'
+import {Array, Number, Option, Predicate, String} from 'effect'
 
+import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {RowLink} from './menu.ts'
@@ -140,6 +141,22 @@ export const Row = {
 	// The quiet line under the name, such as where a session is from.
 	Line: <M>(h: Html.H<M>, options: {readonly wrap?: boolean | undefined} = {}) =>
 		h.span.class('design-row-line').attr('data-wrap', options.wrap === true ? '' : undefined),
+	// The parts of a wrapped line, such as a train's number and its change, each led by its separator; a part that starts a line drops its separator, so no line ends or starts on one.
+	Parts: <M>(h: Html.H<M>, parts: readonly View.Input<M>[]) =>
+		h.span.class('design-row-parts').children(
+			Array.map(parts, (part, index) =>
+				h.span
+					.key(`${index}`)
+					.class('design-row-part')
+					.children(
+						h.span
+							.class('design-row-separator')
+							.attr('aria-hidden', index === 0 ? 'true' : undefined)
+							.children(' · '),
+						part
+					)
+			)
+		),
 	// The row: one list item, a line of code or prose, dimmed while a write on it runs.
 	Root: <M>(
 		h: Html.H<M>,

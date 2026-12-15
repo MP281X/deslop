@@ -450,11 +450,7 @@ export function searchField<M>(h: Html.H<M>, input: View.Input<M>, options: {rea
 }
 
 // One fact: its label, after the symbol that names its kind where it has one, and its value.
-export type FactOptions<M> = {
-	readonly label: string
-	readonly symbol?: SymbolName | undefined
-	readonly value: View.Input<M>
-}
+export type FactOptions<M> = {readonly label: string; readonly symbol: SymbolName; readonly value: View.Input<M>}
 
 // What an item is, as labels and their values straight on the pane, such as when a save was made and its tags.
 export function facts<M>(h: Html.H<M>, key: string, rows: readonly FactOptions<M>[]) {
@@ -463,9 +459,7 @@ export function facts<M>(h: Html.H<M>, key: string, rows: readonly FactOptions<M
 		.class('split-facts')
 		.children(
 			Array.flatMap(rows, fact => [
-				h.dt
-					.key(`${fact.label}:label`)
-					.children(Predicate.isNotUndefined(fact.symbol) && Icon(h, fact.symbol, 14), fact.label),
+				h.dt.key(`${fact.label}:label`).children(Icon(h, fact.symbol, 14), fact.label),
 				h.dd.key(fact.label).children(fact.value)
 			])
 		)
