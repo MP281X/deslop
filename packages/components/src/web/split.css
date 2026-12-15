@@ -71,7 +71,7 @@
 	background: var(--overlay);
 	color: var(--ink);
 	border: 1px solid var(--hairline);
-	border-radius: 12px;
+	border-radius: 10px;
 	box-shadow: 0 8px 24px var(--scrim);
 	font: 400 14px/20px var(--font-sans);
 	max-width: min(320px, 80vw);

@@ -81,7 +81,7 @@ export function healthView(
 					Option.toArray(
 						Option.map(historyWarning(value, now), notice =>
 							Row.Root(h, {key: 'history'}).children(
-								Row.Content(h).children(Row.State(h, Option.isSome(value.error) ? 'error' : 'warning', notice.line))
+								Row.Content(h).children(Row.State(h, Option.isSome(value.error) ? 'error' : 'warning', notice))
 							)
 						)
 					)

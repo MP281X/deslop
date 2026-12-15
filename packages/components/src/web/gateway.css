@@ -4,7 +4,7 @@
 }
 
 [data-app='gateway'] .gateway-row-content > .design-row-labels {
-	gap: 6px;
+	gap: 4px;
 	padding-block: 8px;
 }
 

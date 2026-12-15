@@ -266,7 +266,7 @@
 
 .stash-reader .split-section h3 {
 	font: 600 16px/24px var(--font-sans);
-	margin: 20px 0 4px;
+	margin: 16px 0 4px;
 }
 
 /* A list, quote or code beside the picture keeps its bullets and rule clear of it. */
@@ -279,7 +279,7 @@
 }
 
 .stash-reader .split-section li {
-	margin: 6px 0;
+	margin: 4px 0;
 }
 
 .stash-reader .split-section blockquote {

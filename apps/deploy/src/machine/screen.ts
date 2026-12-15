@@ -141,14 +141,11 @@ export function boardOfHistory(history: HistoryFields, range: TimeFrame) {
 	return board
 }
 
-// A line beside history that is drawn but may not be whole or current: red with Retry when asking again can help, else amber.
-export type HistoryNotice = {readonly line: string; readonly retry: boolean}
-
 export function historyWarning(history: HistoryFields, now: DateTime.Utc) {
 	const problem = Option.getOrUndefined(history.error)
-	if (Predicate.isNotUndefined(problem)) return Option.some({line: problem, retry: false})
+	if (Predicate.isNotUndefined(problem)) return Option.some(problem)
 	if (history.stale || Duration.toSeconds(DateTime.distance(history.time, now)) > 90) {
-		return Option.some({line: 'History may be out of date', retry: false})
+		return Option.some('History may be out of date')
 	}
 	return Option.none()
 }
@@ -156,13 +153,13 @@ export function historyWarning(history: HistoryFields, now: DateTime.Utc) {
 // What the machine's history says of itself beside its board: a refresh that failed, readings the server couldn't take, or none taken lately.
 export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
 	if (AsyncResult.isFailure(metrics) && isDeniedCause(metrics.cause)) {
-		return Option.some({line: 'History access denied', retry: false})
+		return Option.some('History access denied')
 	}
 	if (AsyncResult.isFailure(metrics) && Option.isNone(AsyncResult.value(metrics))) {
-		return Option.some({line: 'Couldn’t load history', retry: true})
+		return Option.some('Couldn’t load history')
 	}
 	return Option.flatMap(AsyncResult.value(metrics), history => {
-		if (AsyncResult.isFailure(metrics)) return Option.some({line: 'Couldn’t refresh history', retry: true})
+		if (AsyncResult.isFailure(metrics)) return Option.some('Couldn’t refresh history')
 		return historyWarning(history, now)
 	})
 }

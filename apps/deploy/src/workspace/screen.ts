@@ -179,7 +179,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 						exposuresPage && Option.isNone(id)
 							? Option.none()
 							: Option.match(held, {
-									onNone: () => Option.map(historyNotice(model.metrics, now), Struct.get('line')),
+									onNone: () => historyNotice(model.metrics, now),
 									onSome: previous => Option.some(`Showing ${previous.range} while ${range} loads`)
 								})
 					)
