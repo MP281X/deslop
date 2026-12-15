@@ -7,6 +7,7 @@ import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
 import {Menu, narrowOverflow, readNotice, webLabel} from './controls.ts'
+import {RoveRows, RoveSegments} from './focus.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
@@ -306,7 +307,7 @@ export function section<M>(
 						Predicate.isNotUndefined(options.caption) && h.span.class('split-count').children(options.caption),
 						Predicate.isNotUndefined(options.trailing) && h.span.class('split-trailing').children(options.trailing)
 					),
-			h.div.attr('role', 'list').children(rows)
+			h.div.attr('role', 'list').onMount(RoveRows({})).children(rows)
 		)
 }
 
@@ -336,6 +337,7 @@ export function segments<M>(
 	return h.div
 		.class('split-segments')
 		.attrs({'aria-label': options.label, role: 'group'})
+		.onMount(RoveSegments({}))
 		.children(
 			Predicate.isNotUndefined(options.lead) && Icon(h, options.lead, 14),
 			Array.map(options.choices, choice =>

@@ -168,3 +168,58 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 		}
 	})
 )
+
+// One Tab stop for a group of choices or rows: the chosen one, else the first. The arrows walk the rest, and a group drawn again keeps a single stop.
+function rove(name: string, stops: string, current: string, orientation: ListNavigation.Orientation) {
+	return Mount.makeStream(name, {args: {}}, (node: HTMLElement) =>
+		watch<never>(() => {
+			function items() {
+				return Array.fromIterable(node.querySelectorAll<HTMLElement>(stops))
+			}
+			function settle() {
+				const all = items()
+				// The focused item, else the chosen one, else the first.
+				const stop = Option.firstSomeOf([
+					Array.findFirst(all, item => item === document.activeElement),
+					Array.findFirst(all, item => item.matches(current)),
+					Array.head(all)
+				])
+				for (const item of all) {
+					const tabIndex = Option.contains(stop, item) ? 0 : -1
+					if (item.tabIndex !== tabIndex) item.tabIndex = tabIndex
+				}
+			}
+			function onKeyDown(event: KeyboardEvent) {
+				const all = items()
+				const at = pipe(
+					all,
+					Array.findFirstIndex(item => item === document.activeElement),
+					Option.getOrElse(Function.constant(-1))
+				)
+				const next = ListNavigation.target(event.key, {at, last: Number.decrement(all.length), orientation})
+				if (at < 0 || Predicate.isUndefined(next) || next < 0 || next === at) return
+				event.preventDefault()
+				all[next]?.focus()
+				settle()
+			}
+			const observer = new MutationObserver(settle)
+			observer.observe(node, {attributeFilter: ['aria-current', 'aria-pressed'], childList: true, subtree: true})
+			node.addEventListener('keydown', onKeyDown)
+			node.addEventListener('focusin', settle)
+			settle()
+			return () => {
+				observer.disconnect()
+				node.removeEventListener('keydown', onKeyDown)
+				node.removeEventListener('focusin', settle)
+			}
+		})
+	)
+}
+
+export const RoveSegments = rove('RoveSplitSegments', ':scope > button', '[aria-pressed="true"]', 'horizontal')
+export const RoveRows = rove(
+	'RoveSplitRows',
+	':scope > [role="listitem"] > .design-row-content',
+	'[aria-current]:not([aria-current="false"])',
+	'vertical'
+)
