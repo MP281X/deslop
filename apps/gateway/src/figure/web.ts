@@ -4,7 +4,7 @@ import type {View} from 'effect/ui'
 
 import type {Figure} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
-import type {State} from '@deslop/components/tokens'
+import type {InkedBrand, State} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, quantity} from '@deslop/components/web/row'
 import type {Target} from '@deslop/components/web/row'
@@ -36,6 +36,7 @@ export type GatewayRowOptions = {
 	readonly action?: View.Input<never> | undefined
 	// Its quantity over the range: a bar as a share of the group's largest, then the figure.
 	readonly amount: {readonly figure: Figure; readonly fraction: number}
+	readonly brand?: InkedBrand | undefined
 	readonly current?: boolean | undefined
 	readonly key: string
 	// The figure as a line under the name, where a narrow view drops the bar.
@@ -72,6 +73,9 @@ export function gatewayRow(h: WebHost, options: GatewayRowOptions) {
 							.attr('title', Option.getOrUndefined(options.state.problem))
 				),
 			options.action,
-			quantity(h, options.amount.fraction, options.amount.figure, {width: 48}).class('gateway-amount')
+			quantity(h, options.amount.fraction, options.amount.figure, {
+				...(Predicate.isNotUndefined(options.brand) && {brand: options.brand}),
+				width: 64
+			}).class('gateway-amount')
 		)
 }

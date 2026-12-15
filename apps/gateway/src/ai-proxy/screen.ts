@@ -3,7 +3,7 @@ import {Array, HashMap, Option, Schema, String, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {Brand} from '@deslop/components/marks'
+import type {InkedBrand} from '@deslop/components/tokens'
 
 import {GatewayReadFailure} from '#reads'
 
@@ -77,7 +77,7 @@ export function appName(app: string) {
 }
 
 // A model as its row names it: Claude's by its family and version, as `claude-haiku-5-5` reads Claude Haiku 5.5, under its maker's logo; any other by its id, under OpenAI's where it is one of theirs.
-export function modelOf(id: string): {readonly brand: Option.Option<Brand>; readonly name: string} {
+export function modelOf(id: string): {readonly brand: Option.Option<InkedBrand>; readonly name: string} {
 	const words = String.split(id, '-')
 	if (words[0] === 'claude') {
 		// A dated snapshot names the same model.

@@ -1,33 +1,25 @@
-import {Array, Number, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {usdFigure} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
 import {section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
-import {appName, modelOf} from './screen.ts'
-
 import {markOf} from '#connections/screen.ts'
 import {gatewayRow} from '#figure/web.ts'
+import {spendAmount} from '#usage/screen.ts'
 import type {Part} from '#usage/screen.ts'
 
 // Each part's spend as a bar against the group's largest, so the heaviest app or model fills its column.
-function partRows(
-	h: WebHost,
-	kind: string,
-	parts: readonly Part[],
-	mark: (part: Part) => View.Input<never>,
-	name: (part: Part) => string
-) {
-	const most = Array.reduce(parts, 1e-9, (largest, part) => Number.max(largest, part.use.cost))
+function partRows(h: WebHost, kind: string, parts: readonly Part[], mark: (part: Part) => View.Input<never>) {
 	return Array.map(parts, part =>
 		gatewayRow(h, {
-			amount: {figure: usdFigure(part.use.cost), fraction: part.use.cost / most},
+			amount: {figure: spendAmount(part.use), fraction: part.fraction},
+			brand: Option.getOrUndefined(part.brand),
 			key: `${kind}:${part.name}`,
 			mark: mark(part),
-			name: name(part)
+			name: part.label
 		})
 	)
 }
@@ -38,23 +30,13 @@ function appRows(h: WebHost, apps: readonly Part[]) {
 		'app',
 		apps,
 		// Each app by its icon, as its own server is.
-		app =>
-			LogoTile(h, {...Option.getOrUndefined(markOf(Option.some({host: `${app.name}.mp281x.xyz`}))), symbol: 'app'}),
-		app => appName(app.name)
+		app => LogoTile(h, {...Option.getOrUndefined(markOf(Option.some({host: `${app.name}.mp281x.xyz`}))), symbol: 'app'})
 	)
 }
 
 function modelRows(h: WebHost, models: readonly Part[]) {
-	return partRows(
-		h,
-		'model',
-		models,
-		model =>
-			LogoTile(
-				h,
-				Option.match(modelOf(model.name).brand, {onNone: () => ({symbol: 'bolt'}), onSome: brand => ({brand})})
-			),
-		model => modelOf(model.name).name
+	return partRows(h, 'model', models, model =>
+		LogoTile(h, Option.match(model.brand, {onNone: () => ({symbol: 'bolt'}), onSome: brand => ({brand})}))
 	)
 }
 

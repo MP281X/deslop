@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, Cause, DateTime, Duration, Option, Struct} from 'effect'
+import {Number, Function, Array, Cause, DateTime, Duration, Option, Struct} from 'effect'
 import type {Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -10,6 +10,7 @@ import {AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {
+	barsOf,
 	boardOf,
 	dollarTick,
 	indexOf,
@@ -141,6 +142,9 @@ it('spend splits by app and by model in name order, through one key or all, over
 		})
 	})
 	const whole = spendParts(Option.some(calls), board, spanOf(board, Option.none()), Option.none())
+	assert.strictEqual(whole.apps[0]?.fraction, 1)
+	assert.strictEqual(whole.apps[0]?.label, 'OPM')
+	assert.strictEqual(whole.apps[1]?.fraction, 0.75)
 	assert.deepEqual(
 		Array.map(whole.apps, part => [part.name, part.use.cost]),
 		[
@@ -204,4 +208,17 @@ it('shows the same half-cent total whichever way the calls are grouped', () => {
 it('labels the spend gridlines apart without the dollar sign the heading carries', () => {
 	assert.deepEqual(Array.map([0, 5000, 10_000, 15_000], dollarTick), ['0', '0.005', '0.010', '0.015'])
 	assert.strictEqual(dollarTick(2_500_000), '2.5')
+})
+
+it('marks estimates, distinguishes an unknown amount from zero and preserves tiny grid steps', () => {
+	const use = {costUncertain: true, missing: 0, tokens: 0, tokensUncertain: false}
+	assert.strictEqual(spendLabel({...use, cost: 0.03}), '~$0.03')
+	assert.strictEqual(spendLabel({...use, cost: 0, missing: 1}), '~Unknown')
+	assert.deepEqual(Array.map([1, 2, 3, 2500], dollarTick), ['0.000001', '0.000002', '0.000003', '0.0025'])
+})
+
+it('draws spend in each provider’s colour and calls in the regular chart colour', () => {
+	const bars = barsOf(dayBoard(), 'neutral', Function.identity)
+	assert.strictEqual(bars.keys['anthropic']?.[0]?.color, 'anthropic')
+	assert.strictEqual(bars.servers[ServerId.make('scope')]?.[0]?.color, 'neutral')
 })

@@ -3,7 +3,7 @@ import {Array, Duration, Function, Number, Option, Predicate, pipe} from 'effect
 import type {View} from 'effect/ui'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
-import {Figure, compactCountFormat, countFormat, durationOf, usdFigure, usdOf} from '@deslop/components/format'
+import {Figure, compactCountFormat, countFormat, durationOf, percentFigure} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
@@ -28,6 +28,8 @@ import {
 	lookupRead,
 	problemOf,
 	spanOf,
+	spendAmount,
+	spendLabel,
 	spendParts,
 	tokensLabel,
 	totalOver
@@ -38,6 +40,7 @@ import type {KeyRow} from '#ai-proxy/screen.ts'
 import {keySpendSections, spendSections} from '#ai-proxy/web.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {serverDetail, serverMark, serverState} from '#connections/web.ts'
+import {REPLACE} from '#entry/screen.ts'
 import {FLAG_STATES, gatewayRow, rowAction} from '#figure/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
@@ -68,7 +71,7 @@ function boardChart(
 	const index = Option.getOrElse(picked.at, () => Number.decrement(board.length))
 	return {
 		down: [],
-		grid: options.format,
+		...(Array.isReadonlyArrayNonEmpty(options.up) && {grid: options.format}),
 		height: options.height,
 		label: `${options.label}, last ${screen.directory.usagePeriod}`,
 		moment: {index, text: momentLabel(board, screen.directory.usagePeriod, index)},
@@ -105,7 +108,7 @@ function signIn(h: WebHost, screen: GatewayScreen, server: ServerRow) {
 }
 
 function replaceKey(h: WebHost, screen: GatewayScreen, key: KeyRow) {
-	return rowAction(h, {disabled: screen.busy || !screen.writable, label: 'Replace', name: key.name}, (el, event) =>
+	return rowAction(h, {disabled: screen.busy || !screen.writable, label: REPLACE, name: key.name}, (el, event) =>
 		screen.replace(el, event, key.provider)
 	)
 }
@@ -116,9 +119,9 @@ function keyState(key: KeyRow) {
 	)
 }
 
-// What the whole range spent, said once over the list: "$0.03 estimated · 81.9K tokens".
+// What the whole range spent, said once over the list: "~$0.03 estimated · 81.9K tokens".
 function summaryOf(use: KeyUse) {
-	const spent = usdOf(use.cost)
+	const spent = spendLabel(use)
 	return `${use.costUncertain ? `${spent} estimated` : spent} · ${tokensLabel(use)} tokens`
 }
 
@@ -130,12 +133,14 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	const called = Option.filter(span, () => Option.isSome(screen.mcpUsage.value))
 	const shown = Option.map(shownPane(screen.directory.pane, directory), paneId)
 	function keySpend(key: KeyRow) {
-		return Option.map(spent, found => keyOver(found.board, found.slots, key.provider).cost)
+		return Option.map(spent, found => keyOver(found.board, found.slots, key.provider))
 	}
 	function serverCalls(server: ServerRow) {
 		return Option.map(called, found => callsOver(found.board, found.slots, server.id))
 	}
-	const mostSpent = Array.reduce(Array.getSomes(Array.map(directory.keys, keySpend)), 1e-9, Number.max)
+	const mostSpent = Array.reduce(Array.getSomes(Array.map(directory.keys, keySpend)), 1e-9, (peak, use) =>
+		Number.max(peak, use.cost)
+	)
 	const mostCalled = Array.reduce(Array.getSomes(Array.map(directory.servers, serverCalls)), 1, Number.max)
 	function target(pane: DirectoryPane) {
 		return {
@@ -170,8 +175,9 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 							action: Option.isSome(key.problem) ? replaceKey(h, screen, key) : undefined,
 							amount: Option.match(keySpend(key), {
 								onNone: () => ({figure: UNKNOWN, fraction: 0}),
-								onSome: cost => ({figure: usdFigure(cost), fraction: cost / mostSpent})
+								onSome: use => ({figure: spendAmount(use), fraction: use.cost / mostSpent})
 							}),
+							brand: key.provider,
 							key: paneId(pane),
 							mark: LogoTile(h, {brand: key.provider}),
 							name: key.name,
@@ -263,25 +269,29 @@ function usageRows(
 			const share = total > 0 ? use.cost / total : 0
 			return [
 				metrics(h, [
-					{label: use.costUncertain ? 'Estimated spend' : 'Spend', value: Row.Figure(h, usdFigure(use.cost))},
+					{label: use.costUncertain ? 'Estimated spend' : 'Spend', value: Row.Figure(h, spendAmount(use))},
 					{label: 'Tokens', value: tokensLabel(use)},
 					{
 						label: 'Share of spend',
 						value: [
-							meter(h, share, {ring: 20, thickness: 0.3}),
-							Row.Figure(
-								h,
-								Figure.make({prefix: '', slot: 'percent', unit: '%', value: countFormat.format(share * 100)})
-							)
+							meter(h, share, {brand: key.provider, ring: 20, thickness: 0.3}),
+							Row.Figure(h, percentFigure(share * 100))
 						]
 					},
 					...(use.missing > 0 ? [{label: 'Incomplete', value: countFormat.format(use.missing)}] : [])
 				]),
 				// The grid measures integer steps, so it is given millionths of a dollar.
-				chartSection(h, 'Spend', `$ ${per}`, {
-					...boardChart(board, screen, picked, {format: dollarTick, height, label: `${title} spend`, up: []}),
-					up: Array.map(bars.keys[key.provider] ?? [], bar => ({...bar, value: bar.value * 1_000_000}))
-				}),
+				chartSection(
+					h,
+					'Spend',
+					`$ ${per}`,
+					boardChart(board, screen, picked, {
+						format: dollarTick,
+						height,
+						label: `${title} spend`,
+						up: Array.map(bars.keys[key.provider] ?? [], bar => ({...bar, value: bar.value * 1_000_000}))
+					})
+				),
 				...keySpendSections(h, spendParts(screen.aiUsage.value, board, slots, Option.some(key.provider)))
 			]
 		},
