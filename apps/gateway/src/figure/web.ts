@@ -60,6 +60,7 @@ export function gatewayRow(h: WebHost, options: GatewayRowOptions) {
 			content
 				.class('gateway-row-content')
 				.children(
+					Predicate.isNotUndefined(options.disclosure) && Row.Disclosure(h),
 					options.mark,
 					Row.Labels(h).children(
 						Row.Title(h, {text: options.name}),

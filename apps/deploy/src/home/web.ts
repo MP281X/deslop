@@ -189,7 +189,7 @@ export function workloadSections(
 				)
 				.children(
 					h.summary.children(
-						h.span.class('deploy-chevron').children(Icon(h, 'chevron.right', 12)),
+						Row.Disclosure(h),
 						LogoTile(h, {symbol: summary.symbol}),
 						h.span.class('deploy-fold-title').children(title),
 						h.span.class('deploy-fold-count').children(summary.count),

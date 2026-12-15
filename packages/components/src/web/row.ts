@@ -11,7 +11,7 @@ import inactiveGlyph from './states/inactive.svg'
 import newGlyph from './states/new.svg'
 import progressGlyph from './states/progress.svg'
 import warningGlyph from './states/warning.svg'
-import {embedded} from './style.ts'
+import {Icon, embedded} from './style.ts'
 import {visuallyHidden} from './styles.ts'
 
 import type {Figure} from '#src/shared/format.ts'
@@ -122,6 +122,8 @@ export const Row = {
 				.attrs({'aria-current': current, 'aria-label': options.label})
 		)
 	},
+	// The one disclosure mark on every surface: a chevron that turns down while its group is open, inside an open `details` or an expanded button.
+	Disclosure: <M>(h: Html.H<M>) => h.span.class('design-disclosure').children(Icon(h, 'chevron.right', 12)),
 	// What the row says as a link to a page elsewhere, which the browser opens in a new tab.
 	External: <M>(h: Html.H<M>, options: {readonly href: string}) =>
 		h.a.class('design-row-content').attrs({href: options.href, rel: 'noreferrer', target: '_blank'}),

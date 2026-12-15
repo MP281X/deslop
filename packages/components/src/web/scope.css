@@ -178,11 +178,6 @@
 	width: 100%;
 }
 
-.scope-app > svg {
-	color: var(--ink3);
-	flex: none;
-}
-
 .scope-app > .split-count {
 	color: var(--ink3);
 }

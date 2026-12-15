@@ -81,16 +81,6 @@
 	}
 }
 
-.deploy-chevron {
-	color: var(--ink3);
-	display: inline-flex;
-	transition: transform 0.15s;
-}
-
-.deploy-fold[open] .deploy-chevron {
-	transform: rotate(90deg);
-}
-
 .deploy-fold-count {
 	color: var(--ink3);
 }

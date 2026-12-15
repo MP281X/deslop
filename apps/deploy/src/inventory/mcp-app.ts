@@ -141,8 +141,6 @@ out.addEventListener('click', event => {
 @container view (width >= 440px){#out .deploy-head,#out .deploy-row-content{--deploy-columns:minmax(0,1.1fr) 92px minmax(96px,1fr) minmax(104px,1fr)}}
 #out .deploy-name>.design-row-title{flex:1 1 auto}
 #out .deploy-fold>summary{margin-inline:0;padding-inline:0}
-#out .deploy-fold>summary::before,#out .deploy-fold[open]>summary::before{content:none}
-#out.split{color-scheme:inherit}
 #out .design-tile[data-pale]{background:${webPalettes.dark.tile}}
 `,
 	tool: 'list_apps',

@@ -159,8 +159,9 @@ function schemeOffRoot(before: string) {
 			)
 }
 
-// Each declaration of a stylesheet that is off the scale, by line.
+// Each declaration of a stylesheet that is off the scale, by line. A public document with its own typography opts out on its first line with `/* design-scale: off -- <why> */`.
 export function stylesheetFindings(css: string) {
+	if (String.startsWith(String.trimStart(css), '/* design-scale: off -- ')) return []
 	return pipe(
 		css,
 		String.matchAll(DECLARATION),

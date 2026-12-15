@@ -274,7 +274,7 @@ function operationsTable(
 									.class('scope-app')
 									.attrs({'aria-expanded': group.open ? 'true' : 'false', type: 'button'})
 									.children(
-										Icon(h, group.open ? 'chevron.down' : 'chevron.right', 14),
+										Row.Disclosure(h),
 										appTile(h, group.app),
 										h.span.class('scope-app-name').children(group.app),
 										h.span.class('split-count').children(countFormat.format(group.count)),
