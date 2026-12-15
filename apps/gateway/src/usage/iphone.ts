@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {countedSection, list, section} from '@deslop/components/native/pane'
+import {countedSection, list} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {loadingView, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -10,7 +10,7 @@ import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
 
 import type {GatewayScreen} from '#app'
 
-import {keyOver, lookupRead, problemOf, spendParts} from './screen.ts'
+import {callsOver, keyOver, lookupRead, problemOf, spendParts} from './screen.ts'
 import type {ListRead} from './screen.ts'
 
 import {keyColumn, keyRow, spendSections} from '#ai-proxy/iphone.ts'
@@ -40,7 +40,7 @@ export function home(screen: GatewayScreen, theme: Theme, directory: Directory, 
 					unavailable<never>(system, {
 						cause: screen.writable ? 'Use Add to paste an AI key or an MCP server URL.' : undefined,
 						symbol: 'key',
-						title: 'No Keys or Servers'
+						title: 'No keys or servers'
 					}),
 				onSome: failed =>
 					unavailable<never>(system, {
@@ -52,10 +52,12 @@ export function home(screen: GatewayScreen, theme: Theme, directory: Directory, 
 		)
 	}
 	// A range change keeps the old detail chart until the next read. Never label old spend as the new range.
-	const spent = Option.filter(
+	const current = Option.filter(
 		spanned(directory, Option.none()),
-		() => Option.isSome(screen.aiUsage.value) && screen.directory.usagePeriod === screen.directory.period
+		() => screen.directory.usagePeriod === screen.directory.period
 	)
+	const spent = Option.filter(current, () => Option.isSome(screen.aiUsage.value))
+	const called = Option.filter(current, () => Option.isSome(screen.mcpUsage.value))
 	const keys = Array.map(directory.keys, key => ({
 		key,
 		use: Option.map(spent, found => keyOver(found.board, found.slots, key.provider))
@@ -75,11 +77,21 @@ export function home(screen: GatewayScreen, theme: Theme, directory: Directory, 
 					Array.map(keys, entry => keyRow(screen, theme, entry.key, entry.use, peak, layout))
 				),
 			Array.isReadonlyArrayNonEmpty(directory.servers) &&
-				section<never>(
+				countedSection<never>(
 					system,
+					theme,
 					'servers',
 					'Servers',
-					Array.map(directory.servers, server => serverRow(screen, theme, server, layout))
+					'Calls',
+					Array.map(directory.servers, server =>
+						serverRow(
+							screen,
+							theme,
+							server,
+							layout,
+							Option.map(called, found => callsOver(found.board, found.slots, server.id))
+						)
+					)
 				),
 			...Option.match(spent, {
 				onNone: Array.empty,
@@ -106,7 +118,7 @@ function missing(lists: readonly ListRead<unknown>[]) {
 					unavailable<never>(system, {
 						cause: 'Gateway no longer has this key or server.',
 						symbol: 'questionmark.folder',
-						title: 'Not Found'
+						title: 'Not found'
 					}),
 				read: READY,
 				title: ''

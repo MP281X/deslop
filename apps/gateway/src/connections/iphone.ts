@@ -10,27 +10,17 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/tokens'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {GatewayScreen} from '#app'
 
+import {serverState} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
 import {spanned, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
 import {callsOver} from '#usage/screen.ts'
-
-// A server's logo, or a link symbol for one nobody has a logo for.
-function serverTile(scheme: Scheme, server: ServerRow) {
-	return LogoTile<never>(system, {
-		...Option.getOrUndefined(server.mark),
-		scheme,
-		symbol: 'link',
-		tint: iphonePalettes[scheme].ink2
-	})
-}
 
 // What a server that needs him offers, on its row and on its page: its one action, and whether the connect it started is on its way, when a spinner takes the action's place and every other row stays usable.
 function serverFix(screen: GatewayScreen, server: ServerRow) {
@@ -44,45 +34,41 @@ function serverFix(screen: GatewayScreen, server: ServerRow) {
 	}
 }
 
-function serverState(server: ServerRow) {
-	return Option.match(server.flag, {
-		onNone: () => ({label: 'Connected', tone: 'healthy' as const}),
-		onSome: flag => ({label: flag.label, tone: flag.tone === 'quiet' ? ('progress' as const) : flag.tone})
-	})
-}
-
-export function serverRow(screen: GatewayScreen, theme: Theme, server: ServerRow, layout: ColumnLayout) {
+export function serverRow(
+	screen: GatewayScreen,
+	theme: Theme,
+	server: ServerRow,
+	layout: ColumnLayout,
+	calls: Option.Option<number>
+) {
 	const state = serverState(server)
 	const fix = serverFix(screen, server)
-	// In the narrow sidebar or beside Reconnect the status fits under the name.
-	const inline = !layout.beside && (state.tone === 'healthy' || state.label === 'Expired')
 	const status = system
 		.Stack<never>()
 		.prop('spacing', 4)
 		.prop('modifiers', [
 			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-			Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][state.tone]}),
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][state.state]}),
 			Modifier.cases.accessibilityElement.make({children: 'combine'}),
 			Modifier.cases.accessibilityLabel.make({label: Option.getOrElse(server.problem, () => state.label)})
 		])
 		.children(
-			stateMark<never>(system, theme.scheme, state.tone, state.label),
-			inline && system.Text<never>().prop('text', state.label)
+			stateMark<never>(system, theme.scheme, state.state, state.label),
+			system.Text<never>().prop('text', state.label)
 		)
 	return row<never>(system, theme, {
-		// The detail already offers Sign In or Reconnect beside the sidebar.
-		action: layout.beside
-			? status
-			: system
-					.Stack<never>()
-					.prop('spacing', 8)
-					.children(status, fix.action ?? opensMark<never>(system, 'inside')),
+		action: fix.action ?? (!layout.beside && opensMark<never>(system, 'inside')),
+		figures: status,
 		id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
-		mark: serverTile(theme.scheme, server),
+		mark: LogoTile<never>(system, {
+			...Option.getOrUndefined(server.mark),
+			scheme: theme.scheme,
+			symbol: 'link',
+			tint: iphonePalettes[theme.scheme].ink2
+		}),
 		name: server.name,
 		pending: fix.pending,
-		subtitle: inline ? undefined : state.label,
-		subtitleColor: inline ? undefined : iphonePalettes[theme.scheme][state.tone]
+		value: Option.match(calls, {onNone: Function.constant('—'), onSome: count => countFormat.format(count)})
 	})
 }
 
@@ -94,8 +80,9 @@ export function serverColumn(
 	directory: Directory,
 	server: ServerRow
 ) {
+	const status = serverState(server)
 	return {
-		content: () =>
+		content: layout =>
 			BoardState(h, {
 				key: `detail:server:${server.id}`,
 				props: {
@@ -114,10 +101,10 @@ export function serverColumn(
 										'attention',
 										'',
 										row<never>(system, theme, {
-											...serverFix(screen, server),
-											color: iphonePalettes[theme.scheme][serverState(server).tone],
+											...(!layout.beside && serverFix(screen, server)),
+											color: iphonePalettes[theme.scheme][status.state],
 											id: 'attention',
-											mark: serverTile(theme.scheme, server),
+											mark: stateMark<never>(system, theme.scheme, status.state, problem),
 											name: problem,
 											wrap: true
 										})
