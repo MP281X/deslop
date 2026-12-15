@@ -59,7 +59,7 @@
 	column-gap: 12px;
 	display: grid;
 	grid-template-areas: 'cover name state bar value';
-	grid-template-columns: 32px minmax(0, 1fr) 80px minmax(72px, 0.42fr) 80px;
+	grid-template-columns: 32px minmax(0, 1fr) 80px minmax(72px, 0.42fr) 104px;
 }
 [data-opm] .opm-chapter .opm-cover {
 	grid-area: cover;
@@ -99,7 +99,7 @@
 		grid-template-areas:
 			'cover name name value'
 			'cover state bar bar';
-		grid-template-columns: 32px auto minmax(0, 1fr) auto;
+		grid-template-columns: 32px 80px minmax(0, 1fr) auto;
 		row-gap: 4px;
 	}
 	[data-opm] .opm-chapter .design-row-labels {
@@ -115,7 +115,7 @@
 	grid-template-areas:
 		'art progress'
 		'art facts';
-	grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
+	grid-template-columns: min(52%, 60dvh) minmax(0, 1fr);
 	grid-template-rows: auto 1fr;
 	row-gap: 16px;
 }
