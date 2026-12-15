@@ -34,15 +34,19 @@
 	white-space: normal;
 }
 
+[data-app='gateway'] .gateway-row {
+	--gateway-action: 88px;
+}
+
 [data-app='gateway'] .gateway-row > .split-button {
 	border-color: transparent;
 	margin-inline-end: 0;
 	padding-inline: 4px;
-	width: 88px;
+	width: var(--gateway-action);
 }
 
 [data-app='gateway'] .gateway-row:has(.gateway-state):not(:has(> .split-button)) > .gateway-row-content {
-	margin-inline-end: 96px;
+	margin-inline-end: calc(var(--gateway-action) + 8px);
 }
 
 [data-app='gateway'] [data-instructions] {
