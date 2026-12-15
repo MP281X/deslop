@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, Schema, Stri
 import type {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {ageOf} from '@deslop/components/format'
+import {ageOf, agoOf} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -15,7 +15,6 @@ import type {SignedAccount} from '#identity/contract.ts'
 import type {ListedScreen, Model} from '#identity/screen.ts'
 import {problem} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {activityOf} from '#sessions/screen.ts'
 import {IDLE_DAYS, SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
 
 const NONE = {allowed: 0, denied: 0}
@@ -197,7 +196,7 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 				current: session.current,
 				device,
 				id: session.id,
-				seen: Option.map(session.lastActivityAt, at => activityOf(at, now)),
+				seen: Option.map(session.lastActivityAt, at => agoOf(at, now)),
 				...leaseOf(session.lastSeenAt, now)
 			} satisfies BoardRow
 		}),
