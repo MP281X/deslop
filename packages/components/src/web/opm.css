@@ -11,10 +11,10 @@
 	gap: 8px;
 }
 
-/* A narrow header keeps its title: the cover before it goes, and Resume keeps its symbol and number. */
+/* A narrow header keeps its title: the cover before it goes, and Resume, like every primary action, keeps its word and drops its symbol. */
 @container (width < 440px) {
 	[data-opm] .split-head > .split-lead,
-	[data-opm] .opm-read > .opm-verb {
+	[data-opm] .opm-read > :first-child:not(.opm-verb) {
 		display: none;
 	}
 }
