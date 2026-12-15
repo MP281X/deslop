@@ -41,10 +41,10 @@ export function markOf(server: Option.Option<{readonly host: string}>) {
 }
 
 export type ServerAction = typeof ServerAction.Type
-export const ServerAction = Schema.Literals(['Reconnect', 'Sign In'])
+export const ServerAction = Schema.Literals(['Reconnect', 'Sign in'])
 
 export type ServerRow = {
-	// The button a server that needs him answers with: Reconnect one that connected before, else Sign In; none in a saved view.
+	// The button a server that needs him answers with: Reconnect one that connected before, else Sign in; none in a saved view.
 	readonly action: Option.Option<ServerAction>
 	readonly addedAt: DateTime.Utc
 	// Why the server needs him, in a word or two beside its name.
@@ -60,9 +60,18 @@ export type ServerRow = {
 	readonly problem: Option.Option<string>
 }
 
+export const EXPIRED = 'Authorization expired'
+
+export function serverState(server: ServerRow) {
+	return Option.match(server.flag, {
+		onNone: () => ({label: 'Connected', problem: server.problem, state: 'healthy' as const}),
+		onSome: flag => ({label: flag.label, problem: server.problem, state: flag.state})
+	})
+}
+
 // Why a server needs him, as its read says: its authorization expired, its last failure, or it never connected.
 export function reasonOf(server: Schema.Struct.Type<typeof ConnectionItem.fields>) {
-	if (server.status === 'Expired') return Option.some('Authorization expired')
+	if (server.status === 'Expired') return Option.some(EXPIRED)
 	if (server.status === 'Renewal unconfirmed') return Option.some(server.status)
 	return pipe(
 		server.error,
@@ -87,42 +96,48 @@ export function serverRows(
 		Array.map(server => {
 			const note = Record.get(notes, server.id)
 			const problem = Option.orElse(note, () => reasonOf(server))
-			return {
-				action: Option.map(problem, () => (callable(server) ? 'Reconnect' : 'Sign In')),
-				addedAt: server.addedAt,
-				flag: Option.match(note, {
-					onNone: () => {
-						if (server.status === 'Expired') return Option.some(Flag.warning('Expired'))
-						if (server.status === 'Renewal unconfirmed') return Option.some(Flag.warning('Unconfirmed'))
-						return pipe(
-							server.error,
-							// A failure in the words that fit beside a name.
-							Option.map(
-								FailureReason.match({
-									AuthorizationDeclined: () => Flag.error('Declined'),
-									AwaitingDiscovery: () => Flag.quiet('Checking tools…'),
-									HttpStatus: value => Flag.error(`HTTP ${value.code}`),
-									InvalidCallback: () => Flag.error('Sign-in mismatch'),
-									InvalidResponse: () => Flag.error('Invalid response'),
-									Refused: () => Flag.error('Refused'),
-									RenewalUnconfirmed: () => Flag.warning('Unconfirmed'),
-									Timeout: () => Flag.error('Timed out'),
-									Unauthorized: () => Flag.error('Unauthorized'),
-									Unavailable: () => Flag.error('Unavailable'),
-									Unknown: () => Flag.error('Failed')
-								})
-							),
-							Option.orElse(() =>
-								pipe(
-									server.status,
-									Option.liftPredicate(status => status === 'Not connected'),
-									Option.map(() => Flag.warning('Not connected'))
-								)
+			const flag = Option.match(note, {
+				onNone: () => {
+					if (server.status === 'Expired') return Option.some(Flag.warning('Expired'))
+					if (server.status === 'Renewal unconfirmed') return Option.some(Flag.warning('Unconfirmed'))
+					return pipe(
+						server.error,
+						// A failure in the words that fit beside a name.
+						Option.map(
+							FailureReason.match({
+								AuthorizationDeclined: () => Flag.error('Declined'),
+								AwaitingDiscovery: () => Flag.progress('Checking tools…'),
+								HttpStatus: value => Flag.error(`HTTP ${value.code}`),
+								InvalidCallback: () => Flag.error('Sign-in mismatch'),
+								InvalidResponse: () => Flag.error('Invalid response'),
+								Refused: () => Flag.error('Refused'),
+								RenewalUnconfirmed: () => Flag.warning('Unconfirmed'),
+								Timeout: () => Flag.error('Timed out'),
+								Unauthorized: () => Flag.error('Unauthorized'),
+								Unavailable: () => Flag.error('Unavailable'),
+								Unknown: () => Flag.error('Failed')
+							})
+						),
+						Option.orElse(() =>
+							pipe(
+								server.status,
+								Option.liftPredicate(status => status === 'Not connected'),
+								Option.map(() => Flag.warning('Not connected'))
 							)
 						)
-					},
-					onSome: text => Option.some(text === 'Connecting…' ? Flag.quiet(text) : Flag.error(text))
-				}),
+					)
+				},
+				onSome: text => Option.some(text === 'Connecting…' ? Flag.progress(text) : Flag.error('Failed'))
+			})
+
+			return {
+				action: pipe(
+					flag,
+					Option.filter(found => found.state !== 'progress'),
+					Option.map(() => (callable(server) ? 'Reconnect' : 'Sign in'))
+				),
+				addedAt: server.addedAt,
+				flag,
 				host: server.host,
 				id: server.id,
 				mark: markOf(Option.some(server)),

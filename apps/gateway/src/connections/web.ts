@@ -1,24 +1,42 @@
-import {Array, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
+import {Figure, countFormat} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
+import {serverState} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
-import {FLAG_STATES} from '#figure/web.ts'
+import {gatewayRow} from '#figure/web.ts'
+import type {RowControlsOptions} from '#figure/web.ts'
 
 // A server's logo: our own app's icon, the service's own, or a link where it has none.
 export function serverMark(h: WebHost, server: ServerRow) {
 	return LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link'})
 }
 
-// A server's state in a word and its colour: Connected in green, else what its flag says, with the whole reason.
-export function serverState(server: ServerRow) {
-	return Option.match(server.flag, {
-		onNone: () => ({label: 'Connected', problem: Option.none<string>(), state: 'healthy' as const}),
-		onSome: flag => ({label: flag.label, problem: server.problem, state: FLAG_STATES[flag.tone]})
+// The same row on the web and in a reply. The main target opens a detail or discloses instructions.
+export function serverRow(
+	h: WebHost,
+	server: ServerRow,
+	options: RowControlsOptions & {readonly calls: Option.Option<number>; readonly most: number}
+) {
+	return gatewayRow(h, {
+		...options,
+		amount: {
+			figure: Figure.make({
+				prefix: '',
+				slot: 'none',
+				unit: '',
+				value: Option.match(options.calls, {onNone: Function.constant('—'), onSome: calls => countFormat.format(calls)})
+			}),
+			fraction: Option.getOrElse(options.calls, Function.constant(0)) / options.most
+		},
+		mark: serverMark(h, server),
+		name: server.name,
+		state: serverState(server)
 	})
 }
 

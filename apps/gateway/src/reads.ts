@@ -18,7 +18,7 @@ import {RpcContracts} from '#contracts'
 import {AiUsageWindow} from '#ai-metering/contract.ts'
 import {AiKeyEntry, AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
 import {McpUsageWindow, ServerId, ServerUrl, WatchedConnection} from '#connections/contract.ts'
-import {ConnectOutcome, ConnectReturn} from '#grants/contract.ts'
+import {ConnectOutcome, ConnectReturn, connectPath} from '#grants/contract.ts'
 
 export type GatewayReadFailure = typeof GatewayReadFailure.Type
 export const GatewayReadFailure = Schema.Union([
@@ -208,7 +208,7 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 					Effect.flatMap(
 						Option.match({
 							onNone: () => Effect.succeedNone,
-							onSome: target => open({...target, path: `/oauth/connect?${new URLSearchParams(target)}`})
+							onSome: target => open({...target, path: connectPath(target)})
 						})
 					),
 					Effect.tap(result => {
