@@ -55,6 +55,11 @@ export const PlaceKind = Schema.Literals(['coach', 'seat'])
 
 export type Places = {readonly kind: PlaceKind; readonly label: string; readonly value: string}
 
+// A late departure as every screen marks it, whether the timetable is fresh or stale: `+20 min`.
+export function delayText(minutes: number) {
+	return `+${spanOf(Duration.minutes(minutes))}`
+}
+
 export function placesOf(flight: Flight) {
 	const places = bookedPlaces(flight)
 	if (Array.isReadonlyArrayNonEmpty(places.seats)) {
@@ -126,7 +131,7 @@ function legOf(
 		Option.orElse(() =>
 			pipe(
 				line([
-					Option.liftPredicate(`+${spanOf(Duration.minutes(delayOf(flight)))}`, () => late),
+					Option.liftPredicate(delayText(delayOf(flight)), () => late),
 					Option.flatMap(previous, was =>
 						pipe(
 							posted,
@@ -179,10 +184,7 @@ function legOf(
 		// What went wrong with the leg, else its delay, said beside it.
 		issue: Option.firstSomeOf([
 			Option.map(problem, found => ({status: found.status, text: found.reason}) satisfies LegNotice),
-			Option.liftPredicate(
-				{status: 'warning', text: `+${spanOf(Duration.minutes(delayOf(flight)))}`} satisfies LegNotice,
-				() => late
-			)
+			Option.liftPredicate({status: 'warning', text: delayText(delayOf(flight))} satisfies LegNotice, () => late)
 		]),
 		// Its time on board, for its share of the day's longest leg.
 		minutes: Duration.toMinutes(span),
@@ -272,7 +274,7 @@ function nextOf(
 			Option.map(() => clockIn(boardsAt(flight), flight.from.timeZone))
 		),
 		carrier: flight.airline,
-		delay: Option.liftPredicate(`+${minutes}m`, () => going && minutes >= 5),
+		delay: Option.liftPredicate(delayText(minutes), () => going && minutes >= 5),
 		departs: clockIn(departureOf(flight), flight.from.timeZone),
 		directions: Option.liftPredicate(mapsLink(flight.from, 'directions'), () =>
 			Array.some(flight.travellers, isBooked)

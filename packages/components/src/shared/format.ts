@@ -97,13 +97,18 @@ export function inZone(at: DateTime.DateTime, kind: DateKind) {
 	return dateFormat(at, kind).format(DateTime.toEpochMillis(at))
 }
 
+// A number and its unit, joined by a no-break space so a line never splits them: `5 min`.
+function withUnit(value: number | string, unit: string) {
+	return `${value}${UNIT_SPACE}${unit}`
+}
+
 // How long ago, in its largest whole unit, in the units a duration reads in: "now" within the first minute, then "5 min", "3 h", "2 d".
 export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 	const minutes = Number.max(0, Math.floor(Duration.toMinutes(DateTime.distance(since, now))))
 	if (minutes < 1) return 'now'
-	if (minutes < 60) return `${minutes}${UNIT_SPACE}min`
-	if (minutes < 1440) return `${Math.floor(minutes / 60)}${UNIT_SPACE}h`
-	return `${Math.floor(minutes / 1440)}${UNIT_SPACE}d`
+	if (minutes < 60) return withUnit(minutes, 'min')
+	if (minutes < 1440) return withUnit(Math.floor(minutes / 60), 'h')
+	return withUnit(Math.floor(minutes / 1440), 'd')
 }
 
 // How long ago as a sentence reads it: "Just now", "5 min ago", "3 h ago".
@@ -115,9 +120,9 @@ export function agoOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 // A length of time as a timetable writes it: "45 min", "<1 min", then hours with two-digit minutes, "2 h 03 min".
 export function spanOf(span: Duration.Duration) {
 	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
-	if (minutes === 0 && Duration.isPositive(span)) return `<1${UNIT_SPACE}min`
-	if (minutes < 60) return `${minutes}${UNIT_SPACE}min`
-	return `${Math.floor(minutes / 60)}${UNIT_SPACE}h${UNIT_SPACE}${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')}${UNIT_SPACE}min`
+	if (minutes === 0 && Duration.isPositive(span)) return withUnit('<1', 'min')
+	if (minutes < 60) return withUnit(minutes, 'min')
+	return `${withUnit(Math.floor(minutes / 60), 'h')}${UNIT_SPACE}${withUnit(String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0'), 'min')}`
 }
 
 // A number as the system shows it: the digits in ink, then the unit one step dimmer in a slot as wide as the column's widest unit, so a column's digits end on one edge. `prefix` sits before the digits with no gap, as `$`.

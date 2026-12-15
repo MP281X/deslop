@@ -38,7 +38,7 @@ import {
 	travellersLine
 } from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
-import {positionOf} from '#itinerary/screen.ts'
+import {delayText, positionOf} from '#itinerary/screen.ts'
 import type {LegState} from '#itinerary/screen.ts'
 import {boardingPost, stationChange, changeWords, departureTimes, inSpan, troubleOf} from '#itinerary/shared.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
@@ -350,7 +350,7 @@ export function boardingPass(
 				problem: trouble.status,
 				text:
 					trouble.status === 'warning' && delayOf(flight) >= 5
-						? `${trouble.reason} · +${delayOf(flight)}m`
+						? `${trouble.reason} · ${delayText(delayOf(flight))}`
 						: trouble.reason
 			})),
 			Option.orElse(() => booked),
