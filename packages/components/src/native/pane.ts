@@ -400,14 +400,14 @@ export function disclosure<M>(
 				ui
 					.Slot<M>()
 					.prop('name', 'label')
+					// The same row as `row`, so in a narrow column the value moves under the name instead of breaking it.
 					.children(
-						ui
-							.Stack<M>()
-							.prop('spacing', MARK_GAP)
+						paneRow<M>()
+							.prop('gap', MARK_GAP)
+							.prop('marked', Predicate.isNotUndefined(options.mark) && options.mark !== false)
 							.children(
 								options.mark,
 								ui.Text<M>().prop('text', options.title),
-								ui.Spacer<M>().prop('minLength', 0),
 								ui
 									.Text<M>()
 									.prop('text', options.value)
