@@ -118,7 +118,9 @@ it('identifies a saved photo even when the organizer was unavailable', () => {
 it('shows the same failed state with a readable reason for temporary and permanent failures', () => {
 	const post = note('failed')
 	for (const scenario of [
-		['Permanent', 'The post is private.', 'The post is private.'],
+		['Permanent', 'The link points to a private network.', 'The link points to a private network.'],
+		// An older save's provider sentence passes for one of Stash's own, but names a person.
+		['Transient', 'The account of sam@example.com is suspended.', 'Stash could not organize this save.'],
 		['Transient', 'InsufficientPermissions: HTTP 403 (POST https://example.com)', 'The organizer was denied access.'],
 		['Transient', 'The provider said: https://example.com', 'Stash could not organize this save.']
 	] as const) {

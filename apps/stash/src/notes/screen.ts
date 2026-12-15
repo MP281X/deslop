@@ -15,6 +15,24 @@ import {ORGANIZER_DENIED, ORGANIZER_FAILED} from './shared.ts'
 import {Message, noteRow, savedDay} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 
+// Stash's own reasons a save failed that help its owner, word for word. A stored reason can also hold a provider's or a tool's answer, which can name people or links, so any other text shows as the general reason.
+const SHOWN_REASONS = [
+	'An update interrupted this read. Retry to finish it.',
+	'Only public web links can be read.',
+	'Stash did not answer in time.',
+	'Tagging stopped before it finished.',
+	'The link could not be loaded.',
+	'The link host could not be found.',
+	'The link is not a web address.',
+	'The link points to a private network.',
+	'The link redirects too often.',
+	'The photo is larger than 20 MB.',
+	'The site answered with a bot check.',
+	'The site blocks automated reading.',
+	'The source is too large to read.',
+	'This note was deleted after it was saved.'
+]
+
 export const READING = {label: 'Reading', state: 'progress'} as const
 export const RETRY = 'Retry'
 
@@ -36,15 +54,11 @@ export function rowMessage(choice: RowChoice) {
 	return Message.Run({action: kind === 'retry' ? Action.cases.Retry.make({id}) : Action.cases.Remove.make({id})})
 }
 
-// Older saves can contain a provider response, including request URLs, instead of a reason.
 function reasonOf(note: NoteItem) {
 	if (Option.contains(note.failure, 'Unavailable')) return 'AI unavailable'
 	const issue = Option.getOrElse(note.issue, Function.constant(''))
-	if (Option.isSome(String.match(issue, /InsufficientPermissions|HTTP 403/iu))) {
-		return ORGANIZER_DENIED
-	}
-	if (Option.isSome(String.match(issue, /^(?:The |This |Stash |Only |An |Tagging )[^:/{}\n]{1,160}\.$/u))) return issue
-	return ORGANIZER_FAILED
+	if (Option.isSome(String.match(issue, /InsufficientPermissions|HTTP 403/iu))) return ORGANIZER_DENIED
+	return Array.contains(SHOWN_REASONS, issue) ? issue : ORGANIZER_FAILED
 }
 
 // Every failed save can be retried by hand. Its classification only limits automatic retries.
