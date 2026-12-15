@@ -8,6 +8,7 @@ import {
 	Duration,
 	Effect,
 	FileSystem,
+	HashSet,
 	Layer,
 	MutableRef,
 	Option,
@@ -85,7 +86,10 @@ it.layer(NodeServices.layer)(test =>
 				Tracking.layer.pipe(
 					Layer.provide(
 						Layer.mock(Flights, {
-							find: id => Effect.succeed(Array.findFirst(tickets, flight => flight.id === id)),
+							findMany: ids => {
+								const wanted = HashSet.fromIterable(ids)
+								return Effect.succeed(Array.filter(tickets, flight => HashSet.has(wanted, flight.id)))
+							},
 							replace: (_, after) => Queue.offer(replaced, after),
 							watch: Stream.concat(Stream.make(Board.make({documents: [], flights: tickets})), Stream.never)
 						})
@@ -131,11 +135,13 @@ it.effect(
 			Tracking.layer.pipe(
 				Layer.provide(
 					Layer.mock(Flights, {
-						find: id =>
-							Effect.as(
+						findMany: ids => {
+							const wanted = HashSet.fromIterable(ids)
+							return Effect.as(
 								Deferred.await(ready),
-								Array.findFirst(tickets, flight => flight.id === id)
-							),
+								Array.filter(tickets, flight => HashSet.has(wanted, flight.id))
+							)
+						},
 						watch: Stream.concat(Stream.make(Board.make({documents: [], flights: tickets})), Stream.never)
 					})
 				),

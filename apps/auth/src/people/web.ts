@@ -19,7 +19,7 @@ export function sessionsCell(h: WebHost, person: AuthRow) {
 		h,
 		person.sessions.active / person.sessions.total,
 		Figure.make({prefix: '', slot: 'none', unit: '', value: sessionsText(person.sessions)}),
-		{tone: 'healthy', width: 40}
+		{width: 40}
 	)
 }
 

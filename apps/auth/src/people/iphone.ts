@@ -115,7 +115,9 @@ export function requestEntry(screen: ListedScreen, theme: Theme, person: AuthRow
 		mark: portrait(theme.scheme, person, {initial: 'subheadline', size: 40}),
 		name: person.name,
 		pending: Option.contains(screen.answering, person.id),
-		subtitle: person.line
+		subtitle: person.state.text,
+		subtitleColor: iphonePalettes[theme.scheme].warning,
+		subtitleDetail: ` · ${person.line}`
 	})
 }
 

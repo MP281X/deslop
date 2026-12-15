@@ -4,7 +4,7 @@ import {Number, Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} f
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 
-import {LIST_SURFACE, Modifier} from './modifiers.ts'
+import {Modifier, listSurface} from './modifiers.ts'
 import type {SwiftUIViewEncoded} from './swift-ui.ts'
 
 import type {Press} from '#src/shared/model.ts'
@@ -94,7 +94,12 @@ export type SearchOptions<M> = {
 }
 
 // The list with its search: the field binds to the screen's query once it attaches, and hears each edit and each scope chosen.
-export function searchable<M>(list: ListElement<M>, search: SearchOptions<M>, rows: Native.NoTextInput<M>) {
+export function searchable<M>(
+	list: ListElement<M>,
+	search: SearchOptions<M>,
+	rows: Native.NoTextInput<M>,
+	options: {readonly meterRows: boolean}
+) {
 	return NativeField(search.host, {
 		key: 'search',
 		view: field => {
@@ -104,7 +109,7 @@ export function searchable<M>(list: ListElement<M>, search: SearchOptions<M>, ro
 				// The field takes the shared text object's numeric id, absent until it attaches.
 				onSome: text =>
 					list.prop('modifiers', [
-						...LIST_SURFACE,
+						...listSurface(options),
 						Modifier.cases.searchable.make({placement: 'automatic', prompt: search.prompt, text}),
 						...Option.toArray(
 							Option.map(scopes, found =>

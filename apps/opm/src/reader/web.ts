@@ -7,17 +7,7 @@ import {Icon} from '@deslop/components/web'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {
-	clipped,
-	container,
-	fill,
-	grid,
-	mono,
-	muted,
-	passive,
-	positioned,
-	statusMessage
-} from '@deslop/components/web/styles'
+import {clipped, container, fill, grid, muted, passive, positioned, statusMessage} from '@deslop/components/web/styles'
 
 import type {OpmScreen} from '#app'
 
@@ -164,7 +154,8 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							.class('split-state')
 							.style(statusMessage)
 							.children(
-								h.p.attr('role', 'status').children('Chapter unavailable'),
+								h.span.style({color: colors.error}).children(Icon(h, 'exclamationmark.triangle', 24)),
+								h.p.attr('role', 'status').children(`Couldn’t Load ${reader.title}`),
 								screen.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
 							)),
 			reader.ready &&
@@ -222,10 +213,14 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 														.attr('data-side', page.side)
 														.children(
 															page.failed
-																? h.p
+																? h.span
 																		.class('split-page-status')
-																		.style({...mono, ...muted, margin: '0', textAlign: 'center'})
-																		.children(`Page ${Number.increment(page.page)} unavailable`)
+																		.style({...statusMessage, gap: '8px', margin: '0'})
+																		.attrs({role: 'status'})
+																		.children(
+																			h.span.style({color: colors.progress}).children(Icon(h, 'arrow.clockwise', 20)),
+																			`Retrying Page ${Number.increment(page.page)}`
+																		)
 																: screen
 																		.watch(
 																			h.img,
@@ -247,13 +242,19 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 						),
 						// Until the next chapter's pages arrive, its place at the end of the strip names it.
 						Predicate.isNotUndefined(screen.edge) &&
-							h.p
+							h.span
 								.key('edge')
 								.class('split-page-status')
-								.style({...mono, ...muted, margin: '0', textAlign: 'center'})
+								.style({
+									...statusMessage,
+									color: screen.edge.failed ? colors.error : undefined,
+									gap: '8px',
+									margin: '0'
+								})
 								.attrs({'data-turn': screen.edge.key, role: 'status'})
 								.children(
-									screen.edge.failed ? `Chapter ${screen.edge.number} unavailable` : `Chapter ${screen.edge.number}`
+									screen.edge.failed && Icon(h, 'exclamationmark.triangle', 20),
+									screen.edge.failed ? `Couldn’t Load Chapter ${screen.edge.number}` : `Chapter ${screen.edge.number}`
 								)
 					)
 		)

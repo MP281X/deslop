@@ -63,7 +63,8 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						label: exposures ? 'Exposures' : 'Overview',
 						mark: Option.none(),
 						press: Option.some<Press>((el, event) => screen.page(el, event, exposures)),
-						share: Option.none()
+						share: Option.none(),
+						symbol: Option.some(exposures ? 'globe' : 'server.rack')
 					})),
 					retry: screen.retry
 				}),

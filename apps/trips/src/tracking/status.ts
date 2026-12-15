@@ -6,6 +6,7 @@ import {
 	Equal,
 	Function,
 	Option,
+	Record,
 	Result,
 	String,
 	Struct,
@@ -143,6 +144,17 @@ export function unchangedAt(at: DateTime.Utc) {
 				Equal.equals(found.live, flight.live) &&
 				Option.isSome(checkEvery(found, at))
 		)
+}
+
+// The group's flights still stored as they were, from the rows read in one query.
+export function unchangedIn(group: readonly Flight[], found: Readonly<Record<string, Flight>>, at: DateTime.Utc) {
+	return Array.getSomes(
+		Array.zipWith(
+			group,
+			Array.map(group, flight => Record.get(found, flight.id)),
+			unchangedAt(at)
+		)
+	)
 }
 
 // The provider's report a stored flight takes from one answer, beside the flight.

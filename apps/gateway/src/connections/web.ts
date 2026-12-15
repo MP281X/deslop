@@ -49,7 +49,9 @@ export function serverDetail(h: WebHost, names: readonly string[]) {
 				'tools',
 				'Tools',
 				Array.map(names, name =>
-					Row.Root(h, {code: true, key: `tool:${name}`}).children(Row.Content(h).children(Row.Title(h, {text: name})))
+					Row.Root(h, {code: true, key: `tool:${name}`}).children(
+						Row.Content(h).children(LogoTile(h, {symbol: 'terminal'}), Row.Title(h, {text: name}))
+					)
 				),
 				{count: names.length}
 			)

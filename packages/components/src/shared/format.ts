@@ -225,6 +225,11 @@ export function rangeLabel(range: string) {
 	)
 }
 
+// The range without its unit's space, for a compact toolbar label such as "10min" or "7d".
+export function compactRangeLabel(range: string) {
+	return String.replaceAll(rangeLabel(range), UNIT_SPACE, '')
+}
+
 // The time of day at a place, by its IANA zone: "15:28" at a station.
 export function clockIn(at: DateTime.Utc, timeZone: string, unit: ClockUnit = 'minute') {
 	return inZone(DateTime.makeZonedUnsafe(at, {timeZone}), unit)

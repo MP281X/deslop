@@ -5,6 +5,7 @@ import type {View} from 'effect/ui'
 import {countOf} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import type {Tone} from '@deslop/components/tokens'
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -13,6 +14,7 @@ import type {Target} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {breaks} from '@deslop/components/web/styles'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {StashScreen} from '#app'
 
@@ -75,6 +77,7 @@ function rules(
 			Array.map(lines, line =>
 				Row.Root(h, {key: `${place.key}:${line.key}`}).children(
 					Row.Content(h).children(
+						LogoTile(h, {symbol: 'doc.text', tint: colors.ink3}),
 						Row.Labels(h).children(
 							Row.Title(h, {text: `${line.title}: ${line.rule}`, wrap: true}),
 							...Array.map(line.cited, note => {

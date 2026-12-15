@@ -27,7 +27,7 @@ import {AuthError, AuthReason, SessionId, UserId, asAuthError} from '@deslop/run
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, ListedSession, RequestCount, SlotRequests} from './contract.ts'
+import {CookieSession, ListedSession, LiveSession, RequestCount, SlotRequests} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from './shared.ts'
 
@@ -74,7 +74,7 @@ export class Sessions extends Context.Service<
 		readonly forgetPerson: (user: UserId) => Effect.Effect<void, AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
 		// Every live session, whoever it belongs to, for the people list.
-		readonly live: Effect.Effect<CookieSession[], AuthError>
+		readonly live: Effect.Effect<LiveSession[], AuthError>
 		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
 		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
 		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
@@ -169,8 +169,9 @@ export class Sessions extends Context.Service<
 					const since = cutoff(yield* DateTime.now)
 					return yield* SqlSchema.findAll({
 						Request: Schema.Void,
-						Result: CookieSession,
-						execute: () => sql`SELECT * FROM ${table} WHERE lastSeenAt > ${since} ORDER BY lastActivityAt DESC`
+						Result: LiveSession,
+						execute: () =>
+							sql`SELECT userId, lastActivityAt FROM ${table} WHERE lastSeenAt > ${since} ORDER BY lastActivityAt DESC`
 					})()
 				}).pipe(Effect.withSpan('Sessions.live'), asAuthError('Cannot list sessions'))
 				// The minutes of the range's newest slots, summed into its slots, which are whole multiples of the slot length.

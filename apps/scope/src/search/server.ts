@@ -30,9 +30,9 @@ import {
 	TracesAnswer
 } from './contract.ts'
 import type {FindTracesParams, ListOperationsParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
-import {LEVELS, attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
+import {attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
 
-import {Log, LogCursor, SourceLog, Span, appName, sideOf} from '#telemetry/contract.ts'
+import {LOG_LEVELS, Log, LogCursor, SourceLog, Span, appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {logLevelOf} from '#telemetry/shared.ts'
@@ -234,7 +234,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						cursor: input.cursor,
 						cutoff,
 						limit: input.limit,
-						minimum: Option.map(input.level, level => LEVELS[level]),
+						minimum: Option.map(input.level, level => LOG_LEVELS[level]),
 						services,
 						text: Option.map(input.text, String.toLowerCase),
 						traceId: input.trace

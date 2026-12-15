@@ -167,3 +167,8 @@ export const LIST_SURFACE = [
 	Modifier.cases.listStyle.make({style: 'insetGrouped'}),
 	Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'})
 ] as const
+
+// A list's base surface, with taller rows where a row draws its meters.
+export function listSurface(options: {readonly meterRows: boolean}) {
+	return options.meterRows ? [...LIST_SURFACE, Modifier.cases.meterRows.make({})] : LIST_SURFACE
+}

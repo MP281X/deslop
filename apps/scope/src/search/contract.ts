@@ -165,7 +165,7 @@ export class SearchLogsParams extends Schema.Class<SearchLogsParams, {readonly b
 	app: Schema.OptionFromOptionalKey(AppFilter),
 	cursor: Schema.OptionFromOptionalKey(LogCursor),
 	level: pipe(
-		Schema.Literals(['error', 'warn', 'info', 'debug']),
+		LogLevel,
 		Schema.OptionFromOptionalKey,
 		Schema.annotateEncoded({description: 'Minimum severity; omit for every level.'})
 	),

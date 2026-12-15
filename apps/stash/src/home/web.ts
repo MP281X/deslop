@@ -16,6 +16,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {headerActions, list, searchField, section, sheet, splitPane, viewControl} from '@deslop/components/web/split'
 import {breaks, statusMessage} from '@deslop/components/web/styles'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
@@ -40,7 +41,11 @@ function tagRow(h: WebHost, screen: StashScreen, tag: TagName, value: string) {
 				href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
 				open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
 			}
-		}).children(Row.Title(h, {text: tag}), !String.isEmpty(value) && Row.Value(h, {text: value}))
+		}).children(
+			LogoTile(h, {symbol: 'tag', tint: colors.ink2}),
+			Row.Title(h, {text: tag}),
+			!String.isEmpty(value) && Row.Value(h, {text: value})
+		)
 	)
 }
 
@@ -219,7 +224,8 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							label: 'All saves',
 							mark: Option.none(),
 							press: Option.some(screen.selection.back),
-							share: Option.none()
+							share: Option.none(),
+							symbol: Option.some('list.bullet')
 						},
 						...Array.map(screen.home.tags, tag => ({
 							count: Option.some(tag.count),
@@ -230,7 +236,8 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							press: Option.some(<B extends View.PartTarget<string>>(link: B, event: string) =>
 								screen.openTag(link, event, tag.name)
 							),
-							share: Option.some(tag.count / busiest)
+							share: Option.some(tag.count / busiest),
+							symbol: Option.some('tag' as const)
 						}))
 					],
 					retry: screen.retry

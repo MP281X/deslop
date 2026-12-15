@@ -37,8 +37,6 @@ import type {
 } from '#telemetry/contract.ts'
 import {diagnosis, logLevelOf} from '#telemetry/shared.ts'
 
-export const LEVELS = {debug: 5, error: 17, info: 9, warn: 13}
-
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.
 export function attributesFlat(attributes: Attributes, name: string, options: {readonly failedSpan: boolean}) {
 	const entries = pipe(

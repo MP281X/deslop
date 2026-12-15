@@ -180,6 +180,14 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			Result: SavedFlight,
 			execute: id => sql`SELECT * FROM ${sql(Flight.table)} WHERE id = ${id}`
 		})
+		const findMany = SqlSchema.findAll({
+			Request: Schema.Array(FlightId),
+			Result: SavedFlight,
+			execute: ids =>
+				Array.isReadonlyArrayEmpty(ids)
+					? sql`SELECT * FROM ${sql(Flight.table)} WHERE 0`
+					: sql`SELECT * FROM ${sql(Flight.table)} WHERE id IN ${sql.in(ids)}`
+		})
 
 		const documents = yield* makeDocuments
 
@@ -293,6 +301,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			events: Stream.withSpan(boardEvents(watch), 'Flights.events', {attributes: {'rpc.stream': true}}),
 			find: Effect.fn('Flights.find')((id: FlightId) =>
 				find(id).pipe(Effect.map(Option.map(publicFlight)), asFlightsError)
+			),
+			findMany: Effect.fn('Flights.findMany')((ids: readonly FlightId[]) =>
+				findMany(ids).pipe(Effect.map(Array.map(publicFlight)), asFlightsError)
 			),
 			list: listAll.pipe(Effect.map(Array.map(publicFlight)), asFlightsError, Effect.withSpan('Flights.list')),
 			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {

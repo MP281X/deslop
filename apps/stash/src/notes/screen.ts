@@ -18,6 +18,16 @@ import type {Model} from '#home/screen.ts'
 // Stash's own reasons a save failed that help its owner, word for word. A stored reason can also hold a provider's or a tool's answer, which can name people or links, so any other text shows as the general reason.
 const SHOWN_REASONS = [
 	'An update interrupted this read. Retry to finish it.',
+	'Loading the picture took too long.',
+	'Stash could not hear the video.',
+	'The GitHub page is neither a repository nor an issue.',
+	'The link names no post.',
+	'The note changed while it was being read.',
+	'The picture is not a JPEG, PNG, WebP or GIF image.',
+	'The picture is too large.',
+	'The short link leads to no post.',
+	'The source answered in an unknown format.',
+	'This link could not be read directly. Stash did not send it to the external article reader because it may be private.',
 	'Only public web links can be read.',
 	'Stash did not answer in time.',
 	'Tagging stopped before it finished.',
@@ -58,6 +68,7 @@ function reasonOf(note: NoteItem) {
 	if (Option.contains(note.failure, 'Unavailable')) return 'AI unavailable'
 	const issue = Option.getOrElse(note.issue, Function.constant(''))
 	if (Option.isSome(String.match(issue, /InsufficientPermissions|HTTP 403/iu))) return ORGANIZER_DENIED
+	if (Option.isSome(String.match(issue, /^(?:The link|The README) answered with status \d{3}\.$/u))) return issue
 	return Array.contains(SHOWN_REASONS, issue) ? issue : ORGANIZER_FAILED
 }
 

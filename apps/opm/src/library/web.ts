@@ -15,14 +15,11 @@ import '@deslop/components/web/opm.css'
 
 import type {OpmScreen} from '#app'
 
-import {OpmRoute, listedSeries, resumeOf} from './screen.ts'
+import {SERIES_GLYPHS, OpmRoute, listedSeries, resumeOf} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
 import {toolbarOf} from '#navigation/screen.ts'
-
-// The series as a glyph where a cover is missing or failed: a book for the manga and a globe for the web.
-const SERIES_GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
 // The bar's tone: blue while part read, green once read.
 const BAR_TONES = {new: 'inactive', read: 'healthy', reading: 'progress', unread: 'inactive'} as const satisfies Record<
@@ -126,7 +123,8 @@ export function seriesPages(screen: OpmScreen): readonly NavPage[] {
 			Option.filter(source => !HashSet.has(screen.failedArt, source))
 		),
 		press: Option.none(),
-		share: Option.none()
+		share: Option.none(),
+		symbol: Option.some(SERIES_GLYPHS[series])
 	}))
 }
 

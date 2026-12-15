@@ -9,7 +9,7 @@ import {figureColumn, figureValue} from './figures.ts'
 import type {FigureOptions} from './figures.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
-import {LIST_SURFACE, Modifier, SECONDARY} from './modifiers.ts'
+import {Modifier, SECONDARY, listSurface} from './modifiers.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
 import {neutralTint, packageView} from './swift-ui.ts'
@@ -470,8 +470,10 @@ export function list<M>(
 		readonly selection?: {readonly id: Option.Option<string> | readonly string[]; readonly select: Press} | undefined
 	}
 ) {
-	const surface = options.meterRows === true ? [...LIST_SURFACE, Modifier.cases.meterRows.make({})] : LIST_SURFACE
-	const base = ui.List<M>().key(options.key).prop('modifiers', surface)
+	const base = ui
+		.List<M>()
+		.key(options.key)
+		.prop('modifiers', listSurface({meterRows: options.meterRows === true}))
 	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,
 		onSome: selection =>
@@ -482,7 +484,7 @@ export function list<M>(
 	})
 	return Option.match(Option.fromUndefinedOr(options.search), {
 		onNone: () => selected.children(options.rows),
-		onSome: search => searchable(selected, search, options.rows)
+		onSome: search => searchable(selected, search, options.rows, {meterRows: options.meterRows === true})
 	})
 }
 

@@ -1,8 +1,8 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Number, Option, String, pipe} from 'effect'
 
 import {countFormat, countOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {countedSection, list, row, rowAction, section} from '@deslop/components/native/pane'
+import {countedSection, list, readingBar, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, searching, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -32,12 +32,17 @@ function browse(screen: StashScreen, theme: Theme, home: Home, layout: ColumnLay
 			Array.map(day.rows, note => saveRow(screen, theme, note, layout))
 		)
 	)
+	const busiest = Array.reduce(home.tags, 1, (most, tag) => Number.max(most, tag.count))
 	const tags = Array.map(home.tags, tag =>
 		row<never>(system, theme, {
+			figures: readingBar<never>(system, theme.scheme, {
+				fraction: tag.count / busiest,
+				value: countFormat.format(tag.count),
+				width: theme.large ? 96 : 52
+			}),
 			id: tagRowId(tag.name),
 			mark: tagMark(theme.scheme, tagSymbol(tag.name, tag.symbol), quiet),
-			name: tag.name,
-			value: countFormat.format(tag.count)
+			name: tag.name
 		})
 	)
 	return [
@@ -116,6 +121,7 @@ export function saved(h: PhoneHost, screen: StashScreen, theme: Theme, layout: C
 	}
 	return list<never>(system, {
 		key: 'home',
+		meterRows: true,
 		rows: Option.match(home.results, {
 			onNone: () => browse(screen, theme, home, layout),
 			onSome: found => results(screen, theme, home, found, layout)

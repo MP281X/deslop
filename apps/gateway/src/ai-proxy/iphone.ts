@@ -16,7 +16,7 @@ import type {GatewayScreen} from '#app'
 import type {AiProvider} from './contract.ts'
 import type {KeyRow} from './screen.ts'
 
-import {markOf} from '#connections/screen.ts'
+import {appMarkOf} from '#connections/screen.ts'
 import {REPLACE} from '#entry/screen.ts'
 import {RESERVED_SPEND, spanned, spendFigure, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
@@ -94,7 +94,7 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 					fact<never>(system, theme, {
 						id: `app:${app.name}`,
 						mark: LogoTile<never>(system, {
-							...Option.getOrUndefined(markOf(Option.some({host: `${app.name}.mp281x.xyz`}))),
+							...Option.getOrUndefined(appMarkOf(app.name)),
 							scheme: theme.scheme,
 							symbol: 'app',
 							tint: iphonePalettes[theme.scheme].ink2

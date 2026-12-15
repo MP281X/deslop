@@ -202,12 +202,28 @@ function rove(name: string, stops: string, current: string, orientation: ListNav
 				all[move.next]?.focus()
 				settle()
 			}
-			const observer = new MutationObserver(settle)
+			const frame = MutableRef.make(Option.none<number>())
+			const observer = new MutationObserver(() => {
+				if (Option.isSome(MutableRef.get(frame))) return
+				MutableRef.set(
+					frame,
+					Option.some(
+						requestAnimationFrame(() => {
+							MutableRef.set(frame, Option.none())
+							settle()
+						})
+					)
+				)
+			})
 			observer.observe(node, {attributeFilter: ['aria-current', 'aria-pressed'], childList: true, subtree: true})
 			node.addEventListener('keydown', onKeyDown)
 			node.addEventListener('focusin', settle)
 			settle()
 			return () => {
+				Option.match(MutableRef.get(frame), {
+					onNone: Function.constVoid,
+					onSome: pending => cancelAnimationFrame(pending)
+				})
 				observer.disconnect()
 				node.removeEventListener('keydown', onKeyDown)
 				node.removeEventListener('focusin', settle)

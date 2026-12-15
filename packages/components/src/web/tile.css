@@ -8,6 +8,21 @@
 	width: 24px;
 }
 
+.design-tile:has(> .design-tile-state) {
+	position: relative;
+}
+
+.design-tile > .design-tile-state {
+	border: 2px solid var(--canvas);
+	border-radius: 50%;
+	bottom: -4px;
+	box-sizing: border-box;
+	height: 10px;
+	position: absolute;
+	right: -4px;
+	width: 10px;
+}
+
 .design-tile[data-pale] {
 	background: light-dark(var(--ink), var(--tile));
 }

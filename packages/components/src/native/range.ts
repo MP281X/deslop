@@ -1,10 +1,10 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {Modifier} from './modifiers.ts'
 import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
-import {rangeLabel} from '#src/shared/format.ts'
+import {compactRangeLabel, rangeLabel} from '#src/shared/format.ts'
 import type {ToolbarOptions} from '#src/shared/model.ts'
 
 // The range a screen draws over, drawn from the screen's own state with the chart it scopes, so it is there on the first render.
@@ -76,7 +76,7 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 				.children(
 					ui
 						.Text<M>()
-						.prop('text', String.replace(rangeLabel(options.selected), ' ', ''))
+						.prop('text', compactRangeLabel(options.selected))
 						.prop('modifiers', [
 							Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
 							Modifier.cases.monospacedDigit.make({})

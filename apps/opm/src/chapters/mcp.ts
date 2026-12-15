@@ -31,6 +31,7 @@ import {
 	byChapterNumber,
 	isNewRelease,
 	keyOf,
+	newestOpened,
 	readingAt,
 	Position
 } from './contract.ts'
@@ -118,10 +119,12 @@ export function latestOf(rows: readonly ChapterRow[]) {
 	const bySeries = Array.groupBy(rows, Struct.get('series'))
 	return Array.map(Series.literals, series => {
 		const own = bySeries[series] ?? Array.empty<ChapterRow>()
-		const opened = pipe(
-			own,
-			Array.findFirst(row => row.reading !== 'unread'),
-			Option.map(Struct.get('number'))
+		const opened = newestOpened(
+			pipe(
+				own,
+				Array.filter(row => row.reading !== 'unread'),
+				Array.map(Struct.get('number'))
+			)
 		)
 		return SeriesLatest.make({
 			latest: Array.head(own),
@@ -136,10 +139,17 @@ export const latestToolHandlers = latestTools.toLayer(
 	Effect.gen(function* () {
 		const chapters = yield* Chapters
 		// The first event of each stream is the whole catalogue and every saved position.
+		const readProgress = pipe(
+			Stream.runHead(chapters.progress),
+			Effect.flatMap(Effect.fromOption),
+			Effect.catchTag('NoSuchElementError', cause =>
+				Effect.fail(ChaptersError.make({cause: Option.some(cause), message: 'The chapters could not be read.'}))
+			)
+		)
 		const snapshot = Effect.catchTag(
 			Effect.gen(function* () {
 				const catalogue = yield* Effect.flatMap(Stream.runHead(chapters.events), Effect.fromOption)
-				const progress = yield* Effect.flatMap(Stream.runHead(chapters.progress), Effect.fromOption)
+				const progress = yield* readProgress
 				const positions = HashMap.fromIterable(Array.map(progress.upserted, point => Tuple.make(point.key, point)))
 				return {entries: catalogue.upserted, positions, progress, rows: chapterRows(catalogue.upserted, positions)}
 			}),
@@ -150,31 +160,32 @@ export const latestToolHandlers = latestTools.toLayer(
 			latest_chapters: () => Effect.map(snapshot, read => ({series: latestOf(read.rows)})),
 			// A mark is written once, against the version it read; a commit from another reader in between is reported, not overwritten.
 			mark_chapter: Effect.fnUntraced(function* (input) {
-				yield* snapshot.pipe(
-					Effect.flatMap(read =>
-						chapters.write(
-							ReadingSave.make({
-								base: ProgressVersion.make({
-									epoch: read.progress.epoch,
-									version: pipe(
-										read.positions,
-										HashMap.get(keyOf(input)),
-										Option.match({onNone: Function.constant(0), onSome: found => found.version})
-									)
-								}),
-								intent: ReadingIntent.cases.Mark.make({chapter: keyOf(input), read: input.read})
-							})
-						)
+				const read = yield* snapshot
+				yield* Effect.filterOrFail(
+					chapters.write(
+						ReadingSave.make({
+							base: ProgressVersion.make({
+								epoch: read.progress.epoch,
+								version: pipe(
+									read.positions,
+									HashMap.get(keyOf(input)),
+									Option.match({onNone: Function.constant(0), onSome: found => found.version})
+								)
+							}),
+							intent: ReadingIntent.cases.Mark.make({chapter: keyOf(input), read: input.read})
+						})
 					),
-					Effect.filterOrFail(
-						written => !Predicate.isTagged(written, 'Stale'),
-						() =>
-							ReadingError.make({
-								message: 'Another reader moved this chapter; read the chapters again before marking it.'
-							})
-					)
+					written => !Predicate.isTagged(written, 'Stale'),
+					() =>
+						ReadingError.make({
+							message: 'Another reader moved this chapter; read the chapters again before marking it.'
+						})
 				)
-				const rows = (yield* snapshot).rows
+				// A mark changes no chapter, only the saved positions.
+				const positions = HashMap.fromIterable(
+					Array.map((yield* readProgress).upserted, point => Tuple.make(point.key, point))
+				)
+				const rows = chapterRows(read.entries, positions)
 				const newer = pipe(
 					rows,
 					latestOf,

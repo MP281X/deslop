@@ -51,7 +51,12 @@ const LONGEST_RETRY = Duration.minutes(1)
 
 type Downloaded = PageAddress & {index: number; network: boolean; renderer: number; uri: Option.Option<string>}
 
-const retries = Stream.iterate(FIRST_RETRY, wait => pipe(wait, Duration.times(2), Duration.min(LONGEST_RETRY)))
+// The wait before a retry: the first is a second, each next twice as long up to a minute.
+function retryDelay(attempt: number) {
+	return FIRST_RETRY.pipe(Duration.times(2 ** Number.decrement(attempt)), Duration.min(LONGEST_RETRY))
+}
+
+const retries = Stream.map(Stream.iterate(1, Number.increment), retryDelay)
 
 // A failed stage closes before the wait. Only a decoded file stays leased to the page.
 function downloaded(device: PageDevice['Service'], page: PageAddress & {index: number; renderer: number}) {
@@ -80,12 +85,11 @@ export function downloadPage(page: PageAddress & {attempt: number; index: number
 				onSome: device =>
 					page.attempt === 0
 						? downloaded(device, page)
-						: FIRST_RETRY.pipe(
-								Duration.times(2 ** Number.decrement(page.attempt)),
-								Duration.min(LONGEST_RETRY),
-								Effect.sleep,
-								Effect.as(downloaded(device, page)),
-								Stream.unwrap
+						: Stream.unwrap(
+								Effect.gen(function* () {
+									yield* Effect.sleep(retryDelay(page.attempt))
+									return downloaded(device, page)
+								})
 							)
 			})
 		),

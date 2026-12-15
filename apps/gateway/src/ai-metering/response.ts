@@ -5,8 +5,20 @@ import {anthropicEntry, isFinalUsage, openAiEntry} from './estimate.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
 
+// Streaming providers send token deltas as most events; only events that can carry usage, cost or Anthropic's stop need JSON decoding.
+function canCarryUsage(text: string) {
+	return (
+		String.includes(text, '"usage"') ||
+		String.includes(text, '"usageMetadata"') ||
+		String.includes(text, '"cost"') ||
+		String.includes(text, 'message_stop')
+	)
+}
+
 export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvider = 'opencode') {
-	if (String.isEmpty(String.trim(text)) || text === '[DONE]') return Result.succeed({entry, finalUsage: false})
+	if (String.isEmpty(String.trim(text)) || text === '[DONE]' || !canCarryUsage(text)) {
+		return Result.succeed({entry, finalUsage: false})
+	}
 	const result = Schema.decodeResult(Schema.fromJsonString(ProviderUsage))(text)
 	if (Result.isFailure(result)) return Result.fail(result.failure)
 	const decoded = result.success

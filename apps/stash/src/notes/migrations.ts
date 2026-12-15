@@ -393,6 +393,13 @@ export function migrations(files: Context.Context<NoteFiles>) {
 					retryAt = CASE WHEN issue IN ${sql.in(PERMANENT_ISSUES)} THEN NULL ELSE retryAt END
 					WHERE status = 'failed'`
 				yield* recordChange(sql, NOTE_UPDATE)
+			}),
+			// The scheduler and the rules read only small pending sets: organizing, failed retries and saves still without a document.
+			'0017_scheduler_indexes': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`CREATE INDEX notes_by_organizing ON notes (id) WHERE status = 'organizing'`
+				yield* sql`CREATE INDEX notes_by_retry ON notes (retryAt, id) WHERE status = 'failed'`
+				yield* sql`CREATE INDEX notes_by_unread ON notes (createdAt, id) WHERE status = 'ready' AND document IS NULL AND rereadIssue IS NULL`
 			})
 		}),
 		table: 'notes_migrations'

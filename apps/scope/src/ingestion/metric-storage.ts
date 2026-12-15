@@ -23,26 +23,26 @@ export function metricStorage(
 	return {
 		// The oldest points go first, a bounded batch at a time, as traces do; a series goes with its last point.
 		deleteMetrics: Effect.fnUntraced(function* (cutoff: Option.Option<DateTime.Utc>) {
-			if (
-				Array.isReadonlyArrayEmpty(
-					yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
-						yield* sql`DELETE FROM ${sql(StoredMetricPoint.table)} WHERE id IN (
-							SELECT id FROM metric_points
-							${Option.match(cutoff, {
-								onNone: () => sql``,
-								onSome: before => sql`WHERE time < ${DateTime.toEpochMillis(before)}`
-							})}
-							ORDER BY time, id LIMIT ${EVICTED_POINTS}
-						) RETURNING metric`
-					)
-				)
-			) {
-				return false
-			}
+			const deleted = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
+				yield* sql`DELETE FROM ${sql(StoredMetricPoint.table)} WHERE id IN (
+					SELECT id FROM metric_points
+					${Option.match(cutoff, {
+						onNone: () => sql``,
+						onSome: before => sql`WHERE time < ${DateTime.toEpochMillis(before)}`
+					})}
+					ORDER BY time, id LIMIT ${EVICTED_POINTS}
+				) RETURNING metric`
+			)
+			if (Array.isReadonlyArrayEmpty(deleted)) return false
+			// Only the series that just lost points can have lost their last one.
+			const metrics = Array.dedupe(Array.map(deleted, Struct.get('metric')))
 			yield* deleteOrphanResources(
 				Array.map(
 					yield* Schema.decodeUnknownEffect(Resources)(
-						yield* sql`DELETE FROM ${sql(StoredMetric.table)} WHERE NOT EXISTS (SELECT 1 FROM metric_points WHERE metric_points.metric = metrics.id) RETURNING resource`
+						yield* sql`DELETE FROM ${sql(StoredMetric.table)}
+							WHERE id IN ${sql.in(metrics)}
+							AND NOT EXISTS (SELECT 1 FROM metric_points WHERE metric_points.metric = metrics.id)
+							RETURNING resource`
 					),
 					Struct.get('resource')
 				)

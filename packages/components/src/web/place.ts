@@ -126,15 +126,21 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			})
 		}
 		const resized = new ResizeObserver(entries => {
-			for (const entry of entries) {
-				if (!entry.target.checkVisibility()) {
-					hidden.add(entry.target)
-				} else if (hidden.delete(entry.target)) {
+			// A resize within a visible pane leaves focus where the user put it.
+			if (
+				Array.reduce(entries, false, (found, entry) => {
+					if (!entry.target.checkVisibility()) {
+						hidden.add(entry.target)
+						return found
+					}
+					if (!hidden.delete(entry.target)) return found
 					const scroller = entry.target.querySelector('[data-scroll]')
 					if (Predicate.isNotNull(scroller)) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
-				}
+					return true
+				})
+			) {
+				restore()
 			}
-			restore()
 		})
 		// Removing a focused retry button can leave focus on the document without resizing a pane.
 		function focusOut(event: FocusEvent) {

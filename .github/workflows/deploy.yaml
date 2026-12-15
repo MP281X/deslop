@@ -24,7 +24,8 @@ env:
 jobs:
   verify:
     name: Verify
-    if: github.event.action != 'closed' || (github.event.pull_request.merged && github.base_ref == 'main')
+    # Title and body edits verify nothing; retargeting a pull request changes the merge result.
+    if: (github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event.pull_request.merged && github.base_ref == 'main')
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     # A newer push replaces the older verification: a pull request's ref is its merge ref, and each release ships everything since the last one.
