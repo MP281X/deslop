@@ -11,6 +11,7 @@ import type {ColumnOptions} from '@deslop/components/native/split'
 import {listMessage} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -153,6 +154,11 @@ export function metricDetail(
 									row<never>(system, look.theme, {
 										color: entry.failing ? palette.error : undefined,
 										id: `label:${label.key}:${entry.value}`,
+										mark: LogoTile<never>(system, {
+											scheme: look.theme.scheme,
+											symbol: 'tag',
+											...(entry.failing && {state: 'error'})
+										}),
 										name: entry.failing ? `Failed · ${shortHash(entry.value)}` : shortHash(entry.value),
 										subtitle: entry.count > 0 ? countPart(entry.count, 'observation', 'observations') : undefined,
 										value: figureText(entry.figure, detail.unit)

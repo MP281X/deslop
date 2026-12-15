@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, Cause, DateTime, HashSet, Option} from 'effect'
+import {Array, Cause, DateTime, HashSet, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -10,7 +10,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthRoute} from '#reads'
 
-import {homeOf, indexOf, totalOf} from './screen.ts'
+import {homeOf, totalOf} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
 import {Writes} from '#identity/screen.ts'
@@ -62,7 +62,7 @@ function modelOf(
 	return {
 		account: AsyncResult.success(Option.some(viewer)),
 		admission: Option.none(),
-		denying: Option.none(),
+		asking: Option.none(),
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),
@@ -178,12 +178,6 @@ it('lists sessions with requests in the range first, then the newest lease, each
 		DateTime.toEpochMillis(board.rows[1]?.endsAt ?? now),
 		DateTime.toEpochMillis(now) - HOUR + 30 * 24 * HOUR
 	)
-})
-
-it('finds the slot of a number', () => {
-	const board = boardOf([phone], [], '24h', now)
-	assert.deepStrictEqual(indexOf(board, board.first + 5), Option.some(5))
-	assert.isTrue(Option.isNone(indexOf(board, Number.decrement(board.first))))
 })
 
 it('draws each section once its own reads arrive, and says where one could not be read', () => {

@@ -16,16 +16,15 @@ import type {Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {HEADROOM, SLOTS, bars} from '@deslop/components/board'
-import {inZone, percentOf} from '@deslop/components/format'
+import {HEADROOM, SLOTS} from '@deslop/components/board'
+import {Figure, figureText, inZone, percentOf} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ItemId} from '#inventory/contract.ts'
-import type {AppId, InventoryWatch, InventoryItem} from '#inventory/contract.ts'
+import type {AppId, InventoryWatch} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
-import {itemOwner} from '#inventory/shared.ts'
 import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {MetricsRead} from '#metrics/screen.ts'
@@ -73,6 +72,10 @@ export function machineDetail(snapshot: InventoryWatch, history: Option.Option<M
 	}
 }
 
+export function loadFigure(value: number) {
+	return Figure.make({prefix: '', slot: 'none', unit: '', value: value.toFixed(2)})
+}
+
 export function loadAverages(history: Option.Option<MachineHistory>) {
 	return pipe(
 		history,
@@ -81,7 +84,7 @@ export function loadAverages(history: Option.Option<MachineHistory>) {
 		Option.map(values =>
 			pipe(
 				values,
-				Array.map(value => value.toFixed(2)),
+				Array.map(value => figureText(loadFigure(value))),
 				Array.join(' / ')
 			)
 		)
@@ -180,31 +183,6 @@ export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
 	})
 }
 
-// The index of a slot number; a slot that has left the window has none.
-export function indexOf(board: Board, slot: number) {
-	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < SLOTS)
-}
-
-export function cpuLabel(percent: number) {
-	if (percent >= 1) return `${Number.round(percent, 0)}%`
-	if (percent >= 0.1) return `${percent.toFixed(1)}%`
-	return '0%'
-}
-
-// The machine's CPU over the range as bars in one colour, on a scale of the whole machine.
-export function cpuBarsOf(board: Board, color: string) {
-	return Array.flatMap(board.moments, (moment, at) =>
-		pipe(
-			moment,
-			Option.flatMap(Struct.get('cpu')),
-			Option.match({
-				onNone: Array.empty<ReturnType<typeof bars>[number]>,
-				onSome: cpu => bars(at, [{color, value: cpu}], 100)
-			})
-		)
-	)
-}
-
 // What the machine, or one service, held in a moment; none when the moment wasn't read.
 export function memoryAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
 	return Option.match(id, {
@@ -215,57 +193,6 @@ export function memoryAt(moment: Option.Option<Moment>, id: Option.Option<AppId>
 
 export function readingTime(moment: Option.Option<Moment>) {
 	return shown(moment, value => inZone(value.time, 'second'))
-}
-
-// A service's CPU and memory in a moment, each for its own column; a dash for what the moment didn't read.
-export function usageOf(moment: Option.Option<Moment>, item: InventoryItem) {
-	const app = Option.getOrUndefined(moment)?.apps[itemOwner(item)]
-	if (Predicate.isUndefined(app)) return {cpu: '—', memory: '—'}
-	const cpu = Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))
-	return {cpu: shown(cpu, percentOf), memory: bytesLabel(app.memory)}
-}
-
-// The machine's memory, or one service's, over the range as bars drawn upward in one colour, for a chart that holds just that.
-export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppId>) {
-	const readings = Array.map(board.moments, moment => memoryAt(moment, id))
-	const peak = Array.reduce(readings, 1e-6, (most, reading) =>
-		Number.max(most, Option.getOrElse(reading, Function.constant(0)))
-	)
-	return Array.flatMap(readings, (reading, at) =>
-		Option.match(reading, {
-			onNone: Array.empty<ReturnType<typeof bars>[number]>,
-			onSome: memory => bars(at, [{color, value: memory}], peak * HEADROOM)
-		})
-	)
-}
-
-// RAM in the moment and the disks now, each as used of the whole and the share a meter fills.
-export type Meter = {
-	readonly fraction: number
-	readonly label: string
-	readonly value: string
-	readonly warning: boolean
-}
-
-function meterOf(label: string, used: Option.Option<number>, total: number) {
-	return pipe(
-		used,
-		Option.filter(() => total > 0),
-		Option.match({
-			onNone: () => ({fraction: 0, label, value: '—', warning: false}) satisfies Meter,
-			onSome: found => {
-				const fraction = Number.clamp(found / total, {maximum: 1, minimum: 0})
-				return {fraction, label, value: usedLabel(found, total), warning: fraction >= NEARLY_FULL} satisfies Meter
-			}
-		})
-	)
-}
-
-export function metersOf(machine: ReturnType<typeof machineDetail>, moment: Option.Option<Moment>) {
-	return Tuple.make(
-		meterOf('RAM', memoryAt(moment, Option.none()), machine.memoryTotal),
-		meterOf('Disk', machine.diskUsed, machine.diskTotal)
-	)
 }
 
 // The share of the machine's CPU a service, or the whole machine, used in a moment; none for a moment that didn't read it.
@@ -279,4 +206,14 @@ export function cpuAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
 				Option.flatMap(sample => Option.filter(sample.cpu, () => !Option.exists(sample.cpuCoverage, Duration.isZero)))
 			)
 	})
+}
+
+// A measured zero keeps the line on the baseline. Only absent readings interrupt it.
+export function linePoints(board: Board, color: string, id: Option.Option<AppId>, read: typeof memoryAt) {
+	const readings = Array.map(board.moments, moment => read(moment, id))
+	const peak = Array.reduce(Array.getSomes(readings), 1e-6, Number.max)
+	const scale = read === cpuAt && Option.isNone(id) ? 100 : peak * HEADROOM
+	return Array.flatMap(readings, (reading, x) =>
+		Option.match(reading, {onNone: () => [], onSome: value => [{color, value, x, y: value / scale}]})
+	)
 }

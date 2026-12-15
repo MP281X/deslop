@@ -2,7 +2,7 @@ import {Number, Array, DateTime, Equal, Function, HashMap, Option, String, Struc
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {durationOf, inZone, percentOf} from '@deslop/components/format'
+import {durationOf, inZone} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {CommandControl, ToolbarAction} from '@deslop/components/model'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -11,17 +11,13 @@ import {DeployRoute, isDetail, scopePath} from '#reads'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {host, shown, reasonOf, statusLine} from '#inventory/screen.ts'
+import {accessLabel, host, shown, reasonOf, itemStatus, problemOf} from '#inventory/screen.ts'
 import {availablePorts, ownerOf, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {Sample} from '#metrics/contract.ts'
 import {appCpu, restartReason} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 import {processRows} from '#processes/screen.ts'
-
-function reachOf(site: InventoryItem) {
-	return Option.contains(site.publicAccess, true) ? ('public' as const) : ('tailnet' as const)
-}
 
 function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 	const listeners = Array.filter(
@@ -40,7 +36,7 @@ function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 			reach: pipe(
 				row.exposures,
 				Array.findFirst(site => Equal.equals(site.port, listener.port)),
-				Option.map(reachOf)
+				Option.map(accessLabel)
 			),
 			target: Array.findFirst(listeners, candidate =>
 				Equal.equals(candidate.port, listener.port) ? HashMap.get(free, candidate.id) : Option.none()
@@ -126,7 +122,7 @@ export function rowMenu(
 		Control.cases.Command.make({
 			disabled: state.pending,
 			id: actionId(exposeActionName(port.target.id), row.item.id),
-			label: several ? `Expose Port ${port.label}` : 'Expose',
+			label: several ? `Expose port ${port.label}` : 'Expose',
 			symbol: Option.some('link')
 		})
 	)
@@ -230,11 +226,7 @@ function appFacts(
 				),
 			onNonEmpty: Array.map(port => {
 				const free = Option.filter(port.target, () => context.exposable)
-				const reach = pipe(
-					port.reach,
-					Option.map(String.capitalize),
-					Option.orElse(() => Option.map(free, Function.constant('Not exposed')))
-				)
+				const reach = Option.orElse(port.reach, () => Option.map(free, Function.constant('Not exposed')))
 				return {
 					action: Option.map(free, target => actionId(exposeActionName(target.id), item.id)),
 					id: `port:${port.id}`,
@@ -245,17 +237,7 @@ function appFacts(
 			})
 		}),
 		...(Array.isReadonlyArrayNonEmpty(others)
-			? [
-					fact(
-						'Exposure',
-						pipe(
-							others,
-							Array.map(site => String.capitalize(reachOf(site))),
-							Array.dedupe,
-							Array.join(' · ')
-						)
-					)
-				]
+			? [fact('Exposure', pipe(others, Array.map(accessLabel), Array.dedupe, Array.join(' · ')))]
 			: [])
 	] satisfies readonly Fact[]
 }
@@ -288,12 +270,12 @@ export function appDetail(
 ) {
 	const app = AsyncResult.value(read)
 	const problems = hourProblems(read)
-	const scheduled = Option.contains(row.item.scheduled, true)
-	const charted = !scheduled && (row.item.kind === 'service' || row.item.kind === 'container')
+	const charted =
+		!Option.contains(row.item.scheduled, true) && (row.item.kind === 'service' || row.item.kind === 'container')
 	const endpoints = endpointsOf(row, context.free)
 	return {
 		charted,
-		cpu: shown(appCpu(row.item, context.latest), percentOf),
+		cpu: appCpu(row.item, context.latest),
 		exposures: endpoints.exposures,
 		facts: appFacts(row, {
 			endpoints,
@@ -315,20 +297,16 @@ export function appDetail(
 					: `Last read · ${rows.length} processes · CPU / RAM`
 		}),
 		processes: charted ? processRows(row.item, context.now, app) : [],
+		reason: problemOf(row.item, context.now),
+		request: Option.getOrUndefined(context.request),
 		restartProblem: problems.restarts ? Option.some('Couldn’t read restarts') : Option.none(),
-		scheduled,
-		// Only what the facts don't say: the state, why it needs a look when it does, and a Restart just sent. The address is the links' own row, and a restart is the restarts' fact.
-		subtitle: pipe(
-			[
-				...Option.toArray(context.request),
-				String.capitalize(row.item.kind === 'service' || row.item.kind === 'container' ? row.item.state : ''),
-				...Option.toArray(statusLine(row, context.now, Option.none()))
-			],
-			Array.filter(String.isNonEmpty),
-			Array.join(' · '),
-			Option.liftPredicate(String.isNonEmpty),
-			Option.getOrUndefined
-		)
+		status:
+			Option.contains(row.item.scheduled, true) &&
+			!row.item.running &&
+			row.item.health === 'quiet' &&
+			Option.isSome(row.item.next)
+				? {text: 'Scheduled', tone: 'scheduled' as const}
+				: itemStatus(row.item)
 	}
 }
 

@@ -49,7 +49,7 @@ import {effectiveRuntime} from './senders.ts'
 import {diagnosis} from './shared.ts'
 import {appTotals, overviewOf} from './tree.ts'
 
-import {ActivityOverview, Count, SLOTS} from '#activity/contract.ts'
+import {ActivityOverview, Count, OperationCount, SLOTS} from '#activity/contract.ts'
 
 // The home shows this many operations, a failed run counting as this many runs.
 const BUSIEST = 30
@@ -219,10 +219,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		// The slot of a start: the range's slots are whole multiples of the slot length, counted from the epoch.
 		const listOperationSlots = SqlSchema.findAll({
 			Request: ActivityQuery,
-			Result: Schema.Struct({...OperationKey.fields, ...Count.fields}),
+			Result: Schema.Struct({...OperationKey.fields, ...OperationCount.fields}),
 			execute: query => sql`
 				WITH ${sample(query)}
-				SELECT app, runtime, name, CAST(start / ${query.slot} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures
+				SELECT app, runtime, name, CAST(start / ${query.slot} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures, ${percentiles}
 				FROM sample GROUP BY app, runtime, name, at
 			`
 		})
@@ -247,11 +247,14 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				row => row.at >= first && row.at < first + SLOTS
 			)
 			// Keep first appearance as the tie-breaker when two operations have the same counts.
-			const byOperation = MutableHashMap.empty<OperationKey, MutableList.MutableList<Count>>()
+			const byOperation = MutableHashMap.empty<OperationKey, MutableList.MutableList<OperationCount>>()
 			for (const row of slots) {
 				MutableHashMap.modifyAt(byOperation, OperationKey.of(row), existing => {
-					const counts = Option.getOrElse(existing, MutableList.make<Count>)
-					MutableList.append(counts, Count.of(row))
+					const counts = Option.getOrElse(existing, MutableList.make<OperationCount>)
+					MutableList.append(
+						counts,
+						OperationCount.make({at: row.at, failures: row.failures, p95Ms: row.p95Ms, runs: row.runs})
+					)
 					return Option.some(counts)
 				})
 			}

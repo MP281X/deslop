@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Control} from '@deslop/components/model'
 
 import {ExposureName, InventoryItem, InventoryWatch, ItemId, LogFrame, Process, SourceRead, UnitId} from './contract.ts'
-import {absenceConfirmed, badgeOf, rowsOf} from './screen.ts'
+import {absenceConfirmed, badgeOf, groupSummary, listItem, rowsOf} from './screen.ts'
 import {logLines} from './shared.ts'
 
 import {actionsOf, appDetail, exposeRequest, freePorts, rowMenu, splitAction} from '#app-detail/screen.ts'
@@ -53,7 +53,7 @@ function exposeChoice() {
 	return pipe(
 		rowMenu({admin: true, pending: false}, original, freePorts([original])),
 		Option.getOrThrow,
-		menu => Array.findFirst(menu.rest, item => item.label === 'Expose Port 5173'),
+		menu => Array.findFirst(menu.rest, item => item.label === 'Expose port 5173'),
 		Option.getOrThrow,
 		item => splitAction(item.id)
 	)
@@ -300,4 +300,31 @@ it('lists every exposure under the service it reaches, who reaches it, or why it
 			['docs.example.com', Option.none(), loose.id, {state: 'healthy', text: 'Tailnet'}]
 		]
 	)
+})
+
+it('keeps a failed job and its reason visible alongside its next run', () => {
+	const now = DateTime.makeUnsafe('2026-12-13T14:00:00Z')
+	const job = listItem(
+		{
+			item: InventoryItem.make({
+				...SERVICE,
+				failure: Option.some({at: Option.none(), reason: 'exit 137'}),
+				health: 'error',
+				next: Option.some(now),
+				scheduled: Option.some(true)
+			})
+		},
+		now,
+		[],
+		{request: Option.none(), restarts: []}
+	)
+	assert.deepStrictEqual(
+		[job.section, job.status, job.reason, job.title],
+		['Jobs', {text: 'Failed', tone: 'error'}, 'exit 137', 'app']
+	)
+	const summary = groupSummary('Jobs', [job])
+	assert.isTrue(summary.attention)
+	assert.deepStrictEqual(summary.status, {text: '1 failed', tone: 'error'})
+	assert.deepStrictEqual(summary.after, Option.some(job.next.text))
+	assert.isTrue(String.startsWith(job.next.text, 'Next '))
 })

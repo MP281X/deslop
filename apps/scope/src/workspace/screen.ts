@@ -27,6 +27,7 @@ import {
 	routeDepth,
 	select,
 	sourceSearch,
+	toggle,
 	COPY_LINK,
 	COPY_MENU,
 	Message,
@@ -200,6 +201,19 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					Option.toArray
 				),
 				directorySource: directory,
+				// A native disclosure's own open state, toggled in the same `toggled` as the web's disclosure when it differs from what the list drew.
+				expand: p.part((el, event: string, app: AppName, open: boolean) =>
+					el.on(event, payload => {
+						if (
+							!Predicate.hasProperty(payload, 'isExpanded') ||
+							!Predicate.isBoolean(payload.isExpanded) ||
+							payload.isExpanded === open
+						) {
+							return undefined
+						}
+						return Message.Group({id: payload.isExpanded ? `open:${app}` : `closed:${app}`})
+					})
+				),
 				inspecting: Option.isSome(traced.selected.pickedSpan),
 				links: linksOf(model.route.search, traced.selected.activeKey),
 				listRead,
@@ -297,12 +311,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					onNone: () => $.model,
 					onSome: diagnostics => $.evolve({diagnostics})
 				}),
-			Group: ($, message) =>
-				$.evolve({
-					toggled: Array.contains($.model.toggled, message.id)
-						? Array.filter($.model.toggled, id => id !== message.id)
-						: Array.append($.model.toggled, message.id)
-				}),
+			Group: ($, message) => $.evolve({toggled: toggle($.model.toggled, message.id)}),
 			LogPage: ($, message) =>
 				Option.match(changePage($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
 					onNone: () => $.model,

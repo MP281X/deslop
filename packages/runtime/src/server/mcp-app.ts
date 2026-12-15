@@ -153,8 +153,6 @@ html,body{margin:0;background:transparent;color:var(--ink);font:400 13px/20px va
 #out .design-row[data-code] :is(.design-row-title,.design-row-value){font:400 12px/20px var(--font-mono,ui-monospace,monospace);letter-spacing:0}
 #out summary{display:flex;align-items:center;cursor:pointer;list-style:none}
 #out summary::-webkit-details-marker{display:none}
-#out summary::before{content:'▸' / '';display:inline-grid;place-items:center;flex:none;width:16px;color:var(--ink3)}
-#out details[open]>summary::before{content:'▾' / ''}
 #out .split-button{min-height:28px;font-size:12px}
 #out .design-row>.split-button{min-height:24px}
 #out .design-tile{width:20px;height:20px;border-radius:4px}

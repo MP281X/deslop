@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {ReachInput} from './contract.ts'
 
 import {InventoryItem} from '#inventory/contract.ts'
-import {host, reasonOf, shown} from '#inventory/screen.ts'
+import {accessLabel, host, reasonOf, shown} from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
@@ -76,10 +76,7 @@ export function exposureRows(rows: readonly Row[]) {
 					Option.liftPredicate(String.isNonEmpty)
 				),
 				opens: row.item.id,
-				state: {
-					state: site.health === 'quiet' ? ('healthy' as const) : site.health,
-					text: Option.contains(site.publicAccess, true) ? 'Public' : 'Tailnet'
-				}
+				state: {state: site.health === 'quiet' ? ('healthy' as const) : site.health, text: accessLabel(site)}
 			}
 		})
 	)

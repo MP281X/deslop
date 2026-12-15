@@ -34,7 +34,7 @@ import {ChapterKey, ChapterIdentity, ReadingIntent, Series, keyOf} from '#chapte
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {MarkChoice, OpmRoute, libraryOf, resumeOf, targetOf} from '#library/screen.ts'
+import {MarkChoice, OpmRoute, libraryOf, resumeOf, resumeSeries, targetOf} from '#library/screen.ts'
 import type {ChapterRow} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
@@ -67,6 +67,7 @@ export const Model = Schema.Struct({
 
 // What a series' Back chooses: the home again.
 export const LEAVE_SERIES = 'leave-series'
+export const RESUME = 'resume'
 
 // What the web detail's Back chooses: the list again.
 export const LEAVE_CHAPTER = 'leave-chapter'
@@ -212,6 +213,9 @@ export function chapterParts(
 	const picked = Option.flatMap(libraryOf(model.route).search.selected, number =>
 		Array.findFirst(chapters.chapters.rows, row => row.data.number === number)
 	)
+	// The chapter to pick up first, of every series.
+	const resume = Option.flatMap(resumeSeries(chapters.shelves), series => resumeOf(chapters.shelves[series]))
+	const openResume = Option.map(resume, chapter => Message.Select({chapter: Option.some(chapter.identity)}))
 	return {
 		...chapters,
 		// The chapter a native list's selection opens.
@@ -221,9 +225,10 @@ export function chapterParts(
 			})
 		),
 		choose: p.part(
-			chooseToolbar(Schema.Union([Step, MarkChoice]), choice =>
-				Predicate.isString(choice.id) ? Message.Chosen({id: choice.id}) : Message.Mark({mark: choice.id})
-			)
+			chooseToolbar(Schema.Union([Step, MarkChoice, Schema.Literal(RESUME)]), choice => {
+				if (choice.id === RESUME) return Option.getOrUndefined(openResume)
+				return Predicate.isString(choice.id) ? Message.Chosen({id: choice.id}) : Message.Mark({mark: choice.id})
+			})
 		),
 		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
 			el.on(event, Message.CoverFailed({id, src}))
@@ -234,10 +239,12 @@ export function chapterParts(
 				chooseRow<Message>({
 					back: Message.Chosen({id: LEAVE_SERIES}),
 					open: id =>
-						Option.match(Schema.decodeUnknownOption(Series)(id), {
-							onNone: () => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)})),
-							onSome: series => Option.some(Message.Chosen({id: series}))
-						})
+						id === RESUME
+							? openResume
+							: Option.match(Schema.decodeUnknownOption(Series)(id), {
+									onNone: () => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)})),
+									onSome: series => Option.some(Message.Chosen({id: series}))
+								})
 				})
 			),
 			selection: Option.filter(libraryOf(model.route).search.series, () => Predicate.isUndefined(target))
@@ -273,6 +280,8 @@ export function chapterParts(
 		// The chapters on screen are the copy saved on this device, as the account is not admitted.
 		offline: Option.isSome(model.offline),
 		// The chapter the web's detail shows: the one chosen in the list, else the one to pick up, beside the list where there is room.
+		// Whose library is on screen, so a split mounted in this one's place resumes a column only for the same account; none until the account is read.
+		owner: pipe(viewer, Option.map(Struct.get('id')), Option.getOrElse(Function.constant(''))),
 		preview: {chapter: Option.orElse(picked, () => resumeOf(chapters.chapters.rows)), chosen: Option.isSome(picked)},
 		// Where a chapter's row in the web list leads: its detail.
 		previewHref: (row: ChapterRow) =>
@@ -287,7 +296,6 @@ export function chapterParts(
 		readerBack: p.part((el, event: string) =>
 			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Chosen({id: 'back'}) : undefined))
 		),
-
 		readerLayout: p.part((el, event: string) =>
 			el.on(event, payload =>
 				pipe(
@@ -306,8 +314,8 @@ export function chapterParts(
 		),
 		readerSize: model.readerSize,
 		reads,
-
 		renderer: model.renderer,
+		resume,
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
 		saveAlert: Option.map(issue, place => ({

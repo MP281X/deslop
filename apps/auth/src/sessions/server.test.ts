@@ -14,7 +14,8 @@ import {
 	Predicate,
 	Queue,
 	Stream,
-	Struct
+	Struct,
+	pipe
 } from 'effect'
 
 import {Headers} from 'effect/http'
@@ -136,6 +137,15 @@ it.layer(layer)(test =>
 			const verified = yield* Effect.flatMap(sessions.current(first, 'verify'), Effect.fromOption)
 			assert.deepStrictEqual(verified.lastActivityAt, Option.some(DateTime.makeUnsafe(0)))
 			assert.deepStrictEqual(verified.lastSeenAt, DateTime.makeUnsafe(1001))
+			for (const queue of [a, b]) {
+				const renewed = yield* pipe(
+					yield* Queue.take(queue),
+					Array.findFirst(row => row.id === verified.id),
+					Effect.fromOption
+				)
+				assert.deepStrictEqual(renewed.lastSeenAt, verified.lastSeenAt)
+				assert.deepStrictEqual(renewed.lastActivityAt, verified.lastActivityAt)
+			}
 
 			yield* TestClock.adjust('1 second')
 			const request = yield* Effect.flatMap(sessions.current(first, 'use'), Effect.fromOption)

@@ -3,7 +3,7 @@ import {Number, Schema, Struct} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcMember} from '@deslop/runtime/shared/auth'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import {DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AppName, Runtime, TelemetryError} from '#telemetry/contract.ts'
 
@@ -27,6 +27,11 @@ export class Count extends Schema.Class<Count, {readonly brand: unique symbol}>(
 		Count.make({at: row.at, failures: row.failures, runs: row.runs})
 }
 
+// An operation's slot: its runs and failures, and how long the slowest twentieth of its runs took, so a picked moment says every figure the range says.
+export class OperationCount extends Schema.Class<OperationCount, {readonly brand: unique symbol}>(
+	'scope/OperationCount'
+)({...Count.fields, p95Ms: DurationFromFiniteMillis}) {}
+
 // The runs and failures of the range in 60 slots, slot numbers counting from the epoch, for every app and for the busiest operations.
 export class ActivityOverview extends Schema.Class<ActivityOverview, {readonly brand: unique symbol}>(
 	'scope/ActivityOverview'
@@ -35,7 +40,7 @@ export class ActivityOverview extends Schema.Class<ActivityOverview, {readonly b
 	// The number of the slot the range starts in.
 	first: Schema.Int,
 	operations: Schema.Array(
-		Schema.Struct({app: AppName, name: Schema.String, runtime: Runtime, slots: Schema.Array(Count)})
+		Schema.Struct({app: AppName, name: Schema.String, runtime: Runtime, slots: Schema.Array(OperationCount)})
 	),
 	// One slot's length in milliseconds.
 	slot: Schema.Finite

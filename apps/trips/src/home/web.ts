@@ -123,7 +123,8 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 												Row.Title(h, {text: leg.route, wrap: true}),
 												// Under the route: the number, the leg's state where it says more than its bar, and the change to the next leg, in amber once it shrank. Each part keeps its words together and the line wraps between them, so a platform is never cut.
 												Row.Line(h, {wrap: true}).children(
-													Array.intersperse(
+													Row.Parts(
+														h,
 														Array.getSomes([
 															Option.some(h.span.children(leg.number)),
 															Option.liftPredicate(
@@ -133,8 +134,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 															Option.map(leg.onward, change =>
 																h.span.style(change.tight ? {color: colors.warning} : {}).children(change.text)
 															)
-														]),
-														' · '
+														])
 													)
 												)
 											),

@@ -1,6 +1,6 @@
 import './split.css'
 
-import {Array, Function, HashSet, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Predicate, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -308,6 +308,11 @@ function sectionOf<M>(h: Html.H<M>, key: string, title: string, body: View.Input
 		)
 }
 
+// Rows the arrow keys move through with one Tab stop, such as a section's or an open group's inside a row.
+export function rowList<M>(h: Html.H<M>) {
+	return h.div.attr('role', 'list').onMount(RoveRows({}))
+}
+
 // A group of rows under its name, its count, a caption that reads its marks, such as per 1 h, and, at its end, what holds for all of it, such as All passing; a hairline parts it from the group before. Its rows are a list the arrow keys move through.
 export function section<M>(
 	h: Html.H<M>,
@@ -316,7 +321,7 @@ export function section<M>(
 	rows: View.Input<M>,
 	options: SectionOptions<M> = {}
 ) {
-	return sectionOf(h, key, title, h.div.attr('role', 'list').onMount(RoveRows({})).children(rows), options)
+	return sectionOf(h, key, title, rowList(h).children(rows), options)
 }
 
 // A group that holds one figure instead of rows, such as a chart, a waterfall or a passage, under the same heading; it is no list, so VoiceOver reads the figure as itself.
@@ -445,11 +450,7 @@ export function searchField<M>(h: Html.H<M>, input: View.Input<M>, options: {rea
 }
 
 // One fact: its label, after the symbol that names its kind where it has one, and its value.
-export type FactOptions<M> = {
-	readonly label: string
-	readonly symbol?: SymbolName | undefined
-	readonly value: View.Input<M>
-}
+export type FactOptions<M> = {readonly label: string; readonly symbol: SymbolName; readonly value: View.Input<M>}
 
 // What an item is, as labels and their values straight on the pane, such as when a save was made and its tags.
 export function facts<M>(h: Html.H<M>, key: string, rows: readonly FactOptions<M>[]) {
@@ -458,9 +459,7 @@ export function facts<M>(h: Html.H<M>, key: string, rows: readonly FactOptions<M
 		.class('split-facts')
 		.children(
 			Array.flatMap(rows, fact => [
-				h.dt
-					.key(`${fact.label}:label`)
-					.children(Predicate.isNotUndefined(fact.symbol) && Icon(h, fact.symbol, 14), fact.label),
+				h.dt.key(`${fact.label}:label`).children(Icon(h, fact.symbol, 14), fact.label),
 				h.dd.key(fact.label).children(fact.value)
 			])
 		)
@@ -471,13 +470,6 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	const narrow = narrowOverflow(checkedActions(toolbar.actions))
 	const folded = HashSet.fromIterable(Array.map(narrow.folded, Struct.get('id')))
 	const narrowId = `design-menu-split-${narrow.id}`
-	const leadId = Option.getOrUndefined(
-		pipe(
-			toolbar.actions,
-			Array.findFirst(action => action.primary && !(Control.isAnyOf(['Command'])(action) && action.destructive)),
-			Option.map(Struct.get('id'))
-		)
-	)
 	return h.div
 		.class('design-toolbar')
 		.style(wraps)
@@ -493,12 +485,8 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 					onNone: () => label,
 					onSome: name => [
 						Icon(h, name, ICON_SIZE),
-						action.primary &&
-							h.span
-								.class('split-action-label')
-								// The action a header leads with keeps its word at every width, as the iPhone's Approve does; a destructive one reads as its symbol in red where the header is narrow.
-								.attr('data-lead', action.id === leadId ? '' : undefined)
-								.children(label)
+						// A primary action says its word at every width, as the iPhone's do; where the header is narrow the word stands without its symbol.
+						action.primary && h.span.class('split-action-label').children(label)
 					]
 				})
 				if (Control.isAnyOf(['Link'])(action) && !action.disabled) {

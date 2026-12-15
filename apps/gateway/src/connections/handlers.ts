@@ -9,7 +9,7 @@ import {AuthError, AuthReason, CurrentAdmin, CurrentUser} from '@deslop/runtime/
 import {ConnectionItem, ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId} from './contract.ts'
 import {CONNECTIONS, connectionsOf, connectionsView} from './mcp-app.ts'
 import {callsByServer} from './screen.ts'
-import {Connections} from './server.ts'
+import {Connections, gatewayUrl} from './server.ts'
 import {removedServer} from './storage.ts'
 
 import {Gateway} from '#gateway/server.ts'
@@ -46,7 +46,7 @@ export const connectionsTools = Toolkit.make(
 		dependencies: [CurrentUser],
 		description: 'The connections page’s rows, for the connections page.',
 		failure: AuthError,
-		parameters: ListParams,
+		parameters: Schema.Struct({...ListParams.fields, open: Schema.OptionFromOptionalKey(ServerId)}),
 		success: McpFragment
 	})
 		.annotate(Tool.Readonly, true)
@@ -70,6 +70,7 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 	Effect.gen(function* () {
 		const connections = yield* Connections
 		const gateway = yield* Gateway
+		const base = yield* gatewayUrl
 		// Every server, or the one named, which must exist.
 		const listed = Effect.fnUntraced(function* (server: Option.Option<ServerId>) {
 			const all = yield* connections.definitions
@@ -100,13 +101,19 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 			mcp_connection_rows: Effect.fnUntraced(function* (input) {
 				const servers = yield* listed(input.server)
 				// Each server's calls over the last day, which only an admin may read.
-				const calls = yield* pipe(
-					requireAdmin(yield* CurrentUser, 'Only an admin can read MCP usage'),
-					Effect.flatMap(admin => Stream.runHead(connections.usage('24h', admin))),
-					Effect.option,
-					Effect.map(found => Option.map(Option.flatten(found), callsByServer))
-				)
-				return yield* renderMcp(h => connectionsView(h, connectionsOf(servers, calls, input.server)))
+				const admin = yield* Effect.option(requireAdmin(yield* CurrentUser, 'Only an admin can manage MCP servers'))
+				const calls = yield* Option.match(admin, {
+					onNone: () => Effect.succeedNone,
+					onSome: user =>
+						Stream.runHead(connections.usage('24h', user)).pipe(
+							Effect.option,
+							Effect.map(Option.flatten),
+							Effect.map(Option.map(callsByServer))
+						)
+				})
+				const origin = Option.as(admin, base)
+				const view = connectionsOf(servers, calls, {open: input.open, origin, server: input.server})
+				return yield* renderMcp(h => connectionsView(h, view))
 			}),
 			remove_mcp_server: Effect.fnUntraced(function* (input) {
 				yield* connections.remove(

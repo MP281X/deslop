@@ -14,7 +14,7 @@ import {Inventory} from './server.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
-import {HistoryQuery} from '#metrics/contract.ts'
+import {DEFAULT_RANGE, HistoryQuery} from '#metrics/contract.ts'
 import {Metrics} from '#metrics/server.ts'
 
 export type PageLimit = typeof PageLimit.Type
@@ -53,11 +53,11 @@ export const inventoryTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(HEALTH)),
 	Tool.make('deploy_health', {
-		description: 'The inventory page with its machine history and expandable process trees.',
+		description: 'The inventory page with machine history, containers and scheduled jobs.',
 		failure: DeployError,
 		parameters: Schema.Struct({
 			...PageInput.fields,
-			range: pipe(TimeFrame, Schema.withDecodingDefaultTypeKey(Effect.succeed('1h' as const)))
+			range: pipe(TimeFrame, Schema.withDecodingDefaultTypeKey(Effect.succeed(DEFAULT_RANGE)))
 		}),
 		success: McpFragment
 	})
@@ -81,7 +81,7 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 				)
 				const page = inventoryPage(read.snapshot, input, {includeProcesses: true})
 				const now = yield* DateTime.now
-				return yield* renderMcp(h => healthView(h, read.snapshot, page, read.history, input.range, now))
+				return yield* renderMcp(h => healthView(h, read.snapshot, page, read.history, input, now))
 			}),
 			// One page of the list: the apps, jobs and exposures after the cursor, focused on the matching app when one is named.
 			list_apps: Effect.fnUntraced(function* (input) {

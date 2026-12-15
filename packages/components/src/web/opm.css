@@ -11,10 +11,17 @@
 	gap: 8px;
 }
 
-/* A narrow header keeps its title: the cover before it goes, and Resume keeps its symbol and number. */
+/* A narrow header keeps its title: the cover before it goes, and Resume, like every primary action, keeps only its word, since the selected row already shows the chapter. */
 @container (width < 440px) {
 	[data-opm] .split-head > .split-lead,
-	[data-opm] .opm-read > .opm-verb {
+	[data-opm] .opm-read > :not(.opm-verb) {
+		display: none;
+	}
+}
+
+/* A list pane this narrow sits beside the chapter shown, whose header already reads it, so the list gives its Resume's room to the series. */
+@container (width < 340px) {
+	[data-opm] [data-pane='list'] .opm-read {
 		display: none;
 	}
 }
@@ -130,7 +137,6 @@
 }
 [data-opm] .opm-detail > .split-facts {
 	grid-area: facts;
-	grid-template-columns: 104px minmax(0, 1fr);
 }
 
 /* How far it was read: the ring with its share inside, then the page reached over what is left. */

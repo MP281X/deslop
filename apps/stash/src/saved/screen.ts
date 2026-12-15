@@ -1,10 +1,11 @@
-import {Array, Equal, Option, Schema, String} from 'effect'
+import {Array, Equal, Option, Schema, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import type {Component} from 'effect/ui'
 import {Command, Router} from 'effect/ui'
 
+import {dayOf, inZone} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
@@ -22,9 +23,22 @@ export function selected(id: string): Option.Option<Message> {
 	}
 	return Option.map(tagOfRowId(id), tag => Message.Open({tag}))
 }
+// The save the detail shows: the one chosen, else on the home the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects.
+export function shownArticle(model: Model) {
+	return Option.orElse(articleOf(model.route), () =>
+		StashRoute.isAnyOf(['Home'])(model.route)
+			? pipe(
+					valueOf(model.notes),
+					Array.findFirst(note => note.status === 'ready'),
+					Option.map(Struct.get('id'))
+				)
+			: Option.none<NoteId>()
+	)
+}
+
 // An opened save shows its summary at once and its body in place when it lands; the summary is all there is only when the body will not come.
 export function reading(model: Model, now: DateTime.Utc) {
-	const id = articleOf(model.route)
+	const id = shownArticle(model)
 	const item = Array.findFirst(valueOf(model.notes), note => Option.contains(id, note.id))
 	const read = paneOf(model.notes)
 	const body = AsyncResult.value(model.article)
@@ -38,10 +52,11 @@ export function reading(model: Model, now: DateTime.Utc) {
 			body: note.status === 'ready' ? Option.getOrElse(body, () => note.summary) : '',
 			duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
 			note: libraryRow(note, now),
+			saved: `${dayOf(note.createdAt, now)} · ${inZone(note.createdAt, 'minute')}`,
 			summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
 			tags: note.tags
 		})),
-		articleOpen: Option.isSome(id),
+		articleOpen: Option.isSome(articleOf(model.route)),
 		articleRead: loaded
 	}
 }
@@ -58,15 +73,15 @@ export function shownRead(model: Model) {
 	return feedPending(model) && !PaneRead.is('Failed')(notes) ? LOADING : notes
 }
 
-// The tag whose page the detail pane shows: the one chosen, else the one the feed changed last, else the newest note's, so the open Duo's second screen is never empty.
+// The tag whose page the detail pane shows: the one chosen, else with no save to show the one the feed changed last, so the open Duo's second screen is never empty.
 export function shownTag(model: Model) {
-	if (Option.isSome(articleOf(model.route)) || feedPending(model)) return Option.none<TagName>()
+	if (Option.isSome(shownArticle(model)) || feedPending(model)) return Option.none<TagName>()
 	return Option.orElse(tagOf(model.route), () => newestTag(valueOf(model.feed), valueOf(model.notes)))
 }
 
 // A different tag's page starts unread.
 export function showing(model: Model, next: Model) {
-	if (!Equal.equals(articleOf(next.route), articleOf(model.route))) {
+	if (!Equal.equals(shownArticle(next), shownArticle(model))) {
 		return {...next, article: AsyncResult.initial(), page: AsyncResult.initial()} satisfies Model
 	}
 	if (Equal.equals(shownTag(next), shownTag(model))) return next

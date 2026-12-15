@@ -1,8 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Function, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Struct, pipe} from 'effect'
 
-import {bars, momentLabel, momentOf, ticksOf} from '#src/shared/board.ts'
+import {bars, momentLabel, momentOf, slotCaption, slotIndex, ticksOf} from '#src/shared/board.ts'
+import {durationOf} from '#src/shared/format.ts'
 
 // The axis of a board of 60 slots a minute apart.
 const BOARD = {first: 1440 - 60, moments: Array.makeBy(60, Function.constUndefined), slot: 60_000}
@@ -37,6 +38,12 @@ it('names a slot by the time it starts, whole slots from the epoch', () => {
 	assert.strictEqual(momentLabel(hour, '1h', 5), momentOf('1h', 60_000, epochMillis('2026-12-04T12:05:00Z')))
 })
 
+it("captions a chart with one bar's span, or the picked bar's moment", () => {
+	const hour = {first: Math.floor(epochMillis('2026-12-04T12:00:00Z') / 60_000), slot: 60_000}
+	assert.strictEqual(slotCaption(hour, '1h', Option.none()), `per ${durationOf(Duration.minutes(1))}`)
+	assert.strictEqual(slotCaption(hour, '1h', Option.some(5)), momentLabel(hour, '1h', 5))
+})
+
 it('names a moment on a 24-hour clock, or a date for ranges of days, whatever the device locale', () => {
 	const at = epochMillis('2026-12-04T15:28:40Z')
 	assert.match(momentOf('1h', 60_000, at), /^\d\d:\d\d$/u)
@@ -55,4 +62,10 @@ it('spreads five ticks over a short board without naming a slot twice', () => {
 		Array.map(ticksOf({first: 0, moments: [1, 2, 3], slot: 60_000}, '1h'), Struct.get('x')),
 		[0, 1, 2]
 	)
+})
+
+it('keeps a slot by its number as the window slides, and has no index for one that has left', () => {
+	assert.deepStrictEqual(slotIndex(BOARD, BOARD.first + 12), Option.some(12))
+	assert.deepStrictEqual(slotIndex(BOARD, Number.decrement(BOARD.first)), Option.none())
+	assert.deepStrictEqual(slotIndex(BOARD, BOARD.first + 60), Option.none())
 })

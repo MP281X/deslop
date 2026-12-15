@@ -8,18 +8,17 @@ export function inputValue(payload: unknown) {
 // A row's state in a word or two beside its name, in the colour and glyph both platforms draw it with; the whole reason stays on its page and in its accessible label.
 export class Flag extends Schema.Class<Flag, {readonly brand: unique symbol}>('gateway/Flag')({
 	label: Schema.String,
-	symbol: Schema.Option(Schema.Literals(['exclamationmark.triangle', 'xmark.octagon'])),
-	tone: Schema.Literals(['error', 'quiet', 'warning'])
+	state: Schema.Literals(['error', 'progress', 'warning'])
 }) {
 	static error(label: string) {
-		return Flag.make({label, symbol: Option.some('xmark.octagon'), tone: 'error'})
+		return Flag.make({label, state: 'error'})
 	}
 
 	static warning(label: string) {
-		return Flag.make({label, symbol: Option.some('exclamationmark.triangle'), tone: 'warning'})
+		return Flag.make({label, state: 'warning'})
 	}
 
-	static quiet(label: string) {
-		return Flag.make({label, symbol: Option.none(), tone: 'quiet'})
+	static progress(label: string) {
+		return Flag.make({label, state: 'progress'})
 	}
 }

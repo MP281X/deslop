@@ -38,7 +38,7 @@ import {AppId, AppRequest, InventoryWatch, ItemId, SourceRead} from '#inventory/
 import type {InventoryItem, LogLine} from '#inventory/contract.ts'
 import {logLines, ownerOf} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
-import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
+import {AppHour, DEFAULT_RANGE, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 import {AlertDevice} from '#push/contract.ts'
 
@@ -88,7 +88,7 @@ export function selectedRange(route: DeployRoute) {
 }
 
 export function rangeOf(route: DeployRoute): TimeFrame {
-	return Option.getOrElse(selectedRange(route), Function.constant('24h' as const))
+	return Option.getOrElse(selectedRange(route), Function.constant(DEFAULT_RANGE))
 }
 
 // What the device keeps for the next launch: the list, the chart of the last range read and the newest twenty restarts of the last app opened. No failures, processes, logs or errors that could be stale.

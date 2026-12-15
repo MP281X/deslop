@@ -172,3 +172,10 @@
 	text-align: center;
 	width: auto;
 }
+
+/* A symbol in the text's colour, drawn through its mask at the size it is given; a stylesheet may hide it, as a narrow header does beside an action's word. */
+.design-icon {
+	background-color: currentColor;
+	display: inline-block;
+	flex-shrink: 0;
+}

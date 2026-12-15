@@ -1,19 +1,19 @@
-import {Array, Duration, Function, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {momentLabel, ticksOf} from '@deslop/components/board'
-import {Figure, compactCountFormat, countFormat, durationOf, percentFigure} from '@deslop/components/format'
+import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/board'
+import {Figure, compactCountFormat, countFormat, percentFigure} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
-import {colors} from '@deslop/components/tokens'
+import {colors, stateTone} from '@deslop/components/tokens'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, meter} from '@deslop/components/web/row'
-import {chartCell, list, section} from '@deslop/components/web/split'
+import {chartCell, figureSection, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -23,7 +23,6 @@ import {
 	barsOf,
 	callsOver,
 	dollarTick,
-	indexOf,
 	keyOver,
 	lookupRead,
 	problemOf,
@@ -38,10 +37,11 @@ import type {Board, KeyUse, ListRead} from './screen.ts'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {keySpendSections, spendSections} from '#ai-proxy/web.ts'
+import {EXPIRED, serverState} from '#connections/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {serverDetail, serverMark, serverState} from '#connections/web.ts'
+import {serverDetail, serverMark, serverRow} from '#connections/web.ts'
 import {REPLACE} from '#entry/screen.ts'
-import {FLAG_STATES, gatewayRow, rowAction} from '#figure/web.ts'
+import {gatewayRow, rowAction} from '#figure/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
 // What both columns draw from: the board over the range, and the keys and servers as rows.
@@ -115,7 +115,7 @@ function replaceKey(h: WebHost, screen: GatewayScreen, key: KeyRow) {
 
 function keyState(key: KeyRow) {
 	return Option.getOrUndefined(
-		Option.map(key.flag, flag => ({label: flag.label, problem: key.problem, state: FLAG_STATES[flag.tone]}))
+		Option.map(key.flag, flag => ({label: flag.label, problem: key.problem, state: flag.state}))
 	)
 }
 
@@ -194,20 +194,12 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 					'Servers',
 					Array.map(directory.servers, server => {
 						const pane = DirectoryPane.cases.Server.make({id: server.id})
-						return gatewayRow(h, {
+						return serverRow(h, server, {
 							...target(pane),
 							action: signIn(h, screen, server),
-							amount: Option.match(serverCalls(server), {
-								onNone: () => ({figure: UNKNOWN, fraction: 0}),
-								onSome: calls => ({
-									figure: Figure.make({prefix: '', slot: 'none', unit: '', value: countFormat.format(calls)}),
-									fraction: calls / mostCalled
-								})
-							}),
+							calls: serverCalls(server),
 							key: paneId(pane),
-							mark: serverMark(h, server),
-							name: server.name,
-							state: serverState(server)
+							most: mostCalled
 						})
 					}),
 					{trailing: 'Calls'}
@@ -241,9 +233,19 @@ function metrics(h: WebHost, items: readonly {readonly label: string; readonly v
 		)
 }
 
-// A chart under its name and what one bar measures, such as "$ per 24 min".
+// A chart under its name and what one bar measures, such as "$ per 24 min", or the picked bar's moment.
 function chartSection(h: WebHost, title: string, unit: string, chart: MirrorOptions) {
-	return section(h, 'chart', title, chartCell(h, {chart, total: Option.none()}), {trailing: unit}).class('gateway-wide')
+	return figureSection(
+		h,
+		'chart',
+		title,
+		chartCell(h, {
+			...(Array.isReadonlyArrayEmpty(chart.up) && {caption: 'Nothing in this range'}),
+			chart,
+			total: Option.none()
+		}),
+		{trailing: unit}
+	).class('gateway-wide')
 }
 
 // A chart failure leaves the credential or connection repair available, along with the last known tools.
@@ -260,7 +262,7 @@ function usageRows(
 	const bars = barsOf(board, colors.ink2)
 	const slots = spanOf(board, picked.at)
 	const height = 'clamp(120px, 20dvh, 240px)'
-	const per = `per ${durationOf(Duration.millis(board.slot))}`
+	const per = slotCaption(board, screen.directory.usagePeriod, picked.at)
 	return DirectoryPane.match(pane, {
 		Key: key => {
 			if (Option.isNone(screen.aiUsage.value)) return []
@@ -284,7 +286,7 @@ function usageRows(
 				chartSection(
 					h,
 					'Spend',
-					`$ ${per}`,
+					per,
 					boardChart(board, screen, picked, {
 						format: dollarTick,
 						height,
@@ -352,7 +354,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 						action: signIn(h, screen, server),
 						lead: serverMark(h, server),
 						names: server.names,
-						problem: server.problem,
+						problem: Option.filter(server.problem, text => text !== EXPIRED && text !== serverState(server).label),
 						reads: [screen.servers, screen.mcpUsage],
 						state: serverState(server),
 						subtitle: server.host,
@@ -380,7 +382,9 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 							'attention',
 							'',
 							Row.Root(h, {key: 'attention'}).children(
-								Row.Content(h).children(Row.Title(h, {text: problem, tone: 'error', wrap: true}))
+								Row.Content(h).children(
+									Row.Title(h, {text: problem, tone: stateTone(selected.item.state?.state ?? 'error'), wrap: true})
+								)
 							)
 						).class('gateway-wide')
 					)
@@ -402,12 +406,14 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 						props: {first: board.first, range: screen.directory.usagePeriod},
 						view: state =>
 							rows({
-								at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)),
+								at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => slotIndex(board, slot)),
 								watch: state.watch
 							})
 					})
 			}),
-		controls: item.action,
+		controls: Predicate.isTagged(pane, 'Server')
+			? h.span.class('gateway-detail-action').children(item.action)
+			: item.action,
 		lead: item.lead,
 		read: READY,
 		status: Predicate.isUndefined(item.state)

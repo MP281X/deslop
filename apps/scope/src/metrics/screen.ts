@@ -189,12 +189,12 @@ export function metricLine(metric: {readonly app: AppName; readonly kind: Metric
 // The figures under a metric's chart: what its kind reports over the range.
 export function metricFacts(detail: MetricDetail) {
 	return [
-		{label: 'Kind', value: kindOf(detail.kind)},
-		...(String.isEmpty(detail.unit) ? [] : [{label: 'Unit', value: detail.unit}]),
+		{label: 'Kind', symbol: 'info.circle' as const, value: kindOf(detail.kind)},
+		...(String.isEmpty(detail.unit) ? [] : [{label: 'Unit', symbol: 'tag' as const, value: detail.unit}]),
 		...(detail.kind === 'histogram'
 			? [
-					{label: 'Fastest', value: figureText(detail.min, detail.unit)},
-					{label: 'Slowest', value: figureText(detail.max, detail.unit)}
+					{label: 'Fastest', symbol: 'bolt' as const, value: figureText(detail.min, detail.unit)},
+					{label: 'Slowest', symbol: 'clock' as const, value: figureText(detail.max, detail.unit)}
 				]
 			: [])
 	]

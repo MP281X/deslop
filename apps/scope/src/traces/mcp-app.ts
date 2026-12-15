@@ -17,14 +17,14 @@ import type {Record} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {countOf, durationOf, inZone} from '@deslop/components/format'
+import {agoOf, countOf, durationOf, inZone} from '@deslop/components/format'
 import type {Tone} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {list} from '@deslop/components/web/split'
 import {McpFragment, appOnly, appView, layerMcpView, renderMcp} from '@deslop/runtime/server/mcp-app'
 
-import {agoOf, failureOf, milliseconds} from './screen.ts'
+import {milliseconds, ownFailure} from './screen.ts'
 import {failureLine, waterfall} from './web.ts'
 
 import {appTile} from '#activity/web.ts'
@@ -32,7 +32,7 @@ import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog} from '#search/results.ts'
 import {AppName, SpanId, SpanLocator, TelemetryError, TraceId, appName} from '#telemetry/contract.ts'
 import type {DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import {spanDetail} from '#telemetry/screen.ts'
+import {failureOf, spanDetail} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosis} from '#telemetry/shared.ts'
 
@@ -181,7 +181,12 @@ function traceView(h: WebHost, tree: TraceTree, now: DateTime.Utc) {
 function spanView(
 	h: WebHost,
 	span: TraceSpan,
-	detail: {attributes: ToolAttributes; logs: readonly CompactLog[]; more: boolean}
+	detail: {
+		attributes: ToolAttributes
+		failure: Option.Option<{readonly code: string; readonly text: string}>
+		logs: readonly CompactLog[]
+		more: boolean
+	}
 ) {
 	const diagnostic = spanDetail(span, detail.attributes)
 	return list(h, {
@@ -192,30 +197,13 @@ function spanView(
 					Row.Labels(h).children(
 						Row.Title(h, {text: diagnostic.title, wrap: true}),
 						Row.Line(h, {wrap: true}).children(
-							`${appName(span.service)} · +${milliseconds(Duration.toMillis(span.offsetMs))} ms`
+							`${appName(span.service)} · +${milliseconds(Duration.toMillis(span.offsetMs))}`
 						)
 					)
 				),
 				Row.Action(h).attr('data-share', SpanLocator.key(span)).children('Share span ID with agent')
 			),
-			...Option.toArray(
-				pipe(
-					diagnostic.failure,
-					Option.filter(failure => span.status !== 'failed' || !Option.contains(diagnosis(span), failure.message)),
-					Option.map(failure =>
-						Row.Root(h, {key: 'error'}).children(
-							Row.Content(h).children(
-								String.isEmpty(failure.message)
-									? Row.Title(h, {text: failure.title, tone: 'error', wrap: true})
-									: Row.Labels(h).children(
-											Row.Title(h, {text: failure.title, tone: 'error', wrap: true}),
-											Row.Line(h, {wrap: true}).children(failure.message)
-										)
-							)
-						)
-					)
-				)
-			),
+			...Option.toArray(Option.map(detail.failure, failure => failureLine(h, failure))),
 			...Array.map(diagnostic.fields, field =>
 				Row.Root(h, {code: true, key: field.id}).children(
 					Row.Content(h).children(
@@ -278,6 +266,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 					attributesFlat(kept.value.attributes, kept.value.name, {failedSpan: kept.value.failed}),
 					() => ({})
 				),
+				failure: ownFailure(read.tree, found.value),
 				logs: Array.map(page.logs, compactLog),
 				more: Option.isSome(page.next),
 				selected: found.value
@@ -293,7 +282,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				return verdictOf(read.tree, logs)
 			}, asTelemetryError),
 			trace_span: Effect.fnUntraced(function* (input) {
-				return Struct.omit(yield* readSpan(input), ['selected'])
+				return Struct.omit(yield* readSpan(input), ['failure', 'selected'])
 			}),
 			trace_span_view: Effect.fnUntraced(function* (input) {
 				const detail = yield* readSpan({id: input.id, spanId: input.span.spanId, traceId: input.span.traceId})
@@ -323,6 +312,22 @@ out.addEventListener('click', async event => {
     } catch {
       share.disabled = false
       share.textContent = 'Couldn’t share span ID. Retry'
+    }
+    return
+  }
+  const fold = event.target.closest('[data-fold]')
+  if (fold) {
+    const waterfall = fold.parentElement
+    const opening = !waterfall.hasAttribute('data-open')
+    waterfall.toggleAttribute('data-open', opening)
+    fold.setAttribute('aria-expanded', String(opening))
+    fold.textContent = opening ? fold.dataset.unfold : fold.dataset.fold
+    if (!opening) {
+      for (const row of waterfall.querySelectorAll('[data-short][aria-expanded="true"]')) {
+        row.setAttribute('aria-expanded', 'false')
+        row.removeAttribute('data-inspected')
+        row.nextElementSibling.remove()
+      }
     }
     return
   }

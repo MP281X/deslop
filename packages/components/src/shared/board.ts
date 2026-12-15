@@ -1,6 +1,6 @@
-import {Array, DateTime, Number, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
 
-import {inZone} from '#src/shared/format.ts'
+import {durationOf, inZone} from '#src/shared/format.ts'
 
 // How many slots the time axis names, the last one "now".
 const TICKS = 5
@@ -29,9 +29,22 @@ export function momentOf(range: string, slot: number, epochMs: number) {
 // A board's time axis: the slot number of its first moment, counted in whole slots from the epoch, and one slot's length in milliseconds.
 export type Axis = {readonly first: number; readonly moments: readonly unknown[]; readonly slot: number}
 
+// The index of a slot number on a board; a slot that has left the window has none.
+export function slotIndex(board: Omit<Axis, 'slot'>, slot: number) {
+	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < board.moments.length)
+}
+
 // The time a slot's index stands for: the slot's start, as readings are grouped into whole slots from the epoch.
 export function momentLabel(board: Omit<Axis, 'moments'>, range: string, index: number) {
 	return momentOf(range, board.slot, (board.first + index) * board.slot)
+}
+
+// A chart's caption: how long one bar is over the whole range, or the moment of the picked bar, whose figures the pane then shows.
+export function slotCaption(board: Omit<Axis, 'moments'>, range: string, at: Option.Option<number>) {
+	return Option.match(at, {
+		onNone: () => `per ${durationOf(Duration.millis(board.slot))}`,
+		onSome: index => momentLabel(board, range, index)
+	})
 }
 
 // Labels along the time axis, evenly spread, the last one "now".

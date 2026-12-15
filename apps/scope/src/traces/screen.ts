@@ -21,31 +21,71 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {
 	ageOf,
+	Figure,
+	agoOf,
 	countFormat,
 	countOf,
 	durationFigure,
 	durationOf,
+	figureText,
 	fractionFormat,
 	shortHash
 } from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
+import type {Tone} from '@deslop/components/tokens'
 
 import type {ScopeReadFailure} from '#reads'
 
 import {problemDot} from '#operations/screen.ts'
 import {DiagnosticRead, Side, SpanLocator, TraceRead, TraceSpan, appName, sideOf} from '#telemetry/contract.ts'
-import type {OperationTrace, TraceId} from '#telemetry/contract.ts'
+import type {OperationTrace, TraceId, TraceTree} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
-import {logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
-import {diagnosis} from '#telemetry/shared.ts'
+import {failureOf, logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
+import {brokenSpans, diagnosis} from '#telemetry/shared.ts'
 
 const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
+// Milliseconds in each unit a duration reads in.
+const UNIT_FACTORS: Record<string, number> = {h: 3_600_000, min: 60_000, s: 1000}
 
-// How long ago something began, its unit set apart as figures are: `Just now`, or `1 h ago`.
-export function agoOf(start: DateTime.Utc, now: DateTime.Utc) {
-	const age = ageOf(start, now)
-	return age === 'now' ? 'Just now' : `${String.replace(age, /(?<=\d)(?=\D)/u, ' ')} ago`
+export type SpanState = typeof SpanState.Type
+export const SpanState = Schema.Literals(['failed', 'denied', 'passed'])
+
+// A span's state as every surface marks it, with the word and tone it takes.
+export const SPAN_STATES = {
+	denied: {label: 'Denied', tone: 'warning'},
+	failed: {label: 'Failed', tone: 'error'},
+	passed: {label: 'Passed', tone: 'healthy'}
+} as const satisfies Record<SpanState, {readonly label: string; readonly tone: Tone}>
+
+// Each span's one state on web, MCP and iPhone: failed where a failure began and on the root of that span's branch, denied where only a sign-in was missing, and passed otherwise, the spans a failure only passed through and other branches' roots included.
+export function spanStates(spans: readonly TraceSpan[]) {
+	const broken = brokenSpans(spans)
+	// The walk lists each root before the spans under it, so the latest root seen is the one a span hangs from.
+	const failedRoots = Array.reduce(spans, {failed: HashSet.empty<string>(), root: ''}, (state, span) => {
+		const root = span.depth === 0 ? SpanLocator.key(span) : state.root
+		return {failed: HashSet.has(broken, SpanLocator.key(span)) ? HashSet.add(state.failed, root) : state.failed, root}
+	}).failed
+	return (span: TraceSpan) => {
+		const key = SpanLocator.key(span)
+		if (HashSet.has(broken, key) || HashSet.has(failedRoots, key)) return 'failed' as const
+		return span.status === 'denied' ? ('denied' as const) : ('passed' as const)
+	}
+}
+
+// A span's own failure beside its trace's: where the span did not pass and its failure says what the trace's failure line does not.
+export function ownFailure(trace: TraceTree, span: TraceSpan) {
+	const line = pipe(
+		trace.failure,
+		Option.flatMap(locator => Array.findFirst(trace.spans, found => SpanLocator.same(found, locator))),
+		Option.map(failureOf)
+	)
+	return pipe(
+		Option.some(span),
+		Option.filter(found => spanStates(trace.spans)(found) !== 'passed' && Option.isSome(diagnosis(found))),
+		Option.map(failureOf),
+		Option.filter(own => !Option.exists(line, said => said.code === own.code && said.text === own.text))
+	)
 }
 
 // A run's row: its age leads, the duration closes the line and a failed run names its failing span beneath; a run that did not fail has no line.
@@ -66,22 +106,6 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 		failedIn: Option.map(trace.failure, Struct.get('span')),
 		figure: durationFigure(trace.duration)
 	}
-}
-
-// Why a span failed, in one line: an HTTP status from the request it names, such as `HTTP 404 from` and `POST api.example.com/mcp`, else its diagnosis in the span it names.
-export function failureOf(span: TraceSpan) {
-	const message = Option.getOrElse(diagnosis(span), Function.constant('Failed without a message'))
-	return pipe(
-		message,
-		String.match(/^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/[^\s)]+)\)$/u),
-		Option.flatMap(parts =>
-			Option.map(Option.liftThrowable(() => new URL(parts.groups?.['address'] ?? ''))(), url => ({
-				code: `${parts.groups?.['method'] ?? ''} ${url.host}${url.pathname}`,
-				text: `HTTP ${parts.groups?.['status'] ?? ''} from`
-			}))
-		),
-		Option.getOrElse(() => ({code: span.name, text: `${message} in`}))
-	)
 }
 
 export type Chart = {
@@ -160,6 +184,8 @@ export function detailOf(options: {
 				Option.getOrElse(attributes, () => ({}))
 			)
 		),
+		// The picked span's own failure, where the trace's failure line does not already say it.
+		spanFailure: Option.flatMap(selected, span => ownFailure(trace, span)),
 		spanLogs: logRows(options.diagnostics.span),
 		spanMissing: Option.exists(spanRead, read =>
 			Option.exists(AsyncResult.value(read), DiagnosticRead.isAnyOf(['Missing']))
@@ -187,26 +213,29 @@ export function detailReadOf(
 	return READY
 }
 
-export function inlineError(span: Option.Option<TraceSpan>) {
-	return pipe(
-		span,
-		Option.filter(current => current.status === 'failed'),
-		Option.flatMap(diagnosis)
-	)
+// Milliseconds to a tenth, as a trace measures a span; one too short to read as more than nothing says so.
+function millisecondDigits(ms: number) {
+	return ms > 0 && ms < 0.1 ? '<0.1' : fractionFormat.format(ms)
+}
+
+// A figure in a waterfall's unit, its digits and unit joined by the shared figure form.
+function inUnit(digits: string, unit: string) {
+	return figureText(Figure.make({prefix: '', slot: 'duration', unit, value: digits}))
 }
 
 export function milliseconds(ms: number) {
-	if (ms > 0 && ms < 0.1) return '<0.1'
-	return `${Number.round(ms, 1)}`
+	return inUnit(millisecondDigits(ms), 'ms')
 }
 
-export function spanLabel(span: TraceSpan, value: string, error: Option.Option<string>, side: Option.Option<Side>) {
+// What a screen reader says for a span: its name, app, runtime, duration and start, then its state when it is not passed, with why.
+export function spanLabel(span: TraceSpan, state: SpanState, value: string, side: Option.Option<Side>) {
 	const runtime = Option.match(side, {onNone: Function.constant(''), onSome: known => ` ${SIDE[known]}`})
+	const word = String.toLowerCase(SPAN_STATES[state].label)
 	const reason =
-		span.status === 'failed'
-			? Option.match(error, {onNone: Function.constant(', failed'), onSome: message => `, failed: ${message}`})
-			: ''
-	return `${span.name}, ${appName(span.service)}${runtime}, ${value} ms at ${milliseconds(Duration.toMillis(span.offsetMs))} ms${reason}`
+		state === 'passed'
+			? ''
+			: Option.match(diagnosis(span), {onNone: () => `, ${word}`, onSome: message => `, ${word}: ${message}`})
+	return `${span.name}, ${appName(span.service)}${runtime}, ${value} at ${milliseconds(Duration.toMillis(span.offsetMs))}${reason}`
 }
 
 export function resize(payload: unknown) {
@@ -256,19 +285,26 @@ function rangeOf(span: TraceSpan) {
 	return {end: start + Duration.toMillis(span.durationMs), start}
 }
 
-// The one unit a waterfall's ruler and rows read in: seconds once it runs past ten, else milliseconds.
+// The ruler's unit and its figures.
 export function unitOf(duration: Duration.Duration) {
-	const seconds = Duration.toMillis(duration) > 10_000
-	return {
-		label: seconds ? 's' : 'ms',
-		show: (ms: number) => (seconds ? `${Number.round(ms / 1000, 1)}` : milliseconds(ms)),
-		// A ruler's figure: whole milliseconds, or seconds to a tenth.
-		tick: (ms: number) =>
-			seconds ? fractionFormat.format(Number.round(ms / 1000, 1)) : countFormat.format(Number.round(ms, 0))
+	// The unit the trace's own duration reads in, so the ruler's last figure and the row's agree: `5 h` over `0 · 2.5 · 5 h`.
+	const label = durationFigure(duration).unit
+	if (label === 'ms') {
+		return {
+			factor: 1,
+			figure: (digits: string) => inUnit(digits, 'ms'),
+			label,
+			show: millisecondDigits,
+			tick: (ms: number) => countFormat.format(Number.round(ms, 0))
+		}
 	}
+	const factor = UNIT_FACTORS[label] ?? 1
+	function show(ms: number) {
+		return fractionFormat.format(ms / factor)
+	}
+	return {factor, figure: (digits: string) => inUnit(digits, label), label, show, tick: show}
 }
 
-// The round figures a waterfall's time runs along: about four steps of 1, 2 or 5 times a power of ten, from nothing up to the last one inside the trace.
 export function waterfallTicks(total: number) {
 	if (total <= 0) return [0]
 	const wanted = total / 4
@@ -394,18 +430,9 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 	] satisfies readonly TimelineRow[]
 }
 
-// Where a failure began: each failed span with no failed child, as Effect marks every span a failure passes through as failed.
-export function brokenSpans(spans: readonly TraceSpan[]) {
-	const failed = Array.filter(spans, span => span.status === 'failed')
-	const parents = HashSet.fromIterable(
-		Array.flatMap(failed, span => Option.toArray(Option.map(span.parent, SpanLocator.key)))
-	)
-	return pipe(
-		failed,
-		Array.map(SpanLocator.key),
-		Array.filter(key => !HashSet.has(parents, key)),
-		HashSet.fromIterable
-	)
+// The fold row's words: how many shorter spans it holds, or that it folds them again once they show.
+export function foldLabel(options: {readonly hidden: number; readonly open: boolean}) {
+	return options.open ? 'Fewer spans' : `${countFormat.format(options.hidden)} shorter spans`
 }
 
 // The spans a waterfall draws: each that failed or holds a failure, and each within two levels of the root that lasts at least a thousandth of the trace. The rest fold into one row that says how many, unless only one would.

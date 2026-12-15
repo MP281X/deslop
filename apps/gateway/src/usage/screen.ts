@@ -251,11 +251,6 @@ export function boardOf(
 	)
 }
 
-// The index of a slot number; a slot that has left the window has none.
-export function indexOf(board: Board, slot: number) {
-	return Option.liftPredicate(slot - board.first, at => at >= 0 && at < board.length)
-}
-
 // The slots a figure spans: the one the finger chose, else the whole range.
 export function spanOf(board: Board, at: Option.Option<number>) {
 	return Option.match(at, {onNone: () => Array.makeBy(board.length, Function.identity), onSome: Array.of})

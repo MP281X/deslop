@@ -1,7 +1,6 @@
 import type {Record} from 'effect'
 import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
-import {Figure, countFormat, countOf} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
@@ -13,31 +12,61 @@ import {WatchedConnection} from './contract.ts'
 import type {ConnectionState, ServerId} from './contract.ts'
 import {serverRows} from './screen.ts'
 import type {ServerRow} from './screen.ts'
-import {serverMark, serverState} from './web.ts'
+import {serverRow} from './web.ts'
 
-import {gatewayRow} from '#figure/web.ts'
 import {GATEWAY_PAGE_ID} from '#gateway/pages.ts'
+import {connectPath} from '#grants/contract.ts'
+
+// Read the current instructions only when their row opens. Authorization runs in the browser.
+const SCRIPT = `
+out.addEventListener('click', async event => {
+  const button = event.target.closest('button')
+  if (!button || button.disabled) return
+  const {connect, instructions} = button.dataset
+  if (connect) {
+    button.disabled = true
+    try {
+      const result = await app.open(connect)
+      if (result?.isError) failed('Could not open Gateway.')
+    } catch (error) {
+      if (button.isConnected) failed(error.message)
+    } finally {
+      button.disabled = false
+    }
+  } else if (instructions) {
+    const expanded = button.getAttribute('aria-expanded') === 'true'
+    await refresh(expanded ? original : {...original, open: instructions})
+    if (document.activeElement === document.body) out.querySelector('[data-instructions="' + instructions + '"]')?.focus({preventScroll:true})
+  }
+})
+`
 
 export const CONNECTIONS: AppUri = `ui://${GATEWAY_PAGE_ID}/connections`
 
 // What the page shows: the servers as the web app rows them with their calls over the last day, and the one server asked for with its instructions.
 export type ConnectionsView = {
+	readonly origin: Option.Option<string>
 	readonly servers: readonly {
 		// None where the caller may not read usage.
 		readonly calls: Option.Option<number>
 		readonly instructions: Option.Option<string>
 		readonly row: ServerRow
 	}[]
+	readonly single: boolean
 }
 
 // The view of the servers listed: each with its calls where they were read, and the one asked for with its instructions.
 export function connectionsOf(
 	servers: readonly ConnectionState[],
 	calls: Option.Option<Record<ServerId, number>>,
-	asked: Option.Option<ServerId>
+	options: {
+		readonly open: Option.Option<ServerId>
+		readonly origin: Option.Option<string>
+		readonly server: Option.Option<ServerId>
+	}
 ): ConnectionsView {
 	const instructions = pipe(
-		asked,
+		Option.orElse(options.server, () => options.open),
 		Option.flatMap(id => Array.findFirst(servers, server => server.id === id)),
 		Option.map(server => ({
 			id: server.id,
@@ -45,6 +74,7 @@ export function connectionsOf(
 		}))
 	)
 	return {
+		origin: options.origin,
 		servers: Array.map(
 			serverRows(
 				Array.map(servers, server => WatchedConnection.of(server)),
@@ -57,11 +87,12 @@ export function connectionsOf(
 				),
 				row
 			})
-		)
+		),
+		single: Option.isSome(options.server)
 	}
 }
 
-// The servers as the Gateway lists them: those needing him first, each in its state's colour, with its calls as a bar; folded, the calls move under the name.
+// A named server opens directly. A list lets the reader choose whose instructions to read.
 export function connectionsView(h: WebHost, view: ConnectionsView) {
 	const most = Array.reduce(Array.getSomes(Array.map(view.servers, Struct.get('calls'))), 1, Number.max)
 	return h.div.attr('data-app', 'gateway').children(
@@ -74,24 +105,21 @@ export function connectionsView(h: WebHost, view: ConnectionsView) {
 						'servers',
 						'Servers',
 						Array.flatMap(view.servers, server => [
-							gatewayRow(h, {
-								amount: {
-									figure: Figure.make({
-										prefix: '',
-										slot: 'none',
-										unit: '',
-										value: Option.match(server.calls, {
-											onNone: Function.constant('—'),
-											onSome: calls => countFormat.format(calls)
-										})
-									}),
-									fraction: Option.getOrElse(server.calls, Function.constant(0)) / most
-								},
+							serverRow(h, server.row, {
+								action: Option.getOrUndefined(
+									Option.map(Option.all({label: server.row.action, origin: view.origin}), action =>
+										Row.Action(h)
+											.attrs({
+												'aria-label': `${action.label} ${server.row.name}`,
+												'data-connect': new URL(connectPath({id: server.row.id, period: '24h'}), action.origin).href
+											})
+											.children(action.label)
+									)
+								),
+								calls: server.calls,
+								disclosure: view.single ? undefined : {expanded: Option.isSome(server.instructions), id: server.row.id},
 								key: server.row.id,
-								line: Option.getOrUndefined(Option.map(server.calls, calls => countOf(calls, 'call', 'calls'))),
-								mark: serverMark(h, server.row),
-								name: server.row.name,
-								state: serverState(server.row)
+								most
 							}),
 							// A server's instructions come from that server, so they are drawn as text only.
 							...Option.toArray(
@@ -112,8 +140,7 @@ export function connectionsView(h: WebHost, view: ConnectionsView) {
 export const connectionsResource = layerMcpView({
 	name: 'MCP connections',
 	read: 'mcp_connection_rows',
-	// A row keeps one line in a phone's reply: the name over its calls, the state at the end.
-	style: '#out .gateway-row-content{flex-wrap:nowrap}#out .design-row-labels>.design-row-title{flex:none}',
+	script: SCRIPT,
 	tool: 'list_mcp_connections',
 	uri: CONNECTIONS
 })

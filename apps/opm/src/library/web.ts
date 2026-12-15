@@ -73,7 +73,11 @@ function readLink(h: WebHost, screen: OpmScreen, chapter: ChapterRow, label: str
 		.select(RowLink(h, Option.fromUndefinedOr(screen.href(chapter.identity))), ROW_OPEN, chapter.data.id)
 		.class('split-button opm-read')
 		.attrs({'aria-label': `${verb} ${chapter.data.title}`, 'data-prominent': ''})
-		.children(Icon(h, 'play', 14), h.span.class('opm-verb').children(verb), !String.isEmpty(label) && label)
+		.children(
+			Icon(h, 'play', 14),
+			h.span.class('opm-verb').children(verb),
+			!String.isEmpty(label) && h.span.class('opm-number').children(label)
+		)
 }
 
 // What a chapter's row says after its cover, in the web list and the MCP view alike: its number over a quiet line, its state, how far it was read as a bar, then the page reached in blue or its day in grey.

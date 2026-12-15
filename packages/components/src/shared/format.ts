@@ -3,6 +3,9 @@ import {Array, DateTime, Duration, MutableHashMap, Number, Option, Predicate, Sc
 // A content hash or id, such as a commit, a trace id or a digest: hex with at least one letter, so a long number such as a nanosecond time stays whole, alone or after its algorithm's name, or a UUID.
 const HASH = /^(?<algorithm>[a-z0-9]+:)?(?:(?=[0-9]*[a-f])[0-9a-f]{16,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu
 
+// The space between a number and its unit, such as `2 h 03 min` or `25 %`: a line wraps around a figure, never inside it, on every surface.
+const UNIT_SPACE = '\u00a0'
+
 // Each step of a compact count, the largest first.
 const COMPACT_STEPS = [
 	{size: 1e12, suffix: 'T'},
@@ -25,6 +28,8 @@ const DATE_KINDS = {
 	weekday: {day: 'numeric', month: 'short', weekday: 'short'},
 	year: {year: 'numeric'}
 } satisfies Record<DateKind, Intl.DateTimeFormatOptions>
+// The kinds that write a month short, which reads as its first three letters.
+const SHORT_MONTHS: readonly DateKind[] = ['day', 'dayWithYear', 'month', 'weekday']
 const dateFormats = MutableHashMap.empty<readonly [string, DateKind], Intl.DateTimeFormat>()
 
 export type ClockUnit = typeof ClockUnit.Type
@@ -91,16 +96,28 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 
 // The date or time of day in the instant's zone: "15:28" (to the second or millisecond where a trace needs it), "Nov 2026", "Fri 4 Dec" for a feed title, "Monday 23 November" for a date in full.
 export function inZone(at: DateTime.DateTime, kind: DateKind) {
-	return dateFormat(at, kind).format(DateTime.toEpochMillis(at))
+	// A short month is its first three letters on every engine: V8's British English writes September `Sept` where the iPhone writes `Sep`.
+	return pipe(
+		dateFormat(at, kind).formatToParts(DateTime.toEpochMillis(at)),
+		Array.map(part =>
+			Array.contains(SHORT_MONTHS, kind) && part.type === 'month' ? String.slice(part.value, 0, 3) : part.value
+		),
+		Array.join('')
+	)
+}
+
+// A number and its unit, joined by a no-break space so a line never splits them: `5 min`.
+function withUnit(value: number | string, unit: string) {
+	return `${value}${UNIT_SPACE}${unit}`
 }
 
 // How long ago, in its largest whole unit, in the units a duration reads in: "now" within the first minute, then "5 min", "3 h", "2 d".
 export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 	const minutes = Number.max(0, Math.floor(Duration.toMinutes(DateTime.distance(since, now))))
 	if (minutes < 1) return 'now'
-	if (minutes < 60) return `${minutes} min`
-	if (minutes < 1440) return `${Math.floor(minutes / 60)} h`
-	return `${Math.floor(minutes / 1440)} d`
+	if (minutes < 60) return withUnit(minutes, 'min')
+	if (minutes < 1440) return withUnit(Math.floor(minutes / 60), 'h')
+	return withUnit(Math.floor(minutes / 1440), 'd')
 }
 
 // How long ago as a sentence reads it: "Just now", "5 min ago", "3 h ago".
@@ -112,9 +129,9 @@ export function agoOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 // A length of time as a timetable writes it: "45 min", "<1 min", then hours with two-digit minutes, "2 h 03 min".
 export function spanOf(span: Duration.Duration) {
 	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
-	if (minutes === 0 && Duration.isPositive(span)) return '<1 min'
-	if (minutes < 60) return `${minutes} min`
-	return `${Math.floor(minutes / 60)} h ${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')} min`
+	if (minutes === 0 && Duration.isPositive(span)) return withUnit('<1', 'min')
+	if (minutes < 60) return withUnit(minutes, 'min')
+	return `${withUnit(Math.floor(minutes / 60), 'h')}${UNIT_SPACE}${withUnit(String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0'), 'min')}`
 }
 
 // A number as the system shows it: the digits in ink, then the unit one step dimmer in a slot as wide as the column's widest unit, so a column's digits end on one edge. `prefix` sits before the digits with no gap, as `$`.
@@ -127,7 +144,7 @@ export class Figure extends Schema.Class<Figure, {readonly brand: unique symbol}
 
 // The figure as plain text, for a surface that sets its own colours: a space before the unit, none after a prefix.
 export function figureText(figure: Figure) {
-	return `${figure.prefix}${figure.value}${String.isEmpty(figure.unit) ? '' : ` ${figure.unit}`}`
+	return `${figure.prefix}${figure.value}${String.isEmpty(figure.unit) ? '' : `${UNIT_SPACE}${figure.unit}`}`
 }
 
 // A share of a whole, to a tenth: "6.6 %", a whole share without one, "100 %", and "<0.1 %" for a share too small to read as more than nothing.
@@ -140,15 +157,6 @@ export function percentFigure(value: number) {
 	})
 }
 
-// Memory in megabytes: "86 MB", "<1 MB", then gigabytes to a tenth from 1,000 MB: "5.4 GB".
-export function memoryFigure(megabytes: number) {
-	if (megabytes > 0 && megabytes < 1) return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: '<1'})
-	if (megabytes < 999.5) {
-		return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: countFormat.format(megabytes)})
-	}
-	return Figure.make({prefix: '', slot: 'memory', unit: 'GB', value: (megabytes / 1000).toFixed(1)})
-}
-
 // A capacity in gigabytes: to a tenth below 100, whole and grouped above, "433 GB".
 export function capacityFigure(gigabytes: number) {
 	return Figure.make({
@@ -157,6 +165,15 @@ export function capacityFigure(gigabytes: number) {
 		unit: 'GB',
 		value: gigabytes < 99.95 ? gigabytes.toFixed(1) : countFormat.format(gigabytes)
 	})
+}
+
+// Memory in megabytes: "86 MB", "<1 MB", then gigabytes as a capacity reads them from 1,000 MB: "5.4 GB", "150 GB".
+export function memoryFigure(megabytes: number) {
+	if (megabytes > 0 && megabytes < 1) return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: '<1'})
+	if (megabytes < 999.5) {
+		return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: countFormat.format(megabytes)})
+	}
+	return capacityFigure(megabytes / 1000)
 }
 
 // A measured span: "120 ms", "1.5 s", "42 s", "3 min", "1.2 h". Each bound sits where rounding would reach the next unit, so 59.6 s reads 1 min, not 60 s.
@@ -203,7 +220,7 @@ export function rangeLabel(range: string) {
 		Option.match({
 			onNone: () => range,
 			onSome: found =>
-				`${found.groups?.['count'] ?? ''} ${found.groups?.['unit'] === 'm' ? 'min' : (found.groups?.['unit'] ?? '')}`
+				`${found.groups?.['count'] ?? ''}${UNIT_SPACE}${found.groups?.['unit'] === 'm' ? 'min' : (found.groups?.['unit'] ?? '')}`
 		})
 	)
 }

@@ -1,22 +1,23 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option} from 'effect'
 
-import type {SFSymbol} from '@deslop/components/model'
+import {Control} from '@deslop/components/model'
+import {command} from '@deslop/components/native/commands'
 import {confirmFrom} from '@deslop/components/native/confirmation'
-import {Modifier} from '@deslop/components/native/modifiers'
+import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {TextStyle} from '@deslop/components/native/modifiers'
-import {list, row, section} from '@deslop/components/native/pane'
+import {PROMINENT_ACTION, list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
-import {answerId} from './screen.ts'
-import type {AuthRow} from './screen.ts'
+import {ACTS, QUESTIONS, answerId} from './screen.ts'
+import type {AskedAct, AuthRow, PersonAct} from './screen.ts'
 
 import {Pane, paneId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
-const PORTRAITS = {dark: '#2c2c2e', light: '#e5e5ea'}
 // A portrait's size and its initial's text style: small beside a row's name, large heading the person's page.
 type Face = {readonly initial: TextStyle; readonly size: number}
 
@@ -27,7 +28,7 @@ function portrait(scheme: Scheme, person: AuthRow, face: Face) {
 		.Stack<never>()
 		.prop('modifiers', [
 			frame,
-			Modifier.cases.background.make({style: PORTRAITS[scheme]}),
+			Modifier.cases.background.make({style: iphonePalettes[scheme].tile}),
 			Modifier.cases.clipShape.make({shape: 'circle'}),
 			Modifier.cases.accessibilityHidden.make({hidden: true})
 		])
@@ -45,105 +46,132 @@ function portrait(scheme: Scheme, person: AuthRow, face: Face) {
 		)
 }
 
-// One answer as a round glass button on the waiting person's row: the system's mark in the answer's colour, Approve filled as the one to take.
+// Both acts say their word, as on the web: Deny… as a glass capsule in red, Approve as the filled capsule, the one to take.
 function answerButton(
 	screen: ListedScreen,
-	options: {
-		readonly color: string
-		readonly disabled: boolean
-		readonly id: ReturnType<typeof answerId>
-		readonly label: string
-		readonly prominent: boolean
-		readonly symbol: SFSymbol
-	}
+	theme: Theme,
+	person: AuthRow,
+	act: PersonAct,
+	options: {readonly disabled: boolean}
 ) {
-	return screen.toolbar.choose(
-		system
-			.Button<never>()
-			.key(options.id)
-			.prop('label', options.label)
-			.prop('systemImage', options.symbol)
-			.prop('modifiers', [
-				Modifier.cases.labelStyle.make({style: 'iconOnly'}),
-				Modifier.cases.accessibilityLabel.make({label: options.label}),
-				Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-				Modifier.cases.buttonStyle.make({style: options.prominent ? 'glassProminent' : 'glass'}),
-				Modifier.cases.buttonBorderShape.make({shape: 'circle'}),
-				Modifier.cases.controlSize.make({size: 'large'}),
-				Modifier.cases.tint.make({tint: options.color}),
-				Modifier.cases.disabled.make({disabled: options.disabled})
-			]),
-		'buttonPress',
-		() => (options.disabled ? Option.none() : Option.some(options.id))
+	const id = answerId(act, person.id)
+	const look =
+		act === 'approve'
+			? PROMINENT_ACTION
+			: [
+					Modifier.cases.buttonStyle.make({style: 'glass'}),
+					Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
+					Modifier.cases.tint.make({tint: iphonePalettes[theme.scheme].error})
+				]
+	const button = system
+		.Button<never>()
+		.key(id)
+		.prop('label', ACTS[act].label)
+		.prop('modifiers', [
+			...look,
+			Modifier.cases.accessibilityLabel.make({label: `${ACTS[act].label} ${person.handle}`}),
+			Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
+			Modifier.cases.controlSize.make({size: 'large'}),
+			Modifier.cases.disabled.make({disabled: options.disabled})
+		])
+	return screen.toolbar.choose(button, 'buttonPress', () => (options.disabled ? Option.none() : Option.some(id)))
+}
+
+// The question before a person is denied or removed, grown out of what asked it.
+function question(screen: ListedScreen, person: AuthRow, act: AskedAct) {
+	if (screen.kind !== 'directory') return Option.none()
+	return Option.map(
+		screen.ask,
+		ask =>
+			({
+				action: QUESTIONS[act].confirm,
+				asked: Option.exists(ask.prompt, asked => asked.id === person.id && asked.act === act),
+				confirm: (el, event) => ask.confirm(el, event, {act, id: person.id}),
+				dismiss: ask.cancel,
+				message: QUESTIONS[act].note,
+				title: `${QUESTIONS[act].confirm} ${person.handle}?`
+			}) satisfies AnchoredConfirmation & {readonly message: string}
 	)
 }
 
-// A person waiting to join, first in the list: their face and name over their handle and how long ago they asked, and Deny and Approve, so answering takes one tap from the list: Deny asks first, from its own button, and while the answer is on its way the row waits in place.
-export function personEntry(screen: ListedScreen, theme: Theme, person: AuthRow) {
+// A person waiting to join: their face and name over their handle and how they sign in, and Deny and Approve, so answering takes one tap from the list. Deny asks first, and while the answer is on its way the row waits in place.
+export function requestEntry(screen: ListedScreen, theme: Theme, person: AuthRow) {
 	const disabled = Option.isSome(screen.answering)
 	return row<never>(system, theme, {
-		action:
-			person.waiting && screen.kind === 'directory'
-				? pipe(
-						screen.deny,
-						Option.map(deny =>
-							system
-								.Stack<never>()
-								.key('answers')
-								.prop('spacing', 10)
-								.children(
-									confirmFrom<never>(
-										system,
-										answerButton(screen, {
-											color: iphonePalettes[theme.scheme].error,
-											disabled,
-											id: answerId('deny', person.item.id),
-											label: `Deny ${person.item.title}`,
-											prominent: false,
-											symbol: 'xmark'
-										}),
-										{
-											action: 'Deny',
-											asked: Option.exists(deny.prompt, asked => asked.id === person.item.id),
-											confirm: (el, event) => deny.confirm(el, event, person.item.id),
-											dismiss: deny.cancel,
-											title: `Deny ${person.item.title}?`
-										}
-									),
-									answerButton(screen, {
-										color: iphonePalettes[theme.scheme].ink,
-										disabled,
-										id: answerId('approve', person.item.id),
-										label: `Approve ${person.item.title}`,
-										prominent: true,
-										symbol: 'checkmark'
-									})
-								)
-						),
-						Option.getOrUndefined
+		action: Option.getOrUndefined(
+			Option.map(question(screen, person, 'deny'), asked =>
+				system
+					.Stack<never>()
+					.key('answers')
+					.prop('spacing', 8)
+					.children(
+						confirmFrom<never>(system, answerButton(screen, theme, person, 'deny', {disabled}), asked),
+						answerButton(screen, theme, person, 'approve', {disabled})
 					)
-				: undefined,
-		id: paneId(Pane.cases.Person.make({id: person.item.id})),
+			)
+		),
+		id: paneId(Pane.cases.Person.make({id: person.id})),
+		label: `${person.name}, ${person.state.text}, ${person.line}`,
 		mark: portrait(theme.scheme, person, {initial: 'subheadline', size: 40}),
-		name: person.item.title,
-		pending: Option.contains(screen.answering, person.item.id),
-		subtitle: Option.getOrElse(person.asked, () => person.item.line)
+		name: person.name,
+		pending: Option.contains(screen.answering, person.id),
+		subtitle: person.line
 	})
 }
 
-// A member's row in the list: their name, and the day they joined.
-export function memberEntry(theme: Theme, person: AuthRow) {
+// Someone in: their face and name over their state, Active in green, and the line that tells them apart.
+export function memberEntry(screen: ListedScreen, theme: Theme, person: AuthRow) {
 	return row<never>(system, theme, {
-		id: paneId(Pane.cases.Person.make({id: person.item.id})),
-		name: person.item.title,
-		value: Option.getOrUndefined(person.item.trailing)
+		id: paneId(Pane.cases.Person.make({id: person.id})),
+		mark: portrait(theme.scheme, person, {initial: 'subheadline', size: 40}),
+		name: person.name,
+		pending: Option.contains(screen.answering, person.id),
+		subtitle: person.state.text,
+		subtitleColor: person.state.tone === 'healthy' ? iphonePalettes[theme.scheme].healthy : undefined,
+		subtitleDetail: ` · ${person.line}`
 	})
 }
 
-// A person's page: their face and name, then one field per fact. Someone waiting is answered from their row.
+// Remove, on a member's page, asks first.
+export function removeAccessory(screen: ListedScreen, person: AuthRow) {
+	if (!Array.contains(person.acts, 'remove')) return undefined
+	return Option.getOrUndefined(
+		Option.map(question(screen, person, 'remove'), asked =>
+			confirmFrom<never>(
+				system,
+				command<never>(
+					system,
+					Control.cases.Command.make({
+						destructive: true,
+						disabled: Option.isSome(screen.answering),
+						id: answerId('remove', person.id),
+						label: QUESTIONS.remove.confirm,
+						symbol: Option.some(ACTS.remove.symbol)
+					}),
+					screen.toolbar.choose,
+					{icon: true}
+				),
+				asked
+			)
+		)
+	)
+}
+
+// A person's state in its colour, Waiting amber and Active green; Idle is quiet.
+function stateInk(theme: Theme, person: AuthRow) {
+	if (person.state.tone === 'warning') {
+		return Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].warning})
+	}
+	if (person.state.tone === 'healthy') {
+		return Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].healthy})
+	}
+	return SECONDARY
+}
+
+// A person's page: their face and name, then one field per fact, as every surface gives them.
 export function personPage(theme: Theme, person: AuthRow) {
 	return list<never>(system, {
-		key: `person:${person.item.id}`,
+		key: `person:${person.id}`,
 		rows: [
 			system
 				.Section<never>()
@@ -163,22 +191,26 @@ export function personPage(theme: Theme, person: AuthRow) {
 									portrait(theme.scheme, person, {initial: 'largeTitle', size: 88}),
 									system
 										.Text<never>()
-										.prop('text', person.item.title)
+										.prop('text', person.name)
 										.prop('modifiers', [
 											Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')}),
 											Modifier.cases.lineLimit.make({limit: 2})
-										])
+										]),
+									system
+										.Text<never>()
+										.prop('text', person.state.text)
+										.prop('modifiers', [stateInk(theme, person)])
 								)
 						)
 				),
-			section<never>(system, 'person', '', [
-				row<never>(system, theme, {id: 'username', name: 'Username', value: person.facts.username}),
-				row<never>(system, theme, {id: 'sign-in', name: 'Sign-in', value: person.facts.signIn}),
-				...(person.waiting ? [] : [row<never>(system, theme, {id: 'role', name: 'Role', value: person.facts.role})]),
-				...Array.map(Option.toArray(person.item.trailing), since =>
-					row<never>(system, theme, {id: 'since', name: person.waiting ? 'Requested' : 'Joined', value: since})
+			section<never>(
+				system,
+				'person',
+				'',
+				Array.map(person.facts, found =>
+					row<never>(system, theme, {id: found.id, name: found.label, value: found.value})
 				)
-			])
+			)
 		]
 	})
 }

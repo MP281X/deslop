@@ -5,8 +5,8 @@ import type {SwiftUI} from './swift-ui.ts'
 
 import {brandMarks, type MarkOptions} from '#src/shared/marks.ts'
 import type {SFSymbol} from '#src/shared/model.ts'
-import type {Scheme} from '#src/shared/tokens.ts'
-import {IPHONE_MARK, iphonePalettes} from '#src/shared/tokens.ts'
+import type {Scheme, State} from '#src/shared/tokens.ts'
+import {IPHONE_MARK, iphonePalettes, stateTone} from '#src/shared/tokens.ts'
 
 export type LogoOptions = MarkOptions & {
 	// A small secondary SF Symbol placed at the bottom-trailing corner, such as a device icon beside a browser mark.
@@ -17,6 +17,9 @@ export type LogoOptions = MarkOptions & {
 	// A mark that needs a dark tile in light mode, such as a white logo.
 	readonly pale?: boolean
 	readonly scheme: Scheme
+	readonly state?: State
+	// Give VoiceOver a label only when the row does not already say what the dot means.
+	readonly stateLabel?: string | undefined
 
 	// An SF Symbol, when there is no logo.
 	readonly symbol?: SFSymbol
@@ -45,7 +48,7 @@ export function thumbnail<M>(
 }
 
 // A logo on the neutral 28 pt tile every row shares, as Settings leads its rows, or an SF Symbol in its colour. The row's separator starts at its text, after the tile.
-export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
+function artwork<M>(ui: SwiftUI, options: LogoOptions) {
 	if (Predicate.isNotUndefined(options.brand)) {
 		return thumbnail<M>(ui, brandMarks[options.brand], {
 			height: IPHONE_MARK.size,
@@ -54,7 +57,8 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 		})
 	}
 	const backed = options.pale === true && options.scheme === 'light'
-	const tile = ui
+
+	return ui
 		.Stack<M>()
 		.prop('modifiers', [
 			HIDDEN,
@@ -93,6 +97,32 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 					])
 			})
 		)
+}
+
+export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
+	const tile = artwork<M>(ui, options)
+	if (Predicate.isNotUndefined(options.state)) {
+		const palette = iphonePalettes[options.scheme]
+		return ui
+			.Overlay<M>()
+			.prop('alignment', 'bottomTrailing')
+			.children(
+				tile,
+				ui
+					.Stack<M>()
+					.prop('modifiers', [
+						Modifier.cases.frame.make({height: Option.some(10), width: Option.some(10)}),
+						Modifier.cases.background.make({shape: Option.some('circle'), style: palette[stateTone(options.state)]}),
+						Modifier.cases.padding.make({all: Option.some(2)}),
+						Modifier.cases.background.make({shape: Option.some('circle'), style: palette.group}),
+						Modifier.cases.offset.make({x: 5, y: 5}),
+						Predicate.isUndefined(options.stateLabel)
+							? HIDDEN
+							: Modifier.cases.accessibilityLabel.make({label: options.stateLabel})
+					])
+					.children(ui.Spacer<M>().prop('minLength', 0))
+			)
+	}
 	if (Predicate.isUndefined(options.badge)) return tile
 	return ui
 		.Overlay<M>()

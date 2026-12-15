@@ -1,13 +1,43 @@
 import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
+import type {ESTree} from 'vite-plus/lint/plugins'
 
 import {propertyKey} from '#lib/ast.ts'
-import {offScale} from '#lib/design-scale.ts'
+import {offScale, stylesheetFindings} from '#lib/design-scale.ts'
 
 // A web style's size, weight, radius and spacing come from the design scale; an off-scale value names the scale.
+// Where a module writes a stylesheet: an MCP App's `style`, or a constant named for one, such as the MCP template's MCP_STYLE.
+function namesStylesheet(parent: ESTree.Node) {
+	if (parent.type === 'Property') {
+		return !parent.computed && parent.key.type === 'Identifier' && parent.key.name === 'style'
+	}
+	if (parent.type === 'VariableDeclarator') {
+		return parent.id.type === 'Identifier' && Option.isSome(String.match(parent.id.name, /STYLE$/u))
+	}
+	return false
+}
+
+// The stylesheet a template writes, an interpolation standing in as a variable.
+function inlineStylesheet(node: ESTree.TemplateLiteral) {
+	if (!namesStylesheet(node.parent)) return Option.none<string>()
+	return Option.some(
+		pipe(
+			node.quasis,
+			Array.map(quasi => quasi.value.cooked ?? quasi.value.raw),
+			Array.join('var(--interpolated)')
+		)
+	)
+}
+
 export const designScale = defineRule({
 	create: context => {
+		// Every stylesheet a module writes follows the scale a .css file does, wherever it is drawn.
+		function TemplateLiteral(node: ESTree.TemplateLiteral) {
+			Option.map(inlineStylesheet(node), css => {
+				for (const finding of stylesheetFindings(css)) context.report({message: finding.message, node})
+			})
+		}
 		if (
 			!Array.some(
 				context.sourceCode.ast.body,
@@ -18,7 +48,7 @@ export const designScale = defineRule({
 			) &&
 			Option.isNone(String.match(context.filename, /\/packages\/components\/src\/web\//u))
 		) {
-			return {}
+			return {TemplateLiteral}
 		}
 		return {
 			ObjectExpression: node => {
@@ -34,7 +64,8 @@ export const designScale = defineRule({
 						)
 					}
 				}
-			}
+			},
+			TemplateLiteral
 		}
 	},
 	meta: {
@@ -50,9 +81,18 @@ export function inset(h: WebHost) { return h.span.style({borderRadius: '6px', pa
 	export type WebHost = {readonly div: Element; readonly h1: Element; readonly span: Element}
 }`
 					},
-					{'apps/stash/src/home/iphone.ts': "export const frame = {fontSize: '17px', padding: '15px'}"}
+					{'apps/stash/src/home/iphone.ts': "export const frame = {fontSize: '17px', padding: '15px'}"},
+					{
+						'apps/gateway/src/connections/mcp-app.ts':
+							"export const view = {style: `#out summary::before{content:'▸' / '';padding:8px}`}"
+					}
 				],
 				rejected: [
+					{
+						'apps/gateway/src/connections/mcp-app.ts':
+							"export const view = {style: `#out summary::before{content:'▸';color:var(--ink3)}`}"
+					},
+					{'packages/runtime/src/server/mcp-app.ts': 'const MCP_STYLE = `#out .row{padding:10px}`\nexport {MCP_STYLE}'},
 					{
 						'apps/scope/src/list/web.ts': `import type {WebHost} from '@deslop/components/web/page'
 export function label(h: WebHost) { return h.span.style({fontSize: '19px'}) }`,

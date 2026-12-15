@@ -29,7 +29,7 @@ import {Pane, homeOf, openId, paneFromId, shownPane} from '#home/screen.ts'
 import {
 	Message,
 	accessState,
-	admit,
+	actOn,
 	failureOf,
 	leaveGone,
 	returnAfter,
@@ -39,7 +39,7 @@ import {
 	Model,
 	adminOf,
 	answerOf,
-	denialToConfirm,
+	confirmable,
 	answeringAdmin,
 	isMember,
 	isViewer,
@@ -50,8 +50,8 @@ import {
 	Writes,
 	type withSignOut
 } from '#identity/screen.ts'
-import {Admission, AdmissionTarget, Choice, answersTo, denialOf, othersOf, problem} from '#people/screen.ts'
-import type {AuthRow} from '#people/screen.ts'
+import {Admission, AdmissionTarget, Asking, Choice, actsOn, peopleOf, problem, questionOf} from '#people/screen.ts'
+import type {AskedAct, AuthRow} from '#people/screen.ts'
 import {EndAsk, Ending, endingOf, isListed} from '#sessions/screen.ts'
 
 const Screen = Component.define({
@@ -64,7 +64,7 @@ const Screen = Component.define({
 	init: $ => ({
 		account: AsyncResult.initial(),
 		admission: Option.none(),
-		denying: Option.none(),
+		asking: Option.none(),
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),
@@ -125,10 +125,13 @@ const Screen = Component.define({
 				kind: 'not-found'
 			} as const
 		}
-		const deny = {
-			cancel: p.part((el, event: string) => el.on(event, Message.CancelDeny())),
-			confirm: p.part((el, event: string, id: UserId) => el.on(event, Message.ConfirmDeny({id}))),
-			prompt: denialOf(model.people, model.denying)
+		// The question before a denial or a removal, and its two answers.
+		const ask = {
+			cancel: p.part((el, event: string) => el.on(event, Message.CancelAsk())),
+			confirm: p.part((el, event: string, asked: {readonly act: AskedAct; readonly id: UserId}) =>
+				el.on(event, Message.Confirm({act: asked.act, id: asked.id}))
+			),
+			prompt: questionOf(model.people, model.asking)
 		}
 		const home = homeOf(model, p.props.now, viewer)
 		// While a live account's sessions are on their way the detail waits for them, rather than open on a person and then move. A saved view opens on its people at once.
@@ -148,7 +151,7 @@ const Screen = Component.define({
 			}
 		}
 		if (AsyncResult.isInitial(model.account)) {
-			return {...listedWith([]), deny: Option.none<typeof deny>(), detailToolbar: [], kind: 'directory'} as const
+			return {...listedWith([]), ask: Option.none<typeof ask>(), detailToolbar: [], kind: 'directory'} as const
 		}
 		return Option.match(memberOf(model.account), {
 			onNone: () => {
@@ -166,22 +169,19 @@ const Screen = Component.define({
 			},
 			onSome: signedIn => {
 				if (signedIn.role !== 'Admin') return {...listedWith([]), kind: 'sessions'} as const
-				const listed = listedWith(othersOf(model.people, signedIn.id, p.props.now))
+				const listed = listedWith(peopleOf(model.people, p.props.now))
 				const admin = answeringAdmin(model)
 				return {
 					...listed,
-					deny: Option.map(admin, () => deny),
-					// A person shown waiting is answered from the detail's header.
+					ask: Option.map(admin, () => ask),
+					// The person shown is acted on from the detail's header too.
 					detailToolbar: pipe(
 						listed.shown,
 						Option.filter(() => Option.isSome(admin)),
 						Option.match({
 							onNone: () => [],
 							onSome: pane =>
-								Pane.match(pane, {
-									Person: found => answersTo(model.people, found.id, model.admission),
-									Session: () => []
-								})
+								Pane.match(pane, {Person: found => actsOn(model.people, found.id, model.admission), Session: () => []})
 						})
 					),
 					kind: 'directory'
@@ -253,7 +253,7 @@ const Screen = Component.define({
 			return $.evolve({
 				account: message.result,
 				admission: Option.none(),
-				denying: Option.none(),
+				asking: Option.none(),
 				endFailed: Option.none(),
 				endPending: HashSet.empty(),
 				ending: Option.none(),
@@ -279,16 +279,19 @@ const Screen = Component.define({
 			Option.match(answerOf($.model, message.answer), {
 				onNone: () => $.model,
 				onSome: found => {
-					// Approving acts at once; denying removes the request, so the admin confirms it first.
-					const target = AdmissionTarget.make({id: found.answer.id})
-					if (!found.answer.allow) return $.evolve({denying: Option.some(target)})
-					return $.evolve({admission: Option.some(Admission.sent(target))}).run(admit(found.admin.id, found.answer))
+					// Approving acts at once; denying and removing cannot be undone, so the admin confirms them first.
+					if (found.answer.act !== 'approve') {
+						return $.evolve({asking: Option.some(Asking.make({act: found.answer.act, id: found.answer.id}))})
+					}
+					return $.evolve({admission: Option.some(Admission.sent(AdmissionTarget.make({id: found.answer.id})))}).run(
+						actOn(found.admin.id, found.answer)
+					)
 				}
 			}),
 		AskEndSession: ($, message) => $.evolve({ending: Option.some(Ending.make({from: message.from, id: message.id}))}),
 		// Only the missing page has a Back, which leads to the home.
 		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: AuthRoute.Home({search: {}})}))),
-		CancelDeny: $ => $.evolve({denying: Option.none()}),
+		CancelAsk: $ => $.evolve({asking: Option.none()}),
 		CancelEndSession: $ => $.evolve({ending: Option.none()}),
 		Choose: ($, message) => {
 			if (!isHome($.model.route) || Option.isNone(memberOf($.model.account))) return $.model
@@ -303,13 +306,14 @@ const Screen = Component.define({
 				)
 			)
 		},
-		ConfirmDeny: ($, message) =>
-			Option.match(denialToConfirm($.model, message.id), {
-				onNone: () => $.evolve({denying: Option.none()}),
+		Confirm: ($, message) =>
+			Option.match(confirmable($.model, message), {
+				onNone: () => $.evolve({asking: Option.none()}),
 				onSome: found =>
-					$.evolve({admission: Option.some(Admission.sent(found.target)), denying: Option.none()}).run(
-						admit(found.admin.id, {allow: false, id: found.target.id})
-					)
+					$.evolve({
+						admission: Option.some(Admission.sent(AdmissionTarget.make({id: found.target.id}))),
+						asking: Option.none()
+					}).run(actOn(found.admin.id, found.target))
 			}),
 		DismissFailure: $ =>
 			$.evolve({admission: Option.filter($.model.admission, Struct.get('pending')), endFailed: Option.none()}),
@@ -336,9 +340,9 @@ const Screen = Component.define({
 		People: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
 			return $.evolve({
-				denying: Option.filter(target => Option.isSome(denialOf(message.result, Option.some(target)))),
+				asking: Option.filter(target => Option.isSome(questionOf(message.result, Option.some(target)))),
 				people: message.result
-			}).run(...leaveGone($.model.route, {people: message.result}, message.viewer))
+			}).run(...leaveGone($.model.route, {people: message.result}))
 		},
 		Pick: ($, message) =>
 			Option.match(pickStep($.model, message.pane), {onNone: () => $.model, onSome: step => $.run(step)}),
@@ -378,7 +382,7 @@ const Screen = Component.define({
 			return $.evolve({
 				endPending: HashSet.filter($.model.endPending, id => isListed(message.result, id)),
 				sessions: message.result
-			}).run(...leaveGone($.model.route, {sessions: message.result}, message.viewer))
+			}).run(...leaveGone($.model.route, {sessions: message.result}))
 		},
 		ShowPage: ($, message) => {
 			if (!isHome($.model.route)) return $.model

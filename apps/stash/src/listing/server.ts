@@ -56,6 +56,13 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		return {
 			article: (id: NoteId) => sql.reactive({noteDetail: [id]}, notes.get(id)),
 			events: events(Option.none()),
+			item: Effect.fn('Listing.item')((id: NoteId) =>
+				pipe(
+					queries.changedItems({ids: [id], query: Option.none()}),
+					Effect.flatMap(items => Effect.fromOption(Array.head(items))),
+					asNotesError
+				)
+			),
 			// A page of the notes matching a query, newest first, and how many match in all.
 			list: Effect.fn('Listing.list')(function* (input: {
 				cursor: Option.Option<NotesCursor>

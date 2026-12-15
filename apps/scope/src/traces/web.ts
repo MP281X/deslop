@@ -1,23 +1,21 @@
-import {Array, Duration, Effect, Function, HashSet, MutableRef, Option, Predicate, Schema, Stream, Struct} from 'effect'
+import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, Struct} from 'effect'
 
 import {Mount} from 'effect/ui'
 
-import {countFormat, durationFigure} from '@deslop/components/format'
-import {STATE_SYMBOLS} from '@deslop/components/model'
-import {colors} from '@deslop/components/tokens'
-import {Icon} from '@deslop/components/web'
+import {durationFigure} from '@deslop/components/format'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
+import {Row, stateMark} from '@deslop/components/web/row'
 
 import type {ScopeScreen} from '#app'
 
 import {
+	SPAN_STATES,
 	TimelineRow,
-	brokenSpans,
-	inlineError,
+	foldLabel,
 	milliseconds,
 	shownSpans,
 	spanLabel,
+	spanStates,
 	timelineOf,
 	unitOf
 } from './screen.ts'
@@ -61,15 +59,7 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// A span's state as its mark: red where the failure began and on the failed trace's root, green otherwise.
-function spanMark(host: WebHost, options: {readonly failed: boolean}) {
-	return host.span
-		.class('design-time-mark')
-		.style({color: options.failed ? colors.error : colors.healthy})
-		.children(Icon(host, STATE_SYMBOLS[options.failed ? 'error' : 'healthy'], 12))
-}
-
-// A trace's spans on one grid under their ruler: each name after its state's mark, indented by its depth; its bar along the trace's time in its state's colour; its duration with the unit dimmed. Short spans fold into one row that opens them. The MCP view delegates presses to its host bridge and needs no live navigation mount.
+// A trace's spans on one grid under their ruler: each name after its state's mark, indented by its depth; its bar along the trace's time in its state's colour; its duration with the unit dimmed. Short spans fold into one row that opens them. The MCP view delegates presses to its host bridge and needs no live navigation mount: its fold row is a button the bridge opens in place.
 export function waterfall(
 	host: WebHost,
 	chart: Omit<Chart, 'width'>,
@@ -77,11 +67,11 @@ export function waterfall(
 ) {
 	const unit = unitOf(chart.duration)
 	const folded = shownSpans(chart.spans, chart.duration)
-	const broken = brokenSpans(chart.spans)
+	const stateOf = spanStates(chart.spans)
 	const expanded = options.open ? 'true' : 'false'
 	return (Predicate.isUndefined(options.screen) ? host.div : host.div.onMount(NavigateSpans({spans: chart.spans})))
 		.class('design-time-waterfall')
-		.attrs({'aria-label': 'Spans', role: 'group'})
+		.attrs({'aria-label': 'Spans', 'data-open': options.open ? '' : undefined, role: 'group'})
 		.children(
 			Array.map(timelineOf(chart.spans, chart.duration), line => {
 				if (TimelineRow.isAnyOf(['Heading'])(line)) {
@@ -92,7 +82,7 @@ export function waterfall(
 					return host.div
 						.key(line.id)
 						.class('design-time-scale')
-						.attr('aria-label', `${unit.show(line.start)} to ${unit.show(line.end)} ${unit.label}`)
+						.attr('aria-label', `${unit.show(line.start)} to ${unit.figure(unit.show(line.end))}`)
 						.children(
 							host.span,
 							host.span
@@ -101,17 +91,13 @@ export function waterfall(
 								.children(
 									host.span.children(unit.tick(line.start)),
 									host.span.children(unit.tick((line.start + line.end) / 2)),
-									host.span.children(`${unit.tick(line.end)} ${unit.label}`)
+									host.span.children(unit.figure(unit.tick(line.end)))
 								),
 							host.span
 						)
 				}
-				const error = inlineError(line.span)
-				// Red where the failure began and on the failed trace's root, as the spans it only passed through are drawn green.
-				const failed = Option.exists(
-					line.span,
-					span => HashSet.has(broken, line.id) || (span.depth === 0 && HashSet.size(broken) > 0)
-				)
+				const state = Option.match(line.span, {onNone: Function.constant('passed' as const), onSome: stateOf})
+				const tone = SPAN_STATES[state].tone
 				const active = Option.contains(chart.active, line.id)
 				const depth = Option.match(line.span, {onNone: Function.constant(0), onSome: Struct.get('depth')})
 				return Option.match(line.span, {
@@ -122,7 +108,7 @@ export function waterfall(
 							: options.screen.selectSpan(host.button, 'click', SpanLocator.of(span))
 						).attrs({
 							'aria-current': active ? ('true' as const) : undefined,
-							'aria-label': spanLabel(span, milliseconds(line.ms), error, line.side),
+							'aria-label': spanLabel(span, state, milliseconds(line.ms), line.side),
 							'data-span-key': line.id,
 							type: 'button'
 						})
@@ -131,15 +117,17 @@ export function waterfall(
 					.class('design-time-row')
 					.style({'--depth': `${depth}`})
 					.attrs({
-						'data-failed': failed ? '' : undefined,
 						'data-inspected': active && options.screen?.inspecting === true ? '' : undefined,
-						// A short span waits behind the fold row until it opens.
-						'data-short': options.open || folded.shown(line.id) ? undefined : ''
+						// A short span waits behind the fold row until the waterfall opens.
+						'data-short': folded.shown(line.id) ? undefined : '',
+						'data-state': state === 'passed' ? undefined : state
 					})
 					.children(
-						host.span
-							.class('design-time-label')
-							.children(spanMark(host, {failed}), host.span.attr('title', line.label).children(line.label)),
+						host.span.class('design-time-label').children(
+							// The span's state as its mark, in its state's colour.
+							host.span.class('design-time-mark').children(stateMark(host, tone)),
+							host.span.attr('title', line.label).children(line.label)
+						),
 						host.span
 							.class('design-time-track')
 							.attr('aria-hidden', 'true')
@@ -155,12 +143,16 @@ export function waterfall(
 			}),
 			folded.hidden > 0 &&
 				(Predicate.isUndefined(options.screen)
-					? host.div
-					: options.screen.toggleGroup(host.button, 'click', 'spans').attrs({'aria-expanded': expanded, type: 'button'})
+					? host.button.attrs({
+							'data-fold': foldLabel({hidden: folded.hidden, open: false}),
+							'data-unfold': foldLabel({hidden: folded.hidden, open: true})
+						})
+					: options.screen.toggleGroup(host.button, 'click', 'spans')
 				)
 					.key('fold')
 					.class('design-time-fold')
-					.children(options.open ? 'Fewer spans' : `${countFormat.format(folded.hidden)} shorter spans`)
+					.attrs({'aria-expanded': expanded, type: 'button'})
+					.children(foldLabel({hidden: folded.hidden, open: options.open}))
 		)
 }
 
@@ -171,9 +163,7 @@ export function failureLine(h: WebHost, failure: {readonly code: string; readonl
 		.class('scope-failure')
 		.attr('role', 'status')
 		.children(
-			h.span
-				.style({color: colors.error, display: 'inline-flex', flex: 'none'})
-				.children(Icon(h, STATE_SYMBOLS.error, 16)),
+			stateMark(h, 'error'),
 			h.span.class('scope-failure-text').children(failure.text, ' ', h.code.children(failure.code))
 		)
 }

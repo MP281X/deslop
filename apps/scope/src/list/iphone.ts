@@ -1,11 +1,22 @@
-import {Array, Function, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {inZone} from '@deslop/components/format'
+import {countFormat, inZone, percentOf} from '@deslop/components/format'
 import type {Press, SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState, boardAxis} from '@deslop/components/native/mirror'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {
+	countedSection,
+	disclosure,
+	linkRow,
+	list,
+	opensMark,
+	readingBar,
+	row,
+	rowAction,
+	section,
+	stateMark
+} from '@deslop/components/native/pane'
+import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, loadingSection, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -15,10 +26,10 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
-import {appTile, failedBadge, homeChart} from '#activity/iphone.ts'
-import {boardOfActivity} from '#activity/screen.ts'
+import {appTile} from '#activity/iphone.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
+import {operationGroups, operationsMatching, type OperationRow} from '#operations/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 
@@ -37,11 +48,6 @@ const MODES = [
 	{id: 'logs', label: 'Logs'}
 ] as const
 
-// The Runs and p95 columns' widths and the gap between columns, which the head and every row share.
-const RUNS_WIDTH = 43
-const P95_WIDTH = 58
-const COLUMN_GAP = 8
-
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
 
 export function retryRow(theme: Theme, message: string, press: Press) {
@@ -53,6 +59,7 @@ export function retryRow(theme: Theme, message: string, press: Press) {
 			action: rowAction<never>(system, {disabled: false, label: 'Retry'}, el => press(el, 'buttonPress')),
 			color: iphonePalettes[theme.scheme].error,
 			id: message,
+			mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
 			name: message,
 			wrap: true
 		})
@@ -135,9 +142,10 @@ function logResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 // A metric's row, which the list's selection opens: its app's mark, its name, red while an outcome fails, its kind under it, and its figure.
 function metricRow(theme: Theme, metric: MetricRow) {
 	return row<never>(system, theme, {
+		action: opensMark<never>(system, 'inside'),
 		color: metric.failing ? iphonePalettes[theme.scheme].error : undefined,
 		id: metric.id,
-		mark: appTile(system, theme.scheme, metric.app),
+		mark: appTile(system, theme.scheme, metric.app, {failing: metric.failing}),
 		name: metric.failing ? `Failed · ${metric.name}` : metric.name,
 		subtitle: metric.kind,
 		value: metric.value
@@ -180,191 +188,120 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 	]
 }
 
-// A figure in the Runs or p95 column, trailing in a width every row shares, so the columns align.
-function column(text: string, width: number, options: {readonly header: boolean}) {
-	return system
-		.Text<never>()
-		.prop('text', text)
-		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some(options.header ? 'footnote' : 'subheadline')}),
-			...(options.header ? [SECONDARY] : []),
-			Modifier.cases.monospacedDigit.make({}),
-			Modifier.cases.lineLimit.make({limit: 1}),
-			Modifier.cases.frame.make({alignment: Option.some('trailing'), minWidth: Option.some(width)})
-		])
+function failingRow(theme: Theme, operation: OperationRow) {
+	const percent = operation.failureShare * 100
+	const value = percent >= 10 ? `${Number.round(percent, 0)} %` : percentOf(percent)
+	// The failed share sits under the name, so only the chevron trails and the name keeps the row's width beside a detail too.
+	return row<never>(system, theme, {
+		action: opensMark<never>(system, 'inside'),
+		figures: readingBar<never>(system, theme.scheme, {
+			fraction: operation.failureShare,
+			tone: 'error',
+			value,
+			width: theme.large ? 120 : 52
+		}),
+		id: operation.id,
+		label: operation.label,
+		mark: appTile(system, theme.scheme, operation.app, {failing: true}),
+		name: operation.title,
+		subtitle: `${operation.failures} failed`,
+		subtitleColor: iphonePalettes[theme.scheme].error,
+		subtitleDetail: ` of ${operation.runs} · p95 ${operation.p95}`
+	})
 }
 
-// The table's head: Operations, then the Runs and p95 columns over their figures. It carries no tag, so it never selects; at accessibility sizes each row names its own figures instead.
-function operationsHead(theme: Theme) {
-	const title = system
-		.Text<never>()
-		.prop('text', 'Operations')
-		.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('headline')})])
-	if (theme.large) return title.key('head')
-	return system
-		.Stack<never>()
-		.key('head')
-		.prop('spacing', COLUMN_GAP)
-		.children(
-			title,
-			system.Spacer<never>().prop('minLength', 0),
-			column('Runs', RUNS_WIDTH, {header: true}).prop('modifiers', [
-				Modifier.cases.accessibilityHidden.make({hidden: true})
-			]),
-			column('p95', P95_WIDTH, {header: true}).prop('modifiers', [
-				Modifier.cases.accessibilityHidden.make({hidden: true})
-			])
-		)
-}
-
-// One operation, which the list's selection opens: its app's mark, its name with its app and failed runs below, then its runs and p95 in the shared columns. VoiceOver reads every column by name. At accessibility sizes the figures go on their own line under the app.
-function operationRow(theme: Theme, operation: ScopeScreen['operations'][number]) {
-	const mark = appTile(system, theme.scheme, operation.key.app)
-	const name = system
-		.Text<never>()
-		.prop('text', operation.title)
-		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
-			...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 2})])
-		])
-	const app = system
-		.Stack<never>()
-		.prop('spacing', 6)
-		.children(
-			system
-				.Text<never>()
-				.prop('text', operation.app)
-				.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY]),
-			operation.failed && failedBadge(system, theme.scheme, operation.failures)
-		)
-	const modifiers = [
-		Modifier.cases.rowAnchor.make({key: operation.id}),
-		Modifier.cases.tag.make({tag: operation.id}),
-		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.accessibilityLabel.make({label: operation.label})
-	]
-	if (theme.large) {
-		return system
-			.Column<never>()
-			.key(operation.id)
-			.prop('alignment', 'leading')
-			.prop('spacing', 4)
-			.prop('modifiers', modifiers)
-			.children(
-				mark,
-				name,
-				app,
-				system
-					.Text<never>()
-					.prop('text', `${operation.runs} runs · p95 ${operation.p95}`)
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-						Modifier.cases.monospacedDigit.make({})
-					])
-			)
-	}
-	return system
-		.Stack<never>()
-		.key(operation.id)
-		.prop('spacing', COLUMN_GAP)
-		.prop('modifiers', modifiers)
-		.children(
-			system
-				.Stack<never>()
-				.prop('spacing', 12)
-				.children(mark, system.Column<never>().prop('alignment', 'leading').prop('spacing', 2).children(name, app)),
-			system.Spacer<never>().prop('minLength', 0),
-			column(operation.runs, RUNS_WIDTH, {header: false}),
-			column(operation.p95, P95_WIDTH, {header: false})
-		)
-}
-
-// Every operation of the chosen app named by the search in one section, failing first, under the head of its columns; `before` and `after` are the rows that stand over and under the chart.
-function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
-	// Keep search and the chart in place through the first read.
-	if (PaneRead.is('Loading')(screen.listRead)) return {after: [loadingSection<never>(system, 'operations')], before: []}
-	const query = pipe(filter.value, String.trim, String.toLowerCase)
-	const operations = Array.filter(screen.operations, operation =>
-		String.includes(String.toLowerCase(`${operation.app} ${operation.title}`), query)
-	)
-
+function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts, selected: Option.Option<string>) {
+	if (PaneRead.is('Loading')(screen.listRead)) return [loadingSection<never>(system, 'operations')]
+	const query = String.trim(filter.value)
 	const searched = String.isNonEmpty(query)
-	const notice = screen.overviewNotice ?? (searched ? undefined : screen.activityNotice)
-	return {
-		// A search lists only the operations it finds, under the range alone.
-		after: [
-			Array.isReadonlyArrayNonEmpty(operations) &&
-				section<never>(system, 'operations', '', [
-					operationsHead(theme),
-					...Array.map(operations, operation => operationRow(theme, operation))
-				]),
-			Predicate.isUndefined(notice) &&
-				Array.isReadonlyArrayEmpty(operations) &&
-				listMessage<never>(system, {
-					symbol: 'magnifyingglass',
-					title: searched ? `No Results for “${String.trim(filter.value)}”` : 'No runs in this range'
+	const groups = operationGroups(operationsMatching(screen.operations, query), {
+		active: selected,
+		searched,
+		toggled: screen.toggled
+	})
+	const notice = screen.overviewNotice ?? screen.activityNotice
+	return [
+		Predicate.isNotUndefined(notice) && retryRow(theme, notice, screen.retry),
+		Array.isReadonlyArrayNonEmpty(groups.failing) &&
+			countedSection<never>(
+				system,
+				theme,
+				'failing',
+				'Failing',
+				'Failed',
+				Array.map(groups.failing, operation => failingRow(theme, operation))
+			),
+		Array.isReadonlyArrayNonEmpty(groups.healthy) &&
+			section<never>(
+				system,
+				'healthy',
+				'Healthy',
+				Array.map(groups.healthy, group => {
+					const rows = [
+						...Array.map(group.rows, operation =>
+							row<never>(system, theme, {
+								action: opensMark<never>(system, 'inside'),
+								id: operation.id,
+								mark: stateMark<never>(system, theme.scheme, 'healthy', 'Passed'),
+								name: operation.title,
+								subtitle: `${operation.runs} runs · p95 ${operation.p95}`
+							})
+						),
+						group.hidden > 0 &&
+							row<never>(system, theme, {
+								action: rowAction<never>(system, {disabled: false, label: 'Show All'}, el =>
+									screen.toggleGroup(el, 'buttonPress', `all:${group.app}`)
+								),
+								id: `all:${group.app}`,
+								name: `${countFormat.format(group.hidden)} more`
+							})
+					]
+					return disclosure<never>(
+						system,
+						{
+							key: `${searched ? 'match' : 'group'}:${group.app}`,
+							mark: appTile(system, theme.scheme, group.app, {failing: false}),
+							open: group.open,
+							rows,
+							title: group.app,
+							value: countFormat.format(group.count)
+						},
+						el => (searched ? el : screen.expand(el, 'isExpandedChange', group.app, group.open))
+					)
 				})
-		],
-		before: Predicate.isUndefined(notice) ? [] : [retryRow(theme, notice, screen.retry)]
-	}
+			),
+		Predicate.isUndefined(notice) &&
+			Array.isReadonlyArrayEmpty(groups.failing) &&
+			Array.isReadonlyArrayEmpty(groups.healthy) &&
+			listMessage<never>(system, {
+				symbol: 'magnifyingglass',
+				title: searched ? `No Results for “${query}”` : 'No runs in this range'
+			})
+	]
 }
 
-// The home: the range's runs with the range in their header and their chart under them, then every operation in one table, failing first, with its runs and p95. Its search finds operations by name, metrics by name, or log entries by their text, under the range alone. Beside the detail, the row the detail shows is selected from the first frame. The operations never wait for the runs: the chart's place is held, then drawn, with the rows already usable; only what the chosen mode lists is built, and a finger on the chart redraws the chart alone.
-export function home(
-	h: PhoneHost,
-	screen: ScopeScreen,
-	theme: Theme,
-	filter: BrowserParts,
-	layout: {readonly beside: boolean}
-) {
-	const drawn = pipe(
-		Option.fromUndefinedOr(screen.activity),
-		Option.filter(() => filter.mode === 'operations'),
-		Option.map(activity => {
-			const drawing = boardOfActivity(activity, theme.scheme)
-			return {board: drawing.board, chart: {...boardAxis(drawing.board, screen.activityRange), ...drawing.bars.total}}
-		})
-	)
-	const searched = String.isNonEmpty(String.trim(filter.value))
-	const operations = filter.mode === 'operations' ? Option.some(operationRows(screen, theme, filter)) : Option.none()
-	const logs = filter.mode === 'logs' ? logResults(screen, theme, filter) : []
-	const metrics = filter.mode === 'metrics' ? metricResults(screen, theme, filter) : []
-	// One board state in every mode and read, so the list is the same element when the runs arrive and its search keeps the keyboard.
-	return BoardState(h, {
-		key: 'board',
-		props: {
-			first: Option.match(drawn, {onNone: Function.constant(0), onSome: found => found.board.first}),
-			span: screen.activityRange
+// Keep one list and its search binding across modes and reads.
+export function home(h: PhoneHost, screen: ScopeScreen, theme: Theme, filter: BrowserParts, layout: ColumnLayout) {
+	const id = shownItem<string>({
+		beside: layout.beside,
+		chosen: screen.selection.id,
+		opensOn: Option.fromUndefinedOr(screen.defaultId)
+	})
+	const rows = {
+		logs: () => logResults(screen, theme, filter),
+		metrics: () => metricResults(screen, theme, filter),
+		operations: () => operationRows(screen, theme, filter, id)
+	}
+	return list<never>(system, {
+		key: 'home',
+		rows: rows[filter.mode](),
+		search: {
+			host: h,
+			input: filter.input,
+			prompt: PROMPTS[filter.mode],
+			query: filter.value,
+			scopes: {choose: filter.chooseMode, options: MODES, selected: filter.mode}
 		},
-		view: state =>
-			list<never>(system, {
-				key: 'home',
-				rows: Option.match(operations, {
-					onNone: () => [
-						homeChart(system, screen, theme, {drawn, shown: false, state}),
-						...(filter.mode === 'logs' ? logs : metrics)
-					],
-					onSome: found => [
-						...found.before,
-						homeChart(system, screen, theme, {drawn, shown: !searched, state}),
-						...found.after
-					]
-				}),
-				search: {
-					host: h,
-					input: filter.input,
-					prompt: PROMPTS[filter.mode],
-					query: filter.value,
-					scopes: {choose: filter.chooseMode, options: MODES, selected: filter.mode}
-				},
-				selection: {
-					id: shownItem<string>({
-						beside: layout.beside,
-						chosen: screen.selection.id,
-						opensOn: Option.fromUndefinedOr(screen.defaultId)
-					}),
-					select: screen.chosen
-				}
-			})
+		selection: {id, select: screen.chosen}
 	})
 }

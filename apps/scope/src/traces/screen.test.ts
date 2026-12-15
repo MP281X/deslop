@@ -2,9 +2,23 @@ import {assert, it} from '@effect/vitest'
 
 import {Number, Array, DateTime, Duration, Function, HashSet, Option, String, Struct, pipe} from 'effect'
 
-import {TimelineRow, Track, brokenSpans, failureOf, shownSpans, timelineOf, waterfallTicks} from './screen.ts'
+import {
+	TimelineRow,
+	Track,
+	foldLabel,
+	milliseconds,
+	ownFailure,
+	spanLabel,
+	spanStates,
+	shownSpans,
+	timelineOf,
+	unitOf,
+	waterfallTicks
+} from './screen.ts'
 
-import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan} from '#telemetry/contract.ts'
+import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import {failureOf} from '#telemetry/screen.ts'
+import {brokenSpans} from '#telemetry/shared.ts'
 
 function span(id: number, service: string, start: number, duration: number, parent: Option.Option<TraceSpan>) {
 	const time = Duration.millis(duration)
@@ -132,4 +146,80 @@ it('marks where a failure began, says it as an HTTP status from its request, and
 		[true, true, true, true, false, false, false]
 	)
 	assert.isTrue(HashSet.isEmpty(brokenSpans([passed])))
+})
+
+it('labels a trace’s ruler in the unit its duration reads in, with grouped digits', () => {
+	// The ruler reads in the unit the trace's own duration does, so its last figure and the row's agree.
+	const hours = unitOf(Duration.hours(5))
+	assert.deepStrictEqual([hours.label, hours.show(9_000_000)], ['h', '2.5'])
+	assert.deepStrictEqual(
+		[unitOf(Duration.minutes(30)).label, unitOf(Duration.seconds(30)).label, unitOf(Duration.millis(400)).label],
+		['min', 's', 'ms']
+	)
+	assert.strictEqual(milliseconds(1224.2), '1,224.2\u00a0ms')
+})
+
+it('marks a failure where it began and on the root, the spans it passed through passed, and words a span’s own failure once', () => {
+	const status = 'StatusCode error (404 POST https://api.example.com/mcp)'
+	const root = failed(span(1, '@deslop/gateway-server', 0, 1000, Option.none()), status)
+	const upstream = failed(span(2, '@deslop/gateway-server', 10, 900, Option.some(root)), status)
+	const request = failed(span(3, '@deslop/gateway-server', 20, 200, Option.some(upstream)), status)
+
+	const spans = [
+		root,
+		upstream,
+		request,
+		TraceSpan.make({
+			...Struct.pick(span(4, '@deslop/gateway-server', 300, 200, Option.some(upstream)), Struct.keys(TraceSpan.fields)),
+			error: Option.some('Sign in required'),
+			status: 'denied'
+		})
+	]
+	const stateOf = spanStates(spans)
+	assert.deepStrictEqual(Array.map(spans, stateOf), ['failed', 'passed', 'failed', 'denied'])
+	// Another branch's root keeps its own state when only one branch failed.
+	const healthy = span(5, '@deslop/gateway-server', 0, 50, Option.none())
+	const denied = TraceSpan.make({
+		...Struct.pick(healthy, Struct.keys(TraceSpan.fields)),
+		spanId: SpanId.make('0000000000000006'),
+		status: 'denied'
+	})
+	const roots = [healthy, ...spans, denied]
+	assert.deepStrictEqual(Array.map(roots, spanStates(roots)), [
+		'passed',
+		'failed',
+		'passed',
+		'failed',
+		'denied',
+		'denied'
+	])
+	const tree = TraceTree.make({
+		durationMs: root.durationMs,
+		failure: Option.some(SpanLocator.of(request)),
+		id: root.traceId,
+		spans,
+		start: root.start
+	})
+	// The failure line already says the request's and the root's failure; the denied span says its own.
+	assert.deepStrictEqual(
+		Array.map(spans, found => ownFailure(tree, found)),
+		[Option.none(), Option.none(), Option.none(), Option.some({code: 'Span 4', text: 'Sign in required in'})]
+	)
+	assert.strictEqual(
+		spanLabel(upstream, stateOf(upstream), milliseconds(900), Option.none()),
+		'Span 2, gateway, 900\u00a0ms at 10\u00a0ms'
+	)
+})
+
+it('folds the spans under a failure whose parents loop without walking them forever', () => {
+	const first = failed(span(1, '@deslop/gateway-server', 0, 1000, Option.none()), 'Timeout')
+	const second = span(2, '@deslop/gateway-server', 10, 900, Option.some(first))
+	const looped = [
+		TraceSpan.make({...Struct.pick(first, Struct.keys(TraceSpan.fields)), parent: Option.some(SpanLocator.of(second))}),
+		second,
+		...Array.makeBy(3, index => span(10 + index, '@deslop/gateway-server', 600, 0.1, Option.some(second)))
+	]
+	const folded = shownSpans(looped, first.durationMs)
+	assert.strictEqual(folded.hidden, 3)
+	assert.deepStrictEqual(foldLabel({hidden: folded.hidden, open: false}), '3 shorter spans')
 })

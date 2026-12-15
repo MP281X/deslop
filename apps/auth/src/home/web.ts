@@ -1,11 +1,10 @@
-import {Number, Array, Filter, Function, HashSet, Option, Predicate, pipe} from 'effect'
+import {Number, Array, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {momentLabel, ticksOf} from '@deslop/components/board'
+import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/board'
 import '@deslop/components/web/auth.css'
 import {Figure, compactCountFormat, countFormat, inZone, rangeLabel} from '@deslop/components/format'
-import type {SymbolName} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
@@ -16,7 +15,7 @@ import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, quantity} from '@deslop/components/web/row'
-import {chartCell, facts, headerActions, list, section} from '@deslop/components/web/split'
+import {chartCell, facts, figureSection, headerActions, legend, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {mono, muted} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -26,9 +25,10 @@ import {AuthRoute} from '#reads'
 import {
 	NO_SESSIONS,
 	Pane,
+	SESSION_LABELS,
 	countOver,
+	daysLeftFigure,
 	detailRead,
-	indexOf,
 	itemRead,
 	paneId,
 	sessionBars,
@@ -39,19 +39,13 @@ import {
 import type {Board, BoardRow, Count} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
-import {answerId} from '#people/screen.ts'
-import type {AnswerName, AuthRow} from '#people/screen.ts'
-import {personPage, roleMark} from '#people/web.ts'
+import {PERSON_LABELS} from '#people/screen.ts'
+import type {AuthRow} from '#people/screen.ts'
+import {actButtons, sessionsCell} from '#people/web.ts'
 import {IDLE_DAYS, deviceSymbol} from '#sessions/shared.ts'
 import {endAction} from '#sessions/web.ts'
 
-// A waiting person's answers on their row, Deny first so Approve sits under the thumb.
-const ANSWERS = [
-	{label: 'Deny', name: 'deny', symbol: 'xmark'},
-	{label: 'Approve', name: 'approve', symbol: 'checkmark'}
-] as const satisfies readonly {readonly label: string; readonly name: AnswerName; readonly symbol: SymbolName}[]
-
-// What both columns draw from: the board of the viewer's own sessions over the range, and the other people.
+// What both columns draw from: the board of the viewer's own sessions over the range, and the people.
 export type Directory = {readonly board: Option.Option<Board>; readonly people: readonly AuthRow[]}
 
 type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
@@ -116,50 +110,6 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
-// A person waiting to join, first: their face and name over their handle and how long ago they asked, and Deny and Approve beside them. Deny asks first; while an answer is on its way the row waits in place.
-function requestRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
-	const place = opening(screen, Pane.cases.Person.make({id: person.item.id}))
-	const pending = Option.contains(screen.answering, person.item.id)
-	const disabled = Option.isSome(screen.answering)
-	return Row.Root(h, {busy: pending, key: place.id})
-		.class('auth-request')
-		.children(
-			Row.Content(h, {current: place.active, target: place.link}).children(
-				Row.Avatar(h, person.mark),
-				Row.Labels(h).children(
-					Row.Title(h, {text: person.item.title}),
-					Option.getOrUndefined(Option.map(person.asked, line => Row.Line(h).children(line)))
-				),
-				Row.State(h, 'warning', 'Waiting')
-			),
-			screen.kind === 'directory' &&
-				Option.isSome(screen.deny) &&
-				h.div
-					.class('auth-answers')
-					.attrs({'aria-label': 'Answer', role: 'group'})
-					.children(
-						Array.map(ANSWERS, answer =>
-							screen.toolbar
-								.choose(
-									h.button
-										.key(answer.name)
-										.class('auth-answer')
-										.attrs({
-											'aria-label': `${answer.label} ${person.item.title}`,
-											'data-answer': answer.name,
-											title: answer.label,
-											type: 'button'
-										})
-										.disabled(disabled),
-									'click',
-									() => (disabled ? Option.none() : Option.some(answerId(answer.name, person.item.id)))
-								)
-								.children(Icon(h, answer.symbol, 18))
-						)
-					)
-		)
-}
-
 // What a session sent over the whole range.
 function sentOver(session: BoardRow) {
 	return totalOf(countOver(session.counts, Array.makeBy(session.counts.length, Function.identity)))
@@ -176,12 +126,12 @@ function columnHeads(h: WebHost, labels: readonly string[]) {
 
 // When a session ends by itself, as the list's last column: a ring of the lease left and `in 27 d`.
 function endsIn(h: WebHost, session: BoardRow, ring: number) {
-	return quantity(
-		h,
-		session.daysLeft / IDLE_DAYS,
-		Figure.make({prefix: 'in ', slot: 'none', unit: 'd', value: countFormat.format(session.daysLeft)}),
-		{ring, thickness: 0.3, tone: 'inactive', width: 48}
-	)
+	return quantity(h, session.daysLeft / IDLE_DAYS, daysLeftFigure(session.daysLeft, 'in '), {
+		ring,
+		thickness: 0.3,
+		tone: 'inactive',
+		width: 48
+	})
 }
 
 // A session's row: its device's glyph, its browser and device over where it is from and when it last did anything, Active or Idle over the range, its requests drawn against the busiest session's, and when it ends by itself.
@@ -247,52 +197,49 @@ function sessionsList(h: WebHost, screen: ListedScreen, board: Board) {
 	)
 }
 
-// The People page: who is waiting for an answer, then everyone else with their face, name, role and the day they joined.
-function peopleList(h: WebHost, screen: ListedScreen, people: readonly AuthRow[]) {
-	const [members, waiting] = Array.partition(
-		people,
-		Filter.fromPredicate((person: AuthRow) => !person.waiting)
-	)
-	return [
-		Array.isReadonlyArrayNonEmpty(waiting) &&
-			section(
-				h,
-				'answer',
-				'Access requests',
-				Array.map(waiting, person => requestRow(h, screen, person)),
-				{count: waiting.length}
+// One person: their face and name over the line that tells them apart, their state, their active sessions, since when, and the acts an admin has for them, labelled. While a write to them is on its way the row waits in place.
+function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
+	const place = opening(screen, Pane.cases.Person.make({id: person.id}))
+	return Row.Root(h, {busy: Option.contains(screen.answering, person.id), key: place.id})
+		.class('auth-person')
+		.children(
+			Row.Content(h, {current: place.active, target: place.link}).children(
+				h.span
+					.class('auth-device')
+					.children(
+						Row.Avatar(h, person.mark),
+						Row.Labels(h).children(Row.Title(h, {text: person.name}), Row.Line(h).children(person.line))
+					),
+				Row.State(h, person.state.tone, person.state.text),
+				sessionsCell(h, person),
+				Row.Value(h, {text: person.since})
 			),
-		Array.isReadonlyArrayNonEmpty(members) &&
-			section(
-				h,
-				'people',
-				'People',
-				[
-					columnHeads(h, ['Person', 'Role', 'Joined']),
-					...Array.map(members, person => {
-						const place = opening(screen, Pane.cases.Person.make({id: person.item.id}))
-						return Row.Root(h, {key: place.id})
-							.class('auth-person')
-							.children(
-								Row.Content(h, {current: place.active, target: place.link}).children(
-									h.span
-										.class('auth-device')
-										.children(
-											Row.Avatar(h, person.mark),
-											Row.Labels(h).children(
-												Row.Title(h, {text: person.item.title}),
-												Row.Line(h).children(Array.join([person.facts.username, person.facts.signIn], ' · '))
-											)
-										),
-									roleMark(h, person),
-									Row.Value(h, {text: Option.getOrElse(person.item.trailing, Function.constant('—'))})
-								)
-							)
-					})
-				],
-				{count: members.length}
-			)
-	]
+			// Every row keeps the acts' place, an admin's empty, so the columns line up.
+			h.span
+				.class('auth-acts')
+				.children(
+					screen.kind === 'directory' &&
+						Option.isSome(screen.ask) &&
+						actButtons(h, person, {choose: screen.toolbar.choose, disabled: Option.isSome(screen.answering)})
+				)
+		)
+}
+
+// The People page: everyone, those waiting first, under the labels that name each column.
+function peopleList(h: WebHost, screen: ListedScreen, people: readonly AuthRow[]) {
+	return (
+		Array.isReadonlyArrayNonEmpty(people) &&
+		section(
+			h,
+			'people',
+			'People',
+			[
+				columnHeads(h, [PERSON_LABELS.person, PERSON_LABELS.state, PERSON_LABELS.sessions, PERSON_LABELS.since, '']),
+				...Array.map(people, person => personRow(h, screen, person))
+			],
+			{count: people.length}
+		)
+	)
 }
 
 // The list: the People page's people, else the viewer's sessions over the range.
@@ -314,12 +261,6 @@ function unavailable(line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// How long one bar of a range's chart is, such as `1 h`.
-function slotLabel(board: Board) {
-	const minutes = board.slot / 60_000
-	return minutes < 60 ? `${minutes} min` : `${minutes / 60} h`
-}
-
 // A figure under its label, as the detail's metrics read across its top.
 function metric(h: WebHost, label: string, value: View.Input<never>) {
 	return h.div.key(label).class('split-kpi').children(h.small.children(label), h.strong.children(value))
@@ -336,7 +277,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 				props: {first: board.first, range: screen.home.range},
 				view: state => {
 					const picked: Picked = {
-						at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)),
+						at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => slotIndex(board, slot)),
 						watch: state.watch
 					}
 					const sent = countOver(session.counts, spanOf(board, picked.at))
@@ -354,15 +295,14 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 											'Denied',
 											Row.Status(h, {tone: 'error'}).children(compactCountFormat.format(sent.denied))
 										),
-									metric(h, 'Last active', Option.getOrElse(session.seen, Function.constant('—'))),
+									metric(h, SESSION_LABELS.lastActive, Option.getOrElse(session.seen, Function.constant('—'))),
 									metric(h, 'Ends by itself', endsIn(h, session, 20))
 								),
-							section(
+							figureSection(
 								h,
 								'requests',
 								'Requests',
 								chartCell(h, {
-									caption: `Each bar is ${slotLabel(board)}`,
 									chart: boardChart(board, screen, picked, {
 										...bars,
 										counts: session.counts,
@@ -372,18 +312,18 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 									total: Option.none()
 								}),
 								{
-									trailing: h.span
-										.class('auth-legend')
-										.children(
-											Row.Status(h, {tone: 'healthy'}).children(Icon(h, 'circle.fill', 8), 'allowed'),
-											Row.Status(h, {tone: 'error'}).children(Icon(h, 'circle.fill', 8), 'denied')
-										)
+									// How long one bar is beside the heading, or the picked bar's moment, and the allowed requests green over the denied ones red, keyed at its end, as every chart says them.
+									caption: slotCaption(board, screen.home.range, picked.at),
+									trailing: legend(h, [
+										{color: colors.healthy, label: 'allowed'},
+										{color: colors.error, label: 'denied'}
+									])
 								}
 							),
 							facts(h, 'facts', [
-								{label: 'Browser', symbol: 'globe', value: session.browser},
-								{label: 'Device', symbol: deviceSymbol(session.device), value: session.device},
-								{label: 'Address', symbol: 'link', value: h.span.style(mono).children(session.address)},
+								{label: SESSION_LABELS.browser, symbol: 'globe', value: session.browser},
+								{label: SESSION_LABELS.device, symbol: deviceSymbol(session.device), value: session.device},
+								{label: SESSION_LABELS.address, symbol: 'link', value: h.span.style(mono).children(session.address)},
 								{
 									label: 'Ends',
 									symbol: 'clock',
@@ -420,20 +360,20 @@ export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
 				Person: found =>
 					pipe(
 						directory.people,
-						Array.findFirst(person => person.item.id === found.id),
+						Array.findFirst(person => person.id === found.id),
 						Option.match({
 							onNone: () => unavailable('Not found'),
 							onSome: person =>
 								({
-									content: () => list(h, {key: `person:${person.item.id}`, rows: personPage(h, person)}),
+									content: () => list(h, {key: `person:${person.id}`, rows: facts(h, 'person', person.facts)}),
 									controls:
 										screen.kind === 'directory'
 											? headerActions(h, {actions: screen.detailToolbar, choose: screen.toolbar.choose})
 											: undefined,
 									lead: Row.Avatar(h, person.mark),
 									read: itemRead(screen, pane),
-									status: roleMark(h, person),
-									title: person.item.title
+									status: Row.State(h, person.state.tone, person.state.text),
+									title: person.name
 								}) satisfies ColumnOptions<never>
 						})
 					),

@@ -2,6 +2,7 @@ import {Array, Effect, MutableRef, Match, Option, Predicate, String, pipe} from 
 
 import {Component, Mount} from 'effect/ui'
 
+import {colors} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {PrimaryButton, list, section, sheet} from '@deslop/components/web/split'
@@ -168,7 +169,7 @@ export function dialogSheet(h: WebHost, screen: DeployScreen) {
 	})
 }
 
-// The Exposures page: every HTTPS address under the service it reaches, who reaches it in green, or why the machine does not serve it in its colour. A row opens its service beside the list.
+// The Exposures page: every HTTPS address under the service it reaches, who reaches it, or why the machine does not serve it in its colour. A row opens its service beside the list.
 export function exposuresList(h: WebHost, screen: DeployScreen) {
 	return list(h, {
 		key: 'exposures',
@@ -185,9 +186,15 @@ export function exposuresList(h: WebHost, screen: DeployScreen) {
 									LogoTile(h, {symbol: 'globe'}),
 									Row.Labels(h).children(
 										Row.Title(h, {text: site.host}),
-										Option.getOrUndefined(Option.map(site.line, line => Row.Line(h).children(line)))
+										Option.getOrUndefined(
+											Option.map(site.line, line =>
+												Row.Line(h, {wrap: true})
+													.style(site.state.state === 'healthy' ? {} : {color: colors[site.state.state]})
+													.children(line)
+											)
+										)
 									),
-									Row.State(h, site.state.state, site.state.text)
+									Row.Value(h, {text: site.state.text})
 								)
 							)
 						}),

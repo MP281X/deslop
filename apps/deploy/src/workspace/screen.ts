@@ -196,7 +196,10 @@ export function selectHistory(
 ) {
 	const rows = rowsOf(inventory)
 	// The machine is shown until a service is chosen, as soon as there is an inventory to show it from.
-	const defaultApp = Option.liftPredicate(MACHINE, () => Option.isSome(AsyncResult.value(inventory)))
+	const defaultApp =
+		DeployRoute.isAnyOf(['Home'])(route) && Option.isSome(route.search.page)
+			? Option.map(Array.head(exposureRows(rows)), Struct.get('opens'))
+			: Option.liftPredicate(MACHINE, () => Option.isSome(AsyncResult.value(inventory)))
 	const target = Option.orElse(appOf(route), () => defaultApp)
 	const effectiveApp =
 		Option.isSome(routeDepth(route)) && (layout.implicitDetailVisible || isDetail(route))
@@ -302,6 +305,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const exposable = canExpose(model, now)
 	const free = freePorts(exposable ? rows : [])
 	const home = Option.liftPredicate(model.route, DeployRoute.isAnyOf(['Home']))
+	const exposuresPage = Option.exists(home, route => Option.isSome(route.search.page))
 	const restartAsk = Option.map(model.restart, asked => ({
 		...asked,
 		name: pipe(
@@ -346,7 +350,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Every HTTPS address Deploy owns, for the Exposures page.
 		exposures: exposureRows(rows),
 		// The Exposures page is shown in place of the Overview.
-		exposuresPage: Option.exists(home, route => Option.isSome(route.search.page)),
+		exposuresPage,
 		// Why the last operation failed, titled for what it tried, until he answers it.
 		failure: Option.map(model.failure, failed => ({
 			cause: failed.error,
@@ -394,8 +398,12 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			onNone: Function.constant('—'),
 			onSome: found => inZone(found.time, 'second')
 		}),
-		list: Array.map(rows, entry =>
-			listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)), restartStatus(model, entry.item))
+		list: pipe(
+			rows,
+			Array.filter(entry => entry.item.kind !== 'exposure'),
+			Array.map(entry =>
+				listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)), restartStatus(model, entry.item))
+			)
 		),
 		listStatus,
 		load: loadAverages(history),
@@ -407,6 +415,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,
 		scopeOrigin: Option.flatMap(snapshot, Struct.get('scopeOrigin')),
+		title: exposuresPage ? 'Exposures' : 'Deploy',
 		writes: model.writes
 	}
 }

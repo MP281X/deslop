@@ -9,11 +9,11 @@ import {workloadName} from './shared.ts'
 
 // A workload's logo on the neutral tile: our own app's icon, else the brand of the program it runs, else a symbol.
 export function cover(h: WebHost, item: InventoryItem) {
+	if (item.kind === 'exposure') return LogoTile(h, {symbol: 'globe'})
 	const name = workloadName(item)
 	const mark = markOf(name, Option.some(item))
 	return LogoTile(h, {
 		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, pixel: mark.pixel, source: mark.source}),
-		symbol: symbolOf(name),
-		tint: 'currentColor'
+		symbol: Option.contains(item.scheduled, true) ? 'arrow.clockwise' : symbolOf(name)
 	})
 }

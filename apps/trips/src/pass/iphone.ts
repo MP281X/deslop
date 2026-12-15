@@ -15,7 +15,7 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {endCity, passFacts} from './screen.ts'
+import {endCity, headlineOf, passFacts} from './screen.ts'
 import type {BoardingPass, PassRow} from './screen.ts'
 
 import {notCurrent} from '#flights/screen.ts'
@@ -55,10 +55,11 @@ function passList(
 					time: pass.from.time,
 					was: Option.getOrUndefined(pass.from.was)
 				},
+				// The headline in its state's colour, quiet when normal, as on the web.
 				status: Option.getOrUndefined(
-					Option.map(pass.status, state => ({
-						color: stateColor(theme.scheme, Option.fromUndefinedOr(state.problem)),
-						text: state.text
+					Option.map(headlineOf(pass), headline => ({
+						color: headline.state === 'inactive' ? undefined : iphonePalettes[theme.scheme][headline.state],
+						text: headline.text
 					}))
 				),
 				symbol: pass.symbol,
@@ -172,7 +173,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 			}) satisfies ColumnOptions<never>,
 		onSome: found =>
 			({
-				// The pass's primary action under the thumb: its ticket as a tinted glass capsule, or a menu of them when the booking printed several.
+				// The pass's primary action in the toolbar: its ticket as a tinted glass capsule, or a menu of them when the booking printed several.
 				accessory: Array.match(found.board.documents, {
 					onEmpty: Function.constUndefined,
 					onNonEmpty: documents =>
@@ -210,7 +211,7 @@ export function detail(screen: TripsScreen, theme: Theme) {
 				content: layout => passList(screen, theme, found.id, found.board, {beside: layout.beside}),
 				read: READY,
 				// A saved board, or one kept through an outage, says so on every page it shows, the pass a push away from the list included.
-				subtitle: notCurrent(screen) ?? found.board.line,
+				subtitle: notCurrent(screen) ?? found.board.summary,
 				title: found.board.title,
 				// Delete is the list row's swipe.
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}

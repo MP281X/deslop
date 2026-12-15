@@ -12,6 +12,9 @@ import {DeployError} from '#machine/contract.ts'
 export type BandId = typeof BandId.Type
 export const BandId = Schema.Union([AppId, Schema.Literals(['other', 'system'])])
 
+// The range a read covers when the caller names none.
+export const DEFAULT_RANGE = '24h' as const
+
 export type HistoryMinutes = typeof HistoryMinutes.Type
 export const HistoryMinutes = Schema.Literals([10, 60, 1440, 10_080, 43_200])
 

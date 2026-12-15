@@ -3,35 +3,27 @@ import {Array, Function, Option} from 'effect'
 import {countFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {list, row, rowAction, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/split'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {list, opensMark, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
+import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/tokens'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {GatewayScreen} from '#app'
 
+import {serverState} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
 import {spanned, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
+import {DirectoryPane, paneId} from '#gateway/screen.ts'
 import {callsOver} from '#usage/screen.ts'
 
-// A server's logo, or a link symbol for one nobody has a logo for.
-export function serverTile(scheme: Scheme, server: ServerRow) {
-	return LogoTile<never>(system, {
-		...Option.getOrUndefined(server.mark),
-		scheme,
-		symbol: 'link',
-		tint: iphonePalettes[scheme].ink2
-	})
-}
-
 // What a server that needs him offers, on its row and on its page: its one action, and whether the connect it started is on its way, when a spinner takes the action's place and every other row stays usable.
-export function serverFix(screen: GatewayScreen, server: ServerRow) {
+function serverFix(screen: GatewayScreen, server: ServerRow) {
 	return {
 		action: Option.getOrUndefined(
 			Option.map(server.action, label =>
@@ -42,6 +34,44 @@ export function serverFix(screen: GatewayScreen, server: ServerRow) {
 	}
 }
 
+export function serverRow(
+	screen: GatewayScreen,
+	theme: Theme,
+	server: ServerRow,
+	layout: ColumnLayout,
+	calls: Option.Option<number>
+) {
+	const state = serverState(server)
+	const fix = serverFix(screen, server)
+	const status = system
+		.Stack<never>()
+		.prop('spacing', 4)
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][state.state]}),
+			Modifier.cases.accessibilityElement.make({children: 'combine'}),
+			Modifier.cases.accessibilityLabel.make({label: Option.getOrElse(server.problem, () => state.label)})
+		])
+		.children(
+			stateMark<never>(system, theme.scheme, state.state, state.label),
+			system.Text<never>().prop('text', state.label)
+		)
+	return row<never>(system, theme, {
+		action: fix.action ?? (!layout.beside && opensMark<never>(system, 'inside')),
+		figures: status,
+		id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
+		mark: LogoTile<never>(system, {
+			...Option.getOrUndefined(server.mark),
+			scheme: theme.scheme,
+			symbol: 'link',
+			tint: iphonePalettes[theme.scheme].ink2
+		}),
+		name: server.name,
+		pending: fix.pending,
+		value: Option.match(calls, {onNone: Function.constant('—'), onSome: count => countFormat.format(count)})
+	})
+}
+
 // A server's page, drawn at once from the servers held: why it needs him with the action that answers it, its calls over the range, which alone wait on the calls' read, then each tool it lists, by the name its discovery gave.
 export function serverColumn(
 	h: PhoneHost,
@@ -50,8 +80,9 @@ export function serverColumn(
 	directory: Directory,
 	server: ServerRow
 ) {
+	const status = serverState(server)
 	return {
-		content: () =>
+		content: layout =>
 			BoardState(h, {
 				key: `detail:server:${server.id}`,
 				props: {
@@ -70,9 +101,10 @@ export function serverColumn(
 										'attention',
 										'',
 										row<never>(system, theme, {
-											...serverFix(screen, server),
-											color: iphonePalettes[theme.scheme].error,
+											...(!layout.beside && serverFix(screen, server)),
+											color: iphonePalettes[theme.scheme][status.state],
 											id: 'attention',
+											mark: stateMark<never>(system, theme.scheme, status.state, problem),
 											name: problem,
 											wrap: true
 										})
@@ -87,11 +119,11 @@ export function serverColumn(
 										unit: 'calls',
 										value: countFormat.format(callsOver(found.board, found.slots, server.id))
 									},
+									unit: 'count' as const,
 									up: found.drawing.bars.servers[server.id] ?? []
 								})),
-								failed: 'Couldn’t Load Calls',
+								failed: 'Couldn’t load calls',
 								pick: state.pick,
-
 								read: screen.mcpUsage,
 								reserved: {detail: Option.none(), unit: 'calls', value: '000'}
 							}),
@@ -100,7 +132,14 @@ export function serverColumn(
 									system,
 									'tools',
 									'Tools',
-									Array.map(server.names, name => row<never>(system, theme, {id: `tool:${name}`, name, wrap: true}))
+									Array.map(server.names, name =>
+										row<never>(system, theme, {
+											id: `tool:${name}`,
+											mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'wrench'}),
+											name,
+											wrap: true
+										})
+									)
 								)
 						]
 					})

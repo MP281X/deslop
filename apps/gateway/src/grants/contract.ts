@@ -21,6 +21,10 @@ export class ConnectParams extends Schema.Class<ConnectParams, {readonly brand: 
 	'gateway/ConnectParams'
 )({...ServerParams.fields, native: Schema.OptionFromOptional(Schema.Literal('1')), period: TimeFrame}) {}
 
+export function connectPath(target: {readonly id: ServerId; readonly period: TimeFrame}) {
+	return `/oauth/connect?${new URLSearchParams(target)}`
+}
+
 export type ConnectOutcome = typeof ConnectOutcome.Type
 export const ConnectOutcome = Schema.Literals(['connected', 'cancelled', 'failed', 'superseded'])
 

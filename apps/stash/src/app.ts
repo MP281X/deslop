@@ -58,7 +58,18 @@ import {RowChoice, admittedToStash, daysOf, libraryRow, rowMessage} from '#notes
 import {captureId, openTarget} from '#notes/shared.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
 import {ruleSections} from '#rules/screen.ts'
-import {back, isDetail, openArticle, reading, selected, settled, showing, shownRead, shownTag} from '#saved/screen.ts'
+import {
+	back,
+	isDetail,
+	openArticle,
+	reading,
+	selected,
+	settled,
+	showing,
+	shownArticle,
+	shownRead,
+	shownTag
+} from '#saved/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
 
@@ -246,7 +257,7 @@ const Screen = Component.define({
 					)
 				),
 			...pipe(
-				articleOf($.model.route),
+				shownArticle($.model),
 				Option.filter(() => readable),
 				Option.map(id =>
 					Subscription.make('article', id, found =>
@@ -297,7 +308,7 @@ const Screen = Component.define({
 	update: {
 		Account: ($, input) => $.evolve({account: input.result}),
 		Article: ($, input) =>
-			Option.contains(articleOf($.model.route), input.id) ? $.evolve({article: input.result}) : $.model,
+			Option.contains(shownArticle($.model), input.id) ? $.evolve({article: input.result}) : $.model,
 		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id)}),
 		Back: back,
 		// The list behind a tag was read over the old range, so Back opens the list over the new one.

@@ -15,12 +15,13 @@ import {
 } from 'effect'
 
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
 
-import {dateOf} from '#connections/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightList, FlightPhase} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
 	arrivalOf,
+	arrived,
 	cancelledOf,
 	cityOf,
 	departureOf,
@@ -38,7 +39,8 @@ import {
 	travellersLine
 } from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
-import {positionOf} from '#itinerary/screen.ts'
+import {delayText, positionOf} from '#itinerary/screen.ts'
+import type {LegState} from '#itinerary/screen.ts'
 import {boardingPost, stationChange, changeWords, departureTimes, inSpan, troubleOf} from '#itinerary/shared.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, divertedOf, stepOf} from '#journey/shared.ts'
@@ -76,17 +78,23 @@ export type PassRow = {
 }
 
 // The secondary place label under a route's code: full station name for trains, else the city when distinct from the airport code; none when the code already is that name.
+// Which leg of the day's journey, as every surface says it: `Leg 3 of 3`.
+function legOf(position: {readonly day: readonly unknown[]; readonly index: number}) {
+	return `Leg ${Number.increment(position.index)} of ${position.day.length}`
+}
+
 export function endCity(pass: BoardingPass, end: Omit<BoardingPass['from'], 'was'>) {
 	const name = pass.ground ? end.name : end.city
 	return end.code === name ? '' : name
 }
 
 // A fact the pass knows, none when it does not.
-function fact(label: string, value: Option.Option<string>) {
-	return Option.map(value, found => ({label, value: found}))
+function fact(label: string, symbol: SymbolName, value: Option.Option<string>) {
+	return Option.map(value, found => ({label, symbol, value: found}))
 }
 
-export type PassFact = {readonly label: string; readonly value: string}
+// A fact about the leg with the symbol its row leads with.
+export type PassFact = {readonly label: string; readonly symbol: SymbolName; readonly value: string}
 
 // The strip's facts for its width, each a single short value in the pass's own order, and the rest as rows under it: four on a phone, three beside the list. When it has room for fewer, it keeps boarding, the gate or platform and the seat before the terminal and the group.
 export function passFacts(
@@ -133,9 +141,13 @@ function countdownOf(flight: Flight, now: DateTime.Utc, options: {readonly groun
 
 function statusOf(flight: Flight, now: DateTime.Utc) {
 	const ground = flight.mode !== 'flight'
-	if (Option.isNone(reported(flight, now))) return {problem: undefined, text: 'Scheduled'}
+	const done = {arrived: true, problem: undefined, text: ground ? 'Arrived' : 'Landed'}
+	// A leg nothing reports on is over once its booked arrival passed, as the list says.
+	if (Option.isNone(reported(flight, now))) {
+		return arrived(flight, now) ? done : {arrived: false, problem: undefined, text: 'Scheduled'}
+	}
 	const phase = stepOf([flight], now).phase
-	if (phase === 'landed') return {problem: undefined, text: ground ? 'Arrived' : 'Landed'}
+	if (phase === 'landed') return done
 	const state = Option.fromUndefinedOr((ground ? TRAIN_PHASES : PASS_PHASES)[phase])
 	const minutes = delayOf(flight)
 	const change = pipe(
@@ -145,11 +157,25 @@ function statusOf(flight: Flight, now: DateTime.Utc) {
 	)
 	if (minutes >= 5 || Option.isSome(change)) {
 		return {
+			arrived: false,
 			problem: 'warning' as const,
-			text: line([change, state, Option.liftPredicate(`Delayed ${minutes} min`, () => minutes >= 5)])
+			text: line([
+				change,
+				state,
+				Option.liftPredicate(`Delayed ${spanOf(Duration.minutes(minutes))}`, () => minutes >= 5)
+			])
 		}
 	}
-	return {problem: undefined, text: Option.getOrElse(state, Function.constant('On time'))}
+	return {arrived: false, problem: undefined, text: Option.getOrElse(state, Function.constant('On time'))}
+}
+
+// The pass's headline in the system's colours: green once the leg is over, a problem's colour, else quiet, as any normal state is.
+export function headlineOf(pass: BoardingPass) {
+	return Option.map(
+		pass.status,
+		status =>
+			({state: status.arrived ? 'healthy' : (status.problem ?? 'inactive'), text: status.text}) satisfies LegState
+	)
 }
 
 // Only airports come from a directory with verified coordinates. A station name alone is ambiguous.
@@ -197,18 +223,19 @@ export function boardingPass(
 	const ground = flight.mode !== 'flight'
 	const position = positionOf(flight, flights)
 	const ends = endsOf(flight)
-	// The gate row already dates the report. Keep the booked status visible without claiming a saved flight is on time.
-
-	const problem =
+	const problem = troubleOf(flight, now)
+	// The gate row already dates the report. A saved board keeps the booked status, quiet as any normal state, without claiming the leg is on time.
+	const booked =
 		Option.isSome(lastGate) && Option.exists(flight.live, live => live.state === 'scheduled')
-			? Option.some({reason: 'Scheduled', status: 'warning' as const})
-			: troubleOf(flight, now)
+			? Option.some({arrived: false, problem: undefined, text: 'Scheduled'})
+			: Option.none()
 	const several = flight.travellers.length > 1
 	const seats = travellersLine(flight, traveller => placeLabel(traveller, flight.mode))
 	// What is known about the leg, each once and each a single value: the short ones on the pass's strip, the rest under it. Boarding is the printed time moved by any delay; a train has none of its own.
 	const known = Array.getSomes([
 		fact(
 			'Boarding',
+			'clock',
 			pipe(
 				flight.boardingAt,
 				Option.filter(() => !ground),
@@ -217,6 +244,7 @@ export function boardingPass(
 		),
 		fact(
 			'Terminal',
+			'location',
 			pipe(
 				flight.live,
 				Option.flatMap(Struct.get('departureTerminal')),
@@ -225,11 +253,13 @@ export function boardingPass(
 		),
 		fact(
 			postOf(flight),
+			'door.left.hand.open',
 			Option.filter(gate.current, () => current)
 		),
-		fact(Option.exists(seats, String.includes(',')) ? 'Seats' : 'Seat', seats),
+		fact(Option.exists(seats, String.includes(',')) ? 'Seats' : 'Seat', 'chair', seats),
 		fact(
 			'Group',
+			'list.bullet',
 			Option.filter(
 				travellersLine(flight, traveller => traveller.boardingGroup),
 				() => !ground
@@ -243,10 +273,7 @@ export function boardingPass(
 	const times = departureTimes(flight)
 
 	return {
-		airline:
-			position.day.length > 1
-				? `Leg ${Number.increment(position.index)} of ${position.day.length} · ${flight.airline}`
-				: flight.airline,
+		airline: position.day.length > 1 ? `${legOf(position)} · ${flight.airline}` : flight.airline,
 		connection: Option.map(position.next, to => {
 			const change = changeWords(flight, to)
 			const trouble = troubleOf(to, now)
@@ -272,8 +299,12 @@ export function boardingPass(
 		// What the pass counts down to, under its status.
 		countdown: countdownOf(flight, now, {ground}),
 		details: Array.getSomes([
-			Option.map(lastGate, last => ({label: last.label, value: `${last.value} · checked ${last.checked}`})),
-			fact('Aircraft', Option.flatMap(flight.live, Struct.get('aircraft')))
+			Option.map(lastGate, last => ({
+				label: last.label,
+				symbol: 'door.left.hand.open' as const,
+				value: `${last.value} · checked ${last.checked}`
+			})),
+			fact('Aircraft', 'airplane', Option.flatMap(flight.live, Struct.get('aircraft')))
 		]),
 		documents: Array.map(matchingDocs, (doc, index) => {
 			const kind = (
@@ -302,7 +333,6 @@ export function boardingPass(
 			was: times.was
 		},
 		ground,
-		line: `${dateOf(flight)} · ${spanOf(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
 		links: [
 			...(flight.mode === 'bus'
 				? [
@@ -328,12 +358,14 @@ export function boardingPass(
 		status: pipe(
 			problem,
 			Option.map(trouble => ({
+				arrived: false,
 				problem: trouble.status,
 				text:
 					trouble.status === 'warning' && delayOf(flight) >= 5
-						? `${trouble.reason} · +${delayOf(flight)}m`
+						? `${trouble.reason} · ${delayText(delayOf(flight))}`
 						: trouble.reason
 			})),
+			Option.orElse(() => booked),
 			Option.orElse(() => Option.some(statusOf(flight, now)))
 		),
 		// A train's calls between its stations once the operator reports them.
@@ -363,10 +395,7 @@ export function boardingPass(
 				Option.map(stops => `${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}`)
 			),
 			Option.some(flight.airline),
-			Option.liftPredicate(
-				`${flight.mode} ${Number.increment(position.index)} of ${position.day.length}`,
-				() => position.day.length > 1
-			)
+			Option.liftPredicate(legOf(position), () => position.day.length > 1)
 		]),
 		symbol: MODE_SYMBOLS[flight.mode],
 		// The operator is on the pass's hero, so the title is the number alone.

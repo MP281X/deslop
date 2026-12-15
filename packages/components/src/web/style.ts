@@ -137,13 +137,7 @@ const images = {
 
 export function Icon<M>(h: Html.H<M>, name: SymbolName, size: number) {
 	return h.span
+		.class('design-icon')
 		.attrs({'aria-hidden': 'true'})
-		.style({
-			backgroundColor: 'currentColor',
-			display: 'inline-block',
-			flexShrink: '0',
-			height: `${size}px`,
-			mask: `url("${images[name]}") center / contain no-repeat`,
-			width: `${size}px`
-		})
+		.style({height: `${size}px`, mask: `url("${images[name]}") center / contain no-repeat`, width: `${size}px`})
 }

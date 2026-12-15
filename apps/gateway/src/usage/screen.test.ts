@@ -13,7 +13,6 @@ import {
 	barsOf,
 	boardOf,
 	dollarTick,
-	indexOf,
 	lookupRead,
 	problemOf,
 	readPane,
@@ -120,13 +119,6 @@ it('a day is 24 hourly slots that hold every bucket', () => {
 	assert.strictEqual(board.cost, 3)
 	assert.deepEqual(board.keys, ['openai', 'anthropic'])
 	assert.deepEqual(board.servers, ['scope'])
-})
-
-it('a slot keeps its number as the window slides, and a slot that left has no index', () => {
-	const board = dayBoard()
-	assert.isTrue(Option.isNone(indexOf(board, Number.decrement(board.first))))
-	assert.deepEqual(indexOf(board, board.first + 3), Option.some(3))
-	assert.isTrue(Option.isNone(indexOf(board, board.first + board.length)))
 })
 
 it('spend splits by app and by model in name order, through one key or all, over the slots asked', () => {

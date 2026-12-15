@@ -20,31 +20,30 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	return NativeTheme(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () =>
-			h.view
-				.style(frame(theme.scheme))
-				.children(
-					splitPane<never>(h, system, {
-						detail: screen.articleOpen ? article(screen, theme) : detail(screen, theme),
-						list: {
-							content: layout => saved(h, screen, theme, layout),
-							noun: 'Notes',
-							read: screen.notesRead,
-							subtitle: screen.saved,
-							title: 'Stash',
-							toolbar: screen.toolbar
-						},
-						presentation:
-							overlay(h, system, {
-								sheet: Option.getOrUndefined(
-									Option.map(screen.actionProblem, cause =>
-										failureAlert({cause, dismiss: screen.dismissProblem, title: 'Couldn’t Complete the Action'})
-									)
+			h.view.style(frame(theme.scheme)).children(
+				splitPane<never>(h, system, {
+					// The chosen save, else the newest the list selects, else a tag's page.
+					detail: screen.articleOpen || Option.isSome(screen.article) ? article(screen, theme) : detail(screen, theme),
+					list: {
+						content: layout => saved(h, screen, theme, layout),
+						noun: 'Notes',
+						read: screen.notesRead,
+						subtitle: screen.saved,
+						title: 'Stash',
+						toolbar: screen.toolbar
+					},
+					presentation:
+						overlay(h, system, {
+							sheet: Option.getOrUndefined(
+								Option.map(screen.actionProblem, cause =>
+									failureAlert({cause, dismiss: screen.dismissProblem, title: 'Couldn’t Complete the Action'})
 								)
-							}) ?? accountAlert<never>(system, screen.accountSignOut),
-						retry: screen.retry,
-						writes: screen.writes
-					})
-				)
+							)
+						}) ?? accountAlert<never>(system, screen.accountSignOut),
+					retry: screen.retry,
+					writes: screen.writes
+				})
+			)
 		)
 	})
 }

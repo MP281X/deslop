@@ -73,6 +73,8 @@ export class Sessions extends Context.Service<
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
 		readonly forgetPerson: (user: UserId) => Effect.Effect<void, AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
+		// Every live session, whoever it belongs to, for the people list.
+		readonly live: Effect.Effect<CookieSession[], AuthError>
 		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
 		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
 		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
@@ -139,7 +141,7 @@ export class Sessions extends Context.Service<
 					const now = DateTime.toEpochMillis(at)
 					const since = cutoff(at)
 					// Real requests renew their lease in the same commit as their outcome.
-					return yield* SqlSchema.findOneOption({
+					const result = yield* SqlSchema.findOneOption({
 						Request: Schema.Void,
 						Result: CookieSession,
 						execute: () =>
@@ -148,6 +150,10 @@ export class Sessions extends Context.Service<
 								: sql`UPDATE ${table} SET lastSeenAt = max(lastSeenAt, ${now})
 								   WHERE id = ${id} AND lastSeenAt > ${since} RETURNING *`
 					})()
+					if (purpose === 'verify' && Option.isSome(result)) {
+						yield* changed(result.value.userId, {identity: false})
+					}
+					return result
 				}, asAuthError('Cannot read the session'))
 				const list = Effect.fn('Sessions.list')(function* (user: UserId) {
 					const since = cutoff(yield* DateTime.now)
@@ -159,6 +165,14 @@ export class Sessions extends Context.Service<
 								ORDER BY lastActivityAt DESC, createdAt DESC`
 					})()
 				}, asAuthError('Cannot list sessions'))
+				const everyLive = Effect.gen(function* () {
+					const since = cutoff(yield* DateTime.now)
+					return yield* SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: CookieSession,
+						execute: () => sql`SELECT * FROM ${table} WHERE lastSeenAt > ${since} ORDER BY lastActivityAt DESC`
+					})()
+				}).pipe(Effect.withSpan('Sessions.live'), asAuthError('Cannot list sessions'))
 				// The minutes of the range's newest slots, summed into its slots, which are whole multiples of the slot length.
 				const counted = Effect.fnUntraced(function* (user: UserId, range: TimeFrame) {
 					const now = yield* DateTime.now
@@ -274,6 +288,7 @@ export class Sessions extends Context.Service<
 						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the person; no changes committed')),
 					list,
+					live: everyLive,
 					remove: Effect.fn('Sessions.remove')(function* (id: string, user: UserId) {
 						yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user}`
 						yield* changed(user, {identity: true})

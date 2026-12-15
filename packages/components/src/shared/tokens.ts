@@ -11,10 +11,11 @@ export type Tone = typeof Tone.Type
 export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive'])
 
 export type State = typeof State.Type
-export const State = Schema.Literals([...Tone.literals, 'new'])
+// Beside the tones' own states, a new item and a scheduled one take the blue of work in progress, each with its own mark.
+export const State = Schema.Literals([...Tone.literals, 'new', 'scheduled'])
 
 export function stateTone(state: State) {
-	return state === 'new' ? 'progress' : state
+	return state === 'new' || state === 'scheduled' ? 'progress' : state
 }
 
 export type Role = typeof Role.Type

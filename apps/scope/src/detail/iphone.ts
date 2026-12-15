@@ -1,28 +1,28 @@
 import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
+import {slotIndex} from '@deslop/components/board'
+import {figureText} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {chartCell, fact, list, row, rowAction, section} from '@deslop/components/native/pane'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import {chartCell, fact, list, row, rowAction, section, stateLabel, stateMark} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {loadingSection, unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
-import {runFigure} from '#activity/iphone.ts'
-import {boardOfActivity, indexOf} from '#activity/screen.ts'
-import {operationLine} from '#directory/screen.ts'
+import {boardOfActivity, figuresAt} from '#activity/screen.ts'
+import {operationFigures, operationLine} from '#directory/screen.ts'
 import {logRow, retryRow} from '#list/iphone.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
-
-const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
 function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
@@ -59,26 +59,31 @@ function logs(screen: ScopeScreen, theme: Theme, scope: LogScope, title: string,
 					action: rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retry(el, 'buttonPress')),
 					color: iphonePalettes[theme.scheme].error,
 					id: `failed:${page.pages}`,
+					mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
 					name: 'Couldn’t load logs'
 				})
 		])
 	]
 }
 
-// The runs of the operation, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
+// The operation's slowest runs, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
 function runs(screen: ScopeScreen, theme: Theme) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
 	const palette = iphonePalettes[theme.scheme]
 	return section<never>(
 		system,
 		'runs',
-		'Runs · slowest first',
+		'Slowest runs',
 		Array.map(screen.runs, item =>
 			row<never>(system, theme, {
-				color: Option.isSome(item.problem) ? palette.error : undefined,
 				id: item.id,
+				mark: Option.isSome(item.problem)
+					? stateMark<never>(system, theme.scheme, 'error', 'Failed')
+					: stateMark<never>(system, theme.scheme, 'healthy', 'Passed'),
 				name: item.title,
 				subtitle: item.line,
+				// Only the line that names the failing span takes the error colour.
+				subtitleColor: Option.isSome(item.problem) ? palette.error : undefined,
 				value: Option.getOrUndefined(item.trailing)
 			})
 		)
@@ -113,6 +118,10 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 										)
 								}),
 								id: field.id,
+								mark: LogoTile<never>(system, {
+									scheme: theme.scheme,
+									symbol: Predicate.isUndefined(field.url) ? 'tag' : 'link'
+								}),
 								name: field.label,
 								value: Predicate.isUndefined(field.url) ? field.value : undefined
 							})
@@ -140,40 +149,41 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 // Keep the diagnostic ahead of the chart and the list of runs. Until the chosen run's trace is read, its chart and runs stay drawn from the operation, and only its spans wait.
 function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Option<Ready>) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
-
+	const title = heading?.name ?? Option.match(ready, {onNone: Function.constant(''), onSome: found => found.title})
 	const notices = [
-		screen.copyFailed && retryRow(theme, 'Couldn’t copy trace link', screen.copyTrace),
-		Predicate.isNotUndefined(screen.detailNotice) && retryRow(theme, screen.detailNotice, screen.retry),
+		// Why the trace failed, as the web's failure line says it.
 		...Option.toArray(
 			pipe(
 				ready,
-				Option.flatMap(Struct.get('span')),
-				Option.flatMap(found =>
-					Option.map(found.failure, error =>
-						section<never>(system, 'failure', found.title, [
-							system
-								.Column<never>()
-								.key('failure')
-								.prop('alignment', 'leading')
-								.prop('spacing', 4)
-								.prop('modifiers', [
-									Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(10_000)})
-								])
-								.children(
-									system
-										.Text<never>()
-										.prop('text', error.title)
-										.prop('modifiers', [
-											Modifier.cases.font.make({textStyle: Option.some('headline')}),
-											Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error})
-										]),
-									system
-										.Text<never>()
-										.prop('text', error.message)
-										.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')})])
-								)
-						])
-					)
+				Option.flatMap(Struct.get('failure')),
+				Option.map(found =>
+					section<never>(system, 'trace-failure', '', [
+						fact<never>(system, theme, {
+							color: iphonePalettes[theme.scheme].error,
+							id: 'trace-failure',
+							mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
+							name: `${found.text} ${found.code}`,
+							wrap: true
+						})
+					])
+				)
+			)
+		),
+		screen.copyFailed && retryRow(theme, 'Couldn’t copy trace link', screen.copyTrace),
+		Predicate.isNotUndefined(screen.detailNotice) && retryRow(theme, screen.detailNotice, screen.retry),
+		// The picked span's own failure, headed by its name, where the trace's failure line does not already say it.
+		...Option.toArray(
+			Option.flatMap(ready, found =>
+				Option.map(Option.all({failure: found.spanFailure, span: found.span}), picked =>
+					section<never>(system, 'failure', picked.span.title === title ? '' : picked.span.title, [
+						fact<never>(system, theme, {
+							color: iphonePalettes[theme.scheme].error,
+							id: 'span-failure',
+							mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
+							name: `${picked.failure.text} ${picked.failure.code}`,
+							wrap: true
+						})
+					])
 				)
 			)
 		)
@@ -189,7 +199,7 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 		...Option.match(ready, {onNone: Array.empty, onSome: found => span(screen, theme, found)})
 	] as const
 	const options = {
-		key: `operation:${heading?.name ?? Option.match(ready, {onNone: Function.constant(''), onSome: found => found.title})}`,
+		key: `operation:${title}`,
 		selection: {
 			id: [
 				...Option.toArray(Option.fromUndefinedOr(screen.activeTrace)),
@@ -211,12 +221,13 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 		)
 	)
 	const held = screen.activityUnread
+	// Each slot's runs as one bar, the failed ones at its foot in red, as the web draws them.
 	const chart = Option.match(Option.all({drawn, index}), {
 		onNone: () => ({down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []}),
 		onSome: found => ({
 			...boardAxis(found.drawn.board, screen.activityRange),
-			down: found.drawn.bars.rows[found.index]?.down ?? [],
-			up: found.drawn.bars.rows[found.index]?.up ?? []
+			down: [],
+			up: found.drawn.bars.rows[found.index]?.stacked ?? []
 		})
 	})
 
@@ -224,52 +235,37 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 		key: `detail:${heading.name}`,
 		props: {first: screen.activity?.first ?? 0, span: screen.activityRange},
 		view: state => {
-			const moment = pipe(
-				Option.all({drawn, index, slot: Option.filter(state.slot, () => !held)}),
-				Option.flatMap(found =>
-					Option.flatMap(indexOf(found.drawn.board, found.slot), at =>
-						Option.fromUndefinedOr(found.drawn.board.rows[found.index]?.slots[at])
-					)
-				),
-				Option.getOrElse(() => ({failures: heading.failures, runs: heading.runs}))
+			const picked = Option.all({drawn, index, slot: Option.filter(state.slot, () => !held)})
+			// The web's figures: runs, failed runs with their share, and p95, all of the scrubbed moment or all of the range.
+			const said = operationFigures(
+				figuresAt(
+					Option.flatMap(picked, found => Option.fromUndefinedOr(found.drawn.board.rows[found.index])),
+					Option.flatMap(picked, found => slotIndex(found.drawn.board, found.slot)),
+					heading
+				)
 			)
 			const cell = chartCell<never>(system, theme, {
-				...runFigure(theme.scheme, moment),
 				chart: held ? {...chart, readouts: []} : chart,
+				figures: [
+					{
+						color: said.failing ? iphonePalettes[theme.scheme].error : undefined,
+						label: 'Failed',
+						value: said.failing ? `${said.failed} · ${said.shareText}` : said.failed
+					},
+					{label: 'p95', value: figureText(said.p95)}
+				],
 				held,
-				pick: state.pick
+				pick: state.pick,
+				total: Option.some({unit: 'Runs', value: said.runs})
 			})
 			return list<never>(system, {...options, rows: [...notices, cell, ...rows]})
 		}
 	})
 }
 
-// The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnOptions<never> {
-	const heading = Option.getOrUndefined(screen.operationHeading)
-	const found = screen.detail
-	if (found.state === 'ready') {
-		return {
-			content: () => body(h, screen, theme, Option.some(found)),
-			read: screen.detailRead,
-			subtitle: Predicate.isUndefined(heading) ? found.line : operationLine(heading),
-			title: heading?.name ?? found.title,
-			toolbar: Array.isReadonlyArrayNonEmpty(screen.detailToolbar)
-				? {actions: screen.detailToolbar, choose: screen.toolbar.choose}
-				: undefined
-		}
-	}
-	// A failed read draws its own state. While the trace is on its way the operation stays drawn when it is known, else the pane holds placeholder rows.
-	if (found.state !== 'empty') {
-		return {
-			content: Function.constUndefined,
-			read: screen.detailRead,
-			subtitle: Predicate.isUndefined(heading) ? undefined : operationLine(heading),
-			title: heading?.name ?? '',
-			waiting: Predicate.isUndefined(heading) ? undefined : () => body(h, screen, theme, Option.none())
-		}
-	}
-	if (Predicate.isNotUndefined(heading)) {
+// What an empty detail says: no runs in the range for a known operation, an unknown chosen name, else nothing.
+function emptyDetail(screen: ScopeScreen) {
+	if (Option.isSome(screen.operationHeading)) {
 		return unavailableColumn({
 			cause: 'Choose a longer range to see older runs.',
 			symbol: 'list.bullet',
@@ -284,4 +280,38 @@ export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnO
 		})
 	}
 	return {content: Function.constUndefined, read: READY, title: ''}
+}
+
+// The detail beside or over the list: the chosen operation, else the first of the list.
+export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnOptions<never> {
+	const heading = Option.getOrUndefined(screen.operationHeading)
+	// Whether the operation is failing, as the web's header says beside its name.
+	const state = Predicate.isUndefined(heading) ? undefined : operationFigures(heading).state
+	// The shared state label keeps its words whole, so a long name gives way before the state does.
+	const accessory = Predicate.isUndefined(state)
+		? undefined
+		: stateLabel<never>(system, theme.scheme, state.tone, state.label).key('operation-state')
+	const found = screen.detail
+	if (found.state === 'ready') {
+		return {
+			accessory,
+			content: () => body(h, screen, theme, Option.some(found)),
+			read: screen.detailRead,
+			subtitle: Predicate.isUndefined(heading) ? found.line : operationLine(heading),
+			title: heading?.name ?? found.title,
+			toolbar: Array.isReadonlyArrayNonEmpty(screen.detailToolbar)
+				? {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+				: undefined
+		}
+	}
+	if (found.state === 'empty') return emptyDetail(screen)
+	// A failed read draws its own state. While the trace is on its way the operation stays drawn when it is known, else the pane holds placeholder rows.
+	return {
+		accessory,
+		content: Function.constUndefined,
+		read: screen.detailRead,
+		subtitle: Predicate.isUndefined(heading) ? undefined : operationLine(heading),
+		title: heading?.name ?? '',
+		waiting: Predicate.isUndefined(heading) ? undefined : () => body(h, screen, theme, Option.none())
+	}
 }

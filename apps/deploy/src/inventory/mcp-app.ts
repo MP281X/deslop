@@ -1,9 +1,7 @@
-import {Array, DateTime, Function, Number, Option, Predicate, Record, Result, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Function, Number, Option, Predicate, Record, Result, String, Struct, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
-
-import {inZone, rangeLabel} from '@deslop/components/format'
-import type {SymbolName} from '@deslop/components/model'
+import {colors, webPalettes} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
@@ -14,86 +12,22 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {Snapshot} from './contract.ts'
 import type {inventoryPage} from './page.ts'
-import {listItem} from './screen.ts'
-import {itemOwner} from './shared.ts'
-import {cover} from './web.ts'
+import {accessLabel, host, listItem, reasonOf} from './screen.ts'
 
-import {DrawnGroup, appState, usageRow} from '#home/web.ts'
+import {usageHead, usageRow, workloadSections} from '#home/web.ts'
 import type {DeployError} from '#machine/contract.ts'
 import {historyWarning, machineHost} from '#machine/screen.ts'
 import type {HistoryRead} from '#metrics/contract.ts'
 import {NO_USAGE, meansOf} from '#metrics/screen.ts'
-import type {Usage} from '#metrics/screen.ts'
 
 export const HEALTH: AppUri = 'ui://deploy/health'
 
-// A group's one line: its mark, its name and count, and what holds for all of it.
-function summaryRow(
-	h: WebHost,
-	key: string,
-	options: {
-		readonly count: number
-		readonly state: View.Input<never>
-		readonly symbol: SymbolName
-		readonly title: string
-	}
-) {
-	return Row.Root(h, {key})
-		.class('deploy-summary')
-		.children(
-			Row.Content(h).children(
-				LogoTile(h, {symbol: options.symbol}),
-				Row.Title(h, {text: options.title}).style({flex: 'none'}),
-				h.span.class('deploy-fold-count').children(`${options.count}`),
-				h.span.class('deploy-fold-state').children(options.state)
-			)
-		)
-}
-
-// Containers and jobs, one line each: how many, and whether any runs or when the next job does.
-function folds(
-	h: WebHost,
-	containers: readonly ReturnType<typeof listItem>[],
-	jobs: readonly ReturnType<typeof listItem>[]
-) {
-	if (Array.isReadonlyArrayEmpty(containers) && Array.isReadonlyArrayEmpty(jobs)) return undefined
-	const running = Array.countBy(containers, app => app.item.running)
-	const next = pipe(
-		jobs,
-		Array.flatMap(app => Option.toArray(app.item.next)),
-		Array.match({
-			onEmpty: () => Option.none<DateTime.Utc>(),
-			onNonEmpty: found => Option.some(Array.min(found, DateTime.Order))
-		})
-	)
-	return section(h, 'folds', '', [
-		Array.isReadonlyArrayNonEmpty(containers) &&
-			summaryRow(h, 'containers', {
-				count: containers.length,
-				state: running === 0 ? Row.State(h, 'inactive', 'All stopped') : Row.State(h, 'healthy', `${running} running`),
-				symbol: 'cube',
-				title: 'Containers'
-			}),
-		Array.isReadonlyArrayNonEmpty(jobs) &&
-			summaryRow(h, 'jobs', {
-				count: jobs.length,
-				state: Option.match(next, {
-					onNone: () => Row.State(h, 'inactive', 'None scheduled'),
-					onSome: at => Row.State(h, 'progress', `Next ${inZone(at, 'minute')}`)
-				}),
-				symbol: 'arrow.clockwise',
-				title: 'Jobs'
-			})
-	])
-}
-
-// The machine and every workload as the web's list draws them: the range's mean CPU and RAM, each state in its colour, containers and jobs on one line each.
 export function healthView(
 	h: WebHost,
 	snapshot: Snapshot,
 	page: ReturnType<typeof inventoryPage>,
 	history: Result.Result<HistoryRead, DeployError>,
-	range: TimeFrame,
+	input: {readonly cursor: Option.Option<unknown>; readonly range: TimeFrame},
 	now: DateTime.Utc
 ) {
 	const jobs = Option.getOrElse(page.jobs, Array.empty)
@@ -110,27 +44,6 @@ export function healthView(
 			? []
 			: [listItem({item}, snapshot.time, [], {request: Option.none(), restarts: []})]
 	})
-	const groups = Array.groupBy(apps, Struct.get('section'))
-	function usageOf(app: ReturnType<typeof listItem>) {
-		return pipe(
-			means,
-			Option.flatMap(found => Record.get(found.apps, itemOwner(app.item))),
-			Option.getOrElse(Function.constant(NO_USAGE))
-		)
-	}
-	const drawn = pipe(
-		DrawnGroup.literals,
-		Array.flatMap(title => groups[title] ?? []),
-		Array.map(usageOf)
-	)
-	function peakOf(read: (usage: Usage) => Option.Option<number>) {
-		return pipe(
-			drawn,
-			Array.flatMap(found => Option.toArray(read(found))),
-			Array.reduce(1e-9, Number.max)
-		)
-	}
-	const scale = {cpu: peakOf(Struct.get('cpu')), memory: peakOf(Struct.get('memory')), ring: false}
 	const memoryTotal = pipe(
 		history,
 		Result.getSuccess,
@@ -140,16 +53,7 @@ export function healthView(
 	return list(h, {
 		key: 'health',
 		rows: [
-			h.div
-				.key('head')
-				.class('deploy-head')
-				.attr('aria-hidden', 'true')
-				.children(
-					h.span.children(`${rangeLabel(range)} mean`),
-					h.span.attr('data-state', '').children('State'),
-					h.span.children('CPU'),
-					h.span.children('RAM')
-				),
+			usageHead(h, input.range),
 			usageRow(
 				h,
 				{
@@ -184,48 +88,39 @@ export function healthView(
 						)
 					)
 			}),
-			...Array.map(DrawnGroup.literals, title => {
-				const group = groups[title] ?? []
-				return (
-					Array.isReadonlyArrayNonEmpty(group) &&
-					section(
-						h,
-						title,
-						title,
-						Array.map(group, app =>
-							usageRow(
-								h,
-								{key: app.id, mark: cover(h, app.item), state: appState(h, app), title: app.title},
-								usageOf(app),
-								scale
-							)
-						)
-					)
-				)
-			}),
-			folds(h, groups['Containers'] ?? [], groups['Jobs'] ?? []),
+			...workloadSections(h, apps, means, Option.none()),
 			Array.isReadonlyArrayNonEmpty(sites) &&
 				section(
 					h,
 					'https',
 					'HTTPS',
-					Array.map(sites, site =>
-						Row.Root(h, {key: site.id}).children(
-							Row.Content(h).children(
-								LogoTile(h, {symbol: 'globe'}),
-								Row.Title(h, {text: site.name}),
-								Option.match(site.failure, {
-									onNone: () => Row.State(h, 'healthy', site.access),
-									onSome: failure => Row.State(h, 'error', failure)
-								})
+					Array.flatMap(sites, site => {
+						const item = items[site.id]
+						if (Predicate.isUndefined(item)) return []
+						return [
+							Row.Root(h, {key: site.id}).children(
+								Row.Content(h).children(
+									LogoTile(h, {symbol: 'globe'}),
+									Row.Labels(h).children(
+										Row.Title(h, {text: host(site.url), wrap: true}),
+										item.health !== 'quiet' &&
+											Row.Line(h, {wrap: true}).style({color: colors[item.health]}).children(reasonOf(item))
+									),
+									Row.Value(h, {text: accessLabel(item)})
+								)
 							)
-						)
-					)
+						]
+					})
 				),
 			Array.isReadonlyArrayEmpty(apps) &&
+				Array.isReadonlyArrayEmpty(sites) &&
 				Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No matching items'}))),
-			Option.isSome(page.nextCursor) &&
-				Row.Root(h, {key: 'more'}).children(Row.Content(h).children(Row.Title(h, {text: 'More rows on the next page'})))
+			Option.isSome(input.cursor) && Row.Action(h).key('first').attr('data-first', '').children('First page'),
+			...Option.toArray(
+				Option.map(page.nextCursor, cursor =>
+					Row.Action(h).key('more').attrs({'data-group': cursor[0], 'data-next': cursor[1]}).children('Next page')
+				)
+			)
 		]
 	})
 }
@@ -233,11 +128,20 @@ export function healthView(
 export const healthResource = layerMcpView({
 	name: 'Deploy health',
 	read: 'deploy_health',
+	script: `
+out.addEventListener('click', event => {
+ const button = event.target.closest('[data-next],[data-first]')
+ if (!button || out.getAttribute('aria-busy') === 'true') return
+ const cursor = button.hasAttribute('data-next') ? JSON.stringify([button.dataset.group, button.dataset.next]) : undefined
+ refresh({...original, cursor})
+})
+`,
 	// The reply is wider than the web's list column, so the bars take more of it.
 	style: `
 @container view (width >= 440px){#out .deploy-head,#out .deploy-row-content{--deploy-columns:minmax(0,1.1fr) 92px minmax(96px,1fr) minmax(104px,1fr)}}
 #out .deploy-name>.design-row-title{flex:1 1 auto}
-#out .deploy-summary .design-row-content{gap:8px}
+#out .deploy-fold>summary{margin-inline:0;padding-inline:0}
+#out .design-tile[data-pale]{background:${webPalettes.dark.tile}}
 `,
 	tool: 'list_apps',
 	uri: HEALTH

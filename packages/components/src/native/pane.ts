@@ -116,6 +116,7 @@ export function section<M>(ui: SwiftUI, key: string, title: string, rows: Conten
 }
 
 function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: readonly Modifier[]) {
+	const textLines = options.wrap === true ? Array.empty<Modifier>() : lines
 	const quiet = Predicate.isUndefined(options.subtitleColor)
 		? SECONDARY
 		: Modifier.cases.foregroundStyle.make({style: options.subtitleColor})
@@ -125,14 +126,21 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 			.prop('alignment', 'leading')
 			.prop('spacing', 2)
 			// VoiceOver reads the name and its line as one, before the row's action, as Settings does.
-			.prop('modifiers', [Modifier.cases.accessibilityElement.make({children: 'combine'})])
+			.prop('modifiers', [
+				Modifier.cases.accessibilityElement.make({children: 'combine'}),
+				...(Predicate.isUndefined(options.label)
+					? []
+					: [Modifier.cases.accessibilityLabel.make({label: options.label})])
+			])
 			.children(
 				ui
 					.Text<M>()
 					.prop('text', options.name)
 					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('body')}),
-						...(options.wrap === true ? Array.empty<Modifier>() : lines),
+						Modifier.cases.font.make({textStyle: Option.some(options.headline === true ? 'headline' : 'body')}),
+						...(!Array.isReadonlyArrayEmpty(lines) && options.wrap !== true
+							? [Modifier.cases.lineLimit.make({limit: options.nameLines ?? 1})]
+							: []),
 						...(Predicate.isUndefined(options.color)
 							? Array.empty<Modifier>()
 							: [Modifier.cases.foregroundStyle.make({style: options.color})])
@@ -141,14 +149,24 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 					? undefined
 					: ui
 							.Text<M>()
-							.prop('text', options.subtitle)
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), quiet, ...lines])
+							// Expo composes nested Text into a single SwiftUI value. Refresh it when a run changes ink.
+							.key(options.subtitleColor ?? 'secondary')
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), ...textLines])
+							.children(
+								ui.Text<M>().prop('text', options.subtitle).prop('modifiers', [quiet]),
+								Predicate.isNotUndefined(options.subtitleDetail) &&
+									ui.Text<M>().prop('text', options.subtitleDetail).prop('modifiers', [SECONDARY])
+							),
+				options.figures
 			)
 	)
 }
 
 // A row in Swift: the system's labelled content, or its value under its name in a column narrower than the folded screen.
-const paneRow = packageView<{readonly gap: number; readonly marked: boolean}>('PaneRowView', {})
+const paneRow = packageView<{readonly acting: boolean; readonly gap: number; readonly marked: boolean}>(
+	'PaneRowView',
+	{}
+)
 
 // A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles keep one line, so comparable rows keep one height, and end in an ellipsis; accessibility sizes and `wrap` keep the whole text. Every row's divider starts at its text, after the mark, as in Settings.
 export function row<M>(
@@ -157,15 +175,22 @@ export function row<M>(
 	options: {
 		readonly action?: Leaf<M> | undefined
 		readonly color?: string | undefined
+		// Figures on their own line under the name, such as a service's readings in a column too narrow to set them beside it.
+		readonly figures?: Leaf<M> | undefined
+		readonly headline?: boolean
 		readonly id: string
+		readonly label?: string
 		readonly mark?: Leaf<M> | undefined
 		readonly name: string
+		readonly nameLines?: number
 		// An action on this row is in flight: the row waits in place, dimmed, a spinner in its trailing place, until the write lands or fails; every other row stays usable.
 		readonly pending?: boolean | undefined
 		// A quiet line under the name, such as a train number or last active time.
 		readonly subtitle?: string | undefined
 		// The line under the name in the colour of what it reports, such as why a key was refused in the error colour; the name keeps its own.
 		readonly subtitleColor?: string | undefined
+		// Detail following the status uses secondary ink even when the status is coloured.
+		readonly subtitleDetail?: string | undefined
 		readonly value?: string | undefined
 		// Allow multi-line wrapping for rows whose full sentence matters, such as log messages.
 		readonly wrap?: boolean | undefined
@@ -208,15 +233,15 @@ export function row<M>(
 			.prop('modifiers', modifiers)
 			.children(options.mark, text, value, action)
 	}
-	const label = ui.Stack<M>().prop('spacing', MARK_GAP).children(options.mark, text)
-	// A disclosure or ring must stay trailing, even when LabeledContent would move it below the name.
+	// An action stays trailing while the name keeps half the row, as a disclosure or ring always does; a column too narrow for both sets a wide one, such as Deny and Approve, under the name.
 	if (Predicate.isNotUndefined(action) && Predicate.isUndefined(value)) {
-		return ui
-			.Stack<M>()
+		return paneRow<M>()
 			.key(options.id)
-			.prop('spacing', 8)
 			.prop('modifiers', modifiers)
-			.children(label, ui.Spacer<M>().prop('minLength', 0), action)
+			.prop('acting', true)
+			.prop('gap', MARK_GAP)
+			.prop('marked', Predicate.isNotUndefined(options.mark) && options.mark !== false)
+			.children(options.mark, text, action)
 	}
 	// Beside a detail the value moves under the name, so the name keeps the width it has folded.
 	return paneRow<M>()
@@ -300,6 +325,7 @@ export function chartCell<M>(
 
 		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure hidden until the new range arrives.
 		readonly held?: boolean | undefined
+		readonly key?: string
 		readonly pick: View.Part<string, []>
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
@@ -350,7 +376,7 @@ export function chartCell<M>(
 	)
 	return section<M>(
 		ui,
-		'chart',
+		options.key ?? 'chart',
 		'',
 		ui
 			.Column<M>()
@@ -409,6 +435,7 @@ export function disclosure<M>(
 			.Disclosure<M>()
 			.key(options.key)
 			.prop('isExpanded', options.open)
+			.prop('modifiers', [Modifier.cases.rowAnchor.make({key: options.key})])
 			.children(
 				ui
 					.Slot<M>()
@@ -437,12 +464,14 @@ export function list<M>(
 	ui: SwiftUI,
 	options: {
 		readonly key: string
+		readonly meterRows?: boolean
 		readonly rows: Content<M>
 		readonly search?: SearchOptions<M> | undefined
 		readonly selection?: {readonly id: Option.Option<string> | readonly string[]; readonly select: Press} | undefined
 	}
 ) {
-	const base = ui.List<M>().key(options.key).prop('modifiers', LIST_SURFACE)
+	const surface = options.meterRows === true ? [...LIST_SURFACE, Modifier.cases.meterRows.make({})] : LIST_SURFACE
+	const base = ui.List<M>().key(options.key).prop('modifiers', surface)
 	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,
 		onSome: selection =>
@@ -467,6 +496,28 @@ export function stateMark<M>(ui: SwiftUI, scheme: Scheme, state: State, label: s
 		])
 }
 
+// A state with its word, read once by VoiceOver.
+export function stateLabel<M>(ui: SwiftUI, scheme: Scheme, state: State, label: string) {
+	return ui
+		.Stack<M>()
+		.prop('spacing', 4)
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][stateTone(state)]}),
+			Modifier.cases.fixedSize.make({horizontal: true})
+		])
+		.children(
+			ui
+				.Image<M>()
+				.prop('systemName', STATE_SYMBOLS[state])
+				.prop('modifiers', [
+					Modifier.cases.font.make({textStyle: Option.some('caption2')}),
+					Modifier.cases.accessibilityHidden.make({hidden: true})
+				]),
+			ui.Text<M>().prop('text', label)
+		)
+}
+
 const ring = packageView<{label: string; size: number; tint: string; value: number}>('MeterRingView', {})
 
 export function meter<M>(
@@ -488,3 +539,50 @@ export function meter<M>(
 			Modifier.cases.accessibilityLabel.make({label: options.label})
 		])
 }
+
+// A column in a list of comparable quantities. The number gives the exact value and the bar shares its scale with the other rows.
+export function readingBar<M>(
+	ui: SwiftUI,
+	scheme: Scheme,
+	options: {
+		readonly fraction: number
+		readonly tint?: string
+		readonly tone?: Tone
+		readonly value: string
+		readonly width: number
+	}
+) {
+	return ui
+		.Column<M>()
+		.prop('alignment', 'trailing')
+		.prop('spacing', 4)
+		.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(options.width)})])
+		.children(
+			ui
+				.Text<M>()
+				.prop('text', options.value)
+				.prop('modifiers', [
+					Modifier.cases.monospacedDigit.make({}),
+					Modifier.cases.lineLimit.make({limit: 1}),
+					Modifier.cases.minimumScaleFactor.make({factor: 0.75}),
+					Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][options.tone ?? 'ink2']})
+				]),
+			ui
+				.Progress<M>()
+				.prop('value', Number.clamp(options.fraction, {maximum: 1, minimum: 0}))
+				.prop('modifiers', [
+					Modifier.cases.tint.make({tint: options.tint ?? iphonePalettes[scheme][options.tone ?? 'ink2']}),
+					Modifier.cases.accessibilityHidden.make({hidden: true})
+				])
+		)
+}
+
+// A timeline with gaps. Its rows carry the same times and states for VoiceOver.
+export const segmentedMeter = packageView<{
+	readonly segments: readonly {
+		readonly end: number
+		readonly start: number
+		readonly tint: string
+		readonly value: number
+	}[]
+}>('SegmentedMeterView', {})

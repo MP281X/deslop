@@ -7,11 +7,9 @@ import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/m
 import {AuthError, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shared/auth'
 
 import {AdmitParams, PeopleReadError, Person, PeopleRpcs} from './contract.ts'
-import {PEOPLE, peopleView, personSessions} from './mcp-app.ts'
+import {PEOPLE, peopleView} from './mcp-app.ts'
 import {peopleRows} from './screen.ts'
 import {People} from './server.ts'
-
-import {Sessions} from '#sessions/server.ts'
 
 export const peopleTools = Toolkit.make(
 	Tool.make('list_people', {
@@ -66,28 +64,19 @@ const peopleAdmin = CurrentUser.use(user => requireAdmin(user, 'Only an admin ca
 export const peopleToolHandlers = peopleTools.toLayer(
 	Effect.gen(function* () {
 		const people = yield* People
-		const sessions = yield* Sessions
 		return {
 			admit_person: input => Effect.flatMap(peopleAdmin, admin => people.admit(input, admin)),
 			list_people: () =>
 				peopleAdmin.pipe(
 					Effect.flatMap(people.list),
-					Effect.map(listed => ({people: listed}))
+					// The model gets each person without their sessions' activity.
+					Effect.map(listed => ({people: Array.map(listed, person => Person.make(Struct.omit(person, ['sessions'])))}))
 				),
+			// Everyone list_people returns, the admin too, drawn as the web app draws them.
 			people_rows: Effect.fnUntraced(function* () {
-				const admin = yield* peopleAdmin
-				const listed = yield* people.list(admin)
+				const listed = yield* Effect.flatMap(peopleAdmin, people.list)
 				const now = yield* DateTime.now
-				// Everyone list_people returns, the admin too, each with their browser sessions.
-				const rows = yield* Effect.forEach(
-					peopleRows(listed, now),
-					Effect.fnUntraced(function* (person) {
-						const own = yield* sessions.list(person.item.id)
-						return {person, sessions: personSessions(Array.map(own, Struct.get('lastActivityAt')), now)}
-					}),
-					{concurrency: 1}
-				)
-				return yield* renderMcp(h => peopleView(h, rows, now))
+				return yield* renderMcp(h => peopleView(h, peopleRows(listed, now)))
 			}),
 			remove_person: input => Effect.flatMap(peopleAdmin, admin => people.remove(input.id, admin))
 		}
@@ -100,6 +89,9 @@ export const peopleHandlers = PeopleRpcs.toLayer(
 		return {
 			'people.admit': Effect.fnUntraced(function* (input) {
 				return yield* people.admit(input, yield* CurrentAdmin)
+			}),
+			'people.remove': Effect.fnUntraced(function* (input) {
+				return yield* people.remove(input.id, yield* CurrentAdmin)
 			}),
 			'people.watch': () => Stream.unwrap(Effect.map(CurrentAdmin, people.watch))
 		}

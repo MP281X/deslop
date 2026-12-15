@@ -81,16 +81,6 @@
 	}
 }
 
-.deploy-chevron {
-	color: var(--ink3);
-	display: inline-flex;
-	transition: transform 0.15s;
-}
-
-.deploy-fold[open] .deploy-chevron {
-	transform: rotate(90deg);
-}
-
 .deploy-fold-count {
 	color: var(--ink3);
 }
@@ -99,6 +89,13 @@
 	display: flex;
 	margin-inline-start: auto;
 	min-width: 0;
+}
+
+/* The next run after a problem stays quiet; only the problem takes the colour. */
+.deploy-fold-state > span:last-child:not(.design-row-status) {
+	color: var(--ink3);
+	font: 400 13px/20px var(--font-sans);
+	white-space: pre;
 }
 
 @container (width >= 440px) {

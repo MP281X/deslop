@@ -3,7 +3,7 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {ageOf, rangeLabel} from '@deslop/components/format'
+import {agoOf} from '@deslop/components/format'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -34,12 +34,6 @@ export function endId(from: Ending['from'], id: SessionId) {
 	return `end:${from}:${id}` as const
 }
 
-// How long ago a session did something a person would notice.
-export function activityOf(at: DateTime.Utc, now: DateTime.Utc) {
-	const age = ageOf(at, now)
-	return age === 'now' ? 'Just now' : `${rangeLabel(age)} ago`
-}
-
 // What the question before a session ends says it is: its browser and device, where it is from, and when it last did anything.
 function sessionDescription(session: ListedSession, now: DateTime.Utc) {
 	return pipe(
@@ -48,7 +42,7 @@ function sessionDescription(session: ListedSession, now: DateTime.Utc) {
 			...Option.toArray(deviceOf(session.browser)),
 			Option.getOrElse(session.address, Function.constant('Unknown IP')),
 			session.current && 'This browser',
-			...Option.toArray(Option.map(session.lastActivityAt, at => `Last active: ${activityOf(at, now)}`))
+			...Option.toArray(Option.map(session.lastActivityAt, at => `Last active: ${agoOf(at, now)}`))
 		],
 		Array.filter(String.isString),
 		Array.join(' · ')

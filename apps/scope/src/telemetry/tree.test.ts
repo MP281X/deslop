@@ -139,6 +139,20 @@ it('gives a span whose parents loop no parent, so no walk up its parents loops',
 			['second', 1, Option.some(SpanId.make('0000000000000001'))]
 		]
 	)
+	// Two failed spans whose parents loop: the walk makes the first a root over the second, so the trace failed where the second broke.
+	const bothFailed = traceTree(
+		TraceId.make(A),
+		[
+			spanOf({name: 'first', parentSpanId: '0000000000000002', status: 'failed'}),
+			spanOf({name: 'second', parentSpanId: '0000000000000001', spanId: '0000000000000002', start: 5, status: 'failed'})
+		],
+		DateTime.makeUnsafe(0),
+		[]
+	)
+	assert.deepStrictEqual(
+		Option.map(bothFailed.failure, Struct.get('spanId')),
+		Option.some(SpanId.make('0000000000000002'))
+	)
 })
 
 it('counts operations in the selected range while keeping retained app tabs', () => {

@@ -11,6 +11,24 @@
 		min-width: 0;
 	}
 
+	/* The one disclosure mark: a quiet chevron that turns down while its group is open. */
+	.design-disclosure {
+		color: var(--ink3);
+		display: inline-flex;
+		flex: none;
+		transition: transform 0.15s;
+	}
+
+	:is(details[open] > summary, [aria-expanded='true']) > .design-disclosure {
+		transform: rotate(90deg);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.design-disclosure {
+			transition: none;
+		}
+	}
+
 	/* A disclosure's summary row fills the summary beside its marker. */
 	summary > .design-row {
 		flex: 1;
@@ -96,12 +114,14 @@
 		white-space: nowrap;
 	}
 
+	/* A state keeps its width beside a name, but never paints past its cell: where the cell runs out, its words end in an ellipsis. */
 	.design-row-status {
 		align-items: center;
 		color: var(--ink2);
 		display: inline-flex;
 		flex: none;
 		gap: 4px;
+		max-width: 100%;
 		min-width: 0;
 	}
 
@@ -129,12 +149,38 @@
 		white-space: pre-wrap;
 	}
 
+	/* A wrapped line's parts sit one separator to the left of the line, which clips it, so the part that starts each line hides its separator. */
+	.design-row-parts {
+		display: flex;
+		flex-wrap: wrap;
+		margin-inline-start: -12px;
+		width: calc(100% + 12px);
+	}
+	/* A part that wraps hangs its later lines past the separator, inside the clip. */
+	.design-row-part {
+		min-width: 0;
+		padding-inline-start: 12px;
+		text-indent: -12px;
+	}
+	.design-row-separator {
+		display: inline-block;
+		text-align: center;
+		text-indent: 0;
+		white-space: pre;
+		width: 12px;
+	}
+
 	.design-row:has([data-wrap]) > .design-row-content > :is(.design-row-title, .design-row-labels) {
 		flex: 1 1 0;
 	}
 
 	.design-row-value[data-wrap] {
 		max-width: 60%;
+	}
+
+	/* A value beside a wrapping name sits on the name's first line, past the labels' own padding. */
+	.design-row:has([data-wrap]) > .design-row-content > .design-row-labels ~ .design-row-value {
+		padding-block-start: 4px;
 	}
 
 	.design-row-avatar {
@@ -259,8 +305,9 @@
 .design-row-status {
 	font: 500 13px/20px var(--font-sans);
 }
-.design-row-status > span:last-child {
-	white-space: nowrap;
+.design-row-status > :last-child {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+	white-space: nowrap;
 }

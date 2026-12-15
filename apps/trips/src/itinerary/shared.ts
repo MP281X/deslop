@@ -58,16 +58,21 @@ export function departureTimes(flight: Flight) {
 	}
 }
 
-// Only a problem marks a row: a cancellation, a diversion, or live data that stopped updating before the leg arrived, said as its reason.
+// Only a problem marks a row: a cancellation, a diversion, or live data that stopped updating before the leg arrived, said as its reason: "No update since 23:51".
 export function troubleOf(flight: Flight, now: DateTime.Utc) {
 	if (cancelledOf(flight)) return Option.some<ListProblem>({reason: 'Cancelled', status: 'error'})
 	return Option.flatMap(flight.live, live => {
 		if (live.state === 'diverted') return Option.some<ListProblem>({reason: 'Diverted', status: 'error'})
 		return Option.liftPredicate<ListProblem>(
-			{reason: `Updated ${clockIn(live.checkedAt, flight.from.timeZone)}`, status: 'warning'},
+			{reason: `No update since ${clockIn(live.checkedAt, flight.from.timeZone)}`, status: 'warning'},
 			() => gateAt(flight, now).stale && !arrived(flight, now)
 		)
 	})
+}
+
+// A move between two gates or platforms, such as "platform 4 → 7"; one that stays put names its post once, "platform 4".
+export function postMove(label: string, from: string, to: string) {
+	return from === to ? `${label} ${to}` : `${label} ${from} → ${to}`
 }
 
 export function stationChange(feeder: Flight, flight: Flight) {
@@ -82,7 +87,7 @@ export function boardingPost(flight: Flight, now: DateTime.Utc, options: {readon
 		Option.orElse(() =>
 			Option.match(gate.previous, {
 				onNone: () => labelled(postOf(flight), gate.current),
-				onSome: old => Option.map(gate.current, current => `${postOf(flight)} ${old} → ${current}`)
+				onSome: old => Option.map(gate.current, current => postMove(postOf(flight), old, current))
 			})
 		)
 	)

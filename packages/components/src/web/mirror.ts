@@ -146,6 +146,7 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, option
 							entry[1],
 							Array.map(span => {
 								const top = options.up ? (1 - span.to) * 100 : span.from * 100
+								// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an SVG path's h command after a coordinate, not an hour.
 								return `M${(span.x + (1 - BAR) / 2).toFixed(2)} ${top.toFixed(2)}h${BAR}v${((span.to - span.from) * 100).toFixed(2)}h-${BAR}z`
 							}),
 							Array.join('')

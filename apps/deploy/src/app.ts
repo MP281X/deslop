@@ -1,4 +1,4 @@
-import {Number, Array, Equal, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
+import {Number, Array, Equal, Option, Predicate, Record, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -38,6 +38,7 @@ import {
 import {exposureInput} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
 import {rowsOf} from '#inventory/screen.ts'
+import type {Foldable} from '#inventory/screen.ts'
 import {ownerOf, workloadName} from '#inventory/shared.ts'
 import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {AskForAlerts, serviceNotifications} from '#push/screen.ts'
@@ -79,6 +80,7 @@ const Screen = Component.define({
 		dialog: Option.none(),
 		effectiveApp: Option.none(),
 		executing: Option.none(),
+		expanded: {},
 		failure: Option.none(),
 		held: Option.none(),
 		implicitDetailVisible: false,
@@ -100,6 +102,7 @@ const Screen = Component.define({
 					const action = Option.getOrUndefined(id(value))
 					if (Predicate.isUndefined(action)) return undefined
 					if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
+					if (action === 'show-page') return Message.ShowPage({exposures: !screen.exposuresPage})
 					if (action === 'ask-alerts') return Message.AskAlerts()
 					if (action === 'close') return Message.ClosedDialog()
 					if (action === 'expose') return Message.Expose()
@@ -123,6 +126,15 @@ const Screen = Component.define({
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dismissFailure: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
+			expand: p.part((el, event: string, group: Foldable) =>
+				el.on(event, payload => {
+					if (Predicate.hasProperty(payload, 'isExpanded') && Predicate.isBoolean(payload.isExpanded)) {
+						return Message.Expanded({group, open: payload.isExpanded})
+					}
+					return undefined
+				})
+			),
+			expanded: (group: Foldable) => Record.get(model.expanded, group),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 			page: p.part((el, event: string, exposures: boolean) => el.on(event, Message.ShowPage({exposures}))),
 			restartCancel: p.part((el, event: string) => el.on(event, Message.CancelRestart())),
@@ -231,6 +243,7 @@ const Screen = Component.define({
 			return $.evolve({closed: $.model.dialog, dialog: Option.none()})
 		},
 		ClosedFailure: $ => $.evolve({failure: Option.none()}),
+		Expanded: ($, message) => $.evolve({expanded: Record.set($.model.expanded, message.group, message.open)}),
 		Expose: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
 			if (
@@ -397,7 +410,12 @@ const Screen = Component.define({
 					Router.patchSearch(
 						DeployRoute,
 						$.model.route,
-						{page: message.exposures ? Option.some('exposures' as const) : Option.none()},
+						{
+							app: Option.none(),
+							from: Option.none(),
+							page: message.exposures ? Option.some('exposures' as const) : Option.none(),
+							pane: Option.none()
+						},
 						{history: 'push', scroll: false}
 					)
 				)

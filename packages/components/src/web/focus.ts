@@ -217,9 +217,10 @@ function rove(name: string, stops: string, current: string, orientation: ListNav
 }
 
 export const RoveSegments = rove('RoveSplitSegments', ':scope > button', '[aria-pressed="true"]', 'horizontal')
+// Each row's own link or button, such as an operation's link or a group's toggle; a row's action button keeps its own Tab stop, and a row with nothing to open has none. A list nested in a row, such as an open group's, roves on its own.
 export const RoveRows = rove(
 	'RoveSplitRows',
-	':scope > [role="listitem"] > .design-row-content',
+	':scope > [role="listitem"] > :is(a[href], button):not(.split-button)',
 	'[aria-current]:not([aria-current="false"])',
 	'vertical'
 )

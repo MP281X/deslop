@@ -1,19 +1,21 @@
 import {Array, DateTime, Function, Option, Predicate} from 'effect'
 
+import {percentOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {linkRow, list, row, section} from '@deslop/components/native/pane'
+import {linkRow, list, row, section, stateMark} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {iphonePalettes} from '@deslop/components/tokens'
+import {iphonePalettes, stateTone} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
 import {tracesSite} from './screen.ts'
 
+import {shown} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {machinePage, problemRow, withChart} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
@@ -49,13 +51,16 @@ function factRow(screen: DeployScreen, theme: Theme, fact: NonNullable<DeployScr
 	)
 }
 
-// The detail beside or over the list: the machine or the service chosen, else the first service. Its toolbar is what the service can do.
+// The detail beside or over the list: the machine or the service chosen, else the machine. Its toolbar is what the service can do.
 export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	const toolbar = {actions: screen.actions, choose: screen.choose}
 	const app = screen.detail
-	if (screen.machineSelected) return {...machinePage(h, screen, directory), toolbar}
+	if (screen.machineSelected) return machinePage(h, screen, directory)
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
+		if (screen.exposuresPage && Option.isNone(screen.id)) {
+			return unavailableColumn({symbol: 'globe', title: 'No exposures'})
+		}
 		if (Option.isSome(screen.id) && screen.routeMissing) {
 			return unavailableColumn({
 				cause: 'This service is no longer on the machine.',
@@ -88,29 +93,32 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 		})
 	]
 	const palette = iphonePalettes[directory.theme.scheme]
-	// What isn't charted has no figure to sit under, so its CPU is the first of its facts.
-	const facts = [
-		...(!app.charted && !app.scheduled && app.cpu !== '—'
-			? [{action: Option.none<string>(), id: 'cpu', label: 'CPU', since: Option.none<DateTime.Utc>(), value: app.cpu}]
-			: []),
-		...app.facts
-	]
 	return {
-		// A service's page: its memory chart with its CPU under the figure, active processes, links and facts. All but the chart is drawn from the inventory already held, so the page is whole on the first frame.
+		// A service's page: its CPU and RAM histories, active processes, links and facts. All but the chart is drawn from the inventory already held, so the page is whole on the first frame.
 		content: () =>
 			withChart(
 				h,
 				screen,
 				directory,
-				{
-					figures: app.scheduled ? [] : [{label: 'CPU', value: app.cpu}],
-					id: Option.some(itemOwner(app.item)),
-					key: `detail:${app.item.id}`
-				},
+				{cpu: shown(app.cpu, percentOf), id: Option.some(itemOwner(app.item)), key: `detail:${app.item.id}`},
 				chart =>
 					list<never>(system, {
 						key: app.item.id,
 						rows: [
+							section<never>(
+								system,
+								'state',
+								'',
+								row<never>(system, directory.theme, {
+									color: palette[stateTone(app.status.tone)],
+									id: 'status',
+									mark: stateMark<never>(system, directory.theme.scheme, app.status.tone, app.status.text),
+									name: app.status.text,
+									subtitle: app.reason,
+									subtitleColor: palette[stateTone(app.status.tone)],
+									wrap: true
+								})
+							),
 							...(app.charted ? chart : []),
 							// The hour's one read failed: one line says so, with the one Retry.
 							Option.isSome(app.hourProblem) &&
@@ -137,27 +145,28 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 										linkRow<never>(
 											system,
 											directory.theme,
-											{color: link.color, id: link.id, name: link.name, opens: 'outside', subtitle: link.line},
+											{
+												color: link.color,
+												id: link.id,
+												name: link.name,
+												opens: 'outside',
+												subtitle: link.line,
+												wrap: true
+											},
 											el => screen.openUrl(el, 'buttonPress', link.url)
 										)
 									)
 								),
-							(Array.isReadonlyArrayNonEmpty(facts) || Option.isSome(app.restartProblem)) &&
+							(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
 								section<never>(system, 'facts', 'Details', [
 									problemRow(screen, directory, 'restarts-problem', app.restartProblem),
-									...Array.map(facts, fact => factRow(screen, directory.theme, fact))
+									...Array.map(app.facts, fact => factRow(screen, directory.theme, fact))
 								])
 						]
 					})
 			),
 		read: READY,
-		subtitle: Array.join(
-			[
-				...Option.toArray(Option.fromUndefinedOr(app.subtitle)),
-				Option.getOrElse(screen.listStatus, () => screen.inventoryTime)
-			],
-			' · '
-		),
+		subtitle: app.request ?? Option.getOrElse(screen.listStatus, () => `Inventory ${screen.inventoryTime}`),
 		title: app.name,
 		toolbar
 	} satisfies ColumnOptions<never>

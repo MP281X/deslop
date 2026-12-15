@@ -1,7 +1,8 @@
 import './row.css'
 
-import {Number, Option, Predicate, String} from 'effect'
+import {Array, Number, Option, Predicate, String} from 'effect'
 
+import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {RowLink} from './menu.ts'
@@ -10,8 +11,9 @@ import healthyGlyph from './states/healthy.svg'
 import inactiveGlyph from './states/inactive.svg'
 import newGlyph from './states/new.svg'
 import progressGlyph from './states/progress.svg'
+import scheduledGlyph from './states/scheduled.svg'
 import warningGlyph from './states/warning.svg'
-import {embedded} from './style.ts'
+import {Icon, embedded} from './style.ts'
 import {visuallyHidden} from './styles.ts'
 
 import type {Figure} from '#src/shared/format.ts'
@@ -25,6 +27,7 @@ const STATE_GLYPHS = {
 	inactive: inactiveGlyph,
 	new: newGlyph,
 	progress: progressGlyph,
+	scheduled: scheduledGlyph,
 	warning: warningGlyph
 } satisfies Record<State, string>
 
@@ -90,9 +93,6 @@ export const Row = {
 			.class('split-button')
 			.attrs({'data-prominent': options.prominent === true ? '' : undefined, type: 'button'})
 			.disabled(options.disabled === true),
-	// The row's one action as a link out, such as Open.
-	ActionLink: <M>(h: Html.H<M>, options: {readonly href: string}) =>
-		h.a.class('split-button').attrs({href: options.href, rel: 'noreferrer', target: '_blank'}),
 	// A person's mark: their picture in a circle, or their initial where they have none.
 	Avatar: <M>(h: Html.H<M>, options: {readonly initial: string; readonly url: Option.Option<string>}) =>
 		h.span
@@ -122,7 +122,9 @@ export const Row = {
 				.attrs({'aria-current': current, 'aria-label': options.label})
 		)
 	},
-	// What the row says as a link to a page elsewhere, which the browser opens in a new tab.
+	// The one disclosure mark on every surface: a chevron that turns down while its group is open, inside an open `details` or an expanded button.
+	Disclosure: <M>(h: Html.H<M>) => h.span.class('design-disclosure').children(Icon(h, 'chevron.right', 12)),
+	// What the row says as a link to a page elsewhere, which the browser opens in a new tab; the row ends in an arrow up and right, never a separate Open.
 	External: <M>(h: Html.H<M>, options: {readonly href: string}) =>
 		h.a.class('design-row-content').attrs({href: options.href, rel: 'noreferrer', target: '_blank'}),
 	// A number with its unit in its slot, so a column's digits end on one edge.
@@ -136,6 +138,22 @@ export const Row = {
 	// The quiet line under the name, such as where a session is from.
 	Line: <M>(h: Html.H<M>, options: {readonly wrap?: boolean | undefined} = {}) =>
 		h.span.class('design-row-line').attr('data-wrap', options.wrap === true ? '' : undefined),
+	// The parts of a wrapped line, such as a train's number and its change, each led by its separator; a part that starts a line drops its separator, so no line ends or starts on one.
+	Parts: <M>(h: Html.H<M>, parts: readonly View.Input<M>[]) =>
+		h.span.class('design-row-parts').children(
+			Array.map(parts, (part, index) =>
+				h.span
+					.key(`${index}`)
+					.class('design-row-part')
+					.children(
+						h.span
+							.class('design-row-separator')
+							.attr('aria-hidden', index === 0 ? 'true' : undefined)
+							.children(' · '),
+						part
+					)
+			)
+		),
 	// The row: one list item, a line of code or prose, dimmed while a write on it runs.
 	Root: <M>(
 		h: Html.H<M>,

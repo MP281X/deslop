@@ -374,9 +374,9 @@ it('measures a train that left by its arrival against the booked one, told apart
 			)
 		),
 		[
-			[['lands 45', 'BA 553 arrives 45 min late', 'Now arrives 09:45']],
+			[['lands 45', 'BA 553 arrives 45\u00a0min late', 'Now arrives 09:45']],
 			[],
-			[['lands 30', 'BA 553 arrives 30 min late', 'Now arrives 09:30']]
+			[['lands 30', 'BA 553 arrives 30\u00a0min late', 'Now arrives 09:30']]
 		]
 	)
 	// The departure's 30-minute step told on the ground leaves the landing's own 30-minute step owed.
@@ -509,11 +509,11 @@ it('tells a train delay in fifteen-minute steps of whole minutes', () => {
 		[
 			Option.none(),
 			Option.none(),
-			Option.some(['15', 'FR 1234 is 15 min late', 'Now departs 10:45']),
-			Option.some(['15', 'FR 1234 is 29 min late', 'Now departs 10:59']),
-			Option.some(['15', 'FR 1234 is 29 min late', 'Now departs 10:59']),
-			Option.some(['30', 'FR 1234 is 30 min late', 'Now departs 11:00']),
-			Option.some(['45', 'FR 1234 is 50 min late', 'Now departs 11:20'])
+			Option.some(['15', 'FR 1234 is 15\u00a0min late', 'Now departs 10:45']),
+			Option.some(['15', 'FR 1234 is 29\u00a0min late', 'Now departs 10:59']),
+			Option.some(['15', 'FR 1234 is 29\u00a0min late', 'Now departs 10:59']),
+			Option.some(['30', 'FR 1234 is 30\u00a0min late', 'Now departs 11:00']),
+			Option.some(['45', 'FR 1234 is 50\u00a0min late', 'Now departs 11:20'])
 		]
 	)
 })
@@ -543,8 +543,12 @@ it('warns of a connection under an hour or shrinking by fifteen minutes', () => 
 		),
 		[
 			Option.none(),
-			Option.some(['60', '65 min to change for FR 206', 'FR 1234 lands 11:55 · FR 206 departs 13:00']),
-			Option.some(['30', '35 min to change for FR 206', 'FR 1234 lands 12:25 · FR 206 departs 13:00'])
+			Option.some([
+				'60',
+				'1\u00a0h\u00a005\u00a0min to change for FR 206',
+				'FR 1234 lands 11:55 · FR 206 departs 13:00'
+			]),
+			Option.some(['30', '35\u00a0min to change for FR 206', 'FR 1234 lands 12:25 · FR 206 departs 13:00'])
 		]
 	)
 })
@@ -572,10 +576,10 @@ it('leaves a change booked under an hour alone until it shrinks', () => {
 			]
 		}),
 		[
-			[{label: '45 min to change', tight: false, was: Option.none()}, Option.none()],
+			[{label: '45\u00a0min to change', tight: false, was: Option.none()}, Option.none()],
 			[
-				{label: '35 min to change', tight: true, was: Option.some('was 45 min')},
-				Option.some('35 min to change for FR 206')
+				{label: '35\u00a0min to change', tight: true, was: Option.some('was 45\u00a0min')},
+				Option.some('35\u00a0min to change for FR 206')
 			]
 		]
 	)

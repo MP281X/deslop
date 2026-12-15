@@ -147,7 +147,7 @@ const checkAgentText = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
-// Every stylesheet's sizes, weights, radii and spacing sit on the design scale. A public document with its own typography opts out on its first line with `/* design-scale: off -- <why> */`.
+// Every stylesheet's sizes, weights, radii and spacing sit on the design scale; a stylesheet a module writes is checked by the design-scale rule.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const findings = yield* pipe(
@@ -156,7 +156,6 @@ const checkStyles = Effect.gen(function* () {
 			Effect.fnUntraced(function* (file) {
 				if (!(yield* fs.exists(file))) return []
 				const css = yield* fs.readFileString(file)
-				if (String.startsWith(css, '/* design-scale: off -- ')) return []
 				return Array.map(stylesheetFindings(css), finding => `${file}:${finding.line}: ${finding.message}`)
 			}),
 			{concurrency: 1}

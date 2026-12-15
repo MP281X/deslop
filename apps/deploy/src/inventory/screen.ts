@@ -18,16 +18,17 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {ageOf, inZone} from '@deslop/components/format'
+import {ageOf, countFormat, inZone} from '@deslop/components/format'
 import {appMarks, brandMarks} from '@deslop/components/marks'
 import type {CommandControl} from '@deslop/components/model'
+import type {State} from '@deslop/components/tokens'
 
 import {DeployReadFailure, Operation} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {AppId, InventoryItem, InventoryWatch, ItemId, LogLine} from './contract.ts'
 import type {Process} from './contract.ts'
-import {healthRank, ownerOf, workloadName, workloads} from './shared.ts'
+import {ownerOf, rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
 const RESTART_TEXT: Readonly<Record<string, string>> = {
@@ -50,9 +51,13 @@ export type InventoryRead = typeof InventoryRead.Type
 export const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: InventoryWatch})
 
 // This part of the screen's model, the messages that fill it, and the sheets that act on an app.
-export const inventoryFields = {inventory: InventoryRead}
+export type Foldable = typeof Foldable.Type
+export const Foldable = Schema.Literals(['Containers', 'Jobs'])
+
+export const inventoryFields = {expanded: Schema.Record(Schema.String, Schema.Boolean), inventory: InventoryRead}
 
 export const inventoryMessages = {
+	Expanded: {group: Foldable, open: Schema.Boolean},
 	Inventory: {result: InventoryRead},
 	OpenedLogs: {id: AppId, name: Schema.String},
 	Select: {id: ItemId}
@@ -68,14 +73,6 @@ export const inventoryDialogs = {
 	}
 }
 
-// Problems first, then by name: a row keeps its place while its memory drifts.
-const rowOrder = pipe(
-	Order.Number,
-	Order.mapInput(healthRank),
-	Order.combine(Order.mapInput(Order.String, (row: Row) => String.toLowerCase(workloadName(row.item)))),
-	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
-)
-
 export function host(url: string) {
 	return pipe(url, String.replace(/^https?:\/\//u, ''), String.split('/'))[0]
 }
@@ -86,19 +83,75 @@ export function shown<A>(value: Option.Option<A>, format: (value: A) => string) 
 
 // Why an app needs a look: the failure systemd recorded, else what its detail says.
 export function reasonOf(item: InventoryItem) {
-	return Option.match(item.failure, {onNone: () => item.detail, onSome: stop => stop.reason})
+	return Option.match(item.failure, {
+		onNone: () => (String.isEmpty(item.detail) ? item.state : item.detail),
+		onSome: stop => stop.reason
+	})
 }
 
-export function statusLine(row: Pick<Row, 'item'>, now: DateTime.Utc, restart: Option.Option<string>) {
-	if (row.item.health !== 'quiet') {
-		return pipe(
-			row.item.failure,
-			Option.flatMap(Struct.get('at')),
-			Option.match({onNone: () => reasonOf(row.item), onSome: at => `${reasonOf(row.item)} · ${ageOf(at, now)}`}),
-			Option.some
-		)
+export type Status = {readonly text: string; readonly tone: State}
+
+export function accessLabel(site: InventoryItem) {
+	return Option.contains(site.publicAccess, true) ? 'Public' : 'Tailnet'
+}
+
+function schedule(next: Option.Option<DateTime.Utc>) {
+	return Option.match(next, {
+		onNone: () => ({text: 'None scheduled', tone: 'inactive'}) as const,
+		onSome: at => ({text: `Next ${inZone(at, 'minute')}`, tone: 'scheduled'}) as const
+	})
+}
+
+export function itemStatus(item: InventoryItem): Status {
+	if (item.health === 'error') return {text: 'Failed', tone: 'error'}
+	if (item.health === 'warning') return {text: 'Warning', tone: 'warning'}
+	if (item.kind === 'exposure') return {text: 'Online', tone: 'healthy'}
+	if (item.kind === 'port') return {text: 'Listening', tone: 'healthy'}
+	if (String.startsWith(item.state, 'activating')) return {text: 'Starting', tone: 'progress'}
+	if (String.startsWith(item.state, 'deactivating')) return {text: 'Stopping', tone: 'progress'}
+	if (item.running) return {text: 'Running', tone: 'healthy'}
+	if (Option.contains(item.scheduled, true)) return schedule(item.next)
+	return {text: 'Stopped', tone: 'inactive'}
+}
+
+export function problemOf(item: InventoryItem, now: DateTime.Utc) {
+	if (item.health === 'quiet') return undefined
+	return pipe(
+		item.failure,
+		Option.flatMap(Struct.get('at')),
+		Option.match({onNone: () => reasonOf(item), onSome: at => `${reasonOf(item)} · ${ageOf(at, now)}`})
+	)
+}
+
+export function groupSummary(title: Foldable, apps: readonly ReturnType<typeof listItem>[]) {
+	const running = Array.countBy(apps, app => app.item.running)
+	const next = pipe(
+		apps,
+		Array.flatMap(app => Option.toArray(app.item.next)),
+		Array.match({
+			onEmpty: () => Option.none<DateTime.Utc>(),
+			onNonEmpty: found => Option.some(Array.min(found, DateTime.Order))
+		})
+	)
+	const containers: Status =
+		running === 0
+			? {text: 'All stopped', tone: 'inactive'}
+			: {text: `${countFormat.format(running)} running`, tone: 'healthy'}
+	const status = title === 'Jobs' ? schedule(next) : containers
+	const failed = Array.countBy(apps, app => app.item.health === 'error')
+	const warnings = Array.countBy(apps, app => app.item.health === 'warning')
+	const tone = failed > 0 ? ('error' as const) : ('warning' as const)
+	const warningLabel = warnings === 1 ? 'warning' : 'warnings'
+	const issue = failed > 0 ? `${countFormat.format(failed)} failed` : `${countFormat.format(warnings)} ${warningLabel}`
+	const attention = failed + warnings > 0
+	return {
+		// What the group does next, quiet after the problem that takes the colour, such as the jobs' next run.
+		after: attention ? Option.some(status.text) : Option.none<string>(),
+		attention,
+		count: countFormat.format(apps.length),
+		status: attention ? {text: issue, tone} : status,
+		symbol: title === 'Jobs' ? ('arrow.clockwise' as const) : ('cube' as const)
 	}
-	return restart
 }
 
 export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
@@ -172,8 +225,8 @@ export function listItem(
 		id: row.item.id,
 		item: row.item,
 		job,
-		next: shown(row.item.next, at => inZone(at, 'minute')),
-		reason: Option.getOrUndefined(statusLine(row, now, Option.none())),
+		next: schedule(row.item.next),
+		reason: problemOf(row.item, now),
 		section: pipe(
 			Match.value(row.item),
 			Match.when(() => job, Function.constant('Jobs')),
@@ -182,6 +235,7 @@ export function listItem(
 			Match.when({name: String.startsWith('deslop-')}, Function.constant('Apps')),
 			Match.orElse(Function.constant('Services'))
 		),
+		status: itemStatus(row.item),
 		swipe,
 		title: workloadName(row.item)
 	}

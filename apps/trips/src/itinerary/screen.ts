@@ -17,7 +17,7 @@ import {
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 
-import {bookedPlaces, boardingPost, changeWords, stationChange, troubleOf} from './shared.ts'
+import {bookedPlaces, boardingPost, changeWords, postMove, stationChange, troubleOf} from './shared.ts'
 import type {ProblemStatus} from './shared.ts'
 
 import {comingOf, journeyOf, pastOf} from '#connections/shared.ts'
@@ -55,6 +55,11 @@ export const PlaceKind = Schema.Literals(['coach', 'seat'])
 
 export type Places = {readonly kind: PlaceKind; readonly label: string; readonly value: string}
 
+// A late departure as every screen marks it, whether the timetable is fresh or stale: `+20 min`.
+export function delayText(minutes: number) {
+	return `+${spanOf(Duration.minutes(minutes))}`
+}
+
 export function placesOf(flight: Flight) {
 	const places = bookedPlaces(flight)
 	if (Array.isReadonlyArrayNonEmpty(places.seats)) {
@@ -78,6 +83,11 @@ function waitWords(flight: Flight, now: DateTime.Utc) {
 	return `In ${spanOf(wait)}`
 }
 
+// A leg's end in full: an airport's code, else the station or stop's name.
+function endpoint(flight: Flight, place: Flight['from']) {
+	return flight.mode === 'flight' ? Option.getOrElse(place.code, () => place.name) : place.name
+}
+
 function legOf(
 	day: Journey,
 	index: number,
@@ -89,8 +99,11 @@ function legOf(
 	const problem = troubleOf(flight, now)
 	const going = !arrived(flight, now)
 	const late = going && delayOf(flight) >= 5
+	// A saved board's gate, or a stale one, is only the last known: never current, never a change.
 	const gate = gateAt(flight, now)
-	const changed = going && Option.isSome(gate.previous)
+	const posted = Option.filter(gate.current, () => Option.isNone(lastKnownGate(flight, now, options)))
+	const previous = Option.flatMap(posted, () => gate.previous)
+	const changed = going && Option.isSome(previous)
 	const feeder = pipe(
 		day,
 		Array.get(Number.decrement(index)),
@@ -118,12 +131,12 @@ function legOf(
 		Option.orElse(() =>
 			pipe(
 				line([
-					Option.liftPredicate(`+${delayOf(flight)} min`, () => late),
-					Option.flatMap(gate.previous, previous =>
+					Option.liftPredicate(delayText(delayOf(flight)), () => late),
+					Option.flatMap(previous, was =>
 						pipe(
-							gate.current,
+							posted,
 							Option.filter(() => changed),
-							Option.map(current => `${postOf(flight)} ${previous} → ${current}`)
+							Option.map(current => postMove(postOf(flight), was, current))
 						)
 					)
 				]),
@@ -151,11 +164,13 @@ function legOf(
 		() =>
 			({
 				state: 'inactive',
-				text: Option.getOrElse(labelled(postOf(flight), gate.current), Function.constant('Scheduled'))
+				text: Option.getOrElse(boardingPost(flight, now, options), Function.constant('Scheduled'))
 			}) satisfies LegState
 	)
 	return {
 		arrives,
+		// Its post moved since it was first posted.
+		changed,
 		departs: `${clockIn(departureOf(flight), flight.from.timeZone)}${overnight > 0 ? ` +${overnight}` : ''}`,
 		// Under the route: its number and where it is boarded, once posted.
 		detail: line([
@@ -164,11 +179,12 @@ function legOf(
 			Option.liftPredicate('Scheduled', () => flight.mode === 'bus' && !cancelledOf(flight))
 		]),
 		duration: spanOf(span),
+		from: endpoint(flight, flight.from),
 		id: flight.id,
 		// What went wrong with the leg, else its delay, said beside it.
 		issue: Option.firstSomeOf([
 			Option.map(problem, found => ({status: found.status, text: found.reason}) satisfies LegNotice),
-			Option.liftPredicate({status: 'warning', text: `+${delayOf(flight)} min`} satisfies LegNotice, () => late)
+			Option.liftPredicate({status: 'warning', text: delayText(delayOf(flight))} satisfies LegNotice, () => late)
 		]),
 		// Its time on board, for its share of the day's longest leg.
 		minutes: Duration.toMinutes(span),
@@ -199,7 +215,7 @@ function legOf(
 												: gateAt(next, now).current
 										}),
 										Option.filter(() => flight.mode === 'train' && next.mode === 'train' && options.current !== false),
-										Option.map(posts => `platform ${posts.from} → ${posts.to}`)
+										Option.map(posts => postMove('platform', posts.from, posts.to))
 									)
 								)
 							]),
@@ -209,14 +225,19 @@ function legOf(
 				)
 			)
 		),
-		// Where it is boarded, once posted and while it is still to go: "Platform 9".
-		post: Option.filter(labelled(postOf(flight), gate.current), () => going && !cancelledOf(flight)),
+		// Where it is boarded, once posted and while it is still to go: "Platform 9", else "Last known platform 9".
+		post: pipe(
+			labelled(postOf(flight), posted),
+			Option.orElse(() => Option.map(lastKnownGate(flight, now, options), last => `${last.label} ${last.value}`)),
+			Option.filter(() => going && !cancelledOf(flight))
+		),
 		// Its two stations by name; a flight's by their codes.
 		route: flight.mode === 'flight' ? `${ends.from} → ${ends.to}` : `${flight.from.name} → ${flight.to.name}`,
 		state,
 		status,
 		symbol: MODE_SYMBOLS[flight.mode],
 		ticket,
+		to: endpoint(flight, flight.to),
 		transfer: Option.map(transfer, change => ({
 			text: line([Option.some(change.label), Option.flatMap(feeder, before => stationChange(before, flight))]),
 			tight: change.tight
@@ -224,7 +245,8 @@ function legOf(
 	}
 }
 
-function dayWords(flight: Flight, now: DateTime.Utc) {
+// The day a leg leaves, where it leaves, as the list heads it: "Today", "Tomorrow", else "Fri 11 Dec".
+export function dayWords(flight: Flight, now: DateTime.Utc) {
 	const ahead = daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone)
 	if (ahead === 0) return 'Today'
 	if (ahead === 1) return 'Tomorrow'
@@ -232,8 +254,6 @@ function dayWords(flight: Flight, now: DateTime.Utc) {
 }
 
 // The leg the day waits on, told large: its two ends with their times and any delay, then boarding, where it is boarded with the post it moved from, and where the travellers sit.
-export type Next = ReturnType<typeof nextOf>
-
 function nextOf(
 	flight: Flight,
 	now: DateTime.Utc,
@@ -254,7 +274,7 @@ function nextOf(
 			Option.map(() => clockIn(boardsAt(flight), flight.from.timeZone))
 		),
 		carrier: flight.airline,
-		delay: Option.liftPredicate(`+${minutes}m`, () => going && minutes >= 5),
+		delay: Option.liftPredicate(delayText(minutes), () => going && minutes >= 5),
 		departs: clockIn(departureOf(flight), flight.from.timeZone),
 		directions: Option.liftPredicate(mapsLink(flight.from, 'directions'), () =>
 			Array.some(flight.travellers, isBooked)

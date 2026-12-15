@@ -1,4 +1,18 @@
-import {Array, Function, Number, Option, Order, Predicate, Record, Schema, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Duration,
+	Function,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -21,6 +35,7 @@ import type {AppName, Runtime} from '#telemetry/contract.ts'
 import {diagnosticSubscriptions} from '#telemetry/screen.ts'
 
 const NONE = Count.Total.initialValue
+const QUIET: OperationUse = {...NONE, p95: Duration.zero}
 
 // The unit under a count of runs, one run or several.
 export function runsUnit(runs: number) {
@@ -29,11 +44,14 @@ export function runsUnit(runs: number) {
 
 export type Moment = Use & {readonly apps: Readonly<Record<string, Use>>}
 
+// An operation's runs and failures, and its p95, over a slot or the whole range.
+export type OperationUse = Use & {readonly p95: Duration.Duration}
+
 export type Row = {
 	readonly app: AppName
 	readonly name: string
 	readonly runtime: Runtime
-	readonly slots: readonly Use[]
+	readonly slots: readonly OperationUse[]
 }
 
 export type Board = {
@@ -69,16 +87,23 @@ export function boardOf(activity: ActivityOverview) {
 			name: operation.name,
 			runtime: operation.runtime,
 			slots: Array.map(indexed(operation.slots), slot =>
-				Option.match(slot, {onNone: () => NONE, onSome: found => ({failures: found.failures, runs: found.runs})})
+				Option.match(slot, {
+					onNone: () => QUIET,
+					onSome: found => ({failures: found.failures, p95: found.p95Ms, runs: found.runs})
+				})
 			)
 		})),
 		slot: activity.slot
 	} satisfies Board
 }
 
-// The index of a slot number; a slot that has left the window has none.
-export function indexOf(board: Board, slot: number) {
-	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < SLOTS)
+// What an operation's figures say: the picked moment's runs, failures and p95, else the range's, so every figure follows a pick together.
+export function figuresAt(row: Option.Option<Row>, at: Option.Option<number>, range: OperationUse) {
+	return pipe(
+		Option.all({at, row}),
+		Option.flatMap(found => Option.fromUndefinedOr(found.row.slots[found.at])),
+		Option.getOrElse(() => range)
+	)
 }
 
 // Which colours an app's bars take: both schemes at once on the web, where the page picks one, or the native scheme's own.
@@ -110,7 +135,7 @@ function barsOf(board: Board, variant: Variant) {
 					)
 				),
 				up: Array.flatMap(row.slots, (slot, at) =>
-					bars(at, [{color: palette.healthy, value: slot.runs}], Number.max(1, runs))
+					bars(at, [{color: palette.healthy, value: slot.runs - slot.failures}], Number.max(1, runs))
 				)
 			}
 		}),
@@ -119,7 +144,7 @@ function barsOf(board: Board, variant: Variant) {
 				bars(at, [{color: palette.error, value: moment.failures}], Number.max(1, failuresPeak * HEADROOM))
 			),
 			up: Array.flatMap(board.moments, (moment, at) =>
-				bars(at, [{color: palette.healthy, value: moment.runs}], Number.max(1, runsPeak * HEADROOM))
+				bars(at, [{color: palette.healthy, value: moment.runs - moment.failures}], Number.max(1, runsPeak * HEADROOM))
 			)
 		}
 	}

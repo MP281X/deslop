@@ -9,7 +9,8 @@
 	align-items: center;
 	column-gap: 12px;
 	display: grid;
-	grid-template-columns: 176px minmax(0, 1fr) 64px;
+	/* Names take a share of the row, so a wide pane shows them whole beside a long bar and a narrow one keeps the bar. */
+	grid-template-columns: clamp(176px, 35%, 384px) minmax(0, 1fr) 64px;
 	min-height: 24px;
 	min-width: 0;
 }

@@ -200,3 +200,10 @@ it('names failed sources and calls out a stalled inventory even while the transp
 		Option.some('Inventory may be out of date')
 	)
 })
+
+it('leaves the detail empty when there are no exposures to select', () => {
+	const route = DeployRoute.Home({search: {page: Option.some('exposures' as const)}})
+	const selected = selectHistory(empty, route, inventory([first], {failed: false}), {implicitDetailVisible: true})
+	assert.isTrue(Option.isNone(selected.defaultApp))
+	assert.isTrue(Option.isNone(selected.effectiveApp))
+})
