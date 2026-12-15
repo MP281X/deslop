@@ -640,6 +640,11 @@
 	padding: 0;
 }
 
+/* The field's own border marks its focus, so the input inside draws no second ring. */
+.split .split-search > input:focus-visible {
+	outline: none;
+}
+
 .split-search > input::placeholder {
 	color: var(--ink3);
 }
