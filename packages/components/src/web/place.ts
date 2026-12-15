@@ -32,13 +32,13 @@ export function bones<M>(h: Html.H<M>, key: string, rows: number) {
 		)
 }
 
-// A column with nothing of its own to show until its first read lands: bones alone, filling it.
-export function skeleton<M>(h: Html.H<M>) {
+// The same delay as the app launch indicator avoids a flash on fast reads.
+export function loadingPane<M>(h: Html.H<M>) {
 	return h.div
 		.key('loading')
-		.class('split-bones')
-		.style({...stack, flex: '1', minHeight: '0', overflowY: 'auto', overscrollBehaviorY: 'contain'})
-		.children(bones(h, 'rows', 8))
+		.class('split-state')
+		.attrs({'aria-label': 'Loading', role: 'status'})
+		.children(h.span.class('split-spinner'))
 }
 
 // While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.

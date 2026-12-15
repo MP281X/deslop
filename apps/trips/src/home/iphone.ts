@@ -184,13 +184,13 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 					})
 				),
 			...Array.map(flights.sections, part =>
-				// The day's length keeps its words together, so a narrow header breaks before it, never inside it.
+				// The day's length keeps its words together, so a narrow header breaks before it, never inside it; a single leg already says it under its stations.
 				countedSection<never>(
 					system,
 					theme,
 					part.key,
 					part.title,
-					`${part.route} · ${String.replaceAll(part.duration, ' ', '\u00a0')}`,
+					part.legs.length > 1 ? `${part.route} · ${String.replaceAll(part.duration, ' ', '\u00a0')}` : part.route,
 					Array.map(part.legs, leg => {
 						const ask = Option.filter(asked, dialog => dialog.id === leg.id)
 						const pending = Option.exists(ask, Struct.get('pending'))

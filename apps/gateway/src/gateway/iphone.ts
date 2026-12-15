@@ -48,9 +48,9 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							detail: detail(h, screen, theme, directory),
 							list: {
 								content: layout => home(screen, theme, directory, layout),
+								notice: Option.getOrUndefined(screen.directory.lists.note),
 								range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period},
 								read: screen.directory.lists.read,
-								subtitle: Option.getOrUndefined(screen.directory.lists.note),
 								title: 'Gateway',
 								toolbar: {
 									actions: [
@@ -80,6 +80,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 									})
 								}) ?? accountAlert<never>(system, screen.accountSignOut),
 							retry: screen.retry,
+							single: screen.directory.lists.empty,
 							writes: screen.writes
 						})
 					)

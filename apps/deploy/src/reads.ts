@@ -5,7 +5,6 @@ import {
 	Effect,
 	Function,
 	Layer,
-	Number,
 	Option,
 	Predicate,
 	Record,
@@ -19,10 +18,9 @@ import {
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
-import {Command, Route} from 'effect/ui'
+import {Route} from 'effect/ui'
 
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
-import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
@@ -33,10 +31,9 @@ import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {ReachInput} from '#exposures/contract.ts'
 import {AppId, AppRequest, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
-import type {InventoryItem, LogLine} from '#inventory/contract.ts'
-import {logLines, ownerOf} from '#inventory/shared.ts'
+import type {InventoryItem} from '#inventory/contract.ts'
+import {ownerOf} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {AppHour, DEFAULT_RANGE, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
@@ -49,9 +46,6 @@ export const DeployReadFailure = Schema.Union([
 	RpcClientError.RpcClientError,
 	Schema.declare(Cause.isNoSuchElementError)
 ])
-
-export type Operation = typeof Operation.Type
-export const Operation = Schema.TaggedUnion({Expose: {input: ReachInput}, Restart: {id: AppId}})
 
 export type DeployRoute = typeof DeployRoute.Type
 export const DeployRoute = Route.union({
@@ -91,7 +85,7 @@ export function rangeOf(route: DeployRoute): TimeFrame {
 	return Option.getOrElse(selectedRange(route), Function.constant(DEFAULT_RANGE))
 }
 
-// What the device keeps for the next launch: the list, the chart of the last range read and the newest twenty restarts of the last app opened. No failures, processes, logs or errors that could be stale.
+// What the device keeps for the next launch: the list, the chart of the last range read and the newest twenty restarts of the last app opened. No failures, processes or errors that could be stale.
 export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: unique symbol}>('deploy/SavedDeploy')({
 	app: Schema.OptionFromOptionalKey(Schema.Struct({hour: AppHour, id: AppId})),
 	inventory: InventoryWatch,
@@ -175,20 +169,6 @@ const makeReads = Effect.fnUntraced(function* () {
 	}) {}
 
 	const inventoryAtom = liveAtom(shell, Client, 'inventory.watch')
-	const logsAtoms = Atom.family((id: AppId) => {
-		const lines = Stream.mapAccumEffect(
-			Stream.unwrap(Client.useSync(call => call('inventory.logs', AppRequest.make({id})))),
-			() => ({lines: Array.empty<LogLine>(), revision: -1}),
-			(previous, frame) => {
-				if (frame.revision !== 0 && frame.revision !== Number.increment(previous.revision)) {
-					return Effect.fail(DeployError.make({message: 'Log updates were interrupted.'}))
-				}
-				const next = logLines(previous.lines, frame)
-				return Effect.succeed([{lines: next, revision: frame.revision}, [next]] as const)
-			}
-		)
-		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, lines, reconnectOnDrop))
-	})
 	const metricsAtoms = Atom.family((range: TimeFrame) => {
 		const frames = machineHistoryFrames(
 			Stream.unwrap(
@@ -201,14 +181,6 @@ const makeReads = Effect.fnUntraced(function* () {
 		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', AppRequest.make({id})))))
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	})
-	const operationAtom = Client.runtime.fn((request: Operation) =>
-		Effect.flatMap(Client, call =>
-			Operation.match(request, {
-				Expose: input => Effect.asVoid(writeOutcome(call('exposures.expose', input.input))),
-				Restart: input => writeOutcome(call('inventory.restart', AppRequest.make({id: input.id})))
-			})
-		)
-	)
 	// Only reads the route watches: an app's hour only while its detail is open.
 	const saved = yield* deviceView(shell, SavedDeploy, DeployRoute, (read, route, previous) => {
 		if (!DeployRoute.isAnyOf(['Home'])(route)) return Option.none()
@@ -243,11 +215,9 @@ const makeReads = Effect.fnUntraced(function* () {
 		account: shell.account,
 		app: Atom.family((id: AppId) => saved.read(appAtoms(id), copy => SavedDeploy.appOf(copy, id))),
 		inventory: saved.read(inventoryAtom, copy => Option.some(copy.inventory)),
-		logs: logsAtoms,
 		metrics: Atom.family((range: TimeFrame) =>
 			saved.read(metricsAtoms(range), copy => SavedDeploy.machineOf(copy, range))
 		),
-		operation: operationAtom,
 		registerToken: Effect.fnUntraced(function* (token: ApnsToken, generation: number) {
 			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
 			if (!Option.contains(registry.get(signedInAtom), generation)) return
@@ -269,26 +239,8 @@ export class DeployReads extends Context.Service<DeployReads, Effect.Success<Ret
 	static readonly layer = Layer.effect(this, makeReads())
 }
 
-export class Execute extends Command.Service<Execute>()('Deploy/Execute', {
-	args: {operation: Operation},
-	error: Schema.Union([DeployReadFailure, WriteError]),
-	success: Schema.Void
-}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* DeployReads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return request =>
-				Effect.suspend(() => {
-					registry.set(reads.operation, request.operation)
-					return AtomRegistry.getResult(registry, reads.operation, {suspendOnWaiting: true})
-				})
-		})
-	)
-}
-
-// Deploy's own part of what an app mounts on: its reads, and the operations that run on them.
-export const layerDeploy = Layer.provideMerge(Execute.layer, DeployReads.layer)
+// Deploy's own part of what an app mounts on: its reads.
+export const layerDeploy = DeployReads.layer
 
 export function scopePath(item: InventoryItem, range: TimeFrame) {
 	if (item.kind !== 'service' || !Option.contains(item.owned, true) || !Option.contains(item.scope, 'user')) {

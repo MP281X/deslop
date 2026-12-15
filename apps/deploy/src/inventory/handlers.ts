@@ -4,13 +4,11 @@ import {Tool, Toolkit} from 'effect/ai'
 
 import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import {Origins} from '@deslop/runtime/server/origins'
-import {CurrentAdmin} from '@deslop/runtime/shared/auth'
 import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, InventoryWatch, ManagedApp} from './contract.ts'
 import {HEALTH, healthView} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
-import {Inventory} from './server.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
@@ -93,14 +91,9 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 
 export const inventoryHandlers = InventoryRpcs.toLayer(
 	Effect.gen(function* () {
-		const inventory = yield* Inventory
 		const machine = yield* Machine
 		const scopeOrigin = Option.map((yield* Origins).domain, domain => domain.traces.origin)
 		const watch = Stream.map(machine.watch, snapshot => InventoryWatch.make(Struct.assign(snapshot, {scopeOrigin})))
-		return InventoryRpcs.of({
-			'inventory.logs': input => Stream.unwrap(Effect.map(CurrentAdmin, admin => inventory.logs(input, admin))),
-			'inventory.restart': input => Effect.flatMap(CurrentAdmin, admin => inventory.restart(input, admin)),
-			'inventory.watch': Function.constant(watch)
-		})
+		return InventoryRpcs.of({'inventory.watch': Function.constant(watch)})
 	})
 )

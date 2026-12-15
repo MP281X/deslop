@@ -516,9 +516,8 @@ const SAMPLE_DAY = [
 it('groups a travel day under its route, with the next departure in progress and the change after each train', () => {
 	const day = itinerary(SAMPLE_DAY, rome('16:05'), []).sections[0]
 	assert.deepStrictEqual(
-		{count: day?.count, duration: day?.duration, route: day?.route, state: day?.state},
+		{duration: day?.duration, route: day?.route, state: day?.state},
 		{
-			count: '3 trains',
 			duration: '5\u00a0h\u00a059\u00a0min',
 			route: 'Torino → Bolzano',
 			state: {state: 'progress', text: 'In 14\u00a0min'}

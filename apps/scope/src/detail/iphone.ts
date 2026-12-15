@@ -97,19 +97,28 @@ function runs(screen: ScopeScreen, theme: Theme) {
 	)
 }
 
-// A tap on an attribute or log leaves the run and span selected.
+// The picked span under its name, right below the waterfall, so picking one moves nothing above it: its own failure where it has one, then its attributes. A tap on an attribute or log leaves the run and span selected.
 function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
+	const palette = iphonePalettes[theme.scheme]
 	return [
 		...Option.toArray(
 			pipe(
 				ready.span,
-				Option.filter(found => Array.isReadonlyArrayNonEmpty(found.fields)),
+				Option.filter(found => Array.isReadonlyArrayNonEmpty(found.fields) || Option.isSome(ready.spanFailure)),
 				Option.map(found =>
-					section<never>(
-						system,
-						'span',
-						found.title,
-						Array.map(found.fields, field =>
+					section<never>(system, 'span', found.title, [
+						...Option.toArray(
+							Option.map(ready.spanFailure, failure =>
+								fact<never>(system, theme, {
+									color: palette.error,
+									id: 'span-failure',
+									mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
+									name: `${failure.text} ${failure.code}`,
+									wrap: true
+								})
+							)
+						),
+						...Array.map(found.fields, field =>
 							fact<never>(system, theme, {
 								action: Option.match(Option.fromUndefinedOr(field.url), {
 									onNone: Function.constUndefined,
@@ -133,7 +142,7 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 								value: Predicate.isUndefined(field.url) ? field.value : undefined
 							})
 						)
-					)
+					])
 				)
 			)
 		),
@@ -148,8 +157,7 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 					])
 				]
 			: []),
-		...logs(screen, theme, 'span', 'Logs', ready.spanLogs),
-		...logs(screen, theme, 'trace', 'Trace logs', ready.logs)
+		...logs(screen, theme, 'span', 'Logs', ready.spanLogs)
 	]
 }
 
@@ -176,23 +184,7 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 				)
 			)
 		),
-		Predicate.isNotUndefined(screen.detailNotice) && retryRow(theme, screen.detailNotice, screen.retry),
-		// The picked span's own failure, headed by its name, where the trace's failure line does not already say it.
-		...Option.toArray(
-			Option.flatMap(ready, found =>
-				Option.map(Option.all({failure: found.spanFailure, span: found.span}), picked =>
-					section<never>(system, 'failure', picked.span.title === title ? '' : picked.span.title, [
-						fact<never>(system, theme, {
-							color: iphonePalettes[theme.scheme].error,
-							id: 'span-failure',
-							mark: stateMark<never>(system, theme.scheme, 'error', 'Failed'),
-							name: `${picked.failure.text} ${picked.failure.code}`,
-							wrap: true
-						})
-					])
-				)
-			)
-		)
+		Predicate.isNotUndefined(screen.detailNotice) && retryRow(theme, screen.detailNotice, screen.retry)
 	]
 	const rows = [
 		Option.match(ready, {
@@ -201,8 +193,12 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 				Array.isReadonlyArrayNonEmpty(found.chart.spans) &&
 				section<never>(system, 'waterfall', 'Spans', spanRows(screen, found.chart, {scheme: theme.scheme}))
 		}),
+		...Option.match(ready, {onNone: Array.empty, onSome: found => span(screen, theme, found)}),
 		runs(screen, theme),
-		...Option.match(ready, {onNone: Array.empty, onSome: found => span(screen, theme, found)})
+		...Option.match(ready, {
+			onNone: Array.empty,
+			onSome: found => logs(screen, theme, 'trace', 'Trace logs', found.logs)
+		})
 	] as const
 	const options = {
 		key: `operation:${title}`,

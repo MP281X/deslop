@@ -14,8 +14,8 @@ import {
 	pipe
 } from 'effect'
 
-import {AppId, ExposureName, ItemId, LogLine, UnitId, LOG_CHARS, LOG_LINES} from './contract.ts'
-import type {InventoryItem, ServiceScope, Snapshot, LogFrame} from './contract.ts'
+import {AppId, ExposureName, ItemId, UnitId} from './contract.ts'
+import type {InventoryItem, ServiceScope, Snapshot} from './contract.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
 
@@ -57,21 +57,6 @@ export function important(item: InventoryItem) {
 	if (Option.isSome(String.match(item.name, /^(?:deslop-|preview-|t3code)/u))) return true
 	// A running user service is an app unless a system package installed it.
 	return Option.contains(item.scope, 'user') && item.active && !Option.contains(item.packaged, true)
-}
-
-function httpPorts(items: readonly InventoryItem[]) {
-	return pipe(
-		items,
-		Array.filter(item => appPort(item) && Option.contains(item.http, true)),
-		Array.sort(
-			pipe(
-				Option.makeOrder(Order.Number),
-				Order.mapInput((item: InventoryItem) => item.port),
-				Order.combine(Order.mapInput(Option.makeOrder(Order.String), (item: InventoryItem) => item.address))
-			)
-		),
-		Array.dedupeWith((a, b) => Option.makeEquivalence<number>((x, y) => x === y)(a.port, b.port))
-	)
 }
 
 function serviceUnit(item: InventoryItem) {
@@ -279,7 +264,18 @@ export function workloads(items: readonly InventoryItem[]) {
 	)
 	return Array.map([...visible, ...remaining], row => {
 		if (row.item.kind === 'container') return row
-		const candidates = httpPorts(row.listeners)
+		const candidates = pipe(
+			row.listeners,
+			Array.filter(item => appPort(item) && Option.contains(item.http, true)),
+			Array.sort(
+				pipe(
+					Option.makeOrder(Order.Number),
+					Order.mapInput((item: InventoryItem) => item.port),
+					Order.combine(Order.mapInput(Option.makeOrder(Order.String), (item: InventoryItem) => item.address))
+				)
+			),
+			Array.dedupeWith((a, b) => Option.makeEquivalence<number>((x, y) => x === y)(a.port, b.port))
+		)
 		const hasUi = Array.some(candidates, candidate => Option.contains(candidate.ui, true))
 		const exposedPorts = HashSet.fromIterable(Array.getSomes(Array.map(row.exposures, Struct.get('port'))))
 		return {
@@ -311,44 +307,11 @@ export const rowOrder = pipe(
 	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
 )
 
-export function availablePorts(rows: readonly Row[]) {
-	return httpPorts(
-		Array.flatMap(rows, row =>
-			pipe(
-				row.listeners,
-				Array.filter(
-					listener =>
-						Option.exists(listener.port, port => port >= 1024) &&
-						(!Array.some(row.listeners, candidate => Option.contains(candidate.ui, true)) ||
-							Option.contains(listener.ui, true)) &&
-						!Option.exists(row.item.links, Array.isReadonlyArrayNonEmpty) &&
-						!Array.some(row.exposures, exposure => Equal.equals(exposure.port, listener.port))
-				),
-				Array.map(listener => ({...listener, process: Option.some(workloadName(row.item))}))
-			)
-		)
-	)
-}
-
 // Each app's history name, keyed the way its samples are: `service:<scope>:<unit>` or `container:<short id>`, named as the page's rows name it.
 export function ownerNames(snapshot: Snapshot) {
 	return pipe(
 		snapshot.items,
 		Array.filter(item => item.kind === 'service' || item.kind === 'container'),
 		Record.fromIterableWith((item: InventoryItem) => Tuple.make(itemOwner(item), workloadName(item)))
-	)
-}
-
-// A reconnect replaces the window. Repeated lines keep distinct keys as the oldest ones roll out.
-export function logLines(previous: readonly LogLine[], frame: LogFrame) {
-	const fresh = Array.map(frame.lines, (text, index) => LogLine.make({key: `${frame.revision}:${index}`, text}))
-	const lines = Array.takeRight(frame.revision === 0 ? fresh : [...previous, ...fresh], LOG_LINES)
-	return Array.drop(
-		lines,
-		pipe(
-			lines,
-			Array.scanRight(0, (total, line) => total + line.text.length),
-			Array.countBy(size => size > LOG_CHARS)
-		)
 	)
 }

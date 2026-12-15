@@ -78,10 +78,6 @@ export type PassRow = {
 }
 
 // The secondary place label under a route's code: full station name for trains, else the city when distinct from the airport code; none when the code already is that name.
-// Which leg of the day's journey, as every surface says it: `Leg 3 of 3`.
-function legOf(position: {readonly day: readonly unknown[]; readonly index: number}) {
-	return `Leg ${Number.increment(position.index)} of ${position.day.length}`
-}
 
 export function endCity(pass: BoardingPass, end: Omit<BoardingPass['from'], 'was'>) {
 	const name = pass.ground ? end.name : end.city
@@ -273,7 +269,11 @@ export function boardingPass(
 	const times = departureTimes(flight)
 
 	return {
-		airline: position.day.length > 1 ? `${legOf(position)} · ${flight.airline}` : flight.airline,
+		// Which leg of the day's journey, beside its operator: `Leg 3 of 3 · Trenitalia`.
+		airline:
+			position.day.length > 1
+				? `Leg ${Number.increment(position.index)} of ${position.day.length} · ${flight.airline}`
+				: flight.airline,
 		connection: Option.map(position.next, to => {
 			const change = changeWords(flight, to)
 			const trouble = troubleOf(to, now)
@@ -384,7 +384,7 @@ export function boardingPass(
 					}) satisfies PassRow
 			)
 		),
-		// The leg in a line under its route: its date, time on board, stops, operator and place in its day, as "Fri 11 Dec · 1 h 33 min · 7 stops · Trenitalia · train 3 of 3".
+		// The leg in a line under its route: its date, time on board and stops, as "Fri 11 Dec · 1 h 33 min · 7 stops"; the operator and its place in the day are the pass's `airline`.
 		summary: line([
 			Option.some(inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday')),
 			Option.some(departureOf(flight).pipe(DateTime.distance(arrivalOf(flight)), spanOf)),
@@ -393,9 +393,7 @@ export function boardingPass(
 				Option.flatMap(Struct.get('stops')),
 				Option.filter(Array.isReadonlyArrayNonEmpty),
 				Option.map(stops => `${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}`)
-			),
-			Option.some(flight.airline),
-			Option.liftPredicate(legOf(position), () => position.day.length > 1)
+			)
 		]),
 		symbol: MODE_SYMBOLS[flight.mode],
 		// The operator is on the pass's hero, so the title is the number alone.
@@ -424,7 +422,7 @@ export function boardingPass(
 					'Group',
 					Option.filter(traveller.boardingGroup, () => several)
 				),
-				traveller.confirmation
+				labelled('Booking', traveller.confirmation)
 			])
 			if (!several && Option.isNone(traveller.name) && String.isEmpty(subtitle)) return []
 			return [

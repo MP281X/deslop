@@ -9,7 +9,6 @@ import {ICON_SIZE, Icon} from './style.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {colors} from '#src/shared/tokens.ts'
-import {row} from '#src/web/styles.ts'
 
 // A secondary button: an edge on the canvas, 32 px high.
 const BUTTON = {
@@ -132,15 +131,15 @@ export function ControlButton<M>(
 		.style({...BUTTON, ...(options.destructive === true && {color: colors.error})})
 }
 
-export function readNotice<M>(h: Html.H<M>, text: string) {
-	return h.div
+// Keep a refresh failure out of the scroll layout. The dot opens its explanation.
+export function readNotice<M>(h: Html.H<M>, text: string, pane: string) {
+	const id = `read-notice-${pane}`
+	return h.span
 		.key('notice')
 		.class('split-notice')
-		.style({...row, borderBlockEnd: `1px solid ${colors.hairline}`, color: colors.ink2, padding: '8px 24px'})
-		.attr('role', 'status')
 		.children(
-			h.span.style({color: colors.warning, display: 'flex'}).children(Icon(h, 'exclamationmark.triangle', 16)),
-			text
+			h.button.attrs({'aria-label': text, popovertarget: id, title: text, type: 'button'}),
+			h.span.attrs({id, popover: 'auto', role: 'status'}).children(text)
 		)
 }
 

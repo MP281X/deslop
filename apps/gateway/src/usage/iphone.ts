@@ -36,12 +36,7 @@ export function home(screen: GatewayScreen, theme: Theme, directory: Directory, 
 			[screen.servers, screen.keys],
 			Array.findFirst(problemOf),
 			Option.match({
-				onNone: () =>
-					unavailable<never>(system, {
-						cause: screen.writable ? 'Use Add to paste an AI key or an MCP server URL.' : undefined,
-						symbol: 'key',
-						title: 'No keys or servers'
-					}),
+				onNone: () => unavailable<never>(system, {symbol: 'key', title: 'No keys or servers'}),
 				onSome: failed =>
 					unavailable<never>(system, {
 						retry: failed.retry ? screen.retry : undefined,

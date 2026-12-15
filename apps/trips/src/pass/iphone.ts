@@ -101,7 +101,7 @@ function passList(
 			section<never>(
 				system,
 				'places',
-				'Journey links',
+				'Links',
 				Array.map(pass.links, item =>
 					linkRow<never>(
 						system,

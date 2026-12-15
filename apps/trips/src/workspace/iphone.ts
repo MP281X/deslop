@@ -59,8 +59,8 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 										onSome: flights => home(screen, theme, flights, layout)
 									})
 								),
+							notice: notCurrent(screen),
 							read: screen.listRead,
-							subtitle: notCurrent(screen),
 							title: 'Trips',
 							toolbar: screen.toolbar
 						},

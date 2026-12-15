@@ -6,12 +6,32 @@ html[data-design='house'] #root {
 }
 #root:empty + .design-startup {
 	position: fixed;
-	inset: clamp(60px, 7vw, 72px) 12px auto;
-	width: min(45%, 160px);
-	height: 96px;
-	background: var(--pressed);
-	mask: repeating-linear-gradient(to bottom, transparent 0 8px, currentColor 8px 17px, transparent 17px 32px);
-	animation: startup 0s 300ms backwards;
+	inset: 0;
+	margin: auto;
+}
+#root:empty + .design-startup,
+.split-spinner {
+	display: block;
+	box-sizing: border-box;
+	width: 24px;
+	height: 24px;
+	border: 2px solid var(--track);
+	border-top-color: var(--ink);
+	border-radius: 50%;
+	animation:
+		startup 0s 300ms backwards,
+		startup-spin 800ms linear infinite;
+}
+@keyframes startup-spin {
+	to {
+		transform: rotate(1turn);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	#root:empty + .design-startup,
+	.split-spinner {
+		animation: startup 0s 300ms backwards;
+	}
 }
 #root:not(:empty) + .design-startup {
 	display: none;

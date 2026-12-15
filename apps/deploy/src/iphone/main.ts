@@ -1,7 +1,8 @@
-import {Effect, Layer, Option, Predicate, Queue, Schema, Stream, Struct, SubscriptionRef} from 'effect'
+import {Effect, Layer, Option, Predicate, Queue, Schema, Stream, Struct} from 'effect'
 
 import {Router} from 'effect/ui'
 import {
+	PermissionStatus,
 	addNotificationResponseReceivedListener,
 	addPushTokenListener,
 	clearLastNotificationResponse,
@@ -14,6 +15,7 @@ import type {NotificationResponse} from 'expo-notifications'
 import {AppState} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
+import {activation} from '@deslop/runtime/iphone/notifications'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {DeployApp} from '#app'
@@ -57,44 +59,51 @@ const deviceTokens = Stream.callback<{value: string}>(
 	})
 )
 
-const notificationPhone = Layer.effect(
-	NotificationPhone,
-	Effect.gen(function* () {
-		const permission = yield* SubscriptionRef.make(
-			yield* notificationCall(() => getPermissionsAsync(), 'Notification permission could not be read')
-		)
-		const access = SubscriptionRef.changes(permission)
-		return {
-			canAsk: Stream.map(access, current => Option.exists(current, result => result.canAskAgain && !result.granted)),
-			request: Effect.gen(function* () {
-				if (AppState.currentState !== 'active') return
-				const next = yield* notificationCall(
-					() => requestPermissionsAsync(),
-					'Notification permission could not be requested'
-				)
-				if (Option.isSome(next)) yield* SubscriptionRef.set(permission, next)
-			}),
-			taps: Stream.callback<ItemId>(
-				Effect.fnUntraced(function* (queue) {
-					function tap(response: NotificationResponse) {
-						const target = Option.getOrUndefined(
-							Schema.decodeUnknownOption(Payload)(response.notification.request.content.data)
-						)
-						if (Predicate.isUndefined(target)) return
-						clearLastNotificationResponse()
-						Queue.offerUnsafe(queue, target.item)
-					}
-					yield* listen(() => addNotificationResponseReceivedListener(tap))
-					const last = getLastNotificationResponse()
-					if (Predicate.isNotNull(last)) tap(last)
-				})
-			),
-			tokens: Stream.switchMap(access, current =>
-				Option.exists(current, Struct.get('granted')) ? deviceTokens : Stream.empty
+// observeSignedInTokens owns this stream for the current account. A return from Settings
+// rechecks access and retries a missed APNs lookup. observeSignedInTokens deduplicates
+// the token itself, so a failed lookup never leaves a granted device stuck.
+const alertAccess = activation.pipe(
+	Stream.filter(() => AppState.currentState === 'active'),
+	Stream.mapEffect(
+		Effect.fnUntraced(function* () {
+			const current = Option.getOrUndefined(
+				yield* notificationCall(() => getPermissionsAsync(), 'Notification permission could not be read')
 			)
-		}
-	})
+			if (Predicate.isUndefined(current)) return false
+			if (
+				current.granted ||
+				current.status !== PermissionStatus.UNDETERMINED ||
+				!current.canAskAgain ||
+				AppState.currentState !== 'active'
+			) {
+				return current.granted
+			}
+			return Option.exists(
+				yield* notificationCall(() => requestPermissionsAsync(), 'Notification permission could not be requested'),
+				Struct.get('granted')
+			)
+		})
+	)
 )
+
+const notificationPhone = Layer.succeed(NotificationPhone, {
+	taps: Stream.callback<ItemId>(
+		Effect.fnUntraced(function* (queue) {
+			function tap(response: NotificationResponse) {
+				const target = Option.getOrUndefined(
+					Schema.decodeUnknownOption(Payload)(response.notification.request.content.data)
+				)
+				if (Predicate.isUndefined(target)) return
+				clearLastNotificationResponse()
+				Queue.offerUnsafe(queue, target.item)
+			}
+			yield* listen(() => addNotificationResponseReceivedListener(tap))
+			const last = getLastNotificationResponse()
+			if (Predicate.isNotNull(last)) tap(last)
+		})
+	),
+	tokens: Stream.switchMap(alertAccess, granted => (granted ? deviceTokens : Stream.empty))
+})
 
 registerPhone(
 	elements => DeployApp(elements, (h, screen) => Workspace(h, screen)),

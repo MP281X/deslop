@@ -1,16 +1,4 @@
 /* Deploy: the machine, then every service with its state and its CPU and RAM as bars against the heaviest, in aligned columns. */
-[data-app='deploy'] .split-content > .split-segments {
-	display: flex;
-	width: 100%;
-	height: 36px;
-	padding: 4px;
-	border-radius: 8px;
-	margin-block: 4px 12px;
-}
-[data-app='deploy'] .split-content > .split-segments > button {
-	flex: 1;
-	font: 500 14px/20px var(--font-sans);
-}
 .deploy-head,
 .deploy-row-content {
 	--deploy-columns: minmax(0, 1fr) 84px minmax(92px, 0.6fr) minmax(100px, 0.65fr);
@@ -236,6 +224,32 @@
 	}
 }
 
-.deploy-logs > span {
+.deploy-dot {
 	display: block;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: currentColor;
+}
+.deploy-summary.design-row-content {
+	display: none;
+}
+@media (width < 640px) {
+	.deploy-summary.design-row-content {
+		display: block;
+	}
+	.deploy-summary + :has(.deploy-machine) {
+		display: none;
+	}
+	.deploy-summary .deploy-band {
+		padding-block: 8px;
+		border: 0;
+	}
+	.deploy-summary .design-plot {
+		grid-template-columns: minmax(0, 1fr);
+		--plot-height: 40px;
+	}
+	.deploy-summary :is(.design-plot-times, .design-plot-ticks, .design-plot-fill, .design-plot-area > i) {
+		display: none;
+	}
 }

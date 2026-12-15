@@ -1,6 +1,6 @@
 # Deploy intent
 
 - Show only the local Linux machine. Hide process IDs, nameless listeners and routine services. Never read process environments.
+- The web and iPhone apps only read: no Expose, Restart, Logs, Stop or job runner. Exposures change only through MCP.
 - Offer public access only for apps with Auth at their own name. Otherwise use the tailnet.
-- Limit Restart and Logs to owned user app services. No Stop or job runner.
-- Mark recorded starts, not Restart taps. Distinguish an empty history from a pending read.
+- Mark recorded starts. Distinguish an empty history from a pending read.

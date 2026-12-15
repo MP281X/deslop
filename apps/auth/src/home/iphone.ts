@@ -1,10 +1,9 @@
-import {Array, Filter, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
+import {Array, Filter, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
-import {countOf} from '@deslop/components/format'
 import {command, swipeRow} from '@deslop/components/native/commands'
 import {confirmFrom} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {countedSection, fact, list, opensMark, row, section} from '@deslop/components/native/pane'
+import {fact, list, opensMark, row, section} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -48,12 +47,8 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 			}),
 			name: sessionName(session),
 			pending,
-			subtitle: pipe(
-				[...Option.toArray(session.seen), ...(session.current ? ['This browser'] : [])],
-				Array.join(' · '),
-				Option.liftPredicate(String.isNonEmpty),
-				Option.getOrUndefined
-			)
+			// When it last did anything, or that it is this browser.
+			value: session.current ? 'This browser' : Option.getOrUndefined(session.seen)
 		}),
 		id,
 		pending
@@ -86,20 +81,13 @@ export function home(screen: ListedScreen, directory: Directory, layout: ColumnL
 			// An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
 			...Option.toArray(
 				Option.map(directory.board, board =>
-					countedSection<never>(
+					section<never>(
 						system,
-						directory.theme,
 						'sessions',
-						countOf(board.rows.length, 'session', 'sessions'),
-						'',
+						'Sessions',
 						Array.isReadonlyArrayNonEmpty(board.rows)
 							? Array.map(board.rows, session => sessionRow(screen, directory.theme, session, layout))
-							: fact<never>(system, directory.theme, {
-									id: 'no-sessions',
-									name: NO_SESSIONS.title,
-									subtitle: NO_SESSIONS.cause,
-									wrap: true
-								})
+							: fact<never>(system, directory.theme, {id: 'no-sessions', name: NO_SESSIONS.title, wrap: true})
 					)
 				)
 			)

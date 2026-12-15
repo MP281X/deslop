@@ -80,7 +80,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 			if (screen.loading) return unavailable(LOADING)
 			if (screen.missing) return unavailable(PaneRead.Failed({message: 'Not found', retry: false}))
 			return unavailable(
-				PaneRead.Failed({message: 'Add a booking, or paste or drop an image, PDF or Wallet pass here.', retry: false})
+				PaneRead.Failed({message: 'Paste or drop a booking email, image, PDF or Wallet pass here.', retry: false})
 			)
 		},
 		onSome: found =>
@@ -104,7 +104,11 @@ export function detail(h: WebHost, screen: TripsScreen) {
 						rows: [
 							h.h2.class('trips-title').children(found.board.from.name, ' → ', found.board.to.name),
 							// What the pass counts down to, as under the iPhone's headline, then the leg in a line.
-							h.p.class('trips-summary').children(line([found.board.countdown, Option.some(found.board.summary)])),
+							h.p
+								.class('trips-summary')
+								.children(
+									line([found.board.countdown, Option.some(found.board.summary), Option.some(found.board.airline)])
+								),
 							h.div.class('trips-detail').children(
 								// The leg's calls in order on one line in its state's colour: where it is boarded and where it ends drawn larger, with the platform beside the first.
 								h.ol
@@ -181,7 +185,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 										}))
 									),
 									{
-										label: 'Journey links',
+										label: 'Links',
 										symbol: 'mappin' as const,
 										value: Array.map(found.board.links, link =>
 											h.a

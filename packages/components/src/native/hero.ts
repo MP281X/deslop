@@ -27,32 +27,13 @@ export type PassEndOptions = {
 // One fact on the pass's strip, such as `Gate` and `B33`.
 export type PassFactOptions = {readonly label: string; readonly value: string}
 
-// One end of the route: its code large, the place under it, then its time with the booked one struck through beside it once it moved.
+// One end of the route: its time first, the code and place under it with the booked one struck through beside it once it moved.
 function passEnd<M>(ui: SwiftUI, end: PassEndOptions, alignment: ColumnAlignment) {
 	return ui
 		.Column<M>()
 		.prop('alignment', alignment)
 		.prop('spacing', 2)
 		.children(
-			ui
-				.Text<M>()
-				.prop('text', end.code)
-				.prop('modifiers', [
-					Modifier.cases.font.make({
-						textStyle: Option.some(end.code.length > 4 ? 'headline' : 'largeTitle'),
-						weight: Option.some('bold')
-					}),
-					Modifier.cases.fixedSize.make({horizontal: false})
-				]),
-			!String.isEmpty(end.city) &&
-				ui
-					.Text<M>()
-					.prop('text', end.city)
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('caption')}),
-						SECONDARY,
-						Modifier.cases.lineLimit.make({limit: 1})
-					]),
 			!String.isEmpty(end.time) &&
 				ui
 					.Stack<M>()
@@ -63,7 +44,7 @@ function passEnd<M>(ui: SwiftUI, end: PassEndOptions, alignment: ColumnAlignment
 							.Text<M>()
 							.prop('text', end.time)
 							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('medium')}),
+								Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('semibold')}),
 								Modifier.cases.monospacedDigit.make({}),
 								Modifier.cases.contentTransition.make({transitionType: 'numericText'})
 							]),
@@ -77,7 +58,26 @@ function passEnd<M>(ui: SwiftUI, end: PassEndOptions, alignment: ColumnAlignment
 									Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}}),
 									Modifier.cases.strikethrough.make({isActive: true, pattern: 'solid'})
 								])
-					)
+					),
+			ui
+				.Text<M>()
+				.prop('text', end.code)
+				.prop('modifiers', [
+					Modifier.cases.font.make({
+						textStyle: Option.some(end.code.length > 4 ? 'subheadline' : 'headline'),
+						weight: Option.some('bold')
+					}),
+					Modifier.cases.fixedSize.make({horizontal: false})
+				]),
+			!String.isEmpty(end.city) &&
+				ui
+					.Text<M>()
+					.prop('text', end.city)
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('caption')}),
+						SECONDARY,
+						Modifier.cases.lineLimit.make({limit: 1})
+					])
 		)
 }
 

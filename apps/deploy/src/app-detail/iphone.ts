@@ -24,9 +24,8 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
 }
 
-// A fact's row; a port nobody can reach yet opens its Expose sheet from its own row, and a running count such as uptime counts up in its own text, so the screen isn't redrawn each second.
-function factRow(screen: DeployScreen, theme: Theme, fact: NonNullable<DeployScreen['detail']>['facts'][number]) {
-	const action = Option.getOrUndefined(fact.action)
+// A fact's row; a running count such as uptime counts up in its own text, so the screen isn't redrawn each second.
+function factRow(theme: Theme, fact: NonNullable<DeployScreen['detail']>['facts'][number]) {
 	const since = Option.getOrUndefined(fact.since)
 	if (Predicate.isNotUndefined(since)) {
 		return row<never>(system, theme, {
@@ -43,12 +42,7 @@ function factRow(screen: DeployScreen, theme: Theme, fact: NonNullable<DeployScr
 			name: fact.label
 		})
 	}
-	if (Predicate.isUndefined(action)) {
-		return row<never>(system, theme, {id: fact.id, name: fact.label, value: fact.value})
-	}
-	return linkRow<never>(system, theme, {id: fact.id, name: fact.label, opens: 'inside', value: fact.value}, el =>
-		screen.choose(el, 'buttonPress', () => Option.some(action))
-	)
+	return row<never>(system, theme, {id: fact.id, name: fact.label, value: fact.value})
 }
 
 // The detail beside or over the list: the machine or the service chosen, else the machine.
@@ -57,21 +51,14 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 	if (screen.machineSelected) return machinePage(h, screen, directory)
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
+		// No exposure to open: the page itself says so.
 		if (screen.exposuresPage && Option.isNone(screen.id)) {
-			return unavailableColumn({symbol: 'globe', title: 'To expose a service, open Resources and choose a port.'})
+			return {content: Function.constUndefined, read: READY, title: ''}
 		}
 		if (Option.isSome(screen.id) && screen.routeMissing) {
-			return unavailableColumn({
-				cause: 'This service is no longer on the machine.',
-				symbol: 'questionmark.folder',
-				title: 'Not Found'
-			})
+			return unavailableColumn({symbol: 'questionmark.folder', title: 'Not Found'})
 		}
-		return unavailableColumn({
-			cause: 'Services appear here once the machine runs one.',
-			symbol: 'tray',
-			title: 'No Services'
-		})
+		return unavailableColumn({symbol: 'tray', title: 'No Services'})
 	}
 	const links = [
 		...Option.toArray(
@@ -97,7 +84,6 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 		content: () =>
 			withChart(
 				h,
-				screen,
 				directory,
 				{cpu: shown(app.cpu, percentOf), id: Option.some(itemOwner(app.item)), key: `detail:${app.item.id}`},
 				chart =>
@@ -121,7 +107,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 							...(app.charted ? chart : []),
 							// The hour's one read failed: one line says so, with the one Retry.
 							Option.isSome(app.hourProblem) &&
-								section<never>(system, 'hour', '', problemRow(screen, directory, 'hour-problem', app.hourProblem)),
+								section<never>(system, 'hour', '', problemRow(directory, 'hour-problem', app.hourProblem)),
 							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
 								section<never>(system, 'processes', app.processTitle, [
 									...Array.map(app.processes, process =>
@@ -133,7 +119,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 											value: process.value
 										})
 									),
-									problemRow(screen, directory, 'processes-problem', app.processProblem)
+									problemRow(directory, 'processes-problem', app.processProblem)
 								]),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section<never>(
@@ -158,14 +144,14 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 								),
 							(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
 								section<never>(system, 'facts', 'Details', [
-									problemRow(screen, directory, 'restarts-problem', app.restartProblem),
-									...Array.map(app.facts, fact => factRow(screen, directory.theme, fact))
+									problemRow(directory, 'restarts-problem', app.restartProblem),
+									...Array.map(app.facts, fact => factRow(directory.theme, fact))
 								])
 						]
 					})
 			),
 		read: READY,
-		subtitle: app.request ?? Option.getOrUndefined(screen.listStatus),
+
 		title: app.name
 	} satisfies ColumnOptions<never>
 }

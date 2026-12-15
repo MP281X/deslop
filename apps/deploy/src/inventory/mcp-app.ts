@@ -40,9 +40,7 @@ export function healthView(
 	const items = Record.fromIterableBy(snapshot.items, Struct.get('id'))
 	const apps = Array.flatMap([...page.apps, ...jobs], entry => {
 		const item = items[entry.id]
-		return Predicate.isUndefined(item)
-			? []
-			: [listItem({item}, snapshot.time, [], {request: Option.none(), restarts: []})]
+		return Predicate.isUndefined(item) ? [] : [listItem({item}, snapshot.time, [])]
 	})
 	const memoryTotal = pipe(
 		history,
@@ -83,12 +81,12 @@ export function healthView(
 					Option.toArray(
 						Option.map(historyWarning(value, now), notice =>
 							Row.Root(h, {key: 'history'}).children(
-								Row.Content(h).children(Row.State(h, Option.isSome(value.error) ? 'error' : 'warning', notice.line))
+								Row.Content(h).children(Row.State(h, Option.isSome(value.error) ? 'error' : 'warning', notice))
 							)
 						)
 					)
 			}),
-			...workloadSections(h, apps, means, Option.none()),
+			...workloadSections(h, apps, means, memoryTotal, Option.none()),
 			Array.isReadonlyArrayNonEmpty(sites) &&
 				section(
 					h,

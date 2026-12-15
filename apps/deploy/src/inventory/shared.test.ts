@@ -4,7 +4,7 @@ import {Array, Number, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {ExposureName, InventoryItem, ItemId, Process, ProcessLabel, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
-import {availablePorts, workloads} from './shared.ts'
+import {workloads} from './shared.ts'
 
 import {processTrackUsage} from '#metrics/shared.ts'
 import {processOwner, processTree} from '#processes/shared.ts'
@@ -96,39 +96,6 @@ it('attributes nested agent slices to their owning service', () => {
 		Option.some('service:user:t3code.service')
 	)
 	assert.deepStrictEqual(processOwner('0::/system.slice/scope.service\n'), Option.some('service:system:scope.service'))
-})
-
-it('offers only usable local HTTP listeners for publication', () => {
-	assert.deepStrictEqual(Array.map(availablePorts(workloads([LISTENER])), Struct.get('id')), [LISTENER.id])
-	assert.isEmpty(
-		availablePorts(
-			workloads([
-				{...LISTENER, protocol: Option.some('udp')},
-				{...LISTENER, address: Option.some('100.68.201.107:5173')},
-				{...LISTENER, port: Option.some(443)}
-			])
-		)
-	)
-})
-
-it('deduplicates endpoints', () => {
-	assert.lengthOf(
-		availablePorts(
-			workloads([LISTENER, {...LISTENER, address: Option.some('0.0.0.0:5173'), id: ItemId.make('duplicate')}])
-		),
-		1
-	)
-})
-
-it('offers only unexposed frontends', () => {
-	const endpoint = {
-		...LISTENER,
-		scope: Option.some('user' as const),
-		ui: Option.some(true),
-		unit: Option.some(UnitId.make('app.service'))
-	}
-	assert.isEmpty(availablePorts(workloads([SERVICE, endpoint, EXPOSURE])))
-	assert.deepStrictEqual(Array.map(availablePorts(workloads([SERVICE, endpoint])), Struct.get('id')), [endpoint.id])
 })
 
 it('joins a service with its listener and exposure', () => {

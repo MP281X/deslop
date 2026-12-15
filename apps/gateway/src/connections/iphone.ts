@@ -1,9 +1,9 @@
-import {Array, Function, Option, Predicate} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {list, opensMark, readingBar, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
+import {list, opensMark, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -16,7 +16,7 @@ import type {GatewayScreen} from '#app'
 import {serverState} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
-import {readingWidth, spanned, usageCell} from '#figure/iphone.ts'
+import {rowBar, spanned, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
 
@@ -32,7 +32,7 @@ function serverFix(screen: GatewayScreen, server: ServerRow) {
 	}
 }
 
-// The state dot leaves the trailing column for usage or the action to reconnect.
+// A connected server is its mark's green dot over its calls as a bar across the row; an exception is its word in its colour under the name, with the action that answers it.
 export function serverRow(
 	screen: GatewayScreen,
 	theme: Theme,
@@ -41,37 +41,32 @@ export function serverRow(
 	calls: Option.Option<number>,
 	most: number
 ) {
+	const palette = iphonePalettes[theme.scheme]
 	const state = serverState(server)
+	const exception = state.state !== 'healthy'
 	const fix = serverFix(screen, server)
-	const reading = Option.getOrUndefined(
-		Option.map(calls, count =>
-			readingBar<never>(system, theme.scheme, {
-				fraction: most > 0 ? count / most : 0,
-				value: countFormat.format(count),
-				width: readingWidth(theme)
-			})
-		)
-	)
 	return row<never>(system, theme, {
-		action:
-			fix.action ??
-			system
-				.Stack<never>()
-				.prop('spacing', 8)
-				.children(reading, !layout.beside && opensMark<never>(system, 'inside')),
+		action: fix.action ?? (!layout.beside && opensMark<never>(system, 'inside')),
+		figures:
+			!exception &&
+			Option.getOrUndefined(
+				Option.map(calls, count =>
+					rowBar(theme, {fraction: most > 0 ? count / most : 0, value: `${countFormat.format(count)} calls`})
+				)
+			),
 		id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
 		mark: LogoTile<never>(system, {
 			...Option.getOrUndefined(server.mark),
 			scheme: theme.scheme,
-			state: state.state,
-			stateLabel: state.label,
+			...(!exception && {state: state.state, stateLabel: state.label}),
 			symbol: 'link',
-			tint: iphonePalettes[theme.scheme].ink2
+			tint: palette.ink2
 		}),
 		name: server.name,
 		pending: fix.pending,
-
-		value: Predicate.isUndefined(fix.action) && Option.isNone(calls) ? '—' : undefined
+		subtitle: exception ? state.label : undefined,
+		subtitleColor: exception ? palette[state.state] : undefined,
+		value: !exception && Option.isNone(calls) ? '—' : undefined
 	})
 }
 

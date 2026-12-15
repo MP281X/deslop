@@ -482,19 +482,3 @@ export function meter<M>(
 			Modifier.cases.accessibilityLabel.make({label: options.label})
 		])
 }
-
-// A compact trailing bar. VoiceOver reads the exact value.
-export function readingBar<M>(
-	ui: SwiftUI,
-	scheme: Scheme,
-	options: {readonly fraction: number; readonly tint?: string; readonly value: string; readonly width: number}
-) {
-	return ui
-		.Progress<M>()
-		.prop('value', Number.clamp(options.fraction, {maximum: 1, minimum: 0}))
-		.prop('modifiers', [
-			Modifier.cases.frame.make({width: Option.some(options.width)}),
-			Modifier.cases.tint.make({tint: options.tint ?? iphonePalettes[scheme].ink2}),
-			Modifier.cases.accessibilityLabel.make({label: options.value})
-		])
-}

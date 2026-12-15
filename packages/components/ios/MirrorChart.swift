@@ -80,6 +80,7 @@ struct MirrorChart: View {
   @ScaledMetric(relativeTo: .caption2) private var labelSpacing: CGFloat = 17
 
   private func marks(height: CGFloat) -> [(y: Double, label: String)] {
+    if line && ticks.isEmpty { return [] }
     let upMarks = upAxis?.marks ?? []
     let downMarks = downAxis?.marks ?? []
     let label = unit.label
@@ -190,14 +191,16 @@ struct MirrorChart: View {
         }
       }
       .chartOverlay { proxy in
-        GeometryReader { geo in
-          Rectangle().fill(.clear).contentShape(Rectangle())
-            .gesture(
-              AcrossPan(
-                moved: { x in scrub = position(of: x, proxy: proxy, geo: geo) },
-                ended: { scrub = nil }
+        if !readouts.isEmpty {
+          GeometryReader { geo in
+            Rectangle().fill(.clear).contentShape(Rectangle())
+              .gesture(
+                AcrossPan(
+                  moved: { x in scrub = position(of: x, proxy: proxy, geo: geo) },
+                  ended: { scrub = nil }
+                )
               )
-            )
+          }
         }
       }
       // Swift Charts would otherwise announce the normalized drawing coordinates as data.

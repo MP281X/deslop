@@ -12,7 +12,7 @@ import {dataDirectory} from '@deslop/runtime/server/store'
 
 import {RpcContracts} from '#contracts'
 
-import {exposuresHandlers, exposuresToolHandlers, exposuresTools} from '#exposures/handlers.ts'
+import {exposuresToolHandlers, exposuresTools} from '#exposures/handlers.ts'
 import {Exposures} from '#exposures/server.ts'
 import {inventoryHandlers, inventoryToolHandlers, inventoryTools} from '#inventory/handlers.ts'
 import {healthResource} from '#inventory/mcp-app.ts'
@@ -76,10 +76,7 @@ runApp({
 	middleware: signedInFraming,
 	routes: Layer.provide(
 		Layer.mergeAll(
-			layerRpc({
-				group: RpcContracts,
-				handlers: Layer.mergeAll(inventoryHandlers, metricsHandlers, exposuresHandlers, pushHandlers)
-			}),
+			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(inventoryHandlers, metricsHandlers, pushHandlers)}),
 			layerMcp({
 				instructions:
 					'Use list_apps for the machine’s inventory and read_resource_history for resource comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',

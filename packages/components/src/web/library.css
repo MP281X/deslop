@@ -243,14 +243,29 @@
 
 .stash-reader .split-section :is(p, ul, blockquote, pre) {
 	color: var(--ink2);
-	margin: 0 0 8px;
+	margin: 0 0 12px;
 	overflow-wrap: anywhere;
 	text-wrap: pretty;
 	white-space: pre-wrap;
 }
 
+/* The post's own words at reading size and measure; a list's items in ink, its bullets quiet. */
+.stash-reader .split-section :is(p, ul, blockquote) {
+	font-size: 15px;
+	line-height: 24px;
+	max-width: 68ch;
+}
+
+.stash-reader .split-section ul {
+	color: var(--ink);
+}
+
+.stash-reader .split-section li::marker {
+	color: var(--ink3);
+}
+
 .stash-reader .split-section h3 {
-	font: 600 15px/20px var(--font-sans);
+	font: 600 16px/24px var(--font-sans);
 	margin: 16px 0 4px;
 }
 

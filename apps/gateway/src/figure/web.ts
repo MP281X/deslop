@@ -6,8 +6,9 @@ import {figureText, type Figure} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
 import type {InkedBrand, State} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, meter, quantity, stateMark} from '@deslop/components/web/row'
+import {Row, meter, quantity} from '@deslop/components/web/row'
 import type {Target} from '@deslop/components/web/row'
+import {visuallyHidden} from '@deslop/components/web/styles'
 
 // A row's answer to what it needs, such as Sign in or Replace, as the split's small button.
 export function rowAction(
@@ -42,7 +43,7 @@ export type GatewayRowOptions = RowControlsOptions & {
 	readonly tail?: string | undefined
 }
 
-// Every Gateway row, on the page and beside list_mcp_connections: its mark and name, its state with the action that answers it, then its bar and figure in one column across the groups.
+// Every Gateway row, on the page and beside list_mcp_connections: its mark and name; an exception as its coloured word, whose whole reason is on hover and its page, with the action that answers it; else its bar across the row under the name. A healthy state is the dot its mark carries, said only to a screen reader. The MCP view keeps each figure beside its bar.
 export function gatewayRow(h: WebHost, options: GatewayRowOptions) {
 	const expanded = options.disclosure?.expanded === true ? 'true' : 'false'
 	const content = Predicate.isUndefined(options.disclosure)
@@ -55,6 +56,9 @@ export function gatewayRow(h: WebHost, options: GatewayRowOptions) {
 					title: `Instructions for ${options.name}`,
 					type: 'button'
 				})
+	const state = options.state
+	const exception = Predicate.isNotUndefined(state) && state.state !== 'healthy'
+	const brand = Predicate.isUndefined(options.brand) ? {} : {brand: options.brand}
 	return Row.Root(h, {key: options.key})
 		.class('gateway-row')
 		.children(
@@ -62,29 +66,26 @@ export function gatewayRow(h: WebHost, options: GatewayRowOptions) {
 				Predicate.isNotUndefined(options.disclosure) && Row.Disclosure(h),
 				options.mark,
 				Row.Labels(h).children(
-					Row.Title(h, {text: options.name}),
-					Predicate.isNotUndefined(options.tail) && h.span.class('gateway-tail').children(options.tail),
-					Predicate.isNotUndefined(options.state) &&
-						h.span
-							.class('gateway-state')
-							.attrs({
-								'aria-label': options.state.label,
-								role: 'img',
-								title: Option.getOrElse(options.state.problem, () => options.state?.label)
-							})
-							.children(stateMark(h, options.state.state))
+					h.span.class('gateway-line').children(
+						Row.Title(h, {text: options.name}),
+						Predicate.isNotUndefined(options.tail) && h.span.class('gateway-tail').children(options.tail),
+						Predicate.isNotUndefined(state) &&
+							(exception
+								? Row.State(h, state.state, state.label).attr(
+										'title',
+										Option.getOrElse(state.problem, () => state.label)
+									)
+								: h.span.style(visuallyHidden).children(state.label))
+					),
+					options.precise !== true &&
+						!exception &&
+						meter(h, options.amount.fraction, {...brand, label: figureText(options.amount.figure)}).class(
+							'gateway-amount'
+						)
 				)
 			),
 			options.action,
-			options.precise === true
-				? quantity(h, options.amount.fraction, options.amount.figure, {
-						...(Predicate.isNotUndefined(options.brand) && {brand: options.brand}),
-						width: 64
-					}).class('gateway-amount')
-				: Predicate.isUndefined(options.action) &&
-						meter(h, options.amount.fraction, {
-							...(Predicate.isNotUndefined(options.brand) && {brand: options.brand}),
-							label: figureText(options.amount.figure)
-						}).class('gateway-amount')
+			options.precise === true &&
+				quantity(h, options.amount.fraction, options.amount.figure, {...brand, width: 64}).class('gateway-figure')
 		)
 }

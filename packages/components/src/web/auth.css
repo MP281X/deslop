@@ -1,13 +1,7 @@
-/* Auth: sessions and people as rows on one grid, each under the column labels that name its cells. A session's device glyph, its state dot at the corner, or a person's face leads; a session's requests drawn as a bar follow. A person's state, active sessions and since follow their name, then the acts an admin has for them. */
+/* Auth: a session is its device glyph with its state dot at the corner, its name and when it was last active. People are rows on one grid under the column labels that name its cells: a person's face, their state, active sessions and since, then the acts an admin has for them. */
 [data-app='auth'] {
-	--auth-session-columns: minmax(0, 1fr) minmax(64px, 0.4fr);
-
-	.auth-heads,
-	.auth-session > .design-row-content,
-	.auth-person > .design-row-content {
+	.auth-session > .design-row-content {
 		column-gap: 12px;
-		display: grid;
-		grid-template-columns: var(--auth-session-columns);
 	}
 
 	/* People share their list's columns: each fact as wide as its widest value, the acts as wide as the widest acts, and the person the rest, so a person's line is cut only when no column has room. */
@@ -40,8 +34,7 @@
 		min-height: 28px;
 	}
 
-	.auth-heads:not(:has(+ .auth-person)) > :nth-child(2),
-	.auth-heads:has(+ .auth-person) > :nth-child(4),
+	.auth-heads > :nth-child(4),
 	.auth-person > .design-row-content > :last-child {
 		justify-self: end;
 		text-align: end;
@@ -91,23 +84,13 @@
 		}
 	}
 
-	/* Narrow, a session keeps its glyph with its state dot, its name and when it last did anything; its requests are on its page, so no column is left to label. */
 	@container (width < 480px) {
-		.auth-session > .design-row-content {
-			grid-template-columns: minmax(0, 1fr);
-		}
-
-		.auth-heads:not(:has(+ .auth-person)),
-		.auth-session > .design-row-content > .design-meter {
-			display: none;
-		}
-
 		/* Narrow, a person is their face beside their name over their state, with their acts at the end of the line, so every row keeps one height and nothing is cut; the line that tells them apart, their sessions and since are on their page. */
 		[role='list']:has(> .auth-person) {
 			display: block;
 		}
 
-		.auth-heads:has(+ .auth-person) {
+		.auth-heads {
 			display: none;
 		}
 

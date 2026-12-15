@@ -4,17 +4,16 @@ import {SLOTS, slotIndex} from '@deslop/components/board'
 import {percentOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
-import {chartCell, list, row, rowAction, section} from '@deslop/components/native/pane'
+import {chartCell, list, row} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {PaneRead, READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
 import {MACHINE, boardOfHistory, memoryAt, linePoints, cpuAt, readingTime} from './screen.ts'
-import type {Board, HistoryNotice} from './screen.ts'
+import type {Board} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
@@ -41,63 +40,12 @@ export function directoryOf(screen: DeployScreen, theme: Theme) {
 	} satisfies Directory
 }
 
-// A history problem: red with Retry when asking again can help, else amber.
-export function noticeRow(screen: DeployScreen, directory: Directory, id: string, notice: HistoryNotice) {
-	const palette = iphonePalettes[directory.theme.scheme]
-	return row<never>(system, directory.theme, {
-		action: notice.retry
-			? rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retry(el, 'buttonPress'))
-			: undefined,
-		color: notice.retry ? palette.error : palette.warning,
-		id,
-		name: notice.line
-	})
-}
-
-// Why a section's history may be missing, with Retry, in the section it belongs to.
-export function problemRow(screen: DeployScreen, directory: Directory, id: string, problem: Option.Option<string>) {
-	return Option.getOrUndefined(Option.map(problem, line => noticeRow(screen, directory, id, {line, retry: true})))
-}
-
-// A refresh failure must not push the service under the finger away. Keep Retry in the list’s status bar.
-export function historyStatus(screen: DeployScreen, directory: Directory) {
-	if (Option.isNone(directory.board)) return undefined
+export function problemRow(directory: Directory, id: string, problem: Option.Option<string>) {
 	return Option.getOrUndefined(
-		Option.map(screen.historyNotice, notice =>
-			notice.retry
-				? screen.retry(system.Button<never>().key('retry-history').prop('label', 'Retry history'), 'buttonPress')
-				: system.Text<never>().key('history-status').prop('text', notice.line)
+		Option.map(problem, name =>
+			row<never>(system, directory.theme, {color: iphonePalettes[directory.theme.scheme].warning, id, name})
 		)
 	)
-}
-
-// Only the plot waits for history. A detail carries its own notice when the list is out of sight.
-function historyCells(
-	screen: DeployScreen,
-	directory: Directory,
-	chart: () => readonly ReturnType<typeof chartCell<never>>[]
-) {
-	if (Option.isSome(directory.board)) {
-		return [
-			...chart(),
-			Option.getOrUndefined(
-				Option.map(screen.historyNotice, found =>
-					section<never>(system, 'history', '', noticeRow(screen, directory, 'history', found))
-				)
-			)
-		]
-	}
-	if (PaneRead.is('Failed')(screen.historyRead)) {
-		return [
-			section<never>(
-				system,
-				'history',
-				'',
-				noticeRow(screen, directory, 'history', {line: screen.historyRead.message, retry: screen.historyRead.retry})
-			)
-		]
-	}
-	return chart()
 }
 
 // What the moment under a finger read, else the latest: every number follows it.
@@ -118,45 +66,47 @@ export function momentAt(board: Board, slot: Option.Option<number>) {
 // The same selected moment drives the readouts of both lines.
 export function withChart(
 	h: PhoneHost,
-	screen: DeployScreen,
 	directory: Directory,
 	options: {readonly cpu: string; readonly id: Option.Option<AppId>; readonly key: string},
-	rows: (chart: ReturnType<typeof historyCells>) => ReturnType<typeof list<never>>
+	rows: (chart: readonly ReturnType<typeof chartCell<never>>[]) => ReturnType<typeof list<never>>
 ) {
 	const board = Option.getOrUndefined(directory.board)
 	const axis = Option.map(directory.board, found => boardAxis(found, directory.range))
 	const cpu = Option.map(directory.board, found => linePoints(found, directory.lineColor, options.id, cpuAt))
+	const disk = Option.map(directory.board, found =>
+		linePoints(found, directory.lineColor, options.id, moment => Option.flatMap(moment, Struct.get('storage')))
+	)
 	const memory = Option.map(directory.board, found => linePoints(found, directory.lineColor, options.id, memoryAt))
 	return BoardState(h, {
 		key: options.key,
 		props: {first: board?.first ?? 0, span: directory.range},
-		view: state =>
-			rows(
-				historyCells(screen, directory, () => {
-					const moment = Option.flatMap(directory.board, found => momentAt(found, state.slot))
-					const time = readingTime(moment)
-					function line(key: string, points: typeof cpu, value: string) {
-						const chart = Option.map(axis, found => ({
-							label: key,
-							...found,
-							down: [],
-							line: true,
-							unit: key === 'CPU' ? ('percent' as const) : ('bytes' as const),
-							up: Option.getOrElse(points, Array.empty)
-						}))
-						return chartCell<never>(system, directory.theme, {
-							chart: Option.getOrUndefined(chart),
-							key,
-							pick: state.pick,
-							total: Option.some(Option.isSome(state.slot) ? {unit: `${key} · ${time}`, value} : {unit: '', value: key})
-						})
-					}
-					return [
-						line('CPU', cpu, Option.isSome(state.slot) ? shown(cpuAt(moment, options.id), percentOf) : options.cpu),
-						line('RAM', memory, shown(memoryAt(moment, options.id), bytesLabel))
-					]
+		view: state => {
+			const moment = Option.flatMap(directory.board, found => momentAt(found, state.slot))
+			const time = readingTime(moment)
+			function line(key: string, points: typeof cpu, value: string) {
+				const chart = Option.map(axis, found => ({
+					label: key,
+					...found,
+					down: [],
+					line: true,
+					unit: key === 'CPU' ? ('percent' as const) : ('bytes' as const),
+					up: Option.getOrElse(points, Array.empty)
+				}))
+				return chartCell<never>(system, directory.theme, {
+					chart: Option.getOrUndefined(chart),
+					key,
+					pick: state.pick,
+					total: Option.some(Option.isSome(state.slot) ? {unit: `${key} · ${time}`, value} : {unit: '', value: key})
 				})
-			)
+			}
+			return rows([
+				line('CPU', cpu, Option.isSome(state.slot) ? shown(cpuAt(moment, options.id), percentOf) : options.cpu),
+				line('RAM', memory, shown(memoryAt(moment, options.id), bytesLabel)),
+				...(Option.isNone(options.id)
+					? [line('Disk', disk, shown(Option.flatMap(moment, Struct.get('storage')), bytesLabel))]
+					: [])
+			])
+		}
 	})
 }
 
@@ -167,10 +117,10 @@ export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Direc
 		onSome: machine =>
 			({
 				content: () =>
-					withChart(h, screen, directory, {cpu: machine.cpu, id: Option.none(), key: `detail:${MACHINE}`}, chart =>
+					withChart(h, directory, {cpu: machine.cpu, id: Option.none(), key: `detail:${MACHINE}`}, chart =>
 						list<never>(system, {key: MACHINE, rows: [...chart]})
 					),
-				read: READY,
+				read: screen.historyRead,
 				title: machine.name
 			}) satisfies ColumnOptions<never>
 	})

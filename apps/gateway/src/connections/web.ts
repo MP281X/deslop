@@ -12,9 +12,13 @@ import type {ServerRow} from './screen.ts'
 import {gatewayRow} from '#figure/web.ts'
 import type {RowControlsOptions} from '#figure/web.ts'
 
-// A server's logo: our own app's icon, the service's own, or a link where it has none.
-export function serverMark(h: WebHost, server: ServerRow) {
-	return LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link'})
+// A server's logo: our own app's icon, the service's own, or a link where it has none; on its row a connected server's carries the green dot.
+export function serverMark(h: WebHost, server: ServerRow, options: {readonly dot?: boolean} = {}) {
+	return LogoTile(h, {
+		...Option.getOrUndefined(server.mark),
+		...(options.dot === true && {state: 'healthy' as const}),
+		symbol: 'link'
+	})
 }
 
 // The same row on the web and in a reply. The main target opens a detail or discloses instructions.
@@ -23,6 +27,7 @@ export function serverRow(
 	server: ServerRow,
 	options: RowControlsOptions & {readonly calls: Option.Option<number>; readonly most: number}
 ) {
+	const state = serverState(server)
 	return gatewayRow(h, {
 		...options,
 		amount: {
@@ -34,9 +39,9 @@ export function serverRow(
 			}),
 			fraction: Option.getOrElse(options.calls, Function.constant(0)) / options.most
 		},
-		mark: serverMark(h, server),
+		mark: serverMark(h, server, {dot: state.state === 'healthy'}),
 		name: server.name,
-		state: serverState(server)
+		state
 	})
 }
 

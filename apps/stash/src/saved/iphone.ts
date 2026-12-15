@@ -2,7 +2,7 @@ import {Array, Number, Option, String, pipe} from 'effect'
 
 import {countOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {countedSection, list, meter, row, rowAction, section} from '@deslop/components/native/pane'
+import {list, meter, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, searching, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -15,26 +15,30 @@ import type {StashScreen} from '#app'
 import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
 import {saveRow, unsentRow} from '#notes/iphone.ts'
 import {tagMark} from '#tags/iphone.ts'
+import {tagMarkOf} from '#tags/screen.ts'
 
 type Home = StashScreen['home']
 
 // The browsing home: what needs a look, the saves still being read, every ready save newest first under its day, then every tag with its saves, each opening its page.
 function browse(screen: StashScreen, theme: Theme, home: Home, layout: ColumnLayout) {
 	const answer = Array.map(home.refused, share => unsentRow(screen, theme, share))
+	// A day's saves are counted by their rows, so its header is its date alone, as on the web.
 	const days = Array.map(home.days, day =>
-		countedSection<never>(
+		section<never>(
 			system,
-			theme,
 			`day:${day.key}`,
 			day.label,
-			countOf(day.rows.length, 'save', 'saves'),
 			Array.map(day.rows, note => saveRow(screen, theme, note, layout))
 		)
 	)
 	const busiest = Array.reduce(home.tags, 1, (most, tag) => Number.max(most, tag.count))
 	const tags = Array.map(home.tags, tag =>
 		row<never>(system, theme, {
-			figures: meter<never>(system, theme.scheme, tag.count / busiest, {label: countOf(tag.count, 'save', 'saves')}),
+			// The bar in the tag's own tone, so it reads with its mark; VoiceOver says the count the bar draws.
+			figures: meter<never>(system, theme.scheme, tag.count / busiest, {
+				label: countOf(tag.count, 'save', 'saves'),
+				tone: tagMarkOf(tag.name, tag.symbol).tone
+			}),
 			id: tagRowId(tag.name),
 			mark: tagMark(theme.scheme, tag.name, tag.symbol),
 			name: tag.name

@@ -125,6 +125,11 @@ const Screen = definition.make({
 						})
 					),
 				lists: {
+					empty:
+						Option.isNone(pane) &&
+						Option.exists(keys.value, Array.isReadonlyArrayEmpty) &&
+						Option.exists(servers.value, Array.isReadonlyArrayEmpty) &&
+						!Option.exists(aiUsage.value, usage => Array.isReadonlyArrayNonEmpty(usage.report.series)),
 					note: saved && listed ? savedNotice(model.servers) : Option.none<string>(),
 					read: listed
 						? READY

@@ -1,10 +1,9 @@
 import {Array, Option, Predicate} from 'effect'
 
 import {Modifier} from './modifiers.ts'
-import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
-import {compactRangeLabel, rangeLabel} from '#src/shared/format.ts'
+import {compactRangeLabel} from '#src/shared/format.ts'
 import type {ToolbarOptions} from '#src/shared/model.ts'
 
 // The range a screen draws over, drawn from the screen's own state with the chart it scopes, so it is there on the first render.
@@ -57,38 +56,13 @@ export function segments<M>(
 	)
 }
 
-// The toolbar shows the compact range. The menu and VoiceOver use the full label.
-export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
-	return ui
-		.Menu<M>()
-		.key('range')
-		.prop('modifiers', [
-			neutralTint,
-			Modifier.cases.controlSize.make({size: 'small'}),
-			Modifier.cases.fixedSize.make({horizontal: true}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.accessibilityLabel.make({label: `Range, ${rangeLabel(options.selected)}`})
-		])
-		.children(
-			ui
-				.Slot<M>()
-				.prop('name', 'label')
-				.children(
-					ui
-						.Text<M>()
-						.prop('text', compactRangeLabel(options.selected))
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-							Modifier.cases.monospacedDigit.make({})
-						])
-				),
-			segments<M>(ui, {
-				choices: Array.map(options.ranges, id => ({id, label: rangeLabel(id)})),
-				choose: options.choose,
-				inline: true,
-				key: 'range',
-				label: 'Range',
-				selected: options.selected
-			})
-		)
+// Native segments keep the selected time window visible without occupying the title bar.
+export function rangePicker<M>(ui: SwiftUI, options: RangeOptions) {
+	return segments<M>(ui, {
+		choices: Array.map(options.ranges, id => ({id, label: compactRangeLabel(id)})),
+		choose: options.choose,
+		key: 'range',
+		label: 'Time range',
+		selected: options.selected
+	})
 }

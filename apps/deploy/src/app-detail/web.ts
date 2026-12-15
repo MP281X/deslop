@@ -13,7 +13,7 @@ import type {DeployScreen} from '#app'
 import {tracesSite} from './screen.ts'
 
 import {cover} from '#inventory/web.ts'
-import {machinePage, noticeSection, problemRow, toneOf, withChart} from '#machine/web.ts'
+import {machinePage, problemRow, toneOf, withChart} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 
 // A detail with nothing to show: one centred line.
@@ -31,8 +31,9 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	if (screen.machineSelected) return machinePage(h, screen, directory)
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
+		// No exposure to open: the page itself says so.
 		if (screen.exposuresPage && Option.isNone(screen.id)) {
-			return unavailable('To expose a service, open Resources and choose a port.')
+			return {content: Function.constUndefined, read: READY, title: ''}
 		}
 		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not found')
 		return unavailable('No apps')
@@ -68,9 +69,8 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 								.style({color: colors[app.status.tone], overflowWrap: 'anywhere'})
 								.children(app.reason),
 						...chart,
-						app.charted && noticeSection(h, screen, 'history', screen.historyNotice),
-						Option.isSome(app.hourProblem) &&
-							section(h, 'hour', '', problemRow(h, screen, 'hour-problem', app.hourProblem)),
+
+						Option.isSome(app.hourProblem) && section(h, 'hour', '', problemRow(h, 'hour-problem', app.hourProblem)),
 						(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
 							section(h, 'processes', app.processTitle, [
 								...Array.map(app.processes, process =>
@@ -81,7 +81,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 										)
 									)
 								),
-								problemRow(h, screen, 'processes-problem', app.processProblem)
+								problemRow(h, 'processes-problem', app.processProblem)
 							]),
 						Array.isReadonlyArrayNonEmpty(links) &&
 							section(
@@ -105,15 +105,13 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 							),
 						(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
 							section(h, 'facts', 'Details', [
-								problemRow(h, screen, 'restarts-problem', app.restartProblem),
+								problemRow(h, 'restarts-problem', app.restartProblem),
 								...Array.map(app.facts, fact =>
 									Row.Root(h, {key: fact.id}).children(
 										Row.Content(h).children(
 											Row.Title(h, {text: fact.label}),
 											!String.isEmpty(fact.value) && Row.Value(h, {text: fact.value, wrap: true})
-										),
-										Option.isSome(fact.action) &&
-											screen.choose(Row.Action(h), 'click', () => fact.action).children('Expose')
+										)
 									)
 								)
 							])
@@ -123,7 +121,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 		lead: cover(h, app.item),
 		read: READY,
 		status: app.status.tone === 'healthy' ? undefined : Row.State(h, app.status.tone, app.status.text),
-		subtitle: app.request ?? Option.getOrUndefined(screen.listStatus),
+
 		title: app.name
 	} satisfies ColumnOptions<never>
 }

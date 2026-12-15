@@ -77,15 +77,17 @@ function readLink(h: WebHost, screen: OpmScreen, chapter: ChapterRow, label: str
 		)
 }
 
-// What a chapter's row says after its cover, in the web list and the MCP view alike: its number over a quiet line, its state, how far it was read as a bar, then the page reached in blue or its day in grey.
+// What a chapter's row says after its cover, in the web list and the MCP view alike: its number over a quiet line, its state or, while part read, how far as a bar, then the page reached in blue or its day in grey.
 export function chapterCells(h: WebHost, chapter: ChapterRow, line: string) {
 	return [
 		Row.Labels(h).children(
 			Row.Title(h, {text: chapter.data.title}),
 			String.isNonEmpty(line) && Row.Line(h).children(line)
 		),
-		chapter.state === 'reading' ? undefined : Row.State(h, chapter.indicator, chapter.status),
-		meter(h, chapter.ratio, {tone: BAR_TONES[chapter.state]}),
+		// One cue per row: a chapter part read shows its bar, every other its state, so an unread one draws no empty bar and a read one no full bar beside Read.
+		chapter.state === 'reading'
+			? meter(h, chapter.ratio, {tone: BAR_TONES.reading})
+			: Row.State(h, chapter.indicator, chapter.status),
 		Row.Value(h, {
 			text: chapter.progress?.line ?? chapter.date,
 			tone: chapter.state === 'reading' ? 'progress' : undefined
@@ -93,7 +95,7 @@ export function chapterCells(h: WebHost, chapter: ChapterRow, line: string) {
 	]
 }
 
-// A chapter: its cover, its number and name, its state, how far it was read as a bar, then the page reached in blue or its day in grey. A read chapter recedes.
+// A chapter: its cover, its number and name, its state or how far it was read as a bar, then the page reached in blue or its day in grey. A read chapter recedes.
 function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options: {readonly shown: boolean}) {
 	return Row.Root(h, {key: chapter.data.id})
 		.class('opm-chapter')
@@ -165,18 +167,19 @@ export function chapterList(h: WebHost, screen: OpmScreen, read: PaneRead) {
 	} satisfies ColumnOptions<never>
 }
 
-// How far the chapter was read: a ring with its share, the page reached and what is left, or its length where it was not begun.
+// How far the chapter was read: a ring with its share, the page reached and what is left, or, where it was not begun, its length alone with no empty ring.
 function progressOf(h: WebHost, chapter: ChapterRow) {
 	if (chapter.pages === 0) return undefined
 	const left = chapter.pages - Number.round(chapter.ratio * chapter.pages, 0)
 	return h.div.class('opm-progress').children(
-		h.span
-			.class('opm-ring')
-			.attr('aria-hidden', 'true')
-			.children(
-				meter(h, chapter.ratio, {ring: 56, thickness: 0.2, tone: BAR_TONES[chapter.state]}),
-				h.b.children(percentOf(Number.round(chapter.ratio * 100, 0)))
-			),
+		chapter.ratio > 0 &&
+			h.span
+				.class('opm-ring')
+				.attr('aria-hidden', 'true')
+				.children(
+					meter(h, chapter.ratio, {ring: 56, thickness: 0.2, tone: BAR_TONES[chapter.state]}),
+					h.b.children(percentOf(Number.round(chapter.ratio * 100, 0)))
+				),
 		h.div.children(
 			h.strong.children(chapter.progress?.line ?? countOf(chapter.pages, 'page', 'pages')),
 			h.small.children(chapter.state === 'reading' ? `${countOf(left, 'page', 'pages')} left` : chapter.status)

@@ -26,9 +26,9 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					detail: screen.articleOpen || Option.isSome(screen.article) ? article(screen, theme) : detail(screen, theme),
 					list: {
 						content: layout => saved(h, screen, theme, layout),
+						notice: screen.saved,
 						noun: 'Notes',
 						read: screen.notesRead,
-						subtitle: screen.saved,
 						title: 'Stash',
 						toolbar: screen.toolbar
 					},
