@@ -24,6 +24,18 @@
 	right: 0;
 }
 
+.design-plot-area > .design-plot-picked {
+	background: var(--ink2);
+	bottom: 0;
+	height: 100%;
+	width: 1px;
+}
+
+.design-plot-area:has(:focus-visible) {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+}
+
 .design-plot-area > svg {
 	display: block;
 	height: 100%;

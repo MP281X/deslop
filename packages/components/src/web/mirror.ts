@@ -22,7 +22,7 @@ const STEPS = [1, 2, 2.5, 5, 10]
 export type MirrorTap = {readonly index: number; readonly keyed: boolean}
 
 // The slot the chart's range lands on.
-const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
+export const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 	watch<MirrorTap>(out => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The mirror chart needs an HTML element')
 		const plot = node
@@ -90,6 +90,39 @@ export type MirrorOptions = {
 	readonly up: readonly MirrorBar[]
 	// The chart's tap, from a component's part.
 	readonly watch?: View.Part<string, [mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>]>
+}
+
+export function chartSlider<M>(
+	h: Html.H<M>,
+	options: {readonly held?: boolean; readonly label: string; readonly slots: number},
+	moment: NonNullable<MirrorOptions['moment']>
+) {
+	const held = options.held === true
+	return h.input
+		.key('scrub')
+		.class('design-scrub')
+		.style({
+			...fill,
+			appearance: 'none',
+			background: 'transparent',
+			blockSize: '100%',
+			cursor: 'crosshair',
+			inlineSize: '100%',
+			margin: '0',
+			opacity: '0',
+			touchAction: 'pan-y',
+			zIndex: '2'
+		})
+		.attrs({
+			'aria-disabled': held ? 'true' : undefined,
+			'aria-label': options.label,
+			'aria-valuetext': held ? `${moment.text}, updating` : moment.text,
+			max: String.String(Number.decrement(options.slots)),
+			min: '0',
+			step: '1',
+			type: 'range'
+		})
+		.value(String.String(moment.index))
 }
 
 function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, options: {readonly up: boolean}) {
@@ -235,32 +268,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 			upperHalf,
 			lowerHalf,
 			// A held chart keeps its slider in place, so focus on it survives the next read; it reads as updating and moves no more.
-			Predicate.isNotUndefined(options.moment) &&
-				h.input
-					.key('scrub')
-					.class('design-scrub')
-					.style({
-						...fill,
-						appearance: 'none',
-						background: 'transparent',
-						blockSize: '100%',
-						cursor: 'crosshair',
-						inlineSize: '100%',
-						margin: '0',
-						opacity: '0',
-						touchAction: 'pan-y',
-						zIndex: '2'
-					})
-					.attrs({
-						'aria-disabled': held ? 'true' : undefined,
-						'aria-label': options.label,
-						'aria-valuetext': held ? `${options.moment.text}, updating` : options.moment.text,
-						max: String.String(Number.decrement(options.slots)),
-						min: '0',
-						step: '1',
-						type: 'range'
-					})
-					.value(String.String(options.moment.index))
+			Predicate.isNotUndefined(options.moment) && chartSlider(h, options, options.moment)
 		)
 	return h.div
 		.class('design-mirror')

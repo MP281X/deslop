@@ -1,8 +1,11 @@
 import './plot.css'
 
-import {Array, Function, Number, Option, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
+
+import {Tap, chartSlider} from './mirror.ts'
+import type {MirrorOptions} from './mirror.ts'
 
 import type {Tone} from '#src/shared/tokens.ts'
 import {colors} from '#src/shared/tokens.ts'
@@ -12,6 +15,15 @@ export type PlotOptions = {
 	readonly label: string
 	// One reading per slot, oldest first; a slot not read leaves a gap in the line.
 	readonly points: readonly Option.Option<number>[]
+	// A keyboard or pointer selection shared by the plots on this board.
+	readonly scrub?:
+		| {
+				readonly index: number
+				readonly picked: boolean
+				readonly text: string
+				readonly watch: NonNullable<MirrorOptions['watch']>
+		  }
+		| undefined
 	readonly tickLabel: (value: number) => string
 	// Gridlines from zero to the top of the scale, which the line and the labels share. Labels carry no unit: the heading says it once.
 	readonly ticks: readonly number[]
@@ -45,12 +57,12 @@ export function LinePlot<M>(h: Html.H<M>, options: PlotOptions) {
 						run,
 						Array.map(point => `${point.index} ${point.y.toFixed(2)}`),
 						Array.join('L')
-					)}`
+					)}${run.length === 1 ? 'h0' : ''}`
 			})
 		),
 		Array.join('')
 	)
-	const area = pipe(
+	const fill = pipe(
 		runs,
 		Array.map(
 			Array.match({
@@ -66,24 +78,32 @@ export function LinePlot<M>(h: Html.H<M>, options: PlotOptions) {
 		Array.join('')
 	)
 	const viewBox = `0 0 ${Number.max(1, Number.decrement(options.points.length))} 100`
+
+	const area = h.div.class('design-plot-area').children(
+		Array.map(options.ticks, tick => h.i.key(String.String(tick)).style({'--at': String.String(tick / top)})),
+		h
+			.el('svg')
+			.attr('class', 'design-plot-fill')
+			.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox})
+			.children(h.el('path').attrs({d: fill})),
+		h
+			.el('svg')
+			.attr('class', 'design-plot-line')
+			.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox})
+			.children(h.el('path').attrs({d: line, 'vector-effect': 'non-scaling-stroke'})),
+		options.scrub?.picked === true &&
+			h.i
+				.class('design-plot-picked')
+				.style({left: `${(options.scrub.index / Number.max(1, Number.decrement(options.points.length))) * 100}%`}),
+		Predicate.isNotUndefined(options.scrub) &&
+			chartSlider(h, {label: options.label, slots: options.points.length}, options.scrub)
+	)
 	return h.figure
 		.class('design-plot')
 		.style({color: colors[options.tone ?? 'healthy']})
-		.attrs({'aria-label': options.label, role: 'img'})
+		.attrs({'aria-label': options.label, role: Predicate.isUndefined(options.scrub) ? 'img' : 'group'})
 		.children(
-			h.div.class('design-plot-area').children(
-				Array.map(options.ticks, tick => h.i.key(String.String(tick)).style({'--at': String.String(tick / top)})),
-				h
-					.el('svg')
-					.attr('class', 'design-plot-fill')
-					.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox})
-					.children(h.el('path').attrs({d: area})),
-				h
-					.el('svg')
-					.attr('class', 'design-plot-line')
-					.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox})
-					.children(h.el('path').attrs({d: line, 'vector-effect': 'non-scaling-stroke'}))
-			),
+			Predicate.isUndefined(options.scrub) ? area : options.scrub.watch(area, Tap({})),
 			h.div
 				.class('design-plot-ticks')
 				.attr('aria-hidden', 'true')
