@@ -2,7 +2,7 @@ import {Array, DateTime, Function, Option, Schema, SchemaGetter, String, Struct,
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {agoOf, countFormat, inZone} from '@deslop/components/format'
+import {agoOf, countFormat, dayOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {CommandControl, SymbolName} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
@@ -183,7 +183,7 @@ export type AuthRow = {
 	readonly name: string
 	readonly role: Role
 	readonly sessions: PersonSessions
-	// When they asked, as `5 h ago`, or the month they joined.
+	// The day they asked or joined, as `24 Nov`.
 	readonly since: string
 	readonly state: PersonState
 	readonly waiting: boolean
@@ -224,15 +224,11 @@ function personRow(person: ListedPerson, now: DateTime.Utc) {
 	const login = `@${person.name}`
 	const signIn: SignInWay = String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet'
 	const sessions = personSessions(person.sessions, now)
-	const since = Option.getOrElse(
-		waiting
-			? pipe(
-					person.requestedAt,
-					Option.orElse(() => person.since),
-					Option.map(at => agoOf(at, now))
-				)
-			: Option.map(person.since, at => inZone(at, 'month')),
-		Function.constant('—')
+	// One form for every row: the day they asked, or the day they joined.
+	const since = pipe(
+		waiting ? Option.orElse(person.requestedAt, () => person.since) : person.since,
+		Option.map(at => dayOf(at, now)),
+		Option.getOrElse(Function.constant('—'))
 	)
 	return {
 		acts: actsFor(person.role),

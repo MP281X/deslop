@@ -77,6 +77,11 @@ export type PassRow = {
 }
 
 // The secondary place label under a route's code: full station name for trains, else the city when distinct from the airport code; none when the code already is that name.
+// Which leg of the day's journey, as every surface says it: `Leg 3 of 3`.
+function legOf(position: {readonly day: readonly unknown[]; readonly index: number}) {
+	return `Leg ${Number.increment(position.index)} of ${position.day.length}`
+}
+
 export function endCity(pass: BoardingPass, end: Omit<BoardingPass['from'], 'was'>) {
 	const name = pass.ground ? end.name : end.city
 	return end.code === name ? '' : name
@@ -262,10 +267,7 @@ export function boardingPass(
 	const times = departureTimes(flight)
 
 	return {
-		airline:
-			position.day.length > 1
-				? `Leg ${Number.increment(position.index)} of ${position.day.length} · ${flight.airline}`
-				: flight.airline,
+		airline: position.day.length > 1 ? `${legOf(position)} · ${flight.airline}` : flight.airline,
 		connection: Option.map(position.next, to => {
 			const change = changeWords(flight, to)
 			const trouble = troubleOf(to, now)
@@ -383,10 +385,7 @@ export function boardingPass(
 				Option.map(stops => `${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}`)
 			),
 			Option.some(flight.airline),
-			Option.liftPredicate(
-				`${flight.mode} ${Number.increment(position.index)} of ${position.day.length}`,
-				() => position.day.length > 1
-			)
+			Option.liftPredicate(legOf(position), () => position.day.length > 1)
 		]),
 		symbol: MODE_SYMBOLS[flight.mode],
 		// The operator is on the pass's hero, so the title is the number alone.

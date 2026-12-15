@@ -4,6 +4,7 @@ import {Array, Cause, DateTime, Option, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {dayOf} from '@deslop/components/format'
 import {AuthError, AuthReason, UserId} from '@deslop/runtime/shared/auth'
 
 import {ListedPerson, PeopleReadError} from './contract.ts'
@@ -75,8 +76,18 @@ it('every person leads with their handle, so two of one name read apart, and say
 	assert.deepStrictEqual(
 		Array.map(rows, row => ({line: row.line, name: row.name, since: row.since, state: row.state})),
 		[
-			{line: '@theopark · GitHub', name: 'Theo Park', since: '2\u00a0h ago', state: {text: 'Waiting', tone: 'warning'}},
-			{line: '@theop · GitHub', name: 'Theo Park', since: '1\u00a0h ago', state: {text: 'Waiting', tone: 'warning'}},
+			{
+				line: '@theopark · GitHub',
+				name: 'Theo Park',
+				since: dayOf(hoursAgo(2), NOW),
+				state: {text: 'Waiting', tone: 'warning'}
+			},
+			{
+				line: '@theop · GitHub',
+				name: 'Theo Park',
+				since: dayOf(hoursAgo(1), NOW),
+				state: {text: 'Waiting', tone: 'warning'}
+			},
 			{line: '@pixel · Admin · Tailnet', name: 'pixel', since: '—', state: {text: 'Idle', tone: 'inactive'}},
 			{line: '@nora · Member · GitHub', name: 'nora', since: '—', state: {text: 'Active 3\u00a0h ago', tone: 'healthy'}}
 		]

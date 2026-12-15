@@ -5,6 +5,7 @@ import {Array, DateTime, Duration} from 'effect'
 import {
 	capacityFigure,
 	clockIn,
+	inZone,
 	compactCountFormat,
 	durationFigure,
 	figureText,
@@ -73,6 +74,7 @@ it('puts each unit in its slot and keeps one precision per unit', () => {
 				memoryFigure(0.4),
 				memoryFigure(86.2),
 				memoryFigure(5400),
+				memoryFigure(150_000),
 				capacityFigure(433.06),
 				capacityFigure(1836.5),
 				durationFigure(Duration.millis(0.2)),
@@ -89,6 +91,7 @@ it('puts each unit in its slot and keeps one precision per unit', () => {
 			'<1\u00a0MB',
 			'86\u00a0MB',
 			'5.4\u00a0GB',
+			'150\u00a0GB',
 			'433\u00a0GB',
 			'1,837\u00a0GB',
 			'<1\u00a0ms',
@@ -133,4 +136,9 @@ it('names every range the same way', () => {
 		'7\u00a0d',
 		'30\u00a0d'
 	])
+})
+
+it('writes a short month in three letters on every engine, as the iPhone does', () => {
+	const september = DateTime.makeZonedUnsafe(DateTime.makeUnsafe('2026-09-25T12:00:00Z'), {timeZone: 'Europe/Rome'})
+	assert.deepStrictEqual([inZone(september, 'day'), inZone(september, 'month')], ['25 Sep', 'Sep 2026'])
 })
