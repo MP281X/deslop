@@ -38,8 +38,8 @@
 	--gateway-action: 88px;
 }
 
+/* A row's action is drawn as every row's action is, outlined, on one width so states and actions keep their column edges. */
 [data-app='gateway'] .gateway-row > .split-button {
-	border-color: transparent;
 	margin-inline-end: 0;
 	padding-inline: 4px;
 	width: var(--gateway-action);
@@ -77,8 +77,9 @@
 	gap: 8px;
 }
 
+/* Bars take a fixed share so they line up across rows, small enough that a name and its state stay whole beside the action. */
 [data-app='gateway'] .gateway-amount {
-	flex: 0 0 40%;
+	flex: 0 0 30%;
 	margin-inline-end: 8px;
 	min-width: 112px;
 }
@@ -129,12 +130,13 @@
 	flex-basis: 100%;
 }
 
-/* In a narrow list the state and its glyph move together under the name. */
-@container (width < 560px) {
+/* Only a list too narrow for the name, its state and its action on one line moves the state and its glyph under the name, inside the row's one height. */
+@container (width < 440px) {
 	[data-app='gateway'] .gateway-row-content > .design-row-labels:has(.gateway-state) {
 		align-items: stretch;
 		flex-direction: column;
 		gap: 0;
+		padding-block: 0;
 	}
 	[data-app='gateway'] .gateway-state {
 		flex: none;
