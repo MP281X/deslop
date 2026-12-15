@@ -1,10 +1,10 @@
-import {Number, Array, Duration, Function, HashSet, Option, Predicate, pipe} from 'effect'
+import {Number, Array, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {momentLabel, slotIndex, ticksOf} from '@deslop/components/board'
+import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/board'
 import '@deslop/components/web/auth.css'
-import {Figure, compactCountFormat, countFormat, durationOf, inZone, rangeLabel} from '@deslop/components/format'
+import {Figure, compactCountFormat, countFormat, inZone, rangeLabel} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
@@ -312,8 +312,8 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 									total: Option.none()
 								}),
 								{
-									// How long one bar is beside the heading, and the allowed requests green over the denied ones red, keyed at its end, as every chart says them.
-									caption: `per ${durationOf(Duration.millis(board.slot))}`,
+									// How long one bar is beside the heading, or the picked bar's moment, and the allowed requests green over the denied ones red, keyed at its end, as every chart says them.
+									caption: slotCaption(board, screen.home.range, picked.at),
 									trailing: legend(h, [
 										{color: colors.healthy, label: 'allowed'},
 										{color: colors.error, label: 'denied'}

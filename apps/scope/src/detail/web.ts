@@ -2,7 +2,7 @@ import {Array, Duration, Function, Number, Option, Predicate, String, Struct, pi
 
 import type {View} from 'effect/ui'
 
-import {durationOf} from '@deslop/components/format'
+import {slotCaption} from '@deslop/components/board'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -252,7 +252,7 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 											total: Option.none()
 										}),
 										{
-											caption: `per ${durationOf(Duration.millis(drawn.board.slot))}`,
+											caption: slotCaption(drawn.board, screen.activityRange, picked.at),
 											// The passed runs green over the failed ones red, keyed at the heading's end.
 											trailing: legend(h, [
 												{color: colors.healthy, label: 'passed'},

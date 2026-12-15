@@ -1,8 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Function, Number, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Struct, pipe} from 'effect'
 
-import {bars, momentLabel, momentOf, slotIndex, ticksOf} from '#src/shared/board.ts'
+import {bars, momentLabel, momentOf, slotCaption, slotIndex, ticksOf} from '#src/shared/board.ts'
+import {durationOf} from '#src/shared/format.ts'
 
 // The axis of a board of 60 slots a minute apart.
 const BOARD = {first: 1440 - 60, moments: Array.makeBy(60, Function.constUndefined), slot: 60_000}
@@ -35,6 +36,12 @@ it('names a slot by the time it starts, whole slots from the epoch', () => {
 	const hour = {first: Math.floor(epochMillis('2026-12-04T12:00:00Z') / 60_000), slot: 60_000}
 	assert.strictEqual(momentLabel(hour, '1h', 0), momentOf('1h', 60_000, epochMillis('2026-12-04T12:00:00Z')))
 	assert.strictEqual(momentLabel(hour, '1h', 5), momentOf('1h', 60_000, epochMillis('2026-12-04T12:05:00Z')))
+})
+
+it("captions a chart with one bar's span, or the picked bar's moment", () => {
+	const hour = {first: Math.floor(epochMillis('2026-12-04T12:00:00Z') / 60_000), slot: 60_000}
+	assert.strictEqual(slotCaption(hour, '1h', Option.none()), `per ${durationOf(Duration.minutes(1))}`)
+	assert.strictEqual(slotCaption(hour, '1h', Option.some(5)), momentLabel(hour, '1h', 5))
 })
 
 it('names a moment on a 24-hour clock, or a date for ranges of days, whatever the device locale', () => {

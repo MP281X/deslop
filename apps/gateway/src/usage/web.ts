@@ -1,9 +1,9 @@
-import {Array, Duration, Function, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {momentLabel, slotIndex, ticksOf} from '@deslop/components/board'
-import {Figure, compactCountFormat, countFormat, durationOf, percentFigure} from '@deslop/components/format'
+import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/board'
+import {Figure, compactCountFormat, countFormat, percentFigure} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors, stateTone} from '@deslop/components/tokens'
@@ -233,7 +233,7 @@ function metrics(h: WebHost, items: readonly {readonly label: string; readonly v
 		)
 }
 
-// A chart under its name and what one bar measures, such as "$ per 24 min".
+// A chart under its name and what one bar measures, such as "$ per 24 min", or the picked bar's moment.
 function chartSection(h: WebHost, title: string, unit: string, chart: MirrorOptions) {
 	return figureSection(
 		h,
@@ -262,7 +262,7 @@ function usageRows(
 	const bars = barsOf(board, colors.ink2)
 	const slots = spanOf(board, picked.at)
 	const height = 'clamp(120px, 20dvh, 240px)'
-	const per = `per ${durationOf(Duration.millis(board.slot))}`
+	const per = slotCaption(board, screen.directory.usagePeriod, picked.at)
 	return DirectoryPane.match(pane, {
 		Key: key => {
 			if (Option.isNone(screen.aiUsage.value)) return []
@@ -286,7 +286,7 @@ function usageRows(
 				chartSection(
 					h,
 					'Spend',
-					`$ ${per}`,
+					per,
 					boardChart(board, screen, picked, {
 						format: dollarTick,
 						height,
