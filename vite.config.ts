@@ -35,6 +35,11 @@ const REPOSITORY_SYNTAX = [
 		message:
 			"Format a date with inZone from @deslop/components/format: a new Intl.DateTimeFormat reads the device's locale, so a US device shows a 12-hour clock beside the 24-hour one.",
 		selector: 'NewExpression[callee.object.name="Intl"][callee.property.name="DateTimeFormat"]'
+	},
+	{
+		message:
+			'Format a date with inZone from @deslop/components/format, which keeps one form for every surface: DateTime.format builds its own options, so one date reads two ways.',
+		selector: 'CallExpression[callee.object.name="DateTime"][callee.property.name="format"]'
 	}
 ]
 

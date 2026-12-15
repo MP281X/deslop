@@ -8,12 +8,14 @@ import {
 	compactCountFormat,
 	durationFigure,
 	figureText,
+	agoOf,
 	isSameDay,
 	memoryFigure,
 	middle,
 	percentFigure,
 	rangeLabel,
 	shortHash,
+	spanOf,
 	usdFigure
 } from '#src/shared/format.ts'
 
@@ -67,6 +69,7 @@ it('puts each unit in its slot and keeps one precision per unit', () => {
 			[
 				percentFigure(0.0084),
 				percentFigure(6.62),
+				percentFigure(99.98),
 				memoryFigure(0.4),
 				memoryFigure(86.2),
 				memoryFigure(5400),
@@ -79,7 +82,18 @@ it('puts each unit in its slot and keeps one precision per unit', () => {
 			],
 			figureText
 		),
-		['<0.1 %', '6.6 %', '<1 MB', '86 MB', '5.4 GB', '433 GB', '1,837 GB', '<1 ms', '8.2 h', '$0.03', '<$0.01']
+		['<0.1 %', '6.6 %', '100 %', '<1 MB', '86 MB', '5.4 GB', '433 GB', '1,837 GB', '<1 ms', '8.2 h', '$0.03', '<$0.01']
+	)
+})
+
+it('writes ages and spans in the units a duration reads in', () => {
+	const now = DateTime.makeUnsafe('2026-12-15T12:00:00Z')
+	assert.deepStrictEqual(
+		[
+			...Array.map([20, 300, 7 * 3600, 2 * 86_400], seconds => agoOf(DateTime.subtract(now, {seconds}), now)),
+			...Array.map([Duration.seconds(20), Duration.minutes(45), Duration.minutes(123)], spanOf)
+		],
+		['Just now', '5 min ago', '7 h ago', '2 d ago', '<1 min', '45 min', '2 h 03 min']
 	)
 })
 

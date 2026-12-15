@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Equal, Number, Option, Schema, Struct, pipe} from 'effect'
 
-import {clockIn} from '@deslop/components/format'
+import {clockIn, spanOf} from '@deslop/components/format'
 
 import type {Flight} from '#flights/contract.ts'
 import {
@@ -15,7 +15,7 @@ import {
 	placeOf,
 	isBooked
 } from '#flights/shared.ts'
-import {changeOf, spanLabel} from '#journey/shared.ts'
+import {changeOf} from '#journey/shared.ts'
 
 export type ProblemStatus = typeof ProblemStatus.Type
 export const ProblemStatus = Schema.Literals(['error', 'warning'])
@@ -30,7 +30,7 @@ export function inSpan(span: Duration.Duration) {
 		if (days === 1) return 'in a day'
 		return `in ${days} days`
 	}
-	return `in ${spanLabel(span)}`
+	return `in ${spanOf(span)}`
 }
 
 // The change from one flight to the next in words: "1h 15m to change", tight with what it was booked as.
@@ -40,9 +40,9 @@ export function changeWords(feeder: Flight, flight: Flight) {
 		onSome: change => ({
 			label: Duration.isLessThanOrEqualTo(change.now, Duration.zero)
 				? 'Connection at risk'
-				: `${spanLabel(change.now)} to change`,
+				: `${spanOf(change.now)} to change`,
 			tight: change.tight,
-			was: Option.liftPredicate(`was ${spanLabel(change.booked)}`, () => change.tight)
+			was: Option.liftPredicate(`was ${spanOf(change.booked)}`, () => change.tight)
 		})
 	})
 }

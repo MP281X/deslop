@@ -15,6 +15,8 @@ import {
 	pipe
 } from 'effect'
 
+import {inZone} from '@deslop/components/format'
+
 import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
 import {
 	afterArrival,
@@ -171,13 +173,7 @@ export function pastOf(flights: FlightList, now: DateTime.Utc) {
 
 // "Monday 23 November", the date the flight leaves on where it leaves.
 export function dateOf(flight: Flight) {
-	return DateTime.format(departureOf(flight), {
-		day: 'numeric',
-		locale: 'en-GB',
-		month: 'long',
-		timeZone: flight.from.timeZone,
-		weekday: 'long'
-	})
+	return inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'date')
 }
 
 // The coming flights, soonest day first, each day whole: a connection follows the change to it, found among every flight saved so it keeps its row across a date and after the flight before it left the list.

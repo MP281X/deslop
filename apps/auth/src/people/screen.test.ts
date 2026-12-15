@@ -68,7 +68,7 @@ it('a waiting person says how long ago they asked, and a member how they sign in
 		Array.map(rows, row => ({asked: row.asked, facts: row.facts, line: row.item.line})),
 		[
 			{
-				asked: Option.some('@giuliarossi · 2h'),
+				asked: Option.some('@giuliarossi · 2 h'),
 				facts: {role: 'Waiting', signIn: 'GitHub', username: '@giuliarossi'},
 				line: '@giuliarossi · GitHub'
 			},

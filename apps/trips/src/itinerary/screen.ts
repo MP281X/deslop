@@ -1,6 +1,6 @@
 import {Array, DateTime, Function, HashMap, HashSet, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
-import {clockIn} from '@deslop/components/format'
+import {clockIn, inZone} from '@deslop/components/format'
 
 import {bookedPlaces, boardingPost, changeWords, stationChange, troubleOf} from './shared.ts'
 import type {ProblemStatus} from './shared.ts'
@@ -113,13 +113,7 @@ function dayWords(flight: Flight, now: DateTime.Utc) {
 	const ahead = daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone)
 	if (ahead === 0) return 'Today'
 	if (ahead === 1) return 'Tomorrow'
-	return DateTime.format(departureOf(flight), {
-		day: 'numeric',
-		locale: 'en-GB',
-		month: 'short',
-		timeZone: flight.from.timeZone,
-		weekday: 'short'
-	})
+	return inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday')
 }
 
 // The leg the day waits on, told large: its two ends with their times and any delay, then boarding, where it is boarded with the post it moved from, and where the travellers sit.

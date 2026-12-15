@@ -15,6 +15,7 @@ const COMPACT_STEPS = [
 const NUMBERS = 'en'
 
 const DATE_KINDS = {
+	date: {day: 'numeric', month: 'long', weekday: 'long'},
 	day: {day: 'numeric', month: 'short'},
 	dayWithYear: {day: 'numeric', month: 'short', year: 'numeric'},
 	millisecond: {fractionalSecondDigits: 3, hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'},
@@ -29,7 +30,10 @@ const dateFormats = MutableHashMap.empty<readonly [string, DateKind], Intl.DateT
 export type ClockUnit = typeof ClockUnit.Type
 export const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
 export type DateKind = typeof DateKind.Type
-export const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'weekday', 'year'])])
+export const DateKind = Schema.Union([
+	ClockUnit,
+	Schema.Literals(['date', 'day', 'dayWithYear', 'month', 'weekday', 'year'])
+])
 
 // A hash shown as GitHub shows a commit: its first seven characters, which are unique enough to read and compare. Search, links and copies keep the whole value; any other text is unchanged.
 export function shortHash(value: string) {
@@ -85,18 +89,32 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 	)
 }
 
-// The date or time of day in the instant's zone: "15:28" (to the second or millisecond where a trace needs it), "Nov 2026", "Fri 4 Dec" for a feed title.
+// The date or time of day in the instant's zone: "15:28" (to the second or millisecond where a trace needs it), "Nov 2026", "Fri 4 Dec" for a feed title, "Monday 23 November" for a date in full.
 export function inZone(at: DateTime.DateTime, kind: DateKind) {
 	return dateFormat(at, kind).format(DateTime.toEpochMillis(at))
 }
 
-// How long ago, in its largest whole unit: "now" within the first minute, then "5m", "3h", "2d".
+// How long ago, in its largest whole unit, in the units a duration reads in: "now" within the first minute, then "5 min", "3 h", "2 d".
 export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 	const minutes = Number.max(0, Math.floor(Duration.toMinutes(DateTime.distance(since, now))))
 	if (minutes < 1) return 'now'
-	if (minutes < 60) return `${minutes}m`
-	if (minutes < 1440) return `${Math.floor(minutes / 60)}h`
-	return `${Math.floor(minutes / 1440)}d`
+	if (minutes < 60) return `${minutes} min`
+	if (minutes < 1440) return `${Math.floor(minutes / 60)} h`
+	return `${Math.floor(minutes / 1440)} d`
+}
+
+// How long ago as a sentence reads it: "Just now", "5 min ago", "3 h ago".
+export function agoOf(since: DateTime.DateTime, now: DateTime.DateTime) {
+	const age = ageOf(since, now)
+	return age === 'now' ? 'Just now' : `${age} ago`
+}
+
+// A length of time as a timetable writes it: "45 min", "<1 min", then hours with two-digit minutes, "2 h 03 min".
+export function spanOf(span: Duration.Duration) {
+	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
+	if (minutes === 0 && Duration.isPositive(span)) return '<1 min'
+	if (minutes < 60) return `${minutes} min`
+	return `${Math.floor(minutes / 60)} h ${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')} min`
 }
 
 // A number as the system shows it: the digits in ink, then the unit one step dimmer in a slot as wide as the column's widest unit, so a column's digits end on one edge. `prefix` sits before the digits with no gap, as `$`.
@@ -112,13 +130,13 @@ export function figureText(figure: Figure) {
 	return `${figure.prefix}${figure.value}${String.isEmpty(figure.unit) ? '' : ` ${figure.unit}`}`
 }
 
-// A share of a whole, to a tenth: "6.6 %", and "<0.1 %" for a share too small to read as more than nothing.
+// A share of a whole, to a tenth: "6.6 %", a whole share without one, "100 %", and "<0.1 %" for a share too small to read as more than nothing.
 export function percentFigure(value: number) {
 	return Figure.make({
 		prefix: '',
 		slot: 'percent',
 		unit: '%',
-		value: value > 0 && value < 0.05 ? '<0.1' : Number.round(value, 1).toFixed(1)
+		value: value > 0 && value < 0.05 ? '<0.1' : fractionFormat.format(Number.round(value, 1))
 	})
 }
 
