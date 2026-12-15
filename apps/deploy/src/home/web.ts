@@ -195,7 +195,12 @@ export function workloadSections(
 						LogoTile(h, {symbol: summary.symbol}),
 						h.span.class('deploy-fold-title').children(title),
 						h.span.class('deploy-fold-count').children(summary.count),
-						h.span.class('deploy-fold-state').children(Row.State(h, summary.status.tone, summary.status.text))
+						h.span
+							.class('deploy-fold-state')
+							.children(
+								Row.State(h, summary.status.tone, summary.status.text),
+								Option.getOrUndefined(Option.map(summary.after, after => h.span.children(` · ${after}`)))
+							)
 					),
 					rowList(h).children(Array.map(rows, draw))
 				)

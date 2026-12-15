@@ -324,6 +324,7 @@ it('keeps a failed job and its reason visible alongside its next run', () => {
 	)
 	const summary = groupSummary('Jobs', [job])
 	assert.isTrue(summary.attention)
-	assert.deepStrictEqual(summary.status, {text: `1 failed · ${job.next.text}`, tone: 'error'})
+	assert.deepStrictEqual(summary.status, {text: '1 failed', tone: 'error'})
+	assert.deepStrictEqual(summary.after, Option.some(job.next.text))
 	assert.isTrue(String.startsWith(job.next.text, 'Next '))
 })

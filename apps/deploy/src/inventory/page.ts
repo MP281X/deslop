@@ -3,7 +3,7 @@ import {Array, DateTime, Filter, HashSet, Number, Option, Order, Predicate, Stri
 
 import {ExposureName, HttpsExposure, Job, JobName, ManagedApp, ProcessSummary} from './contract.ts'
 import type {InventoryItem, Snapshot, InventoryCursor, InventoryQuery} from './contract.ts'
-import {healthRank, important, rowUsageOrder, workloadName, workloads} from './shared.ts'
+import {healthRank, important, rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
 import {processTree} from '#processes/shared.ts'
@@ -40,8 +40,6 @@ function summaryOf(node: ProcessNode): ProcessSummary {
 		name: node.label.name
 	})
 }
-
-const appOrder = pipe(Order.Number, Order.mapInput(healthRank), Order.combine(rowUsageOrder))
 
 const jobOrder = pipe(
 	Order.Number,
@@ -85,7 +83,7 @@ export function inventoryPage(
 					)) &&
 				(!onlyFailing || row.item.health !== 'quiet')
 		),
-		Array.sort(appOrder),
+		Array.sort(rowOrder),
 		Array.map(row => {
 			const reachable = pipe(
 				[...row.listeners, ...row.exposures],

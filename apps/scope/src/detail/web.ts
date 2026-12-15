@@ -5,6 +5,7 @@ import type {View} from 'effect/ui'
 import {slotCaption} from '@deslop/components/board'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
+import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
@@ -137,11 +138,12 @@ function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 		? []
 		: Array.map(found.fields, field =>
 				Row.Root(h, {code: true, key: field.id}).children(
-					Row.Content(h).children(
+					// A field that names a page is its link out, marked as leaving the app.
+					(Predicate.isUndefined(field.url) ? Row.Content(h) : Row.External(h, {href: field.url})).children(
 						Row.Title(h, {text: field.label, wrap: true}),
-						!String.isEmpty(field.value) && Row.Value(h, {full: field.full, text: field.value, wrap: true})
-					),
-					Predicate.isNotUndefined(field.url) && Row.ActionLink(h, {href: field.url}).children('Open')
+						!String.isEmpty(field.value) && Row.Value(h, {full: field.full, text: field.value, wrap: true}),
+						Predicate.isNotUndefined(field.url) && Icon(h, 'arrow.up.right', 14)
+					)
 				)
 			)
 	const failure = Option.map(ready.spanFailure, said => failureLine(h, said))

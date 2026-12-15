@@ -178,6 +178,11 @@
 		max-width: 60%;
 	}
 
+	/* A value beside a wrapping name sits on the name's first line, past the labels' own padding. */
+	.design-row:has([data-wrap]) > .design-row-content > .design-row-labels ~ .design-row-value {
+		padding-block-start: 4px;
+	}
+
 	.design-row-avatar {
 		align-items: center;
 		background: var(--pressed);

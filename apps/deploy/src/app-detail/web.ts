@@ -2,6 +2,7 @@ import {String, Array, Function, Option, Predicate} from 'effect'
 
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors, stateTone} from '@deslop/components/tokens'
+import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {headerActions, list, section} from '@deslop/components/web/split'
@@ -89,18 +90,18 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 								h,
 								'links',
 								'',
+								// Each row is its link out, marked as leaving the app, as a pass's journey links are.
 								Array.map(links, link =>
 									Row.Root(h, {key: link.id}).children(
-										Row.Content(h).children(
+										Row.External(h, {href: link.url}).children(
 											Predicate.isUndefined(link.line) || String.isEmpty(link.line)
 												? Row.Title(h, {text: link.name, tone: link.tone})
 												: Row.Labels(h).children(
 														Row.Title(h, {text: link.name, tone: link.tone}),
 														Row.Line(h, {wrap: true}).children(link.line)
-													)
-										),
-										// One Open that goes there, as a link out.
-										Row.ActionLink(h, {href: link.url}).children('Open')
+													),
+											Icon(h, 'arrow.up.right', 14)
+										)
 									)
 								)
 							),

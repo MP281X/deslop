@@ -5,7 +5,6 @@ import {
 	Function,
 	HashMap,
 	HashSet,
-	Number,
 	Option,
 	Order,
 	Record,
@@ -304,8 +303,12 @@ export function healthRank(row: Row) {
 	return 2
 }
 
-export const rowUsageOrder = Order.mapInput(Order.flip(Order.Number), (row: Row) =>
-	pipe(Option.getOrElse(row.item.processes, Array.empty), Array.map(Struct.get('memory')), Number.sumAll)
+// Problems first, then by name, on the page and in list_apps alike: a row keeps its place while its memory drifts.
+export const rowOrder = pipe(
+	Order.Number,
+	Order.mapInput(healthRank),
+	Order.combine(Order.mapInput(Order.String, (row: Row) => String.toLowerCase(workloadName(row.item)))),
+	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
 )
 
 export function availablePorts(rows: readonly Row[]) {

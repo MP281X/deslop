@@ -291,7 +291,10 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 								open,
 								rows,
 								title: `${title} ${summary.count}`,
-								value: summary.status.text
+								value: Option.match(summary.after, {
+									onNone: () => summary.status.text,
+									onSome: after => `${summary.status.text} · ${after}`
+								})
 							},
 							el => screen.expand(el, 'isExpandedChange', title)
 						)

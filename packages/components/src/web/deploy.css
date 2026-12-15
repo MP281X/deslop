@@ -91,6 +91,13 @@
 	min-width: 0;
 }
 
+/* The next run after a problem stays quiet; only the problem takes the colour. */
+.deploy-fold-state > span:last-child:not(.design-row-status) {
+	color: var(--ink3);
+	font: 400 13px/20px var(--font-sans);
+	white-space: pre;
+}
+
 @container (width >= 440px) {
 	.deploy-fold > [role='list'] .deploy-name {
 		padding-inline-start: 24px;

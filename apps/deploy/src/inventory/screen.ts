@@ -28,7 +28,7 @@ import {DeployReadFailure, Operation} from '#reads'
 import {artwork} from './artwork.gen.ts'
 import {AppId, InventoryItem, InventoryWatch, ItemId, LogLine} from './contract.ts'
 import type {Process} from './contract.ts'
-import {healthRank, ownerOf, workloadName, workloads} from './shared.ts'
+import {ownerOf, rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
 const RESTART_TEXT: Readonly<Record<string, string>> = {
@@ -72,14 +72,6 @@ export const inventoryDialogs = {
 		problem: Schema.Option(Schema.String)
 	}
 }
-
-// Problems first, then by name: a row keeps its place while its memory drifts.
-const rowOrder = pipe(
-	Order.Number,
-	Order.mapInput(healthRank),
-	Order.combine(Order.mapInput(Order.String, (row: Row) => String.toLowerCase(workloadName(row.item)))),
-	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
-)
 
 export function host(url: string) {
 	return pipe(url, String.replace(/^https?:\/\//u, ''), String.split('/'))[0]
@@ -153,9 +145,11 @@ export function groupSummary(title: Foldable, apps: readonly ReturnType<typeof l
 	const issue = failed > 0 ? `${countFormat.format(failed)} failed` : `${countFormat.format(warnings)} ${warningLabel}`
 	const attention = failed + warnings > 0
 	return {
+		// What the group does next, quiet after the problem that takes the colour, such as the jobs' next run.
+		after: attention ? Option.some(status.text) : Option.none<string>(),
 		attention,
 		count: countFormat.format(apps.length),
-		status: attention ? {text: `${issue} · ${status.text}`, tone} : status,
+		status: attention ? {text: issue, tone} : status,
 		symbol: title === 'Jobs' ? ('arrow.clockwise' as const) : ('cube' as const)
 	}
 }
