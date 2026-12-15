@@ -14,7 +14,7 @@ import {endId} from './screen.ts'
 import type {Ending} from './screen.ts'
 
 import type {Board, BoardRow} from '#home/screen.ts'
-import {countOver, indexOf, sessionBars, sessionName, spanOf, totalOf} from '#home/screen.ts'
+import {SESSION_LABELS, countOver, indexOf, sessionBars, sessionName, spanOf, totalOf} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 export function endItem(session: BoardRow, from: Ending['from']) {
@@ -71,12 +71,12 @@ export function sessionDetail(h: PhoneHost, screen: ListedScreen, theme: Theme, 
 				rows: [
 					cell,
 					section<never>(system, 'from', '', [
-						fact<never>(system, theme, {id: 'browser', name: 'Browser', value: session.browser}),
-						fact<never>(system, theme, {id: 'device', name: 'Device', value: session.device}),
-						fact<never>(system, theme, {id: 'address', name: 'IP address', value: session.address}),
+						fact<never>(system, theme, {id: 'browser', name: SESSION_LABELS.browser, value: session.browser}),
+						fact<never>(system, theme, {id: 'device', name: SESSION_LABELS.device, value: session.device}),
+						fact<never>(system, theme, {id: 'address', name: SESSION_LABELS.address, value: session.address}),
 						fact<never>(system, theme, {
 							id: 'activity',
-							name: 'Last active',
+							name: SESSION_LABELS.lastActive,
 							value: Option.getOrElse(session.seen, Function.constant('—'))
 						}),
 						fact<never>(system, theme, {id: 'expiry', name: 'Ends in', value: `${session.daysLeft} d`})

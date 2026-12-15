@@ -18,12 +18,12 @@ import {NO_SESSIONS, Pane, detailRead, paneId, sessionName} from './screen.ts'
 import type {Board, BoardRow} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
-import {memberEntry, personEntry, personPage} from '#people/iphone.ts'
+import {memberEntry, personPage, removeAccessory, requestEntry} from '#people/iphone.ts'
 import type {AuthRow} from '#people/screen.ts'
 import {endItem, endQuestion, sessionDetail} from '#sessions/iphone.ts'
 import {deviceSymbol, IDLE_DAYS} from '#sessions/shared.ts'
 
-// What both columns draw from: the board of the viewer's own sessions over the range, and the other people.
+// What both columns draw from: the board of the viewer's own sessions over the range, and the people.
 export type Directory = {
 	readonly board: Option.Option<Board>
 	readonly people: readonly AuthRow[]
@@ -76,7 +76,7 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 	})
 }
 
-// The home: who is waiting for an answer, then every browser session with its time left, then every other person with when they joined.
+// The home: who is waiting for an answer, then everyone else with their state, then every browser session with its time left.
 export function home(screen: ListedScreen, directory: Directory, layout: ColumnLayout) {
 	const [members, waiting] = Array.partition(
 		directory.people,
@@ -89,8 +89,15 @@ export function home(screen: ListedScreen, directory: Directory, layout: ColumnL
 				section<never>(
 					system,
 					'answer',
-					'',
-					Array.map(waiting, person => personEntry(screen, directory.theme, person))
+					'Access requests',
+					Array.map(waiting, person => requestEntry(screen, directory.theme, person))
+				),
+			Array.isReadonlyArrayNonEmpty(members) &&
+				section<never>(
+					system,
+					'people',
+					'People',
+					Array.map(members, person => memberEntry(screen, directory.theme, person))
 				),
 			// An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
 			...Option.toArray(
@@ -111,16 +118,7 @@ export function home(screen: ListedScreen, directory: Directory, layout: ColumnL
 								})
 					)
 				)
-			),
-			Array.isReadonlyArrayNonEmpty(members) &&
-				countedSection<never>(
-					system,
-					directory.theme,
-					'people',
-					'People',
-					'Joined',
-					Array.map(members, person => memberEntry(directory.theme, person))
-				)
+			)
 		],
 		// Beside the open detail, the item it shows is selected before any tap.
 		selection: {
@@ -184,12 +182,13 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 				Person: found =>
 					pipe(
 						directory.people,
-						Array.findFirst(person => person.item.id === found.id),
+						Array.findFirst(person => person.id === found.id),
 						Option.match({
 							onNone: missing,
-							// Their name heads the page under their face, so the bar carries none.
+							// Their name heads the page under their face, so the bar carries none; Remove is its button.
 							onSome: person =>
 								({
+									accessory: removeAccessory(screen, person),
 									content: () => personPage(directory.theme, person),
 									read: READY,
 									title: ''
