@@ -116,6 +116,7 @@ export function section<M>(ui: SwiftUI, key: string, title: string, rows: Conten
 }
 
 function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: readonly Modifier[]) {
+	const textLines = options.wrap === true ? Array.empty<Modifier>() : lines
 	const quiet = Predicate.isUndefined(options.subtitleColor)
 		? SECONDARY
 		: Modifier.cases.foregroundStyle.make({style: options.subtitleColor})
@@ -150,7 +151,7 @@ function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: r
 							.Text<M>()
 							// Expo composes nested Text into a single SwiftUI value. Refresh it when a run changes ink.
 							.key(options.subtitleColor ?? 'secondary')
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), ...lines])
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), ...textLines])
 							.children(
 								ui.Text<M>().prop('text', options.subtitle).prop('modifiers', [quiet]),
 								Predicate.isNotUndefined(options.subtitleDetail) &&
@@ -321,6 +322,7 @@ export function chartCell<M>(
 
 		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure hidden until the new range arrives.
 		readonly held?: boolean | undefined
+		readonly key?: string
 		readonly pick: View.Part<string, []>
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
@@ -371,7 +373,7 @@ export function chartCell<M>(
 	)
 	return section<M>(
 		ui,
-		'chart',
+		options.key ?? 'chart',
 		'',
 		ui
 			.Column<M>()
