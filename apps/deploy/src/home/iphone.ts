@@ -132,10 +132,13 @@ function gauge(theme: Theme, label: string, value: Option.Option<number>, capaci
 						ring: 56,
 						tone: Option.isNone(fraction) ? 'inactive' : tone
 					}),
+					// The share inside the ring's hole, 56 pt less two strokes of 13% each, on one line that shrinks before it reaches the stroke.
 					text(percent, [
 						DIGITS,
 						Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-						Modifier.cases.minimumScaleFactor.make({factor: 0.7})
+						Modifier.cases.lineLimit.make({limit: 1}),
+						Modifier.cases.minimumScaleFactor.make({factor: 0.7}),
+						Modifier.cases.frame.make({maxWidth: Option.some(38)})
 					])
 				),
 			// The label alone where the ring already says the amount, as CPU's share; else its amount too.
