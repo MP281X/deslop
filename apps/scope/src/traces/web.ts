@@ -9,7 +9,7 @@ import {Row, stateMark} from '@deslop/components/web/row'
 import type {ScopeScreen} from '#app'
 
 import {
-	SPAN_STATES,
+	waterfallTicks,
 	TimelineRow,
 	foldLabel,
 	milliseconds,
@@ -59,7 +59,7 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// A trace's spans on one grid under their ruler: each name after its state's mark, indented by its depth; its bar along the trace's time in its state's colour; its duration with the unit dimmed. Short spans fold into one row that opens them. The MCP view delegates presses to its host bridge and needs no live navigation mount: its fold row is a button the bridge opens in place.
+// A trace's spans on one grid under their ruler: each name indented by its depth; its bar along the trace's time in its state's colour; its duration with the unit dimmed. Short spans fold into one row that opens them. The MCP view delegates presses to its host bridge and needs no live navigation mount: its fold row is a button the bridge opens in place.
 export function waterfall(
 	host: WebHost,
 	chart: Omit<Chart, 'width'>,
@@ -71,6 +71,7 @@ export function waterfall(
 	const expanded = options.open ? 'true' : 'false'
 	return (Predicate.isUndefined(options.screen) ? host.div : host.div.onMount(NavigateSpans({spans: chart.spans})))
 		.class('design-time-waterfall')
+		.attr('data-overview', Predicate.isUndefined(options.screen) ? undefined : '')
 		.attrs({'aria-label': 'Spans', 'data-open': options.open ? '' : undefined, role: 'group'})
 		.children(
 			Array.map(timelineOf(chart.spans, chart.duration), line => {
@@ -79,6 +80,7 @@ export function waterfall(
 				}
 				// The ruler: each figure at its own time, the first and last flush with the track's ends, the last carrying the unit.
 				if (TimelineRow.isAnyOf(['Scale'])(line)) {
+					const [start, middle, end] = waterfallTicks(line.start, line.end)
 					return host.div
 						.key(line.id)
 						.class('design-time-scale')
@@ -89,15 +91,15 @@ export function waterfall(
 								.class('design-time-ticks')
 								.attr('aria-hidden', 'true')
 								.children(
-									host.span.children(unit.tick(line.start)),
-									host.span.children(unit.tick((line.start + line.end) / 2)),
-									host.span.children(unit.figure(unit.tick(line.end)))
+									host.span.children(unit.tick(start)),
+									host.span.children(end > start ? unit.tick(middle) : ''),
+									host.span.children(unit.figure(unit.tick(end)))
 								),
 							host.span
 						)
 				}
 				const state = Option.match(line.span, {onNone: Function.constant('passed' as const), onSome: stateOf})
-				const tone = SPAN_STATES[state].tone
+
 				const active = Option.contains(chart.active, line.id)
 				const depth = Option.match(line.span, {onNone: Function.constant(0), onSome: Struct.get('depth')})
 				return Option.match(line.span, {
@@ -123,11 +125,7 @@ export function waterfall(
 						'data-state': state === 'passed' ? undefined : state
 					})
 					.children(
-						host.span.class('design-time-label').children(
-							// The span's state as its mark, in its state's colour.
-							host.span.class('design-time-mark').children(stateMark(host, tone)),
-							host.span.attr('title', line.label).children(line.label)
-						),
+						host.span.class('design-time-label').children(host.span.attr('title', line.label).children(line.label)),
 						host.span
 							.class('design-time-track')
 							.attr('aria-hidden', 'true')
@@ -138,7 +136,7 @@ export function waterfall(
 										.style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
 								)
 							),
-						Row.Figure(host, durationFigure(Duration.millis(line.ms)))
+						Predicate.isUndefined(options.screen) && Row.Figure(host, durationFigure(Duration.millis(line.ms)))
 					)
 			}),
 			folded.hidden > 0 &&
@@ -147,7 +145,7 @@ export function waterfall(
 							'data-fold': foldLabel({hidden: folded.hidden, open: false}),
 							'data-unfold': foldLabel({hidden: folded.hidden, open: true})
 						})
-					: options.screen.toggleGroup(host.button, 'click', 'spans')
+					: options.screen.toggleSpans(host.button, 'click')
 				)
 					.key('fold')
 					.class('design-time-fold')
@@ -170,5 +168,5 @@ export function failureLine(h: WebHost, failure: {readonly code: string; readonl
 
 // The chosen trace's waterfall, its spans reachable by the arrow keys.
 export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
-	return waterfall(host, chart, {open: Array.contains(screen.toggled, 'spans'), screen})
+	return waterfall(host, chart, {open: screen.spans, screen})
 }

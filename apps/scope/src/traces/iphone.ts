@@ -1,9 +1,7 @@
 import {Array, Duration, Number, Option} from 'effect'
 
-import {durationOf} from '@deslop/components/format'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {stateMark} from '@deslop/components/native/pane'
-import {system} from '@deslop/components/native/swift-ui'
+import {system, type ColumnAlignment} from '@deslop/components/native/swift-ui'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
@@ -16,14 +14,6 @@ import {SpanLocator, sideOf} from '#telemetry/contract.ts'
 import type {TraceSpan} from '#telemetry/contract.ts'
 
 const TRACK = 5
-// The width a tick's label has to itself under the track.
-const TICK = 48
-// The first figure starts at the left edge, the last ends at the right one, the rest stand centred on their place.
-const TICKS = {
-	first: {alignment: 'leading', last: false, shift: 0},
-	last: {alignment: 'trailing', last: true, shift: -1},
-	middle: {alignment: 'center', last: false, shift: -0.5}
-} as const
 
 function rule(length: number, color: string) {
 	return system
@@ -38,7 +28,7 @@ function rule(length: number, color: string) {
 		])
 }
 
-// A span's row: its name indented by its depth, how long it ran, and where in the trace it ran as a bar. The row is the list's to select, as the system draws a selected row; its bars wait unseen, in their place, until the first row has said how wide a bar may run.
+// A span's row: its name indented by its depth, where in the trace it ran as a bar. The row is the list's to select, as the system draws a selected row; its bars wait unseen, in their place, until the first row has said how wide a bar may run.
 function spanRow(
 	screen: ScopeScreen,
 	span: TraceSpan,
@@ -49,7 +39,7 @@ function spanRow(
 	const total = Number.max(1, Duration.toMillis(layout.duration))
 	const tone = SPAN_STATES[look.state].tone
 	const width = Number.max(1, layout.width)
-	const value = durationOf(span.durationMs)
+
 	const label = spanLabel(
 		span,
 		look.state,
@@ -62,13 +52,13 @@ function spanRow(
 		.prop('alignment', 'leading')
 		.prop('spacing', 6)
 		.prop('modifiers', [
-			Modifier.cases.rowAnchor.make({key: SpanLocator.key(span)}),
 			Modifier.cases.tag.make({tag: SpanLocator.key(span)}),
 			Modifier.cases.frame.make({
 				alignment: Option.some('leading'),
 				maxWidth: Option.some(10_000),
 				minWidth: Option.some(0)
 			}),
+			Modifier.cases.rowAnchor.make({key: SpanLocator.key(span)}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
 			Modifier.cases.accessibilityLabel.make({label}),
 			...(look.first ? [Modifier.cases.onGeometryChange.make({})] : Array.empty())
@@ -76,28 +66,13 @@ function spanRow(
 	// The first row tells the screen how wide a bar may run.
 	return (look.first ? screen.resize(column, 'globalEvent') : column).children(
 		system
-			.Stack<never>()
-			.prop('spacing', 6)
-			.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(Number.min(span.depth, 4) * 12)})])
-			.children(
-				stateMark<never>(system, look.scheme, tone, SPAN_STATES[look.state].label),
-				system
-					.Text<never>()
-					.prop('text', span.name)
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-						Modifier.cases.lineLimit.make({limit: 2})
-					]),
-				system.Spacer<never>().prop('minLength', 0),
-				system
-					.Text<never>()
-					.prop('text', value)
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-						Modifier.cases.monospacedDigit.make({}),
-						SECONDARY
-					])
-			),
+			.Text<never>()
+			.prop('text', span.name)
+			.prop('modifiers', [
+				Modifier.cases.font.make({textStyle: Option.some('body')}),
+				Modifier.cases.lineLimit.make({limit: 2}),
+				Modifier.cases.padding.make({leading: Option.some(Number.min(span.depth, 4) * 12)})
+			]),
 		system
 			.Overlay<never>()
 			.prop('alignment', 'leading')
@@ -106,7 +81,8 @@ function spanRow(
 				Modifier.cases.opacity.make({value: layout.width > 0 ? 1 : 0})
 			])
 			.children(
-				rule(width, palette.group),
+				// The whole trace's track, in a fill that stands off the row whether or not it is selected.
+				rule(width, palette.tile),
 				system
 					.Group<never>()
 					.prop('modifiers', [
@@ -117,52 +93,36 @@ function spanRow(
 	)
 }
 
-// The round figures along the foot of the waterfall, each under the place it marks.
-function placement(index: number, count: number) {
-	if (index === 0) return TICKS.first
-	if (index === Number.decrement(count)) return TICKS.last
-	return TICKS.middle
-}
-
-function tick(layout: Chart, at: number, place: ReturnType<typeof placement>) {
-	const unit = unitOf(layout.duration)
-	const x = (at / Number.max(1, Duration.toMillis(layout.duration))) * Number.max(1, layout.width)
+function tick(text: string, alignment: ColumnAlignment) {
 	return system
 		.Text<never>()
-		.key(`tick:${at}`)
-		.prop('text', place.last ? unit.figure(unit.show(at)) : unit.show(at))
+		.prop('text', text)
 		.prop('modifiers', [
 			Modifier.cases.font.make({textStyle: Option.some('caption')}),
 			Modifier.cases.monospacedDigit.make({}),
 			Modifier.cases.lineLimit.make({limit: 1}),
 			SECONDARY,
-			Modifier.cases.frame.make({alignment: Option.some(place.alignment), width: Option.some(TICK)}),
-			Modifier.cases.offset.make({x: x + place.shift * TICK, y: 0})
+			Modifier.cases.frame.make({alignment: Option.some(alignment), maxWidth: Option.some(Infinity)})
 		])
 }
 
 // The trace's spans in the order they ran, each with its bar, over the round figures of its time.
 export function spanRows(screen: ScopeScreen, layout: Chart, look: {readonly scheme: Scheme}) {
 	const unit = unitOf(layout.duration)
-	// Round figures in the unit the labels show.
-	const ticks = Array.map(waterfallTicks(Duration.toMillis(layout.duration) / unit.factor), at => at * unit.factor)
+	const [start, middle, end] = waterfallTicks(0, Duration.toMillis(layout.duration))
 	const stateOf = spanStates(layout.spans)
 	return [
 		...Array.map(layout.spans, (span, index) =>
 			spanRow(screen, span, layout, {...look, first: index === 0, state: stateOf(span)})
 		),
 		system
-			.Overlay<never>()
+			.Stack<never>()
 			.key('scale')
-			.prop('alignment', 'leading')
-			.prop('modifiers', [
-				Modifier.cases.frame.make({
-					alignment: Option.some('leading'),
-					maxWidth: Option.some(10_000),
-					minWidth: Option.some(0)
-				}),
-				Modifier.cases.opacity.make({value: layout.width > 0 ? 1 : 0})
-			])
-			.children(Array.map(ticks, (at, index) => tick(layout, at, placement(index, ticks.length))))
+			.prop('spacing', 0)
+			.children(
+				tick(unit.tick(start), 'leading'),
+				tick(end > 0 ? unit.tick(middle) : '', 'center'),
+				tick(unit.figure(unit.tick(end)), 'trailing')
+			)
 	]
 }

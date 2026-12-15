@@ -5,7 +5,7 @@ import {Control} from '@deslop/components/model'
 import type {SFSymbol} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {MARK_GAP, countedSection, fact, list, segmentedMeter, opensMark, section} from '@deslop/components/native/pane'
+import {MARK_GAP, countedSection, fact, list, opensMark, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -164,13 +164,13 @@ function legActions(screen: TripsScreen, leg: Leg) {
 	]
 }
 
-// The trips list: a quiet line when nothing is ahead, then every journey under its day, route and length, coming ones first. Each journey is drawn once as a strip, then its legs, each with the change after it. A swipe opens a leg's ticket or deletes it.
+// The trips list: a quiet line when nothing is ahead, then every journey under its day, route and length, coming ones first. Each leg names the change after it. A swipe opens a leg's ticket or deletes it.
 export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: ColumnLayout) {
 	// The leg a delete asks about, from its own row, then waits on: it dims in place with a spinner until it goes.
 	const asked = Option.filter(screen.dialog, Dialog.isAnyOf(['Delete']))
 	return list<never>(system, {
 		key: 'home',
-		meterRows: true,
+
 		rows: [
 			flights.coming === 0 &&
 				section<never>(
@@ -191,38 +191,25 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 					part.key,
 					part.title,
 					`${part.route} · ${String.replaceAll(part.duration, ' ', '\u00a0')}`,
-					[
-						segmentedMeter<never>()
-							.key(`strip:${part.key}`)
-							.prop(
-								'segments',
-								Array.map(part.legs, leg => ({
-									end: leg.strip.start + leg.strip.width,
-									start: leg.strip.start,
-									tint: iphonePalettes[theme.scheme][leg.strip.done >= 1 ? 'healthy' : 'progress'],
-									value: leg.strip.done
-								}))
-							),
-						...Array.map(part.legs, leg => {
-							const ask = Option.filter(asked, dialog => dialog.id === leg.id)
-							const pending = Option.exists(ask, Struct.get('pending'))
-							return swipeRow(system, {
-								actions: legActions(screen, leg),
-								choose: screen.legAction,
-								confirmation: {
-									action: 'Delete',
-									asked: Option.exists(ask, dialog => !dialog.pending),
-									confirm: (el, event) => screen.confirm(el, event, leg.id),
-									dismiss: screen.dismiss,
-									title: `Delete ${Option.match(ask, {onNone: () => leg.name, onSome: dialog => dialog.name})}?`
-								},
-								content: legRow(theme, leg, {pending}),
-								id: leg.id,
-								pending,
-								tint: iphonePalettes[theme.scheme].ink
-							})
+					Array.map(part.legs, leg => {
+						const ask = Option.filter(asked, dialog => dialog.id === leg.id)
+						const pending = Option.exists(ask, Struct.get('pending'))
+						return swipeRow(system, {
+							actions: legActions(screen, leg),
+							choose: screen.legAction,
+							confirmation: {
+								action: 'Delete',
+								asked: Option.exists(ask, dialog => !dialog.pending),
+								confirm: (el, event) => screen.confirm(el, event, leg.id),
+								dismiss: screen.dismiss,
+								title: `Delete ${Option.match(ask, {onNone: () => leg.name, onSome: dialog => dialog.name})}?`
+							},
+							content: legRow(theme, leg, {pending}),
+							id: leg.id,
+							pending,
+							tint: iphonePalettes[theme.scheme].ink
 						})
-					]
+					})
 				)
 			)
 		],

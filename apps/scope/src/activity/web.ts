@@ -25,7 +25,9 @@ export function appTile(h: WebHost, app: string, options: {readonly failing?: bo
 			onNone: () => ({}),
 			onSome: source => ({pixel: true, source})
 		}),
-		...(options.failing === true && {state: 'error' as const}),
+		...(Predicate.isNotUndefined(options.failing) && {
+			state: options.failing ? ('error' as const) : ('healthy' as const)
+		}),
 		symbol: 'terminal',
 		tint: colors.ink2
 	})

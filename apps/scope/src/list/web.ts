@@ -1,24 +1,23 @@
-import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {Figure, countFormat, durationFigure, inZone, percentFigure} from '@deslop/components/format'
+import {inZone} from '@deslop/components/format'
 import '@deslop/components/web/scope.css'
 import type {Press, SymbolName} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
-import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
-import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
+import type {RowLink} from '@deslop/components/web/menu'
+import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
-import {Row, quantity, stateMark} from '@deslop/components/web/row'
-import {list, rowList, section} from '@deslop/components/web/split'
+import {Row, meter} from '@deslop/components/web/row'
+import {list, section} from '@deslop/components/web/split'
 import {inlineRow, statusMessage} from '@deslop/components/web/styles'
 
 import type {ScopeScreen} from '#app'
 
-import {runsUnit} from '#activity/screen.ts'
 import {appTile} from '#activity/web.ts'
 import {metricRows} from '#metrics/screen.ts'
-import {operationGroups, operationTotals, operationsMatching} from '#operations/screen.ts'
+import {operationGroups, operationsMatching} from '#operations/screen.ts'
 import type {OperationRow} from '#operations/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
@@ -140,165 +139,46 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	})
 }
 
-// The range's runs over every operation, the failed share drawn in red over the passed in green, and what failed said in its state.
-function totals(h: WebHost, operations: readonly OperationRow[]) {
-	const sum = operationTotals(operations)
-	// A failure still shows as a sliver beside thousands of runs.
-	const share = sum.failed > 0 ? Number.max(1.5, (sum.failed / Number.max(1, sum.runs)) * 100) : 0
-	return h.div
-		.key('totals')
-		.class('scope-totals')
-		.children(
-			h.span.class('scope-totals-runs').children(`${countFormat.format(sum.runs)} ${runsUnit(sum.runs)}`),
-			h.span
-				.class('scope-share')
-				.attrs({'aria-hidden': 'true'})
+// The icon shows health. Only an operation with errors needs a bar.
+function operationsTable(h: WebHost, screen: ScopeScreen, operations: readonly OperationRow[]) {
+	const groups = operationGroups(operations)
+	function operationRow(operation: OperationRow) {
+		const active = Option.isSome(screen.selection.id) && screen.defaultId === operation.id
+		return Row.Root(h, {key: operation.id}).children(
+			Row.Content(h, {
+				current: active,
+				label: operation.label,
+				target: {
+					href: screen.links.operation(operation.key),
+					open: link => screen.openOperation(link, ROW_OPEN, operation.key)
+				}
+			})
+				.class('scope-op-link')
 				.children(
-					share > 0 && h.i.style({background: colors.error, width: `${share}%`}),
-					h.i.class('scope-share-passed').style({background: colors.healthy})
-				),
-			sum.failed > 0
-				? Row.State(h, 'error', `${countFormat.format(sum.failed)} failed`)
-				: Row.State(h, 'healthy', 'All passing')
-		)
-}
-
-// One operation on the table's four columns: its mark and name, its failed share as a red bar before the failed count, its runs and its p95. Folded, its runs and p95 move under its name and its failed share stands over its bar.
-function operationRow(h: WebHost, screen: ScopeScreen, operation: OperationRow, options: {readonly nested: boolean}) {
-	const active = Option.isSome(screen.selection.id) && screen.defaultId === operation.id
-	return h.div
-		.key(operation.id)
-		.class('scope-op')
-		.attrs({
-			'data-active': active ? '' : undefined,
-			'data-failed': operation.failed ? '' : undefined,
-			'data-nested': options.nested ? '' : undefined,
-			role: 'listitem'
-		})
-		.children(
-			screen
-				.openOperation(
-					RowLink(h, Option.some(screen.links.operation(operation.key)))
-						.class('scope-op-link')
-						.attrs({'aria-current': active ? 'true' : undefined, 'aria-label': operation.label}),
-					ROW_OPEN,
-					operation.key
-				)
-				.children(
-					h.span.class('scope-op-name').children(
-						options.nested
-							? h.span.class('scope-op-mark').children(stateMark(h, 'healthy'))
-							: appTile(h, operation.app),
-						h.span.class('scope-op-labels').children(
-							h.code.children(operation.title),
-							h.small
-								.class('scope-op-line')
-								.attr('aria-hidden', 'true')
-								.children(
-									...(operation.failed
-										? [h.b.children(`${operation.failures} failed`), ` of ${operation.runs}`]
-										: [`${operation.runs} ${runsUnit(operation.count)}`]),
-									' · ',
-									h.span.children(`p95 ${operation.p95}`)
-								)
-						)
-					),
+					appTile(h, operation.app, operation.failed ? {} : {failing: false}),
 					h.span
-						.class('scope-op-failed')
+						.class('scope-op-labels')
 						.children(
-							quantity(
-								h,
-								operation.failureShare,
-								Figure.make({prefix: '', slot: 'none', unit: '', value: operation.failures}),
-								{tone: 'error', width: 24}
-							),
-							operation.failed &&
-								quantity(h, operation.failureShare, percentFigure(operation.failureShare * 100), {
-									stacked: true,
-									tone: 'error'
-								}).attr('data-folded', '')
-						),
-					h.span.class('scope-op-runs').children(operation.runs),
-					Row.Figure(h, durationFigure(operation.p95Ms))
+							h.code.children(operation.title),
+							operation.failed && meter(h, operation.failureShare, {tone: 'error'})
+						)
 				)
 		)
-}
-
-// The operations' table: its column heads, the failing operations, then the healthy ones folded by app, each app's disclosure saying how many it holds and that all pass; an open app shows its first few and a row for the rest.
-function operationsTable(
-	h: WebHost,
-	screen: ScopeScreen,
-	operations: readonly OperationRow[],
-	options: {readonly searched: boolean}
-) {
-	const groups = operationGroups(operations, {
-		active: Option.fromUndefinedOr(screen.defaultId),
-		searched: options.searched,
-		toggled: screen.toggled
-	})
+	}
 	return h.section
 		.key('operations')
 		.class('scope-ops')
 		.attr('aria-label', 'Operations')
 		.children(
-			h.div
-				.class('scope-ops-head')
-				.attr('aria-hidden', 'true')
-				.children(
-					h.span.children('Operation'),
-					h.span.children('Failed'),
-					h.span.children('Runs'),
-					h.span.children('p95')
-				),
 			Array.isReadonlyArrayNonEmpty(groups.failing) &&
-				section(
-					h,
-					'failing',
-					'Failing',
-					Array.map(groups.failing, operation => operationRow(h, screen, operation, {nested: false})),
-					{count: groups.failing.length}
-				),
-			Array.isReadonlyArrayNonEmpty(groups.healthy) &&
-				section(
-					h,
-					'healthy',
-					'Healthy',
-					Array.map(groups.healthy, group =>
-						h.div
-							.key(`group:${group.app}`)
-							.class('scope-group')
-							.attr('role', 'listitem')
-							.children(
-								screen
-									.toggleGroup(h.button, 'click', group.open ? `closed:${group.app}` : `open:${group.app}`)
-									.class('scope-app')
-									.attrs({'aria-expanded': group.open ? 'true' : 'false', type: 'button'})
-									.children(
-										Row.Disclosure(h),
-										appTile(h, group.app),
-										h.span.class('scope-app-name').children(group.app),
-										h.span.class('split-count').children(countFormat.format(group.count)),
-										h.span.class('scope-app-state').children(Row.State(h, 'healthy', 'All passing'))
-									),
-								group.open &&
-									rowList(h)
-										.class('scope-rows')
-										.attr('aria-label', group.app)
-										.children(Array.map(group.rows, operation => operationRow(h, screen, operation, {nested: true}))),
-								group.hidden > 0 &&
-									screen
-										.toggleGroup(h.button, 'click', `all:${group.app}`)
-										.class('scope-more')
-										.attr('type', 'button')
-										.children(`${countFormat.format(group.hidden)} more`)
-							)
-					),
-					{count: groups.healthyCount}
-				)
+				section(h, 'failing', 'Failure rate', Array.map(groups.failing, operationRow)),
+			...Array.map(groups.healthy, group =>
+				section(h, `app:${group.app}`, group.title, Array.map(group.rows, operationRow))
+			)
 		)
 }
 
-// The list: the range's runs with their failed share, then every operation, failing first and the healthy ones folded by app. The search finds operations by name or app, metrics by name, or log entries by their text.
+// The list: every operation, failing first and the healthy ones under their app. The search finds operations by name or app, metrics by name, or log entries by their text.
 export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.mode === 'logs') return list(h, {key: 'home', rows: logResults(h, screen, filter)})
 	if (filter.mode === 'metrics') return metricResults(h, screen, filter)
@@ -311,10 +191,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		key: 'home',
 		rows: [
 			Predicate.isNotUndefined(notice) && retryRow(h, notice, screen.retry),
-			// A search lists only the operations it finds, without the range's totals.
-			String.isEmpty(query) && Array.isReadonlyArrayNonEmpty(operations) && totals(h, operations),
-			Array.isReadonlyArrayNonEmpty(operations) &&
-				operationsTable(h, screen, operations, {searched: String.isNonEmpty(query)}),
+			Array.isReadonlyArrayNonEmpty(operations) && operationsTable(h, screen, operations),
 			Predicate.isUndefined(notice) &&
 				Array.isReadonlyArrayEmpty(operations) &&
 				none(h, String.isEmpty(query) ? 'No runs in this range' : 'No matching operations')

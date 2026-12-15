@@ -51,7 +51,7 @@ export class AiGateway extends Context.Service<
 >()('@deslop/runtime/server/ai/AiGateway') {
 	static readonly languageModel = Effect.fn('AiGateway.languageModel')(function* (
 		userId: UserId,
-		options: {maxTokens: number}
+		options: {maxTokens: number; structuredOutputs?: boolean}
 	) {
 		yield* Effect.annotateCurrentSpan({maxTokens: options.maxTokens, userId})
 		const gateway = yield* AiGateway
@@ -61,7 +61,11 @@ export class AiGateway extends Context.Service<
 		const client = yield* AnthropicClient.make({apiUrl, transformClient})
 		return yield* Effect.provideService(
 			AnthropicLanguageModel.make({
-				config: {max_tokens: options.maxTokens, output_config: {effort: 'high'}},
+				config: {
+					max_tokens: options.maxTokens,
+					output_config: {effort: 'high'},
+					structuredOutputs: options.structuredOutputs
+				},
 				model: 'claude-haiku-5-5'
 			}),
 			AnthropicClient.AnthropicClient,

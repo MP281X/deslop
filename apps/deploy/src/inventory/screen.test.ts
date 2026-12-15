@@ -1,16 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, HashSet, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, HashSet, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {Control} from '@deslop/components/model'
-
 import {ExposureName, InventoryItem, InventoryWatch, ItemId, LogFrame, Process, SourceRead, UnitId} from './contract.ts'
-import {absenceConfirmed, badgeOf, groupSummary, listItem, rowsOf} from './screen.ts'
+import {absenceConfirmed, badgeOf, listItem, rowsOf} from './screen.ts'
 import {logLines} from './shared.ts'
 
-import {actionsOf, appDetail, exposeRequest, freePorts, rowMenu, splitAction} from '#app-detail/screen.ts'
+import {appDetail, exposeRequest, freePorts, rowMenu, splitAction} from '#app-detail/screen.ts'
 import {exposureRows, reachKinds} from '#exposures/screen.ts'
 
 const SERVICE = InventoryItem.make({
@@ -52,8 +50,7 @@ function exposeChoice() {
 	const original = row(FIRST, SECOND)
 	return pipe(
 		rowMenu({admin: true, pending: false}, original, freePorts([original])),
-		Option.getOrThrow,
-		menu => Array.findFirst(menu.rest, item => item.label === 'Expose port 5173'),
+		Array.findFirst(item => item.label === 'Expose port 5173'),
 		Option.getOrThrow,
 		item => splitAction(item.id)
 	)
@@ -131,8 +128,7 @@ it('shows one port, which its row exposes for an admin, and reaches its proxyabl
 	)
 	const action = pipe(
 		rowMenu({admin: true, pending: false}, container, free),
-		Option.getOrThrow,
-		menu => Array.findFirst(menu.rest, item => item.label === 'Expose'),
+		Array.findFirst(item => item.label === 'Expose'),
 		Option.getOrThrow,
 		item => item.id
 	)
@@ -144,18 +140,6 @@ it('shows one port, which its row exposes for an admin, and reaches its proxyabl
 	assert.deepStrictEqual(
 		Option.map(exposeRequest(splitAction(action).action, container, free), Struct.get('id')),
 		Option.some(tcp.id)
-	)
-})
-
-it('offers Restart in the detail’s More menu, named', () => {
-	const owned = {exposures: [], item: {...SERVICE, owned: Option.some(true)}, listeners: []}
-	const menu = rowMenu({admin: true, pending: false}, owned, HashMap.empty())
-	assert.isTrue(
-		Array.some(
-			actionsOf(menu),
-			action =>
-				Control.isAnyOf(['Menu'])(action) && Array.some(action.items, item => splitAction(item.id).action === 'restart')
-		)
 	)
 })
 
@@ -322,9 +306,5 @@ it('keeps a failed job and its reason visible alongside its next run', () => {
 		[job.section, job.status, job.reason, job.title],
 		['Jobs', {text: 'Failed', tone: 'error'}, 'exit 137', 'app']
 	)
-	const summary = groupSummary('Jobs', [job])
-	assert.isTrue(summary.attention)
-	assert.deepStrictEqual(summary.status, {text: '1 failed', tone: 'error'})
-	assert.deepStrictEqual(summary.after, Option.some(job.next.text))
 	assert.isTrue(String.startsWith(job.next.text, 'Next '))
 })

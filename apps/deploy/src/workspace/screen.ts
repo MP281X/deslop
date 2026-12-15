@@ -3,7 +3,6 @@ import {Array, Cause, DateTime, Duration, Effect, Equal, Function, Option, Schem
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
-import {inZone} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -14,7 +13,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
-import {actionsOf, appDetail, freePorts, routeDepth, rowMenu, selectRoute, swipeOf} from '#app-detail/screen.ts'
+import {appDetail, freePorts, routeDepth, rowMenu, selectRoute} from '#app-detail/screen.ts'
 import {exposeSheet, exposureRows, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
 import {AppId, ItemId, LogLine} from '#inventory/contract.ts'
 import {
@@ -29,7 +28,7 @@ import {
 } from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
 import {availablePorts, ownerOf, workloadName} from '#inventory/shared.ts'
-import {MACHINE, historyNotice, loadAverages, machineDetail} from '#machine/screen.ts'
+import {MACHINE, historyNotice, machineDetail} from '#machine/screen.ts'
 import {metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
@@ -318,7 +317,6 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const menuState = {admin: canManage(model, now), pending: Option.isSome(model.executing)}
 	const listStatus = denied ? Option.some('Inventory access denied') : inventoryStatus(model.inventory, now)
 	return {
-		actions: actionsOf(Option.flatMap(row, entry => rowMenu(menuState, entry, free))),
 		detail: Option.getOrUndefined(
 			Option.map(row, value =>
 				appDetail(
@@ -394,28 +392,29 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 					onNone: () => LOADING,
 					onSome: message => PaneRead.Failed({message, retry: !denied})
 				}),
-		inventoryTime: Option.match(snapshot, {
-			onNone: Function.constant('—'),
-			onSome: found => inZone(found.time, 'second')
-		}),
 		list: pipe(
 			rows,
 			Array.filter(entry => entry.item.kind !== 'exposure'),
-			Array.map(entry =>
-				listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)), restartStatus(model, entry.item))
-			)
+			Array.map(entry => listItem(entry, now, rowMenu(menuState, entry, free), restartStatus(model, entry.item)))
 		),
 		listStatus,
-		load: loadAverages(history),
 		machine: Option.map(snapshot, value => machineDetail(value, history)),
 		machineSelected: Option.contains(id, MACHINE),
+		pages: {
+			choices: [
+				{id: 'resources', label: 'Resources'},
+				{id: 'exposures', label: 'Exposures'}
+			],
+			label: 'Deploy',
+			selected: exposuresPage ? 'exposures' : 'resources'
+		},
 		range,
 		reads: [model.inventory, model.metrics, model.appHistory],
 		restart: restartAsk,
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,
 		scopeOrigin: Option.flatMap(snapshot, Struct.get('scopeOrigin')),
-		title: exposuresPage ? 'Exposures' : 'Deploy',
+		title: 'Deploy',
 		writes: model.writes
 	}
 }

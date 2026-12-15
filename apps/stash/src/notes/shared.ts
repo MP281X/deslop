@@ -37,8 +37,14 @@ const TRACKING_PARAMETERS = [
 // A post's address, under its author's handle or without one.
 const X_POST = /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
 
-const MARKDOWN_INLINE = /!\[[^\]]*\]\([^)]*\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|`[^`\n]+`|\[[^\]]+\]\([^)]*\)/gu
-const LIST_LINE = /^(?:[-*]|\d+\.)\s+(?<item>.*)$/u
+// Emphasis opens and closes against a word, as CommonMark reads it, so a bullet such as ` * item` or a name such as `snake_case` keeps its characters.
+const MARKDOWN_INLINE =
+	/!\[[^\]]*\]\([^)]*\)|\*\*[^*\n]+\*\*|\*(?!\s)[^*\n]+?(?<!\s)\*|(?<![\p{L}\p{N}])_(?!\s)[^_\n]+?(?<!\s)_(?![\p{L}\p{N}])|`[^`\n]+`|\[[^\]]+\]\([^)]*\)/gu
+const LIST_LINE = /^(?:[-*•]|\d+[.)])\s+(?<item>.*)$/u
+// A bullet inside a line, where a caption lost its line breaks.
+const INLINE_ITEM = /(?:^|\s+)[*•]\s+/u
+// Two or more hashtags closing a paragraph.
+const CLOSING_HASHTAGS = /\s+(?<tags>#[\p{L}\p{N}_]+(?:\s+#[\p{L}\p{N}_]+)+)\s*$/u
 const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
 const IMAGE_ONLY = /^!\[[^\]]*\]\([^)]*\)$/u
 const LINK_LABEL = /^\[(?<label>[^\]]+)\]/u
@@ -349,18 +355,67 @@ function blank(kind: MarkdownKind, fields: Partial<MarkdownBlock> = {}) {
 	} satisfies MarkdownBlock
 }
 
-function listItems(block: string) {
-	const lines = pipe(String.split(block, '\n'), Array.map(String.trim), Array.filter(String.isNonEmpty))
-	const items = Array.map(lines, line =>
-		pipe(
-			line,
-			String.match(LIST_LINE),
-			Option.map(found => String.trim(found.groups?.['item'] ?? ''))
+// A paragraph's words, with closing hashtags as a paragraph of their own.
+function paragraphs(text: string) {
+	return pipe(
+		String.match(text, CLOSING_HASHTAGS),
+		Option.match({
+			onNone: () => [blank('paragraph', {text})],
+			onSome: found => [
+				blank('paragraph', {text: String.trimEnd(String.slice(text, 0, found.index))}),
+				blank('paragraph', {text: found.groups?.['tags'] ?? ''})
+			]
+		}),
+		Array.filter(block => String.isNonEmpty(block.text))
+	)
+}
+
+// A run of lines that are no list: a caption that flattened its `* item` lines into one run reads as its lead, its items and its hashtags.
+function prose(text: string) {
+	const parts = pipe(text, String.split(INLINE_ITEM), Array.map(String.trim))
+	if (parts.length < 3) return paragraphs(text)
+	const items = pipe(parts, Array.drop(1), Array.filter(String.isNonEmpty))
+	const closing = pipe(Array.last(items), Option.map(paragraphs), Option.getOrElse(Array.empty<MarkdownBlock>))
+	return [
+		...paragraphs(Array.headNonEmpty(parts)),
+		blank('list', {
+			items: [...Array.dropRight(items, 1), ...pipe(closing, Array.take(1), Array.map(Struct.get('text')))]
+		}),
+		...Array.drop(closing, 1)
+	]
+}
+
+// A block's lines as lists and prose in their order: an indented line under an item continues it.
+function lineBlocks(block: string) {
+	const lines = pipe(
+		block,
+		String.split('\n'),
+		Array.filter(line => String.isNonEmpty(String.trim(line))),
+		Array.map(line =>
+			pipe(
+				String.trim(line),
+				String.match(LIST_LINE),
+				Option.match({
+					onNone: () => ({indented: Option.isSome(String.match(line, /^\s/u)), list: false, text: String.trim(line)}),
+					onSome: match => ({indented: false, list: true, text: String.trim(match.groups?.['item'] ?? '')})
+				})
+			)
 		)
 	)
-	return Array.isReadonlyArrayNonEmpty(lines) && Array.every(items, Option.isSome)
-		? Option.some(Array.getSomes(items))
-		: Option.none<readonly string[]>()
+	if (!Array.isReadonlyArrayNonEmpty(lines)) return []
+	return pipe(
+		Array.groupWith(lines, (next, head) => head.list && next.indented),
+		Array.map(item => ({
+			list: Array.headNonEmpty(item).list,
+			text: pipe(item, Array.map(Struct.get('text')), Array.join(' '))
+		})),
+		Array.groupWith((next, head) => next.list === head.list),
+		Array.flatMap(run =>
+			Array.headNonEmpty(run).list
+				? [blank('list', {items: Array.map(run, Struct.get('text'))})]
+				: prose(pipe(run, Array.map(Struct.get('text')), Array.join('\n')))
+		)
+	)
 }
 
 // A note's Markdown as headings, paragraphs, quotes, lists and code, in reading order.
@@ -369,9 +424,11 @@ export function markdownBlocks(markdown: string): readonly MarkdownBlock[] {
 		String.split(markdown, /\n{2,}/u),
 		Array.map(String.trim),
 		Array.filter(String.isNonEmpty),
-		Array.map(block => {
+		Array.flatMap(block => {
 			if (String.startsWith(block, '```')) {
-				return blank('code', {text: pipe(block, String.replace(/^```[^\n]*\n?/u, ''), String.replace(/\n?```$/u, ''))})
+				return [
+					blank('code', {text: pipe(block, String.replace(/^```[^\n]*\n?/u, ''), String.replace(/\n?```$/u, ''))})
+				]
 			}
 			return pipe(
 				block,
@@ -380,24 +437,24 @@ export function markdownBlocks(markdown: string): readonly MarkdownBlock[] {
 					onNone: () => {
 						const lines = pipe(String.split(block, '\n'), Array.map(String.trim), Array.filter(String.isNonEmpty))
 						if (Array.isReadonlyArrayNonEmpty(lines) && Array.every(lines, line => String.startsWith(line, '> '))) {
-							return blank('quote', {
-								text: pipe(
-									lines,
-									Array.map(line => String.trim(String.slice(line, 2))),
-									Array.join('\n')
-								)
-							})
+							return [
+								blank('quote', {
+									text: pipe(
+										lines,
+										Array.map(line => String.trim(String.slice(line, 2))),
+										Array.join('\n')
+									)
+								})
+							]
 						}
-						return Option.match(listItems(block), {
-							onNone: () => blank('paragraph', {text: block}),
-							onSome: items => blank('list', {items})
-						})
+						return lineBlocks(block)
 					},
-					onSome: found =>
+					onSome: found => [
 						blank('heading', {
 							level: found.groups?.['hashes']?.length ?? 1,
 							text: String.trim(found.groups?.['title'] ?? '')
 						})
+					]
 				})
 			)
 		}),

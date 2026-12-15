@@ -36,7 +36,12 @@ const ROME = 'Europe/Rome'
 // A ticket the AI reads, or a Wallet pass whose issuer typed its flight. A booking read from a Wallet pass keeps the pass itself as its ticket.
 export type BookingSource = typeof BookingSource.Type
 export const BookingSource = Schema.TaggedUnion({
-	read: {pass: absent(Schema.Uint8Array), source: TicketSource, walletPass: Schema.Boolean},
+	read: {
+		caption: absent(Schema.String),
+		pass: absent(Schema.Uint8Array),
+		source: TicketSource,
+		walletPass: Schema.Boolean
+	},
 	typed: {extraction: FlightExtraction, pass: absent(Schema.Uint8Array)}
 })
 

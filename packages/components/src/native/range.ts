@@ -64,8 +64,8 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 		.key('range')
 		.prop('modifiers', [
 			neutralTint,
+			Modifier.cases.controlSize.make({size: 'small'}),
 			Modifier.cases.fixedSize.make({horizontal: true}),
-			Modifier.cases.frame.make({minHeight: Option.some(44), minWidth: Option.some(44)}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
 			Modifier.cases.accessibilityLabel.make({label: `Range, ${rangeLabel(options.selected)}`})
 		])
@@ -78,7 +78,7 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 						.Text<M>()
 						.prop('text', compactRangeLabel(options.selected))
 						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
+							Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
 							Modifier.cases.monospacedDigit.make({})
 						])
 				),

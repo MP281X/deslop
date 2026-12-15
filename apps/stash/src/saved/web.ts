@@ -30,7 +30,7 @@ function retry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryR
 }
 
 // The save's own page beside the list, opened in place by a plain click.
-function opens(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+export function opens(screen: StashScreen, note: Pick<ReturnType<typeof libraryRow>, 'id'>) {
 	return {
 		href: StashRoute.Article.href({params: {id: note.id}}),
 		open: (link: ReturnType<typeof RowLink<never>>) => screen.openArticle(link, ROW_OPEN, note.id)
@@ -169,7 +169,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 											: [])
 									]),
 									Array.isReadonlyArrayNonEmpty(body) &&
-										figureSection(h, 'kept', found.summaryOnly ? 'Offline · Summary' : 'Description', body)
+										figureSection(h, 'kept', found.summaryOnly ? 'Offline · Summary' : '', body)
 								)
 						),
 				controls: headerActions(h, {

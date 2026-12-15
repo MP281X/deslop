@@ -1,5 +1,5 @@
 import type {Context, FileSystem, Path} from 'effect'
-import {Array, DateTime, Effect, Record, Schema} from 'effect'
+import {Array, DateTime, Effect, Function, Option, Record, Schema, String, pipe} from 'effect'
 
 import type {Digest} from 'effect/crypto'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
@@ -79,6 +79,31 @@ const PERMANENT_ISSUES = [
 ]
 const UNAVAILABLE_ISSUES = ['Start the app with --domain', 'AI processing is unavailable.']
 
+// The marks 0009 chose from, as they were then.
+const HASHED_SYMBOLS = [
+	'book.closed',
+	'brain.head.profile',
+	'bubble.left.and.bubble.right',
+	'chart.line.uptrend.xyaxis',
+	'cube',
+	'globe',
+	'graduationcap',
+	'hammer',
+	'lightbulb',
+	'link',
+	'paintpalette',
+	'paintbrush.pointed',
+	'photo',
+	'puzzlepiece.extension',
+	'shippingbox',
+	'sparkles',
+	'swift',
+	'terminal',
+	'textformat',
+	'theatermasks',
+	'wrench.and.screwdriver'
+] as const
+
 // The search row of each note the condition selects, from its texts and tags as `searchable` spells them, so the index and a query fold text alike.
 export const indexNotes = Effect.fn('Notes.indexNotes')(function* (
 	sql: SqlClient.SqlClient,
@@ -103,6 +128,20 @@ export const indexNotes = Effect.fn('Notes.indexNotes')(function* (
 		{concurrency: 1, discard: true}
 	)
 })
+
+// 0009's stable mark for a tag's name; a tag still wearing it wears no choice of the organizer's.
+function hashedSymbol(name: string) {
+	return (
+		HASHED_SYMBOLS[
+			Array.reduce(
+				Array.fromIterable(name),
+				0,
+				(sum, character) =>
+					(sum * 31 + pipe(character, String.codePointAt(0), Option.getOrElse(Function.constant(0)))) % 997
+			) % HASHED_SYMBOLS.length
+		] ?? 'book.closed'
+	)
+}
 
 function recordChange(
 	sql: SqlClient.SqlClient,
@@ -324,7 +363,7 @@ export function migrations(files: Context.Context<NoteFiles>) {
 						Result: Schema.Struct({name: Schema.String}),
 						execute: () => sql`SELECT name FROM tags`
 					})(),
-					row => sql`UPDATE tags SET symbol = ${tagSymbolOf(row.name)} WHERE name = ${row.name}`,
+					row => sql`UPDATE tags SET symbol = ${hashedSymbol(row.name)} WHERE name = ${row.name}`,
 					{concurrency: 1, discard: true}
 				)
 			}),
@@ -400,6 +439,26 @@ export function migrations(files: Context.Context<NoteFiles>) {
 				yield* sql`CREATE INDEX notes_by_organizing ON notes (id) WHERE status = 'organizing'`
 				yield* sql`CREATE INDEX notes_by_retry ON notes (retryAt, id) WHERE status = 'failed'`
 				yield* sql`CREATE INDEX notes_by_unread ON notes (createdAt, id) WHERE status = 'ready' AND document IS NULL AND rereadIssue IS NULL`
+			}),
+			// A tag 0009 or a missing choice gave the stable mark for its name wears the topic its name or definition says; a mark the organizer chose stays.
+			'0018_tag_topics': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* Effect.forEach(
+					yield* SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: Schema.Struct({
+							definition: Schema.OptionFromNullOr(Schema.String),
+							name: Schema.String,
+							symbol: Schema.OptionFromNullOr(Schema.String)
+						}),
+						execute: () => sql`SELECT name, definition, symbol FROM tags`
+					})(),
+					row =>
+						Option.isNone(row.symbol) || Option.contains(row.symbol, hashedSymbol(row.name))
+							? sql`UPDATE tags SET symbol = ${tagSymbolOf(row.name, Option.getOrElse(row.definition, Function.constant('')))} WHERE name = ${row.name}`
+							: Effect.void,
+					{concurrency: 1, discard: true}
+				)
 			})
 		}),
 		table: 'notes_migrations'

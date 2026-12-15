@@ -1,10 +1,9 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {list, opensMark, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
+import {list, opensMark, readingBar, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -17,10 +16,9 @@ import type {GatewayScreen} from '#app'
 import {serverState} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
-import {spanned, usageCell} from '#figure/iphone.ts'
+import {readingWidth, spanned, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
-import {callsOver} from '#usage/screen.ts'
 
 // What a server that needs him offers, on its row and on its page: its one action, and whether the connect it started is on its way, when a spinner takes the action's place and every other row stays usable.
 function serverFix(screen: GatewayScreen, server: ServerRow) {
@@ -34,41 +32,46 @@ function serverFix(screen: GatewayScreen, server: ServerRow) {
 	}
 }
 
+// The state dot leaves the trailing column for usage or the action to reconnect.
 export function serverRow(
 	screen: GatewayScreen,
 	theme: Theme,
 	server: ServerRow,
 	layout: ColumnLayout,
-	calls: Option.Option<number>
+	calls: Option.Option<number>,
+	most: number
 ) {
 	const state = serverState(server)
 	const fix = serverFix(screen, server)
-	const status = system
-		.Stack<never>()
-		.prop('spacing', 4)
-		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-			Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][state.state]}),
-			Modifier.cases.accessibilityElement.make({children: 'combine'}),
-			Modifier.cases.accessibilityLabel.make({label: Option.getOrElse(server.problem, () => state.label)})
-		])
-		.children(
-			stateMark<never>(system, theme.scheme, state.state, state.label),
-			system.Text<never>().prop('text', state.label)
+	const reading = Option.getOrUndefined(
+		Option.map(calls, count =>
+			readingBar<never>(system, theme.scheme, {
+				fraction: most > 0 ? count / most : 0,
+				value: countFormat.format(count),
+				width: readingWidth(theme)
+			})
 		)
+	)
 	return row<never>(system, theme, {
-		action: fix.action ?? (!layout.beside && opensMark<never>(system, 'inside')),
-		figures: status,
+		action:
+			fix.action ??
+			system
+				.Stack<never>()
+				.prop('spacing', 8)
+				.children(reading, !layout.beside && opensMark<never>(system, 'inside')),
 		id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
 		mark: LogoTile<never>(system, {
 			...Option.getOrUndefined(server.mark),
 			scheme: theme.scheme,
+			state: state.state,
+			stateLabel: state.label,
 			symbol: 'link',
 			tint: iphonePalettes[theme.scheme].ink2
 		}),
 		name: server.name,
 		pending: fix.pending,
-		value: Option.match(calls, {onNone: Function.constant('—'), onSome: count => countFormat.format(count)})
+
+		value: Predicate.isUndefined(fix.action) && Option.isNone(calls) ? '—' : undefined
 	})
 }
 
@@ -114,18 +117,13 @@ export function serverColumn(
 							...usageCell(screen, theme, {
 								drawn: Option.map(called, found => ({
 									axis: found.drawing.axis,
-									figure: {
-										detail: Option.none(),
-										unit: 'calls',
-										value: countFormat.format(callsOver(found.board, found.slots, server.id))
-									},
+									incomplete: false,
 									unit: 'count' as const,
 									up: found.drawing.bars.servers[server.id] ?? []
 								})),
 								failed: 'Couldn’t load calls',
 								pick: state.pick,
-								read: screen.mcpUsage,
-								reserved: {detail: Option.none(), unit: 'calls', value: '000'}
+								read: screen.mcpUsage
 							}),
 							Array.isReadonlyArrayNonEmpty(server.names) &&
 								section<never>(

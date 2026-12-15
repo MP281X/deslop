@@ -62,3 +62,13 @@ it('shows a note’s own Markdown without its title, source metadata, duplicate 
 	})
 	assert.strictEqual(articleOf(note), '## The short version\n\nSome **bold** text.\n\n- One\n- Two\n\n> A quote')
 })
+
+it('drops a Description heading that only opens the post’s words', () => {
+	const note = Note.make({
+		...READ,
+		document: Option.some(
+			'# A clip\n\nlena, 2026-11-21, 00:52\nhttps://example.com/clip\n\n## Description\n\nThe caption.\n\n## Chapters\n\n- [00:00] Start'
+		)
+	})
+	assert.strictEqual(articleOf(note), 'The caption.\n\n## Chapters\n\n- [00:00] Start')
+})

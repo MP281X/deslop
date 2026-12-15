@@ -50,8 +50,7 @@ struct PaneRowView: ExpoSwiftUI.View {
       } else {
         HStack(spacing: props.gap) {
           mark
-          rest.first
-          Spacer(minLength: 0)
+          rest.first.frame(maxWidth: .infinity, alignment: .leading)
         }
       }
     } else {

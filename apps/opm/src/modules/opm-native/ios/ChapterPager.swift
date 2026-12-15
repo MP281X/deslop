@@ -59,6 +59,8 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       .scrollIndicators(.hidden)
       .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
       .scrollPosition(id: $position, anchor: .center)
+      // Each slot is the whole screen: a scroll view inset by the safe area would size and snap its slots off the screen's centre.
+      .ignoresSafeArea()
       .onChange(of: destination) { previous, next in
         // An acknowledgement can arrive during the following swipe.
         if previous.renderer == next.renderer, previous.placed == next.placed,

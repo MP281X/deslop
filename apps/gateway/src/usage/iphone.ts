@@ -63,6 +63,13 @@ export function home(screen: GatewayScreen, theme: Theme, directory: Directory, 
 		use: Option.map(spent, found => keyOver(found.board, found.slots, key.provider))
 	}))
 	const peak = Array.reduce(keys, 0, (cost, entry) => Number.max(cost, Option.getOrUndefined(entry.use)?.cost ?? 0))
+	const servers = Array.map(directory.servers, server => ({
+		calls: Option.map(called, found => callsOver(found.board, found.slots, server.id)),
+		server
+	}))
+	const most = Array.reduce(servers, 0, (top, entry) =>
+		Number.max(top, Option.getOrElse(entry.calls, Function.constant(0)))
+	)
 	return list<never>(system, {
 		key: 'home',
 		rows: [
@@ -76,22 +83,14 @@ export function home(screen: GatewayScreen, theme: Theme, directory: Directory, 
 					'Spend',
 					Array.map(keys, entry => keyRow(screen, theme, entry.key, entry.use, peak, layout))
 				),
-			Array.isReadonlyArrayNonEmpty(directory.servers) &&
+			Array.isReadonlyArrayNonEmpty(servers) &&
 				countedSection<never>(
 					system,
 					theme,
 					'servers',
 					'Servers',
 					'Calls',
-					Array.map(directory.servers, server =>
-						serverRow(
-							screen,
-							theme,
-							server,
-							layout,
-							Option.map(called, found => callsOver(found.board, found.slots, server.id))
-						)
-					)
+					Array.map(servers, entry => serverRow(screen, theme, entry.server, layout, entry.calls, most))
 				),
 			...Option.match(spent, {
 				onNone: Array.empty,

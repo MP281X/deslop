@@ -1,10 +1,8 @@
 import {Number, Array, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
-
 import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/board'
 import '@deslop/components/web/auth.css'
-import {Figure, compactCountFormat, countFormat, rangeLabel} from '@deslop/components/format'
+import {compactCountFormat, countFormat} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
@@ -13,10 +11,10 @@ import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, quantity} from '@deslop/components/web/row'
+import {Row, meter} from '@deslop/components/web/row'
 import {chartCell, facts, figureSection, headerActions, legend, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {mono} from '@deslop/components/web/styles'
+import {mono, visuallyHidden} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import {AuthRoute} from '#reads'
@@ -31,7 +29,7 @@ import {
 	paneId,
 	sessionBars,
 	sessionName,
-	spanOf,
+	sessionState,
 	totalOf
 } from './screen.ts'
 import type {Board, BoardRow, Count} from './screen.ts'
@@ -122,35 +120,30 @@ function columnHeads(h: WebHost, labels: readonly string[]) {
 		.children(Array.map(labels, label => h.span.key(label).children(label)))
 }
 
-// A session's row: its device's glyph, its browser and device over where it is from and when it last did anything, Active or Idle over the range, and its requests drawn against the busiest session's.
+// A session's row: its device's glyph with a dot for whether it sent anything over the range, its browser and device over where it is from and when it last did anything, and its requests drawn against the busiest session's. The dot is the row's one state cue, so its word is said only to a screen reader.
 function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, busiest: number) {
 	const sent = sentOver(session)
 	const place = opening(screen, Pane.cases.Session.make({id: session.id}))
 	const seen = session.current ? Option.some('This browser') : session.seen
+	const state = sessionState(session)
 	return Row.Root(h, {busy: HashSet.has(screen.endPending, session.id), key: place.id})
 		.class('auth-session')
-		.attr('data-active', session.active ? '' : undefined)
 		.children(
 			Row.Content(h, {current: place.active, target: place.link}).children(
 				h.span
 					.class('auth-device')
 					.children(
-						LogoTile(h, {symbol: deviceSymbol(session.device), tint: session.active ? colors.ink2 : colors.ink3}),
+						LogoTile(h, {state: state.state, symbol: deviceSymbol(session.device), tint: colors.ink2}),
 						Row.Labels(h).children(
 							Row.Title(h, {text: sessionName(session)}),
+							h.span.style(visuallyHidden).children(state.label),
 							Row.Line(h).children(
 								h.span.style(mono).children(session.address),
 								Option.getOrUndefined(Option.map(seen, text => ` · ${text}`))
 							)
 						)
 					),
-				session.active ? Row.State(h, 'healthy', 'Active') : Row.State(h, 'inactive', 'Idle'),
-				quantity(
-					h,
-					sent / busiest,
-					Figure.make({prefix: '', slot: 'none', unit: '', value: countFormat.format(sent)}),
-					{label: `${countFormat.format(sent)} requests`, width: 24}
-				)
+				meter(h, sent / busiest, {label: `${countFormat.format(sent)} requests`})
 			)
 		)
 }
@@ -164,7 +157,7 @@ function sessionsList(h: WebHost, screen: ListedScreen, board: Board) {
 		'Sessions',
 		Array.isReadonlyArrayNonEmpty(board.rows)
 			? [
-					columnHeads(h, ['Device', 'State', 'Requests']),
+					columnHeads(h, ['Device', 'Requests']),
 					...Array.map(board.rows, session => sessionRow(h, screen, session, busiest))
 				]
 			: Row.Root(h, {key: 'no-sessions'}).children(
@@ -243,13 +236,9 @@ function unavailable(line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// A figure under its label, as the detail's metrics read across its top.
-function metric(h: WebHost, label: string, value: View.Input<never>) {
-	return h.div.key(label).class('split-kpi').children(h.small.children(label), h.strong.children(value))
-}
-
 // A session's page: its requests over the range and when it was last active, its requests as bars, allowed up and denied down; then what it is and where from. End session unless it is this browser.
 function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Board, session: BoardRow) {
+	const status = sessionState(session)
 	const bars = sessionBars(board, Option.some(session), colors.healthy, colors.error)
 	return {
 		// The board's slot a tap chose, kept by the chart's state.
@@ -262,23 +251,9 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 						at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => slotIndex(board, slot)),
 						watch: state.watch
 					}
-					const sent = countOver(session.counts, spanOf(board, picked.at))
 					return list(h, {
 						key: `session:${session.id}`,
 						rows: [
-							h.div
-								.key('metrics')
-								.class('auth-metrics')
-								.children(
-									metric(h, `Requests · ${rangeLabel(screen.home.range)}`, compactCountFormat.format(totalOf(sent))),
-									sent.denied > 0 &&
-										metric(
-											h,
-											'Denied',
-											Row.Status(h, {tone: 'error'}).children(compactCountFormat.format(sent.denied))
-										),
-									metric(h, SESSION_LABELS.lastActive, Option.getOrElse(session.seen, Function.constant('—')))
-								),
 							figureSection(
 								h,
 								'requests',
@@ -302,6 +277,11 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 								}
 							),
 							facts(h, 'facts', [
+								{
+									label: SESSION_LABELS.lastActive,
+									symbol: 'clock',
+									value: Option.getOrElse(session.seen, Function.constant('—'))
+								},
 								{label: SESSION_LABELS.browser, symbol: 'globe', value: session.browser},
 								{label: SESSION_LABELS.device, symbol: deviceSymbol(session.device), value: session.device},
 								{label: SESSION_LABELS.address, symbol: 'link', value: h.span.style(mono).children(session.address)}
@@ -315,7 +295,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 			: headerActions(h, {actions: [endAction(session)], choose: screen.chooseSession}),
 		lead: LogoTile(h, {symbol: deviceSymbol(session.device), tint: colors.ink2}),
 		read: itemRead(screen, pane),
-		status: session.active ? Row.State(h, 'healthy', 'Active') : Row.State(h, 'inactive', 'Idle'),
+		status: Row.State(h, status.state, status.label),
 		title: sessionName(session)
 	} satisfies ColumnOptions<never>
 }

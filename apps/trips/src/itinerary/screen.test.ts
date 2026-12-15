@@ -234,26 +234,18 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 	function journeys(now: DateTime.Utc) {
 		return Array.map(itinerary([inbound, coach], now, []).sections, part => ({
 			duration: part.duration,
-			legs: Array.map(part.legs, found => ({done: found.strip.done, onward: found.onward, state: found.state.state})),
+			legs: Array.map(part.legs, found => ({onward: found.onward, state: found.state.state})),
 			route: part.route
 		}))
 	}
-	const part = Array.head(itinerary([inbound, coach], at('22:15'), []).sections)
-	assert.deepStrictEqual(
-		Array.map(Option.getOrThrow(part).legs, found => [found.strip.start, found.strip.start + found.strip.width]),
-		[
-			[0, 150 / 295],
-			[205 / 295, 1]
-		]
-	)
 	const change = Option.some({text: 'change 55\u00a0min · Stansted → Victoria', tight: false})
 	// The coach is the next departure, so it is in progress before it leaves.
 	assert.deepStrictEqual(journeys(at('22:15')), [
 		{
 			duration: '4\u00a0h\u00a055\u00a0min',
 			legs: [
-				{done: 0.5, onward: change, state: 'progress'},
-				{done: 0, onward: Option.none(), state: 'progress'}
+				{onward: change, state: 'progress'},
+				{onward: Option.none(), state: 'progress'}
 			],
 			route: 'Milan Bergamo → Oxford'
 		}
@@ -263,8 +255,8 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 		{
 			duration: '4\u00a0h\u00a055\u00a0min',
 			legs: [
-				{done: 1, onward: change, state: 'healthy'},
-				{done: 1, onward: Option.none(), state: 'healthy'}
+				{onward: change, state: 'healthy'},
+				{onward: Option.none(), state: 'healthy'}
 			],
 			route: 'Milan Bergamo → Oxford'
 		}
@@ -567,20 +559,11 @@ it('names a platform once when the change stays on it', () => {
 	)
 })
 
-it('draws each train on the day’s clock and completes the day once every train arrived', () => {
+it('compares legs to the longest one and completes the day once every train arrived', () => {
 	const during = itinerary(SAMPLE_DAY, rome('17:20'), []).sections[0]
 	assert.deepStrictEqual(
-		Array.map(during?.legs ?? [], found => [
-			Number.round(found.strip.start, 3),
-			Number.round(found.strip.width, 3),
-			Number.round(found.strip.done, 2),
-			Number.round(found.share, 2)
-		]),
-		[
-			[0, 0.184, 1, 0.54],
-			[0.248, 0.343, 0.5, 1],
-			[0.741, 0.259, 0, 0.76]
-		]
+		Array.map(during?.legs ?? [], found => Number.round(found.share, 2)),
+		[0.54, 1, 0.76]
 	)
 	assert.deepStrictEqual(itinerary(SAMPLE_DAY, rome('21:00'), []).sections[0]?.state, {
 		state: 'healthy',

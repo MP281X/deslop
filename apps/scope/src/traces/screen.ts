@@ -24,7 +24,6 @@ import {
 	Figure,
 	agoOf,
 	countFormat,
-	countOf,
 	durationFigure,
 	durationOf,
 	figureText,
@@ -161,11 +160,6 @@ export function detailOf(options: {
 			width: options.chartWidth
 		} satisfies Chart,
 		// The trace's name, its age and how many spans it kept, such as `8a24724 · 1 h ago · 36 spans`.
-		facts: pipe(
-			[label, agoOf(start, options.now), countOf(trace.spans.length, 'span', 'spans')],
-			Array.filter(String.isNonEmpty),
-			Array.join(' · ')
-		),
 		// Why the trace failed, from the span where it broke.
 		failure: pipe(
 			trace.failure,
@@ -295,7 +289,7 @@ export function unitOf(duration: Duration.Duration) {
 			figure: (digits: string) => inUnit(digits, 'ms'),
 			label,
 			show: millisecondDigits,
-			tick: (ms: number) => countFormat.format(Number.round(ms, 0))
+			tick: millisecondDigits
 		}
 	}
 	const factor = UNIT_FACTORS[label] ?? 1
@@ -305,17 +299,9 @@ export function unitOf(duration: Duration.Duration) {
 	return {factor, figure: (digits: string) => inUnit(digits, label), label, show, tick: show}
 }
 
-export function waterfallTicks(total: number) {
-	if (total <= 0) return [0]
-	const wanted = total / 4
-	const magnitude = 10 ** Math.floor(Math.log10(wanted))
-	const step = pipe(
-		[1, 2, 5],
-		Array.map(multiple => multiple * magnitude),
-		Array.findFirst(candidate => candidate >= wanted),
-		Option.getOrElse(() => 10 * magnitude)
-	)
-	return Array.makeBy(Number.increment(Math.floor(total / step)), index => index * step)
+// A ruler must reach both ends of the interval, even when its duration is not a round number.
+export function waterfallTicks(start: number, end: number) {
+	return Tuple.make(start, (start + end) / 2, end)
 }
 
 export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration) {

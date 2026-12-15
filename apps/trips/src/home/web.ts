@@ -8,7 +8,7 @@ import type {State} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, meter, quantity, stateMark} from '@deslop/components/web/row'
+import {Row, quantity, stateMark} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -36,22 +36,6 @@ export function legStatus(h: WebHost, state: LegState, text: View.Input<never> =
 		state.state === 'inactive' ? Icon(h, 'clock', 14) : stateMark(h, state.state),
 		h.span.children(text)
 	)
-}
-
-// The day on its own clock: one bar per leg, the gaps between them its changes, each filled in its state's colour as it passes.
-function journeyStrip(h: WebHost, day: Day) {
-	return h.div
-		.key(`strip:${day.key}`)
-		.class('trips-strip')
-		.attr('aria-hidden', 'true')
-		.children(
-			Array.map(day.legs, leg =>
-				h.span
-					.key(leg.id)
-					.style({'--start': `${leg.strip.start * 100}%`, '--width': `${leg.strip.width * 100}%`})
-					.children(meter(h, leg.strip.done, {tone: leg.state.state}))
-			)
-		)
 }
 
 // A leg's times: its departure, with the days it crossed since the day began, over its arrival; one line where the row is narrow.
@@ -82,7 +66,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 						)
 					)
 				),
-			// A travel day: its date and route, its legs and time and its state, the day's strip, then each leg.
+			// A travel day: its date and route, its legs and time and its state, then each leg.
 			...Array.map(flights.sections, day =>
 				h.div
 					.key(day.key)
@@ -103,7 +87,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 										Row.State(h, day.state.state, day.state.text)
 									)
 							),
-						journeyStrip(h, day),
+
 						// One leg: its mark, its times, its stations over the line under them, and its time on board as a share of the day's longest.
 						h.div.attr('role', 'list').children(
 							Array.map(day.legs, leg =>
@@ -152,7 +136,7 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	})
 }
 
-// The MCP reply: each coming travel day under its name and time, its strip with the time passed, then each leg with its state.
+// The MCP reply: each coming travel day under its name and time, then each leg with its state.
 export function itineraryReply(h: WebHost, flights: Itinerary) {
 	const days = Array.filter(flights.sections, Struct.get('coming'))
 	if (Array.isReadonlyArrayEmpty(days)) return h.p.class('trips-reply-empty').children('No upcoming trips')
@@ -168,7 +152,7 @@ export function itineraryReply(h: WebHost, flights: Itinerary) {
 						h.span.children(h.b.children(day.title), ' ', h.span.class('trips-quiet').children(day.route)),
 						h.span.class('trips-quiet').children(day.duration)
 					),
-				journeyStrip(h, day),
+
 				Array.map(day.legs, leg => {
 					// Where the next leg is boarded, said beside its wait.
 					const post = Option.filter(leg.post, () => leg.state.state === 'progress')

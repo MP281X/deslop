@@ -5,20 +5,16 @@ import {Array, Duration, Option, Struct} from 'effect'
 import {ScopeRoute, viewOf, viewSearch} from '#reads'
 
 import {
-	GROUP_SHOWN,
 	appChoices,
 	directorySource,
 	operationGroups,
 	operationRows,
-	operationTotals,
 	operationsMatching,
 	parentSearch,
 	select,
 	selectionOf,
-	sourceSearch,
-	toggle
+	sourceSearch
 } from './screen.ts'
-import type {GroupToggle} from './screen.ts'
 
 import {metricSearch} from '#metrics/screen.ts'
 import {AppName, OperationKey} from '#telemetry/contract.ts'
@@ -141,79 +137,26 @@ it('puts the list’s view in the URL and returns to it from a metric or a log�
 	assert.strictEqual(print(parentSearch(linked, {dismissed: true})), '/?source=stash&view=metrics')
 })
 
-it('lists failing operations alone and folds the healthy ones by app, the busiest app open with its first few', () => {
+it('lists failing operations alone and every healthy one under its app, the busiest app first', () => {
 	const trips = AppName.make('trips')
 	const rows = operationRows(
 		Option.some({
 			apps: [
 				{name: source, operations: [operation('Notes.organize', 3, 3), operation('Notes.read', 5, 0)]},
-				{name: trips, operations: Array.makeBy(GROUP_SHOWN + 2, index => operation(`Push.round${index}`, 100, 0))}
+				{name: trips, operations: Array.makeBy(14, index => operation(`Push.round${index}`, 100, 0))}
 			]
 		}),
 		Option.none()
 	)
-	assert.deepStrictEqual(operationTotals(rows), {failed: 3, runs: 8 + (GROUP_SHOWN + 2) * 100})
-	const groups = operationGroups(rows, {active: Option.none(), searched: false, toggled: []})
+	const groups = operationGroups(rows)
 	assert.deepStrictEqual(Array.map(groups.failing, Struct.get('title')), ['Notes.organize'])
-	assert.strictEqual(groups.healthyCount, GROUP_SHOWN + 3)
 	assert.deepStrictEqual(
-		Array.map(groups.healthy, group => [group.app, group.open, group.rows.length, group.hidden]),
+		Array.map(groups.healthy, group => [group.app, group.rows.length]),
 		[
-			[trips, true, GROUP_SHOWN, 2],
-			[source, false, 0, 0]
+			[trips, 14],
+			[source, 1]
 		]
 	)
-	// A disclosure sets its app's state over the default; the More row shows the rest; the open operation opens its app.
-	const toggled = operationGroups(rows, {
-		active: Option.none(),
-		searched: false,
-		toggled: [`closed:${trips}`, `open:${source}`, `all:${source}`]
-	})
-	assert.deepStrictEqual(
-		Array.map(toggled.healthy, group => [group.open, group.rows.length]),
-		[
-			[false, 0],
-			[true, 1]
-		]
-	)
-	const last = Option.getOrThrow(Array.findLast(rows, row => row.app === trips))
-	const opened = operationGroups(rows, {active: Option.some(last.id), searched: false, toggled: []})
-	assert.deepStrictEqual(
-		Array.map(opened.healthy, group => [group.open, group.hidden]),
-		[
-			[true, 0],
-			[false, 0]
-		]
-	)
-})
-
-it('keeps an app open once its operation is chosen, and closes it only from its disclosure', () => {
-	const trips = AppName.make('trips')
-	const rows = operationRows(
-		Option.some({
-			apps: [
-				{name: trips, operations: [operation('Push.round', 100, 0)]},
-				{name: source, operations: [operation('Notes.read', 5, 0)]}
-			]
-		}),
-		Option.none()
-	)
-	const read = Option.getOrThrow(Array.findFirst(rows, row => row.app === source))
-	function shown(active: Option.Option<string>, toggled: readonly GroupToggle[]) {
-		return Array.map(operationGroups(rows, {active, searched: false, toggled}).healthy, group => group.rows.length)
-	}
-	assert.deepStrictEqual(shown(Option.none(), []), [1, 0])
-	// Opening the second app, then choosing its operation, keeps it open.
-	const opened = toggle([], `open:${source}`)
-	assert.deepStrictEqual(shown(Option.none(), opened), [1, 1])
-	assert.deepStrictEqual(shown(Option.some(read.id), opened), [1, 1])
-	// Its disclosure closes it, and opening it again replaces that choice rather than stacking on it.
-	const closed = toggle(opened, `closed:${source}`)
-	assert.deepStrictEqual(closed, [`closed:${source}`])
-	assert.deepStrictEqual(shown(Option.some(read.id), closed), [1, 0])
-	assert.deepStrictEqual(toggle(closed, `open:${source}`), [`open:${source}`])
-	// The More row and the shorter spans flip.
-	assert.deepStrictEqual(toggle(toggle(['spans'], `all:${source}`), 'spans'), [`all:${source}`])
 })
 
 it('keeps failures out of each app’s healthy group and finds operations by app or name', () => {
@@ -236,7 +179,7 @@ it('keeps failures out of each app’s healthy group and finds operations by app
 		Option.none()
 	)
 	function groupsOf(query: string) {
-		return operationGroups(operationsMatching(rows, query), {active: Option.none(), searched: true, toggled: []})
+		return operationGroups(operationsMatching(rows, query))
 	}
 	const groups = groupsOf('')
 	assert.deepStrictEqual(Array.map(groups.failing, Struct.get('failureShare')), [0.25])

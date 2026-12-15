@@ -3,7 +3,6 @@ import {Array, Filter, Function, Number, Option, String, Struct, pipe} from 'eff
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {countOf} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import '@deslop/components/web/library.css'
 import {colors} from '@deslop/components/tokens'
@@ -26,14 +25,16 @@ import {Message, storedSymbolOfTag, tagOfRowId, tagRowId} from './screen.ts'
 import type {TagName} from '#notes/contract.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
-import {image, tagIcon} from '#notes/web.ts'
+import {image} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {article, cell, entry} from '#saved/web.ts'
+import {tagMarkOf} from '#tags/screen.ts'
 
 const components = webComponents<never>()
 
-// A tag's row, which opens its page beside the list and stands out while the detail shows it.
+// A tag's row, its mark in its topic's tone, which opens its page beside the list and stands out while the detail shows it.
 function tagRow(h: WebHost, screen: StashScreen, tag: TagName, value: string) {
+	const mark = tagMarkOf(tag, storedSymbolOfTag(screen.home.tags, tag))
 	return Row.Root(h, {key: tagRowId(tag)}).children(
 		Row.Content(h, {
 			current: Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === tag),
@@ -42,7 +43,7 @@ function tagRow(h: WebHost, screen: StashScreen, tag: TagName, value: string) {
 				open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
 			}
 		}).children(
-			LogoTile(h, {symbol: tagIcon(tag, storedSymbolOfTag(screen.home.tags, tag)), tint: colors.ink2}),
+			LogoTile(h, {symbol: mark.web, tint: colors[mark.tone]}),
 			Row.Title(h, {text: tag}),
 			!String.isEmpty(value) && Row.Value(h, {text: value})
 		)
@@ -151,9 +152,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 										: list(h, {
 												key: 'days',
 												rows: Array.map(screen.home.days, day =>
-													section(h, day.key, day.label, entries(h, screen, day.rows), {
-														trailing: countOf(day.rows.length, 'save', 'saves')
-													})
+													section(h, day.key, day.label, entries(h, screen, day.rows))
 												)
 											}),
 								onSome: results => found(h, screen, results)
@@ -205,7 +204,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 										autocomplete: 'off',
 										enterkeyhint: 'search',
 										name: 'search',
-										placeholder: `Search ${countOf(screen.home.notes.length, 'save', 'saves')}`,
+										placeholder: 'Search Notes',
 										spellcheck: 'false',
 										type: 'search'
 									})
@@ -218,27 +217,32 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 					// Every save, then every tag with all its notes, the busiest first, as the iPhone and a tag's page count them.
 					pages: [
 						{
-							count: Option.some(screen.home.notes.length),
+							count: Option.none(),
 							current: Option.isNone(shownTag) && !screen.articleOpen,
 							href: StashRoute.Home.href({search: {range}}),
 							label: 'All saves',
 							mark: Option.none(),
 							press: Option.some(screen.selection.back),
 							share: Option.none(),
-							symbol: Option.some('list.bullet')
+							symbol: Option.some('list.bullet'),
+							tint: Option.none()
 						},
-						...Array.map(screen.home.tags, tag => ({
-							count: Option.some(tag.count),
-							current: Option.contains(shownTag, tag.name),
-							href: StashRoute.Tag.href({params: {tag: tag.name}, search: {range}}),
-							label: tag.name,
-							mark: Option.none(),
-							press: Option.some(<B extends View.PartTarget<string>>(link: B, event: string) =>
-								screen.openTag(link, event, tag.name)
-							),
-							share: Option.some(tag.count / busiest),
-							symbol: Option.some(tagIcon(tag.name, tag.symbol))
-						}))
+						...Array.map(screen.home.tags, tag => {
+							const mark = tagMarkOf(tag.name, tag.symbol)
+							return {
+								count: Option.some(tag.count),
+								current: Option.contains(shownTag, tag.name),
+								href: StashRoute.Tag.href({params: {tag: tag.name}, search: {range}}),
+								label: tag.name,
+								mark: Option.none(),
+								press: Option.some(<B extends View.PartTarget<string>>(link: B, event: string) =>
+									screen.openTag(link, event, tag.name)
+								),
+								share: Option.some(tag.count / busiest),
+								symbol: Option.some(mark.web),
+								tint: Option.some(colors[mark.tone])
+							}
+						})
 					],
 					retry: screen.retry
 				}).attr('data-stash', ''),

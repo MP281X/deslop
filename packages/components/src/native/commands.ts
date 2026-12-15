@@ -13,11 +13,7 @@ import {Control, checkedActions} from '#src/shared/model.ts'
 import type {CommandControl, MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
 export function iconModifiers(label: string) {
-	return [
-		Modifier.cases.labelStyle.make({style: 'iconOnly'}),
-		Modifier.cases.accessibilityLabel.make({label}),
-		Modifier.cases.frame.make({height: Option.some(44), width: Option.some(44)})
-	]
+	return [Modifier.cases.labelStyle.make({style: 'iconOnly'}), Modifier.cases.accessibilityLabel.make({label})]
 }
 
 // The SF Symbol the iPhone draws: the control's own, else the one the web shares.

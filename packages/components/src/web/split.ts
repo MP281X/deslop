@@ -7,7 +7,7 @@ import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
 import {Menu, narrowOverflow, readNotice, webLabel} from './controls.ts'
-import {RoveRows, RoveSegments} from './focus.ts'
+import {NavigateMenu, RoveRows, RoveSegments} from './focus.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
@@ -15,7 +15,6 @@ import {DetailDrawn, KeepPlace, skeleton} from './place.ts'
 import {meter} from './row.ts'
 import {ICON_SIZE, Icon} from './style.ts'
 
-import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
 import {countFormat, rangeLabel} from '#src/shared/format.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {Press, SymbolName, ToolbarOptions} from '#src/shared/model.ts'
@@ -24,7 +23,7 @@ import {drawsChart} from '#src/shared/slots.ts'
 import {colors} from '#src/shared/tokens.ts'
 import {container, muted, shrinks, statusMessage, wraps} from '#src/web/styles.ts'
 
-const SIDEBAR = 'split-apps'
+const PAGES = 'split-pages'
 
 export type ColumnOptions<M> = {
 	// The title is an identifier, drawn in mono, such as an operation's name.
@@ -50,7 +49,7 @@ export type ColumnOptions<M> = {
 // The list's address, and the press that returns to it in place.
 export type Back = {readonly href: string; readonly press: Press}
 
-// A page of the current app, listed under it in the sidebar.
+// A page of the current app, in its page menu.
 export type NavPage = {
 	readonly count: Option.Option<number>
 	readonly current: boolean
@@ -64,19 +63,19 @@ export type NavPage = {
 	readonly share: Option.Option<number>
 	// A glyph before the label where the page has no picture.
 	readonly symbol: Option.Option<SymbolName>
-}
-
-// Another app's address: this page's host with its first label swapped, as `scope.example.com` from `deploy.example.com`. A host without a parent domain, such as a local preview, reaches no other app.
-function appOrigin(app: string, current: string) {
-	if (app === current) return Option.some('')
-	if (!String.startsWith(location.hostname, `${current}.`)) return Option.none()
-	return Option.some(`${location.protocol}//${app}.${String.slice(location.host, Number.increment(current.length))}`)
+	readonly tint: Option.Option<string>
 }
 
 function column<M>(
 	h: Html.H<M>,
 	pane: ColumnOptions<M>,
-	place: {readonly back: Option.Option<Back>; readonly contentKey: string; readonly name: string; readonly retry: Press}
+	place: {
+		readonly back: Option.Option<Back>
+		readonly contentKey: string
+		readonly name: string
+		readonly pages?: boolean
+		readonly retry: Press
+	}
 ) {
 	const heading = String.isEmpty(pane.title) ? undefined : `split-title-${place.name}`
 	return h.section
@@ -93,12 +92,12 @@ function column<M>(
 				.class('split-head')
 				.style(container)
 				.children(
-					place.name === 'list' &&
+					place.pages === true &&
 						h.button
 							.key('switch')
 							.class('split-switch')
-							.attrs({'aria-label': 'Apps', popovertarget: SIDEBAR, type: 'button'})
-							.children(h.img.attrs({alt: '', height: '32', src: '/icon', width: '32'}), Icon(h, 'chevron.down', 12)),
+							.attrs({'aria-label': 'Pages', popovertarget: PAGES, type: 'button'})
+							.children(Icon(h, 'chevron.down', 16)),
 					Option.getOrUndefined(
 						Option.map(place.back, back =>
 							back.press(
@@ -193,7 +192,7 @@ export function splitPane<M>(
 		readonly detailKey: Option.Option<string>
 		readonly list: ColumnOptions<M>
 		readonly notice?: string | undefined
-		// The app's own pages, under its name in the sidebar.
+		// The app's own pages, in the list header.
 		readonly pages?: readonly NavPage[] | undefined
 		readonly retry: Press
 	}
@@ -204,70 +203,66 @@ export function splitPane<M>(
 		.onMount(KeepPlace({}))
 		.attrs({
 			'data-beside': options.beside === true ? '' : undefined,
-			'data-open': Option.isSome(options.back) ? '' : undefined,
-			// The rail has room for app icons only, so the list's title opens the app's pages.
-			'data-pages': Array.isReadonlyArrayNonEmpty(options.pages ?? []) ? '' : undefined
+			'data-open': Option.isSome(options.back) ? '' : undefined
 		})
 		.children(
 			Predicate.isNotUndefined(options.notice) && readNotice(h, options.notice),
-			// Every app, the current one with its pages under it. Folded, the same list opens from the header as a sheet.
-			h.nav
-				.key('sidebar')
-				.class('split-side')
-				.attrs({'aria-label': 'Apps', id: SIDEBAR, popover: 'auto'})
-				.children(
-					Array.flatMap(APP_NAMES, app => {
-						const pages = app === options.app ? (options.pages ?? []) : []
-						// The app is the page, or holds the current page.
-						const here = Array.some(pages, Struct.get('current')) ? 'true' : 'page'
-						return Option.match(appOrigin(app, options.app), {
-							onNone: Array.empty,
-							onSome: origin => [
-								h.a
-									.key(app)
-									.class('split-nav')
-									.attrs({
-										'aria-current': app === options.app ? here : undefined,
-										href: `${origin}/`,
-										title: APP_TITLES[app]
-									})
-									.children(
-										h.img.attrs({alt: '', height: '16', src: `${origin}/icon`, width: '16'}),
-										h.span.children(APP_TITLES[app])
-									),
-								...Array.map(pages, page =>
-									Option.match(page.press, {
-										onNone: () => h.a.attr('href', page.href),
-										onSome: press => press(RowLink(h, Option.some(page.href)), ROW_OPEN)
-									})
-										.key(`page:${page.href}`)
-										.class('split-nav')
-										.attrs({'aria-current': page.current ? 'page' : undefined, 'data-page': ''})
-										.children(
-											Option.getOrUndefined(
-												Option.map(page.mark, source =>
-													h.img.class('split-nav-mark').attrs({alt: '', height: '16', src: source, width: '12'})
-												)
-											),
-											Option.getOrUndefined(
-												pipe(
-													page.symbol,
-													Option.filter(() => Option.isNone(page.mark)),
-													Option.map(symbol => Icon(h, symbol, 14))
-												)
-											),
-											h.span.children(page.label),
-											Option.getOrUndefined(Option.map(page.share, share => meter(h, share).class('split-nav-share'))),
-											Option.getOrUndefined(
-												Option.map(page.count, count => h.span.class('split-count').children(`${count}`))
-											)
+			Array.isReadonlyArrayNonEmpty(options.pages ?? []) &&
+				h.nav
+					.key('pages')
+					.onMount(NavigateMenu({}))
+					.class('split-side')
+					.attrs({'aria-label': 'Pages', id: PAGES, popover: 'auto'})
+					.children(
+						Array.map(options.pages ?? [], page =>
+							Option.match(page.press, {
+								onNone: () => h.a.attr('href', page.href),
+								onSome: press => press(RowLink(h, Option.some(page.href)), ROW_OPEN)
+							})
+								.key(`page:${page.href}`)
+								.class('split-nav')
+								.attrs({'aria-current': page.current ? 'page' : undefined, 'data-menu-item': '', 'data-page': ''})
+								.children(
+									Option.getOrUndefined(
+										Option.map(page.mark, source =>
+											h.img.class('split-nav-mark').attrs({alt: '', height: '16', src: source, width: '12'})
 										)
+									),
+									Option.getOrUndefined(
+										pipe(
+											page.symbol,
+											Option.filter(() => Option.isNone(page.mark)),
+											Option.map(symbol => Icon(h, symbol, 16, page.tint))
+										)
+									),
+									h.span.children(page.label),
+									Option.getOrUndefined(
+										Option.map(page.share, share =>
+											meter(h, share, {
+												label: Option.match(page.count, {
+													onNone: () => page.label,
+													onSome: count => countFormat.format(count)
+												})
+											}).class('split-nav-share')
+										)
+									),
+									Option.getOrUndefined(
+										pipe(
+											page.count,
+											Option.filter(() => Option.isNone(page.share)),
+											Option.map(count => h.span.class('split-count').children(`${count}`))
+										)
+									)
 								)
-							]
-						})
-					})
-				),
-			column(h, options.list, {back: Option.none(), contentKey: 'content', name: 'list', retry: options.retry}),
+						)
+					),
+			column(h, options.list, {
+				back: Option.none(),
+				contentKey: 'content',
+				name: 'list',
+				pages: Array.isReadonlyArrayNonEmpty(options.pages ?? []),
+				retry: options.retry
+			}),
 			column(h, options.detail, {
 				back: options.back,
 				contentKey: Option.match(options.detailKey, {

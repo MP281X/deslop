@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {durationOf, inZone} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
-import type {CommandControl, ToolbarAction} from '@deslop/components/model'
+import type {CommandControl} from '@deslop/components/model'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
@@ -75,14 +75,6 @@ export function splitAction(id: string) {
 	)
 }
 
-export type RowMenu = {
-	readonly lead: readonly CommandControl[]
-	// What the detail's ⋯ holds after Restart: Expose, for each port nobody can reach yet.
-	readonly rest: readonly CommandControl[]
-	// The detail's icon buttons: Restart, which only the detail offers, and Logs.
-	readonly restart: readonly CommandControl[]
-}
-
 export function freePorts(rows: readonly Row[]) {
 	return HashMap.fromIterable(Array.map(availablePorts(rows), item => Tuple.make(item.id, item)))
 }
@@ -105,20 +97,21 @@ export function exposeRequest(name: string, row: Row, free: HashMap.HashMap<Item
 	)
 }
 
-// What an admin can do with an owned service: Restart, Logs and Expose for a port nobody can reach yet.
+// Only unpublished ports offer a swipe action.
 export function rowMenu(
 	state: {readonly admin: boolean; readonly pending: boolean},
 	row: Row,
 	free: HashMap.HashMap<ItemId, InventoryItem>
 ) {
-	if (!state.admin || Option.contains(row.item.scheduled, true)) return Option.none<RowMenu>()
-	const owned = Option.isSome(ownerOf(row.item))
+	if (!state.admin || Option.contains(row.item.scheduled, true)) return Array.empty<CommandControl>()
+
 	const ports = endpointsOf(row, free).ports
 
 	const targets = targetsOf(ports)
 	const several = targets.length > 1
 	// Only listeners nobody has published yet can be exposed: an exposed port changes only by removing its exposure first. The sheet asks who can reach it, so the menu names the port alone, and only when there are several.
-	const rest = Array.map(targets, port =>
+
+	return Array.map(targets, port =>
 		Control.cases.Command.make({
 			disabled: state.pending,
 			id: actionId(exposeActionName(port.target.id), row.item.id),
@@ -126,39 +119,6 @@ export function rowMenu(
 			symbol: Option.some('link')
 		})
 	)
-	const restart = owned
-		? [
-				Control.cases.Command.make({
-					disabled: state.pending,
-					id: actionId('restart', row.item.id),
-					label: 'Restart',
-					symbol: Option.some('arrow.clockwise')
-				})
-			]
-		: Array.empty<CommandControl>()
-	const lead = owned
-		? [Control.cases.Command.make({id: actionId('logs', row.item.id), label: 'Logs', symbol: Option.some('doc.text')})]
-		: Array.empty<CommandControl>()
-	if (!owned && Array.isReadonlyArrayEmpty(rest)) return Option.none<RowMenu>()
-	return Option.some({lead, rest, restart} satisfies RowMenu)
-}
-
-// The detail's toolbar: everything a service can do in one menu, and its logs beside it. Restart is named, with the system's own glyph, because its round arrow also means refresh.
-export function actionsOf(menu: Option.Option<RowMenu>) {
-	return Option.match(menu, {
-		onNone: Array.empty<ToolbarAction>,
-		onSome: found => {
-			const items = [...found.restart, ...found.rest]
-			return Array.isReadonlyArrayEmpty(items)
-				? found.lead
-				: [Control.cases.Menu.make({id: 'more', items, label: 'More', symbol: Option.some('ellipsis')}), ...found.lead]
-		}
-	})
-}
-
-// What a swipe on a list row offers: Logs, which a full swipe opens, then Expose. Restart stays in the detail.
-export function swipeOf(menu: Option.Option<RowMenu>) {
-	return Option.match(menu, {onNone: Array.empty<CommandControl>, onSome: found => [...found.lead, ...found.rest]})
 }
 
 type Fact = {

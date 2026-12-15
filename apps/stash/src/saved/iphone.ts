@@ -1,8 +1,8 @@
 import {Array, Number, Option, String, pipe} from 'effect'
 
-import {countFormat, countOf} from '@deslop/components/format'
+import {countOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {countedSection, list, readingBar, row, rowAction, section} from '@deslop/components/native/pane'
+import {countedSection, list, meter, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, searching, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -14,13 +14,12 @@ import type {StashScreen} from '#app'
 
 import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
 import {saveRow, unsentRow} from '#notes/iphone.ts'
-import {tagMark, tagSymbol} from '#tags/iphone.ts'
+import {tagMark} from '#tags/iphone.ts'
 
 type Home = StashScreen['home']
 
 // The browsing home: what needs a look, the saves still being read, every ready save newest first under its day, then every tag with its saves, each opening its page.
 function browse(screen: StashScreen, theme: Theme, home: Home, layout: ColumnLayout) {
-	const quiet = iphonePalettes[theme.scheme].ink2
 	const answer = Array.map(home.refused, share => unsentRow(screen, theme, share))
 	const days = Array.map(home.days, day =>
 		countedSection<never>(
@@ -35,13 +34,9 @@ function browse(screen: StashScreen, theme: Theme, home: Home, layout: ColumnLay
 	const busiest = Array.reduce(home.tags, 1, (most, tag) => Number.max(most, tag.count))
 	const tags = Array.map(home.tags, tag =>
 		row<never>(system, theme, {
-			figures: readingBar<never>(system, theme.scheme, {
-				fraction: tag.count / busiest,
-				value: countFormat.format(tag.count),
-				width: theme.large ? 96 : 52
-			}),
+			figures: meter<never>(system, theme.scheme, tag.count / busiest, {label: countOf(tag.count, 'save', 'saves')}),
 			id: tagRowId(tag.name),
-			mark: tagMark(theme.scheme, tagSymbol(tag.name, tag.symbol), quiet),
+			mark: tagMark(theme.scheme, tag.name, tag.symbol),
 			name: tag.name
 		})
 	)
@@ -63,11 +58,7 @@ function results(
 	const named = Array.map(found.tags, match =>
 		row<never>(system, theme, {
 			id: tagRowId(match.tag),
-			mark: tagMark(
-				theme.scheme,
-				tagSymbol(match.tag, storedSymbolOfTag(home.tags, match.tag)),
-				iphonePalettes[theme.scheme].ink2
-			),
+			mark: tagMark(theme.scheme, match.tag, storedSymbolOfTag(home.tags, match.tag)),
 			name: match.tag,
 			value: match.line
 		})

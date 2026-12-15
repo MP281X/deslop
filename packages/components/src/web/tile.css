@@ -40,10 +40,6 @@
 	height: 16px;
 }
 
-.design-tile:has(> img[data-pixel]) {
-	background: transparent;
-	border: 0;
-}
 .design-tile[data-artwork] > :is(img, svg) {
 	width: var(--tile-icon-size, 16px);
 	height: var(--tile-icon-size, 16px);

@@ -148,7 +148,7 @@ export function withChart(
 							chart: Option.getOrUndefined(chart),
 							key,
 							pick: state.pick,
-							total: Option.some({unit: `${key} · ${time}`, value})
+							total: Option.some(Option.isSome(state.slot) ? {unit: `${key} · ${time}`, value} : {unit: '', value: key})
 						})
 					}
 					return [
@@ -160,7 +160,7 @@ export function withChart(
 	})
 }
 
-// The machine's CPU and RAM over the range, then its disk and its load.
+// The machine's CPU and RAM over the range.
 export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, read: screen.inventoryRead, title: ''}),
@@ -168,20 +168,7 @@ export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Direc
 			({
 				content: () =>
 					withChart(h, screen, directory, {cpu: machine.cpu, id: Option.none(), key: `detail:${MACHINE}`}, chart =>
-						list<never>(system, {
-							key: MACHINE,
-							rows: [
-								...chart,
-								section<never>(system, 'resources', '', [
-									row<never>(system, directory.theme, {id: 'disk', name: 'Disk', value: machine.disk}),
-									...Option.toArray(
-										Option.map(screen.load, value =>
-											row<never>(system, directory.theme, {id: 'load', name: 'Load · 1 / 5 / 15 min', value})
-										)
-									)
-								])
-							]
-						})
+						list<never>(system, {key: MACHINE, rows: [...chart]})
 					),
 				read: READY,
 				title: machine.name

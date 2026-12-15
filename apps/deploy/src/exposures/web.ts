@@ -183,7 +183,7 @@ export function exposuresList(h: WebHost, screen: DeployScreen) {
 							const open = opening(screen, site.opens)
 							return Row.Root(h, {key: site.id}).children(
 								Row.Content(h, {current: open.active, target: open.link}).children(
-									LogoTile(h, {symbol: 'globe'}),
+									LogoTile(h, {...site.mark, symbol: 'globe'}),
 									Row.Labels(h).children(
 										Row.Title(h, {text: site.host}),
 										Option.getOrUndefined(

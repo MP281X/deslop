@@ -124,7 +124,8 @@ export function seriesPages(screen: OpmScreen): readonly NavPage[] {
 		),
 		press: Option.none(),
 		share: Option.none(),
-		symbol: Option.some(SERIES_GLYPHS[series])
+		symbol: Option.some(SERIES_GLYPHS[series]),
+		tint: Option.none()
 	}))
 }
 

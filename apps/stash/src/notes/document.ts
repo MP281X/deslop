@@ -49,7 +49,7 @@ function metadataBlock(text: string) {
 	)
 }
 
-// What the reader shows of a note: its own words as Markdown, without the title above, source metadata, the transcript the agent reads, or a description already under the title.
+// What the reader shows of a note: its own words as Markdown, without the title above, source metadata, the transcript the agent reads, a description already under the title, or a Description heading that only opens its words or heads nothing.
 export function articleOf(note: Note) {
 	const items = pipe(
 		String.split(documentOf(note), /\n{2,}/u),
@@ -114,7 +114,10 @@ export function articleOf(note: Note) {
 		Array.filter(
 			(item, index) =>
 				item.heading === 0 ||
-				!(String.toLowerCase(item.text) === 'description' && (complete[Number.increment(index)]?.heading ?? 0) > 0)
+				!(
+					String.toLowerCase(item.text) === 'description' &&
+					(index === 0 || (complete[Number.increment(index)]?.heading ?? 0) > 0)
+				)
 		),
 		Array.map(item => (item.heading > 0 ? `${String.repeat('#', item.heading)} ${item.text}` : item.text)),
 		Array.join('\n\n')

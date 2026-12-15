@@ -148,6 +148,8 @@ struct RowAnchor: ViewModifier, Record {
   @Field var key = ""
   func body(content: Content) -> some View {
     content.id(key)
+      .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+      .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
   }
 }
 

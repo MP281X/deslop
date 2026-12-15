@@ -65,17 +65,14 @@ export class BookingDraft extends Schema.Class<BookingDraft, {readonly brand: un
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	open: Schema.Boolean,
 	selection: Schema.OptionFromUndefinedOr(TicketSelection),
-	state: Schema.Literals(['ready', 'importing', 'refused', 'retry']),
-	// The booking text typed in the iPhone's sheet; the page's form keeps its own.
-	text: Schema.String
+	state: Schema.Literals(['ready', 'importing', 'refused', 'retry'])
 }) {
 	static readonly empty = BookingDraft.make({
 		attempt: 0,
 		error: Option.none(),
 		open: false,
 		selection: Option.none(),
-		state: 'ready' as const,
-		text: ''
+		state: 'ready' as const
 	})
 
 	static importing(paste: BookingDraft) {

@@ -7,17 +7,17 @@ import {
 	Option,
 	Predicate,
 	Record,
+	Schema,
 	String,
 	Struct,
 	Tuple,
 	pipe
 } from 'effect'
-import type {Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, SLOTS} from '@deslop/components/board'
-import {Figure, figureText, inZone, percentOf} from '@deslop/components/format'
+import {inZone, percentOf} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -31,6 +31,9 @@ import type {MetricsRead} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
 
+export type Resource = typeof Resource.Type
+export const Resource = Schema.Literals(['CPU', 'RAM', 'Disk'])
+export const RESOURCE_SYMBOLS = {CPU: 'cpu', Disk: 'internaldrive', RAM: 'memorychip'} as const
 // Past this share of what there is, a meter turns amber.
 export const NEARLY_FULL = 0.9
 
@@ -70,25 +73,6 @@ export function machineDetail(snapshot: InventoryWatch, history: Option.Option<M
 			onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
 		})
 	}
-}
-
-export function loadFigure(value: number) {
-	return Figure.make({prefix: '', slot: 'none', unit: '', value: value.toFixed(2)})
-}
-
-export function loadAverages(history: Option.Option<MachineHistory>) {
-	return pipe(
-		history,
-		Option.map(Struct.get('load')),
-		Option.filter(Array.isReadonlyArrayNonEmpty),
-		Option.map(values =>
-			pipe(
-				values,
-				Array.map(value => figureText(loadFigure(value))),
-				Array.join(' / ')
-			)
-		)
-	)
 }
 
 // One slot's readings: the machine's CPU and memory, and each service's memory, in bytes.

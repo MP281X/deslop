@@ -1,8 +1,22 @@
-import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema, String, Stream, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	Exit,
+	Filter,
+	Function,
+	Number,
+	Option,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Stream,
+	pipe
+} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
-import {colors} from '@deslop/components/tokens'
+import {colors, designVariables} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
@@ -145,8 +159,10 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		.style({
 			...positioned,
 			...clipped,
-			// oxlint-disable-next-line @deslop/lint/app-styles -- Manga pages are white, so the reader's surround is always white.
-			background: '#ffffff',
+			// Manga pages are white, so the reader's surround is the light canvas in either scheme, and what stands on it takes the light scheme's inks.
+			...Record.fromEntries(designVariables('light')),
+			background: colors.canvas,
+			colorScheme: 'light',
 			minHeight: '0',
 			touchAction: 'none',
 			userSelect: 'none'
@@ -155,9 +171,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		.children(
 			!reader.ready &&
 				(reader.waiting
-					? h.div
-							.style({background: colors.hairline, height: '100%', opacity: '0.4', width: 'min(100%, 70dvh)'})
-							.attrs({'aria-busy': 'true', 'aria-label': 'Loading', role: 'status'})
+					? h.span.class('opm-spinner').attrs({'aria-label': `Loading ${reader.title}`, role: 'status'})
 					: h.div
 							.class('split-state')
 							.style(statusMessage)
@@ -220,6 +234,13 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 														.style({minHeight: '0', placeItems: 'center'})
 														.attr('data-side', page.side)
 														.children(
+															// The spinner stands where the page will, until the page draws over it.
+															!page.failed &&
+																!page.drawn &&
+																h.span
+																	.key('wait')
+																	.class('opm-spinner')
+																	.attrs({'aria-label': 'Loading page', role: 'status'}),
 															page.failed
 																? h.span
 																		.class('split-page-status')
@@ -275,6 +296,7 @@ export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNulla
 		screen.saveProblem ?? pipe([screen.notice ?? '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
 	return h.main
 		.class('split-reader')
+		.attr('data-opm', '')
 		.style({
 			...clipped,
 			background: colors.canvas,
@@ -297,6 +319,7 @@ export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNulla
 					h.h1.children(reader.title),
 					!String.isEmpty(line) &&
 						h.span
+							.attr('role', Predicate.isNotUndefined(screen.saveProblem ?? screen.notice) ? 'alert' : 'status')
 							.style({
 								...muted,
 								...clipped,

@@ -19,7 +19,7 @@ import {
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
-import {Command, Route} from 'effect/ui'
+import {Route} from 'effect/ui'
 
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, needsSignInCause, liveAtom} from '@deslop/runtime/client/live-stream'
@@ -70,9 +70,9 @@ export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun
 }
 
 export type Action = typeof Action.Type
-// What Scope's toolbar and Back name: copying the trace's link, Back from a detail, all apps or one, a range, or a run of the operation.
+// What Scope's toolbar and Back name: Back from a detail, all apps or one, a range, or a run of the operation.
 export const Action = Schema.Union([
-	Schema.Literals(['copy-trace', 'dismissed', 'all-apps']),
+	Schema.Literals(['dismissed', 'all-apps']),
 	Schema.TemplateLiteralParser(['app:', AppName]),
 	Schema.TemplateLiteralParser(['range:', TimeFrame]),
 	Schema.TemplateLiteralParser(['trace:', TraceId])
@@ -154,30 +154,6 @@ export function levelOf(search: Search) {
 	}
 	return 0
 }
-
-export function tracePath(id: TraceId) {
-	return ScopeRoute.print(
-		ScopeRoute.Home({
-			search: {
-				all: Option.none(),
-				metric: Option.none(),
-				operation: Option.none(),
-				pane: Option.none(),
-				range: Option.none(),
-				side: Option.none(),
-				source: Option.none(),
-				span: Option.none(),
-				trace: Option.some(id),
-				view: Option.none()
-			}
-		})
-	)
-}
-
-export class CopyTrace extends Command.Service<CopyTrace>()('Scope/CopyTrace', {
-	args: {path: Schema.String},
-	error: TelemetryError
-}) {}
 
 export type ListOverview = typeof ListOverview.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A saved overview drops its traces; the live Overview and the saved one both satisfy this wider shape.

@@ -1,4 +1,4 @@
-/* The shell: one canvas with a sidebar, a list and a detail, divided by hairlines.
+/* The shell: one canvas with a list and a detail, divided by hairlines.
    Text starts 24 px from a region's edge (16 px folded); fills and bordered controls reach 8 px past it, so their contents stay on the gutter.
    Type roles, spacing, radii and colours come from shared/tokens.ts; static analysis rejects any other value. */
 /* The scheme is the document's alone, so the house page follows the system and an MCP App follows its host's theme. */
@@ -29,54 +29,20 @@
 	display: none;
 }
 
-/* Duo open and wider: a rail of app icons, then the list and the open item side by side. */
+/* Keep the list and detail side by side. App pages open from the list header. */
 @media (width >= 640px) {
-	.split {
-		grid-template-columns: 48px minmax(0, 1fr);
-	}
 	.split:is([data-open], [data-beside]) {
-		grid-template-columns: 48px minmax(300px, 5fr) minmax(0, 7fr);
+		grid-template-columns: minmax(300px, 5fr) minmax(0, 7fr);
 	}
-	.split > .split-side,
 	.split[data-open] > [data-pane='list'],
 	.split[data-beside] > [data-pane='detail'] {
 		display: flex;
 	}
-	/* The sidebar is the folded sheet's popover; open, it is a column of the grid, not a layer over it. */
-	.split > .split-side {
-		background: none;
-		border: 0;
-		border-inline-end: 1px solid var(--hairline);
-		color: inherit;
-		height: auto;
-		inset: auto;
-		margin: 0;
-		position: static;
-		width: auto;
-	}
 	.split:is([data-open], [data-beside]) > [data-pane='detail'] {
 		border-inline-start: 1px solid var(--hairline);
 	}
-	/* The columns keep their tracks while the sidebar opens over the rail and leaves the grid. */
-	.split > [data-pane='list'] {
-		grid-column: 2;
-	}
-	.split > [data-pane='detail'] {
-		grid-column: 3;
-	}
-	/* The list stays beside the open item, so Back has nowhere to go. */
 	.split:is([data-open], [data-beside]) .split-back {
 		display: none;
-	}
-}
-
-/* A laptop and wider: the sidebar names each app, the list and detail share the rest. */
-@media (width >= 1100px) {
-	.split {
-		grid-template-columns: 216px minmax(0, 1fr);
-	}
-	.split:is([data-open], [data-beside]) {
-		grid-template-columns: 216px minmax(0, 5fr) minmax(0, 7fr);
 	}
 }
 
@@ -89,14 +55,21 @@
 	grid-column: 1 / -1;
 }
 
-/* Sidebar. The first 28 px row centres on the 48 px header: (48 − 28) / 2 above it. */
-.split-side {
-	border-inline-end: 1px solid var(--hairline);
+.split-side:popover-open {
+	background: var(--overlay);
+	color: var(--ink);
+	border: 1px solid var(--edge);
+	border-radius: 10px;
+	box-shadow: 0 8px 24px var(--scrim);
+	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	min-width: 0;
+	inset: 48px auto auto 16px;
+	margin: 0;
+	max-height: 80dvh;
 	overflow-y: auto;
-	padding: calc((48px - 28px) / 2) 12px 12px;
+	padding: 8px;
+	width: 264px;
 }
 
 .split-nav {
@@ -135,26 +108,23 @@
 	background: var(--selected);
 }
 
-.split-nav[data-page] {
-	/* Under its app's name: past the 8 px inset, the 16 px icon and the 8 px gap. */
-	padding-inline-start: calc(8px + 16px + 8px);
-}
-
 .split-nav > .split-nav-mark {
 	border-radius: 4px;
 	flex: none;
 	object-fit: cover;
 }
 
-/* A page's share: a short bar before its count, 28 × 4. */
-.split-nav > .split-nav-share {
-	flex: none;
-	margin-inline-start: auto;
-	width: 28px;
+/* Each tag uses the same scale, independent of the length of its name. */
+.split-nav:has(> .split-nav-share) {
+	display: grid;
+	grid-template-columns: 16px minmax(0, 1fr);
+	height: auto;
+	padding-block: 8px;
+	row-gap: 4px;
 }
-
-.split-nav > .split-nav-share + .split-count {
-	margin-inline-start: 0;
+.split-nav > .split-nav-share {
+	grid-column: 2;
+	width: 100%;
 }
 
 .split-nav > .split-count {
@@ -167,62 +137,6 @@
 @media (hover: hover) {
 	.split-nav:not([aria-current='page']):hover {
 		background: var(--hover);
-	}
-}
-
-/* The rail keeps the marks: 32 px targets in a 48 px column. */
-@media (640px <= width < 1100px) {
-	.split-side {
-		align-items: center;
-		padding: 8px;
-	}
-	.split-nav {
-		height: 32px;
-		justify-content: center;
-		padding: 0;
-		width: 32px;
-	}
-	.split-nav > span,
-	.split-nav[data-page] {
-		display: none;
-	}
-}
-
-/* The rail has no room for the app's pages: the same switch before the list's title, its chevron alone, opens the sidebar over the rail, as the folded header's switch opens it as a sheet. */
-@media (640px <= width < 1100px) {
-	.split[data-pages] [data-pane='list'] .split-switch {
-		display: inline-flex;
-		height: 32px;
-	}
-	.split[data-pages] [data-pane='list'] .split-switch > img {
-		display: none;
-	}
-	.split > .split-side:popover-open {
-		align-items: stretch;
-		background: var(--overlay);
-		border-radius: 10px;
-		box-shadow:
-			inset 0 1px 0 var(--edge),
-			0 8px 24px var(--scrim);
-		display: flex;
-		height: auto;
-		inset: 48px auto auto 48px;
-		max-height: 80dvh;
-		padding: 8px;
-		position: fixed;
-		width: 264px;
-	}
-	.split-side:popover-open > .split-nav {
-		justify-content: flex-start;
-		padding: 0 8px;
-		width: auto;
-	}
-	.split-side:popover-open > .split-nav[data-page] {
-		display: flex;
-		padding-inline-start: calc(8px + 16px + 8px);
-	}
-	.split-side:popover-open > .split-nav > span {
-		display: block;
 	}
 }
 
@@ -240,7 +154,6 @@
 	}
 }
 
-/* The app switcher: the folded header's icon and title open every app as a sheet from the bottom. */
 .split-switch {
 	align-items: center;
 	background: none;
@@ -248,19 +161,13 @@
 	border-radius: 6px;
 	color: var(--ink3);
 	cursor: pointer;
-	display: none;
+	display: inline-flex;
 	flex: none;
 	gap: 8px;
 	height: 44px;
 	justify-content: center;
 	min-width: 32px;
 	padding: 0;
-}
-
-.split-switch > img {
-	height: 32px;
-	image-rendering: pixelated;
-	width: 32px;
 }
 
 @media (width < 640px) {
@@ -295,9 +202,6 @@
 		height: 32px;
 		width: 32px;
 	}
-	.split-side:popover-open > .split-nav[data-page] {
-		padding-inline-start: calc(8px + 32px + 12px);
-	}
 }
 
 .split-column {
@@ -330,7 +234,7 @@
 
 .split-head > h1 {
 	flex: 0 1 auto;
-	font: 600 14px/20px var(--font-sans);
+	font: 600 16px/24px var(--font-sans);
 	letter-spacing: -0.01em;
 	margin: 0;
 	min-width: 0;
@@ -403,9 +307,9 @@
 .split-head :is(.design-toolbar, .split-views) .design-control,
 .split-button {
 	align-items: center;
-	background: none;
-	border: 1px solid var(--edge);
-	border-radius: 6px;
+	background: var(--pressed);
+	border: 0;
+	border-radius: 8px;
 	box-sizing: border-box;
 	color: var(--ink);
 	cursor: pointer;
@@ -422,7 +326,7 @@
 
 .split-back,
 .split-head :is(.design-toolbar, .split-views) .design-control.design-toolbar-symbol {
-	border-color: transparent;
+	background: none;
 	color: var(--ink2);
 	min-width: 32px;
 	padding: 0;
@@ -491,7 +395,6 @@
 .split-segments {
 	background: var(--selected);
 	border-radius: 6px;
-	box-shadow: inset 0 0 0 1px var(--edge);
 	box-sizing: border-box;
 	display: inline-flex;
 	flex: none;
@@ -580,7 +483,7 @@
 	}
 	.split-head .split-range > .split-segments {
 		width: 100%;
-		height: 40px;
+		height: 36px;
 	}
 	.split-head .split-range .split-segments > span {
 		display: none;
@@ -1050,9 +953,9 @@
 
 .split-add > input,
 .split-field > select {
-	background: none;
-	border: 1px solid var(--edge);
-	border-radius: 6px;
+	background: var(--pressed);
+	border: 0;
+	border-radius: 8px;
 	box-sizing: border-box;
 	color: var(--ink);
 	font: inherit;
@@ -1217,14 +1120,43 @@
 	}
 }
 
-/* A reader fills the screen: the pane's header with Back, then the pages. */
+/* Keep the reading surface centred. Back and progress float above it without reserving a bar. */
 .split-reader {
+	position: relative;
 	display: flex;
 	/* The root pads the viewport by its safe areas. */
 	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
+.split-reader > .split-head {
+	position: absolute;
+	inset: 0 0 auto;
+	z-index: 1;
+	background: var(--canvas);
+	opacity: 0;
+}
+.split-reader > .split-head:is(:hover, :focus-within, :has([role='alert'])) {
+	opacity: 1;
+}
+@media (hover: none) {
+	.split-reader > .split-head {
+		background: none;
+		opacity: 1;
+		pointer-events: none;
+	}
+	.split-reader > .split-head:not(:has([role='alert'])) > :not(.split-back) {
+		visibility: hidden;
+	}
+	.split-reader > .split-head:has([role='alert']) {
+		background: var(--canvas);
+	}
+	.split-reader > .split-head > .split-back {
+		background: var(--canvas);
+		pointer-events: auto;
+	}
+}
 .split-reader > .split-head > .split-back {
+	margin-inline-start: 0;
 	box-sizing: border-box;
 	height: 44px;
 	width: 44px;

@@ -70,9 +70,10 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 							toolbar: {
 								actions: [
 									Control.cases.Command.make({
-										id: 'show-page',
-										label: screen.exposuresPage ? 'Overview' : 'Exposures',
-										nativeSymbol: Option.some(screen.exposuresPage ? 'square.grid.2x2' : 'globe')
+										id: screen.exposuresPage ? 'resources' : 'exposures',
+										label: screen.exposuresPage ? 'Resources' : 'Exposures',
+										nativeSymbol: Option.some(screen.exposuresPage ? 'square.grid.2x2' : 'globe'),
+										primary: true
 									}),
 									...accountMenu({
 										account: screen.signOutAccount,

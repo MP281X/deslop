@@ -3,7 +3,7 @@ import {Array, DateTime, Function, Option, Predicate} from 'effect'
 import {percentOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {linkRow, list, row, section, stateMark} from '@deslop/components/native/pane'
+import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -51,15 +51,14 @@ function factRow(screen: DeployScreen, theme: Theme, fact: NonNullable<DeployScr
 	)
 }
 
-// The detail beside or over the list: the machine or the service chosen, else the machine. Its toolbar is what the service can do.
+// The detail beside or over the list: the machine or the service chosen, else the machine.
 export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory) {
-	const toolbar = {actions: screen.actions, choose: screen.choose}
 	const app = screen.detail
 	if (screen.machineSelected) return machinePage(h, screen, directory)
 	if (Predicate.isUndefined(app)) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
 		if (screen.exposuresPage && Option.isNone(screen.id)) {
-			return unavailableColumn({symbol: 'globe', title: 'No exposures'})
+			return unavailableColumn({symbol: 'globe', title: 'To expose a service, open Resources and choose a port.'})
 		}
 		if (Option.isSome(screen.id) && screen.routeMissing) {
 			return unavailableColumn({
@@ -105,20 +104,20 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 					list<never>(system, {
 						key: app.item.id,
 						rows: [
-							section<never>(
-								system,
-								'state',
-								'',
-								row<never>(system, directory.theme, {
-									color: palette[app.status.tone],
-									id: 'status',
-									mark: stateMark<never>(system, directory.theme.scheme, app.status.tone, app.status.text),
-									name: app.status.text,
-									subtitle: app.reason,
-									subtitleColor: palette[app.status.tone],
-									wrap: true
-								})
-							),
+							(app.status.tone !== 'healthy' || Predicate.isNotUndefined(app.reason)) &&
+								section<never>(
+									system,
+									'state',
+									'',
+									row<never>(system, directory.theme, {
+										color: palette[app.status.tone],
+										id: 'status',
+										name: app.status.text,
+										subtitle: app.reason,
+										subtitleColor: palette[app.status.tone],
+										wrap: true
+									})
+								),
 							...(app.charted ? chart : []),
 							// The hour's one read failed: one line says so, with the one Retry.
 							Option.isSome(app.hourProblem) &&
@@ -166,8 +165,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 					})
 			),
 		read: READY,
-		subtitle: app.request ?? Option.getOrElse(screen.listStatus, () => `Inventory ${screen.inventoryTime}`),
-		title: app.name,
-		toolbar
+		subtitle: app.request ?? Option.getOrUndefined(screen.listStatus),
+		title: app.name
 	} satisfies ColumnOptions<never>
 }

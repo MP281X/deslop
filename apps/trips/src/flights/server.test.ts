@@ -815,6 +815,11 @@ it('reads an AI refusal of the ticket as final and every other AI failure as wor
 	)
 	assert.isTrue(Schema.is(FlightsError)(refused))
 	for (const cause of [
+		AiError.make({
+			method: 'generateObject',
+			module: 'Test',
+			reason: AiError.InvalidRequestError.make({description: 'Invalid output schema'})
+		}),
 		AiError.make({method: 'generateObject', module: 'Test', reason: AiError.RateLimitError.make({})}),
 		AiError.make({
 			method: 'generateObject',

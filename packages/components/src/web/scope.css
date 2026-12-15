@@ -1,242 +1,21 @@
 @import './waterfall.css';
 
-/* The range's runs, their failed share in red over the passed in green, and what failed. */
-.scope-totals {
-	align-items: center;
-	column-gap: 12px;
-	display: grid;
-	grid-template-columns: auto minmax(0, 1fr) auto;
-	min-height: 36px;
-}
-
-.scope-totals-runs {
-	color: var(--ink2);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-}
-
-.scope-share {
-	border-radius: 4px;
-	display: flex;
-	height: 4px;
-	overflow: hidden;
-}
-
-.scope-share > i {
-	display: block;
-	min-width: 2px;
-}
-
-.scope-share > .scope-share-passed {
-	flex: 1;
-	opacity: 0.55;
-}
-
-/* The operations' table: name, failed share, runs and p95 on one set of columns. */
-.scope-ops {
-	--ops-columns: minmax(0, 1fr) minmax(88px, 0.5fr) 52px 64px;
-	display: flex;
-	flex-direction: column;
-}
-
-.scope-ops-head,
-.scope-op-link {
-	align-items: center;
-	column-gap: 12px;
-	display: grid;
-	grid-template-columns: var(--ops-columns);
-}
-
-.scope-ops-head {
-	color: var(--ink3);
-	font: 400 12px/16px var(--font-sans);
-	min-height: 28px;
-}
-
-.scope-ops-head > :not(:first-child) {
-	text-align: end;
-}
-
-.scope-op-link {
-	border-radius: 6px;
-	color: inherit;
-	margin-inline: -8px;
-	min-height: 36px;
-	padding-inline: 8px;
-	text-decoration: none;
-}
-
-.scope-op[data-active] > .scope-op-link {
-	background: var(--selected);
-}
-
-@media (hover: hover) {
-	.scope-op:not([data-active]) > .scope-op-link:hover,
-	.scope-app:hover,
-	.scope-more:hover {
-		background: var(--hover);
-	}
-}
-
-:is(.scope-op-link, .scope-app, .scope-more):focus-visible {
-	outline: 2px solid var(--ink);
-	outline-offset: -2px;
-}
-
-.scope-op-name {
-	align-items: center;
-	display: flex;
-	gap: 8px;
-	min-width: 0;
-}
-
-.scope-op[data-nested] .scope-op-name {
-	padding-inline-start: 24px;
-}
-
-.scope-op-mark {
-	align-items: center;
-	display: flex;
-	flex: none;
-	justify-content: center;
-	width: 24px;
-}
-
+/* Keep operation names aligned and give the failed share all the space below the name. */
 .scope-op-labels {
 	display: flex;
+	flex: 1;
 	flex-direction: column;
+	gap: 4px;
 	min-width: 0;
+	padding-block: 8px;
 }
-
 .scope-op-labels > code {
 	font: 400 13px/20px var(--font-mono);
 	letter-spacing: -0.02em;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 }
-
-/* Folded, the runs and p95 under the name wrap before the p95 rather than lose its unit. */
-.scope-op-line {
-	color: var(--ink3);
-	display: none;
-	font: 400 13px/18px var(--font-sans);
-}
-
-.scope-op-line > b {
-	color: var(--error);
-	font-weight: 400;
-}
-
-.scope-op-line > span {
-	white-space: nowrap;
-}
-
-.scope-op-failed {
-	min-width: 0;
-}
-
-.scope-op-failed .design-figure {
-	color: var(--ink3);
-}
-
-.scope-op[data-failed] .scope-op-failed .design-figure {
-	color: var(--error);
-}
-
-.scope-op-failed > [data-folded] {
-	display: none;
-}
-
-.scope-op-runs {
-	color: var(--ink2);
-	font-variant-numeric: tabular-nums;
-	text-align: end;
-	white-space: nowrap;
-}
-
-.scope-op-link > .design-figure {
-	text-align: end;
-}
-
-/* A healthy app: its disclosure with its mark, how many operations it holds and that all pass. */
-.scope-app {
-	align-items: center;
-	background: none;
-	border: 0;
-	border-radius: 6px;
-	box-sizing: content-box;
-	color: var(--ink);
-	cursor: pointer;
-	display: flex;
-	font: inherit;
-	gap: 8px;
-	margin-inline: -8px;
-	min-height: 36px;
-	padding: 0 8px;
-	text-align: start;
+.scope-op-labels > .design-meter {
 	width: 100%;
-}
-
-.scope-app > .split-count {
-	color: var(--ink3);
-}
-
-.scope-app-state {
-	display: inline-flex;
-	margin-inline-start: auto;
-	min-width: 0;
-}
-
-/* The hover fill bleeds 8px each side like an app row's, while the words line up under the operation names. */
-.scope-more {
-	background: none;
-	border: 0;
-	border-radius: 6px;
-	box-sizing: border-box;
-	color: var(--ink3);
-	cursor: pointer;
-	display: flex;
-	align-items: center;
-	font: inherit;
-	margin-inline: -8px;
-	min-height: 36px;
-	padding: 0 8px 0 calc(24px + 24px + 8px);
-	width: calc(100% + 16px);
-}
-
-/* Folded: runs and p95 move under the name, and the failed share stands over its bar. */
-@container (width < 440px) {
-	.scope-ops {
-		--ops-columns: minmax(0, 1fr) 56px;
-	}
-	.scope-ops-head,
-	.scope-op-runs,
-	.scope-op-link > .design-figure,
-	.scope-op-failed > :not([data-folded]) {
-		display: none;
-	}
-	.scope-op-failed > [data-folded] {
-		display: grid;
-	}
-	.scope-op-link {
-		min-height: 52px;
-	}
-	.scope-op-line {
-		display: block;
-	}
-	.scope-totals {
-		grid-template-columns: auto minmax(0, 1fr);
-		row-gap: 4px;
-		padding-block: 8px;
-	}
-	.scope-totals > .scope-share {
-		grid-column: 1 / -1;
-		grid-row: 2;
-	}
-	.scope-totals > .design-row-status {
-		justify-self: end;
-	}
 }
 
 /* Why the trace failed, on one line under the header. */
@@ -257,53 +36,6 @@
 .scope-run-state code {
 	font: 400 13px/20px var(--font-mono);
 	letter-spacing: -0.02em;
-}
-
-/* The operation's figures, each label over its value, the unit and the failed share one step dimmer. */
-.scope-figures {
-	align-items: end;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px 24px;
-	margin: 8px 0 0;
-}
-
-.scope-figures > div {
-	display: grid;
-	gap: 4px;
-	min-width: 0;
-}
-
-.scope-figures dt {
-	color: var(--ink3);
-	font: 400 12px/16px var(--font-sans);
-}
-
-.scope-figures dd {
-	align-items: center;
-	display: flex;
-	font: 600 20px/28px var(--font-sans);
-	font-variant-numeric: tabular-nums;
-	gap: 8px;
-	letter-spacing: -0.02em;
-	margin: 0;
-	white-space: nowrap;
-}
-
-.scope-figures dd[data-failed] {
-	color: var(--error);
-}
-
-.scope-figures dd > i {
-	color: var(--ink3);
-	font: 400 14px/20px var(--font-sans);
-	font-style: normal;
-	letter-spacing: -0.01em;
-	margin-inline-start: calc(0.22em - 8px);
-}
-
-.scope-figures dd[data-failed] > i {
-	margin-inline-start: 0;
 }
 
 /* The runs chart beside the slowest runs, each in its own column once both fit. */
@@ -329,7 +61,8 @@
 /* A slow run: its age, whether it passed or where it failed, and its duration as a bar. */
 .scope-run {
 	display: grid;
-	grid-template-columns: 64px minmax(0, 1fr) minmax(88px, 0.6fr);
+	column-gap: 12px;
+	grid-template-columns: max-content minmax(0, 1fr) minmax(64px, 0.6fr);
 	min-height: 32px;
 }
 
@@ -341,6 +74,12 @@
 .scope-run-state {
 	display: flex;
 	min-width: 0;
+}
+
+.scope-run-state code {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* The MCP trace: its operation's mark, name and state, then its age, length and spans; under 560 px the facts take their own line. */

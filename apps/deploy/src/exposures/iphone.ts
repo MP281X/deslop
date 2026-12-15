@@ -120,7 +120,12 @@ export function exposuresList(screen: DeployScreen, theme: Theme) {
 								theme,
 								{
 									id: site.id,
-									mark: LogoTile<never>(system, {scheme: theme.scheme, state: site.state.state, symbol: 'globe'}),
+									mark: LogoTile<never>(system, {
+										...site.mark,
+										scheme: theme.scheme,
+										state: site.state.state,
+										symbol: 'globe'
+									}),
 									name: site.host,
 									opens: 'inside',
 									subtitle: Option.getOrUndefined(site.line),

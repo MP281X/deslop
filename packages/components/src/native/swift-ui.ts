@@ -50,7 +50,6 @@ export type SwiftUIViewsEncoded = {
 	Confirmation: {readonly isPresented?: boolean; readonly title?: string; readonly titleVisibility?: 'visible'}
 	// A field's text is the object id of the shared state that holds it.
 	// Open on its first frame when `isExpanded`; a tap folds it after that.
-	Disclosure: {readonly isExpanded?: boolean}
 	Field: {
 		readonly autoFocus?: boolean
 		readonly axis?: FieldAxis
@@ -125,7 +124,6 @@ export const system = {
 	// The system's confirmation dialog, which iOS grows out of its trigger, the button or row that asked.
 	Confirmation: expoView<SwiftUIViewEncoded<'Confirmation'>>('Confirmation'),
 	ContextMenu: expoView<SwiftUIPropsEncoded<object>>('ContextMenu'),
-	Disclosure: expoView<SwiftUIViewEncoded<'Disclosure'>>('Disclosure'),
 	Field: expoView<SwiftUIViewEncoded<'Field'>>('Field'),
 	Group: expoView<SwiftUIPropsEncoded<object>>('Group'),
 	Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),

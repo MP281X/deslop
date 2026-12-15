@@ -1,25 +1,24 @@
 import type {Native} from '@effect/ui-native'
 
-import {Number, String, Array, Function, Option, Predicate, Schema, Struct} from 'effect'
+import {Number, String, Array, Option, Predicate, Schema, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
-import {figureColumn, figureValue} from './figures.ts'
-import type {FigureOptions} from './figures.ts'
+import {figureValue} from './figures.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {Modifier, SECONDARY, listSurface} from './modifiers.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
 import {neutralTint, packageView} from './swift-ui.ts'
-import type {RowAlignment, SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
+import type {SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
 import type {Theme} from './theme.ts'
 
 import {STATE_SYMBOLS} from '#src/shared/model.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {drawsChart} from '#src/shared/slots.ts'
-import {iphonePalettes, type State, type Scheme, type Tone} from '#src/shared/tokens.ts'
+import {iphonePalettes, type State, type Scheme, type MeterTone} from '#src/shared/tokens.ts'
 
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
 
@@ -169,7 +168,7 @@ const paneRow = packageView<{readonly acting: boolean; readonly gap: number; rea
 	{}
 )
 
-// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles keep one line, so comparable rows keep one height, and end in an ellipsis; accessibility sizes and `wrap` keep the whole text. Every row's divider starts at its text, after the mark, as in Settings.
+// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles keep one line, so comparable rows keep one height, and end in an ellipsis; accessibility sizes and `wrap` keep the whole text.
 export function row<M>(
 	ui: SwiftUI,
 	theme: Theme,
@@ -322,7 +321,6 @@ export function chartCell<M>(
 		readonly chart?: MirrorOptions | undefined
 		// A second fact under the figure, such as a problem in its colour.
 		readonly detail?: {readonly color: string; readonly text: string} | undefined
-		readonly figures?: readonly FigureOptions[] | undefined
 
 		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure hidden until the new range arrives.
 		readonly held?: boolean | undefined
@@ -335,32 +333,24 @@ export function chartCell<M>(
 	const accessible = theme.large
 	if (!drawn && Option.isNone(options.total)) return false
 	const held = Predicate.isUndefined(options.chart) || options.held === true
-	function headerRow(alignment: RowAlignment) {
-		return accessible ? ui.Column<M>().prop('alignment', 'leading') : ui.Stack<M>().prop('alignment', alignment)
-	}
-	const figureGap = accessible ? 8 : 24
 	const figure = Option.map(options.total, total =>
 		ui
 			.Column<M>()
 			.prop('alignment', 'leading')
 			.prop('spacing', 2)
 			.children(
-				Predicate.isUndefined(options.figures)
-					? headerRow('firstTextBaseline')
-							.prop('spacing', 4)
-							.children(
-								figureValue<M>(ui, total.value, {held}),
-								ui
-									.Text<M>()
-									.prop('text', total.unit)
-									.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')}), SECONDARY])
-							)
-					: headerRow('top')
-							.prop('spacing', figureGap)
-							.children(
-								figureColumn<M>(ui, {label: total.unit, value: total.value}, {held}),
-								...Array.map(options.figures, found => figureColumn<M>(ui, found, {held: false}))
-							),
+				(accessible
+					? ui.Column<M>().prop('alignment', 'leading')
+					: ui.Stack<M>().prop('alignment', 'firstTextBaseline')
+				)
+					.prop('spacing', 4)
+					.children(
+						figureValue<M>(ui, total.value, {held}),
+						ui
+							.Text<M>()
+							.prop('text', total.unit)
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')}), SECONDARY])
+					),
 				Predicate.isNotUndefined(options.detail) &&
 					ui
 						.Text<M>()
@@ -409,57 +399,6 @@ export function chartCell<M>(
 	)
 }
 
-// A disclosure group's element, for a screen that keeps whether the group is open in its own state.
-export type DisclosureElement<M> = Native.ViewElement<
-	M,
-	never,
-	Record<string, unknown>,
-	string,
-	SwiftUIViewEncoded<'Disclosure'>
->
-
-// A group that folds, as the system's disclosure group: its mark and name, then its count or the one thing worth knowing about it in the secondary colour, over its rows. It opens first when `open`; a tap opens or closes it in place, and `toggle` hears it as `isExpandedChange` when the screen keeps the state, so the group stays open through a fold.
-export function disclosure<M>(
-	ui: SwiftUI,
-	options: {
-		readonly key: string
-		readonly mark?: Leaf<M> | undefined
-		readonly open: boolean
-		readonly rows: Content<M>
-		readonly title: string
-		readonly value: string
-	},
-	toggle: (el: DisclosureElement<M>) => Leaf<M> = Function.identity
-) {
-	return toggle(
-		ui
-			.Disclosure<M>()
-			.key(options.key)
-			.prop('isExpanded', options.open)
-			.prop('modifiers', [Modifier.cases.rowAnchor.make({key: options.key})])
-			.children(
-				ui
-					.Slot<M>()
-					.prop('name', 'label')
-					// The same row as `row`, so in a narrow column the value moves under the name instead of breaking it.
-					.children(
-						paneRow<M>()
-							.prop('gap', MARK_GAP)
-							.prop('marked', Predicate.isNotUndefined(options.mark) && options.mark !== false)
-							.children(
-								options.mark,
-								ui.Text<M>().prop('text', options.title),
-								ui
-									.Text<M>()
-									.prop('text', options.value)
-									.prop('modifiers', [SECONDARY, Modifier.cases.monospacedDigit.make({})])
-							)
-					),
-				options.rows
-			)
-	)
-}
-
 // The grouped list a column scrolls, in the inset style of Settings; `selection` names the row whose detail is shown, or the rows, such as a run and the span under it. A tap selects its row alone.
 export function list<M>(
 	ui: SwiftUI,
@@ -499,40 +438,41 @@ export function stateMark<M>(ui: SwiftUI, scheme: Scheme, state: State, label: s
 		])
 }
 
-// A state with its word, read once by VoiceOver.
+// A named state needs only the word. Use stateMark where there is no label.
 export function stateLabel<M>(ui: SwiftUI, scheme: Scheme, state: State, label: string) {
 	return ui
-		.Stack<M>()
-		.prop('spacing', 4)
+		.Text<M>()
+		.prop('text', label)
 		.prop('modifiers', [
 			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][state]}),
-			Modifier.cases.fixedSize.make({horizontal: true})
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][state]})
 		])
-		.children(
-			ui
-				.Image<M>()
-				.prop('systemName', STATE_SYMBOLS[state])
-				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('caption2')}),
-					Modifier.cases.accessibilityHidden.make({hidden: true})
-				]),
-			ui.Text<M>().prop('text', label)
-		)
 }
 
-const ring = packageView<{label: string; size: number; tint: string; value: number}>('MeterRingView', {})
+const ring = packageView<{label: string; size: number; symbol: string; tint: string; value: number}>(
+	'MeterRingView',
+	{}
+)
 
 export function meter<M>(
 	ui: SwiftUI,
 	scheme: Scheme,
 	fraction: number,
-	options: {readonly label: string; readonly ring?: number; readonly tone?: Tone}
+	options: {
+		readonly label: string
+		readonly ring?: {readonly size: number; readonly symbol: string}
+		readonly tone?: MeterTone
+	}
 ) {
 	const tint = iphonePalettes[scheme][options.tone ?? 'ink2']
 	const value = Number.clamp(fraction, {maximum: 1, minimum: 0})
 	if (Predicate.isNotUndefined(options.ring)) {
-		return ring<M>().prop('label', options.label).prop('size', options.ring).prop('tint', tint).prop('value', value)
+		return ring<M>()
+			.prop('label', options.label)
+			.prop('size', options.ring.size)
+			.prop('symbol', options.ring.symbol)
+			.prop('tint', tint)
+			.prop('value', value)
 	}
 	return ui
 		.Progress<M>()
@@ -543,49 +483,18 @@ export function meter<M>(
 		])
 }
 
-// A column in a list of comparable quantities. The number gives the exact value and the bar shares its scale with the other rows.
+// A compact trailing bar. VoiceOver reads the exact value.
 export function readingBar<M>(
 	ui: SwiftUI,
 	scheme: Scheme,
-	options: {
-		readonly fraction: number
-		readonly tint?: string
-		readonly tone?: Tone
-		readonly value: string
-		readonly width: number
-	}
+	options: {readonly fraction: number; readonly tint?: string; readonly value: string; readonly width: number}
 ) {
 	return ui
-		.Column<M>()
-		.prop('alignment', 'trailing')
-		.prop('spacing', 4)
-		.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(options.width)})])
-		.children(
-			ui
-				.Text<M>()
-				.prop('text', options.value)
-				.prop('modifiers', [
-					Modifier.cases.monospacedDigit.make({}),
-					Modifier.cases.lineLimit.make({limit: 1}),
-					Modifier.cases.minimumScaleFactor.make({factor: 0.75}),
-					Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][options.tone ?? 'ink2']})
-				]),
-			ui
-				.Progress<M>()
-				.prop('value', Number.clamp(options.fraction, {maximum: 1, minimum: 0}))
-				.prop('modifiers', [
-					Modifier.cases.tint.make({tint: options.tint ?? iphonePalettes[scheme][options.tone ?? 'ink2']}),
-					Modifier.cases.accessibilityHidden.make({hidden: true})
-				])
-		)
+		.Progress<M>()
+		.prop('value', Number.clamp(options.fraction, {maximum: 1, minimum: 0}))
+		.prop('modifiers', [
+			Modifier.cases.frame.make({width: Option.some(options.width)}),
+			Modifier.cases.tint.make({tint: options.tint ?? iphonePalettes[scheme].ink2}),
+			Modifier.cases.accessibilityLabel.make({label: options.value})
+		])
 }
-
-// A timeline with gaps. Its rows carry the same times and states for VoiceOver.
-export const segmentedMeter = packageView<{
-	readonly segments: readonly {
-		readonly end: number
-		readonly start: number
-		readonly tint: string
-		readonly value: number
-	}[]
-}>('SegmentedMeterView', {})

@@ -1,6 +1,6 @@
 import './base.css'
 
-import {String, type Record} from 'effect'
+import {String, Option, type Record} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -135,9 +135,14 @@ const images = {
 	'xmark.octagon': embedded(error)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
-export function Icon<M>(h: Html.H<M>, name: SymbolName, size: number) {
+export function Icon<M>(h: Html.H<M>, name: SymbolName, size: number, color = Option.none<string>()) {
 	return h.span
 		.class('design-icon')
 		.attrs({'aria-hidden': 'true'})
-		.style({height: `${size}px`, mask: `url("${images[name]}") center / contain no-repeat`, width: `${size}px`})
+		.style({
+			color: Option.getOrUndefined(color),
+			height: `${size}px`,
+			mask: `url("${images[name]}") center / contain no-repeat`,
+			width: `${size}px`
+		})
 }

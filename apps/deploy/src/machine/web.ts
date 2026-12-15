@@ -1,4 +1,4 @@
-import {Number, Order, Predicate, Array, Function, Option, Struct, pipe} from 'effect'
+import {Number, Predicate, Array, Function, Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -16,21 +16,32 @@ import {
 } from '@deslop/components/format'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
+import {Icon} from '@deslop/components/web'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {LinePlot} from '@deslop/components/web/plot'
-import {Row, meter, quantity} from '@deslop/components/web/row'
+import {Row, meter} from '@deslop/components/web/row'
 import {section} from '@deslop/components/web/split'
 import type {ColumnOptions, list} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, NEARLY_FULL, loadFigure, boardOfHistory, cpuAt, memoryAt, readingTime} from './screen.ts'
-import type {Board, HistoryNotice} from './screen.ts'
+import {
+	MACHINE,
+	NEARLY_FULL,
+	RESOURCE_SYMBOLS,
+	type Resource,
+	boardOfHistory,
+	cpuAt,
+	memoryAt,
+	readingTime,
+	type Board,
+	type HistoryNotice
+} from './screen.ts'
 
 import type {ItemId} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
@@ -130,29 +141,35 @@ function plotTimes(board: Board, range: DeployScreen['historyRange']) {
 	return [momentLabel(board, range, 0), momentLabel(board, range, Number.round(last / 2, 0)), 'now']
 }
 
-// One reading of the machine: a ring of its capacity, its figure and what it is, then its range across the pane.
+// One reading of the machine: a ring of its capacity, its label, then its range across the pane.
 function band(
 	h: WebHost,
 	key: string,
 	options: {
 		readonly chart?: View.Input<never> | undefined
 		readonly fraction: number
-		readonly mark?: View.Input<never>
-		readonly note: string
+		readonly mark?: View.Content<never>
+		readonly note: Resource
 		readonly value: Figure
 	}
 ) {
-	const tone = options.fraction >= NEARLY_FULL ? 'warning' : 'healthy'
+	const tone = options.fraction >= NEARLY_FULL ? 'warning' : 'ink'
+	const label = `${options.note} ${figureText(options.value)}`
 	return h.div
 		.key(key)
 		.class('deploy-band')
 		.children(
-			h.div
-				.class('deploy-band-sum')
-				.children(
-					options.mark ?? meter(h, options.fraction, {ring: 44, thickness: 0.24, tone}),
-					h.div.children(h.b.children(Row.Figure(h, options.value)), h.small.children(options.note))
-				),
+			h.div.class('deploy-band-sum').children(
+				Predicate.isUndefined(options.mark)
+					? h.span
+							.class('deploy-dial')
+							.attr('title', label)
+							.children(
+								meter(h, options.fraction, {label, ring: 52, thickness: 0.16, tone}),
+								Icon(h, RESOURCE_SYMBOLS[options.note], 20)
+							)
+					: [options.mark, h.b.attr('title', figureText(options.value)).children(options.note)]
+			),
 			options.chart
 		)
 }
@@ -188,7 +205,7 @@ export function withChart(
 			? momentLabel(board, screen.historyRange, selected.index)
 			: readingTime(selected.moment)
 		function line(
-			key: string,
+			key: Resource,
 			points: readonly Option.Option<number>[],
 			value: Option.Option<number>,
 			format: (reading: number) => Figure
@@ -217,8 +234,8 @@ export function withChart(
 							times
 						}),
 				fraction: 0,
-				mark: LogoTile(h, {symbol: key === 'CPU' ? 'waveform.path.ecg' : 'server.rack'}),
-				note: `${key} · ${key === 'CPU' && Option.isNone(picked.at) ? screen.inventoryTime : time}`,
+				mark: LogoTile(h, {symbol: RESOURCE_SYMBOLS[key]}),
+				note: key,
 				value: figure
 			})
 		}
@@ -234,7 +251,7 @@ export function withChart(
 	})
 }
 
-// The machine's page: CPU, RAM and disk, each a ring of what it has beside its range, then its load.
+// The machine's page: CPU, RAM and disk, each a ring of what it has beside its range.
 export function machinePage(h: WebHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, controls: undefined, read: screen.inventoryRead, title: ''}),
@@ -255,12 +272,6 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 							const ramTotal = machine.memoryTotal / 1e9
 							const diskTotal = machine.diskTotal / 1e9
 							const disk = Option.getOrElse(machine.diskUsed, Function.constant(0)) / 1e9
-							const seen = Array.getSomes(cpus)
-							const spread = Array.isReadonlyArrayNonEmpty(seen)
-								? ` · ${fractionFormat.format(Array.min(seen, Order.Number))}–${fractionFormat.format(Array.max(seen, Order.Number))} %`
-								: ''
-							const loads = pipe(machine.history, Option.map(Struct.get('load')), Option.getOrElse(Array.empty<number>))
-							const loadTop = Number.max(2, Array.reduce(loads, 0, Number.max))
 							return h.div.key(MACHINE).children(
 								noticeSection(h, screen, 'history', screen.historyNotice),
 								band(h, 'cpu', {
@@ -272,7 +283,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 										times
 									}),
 									fraction: cpu / 100,
-									note: `CPU${spread}`,
+									note: 'CPU',
 									value: percentFigure(cpu)
 								}),
 								ramTotal > 0 &&
@@ -287,7 +298,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 											times
 										}),
 										fraction: ram / ramTotal,
-										note: `RAM · of ${fractionFormat.format(ramTotal)} GB`,
+										note: 'RAM',
 										value: capacityFigure(ram)
 									}),
 								diskTotal > 0 &&
@@ -306,37 +317,15 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 											times
 										}),
 										fraction: disk / diskTotal,
-										note: `Disk · of ${countFormat.format(diskTotal)} GB`,
+										note: 'Disk',
 										value: capacityFigure(disk)
-									}),
-								Array.isReadonlyArrayNonEmpty(loads) &&
-									band(h, 'load', {
-										chart: h.div.class('deploy-loads').children(
-											pipe(
-												loads,
-												Array.zip(['1 min', '5 min', '15 min']),
-												Array.map(average =>
-													h.div
-														.key(average[1])
-														.children(
-															h.small.children(average[1]),
-															quantity(h, average[0] / loadTop, loadFigure(average[0]), {tone: 'healthy', width: 40})
-														)
-												)
-											)
-										),
-										fraction: 0,
-										mark: LogoTile(h, {symbol: 'waveform.path.ecg'}),
-										note: 'Load · 1 min',
-										value: loadFigure(Array.headNonEmpty(loads))
 									})
 							)
 						}
 					}),
-				controls: h.span.class('deploy-last').children(`Last ${rangeLabel(screen.historyRange)}`),
 				lead: LogoTile(h, {symbol: 'server.rack'}),
 				read: screen.historyRead,
-				status: Row.State(h, 'healthy', 'Online'),
+
 				title: machine.name
 			}) satisfies ColumnOptions<never>
 	})

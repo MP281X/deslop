@@ -1,4 +1,4 @@
-/* A trace's spans on one grid: the name after its state's mark, its bar along the trace's time, its duration. */
+/* Each span takes a row on the time axis. MCP also shows the exact duration. */
 .design-time-waterfall {
 	container-type: inline-size;
 	min-width: 0;
@@ -50,7 +50,7 @@ button.design-time-row:focus-visible {
 	display: none;
 }
 
-/* The name in mono after its mark, stepped in by its depth. */
+/* The name in mono, stepped in by its depth. */
 .design-time-label {
 	align-items: center;
 	display: flex;
@@ -67,13 +67,10 @@ button.design-time-row:focus-visible {
 	white-space: nowrap;
 }
 
-.design-time-mark {
-	display: inline-flex;
-	flex: none;
-}
-
-/* The bar: green where the span passed, red where it failed, amber where it was denied. */
+/* The bar on the whole trace's track, drawn on every row: green where the span passed, red where it failed, amber where it was denied. */
 .design-time-track {
+	background: var(--track);
+	border-radius: 4px;
 	height: 4px;
 	min-width: 0;
 	position: relative;
@@ -169,6 +166,14 @@ button.design-time-fold {
 	}
 }
 
+@container (width >= 480px) {
+	.design-time-waterfall[data-overview] > :is(.design-time-row, .design-time-scale) {
+		grid-template-columns: clamp(176px, 35%, 384px) minmax(0, 1fr);
+	}
+	.design-time-waterfall[data-overview] > .design-time-scale > span:last-child:empty {
+		display: none;
+	}
+}
 /* Narrow, the bar takes the whole width under its name and duration, so the time axis keeps its resolution. */
 @container (width < 480px) {
 	.design-time-row,
@@ -192,4 +197,10 @@ button.design-time-fold {
 	.design-time-scale > .design-time-ticks {
 		grid-row: 1;
 	}
+}
+
+/* Reserve the two summary lines immediately so fast reads have one layout. */
+[data-span-detail][aria-busy] {
+	min-height: 68px;
+	color: var(--ink2);
 }
