@@ -5,7 +5,7 @@ import {figureText} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {chartCell, fact, list, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
+import {chartCell, fact, list, row, rowAction, section, stateLabel, stateMark} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {loadingSection, unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
@@ -287,22 +287,10 @@ export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnO
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	// Whether the operation is failing, as the web's header says beside its name.
 	const state = Predicate.isUndefined(heading) ? undefined : operationFigures(heading).state
+	// The shared state label keeps its words whole, so a long name gives way before the state does.
 	const accessory = Predicate.isUndefined(state)
 		? undefined
-		: system
-				.Stack<never>()
-				.key('operation-state')
-				.prop('spacing', 4)
-				.children(
-					stateMark<never>(system, theme.scheme, state.tone, state.label),
-					system
-						.Text<never>()
-						.prop('text', state.label)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-							Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][state.tone]})
-						])
-				)
+		: stateLabel<never>(system, theme.scheme, state.tone, state.label).key('operation-state')
 	const found = screen.detail
 	if (found.state === 'ready') {
 		return {

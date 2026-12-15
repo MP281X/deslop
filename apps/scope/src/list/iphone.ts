@@ -191,19 +191,15 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 function failingRow(theme: Theme, operation: OperationRow) {
 	const percent = operation.failureShare * 100
 	const value = percent >= 10 ? `${Number.round(percent, 0)} %` : percentOf(percent)
+	// The failed share sits under the name, so only the chevron trails and the name keeps the row's width beside a detail too.
 	return row<never>(system, theme, {
-		action: system
-			.Stack<never>()
-			.prop('spacing', 8)
-			.children(
-				readingBar<never>(system, theme.scheme, {
-					fraction: operation.failureShare,
-					tone: 'error',
-					value,
-					width: theme.large ? 120 : 52
-				}),
-				opensMark<never>(system, 'inside')
-			),
+		action: opensMark<never>(system, 'inside'),
+		figures: readingBar<never>(system, theme.scheme, {
+			fraction: operation.failureShare,
+			tone: 'error',
+			value,
+			width: theme.large ? 120 : 52
+		}),
 		id: operation.id,
 		label: operation.label,
 		mark: appTile(system, theme.scheme, operation.app, {failing: true}),

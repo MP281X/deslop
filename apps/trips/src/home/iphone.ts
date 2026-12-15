@@ -73,8 +73,11 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 		]),
 		', '
 	)
-	// The stations and the footer keep one line each, so legs beside each other keep one height; a warning keeps all its words. At accessibility sizes everything wraps.
-	const fit = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 1})]
+	// The stations keep one line each, shrinking a step before they shorten, so legs beside each other keep one height and a station stays whole beside a detail; the footer's facts take a second line before they are cut, and a warning keeps all its words. At accessibility sizes everything wraps.
+	const fit = theme.large
+		? Array.empty<Modifier>()
+		: [Modifier.cases.lineLimit.make({limit: 1}), Modifier.cases.minimumScaleFactor.make({factor: 0.83})]
+	const facts = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})]
 	const ends = [
 		text(theme.large ? `${leg.departs}  ${leg.from}` : leg.from, [DIGITS, ...fit]),
 		text(theme.large ? `${leg.arrives}  ${leg.to}` : leg.to, [
@@ -116,8 +119,8 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 								times
 							)
 					]),
-			text(footer, [FOOTNOTE, SECONDARY, DIGITS, ...fit]),
-			...Option.toArray(Option.map(change, found => text(found.text, [FOOTNOTE, SECONDARY, DIGITS, ...fit]))),
+			text(footer, [FOOTNOTE, SECONDARY, DIGITS, ...facts]),
+			...Option.toArray(Option.map(change, found => text(found.text, [FOOTNOTE, SECONDARY, DIGITS, ...facts]))),
 			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found))),
 			...Option.toArray(Option.map(moved, post => alert(theme.scheme, {status: 'warning', text: post}))),
 			...Option.toArray(Option.map(tight, found => alert(theme.scheme, {status: 'warning', text: found.text}, 'clock')))

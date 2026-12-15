@@ -197,24 +197,26 @@ function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 	})
 }
 
-// A series' newest chapter: its cover, its number over its series and day, how far it is read, and its state. A swipe or a long press marks it read or unread.
-function latestRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
+// A series' newest chapter: its cover, its number over its series and day, how far it is read, and its state. Beside a detail the state leads the line under the number, as a shared row's value moves under its name, so the number stays whole. A swipe or a long press marks it read or unread.
+function latestRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, layout: ColumnLayout) {
 	const palette = iphonePalettes[theme.scheme]
 	const secondary = Modifier.cases.foregroundStyle.make({style: palette.ink2})
+	// The chapter's state in its colour: its symbol and its word, read once.
+	const state = stateLabel<never>(system, theme.scheme, chapter.indicator, chapter.status)
+	const where = line(
+		theme,
+		pipe([SERIES_NAMES[chapter.series], chapter.date], Array.filter(String.isNonEmpty), Array.join(' · ')),
+		[SUBHEADLINE, secondary]
+	)
 	return swipeRow(system, {
 		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
 		choose: screen.choose,
 		content: homeRow(theme, {
-			// The chapter's state in its colour: its symbol and its word, read once.
-			end: stateLabel<never>(system, theme.scheme, chapter.indicator, chapter.status),
+			end: layout.beside ? undefined : state,
 			id: chapter.data.id,
 			lines: [
 				line(theme, chapter.data.title, chapter.muted ? [secondary, NAME_FIT] : [NAME_FIT]),
-				line(
-					theme,
-					pipe([SERIES_NAMES[chapter.series], chapter.date], Array.filter(String.isNonEmpty), Array.join(' · ')),
-					[SUBHEADLINE, secondary]
-				),
+				layout.beside ? system.Stack<never>().prop('spacing', 8).children(state, where) : where,
 				readBar(theme.scheme, chapter)
 			],
 			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER})
@@ -286,7 +288,9 @@ export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
 				'latest',
 				'Latest',
 				Array.flatMap(listed, series =>
-					Option.toArray(Option.map(Array.head(screen.shelves[series]), chapter => latestRow(screen, theme, chapter)))
+					Option.toArray(
+						Option.map(Array.head(screen.shelves[series]), chapter => latestRow(screen, theme, chapter, layout))
+					)
 				)
 			)
 		],
