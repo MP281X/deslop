@@ -35,7 +35,7 @@
 	min-width: 0;
 }
 
-/* A long reason ends in an ellipsis rather than running into the readings. */
+/* Keep a long status within its column. */
 .deploy-state > .design-row-status {
 	flex-shrink: 1;
 	min-width: 0;
@@ -101,8 +101,19 @@
 	min-width: 0;
 }
 
-.deploy-fold > [role='list'] .deploy-name {
-	padding-inline-start: 24px;
+@container (width >= 440px) {
+	.deploy-fold > [role='list'] .deploy-name {
+		padding-inline-start: 24px;
+	}
+
+	.deploy-fold > [role='list'] .design-row-content:not(.deploy-row-content) > .design-tile {
+		margin-inline-start: 24px;
+	}
+}
+
+.deploy-fold-state > .design-row-status > span:last-child {
+	white-space: normal;
+	text-align: end;
 }
 
 /* Narrow, the state goes under the name and each number sits over its bar. */
@@ -139,7 +150,8 @@
 		grid-area: ram;
 	}
 
-	.deploy-reading > .design-quantity {
+	.deploy-reading > .design-quantity,
+	.deploy-reading > .design-quantity[data-ring] {
 		grid-template-columns: minmax(0, 1fr);
 		justify-items: end;
 		row-gap: 4px;
