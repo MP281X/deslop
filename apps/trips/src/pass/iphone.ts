@@ -15,7 +15,7 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {endCity, passFacts} from './screen.ts'
+import {endCity, headlineOf, passFacts} from './screen.ts'
 import type {BoardingPass, PassRow} from './screen.ts'
 
 import {notCurrent} from '#flights/screen.ts'
@@ -55,13 +55,11 @@ function passList(
 					time: pass.from.time,
 					was: Option.getOrUndefined(pass.from.was)
 				},
+				// The headline in its state's colour, quiet when normal, as on the web.
 				status: Option.getOrUndefined(
-					Option.map(pass.status, state => ({
-						// Green once the leg is over, as its mark in the list.
-						color: state.arrived
-							? iphonePalettes[theme.scheme].healthy
-							: stateColor(theme.scheme, Option.fromUndefinedOr(state.problem)),
-						text: state.text
+					Option.map(headlineOf(pass), headline => ({
+						color: headline.state === 'inactive' ? undefined : iphonePalettes[theme.scheme][headline.state],
+						text: headline.text
 					}))
 				),
 				symbol: pass.symbol,
