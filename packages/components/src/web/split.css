@@ -1225,23 +1225,15 @@
 	}
 }
 
-/* A primary action says its word where the header has room; the one it leads with says it at every width. */
-.split-action-label:not([data-lead]) {
-	display: none;
-}
-
-.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label[data-lead]) {
+/* A primary action says its word at every width, so Deny… never stands as a bare cross beside Approve; where the header is narrow the word stands without its symbol. */
+.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) {
 	border-color: var(--edge);
 	padding-inline: 12px;
 }
 
-@container (width >= 440px) {
-	.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) {
-		border-color: var(--edge);
-		padding-inline: 12px;
-	}
-	.split-action-label:not([data-lead]) {
-		display: inline;
+@container (width < 440px) {
+	.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) > svg {
+		display: none;
 	}
 }
 

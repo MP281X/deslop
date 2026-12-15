@@ -46,7 +46,7 @@ function portrait(scheme: Scheme, person: AuthRow, face: Face) {
 		)
 }
 
-// Deny as a round glass button with the system's cross in red, named for VoiceOver; Approve as a filled capsule that says its word, the one to take.
+// Both acts say their word, as on the web: Deny… as a glass capsule in red, Approve as the filled capsule, the one to take.
 function answerButton(
 	screen: ListedScreen,
 	theme: Theme,
@@ -59,9 +59,8 @@ function answerButton(
 		act === 'approve'
 			? PROMINENT_ACTION
 			: [
-					Modifier.cases.labelStyle.make({style: 'iconOnly'}),
 					Modifier.cases.buttonStyle.make({style: 'glass'}),
-					Modifier.cases.buttonBorderShape.make({shape: 'circle'}),
+					Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
 					Modifier.cases.tint.make({tint: iphonePalettes[theme.scheme].error})
 				]
 	const button = system
@@ -75,11 +74,7 @@ function answerButton(
 			Modifier.cases.controlSize.make({size: 'large'}),
 			Modifier.cases.disabled.make({disabled: options.disabled})
 		])
-	return screen.toolbar.choose(
-		act === 'deny' ? button.prop('systemImage', ACTS.deny.symbol) : button,
-		'buttonPress',
-		() => (options.disabled ? Option.none() : Option.some(id))
-	)
+	return screen.toolbar.choose(button, 'buttonPress', () => (options.disabled ? Option.none() : Option.some(id)))
 }
 
 // The question before a person is denied or removed, grown out of what asked it.

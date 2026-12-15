@@ -1,6 +1,6 @@
 import './split.css'
 
-import {Array, Function, HashSet, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Predicate, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -476,13 +476,6 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	const narrow = narrowOverflow(checkedActions(toolbar.actions))
 	const folded = HashSet.fromIterable(Array.map(narrow.folded, Struct.get('id')))
 	const narrowId = `design-menu-split-${narrow.id}`
-	const leadId = Option.getOrUndefined(
-		pipe(
-			toolbar.actions,
-			Array.findFirst(action => action.primary && !(Control.isAnyOf(['Command'])(action) && action.destructive)),
-			Option.map(Struct.get('id'))
-		)
-	)
 	return h.div
 		.class('design-toolbar')
 		.style(wraps)
@@ -498,12 +491,8 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 					onNone: () => label,
 					onSome: name => [
 						Icon(h, name, ICON_SIZE),
-						action.primary &&
-							h.span
-								.class('split-action-label')
-								// The action a header leads with keeps its word at every width, as the iPhone's Approve does; a destructive one reads as its symbol in red where the header is narrow.
-								.attr('data-lead', action.id === leadId ? '' : undefined)
-								.children(label)
+						// A primary action says its word at every width, as the iPhone's do; where the header is narrow the word stands without its symbol.
+						action.primary && h.span.class('split-action-label').children(label)
 					]
 				})
 				if (Control.isAnyOf(['Link'])(action) && !action.disabled) {

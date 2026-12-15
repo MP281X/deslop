@@ -1,9 +1,6 @@
 /* Auth: sessions and people as rows on one grid, each under the column labels that name its cells. A session's device glyph or a person's face leads; the state, the requests drawn as a bar and the lease drawn as a ring follow. A person's state, active sessions and since follow their name, then the acts an admin has for them. */
 [data-app='auth'] {
 	--auth-session-columns: minmax(0, 1fr) 72px minmax(64px, 0.4fr) 80px;
-	--auth-person-columns: minmax(0, 1fr) 128px 96px 72px;
-	/* Room for Deny… and Approve, the widest acts. */
-	--auth-acts: 168px;
 
 	.auth-heads,
 	.auth-session > .design-row-content,
@@ -13,13 +10,26 @@
 		grid-template-columns: var(--auth-session-columns);
 	}
 
-	.auth-person > .design-row-content {
-		grid-template-columns: var(--auth-person-columns);
+	/* People share their list's columns: each fact as wide as its widest value, the acts as wide as the widest acts, and the person the rest, so a person's line is cut only when no column has room. */
+	[role='list']:has(> .auth-person) {
+		column-gap: 12px;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) max-content max-content max-content max-content;
 	}
 
-	/* The labels keep the acts' place too, less the row's gap before them, so each sits over its column. */
-	.auth-heads:has(+ .auth-person) {
-		grid-template-columns: var(--auth-person-columns) calc(var(--auth-acts) - 4px);
+	[role='list']:has(> .auth-person) > * {
+		grid-column: 1 / -1;
+	}
+
+	.auth-heads:has(+ .auth-person),
+	.auth-person,
+	.auth-person > .design-row-content {
+		display: grid;
+		grid-template-columns: subgrid;
+	}
+
+	.auth-person > .design-row-content {
+		grid-column: 1 / -2;
 	}
 
 	/* The labels sit on the rows' text edge, the numbers' labels over the numbers. */
@@ -47,7 +57,6 @@
 		flex: none;
 		gap: 4px;
 		justify-content: flex-end;
-		width: var(--auth-acts);
 	}
 
 	.auth-device {
@@ -101,13 +110,8 @@
 
 	/* Beside an open page, a person keeps their name, state and acts; their active sessions and since are on their page. */
 	@container (width < 720px) {
-		.auth-heads:has(+ .auth-person),
-		.auth-person > .design-row-content {
-			grid-template-columns: minmax(0, 1fr) 128px;
-		}
-
-		.auth-heads:has(+ .auth-person) {
-			grid-template-columns: minmax(0, 1fr) 128px calc(var(--auth-acts) - 4px);
+		[role='list']:has(> .auth-person) {
+			grid-template-columns: minmax(0, 1fr) max-content max-content;
 		}
 
 		.auth-heads:has(+ .auth-person) > :nth-child(3),
@@ -129,34 +133,50 @@
 			display: none;
 		}
 
-		/* Narrow, a person keeps their name and state, their acts on their own line under them; the rest is on their page. */
-		.auth-heads:has(+ .auth-person),
-		.auth-person > .design-row-content {
-			grid-template-columns: minmax(0, 1fr) auto;
+		/* Narrow, a person is their face beside their name over their state, with their acts at the end of the line, so every row keeps one height and nothing is cut; the line that tells them apart, their sessions and since are on their page. */
+		[role='list']:has(> .auth-person) {
+			display: block;
 		}
 
-		.auth-heads:has(+ .auth-person) > :nth-child(n + 3),
-		.auth-person > .design-row-content > :nth-child(n + 3) {
+		.auth-heads:has(+ .auth-person) {
 			display: none;
 		}
 
 		.auth-person {
-			flex-wrap: wrap;
-			row-gap: 0;
+			display: flex;
+			gap: 4px;
 		}
 
 		.auth-person > .design-row-content {
-			flex-basis: 100%;
+			align-content: center;
+			column-gap: 8px;
+			flex: 1 1 auto;
+			grid-template-columns: 24px minmax(0, 1fr);
+			grid-template-rows: auto auto;
 			min-height: 48px;
+			padding-block: 4px;
 		}
 
-		.auth-acts {
-			box-sizing: border-box;
-			padding: 0 8px 8px;
-			width: 100%;
+		.auth-person .auth-device,
+		.auth-person .design-row-labels {
+			display: contents;
 		}
 
-		.auth-acts:empty {
+		.auth-person .design-row-avatar {
+			grid-row: 1 / 3;
+		}
+
+		.auth-person :is(.design-row-title, .design-row-status) {
+			align-self: end;
+			grid-column: 2;
+			justify-self: start;
+		}
+
+		.auth-person .design-row-status {
+			align-self: start;
+		}
+
+		.auth-person :is(.design-row-line, .design-row-content > :nth-child(n + 3)) {
 			display: none;
 		}
 	}
@@ -177,23 +197,33 @@
 	}
 }
 
-/* list_people in T3's reply: the web's people grid, its labels and each person's face and name over the line that tells them apart, their state, active sessions, since and acts. Under 560 px a row is the face, the name over that line, and the state, its acts on their own line under it. */
+/* list_people in T3's reply: the web's people table, its labels and each person's face and name over the line that tells them apart, their state, active sessions, since and acts, on columns the rows share as the web's do. Under 560 px a row is the face, the name over that line, and the state, its acts on their own line under it. */
 .auth-people {
-	--auth-acts: 168px;
+	column-gap: 12px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) max-content max-content max-content max-content;
 
-	.auth-people-heads,
-	.auth-people-row > .design-row-content {
-		column-gap: 12px;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 128px 96px 72px;
+	> *,
+	> [role='list'] > * {
+		grid-column: 1 / -1;
 	}
 
-	/* The labels keep the acts' place too, less the row's gap before them, so each sits over its column. */
+	.auth-people-heads,
+	> [role='list'],
+	.auth-people-row,
+	.auth-people-row > .design-row-content {
+		display: grid;
+		grid-template-columns: subgrid;
+	}
+
+	.auth-people-row > .design-row-content {
+		grid-column: 1 / -2;
+	}
+
 	.auth-people-heads {
 		align-items: center;
 		color: var(--ink3);
 		font: 400 12px/16px var(--font-sans);
-		grid-template-columns: minmax(0, 1fr) 128px 96px 72px calc(var(--auth-acts) - 4px);
 		min-height: 28px;
 	}
 
@@ -218,7 +248,6 @@
 		display: flex;
 		flex: none;
 		justify-content: flex-end;
-		width: var(--auth-acts);
 	}
 
 	.auth-people-actions [data-step]:not([hidden]) {
@@ -228,38 +257,53 @@
 }
 
 @container view (width < 560px) {
+	/* Narrow, a person is their face beside their name over their state, with their acts at the end of the line, as on the web's narrow list. */
 	.auth-people {
-		.auth-people-heads {
-			display: none;
-		}
+		display: block;
 
-		.auth-people-row > .design-row-content {
-			grid-template-columns: minmax(0, 1fr) auto;
-			min-height: 44px;
-		}
-
+		.auth-people-heads,
+		.design-row-line,
 		.auth-people-row > .design-row-content > :nth-child(n + 3) {
 			display: none;
 		}
 
-		/* Narrow, the acts take their own line under the person, on the same right edge as the state. */
+		> [role='list'] {
+			display: block;
+		}
+
 		.auth-people-row {
-			flex-wrap: wrap;
-			row-gap: 0;
+			display: flex;
+			gap: 4px;
 		}
 
 		.auth-people-row > .design-row-content {
-			flex-basis: 100%;
+			align-content: center;
+			column-gap: 8px;
+			display: grid;
+			flex: 1 1 auto;
+			grid-template-columns: 24px minmax(0, 1fr);
+			grid-template-rows: auto auto;
+			min-height: 48px;
+			padding-block: 4px;
 		}
 
-		.auth-people-actions {
-			box-sizing: border-box;
-			padding: 0 8px 8px;
-			width: 100%;
+		.auth-people-name,
+		.design-row-labels {
+			display: contents;
 		}
 
-		.auth-people-actions:empty {
-			display: none;
+		.design-row-avatar {
+			grid-row: 1 / 3;
+		}
+
+		:is(.design-row-title, .design-row-status) {
+			align-self: end;
+			grid-column: 2;
+			justify-self: start;
+		}
+
+		.design-row-status {
+			align-self: start;
 		}
 	}
 }
