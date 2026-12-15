@@ -38,7 +38,7 @@ import {AppId, AppRequest, InventoryWatch, ItemId, SourceRead} from '#inventory/
 import type {InventoryItem, LogLine} from '#inventory/contract.ts'
 import {logLines, ownerOf} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
-import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
+import {AppHour, DEFAULT_RANGE, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 import {AlertDevice} from '#push/contract.ts'
 
@@ -86,8 +86,6 @@ export function selectedRange(route: DeployRoute) {
 	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.range
 	return Option.none<TimeFrame>()
 }
-
-export const DEFAULT_RANGE = '24h' as const
 
 export function rangeOf(route: DeployRoute): TimeFrame {
 	return Option.getOrElse(selectedRange(route), Function.constant(DEFAULT_RANGE))

@@ -264,53 +264,9 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 	})
 }
 
-// Whether the operation is failing, as the web's header says beside its name.
-function stateAccessory(theme: Theme, heading: Option.Option.Value<ScopeScreen['operationHeading']>) {
-	const state = operationFigures(heading, heading.p95).state
-	return system
-		.Stack<never>()
-		.key('operation-state')
-		.prop('spacing', 4)
-		.children(
-			stateMark<never>(system, theme.scheme, state.tone, state.label),
-			system
-				.Text<never>()
-				.prop('text', state.label)
-				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-					Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][state.tone]})
-				])
-		)
-}
-
-// The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnOptions<never> {
-	const heading = Option.getOrUndefined(screen.operationHeading)
-	const found = screen.detail
-	if (found.state === 'ready') {
-		return {
-			accessory: Predicate.isUndefined(heading) ? undefined : stateAccessory(theme, heading),
-			content: () => body(h, screen, theme, Option.some(found)),
-			read: screen.detailRead,
-			subtitle: Predicate.isUndefined(heading) ? found.line : operationLine(heading),
-			title: heading?.name ?? found.title,
-			toolbar: Array.isReadonlyArrayNonEmpty(screen.detailToolbar)
-				? {actions: screen.detailToolbar, choose: screen.toolbar.choose}
-				: undefined
-		}
-	}
-	// A failed read draws its own state. While the trace is on its way the operation stays drawn when it is known, else the pane holds placeholder rows.
-	if (found.state !== 'empty') {
-		return {
-			accessory: Predicate.isUndefined(heading) ? undefined : stateAccessory(theme, heading),
-			content: Function.constUndefined,
-			read: screen.detailRead,
-			subtitle: Predicate.isUndefined(heading) ? undefined : operationLine(heading),
-			title: heading?.name ?? '',
-			waiting: Predicate.isUndefined(heading) ? undefined : () => body(h, screen, theme, Option.none())
-		}
-	}
-	if (Predicate.isNotUndefined(heading)) {
+// What an empty detail says: no runs in the range for a known operation, an unknown chosen name, else nothing.
+function emptyDetail(screen: ScopeScreen) {
+	if (Option.isSome(screen.operationHeading)) {
 		return unavailableColumn({
 			cause: 'Choose a longer range to see older runs.',
 			symbol: 'list.bullet',
@@ -325,4 +281,50 @@ export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnO
 		})
 	}
 	return {content: Function.constUndefined, read: READY, title: ''}
+}
+
+// The detail beside or over the list: the chosen operation, else the first of the list.
+export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnOptions<never> {
+	const heading = Option.getOrUndefined(screen.operationHeading)
+	// Whether the operation is failing, as the web's header says beside its name.
+	const state = Predicate.isUndefined(heading) ? undefined : operationFigures(heading, heading.p95).state
+	const accessory = Predicate.isUndefined(state)
+		? undefined
+		: system
+				.Stack<never>()
+				.key('operation-state')
+				.prop('spacing', 4)
+				.children(
+					stateMark<never>(system, theme.scheme, state.tone, state.label),
+					system
+						.Text<never>()
+						.prop('text', state.label)
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+							Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][state.tone]})
+						])
+				)
+	const found = screen.detail
+	if (found.state === 'ready') {
+		return {
+			accessory,
+			content: () => body(h, screen, theme, Option.some(found)),
+			read: screen.detailRead,
+			subtitle: Predicate.isUndefined(heading) ? found.line : operationLine(heading),
+			title: heading?.name ?? found.title,
+			toolbar: Array.isReadonlyArrayNonEmpty(screen.detailToolbar)
+				? {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+				: undefined
+		}
+	}
+	if (found.state === 'empty') return emptyDetail(screen)
+	// A failed read draws its own state. While the trace is on its way the operation stays drawn when it is known, else the pane holds placeholder rows.
+	return {
+		accessory,
+		content: Function.constUndefined,
+		read: screen.detailRead,
+		subtitle: Predicate.isUndefined(heading) ? undefined : operationLine(heading),
+		title: heading?.name ?? '',
+		waiting: Predicate.isUndefined(heading) ? undefined : () => body(h, screen, theme, Option.none())
+	}
 }

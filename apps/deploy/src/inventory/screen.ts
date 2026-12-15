@@ -97,7 +97,7 @@ export function reasonOf(item: InventoryItem) {
 	})
 }
 
-type Status = {readonly text: string; readonly tone: Tone}
+export type Status = {readonly text: string; readonly tone: Tone}
 
 export function accessLabel(site: InventoryItem) {
 	return Option.contains(site.publicAccess, true) ? 'Public' : 'Tailnet'

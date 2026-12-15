@@ -7,8 +7,6 @@ import {Origins} from '@deslop/runtime/server/origins'
 import {CurrentAdmin} from '@deslop/runtime/shared/auth'
 import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {DEFAULT_RANGE} from '#reads'
-
 import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, InventoryWatch, ManagedApp} from './contract.ts'
 import {HEALTH, healthView} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
@@ -16,7 +14,7 @@ import {Inventory} from './server.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
-import {HistoryQuery} from '#metrics/contract.ts'
+import {DEFAULT_RANGE, HistoryQuery} from '#metrics/contract.ts'
 import {Metrics} from '#metrics/server.ts'
 
 export type PageLimit = typeof PageLimit.Type

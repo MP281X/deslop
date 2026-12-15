@@ -67,7 +67,7 @@ export type Directory = {
 	// The range's coverage-weighted means for the machine and every app, as the iPhone's list reads them.
 	readonly means: Option.Option<ReturnType<typeof meansOf>>
 }
-type Picked = {readonly at: Option.Option<number>; readonly watch: NonNullable<MirrorOptions['watch']>}
+export type Picked = {readonly at: Option.Option<number>; readonly watch: NonNullable<MirrorOptions['watch']>}
 
 export function directoryOf(screen: DeployScreen) {
 	const history = Option.flatMap(screen.machine, Struct.get('history'))
