@@ -2,79 +2,56 @@ import {Array, Function, Option, Predicate, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {fact, linkRow, list, opensMark, row, rowAction, section} from '@deslop/components/native/pane'
+import {fact, linkRow, list, section} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/tokens'
-import {brandInks, iphonePalettes} from '@deslop/components/tokens'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {GatewayScreen} from '#app'
 
-import type {AiProvider} from './contract.ts'
 import type {KeyRow} from './screen.ts'
 
 import {appMarkOf} from '#connections/screen.ts'
 import {REPLACE} from '#entry/screen.ts'
-import {rowBar, spanned, usageCell} from '#figure/iphone.ts'
+import {spanned, trendRow, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
 import {keyOver, spendLabel, spendParts} from '#usage/screen.ts'
 import type {KeyUse, Part} from '#usage/screen.ts'
 
-function keyTile(scheme: Scheme, provider: AiProvider) {
-	return LogoTile<never>(system, {brand: provider, scheme})
-}
-
-// Spend shares one scale across keys. A missing read or a wholly unknown cost has no bar.
+// A key's row on the home: its logo, with a dot once it was refused, its spend over the range and the total, `~` where estimated. Replace waits on its page.
 export function keyRow(
-	screen: GatewayScreen,
 	theme: Theme,
 	key: KeyRow,
-	use: Option.Option<KeyUse>,
-	peak: number,
-	layout: ColumnLayout
+	options: {
+		readonly layout: ColumnLayout
+		readonly span: string
+		readonly trend: Option.Option<readonly number[]>
+		readonly use: Option.Option<KeyUse>
+	}
 ) {
-	const rejected = Option.isSome(key.problem)
-	const spend = Option.getOrUndefined(use)
-	const label = Option.match(use, {onNone: Function.constant('—'), onSome: spendLabel})
-	const bar = !rejected && Predicate.isNotUndefined(spend) && (spend.cost > 0 || spend.missing === 0)
-	return row<never>(system, theme, {
-		action: rejected
-			? rowAction<never>(system, {disabled: screen.busy || !screen.writable, label: REPLACE}, el =>
-					screen.replace(el, 'buttonPress', key.provider)
-				)
-			: !layout.beside && opensMark<never>(system, 'inside'),
-		figures:
-			bar &&
-			rowBar(theme, {
-				fraction: peak > 0 ? spend.cost / peak : 0,
-				tint: brandInks[key.provider][theme.scheme],
-				value: label
-			}),
+	const flag = Option.getOrUndefined(key.flag)
+	return trendRow(theme, {
+		figure: Option.match(options.use, {onNone: Function.constant('—'), onSome: spendLabel}),
 		id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
-		mark: keyTile(theme.scheme, key.provider),
+		mark: LogoTile<never>(system, {
+			brand: key.provider,
+			scheme: theme.scheme,
+			...(Predicate.isNotUndefined(flag) && {state: flag.state})
+		}),
 		name: key.name,
-		subtitle: Option.match(key.problem, {onNone: () => key.tail, onSome: problem => `${key.tail} · ${problem}`}),
-		subtitleColor: rejected ? iphonePalettes[theme.scheme].error : undefined,
-		value: rejected || bar ? undefined : label
+		opens: !options.layout.beside,
+		reason: key.problem,
+		span: options.span,
+		trend: options.trend
 	})
 }
 
 // What was spent by app and by model, each row ending in its spend: the home's over every key, a key's page over its own.
 export function spendSections(theme: Theme, parts: {readonly apps: readonly Part[]; readonly models: readonly Part[]}) {
-	function reading(part: Part) {
-		if (part.use.missing > 0 && part.use.cost === 0) return {value: spendLabel(part.use)}
-		return {
-			figures: rowBar(theme, {
-				fraction: part.fraction,
-				tint: Option.getOrUndefined(Option.map(part.brand, maker => brandInks[maker][theme.scheme])),
-				value: spendLabel(part.use)
-			})
-		}
-	}
 	return [
 		Array.isReadonlyArrayNonEmpty(parts.apps) &&
 			section<never>(
@@ -92,7 +69,7 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 							tint: iphonePalettes[theme.scheme].ink2
 						}),
 						name: app.label,
-						...reading(app)
+						value: spendLabel(app.use)
 					})
 				)
 			),
@@ -110,7 +87,7 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 							symbol: 'bolt'
 						}),
 						name: model.label,
-						...reading(model),
+						value: spendLabel(model.use),
 						wrap: true
 					})
 				)
@@ -122,7 +99,7 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 export function keyColumn(h: PhoneHost, screen: GatewayScreen, theme: Theme, directory: Directory, key: KeyRow) {
 	const masked = {
 		id: 'key',
-		mark: keyTile(theme.scheme, key.provider),
+		mark: LogoTile<never>(system, {brand: key.provider, scheme: theme.scheme}),
 		subtitle: Option.getOrUndefined(key.problem),
 		subtitleColor: iphonePalettes[theme.scheme].error,
 		value: key.masked

@@ -1,3 +1,4 @@
+import type {DateTime} from 'effect'
 import {
 	Array,
 	Duration,
@@ -29,7 +30,7 @@ import {Count, SLOTS} from './contract.ts'
 import type {ActivityOverview, Use} from './contract.ts'
 
 import {MetricQuery} from '#metrics/contract.ts'
-import {Message, routeDepth, traceReadsOf} from '#operations/screen.ts'
+import {Message, hourFirst, routeDepth, traceReadsOf} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {AppName, Runtime} from '#telemetry/contract.ts'
 import {diagnosticSubscriptions} from '#telemetry/screen.ts'
@@ -167,11 +168,29 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 }
 
 // What the screen reads: the account, the overview and the home's activity of the range, the metrics while shown, the picked trace and its diagnostics, and the route.
-export function subscriptionsOf(model: Model) {
+export function subscriptionsOf(model: Model, now: DateTime.Utc) {
 	const traced = traceReadsOf(model)
 	const trace = Option.getOrUndefined(traced.id)
 	const watching = Predicate.isNotUndefined(routeDepth(model.route))
+	const first = hourFirst(model, now)
 	return [
+		// The hour and the incidents stay beside every page the list stands beside.
+		watching &&
+			Subscription.make('Scope/Hour', Option.getOrElse(first, Function.constant(0)), minute => {
+				const asked = Option.filter(Option.some(minute), () => Option.isSome(first))
+				return observeRead(
+					ScopeReads.useSync(reads => reads.hour(asked)),
+					result => Message.Hour({first: asked, result})
+				)
+			}),
+		watching &&
+			Subscription.make(
+				'Scope/Incidents',
+				observeRead(
+					ScopeReads.useSync(reads => reads.incidents),
+					result => Message.Incidents({result})
+				)
+			),
 		Subscription.make(
 			'Scope/Account',
 			Stream.unwrap(

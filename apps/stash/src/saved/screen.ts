@@ -11,7 +11,7 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {Action, StashRoute, articleOf, homeOf, newestTag, tagOf} from '#reads'
 
-import {Message, paneOf, settle, tagOfRowId, valueOf} from '#home/screen.ts'
+import {Message, paneOf, settle, tagOfRowId, tagPreviews, valueOf} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
@@ -23,10 +23,10 @@ export function selected(id: string): Option.Option<Message> {
 	}
 	return Option.map(tagOfRowId(id), tag => Message.Open({tag}))
 }
-// The save the detail shows: the one chosen, else on the home the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects.
+// The save the detail shows: the one chosen, else on the home's saves the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects. Over the tags, the detail opens on a tag.
 export function shownArticle(model: Model) {
 	return Option.orElse(articleOf(model.route), () =>
-		StashRoute.isAnyOf(['Home'])(model.route)
+		StashRoute.isAnyOf(['Home'])(model.route) && model.view === 'saves'
 			? pipe(
 					valueOf(model.notes),
 					Array.findFirst(note => note.status === 'ready'),
@@ -54,7 +54,11 @@ export function reading(model: Model, now: DateTime.Utc) {
 			note: libraryRow(note, now),
 			saved: `${dayOf(note.createdAt, now)} · ${inZone(note.createdAt, 'minute')}`,
 			summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
-			tags: note.tags
+			// Each tag as a pill over its two newest pictures, which opens its rules and sources.
+			tags: Array.map(note.tags, tag => ({
+				previews: tagPreviews(valueOf(model.notes), model.thumbnails, {count: 2, now, tag}),
+				tag
+			}))
 		})),
 		articleOpen: Option.isSome(articleOf(model.route)),
 		articleRead: loaded

@@ -1,4 +1,4 @@
-/* Deploy: the machine, then every service with its state and its CPU and RAM as bars against the heaviest, in aligned columns. */
+/* Deploy: the machine, then every workload by its mark with the hour's CPU and RAM as bars at one scale; the MCP table keeps the measured values in aligned columns. */
 .deploy-head,
 .deploy-row-content {
 	--deploy-columns: minmax(0, 1fr) 84px minmax(92px, 0.6fr) minmax(100px, 0.65fr);
@@ -130,40 +130,73 @@
 		padding-inline-start: 0;
 	}
 }
-/* The app compares workloads at a glance. The MCP table keeps the measured values. */
+/* The list compares workloads at a glance: a mark, then the hour's CPU and RAM at one scale. A group with a named row keeps a name column in every row, so its meters line up. */
 .deploy-row-content[data-overview] {
-	grid-template-columns: minmax(0, 1fr) 16px minmax(88px, 0.55fr) minmax(88px, 0.55fr);
-	grid-template-areas: 'name state cpu ram';
+	column-gap: 16px;
+	grid-template-areas: none;
+	grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
+	min-height: 44px;
+	padding-block: 0;
 }
-.deploy-gauge {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-width: 0;
-	color: var(--ink2);
+.deploy-row-content[data-overview][data-named] {
+	grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1fr);
 }
-.deploy-gauge .design-meter {
-	flex: 1;
+.deploy-row-content[data-overview] > * {
+	grid-area: auto;
 }
-.deploy-row-content[data-overview] .deploy-state {
+.deploy-row-content[data-overview] .deploy-name {
+	grid-column: auto;
 	padding: 0;
 }
-@container (width < 440px) {
-	.deploy-row-content[data-overview] {
-		grid-template-areas: 'name name name state' '. cpu ram ram';
-		grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 16px;
-		row-gap: 4px;
+/* A job's next run or a port's state ends the row, across the meters' columns. */
+.deploy-row-content[data-overview] > .design-row-value {
+	grid-column: 2 / -1;
+	justify-self: end;
+}
+.deploy-gauge {
+	align-items: center;
+	color: var(--ink2);
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+}
+.deploy-gauge > .design-meter,
+.deploy-gauge > .deploy-pending {
+	flex: 1;
+}
+/* A meter still reading: its bare track, breathing until the hour arrives; a dash is a reading that never came. */
+.deploy-pending {
+	animation: deploy-pending 1.2s ease-in-out infinite alternate;
+	background: var(--track);
+	border-radius: 4px;
+	display: block;
+	height: 4px;
+	min-width: 0;
+	opacity: 0.6;
+}
+@keyframes deploy-pending {
+	to {
+		opacity: 0.2;
 	}
-	.deploy-row-content[data-overview] .deploy-name {
-		grid-area: name;
-		padding: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+	.deploy-pending {
+		animation: none;
+		opacity: 0.35;
 	}
-	.deploy-row-content[data-overview] .deploy-gauge:nth-of-type(3) {
-		grid-area: cpu;
-	}
-	.deploy-row-content[data-overview] .deploy-gauge:nth-of-type(4) {
-		grid-area: ram;
-	}
+}
+/* How old the list is once it isn't live, at its first heading's end. */
+.deploy-age {
+	align-items: center;
+	color: var(--ink3);
+	display: inline-flex;
+	font-variant-numeric: tabular-nums;
+	gap: 4px;
+	white-space: nowrap;
+}
+/* The ten days behind the hour sit lower than the hour's own lines. */
+[data-app='deploy'] .deploy-context .design-plot {
+	--plot-height: clamp(56px, 8dvh, 88px);
 }
 /* The machine's pane: each reading a ring of its capacity with its figure, then its range across the rest of the pane. */
 .deploy-band {
@@ -221,35 +254,5 @@
 	.deploy-band {
 		grid-template-columns: minmax(0, 1fr);
 		row-gap: 12px;
-	}
-}
-
-.deploy-dot {
-	display: block;
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background: currentColor;
-}
-.deploy-summary.design-row-content {
-	display: none;
-}
-@media (width < 640px) {
-	.deploy-summary.design-row-content {
-		display: block;
-	}
-	.deploy-summary + :has(.deploy-machine) {
-		display: none;
-	}
-	.deploy-summary .deploy-band {
-		padding-block: 8px;
-		border: 0;
-	}
-	.deploy-summary .design-plot {
-		grid-template-columns: minmax(0, 1fr);
-		--plot-height: 40px;
-	}
-	.deploy-summary :is(.design-plot-times, .design-plot-ticks, .design-plot-fill, .design-plot-area > i) {
-		display: none;
 	}
 }

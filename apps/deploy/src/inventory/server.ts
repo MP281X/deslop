@@ -10,6 +10,7 @@ import {
 	Effect,
 	Fiber,
 	FileSystem,
+	Filter,
 	Function,
 	HashSet,
 	Layer,
@@ -34,7 +35,8 @@ import {dockerSource} from './docker.ts'
 import {followLogs} from './journal.ts'
 import {makeListeners} from './listeners.ts'
 import type {PortSources} from './ownership.ts'
-import {appUnit, ownedProcess, restartTimes} from './parse.ts'
+import {appUnit, ownedProcess, restartTimes, startsByApp} from './parse.ts'
+import {ownerOf} from './shared.ts'
 import type {ProcessMeasurement} from './sources.ts'
 import {processReadings, processes, appDetails, commandRunner} from './sources.ts'
 
@@ -58,6 +60,7 @@ export class Inventory extends Context.Service<
 		readonly restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<readonly DateTime.Utc[], DeployError>
 		readonly serviceSnapshot: Effect.Effect<Snapshot>
 		readonly snapshot: Effect.Effect<Snapshot>
+		readonly starts: (time: DateTime.Utc) => Effect.Effect<ReturnType<typeof startsByApp>, DeployError>
 	}
 >()('@deslop/deploy/inventory/server/Inventory') {
 	static readonly scratchControls = Layer.effect(
@@ -271,7 +274,30 @@ export class Inventory extends Context.Service<
 						time: yield* DateTime.now
 					})
 				}),
-				snapshot: SubscriptionRef.get(snapshot)
+				snapshot: SubscriptionRef.get(snapshot),
+				// Every owned app's lifecycle in one read of this boot, as many entries as each app's own read takes: an earlier run is evidence only within the boot.
+				starts: Effect.fn('Inventory.starts')(function* (time) {
+					yield* ensureFresh
+					const units = pipe(
+						(yield* SubscriptionRef.get(snapshot)).items,
+						Array.filterMap(Filter.fromPredicateOption(item => Option.flatMap(ownerOf(item), appUnit))),
+						Array.dedupe
+					)
+					if (Array.isArrayEmpty(units)) return []
+					const text = yield* command('journalctl', [
+						'--quiet',
+						'--no-pager',
+						'--boot',
+						'--output=json',
+						'--output-fields=MESSAGE_ID,USER_INVOCATION_ID,USER_UNIT',
+						`--lines=${512 * units.length}`,
+						...Array.map(units, unit => `USER_UNIT=${unit}`),
+						`_UID=${uid}`,
+						'_SYSTEMD_USER_UNIT=init.scope',
+						...lifecycleFilters
+					])
+					return startsByApp(text, DateTime.subtractDuration(time, Duration.hours(1)), time)
+				})
 			}
 		})
 	)

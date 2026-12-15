@@ -3,18 +3,18 @@ import type {Native} from '@effect/ui-native'
 import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {Beside} from './beside.ts'
+import {command} from './commands.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
 import type {WriteFeedback} from './modifiers.ts'
 import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
 import type {Leaf} from './pane.ts'
-import {rangePicker, type RangeOptions} from './range.ts'
 import {loadingView, unavailable} from './states.ts'
 import {packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
 import {checkedActions} from '#src/shared/model.ts'
-import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+import type {MenuItem, Press, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 
 export type ColumnLayout = {readonly beside: boolean}
@@ -32,13 +32,13 @@ export type ColumnOptions<M> = {
 	readonly noun?: string | undefined
 	// What the column shows under whose account, such as `github:5:chapters:one-piece`. A split mounted in this one's place, such as after OPM's reader, resumes the column only at the same place; a title can repeat across items and accounts. Without one, the column opens at its top.
 	readonly place?: string | undefined
-	readonly range?: RangeOptions
 	readonly read: PaneRead
 	// A line under the title, such as a key's masked value or the list's count.
 	readonly subtitle?: string | undefined
 	// A list that counts its rows under its large title keeps that line while its first read loads, so the title does not grow when the count lands.
 	readonly subtitled?: boolean | undefined
 	readonly title: string
+	readonly titleMenu?: {readonly choose: ToolbarOptions['choose']; readonly items: readonly MenuItem[]} | undefined
 	readonly toolbar?: ToolbarOptions | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its search, static rows and what it already holds, with progress only where data is still on its way. The same list as its content, so search keeps the keyboard when the read lands.
 	readonly waiting?: ((layout: ColumnLayout) => Leaf<M>) | undefined
@@ -50,7 +50,6 @@ export const ToolbarPlacement = Schema.Literals([
 	'largeSubtitle',
 	'primaryAction',
 	'principal',
-	'range',
 	'topBarLeading',
 	'topBarTrailing'
 ])
@@ -102,7 +101,8 @@ function column<M>(
 	const heading = pipe(
 		Option.fromUndefinedOr(pane.subtitle),
 		Option.orElse(() => Option.liftPredicate(' ', () => pane.subtitled === true && PaneRead.is('Loading')(pane.read))),
-		Option.orElse(() => Option.liftPredicate('', () => place.beside))
+		Option.orElse(() => Option.liftPredicate('', () => place.beside)),
+		Option.filter(() => Predicate.isUndefined(pane.titleMenu))
 	)
 	const accessory = Option.liftPredicate(
 		pane.accessory,
@@ -111,7 +111,7 @@ function column<M>(
 	return paneColumn<M>()
 		.prop('title', pane.title)
 		.prop('notice', pane.notice ?? '')
-		.prop('large', place.large)
+		.prop('large', place.large && Predicate.isUndefined(pane.titleMenu))
 		.children(
 			content,
 			...Option.toArray(
@@ -147,8 +147,36 @@ function column<M>(
 				})
 			),
 			...Option.toArray(
-				Option.map(Option.fromUndefinedOr(pane.range), range =>
-					toolbarItem<M>('range', {placement: 'range', prominent: true}).children(rangePicker<M>(ui, range))
+				Option.map(Option.fromUndefinedOr(pane.titleMenu), menu =>
+					toolbarItem<M>('title-menu', {placement: 'principal', prominent: true}).children(
+						ui
+							.Menu<M>()
+							.prop('label', pane.title)
+							.children(
+								ui
+									.Slot<M>()
+									.prop('name', 'label')
+									.children(
+										ui
+											.Stack<M>()
+											.prop('spacing', 6)
+											.children(
+												ui
+													.Text<M>()
+													.prop('text', pane.title)
+													.prop('modifiers', [
+														Modifier.cases.font.make({textStyle: Option.some('headline')}),
+														Modifier.cases.lineLimit.make({limit: 1})
+													]),
+												ui
+													.Image<M>()
+													.prop('systemName', 'chevron.down')
+													.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY])
+											)
+									),
+								Array.map(menu.items, item => command<M>(ui, item, menu.choose))
+							)
+					)
 				)
 			),
 			...Array.flatMap(

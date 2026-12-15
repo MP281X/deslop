@@ -1,13 +1,13 @@
 import './split.css'
 
-import {Array, Function, HashSet, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
 import {Menu, narrowOverflow, readNotice, webLabel} from './controls.ts'
-import {NavigateMenu, RoveRows, RoveSegments} from './focus.ts'
+import {NavigateMenu, RoveRows} from './focus.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
@@ -15,7 +15,7 @@ import {DetailDrawn, KeepPlace, loadingPane} from './place.ts'
 import {meter} from './row.ts'
 import {ICON_SIZE, Icon} from './style.ts'
 
-import {compactRangeLabel, countFormat} from '#src/shared/format.ts'
+import {countFormat} from '#src/shared/format.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {Press, SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
@@ -78,6 +78,12 @@ function column<M>(
 		readonly retry: Press
 	}
 ) {
+	const title = Predicate.isUndefined(pane.compactTitle)
+		? pane.title
+		: [
+				h.span.key('wide').attr('data-wide', '').children(pane.title),
+				h.span.key('compact').attr('data-compact', '').children(pane.compactTitle)
+			]
 	const heading = String.isEmpty(pane.title) ? undefined : `split-title-${place.name}`
 	return h.section
 		.key(place.name)
@@ -93,12 +99,6 @@ function column<M>(
 				.class('split-head')
 				.style(container)
 				.children(
-					place.pages === true &&
-						h.button
-							.key('switch')
-							.class('split-switch')
-							.attrs({'aria-label': 'Pages', popovertarget: PAGES, type: 'button'})
-							.children(Icon(h, 'chevron.down', 16)),
 					Option.getOrUndefined(
 						Option.map(place.back, back =>
 							back.press(
@@ -114,16 +114,15 @@ function column<M>(
 					Predicate.isNotUndefined(pane.lead) &&
 						h.span.class('split-lead').attr('aria-hidden', 'true').children(pane.lead),
 					Predicate.isNotUndefined(heading) &&
-						h.h1
-							.attrs({'data-code': pane.code === true ? '' : undefined, id: heading, tabindex: '-1'})
-							.children(
-								Predicate.isUndefined(pane.compactTitle)
-									? pane.title
-									: [
-											h.span.key('wide').attr('data-wide', '').children(pane.title),
-											h.span.key('compact').attr('data-compact', '').children(pane.compactTitle)
-										]
-							),
+						h.h1.attrs({'data-code': pane.code === true ? '' : undefined, id: heading, tabindex: '-1'}).children(
+							place.pages === true
+								? h.button
+										.key('switch')
+										.class('split-switch')
+										.attrs({popovertarget: PAGES, type: 'button'})
+										.children(title, Icon(h, 'chevron.down', 14))
+								: title
+						),
 					Predicate.isNotUndefined(place.notice) && readNotice(h, place.notice, place.name),
 					Predicate.isNotUndefined(pane.status) && h.span.class('split-status').children(pane.status),
 					Predicate.isNotUndefined(pane.subtitle) &&
@@ -357,89 +356,6 @@ export function PrimaryButton<M>(h: Html.H<M>, options: {readonly disabled?: boo
 	})
 		.class('split-button')
 		.attrs({'data-prominent': '', form: options.form})
-}
-
-// One segment: a word, or a symbol that its label names.
-export type SegmentOptions = {readonly id: string; readonly label: string; readonly symbol?: SymbolName}
-
-// A segmented control: every choice a segment, the chosen one pressed. A choice drawn as a symbol carries its name for VoiceOver and the pointer.
-export function segments<M>(
-	h: Html.H<M>,
-	options: {
-		readonly choices: readonly SegmentOptions[]
-		readonly choose: ToolbarOptions['choose']
-		readonly label: string
-		readonly lead?: SymbolName
-		readonly selected: string
-	}
-) {
-	return h.div
-		.class('split-segments')
-		.attrs({'aria-label': options.label, role: 'group'})
-		.onMount(RoveSegments({}))
-		.children(
-			// The symbol sits in its own box, so a narrow header can drop it and give its width to the segments.
-			Predicate.isNotUndefined(options.lead) && h.span.key('lead').children(Icon(h, options.lead, 14)),
-			Array.map(options.choices, choice =>
-				options.choose(
-					h.button
-						.key(choice.id)
-						.attrs({
-							'aria-label': Predicate.isUndefined(choice.symbol) ? undefined : choice.label,
-							'aria-pressed': choice.id === options.selected ? 'true' : 'false',
-							'data-symbol': Predicate.isUndefined(choice.symbol) ? undefined : '',
-							title: Predicate.isUndefined(choice.symbol) ? undefined : choice.label,
-							type: 'button'
-						})
-						.children(Predicate.isUndefined(choice.symbol) ? choice.label : Icon(h, choice.symbol, 14)),
-					'click',
-					() => (choice.id === options.selected ? Option.none() : Option.some(choice.id))
-				)
-			)
-		)
-}
-
-// The same buttons move under the title when the header runs out of room.
-export function rangeControl<M>(
-	h: Html.H<M>,
-	options: {readonly choose: ToolbarOptions['choose']; readonly ranges: readonly string[]; readonly selected: string}
-) {
-	return h.div
-		.class('split-range')
-		.children(
-			segments(h, {
-				choices: Array.map(options.ranges, range => ({id: range, label: compactRangeLabel(range)})),
-				choose: options.choose,
-				label: 'Time range',
-				selected: options.selected
-			})
-		)
-}
-
-// A choice between a few views drawn as symbols, such as a list or pictures. Folded, one button shows the next view in place of the track.
-export function viewControl<M>(
-	h: Html.H<M>,
-	options: {
-		readonly choose: ToolbarOptions['choose']
-		readonly label: string
-		readonly selected: string
-		readonly views: readonly {readonly id: string; readonly label: string; readonly symbol: SymbolName}[]
-	}
-) {
-	const index = Array.findFirstIndex(options.views, view => view.id === options.selected)
-	const next = options.views[Number.increment(Option.getOrElse(index, Function.constant(0))) % options.views.length]
-	return h.div.class('split-views').children(
-		segments(h, {choices: options.views, choose: options.choose, label: options.label, selected: options.selected}),
-		Predicate.isNotUndefined(next) &&
-			options.choose(
-				h.button
-					.class('design-control design-icon-control design-toolbar-symbol')
-					.attrs({'aria-label': next.label, title: next.label, type: 'button'})
-					.children(Icon(h, next.symbol, ICON_SIZE)),
-				'click',
-				() => Option.some(next.id)
-			)
-	)
 }
 
 // The search over a list: the field the screen wires, under its glass, with the key that focuses it.

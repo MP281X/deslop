@@ -1,4 +1,4 @@
-import {Option, Predicate} from 'effect'
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -25,11 +25,9 @@ export function rowAction(
 export type RowControlsOptions = {
 	// What answers its state, beside it, such as Sign in.
 	readonly action?: View.Input<never> | undefined
-	readonly current?: boolean | undefined
 	readonly disclosure?: {readonly expanded: boolean; readonly id: string} | undefined
 	readonly key: string
 	readonly precise?: boolean
-	readonly target?: Target<never> | undefined
 }
 
 export type GatewayRowOptions = RowControlsOptions & {
@@ -39,15 +37,13 @@ export type GatewayRowOptions = RowControlsOptions & {
 	readonly name: string
 	// Its state in its colour, with the whole reason for hover and VoiceOver.
 	readonly state?: {readonly label: string; readonly problem: Option.Option<string>; readonly state: State} | undefined
-	// What tells it apart beside its name, such as a key's last four characters.
-	readonly tail?: string | undefined
 }
 
 // Every Gateway row, on the page and beside list_mcp_connections: its mark and name; an exception as its coloured word, whose whole reason is on hover and its page, with the action that answers it; else its bar across the row under the name. A healthy state is the dot its mark carries, said only to a screen reader. The MCP view keeps each figure beside its bar.
 export function gatewayRow(h: WebHost, options: GatewayRowOptions) {
 	const expanded = options.disclosure?.expanded === true ? 'true' : 'false'
 	const content = Predicate.isUndefined(options.disclosure)
-		? Row.Content(h, {current: options.current, target: options.target})
+		? Row.Content(h)
 		: h.button
 				.class('design-row-content')
 				.attrs({
@@ -68,7 +64,6 @@ export function gatewayRow(h: WebHost, options: GatewayRowOptions) {
 				Row.Labels(h).children(
 					h.span.class('gateway-line').children(
 						Row.Title(h, {text: options.name}),
-						Predicate.isNotUndefined(options.tail) && h.span.class('gateway-tail').children(options.tail),
 						Predicate.isNotUndefined(state) &&
 							(exception
 								? Row.State(h, state.state, state.label).attr(
@@ -87,5 +82,64 @@ export function gatewayRow(h: WebHost, options: GatewayRowOptions) {
 			options.action,
 			options.precise === true &&
 				quantity(h, options.amount.fraction, options.amount.figure, {...brand, width: 64}).class('gateway-figure')
+		)
+}
+
+// A key's or server's row on the home: its logo, whose dot says it needs attention, its readings over the range as a line, then its figure. The logo names it, so the name is said to VoiceOver and on hover, with what needs attention; the fix is on its page.
+export function trendRow(
+	h: WebHost,
+	options: {
+		readonly current: boolean
+		readonly figure: Figure
+		readonly key: string
+		readonly mark: View.Input<never>
+		readonly name: string
+		readonly showName?: boolean
+		readonly state: Option.Option<{readonly label: string; readonly problem: Option.Option<string>}>
+		readonly target: Target<never>
+		readonly trend: Option.Option<readonly number[]>
+	}
+) {
+	const reason = Option.map(options.state, state => Option.getOrElse(state.problem, () => state.label))
+	return Row.Root(h, {key: options.key})
+		.class('gateway-row')
+		.children(
+			Row.Content(h, {
+				current: options.current,
+				label: Array.join([options.name, ...Option.toArray(reason), figureText(options.figure)], ', '),
+				target: options.target
+			})
+				.class('gateway-trend-row')
+				.attr('title', Option.match(reason, {onNone: () => options.name, onSome: text => `${options.name} · ${text}`}))
+				.children(
+					options.mark,
+					options.showName === true && Row.Title(h, {text: options.name}),
+					// Its readings as one line, its busiest slot at the top; until its read answers, the line's place is held so figures keep one edge.
+					Option.match(options.trend, {
+						onNone: () => h.span.class('gateway-trend').attr('aria-hidden', 'true'),
+						onSome: shares => {
+							const points = shares.length === 1 ? [...shares, ...shares] : shares
+							return h
+								.el('svg')
+								.attr('class', 'gateway-trend')
+								.attrs({
+									'aria-hidden': 'true',
+									preserveAspectRatio: 'none',
+									viewBox: `0 0 ${Number.max(1, Number.decrement(points.length))} 100`
+								})
+								.children(
+									h.el('path').attrs({
+										d: pipe(
+											points,
+											Array.map((share, index) => `${index === 0 ? 'M' : 'L'}${index} ${(92 - share * 84).toFixed(2)}`),
+											Array.join('')
+										),
+										'vector-effect': 'non-scaling-stroke'
+									})
+								)
+						}
+					}),
+					Row.Figure(h, options.figure)
+				)
 		)
 }

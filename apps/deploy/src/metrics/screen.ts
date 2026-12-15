@@ -1,16 +1,14 @@
 import type {DateTime} from 'effect'
-import {Array, Duration, Function, Number, Option, Predicate, Record, Schema, Struct, Tuple, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Predicate, Record, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition} from '@deslop/components/chart'
 import {figureText, memoryFigure} from '@deslop/components/format'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {DeployReadFailure, rangeOf} from '#reads'
-import type {DeployRoute} from '#reads'
+import {DeployReadFailure} from '#reads'
 
-import {AppHour, MachineHistory} from './contract.ts'
+import {AppHour, AppStarts, MachineHistory} from './contract.ts'
 import type {AppSample, Sample} from './contract.ts'
 
 import {AppId} from '#inventory/contract.ts'
@@ -23,32 +21,27 @@ export const MetricsRead = AsyncResult.Schema({error: DeployReadFailure, success
 export type AppRead = typeof AppRead.Type
 export const AppRead = AsyncResult.Schema({error: DeployReadFailure, success: AppHour})
 
-export type Held = typeof metricsFields.held.Type
+export type StartsRead = typeof StartsRead.Type
+export const StartsRead = AsyncResult.Schema({error: DeployReadFailure, success: AppStarts})
 
-// This part of the screen's model and the messages that fill it.
-export const metricsFields = {
-	appHistory: AppRead,
-	// The history of the range left, which the iPhone's board keeps drawing until the new range's arrives.
-	held: Schema.OptionFromUndefinedOr(Schema.Struct({history: MachineHistory, range: TimeFrame})),
-	metrics: MetricsRead
-}
+// This part of the screen's model and the messages that fill it: the hour, the ten days a detail sets it against, and every app's starts.
+export const metricsFields = {appHistory: AppRead, context: MetricsRead, metrics: MetricsRead, starts: StartsRead}
 
 export const metricsMessages = {
 	AppHistory: {id: AppId, result: AppRead},
-	Metrics: {range: TimeFrame, result: MetricsRead}
+	Context: {result: MetricsRead},
+	Metrics: {result: MetricsRead},
+	Starts: {result: StartsRead}
 }
 
-export function heldOnRoute(model: {held: Held; metrics: MetricsRead; route: DeployRoute}, route: DeployRoute) {
-	if (rangeOf(model.route) === rangeOf(route)) return model.held
-	return Option.match(AsyncResult.value(model.metrics), {
-		onNone: () => model.held,
-		onSome: history => Option.some({history, range: rangeOf(model.route)})
-	})
-}
-
-export function metricsOnRoute(model: {metrics: MetricsRead; route: DeployRoute}, route: DeployRoute) {
-	if (rangeOf(model.route) === rangeOf(route)) return model.metrics
-	return AsyncResult.initial()
+// The starts of an app in the hour, from the one read of every app's; none while it is pending or failed, which the list then doesn't claim.
+export function startsOf(starts: StartsRead, item: InventoryItem) {
+	return pipe(
+		AsyncResult.value(starts),
+		Option.filter(found => Option.isNone(found.error)),
+		Option.flatMap(found => Array.findFirst(found.apps, app => app.id === itemOwner(item))),
+		Option.match({onNone: Array.empty<DateTime.Utc>, onSome: Struct.get('at')})
+	)
 }
 
 const sampleApps = new WeakMap<Sample, Option.Option<Record<AppId, AppSample>>>()

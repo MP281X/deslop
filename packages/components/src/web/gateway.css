@@ -1,4 +1,31 @@
-/* Gateway's rows, on the page and beside list_mcp_connections: the mark, then the name with its tail and any exception as its coloured word at the line's end, and under them the bar across the row. */
+/* A key's or server's row on the home: its logo, its line over the range across the row, then its figure on one edge. */
+[data-app='gateway'] .gateway-trend-row {
+	gap: 12px;
+	min-height: 44px;
+}
+
+[data-app='gateway'] .gateway-trend {
+	display: block;
+	flex: 1 1 0;
+	height: 24px;
+	min-width: 0;
+	overflow: visible;
+}
+
+[data-app='gateway'] .gateway-trend > path {
+	fill: none;
+	stroke: var(--ink2);
+	stroke-linejoin: round;
+	stroke-width: 1.5px;
+}
+
+[data-app='gateway'] .gateway-trend-row > .design-figure {
+	flex: none;
+	min-width: 56px;
+	text-align: end;
+}
+
+/* Spend by app and by model, and the rows beside list_mcp_connections: the mark, then the name with any exception as its coloured word at the line's end, and under them the bar across the row. */
 [data-app='gateway'] .gateway-row-content {
 	gap: 8px;
 }
@@ -17,16 +44,6 @@
 
 [data-app='gateway'] .gateway-line > .design-row-title {
 	flex: 0 1 auto;
-}
-
-[data-app='gateway'] .gateway-tail {
-	color: var(--ink3);
-	flex: 1 1 auto;
-	font: 400 12px/16px var(--font-mono);
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 [data-app='gateway'] .gateway-line > .design-row-status {
@@ -48,12 +65,6 @@
 	font: inherit;
 	padding: 0;
 	text-align: start;
-}
-
-@media (width >= 640px) {
-	[data-app='gateway'] .gateway-detail-action {
-		display: none;
-	}
 }
 
 .gateway-add > [role='alert'] {

@@ -28,7 +28,7 @@ import {
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, coverOf, finishedMarks, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
-import {LEAVE_CHAPTER, LEAVE_SERIES, Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
+import {LEAVE_CHAPTER, Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
 import {
 	chapterView,
@@ -65,12 +65,13 @@ function closeChapter($: Step) {
 	return $.run(goBack($.model, HOME, {chapter: Option.none()}))
 }
 
-// The series the list's selection opens, or none once Back leaves it; Back from the web's detail leaves the chapter chosen there.
-function chooseSeries($: Step, id: Series | typeof LEAVE_SERIES | typeof LEAVE_CHAPTER) {
+// The series the menu switches to; Back from the web's detail leaves the chapter chosen there.
+function chooseSeries($: Step, id: Series | typeof LEAVE_CHAPTER) {
 	const route = libraryOf($.model.route)
-	if (id === LEAVE_SERIES || id === LEAVE_CHAPTER) {
-		const patch = id === LEAVE_SERIES ? {selected: Option.none(), series: Option.none()} : {selected: Option.none()}
-		return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, patch, {history: 'replace', ...SCROLL})))
+	if (id === LEAVE_CHAPTER) {
+		return $.run(
+			Command.asNoop(Router.patchSearch(OpmRoute, route, {selected: Option.none()}, {history: 'replace', ...SCROLL}))
+		)
 	}
 	if (Option.contains(route.search.series, id)) return $.model
 	return $.run(

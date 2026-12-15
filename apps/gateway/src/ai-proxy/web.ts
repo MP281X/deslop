@@ -19,7 +19,8 @@ function partRows(h: WebHost, kind: string, parts: readonly Part[], mark: (part:
 			brand: Option.getOrUndefined(part.brand),
 			key: `${kind}:${part.name}`,
 			mark: mark(part),
-			name: part.label
+			name: part.label,
+			precise: true
 		})
 	)
 }

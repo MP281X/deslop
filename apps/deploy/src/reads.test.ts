@@ -74,7 +74,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const saved = SavedDeploy.keep(
 			watch,
-			{app: Option.some({hour, id: app}), machine: Option.some(history), range: '1h'},
+			{app: Option.some({hour, id: app}), machine: Option.some(history)},
 			Option.none()
 		)
 		const item = Option.getOrThrow(Array.head(saved.inventory.items))
@@ -87,7 +87,7 @@ it.effect(
 		)
 		assert.strictEqual(kept.restarts.length, 20)
 		const machine = Option.getOrThrow(saved.machine)
-		assert.isTrue(Option.isNone(machine.history.error) && machine.history.stale && machine.range === '1h')
+		assert.isTrue(Option.isNone(machine.error) && machine.stale)
 		const Text = Schema.fromJsonString(SavedDeploy)
 		assert.deepStrictEqual(yield* Schema.decodeEffect(Text)(yield* Schema.encodeEffect(Text)(saved)), saved)
 	})
@@ -96,14 +96,10 @@ it.effect(
 it('holds the chart and app of the copy before while the route reads neither', () => {
 	const previous = SavedDeploy.keep(
 		watch,
-		{app: Option.some({hour, id: app}), machine: Option.some(history), range: '1h'},
+		{app: Option.some({hour, id: app}), machine: Option.some(history)},
 		Option.none()
 	)
-	const next = SavedDeploy.keep(
-		watch,
-		{app: Option.none(), machine: Option.none(), range: '24h'},
-		Option.some(previous)
-	)
+	const next = SavedDeploy.keep(watch, {app: Option.none(), machine: Option.none()}, Option.some(previous))
 	assert.deepStrictEqual(next.app, previous.app)
 	assert.deepStrictEqual(next.machine, previous.machine)
 })

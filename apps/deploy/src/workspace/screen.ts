@@ -3,24 +3,24 @@ import {Array, DateTime, Duration, Equal, Option, Schema, Struct, pipe} from 'ef
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
+import {agoOf} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {readState} from '@deslop/runtime/client/shell'
-import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {DeployRoute, appOf, isDetail, rangeOf} from '#reads'
+import {DeployRoute, appOf, isDetail} from '#reads'
 
 import {appDetail, routeDepth, selectRoute} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
-import {absenceConfirmed, listItem, restartsOf, rowsOf, inventoryFields, inventoryMessages} from '#inventory/screen.ts'
+import {absenceConfirmed, listItem, rowsOf, inventoryFields, inventoryMessages} from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
 import {ownerOf} from '#inventory/shared.ts'
 import {MACHINE, historyNotice, machineDetail} from '#machine/screen.ts'
-import {metricsFields, metricsMessages} from '#metrics/screen.ts'
-import type {AppRead} from '#metrics/screen.ts'
+import {metricsFields, metricsMessages, startsOf} from '#metrics/screen.ts'
+import type {AppRead, MetricsRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Couldn’t refresh apps'} as const
 
@@ -44,7 +44,6 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
-	Range: {range: TimeFrame},
 	Route: {route: DeployRoute},
 	ShowPage: {exposures: Schema.Boolean}
 })
@@ -54,13 +53,21 @@ function staleInventory(time: DateTime.Utc, now: DateTime.Utc) {
 	return Duration.toSeconds(DateTime.distance(time, now)) > 30
 }
 
-// How the inventory stands when it isn't live, said under the list's title: a saved view, or the last read kept through an outage.
-export function inventoryStatus(inventory: InventoryRead, now: DateTime.Utc) {
-	if (isSavedRead(inventory)) return savedNotice(inventory)
+// When the list shown was read, once it isn't live: a saved view, or the last read kept through an outage. The list says only how old it is.
+export function inventoryAge(inventory: InventoryRead, now: DateTime.Utc) {
+	return pipe(
+		AsyncResult.value(inventory),
+		Option.filter(
+			found => isSavedRead(inventory) || !AsyncResult.isSuccess(inventory) || staleInventory(found.time, now)
+		),
+		Option.map(found => agoOf(found.time, now))
+	)
+}
+
+// Why the inventory can't be trusted whole, said under the list's title: a read that failed, or sources it couldn't read.
+export function inventoryStatus(inventory: InventoryRead) {
+	if (isSavedRead(inventory)) return Option.none<string>()
 	if (!AsyncResult.isSuccess(inventory)) return Option.map(readState([inventory]), state => LIST_STATUS[state])
-	if (staleInventory(inventory.value.time, now)) {
-		return Option.some('Inventory may be out of date')
-	}
 	const failed = pipe(
 		inventory.value.sources,
 		Array.filter(source => Option.isSome(source.error)),
@@ -115,24 +122,35 @@ function currentInventory(inventory: InventoryRead, now: DateTime.Utc, needed: (
 	)
 }
 
+// A history's state where it is drawn: pending until its first read, failed with nothing kept, else read, which may hold no samples at all.
+function historyState(read: MetricsRead) {
+	if (Option.isSome(blockingFailure(read))) return 'failed' as const
+	if (Option.isNone(AsyncResult.value(read))) return 'pending' as const
+	return 'read' as const
+}
+
 export function screenOf(model: Model, now: DateTime.Utc) {
 	const denied = Option.exists(blockingFailure(model.inventory), isDeniedCause)
 	const snapshot = denied ? Option.none() : AsyncResult.value(model.inventory)
 	const failure = blockingFailure(model.metrics)
-	const read = Option.isSome(failure) ? Option.none() : AsyncResult.value(model.metrics)
-	// While a range just chosen loads, the history of the range left stays on the board.
-	const held = AsyncResult.isInitial(model.metrics) ? model.held : Option.none()
-	const history = Option.orElse(read, () => Option.map(held, Struct.get('history')))
+	const history = Option.isSome(failure) ? Option.none() : AsyncResult.value(model.metrics)
 	const rows = rowsOf(model.inventory)
-	const range = rangeOf(model.route)
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
 	const id = Option.orElse(appOf(model.route), () => model.defaultApp)
 	const row = Array.findFirst(rows, candidate => Option.contains(id, candidate.item.id))
 	const home = Option.liftPredicate(model.route, DeployRoute.isAnyOf(['Home']))
 	const exposuresPage = Option.exists(home, route => Option.isSome(route.search.page))
 	const exposures = exposureRows(rows)
-	const listStatus = denied ? Option.some('Inventory access denied') : inventoryStatus(model.inventory, now)
+	const listStatus = denied ? Option.some('Inventory access denied') : inventoryStatus(model.inventory)
+	const age = denied ? Option.none<string>() : inventoryAge(model.inventory, now)
 	return {
+		// How old the list is once it isn't live, beside its first heading.
+		age,
+		// The ten days a detail sets its hour against, and whether they are read yet.
+		context: {
+			history: Option.isSome(blockingFailure(model.context)) ? Option.none() : AsyncResult.value(model.context),
+			state: historyState(model.context)
+		},
 		detail: Option.getOrUndefined(
 			Option.map(row, value =>
 				appDetail(
@@ -147,10 +165,11 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		exposures,
 		// The Exposures page is shown in place of the Overview.
 		exposuresPage,
-		historyRange: Option.isNone(read) ? Option.match(held, {onNone: () => range, onSome: found => found.range}) : range,
+		// The hour's state where the list draws its meters: pending, failed, or read, which may hold no samples.
+		history: historyState(model.metrics),
 		// The history failed with nothing kept to draw.
 		historyRead: Option.match(failure, {
-			onNone: () => (AsyncResult.isInitial(model.metrics) && Option.isNone(held) ? LOADING : READY),
+			onNone: () => (AsyncResult.isInitial(model.metrics) ? LOADING : READY),
 			onSome: cause =>
 				isDeniedCause(cause)
 					? PaneRead.Failed({message: 'History access denied', retry: false})
@@ -169,23 +188,20 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		list: pipe(
 			rows,
 			Array.filter(entry => entry.item.kind !== 'exposure'),
-			Array.map(entry => listItem(entry, now, restartsOf(model, entry.item)))
+			Array.map(entry => listItem(entry, now, startsOf(model.starts, entry.item)))
 		),
 		machine: Option.map(snapshot, value => machineDetail(value, history)),
 		machineSelected: Option.contains(id, MACHINE),
+		// An old list's age says enough: its history is as old.
 		notice: Option.isSome(snapshot)
 			? Option.getOrUndefined(
 					Option.orElse(listStatus, () =>
-						exposuresPage && Option.isNone(id)
+						(exposuresPage && Option.isNone(id)) || Option.isSome(age)
 							? Option.none()
-							: Option.match(held, {
-									onNone: () => historyNotice(model.metrics, now),
-									onSome: previous => Option.some(`Showing ${previous.range} while ${range} loads`)
-								})
+							: historyNotice(model.metrics, now)
 					)
 				)
 			: undefined,
-		range,
 		reads: [model.inventory, model.metrics, model.appHistory],
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,

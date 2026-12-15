@@ -32,6 +32,8 @@ export const SearchMessage = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
 	// The search folded back into the header: its text cleared, back to the operations.
 	Closed: {},
+	// The logs' page is open, so its field takes focus.
+	Logs: {},
 	// A scope chosen under the iPhone's field: the same text searched in another view, a page of its own in the history.
 	Mode: {mode: BrowserMode},
 	// The header's search opened over the list.
@@ -112,6 +114,7 @@ export const SourceBrowser = Component.define({
 		if (viewOf(previous.route.search) !== 'operations' && viewOf(props.route.search) === 'operations') {
 			return SearchMessage.Returned()
 		}
+		if (viewOf(previous.route.search) !== 'logs' && viewOf(props.route.search) === 'logs') return SearchMessage.Logs()
 		return undefined
 	},
 	parts: (p, model) => {
@@ -182,12 +185,17 @@ export const SourceBrowser = Component.define({
 			}
 			return $.evolve({opened: false, returning: true, value: ''}).run(changeView($.props.route, 'operations'))
 		},
+		Logs: $ => $.run(SearchField.focus),
 		// The text stays across a change of scope, as the system's scope bar searches the same text.
 		Mode: ($, input) =>
 			viewOf($.props.route.search) === input.mode
 				? $.model
 				: $.evolve({returning: false}).run(changeView($.props.route, input.mode)),
-		Opened: $ => $.evolve({opened: true, returning: false}).run(SearchField.focus),
+		// The home has no search of its own: `/` there opens the logs' search.
+		Opened: $ =>
+			viewOf($.props.route.search) === 'operations'
+				? $.evolve({opened: false, returning: false}).run(changeView($.props.route, 'logs'))
+				: $.evolve({opened: true, returning: false}).run(SearchField.focus),
 		Page: ($, input) =>
 			viewOf($.props.route.search) === input.mode
 				? $.model

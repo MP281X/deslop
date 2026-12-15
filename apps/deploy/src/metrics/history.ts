@@ -21,23 +21,40 @@ import {chartWindow} from './shared.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 
-// Each range's series spacing, so its 60 slots hold a few points each. A series keeps its range.
+// Each range's series spacing, so its 60 slots hold a few points each. Ten days read the week's hourly series, which keeps its points for them.
 export const SERIES = {
 	10: Duration.seconds(10),
 	60: Duration.minutes(1),
 	1440: Duration.minutes(15),
 	10_080: Duration.hours(1),
+	14_400: Duration.hours(1),
 	43_200: Duration.hours(6)
 } satisfies Record<HistoryMinutes, Duration.Duration>
 
-// A point its series' range no longer shows: older than the range and one bucket, as the prune deletes it.
+// Every series stored, once each.
+export const STEPS = pipe(
+	HistoryMinutes.literals,
+	Array.map(minutes => SERIES[minutes]),
+	Array.dedupeWith(Duration.equals)
+)
+
+// How long a series keeps a point: the longest range that reads it, and one bucket.
+export function retention(step: Duration.Duration) {
+	return pipe(
+		HistoryMinutes.literals,
+		Array.filter(minutes => Duration.equals(SERIES[minutes], step)),
+		Array.reduce(Duration.zero, (longest, minutes) => Duration.max(longest, Duration.minutes(minutes))),
+		Duration.sum(step)
+	)
+}
+
+// A point every range of its series has stopped showing, as the prune deletes it.
 export function expired(row: Sample, now: DateTime.Utc) {
 	return Array.some(
-		HistoryMinutes.literals,
-		minutes =>
-			Duration.equals(SERIES[minutes], row.step) &&
-			DateTime.toEpochMillis(row.since) <
-				DateTime.toEpochMillis(now) - Duration.toMillis(Duration.minutes(minutes)) - Duration.toMillis(SERIES[minutes])
+		STEPS,
+		step =>
+			Duration.equals(step, row.step) &&
+			DateTime.toEpochMillis(row.since) < DateTime.toEpochMillis(now) - Duration.toMillis(retention(step))
 	)
 }
 
@@ -160,7 +177,7 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 
 // What a measurement changes in each series: the stored point of the bucket it falls in, merged with it, or a new point.
 export function rollup(point: Point, stored: readonly Sample[]) {
-	return Array.map([SERIES[10], SERIES[60], SERIES[1440], SERIES[10_080], SERIES[43_200]] as const, step => {
+	return Array.map(STEPS, step => {
 		// A reading covers the whole second its CPU was read, or none when it wasn't.
 		const fresh = Sample.make(
 			Struct.assign(point, {

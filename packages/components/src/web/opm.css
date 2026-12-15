@@ -1,17 +1,10 @@
 /* OPM: a series' chapters as rows with their covers, states and reading bars, beside the chapter shown with its cover and how far it was read. */
 
-/* The series' segments stand in for the sidebar's pages where those are out of sight. */
-@media (width >= 1100px) {
-	[data-opm] .opm-series {
-		display: none;
-	}
-}
-
 [data-opm] .opm-read {
 	gap: 8px;
 }
 
-/* A narrow header keeps its title: the cover before it goes, and Resume, like every primary action, keeps only its word, since the selected row already shows the chapter. */
+/* A narrow header keeps its title: the cover before it goes, and Resume, like every primary action, keeps only its word. */
 @container (width < 440px) {
 	[data-opm] .split-head > .split-lead,
 	[data-opm] .opm-read > :not(.opm-verb) {
@@ -19,22 +12,10 @@
 	}
 }
 
-/* A list pane this narrow sits beside the chapter shown, whose header already reads it, so the list gives its Resume's room to the series. */
+/* A list pane this narrow sits beside the chapter shown, whose header already reads it, so the list gives its Resume's room to the series' name. */
 @container (width < 340px) {
 	[data-opm] [data-pane='list'] .opm-read {
 		display: none;
-	}
-}
-
-/* Folded and on the rail the series' segments name the list, so its title is only spoken. */
-@container (width < 440px) {
-	[data-opm] [data-pane='list'] .split-head:has(.opm-series) > h1 {
-		clip-path: inset(50%);
-		height: 1px;
-		overflow: hidden;
-		position: absolute;
-		white-space: nowrap;
-		width: 1px;
 	}
 }
 
@@ -58,61 +39,55 @@
 	width: 20px;
 }
 
-/* A row: cover, name, its state or, while part read, its bar, and the page reached or day, in columns every row shares. */
+/* A row: the cover, the number over the page reached or the day, the bar while part read, and a dot while new. */
 [data-opm] .opm-chapter {
-	min-height: 56px;
+	min-height: 82px;
 }
 [data-opm] .opm-chapter > .design-row-content {
+	align-items: center;
 	column-gap: 12px;
 	display: grid;
-	grid-template-areas: 'cover name state bar value';
-	grid-template-columns: 32px minmax(0, 1fr) 80px minmax(72px, 0.42fr) 104px;
+	grid-template-columns: 42px minmax(0, 1fr) auto;
 }
 [data-opm] .opm-chapter .opm-cover {
-	grid-area: cover;
+	border-radius: 4px;
 }
 [data-opm] .opm-chapter .opm-cover[data-missing] {
-	height: 44px;
-	width: 32px;
+	height: 61px;
+	width: 42px;
 }
 [data-opm] .opm-chapter .design-row-labels {
-	grid-area: name;
-}
-[data-opm] .opm-chapter .design-row-status {
-	grid-area: state;
+	gap: 4px;
+	min-width: 0;
 }
 [data-opm] .opm-chapter .design-meter {
-	grid-area: bar;
+	margin-top: 8px;
 }
-/* A chapter part read has a bar in place of its state, so the bar takes the state's column too. */
-[data-opm] .opm-chapter[data-state='reading'] .design-meter {
-	grid-column: state-start / bar-end;
-}
-[data-opm] .opm-chapter .design-row-value {
-	color: var(--ink3);
-	grid-area: value;
-}
-[data-opm] .opm-chapter[data-state='reading'] .design-row-value {
-	font-weight: 600;
+[data-opm] .opm-chapter .opm-page {
+	color: var(--progress);
+	font-variant-numeric: tabular-nums;
 }
 
-/* A read chapter recedes: its name in the second ink. */
+/* A new chapter's mark: a dot in the new tone, its word kept for assistive technology. */
+[data-opm] .opm-chapter .opm-new {
+	background: currentColor;
+	border-radius: 50%;
+	height: 9px;
+	overflow: hidden;
+	width: 9px;
+}
+[data-opm] .opm-chapter .opm-new > span {
+	clip-path: inset(50%);
+	position: absolute;
+	white-space: nowrap;
+}
+
+/* A read chapter recedes: its cover dims and its name turns to the second ink. */
+[data-opm] .opm-chapter[data-state='read'] .opm-cover {
+	opacity: 0.5;
+}
 [data-opm] .opm-chapter[data-state='read'] .design-row-title {
 	color: var(--ink2);
-}
-
-/* Narrow, the name and the page or day share the first line; the state and its bar the second. */
-@container (width < 480px) {
-	[data-opm] .opm-chapter > .design-row-content {
-		grid-template-areas:
-			'cover name name value'
-			'cover state bar bar';
-		grid-template-columns: 32px 80px minmax(0, 1fr) auto;
-		row-gap: 4px;
-	}
-	[data-opm] .opm-chapter .design-row-labels {
-		padding-block: 0;
-	}
 }
 
 /* The detail: the cover at reading size, beside how far it was read over what the chapter is. */

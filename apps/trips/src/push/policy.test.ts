@@ -374,9 +374,9 @@ it('measures a train that left by its arrival against the booked one, told apart
 			)
 		),
 		[
-			[['lands 45', 'BA 553 arrives 45\u00a0min late', 'Now arrives 09:45']],
+			[['lands 45', 'BA553 arrives 45\u00a0min late', 'Now arrives 09:45']],
 			[],
-			[['lands 30', 'BA 553 arrives 30\u00a0min late', 'Now arrives 09:30']]
+			[['lands 30', 'BA553 arrives 30\u00a0min late', 'Now arrives 09:30']]
 		]
 	)
 	// The departure's 30-minute step told on the ground leaves the landing's own 30-minute step owed.
@@ -479,7 +479,7 @@ function liveFor(flight: typeof RYANAIR, live: Partial<typeof FlightTracking.Enc
 	})
 }
 
-// A train on FR 1234's times, so its delay is told.
+// A train on FR1234's times, so its delay is told.
 function delayAfter(minutes: number) {
 	return Option.map(
 		alertAt(
@@ -509,17 +509,17 @@ it('tells a train delay in fifteen-minute steps of whole minutes', () => {
 		[
 			Option.none(),
 			Option.none(),
-			Option.some(['15', 'FR 1234 is 15\u00a0min late', 'Now departs 10:45']),
-			Option.some(['15', 'FR 1234 is 29\u00a0min late', 'Now departs 10:59']),
-			Option.some(['15', 'FR 1234 is 29\u00a0min late', 'Now departs 10:59']),
-			Option.some(['30', 'FR 1234 is 30\u00a0min late', 'Now departs 11:00']),
-			Option.some(['45', 'FR 1234 is 50\u00a0min late', 'Now departs 11:20'])
+			Option.some(['15', 'FR1234 is 15\u00a0min late', 'Now departs 10:45']),
+			Option.some(['15', 'FR1234 is 29\u00a0min late', 'Now departs 10:59']),
+			Option.some(['15', 'FR1234 is 29\u00a0min late', 'Now departs 10:59']),
+			Option.some(['30', 'FR1234 is 30\u00a0min late', 'Now departs 11:00']),
+			Option.some(['45', 'FR1234 is 50\u00a0min late', 'Now departs 11:20'])
 		]
 	)
 })
 
 it('warns of a connection under an hour or shrinking by fifteen minutes', () => {
-	// FR 206 leaves Stansted at 13:00, 85 minutes after FR 1234 is booked to land.
+	// FR206 leaves Stansted at 13:00, 85 minutes after FR1234 is booked to land.
 	const onward = Flight.make({
 		...RYANAIR,
 		arrives: DateTime.makeUnsafe('2026-11-24T14:20:00Z'),
@@ -543,18 +543,14 @@ it('warns of a connection under an hour or shrinking by fifteen minutes', () => 
 		),
 		[
 			Option.none(),
-			Option.some([
-				'60',
-				'1\u00a0h\u00a005\u00a0min to change for FR 206',
-				'FR 1234 lands 11:55 · FR 206 departs 13:00'
-			]),
-			Option.some(['30', '35\u00a0min to change for FR 206', 'FR 1234 lands 12:25 · FR 206 departs 13:00'])
+			Option.some(['60', '1\u00a0h\u00a005\u00a0min to change for FR206', 'FR1234 lands 11:55 · FR206 departs 13:00']),
+			Option.some(['30', '35\u00a0min to change for FR206', 'FR1234 lands 12:25 · FR206 departs 13:00'])
 		]
 	)
 })
 
 it('leaves a change booked under an hour alone until it shrinks', () => {
-	// FR 206 leaves Stansted at 12:20, 45 minutes after FR 1234 is booked to land at 11:35.
+	// FR206 leaves Stansted at 12:20, 45 minutes after FR1234 is booked to land at 11:35.
 	const onward = Flight.make({
 		...RYANAIR,
 		arrives: DateTime.makeUnsafe('2026-11-24T13:40:00Z'),
@@ -579,14 +575,14 @@ it('leaves a change booked under an hour alone until it shrinks', () => {
 			[{label: '45\u00a0min to change', tight: false, was: Option.none()}, Option.none()],
 			[
 				{label: '35\u00a0min to change', tight: true, was: Option.some('was 45\u00a0min')},
-				Option.some('35\u00a0min to change for FR 206')
+				Option.some('35\u00a0min to change for FR206')
 			]
 		]
 	)
 })
 
 it('warns of a tight connection, but not from a diverted or cancelled flight', () => {
-	// FR 1234 lands at Stansted at 11:35; FR 206 leaves Stansted at 13:00.
+	// FR1234 lands at Stansted at 11:35; FR206 leaves Stansted at 13:00.
 	const onward = Flight.make({
 		...RYANAIR,
 		arrives: DateTime.makeUnsafe('2026-11-24T14:20:00Z'),
@@ -662,8 +658,8 @@ it('calls boarding ten minutes before the pass says, moved by the delay, and aga
 			Option.map(moved, alert => [perDevice(alert), announced([sentAlert('boarding', '0')], alert)])
 		],
 		[
-			Option.some(['FR 1234 boards at 10:00', '0']),
-			Option.some(['FR 1234 boards at 10:50', '45']),
+			Option.some(['FR1234 boards at 10:00', '0']),
+			Option.some(['FR1234 boards at 10:50', '45']),
 			Option.some([true, false])
 		]
 	)
@@ -691,8 +687,8 @@ it('keeps boarding tied to the last reported timing and departure state, but dro
 				])
 		),
 		[
-			Option.some(['Gate A3', 'FR 1234 boards at 10:50', '45']),
-			Option.some(['Check the gate', 'FR 1234 boards at 10:50', '45']),
+			Option.some(['Gate A3', 'FR1234 boards at 10:50', '45']),
+			Option.some(['Check the gate', 'FR1234 boards at 10:50', '45']),
 			Option.none()
 		]
 	)

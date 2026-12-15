@@ -1,10 +1,10 @@
-import {Number, Array, Duration, Effect, Option, Record, Schema, Struct, pipe} from 'effect'
+import {Number, Array, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {SqlSchema} from 'effect/sql'
 import type {SqlClient} from 'effect/sql'
 
-import {AppHistory, HistoryMinutes, MachineSample, ProcessSample, Sample} from './contract.ts'
-import {SERIES} from './history.ts'
+import {AppHistory, MachineSample, ProcessSample, Sample} from './contract.ts'
+import {STEPS, retention} from './history.ts'
 
 // The history's tables, as the sampler writes them and the charts read them.
 export function makeStore(sql: SqlClient.SqlClient) {
@@ -21,7 +21,7 @@ export function makeStore(sql: SqlClient.SqlClient) {
 		Result: Sample,
 		execute: time =>
 			sql`${joinedSamples} WHERE ${sql.or(
-				Array.map(Record.values(SERIES), spacing => {
+				Array.map(STEPS, spacing => {
 					const step = Duration.toMillis(spacing)
 					return sql`(s.step = ${step} AND s.since >= ${Math.floor(time / step) * step} AND s.since < ${Number.increment(Math.floor(time / step)) * step})`
 				})
@@ -107,9 +107,8 @@ export function makeStore(sql: SqlClient.SqlClient) {
 					table =>
 						sql`DELETE FROM ${sql(table)} WHERE ${sql.or(
 							Array.map(
-								HistoryMinutes.literals,
-								minutes =>
-									sql`(step = ${Duration.toMillis(SERIES[minutes])} AND since < ${now - Duration.toMillis(Duration.minutes(minutes)) - Duration.toMillis(SERIES[minutes])})`
+								STEPS,
+								step => sql`(step = ${Duration.toMillis(step)} AND since < ${now - Duration.toMillis(retention(step))})`
 							)
 						)}`,
 					{concurrency: 1}

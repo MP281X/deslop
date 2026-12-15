@@ -250,7 +250,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 		lead: LogoTile(h, {symbol: deviceSymbol(session.device), tint: colors.ink2}),
 		read: itemRead(screen, pane),
 		status: Row.State(h, status.state, status.label),
-		title: sessionName(session)
+		title: session.browser
 	} satisfies ColumnOptions<never>
 }
 

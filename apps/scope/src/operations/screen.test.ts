@@ -2,22 +2,21 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Duration, Option, Struct} from 'effect'
 
-import {ScopeRoute, viewOf, viewSearch} from '#reads'
+import {ScopeRoute, levelOf, viewOf, viewSearch} from '#reads'
 
 import {
-	appChoices,
+	appSearch,
 	directorySource,
-	operationGroups,
+	incidentSearch,
+	logSearch,
 	operationRows,
-	operationsMatching,
 	parentSearch,
 	select,
-	selectionOf,
-	sourceSearch
+	selectionOf
 } from './screen.ts'
 
 import {metricSearch} from '#metrics/screen.ts'
-import {AppName, OperationKey} from '#telemetry/contract.ts'
+import {AppName, OperationKey, TraceId} from '#telemetry/contract.ts'
 
 const source = AppName.make('stash')
 const other = AppName.make('stash-mirror')
@@ -30,10 +29,6 @@ it('keeps the explicit source before loading and when only another source is pre
 	const selection = selectionOf(overview, search, opened)
 	assert.deepStrictEqual(selection.source, Option.some(source))
 	assert.deepStrictEqual(selection.activeTrace, Option.none())
-	assert.deepStrictEqual(appChoices([other], selection.source), [
-		{active: false, id: 'app:stash-mirror', name: other},
-		{active: true, id: 'app:stash', name: source}
-	])
 })
 
 it('chooses a source from the overview when no source was requested', () => {
@@ -92,18 +87,14 @@ it('keeps All independent of the selected operation source and still filters one
 		Array.map(operationRows(directory, directorySource(pick)), row => row.key.app),
 		[other, source]
 	)
-	const restricted = sourceSearch(pick, Option.some(source))
+	const restricted = appSearch(pick, source)
 	assert.deepStrictEqual(
 		Array.map(operationRows(directory, directorySource(restricted)), row => row.key.app),
 		[source]
 	)
 	assert.deepStrictEqual(restricted.range, search.range)
-	assert.deepStrictEqual(directorySource(sourceSearch(restricted, Option.none())), Option.none())
+	assert.deepStrictEqual(directorySource(parentSearch(restricted, {dismissed: true})), Option.none())
 })
-
-function operation(name: string, count: number, failures: number) {
-	return {count, failures, name, p50Ms: Duration.zero, p95Ms: Duration.zero, runtime: 'server' as const, traces: []}
-}
 
 function print(search: ScopeRoute['search']) {
 	return ScopeRoute.print(ScopeRoute.Home({search}))
@@ -115,8 +106,7 @@ it('puts the list’s view in the URL and returns to it from a metric or a log�
 	assert.strictEqual(print(metrics), '/?all=1&range=1h&view=metrics')
 	const metric = metricSearch(metrics, {app: source, name: 'rpc.requests'})
 	assert.strictEqual(viewOf(metric), 'metrics')
-	assert.strictEqual(print(parentSearch(metric, {dismissed: false})), '/?all=1&range=1h&source=stash&view=metrics')
-	assert.strictEqual(print(sourceSearch(metrics, Option.some(other))), '/?range=1h&source=stash-mirror&view=metrics')
+	assert.strictEqual(print(parentSearch(metric, {dismissed: false})), '/?range=1h&view=metrics')
 	assert.strictEqual(
 		print(viewSearch(metric, 'operations')),
 		print({...metric, metric: Option.none(), view: Option.none()})
@@ -128,68 +118,54 @@ it('puts the list’s view in the URL and returns to it from a metric or a log�
 		ScopeRoute.parse('/?source=stash&operation=ListNotes&side=server&pane=Traces&range=1h')
 	).search
 	assert.strictEqual(print(viewSearch(chosen, 'logs')), '/?range=1h&source=stash&view=logs')
-	const listing = Option.some({apps: [{name: source, operations: [operation('ListNotes', 1, 0)]}]})
-	assert.isTrue(Option.isSome(selectionOf(listing, listed, Option.none()).activeOperation))
+	const listing = Option.some({
+		apps: [
+			{
+				name: source,
+				operations: [
+					{
+						count: 1,
+						failures: 0,
+						name: 'ListNotes',
+						p50Ms: Duration.zero,
+						p95Ms: Duration.zero,
+						runtime: 'server' as const,
+						traces: []
+					}
+				]
+			}
+		]
+	})
+	assert.isTrue(Option.isSome(selectionOf(listing, chosen, Option.none()).activeOperation))
 	assert.isTrue(Option.isNone(selectionOf(listing, logs, Option.none()).activeOperation))
 	// A metric a link opened without a view still lists the metrics, and Back lands on them.
 	const linked = Option.getOrThrow(ScopeRoute.parse('/?source=stash&metric=rpc.requests')).search
 	assert.strictEqual(viewOf(linked), 'metrics')
-	assert.strictEqual(print(parentSearch(linked, {dismissed: true})), '/?source=stash&view=metrics')
+	assert.strictEqual(print(parentSearch(linked, {dismissed: true})), '/?view=metrics')
 })
 
-it('lists failing operations alone and every healthy one under its app, the busiest app first', () => {
-	const trips = AppName.make('trips')
-	const rows = operationRows(
-		Option.some({
-			apps: [
-				{name: source, operations: [operation('Notes.organize', 3, 3), operation('Notes.read', 5, 0)]},
-				{name: trips, operations: Array.makeBy(14, index => operation(`Push.round${index}`, 100, 0))}
-			]
-		}),
-		Option.none()
-	)
-	const groups = operationGroups(rows)
-	assert.deepStrictEqual(Array.map(groups.failing, Struct.get('title')), ['Notes.organize'])
+it('opens an app’s operations a level down and keeps a replayed incident through its trace and back', () => {
+	const trace = TraceId.make('0123456789abcdef0123456789abcdef')
+	const home = Option.getOrThrow(ScopeRoute.parse('/')).search
+	const replaying = incidentSearch(home, Option.some(trace))
+	assert.strictEqual(print(replaying), `/?incident=${trace}`)
+	assert.strictEqual(levelOf(replaying), 0)
+	// A second choice of the same incident returns to the live hour.
+	assert.strictEqual(print(incidentSearch(replaying, Option.some(trace))), '/')
+	// The home shows the replayed incident beside its hour; a page further down shows its own.
 	assert.deepStrictEqual(
-		Array.map(groups.healthy, group => [group.app, group.rows.length]),
-		[
-			[trips, 14],
-			[source, 1]
-		]
+		Option.map(selectionOf(Option.none(), replaying, Option.none(), Option.some(trace)).activeTrace, Struct.get('id')),
+		Option.some(trace)
 	)
-})
-
-it('keeps failures out of each app’s healthy group and finds operations by app or name', () => {
-	const passed = {
-		count: 8,
-		failures: 0,
-		name: 'read',
-		p50Ms: Duration.zero,
-		p95Ms: Duration.zero,
-		runtime: 'server' as const,
-		traces: []
-	}
-	const rows = operationRows(
-		Option.some({
-			apps: [
-				{name: source, operations: [{...passed, failures: 2, name: 'save'}, passed, {...passed, name: 'open'}]},
-				{name: other, operations: [passed]}
-			]
-		}),
-		Option.none()
-	)
-	function groupsOf(query: string) {
-		return operationGroups(operationsMatching(rows, query))
-	}
-	const groups = groupsOf('')
-	assert.deepStrictEqual(Array.map(groups.failing, Struct.get('failureShare')), [0.25])
-	assert.deepStrictEqual(
-		Array.map(groups.healthy, group => [group.app, Array.map(group.rows, Struct.get('title'))]),
-		[
-			[source, ['read', 'open']],
-			[other, ['read']]
-		]
-	)
-	assert.deepStrictEqual(groupsOf(' SAVE ').failing, groups.failing)
-	assert.deepStrictEqual(Array.map(groupsOf('mirror').healthy, Struct.get('app')), [other])
+	const app = appSearch(replaying, source)
+	assert.strictEqual(levelOf(app), 1)
+	assert.isTrue(Option.isNone(selectionOf(Option.none(), app, Option.none(), Option.some(trace)).activeTrace))
+	const operationKey = OperationKey.make({app: source, name: 'ListNotes', runtime: 'server'})
+	const opened = select(app, {operation: operationKey, spanId: Option.none(), traceId: Option.none()}, 'Traces')
+	assert.strictEqual(print(parentSearch(opened, {dismissed: false})), print(app))
+	assert.strictEqual(print(parentSearch(app, {dismissed: false})), print(replaying))
+	// The trace an incident opens folded comes back to the replayed hour.
+	const traced = logSearch(replaying, {span: Option.none(), trace})
+	assert.strictEqual(levelOf(traced), 1)
+	assert.strictEqual(print(parentSearch(traced, {dismissed: true})), print(replaying))
 })

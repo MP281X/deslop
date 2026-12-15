@@ -16,9 +16,10 @@ export const BandId = Schema.Union([AppId, Schema.Literals(['other', 'system'])]
 export const DEFAULT_RANGE = '24h' as const
 
 export type HistoryMinutes = typeof HistoryMinutes.Type
-export const HistoryMinutes = Schema.Literals([10, 60, 1440, 10_080, 43_200])
+// The shared time frames, and the ten days an app's detail sets its hour against, in minutes.
+export const HistoryMinutes = Schema.Literals([10, 60, 1440, 10_080, 14_400, 43_200])
 
-// The shared time frames, encoded in minutes for the URL and metrics queries.
+// A range, encoded in minutes for the URL and metrics queries.
 export class HistoryQuery extends Schema.Class<HistoryQuery, {readonly brand: unique symbol}>('deploy/HistoryQuery')({
 	minutes: pipe(
 		HistoryMinutes,
@@ -135,6 +136,13 @@ export class AppHour extends Schema.Class<AppHour, {readonly brand: unique symbo
 	time: DateTimeUtcFromFiniteMillis
 }) {}
 
+// The starts recorded in the last hour of every app Deploy owns, read together so the list marks each at first glance. An app with none is absent.
+export class AppStarts extends Schema.Class<AppStarts, {readonly brand: unique symbol}>('deploy/AppStarts')({
+	apps: Schema.Array(Schema.Struct({at: Schema.Array(DateTimeUtcFromFiniteMillis), id: AppId})),
+	error: TextFromEmpty,
+	time: DateTimeUtcFromFiniteMillis
+}) {}
+
 // Revision zero is an atomic reset; subsequent revisions contain only changed or expired rows.
 
 export class MachineHistoryFrame extends Schema.Class<MachineHistoryFrame, {readonly brand: unique symbol}>(
@@ -168,7 +176,8 @@ export const MetricsRpcs = RpcGroup.make(
 		payload: AppRequest,
 		stream: true,
 		success: AppHistoryFrame
-	})
+	}),
+	Rpc.make('metrics.starts', {error: Schema.Union([AuthError, DeployError]), stream: true, success: AppStarts})
 )
 
 export type CpuCounters = typeof CpuCounters.Type

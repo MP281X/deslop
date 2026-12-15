@@ -11,14 +11,13 @@ import {shellProblem} from '@deslop/components/shell'
 
 import {scopeApp} from '#app'
 
-import {rangeOf} from '#activity/iphone.ts'
 import {detail} from '#detail/iphone.ts'
 import {toolbarOf} from '#directory/screen.ts'
 import {home} from '#list/iphone.ts'
 import {metricDetail} from '#metrics/iphone.ts'
 import {SourceBrowser} from '#search/screen.ts'
 
-// Scope's one screen: the operations and the runs over the range beside the one chosen.
+// Scope's one screen: every app's hour and the last ten days' incidents, beside what was chosen.
 export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 	return scopeApp()(elements, (h, screen) =>
 		SourceBrowser(h, {
@@ -44,7 +43,6 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 									list: {
 										content: layout => home(h, screen, theme, filter, layout),
 										// Log search draws its own read state under the field.
-										range: rangeOf(screen),
 										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 										title: 'Scope',
 										toolbar: toolbarOf(screen),

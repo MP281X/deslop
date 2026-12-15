@@ -395,3 +395,86 @@ it.layer(layer)(test =>
 		})
 	)
 )
+
+// A run that starts at a minute and lasts ten seconds.
+function minuteRun(minute: number, name: string, status: number, id: number) {
+	return {
+		endTimeUnixNano: `${minute * 60_000_000_000 + 10_000_000_000}`,
+		name,
+		spanId: '1111111111111111',
+		startTimeUnixNano: `${minute * 60_000_000_000}`,
+		status: {code: status},
+		traceId: String.padStart(id.toString(16), 32, '0')
+	}
+}
+
+it.layer(layer)(test => {
+	test.effect(
+		'draws every kept app’s hour by the minute and groups an operation’s failures into incidents',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const telemetry = yield* Telemetry
+			function sender(service: string, spans: readonly ReturnType<typeof minuteRun>[]) {
+				return {resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]}, scopeSpans: [{spans}]}
+			}
+			yield* TestClock.setTime(45 * 60_000)
+			yield* ingestion.ingestTraces(
+				yield* Schema.decodeEffect(TracesRequest)({
+					resourceSpans: [
+						sender('@deslop/deploy-server', [
+							minuteRun(1, 'deploy', 0, 1),
+							minuteRun(2, 'deploy', 2, 2),
+							minuteRun(3, 'deploy', 2, 3),
+							minuteRun(4, 'build', 2, 4),
+							minuteRun(30, 'deploy', 2, 5)
+						]),
+						sender('@deslop/stash-server', [minuteRun(40, 'read', 0, 6)])
+					]
+				}),
+				'identified'
+			)
+			const hour = Option.getOrThrow(yield* Stream.runHead(telemetry.watchHour(Option.none())))
+			assert.strictEqual(hour.first, 45 - 59)
+			assert.deepStrictEqual(
+				Array.map(hour.apps, app => [app.name, Array.map(app.slots, Struct.pick(['at', 'runs', 'failures']))]),
+				[
+					[
+						'deploy',
+						[
+							{at: 1, failures: 0, runs: 1},
+							{at: 2, failures: 1, runs: 1},
+							{at: 3, failures: 1, runs: 1},
+							{at: 4, failures: 1, runs: 1},
+							{at: 30, failures: 1, runs: 1}
+						]
+					],
+					['stash', [{at: 40, failures: 0, runs: 1}]]
+				]
+			)
+			// A past hour with no runs still lists every kept app.
+			const quiet = Option.getOrThrow(yield* Stream.runHead(telemetry.watchHour(Option.some(100))))
+			assert.deepStrictEqual(
+				Array.map(quiet.apps, app => [app.name, app.slots.length]),
+				[
+					['deploy', 0],
+					['stash', 0]
+				]
+			)
+			const incidents = Option.getOrThrow(yield* Stream.runHead(telemetry.watchIncidents)).incidents
+			assert.deepStrictEqual(
+				Array.map(incidents, incident => [
+					incident.name,
+					DateTime.toEpochMillis(incident.start) / 60_000,
+					incident.trace
+				]),
+				[
+					['deploy', 30, String.padStart('5', 32, '0')],
+					['build', 4, String.padStart('4', 32, '0')],
+					// Failures a minute apart are one incident, named by its newest run.
+					['deploy', 2, String.padStart('3', 32, '0')]
+				]
+			)
+			assert.deepStrictEqual(DateTime.toEpochMillis(incidents[2]?.end ?? DateTime.makeUnsafe(0)), 3 * 60_000 + 10_000)
+		})
+	)
+})

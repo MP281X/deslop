@@ -19,9 +19,9 @@ function app(id: AppId, cpu: number, memory: number) {
 	return AppSample.make({cpu: Option.some(cpu), cpuCoverage: Option.some(second), id, memory: memory * GB})
 }
 
-// The sample that closes the slot `ago` slots before the newest; a slot of a day lasts 24 minutes.
+// The sample that closes the slot `ago` slots before the newest; a slot of the hour lasts a minute.
 function sample(ago: number, cpu: number, apps: readonly AppSample[]) {
-	const time = DateTime.makeUnsafe(DateTime.toEpochMillis(now) - ago * 1_440_000)
+	const time = DateTime.makeUnsafe(DateTime.toEpochMillis(now) - ago * 60_000)
 	return Sample.make({
 		apps: Option.some(apps),
 		appsCoverage: second,
@@ -51,7 +51,7 @@ const history = MachineHistory.make({
 	stale: false,
 	time: now
 })
-const board = boardOf(history, '24h')
+const board = boardOf(history, 'hour')
 
 function cpuAt(index: number) {
 	return Option.flatMap(board.moments[index] ?? Option.none(), Struct.get('cpu'))
@@ -64,6 +64,12 @@ it('puts each sample in the slot its time lies in, the newest last, and leaves u
 	assert.deepStrictEqual(cpuAt(29), Option.some(20))
 	assert.deepStrictEqual(board.moments[0], Option.none())
 	assert.deepStrictEqual(board.moments[54], Option.none())
+})
+
+it('spreads ten days over the same sixty slots, four hours each', () => {
+	const days = boardOf(Struct.assign(history, {samples: [sample(7200, 40, [])]}), 'days')
+	assert.strictEqual(days.slot, 4 * 3_600_000)
+	assert.deepStrictEqual(Option.flatMap(days.moments[29] ?? Option.none(), Struct.get('cpu')), Option.some(40))
 })
 
 it('draws the machine’s CPU on a scale of the whole machine, and a service’s memory under its own peak', () => {
@@ -93,6 +99,6 @@ it('judges a live history by its sampling time even as it awaits the next sample
 
 it('keeps a measured zero in the service line and leaves unread slots out', () => {
 	const idle = Struct.assign(history, {samples: [sample(0, 0, [app(web, 0, 0)])]})
-	const points = linePoints(boardOf(idle, '24h'), 'blue', Option.some(web), cpuReading)
+	const points = linePoints(boardOf(idle, 'hour'), 'blue', Option.some(web), cpuReading)
 	assert.deepStrictEqual(points, [{color: 'blue', value: 0, x: 59, y: 0}])
 })

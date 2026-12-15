@@ -1,4 +1,4 @@
-import {Array, Function, Option, Struct, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import {Control} from '@deslop/components/model'
@@ -10,12 +10,13 @@ import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {facts, headerActions, list} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
+import {visuallyHidden} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
 
 import {headlineOf} from './screen.ts'
-import type {BoardingPass} from './screen.ts'
+import type {BoardingPass, Spot} from './screen.ts'
 
 import {line} from '#flights/shared.ts'
 import {legStatus} from '#home/web.ts'
@@ -68,6 +69,18 @@ function controlsOf(h: WebHost, screen: TripsScreen, id: string, pass: BoardingP
 	} satisfies ToolbarOptions)
 }
 
+// Where to be at a moment, beside it: its symbol, then the gate or platform, amber once it moved, or the seats; VoiceOver hears what it is.
+function spotOf(h: WebHost, spot: Spot) {
+	return h.span
+		.class('trips-spot')
+		.style(spot.changed ? {color: colors.warning} : {})
+		.children(
+			Icon(h, spot.symbol, 16),
+			h.span.style(visuallyHidden).children(`${spot.label}${spot.changed ? ' changed to' : ''} `),
+			h.b.children(spot.value)
+		)
+}
+
 // A detail with nothing to show: one centred line, or just the waiting while the board loads.
 function unavailable(read: PaneRead) {
 	return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
@@ -85,74 +98,53 @@ export function detail(h: WebHost, screen: TripsScreen) {
 		},
 		onSome: found =>
 			({
-				// The leg open: its route large over its date, time, stops and operator, then its calls beside its facts, links, onward leg and travellers.
-				content: () => {
-					// The calls in the leg's colour in the list.
-					const tone = pipe(
-						screen.itinerary,
-						Option.flatMap(flights =>
-							pipe(
-								flights.sections,
-								Array.flatMap(Struct.get('legs')),
-								Array.findFirst(leg => leg.id === found.id)
-							)
-						),
-						Option.match({onNone: () => colors.inactive, onSome: leg => colors[leg.state.state]})
-					)
-					return list(h, {
+				// The operator, then the itinerary on its own clock and the onward connection.
+				content: () =>
+					list(h, {
 						key: `flight:${found.id}`,
 						rows: [
-							h.h2.class('trips-title').children(found.board.from.name, ' → ', found.board.to.name),
-							// What the pass counts down to, as under the iPhone's headline, then the leg in a line.
 							h.p
 								.class('trips-summary')
-								.children(
-									line([found.board.countdown, Option.some(found.board.summary), Option.some(found.board.airline)])
-								),
+								.attr('title', Option.getOrUndefined(found.board.countdown))
+								.children(found.board.airline, h.span.class('trips-day').children(` · ${found.board.day}`)),
 							h.div.class('trips-detail').children(
-								// The leg's calls in order on one line in its state's colour: where it is boarded and where it ends drawn larger, with the platform beside the first.
+								// The leg on its clock, one moment a line on a line of dots: boarding, the departure from its station, where the travellers sit, each call, the arrival. The time it was booked for is struck through beside one that moved.
 								h.ol
-									.class('trips-stops')
-									.style({'--stop': tone})
+									.class('trips-itinerary')
+									.attr('aria-label', 'Itinerary')
 									.children(
-										h.li
-											.key('from')
-											.attr('data-end', '')
-											.children(
-												h.span.children(found.board.from.time),
-												h.i,
-												h.span.children(
-													found.board.from.name,
-													...Option.toArray(
-														pipe(
-															found.board.facts,
-															Array.findFirst(fact => fact.label === 'Platform'),
-															Option.map(platform => h.span.children(`Platform ${platform.value}`))
-														)
-													),
-													...Option.toArray(Option.map(found.board.from.was, was => h.s.children(was)))
-												)
-											),
-										Array.map(found.board.stops, stop =>
+										Array.flatMap(found.board.moments, item => [
 											h.li
-												.key(stop.id)
+												.key(item.id)
+												.attr('data-kind', item.kind)
 												.children(
-													h.span.children(Option.getOrElse(stop.value, Function.constant(''))),
+													h.span
+														.class('trips-moment-time')
+														.children(item.time, ...Option.toArray(Option.map(item.was, was => h.s.children(was)))),
 													h.i,
-													h.span.children(stop.name)
-												)
-										),
-										h.li
-											.key('to')
-											.attr('data-end', '')
-											.children(h.span.children(found.board.to.time), h.i, h.span.children(found.board.to.name))
+													h.span.class('trips-moment-name').children(item.name),
+													...Option.toArray(Option.map(item.spot, spot => spotOf(h, spot)))
+												),
+											...(item.id === 'from'
+												? Option.toArray(
+														Option.map(found.board.places, places =>
+															h.li
+																.key('places')
+																.attr('data-kind', 'places')
+																.children(
+																	h.span,
+																	h.i,
+																	h.span
+																		.class('trips-moment-name')
+																		.children(...Option.toArray(Option.map(places.coach, coach => `Coach ${coach}`))),
+																	...Option.toArray(Option.map(places.seat, seat => spotOf(h, seat)))
+																)
+														)
+													)
+												: [])
+										])
 									),
 								facts(h, 'facts', [
-									...pipe(
-										found.board.facts,
-										Array.filter(fact => fact.label !== 'Platform'),
-										Array.map(fact => ({label: fact.label, symbol: fact.symbol, value: fact.value}))
-									),
 									...Array.map(found.board.details, fact => ({
 										label: fact.label,
 										symbol: fact.symbol,
@@ -224,8 +216,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 								])
 							)
 						]
-					})
-				},
+					}),
 				controls: controlsOf(h, screen, found.id, found.board),
 				lead: LogoTile(h, {symbol: found.board.symbol}),
 				read: READY,

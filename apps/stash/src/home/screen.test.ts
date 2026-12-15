@@ -15,15 +15,17 @@ import {
 	keptFile,
 	landed,
 	noteRow,
+	pillLines,
 	settle,
 	tagMatches,
+	tagPreviews,
 	waitingNotes,
 	writing
 } from './screen.ts'
 import type {Model} from './screen.ts'
 
 import {NoteId, NoteItem, Page, TagItem, TagName} from '#notes/contract.ts'
-import {daysOf, libraryRow} from '#notes/screen.ts'
+import {libraryRow} from '#notes/screen.ts'
 import {reading, showing, shownArticle, shownTag} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
@@ -45,6 +47,26 @@ function note(status: NoteItem['status']) {
 		title: 'A post',
 		url: Option.some('https://example.com/post')
 	} satisfies typeof NoteItem.json.Type
+}
+
+const TRAVEL = TagName.make('travel')
+
+function saved(id: string, options: {readonly picture: boolean; readonly tags: readonly TagName[]}) {
+	const found = NoteId.make(`00000000-0000-4000-8000-00000000000${id}`)
+	return NoteItem.make({
+		...note('ready'),
+		id: found,
+		picture: options.picture ? Option.some(`/api/notes/${found}/pictures/0`) : Option.none(),
+		tags: options.tags
+	})
+}
+
+function pill(tag: string) {
+	return {previews: [tag], tag}
+}
+
+function pillNames(lines: readonly (readonly ReturnType<typeof pill>[])[]) {
+	return Array.map(lines, Array.map(Struct.get('tag')))
 }
 
 function listing(notes: Model['notes']) {
@@ -271,22 +293,36 @@ it('keeps the bodies and pages read last for saves and tags that still exist, ne
 	assert.deepStrictEqual(pruned.pages, [])
 })
 
-it('heads a day with its weekday this year and its year before', () => {
+it('stacks a tag over its newest saves that still have a picture, newest first', () => {
 	const now = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
-	const days = daysOf(
-		[
-			NoteItem.make({...note('ready'), createdAt: DateTime.makeUnsafe('2026-12-13T12:00:00Z')}),
-			NoteItem.make({...note('ready'), createdAt: DateTime.makeUnsafe('2025-12-13T12:00:00Z')})
-		],
-		now
-	)
-	assert.deepStrictEqual(Array.map(days, Struct.get('label')), [
-		inZone(DateTime.makeUnsafe('2026-12-13T12:00:00Z'), 'weekday'),
-		dayOf(DateTime.makeUnsafe('2025-12-13T12:00:00Z'), now)
-	])
+	const notes = [
+		saved('1', {picture: true, tags: [TRAVEL]}),
+		saved('2', {picture: false, tags: [TRAVEL]}),
+		saved('3', {picture: true, tags: [TagName.make('design')]}),
+		saved('4', {picture: true, tags: [TRAVEL]}),
+		saved('5', {picture: true, tags: [TRAVEL]}),
+		saved('6', {picture: true, tags: [TRAVEL]})
+	]
+	function ids(thumbnails: Model['thumbnails']) {
+		return Array.map(tagPreviews(notes, thumbnails, {count: 3, now, tag: TRAVEL}), row => String.slice(row.id, -1))
+	}
+	assert.deepStrictEqual(ids({}), ['1', '4', '5'])
+	assert.deepStrictEqual(ids({[`/api/notes/${notes[3]?.id}/pictures/0`]: 'failed'}), ['1', '5', '6'])
 })
 
-it('marks a save new for its first day and names where it is from', () => {
+it('sets tag pills in lines as wide as they fit, a long name on a line of its own, and one a line at a budget of none', () => {
+	assert.deepStrictEqual(pillNames(pillLines([], 290)), [])
+	assert.deepStrictEqual(pillNames(pillLines([pill('swift'), pill('design'), pill('travel')], 290)), [
+		['swift', 'design', 'travel']
+	])
+	assert.deepStrictEqual(
+		pillNames(pillLines([pill('swift'), pill('a very long tag about photography at night'), pill('travel')], 290)),
+		[['swift'], ['a very long tag about photography at night'], ['travel']]
+	)
+	assert.deepStrictEqual(pillNames(pillLines([pill('swift'), pill('travel')], 0)), [['swift'], ['travel']])
+})
+
+it('names the author without a status on completed saves', () => {
 	const now = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
 	function row(at: string) {
 		return libraryRow(
@@ -299,7 +335,7 @@ it('marks a save new for its first day and names where it is from', () => {
 			now
 		)
 	}
-	assert.deepStrictEqual(row('2026-12-14T02:00:00Z').indicator, {label: 'New', state: 'new'})
+	assert.isUndefined(row('2026-12-14T02:00:00Z').indicator)
 	assert.isUndefined(row('2026-12-13T11:00:00Z').indicator)
 	assert.strictEqual(row('2026-12-14T02:00:00Z').byline, 'Lena Ruiz')
 })

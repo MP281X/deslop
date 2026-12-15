@@ -24,10 +24,12 @@ import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {LinePlot} from '@deslop/components/web/plot'
 import {Row, meter} from '@deslop/components/web/row'
+import {figureSection, section} from '@deslop/components/web/split'
 import type {ColumnOptions, list} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
+import {HOUR} from '#reads'
 
 import {
 	MACHINE,
@@ -38,10 +40,11 @@ import {
 	cpuAt,
 	memoryAt,
 	readingTime,
+	dayLabel,
 	type Board
 } from './screen.ts'
 
-import type {ItemId} from '#inventory/contract.ts'
+import type {AppId, ItemId} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {NO_USAGE, meansOf} from '#metrics/screen.ts'
 
@@ -63,7 +66,9 @@ export function problemRow(h: WebHost, id: string, problem: Option.Option<string
 // The board and what a tap on its chart chose, which both columns draw from.
 export type Directory = {
 	readonly board: Option.Option<Board>
-	// The range's coverage-weighted means for the machine and every app, as the iPhone's list reads them.
+	// The ten days behind the hour, once read, and whether they are.
+	readonly context: {readonly board: Option.Option<Board>; readonly state: DeployScreen['context']['state']}
+	// The hour's coverage-weighted means for the machine and every app, as the iPhone's list reads them.
 	readonly means: Option.Option<ReturnType<typeof meansOf>>
 }
 export type Picked = {readonly at: Option.Option<number>; readonly watch: NonNullable<MirrorOptions['watch']>}
@@ -71,7 +76,11 @@ export type Picked = {readonly at: Option.Option<number>; readonly watch: NonNul
 export function directoryOf(screen: DeployScreen) {
 	const history = Option.flatMap(screen.machine, Struct.get('history'))
 	return {
-		board: Option.map(history, found => boardOfHistory(found, screen.historyRange)),
+		board: Option.map(history, found => boardOfHistory(found, 'hour')),
+		context: {
+			board: Option.map(screen.context.history, found => boardOfHistory(found, 'days')),
+			state: screen.context.state
+		},
 		means: Option.map(history, found => meansOf(found.samples))
 	} satisfies Directory
 }
@@ -109,24 +118,18 @@ export function momentOf(board: Board, picked: Picked) {
 }
 
 // The chart's state, kept around a column's content: a tap or the arrow keys pick a slot, a second tap returns to the whole range.
-export function picking(
-	h: WebHost,
-	key: string,
-	screen: DeployScreen,
-	board: Board,
-	view: (picked: Picked) => View.Content<never>
-) {
+export function picking(h: WebHost, key: string, board: Board, view: (picked: Picked) => View.Content<never>) {
 	return BoardState(h, {
 		key,
-		props: {first: board.first, range: screen.historyRange},
+		props: {first: board.first, range: HOUR},
 		view: state =>
 			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => slotIndex(board, slot)), watch: state.watch})
 	})
 }
 
-function plotTimes(board: Board, range: DeployScreen['historyRange']) {
+function plotTimes(board: Board, label: (board: Board, index: number) => string) {
 	const last = Number.decrement(board.moments.length)
-	return [momentLabel(board, range, 0), momentLabel(board, range, Number.round(last / 2, 0)), 'now']
+	return [label(board, 0), label(board, Number.round(last / 2, 0)), 'now']
 }
 
 // One reading of the machine: a ring of its capacity, its label, then its range across the pane.
@@ -138,12 +141,14 @@ function band(
 		readonly fraction?: number | undefined
 		readonly mark?: View.Content<never>
 		readonly note: Resource
-		readonly value: Figure
+		// The figure the mark's heading names; a span of days names none.
+		readonly value?: Figure | undefined
 	}
 ) {
 	const active = (options.fraction ?? 0) >= NEARLY_FULL ? 'warning' : 'healthy'
 	const tone = Predicate.isUndefined(options.fraction) ? 'inactive' : active
-	const label = `${options.note} ${Predicate.isUndefined(options.fraction) ? 'unavailable' : figureText(options.value)}`
+	const figure = Option.map(Option.fromUndefinedOr(options.value), figureText)
+	const label = `${options.note} ${Predicate.isUndefined(options.fraction) ? 'unavailable' : Option.getOrElse(figure, Function.constant('—'))}`
 	return h.div
 		.key(key)
 		.class('deploy-band')
@@ -157,16 +162,72 @@ function band(
 								meter(h, options.fraction ?? 0, {label, ring: 52, thickness: 0.16, tone}),
 								Icon(h, RESOURCE_SYMBOLS[options.note], 20)
 							)
-					: [options.mark, h.b.attr('title', figureText(options.value)).children(options.note)]
+					: [options.mark, h.b.attr('title', Option.getOrUndefined(figure)).children(options.note)]
 			),
 			options.chart
 		)
 }
 
+// A line that says what a chart's place holds instead: still reading, or nothing read.
+function quietRow(h: WebHost, key: string, text: string) {
+	return Row.Root(h, {key}).children(Row.Content(h).children(Row.Title(h, {text, tone: 'inactive'})))
+}
+
+// The ten days behind the hour, for the machine or one app: the same lines, dated, with no picking of their own. Pending, failed and empty each say so.
+export function contextSection(h: WebHost, directory: Directory, id: Option.Option<AppId>) {
+	const title = 'Last 10 days'
+	const board = Option.getOrUndefined(directory.context.board)
+	if (directory.context.state === 'pending') return section(h, 'context', title, quietRow(h, 'reading', 'Reading…'))
+	if (Predicate.isUndefined(board)) {
+		return section(h, 'context', title, problemRow(h, 'context-problem', Option.some('Couldn’t read 10 days')))
+	}
+	const times = plotTimes(board, dayLabel)
+	const cpus = Array.map(board.moments, moment => cpuAt(moment, id))
+	const memory = Array.map(board.moments, moment => Option.map(memoryAt(moment, id), bytes => bytes / 1e9))
+	if (Array.isArrayEmpty(Array.getSomes(cpus)) && Array.isArrayEmpty(Array.getSomes(memory))) {
+		return section(h, 'context', title, quietRow(h, 'empty', 'No readings in 10 days'))
+	}
+	const machine = Option.isNone(id)
+	const cpuTop = machine ? 100 : roundScale(Number.max(0.2, Array.reduce(Array.getSomes(cpus), 0, Number.max)))
+	const ramTop = roundScale(Number.max(0.001, Array.reduce(Array.getSomes(memory), 0, Number.max)))
+	return figureSection(
+		h,
+		'context',
+		title,
+		h.div
+			.class('split-chart deploy-context')
+			.children(
+				band(h, 'context-cpu', {
+					chart: LinePlot(h, {
+						label: 'CPU, last 10 days',
+						points: cpus,
+						tickLabel: value => countFormat.format(value),
+						ticks: machine ? [0, 50, 100] : capacityTicks(cpuTop),
+						times
+					}),
+					fraction: 0,
+					mark: LogoTile(h, {symbol: RESOURCE_SYMBOLS.CPU}),
+					note: 'CPU'
+				}),
+				band(h, 'context-ram', {
+					chart: LinePlot(h, {
+						label: 'RAM in GB, last 10 days',
+						points: memory,
+						tickLabel: value => fractionFormat.format(value),
+						ticks: capacityTicks(ramTop),
+						times
+					}),
+					fraction: 0,
+					mark: LogoTile(h, {symbol: RESOURCE_SYMBOLS.RAM}),
+					note: 'RAM'
+				})
+			)
+	)
+}
+
 // An app has no dedicated capacity. Keep its absolute readings and scale each line to its own peak.
 export function withChart(
 	h: WebHost,
-	screen: DeployScreen,
 	directory: Directory,
 	app: NonNullable<DeployScreen['detail']>,
 	rows: (chart: readonly View.Content<never>[]) => ReturnType<typeof list<never>>
@@ -185,14 +246,12 @@ export function withChart(
 		)
 	}
 	const id = Option.some(itemOwner(app.item))
-	const times = plotTimes(board, screen.historyRange)
+	const times = plotTimes(board, (found, index) => momentLabel(found, HOUR, index))
 	const cpus = Array.map(board.moments, moment => cpuAt(moment, id))
 	const memory = Array.map(board.moments, moment => memoryAt(moment, id))
-	return picking(h, `detail:${app.item.id}`, screen, board, picked => {
+	return picking(h, `detail:${app.item.id}`, board, picked => {
 		const selected = momentOf(board, picked)
-		const time = Option.isSome(picked.at)
-			? momentLabel(board, screen.historyRange, selected.index)
-			: readingTime(selected.moment)
+		const time = Option.isSome(picked.at) ? momentLabel(board, HOUR, selected.index) : readingTime(selected.moment)
 		function line(
 			key: Resource,
 			points: readonly Option.Option<number>[],
@@ -210,7 +269,7 @@ export function withChart(
 				chart: Array.isArrayEmpty(readings)
 					? undefined
 					: LinePlot(h, {
-							label: `${key}, last ${rangeLabel(screen.historyRange)}`,
+							label: `${key}, last ${rangeLabel(HOUR)}`,
 							points,
 							scrub: {
 								index: selected.index,
@@ -228,14 +287,13 @@ export function withChart(
 				value: figure
 			})
 		}
+		const cpuLine = line('CPU', cpus, Option.isSome(picked.at) ? cpuAt(selected.moment, id) : app.cpu, percentFigure)
+		const ramLine = line('RAM', memory, memoryAt(selected.moment, id), bytes => memoryFigure(bytes / 1e6))
 		return rows([
-			h.div
-				.key('usage')
-				.class('split-chart')
-				.children(
-					line('CPU', cpus, Option.isSome(picked.at) ? cpuAt(selected.moment, id) : app.cpu, percentFigure),
-					line('RAM', memory, memoryAt(selected.moment, id), bytes => memoryFigure(bytes / 1e6))
-				)
+			cpuLine === false && ramLine === false
+				? quietRow(h, 'usage', 'No readings in the last hour')
+				: h.div.key('usage').class('split-chart').children(cpuLine, ramLine),
+			contextSection(h, directory, id)
 		])
 	})
 }
@@ -250,7 +308,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 					Option.match(directory.board, {
 						onNone: Function.constUndefined,
 						onSome: board => {
-							const times = plotTimes(board, screen.historyRange)
+							const times = plotTimes(board, (found, index) => momentLabel(found, HOUR, index))
 							const cpus = Array.map(board.moments, moment => cpuAt(moment, Option.none()))
 							const usage = Option.match(directory.means, {
 								onNone: Function.constant(NO_USAGE),
@@ -264,7 +322,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 							return h.div.key(MACHINE).children(
 								band(h, 'cpu', {
 									chart: LinePlot(h, {
-										label: `CPU, last ${rangeLabel(screen.historyRange)}`,
+										label: `CPU, last ${rangeLabel(HOUR)}`,
 										points: cpus,
 										tickLabel: value => countFormat.format(value),
 										ticks: [0, 50, 100],
@@ -277,7 +335,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 								ramTotal > 0 &&
 									band(h, 'ram', {
 										chart: LinePlot(h, {
-											label: `RAM in GB, last ${rangeLabel(screen.historyRange)}`,
+											label: `RAM in GB, last ${rangeLabel(HOUR)}`,
 											points: Array.map(board.moments, moment =>
 												Option.map(memoryAt(moment, Option.none()), bytes => bytes / 1e9)
 											),
@@ -292,7 +350,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 								diskTotal > 0 &&
 									band(h, 'disk', {
 										chart: LinePlot(h, {
-											label: `Disk in GB, last ${rangeLabel(screen.historyRange)}`,
+											label: `Disk in GB, last ${rangeLabel(HOUR)}`,
 											points: Array.map(board.moments, moment =>
 												pipe(
 													moment,
@@ -307,7 +365,8 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 										fraction: Option.isNone(machine.diskUsed) ? undefined : disk / diskTotal,
 										note: 'Disk',
 										value: capacityFigure(disk)
-									})
+									}),
+								contextSection(h, directory, Option.none())
 							)
 						}
 					}),

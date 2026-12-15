@@ -72,7 +72,7 @@ export function shownPane(
 }
 
 export type GatewayChoice = typeof GatewayChoice.Type
-export const GatewayChoice = Schema.Union([AddChoice, TimeFrame, Schema.Literal('submit-entry')])
+export const GatewayChoice = Schema.Union([AddChoice, Schema.Literal('submit-entry')])
 
 const directoryFields = {
 	entryDraft: Schema.OptionFromUndefinedOr(Entry),
@@ -145,7 +145,7 @@ export const Message = UiSchema.TaggedEnum({
 	ActionFinished: {action: Schema.Literals(ACTION_NAMES), result: Schema.OptionFromUndefinedOr(ConnectReturn)},
 	AiUsage: {period: TimeFrame, result: AiUsageRead},
 	Back: {},
-	Chosen: {id: Schema.Union([AddChoice, TimeFrame])},
+	Chosen: {id: AddChoice},
 	ConsumeConnectReturn: {},
 	ReplaceKey: {provider: AiProvider},
 	Route: {route: GatewayRoute},
@@ -271,23 +271,15 @@ export const update = definition.update({
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(GatewayRoute, GatewayRoute.Home({search: {}})))),
 	Chosen: ($, message) => {
-		if (message.id === 'add-key' || message.id === 'add-server') {
-			if (!writable($.model)) return $.model
-			return $.evolve({
-				entryDraft: Option.none(),
-				entrySheet: Option.some(
-					message.id === 'add-key' ? EntrySheet.cases.Key.make({}) : EntrySheet.cases.Server.make({})
-				),
-				fieldError: Option.none(),
-				fieldVersion: Number.increment($.model.fieldVersion)
-			})
-		}
-		if (!GatewayRoute.isAnyOf(['Home'])($.model.route) || message.id === periodOf($.model.route)) return $.model
-		return $.run(
-			Command.asNoop(
-				Router.patchSearch(GatewayRoute, $.model.route, {period: Option.some(message.id)}, {history: 'replace'})
-			)
-		)
+		if (!writable($.model)) return $.model
+		return $.evolve({
+			entryDraft: Option.none(),
+			entrySheet: Option.some(
+				message.id === 'add-key' ? EntrySheet.cases.Key.make({}) : EntrySheet.cases.Server.make({})
+			),
+			fieldError: Option.none(),
+			fieldVersion: Number.increment($.model.fieldVersion)
+		})
 	},
 	ConsumeConnectReturn: $ => {
 		if (!GatewayRoute.isAnyOf(['Home'])($.model.route)) return $.model

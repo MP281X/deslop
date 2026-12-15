@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, Number, Option, Order, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Number, Option, Order, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -175,5 +175,11 @@ export const metricsToolHandlers = metricsTools.toLayer(
 )
 
 export const metricsHandlers = MetricsRpcs.toLayer(
-	Effect.map(Metrics, metrics => MetricsRpcs.of({'metrics.app': metrics.watchApp, 'metrics.watch': metrics.watch}))
+	Effect.map(Metrics, metrics =>
+		MetricsRpcs.of({
+			'metrics.app': metrics.watchApp,
+			'metrics.starts': Function.constant(metrics.watchStarts),
+			'metrics.watch': metrics.watch
+		})
+	)
 )

@@ -1,11 +1,10 @@
-import {Array, Function, Option, String, Struct} from 'effect'
+import {Array, Function, Option, Struct} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import {Control} from '@deslop/components/model'
-import type {SFSymbol} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {MARK_GAP, countedSection, fact, list, opensMark, section} from '@deslop/components/native/pane'
+import {MARK_GAP, fact, list, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -16,8 +15,7 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {line} from '#flights/shared.ts'
-import type {LegNotice, Itinerary, Leg} from '#itinerary/screen.ts'
+import type {Itinerary, Leg} from '#itinerary/screen.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
 import {Dialog} from '#workspace/screen.ts'
 
@@ -29,101 +27,60 @@ export function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>)
 	})
 }
 
-const FOOTNOTE = Modifier.cases.font.make({textStyle: Option.some('footnote')})
 const DIGITS = Modifier.cases.monospacedDigit.make({})
+const SUBHEADLINE = Modifier.cases.font.make({textStyle: Option.some('subheadline')})
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
 
 function text(value: string, modifiers: readonly Modifier[]) {
 	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
 }
 
-// A warning beside what it is about: its glyph and words in the colour of how bad it is.
-function alert(scheme: Scheme, found: LegNotice, symbol: SFSymbol = 'exclamationmark.triangle.fill') {
-	const color = found.status === 'error' ? iphonePalettes[scheme].error : iphonePalettes[scheme].warning
-	return system
-		.Stack<never>()
-		.prop('spacing', 4)
-		.children(
-			system
-				.Image<never>()
-				.prop('systemName', symbol)
-				.prop('modifiers', [FOOTNOTE, Modifier.cases.foregroundStyle.make({style: color})]),
-			text(found.text, [
-				Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-				Modifier.cases.foregroundStyle.make({style: color}),
-				DIGITS
-			])
-		)
-}
-
-// A leg: its mode's mark carrying its state, where it leaves from and goes to, when it leaves and arrives, then its number, where it is boarded, how long it takes and the change after it. A problem, a moved post or a change that shrank is said under it in its colour.
+// A leg: its mode's mark carrying its state, its number over its two ends, then its departure over its current gate or platform, amber once it moved, or why it will not go. The departure takes its state's colour once late or failed.
 function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
-	const moved = Option.filter(leg.post, () => leg.changed)
-	const tight = Option.filter(leg.onward, Struct.get('tight'))
-	const footer = line([Option.some(leg.number), Option.filter(leg.post, () => !leg.changed), Option.some(leg.duration)])
-	// The change after it on its own line, so the platforms it crosses are never cut.
-	const change = Option.filter(leg.onward, found => !found.tight)
-	const label = Array.join(
-		Array.getSomes([
-			Option.some(`${leg.departs} ${leg.from}, ${leg.arrives} ${leg.to}, ${leg.number}`),
-			leg.post,
-			Option.some(leg.duration),
-			Option.map(leg.issue, Struct.get('text')),
-			Option.map(leg.onward, Struct.get('text'))
-		]),
-		', '
-	)
-	// The stations keep one line each, shrinking a step before they shorten, so legs beside each other keep one height and a station stays whole beside a detail; the footer's facts take a second line before they are cut, and a warning keeps all its words. At accessibility sizes everything wraps.
+	const palette = iphonePalettes[theme.scheme]
+	const failed = leg.state.state === 'error'
+	const tone = failed ? palette.error : palette.warning
+	// Each line keeps one line, shrinking a step before it shortens, so legs keep one height; at accessibility sizes everything wraps.
 	const fit = theme.large
 		? Array.empty<Modifier>()
 		: [Modifier.cases.lineLimit.make({limit: 1}), Modifier.cases.minimumScaleFactor.make({factor: 0.83})]
-	const facts = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})]
-	const ends = [
-		text(theme.large ? `${leg.departs}  ${leg.from}` : leg.from, [DIGITS, ...fit]),
-		text(theme.large ? `${leg.arrives}  ${leg.to}` : leg.to, [
-			Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-			SECONDARY,
-			DIGITS,
-			...fit
-		])
-	]
-	const times = system
-		.Column<never>()
-		.prop('alignment', 'trailing')
-		.prop('spacing', 2)
-		.prop('modifiers', [Modifier.cases.fixedSize.make({horizontal: true})])
-		.children(
-			text(leg.departs, [Modifier.cases.font.make({textStyle: Option.some('headline')}), DIGITS]),
-			text(leg.arrives, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY, DIGITS])
-		)
-	// The ends beside their times, then the footer and any warning across both, so the footer keeps one line on the folded width.
-	const route = system
+	const names = system
 		.Column<never>()
 		.prop('alignment', 'leading')
 		.prop('spacing', 2)
 		.prop('modifiers', [LEADING])
 		.children(
-			...(theme.large
-				? ends
-				: [
-						system
-							.Stack<never>()
-							.prop('spacing', MARK_GAP)
-							.children(
-								system
-									.Column<never>()
-									.prop('alignment', 'leading')
-									.prop('spacing', 2)
-									.prop('modifiers', [LEADING])
-									.children(...ends),
-								times
-							)
-					]),
-			text(footer, [FOOTNOTE, SECONDARY, DIGITS, ...facts]),
-			...Option.toArray(Option.map(change, found => text(found.text, [FOOTNOTE, SECONDARY, DIGITS, ...facts]))),
-			...Option.toArray(Option.map(leg.issue, found => alert(theme.scheme, found))),
-			...Option.toArray(Option.map(moved, post => alert(theme.scheme, {status: 'warning', text: post}))),
-			...Option.toArray(Option.map(tight, found => alert(theme.scheme, {status: 'warning', text: found.text}, 'clock')))
+			text(leg.number, [Modifier.cases.font.make({textStyle: Option.some('headline')}), ...fit]),
+			text(leg.ends, [SUBHEADLINE, SECONDARY, ...fit])
+		)
+	const below = failed
+		? Option.some(
+				text(leg.state.text, [SUBHEADLINE, Modifier.cases.foregroundStyle.make({style: palette.error}), ...fit])
+			)
+		: Option.map(leg.gate, gate =>
+				text(
+					gate,
+					leg.changed
+						? [
+								Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
+								Modifier.cases.foregroundStyle.make({style: palette.warning}),
+								DIGITS
+							]
+						: [SUBHEADLINE, SECONDARY, DIGITS]
+				)
+			)
+	const end = system
+		.Column<never>()
+		.prop('alignment', theme.large ? 'leading' : 'trailing')
+		.prop('spacing', 2)
+		.prop('modifiers', theme.large ? [] : [Modifier.cases.fixedSize.make({horizontal: true})])
+		.children(
+			text(leg.departs, [
+				Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('medium')}),
+				DIGITS,
+				...(failed || leg.late ? [Modifier.cases.foregroundStyle.make({style: tone})] : [])
+			]),
+			...Option.toArray(below)
 		)
 	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 		.key(leg.id)
@@ -133,7 +90,7 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 			Modifier.cases.tag.make({tag: leg.id}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
 			Modifier.cases.accessibilityElement.make({children: 'combine'}),
-			Modifier.cases.accessibilityLabel.make({label}),
+			Modifier.cases.accessibilityLabel.make({label: leg.label}),
 			...(options.pending
 				? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
 				: Array.empty<Modifier>())
@@ -142,12 +99,12 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 			LogoTile<never>(system, {
 				scheme: theme.scheme,
 				state: leg.state.state,
-				// The row already spells out a warning or failure.
-				stateLabel: leg.state.state === 'error' || leg.state.state === 'warning' ? undefined : leg.state.text,
+				// The row's label already says its state.
 				symbol: leg.symbol
 			}),
-			route,
-			options.pending ? system.Progress<never>().key('pending') : opensMark<never>(system, 'inside')
+			names,
+			end,
+			options.pending && system.Progress<never>().key('pending')
 		)
 }
 
@@ -164,7 +121,7 @@ function legActions(screen: TripsScreen, leg: Leg) {
 	]
 }
 
-// The trips list: a quiet line when nothing is ahead, then every journey under its day, route and length, coming ones first. Each leg names the change after it. A swipe opens a leg's ticket or deletes it.
+// The trips list: a quiet line when nothing is ahead, then every travel day under its date, coming ones first. A swipe opens a leg's ticket or deletes it.
 export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: ColumnLayout) {
 	// The leg a delete asks about, from its own row, then waits on: it dims in place with a spinner until it goes.
 	const asked = Option.filter(screen.dialog, Dialog.isAnyOf(['Delete']))
@@ -184,13 +141,10 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 					})
 				),
 			...Array.map(flights.sections, part =>
-				// The day's length keeps its words together, so a narrow header breaks before it, never inside it; a single leg already says it under its stations.
-				countedSection<never>(
+				section<never>(
 					system,
-					theme,
 					part.key,
 					part.title,
-					part.legs.length > 1 ? `${part.route} · ${String.replaceAll(part.duration, ' ', '\u00a0')}` : part.route,
 					Array.map(part.legs, leg => {
 						const ask = Option.filter(asked, dialog => dialog.id === leg.id)
 						const pending = Option.exists(ask, Struct.get('pending'))
@@ -202,7 +156,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 								asked: Option.exists(ask, dialog => !dialog.pending),
 								confirm: (el, event) => screen.confirm(el, event, leg.id),
 								dismiss: screen.dismiss,
-								title: `Delete ${Option.match(ask, {onNone: () => leg.name, onSome: dialog => dialog.name})}?`
+								title: `Delete ${Option.match(ask, {onNone: () => leg.number, onSome: dialog => dialog.name})}?`
 							},
 							content: legRow(theme, leg, {pending}),
 							id: leg.id,

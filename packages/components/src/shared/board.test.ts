@@ -8,8 +8,11 @@ import {durationOf} from '#src/shared/format.ts'
 // The axis of a board of 60 slots a minute apart.
 const BOARD = {first: 1440 - 60, moments: Array.makeBy(60, Function.constUndefined), slot: 60_000}
 
-it('names the time axis from the range, ending at now', () => {
-	assert.deepStrictEqual(pipe(ticksOf(BOARD, '24h'), Array.last, Option.map(Struct.get('label'))), Option.some('now'))
+it('labels a historical range with the time of its final slot', () => {
+	assert.deepStrictEqual(
+		pipe(ticksOf(BOARD, '24h'), Array.last, Option.map(Struct.get('label'))),
+		Option.some(momentLabel(BOARD, '24h', 59))
+	)
 	assert.deepStrictEqual(Array.map(ticksOf(BOARD, '24h'), Struct.get('x')), [0, 15, 30, 44, 59])
 })
 

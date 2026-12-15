@@ -1,14 +1,13 @@
-import {Array, Option, Predicate, String, Struct} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {Figure} from '@deslop/components/format'
 import {colors} from '@deslop/components/tokens'
 import type {State} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, quantity, stateMark} from '@deslop/components/web/row'
+import {Row, stateMark} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -49,7 +48,26 @@ function legTimes(h: WebHost, leg: DayLeg, options: {readonly number?: string} =
 		)
 }
 
-// The list: a line when nothing is ahead, then every travel day, the coming ones first.
+// A leg's end of the row: its departure, in its state's colour once late or failed, over its current gate or platform, amber once it moved, or why it will not go.
+function legEnd(h: WebHost, leg: DayLeg) {
+	const failed = leg.state.state === 'error'
+	const tone = failed ? 'error' : 'warning'
+	return h.span.class('trips-leg-end').children(
+		h.b.style(failed || leg.late ? {color: colors[tone]} : {}).children(leg.departs),
+		failed
+			? h.span.style({color: colors.error}).children(leg.state.text)
+			: Option.match(leg.gate, {
+					onNone: Function.constUndefined,
+					onSome: gate =>
+						h.span
+							.attr('data-changed', leg.changed ? '' : undefined)
+							.style(leg.changed ? {color: colors.warning} : {})
+							.children(gate)
+				})
+	)
+}
+
+// The list: a line when nothing is ahead, then every travel day under its date, the coming ones first. A leg says its number over its two ends, beside its departure over its gate.
 export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	return list(h, {
 		key: 'home',
@@ -66,68 +84,30 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 						)
 					)
 				),
-			// A travel day: its date and route, its time and its state, then each leg.
 			...Array.map(flights.sections, day =>
-				h.div
-					.key(day.key)
-					.class('split-section trips-day')
-					.attr('data-slot', 'section')
-					.children(
-						h.h2.attr('data-slot', 'heading').children(
-							h.span.children(day.title),
-							h.span.class('split-count').children(day.route),
-							// The day's length beside a single leg is that leg's bar, and a leg's loud state is said on its row, so the heading keeps only what its rows don't.
-							h.span
-								.class('split-trailing')
-								.children(
-									day.legs.length > 1 && h.span.class('trips-quiet').children(day.duration),
-									!loud(day.state.state) && Row.State(h, day.state.state, day.state.text)
+				section(
+					h,
+					day.key,
+					day.title,
+					Array.map(day.legs, leg =>
+						Row.Root(h, {key: leg.id})
+							.class('trips-leg')
+							.children(
+								Row.Content(h, {
+									current: Option.contains(screen.defaultId, leg.id),
+									label: leg.label,
+									target: {
+										href: TripsRoute.print(flightRoute(leg.id)),
+										open: link => screen.selection.select(link, ROW_OPEN, leg.id)
+									}
+								}).children(
+									legTile(h, leg),
+									Row.Labels(h).children(Row.Title(h, {text: leg.number}), Row.Line(h).children(leg.ends)),
+									legEnd(h, leg)
 								)
-						),
-
-						// One leg: its mark, its times, its stations over the line under them, and its time on board as a share of the day's longest.
-						h.div.attr('role', 'list').children(
-							Array.map(day.legs, leg =>
-								Row.Root(h, {key: leg.id})
-									.class('trips-leg')
-									.children(
-										Row.Content(h, {
-											current: Option.contains(screen.defaultId, leg.id),
-											target: {
-												href: TripsRoute.print(flightRoute(leg.id)),
-												open: link => screen.selection.select(link, ROW_OPEN, leg.id)
-											}
-										}).children(
-											legTile(h, leg),
-											legTimes(h, leg),
-											Row.Labels(h).children(
-												Row.Title(h, {text: leg.route, wrap: true}),
-												// Under the route: the number, the leg's state where it says more than its bar, and the change to the next leg, in amber once it shrank. Each part keeps its words together and the line wraps between them, so a platform is never cut.
-												Row.Line(h, {wrap: true}).children(
-													Row.Parts(
-														h,
-														Array.getSomes([
-															Option.some(h.span.children(leg.number)),
-															Option.liftPredicate(
-																h.span.style({color: colors[leg.state.state]}).children(leg.state.text),
-																() => loud(leg.state.state)
-															),
-															Option.map(leg.onward, change =>
-																h.span.style(change.tight ? {color: colors.warning} : {}).children(change.text)
-															)
-														])
-													)
-												)
-											),
-											quantity(h, leg.share, Figure.make({prefix: '', slot: 'none', unit: '', value: leg.duration}), {
-												stacked: true,
-												tone: leg.state.state
-											})
-										)
-									)
 							)
-						)
 					)
+				)
 			)
 		]
 	})

@@ -6,8 +6,7 @@ import {shellProblem} from '@deslop/components/shell'
 import {Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, rangeControl, splitPane} from '@deslop/components/web/split'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import {headerActions, splitPane} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
 import {DeployRoute} from '#reads'
@@ -17,19 +16,14 @@ import {exposuresList} from '#exposures/web.ts'
 import {home} from '#home/web.ts'
 import {accountToolbar, directoryOf} from '#machine/web.ts'
 
-// A sidebar page's address, over the range on screen.
-function pageHref(screen: DeployScreen, options: {readonly exposures: boolean}) {
+// A sidebar page's address.
+function pageHref(options: {readonly exposures: boolean}) {
 	return DeployRoute.print(
-		DeployRoute.Home({
-			search: {
-				page: options.exposures ? Option.some('exposures' as const) : Option.none(),
-				range: Option.some(screen.range)
-			}
-		})
+		DeployRoute.Home({search: {page: options.exposures ? Option.some('exposures' as const) : Option.none()}})
 	)
 }
 
-// Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
+// Deploy's one screen: the machine and every workload over the last hour, beside the one chosen.
 export function DeployPage(h: WebHost, screen: DeployScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
@@ -40,7 +34,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 				splitPane(h, {
 					app: 'deploy',
 					back: Option.map(screen.selection.id, () => ({
-						href: pageHref(screen, {exposures: screen.exposuresPage}),
+						href: pageHref({exposures: screen.exposuresPage}),
 						press: screen.selection.back
 					})),
 					beside: !screen.emptyExposures && PaneRead.is('Ready')(screen.inventoryRead),
@@ -57,11 +51,9 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 							return screen.exposuresPage ? exposuresList(h, screen) : home(h, screen, directory)
 						},
 						controls: [
-							!screen.exposuresPage &&
-								rangeControl(h, {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}),
 							h.a
 								.class('design-control design-icon-control design-toolbar-symbol')
-								.attrs({'aria-label': label, href: pageHref(screen, {exposures: !screen.exposuresPage}), title: label})
+								.attrs({'aria-label': label, href: pageHref({exposures: !screen.exposuresPage}), title: label})
 								.children(Icon(h, screen.exposuresPage ? 'square.grid.2x2' : 'globe', 20)),
 							headerActions(h, accountToolbar(screen))
 						],

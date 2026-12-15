@@ -18,6 +18,7 @@ import type {ScopeScreen} from '#app'
 
 import {boardOfActivity} from '#activity/screen.ts'
 import type {Row as ActivityRow} from '#activity/screen.ts'
+import {appTitle} from '#activity/shared.ts'
 import {appTile, boardChart, picking} from '#activity/web.ts'
 import {levelMark, retryRow} from '#list/web.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
@@ -243,8 +244,58 @@ function header(h: WebHost, heading: ScopeScreen['operationHeading']) {
 	})
 }
 
-// The detail beside or over the list: the chosen operation, else the first of the list.
+// An app's operations over the day, the failing first with their failed share; a row opens its runs.
+function appOperations(h: WebHost, screen: ScopeScreen) {
+	return list(h, {
+		key: 'operations',
+		rows: [
+			Predicate.isNotUndefined(screen.overviewNotice) && retryRow(h, screen.overviewNotice, screen.retry),
+			Array.match(screen.operations, {
+				onEmpty: () =>
+					section(
+						h,
+						'operations',
+						'',
+						Row.Root(h, {key: 'none'}).children(Row.Content(h).children(Row.Title(h, {text: 'No runs today'})))
+					),
+				onNonEmpty: operations =>
+					section(
+						h,
+						'operations',
+						'',
+						Array.map(operations, row =>
+							Row.Root(h, {key: row.id}).children(
+								Row.Content(h, {
+									label: row.label,
+									target: {
+										href: screen.links.operation(row.key),
+										open: link => screen.openOperation(link, ROW_OPEN, row.key)
+									}
+								})
+									.class('scope-op-link')
+									.children(
+										h.span
+											.class('scope-op-labels')
+											.children(h.code.children(row.title), row.failed && meter(h, row.failureShare, {tone: 'error'}))
+									)
+							)
+						)
+					)
+			})
+		]
+	})
+}
+
+// The detail beside or over the list: an app's operations, the chosen operation, or beside the home the incident it shows.
 export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
+	if (Predicate.isNotUndefined(screen.appPage)) {
+		return {
+			content: () => appOperations(h, screen),
+			lead: appTile(h, screen.appPage),
+			read: screen.listRead,
+			title: appTitle(screen.appPage)
+		}
+	}
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
@@ -266,7 +317,7 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 			waiting: Predicate.isUndefined(heading) ? undefined : () => operation(h, screen, Option.none())
 		}
 	}
-	if (Predicate.isNotUndefined(heading)) return unavailable('No traces in this time frame')
+	if (Predicate.isNotUndefined(heading)) return unavailable('No runs today')
 	if (Option.isSome(screen.selection.id)) return unavailable('Not found')
 	return {content: Function.constUndefined, read: READY, title: ''}
 }

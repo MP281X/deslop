@@ -105,6 +105,7 @@ export const ExpoView = Schema.Literals([
 	'Column',
 	'Confirmation',
 	'ContextMenu',
+	'DisclosureGroup',
 	'Field',
 	'Group',
 	'Host',
@@ -163,6 +164,10 @@ const EXPO_VIEWS = {
 		name: 'ConfirmationDialogView'
 	},
 	ContextMenu: {name: 'ContextMenu'},
+	DisclosureGroup: {
+		events: {topIsExpandedChange: (node, payload, host) => host.fire(node, 'isExpandedChange', payload)},
+		name: 'DisclosureGroupView'
+	},
 	Field: {events: fieldEvents, name: 'TextFieldView'},
 	Group: {events: contentEvents, name: 'GroupView'},
 	Host: {name: 'HostView'},

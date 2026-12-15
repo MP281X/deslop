@@ -71,8 +71,6 @@ export type ServerRow = {
 	readonly problem: Option.Option<string>
 }
 
-export const EXPIRED = 'Authorization expired'
-
 export function serverState(server: ServerRow) {
 	return Option.match(server.flag, {
 		onNone: () => ({label: 'Connected', problem: server.problem, state: 'healthy' as const}),
@@ -82,7 +80,7 @@ export function serverState(server: ServerRow) {
 
 // Why a server needs him, as its read says: its authorization expired, its last failure, or it never connected.
 export function reasonOf(server: Schema.Struct.Type<typeof ConnectionItem.fields>) {
-	if (server.status === 'Expired') return Option.some(EXPIRED)
+	if (server.status === 'Expired') return Option.some('Authorization expired')
 	if (server.status === 'Renewal unconfirmed') return Option.some(server.status)
 	if (server.status === 'Renewal due') return Option.some('Authorization is due to renew')
 	return pipe(

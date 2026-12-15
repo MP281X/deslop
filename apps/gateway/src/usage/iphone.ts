@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {countedSection, list} from '@deslop/components/native/pane'
@@ -10,7 +10,7 @@ import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
 
 import type {GatewayScreen} from '#app'
 
-import {callsOver, keyOver, lookupRead, problemOf, spendParts} from './screen.ts'
+import {callTrend, callsOver, homeGroups, keyOver, keyTrend, lookupRead, problemOf, spendParts} from './screen.ts'
 import type {ListRead} from './screen.ts'
 
 import {keyColumn, keyRow, spendSections} from '#ai-proxy/iphone.ts'
@@ -53,40 +53,29 @@ export function home(screen: GatewayScreen, theme: Theme, directory: Directory, 
 	)
 	const spent = Option.filter(current, () => Option.isSome(screen.aiUsage.value))
 	const called = Option.filter(current, () => Option.isSome(screen.mcpUsage.value))
-	const keys = Array.map(directory.keys, key => ({
-		key,
-		use: Option.map(spent, found => keyOver(found.board, found.slots, key.provider))
-	}))
-	const peak = Array.reduce(keys, 0, (cost, entry) => Number.max(cost, Option.getOrUndefined(entry.use)?.cost ?? 0))
-	const servers = Array.map(directory.servers, server => ({
-		calls: Option.map(called, found => callsOver(found.board, found.slots, server.id)),
-		server
-	}))
-	const most = Array.reduce(servers, 0, (top, entry) =>
-		Number.max(top, Option.getOrElse(entry.calls, Function.constant(0)))
-	)
+	const groups = homeGroups(screen.directory.period, directory, {
+		key: key =>
+			keyRow(theme, key, {
+				layout,
+				span: screen.directory.period,
+				trend: Option.map(spent, found => keyTrend(found.board, key.provider)),
+				use: Option.map(spent, found => keyOver(found.board, found.slots, key.provider))
+			}),
+		server: server =>
+			serverRow(theme, server, {
+				calls: Option.map(called, found => callsOver(found.board, found.slots, server.id)),
+				layout,
+				span: screen.directory.period,
+				trend: Option.map(called, found => callTrend(found.board, server.id))
+			})
+	})
 	return list<never>(system, {
 		key: 'home',
 		rows: [
 			failures(screen, theme, [screen.servers, screen.keys, screen.aiUsage, screen.mcpUsage]),
-			Array.isReadonlyArrayNonEmpty(keys) &&
-				countedSection<never>(
-					system,
-					theme,
-					'keys',
-					'Keys',
-					'Spend',
-					Array.map(keys, entry => keyRow(screen, theme, entry.key, entry.use, peak, layout))
-				),
-			Array.isReadonlyArrayNonEmpty(servers) &&
-				countedSection<never>(
-					system,
-					theme,
-					'servers',
-					'Servers',
-					'Calls',
-					Array.map(servers, entry => serverRow(screen, theme, entry.server, layout, entry.calls, most))
-				),
+			...Array.map(groups, group =>
+				countedSection<never>(system, theme, group.key, group.title, group.trailing, group.rows)
+			),
 			...Option.match(spent, {
 				onNone: Array.empty,
 				onSome: found => spendSections(theme, spendParts(screen.aiUsage.value, found.board, found.slots, Option.none()))

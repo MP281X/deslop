@@ -12,6 +12,7 @@ import {
 	Record,
 	Schema,
 	String,
+	Struct,
 	Tuple,
 	pipe
 } from 'effect'
@@ -259,5 +260,33 @@ export function restartTimes(text: string, after: DateTime.Utc, now: DateTime.Ut
 			)
 		}),
 		result => Array.getSomes(result[1])
+	)
+}
+
+export type LifecycleUnit = typeof LifecycleUnit.Type
+// Which user unit a lifecycle entry is about, so one read of every app's entries splits into each app's.
+export const LifecycleUnit = Schema.fromJsonString(Schema.Struct({USER_UNIT: Schema.NonEmptyString}))
+
+// The starts of every owned app in one journal read, as `restartTimes` counts them for one; an app with none is absent.
+export function startsByApp(text: string, after: DateTime.Utc, now: DateTime.Utc) {
+	return pipe(
+		String.split(text, '\n'),
+		Array.filterMap(
+			Filter.fromPredicateOption(line =>
+				pipe(
+					Schema.decodeOption(LifecycleUnit)(line),
+					Option.flatMap(entry => appUnit(AppId.make(`service:user:${entry.USER_UNIT}`))),
+					Option.map(unit => ({line, unit}))
+				)
+			)
+		),
+		Array.groupBy(Struct.get('unit')),
+		Record.toEntries,
+		Array.flatMap(group =>
+			Array.match(restartTimes(pipe(group[1], Array.map(Struct.get('line')), Array.join('\n')), after, now), {
+				onEmpty: () => [],
+				onNonEmpty: at => [{at, id: AppId.make(`service:user:${group[0]}`)}]
+			})
+		)
 	)
 }

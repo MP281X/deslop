@@ -2,27 +2,21 @@ import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {MARK_GAP, list, meter, opensMark, row, section, stateLabel} from '@deslop/components/native/pane'
-import type {Leaf} from '@deslop/components/native/pane'
-import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
+import {MARK_GAP, list, meter, opensMark, section} from '@deslop/components/native/pane'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile, thumbnail} from '@deslop/components/native/tile'
-import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {SERIES_GLYPHS, listedSeries, resumeOf} from './screen.ts'
+import {SERIES_GLYPHS} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
-import {SERIES_NAMES} from '#chapters/contract.ts'
-import {RESUME} from '#navigation/screen.ts'
-
-// A cover's size in every chapter row.
-const CHAPTER_COVER = {height: 42, width: 30}
+// A cover's size in every chapter row, large enough to tell chapters apart at a glance.
+const CHAPTER_COVER = {height: 61, width: 42}
 
 // A read chapter recedes: its cover dims and its title turns secondary.
 const RECEDED = Modifier.cases.opacity.make({value: 0.45})
@@ -72,82 +66,7 @@ function coverMark(
 	)
 }
 
-function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
-	const palette = iphonePalettes[scheme]
-	const reading = chapter.state === 'reading'
-	const value = chapter.progress?.line ?? chapter.date
-	if (String.isEmpty(value)) return undefined
-	return system
-		.Text<never>()
-		.prop('text', value)
-		.prop('modifiers', [
-			Modifier.cases.font.make({
-				textStyle: Option.some('subheadline'),
-				weight: Option.some(reading ? 'semibold' : 'regular')
-			}),
-			Modifier.cases.monospacedDigit.make({}),
-			Modifier.cases.foregroundStyle.make({style: reading ? palette.progress : palette.ink2}),
-			Modifier.cases.lineLimit.make({limit: 1})
-		])
-}
-
-// A chapter: its cover, number and name, its day or the page reached in blue, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
-function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
-	const palette = iphonePalettes[theme.scheme]
-	return swipeRow(system, {
-		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
-		choose: screen.choose,
-		content: row<never>(system, theme, {
-			action: chapterEnd(theme.scheme, chapter),
-			color: chapter.muted ? palette.ink2 : undefined,
-			figures:
-				chapter.state === 'reading'
-					? undefined
-					: stateLabel<never>(system, theme.scheme, chapter.indicator, chapter.status),
-			id: chapter.data.id,
-			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
-			name: chapter.display
-		}),
-		id: chapter.data.id,
-		tint: palette.ink
-	})
-}
-
-// A home row that opens what it names: its cover, its lines over how far it is read, anything it reports, and the system's chevron. At accessibility sizes the parts stack so the text keeps the full width.
-function homeRow(
-	theme: Theme,
-	options: {
-		readonly end?: Leaf<never>
-		readonly id: string
-		readonly lines: readonly Leaf<never>[]
-		readonly mark: Leaf<never>
-	}
-) {
-	const text = system
-		.Column<never>()
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.prop('modifiers', [
-			Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-			// VoiceOver reads the lines and the bar as one, as a Settings row.
-			Modifier.cases.accessibilityElement.make({children: 'combine'})
-		])
-		.children(...options.lines)
-	return (
-		theme.large
-			? system.Column<never>().prop('alignment', 'leading').prop('spacing', 8)
-			: system.Stack<never>().prop('spacing', MARK_GAP)
-	)
-		.key(options.id)
-		.prop('modifiers', [
-			Modifier.cases.rowAnchor.make({key: options.id}),
-			Modifier.cases.tag.make({tag: options.id}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'})
-		])
-		.children(options.mark, text, options.end, opensMark<never>(system, 'inside'))
-}
-
-// One line of a home row, ending in an ellipsis so the rows beside it keep their height. At accessibility sizes it keeps the whole text.
+// One line of a row, ending in an ellipsis so the rows beside it keep their height. At accessibility sizes it keeps the whole text.
 function line(theme: Theme, value: string, modifiers: readonly Modifier[] = []) {
 	return system
 		.Text<never>()
@@ -155,141 +74,71 @@ function line(theme: Theme, value: string, modifiers: readonly Modifier[] = []) 
 		.prop('modifiers', theme.large ? modifiers : [...modifiers, Modifier.cases.lineLimit.make({limit: 1})])
 }
 
-// How far a chapter is read, on the scale every chapter shares: empty until opened, full once read.
-function readBar(scheme: Scheme, chapter: ChapterRow) {
-	return system
-		.Stack<never>()
-		.prop('modifiers', [Modifier.cases.padding.make({top: Option.some(6)})])
-		.children(
-			meter<never>(system, scheme, chapter.ratio, {
-				label: chapter.status,
-				tone: chapter.state === 'read' ? 'healthy' : 'progress'
+// A chapter: its cover, its number over the page reached in the progress colour or the day it came out, how far it is read, a dot while it is new, and the system's chevron; a read chapter recedes. A tap opens it at its saved page, a swipe or a long press marks it read or unread. At accessibility sizes the parts stack so the text keeps the full width.
+function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
+	const palette = iphonePalettes[theme.scheme]
+	const reading = chapter.state === 'reading'
+	const position = chapter.progress?.line ?? chapter.date
+	const text = system
+		.Column<never>()
+		.prop('alignment', 'leading')
+		.prop('spacing', 2)
+		.prop('modifiers', [
+			Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+			// VoiceOver reads the chapter, its state and where it stands as one, as a Settings row.
+			Modifier.cases.accessibilityElement.make({children: 'combine'}),
+			Modifier.cases.accessibilityLabel.make({
+				label: pipe([chapter.display, chapter.status, position], Array.filter(String.isNonEmpty), Array.join(', '))
 			})
+		])
+		.children(
+			line(theme, chapter.display, [
+				...(chapter.muted ? [Modifier.cases.foregroundStyle.make({style: palette.ink2})] : []),
+				NAME_FIT
+			]),
+			String.isNonEmpty(position) &&
+				line(theme, position, [
+					SUBHEADLINE,
+					Modifier.cases.monospacedDigit.make({}),
+					Modifier.cases.foregroundStyle.make({style: reading ? palette.progress : palette.ink2})
+				]),
+			reading &&
+				system
+					.Stack<never>()
+					.prop('modifiers', [Modifier.cases.padding.make({top: Option.some(6)})])
+					.children(meter<never>(system, theme.scheme, chapter.ratio, {label: chapter.status, tone: 'progress'}))
 		)
-}
-
-// The chapter to pick up, first: a larger cover, its number, its series and the page reached in the progress colour, and how far it is read. The toolbar's Resume opens it too.
-function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
-	const palette = iphonePalettes[theme.scheme]
-	const secondary = Modifier.cases.foregroundStyle.make({style: palette.ink2})
-	const position = Predicate.isUndefined(chapter.progress) ? chapter.date : chapter.progress.line
-	const series = SERIES_NAMES[chapter.series]
-	return homeRow(theme, {
-		// The same chapter can also be the latest release. Keep the two scroll targets distinct.
-		id: RESUME,
-		lines: [
-			line(theme, chapter.data.title, [Modifier.cases.font.make({textStyle: Option.some('headline')}), NAME_FIT]),
-			system
-				.Stack<never>()
-				.prop('spacing', 4)
-				.children(
-					line(theme, String.isNonEmpty(position) ? `${series} ·` : series, [SUBHEADLINE, secondary]),
-					line(theme, position, [
-						SUBHEADLINE,
-						Modifier.cases.monospacedDigit.make({}),
-						Modifier.cases.foregroundStyle.make({style: chapter.state === 'reading' ? palette.progress : palette.ink2})
-					])
-				),
-			...(chapter.state === 'reading' ? [readBar(theme.scheme, chapter)] : [])
-		],
-		mark: coverMark(screen, theme.scheme, chapter, {quiet: false, size: {height: 77, width: 54}})
-	})
-}
-
-// A series' newest chapter: its cover, its number over its series and day, how far it is read, and its state. Beside a detail the state leads the line under the number, as a shared row's value moves under its name, so the number stays whole. A swipe or a long press marks it read or unread.
-function latestRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow, layout: ColumnLayout) {
-	const palette = iphonePalettes[theme.scheme]
-	const secondary = Modifier.cases.foregroundStyle.make({style: palette.ink2})
-	// The chapter's state in its colour: its symbol and its word, read once.
-	const state = stateLabel<never>(system, theme.scheme, chapter.indicator, chapter.status)
-	const where = line(
-		theme,
-		pipe([SERIES_NAMES[chapter.series], chapter.date], Array.filter(String.isNonEmpty), Array.join(' · ')),
-		[SUBHEADLINE, secondary]
-	)
+	const fresh =
+		chapter.fresh &&
+		system
+			.Image<never>()
+			.prop('systemName', 'circle.fill')
+			.prop('modifiers', [
+				Modifier.cases.font.make({size: Option.some(9)}),
+				Modifier.cases.foregroundStyle.make({style: palette[chapter.indicator]}),
+				HIDDEN
+			])
 	return swipeRow(system, {
 		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
 		choose: screen.choose,
-		content: homeRow(theme, {
-			end: layout.beside ? undefined : state,
-			id: chapter.data.id,
-			lines: [
-				line(theme, chapter.data.title, chapter.muted ? [secondary, NAME_FIT] : [NAME_FIT]),
-				layout.beside ? system.Stack<never>().prop('spacing', 8).children(state, where) : where,
-				...(chapter.state === 'reading' ? [readBar(theme.scheme, chapter)] : [])
-			],
-			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER})
-		}),
+		content: (theme.large
+			? system.Column<never>().prop('alignment', 'leading').prop('spacing', 8)
+			: system.Stack<never>().prop('spacing', MARK_GAP)
+		)
+			.key(chapter.data.id)
+			.prop('modifiers', [
+				Modifier.cases.rowAnchor.make({key: chapter.data.id}),
+				Modifier.cases.tag.make({tag: chapter.data.id}),
+				Modifier.cases.contentShape.make({shape: 'rectangle'})
+			])
+			.children(
+				coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
+				text,
+				fresh,
+				opensMark<never>(system, 'inside')
+			),
 		id: chapter.data.id,
 		tint: palette.ink
-	})
-}
-
-// The home: the chapter to pick up, then each series, which opens all of it, then each series' newest chapter.
-export function home(screen: OpmScreen, theme: Theme, layout: ColumnLayout) {
-	const listed = listedSeries(screen.shelves)
-	if (Array.isReadonlyArrayEmpty(listed)) {
-		return unavailable<never>(system, {symbol: 'book.closed', title: 'No Chapters'})
-	}
-	const selected = shownItem<string>({
-		beside: layout.beside,
-		chosen: screen.directory.selection,
-		opensOn: Option.some(screen.series)
-	})
-	const palette = iphonePalettes[theme.scheme]
-	return list<never>(system, {
-		key: 'home',
-		rows: [
-			...Option.toArray(
-				Option.map(screen.resume, chapter => section<never>(system, 'resume', '', [resumeRow(screen, theme, chapter)]))
-			),
-			section<never>(
-				system,
-				'series',
-				'Series',
-				// A series: the cover of the chapter to pick up in it, that chapter and its page, how far it is read, and how many chapters the series holds.
-				Array.map(listed, series => {
-					const chapters = screen.shelves[series]
-					const resume = resumeOf(chapters)
-					const secondary = Modifier.cases.foregroundStyle.make({
-						style: Option.contains(selected, series) ? palette.ink : palette.ink2
-					})
-					return homeRow(theme, {
-						end: line(theme, `${chapters.length}`, [secondary, Modifier.cases.monospacedDigit.make({})]),
-						id: series,
-						lines: [
-							line(theme, SERIES_NAMES[series], [NAME_FIT]),
-							...Option.toArray(
-								Option.map(resume, chapter => line(theme, chapter.data.title, [SUBHEADLINE, secondary]))
-							),
-							...Option.toArray(
-								pipe(
-									resume,
-									Option.filter(chapter => chapter.state === 'reading'),
-									Option.map(chapter => readBar(theme.scheme, chapter))
-								)
-							)
-						],
-						mark: Option.getOrUndefined(
-							Option.map(resume, chapter =>
-								coverMark(screen, theme.scheme, chapter, {quiet: false, size: CHAPTER_COVER})
-							)
-						)
-					})
-				})
-			),
-			section<never>(
-				system,
-				'latest',
-				'Latest',
-				Array.flatMap(listed, series =>
-					Option.toArray(
-						Option.map(Array.head(screen.shelves[series]), chapter => latestRow(screen, theme, chapter, layout))
-					)
-				)
-			)
-		],
-		selection: {id: selected, select: screen.directory.chosen}
 	})
 }
 
@@ -305,30 +154,22 @@ function coveredRows(screen: OpmScreen) {
 	)
 }
 
-// The series chosen, else the one the home lists first: its name, large, titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits in place and is otherwise empty.
 // What a column shows under whose account; nothing to resume until the account is read.
 export function placeOf(screen: OpmScreen, shown: string) {
 	return String.isEmpty(screen.owner) ? '' : `${screen.owner}:${shown}`
 }
 
-export function detail(screen: OpmScreen, theme: Theme, read: PaneRead) {
-	return {
-		content: () =>
-			list<never>(system, {
-				key: `chapters:${screen.series}`,
-				rows: section<never>(
-					system,
-					'chapters',
-					'',
-					Array.map(coveredRows(screen), chapter => chapterRow(screen, theme, chapter))
-				),
-				selection: {id: Option.none(), select: screen.chapterChosen}
-			}),
-		large: false,
-		place: placeOf(screen, `chapters:${screen.series}`),
-		// The chapters' failure is the list's to say; the detail only waits with it.
-		read: PaneRead.is('Loading')(read) ? LOADING : READY,
-		subtitle: screen.notice,
-		title: screen.chapters.empty ? '' : SERIES_NAMES[screen.series]
-	} satisfies ColumnOptions<never>
+// The series chosen, else the one to pick up: every chapter, newest first, under the series' name.
+export function chapterList(screen: OpmScreen, theme: Theme) {
+	if (screen.chapters.empty) return unavailable<never>(system, {symbol: 'book.closed', title: 'No Chapters'})
+	return list<never>(system, {
+		key: `chapters:${screen.series}`,
+		rows: section<never>(
+			system,
+			'chapters',
+			'',
+			Array.map(coveredRows(screen), chapter => chapterRow(screen, theme, chapter))
+		),
+		selection: {id: Option.none(), select: screen.chapterChosen}
+	})
 }

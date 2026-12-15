@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component} from 'effect/ui'
@@ -12,34 +12,37 @@ import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Action, ScopeRoute, keptNotice, paneRead, listedOf, rangeOf, type Search} from '#reads'
+import {Action, ScopeRoute, appPageOf, keptNotice, paneRead, rangeOf, viewSearch, type Search} from '#reads'
 
 import {activityRead, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
+import {incidentOf, incidentRows, linesOf, replayTitle} from '#activity/shared.ts'
 import {linksOf, operationHeading} from '#directory/screen.ts'
 import {chosenMetric, metricReadOf, metricSearch, metricStateOf, metricsUpdate, selectedRow} from '#metrics/screen.ts'
 import {
 	logSearch,
-	appChoices,
+	SIDES,
+	appSearch,
 	chosenOperation,
 	directorySource,
 	operationRows,
 	parentSearch,
 	routeDepth,
 	select,
-	sourceSearch,
 	Message,
 	Model,
 	pickedTraceOf,
-	searchForRange,
+	hourFirst,
+	incidentSearch,
 	selectionFor,
+	shownIncident,
 	traceReadsOf,
 	type scopeNavigation
 } from '#operations/screen.ts'
 import {
+	AppName,
 	OperationKey,
 	SpanLocator,
 	TraceRead,
-	type AppName,
 	type OperationTrace,
 	type SpanId,
 	type TraceId
@@ -55,8 +58,20 @@ function readsOf(
 	traceReads: ReturnType<typeof traceReadState>
 ) {
 	if (route.notFound) return []
-	if (route.home) return [model.account, model.activity]
+	if (route.home) return [model.account, model.hour.result, model.incidents]
 	return [model.account, model.overview, ...traceReads.signInReads]
+}
+
+// The hour the home draws: the read of the hour it wants, else nothing until that one lands, so a replay never shows another hour's lines.
+function hourOf(model: Model, first: Option.Option<number>, now: Parameters<typeof replayTitle>[1]) {
+	const read = Equal.equals(model.hour.first, first) ? model.hour.result : AsyncResult.initial()
+	return {
+		lines: read.pipe(AsyncResult.value, Option.map(linesOf), Option.getOrUndefined),
+		live: Option.isNone(model.route.search.incident),
+		read: paneRead(read, 'Runs'),
+		// The replayed hour as a clock reads it, while the incident's own hour is not yet known the live one.
+		title: Option.getOrUndefined(Option.map(first, minute => replayTitle(minute, now)))
+	}
 }
 
 export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
@@ -91,7 +106,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			activityRange: rangeOf($.props.route.search),
 			chartWidth: 0,
 			diagnostics: {span: Option.none(), trace: Option.none()},
-			knownSources: [],
+			hour: {first: Option.none(), result: AsyncResult.initial()},
+			incidents: AsyncResult.initial(),
 			metric: Option.none(),
 			metrics: AsyncResult.initial(),
 			opened: Option.none(),
@@ -106,7 +122,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const directory = directorySource(model.route.search)
 			const operations = operationRows(AsyncResult.value(model.overview), directory)
 			const active = Option.map(traced.selected.activeKey, OperationKey.id)
-			const trace = Option.map(traced.selected.activeTrace, current => `trace:${current.id}`)
+			const activeRow = Option.map(traced.selected.activeTrace, current => `trace:${current.id}`)
 			const depth = routeDepth(model.route)
 			const opened = (depth ?? 0) > 0
 			const traces: readonly OperationTrace[] = Option.match(traced.selected.activeOperation, {
@@ -116,8 +132,13 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const timeline = AsyncResult.value(traced.read)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
 			const notFound = Predicate.isUndefined(depth)
-			const listed = listedOf(model.route.search)
-			const home = depth === 0 && !listed
+			const home = depth === 0
+			const incidents = pipe(
+				AsyncResult.value(model.incidents),
+				Option.map(Struct.get('incidents')),
+				Option.getOrElse(Array.empty)
+			)
+			const shown = incidentOf(incidents, shownIncident(model))
 			const listRead = paneRead(model.overview, 'Operations')
 			const overviewNotice = keptNotice(model.overview, 'operations')
 			const runsRead = paneRead(model.activity, 'Runs')
@@ -136,7 +157,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				unavailable: AsyncResult.isFailure(model.overview)
 			})
 			return {
-				activeTrace: Option.getOrUndefined(trace),
+				activeTrace: Option.getOrUndefined(activeRow),
 				activity: Option.getOrUndefined(AsyncResult.value(model.activity)),
 				// The last activity read failed: said with Retry beside the range, apart from the board it may still hold.
 				activityFailed: AsyncResult.isFailure(model.activity),
@@ -144,13 +165,24 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				activityRange: model.activityRange,
 				// The board held is of another range, or none is read yet; a board a failed refresh kept is still its range's.
 				activityUnread: model.activityRange !== rangeOf(model.route.search) || AsyncResult.isInitial(model.activity),
-				apps: appChoices(model.knownSources, directory),
+				// The app whose operations the detail lists.
+				appPage: Option.getOrUndefined(Option.filter(model.route.search.source, () => appPageOf(model.route.search))),
 				// The row a native list's selection opens, an operation or a metric, or none after Back.
 				chosen: p.part(
 					chooseRow<Message>({
 						back: Message.Action({id: 'dismissed'}),
 						open: id =>
-							Option.orElse(chosenOperation(id, operations), () => chosenMetric(id, AsyncResult.value(model.metrics)))
+							pipe(
+								chosenOperation(id, operations),
+								Option.orElse(() => chosenMetric(id, AsyncResult.value(model.metrics))),
+								Option.orElse(() =>
+									pipe(
+										id,
+										Option.liftPredicate(String.startsWith('app:')),
+										Option.map(app => Message.App({app: AppName.make(String.slice(app, 'app:'.length))}))
+									)
+								)
+							)
 					})
 				),
 				// The run or span the detail's list selects: a run draws its waterfall, a span its failure and logs.
@@ -180,6 +212,19 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					(Option.isSome(traced.selected.activeOperation) ? (overviewNotice ?? activityNotice) : undefined),
 				detailRead: detailReadOf(detail, {listRead, opened, stale: Predicate.isNotUndefined(overviewNotice)}),
 				directorySource: directory,
+				// The hour of every app, the newest failure first.
+				hour: hourOf(model, hourFirst(model, p.props.now), p.props.now),
+				// The last ten days' incidents, the chosen one pressed; a press replays its hour, a second one returns to the live hour.
+				incidents: {
+					chosen: Option.getOrUndefined(model.route.search.incident),
+					live: p.part((el, event: string) => el.on(event, Message.Incident({trace: Option.none()}))),
+					notice: keptNotice(model.incidents, 'incidents'),
+					press: p.part((el, event: string, trace: TraceId) =>
+						el.on(event, Message.Incident({trace: Option.some(trace)}))
+					),
+					read: paneRead(model.incidents, 'Incidents'),
+					rows: incidentRows(incidents, p.props.now)
+				},
 				inspecting: Option.isSome(traced.selected.pickedSpan),
 				links: linksOf(model.route.search, traced.selected.activeKey),
 				listRead,
@@ -190,6 +235,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				),
 				overviewNotice,
 				...metricStateOf(model),
+				openApp: p.part((el, event: string, app: AppName) => el.on(event, Message.App({app}))),
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
 				openMetric: p.part((el, event: string, key: {app: AppName; name: string}) =>
 					el.on(event, Message.Metric({app: key.app, name: key.name}))
@@ -197,7 +243,19 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				openOperation: p.part((el, event: string, key: OperationKey) =>
 					el.on(event, Message.Operation({operation: key}))
 				),
-				operationHeading: operationHeading(traced.selected.activeOperation),
+				// The operation open, else beside the home the incident it shows.
+				operationHeading: Option.orElse(operationHeading(traced.selected.activeOperation), () =>
+					pipe(
+						shown,
+						Option.filter(() => home),
+						Option.map(incident => ({
+							app: incident.app,
+							key: {app: incident.app, name: incident.name, runtime: incident.runtime},
+							name: incident.name,
+							side: SIDES[incident.runtime]
+						}))
+					)
+				),
 				operations,
 				range: rangeOf(model.route.search),
 				reads: readsOf(model, {home, notFound}, traceReads),
@@ -230,17 +288,13 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				toolbar: {actions: [], choose: p.part(chooseToolbar(Action, Message.Action))}
 			}
 		},
-		subscriptions: $ => subscriptionsOf($.model),
+		subscriptions: $ => subscriptionsOf($.model, $.props.now),
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: ($, message) => {
 				if (message.id === 'dismissed') return back($, {dismissed: true})
-				if (message.id === 'all-apps') {
-					return navigate($, sourceSearch($.model.route.search, Option.none()))
-				}
 				const chosen = message.id
-				if (chosen[0] === 'app:') return navigate($, sourceSearch($.model.route.search, Option.some(chosen[1])))
-				if (chosen[0] === 'range:') return navigate($, searchForRange($.model, chosen[1], $.props.now))
+				if (chosen[0] === 'view:') return navigate($, viewSearch($.model.route.search, chosen[1]))
 				return pipe(
 					selectionFor($.model).activeOperation,
 					Option.flatMap(active => Array.findFirst(active.operation.traces, current => current.id === chosen[1])),
@@ -251,12 +305,19 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				if (message.range !== rangeOf($.model.route.search)) return $.model
 				return $.evolve(activityRead($.model, message))
 			},
+			App: ($, message) => navigate($, appSearch($.model.route.search, message.app), 'select'),
 			Back: $ => back($, {dismissed: false}),
 			Diagnostic: ($, message) =>
 				Option.match(recordDiagnostic($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
 					onNone: () => $.model,
 					onSome: diagnostics => $.evolve({diagnostics})
 				}),
+			Hour: ($, message) =>
+				Equal.equals(message.first, hourFirst($.model, $.props.now))
+					? $.evolve({hour: {first: message.first, result: message.result}})
+					: $.model,
+			Incident: ($, message) => navigate($, incidentSearch($.model.route.search, message.trace)),
+			Incidents: ($, message) => $.evolve({incidents: message.result}),
 			LogPage: ($, message) =>
 				Option.match(changePage($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
 					onNone: () => $.model,
@@ -286,13 +347,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Overview: ($, message) => {
 				if (message.range !== rangeOf($.model.route.search)) return $.model
 				if (AsyncResult.isFailure(message.result) && isDeniedCause(message.result.cause)) {
-					return $.evolve({knownSources: [], opened: Option.none(), overview: message.result})
+					return $.evolve({opened: Option.none(), overview: message.result})
 				}
 				return $.evolve({
-					knownSources: Option.match(AsyncResult.value(message.result), {
-						onNone: () => $.model.knownSources,
-						onSome: current => Array.map(current.apps, Struct.get('name'))
-					}),
 					opened: Option.isSome($.model.route.search.source)
 						? $.model.opened
 						: Option.orElse($.model.opened, () => selectionFor({...$.model, overview: message.result}).source),

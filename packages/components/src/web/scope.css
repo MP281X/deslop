@@ -1,5 +1,68 @@
 @import './waterfall.css';
 
+/* An app's hour: its mark beside a line that fills the row, under faint quarter-hour rules. */
+.scope-hour-row {
+	gap: 12px;
+	min-height: 52px;
+}
+
+.scope-line {
+	display: block;
+	flex: 1;
+	height: 34px;
+	min-width: 0;
+	overflow: visible;
+}
+
+.scope-line path {
+	fill: none;
+	stroke: var(--ink3);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 1.75px;
+}
+
+.scope-line .scope-line-rules {
+	stroke: var(--hairline);
+	stroke-dasharray: 2 3;
+	stroke-width: 1px;
+	vector-effect: non-scaling-stroke;
+}
+
+/* Only the stretch that reaches a failed run is red, a little heavier. */
+.scope-line path[data-failed] {
+	stroke: var(--error);
+	stroke-width: 2.5px;
+}
+
+/* An incident: the app's mark, the operation that failed and its age; the chosen one reads heavier. */
+.scope-incident {
+	gap: 12px;
+	min-height: 44px;
+}
+
+.scope-incident[aria-current='true'] > .design-row-title {
+	font-weight: 600;
+}
+
+.scope-incident > .design-row-value {
+	color: var(--ink2);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Why the chosen incident failed, under it, its text set in line with the incident's name past the 24 px mark and its 12 px gap. */
+.scope-cause {
+	padding-block: 4px;
+	padding-inline-start: calc(8px + 24px + 12px);
+}
+
+.scope-cause code {
+	color: var(--error);
+	font: 500 13px/20px var(--font-mono);
+	letter-spacing: -0.02em;
+	overflow-wrap: anywhere;
+}
+
 /* Keep operation names aligned and give the failed share all the space below the name. */
 .scope-op-labels {
 	display: flex;

@@ -1,12 +1,13 @@
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {slotIndex} from '@deslop/components/board'
 import type {MirrorUnit} from '@deslop/components/native/mirror'
-import {boardAxis} from '@deslop/components/native/mirror'
+import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {chartCell, fact, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
+import {MARK_GAP, chartCell, fact, opensMark, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
+import type {Leaf} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import type {MirrorBar} from '@deslop/components/slots'
@@ -49,20 +50,6 @@ export function spanned(directory: Directory, slot: Option.Option<number>) {
 			Option.flatMap(slot, at => slotIndex(found.board, at))
 		)
 	}))
-}
-
-// A row's bar across the row under its name, so keys, servers, apps and models line up at the text's edge; in its provider's colour where it has one. VoiceOver reads its figure.
-export function rowBar(
-	theme: Theme,
-	options: {readonly fraction: number; readonly tint?: string | undefined; readonly value: string}
-) {
-	return system
-		.Progress<never>()
-		.prop('value', Number.clamp(options.fraction, {maximum: 1, minimum: 0}))
-		.prop('modifiers', [
-			Modifier.cases.tint.make({tint: options.tint ?? iphonePalettes[theme.scheme].ink2}),
-			Modifier.cases.accessibilityLabel.make({label: options.value})
-		])
 }
 
 // Keep the chart and its range in place through loading, failed refreshes and retries.
@@ -150,4 +137,68 @@ export function failures(screen: GatewayScreen, theme: Theme, reads: readonly Li
 		)
 	)
 	return Array.isReadonlyArrayNonEmpty(rows) && section<never>(system, 'failures', '', rows)
+}
+
+// A key's or server's row on the home, as on the web: its logo, whose dot says it needs attention, its readings over the range as a line, then its figure, and the chevron of the page it opens while the page is not beside it. The logo names it, so VoiceOver reads its name, what needs attention and the figure as one; the fix is on its page.
+export function trendRow(
+	theme: Theme,
+	options: {
+		readonly figure: string
+		readonly id: string
+		readonly mark: Leaf<never>
+		readonly name: string
+		readonly opens: boolean
+		readonly reason: Option.Option<string>
+		readonly showName?: boolean
+		readonly span: string
+		readonly trend: Option.Option<readonly number[]>
+	}
+) {
+	const ink = iphonePalettes[theme.scheme].ink2
+	return system
+		.Stack<never>()
+		.key(options.id)
+		.prop('spacing', MARK_GAP)
+		.prop('modifiers', [
+			Modifier.cases.rowAnchor.make({key: options.id}),
+			Modifier.cases.tag.make({tag: options.id}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			Modifier.cases.accessibilityElement.make({children: 'ignore'}),
+			Modifier.cases.accessibilityLabel.make({
+				label: Array.join([options.name, ...Option.toArray(options.reason), options.figure], ', ')
+			})
+		])
+		.children(
+			options.mark,
+			options.showName === true &&
+				system
+					.Text<never>()
+					.prop('text', options.name)
+					.prop('modifiers', [Modifier.cases.lineLimit.make({limit: 1})]),
+			Option.match(options.trend, {
+				onNone: () => system.Spacer<never>(),
+				onSome: shares =>
+					MirrorChart<never>({
+						down: [],
+						line: true,
+						readouts: [],
+						slots: shares.length,
+						span: options.span,
+						ticks: [],
+						up: Array.map(shares, (share, x) => ({color: ink, x, y: share}))
+					}).prop('modifiers', [
+						Modifier.cases.frame.make({height: Option.some(28), maxWidth: Option.some(Infinity)}),
+						Modifier.cases.accessibilityHidden.make({hidden: true})
+					])
+			}),
+			system
+				.Text<never>()
+				.prop('text', options.figure)
+				.prop('modifiers', [
+					Modifier.cases.monospacedDigit.make({}),
+					Modifier.cases.lineLimit.make({limit: 1}),
+					Modifier.cases.fixedSize.make({horizontal: true})
+				]),
+			options.opens && opensMark<never>(system, 'inside')
+		)
 }

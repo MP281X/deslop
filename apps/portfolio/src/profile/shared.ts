@@ -120,7 +120,7 @@ const LANGUAGES = [
 ]
 
 export type SectionName = typeof SectionName.Type
-export const SectionName = Schema.Literals(['profile', 'skills', 'experience', 'projects', 'education', 'contact'])
+export const SectionName = Schema.Literals(['profile', 'experience', 'projects', 'skills', 'education', 'contact'])
 
 // A job's role, note and place, as every view names them under its company.
 const JOBS = Array.map(EXPERIENCE, job => ({
@@ -141,6 +141,8 @@ const ITEMS = [
 		lines: job.highlights,
 		link: Option.none<{href: string; label: string; value: string}>(),
 		name: job.company,
+		// A job and a project open in place to what they hold; a skill area's one line fits its row.
+		opens: true,
 		section: 'Experience',
 		value: Option.some(job.period)
 	})),
@@ -153,6 +155,7 @@ const ITEMS = [
 		lines: [project.description],
 		link: Option.some({href: project.href, label: 'GitHub', value: String.replace(project.href, 'https://', '')}),
 		name: project.name,
+		opens: true,
 		section: 'Projects',
 		value: Option.none<string>()
 	})),
@@ -165,6 +168,7 @@ const ITEMS = [
 		lines: [skill.items],
 		link: Option.none<{href: string; label: string; value: string}>(),
 		name: skill.area,
+		opens: false,
 		section: 'Skills',
 		value: Option.none<string>()
 	}))
@@ -194,6 +198,12 @@ export const ProfileScreen = {
 	name,
 	profile: PROFILE,
 	projects: PROJECTS,
+	// The ways to reach the person in one tap, under the name on every surface.
+	quickContacts: [
+		{...CONTACTS.email, icon: 'envelope'},
+		{...CONTACTS.phone, icon: 'phone', label: 'Call'},
+		{...CONTACTS.github, icon: 'github'}
+	],
 	skills: SKILLS,
 	summary: 'Building AI agents and web apps end to end with Effect and React.'
 } as const

@@ -7,7 +7,7 @@ import {compactCountFormat, countPart, durationOf} from '@deslop/components/form
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
-import {keptNotice, paneRead, rangeOf} from '#reads'
+import {keptNotice, paneRead, rangeOf, viewOf} from '#reads'
 import type {ScopeReadFailure, Search} from '#reads'
 
 import type {MetricDetail, MetricFigure, MetricKind, MetricList, MetricSummary} from './contract.ts'
@@ -102,12 +102,19 @@ export function selectedRow(
 	search: Search,
 	options: {readonly active: Option.Option<string>; readonly opened: boolean}
 ) {
+	if (!options.opened) return Option.none<string>()
 	return pipe(
 		Option.all({app: search.source, name: search.metric}),
 		Option.map(metricRowId),
+		// An app's operations and what they open keep its line selected.
 		Option.orElse(() =>
-			options.opened ? Option.orElseSome(options.active, Function.constant('trace')) : Option.none<string>()
-		)
+			pipe(
+				search.source,
+				Option.filter(() => Option.isNone(search.all) && viewOf(search) === 'operations'),
+				Option.map(app => `app:${app}`)
+			)
+		),
+		Option.orElse(() => Option.orElseSome(options.active, Function.constant('trace')))
 	)
 }
 

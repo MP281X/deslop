@@ -11,7 +11,7 @@ import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {PaneRead, READY, shownItem} from '@deslop/components/panes'
 
-import {NO_SESSIONS, Pane, detailRead, paneId, sessionName, sessionState} from './screen.ts'
+import {NO_SESSIONS, Pane, detailRead, paneId, sessionState} from './screen.ts'
 import type {Board, BoardRow} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
@@ -133,7 +133,7 @@ function sessionColumn(h: PhoneHost, screen: ListedScreen, directory: Directory,
 			),
 		content: () => sessionDetail(h, screen, directory.theme, board, session),
 		read: READY,
-		title: sessionName(session)
+		title: session.browser
 	} satisfies ColumnOptions<never>
 }
 

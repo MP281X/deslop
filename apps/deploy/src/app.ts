@@ -11,20 +11,18 @@ import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {OpenUrl, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
-import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
-import {DeployReads, DeployRoute, appOf, isDetail, rangeOf, selectedRange} from './reads.ts'
+import {DeployReads, DeployRoute, appOf, isDetail} from './reads.ts'
 import {Model, Message, missingApp, screenOf, selectHistory} from './workspace/screen.ts'
 
 import {ItemId} from '#inventory/contract.ts'
 import {rowsOf} from '#inventory/screen.ts'
-import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {serviceNotifications} from '#push/screen.ts'
 
 // A job returns to the service it opened from, anything else to the list.
 const navigation = workspaceNavigation(DeployRoute, routeDepth, (previous, target) => {
-	if (!Equal.equals(selectedRange(previous), selectedRange(target))) return false
 	if (!isDetail(target)) return Option.contains(routeDepth(previous), 0)
 	return Option.contains(routeDepth(previous), 1) && Equal.equals(appOf(previous), appOf(target))
 })
@@ -37,21 +35,23 @@ const Screen = Component.define({
 	restore: (model, props) => ({
 		...model,
 		...selectHistory(model, props.route, AsyncResult.initial(), {implicitDetailVisible: false}),
-		held: Option.none(),
+		context: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
-		route: props.route
+		route: props.route,
+		starts: AsyncResult.initial()
 	})
 }).make({
 	init: $ => ({
 		appHistory: AsyncResult.initial(),
+		context: AsyncResult.initial(),
 		defaultApp: Option.none(),
 		effectiveApp: Option.none(),
-		held: Option.none(),
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
 		route: $.props.route,
-		signOutAccount: Option.none()
+		signOutAccount: Option.none(),
+		starts: AsyncResult.initial()
 	}),
 	parts: (p, model) => ({
 		...screenOf(model, p.props.now),
@@ -59,7 +59,6 @@ const Screen = Component.define({
 			el.on(event, value => {
 				const action = Option.getOrUndefined(id(value))
 				if (Predicate.isUndefined(action)) return undefined
-				if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
 				if (action === 'resources' || action === 'exposures') {
 					return Message.ShowPage({exposures: action === 'exposures'})
 				}
@@ -94,10 +93,29 @@ const Screen = Component.define({
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
-			Subscription.make('metrics', rangeOf($.model.route), range =>
+			Subscription.make(
+				'metrics',
 				observeRead(
-					DeployReads.useSync(reads => reads.metrics(range)),
-					result => Message.Metrics({range, result})
+					DeployReads.useSync(reads => reads.metrics),
+					result => Message.Metrics({result})
+				)
+			),
+		DeployRoute.isAnyOf(['Home'])($.model.route) &&
+			Subscription.make(
+				'starts',
+				observeRead(
+					DeployReads.useSync(reads => reads.starts),
+					result => Message.Starts({result})
+				)
+			),
+		// Ten days only while a detail is on screen.
+		DeployRoute.isAnyOf(['Home'])($.model.route) &&
+			($.model.implicitDetailVisible || isDetail($.model.route)) &&
+			Subscription.make(
+				'context',
+				observeRead(
+					DeployReads.useSync(reads => reads.context),
+					result => Message.Context({result})
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
@@ -136,40 +154,21 @@ const Screen = Component.define({
 					listRoute($.model.route, {missing: missingApp($.model.route, $.model.inventory)})
 				)
 			),
+		Context: ($, message) => $.evolve({context: message.result}),
 		ImplicitDetailVisibility: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
 		Inventory: ($, message) =>
 			$.evolve(
 				selectHistory($.model, $.model.route, message.result, {implicitDetailVisible: $.model.implicitDetailVisible})
 			),
-		Metrics: ($, message) => {
-			if (message.range !== rangeOf($.model.route)) return $.model
-			return $.evolve({metrics: message.result})
-		},
+		Metrics: ($, message) => $.evolve({metrics: message.result}),
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
-		Range: ($, message) => {
-			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || Option.contains($.model.route.search.range, message.range)) {
-				return $.model
-			}
-			return $.run(
-				Command.asNoop(
-					Router.patchSearch(
-						DeployRoute,
-						$.model.route,
-						{range: Option.some(message.range)},
-						{history: 'replace', scroll: false}
-					)
-				)
-			)
-		},
 		Route: ($, message) => {
 			const next = $.set({
 				...$.model,
 				...selectHistory($.model, message.route, $.model.inventory, {
 					implicitDetailVisible: $.model.implicitDetailVisible
 				}),
-				held: heldOnRoute($.model, message.route),
-				metrics: metricsOnRoute($.model, message.route),
 				route: message.route
 			})
 			if (!Option.contains(routeDepth(message.route), 0) || !isDetail($.model.route)) return next
@@ -200,7 +199,8 @@ const Screen = Component.define({
 					)
 				)
 			)
-		}
+		},
+		Starts: ($, message) => $.evolve({starts: message.result})
 	}
 })
 

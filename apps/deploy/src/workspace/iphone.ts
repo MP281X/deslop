@@ -10,7 +10,6 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
@@ -19,7 +18,7 @@ import {exposuresList} from '#exposures/iphone.ts'
 import {home} from '#home/iphone.ts'
 import {directoryOf} from '#machine/iphone.ts'
 
-// Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
+// Deploy's one screen: the machine and every workload over the last hour, beside the one chosen.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
@@ -36,9 +35,6 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 								}
 								return screen.exposuresPage ? exposuresList(screen, theme) : home(screen, directory, layout)
 							},
-							...(!screen.exposuresPage && {
-								range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}
-							}),
 							notice: screen.notice,
 							read: screen.inventoryRead,
 							title: screen.title,

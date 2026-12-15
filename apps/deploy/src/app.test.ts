@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployRoute, scopePath} from './reads.ts'
-import {inventoryStatus, selectHistory} from './workspace/screen.ts'
+import {inventoryAge, inventoryStatus, selectHistory} from './workspace/screen.ts'
 
 import {AppId, InventoryItem, InventoryWatch, ItemId, SourceRead, UnitId} from '#inventory/contract.ts'
 import {rowsOf} from '#inventory/screen.ts'
@@ -47,14 +47,14 @@ function inventory(ids: readonly ItemId[], options: {readonly failed: boolean}) 
 	)
 }
 
-it('maps only owned app units to their exact Scope source at the selected range', () => {
+it('maps only owned app units to their exact Scope source over the hour on screen', () => {
 	const service = unitItem(ItemId.make('user:deslop-stash.service'))
 	const similar = unitItem(ItemId.make('user:deslop-stash-mirror.service'))
-	assert.deepStrictEqual(scopePath(service, '10m'), Option.some('/?source=stash&range=10m'))
-	assert.deepStrictEqual(scopePath(similar, '7d'), Option.some('/?source=stash-mirror&range=7d'))
-	assert.deepStrictEqual(scopePath({...service, owned: Option.none()}, '10m'), Option.none())
-	assert.deepStrictEqual(scopePath({...service, scope: Option.some('system')}, '10m'), Option.none())
-	assert.deepStrictEqual(scopePath(unitItem(ItemId.make('user:preview-stash.service')), '10m'), Option.none())
+	assert.deepStrictEqual(scopePath(service), Option.some('/?source=stash&range=1h'))
+	assert.deepStrictEqual(scopePath(similar), Option.some('/?source=stash-mirror&range=1h'))
+	assert.deepStrictEqual(scopePath({...service, owned: Option.none()}), Option.none())
+	assert.deepStrictEqual(scopePath({...service, scope: Option.some('system')}), Option.none())
+	assert.deepStrictEqual(scopePath(unitItem(ItemId.make('user:preview-stash.service'))), Option.none())
 })
 
 it('shows the machine until a service is chosen, without asking for any process history', () => {
@@ -152,38 +152,41 @@ it('a job opened from its service goes back to that service, a service back to t
 			})
 		)
 	)
-	const service = DeployRoute.Home({
-		search: {app: Option.some(first), pane: Option.some('process'), range: Option.some('1h')}
-	})
+	const service = DeployRoute.Home({search: {app: Option.some(first), pane: Option.some('process')}})
 	const opened = selectRoute(service, job, rows)
 	assert.deepStrictEqual(opened.search.from, Option.some(first))
 	assert.deepStrictEqual(routeDepth(opened), Option.some(2))
 	assert.deepStrictEqual(listRoute(opened, {missing: false}).search.app, Option.some(first))
 	assert.deepStrictEqual(listRoute(opened, {missing: false}).search.pane, Option.some('process'))
-	assert.deepStrictEqual(listRoute(opened, {missing: false}).search.range, Option.some('1h'))
 	assert.isTrue(Option.isNone(selectRoute(home, job, rows).search.from))
 	assert.deepStrictEqual(routeDepth(selectRoute(service, MACHINE, rows)), Option.some(1))
 	assert.deepStrictEqual(listRoute(service, {missing: false}).search.pane, Option.some('apps'))
 })
 
-it('says a kept or saved inventory is not current, and nothing of a live one', () => {
+it('says a kept inventory failed to refresh and how old it is, and nothing of a live one', () => {
 	const result = inventory([first], {failed: false})
 	const outage = AsyncResult.failure(Cause.fail(DeployError.make({message: 'Unavailable'})), {
 		previousSuccess: Option.some(result)
 	})
-	assert.deepStrictEqual(inventoryStatus(AsyncResult.waiting(result), now), Option.none())
-	assert.deepStrictEqual(inventoryStatus(outage, now), Option.some('Couldn’t refresh apps'))
+	assert.deepStrictEqual(inventoryStatus(AsyncResult.waiting(result)), Option.none())
+	assert.deepStrictEqual(inventoryAge(AsyncResult.waiting(result), now), Option.none())
+	assert.deepStrictEqual(inventoryStatus(outage), Option.some('Couldn’t refresh apps'))
+	assert.deepStrictEqual(inventoryAge(outage, DateTime.add(now, {minutes: 8})), Option.some('8\u00a0min ago'))
 	assert.strictEqual(rowsOf(outage).length, 1)
 })
 
-it('names failed sources and calls out a stalled inventory even while the transport stays connected', () => {
+it('names failed sources and dates a stalled inventory even while the transport stays connected', () => {
 	assert.deepStrictEqual(
-		inventoryStatus(inventory([first], {failed: true}), now),
+		inventoryStatus(inventory([first], {failed: true})),
 		Option.some('Unavailable · User services')
 	)
 	assert.deepStrictEqual(
-		inventoryStatus(inventory([first], {failed: false}), DateTime.add(now, {seconds: 31})),
-		Option.some('Inventory may be out of date')
+		inventoryAge(inventory([first], {failed: false}), DateTime.add(now, {seconds: 31})),
+		Option.some('Just now')
+	)
+	assert.deepStrictEqual(
+		inventoryAge(inventory([first], {failed: false}), DateTime.add(now, {seconds: 30})),
+		Option.none()
 	)
 })
 

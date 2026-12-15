@@ -4,7 +4,7 @@ import {Array, DateTime, Duration, Effect, Option, Schema, String, Struct} from 
 
 import {SavedScope} from './reads.ts'
 
-import {ActivityOverview} from '#activity/contract.ts'
+import {ActivityOverview, Incident, Incidents} from '#activity/contract.ts'
 import {MetricDetail, MetricLabel, MetricLabelValue, MetricList} from '#metrics/contract.ts'
 import {AppName, OperationTrace, TraceId} from '#telemetry/contract.ts'
 
@@ -21,6 +21,17 @@ const traces = Array.makeBy(8, index =>
 		start: DateTime.add(start, {minutes: index})
 	})
 )
+
+const incident = Incident.make({
+	app,
+	end: start,
+	error: Option.some('token=secret'),
+	name: 'Notes.read',
+	runtime: 'server',
+	span: Option.some('SELECT'),
+	start,
+	trace: TraceId.make(String.padStart('f', 32, '0'))
+})
 
 const overview = {
 	apps: [
@@ -75,6 +86,8 @@ it.effect(
 		const saved = SavedScope.keep(
 			{
 				activity: Option.some(activity),
+				hour: Option.none(),
+				incidents: Option.some(Incidents.make({incidents: [incident]})),
 				metric: Option.some(metric),
 				metrics: Option.some(metrics),
 				overview,
@@ -92,6 +105,11 @@ it.effect(
 			Array.map(kept, trace => [trace.label, Option.flatMap(trace.failure, Struct.get('error'))]),
 			Array.makeBy(5, () => [Option.none(), Option.none()])
 		)
+		// An incident keeps its operation and span, not what the failure said.
+		assert.deepStrictEqual(
+			Array.map(Option.getOrThrow(saved.incidents).incidents, held => [held.span, held.error]),
+			[[incident.span, Option.none()]]
+		)
 		const labels = Option.getOrThrow(saved.metric).labels
 		assert.deepStrictEqual([labels.length, labels[0]?.values.length], [10, 20])
 		const Text = Schema.fromJsonString(SavedScope)
@@ -103,6 +121,8 @@ it('holds the runs and metrics of the same range only', () => {
 	const previous = SavedScope.keep(
 		{
 			activity: Option.some(activity),
+			hour: Option.none(),
+			incidents: Option.none(),
 			metric: Option.some(metric),
 			metrics: Option.some(metrics),
 			overview,
@@ -110,7 +130,14 @@ it('holds the runs and metrics of the same range only', () => {
 		},
 		Option.none()
 	)
-	const unread = {activity: Option.none(), metric: Option.none(), metrics: Option.none(), overview}
+	const unread = {
+		activity: Option.none(),
+		hour: Option.none(),
+		incidents: Option.none(),
+		metric: Option.none(),
+		metrics: Option.none(),
+		overview
+	}
 	const same = SavedScope.keep({...unread, range: '1h'}, Option.some(previous))
 	assert.deepStrictEqual(
 		[same.activity, same.metrics, same.metric],

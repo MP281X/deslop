@@ -12,7 +12,10 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {
 	barsOf,
 	boardOf,
+	callTrend,
 	dollarTick,
+	homeGroups,
+	keyTrend,
 	lookupRead,
 	problemOf,
 	readPane,
@@ -24,8 +27,21 @@ import {
 } from './screen.ts'
 
 import {AiUsageBucket, AiUsageReport, AiUsageWindow} from '#ai-metering/contract.ts'
+import {AiKeyEntry} from '#ai-proxy/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
-import {McpUsageBucket, McpUsageServer, McpUsageWindow, ServerId} from '#connections/contract.ts'
+import {keyRows} from '#ai-proxy/screen.ts'
+import type {KeyRow} from '#ai-proxy/screen.ts'
+import {
+	ConnectionGeneration,
+	McpUsageBucket,
+	McpUsageServer,
+	McpUsageWindow,
+	ServerHost,
+	ServerId,
+	WatchedConnection
+} from '#connections/contract.ts'
+import {serverRows} from '#connections/screen.ts'
+import type {ServerRow} from '#connections/screen.ts'
 import {UsageRange} from '#usage/contract.ts'
 
 const outage = Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})}))
@@ -213,4 +229,66 @@ it('draws spend in each provider’s colour and calls in the regular chart colou
 	const bars = barsOf(dayBoard(), 'neutral', Function.identity)
 	assert.strictEqual(bars.keys['anthropic']?.[0]?.color, 'anthropic')
 	assert.strictEqual(bars.servers[ServerId.make('scope')]?.[0]?.color, 'neutral')
+})
+
+it('a row’s line spans the whole range against its own busiest slot, and stays flat without calls', () => {
+	const board = dayBoard()
+	const calls = callTrend(board, scope)
+	assert.strictEqual(calls.length, 24)
+	assert.deepEqual(
+		Array.filter(calls, share => share > 0),
+		[1]
+	)
+	assert.deepEqual(
+		Array.filter(keyTrend(board, 'anthropic'), share => share > 0),
+		[1]
+	)
+	assert.deepEqual(callTrend(board, ServerId.make('quiet')), Array.makeBy(24, Function.constant(0)))
+})
+
+function key(provider: AiProvider, options: {readonly refused: boolean}) {
+	return AiKeyEntry.make({
+		addedAt: dayEnd,
+		last4: '1234',
+		lastStatus: options.refused ? Option.some(401) : Option.none(),
+		provider
+	})
+}
+
+it('what needs attention leads: its group over the other, its row first in it, and the range is said once', () => {
+	const servers = serverRows(
+		[
+			WatchedConnection.make({
+				addedAt: dayEnd,
+				error: Option.none(),
+				generation: ConnectionGeneration.make('current'),
+				host: ServerHost.make('scope.fixture.invalid'),
+				id: scope,
+				name: 'Scope',
+				names: [],
+				status: 'Connected',
+				tools: 0
+			})
+		],
+		{}
+	)
+	const views = {key: (row: KeyRow) => row.provider, server: (row: ServerRow) => row.id}
+	assert.deepEqual(
+		homeGroups<string>(
+			'24h',
+			{keys: keyRows([key('openai', {refused: false}), key('anthropic', {refused: true})]), servers},
+			views
+		),
+		[
+			{key: 'keys', rows: ['anthropic', 'openai'], title: 'Keys', trailing: 'Spend · 24h'},
+			{key: 'servers', rows: ['scope'], title: 'Servers', trailing: 'Calls'}
+		]
+	)
+	assert.deepEqual(
+		Array.map(
+			homeGroups<string>('24h', {keys: keyRows([key('openai', {refused: false})]), servers}, views),
+			Struct.get('trailing')
+		),
+		['Calls · 24h', 'Spend']
+	)
 })

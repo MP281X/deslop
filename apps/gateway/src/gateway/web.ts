@@ -9,8 +9,7 @@ import {Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {stateMark} from '@deslop/components/web/row'
-import {PrimaryButton, headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import {PrimaryButton, headerActions, sheet, splitPane} from '@deslop/components/web/split'
 
 import type {GatewayScreen} from '#app'
 import {GatewayRoute} from '#reads'
@@ -119,11 +118,6 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 										.children(Icon(h, 'key', 32), h.p.children('No keys or servers'))
 								: home(h, screen, directory),
 						controls: [
-							rangeControl(h, {
-								choose: screen.toolbar.choose,
-								ranges: TimeFrame.literals,
-								selected: screen.directory.period
-							}),
 							// Add leads the header, as on the iPhone: a key or a server's address, each in its sheet.
 							headerActions(h, {
 								...screen.toolbar,

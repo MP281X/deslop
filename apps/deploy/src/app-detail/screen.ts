@@ -3,7 +3,6 @@ import {Array, DateTime, Equal, Function, Option, String, Struct, pipe} from 'ef
 import {AsyncResult} from 'effect/reactivity'
 
 import {durationOf, inZone} from '@deslop/components/format'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
 
@@ -195,21 +194,17 @@ export function routeDepth(route: DeployRoute) {
 export function listRoute(route: DeployRoute, state: {readonly missing: boolean}) {
 	if (!DeployRoute.isAnyOf(['Home'])(route)) return DeployRoute.Home({search: {}})
 	if (Option.isNone(route.search.app) || !isDetail(route) || state.missing) {
-		return DeployRoute.Home({search: {page: route.search.page, range: route.search.range}})
+		return DeployRoute.Home({search: {page: route.search.page}})
 	}
 	if (Option.isSome(route.search.from)) {
-		return DeployRoute.Home({
-			search: {app: route.search.from, page: route.search.page, pane: Option.some('process'), range: route.search.range}
-		})
+		return DeployRoute.Home({search: {app: route.search.from, page: route.search.page, pane: Option.some('process')}})
 	}
-	return DeployRoute.Home({
-		search: {app: route.search.app, page: route.search.page, pane: Option.some('apps'), range: route.search.range}
-	})
+	return DeployRoute.Home({search: {app: route.search.app, page: route.search.page, pane: Option.some('apps')}})
 }
 
-// The link to an app's traces in Scope, over the range on screen; none while the server names no Scope.
-export function tracesSite(app: {readonly item: InventoryItem}, range: TimeFrame, scopeOrigin: Option.Option<string>) {
-	return Option.map(Option.all({origin: scopeOrigin, path: scopePath(app.item, range)}), found => ({
+// The link to an app's traces in Scope, over the hour on screen; none while the server names no Scope.
+export function tracesSite(app: {readonly item: InventoryItem}, scopeOrigin: Option.Option<string>) {
+	return Option.map(Option.all({origin: scopeOrigin, path: scopePath(app.item)}), found => ({
 		id: ItemId.make('traces'),
 		label: 'Traces',
 		line: undefined,
@@ -233,13 +228,5 @@ export function selectRoute(route: Extract<DeployRoute, {_tag: 'Home'}>, id: Ite
 		),
 		Option.flatMap(() => route.search.app)
 	)
-	return DeployRoute.Home({
-		search: {
-			app: Option.some(id),
-			from,
-			page: route.search.page,
-			pane: Option.some('process'),
-			range: route.search.range
-		}
-	})
+	return DeployRoute.Home({search: {app: Option.some(id), from, page: route.search.page, pane: Option.some('process')}})
 }

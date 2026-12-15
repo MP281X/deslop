@@ -1,33 +1,30 @@
-import {
-	Array,
-	Equal,
-	Filter,
-	Number,
-	Option,
-	Predicate,
-	Record,
-	Schema,
-	String,
-	Struct,
-	pipe,
-	DateTime,
-	Order
-} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Equal, Option, Predicate, Schema, String, Struct, pipe, Order} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {APP_TITLES} from '@deslop/components/apps'
 import {countFormat, durationOf} from '@deslop/components/format'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
-import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
-import {Action, ScopeRoute, levelOf, openingApp, rangeOf, viewOf, ListOverview, ScopeReadFailure} from '#reads'
+import {
+	Action,
+	ScopeRoute,
+	appPageOf,
+	levelOf,
+	openingApp,
+	rangeOf,
+	viewOf,
+	ListOverview,
+	ScopeReadFailure
+} from '#reads'
 
-import {ActivityOverview} from '#activity/contract.ts'
+import {ActivityOverview, Hour, Incidents} from '#activity/contract.ts'
+import {incidentOf, replayFirst} from '#activity/shared.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
 import {AppName, OperationKey, SpanId, SpanLocator, TraceId, TraceRead} from '#telemetry/contract.ts'
 import type {Runtime} from '#telemetry/contract.ts'
@@ -46,6 +43,7 @@ export function directorySource(search: Search) {
 export function select(search: Search, selection: Selection, pane: Option.Option.Value<Search['pane']>) {
 	return {
 		all: Option.isNone(directorySource(search)) ? Option.some('1' as const) : Option.none(),
+		incident: search.incident,
 		metric: Option.none(),
 		operation: Option.some(selection.operation.name),
 		pane: Option.some(pane),
@@ -70,23 +68,6 @@ export function logSearch(search: Search, target: {span: Option.Option<SpanId>; 
 	}
 }
 
-// The filter knows which app the operation belongs to even when All is selected.
-export function sourceSearch(search: Search, source: Option.Option<AppName>) {
-	if (Equal.equals(directorySource(search), source)) return search
-	return {
-		all: Option.isNone(source) ? Option.some('1' as const) : Option.none(),
-		metric: Option.none(),
-		operation: Option.none(),
-		pane: Option.isNone(search.view) ? Option.some('Operations' as const) : Option.none(),
-		range: search.range,
-		side: Option.none(),
-		source,
-		span: Option.none(),
-		trace: Option.none(),
-		view: search.view
-	} satisfies Search
-}
-
 export function routeDepth(route: ScopeRoute) {
 	if (!ScopeRoute.isAnyOf(['Home'])(route)) return undefined
 	if (Option.isSome(route.search.span) && Option.isNone(route.search.trace)) return undefined
@@ -97,18 +78,30 @@ export function parentSearch(search: Search, options: {readonly dismissed: boole
 	if (!options.dismissed && Option.isSome(search.trace) && Option.isSome(search.span)) {
 		return {...search, pane: Option.some('Trace' as const), span: Option.none()}
 	}
-	// Back lands on the list the item was opened from: the operations' pane, or the metrics or logs view.
+	// Back lands where the item was opened: an app's operations, the metrics or logs view, or the home, whose replayed hour stays.
 	const view = viewOf(search)
-	return {
+	const leaving = {
 		...search,
 		metric: Option.none(),
 		operation: Option.none(),
-		pane: view === 'operations' ? Option.some('Operations' as const) : Option.none(),
+		pane: Option.none(),
 		side: Option.none(),
 		span: Option.none(),
 		trace: Option.none(),
 		view: view === 'operations' ? Option.none() : Option.some(view)
 	}
+	if (appPageOf(leaving) && !appPageOf(search)) return leaving
+	return {...leaving, all: Option.none(), source: Option.none()}
+}
+
+// The URL of an app's operations, opened from its line on the home.
+export function appSearch(search: Search, app: AppName): Search {
+	return {...parentSearch(search, {dismissed: true}), all: Option.none(), source: Option.some(app), view: Option.none()}
+}
+
+// The home replaying an incident's hour, or back to the live hour; a second choice of the same incident returns to live.
+export function incidentSearch(search: Search, trace: Option.Option<TraceId>): Search {
+	return {...search, incident: Option.filter(trace, id => !Option.contains(search.incident, id))}
 }
 
 export type ActiveOperation = {
@@ -116,19 +109,15 @@ export type ActiveOperation = {
 	operation: ListOverview['apps'][number]['operations'][number]
 }
 
-// One app's operations, in the overview's order: failing first, then most recently seen.
-function operationsOf(overview: ListOverview, source: Option.Option<AppName>) {
-	return pipe(
-		overview.apps,
-		Array.filter((app: ListOverview['apps'][number]) => Option.isNone(source) || Option.contains(source, app.name)),
-		Array.flatMap((app: ListOverview['apps'][number]) => Array.map(app.operations, operation => ({app, operation}))),
-		Array.sortWith(row => row.operation.failures > 0, Order.flip(Order.Boolean))
-	)
-}
-
 // A quiet frame is not a missing trace: retain explicit URL ids for the detail reader; defaults apply only without a trace id.
-export function selectionOf(overview: Option.Option<ListOverview>, search: Search, opened: Option.Option<AppName>) {
-	const requested = search.trace
+export function selectionOf(
+	overview: Option.Option<ListOverview>,
+	search: Search,
+	opened: Option.Option<AppName>,
+	// The incident the home shows beside its hour: the chosen one, else the newest.
+	incident: Option.Option<TraceId> = Option.none()
+) {
+	const requested = Option.orElse(search.trace, () => Option.filter(incident, () => levelOf(search) === 0))
 	const selection = Option.map(
 		Option.all({app: Option.orElse(search.source, () => opened), name: search.operation, runtime: search.side}),
 		key => ({operation: OperationKey.of(key), spanId: search.span, traceId: search.trace}) satisfies Selection
@@ -157,17 +146,7 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 				Option.map(operation => ({app: chosen, operation}))
 			)
 		}),
-		Option.filter(active => Option.isNone(directorySource(search)) || Option.contains(source, active.app.name)),
-		// Only the operations' list opens on its first operation; the logs and metrics open with nothing beside them.
-		Option.orElse(() =>
-			Option.isSome(requested)
-				? Option.none<ActiveOperation>()
-				: pipe(
-						overview,
-						Option.filter(() => Option.isNone(search.operation) && viewOf(search) === 'operations'),
-						Option.flatMap(current => Array.head(operationsOf(current, directorySource(search))))
-					)
-		)
+		Option.filter(active => Option.isNone(directorySource(search)) || Option.contains(source, active.app.name))
 	)
 	// A deliberate operation or trace stays selected even if its rows are outside this time frame.
 	const activeKey = pipe(
@@ -211,7 +190,15 @@ export function problemDot(reason: string, options: {readonly failed: boolean}) 
 export function operationRows(overview: Option.Option<ListOverview>, source: Option.Option<AppName>) {
 	return pipe(
 		overview,
-		Option.map(value => operationsOf(value, source)),
+		// One app's operations, in the overview's order: failing first, then most recently seen.
+		Option.map(value =>
+			pipe(
+				value.apps,
+				Array.filter(app => Option.isNone(source) || Option.contains(source, app.name)),
+				Array.flatMap(app => Array.map(app.operations, operation => ({app, operation}))),
+				Array.sortWith(row => row.operation.failures > 0, Order.flip(Order.Boolean))
+			)
+		),
 		Option.getOrElse(Array.empty),
 		Array.map(entry => {
 			const key = OperationKey.make({app: entry.app.name, name: entry.operation.name, runtime: entry.operation.runtime})
@@ -245,32 +232,6 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 	)
 }
 
-export type OperationRow = ReturnType<typeof operationRows>[number]
-
-// The operations a search finds, by app or operation name, ignoring case and outer spaces.
-export function operationsMatching(rows: readonly OperationRow[], query: string) {
-	const text = pipe(query, String.trim, String.toLowerCase)
-	return Array.filter(rows, row => String.includes(String.toLowerCase(`${row.app} ${row.title}`), text))
-}
-
-// The list as the plan draws it: the failing operations on their own, then the healthy ones under their app, the busiest app first, every operation listed.
-export function operationGroups(rows: readonly OperationRow[]) {
-	const [failing, healthy] = Array.partition(rows, Filter.fromPredicate(Struct.get('failed')))
-	return {
-		failing,
-		healthy: pipe(
-			Array.groupBy(healthy, Struct.get('app')),
-			Record.toEntries,
-			Array.map(entry => {
-				const [name, group] = entry
-				const title = Record.get<string, string>(APP_TITLES, name)
-				return {app: AppName.make(name), rows: group, title: Option.getOrElse(title, () => String.capitalize(name))}
-			}),
-			Array.sortWith(group => Number.sumAll(Array.map(group.rows, Struct.get('count'))), Order.flip(Order.Number))
-		)
-	}
-}
-
 // What a native list's selection asks for: Back once it holds nothing, else the operation whose row it names.
 export function chosenOperation(id: string, operations: ReturnType<typeof operationRows>) {
 	return pipe(
@@ -280,18 +241,14 @@ export function chosenOperation(id: string, operations: ReturnType<typeof operat
 	)
 }
 
-// The apps the picker offers, the chosen one marked.
-export function appChoices(knownSources: readonly AppName[], source: Option.Option<AppName>) {
-	return Array.map(
-		[...knownSources, ...Option.toArray(Option.filter(source, name => !Array.contains(knownSources, name)))],
-		name => ({active: Option.contains(source, name), id: `app:${name}`, name})
-	)
-}
-
 export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 export type ActivityRead = typeof ActivityRead.Type
 export const ActivityRead = AsyncResult.Schema({error: ScopeReadFailure, success: ActivityOverview})
+export type HourRead = typeof HourRead.Type
+export const HourRead = AsyncResult.Schema({error: ScopeReadFailure, success: Hour})
+export type IncidentsRead = typeof IncidentsRead.Type
+export const IncidentsRead = AsyncResult.Schema({error: ScopeReadFailure, success: Incidents})
 export type OverviewRead = typeof OverviewRead.Type
 export const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
 export type MetricDetailRead = typeof MetricDetailRead.Type
@@ -310,7 +267,9 @@ export const Model = Schema.Struct({
 	activityRange: TimeFrame,
 	chartWidth: Schema.Finite,
 	diagnostics: DiagnosticStates,
-	knownSources: Schema.Array(AppName),
+	// The hour the home draws, by its first minute or none for the last hour.
+	hour: Schema.Struct({first: Schema.Option(Schema.Int), result: HourRead}),
+	incidents: IncidentsRead,
 	// The metric the URL names, with the range it was read for.
 	metric: Schema.OptionFromOptionalKey(
 		Schema.Struct({app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead})
@@ -330,8 +289,13 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead, savedSignOut: Schema.Boolean},
 	Action: {id: Action},
 	Activity: {range: TimeFrame, result: ActivityRead},
+	App: {app: AppName},
 	Back: {},
 	Diagnostic: DiagnosticUpdate.fields,
+	Hour: {first: Schema.Option(Schema.Int), result: HourRead},
+	// An incident chosen on the home, or none to return to the live hour.
+	Incident: {trace: Schema.Option(TraceId)},
+	Incidents: {result: IncidentsRead},
 	LogPage: {scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
 	Metric: {app: AppName, name: Schema.String},
@@ -348,8 +312,30 @@ export const Message = UiSchema.TaggedEnum({
 	TraceRead: {id: TraceId, result: TimelineResult}
 })
 
+// The incident the home shows beside its hour: the one chosen, else the newest while the hour is live.
+export function shownIncident(model: Model) {
+	const held = pipe(
+		AsyncResult.value(model.incidents),
+		Option.map(Struct.get('incidents')),
+		Option.getOrElse(Array.empty)
+	)
+	return Option.match(model.route.search.incident, {
+		onNone: () => Option.map(Array.head(held), Struct.get('trace')),
+		onSome: Option.some
+	})
+}
+
+// The first minute of the hour the home replays, or none for the last hour: the chosen incident's, once it is read.
+export function hourFirst(model: Model, now: DateTime.DateTime) {
+	return pipe(
+		AsyncResult.value(model.incidents),
+		Option.flatMap(read => incidentOf(read.incidents, model.route.search.incident)),
+		Option.map(incident => replayFirst(incident, now))
+	)
+}
+
 export function selectionFor(model: Model) {
-	return selectionOf(AsyncResult.value(model.overview), model.route.search, model.opened)
+	return selectionOf(AsyncResult.value(model.overview), model.route.search, model.opened, shownIncident(model))
 }
 
 function pickedTrace(model: Model, selected: ReturnType<typeof selectionFor>) {
@@ -375,28 +361,6 @@ export function traceReadsOf(model: Model) {
 		id,
 		read,
 		selected
-	}
-}
-
-export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {
-	const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
-	const current: Search = model.route.search
-	if (Option.isSome(current.trace)) return {...current, range: Option.some(range)}
-
-	if (
-		Option.exists(
-			selectionFor(model).activeTrace,
-			trace => !Option.exists(trace.summary, summary => DateTime.isLessThan(summary.start, cutoff))
-		)
-	) {
-		return {...current, range: Option.some(range)}
-	}
-	return {
-		...current,
-		pane: Option.map(current.pane, pane => (pane === 'Operations' ? pane : ('Traces' as const))),
-		range: Option.some(range),
-		span: Option.none(),
-		trace: Option.none()
 	}
 }
 

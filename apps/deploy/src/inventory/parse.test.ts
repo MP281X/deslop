@@ -1,9 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashSet, Option, Record, Schema, Struct} from 'effect'
+import {Array, DateTime, HashSet, Option, Record, Schema, String, Struct} from 'effect'
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, UnitId} from './contract.ts'
-import {appUnit, ownedProcess, ownedUnits, packagedUnits, restartTimes, socketLine, unitFailures} from './parse.ts'
+import {
+	appUnit,
+	ownedProcess,
+	ownedUnits,
+	packagedUnits,
+	restartTimes,
+	socketLine,
+	startsByApp,
+	unitFailures
+} from './parse.ts'
 import {ipv4Reachable} from './shared.ts'
 
 function unit(name: string, slice: string, trigger = '', type = 'simple') {
@@ -17,6 +26,11 @@ function entry(message: AppLifecycleEvent['MESSAGE_ID'], time: number, id: strin
 		MESSAGE_ID: message,
 		USER_INVOCATION_ID: Option.some(id)
 	})
+}
+
+// A lifecycle entry as the batched read sees it, naming its unit.
+function ofUnit(name: string, line: string) {
+	return `${String.slice(line, 0, -1)},"USER_UNIT":"${name}"}`
 }
 
 it('accepts canonical apps in the managed user slice, but not helpers or jobs', () => {
@@ -72,6 +86,24 @@ it('marks a new invocation at the journalled start, not when the restart was que
 	assert.deepStrictEqual(restartTimes(journal, DateTime.makeUnsafe(350), DateTime.makeUnsafe(1000)), [
 		DateTime.makeUnsafe(432),
 		DateTime.makeUnsafe(921)
+	])
+})
+
+it('splits one journal read into each owned app’s starts, leaving out others and apps without any', () => {
+	const [started, stopped] = APP_LIFECYCLE_MESSAGES
+	const journal = Array.join(
+		[
+			ofUnit('deslop-scope.service', entry(stopped, 300, 'old')),
+			ofUnit('deslop-auth.service', entry(stopped, 310, 'old')),
+			ofUnit('minecraft.service', entry(stopped, 320, 'old')),
+			ofUnit('deslop-scope.service', entry(started, 432, 'new')),
+			ofUnit('minecraft.service', entry(started, 440, 'new')),
+			ofUnit('deslop-stash.service', entry(started, 450, 'first'))
+		],
+		'\n'
+	)
+	assert.deepStrictEqual(startsByApp(journal, DateTime.makeUnsafe(350), DateTime.makeUnsafe(1000)), [
+		{at: [DateTime.makeUnsafe(432)], id: AppId.make('service:user:deslop-scope.service')}
 	])
 })
 

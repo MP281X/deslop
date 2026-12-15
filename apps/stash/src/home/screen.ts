@@ -1,11 +1,11 @@
+import type {DateTime} from 'effect'
 import {
 	Number,
 	Array,
-	DateTime,
-	Duration,
 	Cause,
 	Equal,
 	Function,
+	Iterable,
 	Option,
 	Order,
 	Record,
@@ -13,6 +13,7 @@ import {
 	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -21,13 +22,12 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {ageOf, countOf, dayOf, inZone} from '@deslop/components/format'
+import {ageOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Action, LoadPicture, Refused, StashRoute, problemText} from '#reads'
 
@@ -45,6 +45,9 @@ import {
 	sourceOf
 } from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
+
+// The iPhone's estimate of a tag pill's parts, in points at the default text size: its padding and gap, its stacked previews, and each letter of its name.
+const PILL = {gap: 8, letter: 7, padding: 20, previews: 30}
 
 export type ReadFailure = typeof ReadFailure.Type
 export const ReadFailure = Schema.Union([
@@ -69,11 +72,11 @@ export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbo
 	settled: Schema.Boolean
 }) {}
 
-// How the web lists saves: rows by default, or pictures when asked.
-export type SavesView = typeof SavesView.Type
-export const SavesView = Schema.Literals(['list', 'pictures'])
+// What the home lists: every save, newest first, or every tag over its newest pictures; the toolbar switches between them.
+export type HomeView = typeof HomeView.Type
+export const HomeView = Schema.Literals(['saves', 'tags'])
 
-// What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
+// What the screen keeps: the reads, the search typed and whether the web shows its field, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
 export const Model = Schema.Struct({
@@ -84,6 +87,8 @@ export const Model = Schema.Struct({
 	duplicate: Schema.Option(NoteId),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
 	hasListBehind: Schema.Boolean,
+	// Whether the web's list is on screen, so `/` opens a search only where it can show.
+	listShown: Schema.Boolean,
 	notes: ReadNotes,
 	page: AsyncResult.Schema({error: ReadFailure, success: Page}),
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
@@ -91,11 +96,12 @@ export const Model = Schema.Struct({
 	route: StashRoute,
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
-	searchVisible: Schema.Boolean,
+	// The web's search field, hidden until `/` opens it.
+	searchOpen: Schema.Boolean,
 	tags: ReadTags,
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
-	view: SavesView,
+	view: HomeView,
 	waiting: Schema.Array(Waiting),
 	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
 })
@@ -106,35 +112,36 @@ export const Message = UiSchema.TaggedEnum({
 	Article: {id: NoteId, result: Model.fields.article},
 	AskDelete: {id: NoteId},
 	Back: {},
-	Choose: {id: TimeFrame},
+	// Escape in the web's search field, or leaving it empty.
+	CloseSearch: {},
 	ConfirmDelete: {id: NoteId},
 	DismissDelete: {},
 	DismissedProblem: {},
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
+	ListShown: {shown: Schema.Boolean},
 	LoadPicture: {key: Schema.String},
 	Notes: {result: Model.fields.notes},
 	Open: {tag: TagName},
 	OpenArticle: {id: NoteId},
+	// `/` on the web, which shows the search field and moves focus to it.
+	OpenSearch: {},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
-	// `/` on the web, which moves focus to the search field.
-	PressedSearch: {},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	Route: {route: StashRoute},
 	Run: {action: Action},
 	SavedSignOut: {value: Schema.Boolean},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
-	SearchVisible: {visible: Schema.Boolean},
 	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
-	ShowAs: {view: SavesView},
+	ShowAs: {view: HomeView},
 	Tags: {result: Model.fields.tags},
 	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
 	Wake: {}
 })
 
-// The web's search field, which `/` focuses.
+// The web's search field, which `/` shows and focuses.
 export const SearchField = focusTarget('StashSearch')
 
 export function initialModel(route: StashRoute): Model {
@@ -146,6 +153,7 @@ export function initialModel(route: StashRoute): Model {
 		duplicate: Option.none(),
 		feed: AsyncResult.initial(),
 		hasListBehind: false,
+		listShown: false,
 		notes: AsyncResult.initial(),
 		page: AsyncResult.initial(),
 		problem: Option.none(),
@@ -153,10 +161,10 @@ export function initialModel(route: StashRoute): Model {
 		route,
 		savedSignOut: false,
 		search: {result: AsyncResult.initial(), revision: 0, text: ''},
-		searchVisible: false,
+		searchOpen: false,
 		tags: AsyncResult.initial(),
 		thumbnails: {},
-		view: 'list',
+		view: 'saves',
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
 	}
@@ -355,7 +363,6 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		day: dayOf(note.createdAt, now),
 		description: note.summary,
 		// Saved within the last day.
-		fresh: pipe(note.createdAt, DateTime.distance(now), Duration.isLessThan(Duration.days(1))),
 		id: note.id,
 		line: ageOf(note.createdAt, now),
 		link,
@@ -372,6 +379,47 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 // On a failed document picture, try the independently kept original cover before the source mark.
 export function availablePicture(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
 	return Array.findFirst(Array.getSomes([note.picture, note.cover]), key => thumbnails[key] !== 'failed')
+}
+
+// A tag's newest saves with a picture to show, newest first, at most `count`: its stacked previews in the tag list and in a save's tag pills.
+export function tagPreviews(
+	notes: readonly NoteItem[],
+	thumbnails: Model['thumbnails'],
+	options: {readonly count: number; readonly now: DateTime.Utc; readonly tag: TagName}
+) {
+	return pipe(
+		notes,
+		Iterable.filter(note => Array.contains(note.tags, options.tag)),
+		Iterable.map(note => noteRow(note, options.now)),
+		Iterable.filter(row => Option.isSome(availablePicture(thumbnails, row))),
+		Iterable.take(options.count),
+		Array.fromIterable
+	)
+}
+
+// A save's tag pills set in lines no wider than `budget`, in order: a pill joins the line while it fits, else starts the next, where a long name wraps on its own. SwiftUI has no flowing row, so this stands in for one.
+export function pillLines<A extends {readonly previews: readonly unknown[]; readonly tag: string}>(
+	pills: readonly A[],
+	budget: number
+) {
+	const [, placed] = Array.mapAccum(pills, {line: -1, width: Infinity}, (at, pill) => {
+		const width =
+			PILL.padding +
+			String.length(pill.tag) * PILL.letter +
+			(Array.isReadonlyArrayNonEmpty(pill.previews) ? PILL.previews : 0)
+		const next =
+			at.width + PILL.gap + width <= budget
+				? {line: at.line, width: at.width + PILL.gap + width}
+				: {line: Number.increment(at.line), width}
+		return Tuple.make(next, {line: next.line, pill})
+	})
+	return Array.isReadonlyArrayNonEmpty(placed)
+		? pipe(
+				placed,
+				Array.groupWith((first, second) => first.line === second.line),
+				Array.map(Array.map(Struct.get('pill')))
+			)
+		: []
 }
 
 export function shareRow(share: Refused) {
@@ -410,7 +458,7 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 				Order.flip
 			)
 		),
-		Array.map(match => ({line: countOf(match.count, 'note', 'notes'), tag: match.tag}))
+		Array.map(Struct.get('tag'))
 	)
 }
 
@@ -426,15 +474,6 @@ export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 // The id a tag's row is selected by, so rows of other kinds in the list never open a page.
 export function tagRowId(tag: TagName) {
 	return `tag:${tag}`
-}
-
-// The symbol the organizer stored for a tag, when the home has read it.
-export function storedSymbolOfTag(tags: readonly TagItem[], tag: TagName) {
-	return pipe(
-		tags,
-		Array.findFirst(found => found.name === tag),
-		Option.flatMap(Struct.get('symbol'))
-	)
 }
 
 export function tagOfRowId(id: string) {
