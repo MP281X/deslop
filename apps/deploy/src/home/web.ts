@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
 import {Figure, memoryFigure, percentFigure, rangeLabel} from '@deslop/components/format'
-import {colors} from '@deslop/components/tokens'
+import {colors, stateTone} from '@deslop/components/tokens'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
@@ -150,7 +150,9 @@ export function workloadSections(
 					Row.Labels(h).children(
 						Row.Title(h, {text: app.title, wrap: Predicate.isNotUndefined(app.reason)}),
 						Predicate.isNotUndefined(app.reason) &&
-							Row.Line(h, {wrap: true}).style({color: colors[app.status.tone]}).children(app.reason),
+							Row.Line(h, {wrap: true})
+								.style({color: colors[stateTone(app.status.tone)]})
+								.children(app.reason),
 						app.job && app.status.text !== app.next.text && Row.Line(h).children(app.next.text)
 					),
 					appState(h, app)
@@ -166,7 +168,7 @@ export function workloadSections(
 				reason: app.reason,
 				state: appState(h, app),
 				title: app.title,
-				tone: app.status.tone
+				tone: stateTone(app.status.tone)
 			},
 			usageOf(app),
 			scale

@@ -148,10 +148,14 @@ it('marks where a failure began, says it as an HTTP status from its request, and
 	assert.isTrue(HashSet.isEmpty(brokenSpans([passed])))
 })
 
-it('labels a long trace in a unit it counts in tens, with grouped digits', () => {
-	const hours = unitOf(Duration.hours(9.7))
-	assert.deepStrictEqual([hours.label, hours.show(12_000_000)], ['min', '200'])
-	assert.deepStrictEqual([unitOf(Duration.hours(30)).label, unitOf(Duration.seconds(30)).label], ['h', 's'])
+it('labels a trace’s ruler in the unit its duration reads in, with grouped digits', () => {
+	// The ruler reads in the unit the trace's own duration does, so its last figure and the row's agree.
+	const hours = unitOf(Duration.hours(5))
+	assert.deepStrictEqual([hours.label, hours.show(9_000_000)], ['h', '2.5'])
+	assert.deepStrictEqual(
+		[unitOf(Duration.minutes(30)).label, unitOf(Duration.seconds(30)).label, unitOf(Duration.millis(400)).label],
+		['min', 's', 'ms']
+	)
 	assert.strictEqual(milliseconds(1224.2), '1,224.2\u00a0ms')
 })
 

@@ -1,7 +1,7 @@
 import {String, Array, Function, Option, Predicate} from 'effect'
 
 import {PaneRead, READY} from '@deslop/components/panes'
-import {colors} from '@deslop/components/tokens'
+import {colors, stateTone} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {headerActions, list, section} from '@deslop/components/web/split'
@@ -66,7 +66,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 							h.div
 								.key('problem')
 								.class('split-chart')
-								.style({color: colors[app.status.tone], overflowWrap: 'anywhere'})
+								.style({color: colors[stateTone(app.status.tone)], overflowWrap: 'anywhere'})
 								.children(app.reason),
 						...chart,
 						app.charted && noticeSection(h, screen, 'history', screen.historyNotice),

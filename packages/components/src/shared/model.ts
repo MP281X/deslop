@@ -6,14 +6,16 @@ import type {View} from 'effect/ui'
 
 import type {State} from './tokens.ts'
 
+// Each state's SF Symbol on the iPhone, drawn as the web's glyph is: a passed tick and a failed cross in a circle, work in progress as a half-filled circle, a scheduled run as a clock.
 export const STATE_SYMBOLS = {
-	error: 'xmark.octagon',
-	healthy: 'checkmark',
+	error: 'xmark.circle',
+	healthy: 'checkmark.circle',
 	inactive: 'stop',
-	new: 'circle.fill',
-	progress: 'clock',
+	new: 'smallcircle.filled.circle',
+	progress: 'circle.lefthalf.filled',
+	scheduled: 'clock',
 	warning: 'exclamationmark.triangle'
-} as const satisfies Record<State, SymbolName & SFSymbol>
+} as const satisfies Record<State, SFSymbol>
 
 export type Selection = {
 	back: View.Part<string, [event: string]>

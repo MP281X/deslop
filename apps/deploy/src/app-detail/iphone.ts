@@ -9,7 +9,7 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {iphonePalettes} from '@deslop/components/tokens'
+import {iphonePalettes, stateTone} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
@@ -110,12 +110,12 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 								'state',
 								'',
 								row<never>(system, directory.theme, {
-									color: palette[app.status.tone],
+									color: palette[stateTone(app.status.tone)],
 									id: 'status',
 									mark: stateMark<never>(system, directory.theme.scheme, app.status.tone, app.status.text),
 									name: app.status.text,
 									subtitle: app.reason,
-									subtitleColor: palette[app.status.tone],
+									subtitleColor: palette[stateTone(app.status.tone)],
 									wrap: true
 								})
 							),

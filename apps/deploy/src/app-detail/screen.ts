@@ -305,7 +305,7 @@ export function appDetail(
 			!row.item.running &&
 			row.item.health === 'quiet' &&
 			Option.isSome(row.item.next)
-				? {text: 'Scheduled', tone: 'progress' as const}
+				? {text: 'Scheduled', tone: 'scheduled' as const}
 				: itemStatus(row.item)
 	}
 }

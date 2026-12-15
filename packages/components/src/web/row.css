@@ -114,12 +114,14 @@
 		white-space: nowrap;
 	}
 
+	/* A state keeps its width beside a name, but never paints past its cell: where the cell runs out, its words end in an ellipsis. */
 	.design-row-status {
 		align-items: center;
 		color: var(--ink2);
 		display: inline-flex;
 		flex: none;
 		gap: 4px;
+		max-width: 100%;
 		min-width: 0;
 	}
 
@@ -277,8 +279,9 @@
 .design-row-status {
 	font: 500 13px/20px var(--font-sans);
 }
-.design-row-status > span:last-child {
-	white-space: nowrap;
+.design-row-status > :last-child {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+	white-space: nowrap;
 }

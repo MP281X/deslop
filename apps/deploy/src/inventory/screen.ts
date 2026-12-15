@@ -21,7 +21,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {ageOf, countFormat, inZone} from '@deslop/components/format'
 import {appMarks, brandMarks} from '@deslop/components/marks'
 import type {CommandControl} from '@deslop/components/model'
-import type {Tone} from '@deslop/components/tokens'
+import type {State} from '@deslop/components/tokens'
 
 import {DeployReadFailure, Operation} from '#reads'
 
@@ -97,7 +97,7 @@ export function reasonOf(item: InventoryItem) {
 	})
 }
 
-export type Status = {readonly text: string; readonly tone: Tone}
+export type Status = {readonly text: string; readonly tone: State}
 
 export function accessLabel(site: InventoryItem) {
 	return Option.contains(site.publicAccess, true) ? 'Public' : 'Tailnet'
@@ -106,7 +106,7 @@ export function accessLabel(site: InventoryItem) {
 function schedule(next: Option.Option<DateTime.Utc>) {
 	return Option.match(next, {
 		onNone: () => ({text: 'None scheduled', tone: 'inactive'}) as const,
-		onSome: at => ({text: `Next ${inZone(at, 'minute')}`, tone: 'progress'}) as const
+		onSome: at => ({text: `Next ${inZone(at, 'minute')}`, tone: 'scheduled'}) as const
 	})
 }
 

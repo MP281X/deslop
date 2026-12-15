@@ -93,7 +93,9 @@ function runs(h: WebHost, screen: ScopeScreen) {
 								Option.match(item.failedIn, {
 									onNone: () => Row.State(h, 'healthy', 'Passed'),
 									onSome: broken =>
-										Row.Status(h, {tone: 'error'}).children(stateMark(h, 'error'), h.code.children(broken))
+										Row.Status(h, {tone: 'error'})
+											.attr('title', broken)
+											.children(stateMark(h, 'error'), h.code.children(broken))
 								})
 							),
 						quantity(h, Duration.toMillis(item.duration) / longest, item.figure, {

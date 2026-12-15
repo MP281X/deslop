@@ -45,6 +45,8 @@ import {failureOf, logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
 import {brokenSpans, diagnosis} from '#telemetry/shared.ts'
 
 const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
+// Milliseconds in each unit a duration reads in.
+const UNIT_FACTORS: Record<string, number> = {h: 3_600_000, min: 60_000, s: 1000}
 
 export type SpanState = typeof SpanState.Type
 export const SpanState = Schema.Literals(['failed', 'denied', 'passed'])
@@ -283,36 +285,26 @@ function rangeOf(span: TraceSpan) {
 	return {end: start + Duration.toMillis(span.durationMs), start}
 }
 
-// Choose a unit that keeps at least ten steps on the ruler. A nine-hour run reads in minutes.
+// The ruler's unit and its figures.
 export function unitOf(duration: Duration.Duration) {
-	const total = Duration.toMillis(duration)
-	return pipe(
-		[
-			{factor: 3_600_000, label: 'h'},
-			{factor: 60_000, label: 'min'},
-			{factor: 1000, label: 's'}
-		] as const,
-		Array.findFirst(unit => total > 10 * unit.factor),
-		Option.match({
-			// A ruler's figure, `tick`: whole milliseconds, else the unit to a tenth.
-			onNone: () => ({
-				factor: 1,
-				figure: (digits: string) => inUnit(digits, 'ms'),
-				label: 'ms',
-				show: millisecondDigits,
-				tick: (ms: number) => countFormat.format(Number.round(ms, 0))
-			}),
-			onSome: unit => {
-				function show(ms: number) {
-					return fractionFormat.format(ms / unit.factor)
-				}
-				return {...unit, figure: (digits: string) => inUnit(digits, unit.label), show, tick: show}
-			}
-		})
-	)
+	// The unit the trace's own duration reads in, so the ruler's last figure and the row's agree: `5 h` over `0 · 2.5 · 5 h`.
+	const label = durationFigure(duration).unit
+	if (label === 'ms') {
+		return {
+			factor: 1,
+			figure: (digits: string) => inUnit(digits, 'ms'),
+			label,
+			show: millisecondDigits,
+			tick: (ms: number) => countFormat.format(Number.round(ms, 0))
+		}
+	}
+	const factor = UNIT_FACTORS[label] ?? 1
+	function show(ms: number) {
+		return fractionFormat.format(ms / factor)
+	}
+	return {factor, figure: (digits: string) => inUnit(digits, label), label, show, tick: show}
 }
 
-// The round figures a waterfall's time runs along: about four steps of 1, 2 or 5 times a power of ten, from nothing up to the last one inside the trace.
 export function waterfallTicks(total: number) {
 	if (total <= 0) return [0]
 	const wanted = total / 4

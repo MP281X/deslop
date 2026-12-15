@@ -3,11 +3,8 @@ import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema
 import {Mount} from 'effect/ui'
 
 import {durationFigure} from '@deslop/components/format'
-import {STATE_SYMBOLS} from '@deslop/components/model'
-import {colors} from '@deslop/components/tokens'
-import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
+import {Row, stateMark} from '@deslop/components/web/row'
 
 import type {ScopeScreen} from '#app'
 
@@ -128,10 +125,7 @@ export function waterfall(
 					.children(
 						host.span.class('design-time-label').children(
 							// The span's state as its mark, in its state's colour.
-							host.span
-								.class('design-time-mark')
-								.style({color: colors[tone]})
-								.children(Icon(host, STATE_SYMBOLS[tone], 12)),
+							host.span.class('design-time-mark').children(stateMark(host, tone)),
 							host.span.attr('title', line.label).children(line.label)
 						),
 						host.span
@@ -169,9 +163,7 @@ export function failureLine(h: WebHost, failure: {readonly code: string; readonl
 		.class('scope-failure')
 		.attr('role', 'status')
 		.children(
-			h.span
-				.style({color: colors.error, display: 'inline-flex', flex: 'none'})
-				.children(Icon(h, STATE_SYMBOLS.error, 16)),
+			stateMark(h, 'error'),
 			h.span.class('scope-failure-text').children(failure.text, ' ', h.code.children(failure.code))
 		)
 }

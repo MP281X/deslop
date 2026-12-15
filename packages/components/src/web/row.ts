@@ -10,6 +10,7 @@ import healthyGlyph from './states/healthy.svg'
 import inactiveGlyph from './states/inactive.svg'
 import newGlyph from './states/new.svg'
 import progressGlyph from './states/progress.svg'
+import scheduledGlyph from './states/scheduled.svg'
 import warningGlyph from './states/warning.svg'
 import {Icon, embedded} from './style.ts'
 import {visuallyHidden} from './styles.ts'
@@ -25,6 +26,7 @@ const STATE_GLYPHS = {
 	inactive: inactiveGlyph,
 	new: newGlyph,
 	progress: progressGlyph,
+	scheduled: scheduledGlyph,
 	warning: warningGlyph
 } satisfies Record<State, string>
 
