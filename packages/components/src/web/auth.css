@@ -149,12 +149,14 @@
 
 		.auth-person > .design-row-content {
 			align-content: center;
+			box-sizing: border-box;
 			column-gap: 8px;
 			flex: 1 1 auto;
 			grid-template-columns: 24px minmax(0, 1fr);
 			grid-template-rows: auto auto;
 			min-height: 48px;
-			padding-block: 4px;
+			padding-block: 0;
+			row-gap: 0;
 		}
 
 		.auth-person .auth-device,
@@ -278,13 +280,15 @@
 
 		.auth-people-row > .design-row-content {
 			align-content: center;
+			box-sizing: border-box;
 			column-gap: 8px;
 			display: grid;
 			flex: 1 1 auto;
 			grid-template-columns: 24px minmax(0, 1fr);
 			grid-template-rows: auto auto;
 			min-height: 48px;
-			padding-block: 4px;
+			padding-block: 0;
+			row-gap: 0;
 		}
 
 		.auth-people-name,
