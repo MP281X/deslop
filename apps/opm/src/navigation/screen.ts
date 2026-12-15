@@ -280,6 +280,8 @@ export function chapterParts(
 		// The chapters on screen are the copy saved on this device, as the account is not admitted.
 		offline: Option.isSome(model.offline),
 		// The chapter the web's detail shows: the one chosen in the list, else the one to pick up, beside the list where there is room.
+		// Whose library is on screen, so a split mounted in this one's place resumes a column only for the same account; none until the account is read.
+		owner: pipe(viewer, Option.map(Struct.get('id')), Option.getOrElse(Function.constant(''))),
 		preview: {chapter: Option.orElse(picked, () => resumeOf(chapters.chapters.rows)), chosen: Option.isSome(picked)},
 		// Where a chapter's row in the web list leads: its detail.
 		previewHref: (row: ChapterRow) =>

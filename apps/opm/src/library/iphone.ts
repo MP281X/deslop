@@ -307,6 +307,11 @@ function coveredRows(screen: OpmScreen) {
 }
 
 // The series chosen, else the one the home lists first: its name, large, titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits in place and is otherwise empty.
+// What a column shows under whose account; nothing to resume until the account is read.
+export function placeOf(screen: OpmScreen, shown: string) {
+	return String.isEmpty(screen.owner) ? '' : `${screen.owner}:${shown}`
+}
+
 export function detail(screen: OpmScreen, theme: Theme, read: PaneRead) {
 	return {
 		content: () =>
@@ -321,6 +326,7 @@ export function detail(screen: OpmScreen, theme: Theme, read: PaneRead) {
 				selection: {id: Option.none(), select: screen.chapterChosen}
 			}),
 		large: false,
+		place: placeOf(screen, `chapters:${screen.series}`),
 		// The chapters' failure is the list's to say; the detail only waits with it.
 		read: PaneRead.is('Loading')(read) ? LOADING : READY,
 		subtitle: screen.notice,

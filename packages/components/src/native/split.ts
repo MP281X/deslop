@@ -29,6 +29,8 @@ export type ColumnOptions<M> = {
 	readonly large?: boolean | undefined
 	// What the column lists, such as `Notes`: a failed read is then titled “Couldn’t Load Notes”, its problem the cause under it. Without one, the problem is the title.
 	readonly noun?: string | undefined
+	// What the column shows under whose account, such as `github:5:chapters:one-piece`. A split mounted in this one's place, such as after OPM's reader, resumes the column only at the same place; a title can repeat across items and accounts. Without one, the column opens at its top.
+	readonly place?: string | undefined
 	readonly range?: RangeOptions
 	readonly read: PaneRead
 	// A line under the title, such as a key's masked value or the list's count.
@@ -225,9 +227,8 @@ export function splitPane<M>(
 					.children(
 						split<M>()
 							.prop('scopedSearch', options.scopedSearch === true)
-							// A split mounted in this one's place, such as after OPM's reader, resumes a column only while it shows the same thing.
-							.prop('listPlace', options.list.title)
-							.prop('detailPlace', options.detail.title)
+							.prop('listPlace', options.list.place ?? '')
+							.prop('detailPlace', options.detail.place ?? '')
 							.children(
 								ui
 									.Group<M>()

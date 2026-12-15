@@ -17,7 +17,7 @@ import {shellProblem} from '@deslop/components/shell'
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
-import {detail, home} from '#library/iphone.ts'
+import {detail, home, placeOf} from '#library/iphone.ts'
 import {RESUME, toolbarOf} from '#navigation/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
@@ -44,6 +44,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				detail: detail(screen, theme, read),
 				list: {
 					content: layout => home(screen, theme, layout),
+					place: placeOf(screen, 'series'),
 					read,
 					title: 'OPM',
 					toolbar: {
