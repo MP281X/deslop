@@ -26,6 +26,8 @@ export class Account extends Schema.Class<Account, {readonly brand: unique symbo
 export class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('auth/Person')({
 	...Account.fields,
 	requestedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+	// When each of their live browser sessions last made a request, if it has.
+	sessions: Schema.Array(Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)),
 	since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
 }) {}
 
@@ -41,7 +43,8 @@ export class PeopleReadError extends Schema.TaggedError<PeopleReadError, {readon
 
 export const PeopleRpcs = RpcGroup.make(
 	Rpc.make('people.watch', {error: PeopleReadError, stream: true, success: Schema.Array(Person)}).middleware(RpcAdmin),
-	Rpc.make('people.admit', {error: AuthError, payload: AdmitParams, success: Person}).middleware(RpcAdmin)
+	Rpc.make('people.admit', {error: AuthError, payload: AdmitParams, success: Person}).middleware(RpcAdmin),
+	Rpc.make('people.remove', {error: AuthError, payload: {id: UserId}, success: Person}).middleware(RpcAdmin)
 ).middleware(RpcMember)
 
 export type MemberStatus = typeof MemberStatus.Type

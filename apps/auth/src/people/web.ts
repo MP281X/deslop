@@ -1,49 +1,70 @@
-import {Function, Option} from 'effect'
+import {Array, Option} from 'effect'
 
+import {Figure} from '@deslop/components/format'
+import type {ToolbarOptions} from '@deslop/components/model'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import {facts} from '@deslop/components/web/split'
+import {quantity} from '@deslop/components/web/row'
 import type {Sheet} from '@deslop/components/web/split'
-import {caption} from '@deslop/components/web/styles'
+import {caption, muted} from '@deslop/components/web/styles'
 
+import {ACTS, answerId, sessionsText} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 
 import type {DirectoryScreen} from '#identity/screen.ts'
 
-// A person's role in its colour: waiting for an answer in amber, Admin in blue, Member in green.
-export function roleMark(h: WebHost, person: AuthRow) {
-	if (person.waiting) return Row.State(h, 'warning', 'Waiting')
-	return Row.Status(h, {tone: person.facts.role === 'Admin' ? 'progress' : 'healthy'}).children(person.facts.role)
+// A person's active sessions as a share of all of them, `1 of 12`, or that they have none.
+export function sessionsCell(h: WebHost, person: AuthRow) {
+	if (person.sessions.total === 0) return h.span.style(muted).children(sessionsText(person.sessions))
+	return quantity(
+		h,
+		person.sessions.active / person.sessions.total,
+		Figure.make({prefix: '', slot: 'none', unit: '', value: sessionsText(person.sessions)}),
+		{tone: 'healthy', width: 40}
+	)
 }
 
-// A person's page: their handle, how they sign in, and when they asked to join or since when they have been in. Approve and Deny are its header's.
-export function personPage(h: WebHost, person: AuthRow) {
-	return facts(h, 'person', [
-		{label: 'Handle', symbol: 'info.circle', value: person.facts.username},
-		{label: 'Sign-in', symbol: person.facts.signIn === 'GitHub' ? 'globe' : 'lock', value: person.facts.signIn},
-		{
-			label: person.waiting ? 'Requested' : 'Joined',
-			symbol: 'clock',
-			value: Option.getOrElse(person.item.trailing, Function.constant('—'))
-		}
-	])
+// A person's acts as labelled buttons, Deny before Approve; Deny and Remove ask first. While a write is on its way they wait.
+export function actButtons(
+	h: WebHost,
+	person: AuthRow,
+	options: {readonly choose: ToolbarOptions['choose']; readonly disabled: boolean}
+) {
+	return Array.map(person.acts, act =>
+		options.choose(
+			h.button
+				.key(act)
+				.class('split-button')
+				.attrs({
+					'aria-label': `${ACTS[act].label} ${person.handle}`,
+					'data-danger': ACTS[act].destructive ? '' : undefined,
+					type: 'button'
+				})
+				.disabled(options.disabled)
+				.children(ACTS[act].label),
+			'click',
+			() => (options.disabled ? Option.none() : Option.some(answerId(act, person.id)))
+		)
+	)
 }
 
-// The question before a waiting person is turned away.
-export function DenySheet(h: WebHost, screen: DirectoryScreen) {
-	return Option.flatMap(screen.deny, deny =>
+// The question before a person is denied or removed, naming their handle.
+export function AskSheet(h: WebHost, screen: DirectoryScreen) {
+	return Option.flatMap(screen.ask, ask =>
 		Option.map(
-			deny.prompt,
+			ask.prompt,
 			prompt =>
 				({
 					actions: [
-						deny.cancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
-						deny
-							.confirm(h.button.class('split-button').attrs({'data-danger': '', type: 'button'}), 'click', prompt.id)
-							.children('Deny')
+						ask.cancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
+						ask
+							.confirm(h.button.class('split-button').attrs({'data-danger': '', type: 'button'}), 'click', {
+								act: prompt.act,
+								id: prompt.id
+							})
+							.children(prompt.confirm)
 					],
-					body: h.p.style(caption).children('Their request for access is declined.'),
-					dismiss: deny.cancel,
+					body: h.p.style(caption).children(prompt.note),
+					dismiss: ask.cancel,
 					label: prompt.label,
 					open: true,
 					pending: false

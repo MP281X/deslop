@@ -13,12 +13,12 @@ import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {AuthScreen, ShellScreen} from '#app'
-import {Admit, AuthReadFailure, AuthReads, AuthRoute, ReturnTo, isHome, navigation, readValue} from '#reads'
+import {Admit, AuthReadFailure, AuthReads, AuthRoute, Remove, ReturnTo, isHome, navigation, readValue} from '#reads'
 
 import {Pane, paneId, paneOfRoute} from '#home/screen.ts'
 import {SignedAccount} from '#identity/contract.ts'
-import {AdmissionTarget, denialOf, isPending, peopleFields, peopleMessages} from '#people/screen.ts'
-import type {Answer, PeopleRead} from '#people/screen.ts'
+import {Asking, actsFor, isPending, peopleFields, peopleMessages, questionOf} from '#people/screen.ts'
+import type {Answer, AskedAct, PeopleRead} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import type {SessionsRead} from '#sessions/screen.ts'
 
@@ -126,7 +126,7 @@ export function answeringAdmin(model: Model) {
 	)
 }
 
-// The answer a choice gives an admin to send, while no other is on its way and the person still waits.
+// The act a choice gives an admin, while no other write is on its way and the act still fits the person.
 export function answerOf(model: Model, answer: Answer) {
 	return Option.all({
 		admin: answeringAdmin(model),
@@ -135,31 +135,32 @@ export function answerOf(model: Model, answer: Answer) {
 			found =>
 				!isPending(model.admission) &&
 				Option.exists(readValue(model.people), rows =>
-					Array.some(rows, person => person.id === found.id && person.role === 'Waiting')
+					Array.some(rows, person => person.id === found.id && Array.contains(actsFor(person.role), found.act))
 				)
 		)
 	})
 }
 
-// The denial an admin confirms, while no other answer is on its way and the person still waits. The confirmation names the person, so it holds whichever of the dialog's close and its answer arrives first.
-export function denialToConfirm(model: Model, id: UserId) {
+// The denial or removal an admin confirms, while no other write is on its way and the act still fits the person. The confirmation names both, so it holds whichever of the dialog's close and its answer arrives first.
+export function confirmable(model: Model, asked: {readonly act: AskedAct; readonly id: UserId}) {
 	return Option.all({
 		admin: answeringAdmin(model),
 		target: Option.liftPredicate(
-			AdmissionTarget.make({id}),
-			target => !isPending(model.admission) && Option.isSome(denialOf(model.people, Option.some(target)))
+			Asking.make(asked),
+			target => !isPending(model.admission) && Option.isSome(questionOf(model.people, Option.some(target)))
 		)
 	})
 }
 
-export function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
-	return pipe(
-		Admit.make(answer),
-		Command.match({
-			onFailure: error => Message.Admission({error: Option.some(error.message), id: answer.id, viewer}),
-			onSuccess: () => Message.Admission({error: Option.none(), id: answer.id, viewer})
-		})
-	)
+// The write an act sends: approving or denying answers a request, removing takes a member out.
+export function actOn(viewer: UserId, answer: {readonly act: Answer['act']; readonly id: UserId}) {
+	const settle = {
+		onFailure: (error: {readonly message: string}) =>
+			Message.Admission({error: Option.some(error.message), id: answer.id, viewer}),
+		onSuccess: () => Message.Admission({error: Option.none(), id: answer.id, viewer})
+	}
+	if (answer.act === 'remove') return pipe(Remove.make({id: answer.id}), Command.match(settle))
+	return pipe(Admit.make({allow: answer.act === 'approve', id: answer.id}), Command.match(settle))
 }
 
 export function showSignOut(viewer: Option.Option<SignedAccount>) {
@@ -279,11 +280,7 @@ export function pickStep(model: Model, picked: Option.Option<Pane>) {
 }
 
 // The open item a live read no longer holds, removed, denied or ended anywhere, leaves its page for the list. The device's saved copy is no answer: it leaves out people waiting to join, so a link to one would otherwise close before Auth answers.
-export function leaveGone(
-	route: AuthRoute,
-	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead},
-	viewer: UserId
-) {
+export function leaveGone(route: AuthRoute, reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead}) {
 	if (!isHome(route)) return []
 	return Option.exists(paneOfRoute(route), pane =>
 		Pane.match(pane, {
@@ -292,7 +289,7 @@ export function leaveGone(
 					Option.fromUndefinedOr(reads.people),
 					Option.filter(read => !isSavedRead(read)),
 					Option.flatMap(readValue),
-					Option.exists(rows => !Array.some(rows, person => person.id === found.id && person.id !== viewer))
+					Option.exists(rows => !Array.some(rows, person => person.id === found.id))
 				),
 			Session: found =>
 				pipe(
@@ -307,7 +304,7 @@ export function leaveGone(
 		: []
 }
 
-// What failed on an item, said on its page on the web and as an alert on the iPhone: the answer to a person, or the end of a session.
+// What failed on an item, said on its page on the web and as an alert on the iPhone: an act on a person, or the end of a session.
 export function failureOf(model: Model) {
 	return pipe(
 		model.endFailed,
@@ -323,7 +320,7 @@ export function failureOf(model: Model) {
 					cause: text,
 					id: paneId(Pane.cases.Person.make({id: found.id})),
 					text,
-					title: 'Couldn’t Answer Request'
+					title: 'Couldn’t Change Access'
 				}))
 			)
 		)

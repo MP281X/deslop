@@ -4,6 +4,7 @@ import {
 	Config,
 	Context,
 	DateTime,
+	Duration,
 	Effect,
 	HashSet,
 	Layer,
@@ -86,7 +87,8 @@ export function roleOf(admins: readonly GitHubId[], id: UserId, row: Option.Opti
 	return 'Waiting' as const
 }
 
-function personOf(admins: readonly GitHubId[], row: Member) {
+// A stored person as listed, with when each of their live browser sessions last made a request.
+function personOf(admins: readonly GitHubId[], row: Member, sessions: readonly Option.Option<DateTime.Utc>[] = []) {
 	const listed = Option.contains<MemberStatus>(row.status, 'Waiting') ? ('Waiting' as const) : ('Member' as const)
 	return Person.make({
 		admin: isAdmin(admins, row.id),
@@ -95,6 +97,7 @@ function personOf(admins: readonly GitHubId[], row: Member) {
 		requestedAt: row.requestedAt,
 		// People lists someone as waiting only while their browser asks, whatever the tailnet lets them do.
 		role: isAdmin(admins, row.id) ? ('Admin' as const) : listed,
+		sessions,
 		since: row.since
 	})
 }
@@ -129,7 +132,7 @@ export class People extends Context.Service<
 			tailnet: boolean
 		) => Effect.Effect<Member, AuthError>
 		readonly remove: (id: UserId, admin: Admin) => Effect.Effect<Person, AuthError>
-		readonly watch: (admin: Admin) => Stream.Stream<Person[], PeopleReadError>
+		readonly watch: (admin: Admin) => Stream.Stream<readonly Person[], PeopleReadError>
 	}
 >()('@deslop/auth/people/server/People') {
 	static readonly migrations = peopleMigrations
@@ -180,7 +183,11 @@ export class People extends Context.Service<
 				})
 				const list = Effect.fn('People.list')(
 					function* (_admin: Admin) {
-						const known = Array.map(yield* all(), row => personOf(admins, row))
+						const activity = Array.groupBy(yield* sessions.live, Struct.get('userId'))
+						function sessionsOf(id: UserId) {
+							return Array.map(activity[id] ?? [], Struct.get('lastActivityAt'))
+						}
+						const known = Array.map(yield* all(), row => personOf(admins, row, sessionsOf(row.id)))
 						const knownIds = HashSet.fromIterable(Array.map(known, person => person.id))
 						return Array.sort(
 							[
@@ -195,6 +202,7 @@ export class People extends Context.Service<
 											name: `GitHub ${id}`,
 											requestedAt: Option.none(),
 											role: 'Admin',
+											sessions: sessionsOf(UserId.make(`github:${id}`)),
 											since: Option.none()
 										})
 									)
@@ -311,7 +319,19 @@ export class People extends Context.Service<
 						withReactivity,
 						asAuthError('Cannot remove the person; no changes committed')
 					),
-					watch: admin => Stream.buffer(sql.reactive(['people'], list(admin)), {capacity: 1, strategy: 'sliding'})
+					// A person's sessions refresh as they sign in or out, and their activity each minute.
+					watch: admin =>
+						sql.reactive(['people', 'sessions'], list(admin)).pipe(
+							Stream.merge(
+								// Activity moves without a write to people or sessions, so it is read again each minute.
+								Stream.tick(Duration.minutes(1)).pipe(
+									Stream.drop(1),
+									Stream.mapEffect(() => list(admin))
+								)
+							),
+							Stream.changesWith(Schema.toEquivalence(Schema.Array(Person))),
+							Stream.buffer({capacity: 1, strategy: 'sliding'})
+						)
 				})
 			})
 		),

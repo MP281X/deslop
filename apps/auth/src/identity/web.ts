@@ -15,7 +15,7 @@ import {accessProblem} from './screen.ts'
 
 import {detail, home, pageHref} from '#home/web.ts'
 import type {Directory} from '#home/web.ts'
-import {DenySheet} from '#people/web.ts'
+import {AskSheet} from '#people/web.ts'
 import {EndingSheet} from '#sessions/web.ts'
 
 type WebLeaf = PaneLeaf<View.Input<never>>
@@ -91,7 +91,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 		}),
 		sheet(
 			h,
-			Option.getOrElse(screen.kind === 'directory' ? DenySheet(h, screen) : Option.none(), () => EndingSheet(h, screen))
+			Option.getOrElse(screen.kind === 'directory' ? AskSheet(h, screen) : Option.none(), () => EndingSheet(h, screen))
 		),
 		...Option.toArray(
 			accountNotice(

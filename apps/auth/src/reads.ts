@@ -143,6 +143,9 @@ const makeReads = Effect.fnUntraced(function* () {
 				'afterAdmission'
 			)
 		),
+		remove: Effect.fnUntraced(function* (id: UserId) {
+			yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('people.remove', {id})
+		}),
 		requests: Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'sessions.requests', {range})),
 		sessions: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'sessions.watch')),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
@@ -164,6 +167,15 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {
 		Effect.gen(function* () {
 			const reads = yield* AuthReads
 			return args => reads.admit(AdmitParams.make(args))
+		})
+	)
+}
+
+export class Remove extends Command.Service<Remove>()('Auth/Remove', {args: {id: UserId}, error: AuthReadFailure}) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const reads = yield* AuthReads
+			return args => reads.remove(args.id)
 		})
 	)
 }
@@ -190,4 +202,8 @@ export class StartSignIn extends Command.Service<StartSignIn>()('Auth/StartSignI
 export class ReturnTo extends Command.Service<ReturnTo>()('Auth/ReturnTo', {args: {next: Schema.String}}) {}
 
 // Auth's own part of what a host mounts on: its reads, and the commands that run on them.
-export const layerAuth = Admit.layer.pipe(Layer.merge(EndSession.layer), Layer.provideMerge(AuthReads.layer))
+export const layerAuth = Admit.layer.pipe(
+	Layer.merge(Remove.layer),
+	Layer.merge(EndSession.layer),
+	Layer.provideMerge(AuthReads.layer)
+)

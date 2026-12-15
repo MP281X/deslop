@@ -62,7 +62,7 @@ function modelOf(
 	return {
 		account: AsyncResult.success(Option.some(viewer)),
 		admission: Option.none(),
-		denying: Option.none(),
+		asking: Option.none(),
 		endFailed: Option.none(),
 		endPending: HashSet.empty(),
 		ending: Option.none(),

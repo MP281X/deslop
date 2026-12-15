@@ -28,7 +28,10 @@ function layer(forgotten = MutableRef.make(Array.empty<UserId>())) {
 			)
 		),
 		Layer.provide(
-			Layer.mock(Sessions, {forgetPerson: id => Effect.sync(() => MutableRef.update(forgotten, Array.append(id)))})
+			Layer.mock(Sessions, {
+				forgetPerson: id => Effect.sync(() => MutableRef.update(forgotten, Array.append(id))),
+				live: Effect.succeed([])
+			})
 		),
 		Layer.provide(NodeServices.layer),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: '1'}))),

@@ -289,6 +289,6 @@ export function shownPane(selected: Option.Option<string>, board: Option.Option<
 				Option.map(session => Pane.cases.Session.make({id: session.id}))
 			)
 		),
-		Option.orElse(() => Option.map(Array.head(people), person => Pane.cases.Person.make({id: person.item.id})))
+		Option.orElse(() => Option.map(Array.head(people), person => Pane.cases.Person.make({id: person.id})))
 	)
 }
