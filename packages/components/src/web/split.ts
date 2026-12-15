@@ -199,7 +199,9 @@ export function splitPane<M>(
 		.onMount(KeepPlace({}))
 		.attrs({
 			'data-beside': options.beside === true ? '' : undefined,
-			'data-open': Option.isSome(options.back) ? '' : undefined
+			'data-open': Option.isSome(options.back) ? '' : undefined,
+			// The rail has room for app icons only, so the list's title opens the app's pages.
+			'data-pages': Array.isReadonlyArrayNonEmpty(options.pages ?? []) ? '' : undefined
 		})
 		.children(
 			Predicate.isNotUndefined(options.notice) && readNotice(h, options.notice),
