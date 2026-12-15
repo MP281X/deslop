@@ -188,19 +188,14 @@
 	}
 }
 
-/* The rail has no room for the app's pages: a chevron after the list's title opens the sidebar over the rail, as the folded header's switch opens it as a sheet. */
+/* The rail has no room for the app's pages: the same switch before the list's title, its chevron alone, opens the sidebar over the rail, as the folded header's switch opens it as a sheet. */
 @media (640px <= width < 1100px) {
 	.split[data-pages] [data-pane='list'] .split-switch {
 		display: inline-flex;
 		height: 32px;
-		margin-inline-start: calc(4px - 16px);
-		order: 1;
 	}
 	.split[data-pages] [data-pane='list'] .split-switch > img {
 		display: none;
-	}
-	.split[data-pages] [data-pane='list'] .split-head > h1 ~ * {
-		order: 2;
 	}
 	.split > .split-side:popover-open {
 		align-items: stretch;
@@ -257,6 +252,8 @@
 	flex: none;
 	gap: 8px;
 	height: 44px;
+	justify-content: center;
+	min-width: 32px;
 	padding: 0;
 }
 
