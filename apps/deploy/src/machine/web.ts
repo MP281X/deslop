@@ -24,7 +24,6 @@ import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {LinePlot} from '@deslop/components/web/plot'
 import {Row, meter} from '@deslop/components/web/row'
-import {section} from '@deslop/components/web/split'
 import type {ColumnOptions, list} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -39,8 +38,7 @@ import {
 	cpuAt,
 	memoryAt,
 	readingTime,
-	type Board,
-	type HistoryNotice
+	type Board
 } from './screen.ts'
 
 import type {ItemId} from '#inventory/contract.ts'
@@ -54,22 +52,12 @@ export function toneOf(health: string) {
 	return undefined
 }
 
-// A history problem: red with Retry when asking again can help, else amber.
-function noticeRow(h: WebHost, screen: DeployScreen, id: string, notice: HistoryNotice) {
-	return Row.Root(h, {key: id}).children(
-		Row.Content(h).children(Row.Title(h, {text: notice.line, tone: notice.retry ? 'error' : 'warning'})),
-		notice.retry && screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
+export function problemRow(h: WebHost, id: string, problem: Option.Option<string>) {
+	return Option.getOrUndefined(
+		Option.map(problem, text =>
+			Row.Root(h, {key: id}).children(Row.Content(h).children(Row.Title(h, {text, tone: 'warning'})))
+		)
 	)
-}
-
-// The machine's history notice in its own section under its chart.
-export function noticeSection(h: WebHost, screen: DeployScreen, key: string, notice: Option.Option<HistoryNotice>) {
-	return Option.getOrUndefined(Option.map(notice, found => section(h, key, '', noticeRow(h, screen, key, found))))
-}
-
-// Why a section's history may be missing, with Retry, in the section it belongs to.
-export function problemRow(h: WebHost, screen: DeployScreen, id: string, problem: Option.Option<string>) {
-	return Option.getOrUndefined(Option.map(problem, line => noticeRow(h, screen, id, {line, retry: true})))
 }
 
 // The board and what a tap on its chart chose, which both columns draw from.
@@ -147,14 +135,15 @@ function band(
 	key: string,
 	options: {
 		readonly chart?: View.Input<never> | undefined
-		readonly fraction: number
+		readonly fraction?: number | undefined
 		readonly mark?: View.Content<never>
 		readonly note: Resource
 		readonly value: Figure
 	}
 ) {
-	const tone = options.fraction >= NEARLY_FULL ? 'warning' : 'ink'
-	const label = `${options.note} ${figureText(options.value)}`
+	const active = (options.fraction ?? 0) >= NEARLY_FULL ? 'warning' : 'healthy'
+	const tone = Predicate.isUndefined(options.fraction) ? 'inactive' : active
+	const label = `${options.note} ${Predicate.isUndefined(options.fraction) ? 'unavailable' : figureText(options.value)}`
 	return h.div
 		.key(key)
 		.class('deploy-band')
@@ -165,7 +154,7 @@ function band(
 							.class('deploy-dial')
 							.attr('title', label)
 							.children(
-								meter(h, options.fraction, {label, ring: 52, thickness: 0.16, tone}),
+								meter(h, options.fraction ?? 0, {label, ring: 52, thickness: 0.16, tone}),
 								Icon(h, RESOURCE_SYMBOLS[options.note], 20)
 							)
 					: [options.mark, h.b.attr('title', figureText(options.value)).children(options.note)]
@@ -259,7 +248,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 			({
 				content: () =>
 					Option.match(directory.board, {
-						onNone: () => noticeSection(h, screen, 'history', screen.historyNotice),
+						onNone: Function.constUndefined,
 						onSome: board => {
 							const times = plotTimes(board, screen.historyRange)
 							const cpus = Array.map(board.moments, moment => cpuAt(moment, Option.none()))
@@ -273,7 +262,6 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 							const diskTotal = machine.diskTotal / 1e9
 							const disk = Option.getOrElse(machine.diskUsed, Function.constant(0)) / 1e9
 							return h.div.key(MACHINE).children(
-								noticeSection(h, screen, 'history', screen.historyNotice),
 								band(h, 'cpu', {
 									chart: LinePlot(h, {
 										label: `CPU, last ${rangeLabel(screen.historyRange)}`,
@@ -282,7 +270,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 										ticks: [0, 50, 100],
 										times
 									}),
-									fraction: cpu / 100,
+									fraction: Option.isNone(usage.cpu) ? undefined : cpu / 100,
 									note: 'CPU',
 									value: percentFigure(cpu)
 								}),
@@ -297,7 +285,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 											ticks: capacityTicks(ramTotal),
 											times
 										}),
-										fraction: ram / ramTotal,
+										fraction: Option.isNone(usage.memory) ? undefined : ram / ramTotal,
 										note: 'RAM',
 										value: capacityFigure(ram)
 									}),
@@ -316,7 +304,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 											ticks: capacityTicks(diskTotal),
 											times
 										}),
-										fraction: disk / diskTotal,
+										fraction: Option.isNone(machine.diskUsed) ? undefined : disk / diskTotal,
 										note: 'Disk',
 										value: capacityFigure(disk)
 									})

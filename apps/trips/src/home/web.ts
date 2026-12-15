@@ -66,27 +66,24 @@ export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 						)
 					)
 				),
-			// A travel day: its date and route, its legs and time and its state, then each leg.
+			// A travel day: its date and route, its time and its state, then each leg.
 			...Array.map(flights.sections, day =>
 				h.div
 					.key(day.key)
 					.class('split-section trips-day')
 					.attr('data-slot', 'section')
 					.children(
-						h.h2
-							.attr('data-slot', 'heading')
-							.children(
-								h.span.children(day.title),
-								h.span.class('split-count').children(day.route),
-								h.span
-									.class('split-trailing')
-									.children(
-										h.span
-											.class('trips-quiet')
-											.children(h.span.class('trips-day-count').children(`${day.count} · `), day.duration),
-										Row.State(h, day.state.state, day.state.text)
-									)
-							),
+						h.h2.attr('data-slot', 'heading').children(
+							h.span.children(day.title),
+							h.span.class('split-count').children(day.route),
+							// The day's length beside a single leg is that leg's bar, and a leg's loud state is said on its row, so the heading keeps only what its rows don't.
+							h.span
+								.class('split-trailing')
+								.children(
+									day.legs.length > 1 && h.span.class('trips-quiet').children(day.duration),
+									!loud(day.state.state) && Row.State(h, day.state.state, day.state.text)
+								)
+						),
 
 						// One leg: its mark, its times, its stations over the line under them, and its time on board as a share of the day's longest.
 						h.div.attr('role', 'list').children(

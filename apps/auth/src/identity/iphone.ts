@@ -49,9 +49,9 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 			detail: detail(h, screen, directory),
 			list: {
 				content: layout => home(screen, directory, layout),
-				read: screen.home.read,
 				// A failed refresh keeps its notice; nothing else belongs above the title.
-				subtitle: Option.getOrUndefined(screen.home.stale),
+				notice: Option.getOrUndefined(screen.home.stale),
+				read: screen.home.read,
 				title: 'Auth',
 				toolbar: screen.toolbar
 			},

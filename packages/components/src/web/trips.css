@@ -4,7 +4,7 @@
 	font-weight: 400;
 }
 
-/* The day's heading: its date in ink, its route quieter, then its legs and time beside its state. */
+/* The day's heading: its date in ink, its route quieter, then its time and a state its rows don't already say. */
 .trips-day > h2 > span:first-child {
 	color: var(--ink);
 }
@@ -21,11 +21,8 @@
 	flex: none;
 	gap: 12px;
 }
-/* Narrow, the legs and time and the state move under the date and route rather than cut the route. */
+/* Narrow, the time and the state move under the date and route rather than cut the route. */
 @container (width < 440px) {
-	.trips-day-count {
-		display: none;
-	}
 	.trips-day > h2 {
 		flex-wrap: wrap;
 		padding-block: 4px;

@@ -5,6 +5,7 @@ import UIKit
 
 final class PaneSplitProps: UIBaseViewProps {
   @Field var scopedSearch = false
+  @Field var single = false
   // What each column shows, so a split mounted in this one's place resumes
   // only the columns that still show the same thing.
   @Field var listPlace = ""
@@ -213,7 +214,9 @@ struct PaneSplitView: ExpoSwiftUI.View {
   // their layout lets a drag or text entry continue through the bend.
   @ViewBuilder
   private var columns: some View {
-    if width == .regular {
+    if props.single {
+      NavigationStack { list }
+    } else if width == .regular {
       let stacked = bent && portrait
       GeometryReader { bounds in
         let insets = bounds.safeAreaInsets

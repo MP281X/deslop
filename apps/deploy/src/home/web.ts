@@ -5,7 +5,7 @@ import {colors} from '@deslop/components/tokens'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, meter, quantity, stateMark} from '@deslop/components/web/row'
+import {Row, meter, quantity} from '@deslop/components/web/row'
 import type {Target} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
 import {visuallyHidden} from '@deslop/components/web/styles'
@@ -17,7 +17,7 @@ import {SECTIONS} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
 import {MACHINE} from '#machine/screen.ts'
-import {opening} from '#machine/web.ts'
+import {machinePage, opening} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 import {NO_USAGE} from '#metrics/screen.ts'
 import type {Usage} from '#metrics/screen.ts'
@@ -27,7 +27,7 @@ const UNREAD = Figure.make({prefix: '', slot: 'none', unit: '', value: '—'})
 export type App = DeployScreen['list'][number]
 type Machine = Option.Option.Value<DeployScreen['machine']>
 
-// A reading drawn against the heaviest in the list, or as a ring of what the machine has, then its figure; a dash where the range read nothing.
+// Bars and rings both show the share of machine capacity; a dash where the range read nothing.
 function reading(
 	h: WebHost,
 	label: string,
@@ -47,10 +47,14 @@ function reading(
 			.attr('title', label)
 			.children(
 				Icon(h, cpu ? 'cpu' : 'memorychip', 14),
-				Option.match(value, {
-					onNone: () => h.span.children('—'),
-					onSome: found => meter(h, found / options.whole, {label, tone: cpu ? 'progress' : 'new'})
-				})
+				pipe(
+					value,
+					Option.filter(() => options.whole > 0),
+					Option.match({
+						onNone: () => h.span.children('—'),
+						onSome: found => meter(h, found / options.whole, {label, tone: cpu ? 'progress' : 'new'})
+					})
+				)
 			)
 	}
 	return h.span
@@ -59,7 +63,10 @@ function reading(
 			h.span.style(visuallyHidden).children(`${label} `),
 			quantity(
 				h,
-				Option.match(value, {onNone: Function.constant(0), onSome: found => found / options.whole}),
+				Option.match(value, {
+					onNone: Function.constant(0),
+					onSome: found => (options.whole > 0 ? found / options.whole : 0)
+				}),
 				Option.match(value, {onNone: Function.constant(UNREAD), onSome: options.figure}),
 				options.ring ? {ring: 16, tone: 'healthy', width: options.width} : {width: options.width}
 			)
@@ -93,7 +100,7 @@ export function usageRow(
 					h.span.class('deploy-name').children(
 						unit.mark,
 						Predicate.isUndefined(unit.reason)
-							? Row.Title(h, {text: unit.title})
+							? Row.Title(h, {text: unit.title, wrap: overview})
 							: Row.Labels(h).children(
 									Row.Title(h, {text: unit.title, wrap: true}),
 									Row.Line(h, {wrap: true})
@@ -124,7 +131,7 @@ function appState(h: WebHost, app: App, options: {readonly overview: boolean}) {
 	if (options.overview) {
 		return Row.Status(h, {tone: app.status.tone})
 			.attrs({'aria-label': app.status.text, role: 'img', title: app.status.text})
-			.children(stateMark(h, app.status.tone))
+			.children(h.i.class('deploy-dot'))
 	}
 	const badge = Option.getOrUndefined(app.badge)
 	if (badge?.symbol === 'arrow.clockwise' && app.item.health === 'quiet') {
@@ -140,29 +147,11 @@ export function workloadSections(
 	h: WebHost,
 	apps: readonly App[],
 	means: Directory['means'],
+	memoryTotal: number,
 	screen: Option.Option<DeployScreen>
 ) {
 	const groups = Array.groupBy(apps, Struct.get('section'))
-	function usageOf(app: App) {
-		return pipe(
-			means,
-			Option.flatMap(found => Record.get(found.apps, itemOwner(app.item))),
-			Option.getOrElse(Function.constant(NO_USAGE))
-		)
-	}
-	const drawn = pipe(
-		apps,
-		Array.filter(app => !app.job),
-		Array.map(usageOf)
-	)
-	function peakOf(read: (usage: Usage) => Option.Option<number>) {
-		return pipe(
-			drawn,
-			Array.flatMap(found => Option.toArray(read(found))),
-			Array.reduce(1e-9, Number.max)
-		)
-	}
-	const scale = {cpu: peakOf(Struct.get('cpu')), memory: peakOf(Struct.get('memory')), ring: false}
+	const scale = {cpu: 100, memory: memoryTotal, ring: false}
 	return Array.map(SECTIONS, title => {
 		const rows = groups[title] ?? []
 		return (
@@ -203,7 +192,11 @@ export function workloadSections(
 							title: app.title,
 							tone: app.status.tone
 						},
-						usageOf(app),
+						pipe(
+							means,
+							Option.flatMap(found => Record.get(found.apps, itemOwner(app.item))),
+							Option.getOrElse(Function.constant(NO_USAGE))
+						),
 						scale
 					)
 				}),
@@ -228,9 +221,13 @@ export function usageHead(h: WebHost, range: DeployScreen['historyRange']) {
 
 export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const open = opening(screen, MACHINE)
+	const summary = machinePage(h, screen, directory)
 	return list(h, {
 		key: 'home',
 		rows: [
+			Option.isSome(directory.board) &&
+				Predicate.isNotUndefined(open.link) &&
+				Row.Content(h, {label: summary.title, target: open.link}).class('deploy-summary').children(summary.content()),
 			...Option.toArray(
 				Option.map(screen.machine, (machine: Machine) =>
 					section(
@@ -253,7 +250,13 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 					)
 				)
 			),
-			...workloadSections(h, screen.list, directory.means, Option.some(screen))
+			...workloadSections(
+				h,
+				screen.list,
+				directory.means,
+				Option.getOrUndefined(screen.machine)?.memoryTotal ?? 0,
+				Option.some(screen)
+			)
 		]
 	})
 }

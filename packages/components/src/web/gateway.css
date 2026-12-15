@@ -1,15 +1,21 @@
-/* Gateway's rows, on the page and beside list_mcp_connections: the mark, the name and its tail, the state as its coloured word with the action that answers it, then one column of bars and figures that lines up across keys, servers, apps and models at every width. */
+/* Gateway's rows, on the page and beside list_mcp_connections: the mark, then the name with its tail and any exception as its coloured word at the line's end, and under them the bar across the row. */
 [data-app='gateway'] .gateway-row-content {
 	gap: 8px;
 }
 
 [data-app='gateway'] .gateway-row-content > .design-row-labels {
-	align-items: center;
-	flex-direction: row;
-	gap: 8px;
+	gap: 6px;
+	padding-block: 8px;
 }
 
-[data-app='gateway'] .design-row-labels > .design-row-title {
+[data-app='gateway'] .gateway-line {
+	align-items: center;
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+}
+
+[data-app='gateway'] .gateway-line > .design-row-title {
 	flex: 0 1 auto;
 }
 
@@ -23,11 +29,14 @@
 	white-space: nowrap;
 }
 
-[data-app='gateway'] .gateway-state {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
+[data-app='gateway'] .gateway-line > .design-row-status {
+	margin-inline-start: auto;
 }
+
+[data-app='gateway'] .gateway-amount {
+	width: 100%;
+}
+
 [data-app='gateway'] .gateway-row > .split-button {
 	margin-inline-end: 8px;
 	padding-inline: 8px;
@@ -53,8 +62,8 @@
 	gap: 8px;
 }
 
-/* Bars take a fixed share so they line up across rows, small enough that a name and its state stay whole beside the action. */
-[data-app='gateway'] .gateway-amount {
+/* The MCP view's bar and figure take a fixed share so they line up across rows, small enough that a name and its state stay whole beside the action. */
+[data-app='gateway'] .gateway-figure {
 	flex: 0 0 30%;
 	margin-inline-end: 8px;
 	min-width: 112px;
@@ -72,18 +81,8 @@
 	text-align: center;
 }
 
-/* Only a list too narrow for the name, its state and its action on one line moves the state under the name, inside the row's one height. */
 @container (width < 440px) {
-	[data-app='gateway'] .gateway-row-content > .design-row-labels:has(.gateway-state) {
-		align-items: stretch;
-		flex-direction: column;
-		gap: 0;
-		padding-block: 0;
-	}
-}
-
-@container (width < 440px) {
-	[data-app='gateway'] .gateway-amount {
+	[data-app='gateway'] .gateway-figure {
 		flex-basis: 56px;
 		min-width: 56px;
 		grid-template-columns: minmax(0, 1fr);
@@ -91,7 +90,7 @@
 		row-gap: 4px;
 	}
 
-	[data-app='gateway'] .gateway-amount > .design-meter {
+	[data-app='gateway'] .gateway-figure > .design-meter {
 		grid-row: 2;
 		width: 100%;
 	}

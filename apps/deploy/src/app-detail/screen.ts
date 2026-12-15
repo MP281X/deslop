@@ -1,10 +1,8 @@
-import {Number, Array, DateTime, Equal, Function, HashMap, Option, String, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Equal, Function, Option, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {durationOf, inZone} from '@deslop/components/format'
-import {Control} from '@deslop/components/model'
-import type {CommandControl} from '@deslop/components/model'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
@@ -12,20 +10,17 @@ import {DeployRoute, isDetail, scopePath} from '#reads'
 import {ItemId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {accessLabel, host, shown, reasonOf, itemStatus, problemOf} from '#inventory/screen.ts'
-import {availablePorts, ownerOf, workloadName} from '#inventory/shared.ts'
+import {ownerOf, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {Sample} from '#metrics/contract.ts'
 import {appCpu, restartReason} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 import {processRows} from '#processes/screen.ts'
 
-function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
-	const listeners = Array.filter(
-		row.listeners,
-		listener => Option.isSome(listener.port) && !Option.contains(listener.address, 'container')
-	)
+function endpointsOf(row: Row) {
 	const ports = pipe(
-		listeners,
+		row.listeners,
+		Array.filter(listener => Option.isSome(listener.port) && !Option.contains(listener.address, 'container')),
 		Array.dedupeWith((first, second) => Equal.equals(first.port, second.port)),
 		Array.map(listener => ({
 			id: listener.id,
@@ -37,9 +32,6 @@ function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 				row.exposures,
 				Array.findFirst(site => Equal.equals(site.port, listener.port)),
 				Option.map(accessLabel)
-			),
-			target: Array.findFirst(listeners, candidate =>
-				Equal.equals(candidate.port, listener.port) ? HashMap.get(free, candidate.id) : Option.none()
 			)
 		}))
 	)
@@ -59,71 +51,7 @@ function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 	}
 }
 
-// A row's action IDs name the row after the action, since a menu can open on any row.
-function actionId(action: string, id: string) {
-	return `${action}:${id}`
-}
-
-export function splitAction(id: string) {
-	return pipe(
-		id,
-		String.indexOf(':'),
-		Option.match({
-			onNone: () => ({action: id, id: ''}),
-			onSome: at => ({action: String.slice(id, 0, at), id: String.slice(id, Number.increment(at))})
-		})
-	)
-}
-
-export function freePorts(rows: readonly Row[]) {
-	return HashMap.fromIterable(Array.map(availablePorts(rows), item => Tuple.make(item.id, item)))
-}
-
-// The row's ports nobody can reach yet, each with the item an exposure publishes.
-function targetsOf(ports: ReturnType<typeof endpointsOf>['ports']) {
-	return Array.getSomes(Array.map(ports, port => Option.map(port.target, target => ({label: port.label, target}))))
-}
-
-function exposeActionName(id: ItemId) {
-	return `expose.${encodeURIComponent(id)}`
-}
-
-// The port an Expose item asks for: the listener it named, if that listener is still free.
-export function exposeRequest(name: string, row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
-	return pipe(
-		targetsOf(endpointsOf(row, free).ports),
-		Array.findFirst(port => name === exposeActionName(port.target.id)),
-		Option.map(Struct.get('target'))
-	)
-}
-
-// Only unpublished ports offer a swipe action.
-export function rowMenu(
-	state: {readonly admin: boolean; readonly pending: boolean},
-	row: Row,
-	free: HashMap.HashMap<ItemId, InventoryItem>
-) {
-	if (!state.admin || Option.contains(row.item.scheduled, true)) return Array.empty<CommandControl>()
-
-	const ports = endpointsOf(row, free).ports
-
-	const targets = targetsOf(ports)
-	const several = targets.length > 1
-	// Only listeners nobody has published yet can be exposed: an exposed port changes only by removing its exposure first. The sheet asks who can reach it, so the menu names the port alone, and only when there are several.
-
-	return Array.map(targets, port =>
-		Control.cases.Command.make({
-			disabled: state.pending,
-			id: actionId(exposeActionName(port.target.id), row.item.id),
-			label: several ? `Expose port ${port.label}` : 'Expose',
-			symbol: Option.some('link')
-		})
-	)
-}
-
 type Fact = {
-	// The action a tap on the fact asks for, such as exposing its port.
-	readonly action: Option.Option<string>
 	readonly id: string
 	readonly label: string
 	// The moment a running count starts from, such as uptime's start: the iPhone counts it up by itself, and `value` is the count at the screen's last minute.
@@ -132,7 +60,7 @@ type Fact = {
 }
 
 function fact(label: string, value: string) {
-	return {action: Option.none(), id: label, label, since: Option.none(), value} satisfies Fact
+	return {id: label, label, since: Option.none(), value} satisfies Fact
 }
 
 // The facts under an app's chart: restarts, uptime, next run, unit, and each port with who can reach it.
@@ -140,8 +68,6 @@ function appFacts(
 	row: Row,
 	context: {
 		readonly endpoints: ReturnType<typeof endpointsOf>
-		// Whether a port nobody can reach yet may be exposed from its row.
-		readonly exposable: boolean
 		readonly now: DateTime.Utc
 		readonly restartPending: boolean
 		readonly restartUnavailable: boolean
@@ -184,17 +110,15 @@ function appFacts(
 					Option.map(port => fact('Port', String.String(port))),
 					Option.toArray
 				),
-			onNonEmpty: Array.map(port => {
-				const free = Option.filter(port.target, () => context.exposable)
-				const reach = Option.orElse(port.reach, () => Option.map(free, Function.constant('Not exposed')))
-				return {
-					action: Option.map(free, target => actionId(exposeActionName(target.id), item.id)),
-					id: `port:${port.id}`,
-					label: 'Port',
-					since: Option.none(),
-					value: Option.match(reach, {onNone: () => port.label, onSome: found => `${port.label} · ${found}`})
-				} satisfies Fact
-			})
+			onNonEmpty: Array.map(
+				port =>
+					({
+						id: `port:${port.id}`,
+						label: 'Port',
+						since: Option.none(),
+						value: Option.match(port.reach, {onNone: () => port.label, onSome: found => `${port.label} · ${found}`})
+					}) satisfies Fact
+			)
 		}),
 		...(Array.isReadonlyArrayNonEmpty(others)
 			? [fact('Exposure', pipe(others, Array.map(accessLabel), Array.dedupe, Array.join(' · ')))]
@@ -216,30 +140,20 @@ function hourProblems(read: AppRead) {
 // The app's detail pane: its CPU, processes, facts and endpoints.
 export function appDetail(
 	row: Row,
-	context: {
-		// Whether a port nobody can reach yet may be exposed from its row: an admin's, on a live inventory.
-		readonly exposable: boolean
-		readonly free: HashMap.HashMap<ItemId, InventoryItem>
-		readonly latest: Option.Option<Sample>
-		readonly now: DateTime.Utc
-		readonly processesCurrent: boolean
-		// A Restart just sent, until the service's own state takes over.
-		readonly request: Option.Option<string>
-	},
+	context: {readonly latest: Option.Option<Sample>; readonly now: DateTime.Utc; readonly processesCurrent: boolean},
 	read: AppRead
 ) {
 	const app = AsyncResult.value(read)
 	const problems = hourProblems(read)
 	const charted =
 		!Option.contains(row.item.scheduled, true) && (row.item.kind === 'service' || row.item.kind === 'container')
-	const endpoints = endpointsOf(row, context.free)
+	const endpoints = endpointsOf(row)
 	return {
 		charted,
 		cpu: appCpu(row.item, context.latest),
 		exposures: endpoints.exposures,
 		facts: appFacts(row, {
 			endpoints,
-			exposable: context.exposable,
 			now: context.now,
 			restartPending: AsyncResult.isInitial(read) || Option.exists(app, Struct.get('restartPending')),
 			restartUnavailable: problems.hour || problems.restarts,
@@ -258,7 +172,6 @@ export function appDetail(
 		}),
 		processes: charted ? processRows(row.item, context.now, app) : [],
 		reason: problemOf(row.item, context.now),
-		request: Option.getOrUndefined(context.request),
 		restartProblem: problems.restarts ? Option.some('Couldn’t read restarts') : Option.none(),
 		status:
 			Option.contains(row.item.scheduled, true) &&

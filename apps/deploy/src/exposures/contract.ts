@@ -1,12 +1,8 @@
 import {Schema} from 'effect'
 
-import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcAdmin, RpcMember} from '@deslop/runtime/shared/auth'
-
 import {ExposureName} from '#inventory/contract.ts'
-import {DeployError} from '#machine/contract.ts'
 
 // Who can reach a port: Deploy picks the address, the machine's tailnet name or a public app's own name on its Auth domain.
 export class ReachInput extends Schema.Class<ReachInput, {readonly brand: unique symbol}>('deploy/ReachInput')({
@@ -14,18 +10,10 @@ export class ReachInput extends Schema.Class<ReachInput, {readonly brand: unique
 	port: Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
 }) {}
 
-// MCP callers still choose the exact ownership name; the page uses the listener's identity.
+// MCP callers choose the exact ownership name.
 export class ExposeInput extends ReachInput.extend<ExposeInput>('deploy/ExposeInput')({
 	name: ExposureName.check(Schema.isNonEmpty(), Schema.isMaxLength(260))
 }) {}
-
-export const ExposuresRpcs = RpcGroup.make(
-	Rpc.make('exposures.expose', {
-		error: Schema.Union([AuthError, DeployError]),
-		payload: ReachInput,
-		success: Schema.String
-	}).middleware(RpcAdmin)
-).middleware(RpcMember)
 
 // An HTTPS mapping Deploy owns on this machine: a tailnet port, or a public hostname in front of a local port.
 export class Exposure extends Model.Class<Exposure>('Exposure')({

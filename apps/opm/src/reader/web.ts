@@ -71,23 +71,37 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) 
 	)
 )
 
-// Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
+// Only keys and taps request smooth scrolling. Catching up with a settled swipe never moves the strip.
 function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
 	const parent = node.parentElement
 	if (Predicate.isNull(parent)) return Stream.empty
-	function keydown(event: KeyboardEvent) {
-		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
-		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-		event.preventDefault()
-		const next = event.key === 'ArrowLeft' ? slot.nextElementSibling : slot.previousElementSibling
+	// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
+	function turn(step: number) {
+		const next = step > 0 ? slot.nextElementSibling : slot.previousElementSibling
 		next?.scrollIntoView({
 			behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
 			block: 'nearest',
 			inline: 'start'
 		})
 	}
+	function keydown(event: KeyboardEvent) {
+		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+		event.preventDefault()
+		turn(event.key === 'ArrowLeft' ? 1 : -1)
+	}
+	// A tap or click on the page's outer thirds turns it, within a thumb's reach on a folded phone; the middle third and any control keep theirs.
+	function click(event: MouseEvent) {
+		if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button'))) return
+		const frame = node.getBoundingClientRect()
+		if (frame.width <= 0) return
+		const at = (event.clientX - frame.left) / frame.width
+		if (at > 1 / 3 && at < 2 / 3) return
+		turn(at <= 1 / 3 ? 1 : -1)
+	}
 	return watch<never>(() => {
 		parent.addEventListener('keydown', keydown)
+		node.addEventListener('click', click)
 		const frame = requestAnimationFrame(() => {
 			if (options.place && Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1) {
 				slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
@@ -96,6 +110,7 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 		return () => {
 			cancelAnimationFrame(frame)
 			parent.removeEventListener('keydown', keydown)
+			node.removeEventListener('click', click)
 		}
 	})
 }
@@ -149,7 +164,7 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 	})
 )
 
-// The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and by the arrow keys.
+// The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe, by a tap on either side and by the arrow keys.
 function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
 		.watch(h.div, Mount.map(WatchLayout({}), readerSized))

@@ -40,9 +40,7 @@ export function healthView(
 	const items = Record.fromIterableBy(snapshot.items, Struct.get('id'))
 	const apps = Array.flatMap([...page.apps, ...jobs], entry => {
 		const item = items[entry.id]
-		return Predicate.isUndefined(item)
-			? []
-			: [listItem({item}, snapshot.time, [], {request: Option.none(), restarts: []})]
+		return Predicate.isUndefined(item) ? [] : [listItem({item}, snapshot.time, [])]
 	})
 	const memoryTotal = pipe(
 		history,
@@ -88,7 +86,7 @@ export function healthView(
 						)
 					)
 			}),
-			...workloadSections(h, apps, means, Option.none()),
+			...workloadSections(h, apps, means, memoryTotal, Option.none()),
 			Array.isReadonlyArrayNonEmpty(sites) &&
 				section(
 					h,

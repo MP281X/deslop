@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Option, String, Struct} from 'effect'
+import {Array, Cause, DateTime, Option, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployRoute, scopePath} from './reads.ts'
-import {Requested, acknowledge, inventoryStatus, selectHistory} from './workspace/screen.ts'
+import {inventoryStatus, selectHistory} from './workspace/screen.ts'
 
 import {AppId, InventoryItem, InventoryWatch, ItemId, SourceRead, UnitId} from '#inventory/contract.ts'
 import {rowsOf} from '#inventory/screen.ts'
@@ -138,20 +138,6 @@ it('keeps the machine as the default through a degraded inventory', () => {
 	)
 	assert.deepStrictEqual(degraded.defaultApp, Option.some(MACHINE))
 	assert.isTrue(Option.isNone(degraded.effectiveApp))
-})
-
-it('acknowledges each exact target without replacing another request, and a repeat replaces its own', () => {
-	const restart = Requested.make({id: first, text: 'Restart requested'})
-	const run = Requested.make({id: second, text: 'Restart requested'})
-	const next = acknowledge(acknowledge([], restart, 1), run, 2)
-	assert.deepStrictEqual(Array.map(next, Struct.get('id')), [first, second])
-	assert.deepStrictEqual(
-		Array.map(acknowledge(next, run, 3), ack => [ack.id, ack.write]),
-		[
-			[first, 1],
-			[second, 3]
-		]
-	)
 })
 
 it('a job opened from its service goes back to that service, a service back to the list, and the worker opens its own detail', () => {

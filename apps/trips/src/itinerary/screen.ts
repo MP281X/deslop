@@ -304,7 +304,7 @@ function nextOf(
 	}
 }
 
-// One travel day: its date and route, how many legs and how long, its state, and each leg drawn on the day's own clock.
+// One travel day: its date and route, how long, its state, and each leg drawn on the day's own clock.
 function daySection(
 	day: Journey,
 	now: DateTime.Utc,
@@ -320,12 +320,9 @@ function daySection(
 		1,
 		Array.reduce(legs, 0, (most, leg) => Number.max(most, leg.minutes))
 	)
-	const mode = Array.every(day, flight => flight.mode === first.mode) ? first.mode : 'leg'
-	const plural = mode === 'bus' ? 'buses' : `${mode}s`
 	return {
 		// Still ahead or under way, rather than travelled.
 		coming: options.coming,
-		count: `${day.length} ${day.length === 1 ? mode : plural}`,
 		duration: spanOf(DateTime.distance(start, arrivalOf(last))),
 		key: first.id,
 		legs: Array.map(legs, leg => ({...leg, share: leg.minutes / longest})),

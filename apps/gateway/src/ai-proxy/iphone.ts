@@ -2,7 +2,7 @@ import {Array, Function, Option, Predicate, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {fact, linkRow, list, opensMark, readingBar, row, rowAction, section} from '@deslop/components/native/pane'
+import {fact, linkRow, list, opensMark, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -18,7 +18,7 @@ import type {KeyRow} from './screen.ts'
 
 import {appMarkOf} from '#connections/screen.ts'
 import {REPLACE} from '#entry/screen.ts'
-import {readingWidth, spanned, usageCell} from '#figure/iphone.ts'
+import {rowBar, spanned, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
 import {keyOver, spendLabel, spendParts} from '#usage/screen.ts'
@@ -41,23 +41,19 @@ export function keyRow(
 	const spend = Option.getOrUndefined(use)
 	const label = Option.match(use, {onNone: Function.constant('—'), onSome: spendLabel})
 	const bar = !rejected && Predicate.isNotUndefined(spend) && (spend.cost > 0 || spend.missing === 0)
-	const reading =
-		bar &&
-		readingBar<never>(system, theme.scheme, {
-			fraction: peak > 0 ? spend.cost / peak : 0,
-			tint: brandInks[key.provider][theme.scheme],
-			value: label,
-			width: readingWidth(theme)
-		})
 	return row<never>(system, theme, {
 		action: rejected
 			? rowAction<never>(system, {disabled: screen.busy || !screen.writable, label: REPLACE}, el =>
 					screen.replace(el, 'buttonPress', key.provider)
 				)
-			: system
-					.Stack<never>()
-					.prop('spacing', 8)
-					.children(reading, !layout.beside && opensMark<never>(system, 'inside')),
+			: !layout.beside && opensMark<never>(system, 'inside'),
+		figures:
+			bar &&
+			rowBar(theme, {
+				fraction: peak > 0 ? spend.cost / peak : 0,
+				tint: brandInks[key.provider][theme.scheme],
+				value: label
+			}),
 		id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
 		mark: keyTile(theme.scheme, key.provider),
 		name: key.name,
@@ -72,14 +68,10 @@ export function spendSections(theme: Theme, parts: {readonly apps: readonly Part
 	function reading(part: Part) {
 		if (part.use.missing > 0 && part.use.cost === 0) return {value: spendLabel(part.use)}
 		return {
-			action: readingBar<never>(system, theme.scheme, {
+			figures: rowBar(theme, {
 				fraction: part.fraction,
-				tint: Option.match(part.brand, {
-					onNone: () => iphonePalettes[theme.scheme].ink2,
-					onSome: maker => brandInks[maker][theme.scheme]
-				}),
-				value: spendLabel(part.use),
-				width: readingWidth(theme)
+				tint: Option.getOrUndefined(Option.map(part.brand, maker => brandInks[maker][theme.scheme])),
+				value: spendLabel(part.use)
 			})
 		}
 	}

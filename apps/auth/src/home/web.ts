@@ -2,7 +2,7 @@ import {Number, Array, Function, HashSet, Option, Predicate, pipe} from 'effect'
 
 import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/board'
 import '@deslop/components/web/auth.css'
-import {compactCountFormat, countFormat} from '@deslop/components/format'
+import {compactCountFormat} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
@@ -11,7 +11,7 @@ import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, meter} from '@deslop/components/web/row'
+import {Row} from '@deslop/components/web/row'
 import {chartCell, facts, figureSection, headerActions, legend, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {mono, visuallyHidden} from '@deslop/components/web/styles'
@@ -23,14 +23,12 @@ import {
 	NO_SESSIONS,
 	Pane,
 	SESSION_LABELS,
-	countOver,
 	detailRead,
 	itemRead,
 	paneId,
 	sessionBars,
 	sessionName,
-	sessionState,
-	totalOf
+	sessionState
 } from './screen.ts'
 import type {Board, BoardRow, Count} from './screen.ts'
 
@@ -106,23 +104,8 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
-// What a session sent over the whole range.
-function sentOver(session: BoardRow) {
-	return totalOf(countOver(session.counts, Array.makeBy(session.counts.length, Function.identity)))
-}
-
-// The labels over a grid of rows, which a screen reader skips since each row says its own.
-function columnHeads(h: WebHost, labels: readonly string[]) {
-	return h.div
-		.key('heads')
-		.class('auth-heads')
-		.attr('aria-hidden', 'true')
-		.children(Array.map(labels, label => h.span.key(label).children(label)))
-}
-
-// A session's row: its device's glyph with a dot for whether it sent anything over the range, its browser and device over where it is from and when it last did anything, and its requests drawn against the busiest session's. The dot is the row's one state cue, so its word is said only to a screen reader.
-function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, busiest: number) {
-	const sent = sentOver(session)
+// A session's row: its device's glyph with a dot for whether it sent anything over the range, its browser and device, and when it last did anything, or that it is this browser. The dot is the row's one state cue, so its word is said only to a screen reader; where it is from and its requests are on its page.
+function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	const place = opening(screen, Pane.cases.Session.make({id: session.id}))
 	const seen = session.current ? Option.some('This browser') : session.seen
 	const state = sessionState(session)
@@ -130,45 +113,25 @@ function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, busiest
 		.class('auth-session')
 		.children(
 			Row.Content(h, {current: place.active, target: place.link}).children(
-				h.span
-					.class('auth-device')
-					.children(
-						LogoTile(h, {state: state.state, symbol: deviceSymbol(session.device), tint: colors.ink2}),
-						Row.Labels(h).children(
-							Row.Title(h, {text: sessionName(session)}),
-							h.span.style(visuallyHidden).children(state.label),
-							Row.Line(h).children(
-								h.span.style(mono).children(session.address),
-								Option.getOrUndefined(Option.map(seen, text => ` · ${text}`))
-							)
-						)
-					),
-				meter(h, sent / busiest, {label: `${countFormat.format(sent)} requests`})
+				LogoTile(h, {state: state.state, symbol: deviceSymbol(session.device), tint: colors.ink2}),
+				Row.Title(h, {text: sessionName(session)}),
+				h.span.style(visuallyHidden).children(state.label),
+				Option.getOrUndefined(Option.map(seen, text => Row.Value(h, {text})))
 			)
 		)
 }
 
-// The viewer's sessions over the range, each row drawn against the busiest one. An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
+// The viewer's sessions, most recently active first. An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
 function sessionsList(h: WebHost, screen: ListedScreen, board: Board) {
-	const busiest = Array.reduce(board.rows, 1, (peak, row) => Number.max(peak, sentOver(row)))
 	return section(
 		h,
 		'sessions',
 		'Sessions',
 		Array.isReadonlyArrayNonEmpty(board.rows)
-			? [
-					columnHeads(h, ['Device', 'Requests']),
-					...Array.map(board.rows, session => sessionRow(h, screen, session, busiest))
-				]
+			? Array.map(board.rows, session => sessionRow(h, screen, session))
 			: Row.Root(h, {key: 'no-sessions'}).children(
-					Row.Content(h).children(
-						Row.Labels(h).children(
-							Row.Title(h, {text: NO_SESSIONS.title, wrap: true}),
-							Row.Line(h, {wrap: true}).children(NO_SESSIONS.cause)
-						)
-					)
-				),
-		{count: board.rows.length}
+					Row.Content(h).children(Row.Labels(h).children(Row.Title(h, {text: NO_SESSIONS.title, wrap: true})))
+				)
 	)
 }
 
@@ -209,7 +172,17 @@ function peopleList(h: WebHost, screen: ListedScreen, people: readonly AuthRow[]
 			'people',
 			'People',
 			[
-				columnHeads(h, [PERSON_LABELS.person, PERSON_LABELS.state, PERSON_LABELS.sessions, PERSON_LABELS.since, '']),
+				// The labels over the rows, which a screen reader skips since each row says its own.
+				h.div
+					.key('heads')
+					.class('auth-heads')
+					.attr('aria-hidden', 'true')
+					.children(
+						Array.map(
+							[PERSON_LABELS.person, PERSON_LABELS.state, PERSON_LABELS.sessions, PERSON_LABELS.since, ''],
+							label => h.span.key(label).children(label)
+						)
+					),
 				...Array.map(people, person => personRow(h, screen, person))
 			],
 			{count: people.length}

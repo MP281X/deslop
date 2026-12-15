@@ -58,7 +58,7 @@
 	width: 20px;
 }
 
-/* A row: cover, name, state, bar and the page reached or day, in columns every row shares. */
+/* A row: cover, name, its state or, while part read, its bar, and the page reached or day, in columns every row shares. */
 [data-opm] .opm-chapter {
 	min-height: 56px;
 }
@@ -84,6 +84,10 @@
 [data-opm] .opm-chapter .design-meter {
 	grid-area: bar;
 }
+/* A chapter part read has a bar in place of its state, so the bar takes the state's column too. */
+[data-opm] .opm-chapter[data-state='reading'] .design-meter {
+	grid-column: state-start / bar-end;
+}
 [data-opm] .opm-chapter .design-row-value {
 	color: var(--ink3);
 	grid-area: value;
@@ -92,12 +96,9 @@
 	font-weight: 600;
 }
 
-/* A read chapter recedes: its name in the second ink, its full bar a quiet green. */
+/* A read chapter recedes: its name in the second ink. */
 [data-opm] .opm-chapter[data-state='read'] .design-row-title {
 	color: var(--ink2);
-}
-[data-opm] .opm-chapter[data-state='read'] .design-meter::before {
-	opacity: 0.45;
 }
 
 /* Narrow, the name and the page or day share the first line; the state and its bar the second. */

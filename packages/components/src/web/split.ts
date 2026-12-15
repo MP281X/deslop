@@ -11,11 +11,11 @@ import {NavigateMenu, RoveRows, RoveSegments} from './focus.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
-import {DetailDrawn, KeepPlace, skeleton} from './place.ts'
+import {DetailDrawn, KeepPlace, loadingPane} from './place.ts'
 import {meter} from './row.ts'
 import {ICON_SIZE, Icon} from './style.ts'
 
-import {countFormat, rangeLabel} from '#src/shared/format.ts'
+import {compactRangeLabel, countFormat} from '#src/shared/format.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {Press, SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
@@ -73,6 +73,7 @@ function column<M>(
 		readonly back: Option.Option<Back>
 		readonly contentKey: string
 		readonly name: string
+		readonly notice?: string | undefined
 		readonly pages?: boolean
 		readonly retry: Press
 	}
@@ -123,6 +124,7 @@ function column<M>(
 											h.span.key('compact').attr('data-compact', '').children(pane.compactTitle)
 										]
 							),
+					Predicate.isNotUndefined(place.notice) && readNotice(h, place.notice, place.name),
 					Predicate.isNotUndefined(pane.status) && h.span.class('split-status').children(pane.status),
 					Predicate.isNotUndefined(pane.subtitle) &&
 						!String.isEmpty(pane.subtitle) &&
@@ -131,11 +133,7 @@ function column<M>(
 							.style({...shrinks, ...muted, flex: '1 1 0', textOverflow: 'ellipsis'})
 							.children(pane.subtitle),
 					pane.search,
-					Predicate.isNotUndefined(pane.controls) &&
-						h.div
-							.class('split-controls')
-
-							.children(pane.controls)
+					Predicate.isNotUndefined(pane.controls) && h.div.class('split-controls').children(pane.controls)
 				),
 			PaneRead.match(pane.read, {
 				Failed: failed =>
@@ -145,13 +143,14 @@ function column<M>(
 						.style(statusMessage)
 						.attr('data-recovery', '')
 						.children(
+							Icon(h, 'exclamationmark.triangle', 24),
 							h.p.attr('role', 'status').children(failed.message),
 							failed.retry &&
 								place.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
 						),
 				Loading: () =>
 					Predicate.isUndefined(pane.waiting)
-						? skeleton(h)
+						? loadingPane(h)
 						: h.div
 								.key(place.contentKey)
 								.class('split-content')
@@ -206,7 +205,6 @@ export function splitPane<M>(
 			'data-open': Option.isSome(options.back) ? '' : undefined
 		})
 		.children(
-			Predicate.isNotUndefined(options.notice) && readNotice(h, options.notice),
 			Array.isReadonlyArrayNonEmpty(options.pages ?? []) &&
 				h.nav
 					.key('pages')
@@ -243,7 +241,9 @@ export function splitPane<M>(
 													onNone: () => page.label,
 													onSome: count => countFormat.format(count)
 												})
-											}).class('split-nav-share')
+											})
+												.class('split-nav-share')
+												.style({color: Option.getOrUndefined(page.tint)})
 										)
 									),
 									Option.getOrUndefined(
@@ -260,6 +260,7 @@ export function splitPane<M>(
 				back: Option.none(),
 				contentKey: 'content',
 				name: 'list',
+				notice: options.notice,
 				pages: Array.isReadonlyArrayNonEmpty(options.pages ?? []),
 				retry: options.retry
 			}),
@@ -270,6 +271,7 @@ export function splitPane<M>(
 					onSome: key => `detail:${key}`
 				}),
 				name: 'detail',
+				notice: options.notice,
 				retry: options.retry
 			}).onMount(DetailDrawn({}))
 		)
@@ -406,10 +408,9 @@ export function rangeControl<M>(
 		.class('split-range')
 		.children(
 			segments(h, {
-				choices: Array.map(options.ranges, range => ({id: range, label: rangeLabel(range)})),
+				choices: Array.map(options.ranges, range => ({id: range, label: compactRangeLabel(range)})),
 				choose: options.choose,
 				label: 'Time range',
-				lead: 'clock',
 				selected: options.selected
 			})
 		)

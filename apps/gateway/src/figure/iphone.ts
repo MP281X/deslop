@@ -1,10 +1,11 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {slotIndex} from '@deslop/components/board'
 import type {MirrorUnit} from '@deslop/components/native/mirror'
 import {boardAxis} from '@deslop/components/native/mirror'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, fact, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -50,9 +51,18 @@ export function spanned(directory: Directory, slot: Option.Option<number>) {
 	}))
 }
 
-// Every row's bar takes one width so keys, servers, apps and models line up.
-export function readingWidth(theme: Theme) {
-	return theme.large ? 144 : 64
+// A row's bar across the row under its name, so keys, servers, apps and models line up at the text's edge; in its provider's colour where it has one. VoiceOver reads its figure.
+export function rowBar(
+	theme: Theme,
+	options: {readonly fraction: number; readonly tint?: string | undefined; readonly value: string}
+) {
+	return system
+		.Progress<never>()
+		.prop('value', Number.clamp(options.fraction, {maximum: 1, minimum: 0}))
+		.prop('modifiers', [
+			Modifier.cases.tint.make({tint: options.tint ?? iphonePalettes[theme.scheme].ink2}),
+			Modifier.cases.accessibilityLabel.make({label: options.value})
+		])
 }
 
 // Keep the chart and its range in place through loading, failed refreshes and retries.

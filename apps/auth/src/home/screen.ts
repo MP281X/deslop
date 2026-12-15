@@ -100,10 +100,6 @@ export function totalOf(count: Count) {
 	return count.allowed + count.denied
 }
 
-export function countOver(counts: readonly Count[], span: readonly number[]) {
-	return sum(Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(counts[at]))))
-}
-
 // The list shows all requests. A detail uses its own counts at the common session scale.
 export function sessionBars(board: Board, row: Option.Option<BoardRow>, allowed: string, denied: string) {
 	const counts = Option.match(row, {onNone: () => board.moments, onSome: found => found.counts})
@@ -152,10 +148,7 @@ export function paneOfRoute(route: AuthRoute) {
 }
 
 // What an answered read with no browser sessions says, in the list and in the detail.
-export const NO_SESSIONS = {
-	cause: 'Each browser signed in to Auth is listed here. Tailnet devices need no session.',
-	title: 'No Browser Sessions'
-} as const
+export const NO_SESSIONS = {title: 'No Browser Sessions'} as const
 
 // The id of the row the route has open.
 export function openId(route: AuthRoute) {

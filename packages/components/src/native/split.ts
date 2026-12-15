@@ -7,7 +7,7 @@ import {Modifier, SECONDARY} from './modifiers.ts'
 import type {WriteFeedback} from './modifiers.ts'
 import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
 import type {Leaf} from './pane.ts'
-import {rangeMenu, type RangeOptions} from './range.ts'
+import {rangePicker, type RangeOptions} from './range.ts'
 import {loadingView, unavailable} from './states.ts'
 import {packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
@@ -28,6 +28,7 @@ export type ColumnOptions<M> = {
 	// A detail titled large, as a list is, when its title names all its rows, such as a series over its chapters.
 	readonly large?: boolean | undefined
 	// What the column lists, such as `Notes`: a failed read is then titled “Couldn’t Load Notes”, its problem the cause under it. Without one, the problem is the title.
+	readonly notice?: string | undefined
 	readonly noun?: string | undefined
 	// What the column shows under whose account, such as `github:5:chapters:one-piece`. A split mounted in this one's place, such as after OPM's reader, resumes the column only at the same place; a title can repeat across items and accounts. Without one, the column opens at its top.
 	readonly place?: string | undefined
@@ -55,7 +56,7 @@ export const ToolbarPlacement = Schema.Literals([
 ])
 
 // A column's props as Swift reads them: its title and whether the title is large.
-type PaneColumnEncoded = {readonly large: boolean; readonly title: string}
+type PaneColumnEncoded = {readonly large: boolean; readonly notice: string; readonly title: string}
 type PaneToolbarItemEncoded = {readonly placement: ToolbarPlacement; readonly prominent: boolean}
 
 // A column in Swift: its content under its title and toolbar items, built the same way whatever they are, so a fold, a rotation or an action arriving never rebuilds the list under it.
@@ -109,6 +110,7 @@ function column<M>(
 	)
 	return paneColumn<M>()
 		.prop('title', pane.title)
+		.prop('notice', pane.notice ?? '')
 		.prop('large', place.large)
 		.children(
 			content,
@@ -146,7 +148,7 @@ function column<M>(
 			),
 			...Option.toArray(
 				Option.map(Option.fromUndefinedOr(pane.range), range =>
-					toolbarItem<M>('range', {placement: 'range', prominent: true}).children(rangeMenu<M>(ui, range))
+					toolbarItem<M>('range', {placement: 'range', prominent: true}).children(rangePicker<M>(ui, range))
 				)
 			),
 			...Array.flatMap(
@@ -181,10 +183,12 @@ function column<M>(
 }
 
 // The system's split in Swift, its first child the list and its second the detail.
-const split = packageView<{readonly detailPlace: string; readonly listPlace: string; readonly scopedSearch: boolean}>(
-	'PaneSplitView',
-	{}
-)
+const split = packageView<{
+	readonly detailPlace: string
+	readonly listPlace: string
+	readonly scopedSearch: boolean
+	readonly single: boolean
+}>('PaneSplitView', {})
 
 // One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold, and anchors each list across changes in orientation; the screen gives only what each column shows and how its writes ended.
 export function splitPane<M>(
@@ -196,6 +200,7 @@ export function splitPane<M>(
 		readonly presentation?: Leaf<M> | undefined
 		readonly retry: Press
 		readonly scopedSearch?: boolean
+		readonly single?: boolean
 		readonly writes?: Writes | undefined
 	}
 ) {
@@ -210,19 +215,24 @@ export function splitPane<M>(
 			key: 'beside',
 			view: beside => {
 				// Only landscape has a side rail. In portrait leave the account with the list so it cannot displace the detail title.
-				const listColumn = column(ui, beside.rail ? {...options.list, toolbar: undefined} : options.list, {
+				const rail = beside.rail && options.single !== true
+				const listColumn = column(ui, rail ? {...options.list, toolbar: undefined} : options.list, {
 					beside: beside.beside,
 					large: !beside.beside,
-					profile: beside.rail ? Option.none() : profile,
+					profile: rail ? Option.none() : profile,
 					retry: options.retry
 				})
-				const detailColumn = column(ui, options.detail, {
-					beside: beside.beside,
-					extra: beside.rail ? listActions : Option.none(),
-					large: !beside.beside && options.detail.large === true,
-					profile: beside.rail ? profile : Option.none(),
-					retry: options.retry
-				})
+				const detailColumn = column(
+					ui,
+					beside.beside ? options.detail : {...options.detail, notice: options.detail.notice ?? options.list.notice},
+					{
+						beside: beside.beside,
+						extra: rail ? listActions : Option.none(),
+						large: !beside.beside && options.detail.large === true,
+						profile: rail ? profile : Option.none(),
+						retry: options.retry
+					}
+				)
 				return ui
 					.Host<M>()
 					.key('pane')
@@ -230,6 +240,7 @@ export function splitPane<M>(
 					.children(
 						split<M>()
 							.prop('scopedSearch', options.scopedSearch === true)
+							.prop('single', options.single === true)
 							.prop('listPlace', options.list.place ?? '')
 							.prop('detailPlace', options.detail.place ?? '')
 							.children(

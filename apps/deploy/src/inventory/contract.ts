@@ -2,7 +2,7 @@ import {Effect, Function, Option, Schema, SchemaGetter, String, pipe} from 'effe
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {AuthError, RpcAdmin, RpcMember} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcMember} from '@deslop/runtime/shared/auth'
 import {RuntimeConfig} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -199,27 +199,13 @@ export class AppRequest extends Schema.Class<AppRequest, {readonly brand: unique
 
 export const LOG_LINES = 200
 export const LOG_CHARS = 200_000
-export class LogLine extends Schema.Class<LogLine, {readonly brand: unique symbol}>('deploy/LogLine')({
-	key: Schema.String,
-	text: Schema.String
-}) {}
-
 export class LogFrame extends Schema.Class<LogFrame, {readonly brand: unique symbol}>('deploy/LogFrame')({
 	lines: Schema.Array(Schema.String),
 	revision: Schema.Natural
 }) {}
 
 export const InventoryRpcs = RpcGroup.make(
-	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: InventoryWatch}),
-	Rpc.make('inventory.logs', {
-		error: Schema.Union([AuthError, DeployError]),
-		payload: AppRequest,
-		stream: true,
-		success: LogFrame
-	}).middleware(RpcAdmin),
-	Rpc.make('inventory.restart', {error: Schema.Union([AuthError, DeployError]), payload: AppRequest}).middleware(
-		RpcAdmin
-	)
+	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: InventoryWatch})
 ).middleware(RpcMember)
 
 export type JobName = typeof JobName.Type

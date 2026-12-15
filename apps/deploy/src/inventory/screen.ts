@@ -20,22 +20,15 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf, inZone} from '@deslop/components/format'
 import {appMarks, brandMarks} from '@deslop/components/marks'
-import type {CommandControl} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 
-import {DeployReadFailure, Operation} from '#reads'
+import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import {AppId, InventoryItem, InventoryWatch, ItemId, LogLine} from './contract.ts'
-import type {Process} from './contract.ts'
+import {InventoryItem, InventoryWatch, ItemId} from './contract.ts'
+import type {AppId, Process} from './contract.ts'
 import {ownerOf, rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
-
-const RESTART_TEXT: Readonly<Record<string, string>> = {
-	'Restart completed': 'Restarted',
-	'Restart requested': 'Requested',
-	'Restarting…': 'Restarting'
-}
 
 const ROW_SOURCES: Readonly<Record<string, string>> = {
 	docker: 'Docker',
@@ -50,24 +43,10 @@ const ROW_SOURCES: Readonly<Record<string, string>> = {
 export type InventoryRead = typeof InventoryRead.Type
 export const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: InventoryWatch})
 
-// This part of the screen's model, the messages that fill it, and the sheets that act on an app.
+// This part of the screen's model and the messages that fill it.
 export const inventoryFields = {inventory: InventoryRead}
 
-export const inventoryMessages = {
-	Inventory: {result: InventoryRead},
-	OpenedLogs: {id: AppId, name: Schema.String},
-	Select: {id: ItemId}
-}
-
-export const inventoryDialogs = {
-	// The lines last read, none until the first read lands, and why the stream stopped, if it has.
-	Logs: {
-		id: AppId,
-		lines: Schema.Option(Schema.Array(LogLine)),
-		name: Schema.String,
-		problem: Schema.Option(Schema.String)
-	}
-}
+export const inventoryMessages = {Inventory: {result: InventoryRead}, Select: {id: ItemId}}
 
 export function host(url: string) {
 	return pipe(url, String.replace(/^https?:\/\//u, ''), String.split('/'))[0]
@@ -128,19 +107,10 @@ export class Badge extends Schema.Class<Badge, {readonly brand: unique symbol}>(
 	tone: InventoryItem.members[0].fields.health
 }) {}
 
-// What is known of a service's restarts: a Restart in flight or just landed, and the starts its journal recorded, read only for the service whose history is open.
-export type RestartStatus = {readonly request: Option.Option<string>; readonly restarts: readonly DateTime.Utc[]}
-
-// A Restart he sent comes first, then the hour's recorded starts, then why the row needs a look.
-export function badgeOf(item: InventoryItem, now: DateTime.Utc, restart: RestartStatus) {
+// The hour's recorded starts come first, then why the row needs a look. Starts are read only for the service whose history is open.
+export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
 	const reason = item.health === 'quiet' ? undefined : reasonOf(item)
-	const request = Option.getOrUndefined(restart.request)
-	if (Predicate.isNotUndefined(request)) {
-		return Option.some(
-			Badge.make({label: request, symbol: 'arrow.clockwise', text: RESTART_TEXT[request] ?? request, tone: item.health})
-		)
-	}
-	const recent = Array.filter(restart.restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
+	const recent = Array.filter(restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
 	const last = Option.getOrUndefined(Array.last(recent))
 	if (Predicate.isNotUndefined(last)) {
 		const time = inZone(last, 'minute')
@@ -177,16 +147,11 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restart: Restart
 	return Option.some(Badge.make({label: reason, symbol: 'exclamationmark.triangle', text: reason, tone: item.health}))
 }
 
-// A row of the list: its section, when a job runs next, what its badge says, and what a swipe on it offers.
-export function listItem(
-	row: Pick<Row, 'item'>,
-	now: DateTime.Utc,
-	swipe: readonly CommandControl[],
-	restart: RestartStatus
-) {
+// A row of the list: its section, when a job runs next and what its badge says.
+export function listItem(row: Pick<Row, 'item'>, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
 	const job = Option.contains(row.item.scheduled, true)
 	return {
-		badge: badgeOf(row.item, now, restart),
+		badge: badgeOf(row.item, now, restarts),
 		id: row.item.id,
 		item: row.item,
 		job,
@@ -201,7 +166,6 @@ export function listItem(
 			Match.orElse(Function.constant('Services'))
 		),
 		status: itemStatus(row.item),
-		swipe,
 		title: workloadName(row.item)
 	}
 }
@@ -233,24 +197,6 @@ export function absenceConfirmed(inventory: InventoryRead, id: ItemId) {
 			onSome: name => Array.some(inventory.value.sources, source => source.name === name && Option.isNone(source.error))
 		})
 	)
-}
-
-// A service's logs as a view draws them: still reading, never read, read empty, or the lines, with why they stopped arriving when they have.
-export function logsSheet(dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<typeof inventoryDialogs.Logs>) {
-	const label = `${dialog.name} logs`
-	return Option.match(dialog.lines, {
-		onNone: () =>
-			Option.match(dialog.problem, {
-				onNone: () => ({...dialog, label, state: 'loading' as const, text: 'Loading logs…'}),
-				onSome: text => ({...dialog, label, state: 'failed' as const, text})
-			}),
-		onSome: lines => {
-			if (Array.isReadonlyArrayEmpty(lines) && Option.isNone(dialog.problem)) {
-				return {...dialog, label, state: 'empty' as const, text: 'No logs'}
-			}
-			return {...dialog, label, rows: lines, state: 'ready' as const, text: ''}
-		}
-	})
 }
 
 const brands = [
@@ -300,33 +246,18 @@ export function symbolOf(name: string) {
 	return 'terminal'
 }
 
-// What is known of a service's restarts: one he sent, still running or just landed, and the starts recorded in the hour of the service whose history is open.
-export function restartStatus(
+// The starts recorded in the hour of the service whose history is open.
+export function restartsOf(
 	model: {
-		readonly admin: boolean
 		readonly appHistory: AsyncResult.AsyncResult<{readonly restarts: readonly DateTime.Utc[]}, unknown>
 		readonly effectiveApp: Option.Option<AppId>
-		readonly executing: Option.Option<Operation>
-		readonly requested: readonly {readonly id: ItemId; readonly text: string}[]
 	},
 	item: InventoryItem
 ) {
 	const owner = ownerOf(item)
-	return {
-		request: Option.exists(
-			model.executing,
-			operation => Operation.isAnyOf(['Restart'])(operation) && Option.contains(owner, operation.id)
-		)
-			? Option.some('Restarting…')
-			: pipe(
-					model.requested,
-					Array.findFirst(ack => model.admin && ack.id === item.id),
-					Option.map(Struct.get('text'))
-				),
-		restarts: pipe(
-			AsyncResult.value(model.appHistory),
-			Option.filter(() => Option.isSome(owner) && Equal.equals(model.effectiveApp, owner)),
-			Option.match({onNone: Array.empty<DateTime.Utc>, onSome: hour => hour.restarts})
-		)
-	} satisfies RestartStatus
+	return pipe(
+		AsyncResult.value(model.appHistory),
+		Option.filter(() => Option.isSome(owner) && Equal.equals(model.effectiveApp, owner)),
+		Option.match({onNone: Array.empty<DateTime.Utc>, onSome: hour => hour.restarts})
+	)
 }

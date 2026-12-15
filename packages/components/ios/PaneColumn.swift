@@ -38,25 +38,20 @@ struct PaneToolbarItemView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    if props.placement == .range {
-      Children()
-        .buttonStyle(.glass)
-        .controlSize(.small)
-        .frame(minWidth: 44, minHeight: 44)
-    } else {
-      Children()
-    }
+    Children()
   }
 }
 
 final class PaneColumnProps: UIBaseViewProps {
   @Field var large = false
   @Field var title = ""
+  @Field var notice = ""
 }
 
 // One column of the split: its content under its title and toolbar. The structure is the same whatever the column's title and items, so a fold, a rotation or an action arriving never rebuilds the list under it, which would send it back to the top.
 struct PaneColumnView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneColumnProps
+  @State private var showingNotice = false
   @StateObject private var hold = TitleHold()
   @Environment(\.readingPosition) private var position
   @Environment(\.paneBeside) private var beside
@@ -77,25 +72,22 @@ struct PaneColumnView: ExpoSwiftUI.View {
 #if compiler(>=6.4) // Xcode 27
     if #available(iOS 27.0, *) {
       titled.toolbar {
-        ForEach(items) { item in
+        ForEach(items.filter { $0.view.props.placement != .range }) { item in
           ToolbarItem(placement: item.view.props.placement.placement) { item.view }
-            .sharedBackgroundVisibility(item.view.props.placement == .range ? .hidden : .automatic)
             .visibilityPriority(item.view.props.prominent ? .high : .automatic)
         }
       }
     } else {
       titled.toolbar {
-        ForEach(items) { item in
+        ForEach(items.filter { $0.view.props.placement != .range }) { item in
           ToolbarItem(placement: item.view.props.placement.placement) { item.view }
-            .sharedBackgroundVisibility(item.view.props.placement == .range ? .hidden : .automatic)
         }
       }
     }
 #else
     titled.toolbar {
-      ForEach(items) { item in
+      ForEach(items.filter { $0.view.props.placement != .range }) { item in
         ToolbarItem(placement: item.view.props.placement.placement) { item.view }
-          .sharedBackgroundVisibility(item.view.props.placement == .range ? .hidden : .automatic)
       }
     }
 #endif
@@ -105,6 +97,34 @@ struct PaneColumnView: ExpoSwiftUI.View {
     ForEach(content, id: \.childIdentity) { child in
       let view: any View = child.childView
       AnyView(view)
+    }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      ForEach(items.filter { $0.view.props.placement == .range }) { item in
+        item.view
+          .padding(.horizontal, 16)
+          .padding(.vertical, 6)
+          .background(.bar)
+      }
+    }
+    .toolbar {
+      if !props.notice.isEmpty {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button {
+            showingNotice.toggle()
+          } label: {
+            Circle().fill(.orange).frame(width: 9, height: 9)
+              .frame(width: 44, height: 44).contentShape(Rectangle())
+          }
+          .accessibilityLabel(Text(props.notice))
+          .popover(isPresented: $showingNotice) {
+            Text(props.notice)
+              .font(.subheadline)
+              .padding()
+              .presentationCompactAdaptation(.popover)
+          }
+        }
+        .sharedBackgroundVisibility(.hidden)
+      }
     }
     .navigationTitle(props.title)
     // The props arrive after a fold, so a large title held over from the cover

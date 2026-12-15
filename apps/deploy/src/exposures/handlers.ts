@@ -3,9 +3,9 @@ import {Effect, Schema} from 'effect'
 import {Tool, Toolkit} from 'effect/ai'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
-import {AuthError, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
+import {AuthError, CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {ExposeInput, ExposuresRpcs} from './contract.ts'
+import {ExposeInput} from './contract.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
@@ -52,10 +52,4 @@ export const exposuresToolHandlers = exposuresTools.toLayer(
 			})
 		})
 	})
-)
-
-export const exposuresHandlers = ExposuresRpcs.toLayer(
-	Effect.map(Machine, machine =>
-		ExposuresRpcs.of({'exposures.expose': input => Effect.flatMap(CurrentAdmin, admin => machine.reach(input, admin))})
-	)
 )

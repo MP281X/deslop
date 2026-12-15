@@ -358,8 +358,17 @@ function articleBlock(block: MarkdownBlock, index: number, note: ReturnType<type
 			.prop('spacing', 4)
 			.prop('modifiers', [anchor, LEADING, NO_SEPARATOR])
 			.children(
+				// The bullet hangs beside its item, so a wrapped line starts under the words, not under the bullet.
 				...Array.map(block.items, (item, at) =>
-					articleLine([{bold: false, code: false, italic: false, text: '• '}, ...inlineRuns(item)], {}).key(`${at}`)
+					system
+						.Stack<never>()
+						.key(`${at}`)
+						.prop('alignment', 'firstTextBaseline')
+						.prop('spacing', 8)
+						.children(
+							text('•', [Modifier.cases.font.make({textStyle: Option.some('body')}), SECONDARY]),
+							articleLine(inlineRuns(item), {})
+						)
 				)
 			)
 	}

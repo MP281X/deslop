@@ -5,6 +5,7 @@ import {Component, Mount} from 'effect/ui'
 import {Control} from '@deslop/components/model'
 import '@deslop/components/web/gateway.css'
 import {shellProblem} from '@deslop/components/shell'
+import {Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {stateMark} from '@deslop/components/web/row'
@@ -106,11 +107,17 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 						press: screen.directory.selection.back
 					})),
 					// A key or server is always open beside the list where it has room: the one chosen, else the one needing him, else the busiest key.
-					beside: true,
+					beside: !screen.directory.lists.empty,
 					detail: detail(h, screen, directory),
 					detailKey: screen.directory.selection.id,
 					list: {
-						content: () => home(h, screen, directory),
+						content: () =>
+							screen.directory.lists.empty
+								? h.div
+										.class('split-state')
+										.attr('role', 'status')
+										.children(Icon(h, 'key', 32), h.p.children('No keys or servers'))
+								: home(h, screen, directory),
 						controls: [
 							rangeControl(h, {
 								choose: screen.toolbar.choose,
@@ -134,9 +141,10 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 							})
 						],
 						read: screen.directory.lists.read,
-						subtitle: Option.getOrUndefined(screen.directory.lists.note),
+
 						title: 'Gateway'
 					},
+					notice: Option.getOrUndefined(screen.directory.lists.note),
 					retry: screen.retry
 				}),
 				...Option.toArray(
