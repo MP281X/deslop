@@ -8,48 +8,48 @@ import {ICON_SIZE, Icon} from './style.ts'
 
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
-import {colors} from '#src/shared/styles.ts'
+import {colors} from '#src/shared/tokens.ts'
 import {row} from '#src/web/styles.ts'
 
-// A square-edged control at least 44 wide, with the workbench's 28-point rows.
+// A secondary button: an edge on the canvas, 32 px high.
 const BUTTON = {
 	alignItems: 'center',
-	backgroundColor: colors.raised,
-	borderColor: colors.rule,
-	borderRadius: '0px',
+	backgroundColor: 'transparent',
+	borderColor: colors.edge,
+	borderRadius: '6px',
 	borderStyle: 'solid',
 	borderWidth: '1px',
 	display: 'flex',
+	font: '500 14px/20px var(--font-sans)',
 	justifyContent: 'center',
-	minHeight: '28px',
-	minWidth: '44px',
-	paddingInline: '10px'
+	minHeight: '32px',
+	paddingInline: '12px'
 } as const
 
-const control = {...BUTTON, border: '0', color: colors.ink, cursor: 'pointer', fontFamily: 'var(--font-sans)'}
+const control = {...BUTTON, border: '0', color: colors.ink, cursor: 'pointer'}
 
 // What the web shows for an action: its own words where they differ from the iPhone's.
 export function webLabel(item: Control) {
 	return Option.getOrElse(item.webLabel, () => item.label)
 }
 
-// The popover under a menu; its items are each its symbol and label, destructive ones in red after a separator.
+// The popover under a menu, the one elevated surface: items sit 4 px inside it, so their radius is 10 − 4 = 6. Each is its symbol and label, destructive ones in red after a separator.
 export function Menu<M>(
 	h: Html.H<M>,
 	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly MenuItem[]; label: string}
 ) {
 	return h.div
 		.style({
-			background: colors.surface,
-			border: '1px solid var(--design-rule)',
-			borderRadius: '0',
-			boxShadow: '0 6px 22px #0003',
+			background: colors.overlay,
+			border: `1px solid ${colors.edge}`,
+			borderRadius: '10px',
+			boxShadow: `0 8px 24px ${colors.scrim}`,
 			boxSizing: 'border-box',
 			color: colors.ink,
 			font: 'inherit',
 			inlineSize: 'max-content',
 			inset: 'auto',
-			margin: '6px 0',
+			margin: '4px 0',
 			maxBlockSize: 'calc(100dvh - 24px)',
 			maxInlineSize: 'calc(100dvw - 24px)',
 			minInlineSize: 'min(160px, 100dvw - 24px)',
@@ -67,10 +67,11 @@ export function Menu<M>(
 				// A command and a link look alike: the symbol, then the label taking the row.
 				const look = {
 					...control,
-					backgroundColor: 'transparent',
+					font: 'inherit',
 					gap: '8px',
 					justifyContent: 'flex-start',
-					minHeight: '44px',
+					minHeight: '28px',
+					paddingInline: '8px',
 					textAlign: 'start',
 					width: '100%'
 				}
@@ -89,7 +90,7 @@ export function Menu<M>(
 						h.div
 							.key(`${item.id}-separator`)
 							.attr('role', 'separator')
-							.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
+							.style({backgroundColor: colors.hairline, height: '1px', margin: '4px -4px'}),
 					Control.isAnyOf(['Link'])(item) && !item.disabled
 						? h.a
 								.key(item.id)
@@ -135,9 +136,12 @@ export function readNotice<M>(h: Html.H<M>, text: string) {
 	return h.div
 		.key('notice')
 		.class('split-notice')
-		.style({...row, borderBlockEnd: '1px solid var(--lyra-border)', color: colors.warning, padding: '6px 14px'})
+		.style({...row, borderBlockEnd: `1px solid ${colors.hairline}`, color: colors.ink2, padding: '8px 24px'})
 		.attr('role', 'status')
-		.children(Icon(h, 'exclamationmark.circle', 14), text)
+		.children(
+			h.span.style({color: colors.warning, display: 'flex'}).children(Icon(h, 'exclamationmark.triangle', 16)),
+			text
+		)
 }
 
 export function Notice<M>(h: Html.H<M>, text: string) {
@@ -146,7 +150,7 @@ export function Notice<M>(h: Html.H<M>, text: string) {
 		.children(
 			h.p
 				.attr('role', 'status')
-				.style({color: colors.secondary, fontSize: '13px', lineHeight: '18px', margin: '0'})
+				.style({color: colors.ink3, font: '400 12px/16px var(--font-sans)', letterSpacing: '0', margin: '0'})
 				.children(text)
 		)
 }

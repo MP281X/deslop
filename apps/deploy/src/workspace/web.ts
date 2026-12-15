@@ -24,6 +24,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 			const directory = directoryOf(screen)
 			return h.div.children(
 				splitPane(h, {
+					app: 'deploy',
 					back: Option.map(screen.selection.id, () => ({
 						href: DeployRoute.print(DeployRoute.Home({search: {range: Option.some(screen.range)}})),
 						press: screen.selection.back
@@ -40,8 +41,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						title: 'Deploy'
 					},
 					notice: PaneRead.is('Failed')(screen.inventoryRead) ? undefined : Option.getOrUndefined(screen.listStatus),
-					retry: screen.retry,
-					workspace: 'deploy'
+					retry: screen.retry
 				}),
 				dialogSheet(h, screen),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))

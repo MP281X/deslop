@@ -12,7 +12,7 @@ import {NO_SEPARATOR, hosted, system} from './swift-ui.ts'
 
 import type {Components, MessageKind} from '#src/shared/components.ts'
 import type {PaneLeaf, SFSymbol} from '#src/shared/model.ts'
-import type {Scheme} from '#src/shared/styles.ts'
+import type {Scheme} from '#src/shared/tokens.ts'
 
 // A whole-screen message's symbol; work under way has none, its spinner says it.
 const MESSAGE_SYMBOLS = {

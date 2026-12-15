@@ -115,6 +115,8 @@ function fitAll() {
 }
 addEventListener('load', fitAll)
 addEventListener('resize', fitAll)
+// Safari on a fold resizes the window at the panel's width and settles its columns later, with no resize of its own, so each crop refits whenever its own box changes.
+const refit = new ResizeObserver(entries => entries.forEach(entry => fit(entry.target)))
 
 let cursor = 0
 // A column is [label, cell] or, for a journey, [label, [step, cell], …]. After and Before sit side by side, other labels are lettered variants in a rail, and journeys run down one column each.
@@ -192,5 +194,5 @@ function panel(title, columns, note = '') {
 		section.firstElementChild.append(button)
 	}
 	document.body.append(section)
-	section.querySelectorAll('.crop').forEach(fit)
+	section.querySelectorAll('.crop').forEach(crop => refit.observe(crop))
 }

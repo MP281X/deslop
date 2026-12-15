@@ -4,7 +4,8 @@ import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {appSource} from '#lib/app-file.ts'
-import {matches, memberName, propertyKey, resolveBinding} from '#lib/ast.ts'
+import {memberName, propertyKey, resolveBinding} from '#lib/ast.ts'
+import {literalColour} from '#lib/design-scale.ts'
 
 // A web component module or stylesheet: a file importing one draws web views.
 const WEB_MODULE = /^@deslop\/components\/web(?:\/|$)/u
@@ -45,7 +46,7 @@ export const appStyles = defineRule({
 					node.type === 'ImportDeclaration' &&
 					(node.source.value === 'effect/ui/html' || WEB_MODULE.test(node.source.value))
 			) &&
-			!(Predicate.isNotUndefined(file) && String.startsWith(file, 'src/web/'))
+			!(Predicate.isNotUndefined(file) && (String.startsWith(file, 'src/web/') || String.endsWith(file, '/iphone.ts')))
 		) {
 			return {}
 		}
@@ -96,15 +97,19 @@ export const appStyles = defineRule({
 			},
 			Literal: node => {
 				if (
-					Predicate.isNotUndefined(file) &&
 					Predicate.isString(node.value) &&
-					(Option.isSome(String.match(node.value, /^var\(--design-(?:accent-)?[a-z-]+\)$/u)) ||
+					((Predicate.isNotUndefined(file) &&
+						Option.isSome(
+							String.match(
+								node.value,
+								/^var\(--(?:canvas|edge|error|hairline|healthy|hover|inactive|ink[23]?|mark|overlay|pressed|progress|scrim|selected|tile|track|warning)\)$/u
+							)
+						)) ||
 						(node.parent.type === 'Property' &&
 							node.parent.value === node &&
-							Option.exists(propertyKey(node.parent), matches(/^(?:background|color|fill|stroke|.*Color)$/u)) &&
-							matches(/^(?:#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$|(?:rgba?|hsla?|oklch|oklab)\()/iu)(node.value)))
+							literalColour(Option.getOrElse(propertyKey(node.parent), Function.constant('')), node.value)))
 				) {
-					context.report({message: 'Use the typed colors from @deslop/components/styles.', node})
+					context.report({message: 'Use the typed colors from @deslop/components/tokens.', node})
 				}
 			}
 		}
@@ -132,12 +137,14 @@ export function frame() { return view.style({flex: 1}) }`
 					}
 				],
 				rejected: [
+					{'apps/auth/src/home/iphone.ts': "export const tint = {style: '#dd3322'}"},
+					{'apps/scope/src/web/main.ts': "export const tone = 'var(--healthy)'"},
 					{
 						'packages/components/src/web/read.ts': `import type {Html} from 'effect/ui/html'
 export function line(h: Html.H<never>) {return h.span.style({gap:'8px'}).class('title').style({opacity:'0.5'})}`
 					},
 					{'apps/stash/src/web/main.ts': "export function open() {return document.querySelector('.stash-search')}"},
-					{'apps/auth/src/web/main.ts': "export const color = 'var(--design-accent-auth)'"},
+					{'apps/auth/src/web/main.ts': "export const color = 'var(--ink2)'"},
 					{'apps/auth/src/web/main.ts': "export const style = {color: '#141414'}"},
 					{
 						'apps/stash/src/home/web.ts': `import type {WebHost} from '@deslop/components/web/page'

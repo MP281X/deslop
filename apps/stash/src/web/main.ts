@@ -107,7 +107,7 @@ const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
 		activation: Stream.never,
 		discardShare: () => Effect.void,
 		drop: Option.some((available: boolean) =>
-			dropTarget('Drop a link or image to save', 'stash', {available}).pipe(
+			dropTarget('Drop a link or image to save', {available}).pipe(
 				Stream.merge(available ? pastes : Stream.empty),
 				Stream.map(dropped)
 			)

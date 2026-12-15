@@ -2,10 +2,9 @@ import {String, Array, Effect, Function, MutableRef, Option, Schema, Stream, pip
 
 import {Mount} from 'effect/ui'
 
-import {Control} from '@deslop/components/model'
 import {ICON_SIZE, Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions} from '@deslop/components/web/split'
+import {viewControl} from '@deslop/components/web/split'
 import {muted} from '@deslop/components/web/styles'
 import {UserId} from '@deslop/runtime/shared/auth'
 
@@ -13,9 +12,9 @@ import {SearchDraft} from './screen.ts'
 import type {BrowserParts} from './screen.ts'
 
 const MODES = [
-	{id: 'operations', label: 'Operations'},
-	{id: 'metrics', label: 'Metrics'},
-	{id: 'logs', label: 'Logs'}
+	{id: 'operations', label: 'Operations', symbol: 'list.bullet'},
+	{id: 'metrics', label: 'Metrics', symbol: 'server.rack'},
+	{id: 'logs', label: 'Logs', symbol: 'terminal'}
 ] as const
 
 const KEY = 'scope.search'
@@ -89,21 +88,9 @@ export function searchButton(h: WebHost, filter: BrowserParts) {
 		.children(Icon(h, 'magnifyingglass', ICON_SIZE))
 }
 
-// The compact menu that reaches the metrics and the logs, the one shown checked.
-export function viewMenu(h: WebHost, filter: BrowserParts) {
-	return headerActions(h, {
-		actions: [
-			Control.cases.Menu.make({
-				id: 'view',
-				items: Array.map(MODES, mode =>
-					Control.cases.Choice.make({checked: filter.mode === mode.id, id: mode.id, label: mode.label})
-				),
-				label: 'View',
-				symbol: Option.some('ellipsis')
-			})
-		],
-		choose: filter.chooseView
-	})
+// The three views share a segmented control, which folds into a single button.
+export function viewControlFor(h: WebHost, filter: BrowserParts) {
+	return viewControl(h, {choose: filter.chooseView, label: 'View', selected: filter.mode, views: MODES})
 }
 
 // The search field, opened from the header, and its close button, which clears it and returns to the operations. Escape closes it too.

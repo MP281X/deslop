@@ -1,3 +1,4 @@
+/* design-scale: off -- The public portfolio and its CV are documents with their own typography, read by visitors outside the house apps. */
 .portfolio-cv {
 	padding: 5rem 1.5rem calc(1.5rem + env(safe-area-inset-bottom));
 	& article {

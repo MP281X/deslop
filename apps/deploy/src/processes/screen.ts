@@ -2,10 +2,11 @@ import type {DateTime} from 'effect'
 import {Array, Function, HashSet, Number, Option, Order, String, Struct, pipe} from 'effect'
 
 import {axisPosition} from '@deslop/components/chart'
+import {percentOf} from '@deslop/components/format'
 
 import type {InventoryItem, ProcessLabel} from '#inventory/contract.ts'
 import type {AppHour} from '#metrics/contract.ts'
-import {bytesLabel, cpuPercentOf} from '#metrics/screen.ts'
+import {bytesLabel} from '#metrics/screen.ts'
 import {processTrackUsage} from '#metrics/shared.ts'
 
 type Role = {
@@ -56,7 +57,7 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history: Opt
 			stopped: entry.stopped,
 			value: entry.stopped
 				? 'Stopped'
-				: `${Option.match(entry.role.cpu, {onNone: Function.constant('—'), onSome: cpuPercentOf})} · ${bytesLabel(entry.role.memory)}`
+				: `${Option.match(entry.role.cpu, {onNone: Function.constant('—'), onSome: percentOf})} · ${bytesLabel(entry.role.memory)}`
 		})
 	)
 }

@@ -4,7 +4,7 @@ import type {Html} from 'effect/ui/html'
 import {RestoreSheetFocus} from './focus.ts'
 import {ReadStatus} from './status.ts'
 
-import {colors} from '#src/shared/styles.ts'
+import {colors} from '#src/shared/tokens.ts'
 import {breaks, row, wraps} from '#src/web/styles.ts'
 
 // The page under its title bar, which says when the device is offline.
@@ -28,14 +28,14 @@ export function Layout<M, R>(h: Html.H<M>, options: {content: View.Input<M, R>; 
 				.style({
 					...wraps,
 					alignItems: 'center',
-					borderBottom: '1px solid var(--design-rule)',
+					borderBottom: '1px solid var(--hairline)',
 					boxSizing: 'border-box',
 					containerName: 'design-dock',
 					containerType: 'inline-size',
-					gap: '6px',
+					gap: '4px',
 					minHeight: '44px',
 					order: '-1',
-					padding: '6px 12px'
+					padding: '4px 12px'
 				})
 				.children(
 					h.header

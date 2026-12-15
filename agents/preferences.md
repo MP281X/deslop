@@ -50,13 +50,17 @@ These rules cover replies, briefs, handoffs, agent reports, PRs, commits, docs a
 
 These rules cover every UI, prototype and MCP App.
 
-- Normal is quiet. Only exceptions get colour, a symbol and specific text.
-- One flat canvas. Separate with spacing or a hairline. Elevation only for overlays.
-- Colour has one meaning at a time. App identity comes from the icon.
-- One encoding per fact, from real data. A chart must show what the numbers can't.
+- Every row gets an icon. Use provider and brand logos, app icons and device glyphs.
+- Every state gets a colour and a distinct symbol. Green means healthy, amber needs attention, red failed, blue in progress or new and grey inactive.
+- One flat canvas. Elevation only for overlays.
+- Give each colour one meaning. Keep brand colours on the marks they identify.
+- Draw quantities with bars, rings and progress from real data. Show covers and thumbnails wherever available.
 - No decoration without information: eyebrows, pills, glows, nested cards, accent bars, ornaments.
 - Three weights, one spacing scale, concentric radii, contrast checked on every surface.
 - Content uses all available space. No fixed measures that leave empty sides.
+- Automate work the system can do on its own.
+- Fit frames and MCP views to their content. Separate groups with hairlines and give comparable items equal heights.
+- Put primary actions in the header or toolbar. Keep them out of list footers.
 
 ## Permissions
 

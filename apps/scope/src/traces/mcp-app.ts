@@ -3,11 +3,11 @@ import type {Record} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {durationOf, inZone, shortHash} from '@deslop/components/format'
+import {durationOf, inZone} from '@deslop/components/format'
+import type {Tone} from '@deslop/components/tokens'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import type {Tone} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
 import {McpFragment, appOnly, appView, layerMcpView, renderMcp} from '@deslop/runtime/server/mcp-app'
 
@@ -129,7 +129,7 @@ function traceView(h: WebHost, tree: TraceTree) {
 	const failed = Option.flatMap(tree.failure, failure =>
 		Array.findFirst(tree.spans, span => SpanLocator.same(span, failure))
 	)
-	const apps = Array.dedupe(Array.map(tree.spans, span => appName(span.service)))
+
 	return list(h, {
 		key: tree.id,
 		rows: [
@@ -142,7 +142,7 @@ function traceView(h: WebHost, tree: TraceTree) {
 							? `${milliseconds(Duration.toMillis(tree.durationMs))} ms`
 							: durationOf(tree.durationMs)
 				},
-				{label: 'Trace', value: shortHash(tree.id)}
+				{label: 'Trace', value: String.slice(tree.id, 0, 7)}
 			]),
 			Option.getOrUndefined(
 				Option.map(failed, span =>
@@ -159,7 +159,7 @@ function traceView(h: WebHost, tree: TraceTree) {
 				'',
 				Array.isReadonlyArrayEmpty(tree.spans)
 					? Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No spans recorded'})))
-					: waterfall(h, {active: Option.none(), duration: tree.durationMs, spans: tree.spans}, {apps}).attr(
+					: waterfall(h, {active: Option.none(), duration: tree.durationMs, spans: tree.spans}, {}).attr(
 							'data-trace',
 							tree.id
 						)
@@ -336,7 +336,7 @@ out.addEventListener('click', async event => {
   }
 })
 `,
-	style: '.design-time-waterfall{margin-inline:14px}',
+	style: '.design-time-waterfall{margin-inline:16px}',
 	tool: 'show_trace',
 	uri: WATERFALL
 })

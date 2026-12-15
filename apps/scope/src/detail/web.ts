@@ -2,7 +2,7 @@ import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
-import {colors} from '@deslop/components/styles'
+import {colors} from '@deslop/components/tokens'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -49,12 +49,12 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 			page.more &&
 				Row.Root(h, {key: 'pager'}).children(
 					Row.Content(h),
-					screen.logPage(Row.Action(h, {prominent: 'scope'}), 'click', scope).children('More logs')
+					screen.logPage(Row.Action(h, {prominent: true}), 'click', scope).children('More logs')
 				),
 			page.failed &&
 				Row.Root(h, {key: 'pager'}).children(
 					Row.Content(h).children(Row.Title(h, {text: 'Couldn’t load logs', tone: 'error'})),
-					screen.retry(Row.Action(h, {prominent: 'scope'}), 'click').children('Retry')
+					screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
 				)
 		])
 	]

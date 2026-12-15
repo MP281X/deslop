@@ -231,7 +231,7 @@ it('fills the strip with four single facts on a phone and three beside the list,
 	}
 	assert.deepStrictEqual(labels(4), {details: ['Group', 'Aircraft'], strip: ['Boarding', 'Terminal', 'Gate', 'Seat']})
 	assert.deepStrictEqual(labels(3), {details: ['Terminal', 'Group', 'Aircraft'], strip: ['Boarding', 'Gate', 'Seat']})
-	assert.deepStrictEqual(pass.countdown, Option.some('Boarding in 1h 30m'))
+	assert.deepStrictEqual(pass.countdown, Option.some('Boarding in 1 h 30 min'))
 })
 
 it('says a cancelled onward leg on the connection instead of the change to it', () => {

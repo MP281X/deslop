@@ -10,8 +10,8 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {ColumnAlignment} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
@@ -23,7 +23,7 @@ import {Dialog} from '#workspace/screen.ts'
 export function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>) {
 	return Option.match(status, {
 		onNone: Function.constUndefined,
-		onSome: found => (found === 'error' ? palettes[scheme].error : palettes[scheme].warning)
+		onSome: found => (found === 'error' ? iphonePalettes[scheme].error : iphonePalettes[scheme].warning)
 	})
 }
 
@@ -36,7 +36,7 @@ function text(value: string, modifiers: readonly Modifier[]) {
 }
 
 function tone(scheme: Scheme, status: ProblemStatus) {
-	return status === 'error' ? palettes[scheme].error : palettes[scheme].warning
+	return status === 'error' ? iphonePalettes[scheme].error : iphonePalettes[scheme].warning
 }
 
 // A warning beside what it is about: its glyph and words in the colour of how bad it is.
@@ -46,7 +46,13 @@ function alert(scheme: Scheme, found: LegNotice, symbol: SFSymbol = 'exclamation
 		.Stack<never>()
 		.prop('spacing', 4)
 		.children(
-			system.Image<never>().prop('systemName', symbol).prop('size', 13).prop('color', color),
+			system
+				.Image<never>()
+				.prop('systemName', symbol)
+				.prop('modifiers', [
+					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+					Modifier.cases.foregroundStyle.make({style: color})
+				]),
 			text(found.text, [
 				Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
 				Modifier.cases.foregroundStyle.make({style: color}),
@@ -58,9 +64,9 @@ function alert(scheme: Scheme, found: LegNotice, symbol: SFSymbol = 'exclamation
 // Every leg row is selected by its leg, and dims with a spinner while its delete is on its way.
 function rowModifiers(id: string, options: {readonly pending: boolean}) {
 	return [
+		Modifier.cases.rowAnchor.make({key: id}),
 		Modifier.cases.tag.make({tag: id}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 		...(options.pending
 			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
 			: Array.empty<Modifier>())
@@ -113,9 +119,11 @@ function fact(
 				: system
 						.Image<never>()
 						.prop('systemName', label.symbol)
-						.prop('modifiers', [DECORATIVE])
-						.prop('size', 15)
-						.prop('color', options.color ?? palettes[scheme].secondary),
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+							Modifier.cases.foregroundStyle.make({style: options.color ?? iphonePalettes[scheme].ink2}),
+							DECORATIVE
+						]),
 			...Option.toArray(
 				Option.map(options.was ?? Option.none(), was =>
 					text(was, [FOOTNOTE, SECONDARY, Modifier.cases.strikethrough.make({isActive: true, pattern: 'solid'})])
@@ -141,7 +149,7 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 		...Option.toArray(
 			Option.map(next.post, post =>
 				fact(theme.scheme, 'post', {spoken: post.label, symbol: 'door.left.hand.open'}, post.value, {
-					...(Option.isSome(post.was) && {color: palettes[theme.scheme].warning}),
+					...(Option.isSome(post.was) && {color: iphonePalettes[theme.scheme].warning}),
 					was: post.was
 				})
 			)
@@ -210,8 +218,10 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 							system
 								.Image<never>()
 								.prop('systemName', next.symbol)
-								.prop('size', 20)
-								.prop('color', palettes[theme.scheme].accent.trips),
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('title3')}),
+									Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].ink})
+								]),
 							system.Spacer<never>(),
 							end(theme, next.to, next.arrives, Option.none(), 'trailing')
 						),
@@ -227,7 +237,7 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 						Modifier.cases.background.make({
 							cornerRadius: Option.some(12),
 							shape: Option.some('roundedRectangle'),
-							style: palettes[theme.scheme].control
+							style: iphonePalettes[theme.scheme].tile
 						})
 					])
 					.children(facts)
@@ -236,18 +246,19 @@ function nextCard(theme: Theme, next: Next, options: {readonly pending: boolean}
 
 // The change before a leg, in the warning colour when it shrank; it opens nothing.
 function transferLine(scheme: Scheme, id: string, transfer: NonNullable<Option.Option.Value<Leg['transfer']>>) {
-	const color = transfer.tight ? palettes[scheme].warning : palettes[scheme].secondary
+	const color = transfer.tight ? iphonePalettes[scheme].warning : iphonePalettes[scheme].ink2
 	return system
 		.Stack<never>()
 		.key(`transfer:${id}`)
 		.prop('spacing', 6)
-		.prop('modifiers', [Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})])
 		.children(
 			system
 				.Image<never>()
 				.prop('systemName', transfer.tight ? 'exclamationmark.triangle.fill' : 'clock')
-				.prop('size', 13)
-				.prop('color', color),
+				.prop('modifiers', [
+					Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+					Modifier.cases.foregroundStyle.make({style: color})
+				]),
 			text(transfer.text, [
 				Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
 				Modifier.cases.foregroundStyle.make({style: color})
@@ -283,8 +294,10 @@ function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
 	const mark = system
 		.Image<never>()
 		.prop('systemName', leg.symbol)
-		.prop('size', 17)
-		.prop('color', color ?? palettes[theme.scheme].secondary)
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('body')}),
+			Modifier.cases.foregroundStyle.make({style: color ?? iphonePalettes[theme.scheme].ink2})
+		])
 	const modifiers = [
 		...rowModifiers(leg.id, options),
 		Modifier.cases.accessibilityLabel.make({
@@ -375,7 +388,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 							content,
 							id: leg.id,
 							pending,
-							tint: palettes[theme.scheme].accent.trips
+							tint: iphonePalettes[theme.scheme].ink
 						})
 					]
 				})

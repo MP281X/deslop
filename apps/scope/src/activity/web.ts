@@ -4,6 +4,7 @@ import type {View} from 'effect/ui'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {compactCountFormat} from '@deslop/components/format'
+import {colors} from '@deslop/components/tokens'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
@@ -11,7 +12,7 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ScopeScreen} from '#app'
 
-import {appColor, indexOf} from './screen.ts'
+import {indexOf} from './screen.ts'
 import type {Board} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
@@ -19,14 +20,14 @@ import {sourceMark} from './shared.ts'
 export type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
-export function appTile(h: WebHost, app: string, apps: readonly string[]) {
+export function appTile(h: WebHost, app: string) {
 	return LogoTile(h, {
 		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {
 			onNone: () => ({}),
 			onSome: source => ({pixel: true, source})
 		}),
 		symbol: 'terminal',
-		tint: `light-dark(${appColor('light', app, apps)}, ${appColor('dark', app, apps)})`
+		tint: colors.ink2
 	})
 }
 

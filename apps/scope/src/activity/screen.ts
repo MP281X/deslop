@@ -4,8 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {Scheme, palettes} from '@deslop/components/styles'
-import {systemColor} from '@deslop/components/system-colors'
+import {Scheme, colors, iphonePalettes} from '@deslop/components/tokens'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -21,38 +20,7 @@ import type {Model} from '#operations/screen.ts'
 import type {AppName, Runtime} from '#telemetry/contract.ts'
 import {diagnosticSubscriptions} from '#telemetry/screen.ts'
 
-// The place of each app's colour in the system palette.
-const APP_COLORS: Readonly<Record<string, number>> = {
-	auth: 6,
-	deploy: 0,
-	gateway: 1,
-	opm: 10,
-	portfolio: 5,
-	scope: 2,
-	stash: 3,
-	trips: 8
-}
-// The system colours no app above has, for any other app in the order of its name.
-const SPARE = [7, 4, 11, 9]
 const NONE = Count.Total.initialValue
-
-// An app's system colour, for bars, marks and text; any other app takes a spare one in the order of its name.
-export function appColor(scheme: Scheme, name: string, apps: readonly string[]) {
-	const index = pipe(
-		APP_COLORS,
-		Record.get(name),
-		Option.getOrElse(() =>
-			pipe(
-				Array.filter(apps, app => !Record.has(APP_COLORS, app)),
-				Array.sort(Order.String),
-				Array.findFirstIndex(app => app === name),
-				Option.getOrElse(Function.constant(0)),
-				spare => SPARE[spare % SPARE.length] ?? 7
-			)
-		)
-	)
-	return systemColor(scheme, index)
-}
 
 // The unit under a count of runs, one run or several.
 export function runsUnit(runs: number) {
@@ -117,46 +85,30 @@ export function indexOf(board: Board, slot: number) {
 export type Variant = typeof Variant.Type
 export const Variant = Schema.Literals(['web', ...Scheme.literals])
 
-// On the web stack the apps; on iPhone draw each total in one bar in the app’s tint.
 function barsOf(board: Board, variant: Variant) {
-	function webColor(app: string) {
-		return `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`
-	}
+	const palette = variant === 'web' ? colors : iphonePalettes[variant]
 	const runsPeak = pipe(board.moments, Array.map(Struct.get('runs')), Array.reduce(0, Number.max))
 	const failuresPeak = pipe(board.moments, Array.map(Struct.get('failures')), Array.reduce(0, Number.max))
-	const palette = variant === 'web' ? undefined : palettes[variant]
-	function parts(moment: Moment, read: (use: Use) => number, tint: Option.Option<string>) {
-		return Option.match(tint, {
-			onNone: () => Array.map(board.apps, app => ({color: webColor(app), value: read(moment.apps[app] ?? NONE)})),
-			onSome: color => [{color, value: read(moment)}]
-		})
-	}
 	return {
 		rows: Array.map(board.rows, row => {
 			const runs = pipe(row.slots, Array.map(Struct.get('runs')), Array.reduce(0, Number.max))
 			const failures = pipe(row.slots, Array.map(Struct.get('failures')), Array.reduce(0, Number.max))
-			const color = palette?.accent.scope ?? webColor(row.app)
+
 			return {
 				down: Array.flatMap(row.slots, (slot, at) =>
-					bars(at, [{color: palette?.error ?? color, value: slot.failures}], Number.max(1, failures))
+					bars(at, [{color: palette.error, value: slot.failures}], Number.max(1, failures))
 				),
-				up: Array.flatMap(row.slots, (slot, at) => bars(at, [{color, value: slot.runs}], Number.max(1, runs)))
+				up: Array.flatMap(row.slots, (slot, at) =>
+					bars(at, [{color: palette.healthy, value: slot.runs}], Number.max(1, runs))
+				)
 			}
 		}),
 		total: {
 			down: Array.flatMap(board.moments, (moment, at) =>
-				bars(
-					at,
-					parts(moment, use => use.failures, Option.fromUndefinedOr(palette?.error)),
-					Number.max(1, failuresPeak * HEADROOM)
-				)
+				bars(at, [{color: palette.error, value: moment.failures}], Number.max(1, failuresPeak * HEADROOM))
 			),
 			up: Array.flatMap(board.moments, (moment, at) =>
-				bars(
-					at,
-					parts(moment, use => use.runs, Option.fromUndefinedOr(palette?.accent.scope)),
-					Number.max(1, runsPeak * HEADROOM)
-				)
+				bars(at, [{color: palette.healthy, value: moment.runs}], Number.max(1, runsPeak * HEADROOM))
 			)
 		}
 	}

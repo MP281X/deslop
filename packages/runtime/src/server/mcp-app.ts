@@ -1,11 +1,26 @@
 import {Array, Effect, FileSystem, Function, Layer, Option, Path, Record, Schema, String, pipe} from 'effect'
 
-import {McpServer} from 'effect/ai'
+import {McpSchema, McpServer} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
-import {designVariables} from '@deslop/components/styles'
+import {designVariables} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
+
+// The host's variable for each role, as T3 Code hands them to an MCP App; a host without one falls back to the house palette.
+const HOST_VARIABLES: Record<string, string> = {
+	'--edge': '--color-border-primary',
+	'--error': '--color-text-danger',
+	'--hairline': '--color-border-primary',
+	'--healthy': '--color-text-success',
+	'--inactive': '--color-text-secondary',
+	'--ink': '--color-text-primary',
+	'--ink2': '--color-text-secondary',
+	'--ink3': '--color-text-secondary',
+	'--overlay': '--color-background-tertiary',
+	'--progress': '--color-text-info',
+	'--warning': '--color-text-warning'
+}
 
 // The page's half of the host bridge, as `app`: the theme and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as a gateway's `scope__`.
 const BRIDGE = `
@@ -109,12 +124,53 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 	)
 }
 
-const dark = Record.fromEntries(designVariables('dark'))
-const palette = pipe(
+// The view inside T3 Code's frame: host variables, two weights, no fills and no rules between rows. A reply is about 728 px wide on a desktop and 360 px on a phone; under 560 px rows take the phone's layout, a value that no longer fits moving under its name.
+const MCP_STYLE = `
+:root{color-scheme:light dark;${pipe(
 	designVariables('light'),
-	Array.map(entry => `${entry[0]}:light-dark(${entry[1]},${dark[entry[0]]})`),
+	Array.zipWith(designVariables('dark'), (light, dark) =>
+		pipe(
+			HOST_VARIABLES,
+			Record.get(light[0]),
+			Option.match({
+				onNone: () => `${light[0]}:light-dark(${light[1]},${dark[1]})`,
+				onSome: host => `${light[0]}:var(${host},light-dark(${light[1]},${dark[1]}))`
+			})
+		)
+	),
 	Array.join(';')
-)
+)};--canvas:transparent}
+html,body{margin:0;background:transparent;color:var(--ink);font:400 13px/20px var(--font-sans,system-ui,sans-serif);letter-spacing:0;font-variant-numeric:tabular-nums;height:auto}
+*{box-sizing:border-box}
+#out.split{display:block;width:100%;max-width:none;min-width:0;container:view/inline-size;height:auto;overflow:visible;color:inherit;background:transparent;font:inherit;letter-spacing:inherit;--gutter:0px}
+#out .split-list{padding:0}
+#out .split-section{padding-block-start:8px}
+#out .split-section:first-child{padding-block-start:0}
+#out .split-section>h2{min-height:24px;font:400 12px/16px var(--font-sans,system-ui,sans-serif);color:var(--ink3)}
+#out .design-row{margin-inline:0;min-height:28px;border-radius:0}
+#out .design-row:has(>[aria-current='true']),#out .design-row:has(>a:hover){background:none}
+#out .design-row-content{padding-inline:0;column-gap:12px}
+#out .design-row[data-code] :is(.design-row-title,.design-row-value){font:400 12px/20px var(--font-mono,ui-monospace,monospace);letter-spacing:0}
+#out summary{display:flex;align-items:center;cursor:pointer;list-style:none}
+#out summary::-webkit-details-marker{display:none}
+#out summary::before{content:'▸';display:inline-grid;place-items:center;flex:none;width:16px;color:var(--ink3)}
+#out details[open]>summary::before{content:'▾'}
+#out .split-button{min-height:28px;font-size:12px}
+#out .design-tile{width:20px;height:20px;border-radius:4px}
+#out .design-tile:not([data-brand])>img{width:14px;height:14px}
+#out .design-row-status{font-size:12px}
+#out .split-section+.split-section{border-top:1px solid var(--hairline)}
+#out .design-row-content{min-width:0}
+#out img{max-width:100%}
+#problem{color:var(--error);overflow-wrap:anywhere}
+#out[aria-busy=true]:empty::before{content:'Loading…';color:var(--ink3)}
+@container view (width < 560px){
+#out .design-row,#out .split-button{min-height:32px}
+#out .design-row-content{flex-wrap:wrap}
+#out .design-row-content>.design-row-title{flex:1 1 12em}
+#out .split-list[data-columns]>*{flex-basis:100%}
+}
+`
 
 // The sandbox uses the built web styles with the host’s fonts.
 const stylesheet = Effect.gen(function* () {
@@ -133,6 +189,8 @@ const stylesheet = Effect.gen(function* () {
 export function layerMcpView(options: {
 	name: string
 	read: ToolName
+	// Origins the view loads pictures from, such as a series' cover host; the host's sandbox blocks any other.
+	resourceDomains?: readonly string[]
 	script?: string
 	style?: string
 	tool: ToolName
@@ -144,15 +202,7 @@ export function layerMcpView(options: {
 			const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${options.name}</title>
 <style>
 ${css}
-:root{color-scheme:light dark;${palette};--fg:var(--color-text-primary,var(--design-ink));--muted:var(--color-text-secondary,var(--design-secondary));--bad:var(--design-error);--rule:var(--design-rule);--mono:ui-monospace,monospace}
-html,body{margin:0;background:transparent;color:var(--fg);font:13px/1.45 var(--font-sans,system-ui,sans-serif);height:auto}
-#out.split{display:block;color:inherit;background:transparent;height:auto;overflow:visible;color-scheme:inherit;--lyra-canvas:transparent;--lyra-ink:var(--fg);--lyra-muted:var(--muted);--lyra-border:var(--rule)}
-#out summary{display:flex;align-items:center;cursor:pointer}
-#out summary::-webkit-details-marker{display:none}
-#out summary::before{content:'▸';color:var(--muted)}
-#out details[open]>summary::before{content:'▾'}
-#problem{color:var(--bad);overflow-wrap:anywhere}
-#out[aria-busy=true]:empty::before{content:'Loading…';color:var(--muted)}
+${MCP_STYLE}
 ${options.style ?? ''}
 </style></head>
 <body><div id="problem" role="alert"></div><main id="out" class="split" aria-busy="true"></main>
@@ -218,7 +268,18 @@ app.started.catch(error => failed(error.message))
 ${options.script ?? ''}
 </script></body></html>`
 			return McpServer.resource({
-				content: Effect.succeed(document),
+				content: Effect.succeed(
+					McpSchema.ReadResourceResult.make({
+						contents: [
+							McpSchema.TextResourceContents.make({
+								_meta: {ui: {csp: {resourceDomains: options.resourceDomains ?? []}}},
+								mimeType: 'text/html;profile=mcp-app',
+								text: document,
+								uri: options.uri
+							})
+						]
+					})
+				),
 				mimeType: 'text/html;profile=mcp-app',
 				name: options.name,
 				uri: options.uri

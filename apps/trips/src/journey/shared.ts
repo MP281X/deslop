@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Number, Option, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
 
 import type {Flight, FlightList, FlightPhase, Segment} from '#flights/contract.ts'
 import {
@@ -15,14 +15,6 @@ import {
 
 // A day of flying: each flight leaves from where the one before it lands. One Live Activity follows it, handed from flight to flight at each landing.
 export type Journey = Array.NonEmptyReadonlyArray<Flight>
-
-// "45 min", or "1h 15m" from an hour.
-export function spanLabel(span: Duration.Duration) {
-	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
-	if (minutes === 0 && Duration.isPositive(span)) return '<1 min'
-	if (minutes < 60) return `${minutes} min`
-	return `${Math.floor(minutes / 60)}h ${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')}m`
-}
 
 export function divertedOf(flight: Flight) {
 	return Option.exists(flight.live, live => live.state === 'diverted')

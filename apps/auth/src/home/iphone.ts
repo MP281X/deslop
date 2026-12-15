@@ -11,10 +11,8 @@ import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, READY, shownItem} from '@deslop/components/panes'
-import type {Scheme} from '@deslop/components/styles'
-import {palettes} from '@deslop/components/styles'
-import {systemColor} from '@deslop/components/system-colors'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import type {Scheme} from '@deslop/components/tokens'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import {
 	NO_SESSIONS,
@@ -37,9 +35,6 @@ import {memberEntry, personEntry, personPage} from '#people/iphone.ts'
 import type {AuthRow} from '#people/screen.ts'
 import {SessionGlyph, endItem, endQuestion, sessionDetail} from '#sessions/iphone.ts'
 
-// Apple's system green, by its index among the system colours: the live dot of the browser in hand.
-const LIVE_COLOR = 7
-
 // What both columns draw from: the board of the viewer's own sessions over the range, and the other people.
 export type Directory = {
 	readonly board: Option.Option<Board>
@@ -49,7 +44,7 @@ export type Directory = {
 
 // Denied and total requests, with a live dot on the current session.
 function sessionTrail(scheme: Scheme, session: BoardRow, sent: Count) {
-	const palette = palettes[scheme]
+	const palette = iphonePalettes[scheme]
 	return system
 		.Stack<never>()
 		.key('trail')
@@ -84,7 +79,7 @@ function sessionTrail(scheme: Scheme, session: BoardRow, sent: Count) {
 						.prop('systemName', 'circle.fill')
 						.prop('modifiers', [
 							Modifier.cases.font.make({textStyle: Option.some('caption2')}),
-							Modifier.cases.foregroundStyle.make({style: systemColor(scheme, LIVE_COLOR)}),
+							Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].healthy}),
 
 							Modifier.cases.accessibilityLabel.make({label: 'This browser'})
 						])
@@ -122,12 +117,9 @@ function requestChart(
 	board: Board,
 	session: Option.Option<BoardRow>
 ) {
-	const palette = palettes[theme.scheme]
+	const palette = iphonePalettes[theme.scheme]
 	const counts = Option.match(session, {onNone: () => board.moments, onSome: found => found.counts})
-	const chart = {
-		...boardAxis(board, screen.home.range),
-		...sessionBars(board, session, palette.accent.auth, palette.error)
-	}
+	const chart = {...boardAxis(board, screen.home.range), ...sessionBars(board, session, palette.healthy, palette.error)}
 	return BoardState(h, {
 		key: Option.match(session, {onNone: Function.constant('overview'), onSome: found => `detail:${found.id}`}),
 		props: {first: board.first, span: screen.home.range},
@@ -149,12 +141,6 @@ function requestChart(
 					}
 				],
 				pick: state.pick,
-				range: {
-					choose: screen.toolbar.choose,
-					ranges: TimeFrame.literals,
-					selected: screen.home.range,
-					tint: palette.accent.auth
-				},
 				total: Option.some({unit: 'Requests', value: compactCountFormat.format(totalOf(sent))})
 			})
 			return Option.match(session, {

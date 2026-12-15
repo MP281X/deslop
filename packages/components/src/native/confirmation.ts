@@ -51,7 +51,11 @@ export type AnchoredConfirmation = {
 }
 
 // The question before a destructive action, as the system's glass dialog grown out of what asked, never a centred alert over the whole screen. The trigger stays wrapped whether or not it asks, so its row keeps its identity.
-export function confirmFrom<M>(ui: SwiftUI, trigger: Leaf<M>, confirmation: AnchoredConfirmation) {
+export function confirmFrom<M>(
+	ui: SwiftUI,
+	trigger: Leaf<M>,
+	confirmation: AnchoredConfirmation & {readonly message?: string}
+) {
 	return confirmation
 		.dismiss(
 			ui
@@ -63,6 +67,11 @@ export function confirmFrom<M>(ui: SwiftUI, trigger: Leaf<M>, confirmation: Anch
 		)
 		.children(
 			ui.Slot<M>().prop('name', 'trigger').children(trigger),
+			...Option.toArray(
+				Option.map(Option.fromUndefinedOr(confirmation.message), message =>
+					ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', message))
+				)
+			),
 			ui
 				.Slot<M>()
 				.prop('name', 'actions')

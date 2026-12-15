@@ -1,6 +1,6 @@
 import {Array, Effect, FileSystem, Option, Order, Path, Predicate, Schema, Struct, pipe} from 'effect'
 
-export const APP_CATALOG = 'packages/runtime/src/shared/apps.gen.ts'
+export const APP_CATALOG = 'packages/components/src/shared/apps.gen.ts'
 
 export type Port = typeof Port.Type
 export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
@@ -8,7 +8,11 @@ export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum:
 export type AppManifest = typeof AppManifest.Type
 export const AppManifest = Schema.fromJsonString(
 	Schema.Struct({
-		config: Schema.Struct({iphone: Schema.Struct({auth: Schema.OptionFromOptionalKey(Schema.Boolean)}), port: Port}),
+		config: Schema.Struct({
+			iphone: Schema.Struct({auth: Schema.OptionFromOptionalKey(Schema.Boolean)}),
+			port: Port,
+			web: Schema.Struct({title: Schema.String})
+		}),
 		name: Schema.String
 	})
 )
@@ -32,7 +36,12 @@ const appManifest = Effect.fnUntraced(function* (apps: string, app: string) {
 	if (manifest.name !== `@deslop/${app}`) {
 		return yield* Effect.fail(`${file}: name it @deslop/${app}, after its folder.`)
 	}
-	return Option.some({app, port: manifest.config.port, signIn: Option.contains(manifest.config.iphone.auth, true)})
+	return Option.some({
+		app,
+		port: manifest.config.port,
+		signIn: Option.contains(manifest.config.iphone.auth, true),
+		title: manifest.config.web.title
+	})
 })
 
 // Every top-level apps/*/package.json, in name order.
@@ -66,6 +75,13 @@ export const APP_NAMES = ${tuple(Array.map(entries, Struct.get('app')))}
 
 // The apps whose iPhone app signs in through Auth: \`config.iphone.auth\` in their manifest.
 export const SIGN_IN_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('signIn')), Array.map(Struct.get('app'))))}
+
+// Each app's name as a person reads it: \`config.web.title\` in its manifest.
+export const APP_TITLES = {${pipe(
+		entries,
+		Array.map(entry => `'${entry.app}': '${entry.title}'`),
+		Array.join(', ')
+	)}} as const satisfies Record<(typeof APP_NAMES)[number], string>
 `
 })
 

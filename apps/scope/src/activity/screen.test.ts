@@ -1,9 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, Option, Struct, pipe} from 'effect'
+import {Number, Array, Option, Struct} from 'effect'
+
+import {colors} from '@deslop/components/tokens'
 
 import {ActivityOverview, Count, SLOTS} from './contract.ts'
-import {appColor, boardOf, boardOfActivity, indexOf} from './screen.ts'
+import {boardOf, boardOfActivity, indexOf} from './screen.ts'
 
 import {AppName} from '#telemetry/contract.ts'
 
@@ -44,31 +46,11 @@ it('sums the apps at a moment', () => {
 	assert.strictEqual(board.moments[30]?.failures, 5)
 })
 
-it('draws runs up and failures down in each app’s colour', () => {
+it('uses the same failure and run colours across services', () => {
 	const chart = boardOfActivity(activity, 'web').bars
-	assert.deepStrictEqual(
-		pipe(
-			chart.total.up,
-			Array.filter(bar => bar.x === 30),
-			Array.map(Struct.get('color'))
-		),
-		Array.map(
-			['gateway', 'stash'],
-			app => `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`
-		)
-	)
-	assert.deepStrictEqual(Array.dedupe(Array.map(chart.total.down, Struct.get('x'))), [30])
-})
-
-it('gives each app one system colour, the same on a second look', () => {
-	assert.strictEqual(appColor('dark', 'scope', []), '#ff9f0a')
-	assert.strictEqual(
-		appColor('dark', 'dualos-api', ['dualos-api', 'scope']),
-		appColor('dark', 'dualos-api', ['dualos-api'])
-	)
-})
-
-it('reads every app’s colour at 4.5:1, indigo included', () => {
-	assert.strictEqual(appColor('dark', 'auth', []), '#7d7aff')
-	assert.strictEqual(appColor('light', 'auth', []), '#3634a3')
+	for (const series of [chart.total, ...chart.rows]) {
+		assert.deepStrictEqual(Array.dedupe(Array.map(series.down, Struct.get('color'))), [colors.error])
+		assert.deepStrictEqual(Array.dedupe(Array.map(series.up, Struct.get('color'))), [colors.healthy])
+	}
+	assert.deepStrictEqual(Array.map(chart.total.down, Struct.get('x')), [30])
 })

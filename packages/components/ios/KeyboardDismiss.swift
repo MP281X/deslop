@@ -20,7 +20,8 @@ private final class TapAway: NSObject, UIGestureRecognizerDelegate {
   func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
     var view = touch.view
     while let current = view {
-      if current is UITextField || current is UITextView { return false }
+      // Let the toolbar finish its action before a change of keyboard height moves the sheet.
+      if current is UINavigationBar || current is UIToolbar || current is UITextField || current is UITextView { return false }
       view = current.superview
     }
     return true

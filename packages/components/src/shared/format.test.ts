@@ -1,8 +1,23 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime} from 'effect'
+import {Array, DateTime, Duration} from 'effect'
 
-import {clockIn, compactCountFormat, isSameDay, shortHash} from '#src/shared/format.ts'
+import {
+	capacityFigure,
+	clockIn,
+	compactCountFormat,
+	durationFigure,
+	figureText,
+	agoOf,
+	isSameDay,
+	memoryFigure,
+	middle,
+	percentFigure,
+	rangeLabel,
+	shortHash,
+	spanOf,
+	usdFigure
+} from '#src/shared/format.ts'
 
 it('reads a 24-hour clock in the zone given, not this device’s', () => {
 	const at = DateTime.makeUnsafe('2026-11-29T23:05:00Z')
@@ -46,4 +61,55 @@ it('shortens hashes to seven characters and leaves other text whole', () => {
 		),
 		['4bf92f3', '00f067a', '21aba6a', 'sha256:9f86d08', '123e456', 'GET /notes', 'deadbeef', '1734085200000000000']
 	)
+})
+
+it('puts each unit in its slot and keeps one precision per unit', () => {
+	assert.deepStrictEqual(
+		Array.map(
+			[
+				percentFigure(0.0084),
+				percentFigure(6.62),
+				percentFigure(99.98),
+				memoryFigure(0.4),
+				memoryFigure(86.2),
+				memoryFigure(5400),
+				capacityFigure(433.06),
+				capacityFigure(1836.5),
+				durationFigure(Duration.millis(0.2)),
+				durationFigure(Duration.millis(29_520_000)),
+				usdFigure(0.031),
+				usdFigure(0.0004)
+			],
+			figureText
+		),
+		['<0.1 %', '6.6 %', '100 %', '<1 MB', '86 MB', '5.4 GB', '433 GB', '1,837 GB', '<1 ms', '8.2 h', '$0.03', '<$0.01']
+	)
+})
+
+it('writes ages and spans in the units a duration reads in', () => {
+	const now = DateTime.makeUnsafe('2026-12-15T12:00:00Z')
+	assert.deepStrictEqual(
+		[
+			...Array.map([20, 300, 7 * 3600, 2 * 86_400], seconds => agoOf(DateTime.subtract(now, {seconds}), now)),
+			...Array.map([Duration.seconds(20), Duration.minutes(45), Duration.minutes(123)], spanOf)
+		],
+		['Just now', '5 min ago', '7 h ago', '2 d ago', '<1 min', '45 min', '2 h 03 min']
+	)
+})
+
+it('keeps both ends of a long identifier', () => {
+	assert.deepStrictEqual(
+		[middle('dualos-local-opensandbox-wt-0e923a2-cm3ac2t', 30), middle('deploy', 30)],
+		['dualos-local-ope…923a2-cm3ac2t', 'deploy']
+	)
+})
+
+it('names every range the same way', () => {
+	assert.deepStrictEqual(Array.map(['10m', '1h', '24h', '7d', '30d'], rangeLabel), [
+		'10 min',
+		'1 h',
+		'24 h',
+		'7 d',
+		'30 d'
+	])
 })

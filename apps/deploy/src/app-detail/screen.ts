@@ -2,7 +2,7 @@ import {Number, Array, DateTime, Equal, Function, HashMap, Option, String, Struc
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {inZone, durationOf} from '@deslop/components/format'
+import {durationOf, inZone, percentOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {CommandControl, ToolbarAction} from '@deslop/components/model'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -15,7 +15,7 @@ import {host, shown, reasonOf, statusLine} from '#inventory/screen.ts'
 import {availablePorts, ownerOf, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {Sample} from '#metrics/contract.ts'
-import {appCpu, cpuPercentOf, restartReason} from '#metrics/screen.ts'
+import {appCpu, restartReason} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 import {processRows} from '#processes/screen.ts'
 
@@ -293,7 +293,7 @@ export function appDetail(
 	const endpoints = endpointsOf(row, context.free)
 	return {
 		charted,
-		cpu: shown(appCpu(row.item, context.latest), cpuPercentOf),
+		cpu: shown(appCpu(row.item, context.latest), percentOf),
 		exposures: endpoints.exposures,
 		facts: appFacts(row, {
 			endpoints,

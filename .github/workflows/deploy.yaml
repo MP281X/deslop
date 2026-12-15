@@ -17,7 +17,6 @@ defaults:
 
 env:
   PUBLISH: ${{ (github.ref == 'refs/heads/main' || github.event.pull_request.merged) && 'true' || 'false' }}
-  DESLOP_DOMAIN: ${{ vars.DESLOP_DOMAIN }}
   APPLE_TEAM_ID: 99K7MQUK7F
   # The App Store build's version and build number, and each published package's version.
   RELEASE_NUMBER: ${{ github.run_number }}

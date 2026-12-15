@@ -2,7 +2,7 @@ import {Array, DateTime, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {clockIn} from '@deslop/components/format'
+import {clockIn, inZone} from '@deslop/components/format'
 import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
@@ -106,13 +106,7 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 					Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
 				)
 			]),
-			date: DateTime.format(departureOf(flight), {
-				day: 'numeric',
-				locale: 'en-GB',
-				month: 'short',
-				timeZone: flight.from.timeZone,
-				weekday: 'short'
-			}),
+			date: inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday'),
 			departs: clockIn(departureOf(flight), flight.from.timeZone),
 			mode: flight.mode,
 			route: routeOf(flight)

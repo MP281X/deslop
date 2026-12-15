@@ -2,6 +2,7 @@ import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema
 
 import {Component, Mount} from 'effect/ui'
 
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
@@ -157,7 +158,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 			!reader.ready &&
 				(reader.waiting
 					? h.div
-							.style({background: 'var(--lyra-border)', height: '100%', opacity: '0.4', width: 'min(100%, 70dvh)'})
+							.style({background: colors.hairline, height: '100%', opacity: '0.4', width: 'min(100%, 70dvh)'})
 							.attrs({'aria-busy': 'true', 'aria-label': 'Loading', role: 'status'})
 					: h.div
 							.class('split-state')
@@ -267,8 +268,8 @@ export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNulla
 		.class('split-reader')
 		.style({
 			...clipped,
-			background: 'var(--lyra-canvas)',
-			color: 'var(--lyra-ink)',
+			background: colors.canvas,
+			color: colors.ink,
 			flexDirection: 'column',
 			fontFamily: 'var(--font-sans)',
 			fontSize: '13px',

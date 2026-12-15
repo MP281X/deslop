@@ -3,7 +3,7 @@ import {Array, Effect, Filter, Option, Schema, Struct, pipe} from 'effect'
 import type {SqlClient, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {APP_NAMES} from '@deslop/runtime/shared/apps.gen'
+import {APP_NAMES} from '@deslop/components/apps'
 
 import {metricStorage} from './metric-storage.ts'
 import {serviceRuns} from './service-runs.ts'

@@ -1,6 +1,6 @@
 import {Number, Array, DateTime, Duration, Function, Option, String, Struct, pipe} from 'effect'
 
-import {clockIn} from '@deslop/components/format'
+import {clockIn, spanOf} from '@deslop/components/format'
 
 import type {Glyph} from '#activities/contract.ts'
 import type {Flight, Mode} from '#flights/contract.ts'
@@ -17,7 +17,7 @@ import {
 	titleOf
 } from '#flights/shared.ts'
 import {bookedPlaces, boardingPost, stationChange} from '#itinerary/shared.ts'
-import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf, spanLabel} from '#journey/shared.ts'
+import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
 const MODE_GLYPHS = {bus: 'bus', flight: 'airplane', train: 'train.side.front.car'} satisfies Record<Mode, Glyph>
@@ -95,7 +95,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 					pipe(
 						change,
 						Option.filter(gap => Duration.isPositive(gap.now)),
-						Option.map(gap => spanLabel(gap.now))
+						Option.map(gap => spanOf(gap.now))
 					),
 					stationChange(flight, found)
 				])
@@ -106,7 +106,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 			return pipe(
 				changeOf(flight, found),
 				Option.filter(Struct.get('tight')),
-				Option.map(time => (Duration.isPositive(time.now) ? `${spanLabel(time.now)} to change` : 'Connection at risk'))
+				Option.map(time => (Duration.isPositive(time.now) ? `${spanOf(time.now)} to change` : 'Connection at risk'))
 			)
 		})
 		const departure = {

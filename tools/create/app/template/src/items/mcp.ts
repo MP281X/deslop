@@ -16,8 +16,7 @@ const ITEMS: AppUri = 'ui://template-app/items'
 export const itemResource = layerMcpView({
 	name: 'Items',
 	read: 'item_rows',
-	style:
-		'#out details{border-bottom:1px solid var(--rule)}#out details>p{margin:0 14px 12px 22px;overflow-wrap:anywhere}',
+	style: '#out details>p{margin:0 0 8px 16px;overflow-wrap:anywhere}',
 	tool: 'list_items',
 	uri: ITEMS
 })

@@ -1,4 +1,4 @@
-import {Array, Function, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import type {Press, SFSymbol} from '@deslop/components/model'
@@ -10,8 +10,8 @@ import {listMessage, loadingSection, searching} from '@deslop/components/native/
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
@@ -50,12 +50,8 @@ export function retryRow(theme: Theme, message: string, press: Press) {
 		message,
 		'',
 		row<never>(system, theme, {
-			action: rowAction<never>(
-				system,
-				{disabled: false, hue: palettes[theme.scheme].accent.scope, label: 'Retry'},
-				el => press(el, 'buttonPress')
-			),
-			color: palettes[theme.scheme].error,
+			action: rowAction<never>(system, {disabled: false, label: 'Retry'}, el => press(el, 'buttonPress')),
+			color: iphonePalettes[theme.scheme].error,
 			id: message,
 			name: message,
 			wrap: true
@@ -68,7 +64,7 @@ export function logRow(
 	scheme: Scheme,
 	log: {readonly id: string; readonly level: LogLevel; readonly message: string; readonly time: string}
 ) {
-	const palette = palettes[scheme]
+	const palette = iphonePalettes[scheme]
 	const tone = {error: palette.error, warn: palette.warning}
 	return {
 		color: log.level === 'error' ? palette.error : undefined,
@@ -76,9 +72,11 @@ export function logRow(
 		mark: system
 			.Image<never>()
 			.prop('systemName', LEVELS[log.level])
-			.prop('color', log.level === 'error' || log.level === 'warn' ? tone[log.level] : palette.secondary)
 			.prop('modifiers', [
 				Modifier.cases.font.make({textStyle: Option.some('body')}),
+				Modifier.cases.foregroundStyle.make({
+					style: log.level === 'error' || log.level === 'warn' ? tone[log.level] : palette.ink2
+				}),
 				Modifier.cases.frame.make({width: Option.some(24)}),
 				Modifier.cases.accessibilityLabel.make({label: String.capitalize(log.level)})
 			]),
@@ -135,20 +133,15 @@ function logResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) {
 }
 
 // A metric's row, which the list's selection opens: its app's mark, its name, red while an outcome fails, its kind under it, and its figure.
-function metricRow(theme: Theme, metric: MetricRow, apps: readonly string[]) {
+function metricRow(theme: Theme, metric: MetricRow) {
 	return row<never>(system, theme, {
-		color: metric.failing ? palettes[theme.scheme].error : undefined,
+		color: metric.failing ? iphonePalettes[theme.scheme].error : undefined,
 		id: metric.id,
-		mark: appTile(system, theme.scheme, metric.app, apps),
+		mark: appTile(system, theme.scheme, metric.app),
 		name: metric.failing ? `Failed · ${metric.name}` : metric.name,
 		subtitle: metric.kind,
 		value: metric.value
 	})
-}
-
-// The apps that report metrics, in name order, which pick each metric's mark colour.
-function metricApps(screen: ScopeScreen) {
-	return pipe(screen.metrics?.metrics ?? [], Array.map(Struct.get('app')), Array.dedupe, Array.sort(Order.String))
 }
 
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart and labels.
@@ -168,7 +161,7 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 					})
 				]
 	}
-	const apps = metricApps(screen)
+
 	return [
 		notice,
 		...pipe(
@@ -180,7 +173,7 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 					system,
 					`metric:${group[0]}`,
 					String.capitalize(group[0]),
-					Array.map(group[1], metric => metricRow(theme, metric, apps))
+					Array.map(group[1], metric => metricRow(theme, metric))
 				)
 			)
 		)
@@ -225,8 +218,8 @@ function operationsHead(theme: Theme) {
 }
 
 // One operation, which the list's selection opens: its app's mark, its name with its app and failed runs below, then its runs and p95 in the shared columns. VoiceOver reads every column by name. At accessibility sizes the figures go on their own line under the app.
-function operationRow(theme: Theme, operation: ScopeScreen['operations'][number], apps: readonly string[]) {
-	const mark = appTile(system, theme.scheme, operation.key.app, apps)
+function operationRow(theme: Theme, operation: ScopeScreen['operations'][number]) {
+	const mark = appTile(system, theme.scheme, operation.key.app)
 	const name = system
 		.Text<never>()
 		.prop('text', operation.title)
@@ -245,9 +238,9 @@ function operationRow(theme: Theme, operation: ScopeScreen['operations'][number]
 			operation.failed && failedBadge(system, theme.scheme, operation.failures)
 		)
 	const modifiers = [
+		Modifier.cases.rowAnchor.make({key: operation.id}),
 		Modifier.cases.tag.make({tag: operation.id}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 		Modifier.cases.accessibilityLabel.make({label: operation.label})
 	]
 	if (theme.large) {
@@ -294,7 +287,7 @@ function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 	const operations = Array.filter(screen.operations, operation =>
 		String.includes(String.toLowerCase(`${operation.app} ${operation.title}`), query)
 	)
-	const apps = pipe(screen.apps, Array.map(Struct.get('name')), Array.sort(Order.String))
+
 	const searched = String.isNonEmpty(query)
 	const notice = screen.overviewNotice ?? (searched ? undefined : screen.activityNotice)
 	return {
@@ -303,7 +296,7 @@ function operationRows(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 			Array.isReadonlyArrayNonEmpty(operations) &&
 				section<never>(system, 'operations', '', [
 					operationsHead(theme),
-					...Array.map(operations, operation => operationRow(theme, operation, apps))
+					...Array.map(operations, operation => operationRow(theme, operation))
 				]),
 			Predicate.isUndefined(notice) &&
 				Array.isReadonlyArrayEmpty(operations) &&

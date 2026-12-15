@@ -13,6 +13,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import {frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
 import {problemScreen} from '@deslop/components/shell'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
 
@@ -65,6 +66,7 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, theme: Theme): View.
 			detail: detail(h, screen, directory),
 			list: {
 				content: layout => home(h, screen, directory, layout),
+				range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range},
 				read: screen.home.read,
 				// The range and what is listed; a refresh that failed says so instead, since the counts and the people waiting may be out of date.
 				subtitle: Option.getOrElse(screen.home.stale, () => counts),

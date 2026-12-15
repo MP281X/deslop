@@ -9,6 +9,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {PrimaryButton, headerActions, list, section, sheet, splitPane} from '@deslop/components/web/split'
 import type {ColumnOptions, Sheet} from '@deslop/components/web/split'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ItemsScreen} from '#app'
 import {AppRoute} from '#reads'
@@ -30,6 +31,7 @@ export function itemRow(h: WebHost, item: Item, options: {screen?: ItemsScreen} 
 						open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, item.id)
 					}
 		}).children(
+			LogoTile(h, {symbol: 'doc.text'}),
 			String.isEmpty(item.line)
 				? Row.Title(h, {text: item.title})
 				: Row.Labels(h).children(Row.Title(h, {text: item.title}), Row.Line(h).children(item.line))
@@ -55,6 +57,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 			const stale = staleLine(screen)
 			return h.div.children(
 				splitPane(h, {
+					app: 'template-app',
 					back: Option.map(screen.selection.id, () => ({
 						href: AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
 						press: screen.selection.back
@@ -92,7 +95,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 										Option.map(stale, text =>
 											Row.Root(h, {key: STALE}).children(
 												Row.Content(h).children(Row.Title(h, {text, wrap: true})),
-												screen.retry(Row.Action(h, {prominent: 'deploy'}), 'click').children('Retry')
+												screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
 											)
 										)
 									),
@@ -107,8 +110,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								: read,
 						title: 'Items'
 					},
-					retry: screen.retry,
-					workspace: {accent: 'deploy', id: 'template-app'}
+					retry: screen.retry
 				}),
 				// Add's sheet: the title field, and Cancel and Add at its foot; closed, it stays drawn so it can fade out.
 				sheet(
@@ -129,7 +131,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 									screen
 										.cancelAdd(h.button.class('split-button').attr('type', 'button').disabled(draft.pending), 'click')
 										.children('Cancel'),
-									PrimaryButton(h, {accent: 'deploy', disabled: !screen.canSubmit, form: ADD_FORM}).children(
+									PrimaryButton(h, {disabled: !screen.canSubmit, form: ADD_FORM}).children(
 										draft.pending ? 'Adding…' : 'Add'
 									)
 								],

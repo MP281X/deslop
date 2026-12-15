@@ -57,7 +57,7 @@ export type Setting = {
 
 const SETTINGS = {
 	DOMAIN: {
-		description: 'Parent domain for Deslop apps; without it every caller is the developer',
+		description: 'Parent domain for Deslop apps, read only from this flag; without it every caller is the developer',
 		flag: 'domain',
 		schema: Schema.String.check(Schema.isPattern(/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z](?:[a-z\d-]*[a-z\d])?$/iu))
 	},
@@ -182,12 +182,13 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 		const root = Command.withSharedFlags(
 			Command.make(name),
 			Record.map(settings, (setting, key) => {
-				const env = key === 'DOMAIN' ? 'DESLOP_DOMAIN' : key
+				const flag = pipe(Flag.String(setting.flag), Flag.withSchema(setting.schema))
+				// The domain sends telemetry to the live Scope and signs callers in at the live Auth, so only an explicit `--domain` sets it: whatever a shell exports, a checkout or scratch server stays local. Installed units carry the flag.
+				if (key === 'DOMAIN') return pipe(flag, Flag.withDescription(setting.description), Flag.optional)
 				return pipe(
-					Flag.String(setting.flag),
-					Flag.withSchema(setting.schema),
-					Flag.withFallbackConfig(Config.schema(setting.schema, env)),
-					Flag.withDescription(`${setting.description} [${env}]`),
+					flag,
+					Flag.withFallbackConfig(Config.schema(setting.schema, key)),
+					Flag.withDescription(`${setting.description} [${key}]`),
 					Flag.optional
 				)
 			})

@@ -12,7 +12,7 @@
 .design-time-row {
 	padding: 4px 0;
 	background: transparent;
-	color: var(--design-ink);
+	color: var(--ink);
 	font: inherit;
 }
 
@@ -22,7 +22,7 @@ button.design-time-row {
 
 button.design-time-row:hover,
 button.design-time-row[data-inspected] {
-	background: var(--design-control);
+	background: var(--pressed);
 }
 
 .design-time-label {
@@ -38,7 +38,7 @@ button.design-time-row[data-inspected] {
 }
 
 .design-time-scale {
-	padding-block: 3px;
+	padding-block: 4px;
 }
 
 .design-time-ticks > :nth-child(2) {
@@ -64,7 +64,7 @@ button.design-time-row[data-inspected] {
 /* The waterfall in a detail section takes the rows' inset, so its spans, errors and figures line up with the runs at every width. */
 .design-time-waterfall[data-inset] :is(.design-time-row, .design-time-scale, .design-time-heading) {
 	box-sizing: border-box;
-	padding-inline: 14px 10px;
+	padding-inline: 12px 8px;
 }
 
 .design-time-waterfall[data-inset] .design-time-label > span {

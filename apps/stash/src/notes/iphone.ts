@@ -12,8 +12,8 @@ import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
@@ -22,11 +22,10 @@ import type {failedNote} from './screen.ts'
 import type {noteRow, shareRow} from '#home/screen.ts'
 import {tagRowId} from '#home/screen.ts'
 
-const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
 export function sourceIcon(scheme: Scheme, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
-	return LogoTile<never>(system, {...note.mark, scheme, tint: palettes[scheme].secondary})
+	return LogoTile<never>(system, {...note.mark, scheme, tint: iphonePalettes[scheme].ink2})
 }
 
 function square(side: number) {
@@ -50,7 +49,10 @@ function sourceArt(note: ReturnType<typeof noteRow>, side: number) {
 		.children(
 			Predicate.hasProperty(note.mark, 'source')
 				? system.sourceImage<never>(note.mark.source, [square(size)])
-				: system.Image<never>().prop('size', size).prop('systemName', note.mark.symbol).prop('modifiers', [SECONDARY])
+				: system
+						.Image<never>()
+						.prop('systemName', note.mark.symbol)
+						.prop('modifiers', [Modifier.cases.font.make({size: Option.some(size)}), SECONDARY])
 		)
 }
 
@@ -135,7 +137,6 @@ function opening(
 				screen.openNote(
 					el.prop('modifiers', [
 						Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-						SEPARATOR_LEADING,
 						Modifier.cases.accessibilityLabel.make({
 							label: `${options.name}, ${note.mark.label}, ${options.subtitle ?? ''}`
 						})
@@ -186,7 +187,7 @@ export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<ty
 			title: `Delete ${note.title}?`
 		},
 		content: opening(screen, theme, note, {
-			color: palettes[theme.scheme].error,
+			color: iphonePalettes[theme.scheme].error,
 			id: key,
 			mark: noteMark(screen, note, {side: 40}),
 			name: note.title,
@@ -195,7 +196,7 @@ export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<ty
 		}),
 		id: key,
 		pending,
-		tint: palettes[theme.scheme].accent.stash
+		tint: iphonePalettes[theme.scheme].ink
 	})
 }
 
@@ -203,7 +204,7 @@ export function failedRow(screen: StashScreen, theme: Theme, note: ReturnType<ty
 export function readingRow(screen: StashScreen, theme: Theme, note: ReturnType<typeof noteRow>) {
 	return row<never>(system, theme, {
 		action: system.Progress<never>().key('reading'),
-		color: palettes[theme.scheme].secondary,
+		color: iphonePalettes[theme.scheme].ink2,
 		id: `reading:${note.id}`,
 		mark: noteMark(screen, note, {side: 40}),
 		name: note.title,
@@ -217,7 +218,7 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 	if (share.sending) {
 		return row<never>(system, theme, {
 			action: system.Progress<never>().key('sending'),
-			color: palettes[theme.scheme].secondary,
+			color: iphonePalettes[theme.scheme].ink2,
 			id: key,
 			mark: sourceIcon(theme.scheme, share),
 			name: share.title,
@@ -228,7 +229,7 @@ export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<t
 		actions: [deleteControl(`discard:${share.id}`)],
 		choose: screen.rowChoice,
 		content: row<never>(system, theme, {
-			color: palettes[theme.scheme].error,
+			color: iphonePalettes[theme.scheme].error,
 			id: key,
 			mark: sourceIcon(theme.scheme, share),
 			name: share.title,
@@ -264,9 +265,9 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 		)
 	const art = Option.isSome(note.picture) && noteMark(screen, note, {side: 72})
 	const modifiers = [
+		Modifier.cases.rowAnchor.make({key}),
 		Modifier.cases.tag.make({tag: key}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		SEPARATOR_LEADING,
 		Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)}),
 		...(pending
 			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
@@ -356,10 +357,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 					system
 						.Button<never>()
 						.key(tagRowId(tag))
-						.prop('modifiers', [
-							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-							SEPARATOR_LEADING
-						])
+						.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])
 						.children(row<never>(system, theme, {id: `tag:${tag}`, name: tag})),
 					'buttonPress',
 					tag

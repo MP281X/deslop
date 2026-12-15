@@ -1,4 +1,4 @@
-import {Array, HashSet, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, HashSet, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -6,9 +6,10 @@ import type {PaneRead} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
+import {Row, meter, stateMark} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
+import {thumbnail} from '@deslop/components/web/tile'
 import '@deslop/components/web/opm.css'
 
 import type {OpmScreen} from '#app'
@@ -31,12 +32,12 @@ export function markButton(h: WebHost, chapter: ChapterRow, mark: NonNullable<Ch
 
 // A chapter's row as the MCP view lists it: its number and name, its day, and how far reading went or that it is new.
 export function chapterLine(h: WebHost, chapter: ChapterRow, action: View.Input<never>) {
-	const quiet = chapter.muted ? 'secondary' : undefined
+	const quiet = chapter.muted ? 'inactive' : undefined
 	const value = chapter.progress?.text ?? (chapter.fresh ? 'New' : '')
 	return Row.Root(h, {key: chapter.data.id}).children(
 		Row.Content(h).children(
 			Row.Labels(h).children(
-				Row.Title(h, {text: chapter.display, tone: chapter.fresh ? 'opm' : quiet}),
+				Row.Title(h, {text: chapter.display, tone: chapter.fresh ? undefined : quiet}),
 				!String.isEmpty(chapter.date) && Row.Line(h).children(chapter.date)
 			),
 			!String.isEmpty(value) && Row.Value(h, {text: value})
@@ -45,13 +46,17 @@ export function chapterLine(h: WebHost, chapter: ChapterRow, action: View.Input<
 	)
 }
 
-// The chapter's status as one glyph: a gold dot when new, an empty ring before it is opened, a gold ring filling with the pages read, and a check once read.
 function stateGlyph(h: WebHost, chapter: ChapterRow) {
+	const fraction = chapter.state === 'unread' ? 0 : chapter.ratio
+	const state = chapter.state === 'new' ? 'new' : 'healthy'
 	return h.span
 		.class('opm-state')
 		.attrs({'aria-hidden': 'true', 'data-state': chapter.state})
-		.style({'--opm-ratio': `${Number.round(chapter.ratio * 100, 0)}%`})
-		.children(chapter.state === 'read' && Icon(h, 'checkmark', 16))
+		.children(
+			chapter.state === 'reading' || chapter.state === 'unread'
+				? meter(h, fraction, {ring: 18, tone: 'progress'})
+				: stateMark(h, state)
+		)
 }
 
 // The row's link says the chapter once, with its status, where the glyphs only decorate.
@@ -72,7 +77,7 @@ function spokenRow(chapter: ChapterRow) {
 export type Artwork = typeof Artwork.Type
 export const Artwork = Schema.Literals(['shelf', 'thumbnail', 'none'])
 
-// A chapter: on a shelf a cover card, in a series' list a row; either way its number and name, its day or the page reached in gold, and its status, which marks it read or unread when pressed. A read chapter recedes.
+// A chapter: on a shelf a cover card, in a series' list a row; either way its number and name, its day or the page reached in blue, and its status, which marks it read or unread when pressed. A read chapter recedes.
 function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, artwork: Artwork) {
 	const mark = chapter.mark
 	const cover: ChapterRow['cover'] = chapter.cover
@@ -82,10 +87,7 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, artwork:
 	const art =
 		Predicate.isNotUndefined(cover) && !HashSet.has(screen.failedArt, cover)
 			? screen.coverFailed(
-					h.img
-						.key(cover)
-						.class('split-cover opm-cover')
-						.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: cover}),
+					thumbnail(h, cover, {height: 28, width: 20}).class('split-cover opm-cover'),
 					'error',
 					chapter.identity,
 					cover

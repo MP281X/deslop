@@ -1,4 +1,4 @@
-import {Array, Function, Option, Order, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
@@ -9,7 +9,7 @@ import {loadingSection, unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {ScopeScreen} from '#app'
 
@@ -56,12 +56,8 @@ function logs(screen: ScopeScreen, theme: Theme, scope: LogScope, title: string,
 				),
 			page.failed &&
 				row<never>(system, theme, {
-					action: rowAction<never>(
-						system,
-						{disabled: false, hue: palettes[theme.scheme].accent.scope, label: 'Retry'},
-						el => screen.retry(el, 'buttonPress')
-					),
-					color: palettes[theme.scheme].error,
+					action: rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retry(el, 'buttonPress')),
+					color: iphonePalettes[theme.scheme].error,
 					id: `failed:${page.pages}`,
 					name: 'Couldn’t load logs'
 				})
@@ -72,7 +68,7 @@ function logs(screen: ScopeScreen, theme: Theme, scope: LogScope, title: string,
 // The runs of the operation, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
 function runs(screen: ScopeScreen, theme: Theme) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
-	const palette = palettes[theme.scheme]
+	const palette = iphonePalettes[theme.scheme]
 	return section<never>(
 		system,
 		'runs',
@@ -144,7 +140,7 @@ function span(screen: ScopeScreen, theme: Theme, ready: Ready) {
 // Keep the diagnostic ahead of the chart and the list of runs. Until the chosen run's trace is read, its chart and runs stay drawn from the operation, and only its spans wait.
 function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Option<Ready>) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
-	const apps = pipe(screen.apps, Array.map(Struct.get('name')), Array.sort(Order.String))
+
 	const notices = [
 		screen.copyFailed && retryRow(theme, 'Couldn’t copy trace link', screen.copyTrace),
 		Predicate.isNotUndefined(screen.detailNotice) && retryRow(theme, screen.detailNotice, screen.retry),
@@ -169,7 +165,7 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 										.prop('text', error.title)
 										.prop('modifiers', [
 											Modifier.cases.font.make({textStyle: Option.some('headline')}),
-											Modifier.cases.foregroundStyle.make({style: palettes[theme.scheme].error})
+											Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error})
 										]),
 									system
 										.Text<never>()
@@ -187,7 +183,7 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 			onNone: () => loadingSection<never>(system, 'waterfall'),
 			onSome: found =>
 				Array.isReadonlyArrayNonEmpty(found.chart.spans) &&
-				section<never>(system, 'waterfall', 'Spans', spanRows(screen, found.chart, {apps, scheme: theme.scheme}))
+				section<never>(system, 'waterfall', 'Spans', spanRows(screen, found.chart, {scheme: theme.scheme}))
 		}),
 		runs(screen, theme),
 		...Option.match(ready, {onNone: Array.empty, onSome: found => span(screen, theme, found)})

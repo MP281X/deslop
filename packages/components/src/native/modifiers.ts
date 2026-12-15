@@ -1,6 +1,8 @@
 import {Effect, Predicate, Schema} from 'effect'
 
-import type {NativeColorValue} from 'react-native'
+import {DynamicColorIOS, type NativeColorValue, PlatformColor} from 'react-native'
+
+import {iphonePalettes} from '#src/shared/tokens.ts'
 
 // A colour SwiftUI draws: a CSS-style string or a system colour from PlatformColor.
 export type Color = typeof Color.Type
@@ -58,9 +60,10 @@ function optional<S extends Schema.Top>(schema: S) {
 export type Modifier = typeof Modifier.Type
 export const Modifier = Schema.TaggedUnion({
 	accessibilityAddTraits: {traits: Schema.Array(Schema.Literal('isSelected'))},
+	// A view VoiceOver reads as one element: `ignore` drops what is inside for the view's own label, `combine` joins it.
+	accessibilityElement: {children: Schema.Literals(['combine', 'ignore'])},
 	accessibilityHidden: {hidden: Schema.Boolean},
 	accessibilityLabel: {label: Schema.String},
-	alignmentGuide: {guide: Schema.Literal('listRowSeparatorLeading'), value: Schema.Finite},
 	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit'])},
 	autocorrectionDisabled: {disabled: Schema.Boolean},
 	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},
@@ -111,8 +114,6 @@ export const Modifier = Schema.TaggedUnion({
 	minimumScaleFactor: {factor: Schema.Finite},
 	monospacedDigit: {},
 	navigationBarTitleDisplayMode: {displayMode: Schema.Literals(['inline', 'large'])},
-	navigationSplitViewColumnWidth: {ideal: Schema.Finite, max: Schema.Finite, min: Schema.Finite},
-	navigationSubtitle: {subtitle: Schema.String},
 	navigationTitle: {title: Schema.String},
 	offset: {x: Schema.Finite, y: Schema.Finite},
 	// The view tells its host it came on screen as a `globalEvent` under `onAppear`, such as the last row of a list asking for the next page.
@@ -135,6 +136,7 @@ export const Modifier = Schema.TaggedUnion({
 	readerChrome: {hidden: Schema.Boolean},
 	// The system's placeholder look: text and pictures drawn as grey shapes of their size.
 	resizable: {},
+	rowAnchor: {key: Schema.String},
 	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literal('soft')},
 	searchScopes: {
 		// oxlint-disable-next-line @deslop/lint/typed-id -- Swift echoes the id as a searchScope event and the screen decodes its own scope union
@@ -153,8 +155,12 @@ export const Modifier = Schema.TaggedUnion({
 	writeHaptic: {count: Schema.Finite, feedback: WriteFeedback}
 })
 
-// Text in the system's secondary label colour.
-export const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
+// Hierarchical secondary compounds the dimming in a List header. Use the same
+// opaque, adaptive ink for the header, row subtitle and trailing figures.
+const secondary = DynamicColorIOS({dark: iphonePalettes.dark.ink2, light: iphonePalettes.light.ink2})
+export const SECONDARY = Modifier.cases.foregroundStyle.make({
+	style: Schema.is(Color)(secondary) ? secondary : PlatformColor('secondaryLabel')
+})
 
 export const LIST_SURFACE = [
 	Modifier.cases.listStyle.make({style: 'insetGrouped'}),

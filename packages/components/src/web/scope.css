@@ -1,7 +1,7 @@
 @import './waterfall.css';
 
 .summary-plot .scope-failed {
-	margin-inline-start: 6px;
+	margin-inline-start: 4px;
 }
 
 /* The search opened from the header, over the list. */
@@ -17,14 +17,14 @@
 }
 
 .scope-ops-head {
-	color: var(--lyra-muted);
-	font: 450 13px/1.2 var(--font-sans);
+	color: var(--ink3);
+	font: 400 13px/1.2 var(--font-sans);
 	text-align: end;
 }
 
 .scope-ops-head > h2 {
-	color: var(--lyra-ink);
-	font: 600 18px/1.2 var(--font-sans);
+	color: var(--ink);
+	font: 600 16px/1.2 var(--font-sans);
 	grid-column: span 2;
 	letter-spacing: -0.02em;
 	margin: 0;
@@ -34,12 +34,12 @@
 .scope-op-link {
 	align-items: center;
 	color: inherit;
-	padding-block: 6px;
+	padding-block: 4px;
 }
 
 .scope-op-name {
 	display: grid;
-	gap: 2px;
+	gap: 0;
 	min-width: 0;
 }
 
@@ -48,53 +48,53 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 4px 8px;
-	color: var(--lyra-muted);
+	color: var(--ink3);
 	font: 400 13px/1.3 var(--font-sans);
 	min-width: 0;
 }
 
 .scope-op-name code {
-	font: 500 15px / 1.3 var(--font-mono, ui-monospace, monospace);
+	font: 500 14px / 1.3 var(--font-mono, ui-monospace, monospace);
 	overflow-wrap: anywhere;
 }
 
 .scope-op[data-active] > .scope-op-link {
-	background: var(--split-selected, color-mix(in oklch, var(--lyra-ink) 9%, transparent));
-	margin-inline: -18px;
-	padding-inline: 18px;
+	background: var(--selected);
+	margin-inline: -16px;
+	padding-inline: 16px;
 }
 
 @media (hover: hover) {
 	.scope-op:not([data-active]) > .scope-op-link:hover {
-		background: var(--split-hover, color-mix(in oklch, var(--lyra-ink) 5%, transparent));
-		margin-inline: -18px;
-		padding-inline: 18px;
+		background: var(--hover);
+		margin-inline: -16px;
+		padding-inline: 16px;
 	}
 }
 
 .scope-op-link:focus-visible {
-	outline: 2px solid var(--accent);
+	outline: 2px solid var(--ink2);
 	outline-offset: -2px;
 }
 
 .scope-op-link[aria-current='true'] code {
-	color: var(--accent);
+	color: var(--ink2);
 }
 
 /* A log entry's level: its mark in a 24 px column, red for an error, amber for a warning, quiet otherwise. */
 .scope-level {
-	color: var(--lyra-muted);
+	color: var(--ink3);
 	flex: none;
 }
 
 .scope-level[data-level='error'] {
-	color: var(--hot);
+	color: var(--error);
 }
 
 .scope-level[data-level='warn'] {
-	color: var(--gold);
+	color: var(--warning);
 }
 
-[data-workspace='scope'] [data-pane='detail'] {
+[data-app='scope'] [data-pane='detail'] {
 	--title-break: anywhere;
 }

@@ -8,8 +8,7 @@ import {compactCountFormat, countFormat} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
-import {colors} from '@deslop/components/styles'
-import {systemColor} from '@deslop/components/system-colors'
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -25,7 +24,6 @@ import {visuallyHidden} from '@deslop/components/web/styles'
 import {AuthRoute} from '#reads'
 
 import {
-	DENIED_COLOR,
 	NO_SESSIONS,
 	Pane,
 	countOver,
@@ -60,10 +58,6 @@ const ANSWERS = [
 export type Directory = {readonly board: Option.Option<Board>; readonly people: readonly AuthRow[]}
 
 type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
-
-function colorOf(index: number) {
-	return `light-dark(${systemColor('light', index)}, ${systemColor('dark', index)})`
-}
 
 // The list's address, the range kept: where Back leads.
 export function listHref(screen: ListedScreen) {
@@ -309,7 +303,7 @@ function unavailable(line: string) {
 
 // A session's page: its numbers and chart over the range, and End session unless it is this browser.
 function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Board, session: BoardRow) {
-	const bars = sessionBars(board, Option.some(session), colorOf(session.color), colorOf(DENIED_COLOR))
+	const bars = sessionBars(board, Option.some(session), colors.healthy, colors.error)
 	return {
 		// The board's slot a tap chose, kept by the chart's state.
 		content: () =>

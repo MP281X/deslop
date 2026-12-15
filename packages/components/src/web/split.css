@@ -1,65 +1,82 @@
-@layer palette, roles, material;
-
-@layer palette {
-	.split,
-	.split-sheet,
-	.split-reader {
-		color-scheme: light dark;
-		/* The neutrals are the web palette's (shared/styles.ts); only the rail and the faint inner rule are the split's own. */
-		--lyra-canvas: var(--design-canvas);
-		--lyra-rail: light-dark(#fafafa, #0c0c0f);
-		--lyra-surface: var(--design-surface);
-		--lyra-border: var(--design-rule);
-		--lyra-border-subtle: light-dark(#f0f0f2, #1c1c20);
-		--lyra-ink: var(--design-ink);
-		--lyra-muted: var(--design-secondary);
-	}
-}
-
-@layer roles {
-	.split,
-	.split-sheet,
-	.split-reader {
-		--split-hover: color-mix(in oklch, var(--lyra-ink) 5%, transparent);
-		--split-selected: color-mix(in oklch, var(--lyra-ink) 9%, transparent);
-	}
+/* The shell: one canvas with a sidebar, a list and a detail, divided by hairlines.
+   Text starts 24 px from a region's edge (16 px folded); fills and bordered controls reach 8 px past it, so their contents stay on the gutter.
+   Type roles, spacing, radii and colours come from shared/tokens.ts; static analysis rejects any other value. */
+.split,
+.split-sheet,
+.split-reader {
+	color-scheme: light dark;
+	font: 400 14px/20px var(--font-sans);
+	letter-spacing: -0.01em;
+	font-variant-numeric: tabular-nums;
+	-webkit-font-smoothing: antialiased;
 }
 
 .split {
-	background: var(--lyra-canvas);
-	color: var(--lyra-ink);
+	--gutter: 24px;
+	background: var(--canvas);
+	color: var(--ink);
 	display: grid;
-	font-family: var(--font-sans);
-	font-size: 16px;
 	grid-template-columns: minmax(0, 1fr);
 	/* The root pads the viewport by its safe areas. */
 	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-	line-height: 1.4;
 	overflow: hidden;
 }
 
-.split-column {
-	display: flex;
-}
-
-/* Keep both panes mounted across resizes. Only an explicit selection opens the inspector. */
-.split:not([data-open]) > [data-pane='detail'] {
-	display: none;
-}
-
+/* Folded, a column is the whole screen: the list, or the open item with Back. */
+.split > .split-side,
+.split:not([data-open]) > [data-pane='detail'],
 .split[data-open] > [data-pane='list'] {
 	display: none;
 }
-@media (width >= 1100px) {
-	.split[data-open] {
-		grid-template-columns: minmax(0, 1fr) minmax(480px, 42%);
+
+/* Duo open and wider: a rail of app icons, then the list and the open item side by side. */
+@media (width >= 640px) {
+	.split {
+		grid-template-columns: 48px minmax(0, 1fr);
 	}
-	.split[data-open] > [data-pane='list'] {
+	.split:is([data-open], [data-beside]) {
+		grid-template-columns: 48px minmax(300px, 5fr) minmax(0, 7fr);
+	}
+	.split > .split-side,
+	.split[data-open] > [data-pane='list'],
+	.split[data-beside] > [data-pane='detail'] {
 		display: flex;
 	}
-	.split[data-open] > [data-pane='detail'] {
-		border-inline-start: 1px solid var(--design-rule);
-		background: var(--lyra-rail);
+	/* The sidebar is the folded sheet's popover; open, it is a column of the grid, not a layer over it. */
+	.split > .split-side {
+		background: none;
+		border: 0;
+		border-inline-end: 1px solid var(--hairline);
+		color: inherit;
+		height: auto;
+		inset: auto;
+		margin: 0;
+		position: static;
+		width: auto;
+	}
+	.split:is([data-open], [data-beside]) > [data-pane='detail'] {
+		border-inline-start: 1px solid var(--hairline);
+	}
+	/* The columns keep their tracks while the sidebar opens over the rail and leaves the grid. */
+	.split > [data-pane='list'] {
+		grid-column: 2;
+	}
+	.split > [data-pane='detail'] {
+		grid-column: 3;
+	}
+	/* The list stays beside the open item, so Back has nowhere to go. */
+	.split:is([data-open], [data-beside]) .split-back {
+		display: none;
+	}
+}
+
+/* A laptop and wider: the sidebar names each app, the list and detail share the rest. */
+@media (width >= 1100px) {
+	.split {
+		grid-template-columns: 216px minmax(0, 1fr);
+	}
+	.split:is([data-open], [data-beside]) {
+		grid-template-columns: 216px minmax(0, 5fr) minmax(0, 7fr);
 	}
 }
 
@@ -68,110 +85,746 @@
 }
 
 .split-notice {
-	gap: 6px;
+	gap: 8px;
 	grid-column: 1 / -1;
 }
 
-.split-head {
+/* Sidebar. The first 28 px row centres on the 48 px header: (48 − 28) / 2 above it. */
+.split-side {
+	border-inline-end: 1px solid var(--hairline);
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	overflow-y: auto;
+	padding: calc((48px - 28px) / 2) 12px 12px;
+}
+
+.split-nav {
 	align-items: center;
-	border-block-end: 1px solid var(--lyra-border);
-	box-sizing: border-box;
+	border-radius: 6px;
+	color: var(--ink2);
 	display: flex;
+	flex: none;
 	gap: 8px;
-	min-height: var(--header-height, 60px);
-	padding-inline: var(--inset, 14px);
+	height: 28px;
+	min-width: 0;
+	padding: 0 8px;
+	text-decoration: none;
+}
+
+.split-nav > img {
+	flex: none;
+	height: 16px;
+	image-rendering: pixelated;
+	width: 16px;
+}
+
+.split-nav > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+.split-nav[aria-current] {
+	color: var(--ink);
+	font-weight: 500;
+}
+
+.split-nav[aria-current='page'] {
+	background: var(--selected);
+}
+
+.split-nav[data-page] {
+	/* Under its app's name: past the 8 px inset, the 16 px icon and the 8 px gap. */
+	padding-inline-start: calc(8px + 16px + 8px);
+}
+
+.split-nav > .split-nav-mark {
+	border-radius: 4px;
+	flex: none;
+	object-fit: cover;
+}
+
+/* A page's share: a short bar before its count, 28 × 4. */
+.split-nav > .split-nav-share {
+	flex: none;
+	margin-inline-start: auto;
+	width: 28px;
+}
+
+.split-nav > .split-nav-share + .split-count {
+	margin-inline-start: 0;
+}
+
+.split-nav > .split-count {
+	color: var(--ink3);
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
+	margin-inline-start: auto;
+}
+
+@media (hover: hover) {
+	.split-nav:not([aria-current='page']):hover {
+		background: var(--hover);
+	}
+}
+
+/* The rail keeps the marks: 32 px targets in a 48 px column. */
+@media (640px <= width < 1100px) {
+	.split-side {
+		align-items: center;
+		padding: 8px;
+	}
+	.split-nav {
+		height: 32px;
+		justify-content: center;
+		padding: 0;
+		width: 32px;
+	}
+	.split-nav > span,
+	.split-nav[data-page] {
+		display: none;
+	}
+}
+
+/* The rail has no room for the app's pages: a chevron after the list's title opens the sidebar over the rail, as the folded header's switch opens it as a sheet. */
+@media (640px <= width < 1100px) {
+	.split[data-pages] [data-pane='list'] .split-switch {
+		display: inline-flex;
+		height: 32px;
+		margin-inline-start: calc(4px - 16px);
+		order: 1;
+	}
+	.split[data-pages] [data-pane='list'] .split-switch > img {
+		display: none;
+	}
+	.split[data-pages] [data-pane='list'] .split-head > h1 ~ * {
+		order: 2;
+	}
+	.split > .split-side:popover-open {
+		align-items: stretch;
+		background: var(--overlay);
+		border-radius: 10px;
+		box-shadow:
+			inset 0 1px 0 var(--edge),
+			0 8px 24px var(--scrim);
+		display: flex;
+		height: auto;
+		inset: 48px auto auto 48px;
+		max-height: 80dvh;
+		padding: 8px;
+		position: fixed;
+		width: 264px;
+	}
+	.split-side:popover-open > .split-nav {
+		justify-content: flex-start;
+		padding: 0 8px;
+		width: auto;
+	}
+	.split-side:popover-open > .split-nav[data-page] {
+		display: flex;
+		padding-inline-start: calc(8px + 16px + 8px);
+	}
+	.split-side:popover-open > .split-nav > span {
+		display: block;
+	}
+}
+
+/* With its pages out of sight, a header names the app instead of the page, and the page's facts go with the page's name. */
+.split-head > h1 > [data-compact] {
+	display: none;
+}
+@media (width < 1100px) {
+	.split-head > h1 > [data-wide],
+	.split-head:has(> h1 > [data-compact]) > .split-subtitle {
+		display: none;
+	}
+	.split-head > h1 > [data-compact] {
+		display: inline;
+	}
+}
+
+/* The app switcher: the folded header's icon and title open every app as a sheet from the bottom. */
+.split-switch {
+	align-items: center;
+	background: none;
+	border: 0;
+	border-radius: 6px;
+	color: var(--ink3);
+	cursor: pointer;
+	display: none;
+	flex: none;
+	gap: 8px;
+	height: 44px;
+	padding: 0;
+}
+
+.split-switch > img {
+	height: 32px;
+	image-rendering: pixelated;
+	width: 32px;
+}
+
+@media (width < 640px) {
+	[data-pane='list'] .split-switch {
+		display: inline-flex;
+	}
+	.split > .split-side:popover-open {
+		background: var(--overlay);
+		border: 0;
+		border-radius: 10px 10px 0 0;
+		box-shadow:
+			inset 0 1px 0 var(--edge),
+			0 -8px 24px var(--scrim);
+		display: flex;
+		gap: 0;
+		inset: auto 0 0;
+		margin: 0;
+		max-height: 80dvh;
+		padding: 8px 8px calc(16px + env(safe-area-inset-bottom));
+		width: auto;
+	}
+	.split > .split-side:popover-open::backdrop {
+		background: var(--scrim);
+	}
+	.split-side:popover-open > .split-nav {
+		font-size: 16px;
+		gap: 12px;
+		height: 48px;
+		line-height: 24px;
+	}
+	.split-side:popover-open > .split-nav > img {
+		height: 32px;
+		width: 32px;
+	}
+	.split-side:popover-open > .split-nav[data-page] {
+		padding-inline-start: calc(8px + 32px + 12px);
+	}
+}
+
+.split-column {
+	container-type: inline-size;
+	display: flex;
+}
+
+.split-column > :is(.split-head, .split-content, .split-bones, .split-state) {
+	--inset: var(--gutter);
+	box-sizing: border-box;
+	padding-inline: var(--inset);
+}
+
+.split-column .split-content {
+	container-type: inline-size;
+	padding-block: 0 24px;
+}
+
+/* A header: the title and its quiet facts share a baseline, controls sit at the end. */
+.split-head {
+	align-items: center;
+	box-sizing: border-box;
+	display: flex;
+	flex: none;
+	gap: 16px;
+	min-height: 48px;
+	padding-inline-end: 16px;
+	white-space: nowrap;
+}
+
 .split-head > h1 {
-	line-break: var(--title-break, auto);
 	flex: 0 1 auto;
-	font-size: 18px;
-	font-weight: 600;
-	line-height: 1.25;
-	letter-spacing: -0.03em;
+	font: 600 14px/20px var(--font-sans);
+	letter-spacing: -0.01em;
 	margin: 0;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+
 .split-subtitle {
+	color: var(--ink3);
 	overflow: hidden;
 }
+
 .split-controls {
-	gap: 6px;
+	display: flex;
+	align-items: center;
+	flex: none;
+	margin-inline-start: auto;
+	gap: 8px;
 }
+
+.split-note {
+	display: none;
+}
+
+/* A narrow column's header keeps its title and controls; the list's facts read as the first line of the list. */
+@container (width < 440px) {
+	.split-subtitle {
+		display: none;
+	}
+
+	.split-note {
+		align-items: center;
+		color: var(--ink3);
+		display: flex;
+		font: 400 12px/16px var(--font-sans);
+		margin: 0;
+		min-height: 28px;
+	}
+}
+
+@media (width < 640px) {
+	.split-note {
+		font-size: 13px;
+		line-height: 18px;
+	}
+}
+
+.split-head > h1[data-code] {
+	font-family: var(--font-mono);
+	font-size: 13px;
+	letter-spacing: -0.02em;
+}
+
+/* A mark centres on the line; only text sits on the baseline. */
+.split-head > .split-lead {
+	display: flex;
+	flex: none;
+	/* A mark sits 8 px before its title, inside the bar's 16 px gap. */
+	margin-inline-end: calc(8px - 16px);
+}
+
+/* Controls: one treatment per state. 32 px drawn; a touch screen gets the 44 px target around it. */
 .split-back,
-.split-head .design-toolbar .design-control,
-.split-range > button,
+.split-head :is(.design-toolbar, .split-views) .design-control,
 .split-button {
 	align-items: center;
-	background: var(--lyra-surface);
-	border: 1px solid var(--lyra-border);
-	border-radius: 8px;
+	background: none;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
 	box-sizing: border-box;
-	color: var(--lyra-ink);
+	color: var(--ink);
 	cursor: pointer;
 	display: inline-flex;
 	flex: none;
-	font: 500 14px/1.3 var(--font-sans);
-	gap: 7px;
+	font: 500 14px/20px var(--font-sans);
+	gap: 8px;
 	justify-content: center;
-	min-height: 44px;
-	padding: 6px 12px;
+	min-height: 32px;
+	padding: 0 12px;
 	text-decoration: none;
+	white-space: nowrap;
 }
+
 .split-back,
-.split-head .design-toolbar .design-control.design-toolbar-symbol {
-	min-height: 44px;
-	min-width: 44px;
-	padding: 0;
+.split-head :is(.design-toolbar, .split-views) .design-control.design-toolbar-symbol {
 	border-color: transparent;
-	background: transparent;
+	color: var(--ink2);
+	min-width: 32px;
+	padding: 0;
 }
+
+/* An icon button's glyph, not its box, meets the gutter. */
 .split-back {
-	margin-inline-start: -10px;
+	margin-inline-start: -8px;
 }
+
 .split-head .design-toolbar {
-	gap: 0;
+	gap: 4px;
 }
-.split-head .design-toolbar .design-control:active:not(:disabled) {
-	filter: none;
-	translate: 0 1px;
-}
+
 @media (hover: hover) {
 	.split-back:hover,
-	.split-range > button:hover,
-	.split-head .design-toolbar .design-control:hover:not(:disabled) {
-		background: var(--split-hover);
+	.split-button:hover:not(:disabled),
+	.split-head :is(.design-toolbar, .split-views) .design-control:hover:not(:disabled) {
+		background: var(--hover);
 		filter: none;
 	}
-}
-
-@media (hover: hover) {
-	.split-button:hover:not(:disabled) {
-		background: var(--split-hover);
-	}
 	.split-button[data-prominent]:hover:not(:disabled) {
-		background: color-mix(in oklch, var(--split-hue) 86%, var(--lyra-canvas));
+		background: var(--edge);
 	}
 }
 
-.split-button:active:not(:disabled) {
-	translate: 0 1px;
+.split-button:active:not(:disabled),
+.split-head :is(.design-toolbar, .split-views) .design-control:active:not(:disabled) {
+	background: var(--pressed);
+	filter: none;
 }
 
 .split-button[data-prominent] {
-	background: var(--split-hue);
-	border-color: var(--split-hue);
-	color: var(--lyra-canvas);
-	font-weight: 600;
+	background: var(--pressed);
+	border-color: transparent;
+	color: var(--ink);
 }
 
-.split-button:disabled {
+.split-button[data-danger] {
+	color: var(--error);
+}
+
+/* Disabled keeps readable text, a step dimmer, inside a fainter edge. */
+.split-button:disabled,
+.split-head :is(.design-toolbar, .split-views) .design-control:disabled {
+	border-color: var(--hairline);
+	color: var(--ink3);
 	cursor: default;
-	opacity: 0.45;
+	opacity: 1;
 }
 
+.split-head > h1:focus-visible,
+.split-page:focus-visible,
+.split-back:focus-visible,
+.split-button:focus-visible,
+.split-nav:focus-visible,
+.split-switch:focus-visible,
+.split-segments > [aria-pressed]:focus-visible,
+.split-head :is(.design-toolbar, .split-views) .design-control:focus-visible,
+.split :is(a, button, input, textarea, summary):focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+}
+
+/* A segmented control. Segments sit 2 px inside their track: 6 − 2 = 4. */
+.split-segments {
+	background: var(--selected);
+	border-radius: 6px;
+	box-shadow: inset 0 0 0 1px var(--edge);
+	box-sizing: border-box;
+	display: inline-flex;
+	flex: none;
+	/* 24 px segments centred in the 28 px track. */
+	gap: calc((28px - 24px) / 2);
+	height: 28px;
+	padding: calc((28px - 24px) / 2);
+}
+
+.split-segments > [aria-pressed] {
+	background: none;
+	border: 0;
+	border-radius: 4px;
+	color: var(--ink2);
+	cursor: pointer;
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
+	min-width: 36px;
+	padding: 0 8px;
+}
+
+.split-segments > [aria-pressed='true'] {
+	background: color-mix(in srgb, var(--ink) 12%, var(--canvas));
+	box-shadow:
+		inset 0 1px var(--pressed),
+		0 1px 2px var(--hairline);
+	color: var(--ink);
+	font-weight: 500;
+}
+
+/* Segments that are symbols: square, each 24 px in the 28 px track. */
+.split-segments > [data-symbol] {
+	align-items: center;
+	display: inline-flex;
+	justify-content: center;
+	min-width: 24px;
+	padding: 0;
+}
+
+.split-range,
+.split-range > .split-segments {
+	display: flex;
+	align-items: center;
+}
+
+.split-range > .split-segments {
+	height: 32px;
+	padding: calc((32px - 24px) / 2);
+	gap: calc((28px - 24px) / 2);
+	border-radius: 8px;
+}
+
+.split-range .split-segments > [aria-pressed] {
+	height: 100%;
+	font: 500 13px/18px var(--font-sans);
+	white-space: nowrap;
+	min-width: 40px;
+}
+
+.split-range .split-segments > span {
+	color: var(--ink3);
+	margin-inline: 4px;
+}
+
+@container (width < 480px) {
+	.split-head:has(.split-range) {
+		flex-wrap: wrap;
+		row-gap: 0;
+		padding-block-end: 8px;
+	}
+	.split-head:has(.split-range) > h1 {
+		display: flex;
+		align-items: center;
+		min-height: 48px;
+	}
+	.split-head .split-controls:has(.split-range) {
+		display: contents;
+	}
+	.split-head:has(.split-range) > h1 {
+		margin-inline-end: auto;
+	}
+	.split-head .split-range {
+		order: 10;
+		flex-basis: 100%;
+	}
+	.split-head .split-range > .split-segments {
+		width: 100%;
+		height: 40px;
+	}
+	.split-head .split-range .split-segments > span {
+		display: none;
+	}
+	.split-head .split-range .split-segments > [aria-pressed] {
+		flex: 1;
+		min-width: 0;
+		padding: 0;
+		font-size: 15px;
+	}
+}
+
+/* A choice of views: the track where the header has room, else one button for the next view. */
+.split-views {
+	align-items: center;
+	display: flex;
+}
+
+@container (width >= 440px) {
+	.split-head .split-views > .design-control.design-toolbar-symbol {
+		display: none;
+	}
+}
+
+@container (width < 440px) {
+	.split-views > .split-segments {
+		display: none;
+	}
+}
+
+/* Search: a field with its glass, and the key that focuses it where a keyboard is likely. It keeps the header's line while the column has room and takes a line of its own under the title when it does not. */
+.split-search {
+	align-items: center;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	box-sizing: border-box;
+	color: var(--ink3);
+	cursor: text;
+	display: flex;
+	flex: 0 1 200px;
+	gap: 8px;
+	height: 28px;
+	min-width: 0;
+	padding: 0 4px 0 8px;
+}
+
+.split-search:focus-within {
+	border-color: var(--ink);
+}
+
+.split-search > input {
+	appearance: none;
+	background: none;
+	border: 0;
+	color: var(--ink);
+	flex: 1;
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
+	min-width: 0;
+	outline: none;
+	padding: 0;
+}
+
+/* The field's own border marks its focus, so the input inside draws no second ring. */
+.split .split-search > input:focus-visible {
+	outline: none;
+}
+
+.split-search > input::placeholder {
+	color: var(--ink3);
+}
+
+.split-search > input::-webkit-search-cancel-button {
+	display: none;
+}
+
+.split-search > kbd {
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	box-sizing: border-box;
+	color: var(--ink3);
+	display: inline-grid;
+	flex: none;
+	font: 400 12px/16px var(--font-sans);
+	height: 20px;
+	min-width: 20px;
+	padding: 0 4px;
+	place-items: center;
+}
+
+.split-search:focus-within > kbd {
+	display: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+	.split-search > kbd {
+		display: none;
+	}
+}
+
+@container (width < 440px) {
+	/* The first line keeps the header's own centring: (48 − 32) / 2 above its controls. */
+	.split-head:has(> .split-search) {
+		flex-wrap: wrap;
+		padding-block-start: calc((48px - 32px) / 2);
+		row-gap: 0;
+	}
+	.split-head > .split-search {
+		flex: 1 0 100%;
+		height: 32px;
+		margin-block-end: 8px;
+		order: 1;
+	}
+	.split-head > .split-search > input {
+		font-size: 14px;
+		line-height: 20px;
+	}
+}
+
+/* A touch keyboard zooms into any field under 16 px; folded, the first line centres its 44 px targets in the 56 px header, 48 + 8. */
+@media (width < 640px), (pointer: coarse) {
+	.split-head > .split-search > input {
+		font-size: 16px;
+		line-height: 24px;
+	}
+	@container (width < 440px) {
+		.split-head:has(> .split-search) {
+			padding-block-start: calc((48px + 8px - 44px) / 2);
+		}
+		.split-head > .split-search {
+			height: 36px;
+		}
+	}
+}
+
+/* Facts: a label in its column and its value beside it, straight on the pane. */
+.split-facts {
+	align-items: center;
+	display: grid;
+	grid-template-columns: 120px minmax(0, 1fr);
+	margin: 0;
+}
+
+.split-facts > :is(dt, dd) {
+	align-items: center;
+	display: flex;
+	margin: 0;
+	min-height: 32px;
+	min-width: 0;
+}
+
+.split-facts > dt {
+	color: var(--ink3);
+	gap: 8px;
+}
+
+.split-facts > dd {
+	flex-wrap: wrap;
+	gap: 0 8px;
+	overflow-wrap: anywhere;
+}
+
+@media (width < 640px) {
+	.split-facts > :is(dt, dd) {
+		min-height: 32px;
+	}
+}
+
+/* The folded web reads at arm's length: body 16 / 24, label 13 / 18, rows 48, every control a 44 px target. */
+@media (width < 640px) {
+	.split,
+	.split-sheet,
+	.split-reader {
+		--gutter: 16px;
+		font-size: 16px;
+		line-height: 24px;
+	}
+	.split [data-pane='list'] .split-head {
+		gap: 8px;
+		min-height: 56px;
+		padding-inline-end: 8px;
+	}
+	.split [data-pane='list'] .split-head > h1 {
+		font-size: 20px;
+		line-height: 28px;
+		letter-spacing: -0.02em;
+	}
+	.split-head {
+		min-height: 56px;
+		padding-inline-end: 8px;
+	}
+	.split-back,
+	.split-head :is(.design-toolbar, .split-views) .design-control.design-toolbar-symbol {
+		min-height: 44px;
+		min-width: 44px;
+	}
+	.split-back {
+		margin-inline-start: -12px;
+	}
+	.split-button,
+	.split-head :is(.design-toolbar, .split-views) .design-control {
+		font-size: 14px;
+	}
+	/* Segments draw 28 px in a 32 px track, centred in the 44 px header row. */
+	.split-segments {
+		height: 32px;
+	}
+	.split-segments > [aria-pressed]:not([data-symbol]) {
+		font-size: 14px;
+		line-height: 20px;
+		padding: 0 12px;
+	}
+}
+
+/* A small button still draws 32 px; its 44 px target reaches (44 − 32) / 2 past it above and below. */
+@media (width < 640px), (pointer: coarse) {
+	.split-button,
+	.split-head :is(.design-toolbar, .split-views) .design-control:not(.design-toolbar-symbol) {
+		position: relative;
+	}
+	.split-button::after,
+	.split-head :is(.design-toolbar, .split-views) .design-control:not(.design-toolbar-symbol)::after {
+		content: '';
+		inset: calc((32px - 44px) / 2) 0;
+		position: absolute;
+	}
+	/* A segment draws 28 px; its target reaches the same 44 px. */
+	.split-segments > [aria-pressed] {
+		position: relative;
+	}
+	.split-segments > [aria-pressed]::after {
+		content: '';
+		inset: calc((28px - 44px) / 2) 0;
+		position: absolute;
+	}
+}
+
+@media (pointer: coarse) {
+	.split-sheet :is(input, select) {
+		min-height: 44px;
+	}
+	.split :is(input, textarea),
+	.split-sheet :is(input, textarea, select) {
+		font-size: 16px;
+	}
+}
+
+/* Loading: bones in the rows' own places, so the layout never jumps. */
 @keyframes split-wait {
 	from {
 		opacity: 0;
@@ -183,19 +836,20 @@
 }
 
 .split-bone::before {
-	background: var(--split-hover);
+	background: var(--pressed);
+	border-radius: 4px;
 	content: '';
-	height: 11px;
-	width: 60%;
+	height: 8px;
+	width: 56%;
 }
 
 .split-bone:nth-child(odd)::before {
-	width: 44%;
+	width: 40%;
 }
 
 .split-state {
 	flex: 1;
-	padding: 20px;
+	padding-block: 24px;
 }
 
 .split-state > p {
@@ -207,11 +861,13 @@
 .split-list {
 	display: flex;
 	flex-direction: column;
+	padding-block-end: 24px;
 }
 
-/* Sections share a row at 340px or more each and the last ones in a row widen to fill it, so no empty column trails them. */
+/* Sections share a row at 340 px or more each, and the last ones in a row widen to fill it. */
 .split-list[data-columns] {
 	align-content: flex-start;
+	column-gap: 24px;
 	flex-flow: row wrap;
 }
 
@@ -221,121 +877,105 @@
 }
 
 .split-list[data-columns] > .split-chart,
-.split-list[data-columns] > .split-kpis,
-.split-list[data-columns] > .split-pass {
+.split-list[data-columns] > .split-kpis {
 	flex-basis: 100%;
 }
 
+/* A metric: its label over its value, the unit one step dimmer. */
 .split-kpi {
 	min-width: 0;
 }
 
 .split-kpi > small {
-	color: var(--lyra-muted);
-	font-size: 13px;
-	font-weight: 600;
-	line-height: 1.35;
+	color: var(--ink3);
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
 .split-kpi > strong {
-	font-size: 18px;
-	font-variant-numeric: tabular-nums;
-	font-weight: 600;
-	line-height: 1.35;
+	font: 600 20px/28px var(--font-sans);
+	letter-spacing: -0.02em;
 	overflow-wrap: anywhere;
 	text-wrap: balance;
 	white-space: normal;
 }
 
-.split-pass-end {
-	min-width: 0;
-}
-
-.split-pass-end[data-align='end'] {
-	align-items: flex-end;
-	text-align: end;
-}
-
-.split-pass-code {
-	font-size: 26px;
-	font-weight: 700;
-	line-height: 1.35;
-}
-
-.split-pass-code[data-name] {
-	font-family: inherit;
-	font-size: 17px;
-	line-height: 21px;
-}
-
-.split-pass-mid {
-	min-width: 0;
-}
-
-.split-pass-mid::before,
-.split-pass-mid::after {
-	background: var(--lyra-border);
-	content: '';
-	flex: 1;
-	height: 1px;
+.split-kpi > strong > i {
+	color: var(--ink3);
+	font: 400 14px/20px var(--font-sans);
+	font-style: normal;
+	letter-spacing: -0.01em;
+	margin-inline-start: 0.22em;
 }
 
 .split-thumb {
-	border: 1px solid var(--lyra-border);
+	border-radius: 4px;
 	flex: none;
 	height: 28px;
 	object-fit: cover;
 	width: 28px;
 }
 
+/* A group: its label says what the rows are, nothing more. */
 .split-section {
 	min-width: 0;
-	padding-inline: 0;
 }
-
 .split-section + .split-section {
-	border-block-start: 1px solid var(--lyra-border);
+	margin-block-start: 8px;
+	padding-block-start: 8px;
+	border-block-start: 1px solid var(--hairline);
 }
 
-.split-list[data-columns] > .split-section {
-	border-block-start: 1px solid var(--lyra-border);
-}
-
-@container (width >= 680px) {
-	.split-list[data-columns] > .split-section {
-		border-inline-end: 1px solid var(--lyra-border-subtle);
-	}
+.split-section:first-child {
+	padding-block-start: 0;
 }
 
 .split-section > h2 {
-	border-block-end: 1px solid var(--lyra-border-subtle);
-	color: var(--lyra-ink);
-	font-size: 18px;
-	font-weight: 600;
-	letter-spacing: -0.025em;
-	line-height: 1.35;
+	align-items: center;
+	color: var(--ink3);
+	display: flex;
+	gap: 8px;
+	font: 500 12px/16px var(--font-sans);
+	letter-spacing: 0;
 	margin: 0;
-	padding: 18px 14px 10px;
+	min-height: 28px;
 }
 
-.split-head > h1:focus-visible,
-.split-page:focus-visible,
-.split-back:focus-visible,
-.split-button:focus-visible,
-.split-range > button:focus-visible,
-.split-head .design-toolbar .design-control:focus-visible {
-	outline: 1px solid var(--lyra-ink);
-	outline-offset: -1px;
+@media (width < 640px) {
+	.split-section > h2 {
+		font-size: 13px;
+		line-height: 18px;
+		min-height: 32px;
+	}
 }
 
+/* The group's count, quieter than its name, and what holds for the whole group at its end. */
+.split-section > h2 > .split-count {
+	color: var(--ink3);
+	font-weight: 400;
+}
+
+.split-section > h2 > .split-trailing {
+	display: inline-flex;
+	margin-inline-start: auto;
+	min-width: 0;
+}
+
+/* The open item's state beside its title. */
+.split-status {
+	display: inline-flex;
+	flex: none;
+	min-width: 0;
+}
+
+/* A chart: one linear scale gives the marks, the grid and the labels. */
 .split-chart {
-	border-block-end: 1px solid var(--lyra-border);
 	container-type: inline-size;
 	min-width: 0;
-	padding: 14px;
+	padding-block: 16px 8px;
 }
 
 /* A narrow chart names every other time. */
@@ -346,72 +986,74 @@
 	}
 }
 
-.split-total {
-	font-variant-numeric: tabular-nums;
-}
-
 .split-total > b {
-	font-size: 16px;
 	font-weight: 600;
-	letter-spacing: -0.02em;
 }
 
 .split-total > span {
-	color: var(--lyra-muted);
-	font-size: 13px;
+	color: var(--ink3);
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
 }
 
+.split-chart[data-summary] {
+	padding: 0;
+}
+
+/* Fields: an edge at rest, ink while focused, the failure colour and its own line when wrong. */
 .split-add {
 	align-items: center;
-	border-block-end: 1px solid var(--lyra-border);
 	display: flex;
 	flex-wrap: wrap;
-	gap: 6px;
-	padding: 10px 14px;
+	gap: 8px;
+	padding-block: 12px;
 }
 
 .split-sheet .split-add {
 	padding: 0;
-	border: 0;
 }
 
-.split-add > input {
-	background: var(--lyra-canvas);
-	border: 1px solid var(--design-outline);
-	border-radius: 8px;
-	color: var(--lyra-ink);
-	flex: 1;
-	font-size: 16px;
-	height: 40px;
+.split-add > input,
+.split-field > select {
+	background: none;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	box-sizing: border-box;
+	color: var(--ink);
+	font: inherit;
+	height: 32px;
 	min-width: 0;
 	padding-inline: 8px;
 }
 
-.split-add > input:focus-visible {
-	border-color: var(--lyra-ink);
-	outline: 1px solid var(--lyra-ink);
-	outline-offset: -1px;
+.split-add > input {
+	flex: 1;
+}
+
+.split-add > input:focus-visible,
+.split-field > select:focus-visible {
+	border-color: var(--ink);
+	outline: none;
 }
 
 .split-add > p {
-	color: var(--design-error);
+	color: var(--error);
 	flex-basis: 100%;
-	font-size: 13px;
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
 	margin: 0;
 }
 
-/* Dialog actions stay in reach when the body scrolls. */
+/* The one elevated surface besides menus: a modal over the panes, its actions in reach when the body scrolls. */
 .split-sheet {
-	background: var(--lyra-surface);
-	border: 1px solid var(--lyra-border);
-	border-radius: 12px;
-	color: var(--lyra-ink);
+	background: var(--overlay);
+	border: 1px solid var(--edge);
+	border-radius: 10px;
+	box-shadow: 0 8px 24px var(--scrim);
+	color: var(--ink);
 	flex-direction: column;
-	font-family: var(--font-sans);
-	font-size: 16px;
 	gap: 12px;
-	line-height: 1.35;
-	padding: 20px;
+	padding: 16px;
 }
 
 .split-sheet[open] {
@@ -419,13 +1061,11 @@
 }
 
 .split-sheet::backdrop {
-	backdrop-filter: blur(2px);
-	background: rgb(0 0 0 / 45%);
+	background: var(--scrim);
 }
 
 .split-sheet h2 {
-	font-size: 18px;
-	font-weight: 600;
+	font: 600 14px/20px var(--font-sans);
 	margin: 0;
 }
 
@@ -434,7 +1074,7 @@
 }
 
 .split-sheet p[role='alert'] {
-	color: var(--design-error);
+	color: var(--error);
 }
 
 .split-sheet fieldset {
@@ -447,21 +1087,21 @@
 }
 
 .split-sheet legend {
-	font-size: 14px;
+	color: var(--ink2);
+	font: 400 12px/16px var(--font-sans);
+	letter-spacing: 0;
 	margin-block-end: 4px;
 	padding: 0;
 }
 
 .split-sheet pre {
-	background: var(--lyra-surface);
-	border: 1px solid var(--lyra-border);
-	font-family: var(--font-mono);
-	font-size: 13px;
-	line-height: 16px;
+	border: 1px solid var(--hairline);
+	border-radius: 6px;
+	font: 400 13px/20px var(--font-mono);
 	margin: 0;
 	min-height: 0;
 	overflow-y: auto;
-	padding: 10px;
+	padding: 8px;
 	white-space: pre-wrap;
 	word-break: break-word;
 }
@@ -482,18 +1122,8 @@
 	justify-content: space-between;
 }
 
-.split-field > select {
-	background: var(--lyra-canvas);
-	border: 1px solid var(--design-outline);
-	border-radius: 8px;
-	color: var(--lyra-ink);
-	font-size: 16px;
-	height: 40px;
-	padding-inline: 8px;
-}
-
 .split-field > input[type='radio'] {
-	accent-color: var(--lyra-ink);
+	accent-color: var(--ink);
 	margin: 0;
 }
 
@@ -517,37 +1147,86 @@
 }
 
 .split-file:has(:focus-visible) {
-	outline: 1px solid var(--lyra-ink);
-	outline-offset: -1px;
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
 }
 
 .split-file:has(:disabled) {
+	color: var(--ink3);
 	cursor: default;
-	opacity: 0.45;
 }
 
-.split-button[data-danger] {
-	border-color: color-mix(in oklch, var(--design-error) 45%, var(--lyra-border));
-	color: var(--design-error);
-}
-
-/* Row marks beside the tile: a dot in the app's hue while an item is new, a portrait cover, or a glyph on a portrait tile until the cover comes. */
+/* Row marks beside the name: a dot while an item is new, a portrait cover. */
 .split-dot {
-	background: var(--split-hue);
+	background: var(--ink2);
 	border-radius: 50%;
 	flex: none;
-	height: 7px;
-	width: 7px;
+	height: 8px;
+	width: 8px;
 }
 
 .split-cover {
-	border: 1px solid var(--lyra-border);
-	border-radius: 0;
+	border-radius: 4px;
 	flex: none;
 	height: 28px;
 	object-fit: cover;
 	object-position: center top;
 	width: 20px;
+}
+
+/* A narrow header keeps its first action and folds the rest into one More menu, so the title stays readable. */
+.split-head .design-toolbar-overflow {
+	display: none;
+}
+
+@container (width < 600px) {
+	.split-head .design-toolbar .design-toolbar-past {
+		display: none;
+	}
+
+	.split-head .design-toolbar-overflow {
+		display: contents;
+	}
+}
+
+.split-action-label {
+	display: none;
+}
+
+@container (width >= 440px) {
+	.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) {
+		border-color: var(--edge);
+		padding-inline: 12px;
+	}
+	.split-action-label {
+		display: inline;
+	}
+}
+
+/* A summary's big figure over its chart. */
+.summary-plot {
+	align-items: end;
+	display: grid;
+	gap: 24px;
+	grid-template-columns: fit-content(45%) minmax(0, 1fr);
+}
+
+.summary-plot > div:first-child > strong {
+	display: block;
+	font: 600 20px/28px var(--font-sans);
+	letter-spacing: -0.02em;
+	overflow-wrap: anywhere;
+}
+
+.summary-plot > div:first-child > small {
+	align-items: center;
+	color: var(--ink3);
+	display: flex;
+	flex-wrap: wrap;
+	font: 400 12px/16px var(--font-sans);
+	gap: 8px;
+	letter-spacing: 0;
+	margin-top: 4px;
 }
 
 /* A reader fills the screen: the pane's header with Back, then the pages. */
@@ -644,34 +1323,57 @@
 	object-position: left center;
 }
 
-/* A narrow header keeps its first action and folds the rest into one More menu, so the title stays readable. */
-.split-head .design-toolbar-overflow {
-	display: none;
-}
-
-@container (width < 600px) {
-	.split-head .design-toolbar .design-toolbar-past {
-		display: none;
-	}
-
-	.split-head .design-toolbar-overflow {
-		display: contents;
+/* Folded, the list stands alone: the default item it opens on is not chosen yet. */
+@media (width < 640px) {
+	.split[data-beside]:not([data-open]) .design-row:has(> [aria-current]) {
+		background: none;
 	}
 }
 
-@media (pointer: coarse) {
-	.split-button,
-	.split-range > button,
-	.split-sheet :is(input, select) {
+/* A small button where a pointer is fine: 28 px, for an action that sits on a heading's line. */
+@media (width >= 640px) and (pointer: fine) {
+	.split-small {
+		font: 500 12px/16px var(--font-sans);
+		min-height: 28px;
+		padding-inline: 8px;
+	}
+}
+
+.split-sheet[data-confirmation] > p {
+	color: var(--ink2);
+	text-wrap: pretty;
+}
+@media (width < 640px) {
+	.split-sheet[data-confirmation] {
+		inset: auto 0 0;
+		margin: 0;
+		min-width: 100%;
+		border-radius: 10px 10px 0 0;
+		gap: 4px;
+		padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+	}
+	.split-sheet[data-confirmation]::before {
+		content: '';
+		width: 32px;
+		height: 4px;
+		background: var(--pressed);
+		border-radius: 4px;
+		margin: 0 auto 4px;
+	}
+	.split-sheet[data-confirmation] > h2 {
+		font: 600 16px/24px var(--font-sans);
+	}
+	.split-sheet[data-confirmation] .split-sheet-actions {
+		flex-direction: column-reverse;
+	}
+	.split-sheet[data-confirmation] .split-button {
 		min-height: 44px;
-	}
-	.split :is(input, textarea),
-	.split-sheet :is(input, textarea, select) {
 		font-size: 16px;
 	}
-}
-
-.split-chart[data-summary] {
-	padding: 0;
-	border: 0;
+	.split-sheet[data-confirmation] .split-button::after {
+		display: none;
+	}
+	.split-sheet[data-confirmation] .split-button:not([data-danger]) {
+		border-color: transparent;
+	}
 }

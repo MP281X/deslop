@@ -1,27 +1,44 @@
 import type {Native} from '@effect/ui-native'
 
-import {String, Array, Option, Predicate, Schema, Struct} from 'effect'
+import {Number, String, Array, Function, Option, Predicate, Schema, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
+import {PlatformColor} from 'react-native'
 
 import {figureColumn, figureValue} from './figures.ts'
 import type {FigureOptions} from './figures.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {LIST_SURFACE, Modifier, SECONDARY} from './modifiers.ts'
-import {rangeMenu} from './range.ts'
-import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
+import {neutralTint, packageView} from './swift-ui.ts'
 import type {RowAlignment, SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
 import type {Theme} from './theme.ts'
 
+import {STATE_SYMBOLS} from '#src/shared/model.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {drawsChart} from '#src/shared/slots.ts'
+import {iphonePalettes, stateTone, type State, type Scheme, type Tone} from '#src/shared/tokens.ts'
 
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
 
 export const CHART_HEIGHT = 110
+
+// The gap between a row's mark and its text, as Settings draws it.
+export const MARK_GAP = 12
+
+// The trailing mark of a row that opens something, which VoiceOver skips: the row's name already says where it goes.
+export function opensMark<M>(ui: SwiftUI, opens: Opens) {
+	return ui
+		.Image<M>()
+		.prop('systemName', OPENS_SYMBOL[opens])
+		.prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+			Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}}),
+			Modifier.cases.accessibilityHidden.make({hidden: true})
+		])
+}
 
 // What a tapped link row opens, which its trailing mark says: a page in this app, as the system's chevron, or one outside it, a site or a document, as the system's ↗.
 export type Opens = typeof Opens.Type
@@ -70,13 +87,13 @@ export function countedSection<M>(
 				.Slot<M>()
 				.prop('name', 'header')
 				.children(
-					header.children(
+					header.prop('modifiers', [SECONDARY]).children(
 						ui.Text<M>().prop('text', title),
 						!theme.large && ui.Spacer<M>(),
 						ui
 							.Text<M>()
 							.prop('text', unit)
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY])
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')})])
 					)
 				),
 			ui.Slot<M>().prop('name', 'content').children(rows)
@@ -88,42 +105,52 @@ export function section<M>(ui: SwiftUI, key: string, title: string, rows: Conten
 	return ui
 		.Section<M>()
 		.key(key)
-		.prop('title', String.isEmpty(title) ? undefined : title)
-		.children(ui.Slot<M>().prop('name', 'content').children(rows))
+		.children(
+			!String.isEmpty(title) &&
+				ui
+					.Slot<M>()
+					.prop('name', 'header')
+					.children(ui.Text<M>().prop('text', title).prop('modifiers', [SECONDARY])),
+			ui.Slot<M>().prop('name', 'content').children(rows)
+		)
 }
 
 function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[2], lines: readonly Modifier[]) {
 	const quiet = Predicate.isUndefined(options.subtitleColor)
 		? SECONDARY
 		: Modifier.cases.foregroundStyle.make({style: options.subtitleColor})
-	return ui
-		.Column<M>()
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.children(
-			ui
-				.Text<M>()
-				.prop('text', options.name)
-				.prop('modifiers', [
-					Modifier.cases.font.make({
-						design: Option.some(options.mono === true ? 'monospaced' : 'default'),
-						textStyle: Option.some('body')
-					}),
-					...(options.wrap === true ? Array.empty<Modifier>() : lines),
-					...(Predicate.isUndefined(options.color)
-						? Array.empty<Modifier>()
-						: [Modifier.cases.foregroundStyle.make({style: options.color})])
-				]),
-			Predicate.isUndefined(options.subtitle) || String.isEmpty(options.subtitle)
-				? undefined
-				: ui
-						.Text<M>()
-						.prop('text', options.subtitle)
-						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), quiet, ...lines])
-		)
+	return (
+		ui
+			.Column<M>()
+			.prop('alignment', 'leading')
+			.prop('spacing', 2)
+			// VoiceOver reads the name and its line as one, before the row's action, as Settings does.
+			.prop('modifiers', [Modifier.cases.accessibilityElement.make({children: 'combine'})])
+			.children(
+				ui
+					.Text<M>()
+					.prop('text', options.name)
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('body')}),
+						...(options.wrap === true ? Array.empty<Modifier>() : lines),
+						...(Predicate.isUndefined(options.color)
+							? Array.empty<Modifier>()
+							: [Modifier.cases.foregroundStyle.make({style: options.color})])
+					]),
+				Predicate.isUndefined(options.subtitle) || String.isEmpty(options.subtitle)
+					? undefined
+					: ui
+							.Text<M>()
+							.prop('text', options.subtitle)
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), quiet, ...lines])
+			)
+	)
 }
 
-// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles get two lines except at accessibility sizes; `wrap` keeps a whole sentence. Every row's divider starts at the row content's leading edge, as in Settings.
+// A row in Swift: the system's labelled content, or its value under its name in a column narrower than the folded screen.
+const paneRow = packageView<{readonly gap: number; readonly marked: boolean}>('PaneRowView', {})
+
+// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles keep one line, so comparable rows keep one height, and end in an ellipsis; accessibility sizes and `wrap` keep the whole text. Every row's divider starts at its text, after the mark, as in Settings.
 export function row<M>(
 	ui: SwiftUI,
 	theme: Theme,
@@ -132,7 +159,6 @@ export function row<M>(
 		readonly color?: string | undefined
 		readonly id: string
 		readonly mark?: Leaf<M> | undefined
-		readonly mono?: boolean | undefined
 		readonly name: string
 		// An action on this row is in flight: the row waits in place, dimmed, a spinner in its trailing place, until the write lands or fails; every other row stays usable.
 		readonly pending?: boolean | undefined
@@ -146,7 +172,7 @@ export function row<M>(
 	}
 ) {
 	// At accessibility sizes two lines can cut off even the first word. Stack the mark and action so text can take the full width.
-	const lines = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})]
+	const lines = theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 1})]
 	const pending = options.pending === true
 	const value =
 		pending || Predicate.isUndefined(options.value) || String.isEmpty(options.value)
@@ -155,12 +181,19 @@ export function row<M>(
 					.Text<M>()
 					.prop('text', options.value)
 					.prop('modifiers', [SECONDARY, Modifier.cases.monospacedDigit.make({}), ...lines])
-	const action = pending ? ui.Progress<M>().key('pending') : options.action
+	// An action keeps its own width, so a narrow column shortens the name rather than wrapping a button's word.
+	const sized =
+		Predicate.isUndefined(options.action) || options.action === false
+			? undefined
+			: ui
+					.Stack<M>()
+					.prop('modifiers', [Modifier.cases.fixedSize.make({horizontal: true})])
+					.children(options.action)
+	const action = pending ? ui.Progress<M>().key('pending') : sized
 	const modifiers = [
+		Modifier.cases.rowAnchor.make({key: options.id}),
 		Modifier.cases.tag.make({tag: options.id}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		// Every row's divider starts at the row content's leading edge, as in Settings: under its mark, never past it, however the name wraps.
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 		...(pending
 			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
 			: Array.empty<Modifier>())
@@ -175,7 +208,7 @@ export function row<M>(
 			.prop('modifiers', modifiers)
 			.children(options.mark, text, value, action)
 	}
-	const label = ui.Stack<M>().prop('spacing', 12).children(options.mark, text)
+	const label = ui.Stack<M>().prop('spacing', MARK_GAP).children(options.mark, text)
 	// A disclosure or ring must stay trailing, even when LabeledContent would move it below the name.
 	if (Predicate.isNotUndefined(action) && Predicate.isUndefined(value)) {
 		return ui
@@ -185,30 +218,36 @@ export function row<M>(
 			.prop('modifiers', modifiers)
 			.children(label, ui.Spacer<M>().prop('minLength', 0), action)
 	}
-	return ui
-		.Labeled<M>()
+	// Beside a detail the value moves under the name, so the name keeps the width it has folded.
+	return paneRow<M>()
 		.key(options.id)
 		.prop('modifiers', modifiers)
+		.prop('gap', MARK_GAP)
+		.prop('marked', Predicate.isNotUndefined(options.mark) && options.mark !== false)
 		.children(
-			ui.Slot<M>().prop('name', 'label').children(label),
-			ui
-				.Slot<M>()
-				.prop('name', 'content')
-				.children(Predicate.isUndefined(action) ? value : ui.Stack<M>().prop('spacing', 8).children(value, action))
+			options.mark,
+			text,
+			Predicate.isUndefined(action) ? value : ui.Stack<M>().prop('spacing', 8).children(value, action)
 		)
 }
 
 // A row that says something and opens nothing, such as a span's attribute or a log line: it carries no selection tag, so a tap in a list that selects leaves the selection where it was.
 export function fact<M>(ui: SwiftUI, theme: Theme, options: Omit<Parameters<typeof row<M>>[2], 'pending'>) {
-	return row<M>(ui, theme, options).prop('modifiers', [
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
-	])
+	return row<M>(ui, theme, options).prop('modifiers', [Modifier.cases.rowAnchor.make({key: options.id})])
 }
 
-// A row's one action, iOS 26's prominent Liquid Glass pill in the app's hue, such as Sign In.
+// A row's one action, iOS 26's prominent Liquid Glass pill in the label colour, such as Sign In: the one control the row asks for.
+// The one action a row or a question leads with: a filled capsule in the neutral tint, its word in the background's ink, so it reads with or without transparency.
+export const PROMINENT_ACTION = [
+	Modifier.cases.foregroundStyle.make({style: PlatformColor('systemBackground')}),
+	Modifier.cases.buttonStyle.make({style: 'glassProminent'}),
+	Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
+	neutralTint
+]
+
 export function rowAction<M>(
 	ui: SwiftUI,
-	options: {readonly disabled: boolean; readonly hue: string; readonly label: string},
+	options: {readonly disabled: boolean; readonly label: string},
 	press: (el: ButtonElement<M>) => Leaf<M>
 ) {
 	return press(
@@ -217,10 +256,8 @@ export function rowAction<M>(
 			.prop('label', options.label)
 			.prop('modifiers', [
 				Modifier.cases.disabled.make({disabled: options.disabled}),
-				Modifier.cases.buttonStyle.make({style: 'glassProminent'}),
-				Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
+				...PROMINENT_ACTION,
 				Modifier.cases.controlSize.make({size: 'small'}),
-				Modifier.cases.tint.make({tint: options.hue}),
 				Modifier.cases.fixedSize.make({horizontal: true})
 			])
 	)
@@ -238,27 +275,19 @@ export function linkRow<M>(
 			.Button<M>()
 			.key(options.id)
 			.prop('modifiers', [
-				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-				Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+				Modifier.cases.rowAnchor.make({key: options.id}),
+				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})
 			])
 			// The row opens, never selects: it carries no selection tag.
 			.children(
-				row(ui, theme, {
-					...options,
-					action: ui
-						.Image<M>()
-						.prop('systemName', OPENS_SYMBOL[options.opens])
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}}),
-							Modifier.cases.accessibilityHidden.make({hidden: true})
-						])
-				}).prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
+				row(ui, theme, {...options, action: opensMark<M>(ui, options.opens)}).prop('modifiers', [
+					Modifier.cases.contentShape.make({shape: 'rectangle'})
+				])
 			)
 	)
 }
 
-// The one chart over the range, under its figure when it has one: the total large, such as `7.1M tokens`, a line under it when the chart has one more fact, and the range as a small glass pull-down at the row's trailing edge, in the chart's own column. With `figures`, the header is columns, each number over its label, the total's first with its unit as its label, such as Memory · Disk · Load. Upward bars carry the app's tint and downward bars the error colour; only a range selector without a time axis omits the plot.
+// A chart and its reading. The column toolbar owns the time range.
 export function chartCell<M>(
 	ui: SwiftUI,
 	theme: Theme,
@@ -272,13 +301,12 @@ export function chartCell<M>(
 		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure hidden until the new range arrives.
 		readonly held?: boolean | undefined
 		readonly pick: View.Part<string, []>
-		readonly range?: RangeOptions | undefined
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ): NotDrawn | SectionElement<M> {
 	const drawn = Predicate.isUndefined(options.chart) || drawsChart(options.chart)
 	const accessible = theme.large
-	if (!drawn && Option.isNone(options.total) && Predicate.isUndefined(options.range)) return false
+	if (!drawn && Option.isNone(options.total)) return false
 	const held = Predicate.isUndefined(options.chart) || options.held === true
 	function headerRow(alignment: RowAlignment) {
 		return accessible ? ui.Column<M>().prop('alignment', 'leading') : ui.Stack<M>().prop('alignment', alignment)
@@ -320,7 +348,6 @@ export function chartCell<M>(
 						])
 			)
 	)
-	const range = Option.map(Option.fromUndefinedOr(options.range), found => rangeMenu<M>(ui, found))
 	return section<M>(
 		ui,
 		'chart',
@@ -331,11 +358,7 @@ export function chartCell<M>(
 			.prop('alignment', 'leading')
 			.prop('spacing', 12)
 			.children(
-				(Option.isSome(figure) || Option.isSome(range)) &&
-					headerRow('center')
-						.key('figure')
-						.prop('spacing', 12)
-						.children(Option.getOrUndefined(figure), !accessible && ui.Spacer<M>(), Option.getOrUndefined(range)),
+				Option.getOrUndefined(figure),
 				drawn &&
 					ui
 						.Column<M>()
@@ -355,6 +378,56 @@ export function chartCell<M>(
 										})
 									)
 						)
+			)
+	)
+}
+
+// A disclosure group's element, for a screen that keeps whether the group is open in its own state.
+export type DisclosureElement<M> = Native.ViewElement<
+	M,
+	never,
+	Record<string, unknown>,
+	string,
+	SwiftUIViewEncoded<'Disclosure'>
+>
+
+// A group that folds, as the system's disclosure group: its mark and name, then its count or the one thing worth knowing about it in the secondary colour, over its rows. It opens first when `open`; a tap opens or closes it in place, and `toggle` hears it as `isExpandedChange` when the screen keeps the state, so the group stays open through a fold.
+export function disclosure<M>(
+	ui: SwiftUI,
+	options: {
+		readonly key: string
+		readonly mark?: Leaf<M> | undefined
+		readonly open: boolean
+		readonly rows: Content<M>
+		readonly title: string
+		readonly value: string
+	},
+	toggle: (el: DisclosureElement<M>) => Leaf<M> = Function.identity
+) {
+	return toggle(
+		ui
+			.Disclosure<M>()
+			.key(options.key)
+			.prop('isExpanded', options.open)
+			.children(
+				ui
+					.Slot<M>()
+					.prop('name', 'label')
+					// The same row as `row`, so in a narrow column the value moves under the name instead of breaking it.
+					.children(
+						paneRow<M>()
+							.prop('gap', MARK_GAP)
+							.prop('marked', Predicate.isNotUndefined(options.mark) && options.mark !== false)
+							.children(
+								options.mark,
+								ui.Text<M>().prop('text', options.title),
+								ui
+									.Text<M>()
+									.prop('text', options.value)
+									.prop('modifiers', [SECONDARY, Modifier.cases.monospacedDigit.make({})])
+							)
+					),
+				options.rows
 			)
 	)
 }
@@ -382,4 +455,36 @@ export function list<M>(
 		onNone: () => selected.children(options.rows),
 		onSome: search => searchable(selected, search, options.rows)
 	})
+}
+
+export function stateMark<M>(ui: SwiftUI, scheme: Scheme, state: State, label: string) {
+	return ui
+		.Image<M>()
+		.prop('systemName', STATE_SYMBOLS[state])
+		.prop('modifiers', [
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme][stateTone(state)]}),
+			Modifier.cases.accessibilityLabel.make({label})
+		])
+}
+
+const ring = packageView<{label: string; size: number; tint: string; value: number}>('MeterRingView', {})
+
+export function meter<M>(
+	ui: SwiftUI,
+	scheme: Scheme,
+	fraction: number,
+	options: {readonly label: string; readonly ring?: number; readonly tone?: Tone}
+) {
+	const tint = iphonePalettes[scheme][options.tone ?? 'ink2']
+	const value = Number.clamp(fraction, {maximum: 1, minimum: 0})
+	if (Predicate.isNotUndefined(options.ring)) {
+		return ring<M>().prop('label', options.label).prop('size', options.ring).prop('tint', tint).prop('value', value)
+	}
+	return ui
+		.Progress<M>()
+		.prop('value', value)
+		.prop('modifiers', [
+			Modifier.cases.tint.make({tint}),
+			Modifier.cases.accessibilityLabel.make({label: options.label})
+		])
 }

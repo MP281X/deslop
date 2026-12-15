@@ -15,6 +15,7 @@ const COMPACT_STEPS = [
 const NUMBERS = 'en'
 
 const DATE_KINDS = {
+	date: {day: 'numeric', month: 'long', weekday: 'long'},
 	day: {day: 'numeric', month: 'short'},
 	dayWithYear: {day: 'numeric', month: 'short', year: 'numeric'},
 	millisecond: {fractionalSecondDigits: 3, hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'},
@@ -29,7 +30,10 @@ const dateFormats = MutableHashMap.empty<readonly [string, DateKind], Intl.DateT
 export type ClockUnit = typeof ClockUnit.Type
 export const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
 export type DateKind = typeof DateKind.Type
-export const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'weekday', 'year'])])
+export const DateKind = Schema.Union([
+	ClockUnit,
+	Schema.Literals(['date', 'day', 'dayWithYear', 'month', 'weekday', 'year'])
+])
 
 // A hash shown as GitHub shows a commit: its first seven characters, which are unique enough to read and compare. Search, links and copies keep the whole value; any other text is unchanged.
 export function shortHash(value: string) {
@@ -63,12 +67,6 @@ export const compactCountFormat = {
 			})
 		)
 }
-const usd = new Intl.NumberFormat(NUMBERS, {
-	currency: 'USD',
-	maximumFractionDigits: 2,
-	minimumFractionDigits: 2,
-	style: 'currency'
-})
 
 // A UTC instant reads in this device's zone; a zoned one in its own, such as a station's.
 function dateFormat(at: DateTime.DateTime, kind: DateKind) {
@@ -91,28 +89,123 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 	)
 }
 
-// The date or time of day in the instant's zone: "15:28" (to the second or millisecond where a trace needs it), "Nov 2026", "Fri 4 Dec" for a feed title.
+// The date or time of day in the instant's zone: "15:28" (to the second or millisecond where a trace needs it), "Nov 2026", "Fri 4 Dec" for a feed title, "Monday 23 November" for a date in full.
 export function inZone(at: DateTime.DateTime, kind: DateKind) {
 	return dateFormat(at, kind).format(DateTime.toEpochMillis(at))
 }
 
-// How long ago, in its largest whole unit: "now" within the first minute, then "5m", "3h", "2d".
+// How long ago, in its largest whole unit, in the units a duration reads in: "now" within the first minute, then "5 min", "3 h", "2 d".
 export function ageOf(since: DateTime.DateTime, now: DateTime.DateTime) {
 	const minutes = Number.max(0, Math.floor(Duration.toMinutes(DateTime.distance(since, now))))
 	if (minutes < 1) return 'now'
-	if (minutes < 60) return `${minutes}m`
-	if (minutes < 1440) return `${Math.floor(minutes / 60)}h`
-	return `${Math.floor(minutes / 1440)}d`
+	if (minutes < 60) return `${minutes} min`
+	if (minutes < 1440) return `${Math.floor(minutes / 60)} h`
+	return `${Math.floor(minutes / 1440)} d`
+}
+
+// How long ago as a sentence reads it: "Just now", "5 min ago", "3 h ago".
+export function agoOf(since: DateTime.DateTime, now: DateTime.DateTime) {
+	const age = ageOf(since, now)
+	return age === 'now' ? 'Just now' : `${age} ago`
+}
+
+// A length of time as a timetable writes it: "45 min", "<1 min", then hours with two-digit minutes, "2 h 03 min".
+export function spanOf(span: Duration.Duration) {
+	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
+	if (minutes === 0 && Duration.isPositive(span)) return '<1 min'
+	if (minutes < 60) return `${minutes} min`
+	return `${Math.floor(minutes / 60)} h ${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')} min`
+}
+
+// A number as the system shows it: the digits in ink, then the unit one step dimmer in a slot as wide as the column's widest unit, so a column's digits end on one edge. `prefix` sits before the digits with no gap, as `$`.
+export class Figure extends Schema.Class<Figure, {readonly brand: unique symbol}>('components/Figure')({
+	prefix: Schema.String,
+	slot: Schema.Literals(['duration', 'memory', 'none', 'percent']),
+	unit: Schema.String,
+	value: Schema.String
+}) {}
+
+// The figure as plain text, for a surface that sets its own colours: a space before the unit, none after a prefix.
+export function figureText(figure: Figure) {
+	return `${figure.prefix}${figure.value}${String.isEmpty(figure.unit) ? '' : ` ${figure.unit}`}`
+}
+
+// A share of a whole, to a tenth: "6.6 %", a whole share without one, "100 %", and "<0.1 %" for a share too small to read as more than nothing.
+export function percentFigure(value: number) {
+	return Figure.make({
+		prefix: '',
+		slot: 'percent',
+		unit: '%',
+		value: value > 0 && value < 0.05 ? '<0.1' : fractionFormat.format(Number.round(value, 1))
+	})
+}
+
+// Memory in megabytes: "86 MB", "<1 MB", then gigabytes to a tenth from 1,000 MB: "5.4 GB".
+export function memoryFigure(megabytes: number) {
+	if (megabytes > 0 && megabytes < 1) return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: '<1'})
+	if (megabytes < 999.5) {
+		return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: countFormat.format(megabytes)})
+	}
+	return Figure.make({prefix: '', slot: 'memory', unit: 'GB', value: (megabytes / 1000).toFixed(1)})
+}
+
+// A capacity in gigabytes: to a tenth below 100, whole and grouped above, "433 GB".
+export function capacityFigure(gigabytes: number) {
+	return Figure.make({
+		prefix: '',
+		slot: 'memory',
+		unit: 'GB',
+		value: gigabytes < 99.95 ? gigabytes.toFixed(1) : countFormat.format(gigabytes)
+	})
 }
 
 // A measured span: "120 ms", "1.5 s", "42 s", "3 min", "1.2 h". Each bound sits where rounding would reach the next unit, so 59.6 s reads 1 min, not 60 s.
-export function durationOf(duration: Duration.Duration) {
+export function durationFigure(duration: Duration.Duration) {
 	const ms = Duration.toMillis(duration)
-	if (ms < 999.5) return `${Number.round(ms, 0)} ms`
-	if (ms < 9950) return `${Number.round(ms / 1000, 1)} s`
-	if (ms < 59_500) return `${Number.round(ms / 1000, 0)} s`
-	if (ms < 3_570_000) return `${Number.round(ms / 60_000, 0)} min`
-	return `${Number.round(ms / 3_600_000, 1)} h`
+	function figure(value: number, unit: string) {
+		return Figure.make({prefix: '', slot: 'duration', unit, value: fractionFormat.format(value)})
+	}
+	if (ms > 0 && ms < 0.5) return Figure.make({prefix: '', slot: 'duration', unit: 'ms', value: '<1'})
+	if (ms < 999.5) return figure(Number.round(ms, 0), 'ms')
+	if (ms < 9950) return figure(Number.round(ms / 1000, 1), 's')
+	if (ms < 59_500) return figure(Number.round(ms / 1000, 0), 's')
+	if (ms < 3_570_000) return figure(Number.round(ms / 60_000, 0), 'min')
+	return figure(Number.round(ms / 3_600_000, 1), 'h')
+}
+
+export function durationOf(duration: Duration.Duration) {
+	return figureText(durationFigure(duration))
+}
+
+// Dollars to the cent, or to `digits` places; a cost too small to round still reads as more than nothing.
+export function usdFigure(value: number, digits = 2) {
+	const smallest = 10 ** -digits
+	return Figure.make({
+		prefix: value > 0 && value < smallest ? '<$' : '$',
+		slot: 'none',
+		unit: '',
+		value: value > 0 && value < smallest ? smallest.toFixed(digits) : value.toFixed(digits)
+	})
+}
+
+// A long identifier keeps both ends: the start says what it is, the end says which. `keep` counts the ellipsis.
+export function middle(text: string, keep: number) {
+	if (text.length <= keep) return text
+	const head = Math.ceil(Number.decrement(keep) * 0.55)
+	return `${String.slice(text, 0, head)}…${String.slice(text, text.length - (Number.decrement(keep) - head))}`
+}
+
+// A range as every surface names it: "10 min", "1 h", "24 h", "7 d", "30 d".
+export function rangeLabel(range: string) {
+	return pipe(
+		range,
+		String.match(/^(?<count>\d+)(?<unit>[mhd])$/u),
+		Option.match({
+			onNone: () => range,
+			onSome: found =>
+				`${found.groups?.['count'] ?? ''} ${found.groups?.['unit'] === 'm' ? 'min' : (found.groups?.['unit'] ?? '')}`
+		})
+	)
 }
 
 // The time of day at a place, by its IANA zone: "15:28" at a station.
@@ -136,11 +229,9 @@ export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 }
 
 export function percentOf(value: number) {
-	return `${fractionFormat.format(value)}%`
+	return figureText(percentFigure(value))
 }
 
-// Dollars to the cent; a cost too small to round to a cent still reads as more than nothing.
 export function usdOf(value: number) {
-	if (value > 0 && value < 0.01) return '<$0.01'
-	return usd.format(value)
+	return figureText(usdFigure(value))
 }

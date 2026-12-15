@@ -37,6 +37,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					.attr('hidden', Predicate.isUndefined(screen.reader) ? undefined : '')
 					.children(
 						splitPane(h, {
+							app: 'opm',
 							back: Option.map(screen.directory.selection, () => ({
 								href: OpmRoute.print(OpmRoute.Library({params: {}, search: {}})),
 								press: (el, event) => screen.choose(el, event, () => Option.some(LEAVE_SERIES))
@@ -46,8 +47,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 							detailKey: Option.some(screen.series),
 							list: {content: () => home(h, screen), controls: [headerActions(h, toolbar)], read, title: 'OPM'},
 							notice: Option.getOrUndefined(Option.map(screen.saveAlert, issue => `${issue.title}. ${issue.cause}`)),
-							retry: screen.retry,
-							workspace: 'opm'
+							retry: screen.retry
 						}).attr('data-opm', '')
 					),
 				Predicate.isNotUndefined(screen.reader) && ReaderPage(h, screen, screen.reader),

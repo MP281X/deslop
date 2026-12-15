@@ -1,6 +1,6 @@
 .design-tile {
-	background: var(--design-control);
-	border: 1px solid var(--design-rule);
+	background: var(--tile);
+	border: 1px solid var(--hairline);
 	border-radius: 6px;
 	display: inline-flex;
 	flex: none;
@@ -9,8 +9,7 @@
 }
 
 .design-tile[data-pale] {
-	background: #18181b;
-	border-color: #27272a;
+	background: light-dark(var(--ink), var(--tile));
 }
 
 .design-tile > img {
@@ -22,8 +21,8 @@
 
 .design-tile > img[data-pixel] {
 	image-rendering: pixelated;
-	width: 100%;
-	height: 100%;
+	width: 16px;
+	height: 16px;
 }
 
 .design-tile:has(> img[data-pixel]) {
@@ -33,4 +32,19 @@
 .design-tile[data-artwork] > :is(img, svg) {
 	width: var(--tile-icon-size, 16px);
 	height: var(--tile-icon-size, 16px);
+}
+
+.design-picture {
+	display: block;
+	flex: none;
+	object-fit: cover;
+	border-radius: 4px;
+}
+.design-tile[data-brand] {
+	border: 0;
+}
+.design-tile[data-brand] > img {
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
 }

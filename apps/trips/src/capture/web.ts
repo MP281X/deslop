@@ -79,7 +79,7 @@ export const pastedBookings = Stream.callback<ImportIntent>(queue => {
 
 // The text or file dropped on the page, as what to add.
 export function droppedBookings(options: {available: boolean}) {
-	return Stream.map(dropTarget('Drop an image, PDF or Wallet pass to add a booking', 'trips', options), input => {
+	return Stream.map(dropTarget('Drop an image, PDF or Wallet pass to add a booking', options), input => {
 		if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
 		return bookingFile(Option.some(offer(input)))
 	})
@@ -99,7 +99,7 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 			screen
 				.cancel(h.button.class('split-button').attr('type', 'button').disabled(screen.pending), 'click')
 				.children('Cancel'),
-			PrimaryButton(h, {accent: 'trips', disabled: screen.submitDisabled, form: BOOKING}).children(
+			PrimaryButton(h, {disabled: screen.submitDisabled, form: BOOKING}).children(
 				importButton({retry: screen.retryImport}, screen.pending ? 'Adding…' : 'Add booking')
 			)
 		],

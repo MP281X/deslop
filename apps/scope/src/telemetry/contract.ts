@@ -4,7 +4,7 @@ import type {DateTime} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {APP_NAMES} from '@deslop/runtime/shared/apps.gen'
+import {APP_NAMES} from '@deslop/components/apps'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'

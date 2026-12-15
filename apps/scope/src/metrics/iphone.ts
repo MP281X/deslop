@@ -11,7 +11,7 @@ import type {ColumnOptions} from '@deslop/components/native/split'
 import {listMessage} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MetricDetail, MetricList} from './contract.ts'
@@ -115,7 +115,7 @@ export function metricDetail(
 		readonly theme: Theme
 	}
 ): ColumnOptions<never> {
-	const palette = palettes[look.theme.scheme]
+	const palette = iphonePalettes[look.theme.scheme]
 	const heading = {
 		subtitle: pipe(
 			AsyncResult.value(metric.result),
@@ -143,7 +143,7 @@ export function metricDetail(
 						Predicate.isNotUndefined(metric.notice) && retryRow(look.theme, metric.notice, look.retry),
 						detail.count === 0
 							? listMessage<never>(system, {symbol: 'chart.bar', title: 'No Samples in This Range'})
-							: chart(detail, look.range, palette.accent.scope),
+							: chart(detail, look.range, palette.ink2),
 						...Array.map(detail.labels, label =>
 							section<never>(
 								system,

@@ -12,10 +12,10 @@ import {splitPane} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
-import {palettes} from '@deslop/components/styles'
 
 import type {ItemsScreen} from '#app'
 
@@ -73,16 +73,19 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 															system,
 															STALE,
 															text,
-															rowAction<never>(
-																system,
-																{disabled: false, hue: palettes[theme.scheme].accent.deploy, label: 'Retry'},
-																el => screen.retry(el, 'buttonPress')
+															rowAction<never>(system, {disabled: false, label: 'Retry'}, el =>
+																screen.retry(el, 'buttonPress')
 															)
 														)
 													)
 												),
 												...Array.map(screen.list, item =>
-													row<never>(system, theme, {id: item.id, name: item.title, subtitle: item.line})
+													row<never>(system, theme, {
+														id: item.id,
+														mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'doc.text'}),
+														name: item.title,
+														subtitle: item.line
+													})
 												)
 											],
 											selection: {id: screen.selection.id, select: screen.chosen}

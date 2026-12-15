@@ -17,7 +17,7 @@ import {noteLine} from '#rules/web.ts'
 // How a note still being read, or whose read failed, is marked beside its title.
 const STATES = {
 	failed: {tone: 'error', value: 'Failed'},
-	organizing: {tone: 'secondary', value: 'Reading'},
+	organizing: {tone: 'progress', value: 'Reading'},
 	ready: {}
 } as const
 
@@ -205,8 +205,8 @@ export const notesResource = layerMcpView({
 	script: SCRIPT,
 	style: `
 [data-doc]{display:block}
-.stash-doc{max-height:60vh;overflow:auto;line-height:1.5;overflow-wrap:anywhere}
-.stash-doc h3{margin:10px 0 4px;font-size:13px}
+.stash-doc{max-height:60vh;overflow:auto;overflow-wrap:anywhere}
+.stash-doc h3{margin:8px 0 4px;font:600 13px/20px var(--font-sans)}
 .stash-doc p{margin:0 0 8px;white-space:pre-wrap}
 `,
 	tool: 'search_notes',

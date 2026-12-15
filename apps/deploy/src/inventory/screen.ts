@@ -19,7 +19,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf, inZone} from '@deslop/components/format'
-import {appMarks} from '@deslop/components/marks'
+import {appMarks, brandMarks} from '@deslop/components/marks'
 import type {CommandControl} from '@deslop/components/model'
 
 import {DeployReadFailure, Operation} from '#reads'
@@ -235,7 +235,7 @@ export function logsSheet(dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<t
 }
 
 const brands = [
-	{pale: true, pattern: /\bt3code\b/u, source: artwork.t3Light},
+	{pale: false, pattern: /\bt3code\b/u, source: brandMarks.t3},
 	{pale: true, pattern: /\b(?:node|nodejs)(?:-MainThread)?\b/iu, source: artwork.nodejs},
 	{pale: false, pattern: /\bbun(?:\.native)?\b/u, source: artwork.bun},
 	{pale: false, pattern: /\b(?:postgres|postgresql|postmaster)\b/u, source: artwork.postgresql},
@@ -276,7 +276,7 @@ export function markOf(name: string, item: Option.Option<InventoryItem>) {
 
 // What stands for a workload that has no logo.
 export function symbolOf(name: string) {
-	if (Option.isSome(String.match(name, /minecraft/iu))) return 'cube.fill'
+	if (Option.isSome(String.match(name, /minecraft/iu))) return 'cube'
 	if (Option.isSome(String.match(name, /preview/iu))) return 'rectangle.on.rectangle'
 	return 'terminal'
 }

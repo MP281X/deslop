@@ -1,32 +1,46 @@
 import './split.css'
-import './workspace.css'
 
-import {Array, Function, HashSet, Option, Predicate, String, Struct} from 'effect'
+import {Array, Function, HashSet, Number, Option, Predicate, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
 import {Menu, narrowOverflow, readNotice, webLabel} from './controls.ts'
+import {RoveRows, RoveSegments} from './focus.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {DetailDrawn, KeepPlace, skeleton} from './place.ts'
+import {meter} from './row.ts'
 import {ICON_SIZE, Icon} from './style.ts'
 
+import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
+import {countFormat, rangeLabel} from '#src/shared/format.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
-import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+import type {Press, SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
-import {colors} from '#src/shared/styles.ts'
-import type {Hue} from '#src/shared/styles.ts'
-import {container, muted, rigid, row, shrinks, statusMessage, wraps} from '#src/web/styles.ts'
+import {colors} from '#src/shared/tokens.ts'
+import {container, muted, shrinks, statusMessage, wraps} from '#src/web/styles.ts'
+
+const SIDEBAR = 'split-apps'
 
 export type ColumnOptions<M> = {
+	// The title is an identifier, drawn in mono, such as an operation's name.
+	readonly code?: boolean | undefined
+	// The title where the sidebar's pages are hidden, folded and on the rail, such as the app's name over a page's own title; the subtitle goes with the wide title.
+	readonly compactTitle?: string | undefined
 	readonly content: () => View.Input<M>
 	// Controls at the end of the column's header, such as the range or the account menu.
 	readonly controls?: View.Input<M>
+	// A mark before the title, such as the open item's or the app's icon. The title names it, so VoiceOver skips it.
+	readonly lead?: View.Input<M> | undefined
 	readonly read: PaneRead
+	// The column's search field, from `searchField`: before the controls while the header has room, on its own line under the title when it does not.
+	readonly search?: View.Input<M>
+	// The open item's state beside its title, from `Row.State`, such as Online or Failing.
+	readonly status?: View.Input<M> | undefined
 	readonly subtitle?: string | undefined
 	readonly title: string
 	// What the column draws while its read loads, when it has more than rows to wait for: its static controls and what it already holds, with bones only where data is still on its way. Drawn in the content's own place, so the controls keep focus when the read lands.
@@ -35,6 +49,27 @@ export type ColumnOptions<M> = {
 
 // The list's address, and the press that returns to it in place.
 export type Back = {readonly href: string; readonly press: Press}
+
+// A page of the current app, listed under it in the sidebar.
+export type NavPage = {
+	readonly count: Option.Option<number>
+	readonly current: boolean
+	readonly href: string
+	readonly label: string
+	// A picture before the label, such as a series' cover.
+	readonly mark: Option.Option<string>
+	// Opens the page in place on a plain click, as a row link does; without it the link loads the page.
+	readonly press: Option.Option<Press>
+	// The page's part of the busiest page, drawn as a short bar before its count, such as a tag's saves.
+	readonly share: Option.Option<number>
+}
+
+// Another app's address: this page's host with its first label swapped, as `scope.example.com` from `deploy.example.com`. A host without a parent domain, such as a local preview, reaches no other app.
+function appOrigin(app: string, current: string) {
+	if (app === current) return Option.some('')
+	if (!String.startsWith(location.hostname, `${current}.`)) return Option.none()
+	return Option.some(`${location.protocol}//${app}.${String.slice(location.host, Number.increment(current.length))}`)
+}
 
 function column<M>(
 	h: Html.H<M>,
@@ -56,6 +91,12 @@ function column<M>(
 				.class('split-head')
 				.style(container)
 				.children(
+					place.name === 'list' &&
+						h.button
+							.key('switch')
+							.class('split-switch')
+							.attrs({'aria-label': 'Apps', popovertarget: SIDEBAR, type: 'button'})
+							.children(h.img.attrs({alt: '', height: '32', src: '/icon', width: '32'}), Icon(h, 'chevron.down', 12)),
 					Option.getOrUndefined(
 						Option.map(place.back, back =>
 							back.press(
@@ -68,17 +109,31 @@ function column<M>(
 							)
 						)
 					),
-					Predicate.isNotUndefined(heading) && h.h1.attrs({id: heading, tabindex: '-1'}).children(pane.title),
+					Predicate.isNotUndefined(pane.lead) &&
+						h.span.class('split-lead').attr('aria-hidden', 'true').children(pane.lead),
+					Predicate.isNotUndefined(heading) &&
+						h.h1
+							.attrs({'data-code': pane.code === true ? '' : undefined, id: heading, tabindex: '-1'})
+							.children(
+								Predicate.isUndefined(pane.compactTitle)
+									? pane.title
+									: [
+											h.span.key('wide').attr('data-wide', '').children(pane.title),
+											h.span.key('compact').attr('data-compact', '').children(pane.compactTitle)
+										]
+							),
+					Predicate.isNotUndefined(pane.status) && h.span.class('split-status').children(pane.status),
 					Predicate.isNotUndefined(pane.subtitle) &&
 						!String.isEmpty(pane.subtitle) &&
 						h.span
 							.class('split-subtitle')
-							.style({...shrinks, ...muted, flex: '1 1 0', fontSize: '13px', textOverflow: 'ellipsis'})
+							.style({...shrinks, ...muted, flex: '1 1 0', textOverflow: 'ellipsis'})
 							.children(pane.subtitle),
+					pane.search,
 					Predicate.isNotUndefined(pane.controls) &&
 						h.div
 							.class('split-controls')
-							.style({...row, ...rigid, marginInlineStart: 'auto'})
+
 							.children(pane.controls)
 				),
 			PaneRead.match(pane.read, {
@@ -108,7 +163,14 @@ function column<M>(
 						.class('split-content')
 						.style({flex: '1', minHeight: '0', overflowY: 'auto', overscrollBehaviorY: 'contain'})
 						.attr('data-scroll', '')
-						.children(pane.content())
+						.children(
+							// Folded, the list's quiet facts leave the header for a line over its rows.
+							place.name === 'list' &&
+								Predicate.isNotUndefined(pane.subtitle) &&
+								!String.isEmpty(pane.subtitle) &&
+								h.p.key('note').class('split-note').children(pane.subtitle),
+							pane.content()
+						)
 			})
 		)
 }
@@ -116,28 +178,84 @@ function column<M>(
 export function splitPane<M>(
 	h: Html.H<M>,
 	options: {
+		// The app's name in the catalog, such as `deploy`.
+		readonly app: string
 		// Where Back leads while an item is chosen; none shows the overview alone.
 		readonly back: Option.Option<Back>
+		// The detail has a default, such as the machine or the chapter in progress, so wherever the list has room the detail draws it beside the list before any item is chosen. Folded, the list stands alone.
+		readonly beside?: boolean | undefined
 		readonly detail: ColumnOptions<M>
 		// A fold retains the element and scroll offset. A different selection starts at the top.
 		readonly detailKey: Option.Option<string>
 		readonly list: ColumnOptions<M>
 		readonly notice?: string | undefined
+		// The app's own pages, under its name in the sidebar.
+		readonly pages?: readonly NavPage[] | undefined
 		readonly retry: Press
-		readonly workspace: Hue | {readonly accent: Hue; readonly id: string}
 	}
 ) {
-	const workspace = Predicate.isString(options.workspace)
-		? {accent: options.workspace, id: options.workspace}
-		: options.workspace
 	return h.main
 		.class('split')
-		.attr('data-workspace', workspace.id)
-		.style({'--accent': colors.accent[workspace.accent]})
+		.attr('data-app', options.app)
 		.onMount(KeepPlace({}))
-		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
+		.attrs({
+			'data-beside': options.beside === true ? '' : undefined,
+			'data-open': Option.isSome(options.back) ? '' : undefined,
+			// The rail has room for app icons only, so the list's title opens the app's pages.
+			'data-pages': Array.isReadonlyArrayNonEmpty(options.pages ?? []) ? '' : undefined
+		})
 		.children(
 			Predicate.isNotUndefined(options.notice) && readNotice(h, options.notice),
+			// Every app, the current one with its pages under it. Folded, the same list opens from the header as a sheet.
+			h.nav
+				.key('sidebar')
+				.class('split-side')
+				.attrs({'aria-label': 'Apps', id: SIDEBAR, popover: 'auto'})
+				.children(
+					Array.flatMap(APP_NAMES, app => {
+						const pages = app === options.app ? (options.pages ?? []) : []
+						// The app is the page, or holds the current page.
+						const here = Array.some(pages, Struct.get('current')) ? 'true' : 'page'
+						return Option.match(appOrigin(app, options.app), {
+							onNone: Array.empty,
+							onSome: origin => [
+								h.a
+									.key(app)
+									.class('split-nav')
+									.attrs({
+										'aria-current': app === options.app ? here : undefined,
+										href: `${origin}/`,
+										title: APP_TITLES[app]
+									})
+									.children(
+										h.img.attrs({alt: '', height: '16', src: `${origin}/icon`, width: '16'}),
+										h.span.children(APP_TITLES[app])
+									),
+								...Array.map(pages, page =>
+									Option.match(page.press, {
+										onNone: () => h.a.attr('href', page.href),
+										onSome: press => press(RowLink(h, Option.some(page.href)), ROW_OPEN)
+									})
+										.key(`page:${page.href}`)
+										.class('split-nav')
+										.attrs({'aria-current': page.current ? 'page' : undefined, 'data-page': ''})
+										.children(
+											Option.getOrUndefined(
+												Option.map(page.mark, source =>
+													h.img.class('split-nav-mark').attrs({alt: '', height: '16', src: source, width: '12'})
+												)
+											),
+											h.span.children(page.label),
+											Option.getOrUndefined(Option.map(page.share, share => meter(h, share).class('split-nav-share'))),
+											Option.getOrUndefined(
+												Option.map(page.count, count => h.span.class('split-count').children(`${count}`))
+											)
+										)
+								)
+							]
+						})
+					})
+				),
 			column(h, options.list, {back: Option.none(), contentKey: 'content', name: 'list', retry: options.retry}),
 			column(h, options.detail, {
 				back: options.back,
@@ -158,59 +276,164 @@ export function list<M>(
 	return h.div
 		.key(options.key)
 		.class('split-list')
-		.style({paddingBlockEnd: '20px'})
 		.attr('data-columns', options.columns === true ? '' : undefined)
 		.children(options.rows)
 }
 
-export function section<M>(h: Html.H<M>, key: string, title: string, rows: View.Input<M>) {
+// A group of rows under its name, its count, a caption that reads its marks, such as per 1 h, and, at its end, what holds for all of it, such as All passing; a hairline parts it from the group before.
+export function section<M>(
+	h: Html.H<M>,
+	key: string,
+	title: string,
+	rows: View.Input<M>,
+	options: {
+		readonly caption?: string | undefined
+		readonly count?: number | undefined
+		readonly trailing?: View.Input<M>
+	} = {}
+) {
 	return h.div
 		.key(key)
 		.class('split-section')
 		.attr('data-slot', 'section')
 		.children(
-			!String.isEmpty(title) && h.h2.attr('data-slot', 'heading').children(title),
-			h.div.attr('role', 'list').children(rows)
+			!String.isEmpty(title) &&
+				h.h2
+					.attr('data-slot', 'heading')
+					.children(
+						h.span.children(title),
+						Predicate.isNotUndefined(options.count) &&
+							h.span.class('split-count').children(countFormat.format(options.count)),
+						Predicate.isNotUndefined(options.caption) && h.span.class('split-count').children(options.caption),
+						Predicate.isNotUndefined(options.trailing) && h.span.class('split-trailing').children(options.trailing)
+					),
+			h.div.attr('role', 'list').onMount(RoveRows({})).children(rows)
 		)
 }
 
-// A sheet's primary action can submit a named form or run an independent command.
-export function PrimaryButton<M>(
-	h: Html.H<M>,
-	options: {readonly accent: Hue; readonly disabled?: boolean; readonly form?: string}
-) {
+// A sheet's primary action, the one control filled in ink, can submit a named form or run an independent command.
+export function PrimaryButton<M>(h: Html.H<M>, options: {readonly disabled?: boolean; readonly form?: string}) {
 	return Button(h, {
 		props: {disabled: options.disabled === true, type: Predicate.isUndefined(options.form) ? 'button' : 'submit'}
 	})
 		.class('split-button')
 		.attrs({'data-prominent': '', form: options.form})
-		.style({'--split-hue': colors.accent[options.accent]})
 }
 
+// One segment: a word, or a symbol that its label names.
+export type SegmentOptions = {readonly id: string; readonly label: string; readonly symbol?: SymbolName}
+
+// A segmented control: every choice a segment, the chosen one pressed. A choice drawn as a symbol carries its name for VoiceOver and the pointer.
+export function segments<M>(
+	h: Html.H<M>,
+	options: {
+		readonly choices: readonly SegmentOptions[]
+		readonly choose: ToolbarOptions['choose']
+		readonly label: string
+		readonly lead?: SymbolName
+		readonly selected: string
+	}
+) {
+	return h.div
+		.class('split-segments')
+		.attrs({'aria-label': options.label, role: 'group'})
+		.onMount(RoveSegments({}))
+		.children(
+			Predicate.isNotUndefined(options.lead) && Icon(h, options.lead, 14),
+			Array.map(options.choices, choice =>
+				options.choose(
+					h.button
+						.key(choice.id)
+						.attrs({
+							'aria-label': Predicate.isUndefined(choice.symbol) ? undefined : choice.label,
+							'aria-pressed': choice.id === options.selected ? 'true' : 'false',
+							'data-symbol': Predicate.isUndefined(choice.symbol) ? undefined : '',
+							title: Predicate.isUndefined(choice.symbol) ? undefined : choice.label,
+							type: 'button'
+						})
+						.children(Predicate.isUndefined(choice.symbol) ? choice.label : Icon(h, choice.symbol, 14)),
+					'click',
+					() => (choice.id === options.selected ? Option.none() : Option.some(choice.id))
+				)
+			)
+		)
+}
+
+// The same buttons move under the title when the header runs out of room.
 export function rangeControl<M>(
 	h: Html.H<M>,
 	options: {readonly choose: ToolbarOptions['choose']; readonly ranges: readonly string[]; readonly selected: string}
 ) {
-	const id = 'workspace-range'
 	return h.div
 		.class('split-range')
 		.children(
-			h.button
-				.attrs({
-					'aria-controls': id,
-					'aria-label': `Time range, ${options.selected}`,
-					popovertarget: id,
-					type: 'button'
-				})
-				.children(Icon(h, 'clock', 15), options.selected, Icon(h, 'chevron.down', 11)),
-			Menu(h, {
+			segments(h, {
+				choices: Array.map(options.ranges, range => ({id: range, label: rangeLabel(range)})),
 				choose: options.choose,
-				id,
-				items: Array.map(options.ranges, range =>
-					Control.cases.Choice.make({checked: range === options.selected, id: range, label: range})
-				),
-				label: 'Time range'
-			}).attr('popover', 'auto')
+				label: 'Time range',
+				lead: 'clock',
+				selected: options.selected
+			})
+		)
+}
+
+// A choice between a few views drawn as symbols, such as a list or pictures. Folded, one button shows the next view in place of the track.
+export function viewControl<M>(
+	h: Html.H<M>,
+	options: {
+		readonly choose: ToolbarOptions['choose']
+		readonly label: string
+		readonly selected: string
+		readonly views: readonly {readonly id: string; readonly label: string; readonly symbol: SymbolName}[]
+	}
+) {
+	const index = Array.findFirstIndex(options.views, view => view.id === options.selected)
+	const next = options.views[Number.increment(Option.getOrElse(index, Function.constant(0))) % options.views.length]
+	return h.div.class('split-views').children(
+		segments(h, {choices: options.views, choose: options.choose, label: options.label, selected: options.selected}),
+		Predicate.isNotUndefined(next) &&
+			options.choose(
+				h.button
+					.class('design-control design-icon-control design-toolbar-symbol')
+					.attrs({'aria-label': next.label, title: next.label, type: 'button'})
+					.children(Icon(h, next.symbol, ICON_SIZE)),
+				'click',
+				() => Option.some(next.id)
+			)
+	)
+}
+
+// The search over a list: the field the screen wires, under its glass, with the key that focuses it.
+export function searchField<M>(h: Html.H<M>, input: View.Input<M>, options: {readonly shortcut?: string} = {}) {
+	return h.label
+		.class('split-search')
+		.attr('role', 'search')
+		.children(
+			Icon(h, 'magnifyingglass', 14),
+			input,
+			Predicate.isNotUndefined(options.shortcut) && h.kbd.attr('aria-hidden', 'true').children(options.shortcut)
+		)
+}
+
+// One fact: its label, after the symbol that names its kind where it has one, and its value.
+export type FactOptions<M> = {
+	readonly label: string
+	readonly symbol?: SymbolName | undefined
+	readonly value: View.Input<M>
+}
+
+// What an item is, as labels and their values straight on the pane, such as when a save was made and its tags.
+export function facts<M>(h: Html.H<M>, key: string, rows: readonly FactOptions<M>[]) {
+	return h.dl
+		.key(key)
+		.class('split-facts')
+		.children(
+			Array.flatMap(rows, fact => [
+				h.dt
+					.key(`${fact.label}:label`)
+					.children(Predicate.isNotUndefined(fact.symbol) && Icon(h, fact.symbol, 14), fact.label),
+				h.dd.key(fact.label).children(fact.value)
+			])
 		)
 }
 
@@ -246,6 +469,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 				}
 				const button = Button(h, {props: {disabled: action.disabled}})
 					.class('design-control design-icon-control', Option.isSome(action.symbol) && 'design-toolbar-symbol')
+					.style(Control.isAnyOf(['Command'])(action) && action.destructive ? {color: colors.error} : {})
 					.attrs({'aria-label': label, title: label})
 					.children(content)
 				if (!Control.isAnyOf(['Menu'])(action)) {
@@ -297,7 +521,6 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>, style: Html.Style = {}
 	return (options.pending ? dialog : options.dismiss(dialog, 'cancel'))
 		.class('split-sheet')
 		.style({
-			boxShadow: '0 12px 36px rgb(0 0 0 / 28%)',
 			boxSizing: 'border-box',
 			maxHeight: 'calc(100dvh - 32px)',
 			width: 'min(calc(100% - 32px), 480px)',
@@ -309,12 +532,7 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>, style: Html.Style = {}
 			options.body,
 			h.div
 				.class('split-sheet-actions')
-				.style({
-					borderBlockStart: '1px solid var(--lyra-border-subtle)',
-					gap: '6px',
-					justifyContent: 'flex-end',
-					paddingBlockStart: '10px'
-				})
+				.style({gap: '8px', justifyContent: 'flex-end', paddingBlockStart: '8px'})
 				.children(options.actions)
 		)
 }
@@ -339,13 +557,15 @@ export function chartCell<M>(
 				Option.map(options.total, total =>
 					h.p
 						.class('split-total')
-						.style({...wraps, alignItems: 'baseline', display: 'flex', gap: '6px', margin: '0 0 10px'})
+						.style({...wraps, alignItems: 'baseline', display: 'flex', gap: '8px', margin: '0 0 8px'})
 						.children(h.b.children(total.value), ' ', h.span.children(total.unit))
 				)
 			),
 			drawn && MirrorChart(h, options.chart),
 			drawn &&
 				Predicate.isNotUndefined(options.caption) &&
-				h.small.style({...muted, display: 'block', fontSize: '13px', marginTop: '8px'}).children(options.caption)
+				h.small
+					.style({...muted, display: 'block', font: '400 12px/16px var(--font-sans)', marginTop: '8px'})
+					.children(options.caption)
 		)
 }

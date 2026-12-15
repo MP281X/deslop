@@ -10,7 +10,7 @@ import {watch} from './layout.ts'
 
 import {mirrorSpans} from '#src/shared/slots.ts'
 import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
-import {colors} from '#src/shared/styles.ts'
+import {colors} from '#src/shared/tokens.ts'
 import {fill, passive, positioned, stack} from '#src/web/styles.ts'
 
 // A bar fills this much of its slot, leaving the rest as the gap to the next.
@@ -225,7 +225,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 						...passive,
 						'--at': String.String(options.picked / options.slots),
 						'--width': String.String(1 / options.slots),
-						background: 'color-mix(in srgb, var(--design-ink) 10%, transparent)',
+						background: 'color-mix(in srgb, var(--ink) 10%, transparent)',
 						borderRadius: '0',
 						insetBlock: '0',
 						left: 'calc(var(--at) * 100%)',
@@ -267,7 +267,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		.attr('data-summary', options.summary === true ? '' : undefined)
 		.attr('data-held', held ? '' : undefined)
 		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
-		.style({'--mirror-height': options.height, color: colors.secondary, font: '11px/14px var(--font-mono)'})
+		.style({'--mirror-height': options.height, color: colors.ink3, font: '400 13px/20px var(--font-sans)'})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.watch), {
 				onNone: Function.constant(plot),

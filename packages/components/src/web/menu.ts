@@ -13,6 +13,7 @@ const OpenRowLink = Mount.make('OpenDesignRowLink', {}, (link: HTMLElement) =>
 				function open(event: MouseEvent) {
 					if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
 					event.preventDefault()
+					link.closest<HTMLElement>('nav:popover-open')?.hidePopover()
 					link.dispatchEvent(new CustomEvent(ROW_OPEN))
 				}
 				link.addEventListener('click', open)

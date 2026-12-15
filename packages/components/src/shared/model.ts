@@ -4,6 +4,17 @@ import {Array, Effect, Option, Predicate, Schema, Struct, pipe} from 'effect'
 import type {ImageProps} from '@expo/ui/swift-ui'
 import type {View} from 'effect/ui'
 
+import type {State} from './tokens.ts'
+
+export const STATE_SYMBOLS = {
+	error: 'xmark.octagon',
+	healthy: 'checkmark',
+	inactive: 'stop',
+	new: 'circle.fill',
+	progress: 'clock',
+	warning: 'exclamationmark.triangle'
+} as const satisfies Record<State, SymbolName & SFSymbol>
+
 export type Selection = {
 	back: View.Part<string, [event: string]>
 	id: Option.Option<string>
@@ -83,17 +94,20 @@ export const SymbolName = Schema.Literals([
 	'ant',
 	'app',
 	'arrow.clockwise',
+	'arrow.down.circle',
 	'arrow.up.right',
+	'bolt',
 	'book.closed.fill',
 	'bus',
 	'chair',
 	'checkmark',
+	'circle.fill',
 	'chevron.down',
 	'chevron.left',
 	'chevron.right',
 	'clock',
 	'cpu',
-	'cube.fill',
+	'cube',
 	'desktopcomputer',
 	'doc.text',
 	'door.left.hand.open',
@@ -105,24 +119,32 @@ export const SymbolName = Schema.Literals([
 	'internaldrive',
 	'ipad',
 	'iphone',
+	'key',
 	'laptopcomputer',
 	'line.3.horizontal.decrease',
 	'link',
+	'list.bullet',
 	'location',
 	'lock',
 	'magnifyingglass',
 	'mappin',
 	'memorychip',
 	'photo',
+	'play',
 	'plus',
 	'point.topleft.down.to.point.bottomright.curvepath',
 	'rectangle.on.rectangle',
 	'rectangle.portrait.and.arrow.right',
+	'server.rack',
 	'square.and.arrow.up',
+	'square.grid.2x2',
+	'stop',
+	'tag',
 	'terminal',
 	'ticket',
 	'train.side.front.car',
 	'trash',
+	'waveform.path.ecg',
 	'xmark.octagon',
 	'xmark'
 ])

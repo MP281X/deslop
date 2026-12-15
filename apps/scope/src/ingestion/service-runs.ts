@@ -3,7 +3,7 @@ import {Array, Option, Schema, pipe} from 'effect'
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {APP_NAMES} from '@deslop/runtime/shared/apps.gen'
+import {APP_NAMES} from '@deslop/components/apps'
 
 import {ServiceRun} from './contract.ts'
 

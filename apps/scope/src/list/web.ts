@@ -1,11 +1,12 @@
-import {Array, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
-import '@deslop/components/web/scope.css'
 import {compactCountFormat, countFormat, inZone} from '@deslop/components/format'
+import '@deslop/components/web/scope.css'
 import type {Press, SymbolName} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
 import {drawsChart} from '@deslop/components/slots'
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {MirrorChart} from '@deslop/components/web/mirror'
@@ -52,7 +53,7 @@ export function retryRow(h: WebHost, message: string, press: Press) {
 		'',
 		Row.Root(h, {key: message}).children(
 			Row.Content(h).children(Row.Title(h, {text: message, tone: 'error', wrap: true})),
-			press(Row.Action(h, {prominent: 'scope'}), 'click').children('Retry')
+			press(Row.Action(h, {prominent: true}), 'click').children('Retry')
 		)
 	)
 }
@@ -111,7 +112,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		return list(h, {key: 'home', rows: [notice === false ? none(h, 'No metrics in this time frame') : notice]})
 	}
-	const apps = pipe(screen.metrics?.metrics ?? [], Array.map(Struct.get('app')), Array.dedupe, Array.sort(Order.String))
+
 	return list(h, {
 		key: 'home',
 		rows: [
@@ -138,7 +139,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 											screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
 									}
 								}).children(
-									appTile(h, metric.app, apps),
+									appTile(h, metric.app),
 									metric.series > 1
 										? Row.Labels(h).children(title, Row.Line(h).children(`${metric.series} label sets`))
 										: title,
@@ -159,10 +160,10 @@ function failedMark(h: WebHost, count: string) {
 		.class('scope-failed')
 		.style({
 			...inlineRow,
-			color: 'var(--hot)',
+			color: colors.error,
 			fontSize: '13px',
 			fontVariantNumeric: 'tabular-nums',
-			fontWeight: '560',
+			fontWeight: '600',
 			gap: '4px',
 			verticalAlign: 'middle',
 			whiteSpace: 'nowrap'
@@ -206,7 +207,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		String.includes(String.toLowerCase(`${operation.app} ${operation.title}`), query)
 	)
 	const selected = Option.isSome(screen.selection.id)
-	const apps = pipe(screen.operations, Array.map(Struct.get('app')), Array.dedupe, Array.sort(Order.String))
+
 	const table =
 		Array.isReadonlyArrayNonEmpty(operations) &&
 		h.section
@@ -214,7 +215,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			.style({
 				...grid,
 				...tabular,
-				columnGap: 'clamp(6px, 2cqw, 12px)',
+				columnGap: '12px',
 				gridTemplateColumns:
 					'28px minmax(0, 1fr) minmax(min(12cqw, 64px), max-content) minmax(min(17cqw, 72px), max-content)',
 				marginBlockStart: '12px'
@@ -251,7 +252,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 											operation.key
 										)
 										.children(
-											appTile(h, operation.app, apps),
+											appTile(h, operation.app),
 											h.span.class('scope-op-name').children(
 												h.code.children(
 													pipe(
@@ -263,10 +264,10 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 												h.small.children(operation.app, operation.failed && failedMark(h, operation.failures))
 											),
 											h.span
-												.style({font: '450 15px/1.2 var(--font-sans)', textAlign: 'end', whiteSpace: 'nowrap'})
+												.style({font: '400 14px/1.2 var(--font-sans)', textAlign: 'end', whiteSpace: 'nowrap'})
 												.children(operation.runs),
 											h.span
-												.style({font: '450 15px/1.2 var(--font-sans)', textAlign: 'end', whiteSpace: 'nowrap'})
+												.style({font: '400 14px/1.2 var(--font-sans)', textAlign: 'end', whiteSpace: 'nowrap'})
 												.children(operation.p95)
 										)
 								)

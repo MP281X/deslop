@@ -13,7 +13,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY, shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {PortfolioScreen} from '#app'
 
@@ -77,10 +77,10 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 												glassAction<never>(
 													system,
 													{
-														hue: ACCENTS[theme.scheme],
 														key: `hero:${contact.label}`,
 														label: contact.label,
-														symbol: SYMBOLS[contact.icon]
+														symbol: SYMBOLS[contact.icon],
+														tint: ACCENTS[theme.scheme]
 													},
 													el => screen.open(el, 'buttonPress', contact.label, contact.href)
 												)
@@ -107,7 +107,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 													mark: LogoTile<never>(system, {
 														scheme: theme.scheme,
 														symbol: SYMBOLS[contact.icon],
-														tint: palettes[theme.scheme].secondary
+														tint: iphonePalettes[theme.scheme].ink2
 													}),
 													name: contact.label,
 													opens: 'outside',
@@ -166,7 +166,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 															mark: LogoTile<never>(system, {
 																scheme: theme.scheme,
 																symbol: SYMBOLS.github,
-																tint: palettes[theme.scheme].secondary
+																tint: iphonePalettes[theme.scheme].ink2
 															}),
 															name: link.label,
 															opens: 'outside',

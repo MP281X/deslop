@@ -1,20 +1,48 @@
 import './row.css'
 
-import {Option, Predicate, Schema, String} from 'effect'
+import {Number, Option, Predicate, String} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
 import {RowLink} from './menu.ts'
+import errorGlyph from './states/error.svg'
+import healthyGlyph from './states/healthy.svg'
+import inactiveGlyph from './states/inactive.svg'
+import newGlyph from './states/new.svg'
+import progressGlyph from './states/progress.svg'
+import warningGlyph from './states/warning.svg'
+import {embedded} from './style.ts'
+import {visuallyHidden} from './styles.ts'
 
-import {Hue, colors} from '#src/shared/styles.ts'
+import type {Figure} from '#src/shared/format.ts'
+import type {InkedBrand, State, Tone} from '#src/shared/tokens.ts'
+import {brandInk, colors, stateTone} from '#src/shared/tokens.ts'
 
-// Colour only for state: an app's hue, a problem, or receding text.
-export type Tone = typeof Tone.Type
-export const Tone = Schema.Union([Schema.Literals(['error', 'secondary', 'warning']), Hue])
+// Each state's glyph: a tinted shape under its stroke, so the colour never stands alone. The iPhone draws the same states with `STATE_SYMBOLS`.
+const STATE_GLYPHS = {
+	error: errorGlyph,
+	healthy: healthyGlyph,
+	inactive: inactiveGlyph,
+	new: newGlyph,
+	progress: progressGlyph,
+	warning: warningGlyph
+} satisfies Record<State, string>
 
+export function stateMark<M>(h: Html.H<M>, state: State) {
+	return h.span
+		.attr('aria-hidden', 'true')
+		.style({
+			backgroundColor: 'currentColor',
+			color: colors[stateTone(state)],
+			display: 'inline-block',
+			flex: 'none',
+			height: '14px',
+			mask: `url("${embedded(STATE_GLYPHS[state])}") center / contain no-repeat`,
+			width: '14px'
+		})
+}
 function toneStyle(tone: Tone) {
-	if (tone === 'error' || tone === 'secondary' || tone === 'warning') return {color: colors[tone]}
-	return {color: colors.accent[tone]}
+	return {color: colors[tone]}
 }
 
 // Where a row leads: its item's address, which a plain click opens in place through `open`.
@@ -47,21 +75,20 @@ function text<M>(h: Html.H<M>, name: string, options: TextOptions) {
 				? options.text
 				: h.span
 						.style({userSelect: 'all'})
-						.children(options.text, h.span.style({fontSize: '0px'}).children(String.slice(full, options.text.length)))
+						.children(options.text, h.span.style(visuallyHidden).children(String.slice(full, options.text.length)))
 		)
 }
 
 // The one row, composed from its parts: Root holds Content, which holds a mark, Title or Labels, Value and Status; an Action trails it.
 export const Row = {
-	// The row's one action, the split's small button; filled in an app's hue when it is what the row asks for, such as Retry.
+	// The row's one action, the split's small button; filled in ink when it is what the row asks for, such as Retry.
 	Action: <M>(
 		h: Html.H<M>,
-		options: {readonly disabled?: boolean | undefined; readonly prominent?: Hue | undefined} = {}
+		options: {readonly disabled?: boolean | undefined; readonly prominent?: boolean | undefined} = {}
 	) =>
 		h.button
 			.class('split-button')
-			.attrs({'data-prominent': Predicate.isUndefined(options.prominent) ? undefined : '', type: 'button'})
-			.style(Predicate.isUndefined(options.prominent) ? {} : {'--split-hue': colors.accent[options.prominent]})
+			.attrs({'data-prominent': options.prominent === true ? '' : undefined, type: 'button'})
 			.disabled(options.disabled === true),
 	// The row's one action as a link out, such as Open.
 	ActionLink: <M>(h: Html.H<M>, options: {readonly href: string}) =>
@@ -98,6 +125,12 @@ export const Row = {
 	// What the row says as a link to a page elsewhere, which the browser opens in a new tab.
 	External: <M>(h: Html.H<M>, options: {readonly href: string}) =>
 		h.a.class('design-row-content').attrs({href: options.href, rel: 'noreferrer', target: '_blank'}),
+	// A number with its unit in its slot, so a column's digits end on one edge.
+	Figure: <M>(h: Html.H<M>, figure: Figure) =>
+		h.span
+			.class('design-figure')
+			.attr('data-slot', figure.slot)
+			.children(figure.prefix, figure.value, !String.isEmpty(figure.unit) && h.i.children(figure.unit)),
 	// A name over its quiet line, as in Settings.
 	Labels: <M>(h: Html.H<M>) => h.span.class('design-row-labels'),
 	// The quiet line under the name, such as where a session is from.
@@ -116,6 +149,8 @@ export const Row = {
 				'data-code': options.code === true ? '' : undefined,
 				role: 'listitem'
 			}),
+	State: <M>(h: Html.H<M>, state: State, label: string) =>
+		Row.Status(h, {tone: stateTone(state)}).children(stateMark(h, state), h.span.children(label)),
 	// A state in its colour, such as Failed, over any shared style an app gives it.
 	Status: <M>(
 		h: Html.H<M>,
@@ -128,4 +163,35 @@ export const Row = {
 	Title: <M>(h: Html.H<M>, options: TextOptions) => text(h, 'design-row-title', options),
 	// At most one number or word, trailing the name.
 	Value: <M>(h: Html.H<M>, options: TextOptions) => text(h, 'design-row-value', options)
+}
+
+export type MeterOptions = {
+	// A provider's share in its own colour, in place of a tone.
+	readonly brand?: InkedBrand
+	readonly label?: string
+	// A circle this many pixels wide in place of the bar, for a share of a capacity.
+	readonly ring?: number
+	// The ring's line as a share of its radius, thicker for a larger ring.
+	readonly thickness?: number
+	readonly tone?: Tone
+}
+
+export function meter<M>(h: Html.H<M>, fraction: number, options: MeterOptions = {}) {
+	const ratio = Number.clamp(fraction, {maximum: 1, minimum: 0})
+	return h.span
+		.class('design-meter')
+		.attrs({
+			'aria-hidden': Predicate.isUndefined(options.label) ? 'true' : undefined,
+
+			'aria-label': options.label,
+			'data-ring': Predicate.isUndefined(options.ring) ? undefined : '',
+			role: Predicate.isUndefined(options.label) ? undefined : 'img'
+		})
+		.style({
+			'--amount': `${ratio * 100}%`,
+			'--hole': Predicate.isUndefined(options.thickness) ? undefined : `${(1 - options.thickness) * 100}%`,
+			'--sliver': ratio > 0 ? '2px' : undefined,
+			color: Predicate.isUndefined(options.brand) ? colors[options.tone ?? 'ink2'] : brandInk(options.brand),
+			width: Predicate.isUndefined(options.ring) ? undefined : `${options.ring}px`
+		})
 }

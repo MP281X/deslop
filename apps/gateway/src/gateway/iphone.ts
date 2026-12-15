@@ -11,7 +11,8 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
-import {palettes} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
 
@@ -29,7 +30,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}), {
 			onNone: () => {
-				const hue = palettes[theme.scheme].accent.gateway
+				const ink = iphonePalettes[theme.scheme].ink
 				const board = boardOf(screen.directory.usagePeriod, {
 					ai: screen.aiUsage.value,
 					keys: screen.keys.value,
@@ -39,8 +40,8 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				const directory = {
 					board,
 					// Drawn once here: the home and every page scrub over the same axis and bars.
-					drawing: Option.map(board, found => drawingOf(found, screen.directory.usagePeriod, hue)),
-					hue,
+					drawing: Option.map(board, found => drawingOf(found, screen.directory.usagePeriod, ink)),
+					ink,
 					keys: Option.getOrElse(screen.keys.rows, Array.empty<KeyRow>),
 					servers: Option.getOrElse(screen.servers.rows, Array.empty<ServerRow>)
 				}
@@ -49,6 +50,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 						detail: detail(h, screen, theme, directory),
 						list: {
 							content: layout => home(h, screen, theme, directory, layout),
+							range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period},
 							read: screen.directory.lists.read,
 							subtitle: pipe(
 								screen.directory.lists.note,

@@ -8,7 +8,6 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {tile} from '@deslop/components/web/tile'
 
 import type {GatewayScreen} from '#app'
 
@@ -16,7 +15,7 @@ import {paneId} from '#gateway/screen.ts'
 import type {DirectoryPane} from '#gateway/screen.ts'
 import type {Flag} from '#gateway/shared.ts'
 
-// A row's one answer to what it needs, as its glyph and word in the app's hue.
+// A row's one answer to what it needs, as its glyph and word in the label colour.
 export function inlineAction(
 	h: WebHost,
 	options: {readonly disabled: boolean; readonly label: string; readonly name: string; readonly symbol: SymbolName},
@@ -43,17 +42,6 @@ export function counted(h: WebHost, key: string, title: string, unit: string, ro
 		)
 }
 
-// A key's mark where no provider logo is bundled: the lock on the same neutral tile a server's logo sits on.
-export function keyMark(h: WebHost) {
-	return h.span
-		.class('design-tile gateway-mark')
-		.style(tile)
-		.attr('aria-hidden', 'true')
-
-		.children(Icon(h, 'lock', 16))
-}
-
-// A key or server as one line that opens its page: its logo and name, then its tail or why it needs him, then its number or the one action that answers it in the same trailing column.
 export function compactRow(
 	h: WebHost,
 	screen: GatewayScreen,
@@ -73,7 +61,7 @@ export function compactRow(
 		onNone: () => Option.map(options.note, note => h.span.class('gateway-tail').children(note)),
 		onSome: flag =>
 			Option.some(
-				Row.Status(h, {tone: flag.tone === 'quiet' ? 'secondary' : flag.tone})
+				Row.Status(h, {tone: flag.tone === 'quiet' ? 'inactive' : flag.tone})
 					.class('gateway-flag')
 					.attr('title', Option.getOrUndefined(options.problem))
 					.children(

@@ -8,7 +8,7 @@ import {Layout} from './pane.ts'
 
 import type {Components} from '#src/shared/components.ts'
 import type {PaneLeaf} from '#src/shared/model.ts'
-import {colors} from '#src/shared/styles.ts'
+import {colors} from '#src/shared/tokens.ts'
 
 // The drawing for one app on the web.
 export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> {
@@ -30,7 +30,7 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 					gap: '8px',
 					justifyContent: 'center',
 					minHeight: '100%',
-					padding: '20px',
+					padding: '16px',
 					textAlign: 'center'
 				})
 				.children(
@@ -48,9 +48,9 @@ export function accountNotice<M>(h: Html.H<M>, notice: Option.Option<string>) {
 	return Option.map(notice, text =>
 		h.div
 			.style({
-				backgroundColor: colors.surface,
-				borderColor: colors.rule,
-				borderRadius: '8px',
+				backgroundColor: colors.canvas,
+				borderColor: colors.hairline,
+				borderRadius: '6px',
 				borderWidth: '1px',
 				bottom: '40px',
 				left: '12px',

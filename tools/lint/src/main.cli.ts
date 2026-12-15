@@ -9,6 +9,8 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {checkManifests} from '#manifests.ts'
 
+import {stylesheetFindings} from '#lib/design-scale.ts'
+
 function nativePlacement(relative: string, name: string) {
 	const module = `src/modules/${name}-native/`
 	if (
@@ -145,12 +147,32 @@ const checkAgentText = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
+// Every stylesheet's sizes, weights, radii and spacing sit on the design scale. A public document with its own typography opts out on its first line with `/* design-scale: off -- <why> */`.
+const checkStyles = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const findings = yield* pipe(
+		yield* workspaceFiles('packages/*/src/**/*.css', 'tools/create/**/*.css'),
+		Effect.forEach(
+			Effect.fnUntraced(function* (file) {
+				if (!(yield* fs.exists(file))) return []
+				const css = yield* fs.readFileString(file)
+				if (String.startsWith(css, '/* design-scale: off -- ')) return []
+				return Array.map(stylesheetFindings(css), finding => `${file}:${finding.line}: ${finding.message}`)
+			}),
+			{concurrency: 1}
+		),
+		Effect.map(Array.flatten)
+	)
+	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
+})
+
 const command = pipe(
 	Command.make('deslop-lint'),
 	Command.withDescription('Workspace lint checks'),
 	Command.withSubcommands([
 		Command.make('app-files', {}, () => checkAppFiles),
 		Command.make('agent-text', {}, () => checkAgentText),
+		Command.make('styles', {}, () => checkStyles),
 		Command.make(
 			'manifests',
 			{

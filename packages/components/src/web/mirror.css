@@ -24,7 +24,7 @@
 }
 
 .design-mirror-lower {
-	border-block-start: 1px solid var(--design-rule);
+	border-block-start: 1px solid var(--hairline);
 	flex: 0.45 1 0;
 }
 
@@ -43,9 +43,9 @@
 }
 
 .design-mirror-ticks > span {
-	color: var(--design-secondary);
+	color: var(--ink3);
 	left: calc(var(--at) * 100%);
-	padding-top: 6px;
+	padding-top: 4px;
 	position: absolute;
 	transform: translateX(-50%);
 	white-space: nowrap;
@@ -76,7 +76,8 @@
 
 /* Round gridlines behind a whole chart, each labelled in a gutter at the plot's end. */
 .design-mirror[data-grid] {
-	padding-inline-end: 50px;
+	/* The label gutter: two of the widest steps, room for a tick label such as "1,836". */
+	padding-inline-end: calc(2 * 24px);
 }
 
 .design-mirror-grid {
@@ -85,28 +86,28 @@
 }
 
 .design-mirror-grid > span {
-	border-block-start: 1px solid var(--design-rule);
+	border-block-start: 1px solid var(--hairline);
 	bottom: calc(var(--at) * 100%);
 	inset-inline: 0;
 	position: absolute;
 }
 
 .design-mirror-lower .design-mirror-grid > span {
-	border-block-end: 1px solid color-mix(in srgb, var(--design-rule) 55%, transparent);
+	border-block-end: 1px solid color-mix(in srgb, var(--hairline) 55%, transparent);
 	border-block-start: 0;
 	bottom: auto;
 	top: calc(var(--at) * 100%);
 }
 
 .design-mirror-grid > span:not(:first-child) {
-	border-block-start-color: color-mix(in srgb, var(--design-rule) 55%, transparent);
+	border-block-start-color: color-mix(in srgb, var(--hairline) 55%, transparent);
 }
 
 .design-mirror-grid > span > span {
-	color: var(--design-secondary);
+	color: var(--ink3);
 	font-variant-numeric: tabular-nums;
 	left: 100%;
-	padding-inline-start: 6px;
+	padding-inline-start: 4px;
 	position: absolute;
 	transform: translateY(-50%);
 	white-space: nowrap;

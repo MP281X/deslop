@@ -9,6 +9,16 @@ import {watch} from './layout.ts'
 // What the arrows walk: the menu's items.
 const MENU_STOPS = '[data-menu-item]:not(:disabled)'
 
+// The focused item's index, or -1, and the index an arrow key moves focus to from it.
+function arrowed(key: string, items: readonly HTMLElement[], orientation: ListNavigation.Orientation) {
+	const at = pipe(
+		items,
+		Array.findFirstIndex(item => item === document.activeElement),
+		Option.getOrElse(Function.constant(-1))
+	)
+	return {at, next: ListNavigation.target(key, {at, last: Number.decrement(items.length), orientation})}
+}
+
 function menuReturn(menu: HTMLElement) {
 	const origin = menu.parentElement?.querySelector<HTMLElement>('[data-menu-origin]')
 	if (Predicate.isNotNullish(origin)) return origin
@@ -40,16 +50,11 @@ export const NavigateMenu = Mount.makeStream(
 					return
 				}
 				const items = Array.fromIterable(node.querySelectorAll<HTMLElement>(MENU_STOPS))
-				const at = pipe(
-					items,
-					Array.findFirstIndex(item => item === document.activeElement),
-					Option.getOrElse(Function.constant(-1))
-				)
 				// Arrows wrap at either end; an empty menu has no target and keeps the key.
-				const next = ListNavigation.target(event.key, {at, last: Number.decrement(items.length)})
-				if (Predicate.isUndefined(next) || next < 0) return
+				const move = arrowed(event.key, items, 'vertical')
+				if (Predicate.isUndefined(move.next) || move.next < 0) return
 				event.preventDefault()
-				items[next]?.focus()
+				items[move.next]?.focus()
 			}
 			function onClick(event: MouseEvent) {
 				if (!(
@@ -167,4 +172,54 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 			node.removeEventListener('focusin', rememberField)
 		}
 	})
+)
+
+// One Tab stop for a group of choices or rows: the chosen one, else the first. The arrows walk the rest, and a group drawn again keeps a single stop.
+function rove(name: string, stops: string, current: string, orientation: ListNavigation.Orientation) {
+	return Mount.makeStream(name, {args: {}}, (node: HTMLElement) =>
+		watch<never>(() => {
+			function items() {
+				return Array.fromIterable(node.querySelectorAll<HTMLElement>(stops))
+			}
+			function settle() {
+				const all = items()
+				// The focused item, else the chosen one, else the first.
+				const stop = Option.firstSomeOf([
+					Array.findFirst(all, item => item === document.activeElement),
+					Array.findFirst(all, item => item.matches(current)),
+					Array.head(all)
+				])
+				for (const item of all) {
+					const tabIndex = Option.contains(stop, item) ? 0 : -1
+					if (item.tabIndex !== tabIndex) item.tabIndex = tabIndex
+				}
+			}
+			function onKeyDown(event: KeyboardEvent) {
+				const all = items()
+				const move = arrowed(event.key, all, orientation)
+				if (move.at < 0 || Predicate.isUndefined(move.next) || move.next < 0 || move.next === move.at) return
+				event.preventDefault()
+				all[move.next]?.focus()
+				settle()
+			}
+			const observer = new MutationObserver(settle)
+			observer.observe(node, {attributeFilter: ['aria-current', 'aria-pressed'], childList: true, subtree: true})
+			node.addEventListener('keydown', onKeyDown)
+			node.addEventListener('focusin', settle)
+			settle()
+			return () => {
+				observer.disconnect()
+				node.removeEventListener('keydown', onKeyDown)
+				node.removeEventListener('focusin', settle)
+			}
+		})
+	)
+}
+
+export const RoveSegments = rove('RoveSplitSegments', ':scope > button', '[aria-pressed="true"]', 'horizontal')
+export const RoveRows = rove(
+	'RoveSplitRows',
+	':scope > [role="listitem"] > .design-row-content',
+	'[aria-current]:not([aria-current="false"])',
+	'vertical'
 )

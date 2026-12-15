@@ -8,8 +8,8 @@ import type {Content} from '@deslop/components/native/pane'
 import {systemText} from '@deslop/components/native/recycled'
 import {system} from '@deslop/components/native/swift-ui'
 import {formField} from '@deslop/components/native/writing-field'
-import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {GatewayScreen} from '#app'
 
@@ -56,7 +56,7 @@ export function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, 
 								.prop('name', 'content')
 								.children(
 									systemText<never>(system, text, 'footnote').prop('modifiers', [
-										Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})
+										Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].error})
 									])
 								)
 						)

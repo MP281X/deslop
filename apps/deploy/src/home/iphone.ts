@@ -4,13 +4,12 @@ import {swipeRow} from '@deslop/components/native/commands'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {chartCell, list, section} from '@deslop/components/native/pane'
+import {meter, chartCell, disclosure, list, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {shownItem} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
@@ -38,12 +37,12 @@ function figureText(text: string, width: number, options: {readonly accessible: 
 		])
 }
 
-// A row the list selects by its tag, its divider at its content's leading edge as in Settings.
+// A row the list selects by its tag; its divider starts at its name, as in Settings.
 function rowModifiers(id: string) {
 	return [
+		Modifier.cases.rowAnchor.make({key: id}),
 		Modifier.cases.tag.make({tag: id}),
-		Modifier.cases.contentShape.make({shape: 'rectangle'}),
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+		Modifier.cases.contentShape.make({shape: 'rectangle'})
 	]
 }
 
@@ -55,7 +54,7 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
 		scheme: theme.scheme,
 		symbol: symbolOf(app.title),
-		tint: palettes[theme.scheme].secondary
+		tint: iphonePalettes[theme.scheme].ink2
 	})
 	const name = system
 		.Text<never>()
@@ -64,11 +63,11 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 			Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('medium')}),
 			...(theme.large ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})])
 		])
-	const palette = palettes[theme.scheme]
+	const palette = iphonePalettes[theme.scheme]
 	// The badge: an SF Symbol and a word or two in the colour of its state, read whole by VoiceOver.
 	const badge = Option.getOrUndefined(
 		Option.map(app.badge, found => {
-			const color = {error: palette.error, quiet: palette.secondary, warning: palette.warning}[found.tone]
+			const color = {error: palette.error, quiet: palette.ink2, warning: palette.warning}[found.tone]
 			return system
 				.Stack<never>()
 				.key('badge')
@@ -78,7 +77,13 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 					Modifier.cases.accessibilityLabel.make({label: found.label})
 				])
 				.children(
-					system.Image<never>().prop('systemName', found.symbol).prop('size', 14).prop('color', color),
+					system
+						.Image<never>()
+						.prop('systemName', found.symbol)
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+							Modifier.cases.foregroundStyle.make({style: color})
+						]),
 					system
 						.Text<never>()
 						.prop('text', found.text)
@@ -103,12 +108,12 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 			.prop('alignment', 'leading')
 			.prop('spacing', 6)
 			.prop('modifiers', rowModifiers(app.id))
-			.children(system.Stack<never>().prop('spacing', 10).children(icon, name), badge, ...figures)
+			.children(system.Stack<never>().prop('spacing', 8).children(icon, name), badge, ...figures)
 	}
 	return system
 		.Stack<never>()
 		.key(app.id)
-		.prop('spacing', 10)
+		.prop('spacing', 8)
 		.prop('modifiers', rowModifiers(app.id))
 		.children(
 			icon,
@@ -124,12 +129,12 @@ function metersRow(
 	moment: Option.Option<Moment>,
 	directory: Directory
 ) {
-	const palette = palettes[directory.theme.scheme]
+	const palette = iphonePalettes[directory.theme.scheme]
 	const readings = metersOf(machine, moment)
-	const meters = Array.map(readings, meter =>
+	const meters = Array.map(readings, reading =>
 		system
 			.Column<never>()
-			.key(meter.label)
+			.key(reading.label)
 			.prop('alignment', 'leading')
 			.prop('spacing', 6)
 			.children(
@@ -139,34 +144,40 @@ function metersRow(
 					.children(
 						system
 							.Text<never>()
-							.prop('text', meter.label)
+							.prop('text', reading.label)
 							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY]),
 						system.Spacer<never>().prop('minLength', 0),
-						meter.warning &&
-							system.Image<never>().prop('systemName', 'internaldrive').prop('size', 13).prop('color', palette.warning),
+						reading.warning &&
+							system
+								.Image<never>()
+								.prop('systemName', 'internaldrive')
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+									Modifier.cases.foregroundStyle.make({style: palette.warning})
+								]),
 						system
 							.Text<never>()
-							.prop('text', meter.value)
+							.prop('text', reading.value)
 							.prop('modifiers', [
 								Modifier.cases.font.make({
 									textStyle: Option.some('footnote'),
-									weight: Option.some(meter.warning ? 'semibold' : 'regular')
+									weight: Option.some(reading.warning ? 'semibold' : 'regular')
 								}),
 								Modifier.cases.monospacedDigit.make({}),
-								...(meter.warning
+								...(reading.warning
 									? [Modifier.cases.foregroundStyle.make({style: palette.warning})]
 									: Array.empty<Modifier>())
 							])
 					),
-				system
-					.Progress<never>()
-					.prop('value', meter.fraction)
-					.prop('modifiers', [Modifier.cases.tint.make({tint: meter.warning ? palette.warning : directory.hue})])
+				meter<never>(system, directory.theme.scheme, reading.fraction, {
+					label: reading.value,
+					tone: reading.warning ? 'warning' : 'healthy'
+				})
 			)
 	)
 	const label = `${machine.name}: ${pipe(
 		readings,
-		Array.map(meter => `${meter.label} ${meter.value}`),
+		Array.map(reading => `${reading.label} ${reading.value}`),
 		Array.join(', ')
 	)}`
 	const modifiers = [...rowModifiers(MACHINE), Modifier.cases.accessibilityLabel.make({label})]
@@ -192,7 +203,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 	const drawing = Option.map(directory.board, board => ({
 		...boardAxis(board, directory.range),
 		down: [],
-		up: cpuBarsOf(board, directory.hue)
+		up: cpuBarsOf(board, directory.ink)
 	}))
 	const sections = Array.groupBy(screen.list, Struct.get('section'))
 	const name = Option.match(screen.machine, {
@@ -214,7 +225,6 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 						chartCell<never>(system, directory.theme, {
 							chart: Option.getOrUndefined(drawing),
 							pick: state.pick,
-							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range, tint: directory.hue},
 							total: Option.some({
 								unit: Option.isSome(state.slot) ? `${name} · ${readingTime(moment)}` : name,
 								value: shown(Option.flatMap(moment, Struct.get('cpu')), cpuLabel)
@@ -228,24 +238,31 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 					),
 					...Array.map(SECTIONS, title => {
 						const apps = sections[title] ?? []
-						return (
-							Array.isReadonlyArrayNonEmpty(apps) &&
-							section<never>(
+						if (Array.isReadonlyArrayEmpty(apps)) return false
+						const rows = Array.map(apps, app =>
+							swipeRow<never>(system, {
+								actions: app.swipe,
+								choose: screen.choose,
+								content: serviceRow(app, moment, directory.theme),
+								id: app.id,
+								tint: iphonePalettes[directory.theme.scheme].ink
+							})
+						)
+						if (title === 'Jobs' || title === 'Containers') {
+							return section<never>(
 								system,
 								title,
-								title === 'Jobs' ? 'Jobs · Next run' : `${title} · CPU / RAM`,
-								// Logs and Expose sit under a swipe on the row, so neither needs the detail first.
-								Array.map(apps, app =>
-									swipeRow<never>(system, {
-										actions: app.swipe,
-										choose: screen.choose,
-										content: serviceRow(app, moment, directory.theme),
-										id: app.id,
-										tint: palettes[directory.theme.scheme].accent.deploy
-									})
-								)
+								'',
+								disclosure<never>(system, {
+									key: title,
+									open: Array.some(apps, app => Option.contains(screen.id, app.id)),
+									rows,
+									title,
+									value: `${apps.length}`
+								})
 							)
-						)
+						}
+						return section<never>(system, title, `${title} · CPU / RAM`, rows)
 					})
 				],
 				// Beside the open detail, the service it shows is selected before any tap.

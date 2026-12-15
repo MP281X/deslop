@@ -8,7 +8,7 @@ Stash ships FFmpeg and ffprobe from the same build (`n9.0.2-42-gd7643a0fe3-20261
 
 ## Scratch proof
 
-1. For migration proof, take a `.backup` with `sqlite3 -readonly` from production into a scratch checkout's data directory. Start the built server without `DESLOP_DOMAIN`. Run the browser and share checks against a separate scratch server with synthetic data.
+1. For migration proof, take a `.backup` with `sqlite3 -readonly` from production into a scratch checkout's data directory. Start the built server without `--domain`. Run the browser and share checks against a separate scratch server with synthetic data.
 2. On the Mac, prepare and sign a separate simulator app and Share extension with a non-production bundle ID, matching App Group and the scratch HTTPS origin. Confirm that origin and the signed entitlements before launching the scratch app or selecting its share action. Never retarget the installed Stash or its share sheet.
 3. Prove capture on the signed scratch app with test Auth. The sheet closes with a haptic once the share is queued; the save is proved when it appears in Stash, and a share still on its first upload shows quietly as Sending, is sent again from the app if that upload is lost after five minutes, and a share Stash cannot take yet shows in red above the range until it is sent again by itself.
 
