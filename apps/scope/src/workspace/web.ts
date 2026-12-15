@@ -17,7 +17,7 @@ import {home} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
 import {parentSearch} from '#operations/screen.ts'
 import {SourceBrowser} from '#search/screen.ts'
-import {reloadSearch, SaveSearch, searchButton, searchField, viewPages} from '#search/web.ts'
+import {closeButton, reloadSearch, SaveSearch, searchButton, searchField, viewPages} from '#search/web.ts'
 
 const ui = webComponents<never>()
 
@@ -58,7 +58,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 								}),
 								detailKey: screen.selection.id,
 								list: {
-									content: () => [filter.searching && searchField(h, filter), home(h, screen, filter)],
+									content: () => home(h, screen, filter),
 									controls: [
 										rangeControl(h, {
 											// The range is the toolbar's choice named `range:`.
@@ -69,14 +69,15 @@ export function ScopeWebApp(elements: WebVocabulary) {
 											ranges: TimeFrame.literals,
 											selected: screen.range
 										}),
-										!filter.searching && searchButton(h, filter),
+										filter.searching ? closeButton(h, filter) : searchButton(h, filter),
 										headerActions(h, toolbarOf(screen))
 									],
 									// The log search draws its own state under the field, which stays while it reads.
 									read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
+									// The field stays in the header while a mode's first read lands; only its rows wait.
+									search: filter.searching && searchField(h, filter),
 									title: 'Scope',
-									// An opened field stays while a mode's first read lands; only its rows wait.
-									waiting: () => [filter.searching && searchField(h, filter), home(h, screen, filter)]
+									waiting: () => home(h, screen, filter)
 								},
 								pages: viewPages(screen.route, filter),
 								retry: screen.retry

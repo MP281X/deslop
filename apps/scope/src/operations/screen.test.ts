@@ -102,6 +102,10 @@ it('keeps All independent of the selected operation source and still filters one
 	assert.deepStrictEqual(directorySource(sourceSearch(restricted, Option.none())), Option.none())
 })
 
+function operation(name: string, count: number, failures: number) {
+	return {count, failures, name, p50Ms: Duration.zero, p95Ms: Duration.zero, runtime: 'server' as const, traces: []}
+}
+
 function print(search: ScopeRoute['search']) {
 	return ScopeRoute.print(ScopeRoute.Home({search}))
 }
@@ -120,15 +124,19 @@ it('puts the listâ€™s view in the URL and returns to it from a metric or a logâ€
 	)
 	const logs = viewSearch(listed, 'logs')
 	assert.strictEqual(print(logs), '/?all=1&range=1h&view=logs')
+	// The logs and metrics open with nothing beside them: the chosen operation stays with the operations.
+	const chosen = Option.getOrThrow(
+		ScopeRoute.parse('/?source=stash&operation=ListNotes&side=server&pane=Traces&range=1h')
+	).search
+	assert.strictEqual(print(viewSearch(chosen, 'logs')), '/?range=1h&source=stash&view=logs')
+	const listing = Option.some({apps: [{name: source, operations: [operation('ListNotes', 1, 0)]}]})
+	assert.isTrue(Option.isSome(selectionOf(listing, listed, Option.none()).activeOperation))
+	assert.isTrue(Option.isNone(selectionOf(listing, logs, Option.none()).activeOperation))
 	// A metric a link opened without a view still lists the metrics, and Back lands on them.
 	const linked = Option.getOrThrow(ScopeRoute.parse('/?source=stash&metric=rpc.requests')).search
 	assert.strictEqual(viewOf(linked), 'metrics')
 	assert.strictEqual(print(parentSearch(linked, {dismissed: true})), '/?source=stash&view=metrics')
 })
-
-function operation(name: string, count: number, failures: number) {
-	return {count, failures, name, p50Ms: Duration.zero, p95Ms: Duration.zero, runtime: 'server' as const, traces: []}
-}
 
 it('lists failing operations alone and folds the healthy ones by app, the busiest app open with its first few', () => {
 	const trips = AppName.make('trips')

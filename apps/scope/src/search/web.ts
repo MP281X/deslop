@@ -5,8 +5,8 @@ import {Mount} from 'effect/ui'
 import type {Press} from '@deslop/components/model'
 import {ICON_SIZE, Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
+import {searchField as sharedSearchField} from '@deslop/components/web/split'
 import type {NavPage} from '@deslop/components/web/split'
-import {muted} from '@deslop/components/web/styles'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {ScopeRoute, viewSearch} from '#reads'
@@ -108,39 +108,35 @@ export function viewPages(route: ScopeRoute, filter: BrowserParts) {
 	)
 }
 
-// The search field, opened from the header, and its close button, which clears it and returns to the operations. Escape closes it too.
+// The search field in the header, the shared one with its mark inside it. Escape closes it.
 export function searchField(h: WebHost, filter: BrowserParts) {
+	return sharedSearchField(
+		h,
+		filter
+			.closeKeys(filter.input(h.input, 'input'), 'keydown')
+			.key('search')
+			.attrs({
+				'aria-label': filter.label,
+				autocapitalize: 'none',
+				autocomplete: 'off',
+				enterkeyhint: 'search',
+				placeholder: filter.label,
+				spellcheck: 'false',
+				type: 'search'
+			})
+			.value(filter.value)
+	)
+}
+
+// The one control that clears the search and returns to the operations, where the search button stood.
+export function closeButton(h: WebHost, filter: BrowserParts) {
 	return filter
-		.closeKeys(
-			h.form
-				.key('search')
-				.class('split-add scope-search')
-				.style(muted)
-				.attr('role', 'search')
-				.on('submit', Function.constUndefined, {preventDefault: 'always'}),
-			'keydown'
+		.close(
+			h.button
+				.key('search-close')
+				.class('design-control design-icon-control')
+				.attrs({'aria-label': 'Close search', title: 'Close search', type: 'button'}),
+			'click'
 		)
-		.children(
-			Icon(h, 'magnifyingglass', ICON_SIZE),
-			filter
-				.input(h.input, 'input')
-				.attrs({
-					'aria-label': filter.label,
-					autocapitalize: 'none',
-					autocomplete: 'off',
-					enterkeyhint: 'search',
-					placeholder: filter.label,
-					spellcheck: 'false',
-					type: 'search'
-				})
-				.value(filter.value),
-			filter
-				.close(
-					h.button
-						.class('design-control design-icon-control')
-						.attrs({'aria-label': 'Close search', title: 'Close search', type: 'button'}),
-					'click'
-				)
-				.children(Icon(h, 'xmark', ICON_SIZE))
-		)
+		.children(Icon(h, 'xmark', ICON_SIZE))
 }

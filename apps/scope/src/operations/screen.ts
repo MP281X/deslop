@@ -159,12 +159,13 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 			)
 		}),
 		Option.filter(active => Option.isNone(directorySource(search)) || Option.contains(source, active.app.name)),
+		// Only the operations' list opens on its first operation; the logs and metrics open with nothing beside them.
 		Option.orElse(() =>
 			Option.isSome(requested)
 				? Option.none<ActiveOperation>()
 				: pipe(
 						overview,
-						Option.filter(() => Option.isNone(search.operation)),
+						Option.filter(() => Option.isNone(search.operation) && viewOf(search) === 'operations'),
 						Option.flatMap(current => Array.head(operationsOf(current, directorySource(search))))
 					)
 		)

@@ -120,13 +120,17 @@ export function viewOf(search: Search) {
 	)
 }
 
-// The URL a choice of view produces: the list pane is the operations', so another view drops it.
+// The URL a choice of view produces: the list pane and the chosen operation are the operations', so another view drops them and opens with nothing beside it.
 export function viewSearch(search: Search, view: ReturnType<typeof viewOf>): Search {
 	if (view === 'operations') return {...search, metric: Option.none(), view: Option.none()}
 	return {
 		...search,
 		metric: view === 'metrics' ? search.metric : Option.none(),
-		pane: Option.filter(search.pane, pane => pane !== 'Operations'),
+		operation: Option.none(),
+		pane: Option.none(),
+		side: Option.none(),
+		span: Option.none(),
+		trace: Option.none(),
 		view: Option.some(view)
 	}
 }
