@@ -39,6 +39,7 @@ import {
 } from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
 import {positionOf} from '#itinerary/screen.ts'
+import type {LegState} from '#itinerary/screen.ts'
 import {boardingPost, stationChange, changeWords, departureTimes, inSpan, troubleOf} from '#itinerary/shared.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, divertedOf, stepOf} from '#journey/shared.ts'
@@ -157,6 +158,18 @@ function statusOf(flight: Flight, now: DateTime.Utc) {
 	return {arrived: false, problem: undefined, text: Option.getOrElse(state, Function.constant('On time'))}
 }
 
+// The pass's headline in the system's colours: green once the leg is over, a problem's colour, else quiet, as any normal state is.
+export function headlineOf(status: {
+	readonly arrived: boolean
+	readonly problem: ProblemStatus | undefined
+	readonly text: string
+}) {
+	return {
+		state: status.arrived ? 'healthy' : (status.problem ?? 'inactive'),
+		text: status.text
+	} satisfies LegState
+}
+
 // Only airports come from a directory with verified coordinates. A station name alone is ambiguous.
 function transferPoint(inbound: Flight, next: Flight, now: DateTime.Utc) {
 	const airport = next.mode === 'flight' ? next.from : inbound.to
@@ -202,12 +215,12 @@ export function boardingPass(
 	const ground = flight.mode !== 'flight'
 	const position = positionOf(flight, flights)
 	const ends = endsOf(flight)
-	// The gate row already dates the report. Keep the booked status visible without claiming a saved flight is on time.
-
-	const problem =
+	const problem = troubleOf(flight, now)
+	// The gate row already dates the report. A saved board keeps the booked status, quiet as any normal state, without claiming the leg is on time.
+	const booked =
 		Option.isSome(lastGate) && Option.exists(flight.live, live => live.state === 'scheduled')
-			? Option.some({reason: 'Scheduled', status: 'warning' as const})
-			: troubleOf(flight, now)
+			? Option.some({arrived: false, problem: undefined, text: 'Scheduled'})
+			: Option.none()
 	const several = flight.travellers.length > 1
 	const seats = travellersLine(flight, traveller => placeLabel(traveller, flight.mode))
 	// What is known about the leg, each once and each a single value: the short ones on the pass's strip, the rest under it. Boarding is the printed time moved by any delay; a train has none of its own.
@@ -339,6 +352,7 @@ export function boardingPass(
 						? `${trouble.reason} · +${delayOf(flight)}m`
 						: trouble.reason
 			})),
+			Option.orElse(() => booked),
 			Option.orElse(() => Option.some(statusOf(flight, now)))
 		),
 		// A train's calls between its stations once the operator reports them.

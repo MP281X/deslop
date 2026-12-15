@@ -13,6 +13,7 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
 
+import {headlineOf} from './screen.ts'
 import type {BoardingPass} from './screen.ts'
 
 import {legStatus} from '#home/web.ts'
@@ -165,7 +166,8 @@ export function detail(h: WebHost, screen: TripsScreen) {
 				controls: controlsOf(h, screen, found.id, found.board),
 				lead: LogoTile(h, {symbol: found.board.symbol}),
 				read: READY,
-				status: Option.getOrUndefined(Option.map(state, leg => legStatus(h, leg))),
+				// The pass's headline, as the iPhone's pass leads with it.
+				status: Option.getOrUndefined(Option.map(found.board.status, status => legStatus(h, headlineOf(status)))),
 				title: found.board.title
 			} satisfies ColumnOptions<never>
 		}

@@ -172,7 +172,7 @@ it.effect(
 		assert.strictEqual(openedFlight([flying, SECOND], {day: true, id: FIRST.id}, now), FIRST.id)
 		assert.deepStrictEqual(
 			Option.map(boardingPass(flying, [flying], now).status, Struct.get('text')),
-			Option.some('Updated 10:00')
+			Option.some('No update since 10:00')
 		)
 		assert.deepStrictEqual(pastOf([FIRST], now), [FIRST])
 		const arrived = edit(flying, {live: tracking({arrivalActual: Option.some(at('22:30')), state: 'landed'})})
@@ -195,7 +195,7 @@ it('gives the next flight the lead once an overdue airborne report expires, with
 	assert.strictEqual(openedFlight(connected, {day: true, id: overdue.id}, now), onward.id)
 	assert.deepStrictEqual(
 		Option.map(boardingPass(overdue, connected, now).status, Struct.get('text')),
-		Option.some('Updated 01:44')
+		Option.some('No update since 01:44')
 	)
 	assert.deepStrictEqual(pastOf(connected, now), [])
 
@@ -207,7 +207,7 @@ it('gives the next flight the lead once an overdue airborne report expires, with
 	assert.strictEqual(Option.getOrUndefined(boardOf([lateReport, onward], at('04:55')))?.id, onward.id)
 	assert.deepStrictEqual(
 		Option.map(boardingPass(lateReport, [lateReport, onward], at('04:55')).status, Struct.get('text')),
-		Option.some('Updated 05:22')
+		Option.some('No update since 05:22')
 	)
 })
 
