@@ -1,17 +1,5 @@
 @import './waterfall.css';
 
-/* The search opened from the header, over the list. */
-.scope-search {
-	flex-wrap: nowrap;
-	gap: 8px;
-}
-
-.scope-search > input {
-	font-family: inherit;
-	font-size: 1rem;
-	height: 36px;
-}
-
 /* The range's runs, their failed share in red over the passed in green, and what failed. */
 .scope-totals {
 	align-items: center;
@@ -128,18 +116,20 @@
 	white-space: nowrap;
 }
 
+/* Folded, the runs and p95 under the name wrap before the p95 rather than lose its unit. */
 .scope-op-line {
 	color: var(--ink3);
 	display: none;
 	font: 400 13px/18px var(--font-sans);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .scope-op-line > b {
 	color: var(--error);
 	font-weight: 400;
+}
+
+.scope-op-line > span {
+	white-space: nowrap;
 }
 
 .scope-op-failed {
@@ -329,43 +319,16 @@
 	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
 
-/* A part: its heading and quiet facts on one baseline, the trailing fact at its end. */
-.scope-part {
-	display: flex;
-	flex-direction: column;
-	margin-block-start: 24px;
-	min-width: 0;
+/* The detail's sections a step apart: the chart beside the slowest runs, then the waterfall; side by side or wrapped, neither column draws a rule. */
+.scope-columns,
+.scope-columns + .split-section {
+	margin-block-start: 16px;
 }
 
-.scope-part-head {
-	align-items: baseline;
-	display: flex;
-	gap: 8px;
-	min-width: 0;
-	padding-block: 4px;
-}
-
-.scope-part-head > h2 {
-	font: 600 14px/20px var(--font-sans);
-	margin: 0;
-	white-space: nowrap;
-}
-
-.scope-part-head > span {
-	color: var(--ink3);
-	font: 400 12px/16px var(--font-sans);
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.scope-part-head > .scope-part-end {
-	margin-inline-start: auto;
-}
-
-.scope-part > .split-chart {
-	padding-block: 8px 0;
+.scope-columns > .split-section + .split-section {
+	border-block-start: 0;
+	margin-block-start: 0;
+	padding-block-start: 0;
 }
 
 .scope-legend {
