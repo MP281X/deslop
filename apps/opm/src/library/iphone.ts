@@ -2,7 +2,7 @@ import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {MARK_GAP, list, meter, opensMark, row, section, stateMark} from '@deslop/components/native/pane'
+import {MARK_GAP, list, meter, opensMark, row, section, stateLabel} from '@deslop/components/native/pane'
 import type {Leaf} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
@@ -10,8 +10,8 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile, thumbnail} from '@deslop/components/native/tile'
 import {LOADING, PaneRead, READY, shownItem} from '@deslop/components/panes'
-import {iphonePalettes, stateTone} from '@deslop/components/tokens'
-import type {Scheme, State} from '@deslop/components/tokens'
+import {iphonePalettes} from '@deslop/components/tokens'
+import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
@@ -70,41 +70,29 @@ function coverMark(
 	)
 }
 
-function chapterMark(scheme: Scheme, chapter: ChapterRow) {
-	if (chapter.state === 'new' || chapter.state === 'read') {
-		return stateMark<never>(system, scheme, chapter.state === 'new' ? 'new' : 'healthy', chapter.status)
-	}
-	return meter<never>(system, scheme, chapter.state === 'unread' ? 0 : chapter.ratio, {
-		label: chapter.status,
-		ring: 18,
-		tone: 'progress'
-	})
-}
-
 function chapterEnd(scheme: Scheme, chapter: ChapterRow) {
 	const palette = iphonePalettes[scheme]
 	const reading = chapter.state === 'reading'
-	const text = chapter.progress?.text ?? chapter.date
+	const value = chapter.progress?.text ?? chapter.date
+	if (String.isEmpty(value)) return undefined
+	const label = system
+		.Text<never>()
+		.prop('text', value)
+		.prop('modifiers', [
+			Modifier.cases.font.make({
+				textStyle: Option.some('subheadline'),
+				weight: Option.some(reading ? 'semibold' : 'regular')
+			}),
+			Modifier.cases.monospacedDigit.make({}),
+			Modifier.cases.foregroundStyle.make({style: reading ? palette.progress : palette.ink2}),
+			Modifier.cases.lineLimit.make({limit: 1}),
+			...(reading ? [Modifier.cases.accessibilityLabel.make({label: chapter.progress?.line ?? value})] : [])
+		])
+	if (!reading) return label
 	return system
 		.Stack<never>()
-		.prop('spacing', 10)
-		.children(
-			String.isNonEmpty(text) &&
-				system
-					.Text<never>()
-					.prop('text', text)
-					.prop('modifiers', [
-						Modifier.cases.font.make({
-							textStyle: Option.some('subheadline'),
-							weight: Option.some(reading ? 'semibold' : 'regular')
-						}),
-						Modifier.cases.monospacedDigit.make({}),
-						Modifier.cases.foregroundStyle.make({style: reading ? palette.progress : palette.ink2}),
-						Modifier.cases.lineLimit.make({limit: 1}),
-						...(reading ? [Modifier.cases.accessibilityLabel.make({label: chapter.progress?.line ?? text})] : [])
-					]),
-			chapterMark(scheme, chapter)
-		)
+		.prop('spacing', 8)
+		.children(label, meter<never>(system, scheme, chapter.ratio, {label: chapter.status, ring: 18, tone: 'progress'}))
 }
 
 // A chapter: its cover, number and name, its day or the page reached in blue, and its status; a read chapter recedes. A swipe or a long press marks it read or unread.
@@ -116,6 +104,7 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 		content: row<never>(system, theme, {
 			action: chapterEnd(theme.scheme, chapter),
 			color: chapter.muted ? palette.ink2 : undefined,
+			figures: stateLabel<never>(system, theme.scheme, chapter.indicator, chapter.status),
 			id: chapter.data.id,
 			mark: coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
 			name: chapter.display
@@ -212,36 +201,12 @@ function resumeRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 function latestRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 	const palette = iphonePalettes[theme.scheme]
 	const secondary = Modifier.cases.foregroundStyle.make({style: palette.ink2})
-	// The chapter's state as a colour and a word: new, part read, read or not opened.
-	const state = (
-		{new: 'new', read: 'healthy', reading: 'progress', unread: 'inactive'} as const satisfies Record<
-			ChapterRow['state'],
-			State
-		>
-	)[chapter.state]
 	return swipeRow(system, {
 		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
 		choose: screen.choose,
 		content: homeRow(theme, {
 			// The chapter's state in its colour: its symbol and its word, read once.
-			end: system
-				.Stack<never>()
-				.prop('spacing', 4)
-				.prop('modifiers', [
-					Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-					Modifier.cases.accessibilityLabel.make({label: chapter.status}),
-					Modifier.cases.fixedSize.make({horizontal: true})
-				])
-				.children(
-					stateMark<never>(system, theme.scheme, state, chapter.status).prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('caption2')}),
-						Modifier.cases.foregroundStyle.make({style: palette[stateTone(state)]})
-					]),
-					line(theme, chapter.status, [
-						SUBHEADLINE,
-						Modifier.cases.foregroundStyle.make({style: palette[stateTone(state)]})
-					])
-				),
+			end: stateLabel<never>(system, theme.scheme, chapter.indicator, chapter.status),
 			id: chapter.data.id,
 			lines: [
 				line(theme, chapter.data.title, chapter.muted ? [secondary, NAME_FIT] : [NAME_FIT]),
