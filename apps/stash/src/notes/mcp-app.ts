@@ -143,16 +143,15 @@ export function noteView(h: WebHost, note: NotesPage['notes'][number]) {
 								onSome: source => h.img.attrs({alt: '', src: source})
 							})
 						),
-					h.span
-						.class('stash-note-words')
-						.children(
-							h.span.class('stash-note-title').children(note.row.title),
-							failed
-								? h.span.class('stash-reason').children(note.row.line)
-								: h.span.class('stash-note-line').children(note.row.description),
-							h.span.class('stash-note-short').children(state ?? note.row.mark.label, ` · ${note.row.day}`)
-						),
-					h.span.class('stash-note-from').children(state ?? note.row.byline),
+					h.span.class('stash-note-words').children(
+						h.span.class('stash-note-title').children(note.row.title),
+						failed
+							? h.span.class('stash-reason').children(note.row.line)
+							: h.span.class('stash-note-line').children(note.row.description),
+						// Where it is from and when, then its state, so a new or failed note keeps its source.
+						h.span.class('stash-note-short').children(`${note.row.mark.label} · ${note.row.day}`, state)
+					),
+					h.span.class('stash-note-from').children(h.span.children(note.row.byline), state),
 					h.span.class('stash-note-day').children(note.row.day)
 				),
 			failed && Row.Action(h).attr('data-retry', note.row.id).children(RETRY)
@@ -234,7 +233,8 @@ export const notesResource = layerMcpView({
 .stash-mark>img{width:100%;height:100%;object-fit:cover}
 #out .stash-mark>.design-tile{width:100%;height:100%;border-radius:4px}
 .stash-note-words{display:grid;min-width:0}
-.stash-note-words>span:where(:not(.stash-reason)),.stash-note-from,.stash-note-day{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stash-note-words>span:where(:not(.stash-reason)),.stash-note-from>span:first-child,.stash-note-day{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stash-note-from{display:grid;justify-items:start;min-width:0}
 .stash-note-line,.stash-note-short{color:var(--ink3);font-size:12px;line-height:16px}
 .stash-note-short{display:none}
 .stash-note-from,.stash-note-day{color:var(--ink3)}
