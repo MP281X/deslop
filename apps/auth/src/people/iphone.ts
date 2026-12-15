@@ -6,7 +6,7 @@ import {confirmFrom} from '@deslop/components/native/confirmation'
 import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {TextStyle} from '@deslop/components/native/modifiers'
-import {list, row, section} from '@deslop/components/native/pane'
+import {PROMINENT_ACTION, list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -57,10 +57,7 @@ function answerButton(
 	const id = answerId(act, person.id)
 	const look =
 		act === 'approve'
-			? [
-					Modifier.cases.buttonStyle.make({style: 'glassProminent'}),
-					Modifier.cases.buttonBorderShape.make({shape: 'capsule'})
-				]
+			? PROMINENT_ACTION
 			: [
 					Modifier.cases.labelStyle.make({style: 'iconOnly'}),
 					Modifier.cases.buttonStyle.make({style: 'glass'}),
