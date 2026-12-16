@@ -159,56 +159,6 @@ body,
 	}
 }
 
-/* The masthead: the name beside the printable CV, then the quick contacts in the accent. */
-.portfolio-mast {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-}
-.portfolio-print {
-	display: grid;
-	flex: none;
-	place-items: center;
-	width: 2.75rem;
-	height: 2.75rem;
-	border: 1px solid var(--border);
-	border-radius: 0;
-	background: transparent;
-	@media (pointer: fine) {
-		width: 2rem;
-		height: 2rem;
-	}
-	color: var(--foreground);
-	& .portfolio-icon {
-		width: 1rem;
-		height: 1rem;
-		color: inherit;
-	}
-	@media (hover: hover) {
-		&:hover {
-			color: var(--primary);
-		}
-	}
-}
-/* An installed page on the Duo has the system column beside it, which holds the iPhone apps' toolbar; Print sits there, below the status, where the app keeps its own. */
-.portfolio-system-print {
-	display: none;
-}
-@media screen {
-	[data-system-column] {
-		& .portfolio-mast .portfolio-print {
-			display: none;
-		}
-		& .portfolio-system-print {
-			display: grid;
-			position: fixed;
-			top: calc(env(safe-area-inset-top) + 10.75rem);
-			right: calc((env(safe-area-inset-right) - 2.75rem) / 2);
-			z-index: 55;
-		}
-	}
-}
 .portfolio-quick {
 	display: flex;
 	flex-wrap: wrap;
@@ -528,7 +478,6 @@ body,
 		padding: 0;
 	}
 	.portfolio-page footer,
-	.portfolio-print,
 	.portfolio-column summary > .portfolio-icon {
 		display: none;
 	}

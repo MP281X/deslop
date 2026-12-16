@@ -35,23 +35,15 @@ function profileScroll(page: HTMLElement) {
 	return {height: page.clientHeight, top: page.scrollTop, width: page.clientWidth}
 }
 
-// An installed page on the Duo draws under the system column beside it, where the iPhone apps keep their toolbar, so Print moves there; a browser, or a phone's matching notch insets, has no column.
-function markSystemColumn(page: HTMLElement) {
-	const bounds = page.getBoundingClientRect()
-	document.documentElement.toggleAttribute('data-system-column', innerWidth - bounds.right - bounds.left >= 44)
-}
-
 const KeepContactCvVisible = Mount.makeStream('Portfolio/KeepContactCvVisible', {}, (page: HTMLElement) => {
 	const narrow = matchMedia('(width < 640px)')
 	const frame = MutableRef.make({...profileScroll(page), atBottom: false, narrow: narrow.matches})
-	markSystemColumn(page)
 	return Stream.fromEventListener<Event>(page, 'scroll', {passive: true}).pipe(
 		Stream.merge(Stream.fromEventListener<Event>(window, 'resize')),
 		Stream.tap(event =>
 			Effect.sync(() => {
 				const previous = MutableRef.get(frame)
 				if (event.type === 'resize') {
-					markSystemColumn(page)
 					if (previous.atBottom && !previous.narrow && narrow.matches) {
 						const cv = page.querySelector('#contact-cv')
 						const footer = page.querySelector('footer')
