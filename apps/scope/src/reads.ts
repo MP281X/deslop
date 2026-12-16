@@ -73,7 +73,7 @@ export type Action = typeof Action.Type
 // What Scope's toolbar and Back name: Back from a detail, the metrics or the logs, or a run of the operation.
 export const Action = Schema.Union([
 	Schema.Literal('dismissed'),
-	Schema.TemplateLiteralParser(['view:', Schema.Literals(['metrics', 'logs'])]),
+	Schema.TemplateLiteralParser(['view:', Schema.Literals(['operations', 'metrics', 'logs'])]),
 	Schema.TemplateLiteralParser(['trace:', TraceId])
 ])
 
@@ -155,6 +155,11 @@ export function levelOf(search: Search) {
 		return 1
 	}
 	return 0
+}
+
+// Logs and Metrics also open at the root, but only Runs selects an incident beside the list.
+export function runsHome(search: Search) {
+	return viewOf(search) === 'operations' && levelOf(search) === 0
 }
 
 export type ListOverview = typeof ListOverview.Type

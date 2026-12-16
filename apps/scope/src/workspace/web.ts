@@ -31,7 +31,8 @@ export function ScopeWebApp(elements: WebVocabulary) {
 					saved => screen.accountGeneration === 0 && Option.contains(screen.searchOwner, saved.owner)
 				),
 				range: screen.range,
-				route: screen.route
+				route: screen.route,
+				web: true
 			},
 			view: filter =>
 				Option.match(shellProblem(h, ui, screen), {

@@ -10,16 +10,23 @@ import {ScopeRoute} from '#reads'
 import {metricSearch} from '#metrics/screen.ts'
 import {SIDES, appSearch, incidentSearch, logSearch, select} from '#operations/screen.ts'
 import type {ActiveOperation} from '#operations/screen.ts'
+import {MODES} from '#search/screen.ts'
+import type {BrowserMode} from '#search/screen.ts'
 import {TraceId} from '#telemetry/contract.ts'
 import type {AppName, OperationKey, SpanId} from '#telemetry/contract.ts'
 
-// The iPhone list's toolbar: the logs, whose search is their own, and the metrics, beside the account's.
-export function toolbarOf(screen: ScopeScreen) {
+// Leave the other two destinations in the bar even while the search field is inactive.
+export function toolbarOf(screen: ScopeScreen, current: BrowserMode) {
 	return {
 		...screen.toolbar,
 		actions: [
-			Control.cases.Command.make({id: 'view:logs', label: 'Logs', symbol: Option.some('doc.text')}),
-			Control.cases.Command.make({id: 'view:metrics', label: 'Metrics', symbol: Option.some('waveform.path.ecg')}),
+			...pipe(
+				MODES,
+				Array.filter(mode => mode.id !== current),
+				Array.map(mode =>
+					Control.cases.Command.make({id: `view:${mode.id}`, label: mode.label, symbol: Option.some(mode.symbol)})
+				)
+			),
 			...screen.toolbar.actions
 		]
 	} satisfies ToolbarOptions

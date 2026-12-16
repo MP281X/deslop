@@ -20,6 +20,7 @@ import {SLOTS} from '#activity/contract.ts'
 import {appTile} from '#activity/iphone.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
+import {MODES} from '#search/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 
@@ -31,12 +32,6 @@ const LEVELS = {
 	trace: 'point.topleft.down.to.point.bottomright.curvepath',
 	warn: 'exclamationmark.triangle'
 } as const satisfies Record<LogLevel, SFSymbol>
-
-const MODES = [
-	{id: 'operations', label: 'Runs'},
-	{id: 'metrics', label: 'Metrics'},
-	{id: 'logs', label: 'Logs'}
-] as const
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics'} as const
 

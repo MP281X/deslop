@@ -16,6 +16,7 @@ import {
 	ScopeRoute,
 	appPageOf,
 	levelOf,
+	runsHome,
 	openingApp,
 	rangeOf,
 	viewOf,
@@ -117,7 +118,7 @@ export function selectionOf(
 	// The incident the home shows beside its hour: the chosen one, else the newest.
 	incident: Option.Option<TraceId> = Option.none()
 ) {
-	const requested = Option.orElse(search.trace, () => Option.filter(incident, () => levelOf(search) === 0))
+	const requested = Option.orElse(search.trace, () => Option.filter(incident, () => runsHome(search)))
 	const selection = Option.map(
 		Option.all({app: Option.orElse(search.source, () => opened), name: search.operation, runtime: search.side}),
 		key => ({operation: OperationKey.of(key), spanId: search.span, traceId: search.trace}) satisfies Selection

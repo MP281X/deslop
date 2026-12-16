@@ -157,6 +157,11 @@ it('opens an app’s operations a level down and keeps a replayed incident throu
 		Option.map(selectionOf(Option.none(), replaying, Option.none(), Option.some(trace)).activeTrace, Struct.get('id')),
 		Option.some(trace)
 	)
+	for (const mode of ['logs', 'metrics'] as const) {
+		const page = viewSearch(replaying, mode)
+		assert.isTrue(Option.isNone(selectionOf(Option.none(), page, Option.none(), Option.some(trace)).activeTrace))
+		assert.strictEqual(print(viewSearch(page, 'operations')), print(replaying))
+	}
 	const app = appSearch(replaying, source)
 	assert.strictEqual(levelOf(app), 1)
 	assert.isTrue(Option.isNone(selectionOf(Option.none(), app, Option.none(), Option.some(trace)).activeTrace))

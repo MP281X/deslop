@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {focusTarget, ownKey, pageKeys} from '@deslop/components/keys'
+import type {SymbolName} from '@deslop/components/model'
 import {observeSearch} from '@deslop/runtime/client/shell'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -19,6 +20,12 @@ const PLACEHOLDERS = {
 
 export type BrowserMode = typeof BrowserMode.Type
 export const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
+
+export const MODES = [
+	{id: 'operations', label: 'Runs', symbol: 'square.grid.2x2'},
+	{id: 'logs', label: 'Logs', symbol: 'doc.text'},
+	{id: 'metrics', label: 'Metrics', symbol: 'waveform.path.ecg'}
+] as const satisfies readonly {id: BrowserMode; label: string; symbol: SymbolName}[]
 
 export type SearchDraft = typeof SearchDraft.Type
 // What a reload restores of the search: its text, which never goes into the URL; the URL keeps the view.
@@ -96,7 +103,8 @@ export const SourceBrowser = Component.define({
 		app: Schema.OptionFromUndefinedOr(AppName),
 		draft: Schema.OptionFromUndefinedOr(SearchDraft),
 		range: TimeFrame,
-		route: ScopeRoute
+		route: ScopeRoute,
+		web: Schema.Boolean
 	}),
 	restore: false
 }).make({
@@ -108,6 +116,8 @@ export const SourceBrowser = Component.define({
 		value: Option.getOrUndefined($.props.draft)?.value ?? ''
 	}),
 	onPropsChange: (props, previous) => {
+		// Native search owns its focus. A DOM focus command needs the web renderer.
+		if (!props.web) return undefined
 		if (Option.isNone(previous.draft) && Option.isSome(props.draft)) {
 			return Option.getOrUndefined(Option.map(props.draft, SearchMessage.Resume))
 		}
@@ -160,9 +170,10 @@ export const SourceBrowser = Component.define({
 		const key = readKey($.props, text)
 		return [
 			// `/` opens the search only while its button is in the header.
-			pageKeys<SearchMessage>({
-				'/': searchShown($.model, $.props.route) ? Option.none() : Option.some(SearchMessage.Opened())
-			}),
+			$.props.web &&
+				pageKeys<SearchMessage>({
+					'/': searchShown($.model, $.props.route) ? Option.none() : Option.some(SearchMessage.Opened())
+				}),
 			// A new app or time frame reads again, and what was read for another one is not shown meanwhile.
 			viewOf($.props.route.search) === 'logs' &&
 				String.isNonEmpty(text) &&

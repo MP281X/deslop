@@ -2,7 +2,7 @@ import {String, Array, Effect, Function, MutableRef, Option, Schema, Stream, pip
 
 import {Mount} from 'effect/ui'
 
-import type {Press, SymbolName} from '@deslop/components/model'
+import type {Press} from '@deslop/components/model'
 import {ICON_SIZE, Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 import {searchField as sharedSearchField} from '@deslop/components/web/split'
@@ -11,14 +11,8 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {ScopeRoute, viewSearch} from '#reads'
 
-import {SearchDraft} from './screen.ts'
+import {MODES, SearchDraft} from './screen.ts'
 import type {BrowserParts} from './screen.ts'
-
-const MODES = [
-	{id: 'operations', label: 'Runs', symbol: 'square.grid.2x2'},
-	{id: 'logs', label: 'Logs', symbol: 'doc.text'},
-	{id: 'metrics', label: 'Metrics', symbol: 'waveform.path.ecg'}
-] as const satisfies readonly {id: string; label: string; symbol: SymbolName}[]
 
 const KEY = 'scope.search'
 export type Saved = typeof Saved.Type

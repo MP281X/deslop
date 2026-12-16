@@ -12,7 +12,7 @@ import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Action, ScopeRoute, appPageOf, keptNotice, paneRead, rangeOf, viewSearch, type Search} from '#reads'
+import {Action, ScopeRoute, appPageOf, keptNotice, paneRead, rangeOf, runsHome, viewSearch, type Search} from '#reads'
 
 import {activityRead, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {incidentOf, incidentRows, linesOf, replayTitle} from '#activity/shared.ts'
@@ -132,7 +132,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const timeline = AsyncResult.value(traced.read)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
 			const notFound = Predicate.isUndefined(depth)
-			const home = depth === 0
+			const home = !notFound && runsHome(model.route.search)
 			const incidents = pipe(
 				AsyncResult.value(model.incidents),
 				Option.map(Struct.get('incidents')),

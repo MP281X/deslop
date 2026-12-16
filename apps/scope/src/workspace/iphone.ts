@@ -22,7 +22,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 	return scopeApp()(elements, (h, screen) =>
 		SourceBrowser(h, {
 			key: 'source',
-			props: {app: screen.directorySource, draft: Option.none(), range: screen.range, route: screen.route},
+			props: {app: screen.directorySource, draft: Option.none(), range: screen.range, route: screen.route, web: false},
 			view: filter =>
 				NativeTheme(h, theme => {
 					const ui = nativeComponents<never>(theme.scheme)
@@ -45,7 +45,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 										// Log search draws its own read state under the field.
 										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 										title: 'Scope',
-										toolbar: toolbarOf(screen),
+										toolbar: toolbarOf(screen, filter.mode),
 										// The same list while a mode's first read lands, so the search keeps the keyboard and only the rows wait.
 										waiting: layout => home(h, screen, theme, filter, layout)
 									},
