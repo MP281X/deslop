@@ -6,6 +6,7 @@ import {compactCountFormat} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
+import {Menu} from '@deslop/components/web/controls'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
@@ -33,9 +34,8 @@ import {
 import type {Board, BoardRow, Count} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
-import {PERSON_LABELS} from '#people/screen.ts'
+import {personCommands} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {actButtons, sessionsCell} from '#people/web.ts'
 import {deviceSymbol} from '#sessions/shared.ts'
 import {endAction} from '#sessions/web.ts'
 
@@ -43,13 +43,6 @@ import {endAction} from '#sessions/web.ts'
 export type Directory = {readonly board: Option.Option<Board>; readonly people: readonly AuthRow[]}
 
 type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
-
-// A page's address, the range kept: the People page, or the sessions; with the current page, where Back leads.
-export function pageHref(screen: ListedScreen, page: {readonly people: boolean}) {
-	return AuthRoute.Home.href({
-		search: {page: page.people ? Option.some('people' as const) : Option.none(), range: Option.some(screen.home.range)}
-	})
-}
 
 // Where a person's or session's row leads, and whether it is the one the detail shows.
 function opening(screen: ListedScreen, pane: Pane) {
@@ -59,13 +52,10 @@ function opening(screen: ListedScreen, pane: Pane) {
 		id,
 		link: {
 			href: AuthRoute.Home.href({
-				search: {
-					range: Option.some(screen.home.range),
-					...Pane.match(pane, {
-						Person: found => ({page: Option.some('people' as const), person: Option.some(found.id)}),
-						Session: found => ({session: Option.some(found.id)})
-					})
-				}
+				search: Pane.match(pane, {
+					Person: found => ({person: Option.some(found.id)}),
+					Session: found => ({session: Option.some(found.id)})
+				})
 			}),
 			open: (link: ReturnType<typeof RowLink<never>>) => screen.directory.open(link, ROW_OPEN, pane)
 		}
@@ -104,7 +94,7 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
-// A session's row: its device's glyph with a dot for whether it sent anything over the range, its browser and device, and when it last did anything, or that it is this browser. The dot is the row's one state cue, so its word is said only to a screen reader; where it is from and its requests are on its page.
+// A session's row: its device glyph, its browser, and when it last did anything, or that it is this browser. The dot is the row's one state cue, so its word is said only to a screen reader; where it is from and its requests are on its page.
 function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	const place = opening(screen, Pane.cases.Session.make({id: session.id}))
 	const seen = session.current ? Option.some('This browser') : session.seen
@@ -114,8 +104,8 @@ function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow) {
 		.children(
 			Row.Content(h, {current: place.active, target: place.link}).children(
 				LogoTile(h, {state: state.state, symbol: deviceSymbol(session.device), tint: colors.ink2}),
-				Row.Title(h, {text: sessionName(session)}),
-				h.span.style(visuallyHidden).children(state.label),
+				Row.Title(h, {text: session.browser}),
+				h.span.style(visuallyHidden).children(session.device, ', ', state.label),
 				Option.getOrUndefined(Option.map(seen, text => Row.Value(h, {text})))
 			)
 		)
@@ -135,68 +125,56 @@ function sessionsList(h: WebHost, screen: ListedScreen, board: Board) {
 	)
 }
 
-// One person: their face and name over the line that tells them apart, their state, their active sessions, since when, and the acts an admin has for them, labelled. While a write to them is on its way the row waits in place.
 function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
 	const place = opening(screen, Pane.cases.Person.make({id: person.id}))
-	return Row.Root(h, {busy: Option.contains(screen.answering, person.id), key: place.id})
-		.class('auth-person')
-		.children(
-			Row.Content(h, {current: place.active, target: place.link}).children(
-				h.span
-					.class('auth-device')
-					.children(
-						Row.Avatar(h, person.mark),
-						Row.Labels(h).children(Row.Title(h, {text: person.name}), Row.Line(h).children(person.line))
-					),
-				Row.State(h, person.state.tone, person.state.text),
-				sessionsCell(h, person),
-				Row.Value(h, {text: person.since})
-			),
-			// Every row keeps the acts' place, an admin's empty, so the columns line up.
-			h.span
-				.class('auth-acts')
-				.children(
-					screen.kind === 'directory' &&
-						Option.isSome(screen.ask) &&
-						actButtons(h, person, {choose: screen.toolbar.choose, disabled: Option.isSome(screen.answering)})
-				)
-		)
-}
-
-// The People page: everyone, those waiting first, under the labels that name each column.
-function peopleList(h: WebHost, screen: ListedScreen, people: readonly AuthRow[]) {
-	return (
-		Array.isReadonlyArrayNonEmpty(people) &&
-		section(
-			h,
-			'people',
-			'People',
-			[
-				// The labels over the rows, which a screen reader skips since each row says its own.
-				h.div
-					.key('heads')
-					.class('auth-heads')
-					.attr('aria-hidden', 'true')
-					.children(
-						Array.map(
-							[PERSON_LABELS.person, PERSON_LABELS.state, PERSON_LABELS.sessions, PERSON_LABELS.since, ''],
-							label => h.span.key(label).children(label)
-						)
-					),
-				...Array.map(people, person => personRow(h, screen, person))
-			],
-			{count: people.length}
-		)
+	const pending = Option.contains(screen.answering, person.id)
+	const root = Row.Root(h, {busy: pending, key: place.id}).class('auth-person')
+	const identity = [
+		Row.Avatar(h, person.mark),
+		Row.Labels(h).children(Row.Title(h, {text: person.name}), Row.Line(h).children(person.line))
+	]
+	if (!person.waiting || screen.kind !== 'directory' || Option.isNone(screen.ask)) {
+		return root.children(Row.Content(h, {current: place.active, target: place.link}).children(identity))
+	}
+	const label = `Allow ${person.handle} to sign in?`
+	const disabled = Option.isSome(screen.answering)
+	return root.children(
+		h.button
+			.class('design-row-content')
+			.attrs({'aria-controls': place.id, 'aria-label': label, popovertarget: place.id, type: 'button'})
+			.disabled(disabled)
+			.children(identity, pending ? h.span.class('split-spinner') : Row.Disclosure(h)),
+		Menu(h, {
+			choose: screen.toolbar.choose,
+			id: place.id,
+			items: personCommands(person, {disabled}),
+			label,
+			prompt: label
+		}).attr('popover', 'auto')
 	)
 }
 
-// The list: the People page's people, else the viewer's sessions over the range.
+// Requests stay in reach even when there are no sessions for this browser.
 export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 	return list(h, {
-		key: screen.home.people ? 'people' : 'home',
-		rows: screen.home.people
-			? peopleList(h, screen, directory.people)
-			: Option.getOrUndefined(Option.map(directory.board, board => sessionsList(h, screen, board)))
+		key: 'home',
+		rows: [
+			Array.isReadonlyArrayNonEmpty(screen.waiting) &&
+				section(
+					h,
+					'answer',
+					'Access requests',
+					Array.map(screen.waiting, person => personRow(h, screen, person))
+				),
+			Array.isReadonlyArrayNonEmpty(screen.members) &&
+				section(
+					h,
+					'people',
+					'People',
+					Array.map(screen.members, person => personRow(h, screen, person))
+				),
+			Option.getOrUndefined(Option.map(directory.board, board => sessionsList(h, screen, board)))
+		]
 	})
 }
 
@@ -269,7 +247,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 		lead: LogoTile(h, {symbol: deviceSymbol(session.device), tint: colors.ink2}),
 		read: itemRead(screen, pane),
 		status: Row.State(h, status.state, status.label),
-		title: sessionName(session)
+		title: session.browser
 	} satisfies ColumnOptions<never>
 }
 

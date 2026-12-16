@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Effect, Function, Option, Schema, Struct} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -10,7 +10,7 @@ import {boardOf, comingOf, openedFlight, pastOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {boardingPass, passFacts} from '#pass/screen.ts'
+import {boardingPass} from '#pass/screen.ts'
 import {alertsOf} from '#push/policy.ts'
 
 const BERGAMO = Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'})
@@ -158,7 +158,7 @@ it.effect(
 		assert.deepStrictEqual(nextGateExpiry(all, expired), Option.none())
 		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all}), alert => alert.category === 'gate'))
 		const pass = boardingPass(gate, all, expired)
-		assert.isFalse(Array.some([...pass.facts, ...pass.details], fact => fact.label === 'Gate'))
+		assert.isFalse(Array.some(pass.moments, item => Option.exists(item.spot, spot => spot.label === 'Gate')))
 	})
 )
 
@@ -223,14 +223,22 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 	assert.isFalse(Array.some(alertsOf(SECOND, now, {flights: all}), alert => alert.category === 'connection'))
 })
 
-it('fills the strip with four single facts on a phone and three beside the list, the rest as rows', () => {
+it('lays a flight on its clock: boarding at its gate, the departure beside its seat, then the arrival, the rest as details', () => {
 	const pass = boardingPass(FIRST_AT_GATE, DAY, at('07:00'))
-	function labels(room: number) {
-		const facts = passFacts(pass, room)
-		return {details: Array.map(facts.details, Struct.get('label')), strip: Array.map(facts.strip, Struct.get('label'))}
-	}
-	assert.deepStrictEqual(labels(4), {details: ['Group', 'Aircraft'], strip: ['Boarding', 'Terminal', 'Gate', 'Seat']})
-	assert.deepStrictEqual(labels(3), {details: ['Terminal', 'Group', 'Aircraft'], strip: ['Boarding', 'Gate', 'Seat']})
+	assert.deepStrictEqual(
+		Array.map(pass.moments, item => [
+			item.time,
+			item.name,
+			Option.map(item.spot, spot => `${spot.label} ${spot.value}`)
+		]),
+		[
+			['09:30', 'Boarding', Option.some('Gate E38')],
+			['10:00', 'Milan Bergamo', Option.some('Seat 14C')],
+			['11:00', 'London Stansted', Option.none()]
+		]
+	)
+	assert.deepStrictEqual(Array.map(pass.details, Struct.get('label')), ['Terminal', 'Group', 'Aircraft'])
+	assert.deepStrictEqual(pass.places, Option.none())
 	assert.deepStrictEqual(pass.countdown, Option.some('Boarding in 1\u00a0h\u00a030\u00a0min'))
 })
 
@@ -251,18 +259,22 @@ function rows(now: DateTime.Utc) {
 	return {
 		coming: list.coming,
 		rows: Array.flatMap(list.sections, section =>
-			Array.map(section.legs, leg => `${section.title}: ${leg.departs}–${leg.arrives} · ${leg.detail}`)
+			Array.map(
+				section.legs,
+				leg =>
+					`${section.title}: ${leg.number} ${leg.ends} ${leg.departs} ${Option.getOrElse(leg.gate, Function.constant('—'))}`
+			)
 		)
 	}
 }
 
-it('gives each row its local times, number and, until it arrives, its gate, and counts only the legs to come', () => {
+it('gives each row its joined number over its ends, its local departure and, until it arrives, its gate, and counts only the legs to come', () => {
 	assert.deepStrictEqual(rows(at('07:00')), {
 		coming: 2,
-		rows: ['Today: 10:00–11:00 · FR 1234 · Gate E38', 'Today: 18:00–20:00 · FR 206']
+		rows: ['Today: FR1234 BGY → STN 10:00 E38', 'Today: FR206 STN → DUB 18:00 —']
 	})
 	assert.deepStrictEqual(rows(at('12:30')), {
 		coming: 1,
-		rows: ['Today: 10:00–11:00 · FR 1234', 'Today: 18:00–20:00 · FR 206']
+		rows: ['Today: FR1234 BGY → STN 10:00 —', 'Today: FR206 STN → DUB 18:00 —']
 	})
 })

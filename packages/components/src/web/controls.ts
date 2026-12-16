@@ -1,4 +1,4 @@
-import {Number, Array, Option, Struct, pipe} from 'effect'
+import {Number, Array, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
@@ -35,7 +35,7 @@ export function webLabel(item: Control) {
 // The popover under a menu, the one elevated surface: items sit 4 px inside it, so their radius is 10 − 4 = 6. Each is its symbol and label, destructive ones in red after a separator.
 export function Menu<M>(
 	h: Html.H<M>,
-	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly MenuItem[]; label: string}
+	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly MenuItem[]; label: string; prompt?: string}
 ) {
 	return h.div
 		.style({
@@ -62,6 +62,10 @@ export function Menu<M>(
 		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
 		.onMount(NavigateMenu({}))
 		.children(
+			Predicate.isNotUndefined(options.prompt) &&
+				h.div
+					.style({color: colors.ink2, fontSize: '13px', maxWidth: '240px', overflowWrap: 'anywhere', padding: '8px'})
+					.children(options.prompt),
 			Array.flatMap(checkedActions(options.items), (item, index) => {
 				// A command and a link look alike: the symbol, then the label taking the row.
 				const look = {

@@ -47,12 +47,12 @@ export function slotCaption(board: Omit<Axis, 'moments'>, range: string, at: Opt
 	})
 }
 
-// Labels along the time axis, evenly spread, the last one "now".
+// Time labels use the slot start, including in history where the last slot is in the past.
 export function ticksOf(board: Axis, range: string) {
 	const last = Number.decrement(board.moments.length)
 	return pipe(
 		Array.makeBy(TICKS, step => Number.round((last * step) / Number.decrement(TICKS), 0)),
 		Array.dedupe,
-		Array.map(x => ({label: x === last ? 'now' : momentLabel(board, range, x), x}))
+		Array.map(x => ({label: momentLabel(board, range, x), x}))
 	)
 }

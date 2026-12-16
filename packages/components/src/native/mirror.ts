@@ -12,9 +12,12 @@ import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 export type MirrorUnit = typeof MirrorUnit.Type
 export const MirrorUnit = Schema.Literals(['bytes', 'count', 'percent', 'usd'])
 
+// Lines sharing a scale pass only the normalized height. Raw values ask Swift Charts to fit a count axis to this chart alone.
+export type PlotPoint = MirrorBar | Omit<MirrorBar, 'value'>
+
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
-	readonly down: readonly MirrorBar[]
+	readonly down: readonly PlotPoint[]
 	// What VoiceOver names the chart, such as `Tokens`; its value is the slot's readout, which swiping up or down moves as a finger would.
 	readonly label?: string | undefined
 	readonly line?: boolean | undefined
@@ -27,7 +30,7 @@ export type MirrorOptions = {
 	readonly ticks: readonly MirrorTick[]
 	// Things by default.
 	readonly unit?: MirrorUnit | undefined
-	readonly up: readonly MirrorBar[]
+	readonly up: readonly PlotPoint[]
 }
 
 // The finger can inspect every slot; on a phone only alternate ticks fit under the plot.

@@ -1,6 +1,6 @@
-import {String, Array, Function, Option, Predicate} from 'effect'
+import {String, Array, Effect, Function, Option, Predicate} from 'effect'
 
-import type {View} from 'effect/ui'
+import {Mount, Component, type View} from 'effect/ui'
 
 import {countOf} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
@@ -111,6 +111,21 @@ function rules(
 	)
 }
 
+// Back can remount a tag’s notes after its page finishes loading. Leave focus alone if the user moved on.
+const ReturnedNote = Mount.make('Stash/ReturnedNote', {}, (node: unknown) =>
+	Effect.sync(() => {
+		if (node instanceof HTMLElement) {
+			if (
+				node.ownerDocument.activeElement === node.ownerDocument.body ||
+				node.ownerDocument.activeElement?.matches('[data-back]') === true
+			) {
+				node.querySelector('a')?.focus()
+			}
+		}
+		return Component.noop
+	})
+)
+
 // The detail beside or over the list: the tag chosen, else the one the rules changed in last, its rules added and rewritten over the range, then the rest of its page and its notes.
 export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 	return Option.match(screen.detail, {
@@ -133,13 +148,14 @@ export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 									h,
 									'notes',
 									'Notes',
-									Array.map(found.notes, note =>
-										noteLine(h, note, {
+									Array.map(found.notes, note => {
+										const row = noteLine(h, note, {
 											id: `note:${note.id}`,
 											mark: thumbnail(h, screen, note),
 											target: opens(screen, note)
 										})
-									)
+										return Option.contains(screen.returned, note.id) ? row.onMount(ReturnedNote({})) : row
+									})
 								)
 						]
 					}),

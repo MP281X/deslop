@@ -8,14 +8,14 @@ import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, meter} from '@deslop/components/web/row'
-import {facts, headerActions, list, section, segments} from '@deslop/components/web/split'
+import {facts, headerActions, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions, NavPage} from '@deslop/components/web/split'
 import {thumbnail} from '@deslop/components/web/tile'
 import '@deslop/components/web/opm.css'
 
 import type {OpmScreen} from '#app'
 
-import {SERIES_GLYPHS, OpmRoute, listedSeries, resumeOf} from './screen.ts'
+import {SERIES_GLYPHS, OpmRoute, listedSeries} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
@@ -77,25 +77,25 @@ function readLink(h: WebHost, screen: OpmScreen, chapter: ChapterRow, label: str
 		)
 }
 
-// What a chapter's row says after its cover, in the web list and the MCP view alike: its number over a quiet line, its state or, while part read, how far as a bar, then the page reached in blue or its day in grey.
+// What a chapter's row says after its cover, in the web list and the MCP view alike: its number over a quiet line with the page reached in blue or its day, how far it is read as a bar while part read, and a dot while it is new.
 export function chapterCells(h: WebHost, chapter: ChapterRow, line: string) {
+	const position = stateOf(chapter)
 	return [
 		Row.Labels(h).children(
 			Row.Title(h, {text: chapter.data.title}),
-			String.isNonEmpty(line) && Row.Line(h).children(line)
+			(String.isNonEmpty(line) || String.isNonEmpty(position)) &&
+				Row.Line(h).children(
+					String.isNonEmpty(line) && h.span.children(String.isNonEmpty(position) ? `${line} · ` : line),
+					String.isNonEmpty(position) &&
+						h.span.class(chapter.state === 'reading' ? 'opm-page' : undefined).children(position)
+				),
+			chapter.state === 'reading' && meter(h, chapter.ratio, {tone: BAR_TONES.reading})
 		),
-		// One cue per row: a chapter part read shows its bar, every other its state, so an unread one draws no empty bar and a read one no full bar beside Read.
-		chapter.state === 'reading'
-			? meter(h, chapter.ratio, {tone: BAR_TONES.reading})
-			: Row.State(h, chapter.indicator, chapter.status),
-		Row.Value(h, {
-			text: chapter.progress?.line ?? chapter.date,
-			tone: chapter.state === 'reading' ? 'progress' : undefined
-		})
+		chapter.fresh && Row.State(h, chapter.indicator, chapter.status).class('opm-new').attr('aria-hidden', 'true')
 	]
 }
 
-// A chapter: its cover, its number and name, its state or how far it was read as a bar, then the page reached in blue or its day in grey. A read chapter recedes.
+// A chapter: its cover, its number over the page reached or its day, its bar while part read and a dot while new. A read chapter recedes.
 function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options: {readonly shown: boolean}) {
 	return Row.Root(h, {key: chapter.data.id})
 		.class('opm-chapter')
@@ -104,9 +104,12 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options:
 			Row.Content(h, {
 				current: options.shown,
 				label: spokenRow(chapter),
-				target: {href: screen.previewHref(chapter), open: link => screen.previewed(link, ROW_OPEN, chapter.identity)}
+				target: {
+					href: screen.previewHref(chapter),
+					open: link => screen.previewed(link, ROW_OPEN, chapter.identity, () => matchMedia('(width < 640px)').matches)
+				}
 			}).children(
-				cover(h, screen, chapter, {height: 44, width: 32}),
+				cover(h, screen, chapter, {height: 61, width: 42}),
 				chapterCells(h, chapter, chapter.name === chapter.data.title ? '' : chapter.name)
 			)
 		)
@@ -131,14 +134,12 @@ export function seriesPages(screen: OpmScreen): readonly NavPage[] {
 	}))
 }
 
-// Every chapter of the series shown, newest first, under its cover, name and count, with Resume on the chapter to pick up; folded, the series are segments in the header.
+// Every chapter of the series shown, newest first, under its name, which the pages menu beside it switches, with Resume on the chapter to pick up.
 export function chapterList(h: WebHost, screen: OpmScreen, read: PaneRead) {
 	const shown = Option.getOrUndefined(screen.preview.chapter)
-	const resume = Option.getOrUndefined(resumeOf(screen.chapters.rows))
+	const resume = Option.getOrUndefined(screen.resume)
 	const newest = screen.chapters.rows[0]
-	const listed = listedSeries(screen.shelves)
 	return {
-		compactTitle: 'OPM',
 		content: () =>
 			list(h, {
 				key: `chapters:${screen.series}`,
@@ -150,13 +151,6 @@ export function chapterList(h: WebHost, screen: OpmScreen, read: PaneRead) {
 				)
 			}).class('opm-list'),
 		controls: [
-			listed.length > 1 &&
-				segments(h, {
-					choices: Array.map(listed, series => ({id: series, label: SERIES_NAMES[series]})),
-					choose: screen.choose,
-					label: 'Series',
-					selected: screen.series
-				}).class('opm-series'),
 			Predicate.isNotUndefined(resume) && readLink(h, screen, resume, resume.number),
 			headerActions(h, {actions: toolbarOf(screen), choose: screen.choose})
 		],

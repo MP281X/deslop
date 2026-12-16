@@ -11,6 +11,8 @@ import {ProfileScreen, SectionName} from './shared.ts'
 const WEB_ICON_PATHS = {
 	arrowUpRight:
 		'M200,64V168a8,8,0,0,1-16,0V83.31L69.66,197.66a8,8,0,0,1-11.32-11.32L172.69,72H88a8,8,0,0,1,0-16H192A8,8,0,0,1,200,64Z',
+	caretDown:
+		'M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z',
 	cursor:
 		'M168,132.69,214.08,115l.33-.13A16,16,0,0,0,213,85.07L52.92,32.8A15.95,15.95,0,0,0,32.8,52.92L85.07,213a15.82,15.82,0,0,0,14.41,11l.78,0a15.84,15.84,0,0,0,14.61-9.59l.13-.33L132.69,168,184,219.31a16,16,0,0,0,22.63,0l12.68-12.68a16,16,0,0,0,0-22.63ZM195.31,208,144,156.69a16,16,0,0,0-26,4.93c0,.11-.09.22-.13.32l-17.65,46L48,48l159.85,52.2-45.95,17.64-.32.13a16,16,0,0,0-4.93,26h0L208,195.31Z',
 	envelope:
@@ -52,6 +54,19 @@ function Section<M>(h: WebHost<M>, title: string, body: View.Input<M>) {
 // A heading's details follow its title after a space, so assistive technology reads them apart.
 function Heading<M>(h: WebHost<M>, title: string, details: string) {
 	return h.h3.children(title, ' ', h.span.children(details))
+}
+
+// A grouped row that opens in place: its name over its line and the system's disclosure, then what it holds.
+function Entry<M>(
+	h: WebHost<M>,
+	options: {readonly body: View.Input<M>; readonly key: string; readonly line: string; readonly name: string}
+) {
+	return h.details
+		.key(options.key)
+		.children(
+			h.summary.children(Heading(h, options.name, options.line), Icon(h, 'caretDown')),
+			h.div.children(options.body)
+		)
 }
 
 export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly SectionName[]} = {}) {
@@ -97,59 +112,72 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 						)
 					)
 			]),
+		// Each job is a row naming the company and role; it opens in place to its period and what was done there.
 		experience: () =>
 			Section(
 				h,
 				'experience',
 				Array.map(ProfileScreen.experience, job =>
-					h.div
-						.key(job.company)
-						.class('portfolio-job')
-						.children(
-							h.div.children(
-								Heading(h, job.company, Array.join(job.details, ' · ')),
-								h.p
-									.class('portfolio-period')
-									.style({fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums'})
-									.children(job.period)
-							),
+					Entry(h, {
+						body: [
+							h.p.class('portfolio-period').children(job.period),
 							h.ul.children(Array.map(job.highlights, highlight => h.li.key(highlight).children(highlight)))
-						)
+						],
+						key: job.company,
+						line: Array.join(job.details, ' · '),
+						name: job.company
+					}).class('portfolio-job')
 				)
 			),
-		// The masthead is the first panel: role and place set the stage, the name is the one display statement.
+		// The masthead is the first panel: the name is the one display statement, beside the printable CV; the role, summary and place set the stage, and the quick contacts follow.
 		profile: () =>
 			h.header.children(
-				h.h1.children(ProfileScreen.name, Predicate.isUndefined(options.sections) && ReadStatus(h, {})),
+				h.div
+					.class('portfolio-mast')
+					.children(
+						h.h1.children(ProfileScreen.name, Predicate.isUndefined(options.sections) && ReadStatus(h, {})),
+						h.a
+							.class('portfolio-print')
+							.attrs({'aria-label': 'Printable CV', href: ProfileScreen.cvPath})
+							.children(Icon(h, 'printer'))
+					),
 				h.span.style({color: 'var(--primary)'}).children(ProfileScreen.profile.title),
 				h.p.children(ProfileScreen.summary),
-				h.p.children(ProfileScreen.profile.location)
+				h.p.children(ProfileScreen.profile.location),
+				h.nav
+					.class('portfolio-quick')
+					.attr('aria-label', 'Contact')
+					.children(
+						Array.map(ProfileScreen.quickContacts, contact =>
+							h.a
+								.key(contact.label)
+								.attrs({
+									href: contact.href,
+									...(String.startsWith(contact.href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {})
+								})
+								.children(Icon(h, contact.icon), contact.label)
+						)
+					)
 			),
+		// Each project is a row naming it and what it is; it opens in place to its description, its stack and its source.
 		projects: () =>
 			Section(
 				h,
 				'projects',
 				Array.map(ProfileScreen.projects, project =>
-					h.div
-						.key(project.name)
-						.class('portfolio-project')
-
-						.children(
-							h.div.children(
-								Heading(h, project.name, project.role),
-								// The arrow is a 24px target, widened to 44px on phones, without making its line taller than the title.
-								h.a
-									.attrs({
-										'aria-label': `View ${project.name} on GitHub`,
-										href: project.href,
-										rel: 'noopener noreferrer',
-										target: '_blank'
-									})
-									.children(Icon(h, 'arrowUpRight'))
-							),
+					Entry(h, {
+						body: [
 							h.p.children(project.description),
-							h.p.children(project.stack)
-						)
+							h.p.class('portfolio-period').children(project.stack),
+							h.a
+								.class('portfolio-source')
+								.attrs({href: project.href, rel: 'noopener noreferrer', target: '_blank'})
+								.children(Icon(h, 'github'), `View ${project.name} on GitHub`, Icon(h, 'arrowUpRight'))
+						],
+						key: project.name,
+						line: project.role,
+						name: project.name
+					}).class('portfolio-project')
 				)
 			),
 		skills: () =>

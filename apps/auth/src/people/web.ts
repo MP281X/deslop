@@ -1,13 +1,12 @@
-import {Array, Option} from 'effect'
+import {Option} from 'effect'
 
 import {Figure} from '@deslop/components/format'
-import type {ToolbarOptions} from '@deslop/components/model'
 import type {WebHost} from '@deslop/components/web/page'
 import {quantity} from '@deslop/components/web/row'
 import type {Sheet} from '@deslop/components/web/split'
 import {caption, muted} from '@deslop/components/web/styles'
 
-import {ACTS, answerId, sessionsText} from './screen.ts'
+import {sessionsText} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 
 import type {DirectoryScreen} from '#identity/screen.ts'
@@ -20,30 +19,6 @@ export function sessionsCell(h: WebHost, person: AuthRow) {
 		person.sessions.active / person.sessions.total,
 		Figure.make({prefix: '', slot: 'none', unit: '', value: sessionsText(person.sessions)}),
 		{width: 40}
-	)
-}
-
-// A person's acts as labelled buttons, Deny before Approve; Deny and Remove ask first. While a write is on its way they wait.
-export function actButtons(
-	h: WebHost,
-	person: AuthRow,
-	options: {readonly choose: ToolbarOptions['choose']; readonly disabled: boolean}
-) {
-	return Array.map(person.acts, act =>
-		options.choose(
-			h.button
-				.key(act)
-				.class('split-button')
-				.attrs({
-					'aria-label': `${ACTS[act].label} ${person.handle}`,
-					'data-danger': ACTS[act].destructive ? '' : undefined,
-					type: 'button'
-				})
-				.disabled(options.disabled)
-				.children(ACTS[act].label),
-			'click',
-			() => (options.disabled ? Option.none() : Option.some(answerId(act, person.id)))
-		)
 	)
 }
 

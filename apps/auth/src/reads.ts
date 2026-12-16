@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Function, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -10,7 +10,7 @@ import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError, SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
@@ -33,10 +33,7 @@ export const AuthRoute = Route.union({
 		search: {
 			error: Schema.OptionFromOptional(Schema.String),
 			next: Schema.OptionFromOptional(Schema.String),
-			// The web's People page; without it the home lists sessions.
-			page: Schema.OptionFromOptional(Schema.Literal('people')),
 			person: Schema.OptionFromOptional(UserId),
-			range: Schema.OptionFromOptional(TimeFrame),
 			session: Schema.OptionFromOptional(SessionId)
 		}
 	}),
@@ -45,15 +42,7 @@ export const AuthRoute = Route.union({
 
 export const isHome = AuthRoute.isAnyOf(['Home'])
 
-export function rangeOf(route: AuthRoute): TimeFrame {
-	if (!isHome(route)) return '24h'
-	return Option.getOrElse(route.search.range, Function.constant('24h'))
-}
-
-// The web lists people on their own page, and sessions on the home.
-export function isPeoplePage(route: AuthRoute) {
-	return isHome(route) && Option.isSome(route.search.page)
-}
+export const REQUEST_WINDOW = '1h' satisfies TimeFrame
 
 export function isDetail(route: AuthRoute) {
 	return isHome(route) && (Option.isSome(route.search.person) || Option.isSome(route.search.session))
@@ -66,10 +55,8 @@ function routeDepth(route: AuthRoute) {
 }
 
 // Returning from an item to the list goes back in history when the list is the page before it.
-export const navigation = workspaceNavigation(
-	AuthRoute,
-	routeDepth,
-	(previous, target) => Option.contains(routeDepth(previous), 0) && rangeOf(previous) === rangeOf(target)
+export const navigation = workspaceNavigation(AuthRoute, routeDepth, previous =>
+	Option.contains(routeDepth(previous), 0)
 )
 
 // What a read shows: nothing while it holds a refusal, or an outage with nothing kept.
@@ -146,7 +133,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		remove: Effect.fnUntraced(function* (id: UserId) {
 			yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('people.remove', {id})
 		}),
-		requests: Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'sessions.requests', {range})),
+		requests: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'sessions.requests', {range: REQUEST_WINDOW})),
 		sessions: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'sessions.watch')),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome)))

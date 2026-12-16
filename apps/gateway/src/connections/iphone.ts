@@ -3,7 +3,7 @@ import {Array, Function, Option} from 'effect'
 import {countFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {list, opensMark, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
+import {list, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -16,57 +16,39 @@ import type {GatewayScreen} from '#app'
 import {serverState} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
-import {rowBar, spanned, usageCell} from '#figure/iphone.ts'
+import {spanned, trendRow, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
 
-// What a server that needs him offers, on its row and on its page: its one action, and whether the connect it started is on its way, when a spinner takes the action's place and every other row stays usable.
-function serverFix(screen: GatewayScreen, server: ServerRow) {
-	return {
-		action: Option.getOrUndefined(
-			Option.map(server.action, label =>
-				rowAction<never>(system, {disabled: screen.busy, label}, el => screen.connect(el, 'buttonPress', server.id))
-			)
-		),
-		pending: Option.contains(screen.connecting, server.id)
-	}
-}
-
-// A connected server is its mark's green dot over its calls as a bar across the row; an exception is its word in its colour under the name, with the action that answers it.
+// A server's row on the home: its logo, with the dot of what needs attention, its calls over the range and their count. Its fix waits on its page.
 export function serverRow(
-	screen: GatewayScreen,
 	theme: Theme,
 	server: ServerRow,
-	layout: ColumnLayout,
-	calls: Option.Option<number>,
-	most: number
+	options: {
+		readonly calls: Option.Option<number>
+		readonly layout: ColumnLayout
+		readonly span: string
+		readonly trend: Option.Option<readonly number[]>
+	}
 ) {
-	const palette = iphonePalettes[theme.scheme]
 	const state = serverState(server)
 	const exception = state.state !== 'healthy'
-	const fix = serverFix(screen, server)
-	return row<never>(system, theme, {
-		action: fix.action ?? (!layout.beside && opensMark<never>(system, 'inside')),
-		figures:
-			!exception &&
-			Option.getOrUndefined(
-				Option.map(calls, count =>
-					rowBar(theme, {fraction: most > 0 ? count / most : 0, value: `${countFormat.format(count)} calls`})
-				)
-			),
+	return trendRow(theme, {
+		figure: Option.match(options.calls, {onNone: Function.constant('—'), onSome: count => countFormat.format(count)}),
 		id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
 		mark: LogoTile<never>(system, {
 			...Option.getOrUndefined(server.mark),
 			scheme: theme.scheme,
-			...(!exception && {state: state.state, stateLabel: state.label}),
+			...(exception && {state: state.state}),
 			symbol: 'link',
-			tint: palette.ink2
+			tint: iphonePalettes[theme.scheme].ink2
 		}),
 		name: server.name,
-		pending: fix.pending,
-		subtitle: exception ? state.label : undefined,
-		subtitleColor: exception ? palette[state.state] : undefined,
-		value: !exception && Option.isNone(calls) ? '—' : undefined
+		opens: !options.layout.beside,
+		reason: exception ? Option.some(Option.getOrElse(server.problem, () => state.label)) : Option.none(),
+		showName: Option.isNone(server.mark),
+		span: options.span,
+		trend: options.trend
 	})
 }
 
@@ -80,7 +62,7 @@ export function serverColumn(
 ) {
 	const status = serverState(server)
 	return {
-		content: layout =>
+		content: () =>
 			BoardState(h, {
 				key: `detail:server:${server.id}`,
 				props: {
@@ -99,11 +81,19 @@ export function serverColumn(
 										'attention',
 										'',
 										row<never>(system, theme, {
-											...(!layout.beside && serverFix(screen, server)),
+											// Its one action, and while the connect it started is on its way, a spinner in its place.
+											action: Option.getOrUndefined(
+												Option.map(server.action, label =>
+													rowAction<never>(system, {disabled: screen.busy, label}, el =>
+														screen.connect(el, 'buttonPress', server.id)
+													)
+												)
+											),
 											color: iphonePalettes[theme.scheme][status.state],
 											id: 'attention',
 											mark: stateMark<never>(system, theme.scheme, status.state, problem),
 											name: problem,
+											pending: Option.contains(screen.connecting, server.id),
 											wrap: true
 										})
 									)

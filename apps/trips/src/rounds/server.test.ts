@@ -392,7 +392,7 @@ it.layer(
 					MutableRef.get(standIn.told),
 					Array.filter(MutableRef.get(standIn.sent), pair => String.includes(pair[1], 'Gate'))
 				],
-				[['BA 553 · Gate B12'], []]
+				[['BA553 · Gate B12'], []]
 			)
 		})
 	)

@@ -25,11 +25,11 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					// The chosen save, else the newest the list selects, else a tag's page.
 					detail: screen.articleOpen || Option.isSome(screen.article) ? article(screen, theme) : detail(screen, theme),
 					list: {
-						content: layout => saved(h, screen, theme, layout),
+						content: layout => saved(screen, theme, layout),
 						notice: screen.saved,
 						noun: 'Notes',
 						read: screen.notesRead,
-						title: 'Stash',
+						title: screen.view === 'tags' ? 'Tags' : 'Stash',
 						toolbar: screen.toolbar
 					},
 					presentation:

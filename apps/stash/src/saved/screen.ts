@@ -3,15 +3,14 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import type {Component} from 'effect/ui'
-import {Command, Router} from 'effect/ui'
 
 import {dayOf, inZone} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {Action, StashRoute, articleOf, homeOf, newestTag, tagOf} from '#reads'
+import {Action, StashRoute, articleOf, navigation, parentOf, newestTag, tagOf, rangeOf} from '#reads'
 
-import {Message, paneOf, settle, tagOfRowId, valueOf} from '#home/screen.ts'
+import {Message, paneOf, settle, tagOfRowId, tagPreviews, valueOf} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
@@ -23,10 +22,10 @@ export function selected(id: string): Option.Option<Message> {
 	}
 	return Option.map(tagOfRowId(id), tag => Message.Open({tag}))
 }
-// The save the detail shows: the one chosen, else on the home the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects.
+// The save the detail shows: the one chosen, else on the home's saves the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects. Over the tags, the detail opens on a tag.
 export function shownArticle(model: Model) {
 	return Option.orElse(articleOf(model.route), () =>
-		StashRoute.isAnyOf(['Home'])(model.route)
+		StashRoute.isAnyOf(['Home'])(model.route) && model.view === 'saves'
 			? pipe(
 					valueOf(model.notes),
 					Array.findFirst(note => note.status === 'ready'),
@@ -48,14 +47,26 @@ export function reading(model: Model, now: DateTime.Utc) {
 		onSome: () => (offline || AsyncResult.isInitial(model.article) ? READY : paneOf(model.article))
 	})
 	return {
-		article: Option.map(item, note => ({
-			body: note.status === 'ready' ? Option.getOrElse(body, () => note.summary) : '',
-			duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
-			note: libraryRow(note, now),
-			saved: `${dayOf(note.createdAt, now)} · ${inZone(note.createdAt, 'minute')}`,
-			summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
-			tags: note.tags
-		})),
+		article: Option.map(item, note => {
+			const content = note.status === 'ready' ? Option.getOrElse(body, () => note.summary) : ''
+			const row = libraryRow(note, now)
+			const summary = String.trim(row.description)
+			return {
+				body: content,
+				duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
+				note: {
+					...row,
+					description: summary === String.trim(content) || summary === String.trim(row.title) ? '' : row.description
+				},
+				saved: `${dayOf(note.createdAt, now)} · ${inZone(note.createdAt, 'minute')}`,
+				summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
+				// Each tag as a pill over its two newest pictures, which opens its rules and sources.
+				tags: Array.map(note.tags, tag => ({
+					previews: tagPreviews(valueOf(model.notes), model.thumbnails, {count: 2, now, tag}),
+					tag
+				}))
+			}
+		}),
 		articleOpen: Option.isSome(articleOf(model.route)),
 		articleRead: loaded
 	}
@@ -88,18 +99,18 @@ export function showing(model: Model, next: Model) {
 	return {...next, page: AsyncResult.initial()} satisfies Model
 }
 
+export function articleSearch(model: Model) {
+	return {range: Option.some(rangeOf(model.route)), tag: shownTag(model)}
+}
+
 export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {
 	if (Option.contains(articleOf($.model.route), id)) return $.model
-	const route = StashRoute.Article({params: {id}})
-	return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
-		Command.asNoop(isDetail($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
-	)
+	const route = StashRoute.Article({params: {id}, search: articleSearch($.model)})
+	return $.run(navigation.issue('select', $.model.route, route))
 }
 
 export function back($: Component.Step<Model, Message, never>) {
-	return $.evolve({hasListBehind: false}).run(
-		$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
-	)
+	return $.run(navigation.issue('back', $.model.route, parentOf($.model.route)))
 }
 
 export function settled($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'Settled'}>) {

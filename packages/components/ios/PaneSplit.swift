@@ -241,7 +241,12 @@ struct PaneSplitView: ExpoSwiftUI.View {
           .ignoresSafeArea(.keyboard)
       }
     } else {
-      NavigationSplitView { list } detail: { detail }
+      // During a fold the size class can change before the new window settles.
+      // Keep the compact navigation controller sized to the current proposal.
+      GeometryReader { bounds in
+        NavigationSplitView { list } detail: { detail }
+          .frame(width: bounds.size.width, height: bounds.size.height)
+      }
     }
   }
 

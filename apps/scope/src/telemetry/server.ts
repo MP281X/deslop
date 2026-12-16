@@ -7,6 +7,7 @@ import {
 	Duration,
 	Effect,
 	Function,
+	HashSet,
 	Layer,
 	MutableHashMap,
 	MutableList,
@@ -36,6 +37,7 @@ import {
 	Overview,
 	RetainedOperations,
 	RetainedService,
+	Runtime,
 	ServiceName,
 	Span,
 	TelemetryError,
@@ -49,10 +51,15 @@ import {effectiveRuntime} from './senders.ts'
 import {diagnosis} from './shared.ts'
 import {appTotals, overviewOf} from './tree.ts'
 
-import {ActivityOverview, Count, OperationCount, SLOTS} from '#activity/contract.ts'
+import {ActivityOverview, Count, Hour, Incident, Incidents, MINUTE, OperationCount, SLOTS} from '#activity/contract.ts'
 
 // The home shows this many operations, a failed run counting as this many runs.
 const BUSIEST = 30
+
+// Failures further apart than this are two incidents.
+const INCIDENT_GAP = Duration.minutes(15)
+// How far back the incidents go, and how many of the newest are kept.
+const INCIDENT_DAYS = Duration.days(10)
 
 export const asTelemetryError = Effect.mapError(
 	(cause: SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError) =>
@@ -174,6 +181,13 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			`
 		})
 
+		// Every app Scope keeps, by its senders' service names, for the reads that cover them all.
+		function keptApps(settledBefore: DateTime.Utc) {
+			return Effect.map(listRetainedServices({services: Option.none(), settledBefore}), rows =>
+				Record.fromIterableWith(RetainedService.ours(rows), row => [row.service, appName(row.service)])
+			)
+		}
+
 		// Count every settled operation before gathering examples. MCP chooses the page before gathering its examples.
 		const readOverview = Effect.fn('Telemetry.readOverview')(function* (
 			range: TimeFrame,
@@ -235,10 +249,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			// Sum every operation in the same read before limiting the chart to the busiest.
 			const slots = Array.filter(
 				yield* listOperationSlots({
-					apps: Record.fromIterableWith(
-						RetainedService.ours(yield* listRetainedServices({services: Option.none(), settledBefore})),
-						row => [row.service, appName(row.service)]
-					),
+					apps: yield* keptApps(settledBefore),
 					cutoff: DateTime.makeUnsafe(first * slot),
 					name: Option.none<string>(),
 					settledBefore,
@@ -283,6 +294,116 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					Array.map(operation => Struct.omit(operation, ['failures', 'runs']))
 				),
 				slot
+			})
+		})
+		// Every app's runs and failures in each minute of an hour: what it ran, settled as the overview counts it.
+		const listHourSlots = SqlSchema.findAll({
+			Request: Schema.Struct({...OperationQuery.fields, until: Span.fields.start}),
+			Result: Schema.Struct({app: AppName, ...Count.fields}),
+			execute: query => sql`
+				WITH ${sample(query)}
+				SELECT app, CAST(start / ${MINUTE} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures
+				FROM sample WHERE start < ${query.until} GROUP BY app, at
+			`
+		})
+		// The hour from a minute, or the last one: every app Scope keeps, the quiet ones with no slots.
+		const readHour = Effect.fnUntraced(function* (from: Option.Option<number>) {
+			const now = yield* DateTime.now
+			const first = Option.getOrElse(
+				from,
+				() => Math.floor(DateTime.toEpochMillis(now) / MINUTE) - Number.decrement(SLOTS)
+			)
+			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
+			const apps = yield* keptApps(settledBefore)
+			const ran = pipe(
+				yield* listHourSlots({
+					apps,
+					cutoff: DateTime.makeUnsafe(first * MINUTE),
+					name: Option.none(),
+					settledBefore,
+					until: DateTime.makeUnsafe((first + SLOTS) * MINUTE)
+				}),
+				Array.groupBy(Struct.get('app')),
+				Record.values,
+				Array.map(appTotals)
+			)
+			const named = HashSet.fromIterable(Array.map(ran, Struct.get('name')))
+			const quiet = pipe(
+				Record.values(apps),
+				Array.dedupe,
+				Array.filter(name => !HashSet.has(named, name)),
+				Array.map(name => ({name, slots: Array.empty<Count>()}))
+			)
+			return Hour.make({apps: Array.sortWith([...ran, ...quiet], Struct.get('name'), Order.String), first})
+		})
+		// The last ten days' failed runs, grouped per operation into incidents wherever two failures are more than the gap apart.
+		const listIncidents = SqlSchema.findAll({
+			Request: Schema.Struct({
+				apps: OverviewRange.fields.apps,
+				cutoff: Span.fields.start,
+				gap: Schema.Finite,
+				limit: Schema.Int
+			}),
+			Result: Schema.Struct({
+				app: AppName,
+				broken: Schema.OptionFromNullOr(Span.fields.name),
+				end: Span.fields.start,
+				error: Span.fields.error,
+				exception: Span.fields.exception,
+				name: Schema.String,
+				runtime: Runtime,
+				start: Span.fields.start,
+				trace: Incident.fields.trace
+			}),
+			execute: query => sql`
+				WITH senders AS MATERIALIZED (
+					SELECT root.id, ${effectiveRuntime(sql, sql`root.service`, sql`root.runtime`)} AS runtime, apps.value AS app
+					FROM resources AS root JOIN json_each(${query.apps}) AS apps ON apps.key = root.service
+				), failed AS (
+					SELECT traces.id AS arrival, traces.start, traces.end, senders.app, senders.runtime, traces.name,
+						coalesce(traces.start - lag(traces.end) OVER operation > ${query.gap}, 1) AS fresh
+					FROM traces CROSS JOIN senders ON senders.id = traces.resource
+					WHERE ${operationTrace} AND traces.start >= ${query.cutoff} AND traces.broken IS NOT NULL
+					WINDOW operation AS (PARTITION BY senders.app, senders.runtime, traces.name ORDER BY traces.start, traces.id)
+				), numbered AS (
+					SELECT *, sum(fresh) OVER (
+						PARTITION BY app, runtime, name ORDER BY start, arrival ROWS UNBOUNDED PRECEDING
+					) AS incident FROM failed
+				), ranked AS (
+					SELECT *, min(start) OVER incident AS first, max(end) OVER incident AS last,
+						row_number() OVER (PARTITION BY app, runtime, name, incident ORDER BY start DESC, arrival DESC) AS place
+					FROM numbered WINDOW incident AS (PARTITION BY app, runtime, name, incident)
+				)
+				SELECT ranked.app, ranked.runtime, ranked.name, ranked.first AS start, ranked.last AS end,
+					lower(hex(traces.traceId)) AS trace, broken.name AS broken, broken.error, broken.exception
+				FROM ranked CROSS JOIN traces ON traces.id = ranked.arrival
+				LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken
+				WHERE ranked.place = 1 AND traces.traceId IS NOT NULL
+				ORDER BY ranked.last DESC, ranked.arrival DESC LIMIT ${query.limit}
+			`
+		})
+		const readIncidents = Effect.gen(function* () {
+			const now = yield* DateTime.now
+			const rows = yield* listIncidents({
+				apps: yield* keptApps(DateTime.subtractDuration(now, Duration.minutes(1))),
+				cutoff: DateTime.subtractDuration(now, INCIDENT_DAYS),
+				gap: Duration.toMillis(INCIDENT_GAP),
+				// The newest fifty.
+				limit: 50
+			})
+			return Incidents.make({
+				incidents: Array.map(rows, row =>
+					Incident.make({
+						app: row.app,
+						end: row.end,
+						error: diagnosis(row),
+						name: row.name,
+						runtime: row.runtime,
+						span: row.broken,
+						start: row.start,
+						trace: row.trace
+					})
+				)
 			})
 		})
 		const listChanges = SqlSchema.findOne({
@@ -356,13 +477,40 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					slotWake(range)
 				)
 		})
+		// The live hour moves on each minute; incidents are read again on a write and each minute, as their ten days move on.
+		const hours = yield* RcMap.make({
+			lookup: (_live: 'live') =>
+				sql
+					.reactive(['traces'], Effect.void)
+					.pipe(
+						Stream.merge(slotWake('1h')),
+						liveRead(readHour(Option.none())),
+						sharedTail({range: '1h', same: Schema.toEquivalence(Hour), span: 'Telemetry.watchHour'})
+					)
+		})
+		const incidents = yield* RcMap.make({
+			lookup: (_live: 'live') =>
+				sql
+					.reactive(['traces'], Effect.void)
+					.pipe(
+						Stream.merge(slotWake('1h')),
+						liveRead(readIncidents),
+						sharedTail({range: '10d', same: Schema.toEquivalence(Incidents), span: 'Telemetry.watchIncidents'})
+					)
+		})
 		const diagnostics = yield* diagnosticReads(sql)
 		return {
 			...diagnostics,
 			fragments: {...diagnostics.fragments, percentiles, traceFrom},
 			readOverview,
 			watch: (range: TimeFrame) => Stream.unwrap(RcMap.get(overviews, range)),
-			watchActivity: (range: TimeFrame) => Stream.unwrap(RcMap.get(activities, range))
+			watchActivity: (range: TimeFrame) => Stream.unwrap(RcMap.get(activities, range)),
+			// A past hour is read once; the live one is shared by every watcher.
+			watchHour: (first: Option.Option<number>) =>
+				Option.isNone(first)
+					? Stream.unwrap(RcMap.get(hours, 'live'))
+					: readHour(first).pipe(asTelemetryError, Stream.fromEffect),
+			watchIncidents: Stream.unwrap(RcMap.get(incidents, 'live'))
 		}
 	})
 }) {

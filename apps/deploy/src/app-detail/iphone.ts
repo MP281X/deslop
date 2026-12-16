@@ -62,7 +62,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 	}
 	const links = [
 		...Option.toArray(
-			Option.map(tracesSite(app, screen.range, screen.scopeOrigin), site => ({
+			Option.map(tracesSite(app, screen.scopeOrigin), site => ({
 				color: undefined,
 				id: 'scope',
 				line: undefined,

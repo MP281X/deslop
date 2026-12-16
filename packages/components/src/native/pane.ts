@@ -478,6 +478,7 @@ export function meter<M>(
 		.Progress<M>()
 		.prop('value', value)
 		.prop('modifiers', [
+			Modifier.cases.meterTrack.make({}),
 			Modifier.cases.tint.make({tint}),
 			Modifier.cases.accessibilityLabel.make({label: options.label})
 		])

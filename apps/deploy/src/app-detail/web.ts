@@ -40,7 +40,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	}
 	const links = [
 		...Option.toArray(
-			Option.map(tracesSite(app, screen.range, screen.scopeOrigin), site => ({
+			Option.map(tracesSite(app, screen.scopeOrigin), site => ({
 				id: 'scope',
 				line: undefined,
 				name: 'Scope',
@@ -57,7 +57,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	]
 	return {
 		content: () =>
-			withChart(h, screen, directory, app, chart =>
+			withChart(h, directory, app, chart =>
 				list(h, {
 					columns: true,
 					key: app.item.id,

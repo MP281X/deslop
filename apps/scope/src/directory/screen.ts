@@ -8,31 +8,26 @@ import type {Search} from '#reads'
 import {ScopeRoute} from '#reads'
 
 import {metricSearch} from '#metrics/screen.ts'
-import {SIDES, logSearch, select} from '#operations/screen.ts'
+import {SIDES, appSearch, incidentSearch, logSearch, select} from '#operations/screen.ts'
 import type {ActiveOperation} from '#operations/screen.ts'
+import {MODES} from '#search/screen.ts'
+import type {BrowserMode} from '#search/screen.ts'
 import {TraceId} from '#telemetry/contract.ts'
 import type {AppName, OperationKey, SpanId} from '#telemetry/contract.ts'
 
-// The list's toolbar: the apps to read, in a menu with the chosen one checked, beside the account's.
-export function toolbarOf(screen: ScopeScreen) {
-	if (!Array.isReadonlyArrayNonEmpty(screen.apps)) return screen.toolbar
+// Keep each SwiftUI toolbar item mounted when its icon changes to Runs. Replacing the item can lose it during a fold.
+export function toolbarOf(screen: ScopeScreen, current: BrowserMode) {
+	const [runs, ...tools] = MODES
 	return {
 		...screen.toolbar,
 		actions: [
-			Control.cases.Menu.make({
-				id: 'apps',
-				items: [
-					Control.cases.Choice.make({
-						checked: Option.isNone(screen.directorySource),
-						id: 'all-apps',
-						label: 'All apps'
-					}),
-					...Array.map(screen.apps, app =>
-						Control.cases.Choice.make({checked: app.active, id: app.id, label: app.name})
-					)
-				],
-				label: 'Apps',
-				symbol: Option.some('line.3.horizontal.decrease')
+			...Array.map(tools, tool => {
+				const mode = tool.id === current ? runs : tool
+				return Control.cases.Command.make({
+					id: `toggle:${tool.id}`,
+					label: mode.label,
+					symbol: Option.some(mode.symbol)
+				})
 			}),
 			...screen.toolbar.actions
 		]
@@ -56,9 +51,12 @@ export function operationLine(heading: Option.Option.Value<ReturnType<typeof ope
 	return pipe([heading.app, heading.side], Array.filter(String.isNonEmpty), Array.join(' · '))
 }
 
-// The URLs the web's rows link to: an operation, a run of the opened operation by its row's id, the trace or span a log was written in, and a metric in the chosen range.
+// The URLs the web's rows link to: an app's operations, an incident's hour or the live one, an operation, a run of the opened operation by its row's id, the trace or span a log was written in, and a metric in the chosen range.
 export function linksOf(search: Search, active: Option.Option<OperationKey>) {
 	return {
+		app: (app: AppName) => ScopeRoute.print(ScopeRoute.Home({search: appSearch(search, app)})),
+		incident: (trace: Option.Option<TraceId>) =>
+			ScopeRoute.print(ScopeRoute.Home({search: incidentSearch(search, trace)})),
 		log: (trace: TraceId, span: Option.Option<SpanId>) =>
 			ScopeRoute.print(ScopeRoute.Home({search: logSearch(search, {span, trace})})),
 		metric: (metric: {readonly app: AppName; readonly name: string}) =>

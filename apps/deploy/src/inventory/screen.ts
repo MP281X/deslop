@@ -1,7 +1,6 @@
 import {
 	DateTime,
 	Duration,
-	Equal,
 	Match,
 	Array,
 	Function,
@@ -26,8 +25,8 @@ import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {InventoryItem, InventoryWatch, ItemId} from './contract.ts'
-import type {AppId, Process} from './contract.ts'
-import {ownerOf, rowOrder, workloadName, workloads} from './shared.ts'
+import type {Process} from './contract.ts'
+import {rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
 const ROW_SOURCES: Readonly<Record<string, string>> = {
@@ -107,7 +106,7 @@ export class Badge extends Schema.Class<Badge, {readonly brand: unique symbol}>(
 	tone: InventoryItem.members[0].fields.health
 }) {}
 
-// The hour's recorded starts come first, then why the row needs a look. Starts are read only for the service whose history is open.
+// The hour's recorded starts come first, then why the row needs a look. The list reads them together and the detail reads the selected app.
 export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
 	const reason = item.health === 'quiet' ? undefined : reasonOf(item)
 	const recent = Array.filter(restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
@@ -239,25 +238,38 @@ export function markOf(name: string, item: Option.Option<InventoryItem>) {
 	)
 }
 
+// Our own app's icon names the app, so its row needs no name beside it; any other mark doesn't say which workload it is.
+export function recognizable(name: string, item: InventoryItem) {
+	return markOf(name, Option.some(item))?.pixel === true
+}
+
+// What the list says at first glance, in the mark's corner: a failure or warning as a dot, else a start recorded in the hour.
+export function cornerOf(app: {readonly badge: Option.Option<Badge>; readonly status: Status}) {
+	const state = app.status.tone === 'error' || app.status.tone === 'warning' ? app.status.tone : undefined
+
+	return {
+		badge: Option.exists(app.badge, badge => badge.symbol === 'arrow.clockwise')
+			? ('arrow.clockwise' as const)
+			: undefined,
+		state
+	}
+}
+
+// What VoiceOver says for a row whose mark stands for its name: the name, then any state, start or reason the mark only hints at.
+export function rowLabel(app: ReturnType<typeof listItem>) {
+	const said = Option.match(app.badge, {
+		onNone: () => [
+			...(app.status.tone === 'healthy' ? [] : [app.status.text]),
+			...(Predicate.isUndefined(app.reason) ? [] : [app.reason])
+		],
+		onSome: badge => [badge.label]
+	})
+	return Array.join([app.title, ...said], ', ')
+}
+
 // What stands for a workload that has no logo.
 export function symbolOf(name: string) {
 	if (Option.isSome(String.match(name, /minecraft/iu))) return 'cube'
 	if (Option.isSome(String.match(name, /preview/iu))) return 'rectangle.on.rectangle'
 	return 'terminal'
-}
-
-// The starts recorded in the hour of the service whose history is open.
-export function restartsOf(
-	model: {
-		readonly appHistory: AsyncResult.AsyncResult<{readonly restarts: readonly DateTime.Utc[]}, unknown>
-		readonly effectiveApp: Option.Option<AppId>
-	},
-	item: InventoryItem
-) {
-	const owner = ownerOf(item)
-	return pipe(
-		AsyncResult.value(model.appHistory),
-		Option.filter(() => Option.isSome(owner) && Equal.equals(model.effectiveApp, owner)),
-		Option.match({onNone: Array.empty<DateTime.Utc>, onSome: hour => hour.restarts})
-	)
 }

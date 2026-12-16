@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {focusTarget, ownKey, pageKeys} from '@deslop/components/keys'
+import type {SymbolName} from '@deslop/components/model'
 import {observeSearch} from '@deslop/runtime/client/shell'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -20,6 +21,12 @@ const PLACEHOLDERS = {
 export type BrowserMode = typeof BrowserMode.Type
 export const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
 
+export const MODES = [
+	{id: 'operations', label: 'Runs', symbol: 'square.grid.2x2'},
+	{id: 'logs', label: 'Logs', symbol: 'doc.text'},
+	{id: 'metrics', label: 'Metrics', symbol: 'waveform.path.ecg'}
+] as const satisfies readonly {id: BrowserMode; label: string; symbol: SymbolName}[]
+
 export type SearchDraft = typeof SearchDraft.Type
 // What a reload restores of the search: its text, which never goes into the URL; the URL keeps the view.
 // oxlint-disable-next-line @deslop/lint/schema-class -- The fields of a draft the page saves and the Resume message carries.
@@ -32,6 +39,8 @@ export const SearchMessage = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
 	// The search folded back into the header: its text cleared, back to the operations.
 	Closed: {},
+	// The logs' page is open, so its field takes focus.
+	Logs: {},
 	// A scope chosen under the iPhone's field: the same text searched in another view, a page of its own in the history.
 	Mode: {mode: BrowserMode},
 	// The header's search opened over the list.
@@ -94,7 +103,8 @@ export const SourceBrowser = Component.define({
 		app: Schema.OptionFromUndefinedOr(AppName),
 		draft: Schema.OptionFromUndefinedOr(SearchDraft),
 		range: TimeFrame,
-		route: ScopeRoute
+		route: ScopeRoute,
+		web: Schema.Boolean
 	}),
 	restore: false
 }).make({
@@ -106,12 +116,15 @@ export const SourceBrowser = Component.define({
 		value: Option.getOrUndefined($.props.draft)?.value ?? ''
 	}),
 	onPropsChange: (props, previous) => {
+		// Native search owns its focus. A DOM focus command needs the web renderer.
+		if (!props.web) return undefined
 		if (Option.isNone(previous.draft) && Option.isSome(props.draft)) {
 			return Option.getOrUndefined(Option.map(props.draft, SearchMessage.Resume))
 		}
 		if (viewOf(previous.route.search) !== 'operations' && viewOf(props.route.search) === 'operations') {
 			return SearchMessage.Returned()
 		}
+		if (viewOf(previous.route.search) !== 'logs' && viewOf(props.route.search) === 'logs') return SearchMessage.Logs()
 		return undefined
 	},
 	parts: (p, model) => {
@@ -157,9 +170,10 @@ export const SourceBrowser = Component.define({
 		const key = readKey($.props, text)
 		return [
 			// `/` opens the search only while its button is in the header.
-			pageKeys<SearchMessage>({
-				'/': searchShown($.model, $.props.route) ? Option.none() : Option.some(SearchMessage.Opened())
-			}),
+			$.props.web &&
+				pageKeys<SearchMessage>({
+					'/': searchShown($.model, $.props.route) ? Option.none() : Option.some(SearchMessage.Opened())
+				}),
 			// A new app or time frame reads again, and what was read for another one is not shown meanwhile.
 			viewOf($.props.route.search) === 'logs' &&
 				String.isNonEmpty(text) &&
@@ -182,12 +196,17 @@ export const SourceBrowser = Component.define({
 			}
 			return $.evolve({opened: false, returning: true, value: ''}).run(changeView($.props.route, 'operations'))
 		},
+		Logs: $ => $.run(SearchField.focus),
 		// The text stays across a change of scope, as the system's scope bar searches the same text.
 		Mode: ($, input) =>
 			viewOf($.props.route.search) === input.mode
 				? $.model
 				: $.evolve({returning: false}).run(changeView($.props.route, input.mode)),
-		Opened: $ => $.evolve({opened: true, returning: false}).run(SearchField.focus),
+		// The home has no search of its own: `/` there opens the logs' search.
+		Opened: $ =>
+			viewOf($.props.route.search) === 'operations'
+				? $.evolve({opened: false, returning: false}).run(changeView($.props.route, 'logs'))
+				: $.evolve({opened: true, returning: false}).run(SearchField.focus),
 		Page: ($, input) =>
 			viewOf($.props.route.search) === input.mode
 				? $.model

@@ -63,7 +63,7 @@ it('keeps every web text colour at 4.5:1 on every surface text sits on', () => {
 				pairs(
 					webPalettes[scheme],
 					['ink', 'ink2', 'ink3', 'warning', 'error', 'healthy', 'progress', 'inactive', 'new', 'scheduled'],
-					['canvas', 'overlay', 'selected']
+					['canvas', 'group', 'overlay', 'selected']
 				),
 				webPalettes[scheme].canvas
 			)

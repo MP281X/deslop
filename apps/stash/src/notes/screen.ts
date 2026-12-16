@@ -1,9 +1,8 @@
-import {Array, Function, Option, Record, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, String} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {dayOf} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 
 import {Action, ShareId} from '#reads'
@@ -12,7 +11,7 @@ import {NoteId} from './contract.ts'
 import type {NoteItem} from './contract.ts'
 import {ORGANIZER_DENIED, ORGANIZER_FAILED} from './shared.ts'
 
-import {Message, noteRow, savedDay} from '#home/screen.ts'
+import {Message, noteRow} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 
 // Stash's own reasons a save failed that help its owner, word for word. A stored reason can also hold a provider's or a tool's answer, which can name people or links, so any other text shows as the general reason.
@@ -79,19 +78,5 @@ export function libraryRow(note: NoteItem, now: DateTime.Utc) {
 		return {...row, indicator: {label: 'Failed', state: 'error'} as const, line: reasonOf(note), status: note.status}
 	}
 	if (note.status === 'organizing') return {...row, indicator: READING, status: note.status}
-	return {...row, indicator: row.fresh ? ({label: 'New', state: 'new'} as const) : undefined, status: note.status}
-}
-
-// The stream is newest first. Group adjacent saves by the same device-local day on both hosts.
-export function daysOf(notes: readonly NoteItem[], now: DateTime.Utc) {
-	return pipe(
-		notes,
-		Array.groupBy(note => dayOf(note.createdAt, now)),
-		Record.toEntries,
-		Array.map(entry => ({
-			key: entry[0],
-			label: savedDay(Array.headNonEmpty(entry[1]).createdAt, now),
-			rows: Array.map(entry[1], note => libraryRow(note, now))
-		}))
-	)
+	return {...row, indicator: undefined, status: note.status}
 }

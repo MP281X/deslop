@@ -1,27 +1,24 @@
 import {Function, Option} from 'effect'
 
-import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebVocabulary} from '@deslop/components/web/page'
-import {headerActions, rangeControl, splitPane} from '@deslop/components/web/split'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import {headerActions, splitPane} from '@deslop/components/web/split'
 
 import {scopeApp} from '#app'
 import {ScopeRoute} from '#reads'
 
 import {detail} from '#detail/web.ts'
-import {toolbarOf} from '#directory/screen.ts'
 import {home} from '#list/web.ts'
 import {metricDetail} from '#metrics/web.ts'
 import {parentSearch} from '#operations/screen.ts'
 import {SourceBrowser} from '#search/screen.ts'
-import {closeButton, reloadSearch, SaveSearch, searchButton, searchField, viewPages} from '#search/web.ts'
+import {closeButton, reloadSearch, SaveSearch, searchField, viewPages} from '#search/web.ts'
 
 const ui = webComponents<never>()
 
-// Scope's one screen: the operations and the runs over the range beside the one chosen.
+// Scope's one screen: every app's hour and the last ten days' incidents, beside what was chosen.
 export function ScopeWebApp(elements: WebVocabulary) {
 	const previous = reloadSearch()
 	return scopeApp()(elements, (h, screen) =>
@@ -34,7 +31,8 @@ export function ScopeWebApp(elements: WebVocabulary) {
 					saved => screen.accountGeneration === 0 && Option.contains(screen.searchOwner, saved.owner)
 				),
 				range: screen.range,
-				route: screen.route
+				route: screen.route,
+				web: true
 			},
 			view: filter =>
 				Option.match(shellProblem(h, ui, screen), {
@@ -52,6 +50,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									},
 									() => screen.depth > 0
 								),
+								beside: screen.detail.state !== 'empty' || Option.isSome(screen.metric),
 								detail: Option.match(screen.metric, {
 									onNone: () => detail(h, screen),
 									onSome: metric => metricDetail(h, metric, screen.range, screen.retry)
@@ -59,19 +58,8 @@ export function ScopeWebApp(elements: WebVocabulary) {
 								detailKey: screen.selection.id,
 								list: {
 									content: () => home(h, screen, filter),
-									controls: [
-										rangeControl(h, {
-											// The range is the toolbar's choice named `range:`.
-											choose: ((el, event, idOf) =>
-												screen.toolbar.choose(el, event, payload =>
-													Option.map(idOf(payload), id => `range:${id}`)
-												)) satisfies ToolbarOptions['choose'],
-											ranges: TimeFrame.literals,
-											selected: screen.range
-										}),
-										filter.searching ? closeButton(h, filter) : searchButton(h, filter),
-										headerActions(h, toolbarOf(screen))
-									],
+									// No permanent search: `/` opens the logs' own, which a close returns from.
+									controls: [filter.searching && closeButton(h, filter), headerActions(h, screen.toolbar)],
 									// The log search draws its own state under the field, which stays while it reads.
 									read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 									// The field stays in the header while a mode's first read lands; only its rows wait.

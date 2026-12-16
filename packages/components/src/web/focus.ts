@@ -174,69 +174,60 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 	})
 )
 
-// One Tab stop for a group of choices or rows: the chosen one, else the first. The arrows walk the rest, and a group drawn again keeps a single stop.
-function rove(name: string, stops: string, current: string, orientation: ListNavigation.Orientation) {
-	return Mount.makeStream(name, {args: {}}, (node: HTMLElement) =>
-		watch<never>(() => {
-			function items() {
-				return Array.fromIterable(node.querySelectorAll<HTMLElement>(stops))
+// One Tab stop per list. The arrow keys move between row links and leave each separate action in the Tab order.
+export const RoveRows = Mount.makeStream('RoveSplitRows', {args: {}}, (node: HTMLElement) =>
+	watch<never>(() => {
+		function items() {
+			return Array.fromIterable(
+				node.querySelectorAll<HTMLElement>(':scope > [role="listitem"] > :is(a[href], button):not(.split-button)')
+			)
+		}
+		function settle() {
+			const all = items()
+			// The focused item, else the chosen one, else the first.
+			const stop = Option.firstSomeOf([
+				Array.findFirst(all, item => item === document.activeElement),
+				Array.findFirst(all, item => item.matches('[aria-current]:not([aria-current="false"])')),
+				Array.head(all)
+			])
+			for (const item of all) {
+				const tabIndex = Option.contains(stop, item) ? 0 : -1
+				if (item.tabIndex !== tabIndex) item.tabIndex = tabIndex
 			}
-			function settle() {
-				const all = items()
-				// The focused item, else the chosen one, else the first.
-				const stop = Option.firstSomeOf([
-					Array.findFirst(all, item => item === document.activeElement),
-					Array.findFirst(all, item => item.matches(current)),
-					Array.head(all)
-				])
-				for (const item of all) {
-					const tabIndex = Option.contains(stop, item) ? 0 : -1
-					if (item.tabIndex !== tabIndex) item.tabIndex = tabIndex
-				}
-			}
-			function onKeyDown(event: KeyboardEvent) {
-				const all = items()
-				const move = arrowed(event.key, all, orientation)
-				if (move.at < 0 || Predicate.isUndefined(move.next) || move.next < 0 || move.next === move.at) return
-				event.preventDefault()
-				all[move.next]?.focus()
-				settle()
-			}
-			const frame = MutableRef.make(Option.none<number>())
-			const observer = new MutationObserver(() => {
-				if (Option.isSome(MutableRef.get(frame))) return
-				MutableRef.set(
-					frame,
-					Option.some(
-						requestAnimationFrame(() => {
-							MutableRef.set(frame, Option.none())
-							settle()
-						})
-					)
-				)
-			})
-			observer.observe(node, {attributeFilter: ['aria-current', 'aria-pressed'], childList: true, subtree: true})
-			node.addEventListener('keydown', onKeyDown)
-			node.addEventListener('focusin', settle)
+		}
+		function onKeyDown(event: KeyboardEvent) {
+			const all = items()
+			const move = arrowed(event.key, all, 'vertical')
+			if (move.at < 0 || Predicate.isUndefined(move.next) || move.next < 0 || move.next === move.at) return
+			event.preventDefault()
+			all[move.next]?.focus()
 			settle()
-			return () => {
-				Option.match(MutableRef.get(frame), {
-					onNone: Function.constVoid,
-					onSome: pending => cancelAnimationFrame(pending)
-				})
-				observer.disconnect()
-				node.removeEventListener('keydown', onKeyDown)
-				node.removeEventListener('focusin', settle)
-			}
+		}
+		const frame = MutableRef.make(Option.none<number>())
+		const observer = new MutationObserver(() => {
+			if (Option.isSome(MutableRef.get(frame))) return
+			MutableRef.set(
+				frame,
+				Option.some(
+					requestAnimationFrame(() => {
+						MutableRef.set(frame, Option.none())
+						settle()
+					})
+				)
+			)
 		})
-	)
-}
-
-export const RoveSegments = rove('RoveSplitSegments', ':scope > button', '[aria-pressed="true"]', 'horizontal')
-// Each row's own link or button, such as an operation's link or a group's toggle; a row's action button keeps its own Tab stop, and a row with nothing to open has none. A list nested in a row, such as an open group's, roves on its own.
-export const RoveRows = rove(
-	'RoveSplitRows',
-	':scope > [role="listitem"] > :is(a[href], button):not(.split-button)',
-	'[aria-current]:not([aria-current="false"])',
-	'vertical'
+		observer.observe(node, {attributeFilter: ['aria-current', 'aria-pressed'], childList: true, subtree: true})
+		node.addEventListener('keydown', onKeyDown)
+		node.addEventListener('focusin', settle)
+		settle()
+		return () => {
+			Option.match(MutableRef.get(frame), {
+				onNone: Function.constVoid,
+				onSome: pending => cancelAnimationFrame(pending)
+			})
+			observer.disconnect()
+			node.removeEventListener('keydown', onKeyDown)
+			node.removeEventListener('focusin', settle)
+		}
+	})
 )

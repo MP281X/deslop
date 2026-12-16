@@ -1,7 +1,6 @@
-import {Array, Filter, Function, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, String} from 'effect'
 
 import {Mount} from 'effect/ui'
-import type {View} from 'effect/ui'
 
 import {shellProblem} from '@deslop/components/shell'
 import '@deslop/components/web/library.css'
@@ -13,71 +12,65 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
-import {headerActions, list, searchField, section, sheet, splitPane, viewControl} from '@deslop/components/web/split'
+import {headerActions, list, searchField, section, sheet, splitPane} from '@deslop/components/web/split'
 import {breaks, statusMessage} from '@deslop/components/web/styles'
-import {LogoTile} from '@deslop/components/web/tile'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {Message, storedSymbolOfTag, tagOfRowId, tagRowId} from './screen.ts'
+import {Message, tagRowId} from './screen.ts'
 
-import type {TagName} from '#notes/contract.ts'
 import type {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
-import {image} from '#notes/web.ts'
+import {image, pile} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
-import {article, cell, entry} from '#saved/web.ts'
-import {tagMarkOf} from '#tags/screen.ts'
+import {article, entry} from '#saved/web.ts'
 
 const components = webComponents<never>()
 
-// A tag's row, its mark in its topic's tone, which opens its page beside the list and stands out while the detail shows it.
-function tagRow(h: WebHost, screen: StashScreen, tag: TagName, value: string) {
-	const mark = tagMarkOf(tag, storedSymbolOfTag(screen.home.tags, tag))
-	return Row.Root(h, {key: tagRowId(tag)}).children(
-		Row.Content(h, {
-			current: Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === tag),
-			target: {
-				href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
-				open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
-			}
-		}).children(
-			LogoTile(h, {symbol: mark.web, tint: colors[mark.tone]}),
-			Row.Title(h, {text: tag}),
-			!String.isEmpty(value) && Row.Value(h, {text: value})
+type Tagged = StashScreen['home']['tags'][number]
+
+// A tag's row: its newest pictures stacked before its name, which opens its page beside the list and stands out while the detail shows it.
+function tagRow(h: WebHost, screen: StashScreen, found: Tagged) {
+	return Row.Root(h, {key: tagRowId(found.tag)})
+		.class('stash-tag-row')
+		.children(
+			Row.Content(h, {
+				current: Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === found.tag),
+				target: {
+					href: StashRoute.Tag.href({params: {tag: found.tag}, search: {range: Option.some(screen.home.range)}}),
+					open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, found.tag)
+				}
+			}).children(pile(h, screen, found.previews), Row.Title(h, {text: found.tag}))
 		)
-	)
 }
 
 function entries(h: WebHost, screen: StashScreen, notes: readonly ReturnType<typeof libraryRow>[]) {
 	return Array.map(notes, note => entry(h, screen, note))
 }
 
-// Keep saves without pictures accessible as compact rows below the gallery.
-function pictures(h: WebHost, screen: StashScreen) {
-	const [pictured, without] = pipe(
-		screen.home.days,
-		Array.flatMap(Struct.get('rows')),
-		Array.partition(Filter.fromPredicate(note => Option.isSome(screen.picture(note))))
+// Every tag over its newest pictures; with saves but none tagged yet, why the list is empty.
+function tagList(h: WebHost, screen: StashScreen) {
+	if (Array.isReadonlyArrayNonEmpty(screen.home.tags)) {
+		return list(h, {
+			key: 'tags',
+			rows: section(
+				h,
+				'tags',
+				'',
+				Array.map(screen.home.tags, found => tagRow(h, screen, found))
+			)
+		})
+	}
+	return (
+		Array.isReadonlyArrayNonEmpty(screen.home.notes) &&
+		h.p.key('no-tags').class('split-state').style(statusMessage).children('Tags appear once Stash reads a save.')
 	)
-	return list(h, {
-		key: 'gallery',
-		rows: [
-			Array.isReadonlyArrayNonEmpty(pictured) &&
-				h.div
-					.key('pictures')
-					.class('stash-pictures')
-					.attr('role', 'list')
-					.children(Array.map(pictured, note => cell(h, screen, note))),
-			Array.isReadonlyArrayNonEmpty(without) && section(h, 'without', 'Without pictures', entries(h, screen, without))
-		]
-	})
 }
 
 // A search shows the tags it names, then the notes it finds, in place of the home.
-function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<StashScreen['home']['results']>) {
-	const tags = Array.map(results.tags, match => tagRow(h, screen, match.tag, match.line))
+function searchResults(h: WebHost, screen: StashScreen, results: Option.Option.Value<StashScreen['home']['results']>) {
+	const tags = Array.map(results.tags, tag => tagRow(h, screen, tag))
 	const notes = entries(h, screen, results.rows)
 	return list(h, {
 		key: 'found',
@@ -109,23 +102,17 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 	})
 }
 
-// A tag's rules sit beside the list of saves, so the home and a tag's page are one screen.
+// A tag's rules sit beside the list, so the home and a tag's page are one screen. The list holds every save, or every tag when the toolbar switches to them; its search shows only once `/` opens it.
 export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => CaptureOffer) {
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
-			const range = Option.some(screen.home.range)
-			const shownTag = Option.flatMap(screen.selection.id, tagOfRowId)
-			// Each tag's bar is its share of the busiest tag's saves.
-			const busiest = Array.reduce(screen.home.tags, 1, (most, tag) => Number.max(most, tag.count))
 			return h.div.children(
 				splitPane(h, {
 					app: 'stash',
-					back: Option.map(screen.selection.id, () => ({
-						href: StashRoute.Home.href({search: {range}}),
-						press: screen.selection.back
-					})),
-					detail: screen.articleOpen ? article(h, screen) : detail(h, screen),
+					back: Option.map(screen.selection.id, () => ({...screen.parent, press: screen.selection.back})),
+					beside: Option.isSome(screen.article) || Option.isSome(screen.detail),
+					detail: screen.articleOpen || Option.isSome(screen.article) ? article(h, screen) : detail(h, screen),
 					detailKey: screen.selection.id,
 					list: {
 						content: () => [
@@ -147,55 +134,41 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							),
 							Option.match(screen.home.results, {
 								onNone: () =>
-									screen.view === 'pictures'
-										? pictures(h, screen)
-										: list(h, {
-												key: 'days',
-												rows: Array.map(screen.home.days, day =>
-													section(h, day.key, day.label, entries(h, screen, day.rows))
-												)
-											}),
-								onSome: results => found(h, screen, results)
+									screen.view === 'tags'
+										? tagList(h, screen)
+										: list(h, {key: 'saves', rows: section(h, 'saves', '', entries(h, screen, screen.home.rows))}),
+								onSome: results => searchResults(h, screen, results)
 							})
 						],
 						controls: [
-							!empty &&
-								Option.isNone(screen.home.results) &&
-								viewControl(h, {
-									choose: screen.viewChoose,
-									label: 'Show saves as',
-									selected: screen.view,
-									views: [
-										{id: 'list', label: 'List', symbol: 'list.bullet'},
-										{id: 'pictures', label: 'Pictures', symbol: 'square.grid.2x2'}
-									]
-								}),
-							h.div.class('design-toolbar').children(
-								h.label
-									.class('design-control design-icon-control design-toolbar-symbol stash-photo')
-									.attr('title', 'Choose photo')
-									.children(
-										Icon(h, 'photo', ICON_SIZE),
-										screen
-											.choosePhoto(h.input, 'change', photo)
-											.attrs({accept: 'image/*', 'aria-label': 'Choose photo', type: 'file'})
-											.disabled(!screen.canCapture)
-											.value('')
-									)
-							),
+							screen
+								.watchList(
+									h.div.class('design-toolbar'),
+									Mount.map(WatchLayout({}), bounds => Message.ListShown({shown: bounds.width > 0}))
+								)
+								.children(
+									h.label
+										.class('design-control design-icon-control design-toolbar-symbol stash-photo')
+										.attr('title', 'Choose photo')
+										.children(
+											Icon(h, 'photo', ICON_SIZE),
+											screen
+												.choosePhoto(h.input, 'change', photo)
+												.attrs({accept: 'image/*', 'aria-label': 'Choose photo', type: 'file'})
+												.disabled(!screen.canCapture)
+												.value('')
+										)
+								),
 							headerActions(h, screen.toolbar)
 						],
 						read: screen.notesRead,
 						search:
-							!empty &&
+							screen.searchOpen &&
 							searchField(
 								h,
 								screen
 									.searchInput(
-										screen.searchField(
-											h.input,
-											Mount.map(WatchLayout({}), bounds => Message.SearchVisible({visible: bounds.width > 0}))
-										),
+										screen.closeSearch(screen.leaveSearch(screen.searchField(h.input), 'blur'), 'keydown'),
 										'input'
 									)
 									.attrs({
@@ -208,42 +181,11 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 										spellcheck: 'false',
 										type: 'search'
 									})
-									.value(screen.searchText),
-								{shortcut: '/'}
+									.value(screen.searchText)
 							),
-						title: 'Stash'
+						title: screen.view === 'tags' ? 'Tags' : 'Stash'
 					},
 					notice: screen.saved,
-					// Every save, then every tag with all its notes, the busiest first, as the iPhone and a tag's page count them.
-					pages: [
-						{
-							count: Option.none(),
-							current: Option.isNone(shownTag) && !screen.articleOpen,
-							href: StashRoute.Home.href({search: {range}}),
-							label: 'All saves',
-							mark: Option.none(),
-							press: Option.some(screen.selection.back),
-							share: Option.none(),
-							symbol: Option.some('list.bullet'),
-							tint: Option.none()
-						},
-						...Array.map(screen.home.tags, tag => {
-							const mark = tagMarkOf(tag.name, tag.symbol)
-							return {
-								count: Option.some(tag.count),
-								current: Option.contains(shownTag, tag.name),
-								href: StashRoute.Tag.href({params: {tag: tag.name}, search: {range}}),
-								label: tag.name,
-								mark: Option.none(),
-								press: Option.some(<B extends View.PartTarget<string>>(link: B, event: string) =>
-									screen.openTag(link, event, tag.name)
-								),
-								share: Option.some(tag.count / busiest),
-								symbol: Option.some(mark.web),
-								tint: Option.some(colors[mark.tone])
-							}
-						})
-					],
 					retry: screen.retry
 				}).attr('data-stash', ''),
 				...Option.toArray(

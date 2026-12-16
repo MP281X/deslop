@@ -86,7 +86,7 @@ export function healthView(
 						)
 					)
 			}),
-			...workloadSections(h, apps, means, memoryTotal, Option.none()),
+			...workloadSections(h, apps, means, memoryTotal),
 			Array.isReadonlyArrayNonEmpty(sites) &&
 				section(
 					h,

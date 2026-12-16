@@ -1,6 +1,7 @@
 import {Array, Function, Option} from 'effect'
 
 import {Figure, countFormat} from '@deslop/components/format'
+import type {State} from '@deslop/components/tokens'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {section} from '@deslop/components/web/split'
@@ -12,13 +13,9 @@ import type {ServerRow} from './screen.ts'
 import {gatewayRow} from '#figure/web.ts'
 import type {RowControlsOptions} from '#figure/web.ts'
 
-// A server's logo: our own app's icon, the service's own, or a link where it has none; on its row a connected server's carries the green dot.
-export function serverMark(h: WebHost, server: ServerRow, options: {readonly dot?: boolean} = {}) {
-	return LogoTile(h, {
-		...Option.getOrUndefined(server.mark),
-		...(options.dot === true && {state: 'healthy' as const}),
-		symbol: 'link'
-	})
+// A server's logo: our own app's icon, the service's own, or a link where it has none, with the dot of a state it is in.
+export function serverMark(h: WebHost, server: ServerRow, options: {readonly state?: State} = {}) {
+	return LogoTile(h, {...Option.getOrUndefined(server.mark), ...options, symbol: 'link'})
 }
 
 // The same row on the web and in a reply. The main target opens a detail or discloses instructions.
@@ -39,7 +36,7 @@ export function serverRow(
 			}),
 			fraction: Option.getOrElse(options.calls, Function.constant(0)) / options.most
 		},
-		mark: serverMark(h, server, {dot: state.state === 'healthy'}),
+		mark: serverMark(h, server, state.state === 'healthy' ? {state: 'healthy'} : {}),
 		name: server.name,
 		state
 	})

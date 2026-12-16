@@ -10,7 +10,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthRoute} from '#reads'
 
-import {homeOf, totalOf} from './screen.ts'
+import {homeOf, requestBoard, totalOf} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
 import {Writes} from '#identity/screen.ts'
@@ -54,11 +54,7 @@ function accountOf(role: Role) {
 
 const viewer = accountOf('Member')
 
-function modelOf(
-	sessions: readonly ListedSession[],
-	requests: AsyncResult.AsyncResult<readonly SlotRequests[]>,
-	range: TimeFrame
-) {
+function modelOf(sessions: readonly ListedSession[], requests: AsyncResult.AsyncResult<readonly SlotRequests[]>) {
 	return {
 		account: AsyncResult.success(Option.some(viewer)),
 		admission: Option.none(),
@@ -68,7 +64,7 @@ function modelOf(
 		ending: Option.none(),
 		people: AsyncResult.initial(),
 		requests,
-		route: AuthRoute.Home({search: {range: Option.some(range)}}),
+		route: AuthRoute.Home({search: {}}),
 		sessions: AsyncResult.success(sessions),
 		signInError: Option.none(),
 		writes: Writes.make({count: 0, feedback: 'success'})
@@ -83,7 +79,7 @@ function boardOf(
 	at: DateTime.Utc
 ) {
 	return Option.getOrThrow(
-		homeOf(modelOf(sessions, AsyncResult.success(requests), range), at, Option.some(viewer)).board
+		requestBoard(modelOf(sessions, AsyncResult.success(requests)), at, Option.some(viewer), range)
 	)
 }
 
@@ -158,10 +154,10 @@ it('splits the requests by session and device, and ignores sessions that are gon
 	assert.deepStrictEqual(board.moments[20], {allowed: 7, denied: 3})
 })
 
-it('lists sessions with requests in the range first, then the newest lease, each with the whole days it has left', () => {
+it('preserves the server’s most-recent-activity order across ranges and keeps lease days', () => {
 	const phoneAgent = 'Mozilla/5.0 (iPhone) Safari/604.1'
 	const board = boardOf(
-		[session('old', phoneAgent, 649), session('fresh', phoneAgent, 1), session('busy', phoneAgent, 72)],
+		[session('fresh', phoneAgent, 1), session('busy', phoneAgent, 72), session('old', phoneAgent, 649)],
 		[sent('busy', 2, 1, 0)],
 		'24h',
 		now
@@ -169,25 +165,25 @@ it('lists sessions with requests in the range first, then the newest lease, each
 	assert.deepStrictEqual(
 		Array.map(board.rows, row => [row.id, row.active, row.daysLeft]),
 		[
-			['busy', true, 27],
 			['fresh', false, 30],
+			['busy', true, 27],
 			['old', false, 3]
 		]
 	)
 	assert.strictEqual(
-		DateTime.toEpochMillis(board.rows[1]?.endsAt ?? now),
+		DateTime.toEpochMillis(board.rows[0]?.endsAt ?? now),
 		DateTime.toEpochMillis(now) - HOUR + 30 * 24 * HOUR
 	)
 })
 
 it('draws each section once its own reads arrive, and says where one could not be read', () => {
-	const waiting = homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer))
+	const waiting = homeOf(modelOf([phone], AsyncResult.initial()), now, Option.some(viewer))
 	assert.deepStrictEqual([waiting.read, waiting.paneReads.Session], [LOADING, LOADING])
-	assert.deepStrictEqual(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).read, READY)
+	assert.deepStrictEqual(homeOf(modelOf([phone], AsyncResult.success([])), now, Option.some(viewer)).read, READY)
 	const admin = accountOf('Admin')
 	const home = homeOf(
 		{
-			...modelOf([phone], AsyncResult.success([]), '24h'),
+			...modelOf([phone], AsyncResult.success([])),
 			account: AsyncResult.success(Option.some(admin)),
 			people: AsyncResult.failure(
 				Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})}))
@@ -202,7 +198,7 @@ it('draws each section once its own reads arrive, and says where one could not b
 	// An admin's people draw while the sessions and their requests are still on their way, with no board of zeroes.
 	const people = homeOf(
 		{
-			...modelOf([phone], AsyncResult.initial(), '24h'),
+			...modelOf([phone], AsyncResult.initial()),
 			account: AsyncResult.success(Option.some(admin)),
 			people: AsyncResult.success([]),
 			sessions: AsyncResult.initial()
@@ -220,8 +216,8 @@ it('keeps the rows of a read that failed to refresh and says the figures may be 
 		Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})),
 		{previousSuccess: Option.some(AsyncResult.success([]))}
 	)
-	const home = homeOf({...modelOf([phone], AsyncResult.success([]), '24h'), requests: stale}, now, Option.some(viewer))
+	const home = homeOf({...modelOf([phone], AsyncResult.success([])), requests: stale}, now, Option.some(viewer))
 	assert.deepStrictEqual(home.read, READY)
 	assert.deepStrictEqual(home.stale, Option.some('Couldn’t refresh requests'))
-	assert.isTrue(Option.isNone(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).stale))
+	assert.isTrue(Option.isNone(homeOf(modelOf([phone], AsyncResult.success([])), now, Option.some(viewer)).stale))
 })

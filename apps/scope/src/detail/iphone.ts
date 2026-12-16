@@ -3,9 +3,19 @@ import {Array, Duration, Number, Function, Option, Predicate, Struct, pipe} from
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {chartCell, fact, list, meter, row, rowAction, section, stateMark} from '@deslop/components/native/pane'
+import {
+	chartCell,
+	fact,
+	list,
+	meter,
+	opensMark,
+	row,
+	rowAction,
+	section,
+	stateMark
+} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
-import {loadingSection, unavailable} from '@deslop/components/native/states'
+import {listMessage, loadingSection, unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -15,6 +25,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {ScopeScreen} from '#app'
 
 import {boardOfActivity} from '#activity/screen.ts'
+import {appTitle} from '#activity/shared.ts'
 import {operationLine} from '#directory/screen.ts'
 import {logRow, retryRow} from '#list/iphone.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
@@ -252,11 +263,7 @@ function body(h: PhoneHost, screen: ScopeScreen, theme: Theme, ready: Option.Opt
 // What an empty detail says: no runs in the range for a known operation, an unknown chosen name, else nothing.
 function emptyDetail(screen: ScopeScreen) {
 	if (Option.isSome(screen.operationHeading)) {
-		return unavailableColumn({
-			cause: 'Choose a longer range to see older runs.',
-			symbol: 'list.bullet',
-			title: 'No Traces in This Time Frame'
-		})
+		return unavailableColumn({symbol: 'list.bullet', title: 'No Runs Today'})
 	}
 	if (Option.isSome(screen.selection.id)) {
 		return unavailableColumn({
@@ -268,8 +275,41 @@ function emptyDetail(screen: ScopeScreen) {
 	return {content: Function.constUndefined, read: READY, title: ''}
 }
 
-// The detail beside or over the list: the chosen operation, else the first of the list.
+// An app's operations over the day, the failing first with their failed share; selecting one opens its runs.
+function appOperations(screen: ScopeScreen, theme: Theme) {
+	return list<never>(system, {
+		key: 'operations',
+		meterRows: true,
+		rows: [
+			Predicate.isNotUndefined(screen.overviewNotice) && retryRow(theme, screen.overviewNotice, screen.retry),
+			Array.isReadonlyArrayEmpty(screen.operations)
+				? listMessage<never>(system, {symbol: 'list.bullet', title: 'No Runs Today'})
+				: section<never>(
+						system,
+						'operations',
+						'',
+						Array.map(screen.operations, operation =>
+							row<never>(system, theme, {
+								action: opensMark<never>(system, 'inside'),
+								figures:
+									operation.failed &&
+									meter<never>(system, theme.scheme, operation.failureShare, {label: operation.label, tone: 'error'}),
+								id: operation.id,
+								label: operation.label,
+								name: operation.title
+							})
+						)
+					)
+		],
+		selection: {id: Option.fromUndefinedOr(screen.defaultId), select: screen.chosen}
+	})
+}
+
+// The detail beside or over the list: an app's operations, the chosen operation, or beside the home the incident it shows.
 export function detail(h: PhoneHost, screen: ScopeScreen, theme: Theme): ColumnOptions<never> {
+	if (Predicate.isNotUndefined(screen.appPage)) {
+		return {content: () => appOperations(screen, theme), read: screen.listRead, title: appTitle(screen.appPage)}
+	}
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {

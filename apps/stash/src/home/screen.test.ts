@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {dayOf, inZone} from '@deslop/components/format'
 
-import {Action, SavedArticle, SavedStash, StashRoute} from '#reads'
+import {Action, SavedArticle, SavedStash, StashRoute, parentOf} from '#reads'
 
 import {
 	availablePicture,
@@ -15,15 +15,17 @@ import {
 	keptFile,
 	landed,
 	noteRow,
+	pillLines,
 	settle,
 	tagMatches,
+	tagPreviews,
 	waitingNotes,
 	writing
 } from './screen.ts'
 import type {Model} from './screen.ts'
 
 import {NoteId, NoteItem, Page, TagItem, TagName} from '#notes/contract.ts'
-import {daysOf, libraryRow} from '#notes/screen.ts'
+import {libraryRow} from '#notes/screen.ts'
 import {reading, showing, shownArticle, shownTag} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
@@ -45,6 +47,26 @@ function note(status: NoteItem['status']) {
 		title: 'A post',
 		url: Option.some('https://example.com/post')
 	} satisfies typeof NoteItem.json.Type
+}
+
+const TRAVEL = TagName.make('travel')
+
+function saved(id: string, options: {readonly picture: boolean; readonly tags: readonly TagName[]}) {
+	const found = NoteId.make(`00000000-0000-4000-8000-00000000000${id}`)
+	return NoteItem.make({
+		...note('ready'),
+		id: found,
+		picture: options.picture ? Option.some(`/api/notes/${found}/pictures/0`) : Option.none(),
+		tags: options.tags
+	})
+}
+
+function pill(tag: string) {
+	return {previews: [tag], tag}
+}
+
+function pillNames(lines: readonly (readonly ReturnType<typeof pill>[])[]) {
+	return Array.map(lines, Array.map(Struct.get('tag')))
 }
 
 function listing(notes: Model['notes']) {
@@ -158,9 +180,9 @@ it('drops the previous article body before showing the next title', () => {
 	const model = {
 		...listing(AsyncResult.success([first, {...first, id: second, summary: 'Second summary', title: 'Second'}])),
 		article: AsyncResult.success('First article'),
-		route: StashRoute.Article({params: {id: ID}})
+		route: StashRoute.Article({params: {id: ID}, search: {}})
 	}
-	const next = showing(model, {...model, route: StashRoute.Article({params: {id: second}})})
+	const next = showing(model, {...model, route: StashRoute.Article({params: {id: second}, search: {}})})
 	assert.isTrue(AsyncResult.isInitial(next.article))
 	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).body, 'Second summary')
 })
@@ -210,7 +232,7 @@ it('opens the home on the newest save that opens, keeps its body when that save 
 	assert.deepStrictEqual(shownTag(home), Option.none())
 	assert.isFalse(reading(home, tagged.createdAt).articleOpen)
 	const read = {...home, article: AsyncResult.success('The body')}
-	const chosen = showing(read, {...read, route: StashRoute.Article({params: {id: second}})})
+	const chosen = showing(read, {...read, route: StashRoute.Article({params: {id: second}, search: {}})})
 	assert.strictEqual(Option.getOrThrow(reading(chosen, tagged.createdAt).article).body, 'The body')
 	const unread = {...listing(AsyncResult.success([note('failed')])), feed: AsyncResult.success([])}
 	assert.deepStrictEqual(shownArticle(unread), Option.none())
@@ -218,13 +240,17 @@ it('opens the home on the newest save that opens, keeps its body when that save 
 
 it('shows the summary while the body loads, and calls it a summary only when the body will not come', () => {
 	const ready = {...note('ready'), summary: 'The summary'}
-	const model = {...listing(AsyncResult.success([ready])), route: StashRoute.Article({params: {id: ID}})}
+	const model = {...listing(AsyncResult.success([ready])), route: StashRoute.Article({params: {id: ID}, search: {}})}
 	const loading = reading(model, ready.createdAt)
 	assert.strictEqual(loading.articleRead._tag, 'Ready')
 	assert.strictEqual(Option.getOrThrow(loading.article).body, 'The summary')
 	assert.isFalse(Option.getOrThrow(loading.article).summaryOnly)
 	const shown = reading({...model, article: AsyncResult.success('The body')}, ready.createdAt)
 	assert.strictEqual(Option.getOrThrow(shown.article).body, 'The body')
+	assert.strictEqual(Option.getOrThrow(shown.article).note.description, 'The summary')
+	assert.strictEqual(Option.getOrThrow(loading.article).note.description, '')
+	const same = reading({...model, article: AsyncResult.success(' The summary ')}, ready.createdAt)
+	assert.strictEqual(Option.getOrThrow(same.article).note.description, '')
 })
 
 it('keeps the bodies and pages read last for saves and tags that still exist, newest first', () => {
@@ -271,22 +297,36 @@ it('keeps the bodies and pages read last for saves and tags that still exist, ne
 	assert.deepStrictEqual(pruned.pages, [])
 })
 
-it('heads a day with its weekday this year and its year before', () => {
+it('stacks a tag over its newest saves that still have a picture, newest first', () => {
 	const now = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
-	const days = daysOf(
-		[
-			NoteItem.make({...note('ready'), createdAt: DateTime.makeUnsafe('2026-12-13T12:00:00Z')}),
-			NoteItem.make({...note('ready'), createdAt: DateTime.makeUnsafe('2025-12-13T12:00:00Z')})
-		],
-		now
-	)
-	assert.deepStrictEqual(Array.map(days, Struct.get('label')), [
-		inZone(DateTime.makeUnsafe('2026-12-13T12:00:00Z'), 'weekday'),
-		dayOf(DateTime.makeUnsafe('2025-12-13T12:00:00Z'), now)
-	])
+	const notes = [
+		saved('1', {picture: true, tags: [TRAVEL]}),
+		saved('2', {picture: false, tags: [TRAVEL]}),
+		saved('3', {picture: true, tags: [TagName.make('design')]}),
+		saved('4', {picture: true, tags: [TRAVEL]}),
+		saved('5', {picture: true, tags: [TRAVEL]}),
+		saved('6', {picture: true, tags: [TRAVEL]})
+	]
+	function ids(thumbnails: Model['thumbnails']) {
+		return Array.map(tagPreviews(notes, thumbnails, {count: 3, now, tag: TRAVEL}), row => String.slice(row.id, -1))
+	}
+	assert.deepStrictEqual(ids({}), ['1', '4', '5'])
+	assert.deepStrictEqual(ids({[`/api/notes/${notes[3]?.id}/pictures/0`]: 'failed'}), ['1', '5', '6'])
 })
 
-it('marks a save new for its first day and names where it is from', () => {
+it('sets tag pills in lines as wide as they fit, a long name on a line of its own, and one a line at a budget of none', () => {
+	assert.deepStrictEqual(pillNames(pillLines([], 290)), [])
+	assert.deepStrictEqual(pillNames(pillLines([pill('swift'), pill('design'), pill('travel')], 290)), [
+		['swift', 'design', 'travel']
+	])
+	assert.deepStrictEqual(
+		pillNames(pillLines([pill('swift'), pill('a very long tag about photography at night'), pill('travel')], 290)),
+		[['swift'], ['a very long tag about photography at night'], ['travel']]
+	)
+	assert.deepStrictEqual(pillNames(pillLines([pill('swift'), pill('travel')], 0)), [['swift'], ['travel']])
+})
+
+it('names the author without a status on completed saves', () => {
 	const now = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
 	function row(at: string) {
 		return libraryRow(
@@ -299,7 +339,16 @@ it('marks a save new for its first day and names where it is from', () => {
 			now
 		)
 	}
-	assert.deepStrictEqual(row('2026-12-14T02:00:00Z').indicator, {label: 'New', state: 'new'})
+	assert.isUndefined(row('2026-12-14T02:00:00Z').indicator)
 	assert.isUndefined(row('2026-12-13T11:00:00Z').indicator)
 	assert.strictEqual(row('2026-12-14T02:00:00Z').byline, 'Lena Ruiz')
+})
+
+it('restores a source’s tag and range from its address, then returns to the list', () => {
+	const source = Option.getOrThrow(StashRoute.parse(`/saves/${ID}?tag=Travel&range=24h`))
+	const parent = parentOf(source)
+	assert.strictEqual(initialModel(source).view, 'tags')
+	assert.strictEqual(initialModel(parent).view, 'tags')
+	assert.strictEqual(StashRoute.print(parent), '/tags/Travel?range=24h')
+	assert.strictEqual(StashRoute.print(parentOf(parent)), '/?range=24h')
 })

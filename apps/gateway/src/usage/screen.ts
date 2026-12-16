@@ -29,7 +29,10 @@ import {AiUsageBucket} from '#ai-metering/contract.ts'
 import type {AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiKeyEntry, AiProvider} from '#ai-proxy/contract.ts'
 import {PROVIDER_ORDER, appName, modelOf} from '#ai-proxy/screen.ts'
+import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '#connections/contract.ts'
+import {serverState} from '#connections/screen.ts'
+import type {ServerRow} from '#connections/screen.ts'
 
 // A slot holds this many of a range's buckets: the buckets of a day or a week would crowd a chart.
 const MERGED: Readonly<Record<TimeFrame, number>> = {'1h': 1, '7d': 3, '10m': 1, '24h': 4, '30d': 1}
@@ -373,4 +376,52 @@ export function dollarTick(millionths: number) {
 	if (dollars === 0) return '0'
 	if (dollars >= 1) return String.String(dollars)
 	return millionths % 1000 === 0 ? dollars.toFixed(3) : String.String(dollars)
+}
+
+// One row's readings over the board, oldest first, as shares of its own busiest slot: a key's spend or a server's calls. The figure beside it says how much; the line says when.
+function trendOf(board: Board, read: (moment: Moment) => number) {
+	const values = Array.map(board.moments, read)
+	const peak = peakOf(0, values)
+	return Array.map(values, value => (peak > 0 ? value / peak : 0))
+}
+
+export function keyTrend(board: Board, provider: AiProvider) {
+	return trendOf(board, moment => moment.keys[provider]?.cost ?? 0)
+}
+
+export function callTrend(board: Board, id: ServerId) {
+	return trendOf(board, moment => moment.calls[id] ?? 0)
+}
+
+// What needs attention leads, every other keeping its order.
+function issuesFirst<A extends {readonly issue: boolean}>(items: readonly A[]) {
+	return Array.sortWith(items, item => (item.issue ? 0 : 1), Order.Number)
+}
+
+// The home's groups, what needs attention first: a group holding a key or server that does leads, and that row leads its group. The range is said once, over the first group.
+export function homeGroups<V>(
+	period: TimeFrame,
+	rows: {readonly keys: readonly KeyRow[]; readonly servers: readonly ServerRow[]},
+	view: {readonly key: (row: KeyRow) => V; readonly server: (row: ServerRow) => V}
+) {
+	const servers = Array.map(rows.servers, row => ({
+		issue: serverState(row).state !== 'healthy',
+		view: view.server(row)
+	}))
+	const keys = Array.map(rows.keys, row => ({issue: Option.isSome(row.flag), view: view.key(row)}))
+	return pipe(
+		[
+			{key: 'servers', rows: servers, title: 'Servers', unit: 'Calls'},
+			{key: 'keys', rows: keys, title: 'Keys', unit: 'Spend'}
+		],
+		Array.filter(group => Array.isReadonlyArrayNonEmpty(group.rows)),
+		Array.map(group => ({...group, issue: Array.some(group.rows, Struct.get('issue'))})),
+		issuesFirst,
+		Array.map((group, index) => ({
+			key: group.key,
+			rows: Array.map(issuesFirst(group.rows), Struct.get('view')),
+			title: group.title,
+			trailing: index === 0 ? `${group.unit} · ${period}` : group.unit
+		}))
+	)
 }

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, HashMap, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashMap, Number, Option, Struct, pipe} from 'effect'
 
 import {AppMeasurement, AppSample, CgroupPath, Counters, Disk, Point, Sample} from './contract.ts'
 import {alignedSamples, EMPTY_HISTORY, expired, historySamples, rollup, updateHistory} from './history.ts'
@@ -300,6 +300,14 @@ it('keeps a buffered point while its range still shows it', () => {
 	const point = Sample.make({...POINT, since: DateTime.makeUnsafe(0), step: Duration.seconds(10)})
 	assert.isFalse(expired(point, DateTime.makeUnsafe(610_000)))
 	assert.isTrue(expired(point, DateTime.makeUnsafe(610_001)))
+})
+
+it('keeps an hourly point for the ten days that read it after the week has passed', () => {
+	const point = Sample.make({...POINT, since: DateTime.makeUnsafe(0), step: Duration.hours(1)})
+	const tenDays = Duration.toMillis(Duration.sum(Duration.days(10), Duration.hours(1)))
+	assert.isFalse(expired(point, DateTime.makeUnsafe(Duration.toMillis(Duration.days(8)))))
+	assert.isFalse(expired(point, DateTime.makeUnsafe(tenDays)))
+	assert.isTrue(expired(point, DateTime.makeUnsafe(Number.increment(tenDays))))
 })
 
 it('updates the affected slot without moving the others, and includes the rolling left edge', () => {

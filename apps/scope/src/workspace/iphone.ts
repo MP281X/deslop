@@ -11,19 +11,18 @@ import {shellProblem} from '@deslop/components/shell'
 
 import {scopeApp} from '#app'
 
-import {rangeOf} from '#activity/iphone.ts'
 import {detail} from '#detail/iphone.ts'
 import {toolbarOf} from '#directory/screen.ts'
 import {home} from '#list/iphone.ts'
 import {metricDetail} from '#metrics/iphone.ts'
 import {SourceBrowser} from '#search/screen.ts'
 
-// Scope's one screen: the operations and the runs over the range beside the one chosen.
+// Scope's one screen: every app's hour and the last ten days' incidents, beside what was chosen.
 export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 	return scopeApp()(elements, (h, screen) =>
 		SourceBrowser(h, {
 			key: 'source',
-			props: {app: screen.directorySource, draft: Option.none(), range: screen.range, route: screen.route},
+			props: {app: screen.directorySource, draft: Option.none(), range: screen.range, route: screen.route, web: false},
 			view: filter =>
 				NativeTheme(h, theme => {
 					const ui = nativeComponents<never>(theme.scheme)
@@ -44,10 +43,9 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 									list: {
 										content: layout => home(h, screen, theme, filter, layout),
 										// Log search draws its own read state under the field.
-										range: rangeOf(screen),
 										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 										title: 'Scope',
-										toolbar: toolbarOf(screen),
+										toolbar: toolbarOf(screen, filter.mode),
 										// The same list while a mode's first read lands, so the search keeps the keyboard and only the rows wait.
 										waiting: layout => home(h, screen, theme, filter, layout)
 									},

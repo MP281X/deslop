@@ -135,11 +135,13 @@ export function postOf(flight: Flight) {
 	return flight.mode === 'train' ? 'Platform' : 'Gate'
 }
 
-// An imported number can already carry the airline's code: "BA178" stays, "178" becomes "BA 178".
+// A service's number as a departures board prints it, its designator joined to its digits: "178" and "BA 178" both read "BA178", a Frecciarossa "FR9515". An operator named in a word, such as Italo, keeps its space.
 export function titleOf(flight: Flight) {
 	if (String.isEmpty(flight.number)) return flight.airline
-	if (String.startsWith(flight.number, flight.airlineCode)) return flight.number
-	return `${flight.airlineCode} ${flight.number}`
+	const printed = String.startsWith(flight.number, flight.airlineCode)
+		? flight.number
+		: `${flight.airlineCode} ${flight.number}`
+	return flight.airlineCode.length > 3 ? printed : String.replaceAll(printed, /\s+/gu, '')
 }
 
 export function cityOf(place: Place) {
@@ -163,6 +165,34 @@ export function endsOf(flight: Flight) {
 		from: Option.getOrElse(flight.from.code, () => cityOf(flight.from)),
 		to: Option.getOrElse(flight.to.code, () => cityOf(flight.to))
 	}
+}
+
+// The two ends told apart at a glance: a flight's airport codes; within one city, each station's own name, "Termini → Tiburtina"; else each station's province code, or its city, before its own name, Centrale as the board shortens it, "MI C.le → RM Termini", or the code alone for a city's only station.
+export function shortEndsOf(flight: Flight) {
+	if (flight.mode === 'flight') {
+		return {
+			from: Option.getOrElse(flight.from.code, () => cityOf(flight.from)),
+			to: Option.getOrElse(flight.to.code, () => cityOf(flight.to))
+		}
+	}
+	const within = String.toUpperCase(cityOf(flight.from)) === String.toUpperCase(cityOf(flight.to))
+	function end(place: Place) {
+		const city = cityOf(place)
+		const prefix = Option.getOrElse(place.code, () => city)
+		// The station's own name within its city, as its departures board tells it from the city's others: "Roma Termini" is "Termini"; none when the name is the city's alone or does not start with it.
+		return pipe(
+			place.name,
+			Option.liftPredicate(name => String.startsWith(String.toLowerCase(name), `${String.toLowerCase(city)} `)),
+			Option.map(name => String.trim(String.slice(name, city.length))),
+			Option.filter(String.isNonEmpty),
+			Option.match({
+				// The station and its city may be in different languages. Prefer an unambiguous code to a clipped pair of full names.
+				onNone: () => (!within && (place.name === city || Option.isSome(place.code)) ? prefix : place.name),
+				onSome: part => (within ? part : `${prefix} ${String.replace(part, /\bCentrale\b/u, 'C.le')}`)
+			})
+		)
+	}
+	return {from: end(flight.from), to: end(flight.to)}
 }
 
 // A field the newer ticket leaves out keeps what the older one printed.

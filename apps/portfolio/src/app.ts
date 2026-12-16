@@ -1,9 +1,9 @@
-import {Number, Function, Option, Schema} from 'effect'
+import {HashSet, Number, Function, Option, Schema} from 'effect'
 
 import {Command, Component, Route, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {Control, chooseRow, chooseToolbar} from '@deslop/components/model'
+import {Control, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 
 import {ProfileScreen} from '#profile/shared.ts'
@@ -12,10 +12,6 @@ const PRINT = Control.cases.Command.make({id: 'print', label: 'Print', nativeSym
 
 export type PortfolioRoute = typeof PortfolioRoute.Type
 export const PortfolioRoute = Route.union({Cv: Route.make(ProfileScreen.cvPath), Home: Route.make('/')})
-
-// A row of the iPhone's list: the profile, or one job, project, study or skill area.
-export type EntryId = typeof EntryId.Type
-export const EntryId = Schema.String.pipe(Schema.brand('EntryId'))
 
 // A link the iPhone hands to the system: what it is called, such as `Email`, and its address.
 class Link extends Schema.Class<Link, {readonly brand: unique symbol}>('portfolio/Link')({
@@ -27,15 +23,18 @@ class Link extends Schema.Class<Link, {readonly brand: unique symbol}>('portfoli
 export type Failure = typeof Failure.Type
 export const Failure = Schema.TaggedUnion({Link: Link.fields, Print: {}})
 
+// A job or project the iPhone's list opens in place.
+export type EntryId = typeof EntryId.Type
+export const EntryId = Schema.String.pipe(Schema.brand('EntryId'))
+
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
-	Back: {},
-	Chosen: {id: EntryId},
 	DismissedProblem: {},
 	Failed: {failure: Failure},
 	OpenedLink: Link.fields,
 	Printed: {},
-	RetriedOpen: {}
+	RetriedOpen: {},
+	Toggled: {id: EntryId}
 })
 
 export class OpenLinkError extends Schema.TaggedError<OpenLinkError, {readonly brand: unique symbol}>()(
@@ -65,16 +64,12 @@ function attempt(failure: Failure) {
 const Screen = Component.define({
 	message: Message,
 	// `failed` is the link the system refused, shown until it is dismissed or opens; `failures` counts them, one haptic each.
-	model: Schema.Struct({failed: Schema.Option(Failure), failures: Schema.Finite, picked: Schema.Option(EntryId)}),
+	// `opened` holds the jobs and projects open in place, kept through a fold.
+	model: Schema.Struct({failed: Schema.Option(Failure), failures: Schema.Finite, opened: Schema.HashSet(EntryId)}),
 	name: 'Portfolio'
 }).make({
-	init: () => ({failed: Option.none(), failures: 0, picked: Option.none()}),
+	init: () => ({failed: Option.none(), failures: 0, opened: HashSet.empty()}),
 	parts: (p, model) => ({
-		back: p.part((el, event: string) => el.on(event, Message.Back())),
-		// The row a native list's selection opens, or none after Back.
-		chosen: p.part(
-			chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Chosen({id: EntryId.make(id)}))})
-		),
 		dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 		failures: model.failures,
 		open: p.part((el, event: string, name: string, url: string) => el.on(event, Message.OpenedLink({name, url}))),
@@ -86,16 +81,15 @@ const Screen = Component.define({
 				Print: () => ({cause: 'This iPhone could not print the CV.', title: 'Couldn’t Print CV'})
 			})
 		),
-		picked: model.picked,
+		opened: model.opened,
 		retryOpen: p.part((el, event: string) => el.on(event, Message.RetriedOpen())),
+		toggle: p.part((el, event: string, id: string) => el.on(event, Message.Toggled({id: EntryId.make(id)}))),
 		toolbar: {
 			actions: [PRINT],
 			choose: p.part(chooseToolbar(Schema.Literal('print'), () => Message.Printed()))
 		} satisfies ToolbarOptions
 	}),
 	update: {
-		Back: $ => $.evolve({picked: Option.none()}),
-		Chosen: ($, message) => $.evolve({picked: Option.some(message.id)}),
 		DismissedProblem: $ => $.evolve({failed: Option.none()}),
 		Failed: ($, message) =>
 			$.evolve({failed: Option.some(message.failure), failures: Number.increment($.model.failures)}),
@@ -106,6 +100,12 @@ const Screen = Component.define({
 			Option.match($.model.failed, {
 				onNone: () => $.model,
 				onSome: failure => $.evolve({failed: Option.none()}).run(attempt(failure))
+			}),
+		Toggled: ($, message) =>
+			$.evolve({
+				opened: HashSet.has($.model.opened, message.id)
+					? HashSet.remove($.model.opened, message.id)
+					: HashSet.add($.model.opened, message.id)
 			})
 	}
 })

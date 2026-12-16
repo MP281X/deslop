@@ -1,4 +1,4 @@
-/* The shell: one canvas with a list and a detail, divided by hairlines.
+/* The shell keeps the list beside the reading column even on an ultrawide display.
    Text starts 24 px from a region's edge (16 px folded); fills and bordered controls reach 8 px past it, so their contents stay on the gutter.
    Type roles, spacing, radii and colours come from shared/tokens.ts; static analysis rejects any other value. */
 /* The scheme is the document's alone, so the house page follows the system and an MCP App follows its host's theme. */
@@ -17,6 +17,8 @@
 	color: var(--ink);
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
+	margin-inline: auto;
+	max-inline-size: 1072px;
 	/* The root pads the viewport by its safe areas. */
 	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 	overflow: hidden;
@@ -32,7 +34,7 @@
 /* Keep the list and detail side by side. App pages open from the list header. */
 @media (width >= 640px) {
 	.split:is([data-open], [data-beside]) {
-		grid-template-columns: minmax(300px, 5fr) minmax(0, 7fr);
+		grid-template-columns: clamp(300px, 36%, 328px) minmax(0, 1fr);
 	}
 	.split[data-open] > [data-pane='list'],
 	.split[data-beside] > [data-pane='detail'] {
@@ -41,9 +43,17 @@
 	.split:is([data-open], [data-beside]) > [data-pane='detail'] {
 		border-inline-start: 1px solid var(--hairline);
 	}
-	.split:is([data-open], [data-beside]) .split-back {
+	.split:is([data-open], [data-beside]) .split-back:not([data-back='nested']) {
 		display: none;
 	}
+}
+
+/* Charts and traces use more horizontal space than prose. */
+.split:is([data-open], [data-beside]):has([data-pane='detail'] :is(.split-chart, .split-waterfall, .split-kpis)) {
+	max-inline-size: 1440px;
+}
+.split:not([data-open], [data-beside]) {
+	max-inline-size: 744px;
 }
 
 /* Only the visible title needs an outage indicator. */
@@ -173,15 +183,15 @@
 }
 
 /* With its pages out of sight, a header names the app instead of the page, and the page's facts go with the page's name. */
-.split-head > h1 > [data-compact] {
+.split-head > h1 [data-compact] {
 	display: none;
 }
 @media (width < 1100px) {
-	.split-head > h1 > [data-wide],
-	.split-head:has(> h1 > [data-compact]) > .split-subtitle {
+	.split-head > h1 [data-wide],
+	.split-head:has(> h1 [data-compact]) > .split-subtitle {
 		display: none;
 	}
-	.split-head > h1 > [data-compact] {
+	.split-head > h1 [data-compact] {
 		display: inline;
 	}
 }
@@ -191,21 +201,25 @@
 	background: none;
 	border: 0;
 	border-radius: 6px;
-	color: var(--ink3);
+	color: inherit;
 	cursor: pointer;
 	display: inline-flex;
-	flex: none;
+	font: inherit;
 	gap: 8px;
 	height: 44px;
-	justify-content: center;
-	min-width: 32px;
+	letter-spacing: inherit;
+	max-width: 100%;
 	padding: 0;
+	vertical-align: middle;
+}
+.split-switch > .design-icon {
+	color: var(--ink3);
+}
+.split-head > h1:has(.split-switch) {
+	overflow: visible;
 }
 
 @media (width < 640px) {
-	[data-pane='list'] .split-switch {
-		display: inline-flex;
-	}
 	.split > .split-side:popover-open {
 		background: var(--overlay);
 		border: 0;
@@ -252,6 +266,19 @@
 	padding-block: 0 24px;
 }
 
+/* Each pane adapts to its own width, including the sidebar on a desktop. */
+@container (width < 480px) {
+	.split-column > :is(.split-head, .split-content, .split-state) {
+		--inset: 16px;
+	}
+	.split-column > .split-head {
+		gap: 8px;
+	}
+	.split-column > .split-head > .split-lead {
+		margin-inline-end: 0;
+	}
+}
+
 /* A header: the title and its quiet facts share a baseline, controls sit at the end. */
 .split-head {
 	align-items: center;
@@ -274,9 +301,11 @@
 	text-overflow: ellipsis;
 }
 
-/* The list's title is the app's or page's short name: it keeps its width, and the search beside it gives way first. */
+/* Keep the title and controls accessible when a name or search field is long. */
 .split [data-pane='list'] .split-head > h1 {
-	flex-shrink: 0;
+	font-size: 28px;
+	line-height: 36px;
+	letter-spacing: -0.03em;
 }
 
 .split-subtitle {
@@ -336,7 +365,7 @@
 
 /* Controls: one treatment per state. 32 px drawn; a touch screen gets the 44 px target around it. */
 .split-back,
-.split-head :is(.design-toolbar, .split-views) .design-control,
+.split-head .design-toolbar .design-control,
 .split-button {
 	align-items: center;
 	background: var(--pressed);
@@ -357,7 +386,7 @@
 }
 
 .split-back,
-.split-head :is(.design-toolbar, .split-views) .design-control.design-toolbar-symbol {
+.split-head .design-toolbar .design-control.design-toolbar-symbol {
 	background: none;
 	color: var(--ink2);
 	min-width: 32px;
@@ -376,7 +405,7 @@
 @media (hover: hover) {
 	.split-back:hover,
 	.split-button:hover:not(:disabled),
-	.split-head :is(.design-toolbar, .split-views) .design-control:hover:not(:disabled) {
+	.split-head .design-toolbar .design-control:hover:not(:disabled) {
 		background: var(--hover);
 		filter: none;
 	}
@@ -386,7 +415,7 @@
 }
 
 .split-button:active:not(:disabled),
-.split-head :is(.design-toolbar, .split-views) .design-control:active:not(:disabled) {
+.split-head .design-toolbar .design-control:active:not(:disabled) {
 	background: var(--pressed);
 	filter: none;
 }
@@ -403,7 +432,7 @@
 
 /* Disabled keeps readable text, a step dimmer, inside a fainter edge. */
 .split-button:disabled,
-.split-head :is(.design-toolbar, .split-views) .design-control:disabled {
+.split-head .design-toolbar .design-control:disabled {
 	border-color: var(--hairline);
 	color: var(--ink3);
 	cursor: default;
@@ -416,134 +445,10 @@
 .split-button:focus-visible,
 .split-nav:focus-visible,
 .split-switch:focus-visible,
-.split-segments > [aria-pressed]:focus-visible,
-.split-head :is(.design-toolbar, .split-views) .design-control:focus-visible,
+.split-head .design-toolbar .design-control:focus-visible,
 .split :is(a, button, input, textarea, summary):focus-visible {
 	outline: 2px solid var(--ink);
 	outline-offset: 2px;
-}
-
-/* A segmented control. Segments sit 2 px inside their track: 6 − 2 = 4. */
-.split-segments {
-	background: var(--selected);
-	border-radius: 6px;
-	box-sizing: border-box;
-	display: inline-flex;
-	flex: none;
-	/* 24 px segments centred in the 28 px track. */
-	gap: calc((28px - 24px) / 2);
-	height: 28px;
-	padding: calc((28px - 24px) / 2);
-}
-
-.split-segments > [aria-pressed] {
-	background: none;
-	border: 0;
-	border-radius: 4px;
-	color: var(--ink2);
-	cursor: pointer;
-	font: 400 12px/16px var(--font-sans);
-	letter-spacing: 0;
-	min-width: 36px;
-	padding: 0 8px;
-}
-
-.split-segments > [aria-pressed='true'] {
-	background: color-mix(in srgb, var(--ink) 12%, var(--canvas));
-	box-shadow:
-		inset 0 1px var(--pressed),
-		0 1px 2px var(--hairline);
-	color: var(--ink);
-	font-weight: 500;
-}
-
-/* Segments that are symbols: square, each 24 px in the 28 px track. */
-.split-segments > [data-symbol] {
-	align-items: center;
-	display: inline-flex;
-	justify-content: center;
-	min-width: 24px;
-	padding: 0;
-}
-
-.split-range,
-.split-range > .split-segments {
-	display: flex;
-	align-items: center;
-}
-
-.split-range > .split-segments {
-	height: 32px;
-	padding: calc((32px - 24px) / 2);
-	gap: calc((28px - 24px) / 2);
-	border-radius: 8px;
-}
-
-.split-range .split-segments > [aria-pressed] {
-	height: 100%;
-	font: 500 13px/18px var(--font-sans);
-	white-space: nowrap;
-	min-width: 40px;
-}
-
-.split-range .split-segments > span {
-	color: var(--ink3);
-	display: flex;
-	margin-inline: 4px;
-}
-
-@container (width < 480px) {
-	.split-head:has(.split-range) {
-		flex-wrap: wrap;
-		row-gap: 0;
-		padding-block-end: 8px;
-	}
-	.split-head:has(.split-range) > h1 {
-		display: flex;
-		align-items: center;
-		min-height: 48px;
-	}
-	.split-head .split-controls:has(.split-range) {
-		display: contents;
-	}
-	.split-head:has(.split-range) > h1 {
-		margin-inline-end: auto;
-	}
-	.split-head .split-range {
-		order: 10;
-		flex-basis: 100%;
-	}
-	.split-head .split-range > .split-segments {
-		width: 100%;
-		height: 36px;
-	}
-	.split-head .split-range .split-segments > span {
-		display: none;
-	}
-	.split-head .split-range .split-segments > [aria-pressed] {
-		flex: 1;
-		min-width: 0;
-		padding: 0;
-		font-size: 15px;
-	}
-}
-
-/* A choice of views: the track where the header has room, else one button for the next view. */
-.split-views {
-	align-items: center;
-	display: flex;
-}
-
-@container (width >= 440px) {
-	.split-head .split-views > .design-control.design-toolbar-symbol {
-		display: none;
-	}
-}
-
-@container (width < 440px) {
-	.split-views > .split-segments {
-		display: none;
-	}
 }
 
 /* Search: a field with its glass, and the key that focuses it where a keyboard is likely. It keeps the header's line while the column has room and takes a line of its own under the title when it does not. */
@@ -700,17 +605,13 @@
 		min-height: 56px;
 		padding-inline-end: 8px;
 	}
-	.split [data-pane='list'] .split-head > h1 {
-		font-size: 20px;
-		line-height: 28px;
-		letter-spacing: -0.02em;
-	}
+
 	.split-head {
 		min-height: 56px;
 		padding-inline-end: 8px;
 	}
 	.split-back,
-	.split-head :is(.design-toolbar, .split-views) .design-control.design-toolbar-symbol {
+	.split-head .design-toolbar .design-control.design-toolbar-symbol {
 		min-height: 44px;
 		min-width: 44px;
 	}
@@ -718,39 +619,21 @@
 		margin-inline-start: -12px;
 	}
 	.split-button,
-	.split-head :is(.design-toolbar, .split-views) .design-control {
+	.split-head .design-toolbar .design-control {
 		font-size: 14px;
-	}
-	/* Segments draw 28 px in a 32 px track, centred in the 44 px header row. */
-	.split-segments {
-		height: 32px;
-	}
-	.split-segments > [aria-pressed]:not([data-symbol]) {
-		font-size: 14px;
-		line-height: 20px;
-		padding: 0 12px;
 	}
 }
 
 /* A small button still draws 32 px; its 44 px target reaches (44 − 32) / 2 past it above and below. */
 @media (width < 640px), (pointer: coarse) {
 	.split-button,
-	.split-head :is(.design-toolbar, .split-views) .design-control:not(.design-toolbar-symbol) {
+	.split-head .design-toolbar .design-control:not(.design-toolbar-symbol) {
 		position: relative;
 	}
 	.split-button::after,
-	.split-head :is(.design-toolbar, .split-views) .design-control:not(.design-toolbar-symbol)::after {
+	.split-head .design-toolbar .design-control:not(.design-toolbar-symbol)::after {
 		content: '';
 		inset: calc((32px - 44px) / 2) 0;
-		position: absolute;
-	}
-	/* A segment draws 28 px; its target reaches the same 44 px. */
-	.split-segments > [aria-pressed] {
-		position: relative;
-	}
-	.split-segments > [aria-pressed]::after {
-		content: '';
-		inset: calc((28px - 44px) / 2) 0;
 		position: absolute;
 	}
 }
@@ -758,7 +641,7 @@
 @media (pointer: coarse) {
 	.split-nav,
 	.split-back,
-	.split-head :is(.design-toolbar, .split-views) .design-control.design-toolbar-symbol {
+	.split-head .design-toolbar .design-control.design-toolbar-symbol {
 		min-height: 44px;
 		min-width: 44px;
 	}
@@ -892,6 +775,52 @@
 		font-size: 13px;
 		line-height: 18px;
 		min-height: 32px;
+	}
+}
+
+/* Only lists of peers get grouped. Leave charts, forms and reading surfaces on the canvas. */
+:where([data-pane='list']) .split-section > [role='list']:has(> .design-row) {
+	background: var(--group);
+	border-radius: 16px;
+	padding-inline: 8px;
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row {
+	min-height: 48px;
+	border-radius: 0;
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row:first-child {
+	border-start-start-radius: 16px;
+	border-start-end-radius: 16px;
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row:last-child {
+	border-end-start-radius: 16px;
+	border-end-end-radius: 16px;
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row + .design-row {
+	box-shadow: inset 0 1px var(--hairline);
+}
+:where([data-pane='list'] .split-section > [role='list']) > .design-row > .design-row-content {
+	padding-inline: 12px;
+	border-radius: inherit;
+}
+[data-pane='list'] .split-head {
+	min-height: 64px;
+}
+[data-pane='list'] .split-section + .split-section {
+	border: 0;
+	margin-block-start: 16px;
+	padding-block-start: 0;
+}
+[data-pane='list'] .split-section > h2 {
+	color: var(--ink2);
+	font-size: 13px;
+	line-height: 18px;
+	min-height: 32px;
+	padding-inline: 8px;
+}
+@media (width >= 640px) {
+	[data-pane='list'] .split-list {
+		font-size: 15px;
 	}
 }
 
@@ -1145,13 +1074,13 @@
 }
 
 /* A primary action says its word at every width, so Deny… never stands as a bare cross beside Approve; where the header is narrow the word stands without its symbol. */
-.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) {
+.split-head .design-toolbar .design-control:has(.split-action-label) {
 	border-color: var(--edge);
 	padding-inline: 12px;
 }
 
 @container (width < 440px) {
-	.split-head :is(.design-toolbar, .split-views) .design-control:has(.split-action-label) > :not(.split-action-label) {
+	.split-head .design-toolbar .design-control:has(.split-action-label) > :not(.split-action-label) {
 		display: none;
 	}
 }

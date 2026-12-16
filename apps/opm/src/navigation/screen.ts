@@ -30,11 +30,11 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OpmReads, watchManifest} from '#reads'
 
-import {ChapterKey, ChapterIdentity, ReadingIntent, Series, keyOf} from '#chapters/contract.ts'
+import {ChapterKey, ChapterIdentity, ReadingIntent, SERIES_NAMES, Series, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {MarkChoice, OpmRoute, libraryOf, resumeOf, resumeSeries, targetOf} from '#library/screen.ts'
+import {MarkChoice, OpmRoute, libraryOf, listedSeries, resumeOf, targetOf} from '#library/screen.ts'
 import type {ChapterRow} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
@@ -65,16 +65,14 @@ export const Model = Schema.Struct({
 	)
 })
 
-// What a series' Back chooses: the home again.
-export const LEAVE_SERIES = 'leave-series'
 export const RESUME = 'resume'
 
 // What the web detail's Back chooses: the list again.
 export const LEAVE_CHAPTER = 'leave-chapter'
 
 export type Step = typeof Step.Type
-// What OPM's controls name besides a chapter's Read or Unread: a series or the way back from one or from a chapter's detail, or Back out of a chapter.
-export const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, LEAVE_CHAPTER, 'back'])])
+// What OPM's controls name besides a chapter's Read or Unread: a series, the way back from a chapter's detail, or Back out of a chapter.
+export const Step = Schema.Union([Series, Schema.Literals([LEAVE_CHAPTER, 'back'])])
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
@@ -213,8 +211,8 @@ export function chapterParts(
 	const picked = Option.flatMap(libraryOf(model.route).search.selected, number =>
 		Array.findFirst(chapters.chapters.rows, row => row.data.number === number)
 	)
-	// The chapter to pick up first, of every series.
-	const resume = Option.flatMap(resumeSeries(chapters.shelves), series => resumeOf(chapters.shelves[series]))
+	// The chapter to pick up in the series shown.
+	const resume = resumeOf(chapters.chapters.rows)
 	const openResume = Option.map(resume, chapter => Message.Select({chapter: Option.some(chapter.identity)}))
 	return {
 		...chapters,
@@ -233,22 +231,6 @@ export function chapterParts(
 		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
 			el.on(event, Message.CoverFailed({id, src}))
 		),
-		// The series a native list's selection opens, or the way back from one.
-		directory: {
-			chosen: p.part(
-				chooseRow<Message>({
-					back: Message.Chosen({id: LEAVE_SERIES}),
-					open: id =>
-						id === RESUME
-							? openResume
-							: Option.match(Schema.decodeUnknownOption(Series)(id), {
-									onNone: () => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)})),
-									onSome: series => Option.some(Message.Chosen({id: series}))
-								})
-				})
-			),
-			selection: Option.filter(libraryOf(model.route).search.series, () => Predicate.isUndefined(target))
-		},
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
@@ -291,7 +273,9 @@ export function chapterParts(
 					search: {chapter: Option.none(), selected: Option.some(row.data.number), series: Option.some(chapters.series)}
 				})
 			),
-		previewed: p.part((el, event: string, id: ChapterKey) => el.on(event, Message.Preview({chapter: id}))),
+		previewed: p.part((el, event: string, id: ChapterKey, folded: () => boolean) =>
+			el.on(event, () => (folded() ? Message.Select({chapter: Option.some(id)}) : Message.Preview({chapter: id})))
+		),
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
 		readerBack: p.part((el, event: string) =>
 			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Chosen({id: 'back'}) : undefined))
@@ -396,6 +380,15 @@ export function toolbarOf(screen: {readonly busy: boolean; readonly signOut: boo
 				})
 			]
 		: Array.empty<ToolbarAction>()
+}
+
+// The series to switch between, the one shown checked, where there is more than one.
+export function seriesMenu(screen: {readonly series: Series; readonly shelves: Parameters<typeof listedSeries>[0]}) {
+	const listed = listedSeries(screen.shelves)
+	if (listed.length < 2) return undefined
+	return Array.map(listed, series =>
+		Control.cases.Choice.make({checked: series === screen.series, id: series, label: SERIES_NAMES[series]})
+	)
 }
 
 // The reader measures its own size, which decides whether it pairs pages into spreads.

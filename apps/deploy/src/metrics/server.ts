@@ -37,7 +37,7 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 import {HistoryQuery, HistoryRead, MachineHistoryFrame, ProcessSample} from './contract.ts'
 import type {AppSample, Disk, HistoryMinutes, MetricSource, Sample, Counters, Point} from './contract.ts'
 import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
-import {watchJournal} from './journal.ts'
+import {watchJournal, watchStarts} from './journal.ts'
 import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
 import {makeAppHistories} from './processes.ts'
@@ -322,6 +322,17 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 				)
 		})
+		const watchApp = yield* makeAppHistories(
+			Effect.fn('Metrics.processHistory')(input => asHistoryError(store.listProcessSamples(input))),
+			processChanges,
+			watchJournal(spawner, inventory.restarts)
+		)
+		// One journal follow however many lists watch.
+		const starts = yield* Stream.share(watchStarts(spawner, inventory.starts), {
+			capacity: 1,
+			replay: 1,
+			strategy: 'sliding'
+		})
 		return {
 			read: Effect.fn('Metrics.read')(function* (query: HistoryQuery) {
 				const current = yield* projection(
@@ -361,11 +372,8 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					),
 					frame => MachineHistoryFrame.make(frame)
 				),
-			watchApp: yield* makeAppHistories(
-				Effect.fn('Metrics.processHistory')(input => asHistoryError(store.listProcessSamples(input))),
-				processChanges,
-				watchJournal(spawner, inventory.restarts)
-			)
+			watchApp,
+			watchStarts: starts
 		}
 	})
 }) {

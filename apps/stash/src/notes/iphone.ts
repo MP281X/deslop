@@ -1,4 +1,4 @@
-import {Array, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Number, Option, Predicate, String} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
@@ -7,7 +7,7 @@ import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
-import {fact, linkRow, list, opensMark, row, rowAction, section, stateLabel} from '@deslop/components/native/pane'
+import {linkRow, list, opensMark, row, rowAction, section, stateLabel} from '@deslop/components/native/pane'
 import type {ColumnLayout, ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
@@ -18,15 +18,20 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
+import type {TagName} from './contract.ts'
 import {RETRY, type libraryRow} from './screen.ts'
 import {inlineRuns, markdownBlocks, runsText} from './shared.ts'
 import type {MarkdownBlock, MarkdownRun} from './shared.ts'
 
 import type {noteRow, shareRow} from '#home/screen.ts'
-import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
-import {tagMark} from '#tags/iphone.ts'
+import {pillLines} from '#home/screen.ts'
+
+// The side of a tag pill's previews, in points.
+const PILL_ART = 16
 
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
+// A tag pill's surface, opaque so its previews' rings match it.
+const PILL_SURFACE = PlatformColor('tertiarySystemGroupedBackground')
 
 export function sourceIcon(scheme: Scheme, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
 	return LogoTile<never>(system, {...note.mark, scheme, tint: iphonePalettes[scheme].ink2})
@@ -144,6 +149,148 @@ function noteMark(
 				}
 			})
 	})
+}
+
+// One of a tag's stacked previews: a save's picture cropped square, ringed in the colour behind it so an overlap reads as two pictures. It asks for its file only when it comes on screen, and holds a quiet square meanwhile and after a failed read.
+function previewArt(
+	screen: StashScreen,
+	note: ReturnType<typeof noteRow>,
+	options: {readonly ring: ReturnType<typeof PlatformColor>; readonly side: number}
+) {
+	const radius = Number.round(options.side * 0.24, 1)
+	const ring = [
+		Modifier.cases.padding.make({all: Option.some(1.5)}),
+		Modifier.cases.background.make({
+			cornerRadius: Option.some(radius + 1.5),
+			shape: Option.some('roundedRectangle'),
+			style: options.ring
+		}),
+		HIDDEN
+	]
+	const blank = [
+		square(options.side),
+		Modifier.cases.background.make({
+			cornerRadius: Option.some(radius),
+			shape: Option.some('roundedRectangle'),
+			style: PlatformColor('systemGray5')
+		}),
+		...ring
+	]
+	return Option.match(screen.picture(note), {
+		onNone: () => system.Stack<never>().key(note.id).prop('modifiers', blank),
+		onSome: key =>
+			Option.match(screen.thumbnail(key), {
+				onNone: () =>
+					screen.loadPicture(
+						system
+							.Stack<never>()
+							.key(note.id)
+							.prop('modifiers', [...blank, Modifier.cases.onAppear.make({})]),
+						'globalEvent',
+						key
+					),
+				onSome: file =>
+					screen.pictureFailed(
+						system
+							.sourceImage<never>(
+								file,
+								[
+									square(options.side),
+									Modifier.cases.clipped.make({}),
+									Modifier.cases.cornerRadius.make({radius}),
+									...ring
+								],
+								{fill: true}
+							)
+							.key(note.id),
+						'error',
+						key
+					)
+			})
+	})
+}
+
+// A tag's newest pictures at the end of its row, overlapping, the newest last so it stands in front.
+export function pile(screen: StashScreen, previews: readonly ReturnType<typeof noteRow>[]) {
+	return system
+		.Stack<never>()
+		.prop('spacing', -10)
+		.prop('modifiers', [HIDDEN])
+		.children(
+			...Array.map(Array.reverse(previews), note =>
+				previewArt(screen, note, {ring: PlatformColor('secondarySystemGroupedBackground'), side: 34})
+			)
+		)
+}
+
+// A save's tag as a compact pill: its two newest pictures, the newest in front at the start, then its name, which wraps whole. The button is taller than the pill, so it is easy to hit.
+function tagPill(
+	screen: StashScreen,
+	found: {readonly previews: readonly ReturnType<typeof noteRow>[]; readonly tag: TagName}
+) {
+	const [newest, next] = found.previews
+	const art =
+		Predicate.isNotUndefined(newest) &&
+		system
+			.Overlay<never>()
+			.prop('alignment', 'leading')
+			.prop('modifiers', [
+				Modifier.cases.frame.make({
+					alignment: Option.some('leading'),
+					height: Option.some(PILL_ART + 3),
+					width: Option.some(PILL_ART + 3 + (Predicate.isUndefined(next) ? 0 : 9))
+				}),
+				HIDDEN
+			])
+			.children(
+				Predicate.isNotUndefined(next) &&
+					system
+						.Stack<never>()
+						.key('next')
+						.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(9)})])
+						.children(previewArt(screen, next, {ring: PILL_SURFACE, side: PILL_ART})),
+				previewArt(screen, newest, {ring: PILL_SURFACE, side: PILL_ART})
+			)
+	const chip = system
+		.Stack<never>()
+		.prop('spacing', 6)
+		.prop('modifiers', [
+			Modifier.cases.padding.make({
+				bottom: Option.some(4),
+				leading: Option.some(art === false ? 10 : 4),
+				top: Option.some(4),
+				trailing: Option.some(10)
+			}),
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(13),
+				shape: Option.some('roundedRectangle'),
+				style: PILL_SURFACE
+			})
+		])
+		.children(
+			art,
+			text(found.tag, [Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('medium')})])
+		)
+	return screen.openTag(
+		system
+			.Button<never>()
+			.key(found.tag)
+			.prop('modifiers', [
+				Modifier.cases.buttonStyle.make({style: 'plain'}),
+				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})
+			])
+			.children(
+				system
+					.Stack<never>()
+					.prop('modifiers', [
+						Modifier.cases.padding.make({bottom: Option.some(8), top: Option.some(8)}),
+						Modifier.cases.contentShape.make({shape: 'rectangle'})
+					])
+					.children(chip)
+			),
+		'buttonPress',
+		found.tag
+	)
 }
 
 // Delete, red with the system's trash, under a row's swipe and long press.
@@ -273,13 +420,7 @@ export function saveRow(screen: StashScreen, theme: Theme, note: ReturnType<type
 						}),
 						failure(screen, theme, note)
 					)
-			: row<never>(system, theme, {
-					...options,
-					action,
-					figures:
-						Predicate.isNotUndefined(note.indicator) &&
-						stateLabel<never>(system, theme.scheme, note.indicator.state, note.indicator.label)
-				})
+			: row<never>(system, theme, {...options, action})
 	const actions = [
 		...(note.status === 'failed'
 			? [Control.cases.Command.make({id: `retry:${note.id}`, label: RETRY, symbol: Option.some('arrow.clockwise')})]
@@ -383,7 +524,7 @@ function articleBlock(block: MarkdownBlock, index: number, note: ReturnType<type
 	return articleLine(inlineRuns(block.text), {anchor})
 }
 
-// A saved article read whole: its picture, where it is from, its title, what Stash kept of it and its tags, with the original post in the toolbar.
+// A saved article read whole: its picture, where it is from, its title, what Stash kept of it, then its tags as pills, with the original post in the toolbar.
 export function article(screen: StashScreen, theme: Theme): ColumnOptions<never> {
 	return Option.match(screen.article, {
 		onNone: () => ({
@@ -431,38 +572,29 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 										text(note.byline, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY])
 								),
 							String.isNonEmpty(note.description) &&
-								note.description !== note.title &&
 								text(note.description, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
 							found.summaryOnly && text('Offline · Summary', [SECONDARY])
 						)
 				)
 			const body = Array.map(blocks, (block, index) => articleBlock(block, index, note, theme).key(`body:${index}`))
-			// Without a kept body, the organizer's summary stands for it.
-			const summary = pipe(
-				Option.liftPredicate(String.trim(note.description), String.isNonEmpty),
-				Option.map(line =>
-					text(line, [Modifier.cases.font.make({textStyle: Option.some('body')}), LEADING]).key('summary')
-				),
-				Option.toArray
-			)
-			const said = Array.isReadonlyArrayNonEmpty(body) ? body : summary
-			const tags = Array.map(found.tags, tag =>
-				screen.openTag(
-					system
-						.Button<never>()
-						.key(tagRowId(tag))
-						.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])
-						.children(
-							row<never>(system, theme, {
-								id: `tag:${tag}`,
-								mark: tagMark(theme.scheme, tag, storedSymbolOfTag(screen.home.tags, tag)),
-								name: tag
-							})
-						),
-					'buttonPress',
-					tag
-				)
-			)
+			// Its tags close the post as pills, in lines as wide as the narrowest column holds, the folded Duo's or the detail's beside the list, and a line each at accessibility sizes.
+			const tags =
+				Array.isReadonlyArrayNonEmpty(found.tags) &&
+				system
+					.Column<never>()
+					.key('tags')
+					.prop('alignment', 'leading')
+					.prop('spacing', 0)
+					.prop('modifiers', [Modifier.cases.rowAnchor.make({key: `tags:${note.id}`}), LEADING, NO_SEPARATOR])
+					.children(
+						...Array.map(pillLines(found.tags, theme.large ? 0 : 290), (line, index) =>
+							system
+								.Stack<never>()
+								.key(`${index}`)
+								.prop('spacing', 8)
+								.children(...Array.map(line, tag => tagPill(screen, tag)))
+						)
+					)
 			return {
 				accessory: Option.isSome(note.link)
 					? screen.openNote(
@@ -482,11 +614,8 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 							section<never>(system, 'article', '', [
 								head,
 								note.status === 'failed' && failure(screen, theme, note),
-								...said
-							]),
-							section<never>(system, 'saved', '', [
-								fact<never>(system, theme, {id: 'date', name: 'Saved', value: found.saved}),
-								...tags
+								...body,
+								tags
 							])
 						]
 					}),

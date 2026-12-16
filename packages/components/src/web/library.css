@@ -1,8 +1,8 @@
-/* Stash on the shared shell: one ordered collection of saves, as rows under their day by default or as pictures on request, and the open save beside it. */
+/* Stash on the shared shell: every save newest first, or every tag over its newest pictures, and the open save or tag beside it. */
 
-/* A save's row: its picture or source mark, then its title, one line of what Stash kept and where it is from. Three lines, 20 + 20 + 16, with 8 above and below, beside a 64 × 48 mark. */
+/* A save's row: its picture or source mark in a rounded square, then its title in up to two lines over who posted it. */
 .stash-row {
-	--stash-mark: 64px;
+	--stash-mark: 48px;
 }
 
 .stash-row > .design-row-content {
@@ -13,22 +13,18 @@
 	padding-block: 8px;
 }
 
-:is(.stash-row, .stash-cell) .design-row-title,
-.stash-cell-title {
+.stash-row .design-row-title {
+	-webkit-box-orient: vertical;
+	display: -webkit-box;
 	font-weight: 500;
+	-webkit-line-clamp: 2;
+	white-space: normal;
 }
 
 .stash-reason {
 	color: var(--ink2);
 	overflow-wrap: anywhere;
 	white-space: normal;
-}
-
-.stash-summary {
-	color: var(--ink2);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 /* Where a save is from: its source's mark at the line's height, then the source and who posted it. */
@@ -91,76 +87,9 @@
 }
 
 .stash-row .stash-image {
-	height: 48px;
+	border-radius: 8px;
+	height: var(--stash-mark);
 	width: var(--stash-mark);
-}
-
-/* Pictures: each save a cell in the list's order, its picture over a title that wraps whole. */
-.stash-pictures {
-	align-items: start;
-	display: grid;
-	gap: 24px 16px;
-	grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-	padding-block: 8px 24px;
-}
-
-.stash-cell {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	min-width: 0;
-}
-
-.stash-cell > a {
-	border-radius: 6px;
-	color: inherit;
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	text-decoration: none;
-}
-
-.stash-cell > a[aria-busy] {
-	color: var(--ink3);
-}
-
-.stash-cell .stash-image {
-	aspect-ratio: 4 / 3;
-	border-radius: 6px;
-	height: auto;
-	margin-block-end: 4px;
-	width: 100%;
-}
-
-.stash-cell-title {
-	overflow-wrap: anywhere;
-	text-wrap: pretty;
-}
-
-.stash-cell > a > .design-row-status {
-	font-size: 12px;
-	line-height: 16px;
-}
-
-.stash-cell > a[aria-current] .stash-image {
-	outline: 2px solid var(--ink);
-	outline-offset: 2px;
-}
-
-.stash-cell > a:focus-visible {
-	outline: 2px solid var(--ink);
-	outline-offset: 2px;
-}
-
-.stash-cell > .split-button {
-	align-self: flex-start;
-}
-
-@media (hover: hover) {
-	.stash-cell > a:not([aria-current]):hover .stash-cell-title {
-		text-decoration: underline;
-		text-underline-offset: 3px;
-	}
 }
 
 /* The photo picker: a toolbar symbol whose file input covers it. */
@@ -193,22 +122,12 @@
 }
 
 .stash-cover {
-	border-radius: 8px;
+	border-radius: 10px;
 	display: block;
-	float: inline-start;
-	margin: 0;
-	margin-block-end: 8px;
-	margin-inline-end: 16px;
-	max-height: min(40dvh, 320px);
-	max-width: 40%;
-}
-
-@container (width >= 960px) {
-	.stash-cover {
-		margin-inline-end: 24px;
-		max-height: min(60dvh, 560px);
-		max-width: 50%;
-	}
+	margin: 0 auto 16px;
+	width: 100%;
+	max-height: min(52dvh, 480px);
+	object-fit: contain;
 }
 
 .stash-story > h2 {
@@ -226,10 +145,6 @@
 	gap: 8px;
 	margin: 8px 0 0;
 	text-wrap: pretty;
-}
-
-.stash-story > .split-facts {
-	margin-block-start: 12px;
 }
 
 .stash-story > .split-section {
@@ -296,20 +211,120 @@
 	margin: 0 0 16px;
 }
 
-.stash-tag {
-	color: inherit;
+/* A tag's previews: its saves' pictures cropped square, each ringed in the colour behind it so an overlap reads as two pictures. */
+.stash-art {
+	background: var(--tile);
+	border-radius: 8px;
+	box-shadow: 0 0 0 2px var(--stash-ring);
+	display: block;
+	flex: none;
+	height: 36px;
+	overflow: hidden;
+	width: 36px;
+}
+
+.stash-art > img {
+	display: block;
+	height: 100%;
+	object-fit: cover;
+	width: 100%;
+}
+
+/* A tag's row: up to three of its newest pictures before its name, the newest in front. */
+.stash-tag-row {
+	--stash-ring: var(--canvas);
+}
+
+.stash-tag-row > .design-row-content {
+	gap: 12px;
+	min-height: 56px;
+}
+
+.stash-tag-row .design-row-title {
+	flex: 1;
+	font-weight: 500;
+}
+
+.stash-pile {
+	display: flex;
+	flex: none;
+}
+
+.stash-pile > .stash-art + .stash-art {
+	margin-inline-start: -12px;
+}
+
+/* A save's tags close the post as compact neutral pills: two tiny previews, the newest in front at the start, then the name, which wraps whole. Each link is taller than its pill, so it is easy to hit. */
+.stash-pills {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 8px;
+	padding-block-start: 8px;
+}
+
+.stash-pill {
+	--stash-ring: var(--tile);
+	align-items: center;
+	border-radius: 16px;
+	color: var(--ink);
+	display: flex;
+	max-width: 100%;
+	min-height: 44px;
+	min-width: 0;
 	text-decoration: none;
 }
 
-.stash-dot {
-	color: var(--ink3);
+.stash-chip {
+	align-items: center;
+	background: var(--stash-ring);
+	border-radius: 16px;
+	display: flex;
+	font: 500 13px/18px var(--font-sans);
+	gap: 8px;
+	min-width: 0;
+	padding: 4px 12px 4px 4px;
+}
+
+.stash-chip:not(:has(.stash-stack)) {
+	padding-inline-start: 12px;
+}
+
+.stash-stack {
+	display: flex;
+	flex: none;
+	flex-direction: row-reverse;
+}
+
+.stash-stack > .stash-art {
+	border-radius: 4px;
+	box-shadow: 0 0 0 1px var(--stash-ring);
+	height: 16px;
+	width: 16px;
+}
+
+.stash-stack > .stash-art + .stash-art {
+	margin-inline-end: -8px;
+}
+
+.stash-caption {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 @media (hover: hover) {
-	.stash-tag:hover {
-		text-decoration: underline;
-		text-underline-offset: 3px;
+	.stash-pill:hover {
+		--stash-ring: var(--group);
 	}
+}
+
+.stash-pill:focus-visible {
+	outline: none;
+}
+
+.stash-pill:focus-visible > .stash-chip {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
 }
 
 /* A rule's note, cited under it. */
@@ -333,25 +348,6 @@ a.stash-citation:is(:hover, :focus-visible) {
 .stash-preview {
 	max-height: 40dvh;
 	object-fit: contain;
-}
-
-/* Folded: the title takes two lines over the byline beside its mark, and the summary waits for the save's page. */
-@container (width < 440px) {
-	.stash-row > .design-row-content {
-		min-height: calc(2 * 44px);
-	}
-	.stash-row .design-row-labels {
-		gap: 4px;
-	}
-	.stash-row .design-row-title {
-		-webkit-box-orient: vertical;
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		white-space: normal;
-	}
-	.stash-row .stash-summary {
-		display: none;
-	}
 }
 
 /* On a narrow split, the reason and source keep the width of the title. */

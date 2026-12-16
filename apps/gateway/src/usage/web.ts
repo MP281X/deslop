@@ -1,5 +1,7 @@
 import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
+
 import {momentLabel, slotCaption, slotIndex, ticksOf} from '@deslop/components/board'
 import {Figure, countFormat} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
@@ -19,9 +21,12 @@ import type {GatewayScreen} from '#app'
 
 import {
 	barsOf,
+	callTrend,
 	callsOver,
 	dollarTick,
+	homeGroups,
 	keyOver,
+	keyTrend,
 	lookupRead,
 	problemOf,
 	spanOf,
@@ -32,11 +37,11 @@ import type {Board, ListRead} from './screen.ts'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {keySpendSections, spendSections} from '#ai-proxy/web.ts'
-import {EXPIRED, serverState} from '#connections/screen.ts'
+import {serverState} from '#connections/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {serverDetail, serverMark, serverRow} from '#connections/web.ts'
+import {serverDetail, serverMark} from '#connections/web.ts'
 import {REPLACE} from '#entry/screen.ts'
-import {gatewayRow, rowAction} from '#figure/web.ts'
+import {rowAction, trendRow} from '#figure/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
 // What both columns draw from: the board over the range, and the keys and servers as rows.
@@ -92,16 +97,6 @@ function retryRows(h: WebHost, screen: GatewayScreen, reads: readonly ListRead<u
 	return Array.isReadonlyArrayNonEmpty(failures) && section(h, 'errors', '', failures)
 }
 
-function signIn(h: WebHost, screen: GatewayScreen, server: ServerRow) {
-	return Option.getOrUndefined(
-		Option.map(server.action, label =>
-			rowAction(h, {disabled: screen.busy, label, name: server.name}, (el, event) =>
-				screen.connect(el, event, server.id)
-			)
-		)
-	)
-}
-
 function replaceKey(h: WebHost, screen: GatewayScreen, key: KeyRow) {
 	return rowAction(h, {disabled: screen.busy || !screen.writable, label: REPLACE, name: key.name}, (el, event) =>
 		screen.replace(el, event, key.provider)
@@ -114,7 +109,7 @@ function keyState(key: KeyRow) {
 	)
 }
 
-// The home: a list read that failed, then every key and server on one row with its state and its bar, then the spend by app and by model.
+// The home: a list read that failed, then the servers and the keys, each its logo, its line over the range and its figure, what needs attention first; then the spend by app and by model.
 export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	// A range change keeps the old board until the next read. Never label old spend as the new range.
 	const current = pipe(
@@ -126,70 +121,59 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	const spent = Option.filter(current, () => Option.isSome(screen.aiUsage.value))
 	const called = Option.filter(current, () => Option.isSome(screen.mcpUsage.value))
 	const shown = Option.map(shownPane(screen.directory.pane, directory), paneId)
-	function keySpend(key: KeyRow) {
-		return Option.map(spent, found => keyOver(found.board, found.slots, key.provider))
-	}
-	function serverCalls(server: ServerRow) {
-		return Option.map(called, found => callsOver(found.board, found.slots, server.id))
-	}
-	const mostSpent = Array.reduce(Array.getSomes(Array.map(directory.keys, keySpend)), 1e-9, (peak, use) =>
-		Number.max(peak, use.cost)
-	)
-	const mostCalled = Array.reduce(Array.getSomes(Array.map(directory.servers, serverCalls)), 1, Number.max)
 	function target(pane: DirectoryPane) {
 		return {
 			current: Option.contains(shown, paneId(pane)),
+			key: paneId(pane),
 			target: {
 				href: screen.directory.href(pane),
 				open: (link: ReturnType<typeof RowLink<never>>) => screen.directory.open(link, ROW_OPEN, pane)
 			}
 		}
 	}
+	const groups = homeGroups(screen.directory.period, directory, {
+		key: key => {
+			const state = keyState(key)
+			return trendRow(h, {
+				...target(DirectoryPane.cases.Key.make({provider: key.provider})),
+				figure: Option.match(spent, {
+					onNone: () => UNKNOWN,
+					onSome: found => spendAmount(keyOver(found.board, found.slots, key.provider))
+				}),
+				mark: LogoTile(h, {brand: key.provider, ...(Predicate.isNotUndefined(state) && {state: state.state})}),
+				name: key.name,
+				state: Option.fromUndefinedOr(state),
+				trend: Option.map(spent, found => keyTrend(found.board, key.provider))
+			})
+		},
+		server: server => {
+			const state = serverState(server)
+			const issue = state.state !== 'healthy'
+			return trendRow(h, {
+				...target(DirectoryPane.cases.Server.make({id: server.id})),
+				figure: Option.match(called, {
+					onNone: () => UNKNOWN,
+					onSome: found =>
+						Figure.make({
+							prefix: '',
+							slot: 'none',
+							unit: '',
+							value: countFormat.format(callsOver(found.board, found.slots, server.id))
+						})
+				}),
+				mark: serverMark(h, server, issue ? {state: state.state} : {}),
+				name: server.name,
+				showName: Option.isNone(server.mark),
+				state: Option.liftPredicate(state, () => issue),
+				trend: Option.map(called, found => callTrend(found.board, server.id))
+			})
+		}
+	})
 	return list(h, {
 		key: 'home',
 		rows: [
 			retryRows(h, screen, [screen.servers, screen.keys, screen.aiUsage, screen.mcpUsage]),
-			Array.isReadonlyArrayNonEmpty(directory.keys) &&
-				section(
-					h,
-					'keys',
-					'Keys',
-					Array.map(directory.keys, key => {
-						const pane = DirectoryPane.cases.Key.make({provider: key.provider})
-						return gatewayRow(h, {
-							...target(pane),
-							action: Option.isSome(key.problem) ? replaceKey(h, screen, key) : undefined,
-							amount: Option.match(keySpend(key), {
-								onNone: () => ({figure: UNKNOWN, fraction: 0}),
-								onSome: use => ({figure: spendAmount(use), fraction: use.cost / mostSpent})
-							}),
-							brand: key.provider,
-							key: paneId(pane),
-							mark: LogoTile(h, {brand: key.provider}),
-							name: key.name,
-							state: keyState(key),
-							tail: key.tail
-						})
-					}),
-					{trailing: 'Spend'}
-				),
-			Array.isReadonlyArrayNonEmpty(directory.servers) &&
-				section(
-					h,
-					'servers',
-					'Servers',
-					Array.map(directory.servers, server => {
-						const pane = DirectoryPane.cases.Server.make({id: server.id})
-						return serverRow(h, server, {
-							...target(pane),
-							action: signIn(h, screen, server),
-							calls: serverCalls(server),
-							key: paneId(pane),
-							most: mostCalled
-						})
-					}),
-					{trailing: 'Calls'}
-				),
+			...Array.map(groups, group => section(h, group.key, group.title, group.rows, {trailing: group.trailing})),
 			...Option.match(spent, {
 				onNone: Array.empty,
 				onSome: found => spendSections(h, spendParts(screen.aiUsage.value, found.board, found.slots, Option.none()))
@@ -289,11 +273,11 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 					Array.findFirst(key => key.provider === target.provider),
 					Option.map(key => ({
 						action: replaceKey(h, screen, key),
+						attention: Option.map(key.problem, text => ({state: keyState(key)?.state ?? 'error', text})),
 						lead: LogoTile(h, {brand: key.provider}),
 						names: [],
-						problem: key.problem,
 						reads: [screen.keys, screen.aiUsage],
-						state: keyState(key),
+						status: Option.none<View.Input<never>>(),
 						subtitle: key.tail,
 						title: key.name
 					}))
@@ -302,16 +286,29 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 				pipe(
 					directory.servers,
 					Array.findFirst(server => server.id === target.id),
-					Option.map(server => ({
-						action: signIn(h, screen, server),
-						lead: serverMark(h, server),
-						names: server.names,
-						problem: Option.filter(server.problem, text => text !== EXPIRED && text !== serverState(server).label),
-						reads: [screen.servers, screen.mcpUsage],
-						state: serverState(server),
-						subtitle: server.host,
-						title: server.name
-					}))
+					Option.map(server => {
+						const state = serverState(server)
+						const healthy = state.state === 'healthy'
+						return {
+							action: Option.getOrUndefined(
+								Option.map(server.action, label =>
+									rowAction(h, {disabled: screen.busy, label, name: server.name}, (el, event) =>
+										screen.connect(el, event, server.id)
+									)
+								)
+							),
+							// Why it needs him, in full, with the one action that answers it.
+							attention: healthy
+								? Option.none()
+								: Option.some({state: state.state, text: Option.getOrElse(server.problem, () => state.label)}),
+							lead: serverMark(h, server),
+							names: server.names,
+							reads: [screen.servers, screen.mcpUsage],
+							status: healthy ? Option.some<View.Input<never>>(Row.State(h, state.state, state.label)) : Option.none(),
+							subtitle: server.host,
+							title: server.name
+						}
+					})
 				)
 		})
 	)
@@ -328,16 +325,17 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 			key: paneId(selected.pane),
 			rows: [
 				Option.getOrUndefined(
-					Option.map(selected.item.problem, problem =>
+					Option.map(selected.item.attention, attention =>
 						section(
 							h,
 							'attention',
 							'',
 							Row.Root(h, {key: 'attention'}).children(
 								Row.Content(h).children(
-									stateMark(h, selected.item.state?.state ?? 'error'),
-									Row.Title(h, {text: problem, tone: selected.item.state?.state ?? 'error', wrap: true})
-								)
+									stateMark(h, attention.state),
+									Row.Title(h, {text: attention.text, tone: attention.state, wrap: true})
+								),
+								selected.item.action
 							)
 						).class('gateway-wide')
 					)
@@ -364,14 +362,11 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 							})
 					})
 			}),
-		controls: Predicate.isTagged(pane, 'Server')
-			? h.span.class('gateway-detail-action').children(item.action)
-			: item.action,
+		// The action sits with what it answers; a key with nothing wrong keeps Replace in its header.
+		controls: Option.isSome(item.attention) ? undefined : item.action,
 		lead: item.lead,
 		read: READY,
-		status: Predicate.isUndefined(item.state)
-			? undefined
-			: Row.State(h, item.state.state, item.state.label).attr('title', Option.getOrUndefined(item.state.problem)),
+		status: Option.getOrUndefined(item.status),
 		subtitle: item.subtitle,
 		title: item.title
 	} satisfies ColumnOptions<never>

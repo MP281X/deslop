@@ -3,9 +3,9 @@ import {Number, Schema, Struct} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcMember} from '@deslop/runtime/shared/auth'
-import {DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AppName, Runtime, TelemetryError} from '#telemetry/contract.ts'
+import {AppName, Runtime, TelemetryError, TraceId} from '#telemetry/contract.ts'
 
 // Every range is drawn in this many slots, the newest last.
 export const SLOTS = 60
@@ -46,6 +46,40 @@ export class ActivityOverview extends Schema.Class<ActivityOverview, {readonly b
 	slot: Schema.Finite
 }) {}
 
+// One minute's length: the home's hour is 60 of them.
+export const MINUTE = 60_000
+
+// An hour of every app Scope keeps, minute by minute, the oldest minute's number counting from the epoch; an app with no runs in it has no slots.
+export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('scope/Hour')({
+	apps: Schema.Array(Schema.Struct({name: AppName, slots: Schema.Array(Count)})),
+	first: Schema.Int
+}) {}
+
+// Failures of one operation no more than a quarter of an hour apart, from the first failed run's start to the last one's end; the newest failed run names the trace and the span where it broke.
+export class Incident extends Schema.Class<Incident, {readonly brand: unique symbol}>('scope/Incident')({
+	app: AppName,
+	end: DateTimeUtcFromFiniteMillis,
+	error: Schema.OptionFromOptionalKey(Schema.String),
+	name: Schema.String,
+	runtime: Runtime,
+	span: Schema.OptionFromOptionalKey(Schema.String),
+	start: DateTimeUtcFromFiniteMillis,
+	trace: TraceId
+}) {}
+
+// The last ten days' incidents, the newest first.
+export class Incidents extends Schema.Class<Incidents, {readonly brand: unique symbol}>('scope/Incidents')({
+	incidents: Schema.Array(Incident)
+}) {}
+
 export const ActivityRpcs = RpcGroup.make(
-	Rpc.make('activity.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: ActivityOverview})
+	Rpc.make('activity.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: ActivityOverview}),
+	// The hour starting at a minute, or without one the last hour as it moves on.
+	Rpc.make('activity.hour', {
+		error: TelemetryError,
+		payload: {first: Schema.OptionFromOptionalKey(Schema.Int)},
+		stream: true,
+		success: Hour
+	}),
+	Rpc.make('activity.incidents', {error: TelemetryError, stream: true, success: Incidents})
 ).middleware(RpcMember)

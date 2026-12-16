@@ -13,7 +13,7 @@ export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 
 export type MeterTone = typeof MeterTone.Type
 export const MeterTone = Schema.Literals([...Tone.literals, 'ink'])
 
-// Every state has its own tone: new work is violet, scheduled work teal, beside the five shared tones.
+// Every state has its own tone: new work is blue, scheduled work teal, beside the five shared tones.
 export type State = typeof State.Type
 export const State = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new', 'scheduled'])
 
@@ -22,6 +22,7 @@ export const Role = Schema.Literals([
 	'canvas',
 	'edge',
 	'error',
+	'group',
 	'hairline',
 	'healthy',
 	'hover',
@@ -48,17 +49,18 @@ export const webPalettes = {
 		canvas: '#0b0b0d',
 		// A control's edge: at least 3:1 against every surface so a control's boundary is visible.
 		edge: 'rgba(255,255,255,.4)',
-		error: '#ff645f',
+		error: '#ff736b',
+		group: '#1c1c1e',
 		hairline: 'rgba(255,255,255,.08)',
 		healthy: '#3ecf8e',
 		hover: 'rgba(255,255,255,.03)',
-		inactive: '#8b8b94',
+		inactive: '#9999a3',
 		ink: '#ededef',
 		ink2: '#b4b4bc',
-		ink3: '#8b8b94',
+		ink3: '#9999a3',
 		// The strike through an unavailable option or a disabled edge. Never text.
 		mark: '#4b4b52',
-		new: '#d0aaff',
+		new: '#68afff',
 		overlay: '#17171a',
 		pressed: 'rgba(255,255,255,.1)',
 		progress: '#5b9dff',
@@ -73,16 +75,17 @@ export const webPalettes = {
 		canvas: '#ffffff',
 		// A control's edge: at least 3:1 against every surface so a control's boundary is visible.
 		edge: 'rgba(0,0,0,.5)',
-		error: '#c4302b',
+		error: '#b40012',
+		group: '#f2f2f7',
 		hairline: 'rgba(0,0,0,.08)',
 		healthy: '#146c44',
 		hover: 'rgba(0,0,0,.03)',
-		inactive: '#6b6b74',
+		inactive: '#606068',
 		ink: '#17171a',
 		ink2: '#4b4b52',
-		ink3: '#6b6b74',
+		ink3: '#606068',
 		mark: '#c4c4cc',
-		new: '#5b21a8',
+		new: '#1558b6',
 		overlay: '#ffffff',
 		pressed: 'rgba(0,0,0,.08)',
 		progress: '#1558b6',
@@ -91,7 +94,7 @@ export const webPalettes = {
 		selected: 'rgba(0,0,0,.05)',
 		tile: '#f1f1f3',
 		track: 'rgba(0,0,0,.09)',
-		warning: '#945800'
+		warning: '#864e00'
 	}
 } as const satisfies Record<Scheme, Record<Role, string>>
 
@@ -107,7 +110,7 @@ export const iphonePalettes = {
 		ink: '#ffffff',
 		ink2: '#b0b0b7',
 		ink3: '#5a5a5e',
-		new: '#d0aaff',
+		new: '#56aaff',
 		progress: '#56aaff',
 		scheduled: '#66e0d5',
 		tile: '#2c2c2e',
@@ -123,7 +126,7 @@ export const iphonePalettes = {
 		ink: '#000000',
 		ink2: '#545459',
 		ink3: '#c4c4c7',
-		new: '#5b21a8',
+		new: '#0040dd',
 		progress: '#0040dd',
 		scheduled: '#005f5f',
 		tile: '#e5e5ea',

@@ -17,6 +17,7 @@ import {
 	rangeLabel,
 	shortHash,
 	spanOf,
+	tickFormat,
 	usdFigure
 } from '#src/shared/format.ts'
 
@@ -141,4 +142,11 @@ it('names every range the same way', () => {
 it('writes a short month in three letters on every engine, as the iPhone does', () => {
 	const september = DateTime.makeZonedUnsafe(DateTime.makeUnsafe('2026-09-25T12:00:00Z'), {timeZone: 'Europe/Rome'})
 	assert.deepStrictEqual([inZone(september, 'day'), inZone(september, 'month')], ['25 Sep', 'Sep 2026'])
+})
+
+it('keeps small chart ticks distinct at the scale of the data', () => {
+	assert.deepStrictEqual(
+		Array.map([0, 0.0025, 0.005, 0.0075, 0.01, 100], value => tickFormat.format(value)),
+		['0', '0.0025', '0.005', '0.0075', '0.01', '100']
+	)
 })

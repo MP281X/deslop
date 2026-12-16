@@ -2,8 +2,8 @@ import {
 	Array,
 	Cause,
 	Context,
+	Duration,
 	Effect,
-	Function,
 	Layer,
 	Option,
 	Predicate,
@@ -27,7 +27,8 @@ import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
@@ -35,7 +36,7 @@ import {AppId, AppRequest, InventoryWatch, ItemId, SourceRead} from '#inventory/
 import type {InventoryItem} from '#inventory/contract.ts'
 import {ownerOf} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
-import {AppHour, DEFAULT_RANGE, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
+import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 import {AlertDevice} from '#push/contract.ts'
 
@@ -56,8 +57,7 @@ export const DeployRoute = Route.union({
 			from: Schema.OptionFromOptional(ItemId),
 			// The sidebar page shown: Overview without it.
 			page: Schema.OptionFromOptional(Schema.Literal('exposures')),
-			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process'])),
-			range: Schema.OptionFromOptional(TimeFrame)
+			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process']))
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -76,20 +76,15 @@ export function appOf(route: DeployRoute) {
 	return Option.none<ItemId>()
 }
 
-export function selectedRange(route: DeployRoute) {
-	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.range
-	return Option.none<TimeFrame>()
-}
+// The window the screens read: the last hour, set against ten days where a detail has room for it. The MCP tools keep every precise range.
+export const HOUR = '1h' satisfies TimeFrame
+export const TEN_DAYS = Duration.days(10)
 
-export function rangeOf(route: DeployRoute): TimeFrame {
-	return Option.getOrElse(selectedRange(route), Function.constant(DEFAULT_RANGE))
-}
-
-// What the device keeps for the next launch: the list, the chart of the last range read and the newest twenty restarts of the last app opened. No failures, processes or errors that could be stale.
+// What the device keeps for the next launch: the list, the hour's chart and the newest twenty restarts of the last app opened. No failures, processes, starts or errors that could be stale.
 export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: unique symbol}>('deploy/SavedDeploy')({
 	app: Schema.OptionFromOptionalKey(Schema.Struct({hour: AppHour, id: AppId})),
 	inventory: InventoryWatch,
-	machine: Schema.OptionFromOptionalKey(Schema.Struct({history: MachineHistory, range: TimeFrame}))
+	machine: Schema.OptionFromOptionalKey(MachineHistory)
 }) {
 	// The live reads of the route; a chart or app the route doesn't read yet stays as the copy before held it.
 	static keep(
@@ -97,7 +92,6 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 		current: {
 			readonly app: Option.Option<{readonly hour: AppHour; readonly id: AppId}>
 			readonly machine: Option.Option<MachineHistory>
-			readonly range: TimeFrame
 		},
 		previous: Option.Option<SavedDeploy>
 	) {
@@ -125,17 +119,16 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 			),
 			machine: pipe(
 				current.machine,
-				Option.map(found => ({
-					history: MachineHistory.make(
+				Option.map(found =>
+					MachineHistory.make(
 						Struct.assign(found, {
 							error: Option.none(),
-							// A range's chart holds about sixty points; twice that bounds the copy whatever a series holds.
+							// The hour's chart holds about sixty points; twice that bounds the copy whatever a series holds.
 							samples: Array.takeRight(found.samples, 120),
 							stale: true
 						})
-					),
-					range: current.range
-				})),
+					)
+				),
 				Option.orElse(() => Option.flatMap(previous, Struct.get('machine')))
 			)
 		})
@@ -149,15 +142,6 @@ export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: uniq
 			Option.map(Struct.get('hour'))
 		)
 	}
-
-	// The chart of a range, when it is the one the copy holds.
-	static machineOf(copy: SavedDeploy, range: TimeFrame) {
-		return pipe(
-			copy.machine,
-			Option.filter(found => found.range === range),
-			Option.map(Struct.get('history'))
-		)
-	}
 }
 
 const makeReads = Effect.fnUntraced(function* () {
@@ -169,14 +153,14 @@ const makeReads = Effect.fnUntraced(function* () {
 	}) {}
 
 	const inventoryAtom = liveAtom(shell, Client, 'inventory.watch')
-	const metricsAtoms = Atom.family((range: TimeFrame) => {
+	const startsAtom = liveAtom(shell, Client, 'metrics.starts')
+	function historyAtom(minutes: Duration.Duration) {
 		const frames = machineHistoryFrames(
-			Stream.unwrap(
-				Client.useSync(call => call('metrics.watch', HistoryQuery.make({minutes: TIME_FRAME_DURATIONS[range]})))
-			)
+			Stream.unwrap(Client.useSync(call => call('metrics.watch', HistoryQuery.make({minutes}))))
 		)
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
-	})
+	}
+	const hourAtom = historyAtom(TIME_FRAME_DURATIONS[HOUR])
 	const appAtoms = Atom.family((id: AppId) => {
 		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', AppRequest.make({id})))))
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
@@ -195,14 +179,12 @@ const makeReads = Effect.fnUntraced(function* () {
 			Option.flatMap(ownerOf),
 			Option.getOrUndefined
 		)
-		const range = rangeOf(route)
 		return Option.some(
 			SavedDeploy.keep(
 				watch,
 				{
 					app: Predicate.isUndefined(id) ? Option.none() : Option.all({hour: read(appAtoms(id)), id: Option.some(id)}),
-					machine: read(metricsAtoms(range)),
-					range
+					machine: read(hourAtom)
 				},
 				previous
 			)
@@ -214,10 +196,10 @@ const makeReads = Effect.fnUntraced(function* () {
 	return {
 		account: shell.account,
 		app: Atom.family((id: AppId) => saved.read(appAtoms(id), copy => SavedDeploy.appOf(copy, id))),
+		// Ten days only while a detail shows them; nothing keeps a copy.
+		context: historyAtom(TEN_DAYS),
 		inventory: saved.read(inventoryAtom, copy => Option.some(copy.inventory)),
-		metrics: Atom.family((range: TimeFrame) =>
-			saved.read(metricsAtoms(range), copy => SavedDeploy.machineOf(copy, range))
-		),
+		metrics: saved.read(hourAtom, Struct.get('machine')),
 		registerToken: Effect.fnUntraced(function* (token: ApnsToken, generation: number) {
 			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
 			if (!Option.contains(registry.get(signedInAtom), generation)) return
@@ -229,7 +211,8 @@ const makeReads = Effect.fnUntraced(function* () {
 			)
 		}),
 		savedSignOut: () => registry.get(saved.signOut),
-		signedInAtom
+		signedInAtom,
+		starts: startsAtom
 	}
 })
 
@@ -242,7 +225,7 @@ export class DeployReads extends Context.Service<DeployReads, Effect.Success<Ret
 // Deploy's own part of what an app mounts on: its reads.
 export const layerDeploy = DeployReads.layer
 
-export function scopePath(item: InventoryItem, range: TimeFrame) {
+export function scopePath(item: InventoryItem) {
 	if (item.kind !== 'service' || !Option.contains(item.owned, true) || !Option.contains(item.scope, 'user')) {
 		return Option.none<string>()
 	}
@@ -251,6 +234,6 @@ export function scopePath(item: InventoryItem, range: TimeFrame) {
 		// Ownership comes from the collector; the unit carries the exact package name without its scope prefix.
 		String.match(/^deslop-(?<source>[a-z0-9-]+)\.service$/u),
 		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['source'])),
-		Option.map(source => `/?source=${source}&range=${range}`)
+		Option.map(source => `/?source=${source}`)
 	)
 }

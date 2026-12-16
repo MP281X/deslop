@@ -65,14 +65,7 @@ it('sends him back to the app that asked only once he is in', () => {
 it('leaves a person’s page only when Auth answers without them, not on the saved copy that omits people waiting to join', () => {
 	const waiting = UserId.make('tailnet:waiting')
 	const route = AuthRoute.Home({
-		search: {
-			error: Option.none(),
-			next: Option.none(),
-			page: Option.some('people'),
-			person: Option.some(waiting),
-			range: Option.none(),
-			session: Option.none()
-		}
+		search: {error: Option.none(), next: Option.none(), person: Option.some(waiting), session: Option.none()}
 	})
 	const member = ListedPerson.make({
 		admin: false,

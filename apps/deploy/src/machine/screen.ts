@@ -20,7 +20,8 @@ import {HEADROOM, SLOTS} from '@deslop/components/board'
 import {inZone, percentOf} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
+
+import {HOUR, TEN_DAYS} from '#reads'
 
 import {ItemId} from '#inventory/contract.ts'
 import type {AppId, InventoryWatch} from '#inventory/contract.ts'
@@ -99,9 +100,14 @@ function slotNumber(slot: number, time: number) {
 
 export type HistoryFields = Schema.Struct.Type<typeof MachineHistory.fields>
 
+// The spans a board covers: the hour every screen reads, and the ten days a detail sets it against.
+export type Span = typeof Span.Type
+export const Span = Schema.Literals(['days', 'hour'])
+const SPANS = {days: TEN_DAYS, hour: TIME_FRAME_DURATIONS[HOUR]} satisfies Record<Span, Duration.Duration>
+
 // The history's slots as the board's 60, each with its newest sample.
-export function boardOf(history: HistoryFields, range: TimeFrame) {
-	const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
+export function boardOf(history: HistoryFields, span: Span) {
+	const slot = Duration.toMillis(SPANS[span]) / SLOTS
 	const first = slotNumber(slot, DateTime.toEpochMillis(history.time)) - Number.decrement(SLOTS)
 	const samples = Record.fromIterableWith(history.samples, (sample: Sample) =>
 		Tuple.make(
@@ -131,14 +137,21 @@ export function boardOf(history: HistoryFields, range: TimeFrame) {
 	return {first, moments: Array.makeBy(SLOTS, index => Option.fromUndefinedOr(samples[index])), slot} satisfies Board
 }
 
-const boards = new WeakMap<HistoryFields, {readonly board: Board; readonly range: TimeFrame}>()
+const boards = new WeakMap<HistoryFields, Board>()
 
-// The history over the range as a board, kept for as long as the history and the range are the ones drawn.
-export function boardOfHistory(history: HistoryFields, range: TimeFrame) {
+// The history as a board over its span, kept for as long as the history is the one drawn; each span has its own history.
+export function boardOfHistory(history: HistoryFields, span: Span) {
 	const saved = boards.get(history)
-	const board = saved?.range === range ? saved.board : boardOf(history, range)
-	boards.set(history, {board, range})
+	if (Predicate.isNotUndefined(saved)) return saved
+	const board = boardOf(history, span)
+	boards.set(history, board)
 	return board
+}
+
+// A ten-day board's time labels: the date of a slot, and "now" for the last.
+export function dayLabel(board: Board, index: number) {
+	if (index === Number.decrement(board.moments.length)) return 'now'
+	return inZone(DateTime.makeUnsafe((board.first + index) * board.slot), 'day')
 }
 
 export function historyWarning(history: HistoryFields, now: DateTime.Utc) {

@@ -10,7 +10,6 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
 
@@ -49,7 +48,6 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							list: {
 								content: layout => home(screen, theme, directory, layout),
 								notice: Option.getOrUndefined(screen.directory.lists.note),
-								range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period},
 								read: screen.directory.lists.read,
 								title: 'Gateway',
 								toolbar: {

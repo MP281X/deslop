@@ -64,7 +64,7 @@ export function peopleView(h: WebHost, people: readonly AuthRow[]) {
 							sessionsCell(h, person),
 							Row.Value(h, {text: person.since})
 						),
-						// Deny… and Approve while they wait, Remove… for a member, none for an admin; Deny and Remove ask again, naming the handle, before they act.
+						// Deny and Approve while they wait, Remove for a member, none for an admin; Deny and Remove ask again, naming the handle, before they act.
 						h.span.class('auth-people-actions').children(
 							Option.getOrUndefined(
 								pipe(
