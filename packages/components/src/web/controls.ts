@@ -4,7 +4,7 @@ import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
 import {NavigateMenu} from './focus.ts'
-import {ICON_SIZE, Icon} from './style.ts'
+import {Icon} from './style.ts'
 
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
@@ -25,8 +25,6 @@ const BUTTON = {
 	paddingInline: '12px'
 } as const
 
-const control = {...BUTTON, border: '0', color: colors.ink, cursor: 'pointer'}
-
 // What the web shows for an action: its own words where they differ from the iPhone's.
 export function webLabel(item: Control) {
 	return Option.getOrElse(item.webLabel, () => item.label)
@@ -38,26 +36,7 @@ export function Menu<M>(
 	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly MenuItem[]; label: string; prompt?: string}
 ) {
 	return h.div
-		.style({
-			background: colors.overlay,
-			border: `1px solid ${colors.edge}`,
-			borderRadius: '10px',
-			boxShadow: `0 8px 24px ${colors.scrim}`,
-			boxSizing: 'border-box',
-			color: colors.ink,
-			font: 'inherit',
-			inlineSize: 'max-content',
-			inset: 'auto',
-			margin: '4px 0',
-			maxBlockSize: 'calc(100dvh - 24px)',
-			maxInlineSize: 'calc(100dvw - 24px)',
-			minInlineSize: 'min(160px, 100dvw - 24px)',
-			overflowY: 'auto',
-			overscrollBehaviorY: 'contain',
-			padding: '4px',
-			positionArea: 'block-end span-inline-start',
-			positionTryFallbacks: 'flip-block, flip-inline, flip-block flip-inline'
-		})
+		.class('design-menu')
 		.attr('data-menu', '')
 		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
 		.onMount(NavigateMenu({}))
@@ -68,18 +47,11 @@ export function Menu<M>(
 					.children(options.prompt),
 			Array.flatMap(checkedActions(options.items), (item, index) => {
 				// A command and a link look alike: the symbol, then the label taking the row.
-				const look = {
-					...control,
-					font: 'inherit',
-					gap: '8px',
-					justifyContent: 'flex-start',
-					minHeight: '28px',
-					paddingInline: '8px',
-					textAlign: 'start',
-					width: '100%'
+				if (item.id === 'account' && item.disabled) {
+					return [h.div.key(item.id).class('design-menu-account').children(webLabel(item))]
 				}
 				const content = [
-					Option.getOrUndefined(Option.map(item.symbol, symbol => Icon(h, symbol, ICON_SIZE))),
+					Option.getOrUndefined(Option.map(item.symbol, symbol => Icon(h, symbol, 16))),
 					h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(webLabel(item))
 				]
 				const destructive = Control.isAnyOf(['Command'])(item) && item.destructive
@@ -100,13 +72,6 @@ export function Menu<M>(
 								.class('design-menu-item')
 								.attr('data-menu-item', '')
 								.attrs({href: item.href, rel: 'noreferrer', target: '_blank'})
-								.style({
-									...look,
-									alignItems: 'center',
-									boxSizing: 'border-box',
-									display: 'flex',
-									textDecoration: 'none'
-								})
 								.children(content)
 						: options.choose(
 								Button(h, {props: {disabled: item.disabled}})
@@ -114,8 +79,8 @@ export function Menu<M>(
 									.class('design-menu-item')
 									.attr('data-menu-item', '')
 									.attrs({'aria-pressed': Option.getOrUndefined(Option.map(checked, chosen => `${chosen}` as const))})
-									.style({...look, color: ink})
-									.children(...content, Option.contains(checked, true) && Icon(h, 'checkmark', ICON_SIZE)),
+									.style({color: ink})
+									.children(...content, Option.contains(checked, true) && Icon(h, 'checkmark', 16)),
 								'click',
 								() => (item.disabled ? Option.none() : Option.some(item.id))
 							)

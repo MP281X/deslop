@@ -37,8 +37,11 @@ import {
 	TraceIds,
 	TraceRead
 } from './contract.ts'
-import type {DiagnosticQuery} from './contract.ts'
+import type {DiagnosticQuery, TimelineQuery} from './contract.ts'
 import {traceTree} from './tree.ts'
+
+// The whole connected component shares one budget, including its roots, failures and the selected span.
+export const TIMELINE_SPANS = 512
 
 export const UNAVAILABLE = 'The telemetry storage could not be read or written.'
 
@@ -56,16 +59,20 @@ export function traceKey(id: TraceId) {
 
 export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function* (sql: SqlClient.SqlClient) {
 	// Ids are blobs in SQL and hex outside; `nullif` turns `hex(NULL)`'s '' back into an absence.
+	// A single export can be a megabyte. Bound the text too so even 512 wide spans fit a binary frame.
+	// Diagnostics display only the first 300 characters. Inspection reads the original attributes separately.
 	const spanColumns = sql`
 			lower(hex(traces.traceId)) AS traceId, lower(hex(spans.span)) AS spanId,
 			nullif(lower(hex(spans.parent)), '') AS parentSpanId,
-			resources.service, resources.runtime, resources.run, resources.version,
-			spans.name, spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status, spans.error, spans.exception
+			resources.service, resources.runtime, resources.run, substr(resources.version, 1, 512) AS version,
+			CASE WHEN length(spans.name) > 2048 THEN substr(spans.name, 1, 2047) || '…' ELSE spans.name END AS name,
+			spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
+			substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception
 		`
 	const spanFrom = sql`
-			FROM spans
-			JOIN traces ON traces.id = spans.trace
-			JOIN resources ON resources.id = spans.resource
+			FROM chosen CROSS JOIN spans ON spans.id = chosen.id
+			CROSS JOIN traces ON traces.id = spans.trace
+			CROSS JOIN resources ON resources.id = spans.resource
 		`
 	const logFacts = sql`
 			logs.id, nullif(lower(hex(traces.traceId)), '') AS traceId, nullif(lower(hex(logs.span)), '') AS spanId,
@@ -77,11 +84,60 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		return sql`(SELECT unhex(value) FROM json_each(${ids}))`
 	}
 
+	// Select row ids before joining resources or decoding span metadata. The first start and last end
+	// can belong to different spans, neither the root. Both are single index seeks per member.
 	const listSpanMetadata = SqlSchema.findAll({
-		Request: TraceIds,
-		Result: SpanMetadata,
-		execute: ids => sql`SELECT ${spanColumns} ${spanFrom} WHERE traces.traceId IN ${traceIds(ids)}
-				ORDER BY spans.start, spans.id`
+		Request: Schema.Struct({
+			ids: TraceIds,
+			pins: Schema.fromJsonString(Schema.Array(SpanLocator)),
+			slowest: Schema.Boolean,
+			spanId: Schema.OptionFromNullOr(SpanId)
+		}),
+		Result: Schema.Struct({...SpanMetadata.fields, failedChildOmitted: Schema.BooleanFromBit, total: Schema.Natural}),
+		execute: query => sql`
+			WITH RECURSIVE members AS MATERIALIZED (
+				SELECT id, traceId, root, broken, spans FROM traces WHERE traceId IN ${traceIds(query.ids)}
+			), essential(id) AS (
+				SELECT s.id FROM members m CROSS JOIN spans s ON s.trace = m.id AND s.span IN (m.root, m.broken, unhex(${query.spanId}))
+				UNION SELECT (SELECT id FROM spans WHERE trace = m.id ORDER BY start, id LIMIT 1) FROM members m
+				UNION SELECT (SELECT id FROM spans WHERE trace = m.id ORDER BY start + coalesce(duration, 0) DESC LIMIT 1) FROM members m
+				UNION SELECT s.id FROM json_each(${query.pins}) p CROSS JOIN members m ON m.traceId = unhex(p.value ->> 'traceId')
+					CROSS JOIN spans s ON s.trace = m.id AND s.span = unhex(p.value ->> 'spanId')
+				${
+					query.slowest
+						? sql`
+					-- Only show_trace needs the three slowest children across the complete trace.
+					UNION SELECT id FROM (
+						SELECT s.id FROM members m CROSS JOIN spans s ON s.trace = m.id
+						CROSS JOIN spans parent ON parent.trace = s.trace AND parent.span = s.parent
+						ORDER BY coalesce(s.duration, 0) DESC, s.start, s.id LIMIT 3
+					)`
+						: sql``
+				}
+			), ancestors(id) AS (
+				SELECT id FROM essential WHERE id IS NOT NULL
+				UNION SELECT parent.id FROM ancestors
+					JOIN spans child ON child.id = ancestors.id
+					JOIN spans parent ON parent.trace = child.trace AND parent.span = child.parent
+				-- UNION breaks cycles. Even 64 linked traces leave room for every essential span.
+				LIMIT 384
+			), failures AS (
+				SELECT s.id FROM members m CROSS JOIN spans s INDEXED BY spans_by_trace_failure
+					ON s.trace = m.id AND s.status = 1 LIMIT 64
+			), chosen(id) AS MATERIALIZED (
+				SELECT id FROM ancestors
+				UNION ALL SELECT id FROM failures WHERE id NOT IN ancestors
+				UNION ALL SELECT s.id FROM members m CROSS JOIN spans s INDEXED BY spans_by_trace_start
+					ON s.trace = m.id WHERE s.id NOT IN ancestors AND s.id NOT IN failures
+				LIMIT ${TIMELINE_SPANS}
+			)
+			SELECT ${spanColumns}, (SELECT sum(spans) FROM members) AS total,
+				spans.status = 1 AND EXISTS (
+					SELECT 1 FROM spans child WHERE child.trace = spans.trace AND child.parent = spans.span
+						AND child.status = 1 AND child.id NOT IN chosen
+				) AS failedChildOmitted
+			${spanFrom} ORDER BY spans.start, spans.id
+		`
 	})
 	const earliestLog = SqlSchema.findOne({
 		Request: TraceIds,
@@ -110,11 +166,18 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			traceId: TraceId
 		}).pipe(Schema.decodeTo(SpanLink)),
 		execute: ids => sql`
-				SELECT
-					lower(hex(traces.traceId)) AS traceId, span_links.span AS spanId,
-					span_links.linkedTrace AS linkedTraceId, span_links.linkedSpan AS linkedSpanId
-				FROM span_links JOIN traces ON traces.id = span_links.trace
-				WHERE traces.traceId IN ${traceIds(ids)}
+				-- The walk uses one link per trace, its root's link first, then the earliest source.
+				SELECT traceId, spanId, linkedTraceId, linkedSpanId FROM (
+					SELECT lower(hex(traces.traceId)) AS traceId, traces.root AS spanId,
+						links.linkedTrace AS linkedTraceId, links.linkedSpan AS linkedSpanId,
+						row_number() OVER (PARTITION BY traces.id ORDER BY links.span = traces.root DESC,
+							source.start, source.id, links.linkedTrace, links.linkedSpan) AS rank
+					FROM traces CROSS JOIN span_links links ON links.trace = traces.id
+					CROSS JOIN spans source ON source.trace = traces.id AND source.span = links.span
+					CROSS JOIN traces target ON target.traceId = links.linkedTrace
+					CROSS JOIN spans dest ON dest.trace = target.id AND dest.span = links.linkedSpan
+					WHERE traces.traceId IN ${traceIds(ids)} AND target.traceId IN ${traceIds(ids)}
+				) WHERE rank = 1
 			`
 	})
 	// The trace and every trace a span link joins to it, either way, up to 64 traces, so one open trace never reads a whole chain of runs.
@@ -125,11 +188,11 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				WITH RECURSIVE linked (id) AS (
 					SELECT traceId FROM traces WHERE traceId = unhex(${id})
 					UNION
-					SELECT span_links.linkedTrace FROM span_links
-					JOIN traces ON traces.id = span_links.trace JOIN linked ON traces.traceId = linked.id
+					SELECT span_links.linkedTrace FROM linked
+					CROSS JOIN traces ON traces.traceId = linked.id CROSS JOIN span_links ON span_links.trace = traces.id
 					UNION
-					SELECT traces.traceId FROM span_links
-					JOIN traces ON traces.id = span_links.trace JOIN linked ON span_links.linkedTrace = linked.id
+					SELECT traces.traceId FROM linked
+					CROSS JOIN span_links ON span_links.linkedTrace = linked.id CROSS JOIN traces ON traces.id = span_links.trace
 					LIMIT 64
 				)
 				SELECT lower(hex(id)) AS id FROM linked
@@ -185,13 +248,21 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 	const linkedIds = Effect.fnUntraced(function* (traceId: TraceId) {
 		return pipe(yield* listLinkedTraces(traceId), Array.map(Struct.get('id')), Array.sort(Order.String))
 	})
-	const timelineOf = Effect.fnUntraced(function* (id: TraceId, ids: readonly TraceId[]) {
+	const timelineOf = Effect.fnUntraced(function* (
+		id: TraceId,
+		ids: readonly TraceId[],
+		options: {readonly slowest?: boolean; readonly span?: Option.Option<SpanLocator>; readonly spanId?: SpanId}
+	) {
 		if (Array.isReadonlyArrayEmpty(ids)) return TraceRead.cases.Missing.make({})
-		const spans = yield* listSpanMetadata(ids)
+		const links = yield* listLinks(ids)
+		const spans = yield* listSpanMetadata({
+			ids,
+			pins: [...Option.toArray(options.span ?? Option.none()), ...Array.map(links, SpanLink.target)],
+			slowest: options.slowest ?? false,
+			spanId: Option.fromUndefinedOr(options.spanId)
+		})
 		if (Array.isReadonlyArrayNonEmpty(spans)) {
-			return TraceRead.cases.Present.make({
-				trace: traceTree(id, spans, Array.headNonEmpty(spans).start, yield* listLinks(ids))
-			})
+			return TraceRead.cases.Present.make({trace: traceTree(id, spans, spans[0].start, links, spans[0].total)})
 		}
 		const start = (yield* earliestLog(ids)).at
 		if (Option.isNone(start)) return TraceRead.cases.Missing.make({})
@@ -247,10 +318,10 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		)
 	}
 	const timelines = yield* RcMap.make({
-		lookup: (id: TraceId) =>
-			watchComponent(id, ids => timelineOf(id, ids)).pipe(
+		lookup: (query: TimelineQuery) =>
+			watchComponent(query.id, ids => timelineOf(query.id, ids, query)).pipe(
 				Stream.changesWith(Schema.toEquivalence(TraceRead)),
-				Stream.withSpan('Telemetry.watchTrace', {attributes: {id, 'rpc.stream': true}}),
+				Stream.withSpan('Telemetry.watchTrace', {attributes: {id: query.id, 'rpc.stream': true}}),
 				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 			)
 	})
@@ -259,9 +330,12 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		fragments: {logColumns, logFrom},
 		readAttributes: attributesOf,
 		readLogs: logsOf,
-		readTimeline: Effect.fnUntraced(function* (id: TraceId) {
+		readTimeline: Effect.fnUntraced(function* (
+			id: TraceId,
+			options: {readonly slowest?: boolean; readonly spanId?: SpanId} = {}
+		) {
 			const ids = yield* linkedIds(id)
-			const result = yield* timelineOf(id, ids)
+			const result = yield* timelineOf(id, ids, options)
 			if (TraceRead.isAnyOf(['Missing'])(result)) {
 				return yield* TelemetryError.make({message: MISSING})
 			}
@@ -288,6 +362,6 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				),
 				Schema.toEquivalence(DiagnosticRead)
 			),
-		watchTrace: (id: TraceId) => Stream.unwrap(RcMap.get(timelines, id))
+		watchTrace: (query: TimelineQuery) => Stream.unwrap(RcMap.get(timelines, query))
 	}
 })

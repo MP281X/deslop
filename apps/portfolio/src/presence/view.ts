@@ -13,7 +13,7 @@ import type {PresenceHost} from './screen.ts'
 
 import {Cursor, PresenceLayer} from '#cursors/view.ts'
 import {ProfileScreen} from '#profile/shared.ts'
-import {ReadingSections} from '#profile/view.ts'
+import {Icon, ReadingSections} from '#profile/view.ts'
 
 // Italian law asks a VAT holder's website to show the number on its home page.
 const YEAR = DateTime.getPartUtc(DateTime.nowUnsafe(), 'year')
@@ -80,6 +80,11 @@ export function ProfilePage(
 					.children(
 						h.lazy(PresenceLayer, model.scene, model.viewport),
 						h.lazy(ReadingSections),
+						// The masthead's Print, where an installed page has the Duo's system column to hold it.
+						h.a
+							.class('portfolio-print', 'portfolio-system-print')
+							.attrs({'aria-label': 'Printable CV', href: ProfileScreen.cvPath})
+							.children(Icon(h, 'printer')),
 						Option.match(model.cursor, {
 							onNone: Function.constUndefined,
 							onSome: cursor =>

@@ -49,7 +49,7 @@
 }
 
 /* Charts and traces use more horizontal space than prose. */
-.split:is([data-open], [data-beside]):has([data-pane='detail'] :is(.split-chart, .split-waterfall, .split-kpis)) {
+.split:is([data-open], [data-beside]):has([data-pane='detail'] :is(.split-chart, .design-time-waterfall, .split-kpis)) {
 	max-inline-size: 1440px;
 }
 .split:not([data-open], [data-beside]) {
@@ -263,7 +263,7 @@
 
 .split-column .split-content {
 	container-type: inline-size;
-	padding-block: 0 24px;
+	padding-block: 8px 24px;
 }
 
 /* Each pane adapts to its own width, including the sidebar on a desktop. */
@@ -288,6 +288,7 @@
 	gap: 16px;
 	min-height: 48px;
 	padding-inline-end: 16px;
+	border-bottom: 1px solid var(--hairline);
 	white-space: nowrap;
 }
 
@@ -303,9 +304,9 @@
 
 /* Keep the title and controls accessible when a name or search field is long. */
 .split [data-pane='list'] .split-head > h1 {
-	font-size: 28px;
-	line-height: 36px;
-	letter-spacing: -0.03em;
+	font-size: 20px;
+	line-height: 28px;
+	letter-spacing: -0.02em;
 }
 
 .split-subtitle {
@@ -370,7 +371,7 @@
 	align-items: center;
 	background: var(--pressed);
 	border: 0;
-	border-radius: 8px;
+	border-radius: 6px;
 	box-sizing: border-box;
 	color: var(--ink);
 	cursor: pointer;
@@ -410,7 +411,7 @@
 		filter: none;
 	}
 	.split-button[data-prominent]:hover:not(:disabled) {
-		background: var(--edge);
+		background: var(--ink2);
 	}
 }
 
@@ -421,11 +422,12 @@
 }
 
 .split-button[data-prominent] {
-	background: var(--pressed);
+	background: var(--ink);
 	border-color: transparent;
-	color: var(--ink);
+	color: var(--canvas);
 }
 
+.split-head .design-toolbar .design-control[data-danger],
 .split-button[data-danger] {
 	color: var(--error);
 }
@@ -778,49 +780,16 @@
 	}
 }
 
-/* Only lists of peers get grouped. Leave charts, forms and reading surfaces on the canvas. */
-:where([data-pane='list']) .split-section > [role='list']:has(> .design-row) {
-	background: var(--group);
-	border-radius: 16px;
-	padding-inline: 8px;
-}
-:where([data-pane='list'] .split-section > [role='list']) > .design-row {
-	min-height: 48px;
-	border-radius: 0;
-}
-:where([data-pane='list'] .split-section > [role='list']) > .design-row:first-child {
-	border-start-start-radius: 16px;
-	border-start-end-radius: 16px;
-}
-:where([data-pane='list'] .split-section > [role='list']) > .design-row:last-child {
-	border-end-start-radius: 16px;
-	border-end-end-radius: 16px;
-}
-:where([data-pane='list'] .split-section > [role='list']) > .design-row + .design-row {
-	box-shadow: inset 0 1px var(--hairline);
-}
-:where([data-pane='list'] .split-section > [role='list']) > .design-row > .design-row-content {
-	padding-inline: 12px;
-	border-radius: inherit;
-}
-[data-pane='list'] .split-head {
-	min-height: 64px;
-}
+/* Keep the web list on the canvas. Selection and hover belong to individual rows. */
 [data-pane='list'] .split-section + .split-section {
-	border: 0;
-	margin-block-start: 16px;
-	padding-block-start: 0;
+	margin-block-start: 12px;
 }
 [data-pane='list'] .split-section > h2 {
 	color: var(--ink2);
-	font-size: 13px;
-	line-height: 18px;
-	min-height: 32px;
-	padding-inline: 8px;
 }
-@media (width >= 640px) {
-	[data-pane='list'] .split-list {
-		font-size: 15px;
+@media (pointer: coarse) {
+	[data-pane='list'] .design-row {
+		min-height: 48px;
 	}
 }
 
@@ -1074,14 +1043,34 @@
 }
 
 /* A primary action says its word at every width, so Deny… never stands as a bare cross beside Approve; where the header is narrow the word stands without its symbol. */
-.split-head .design-toolbar .design-control:has(.split-action-label) {
-	border-color: var(--edge);
-	padding-inline: 12px;
+.split-head .design-toolbar .design-control:not([data-danger]):has(.split-action-label) {
+	background: var(--ink);
+	border-radius: 6px;
+	color: var(--canvas);
+	font-size: 13px;
+	gap: 4px;
+	min-height: 32px;
+	padding-inline: 8px 12px;
 }
-
-@container (width < 440px) {
-	.split-head .design-toolbar .design-control:has(.split-action-label) > :not(.split-action-label) {
-		display: none;
+.split-head .design-toolbar .design-control:not([data-danger]):has(.split-action-label):hover:not(:disabled) {
+	background: var(--ink2);
+}
+.split-head .design-toolbar .design-control:has(.split-action-label):disabled {
+	background: var(--pressed);
+	color: var(--ink3);
+}
+.split-head .design-toolbar .design-control[data-menu-origin]:not(:has(.split-action-label)) {
+	background: var(--selected);
+	color: var(--ink);
+}
+@media (pointer: coarse) {
+	.split-head .design-toolbar .design-control:has(.split-action-label) {
+		position: relative;
+	}
+	.split-head .design-toolbar .design-control:has(.split-action-label)::after {
+		content: '';
+		position: absolute;
+		inset: calc((32px - 44px) / 2) 0;
 	}
 }
 

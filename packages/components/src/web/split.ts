@@ -20,7 +20,6 @@ import {Control, checkedActions} from '#src/shared/model.ts'
 import type {Press, SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
-import {colors} from '#src/shared/tokens.ts'
 import {container, muted, shrinks, statusMessage, wraps} from '#src/web/styles.ts'
 
 const PAGES = 'split-pages'
@@ -406,7 +405,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 					onNone: () => label,
 					onSome: name => [
 						Icon(h, name, ICON_SIZE),
-						// A primary action says its word at every width, as the iPhone's do; where the header is narrow the word stands without its symbol.
+						// The primary action keeps its verb beside its symbol.
 						action.primary && h.span.class('split-action-label').children(label)
 					]
 				})
@@ -419,7 +418,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 				}
 				const button = Button(h, {props: {disabled: action.disabled}})
 					.class('design-control design-icon-control', Option.isSome(action.symbol) && 'design-toolbar-symbol')
-					.style(Control.isAnyOf(['Command'])(action) && action.destructive ? {color: colors.error} : {})
+					.attr('data-danger', Control.isAnyOf(['Command'])(action) && action.destructive ? '' : undefined)
 					.attrs({'aria-label': label, title: label})
 					.children(content)
 				if (!Control.isAnyOf(['Menu'])(action)) {

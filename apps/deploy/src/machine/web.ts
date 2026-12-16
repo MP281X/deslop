@@ -2,7 +2,7 @@ import {Number, Predicate, Array, Function, Option, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {SLOTS, momentLabel, slotIndex} from '@deslop/components/board'
+import {momentLabel} from '@deslop/components/board'
 import {capacityTicks, roundScale} from '@deslop/components/chart'
 import {
 	Figure,
@@ -18,8 +18,6 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {Icon} from '@deslop/components/web'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
-import {BoardState} from '@deslop/components/web/mirror'
-import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {LinePlot} from '@deslop/components/web/plot'
 import {Row, meter} from '@deslop/components/web/row'
@@ -38,11 +36,17 @@ import {
 	boardOfHistory,
 	cpuAt,
 	memoryAt,
+	momentAt,
 	readingTime,
 	dayLabel,
+	dayReadout,
+	ChartState,
+	chartPick,
+	type ChartParts,
 	type Board
 } from './screen.ts'
 
+import {LIVE, type ProcessPick} from '#app-detail/screen.ts'
 import type {AppId, ItemId} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {NO_USAGE, meansOf} from '#metrics/screen.ts'
@@ -70,8 +74,6 @@ export type Directory = {
 	// The hour's coverage-weighted means for the machine and every app, as the iPhone's list reads them.
 	readonly means: Option.Option<ReturnType<typeof meansOf>>
 }
-export type Picked = {readonly at: Option.Option<number>; readonly watch: NonNullable<MirrorOptions['watch']>}
-
 export function directoryOf(screen: DeployScreen) {
 	const history = Option.flatMap(screen.machine, Struct.get('history'))
 	return {
@@ -104,28 +106,6 @@ export function opening(screen: DeployScreen, id: ItemId) {
 	} as const
 }
 
-// The moment a tap chose, else the latest read: every number follows it.
-export function momentOf(board: Board, picked: Picked) {
-	const index = Option.getOrElse(picked.at, () =>
-		pipe(
-			board.moments,
-			Array.findLastIndex(Option.isSome),
-			Option.getOrElse(Function.constant(Number.decrement(SLOTS)))
-		)
-	)
-	return {index, moment: Option.flatten(Option.fromUndefinedOr(board.moments[index]))}
-}
-
-// The chart's state, kept around a column's content: a tap or the arrow keys pick a slot, a second tap returns to the whole range.
-export function picking(h: WebHost, key: string, board: Board, view: (picked: Picked) => View.Content<never>) {
-	return BoardState(h, {
-		key,
-		props: {first: board.first, range: HOUR},
-		view: state =>
-			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => slotIndex(board, slot)), watch: state.watch})
-	})
-}
-
 function plotTimes(board: Board, label: (board: Board, index: number) => string) {
 	const last = Number.decrement(board.moments.length)
 	return [label(board, 0), label(board, Number.round(last / 2, 0)), 'now']
@@ -140,7 +120,7 @@ function band(
 		readonly fraction?: number | undefined
 		readonly mark?: View.Content<never>
 		readonly note: Resource
-		// The figure the mark's heading names; a span of days names none.
+		readonly picked?: boolean
 		readonly value?: Figure | undefined
 	}
 ) {
@@ -161,7 +141,13 @@ function band(
 								meter(h, options.fraction ?? 0, {label, ring: 52, thickness: 0.16, tone}),
 								Icon(h, RESOURCE_SYMBOLS[options.note], 20)
 							)
-					: [options.mark, h.b.attr('title', Option.getOrUndefined(figure)).children(options.note)]
+					: [
+							options.mark,
+							h.div.children(
+								h.b.attr('title', Option.getOrUndefined(figure)).children(options.note),
+								options.picked === true && h.span.class('deploy-picked').children(Option.getOrUndefined(figure))
+							)
+						]
 			),
 			options.chart
 		)
@@ -172,15 +158,22 @@ function quietRow(h: WebHost, key: string, text: string) {
 	return Row.Root(h, {key}).children(Row.Content(h).children(Row.Title(h, {text, tone: 'inactive'})))
 }
 
-// The ten days behind the hour, for the machine or one app: the same lines, dated, with no picking of their own. Pending, failed and empty each say so.
-export function contextSection(h: WebHost, directory: Directory, id: Option.Option<AppId>) {
-	const title = 'Last 10 days'
+function contextSection(
+	h: WebHost,
+	directory: Directory,
+	id: Option.Option<AppId>,
+	selection: Option.Option<ChartParts['days']>
+) {
+	const picked = Option.getOrUndefined(selection)
 	const board = Option.getOrUndefined(directory.context.board)
+	const index = Option.getOrUndefined(picked?.at ?? Option.none())
+	const title = Predicate.isUndefined(index) || Predicate.isUndefined(board) ? 'Last 10 days' : dayReadout(board, index)
 	if (directory.context.state === 'pending') return section(h, 'context', title, quietRow(h, 'reading', 'Reading…'))
 	if (Predicate.isUndefined(board)) {
 		return section(h, 'context', title, problemRow(h, 'context-problem', Option.some('Couldn’t read 10 days')))
 	}
 	const times = plotTimes(board, dayLabel)
+	const time = dayReadout(board, index ?? Number.decrement(board.moments.length))
 	const cpus = Array.map(board.moments, moment => cpuAt(moment, id))
 	const memory = Array.map(board.moments, moment => Option.map(memoryAt(moment, id), bytes => bytes / 1e9))
 	if (Array.isArrayEmpty(Array.getSomes(cpus)) && Array.isArrayEmpty(Array.getSomes(memory))) {
@@ -189,6 +182,30 @@ export function contextSection(h: WebHost, directory: Directory, id: Option.Opti
 	const machine = Option.isNone(id)
 	const cpuTop = machine ? 100 : roundScale(Number.max(0.2, Array.reduce(Array.getSomes(cpus), 0, Number.max)))
 	const ramTop = roundScale(Number.max(0.001, Array.reduce(Array.getSomes(memory), 0, Number.max)))
+	function line(key: Resource, points: typeof cpus, ticks: readonly number[]) {
+		const at = index ?? Number.decrement(points.length)
+		const figure = Option.match(points[at] ?? Option.none(), {
+			onNone: () => Figure.make({prefix: '', slot: 'none', unit: '', value: '—'}),
+			onSome: value => (key === 'CPU' ? percentFigure(value) : memoryFigure(value * 1000))
+		})
+		return band(h, `context-${key}`, {
+			chart: LinePlot(h, {
+				label: `${key === 'CPU' ? 'CPU' : 'RAM in GB'}, last 10 days`,
+				points,
+				scrub: Predicate.isUndefined(picked)
+					? undefined
+					: {index: at, picked: Option.isSome(picked.at), text: `${time}, ${figureText(figure)}`, watch: picked.watch},
+				tickLabel: value => tickFormat.format(value),
+				ticks,
+				times
+			}),
+			fraction: 0,
+			mark: LogoTile(h, {symbol: RESOURCE_SYMBOLS[key]}),
+			note: key,
+			picked: Predicate.isNotUndefined(index),
+			value: figure
+		})
+	}
 	return figureSection(
 		h,
 		'context',
@@ -196,30 +213,8 @@ export function contextSection(h: WebHost, directory: Directory, id: Option.Opti
 		h.div
 			.class('split-chart deploy-context')
 			.children(
-				band(h, 'context-cpu', {
-					chart: LinePlot(h, {
-						label: 'CPU, last 10 days',
-						points: cpus,
-						tickLabel: value => tickFormat.format(value),
-						ticks: machine ? [0, 50, 100] : capacityTicks(cpuTop),
-						times
-					}),
-					fraction: 0,
-					mark: LogoTile(h, {symbol: RESOURCE_SYMBOLS.CPU}),
-					note: 'CPU'
-				}),
-				band(h, 'context-ram', {
-					chart: LinePlot(h, {
-						label: 'RAM in GB, last 10 days',
-						points: memory,
-						tickLabel: value => tickFormat.format(value),
-						ticks: capacityTicks(ramTop),
-						times
-					}),
-					fraction: 0,
-					mark: LogoTile(h, {symbol: RESOURCE_SYMBOLS.RAM}),
-					note: 'RAM'
-				})
+				line('CPU', cpus, machine ? [0, 50, 100] : capacityTicks(cpuTop)),
+				line('RAM', memory, capacityTicks(ramTop))
 			)
 	)
 }
@@ -229,74 +224,90 @@ export function withChart(
 	h: WebHost,
 	directory: Directory,
 	app: NonNullable<DeployScreen['detail']>,
-	rows: (chart: readonly View.Content<never>[]) => ReturnType<typeof list<never>>
+	// The chart's pick reaches the rows too, so the processes follow the slot the figures do.
+	rows: (chart: readonly View.Content<never>[], pick: ProcessPick) => ReturnType<typeof list<never>>
 ) {
 	const board = Option.getOrUndefined(directory.board)
-	if (!app.charted) return rows([])
-	if (Predicate.isUndefined(board)) {
-		return rows(
-			Option.toArray(
-				Option.map(app.cpu, cpu =>
-					Row.Root(h, {key: 'cpu'}).children(
-						Row.Content(h).children(Row.Title(h, {text: 'CPU'}), Row.Figure(h, percentFigure(cpu)))
-					)
-				)
-			)
-		)
-	}
+	if (!app.charted) return rows([], LIVE)
 	const id = Option.some(itemOwner(app.item))
-	const times = plotTimes(board, (found, index) => momentLabel(found, HOUR, index))
-	const cpus = Array.map(board.moments, moment => cpuAt(moment, id))
-	const memory = Array.map(board.moments, moment => memoryAt(moment, id))
-	return picking(h, `detail:${app.item.id}`, board, picked => {
-		const selected = momentOf(board, picked)
-		const time = Option.isSome(picked.at) ? momentLabel(board, HOUR, selected.index) : readingTime(selected.moment)
-		function line(
-			key: Resource,
-			points: readonly Option.Option<number>[],
-			value: Option.Option<number>,
-			format: (reading: number) => Figure
-		) {
-			const readings = Array.getSomes(points)
-			if (Array.isArrayEmpty(readings) && Option.isNone(value)) return false
-			const top = roundScale(Number.max(key === 'CPU' ? 0.2 : 1e6, Array.reduce(readings, 0, Number.max)))
-			const figure = Option.match(value, {
-				onNone: () => Figure.make({prefix: '', slot: 'none', unit: '', value: '—'}),
-				onSome: format
-			})
-			return band(h, key, {
-				chart: Array.isArrayEmpty(readings)
-					? undefined
-					: LinePlot(h, {
-							label: `${key}, last ${rangeLabel(HOUR)}`,
-							points,
-							scrub: {
-								index: selected.index,
-								picked: Option.isSome(picked.at),
-								text: `${time}, ${figureText(figure)}`,
-								watch: picked.watch
-							},
-							tickLabel: reading => {
-								if (reading === 0) return '0'
-								return key === 'CPU' ? `${tickFormat.format(reading)} %` : figureText(format(reading))
-							},
-							ticks: capacityTicks(top),
-							times
-						}),
-				fraction: 0,
-				mark: LogoTile(h, {symbol: RESOURCE_SYMBOLS[key]}),
-				note: key,
-				value: figure
-			})
+	return ChartState(h, {
+		key: `detail:${app.item.id}`,
+		props: {days: Option.getOrUndefined(directory.context.board)?.first ?? 0, hour: board?.first ?? 0},
+		view: state => {
+			const context = contextSection(h, directory, id, Option.some(state.days))
+			const pick = chartPick(directory, state)
+			if (Predicate.isUndefined(board)) {
+				return rows(
+					[
+						...Option.toArray(
+							Option.map(app.cpu, cpu =>
+								Row.Root(h, {key: 'cpu'}).children(
+									Row.Content(h).children(Row.Title(h, {text: 'CPU'}), Row.Figure(h, percentFigure(cpu)))
+								)
+							)
+						),
+						context
+					],
+					pick
+				)
+			}
+			const picked = state.hour
+			const times = plotTimes(board, (found, index) => momentLabel(found, HOUR, index))
+			const cpus = Array.map(board.moments, moment => cpuAt(moment, id))
+			const memory = Array.map(board.moments, moment => memoryAt(moment, id))
+			const selected = momentAt(board, picked.at)
+			const time = Option.isSome(picked.at) ? momentLabel(board, HOUR, selected.index) : readingTime(selected.moment)
+			function line(
+				key: Resource,
+				points: readonly Option.Option<number>[],
+				value: Option.Option<number>,
+				format: (reading: number) => Figure
+			) {
+				const readings = Array.getSomes(points)
+				if (Array.isArrayEmpty(readings) && Option.isNone(value)) return false
+				const top = roundScale(Number.max(key === 'CPU' ? 0.2 : 1e6, Array.reduce(readings, 0, Number.max)))
+				const figure = Option.match(value, {
+					onNone: () => Figure.make({prefix: '', slot: 'none', unit: '', value: '—'}),
+					onSome: format
+				})
+				return band(h, key, {
+					chart: Array.isArrayEmpty(readings)
+						? undefined
+						: LinePlot(h, {
+								label: `${key}, last ${rangeLabel(HOUR)}`,
+								points,
+								scrub: {
+									index: selected.index,
+									picked: Option.isSome(picked.at),
+									text: `${time}, ${figureText(figure)}`,
+									watch: picked.watch
+								},
+								tickLabel: reading => {
+									if (reading === 0) return '0'
+									return key === 'CPU' ? `${tickFormat.format(reading)} %` : figureText(format(reading))
+								},
+								ticks: capacityTicks(top),
+								times
+							}),
+					fraction: 0,
+					mark: LogoTile(h, {symbol: RESOURCE_SYMBOLS[key]}),
+					note: key,
+					picked: Option.isSome(picked.at),
+					value: figure
+				})
+			}
+			const cpuLine = line('CPU', cpus, Option.isSome(picked.at) ? cpuAt(selected.moment, id) : app.cpu, percentFigure)
+			const ramLine = line('RAM', memory, memoryAt(selected.moment, id), bytes => memoryFigure(bytes / 1e6))
+			return rows(
+				[
+					cpuLine === false && ramLine === false
+						? quietRow(h, 'usage', 'No readings in the last hour')
+						: h.div.key('usage').class('split-chart').children(cpuLine, ramLine),
+					context
+				],
+				pick
+			)
 		}
-		const cpuLine = line('CPU', cpus, Option.isSome(picked.at) ? cpuAt(selected.moment, id) : app.cpu, percentFigure)
-		const ramLine = line('RAM', memory, memoryAt(selected.moment, id), bytes => memoryFigure(bytes / 1e6))
-		return rows([
-			cpuLine === false && ramLine === false
-				? quietRow(h, 'usage', 'No readings in the last hour')
-				: h.div.key('usage').class('split-chart').children(cpuLine, ramLine),
-			contextSection(h, directory, id)
-		])
 	})
 }
 
@@ -368,7 +379,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 										note: 'Disk',
 										value: capacityFigure(disk)
 									}),
-								contextSection(h, directory, Option.none())
+								contextSection(h, directory, Option.none(), Option.none())
 							)
 						}
 					}),

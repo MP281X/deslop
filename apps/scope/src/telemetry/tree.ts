@@ -1,18 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Function,
-	HashMap,
-	HashSet,
-	Number,
-	Option,
-	Order,
-	Record,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
 
 import {
 	Operation,
@@ -44,51 +30,29 @@ type Pending = Option.Option<{readonly depth: number; readonly node: TreeNode; r
 // A span in start order, with the span it hangs under when the trace holds it.
 type TreeNode = {
 	readonly index: number
-	readonly parent: Option.Option<{readonly index: number; readonly span: SpanMetadata}>
-	readonly span: SpanMetadata
+	readonly parent: Option.Option<{readonly index: number; readonly span: WalkSpan}>
+	readonly span: WalkSpan
 }
 
 function pendingOf(steps: readonly {depth: number; node: TreeNode}[], rest: Pending) {
 	return Array.reduceRight(steps, rest, (tail, step) => Option.some({...step, rest: tail}))
 }
 
-// A trace and the traces its links join, as one tree in start order with each span's logs beside it.
-export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateTime.Utc, links: readonly SpanLink[]) {
+export type WalkSpan = Pick<SpanMetadata, keyof typeof SpanMetadata.fields> & {readonly failedChildOmitted: boolean}
+
+// A trace and the traces its links join, as one tree. The read always retains both ends of the full time range.
+export function traceTree(
+	id: TraceId,
+	spans: readonly WalkSpan[],
+	at: DateTime.Utc,
+	links: readonly SpanLink[],
+	total = spans.length
+) {
 	const ordered = Array.sort(spans, byStart)
 	const indexed = Array.map(ordered, (span, index) => ({index, span}))
 	const byId = HashMap.fromIterable(Array.map(indexed, item => Tuple.make(SpanLocator.of(item.span), item)))
-	// Each span's first link into a span the trace holds; later links of the same span lose to it.
-	const linkOf = HashMap.fromIterable(
-		pipe(
-			links,
-			Array.filter(link => HashMap.has(byId, SpanLink.target(link))),
-			Array.map(link => Tuple.make(SpanLocator.of(link), link)),
-			Array.reverse
-		)
-	)
-	// Each linked trace's root hangs under the span it links to, its own link first.
-	const linked = HashMap.fromIterable(
-		Array.flatMap(Record.values(Array.groupBy(ordered, Struct.get('traceId'))), group => {
-			// The span a trace starts from: one whose parent the trace doesn't hold, one sent without a parent before one whose parent is missing, the earliest if a skewed clock leaves several.
-			const members = HashSet.fromIterable(Array.map(group, Struct.get('spanId')))
-			const candidates = pipe(
-				group,
-				Array.filter(span => !Option.exists(span.parentSpanId, parent => HashSet.has(members, parent))),
-				Array.match({onEmpty: () => group, onNonEmpty: Function.identity})
-			)
-			const root = pipe(
-				candidates,
-				Array.filter(span => Option.isNone(span.parentSpanId)),
-				Array.match({onEmpty: () => candidates, onNonEmpty: Function.identity}),
-				Array.min<SpanMetadata>(byStart)
-			)
-			return pipe(
-				[root, ...group],
-				Array.findFirst(span => HashMap.get(linkOf, SpanLocator.of(span))),
-				Option.match({onNone: () => [], onSome: link => [[SpanLocator.of(root), SpanLink.target(link)] as const]})
-			)
-		})
-	)
+	// SQL resolves one link per member, from its root to the span that started it.
+	const linked = HashMap.fromIterable(Array.map(links, link => Tuple.make(SpanLocator.of(link), SpanLink.target(link))))
 
 	// A trace's start and length, without assembling its tree.
 	const timing = Array.match(ordered, {
@@ -169,6 +133,7 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 				]),
 				depth: step.depth,
 				durationMs: spanDuration(step.node.span),
+				failedChildOmitted: step.node.span.failedChildOmitted,
 				offsetMs: DateTime.distance(timing.start, step.node.span.start),
 				// The span the walk reached it from, so a span that starts its own branch where parents loop has none and no parent chain loops.
 				parent: step.depth === 0 ? Option.none() : Option.map(step.node.parent, parent => SpanLocator.of(parent.span))
@@ -184,7 +149,14 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 			onNonEmpty: candidates => Option.some(SpanLocator.of(Array.min(candidates, byStart)))
 		})
 	)
-	return TraceTree.make({durationMs: timing.durationMs, failure, id, spans: walked, start: timing.start})
+	return TraceTree.make({
+		durationMs: timing.durationMs,
+		failure,
+		id,
+		omitted: total - walked.length,
+		spans: walked,
+		start: timing.start
+	})
 }
 
 // An operation's counts over the range and the traces kept of it.

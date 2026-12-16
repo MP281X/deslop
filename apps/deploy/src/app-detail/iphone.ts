@@ -13,7 +13,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
 
-import {tracesSite} from './screen.ts'
+import {processSection, tracesSite} from './screen.ts'
 
 import {shown} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
@@ -86,8 +86,9 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 				h,
 				directory,
 				{cpu: shown(app.cpu, percentOf), id: Option.some(itemOwner(app.item)), key: `detail:${app.item.id}`},
-				chart =>
-					list<never>(system, {
+				(chart, pick) => {
+					const processes = processSection(app, pick)
+					return list<never>(system, {
 						key: app.item.id,
 						rows: [
 							(app.status.tone !== 'healthy' || Predicate.isNotUndefined(app.reason)) &&
@@ -108,9 +109,11 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 							// The hour's one read failed: one line says so, with the one Retry.
 							Option.isSome(app.hourProblem) &&
 								section<never>(system, 'hour', '', problemRow(directory, 'hour-problem', app.hourProblem)),
-							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
-								section<never>(system, 'processes', app.processTitle, [
-									...Array.map(app.processes, process =>
+							(Array.isReadonlyArrayNonEmpty(processes.rows) ||
+								Option.isSome(processes.note) ||
+								Option.isSome(processes.problem)) &&
+								section<never>(system, 'processes', processes.title, [
+									...Array.map(processes.rows, process =>
 										row<never>(system, directory.theme, {
 											// One that stopped within the hour steps back, and says so where its memory was.
 											color: process.stopped ? palette.ink2 : undefined,
@@ -119,7 +122,12 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 											value: process.value
 										})
 									),
-									problemRow(directory, 'processes-problem', app.processProblem)
+									Option.getOrUndefined(
+										Option.map(processes.note, name =>
+											row<never>(system, directory.theme, {color: palette.ink2, id: 'processes-note', name})
+										)
+									),
+									problemRow(directory, 'processes-problem', processes.problem)
 								]),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section<never>(
@@ -149,6 +157,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 								])
 						]
 					})
+				}
 			),
 		read: READY,
 

@@ -1,17 +1,49 @@
 @import './waterfall.css';
 
+/* The home: the hour over the incidents, and side by side, the hour the wider, once the pane holds both, as the first look sets them. */
+@container (width >= 600px) {
+	.scope-home {
+		align-items: start;
+		column-gap: 24px;
+		display: grid;
+		grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
+	}
+	.scope-home > .scope-notice {
+		grid-column: 1 / -1;
+	}
+	.scope-home > .scope-hour.split-section + .scope-incidents.split-section {
+		border-block-start: 0;
+		margin-block-start: 0;
+		padding-block-start: 0;
+	}
+}
+
+/* The hour's heading names it, Last hour or Live at its end. */
+.scope-hour > h2 > .split-count {
+	margin-inline-start: auto;
+}
+
 /* An app's hour: its mark beside a line that fills the row, under faint quarter-hour rules. */
 .scope-hour-row {
 	gap: 12px;
-	min-height: 52px;
+	min-height: 60px;
 }
 
 .scope-line {
 	display: block;
 	flex: 1;
-	height: 34px;
+	height: 40px;
 	min-width: 0;
 	overflow: visible;
+}
+
+@container (width >= 440px) {
+	.scope-hour-row {
+		gap: 16px;
+	}
+	.scope-line {
+		height: 42px;
+	}
 }
 
 .scope-line path {
@@ -35,7 +67,7 @@
 	stroke-width: 2.5px;
 }
 
-/* An incident: the app's mark, the operation that failed and its age; the chosen one reads heavier. */
+/* An incident: the app's mark, the operation that failed and its age; the chosen one reads heavier and gives up its age to the hour that now says when, and waits dimmed while that hour loads. */
 .scope-incident {
 	gap: 12px;
 	min-height: 44px;
@@ -48,6 +80,15 @@
 .scope-incident > .design-row-value {
 	color: var(--ink2);
 	font-variant-numeric: tabular-nums;
+}
+
+.scope-incident[aria-current='true'] > .design-row-value {
+	visibility: hidden;
+}
+
+.scope-incident[aria-busy='true'] {
+	cursor: progress;
+	opacity: 0.6;
 }
 
 /* Why the chosen incident failed, under it, its text set in line with the incident's name past the 24 px mark and its 12 px gap. */
@@ -121,16 +162,23 @@
 	padding-block-start: 0;
 }
 
-/* A slow run: its age, whether it passed or where it failed, and its duration as a bar. */
+/* A slow run: its age, whether it passed or where it failed, and its duration as a bar against the slowest beside its figure, the figures of every run in one column. */
 .scope-run {
 	display: grid;
 	column-gap: 12px;
-	grid-template-columns: max-content minmax(0, 1fr) minmax(64px, 0.6fr);
+	grid-template-columns: 6.5em minmax(0, 1fr) minmax(128px, 0.8fr);
 	min-height: 32px;
+}
+
+.scope-run > .design-quantity .design-figure {
+	font-variant-numeric: tabular-nums;
 }
 
 .scope-run-age {
 	color: var(--ink2);
+	font-variant-numeric: tabular-nums;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
@@ -143,6 +191,11 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* Past the row limit, one quiet line says how many more spans the trace kept. */
+.design-time-waterfall > p.design-time-fold {
+	margin: 0;
 }
 
 /* The MCP trace: its operation's mark, name and state, then its age, length and spans; under 560 px the facts take their own line. */

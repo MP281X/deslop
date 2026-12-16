@@ -5,50 +5,16 @@ import UIKit
 import UniformTypeIdentifiers
 
 // Tapping Stash queues the share in the App Group as a file the background session sends, and closes the sheet once
-// it is queued; Stash sends it again until the server takes or refuses it. Only a share that cannot be queued keeps
-// the sheet, to say why.
-final class ShareViewController: UIViewController {
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    view.backgroundColor = .clear
-    guard let context = extensionContext else { return }
-    let host = UIHostingController(rootView: ShareStatusView(context: context))
-    host.view.backgroundColor = .clear
-    host.view.frame = view.bounds
-    host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    addChild(host)
-    view.addSubview(host.view)
-    host.didMove(toParent: self)
-  }
-}
-
-private struct ShareStatusView: View {
-  let context: NSExtensionContext
-  @State private var phase: ShareStatus.Phase
-
-  init(context: NSExtensionContext) {
-    self.context = context
+// it is queued; Stash sends it again until the server takes or refuses it. Only a share that cannot be queued stays,
+// to say why.
+final class ShareViewController: ShareHostController {
+  override func sending(_ context: NSExtensionContext) -> String {
     let items = context.inputItems.compactMap { $0 as? NSExtensionItem }
     let name = items.lazy.compactMap { $0.attachments?.lazy.compactMap(\.suggestedName).first }.first
-    _phase = State(initialValue: .sending(name.map { "Sending \($0)" } ?? "Sending to Stash"))
+    return name.map { "Sending \($0)" } ?? "Sending to Stash"
   }
 
-  var body: some View {
-    ShareStatus(phase: phase) { context.completeRequest(returningItems: nil) }
-      .task {
-        do {
-          try await Self.queue(context)
-          UINotificationFeedbackGenerator().notificationOccurred(.success)
-          context.completeRequest(returningItems: nil)
-        } catch is CancellationError {
-          return
-        } catch {
-          phase = .failed(error.localizedDescription)
-        }
-      }
-  }
-
-  private static func queue(_ context: NSExtensionContext) async throws {
+  override func queue(_ context: NSExtensionContext) async throws {
     let upload = try Upload()
     var providers = ShareProviders(context)
     let shared = try await SharedText.read(from: context, providers: &providers)
@@ -86,10 +52,14 @@ private struct Upload {
 
   init() throws {
     // The extension runs from the app's PlugIns/ folder, so the containing app's bundle is two levels up.
-    guard let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) else {
-      throw CocoaError(.featureUnsupported)
+    guard let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()),
+      let store = try? ShareStore(app: app)
+    else {
+      throw NSError(
+        domain: "Stash", code: 0,
+        userInfo: [NSLocalizedDescriptionKey: "This build of Stash can’t queue shares. Update Stash from TestFlight."])
     }
-    store = try ShareStore(app: app)
+    self.store = store
     try FileManager.default.createDirectory(at: store.folder, withIntermediateDirectories: true)
   }
 

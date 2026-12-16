@@ -15,14 +15,17 @@ import {
 } from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Component, Mount, UiSchema} from 'effect/ui'
 
-import {HEADROOM, SLOTS} from '@deslop/components/board'
+import {HEADROOM, SLOTS, isScrub, momentLabel} from '@deslop/components/board'
 import {inZone, percentOf} from '@deslop/components/format'
+import type {MirrorTap} from '@deslop/components/web/mirror'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {HOUR, TEN_DAYS} from '#reads'
 
+import {LIVE, ProcessPick} from '#app-detail/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
 import type {AppId, InventoryWatch} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
@@ -92,6 +95,7 @@ export type Board = {
 	readonly moments: readonly Option.Option<Moment>[]
 	// One slot's length in milliseconds.
 	readonly slot: number
+	readonly time: DateTime.Utc
 }
 
 function slotNumber(slot: number, time: number) {
@@ -134,7 +138,130 @@ export function boardOf(history: HistoryFields, span: Span) {
 			} satisfies Moment
 		)
 	)
-	return {first, moments: Array.makeBy(SLOTS, index => Option.fromUndefinedOr(samples[index])), slot} satisfies Board
+	return {
+		first,
+		moments: Array.makeBy(SLOTS, index => Option.fromUndefinedOr(samples[index])),
+		slot,
+		time: history.time
+	} satisfies Board
+}
+
+// The first slot also holds any visible part of the preceding slot, as on the server.
+export function slotSpan(board: Board, index: number) {
+	const end = (board.first + index) * board.slot
+	return {
+		end: DateTime.makeUnsafe(end),
+		start: DateTime.makeUnsafe(index === 0 ? DateTime.toEpochMillis(board.time) - board.slot * SLOTS : end - board.slot)
+	}
+}
+
+// A four-hour slot needs both the date and the clock. The edge slots cover
+// the partial spans at the start and end of the rolling ten days.
+export function dayReadout(board: Board, index: number) {
+	const span = slotSpan(board, index)
+	const end = DateTime.min(board.time, span.end)
+	const day = inZone(span.start, 'day')
+	const until = inZone(end, 'day')
+	return `${day} ${inZone(span.start, 'minute')}–${until === day ? '' : `${until} `}${inZone(end, 'minute')}`
+}
+
+const readouts = new WeakMap<Board, readonly string[]>()
+
+export function dayReadouts(board: Board) {
+	const saved = readouts.get(board)
+	if (Predicate.isNotUndefined(saved)) return saved
+	const labels = Array.makeBy(board.moments.length, index => dayReadout(board, index))
+	readouts.set(board, labels)
+	return labels
+}
+
+// The moment a tap chose, else the latest read: every number follows it.
+export function momentAt(board: Board, at: Option.Option<number>) {
+	const index = Option.getOrElse(at, () =>
+		pipe(
+			board.moments,
+			Array.findLastIndex(Option.isSome),
+			Option.getOrElse(Function.constant(Number.decrement(SLOTS)))
+		)
+	)
+	return {index, moment: Option.flatten(Option.fromUndefinedOr(board.moments[index]))}
+}
+
+export type ChartMessage = typeof ChartMessage.Type
+export const ChartMessage = UiSchema.TaggedEnum({
+	Choose: {slot: Schema.Int, span: Span, toggle: Schema.Boolean},
+	Live: {}
+})
+
+// Both pairs of plots share a single absolute selection. Selecting the other
+// range moves the rule. Keep the time when a finger lifts to scroll down to the processes.
+export const ChartState = Component.define({
+	message: ChartMessage,
+	model: Schema.Option(Schema.Struct({slot: Schema.Int, span: Span})),
+	name: 'DeployCharts',
+	props: Schema.Struct({days: Schema.Int, hour: Schema.Int}),
+	restore: false
+}).make({
+	init: Option.none,
+	parts: (p, selected) => {
+		function range(span: Span) {
+			const first = p.props[span]
+			return {
+				at: pipe(
+					selected,
+					Option.filter(choice => choice.span === span),
+					Option.map(choice => choice.slot - first),
+					Option.filter(index => index >= 0 && index < SLOTS)
+				),
+				pick: p.part(el =>
+					el.on('scrub', payload => {
+						if (!isScrub(payload) || payload.scrub < 0) return undefined
+						return ChartMessage.Choose({slot: first + payload.scrub, span, toggle: false})
+					})
+				),
+				watch: p.part((el, mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>) =>
+					el.onMount(Mount.map(mount, tap => ChartMessage.Choose({slot: first + tap.index, span, toggle: !tap.keyed})))
+				)
+			}
+		}
+		return {
+			days: range('days'),
+			hour: range('hour'),
+			live: p.part((el, event: string) => el.on(event, ChartMessage.Live()))
+		}
+	},
+	update: {
+		Choose: ($, message) => {
+			if (
+				message.toggle &&
+				Option.exists($.model, current => current.span === message.span && current.slot === message.slot)
+			) {
+				return $.set(Option.none())
+			}
+			return $.set(Option.some({slot: message.slot, span: message.span}))
+		},
+		Live: $ => $.set(Option.none())
+	}
+})
+
+export type ChartParts = Component.Headless.Parts<typeof ChartState>
+
+export function chartPick(
+	boards: {readonly board: Option.Option<Board>; readonly context: {readonly board: Option.Option<Board>}},
+	state: ChartParts
+) {
+	return pipe(
+		Option.all([boards.context.board, state.days.at]),
+		Option.map(found =>
+			ProcessPick.cases.Day.make({label: dayReadout(found[0], found[1]), slot: found[0].first + found[1]})
+		),
+		Option.orElse(() =>
+			Option.map(Option.all([boards.board, state.hour.at]), found =>
+				ProcessPick.cases.Slot.make({...slotSpan(found[0], found[1]), label: momentLabel(found[0], HOUR, found[1])})
+			)
+		),
+		Option.getOrElse(() => LIVE)
+	)
 }
 
 const boards = new WeakMap<HistoryFields, Board>()
@@ -151,7 +278,7 @@ export function boardOfHistory(history: HistoryFields, span: Span) {
 // A ten-day board's time labels: the date of a slot, and "now" for the last.
 export function dayLabel(board: Board, index: number) {
 	if (index === Number.decrement(board.moments.length)) return 'now'
-	return inZone(DateTime.makeUnsafe((board.first + index) * board.slot), 'day')
+	return inZone(slotSpan(board, index).start, 'day')
 }
 
 export function historyWarning(history: HistoryFields, now: DateTime.Utc) {

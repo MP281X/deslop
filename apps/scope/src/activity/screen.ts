@@ -32,7 +32,7 @@ import type {ActivityOverview, Use} from './contract.ts'
 import {MetricQuery} from '#metrics/contract.ts'
 import {Message, hourFirst, routeDepth, traceReadsOf} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
-import type {AppName, Runtime} from '#telemetry/contract.ts'
+import {type AppName, type Runtime, SpanLocator, TimelineQuery} from '#telemetry/contract.ts'
 import {diagnosticSubscriptions} from '#telemetry/screen.ts'
 
 const NONE = Count.Total.initialValue
@@ -170,7 +170,9 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 // What the screen reads: the account, the overview and the home's activity of the range, the metrics while shown, the picked trace and its diagnostics, and the route.
 export function subscriptionsOf(model: Model, now: DateTime.Utc) {
 	const traced = traceReadsOf(model)
-	const trace = Option.getOrUndefined(traced.id)
+	const trace = Option.getOrUndefined(
+		Option.map(traced.id, id => TimelineQuery.make({id, span: traced.selected.pickedSpan}))
+	)
 	const watching = Predicate.isNotUndefined(routeDepth(model.route))
 	const first = hourFirst(model, now)
 	return [
@@ -235,10 +237,10 @@ export function subscriptionsOf(model: Model, now: DateTime.Utc) {
 			})
 		),
 		Predicate.isNotUndefined(trace) &&
-			Subscription.make('Scope/Trace', trace, id =>
+			Subscription.make('Scope/Trace', [trace.id, ...Option.toArray(Option.map(trace.span, SpanLocator.key))], () =>
 				observeRead(
-					ScopeReads.useSync(reads => reads.trace(id)),
-					result => Message.TraceRead({id, result})
+					ScopeReads.useSync(reads => reads.trace(trace)),
+					result => Message.TraceRead({query: trace, result})
 				)
 			),
 		Router.subscription(ScopeRoute, model.route, route => Message.Route({route}))

@@ -1,9 +1,9 @@
-import {Array, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {passive} from '@deslop/components/web/styles'
 
-import type {Visitor} from '#presence/contract.ts'
+import {Visitor} from '#presence/contract.ts'
 import type {PresenceModel, Viewport} from '#presence/screen.ts'
 import {trailCells} from '#presence/shared.ts'
 import {Icon} from '#profile/view.ts'
@@ -32,8 +32,6 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size
 		.style({
 			...passive,
 			'--cursor-color': cursor.color,
-			'--cursor-drift':
-				kind === 'bot' ? `translate(${(cursor.x - 0.5) * 1.5}rem, ${(cursor.y - 0.5) * 0.5}rem)` : undefined,
 			'--cursor-transform': transform,
 			alignItems: 'center',
 			gap: '0.25rem',
@@ -49,13 +47,29 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 	const stage = draw.div.class('portfolio-stage')
 	const scene = Option.getOrUndefined(read)
 	if (Predicate.isUndefined(scene)) return stage
+	// On a phone the cards cover the room. Give the bots space to move above
+	// them, projecting the trail through the same coordinates as its cursor.
+	const compact = viewport.width < 1024 && viewport.height >= 64 && viewport.width >= 240
+	const lane = (viewport.width - 64) / Number.max(scene.bots.length, 1)
+	const bots = Array.map(scene.bots, Struct.get('id'))
+	function position(point: Visitor) {
+		if (!compact) return point
+		const at = Option.getOrUndefined(Array.findFirstIndex(bots, id => id === point.id))
+		if (Predicate.isUndefined(at)) return point
+		return Visitor.make(
+			Struct.assign(point, {
+				x: (12 + lane * at + (lane - 76) * point.x) / viewport.width,
+				y: (4 + 36 * point.y) / viewport.height
+			})
+		)
+	}
 	return stage.children(
 		draw.div.class('portfolio-grid').style({isolation: 'isolate'}),
 		draw
 			.el('svg')
 			.attrs({'aria-hidden': 'true', class: 'portfolio-trails', 'shape-rendering': 'crispEdges'})
 			.children(
-				Array.map(trailCells(scene.trails, viewport), cell =>
+				Array.map(trailCells(compact ? Array.map(scene.trails, position) : scene.trails, viewport), cell =>
 					draw
 						.el('rect')
 						.key(cell.key)
@@ -74,6 +88,6 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 			Array.filter(cursor => cursor.id !== scene.own),
 			Array.map(cursor => Cursor(draw, cursor, 'visitor', viewport))
 		),
-		Array.map(scene.bots, cursor => Cursor(draw, cursor, 'bot', viewport))
+		Array.map(scene.bots, cursor => Cursor(draw, position(cursor), 'bot', viewport))
 	)
 }

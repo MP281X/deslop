@@ -1,71 +1,89 @@
-import {Option, String} from 'effect'
+import {Array, Option} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
+import {fact, rowAction, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
+import type {Theme} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
+import type {QueuedShare} from '#flights/screen.ts'
+
 const LINE = [Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')})]
 
-// The share queue's one status line under the list, a glass toast while a shared booking is read: a failure first, in the error colour with Retry, or with a close when the server refused it for good; else the spinner while one is on its way. The leg then lands in its day.
-export function shareStatus(screen: TripsScreen, scheme: Scheme) {
-	const error = Modifier.cases.foregroundStyle.make({style: iphonePalettes[scheme].error})
-	return Option.match(screen.shares.failed, {
-		onNone: () =>
-			screen.shares.sending > 0 &&
+// While a shared booking is read, a spinner and its count beside the title. It asks nothing, so it never carries a warning; a share that needs a look is a row in the list.
+export function shareStatus(screen: TripsScreen) {
+	return (
+		screen.shares.sending > 0 &&
+		system
+			.Stack<never>()
+			.key('share-status')
+			.prop('spacing', 10)
+			.children(
+				system.Progress<never>().key('sending'),
+				system
+					.Text<never>()
+					.prop('text', screen.shares.sending === 1 ? 'Adding booking…' : `Adding ${screen.shares.sending} bookings…`)
+					.prop('modifiers', [...LINE, Modifier.cases.contentTransition.make({transitionType: 'numericText'})])
+			)
+	)
+}
+
+// The share's own way out: Retry with Discard when sending again can help, else Dismiss once it has been read.
+function shareActions(screen: TripsScreen, scheme: Scheme, share: QueuedShare) {
+	function quiet(label: string) {
+		return screen.dropShare(
 			system
-				.Stack<never>()
-				.key('share-status')
-				.prop('spacing', 10)
-				.children(
-					system.Progress<never>().key('sending'),
-					system
-						.Text<never>()
-						.prop('text', screen.shares.sending === 1 ? 'Adding booking…' : `Adding ${screen.shares.sending} bookings…`)
-						.prop('modifiers', [...LINE, Modifier.cases.contentTransition.make({transitionType: 'numericText'})])
-				),
-		onSome: share =>
-			system
-				.Stack<never>()
-				.key('share-status')
-				.prop('spacing', 10)
-				.children(
-					system
-						.Image<never>()
-						.prop('systemName', 'exclamationmark.triangle.fill')
-						.prop('modifiers', [...LINE, error]),
-					system
-						.Text<never>()
-						.prop(
-							'text',
-							share.state === 'refused' && !String.isEmpty(share.cause) ? share.cause : 'Couldn’t add booking'
-						)
-						.prop('modifiers', [...LINE, error, Modifier.cases.lineLimit.make({limit: 2})]),
-					share.state === 'refused'
-						? screen.dropShare(
-								system
-									.Button<never>()
-									.key('drop')
-									.prop('label', 'Close')
-									.prop('systemImage', 'xmark')
-									.prop('modifiers', [Modifier.cases.labelStyle.make({style: 'iconOnly'})]),
-								'buttonPress',
-								share.id
-							)
-						: screen.retryShare(
-								system
-									.Button<never>()
-									.key('retry')
-									.prop('label', 'Retry')
-									.prop('modifiers', [
-										Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-										Modifier.cases.tint.make({tint: iphonePalettes[scheme].ink})
-									]),
-								'buttonPress',
-								share.id
-							)
-				)
-	})
+				.Button<never>()
+				.key(label)
+				.prop('label', label)
+				.prop('modifiers', [
+					Modifier.cases.buttonStyle.make({style: 'glass'}),
+					Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
+					Modifier.cases.controlSize.make({size: 'small'}),
+					Modifier.cases.tint.make({tint: iphonePalettes[scheme].ink})
+				]),
+			'buttonPress',
+			share.id
+		)
+	}
+	if (share.state !== 'failed') return quiet('Dismiss')
+	return system
+		.Stack<never>()
+		.prop('spacing', 8)
+		.children(
+			quiet('Discard'),
+			rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retryShare(el, 'buttonPress', share.id))
+		)
+}
+
+// Above the trips, each shared booking that didn't simply land: what happened, the whole cause in its colour, and the action that settles it.
+export function shareSection(screen: TripsScreen, theme: Theme) {
+	const palette = iphonePalettes[theme.scheme]
+	return (
+		Array.isReadonlyArrayNonEmpty(screen.shares.answered) &&
+		section<never>(
+			system,
+			'shares',
+			'Shared to Trips',
+			Array.map(screen.shares.answered, share =>
+				fact<never>(system, theme, {
+					action: shareActions(screen, theme.scheme, share),
+					id: `share:${share.id}`,
+					mark: LogoTile<never>(system, {
+						scheme: theme.scheme,
+						state: share.state === 'taken' ? 'warning' : 'error',
+						symbol: 'square.and.arrow.down'
+					}),
+					name: share.title,
+					subtitle: share.cause,
+					subtitleColor: share.state === 'taken' ? palette.warning : palette.error,
+					wrap: true
+				})
+			)
+		)
+	)
 }

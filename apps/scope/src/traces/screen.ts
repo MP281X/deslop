@@ -110,6 +110,8 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 export type Chart = {
 	active: Option.Option<string>
 	duration: Duration.Duration
+	failure: Option.Option<string>
+	omitted: number
 	spans: readonly TraceSpan[]
 	width: number
 }
@@ -156,6 +158,8 @@ export function detailOf(options: {
 		chart: {
 			active: Option.map(focus, SpanLocator.key),
 			duration: trace.durationMs,
+			failure: Option.map(trace.failure, SpanLocator.key),
+			omitted: trace.omitted,
 			spans: trace.spans,
 			width: options.chartWidth
 		} satisfies Chart,
@@ -421,45 +425,82 @@ export function foldLabel(options: {readonly hidden: number; readonly open: bool
 	return options.open ? 'Fewer spans' : `${countFormat.format(options.hidden)} shorter spans`
 }
 
-// The spans a waterfall draws: each that failed or holds a failure, and each within two levels of the root that lasts at least a thousandth of the trace. The rest fold into one row that says how many, unless only one would.
-export function shownSpans(spans: readonly TraceSpan[], duration: Duration.Duration) {
+// The most span rows a waterfall draws at once, open or folded, so a trace of thousands of spans stays a screenful of work on every surface.
+export const SPAN_ROWS = 120
+
+// The deepest step a span's name takes in; deeper spans line up with it, so a long chain of nested spans keeps its names in view.
+export const INDENT_LEVELS = 5
+
+// What the rows the waterfall leaves out say: the shorter spans the fold holds, and past the row limit how many more the trace kept.
+export function omittedLabel(count: number) {
+	return `${countFormat.format(count)} more ${count === 1 ? 'span' : 'spans'} not drawn`
+}
+
+// The spans a waterfall draws, in walk order. The picked span, each that failed and its nearest callers, and each within two levels of the root that lasts at least a thousandth of the trace show; the rest fold into one row that says how many, unless only one would. Open or folded, at most SPAN_ROWS are drawn: the picked span and the failure first, then the longer spans, then the shorter ones.
+export function waterfallSpans(
+	spans: readonly TraceSpan[],
+	duration: Duration.Duration,
+	options: {readonly active: Option.Option<string>; readonly failure?: Option.Option<string>; readonly open: boolean}
+) {
 	const total = Duration.toMillis(duration)
 	const parents = Record.fromIterableWith(spans, span => [
 		SpanLocator.key(span),
 		Option.map(span.parent, SpanLocator.key)
 	])
-	// A failure and every span above it. A walk stops at a span it has already kept, so parents that loop end it.
+	// Keep the nearest callers of each failure. A long call chain must leave room for the cause itself.
+	const origin = options.failure ?? Option.none()
+	function pinned(span: TraceSpan) {
+		const key = SpanLocator.key(span)
+		return Option.contains(options.active, key) || Option.contains(origin, key)
+	}
+	const causes = Array.filter(spans, span => span.status === 'failed' || pinned(span))
 	const failing = pipe(
-		spans,
-		Array.filter(span => span.status === 'failed'),
-		Array.reduce(HashSet.empty<string>(), (kept, span) =>
-			pipe(
-				Array.unfold({at: Option.some(SpanLocator.key(span)), kept}, state =>
-					pipe(
-						state.at,
-						Option.filter(key => !HashSet.has(state.kept, key)),
-						Option.map(key => {
-							const next = HashSet.add(state.kept, key)
-							return Tuple.make(next, {at: Option.flatten(Record.get(parents, key)), kept: next})
-						})
-					)
-				),
-				Array.last,
-				Option.getOrElse(() => kept)
+		causes,
+		Array.flatMap(span =>
+			Array.unfold({at: Option.some(SpanLocator.key(span)), depth: 0}, state =>
+				state.depth > INDENT_LEVELS
+					? Option.none()
+					: Option.map(state.at, key =>
+							Tuple.make(key, {at: Option.flatten(Record.get(parents, key)), depth: Number.increment(state.depth)})
+						)
 			)
-		)
-	)
-	const kept = pipe(
-		spans,
-		Array.filter(
-			span =>
-				HashSet.has(failing, SpanLocator.key(span)) ||
-				(span.depth <= 2 && Duration.toMillis(span.durationMs) >= total / 1000)
 		),
-		Array.map(SpanLocator.key),
 		HashSet.fromIterable
 	)
-	const hidden = spans.length - HashSet.size(kept)
-	if (hidden < 2) return {hidden: 0, shown: (_key: string) => true}
-	return {hidden, shown: (key: string) => HashSet.has(kept, key)}
+	function first(span: TraceSpan) {
+		return HashSet.has(failing, SpanLocator.key(span))
+	}
+	function longer(span: TraceSpan) {
+		return first(span) || (span.depth <= 2 && Duration.toMillis(span.durationMs) >= total / 1000)
+	}
+	const shorter = pipe(spans, Array.filter(Predicate.not(longer)), Array.map(SpanLocator.key), HashSet.fromIterable)
+	// A fold only offers rows that will actually fit when opened.
+	const revealed = Number.min(HashSet.size(shorter), SPAN_ROWS - (spans.length - HashSet.size(shorter)))
+	const folds = revealed >= 2
+	function isShort(id: string) {
+		return folds && HashSet.has(shorter, id)
+	}
+	const wanted = options.open || !folds ? spans : Array.filter(spans, longer)
+	const drawn = pipe(
+		[
+			...Array.filter(causes, pinned),
+			...causes,
+			...Array.filter(wanted, first),
+			...Array.filter(wanted, span => !first(span) && !isShort(SpanLocator.key(span))),
+			...Array.filter(wanted, span => !first(span) && isShort(SpanLocator.key(span)))
+		],
+		Array.map(SpanLocator.key),
+		Array.dedupe,
+		Array.take(SPAN_ROWS),
+		HashSet.fromIterable
+	)
+	return {
+		// The spans the trace kept beyond the rows drawn, the fold aside.
+		clipped: Number.max(0, spans.length - SPAN_ROWS),
+		drawn: (id: string) => HashSet.has(drawn, id),
+		// How many shorter spans the fold holds, or none when it would hold fewer than two.
+		hidden: folds ? revealed : 0,
+		short: isShort,
+		spans: Array.filter(spans, span => HashSet.has(drawn, SpanLocator.key(span)))
+	}
 }

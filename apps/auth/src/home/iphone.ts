@@ -38,6 +38,7 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 		content: row<never>(system, theme, {
 			action: layout.beside ? undefined : opensMark<never>(system, 'inside'),
 			id,
+			label: `${session.browser}, ${session.device}, ${state.label}, ${session.current ? 'This browser, ' : ''}${session.time.spoken}`,
 			mark: LogoTile<never>(system, {
 				scheme: theme.scheme,
 				// The dot is the row's one state cue, so VoiceOver reads its word.
@@ -47,8 +48,8 @@ function sessionRow(screen: ListedScreen, theme: Theme, session: BoardRow, layou
 			}),
 			name: session.browser,
 			pending,
-			// When it last did anything, or that it is this browser.
-			value: session.current ? 'This browser' : Option.getOrUndefined(session.seen)
+			// When it last did anything, or when it signed in.
+			value: session.time.short
 		}),
 		id,
 		pending

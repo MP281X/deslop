@@ -33,7 +33,7 @@ import {RpcContracts} from '#contracts'
 
 import {ActivityOverview, Hour, Incident, Incidents} from '#activity/contract.ts'
 import {MetricDetail, MetricLabel, MetricList, MetricQuery} from '#metrics/contract.ts'
-import type {DiagnosticQuery, SourceLogQuery} from '#telemetry/contract.ts'
+import type {DiagnosticQuery, SourceLogQuery, TimelineQuery} from '#telemetry/contract.ts'
 import {
 	AppName,
 	Operation,
@@ -378,7 +378,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		savedSignOut: () => registry.get(saved.signOut),
 		sourceLogs: (query: SourceLogQuery) =>
 			Client.runtime.atom(Effect.flatMap(Client, call => call('telemetry.searchLogs', query))),
-		trace: Atom.family((id: TraceId) => liveAtom(shell, Client, 'telemetry.trace', {id}))
+		trace: Atom.family((query: TimelineQuery) => liveAtom(shell, Client, 'telemetry.trace', query))
 	}
 })
 

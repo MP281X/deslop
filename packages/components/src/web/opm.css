@@ -168,6 +168,13 @@
 	}
 }
 
+/* A slot whose pages are not mounted yet, as after a run of quick turns, waits with the ring in its middle. */
+[data-opm] .split-strip > [data-turn] > .opm-spinner {
+	inset: 0;
+	margin: auto;
+	position: absolute;
+}
+
 [data-opm] .opm-spinner {
 	animation:
 		opm-turn 1s linear infinite,

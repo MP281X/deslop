@@ -3,14 +3,13 @@ import {Array, Duration, Function, Number, Option, Predicate, String, Struct, pi
 import type {View} from 'effect/ui'
 
 import {slotCaption} from '@deslop/components/board'
-import {figureText} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
-import {Row, meter} from '@deslop/components/web/row'
+import {Row, meter, quantity} from '@deslop/components/web/row'
 import {chartCell, figureSection, legend, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
@@ -66,7 +65,7 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 	]
 }
 
-// The slowest kept runs: each run's age, whether it passed or the span it failed in, and its duration as a bar in its state's colour; the one under the waterfall marked.
+// The slowest kept runs: each run's age, whether it passed or the span it failed in, and its duration as a bar in its state's colour against the slowest beside its figure; the one under the waterfall marked.
 function runs(h: WebHost, screen: ScopeScreen) {
 	const slowest = Array.take(screen.runs, SLOWEST)
 	if (!Array.isReadonlyArrayNonEmpty(slowest)) return false
@@ -100,9 +99,9 @@ function runs(h: WebHost, screen: ScopeScreen) {
 									Option.map(item.failedIn, broken => h.code.attr('title', broken).children(broken))
 								)
 							),
-						meter(h, Duration.toMillis(item.duration) / longest, {
-							label: figureText(item.figure),
-							tone: Option.isSome(item.failedIn) ? 'error' : 'healthy'
+						quantity(h, Duration.toMillis(item.duration) / longest, item.figure, {
+							tone: Option.isSome(item.failedIn) ? 'error' : 'healthy',
+							width: 64
 						})
 					)
 			)

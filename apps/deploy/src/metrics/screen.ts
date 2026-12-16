@@ -8,7 +8,7 @@ import {figureText, memoryFigure} from '@deslop/components/format'
 
 import {DeployReadFailure} from '#reads'
 
-import {AppHour, AppStarts, MachineHistory} from './contract.ts'
+import {AppHour, AppStarts, MachineHistory, ProcessDays} from './contract.ts'
 import type {AppSample, Sample} from './contract.ts'
 
 import {AppId} from '#inventory/contract.ts'
@@ -21,16 +21,26 @@ export const MetricsRead = AsyncResult.Schema({error: DeployReadFailure, success
 export type AppRead = typeof AppRead.Type
 export const AppRead = AsyncResult.Schema({error: DeployReadFailure, success: AppHour})
 
+export type ProcessDaysRead = typeof ProcessDaysRead.Type
+export const ProcessDaysRead = AsyncResult.Schema({error: DeployReadFailure, success: ProcessDays})
+
 export type StartsRead = typeof StartsRead.Type
 export const StartsRead = AsyncResult.Schema({error: DeployReadFailure, success: AppStarts})
 
 // This part of the screen's model and the messages that fill it: the hour, the ten days a detail sets it against, and every app's starts.
-export const metricsFields = {appHistory: AppRead, context: MetricsRead, metrics: MetricsRead, starts: StartsRead}
+export const metricsFields = {
+	appHistory: AppRead,
+	context: MetricsRead,
+	metrics: MetricsRead,
+	processDays: ProcessDaysRead,
+	starts: StartsRead
+}
 
 export const metricsMessages = {
 	AppHistory: {id: AppId, result: AppRead},
 	Context: {result: MetricsRead},
 	Metrics: {result: MetricsRead},
+	ProcessDays: {id: AppId, result: ProcessDaysRead},
 	Starts: {result: StartsRead}
 }
 

@@ -19,7 +19,12 @@ const first = ItemId.make('user:deslop-first.service')
 const second = ItemId.make('user:deslop-second.service')
 const secondKey = AppId.make('service:user:deslop-second.service')
 const home = DeployRoute.Home({search: {}})
-const empty = {appHistory: AsyncResult.initial(), defaultApp: Option.none(), effectiveApp: Option.none()}
+const empty = {
+	appHistory: AsyncResult.initial(),
+	defaultApp: Option.none(),
+	effectiveApp: Option.none(),
+	processDays: AsyncResult.initial()
+}
 
 function unitItem(id: ItemId) {
 	return InventoryItem.make({

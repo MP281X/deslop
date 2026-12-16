@@ -34,18 +34,19 @@ import type {SqlError} from 'effect/sql'
 
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {HistoryQuery, HistoryRead, MachineHistoryFrame, ProcessSample} from './contract.ts'
-import type {AppSample, Disk, HistoryMinutes, MetricSource, Sample, Counters, Point} from './contract.ts'
+import {HistoryQuery, HistoryRead, MachineHistoryFrame, ProcessDaysFrame, ProcessSample} from './contract.ts'
+import type {AppSample, Disk, HistoryMinutes, MetricSource, Sample, Counters, Point, ProcessTracks} from './contract.ts'
 import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
 import {watchJournal, watchStarts} from './journal.ts'
 import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
-import {makeAppHistories} from './processes.ts'
+import {makeAppHistories, processSlots} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
 import {chartWindow, historyFrames, processTrackUsage, sameHistoryInfo} from './shared.ts'
 import type {HistorySnapshot} from './shared.ts'
 import {makeStore} from './storage.ts'
 
+import type {AppRequest} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
 
@@ -218,11 +219,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					const now = yield* DateTime.now
 					yield* store
 						.deleteExpired(now)
-						.pipe(
-							Effect.andThen(store.deleteProcessSamples(DateTime.subtractDuration(now, Duration.hours(1)))),
-							sql.withTransaction,
-							asHistoryError
-						)
+						.pipe(Effect.andThen(store.compactProcesses(now)), sql.withTransaction, asHistoryError)
 				})
 			)
 		)
@@ -327,6 +324,23 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			processChanges,
 			watchJournal(spawner, inventory.restarts)
 		)
+		// Read one app only while its detail is open, at the ten-day chart's cadence.
+		const processDays = yield* RcMap.make({
+			lookup: (app: AppRequest['id']) =>
+				pipe(
+					Stream.tick(Duration.seconds(30)),
+					Stream.mapAccumEffect(
+						HashMap.empty<number, ProcessTracks>,
+						Effect.fnUntraced(function* (previous: HashMap.HashMap<number, ProcessTracks>) {
+							const time = yield* DateTime.now
+							const totals = yield* asHistoryError(store.listProcessHours({app, now: time}))
+							const rows = processSlots(previous, totals, time)
+							return Tuple.make(rows, [{rows, status: {time}}])
+						})
+					),
+					Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+				)
+		})
 		// One journal follow however many lists watch.
 		const starts = yield* Stream.share(watchStarts(spawner, inventory.starts), {
 			capacity: 1,
@@ -373,6 +387,10 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					frame => MachineHistoryFrame.make(frame)
 				),
 			watchApp,
+			watchProcessDays: (input: AppRequest) =>
+				Stream.map(historyFrames(Stream.unwrap(RcMap.get(processDays, input.id)), sameHistoryInfo), frame =>
+					ProcessDaysFrame.make(frame)
+				),
 			watchStarts: starts
 		}
 	})

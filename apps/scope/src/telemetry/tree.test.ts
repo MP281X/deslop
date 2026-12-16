@@ -40,7 +40,7 @@ const OPEN_SPAN = Schema.encodeSync(Span)(
 	})
 )
 function spanOf(fields: Partial<typeof Span.Encoded>) {
-	return Schema.decodeSync(SpanMetadata)({...OPEN_SPAN, ...fields})
+	return Struct.assign(Schema.decodeSync(SpanMetadata)({...OPEN_SPAN, ...fields}), {failedChildOmitted: false})
 }
 
 const SPANS = [
@@ -153,6 +153,14 @@ it('gives a span whose parents loop no parent, so no walk up its parents loops',
 		Option.map(bothFailed.failure, Struct.get('spanId')),
 		Option.some(SpanId.make('0000000000000002'))
 	)
+})
+
+it('does not blame a failed parent when a gap separates it from the cause', () => {
+	const root = {...spanOf({name: 'parent', status: 'failed'}), failedChildOmitted: true}
+	const cause = spanOf({name: 'cause', spanId: '0000000000000003', start: 5, status: 'failed'})
+	const tree = traceTree(TraceId.make(A), [root, cause], DateTime.makeUnsafe(0), [], 3)
+	assert.strictEqual(tree.omitted, 1)
+	assert.deepStrictEqual(Option.map(tree.failure, Struct.get('spanId')), Option.some(cause.spanId))
 })
 
 it('counts operations in the selected range while keeping retained app tabs', () => {

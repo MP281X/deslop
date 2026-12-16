@@ -71,6 +71,8 @@ function gauge(
 function overviewRow(
 	theme: Theme,
 	options: {
+		// The machine's disks, what they hold now beside the hour's CPU and RAM; a workload has none of its own.
+		readonly disk: Option.Option<{readonly total: number; readonly used: Option.Option<number>}>
 		readonly history: DeployScreen['history']
 		readonly id: string
 		readonly label: string
@@ -97,6 +99,9 @@ function overviewRow(
 				.Column<never>()
 				.prop('alignment', 'leading')
 				.prop('spacing', 4)
+				.prop('modifiers', [
+					Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+				])
 				.children(
 					...Option.toArray(Option.map(options.name, name => text(name))),
 					Option.match(options.trailing, {
@@ -105,9 +110,20 @@ function overviewRow(
 								.prop('spacing', 12)
 								.children(
 									gauge(theme, 'CPU', options.usage.cpu, {history: options.history, whole: options.whole.cpu}),
-									gauge(theme, 'RAM', options.usage.memory, {history: options.history, whole: options.whole.memory})
+									gauge(theme, 'RAM', options.usage.memory, {history: options.history, whole: options.whole.memory}),
+									...Option.toArray(
+										Option.map(options.disk, disk =>
+											gauge(theme, 'Disk', disk.used, {history: options.history, whole: disk.total})
+										)
+									)
 								),
-						onSome: line => text(line, [SECONDARY, Modifier.cases.monospacedDigit.make({})])
+						// A job's next run or a port's state ends the row, across the gauges' width, as on the web.
+						onSome: line =>
+							text(line, [
+								SECONDARY,
+								Modifier.cases.monospacedDigit.make({}),
+								Modifier.cases.frame.make({alignment: Option.some('trailing'), maxWidth: Option.some(Infinity)})
+							])
 					})
 				)
 		)
@@ -117,6 +133,7 @@ function appRow(theme: Theme, screen: DeployScreen, app: App, usage: Usage) {
 	const mark = markOf(app.title, Option.some(app.item))
 	const corner = cornerOf(app)
 	return overviewRow(theme, {
+		disk: Option.none(),
 		history: screen.history,
 		id: app.id,
 		label: rowLabel(app),
@@ -185,6 +202,7 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 				Option.map(screen.machine, machine =>
 					group('machine', machine.name, screen.age, [
 						overviewRow(directory.theme, {
+							disk: Option.some({total: machine.diskTotal, used: machine.diskUsed}),
 							history: screen.history,
 							id: MACHINE,
 							label: machine.name,

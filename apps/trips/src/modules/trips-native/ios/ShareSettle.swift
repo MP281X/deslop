@@ -50,8 +50,8 @@ public final class TripsAppSubscriber: ExpoAppDelegateSubscriber {
   }
 }
 
-// What the queue holds: the shares the server took are let go and counted, a refusal waits with its reason until
-// it is closed, and a failure waits for Retry. A body with no answer is still with iOS.
+// What the queue holds: the shares the server took cleanly are let go and counted; every other one waits, as it is
+// sending, interrupted or answered, for Trips to read its cause and offer Retry or Discard.
 actor PendingShares {
   static let shared = PendingShares()
   private static let foreground: URLSession = {
@@ -69,46 +69,41 @@ actor PendingShares {
     let manager = FileManager.default
     guard manager.fileExists(atPath: queue.folder.path) else { return ["accepted": 0, "queued": []] }
     var accepted = 0
-    var queued: [[String: String]] = []
+    var queued: [[String: Any]] = []
     let now = Date()
     for body in try manager.contentsOfDirectory(at: queue.folder, includingPropertiesForKeys: [.contentModificationDateKey])
     where ShareQueue.types[body.pathExtension] != nil {
       let id = body.deletingPathExtension().lastPathComponent
       if retrying.contains(id) {
-        queued.append(["cause": "", "id": id, "state": "sending"])
+        queued.append(["_tag": "Sending", "id": id])
         continue
       }
       // Give the extension time to enqueue every file. A crash between writing and resuming leaves no task.
       if Self.answer(for: body) == nil {
         let queuedAt = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
         if now.timeIntervalSince(queuedAt) < 15 {
-          queued.append(["cause": "", "id": id, "state": "sending"])
+          queued.append(["_tag": "Sending", "id": id])
           continue
         }
         let uploading = await ShareSessions.shared.hasUpload(id, queue: queue)
         guard manager.fileExists(atPath: body.path) else { continue }
         if retrying.contains(id) || (uploading && Self.answer(for: body) == nil) {
-          queued.append(["cause": "", "id": id, "state": "sending"])
+          queued.append(["_tag": "Sending", "id": id])
           continue
         }
       }
       guard let answer = Self.answer(for: body) else {
-        queued.append(["cause": "Upload interrupted. Retry this ticket.", "id": id, "state": "failed"])
+        queued.append(["_tag": "Interrupted", "id": id])
         continue
       }
-      if answer.accepted, answer.unmatched == nil {
-        // The server took it but its receipt could not be read, so whether it all applied is unknown: said until it
-        // is closed, never sent again.
-        queued.append(["cause": "Sent, but its receipt couldn’t be read. Check the trip.", "id": id, "state": "refused"])
-      } else if answer.accepted, let unmatched = answer.unmatched, unmatched > 0 {
-        // The server took it, but a cancellation in it matched no reservation: said until it is closed.
-        queued.append(["cause": "No matching reservation for a cancellation.", "id": id, "state": "refused"])
-      } else if answer.accepted {
+      if answer.accepted, answer.unmatched == 0 {
         Self.remove(body)
         accepted += 1
-      } else {
-        queued.append(["cause": answer.message, "id": id, "state": answer.refused ? "refused" : "failed"])
+        continue
       }
+      var share: [String: Any] = ["_tag": "Answered", "id": id, "message": answer.message, "status": answer.status]
+      if let unmatched = answer.unmatched { share["unmatched"] = unmatched }
+      queued.append(share)
     }
     return ["accepted": accepted, "queued": queued]
   }
@@ -124,9 +119,9 @@ actor PendingShares {
     let answer: ShareAnswer
     do {
       let (data, response) = try await Self.foreground.upload(for: request, fromFile: body)
-      answer = ShareAnswer(data: data, response: response)
+      answer = ShareAnswer(data: data, response: response, error: nil)
     } catch {
-      answer = ShareAnswer(data: Data(error.localizedDescription.utf8), response: nil)
+      answer = ShareAnswer(data: Data(), response: nil, error: error)
     }
     if let encoded = try? JSONEncoder().encode(answer) {
       try? encoded.write(to: ShareAnswer.file(for: body), options: .atomic)

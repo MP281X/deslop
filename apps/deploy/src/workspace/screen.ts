@@ -20,7 +20,7 @@ import type {InventoryRead} from '#inventory/screen.ts'
 import {ownerOf} from '#inventory/shared.ts'
 import {MACHINE, historyNotice, machineDetail} from '#machine/screen.ts'
 import {metricsFields, metricsMessages, startsOf} from '#metrics/screen.ts'
-import type {AppRead, MetricsRead} from '#metrics/screen.ts'
+import type {AppRead, MetricsRead, ProcessDaysRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Couldn’t refresh apps'} as const
 
@@ -85,6 +85,7 @@ export function selectHistory(
 		readonly appHistory: AppRead
 		readonly defaultApp: Option.Option<ItemId>
 		readonly effectiveApp: Option.Option<AppId>
+		readonly processDays: ProcessDaysRead
 	},
 	route: DeployRoute,
 	inventory: InventoryRead,
@@ -110,7 +111,8 @@ export function selectHistory(
 		defaultApp,
 		effectiveApp,
 		implicitDetailVisible: layout.implicitDetailVisible,
-		inventory
+		inventory,
+		processDays: Equal.equals(current.effectiveApp, effectiveApp) ? current.processDays : AsyncResult.initial()
 	}
 }
 
@@ -159,7 +161,8 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 				appDetail(
 					value,
 					{latest, now, processesCurrent: currentInventory(model.inventory, now, name => name === 'Processes')},
-					model.appHistory
+					model.appHistory,
+					model.processDays
 				)
 			)
 		),

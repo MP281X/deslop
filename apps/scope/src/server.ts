@@ -38,7 +38,7 @@ const handlers = RpcContracts.toLayer(
 			'metrics.watch': metrics.metrics,
 			'telemetry.diagnostic': telemetry.watchDiagnostic,
 			'telemetry.searchLogs': search.sourceLogs,
-			'telemetry.trace': input => telemetry.watchTrace(input.id),
+			'telemetry.trace': telemetry.watchTrace,
 			'telemetry.watch': telemetry.watch
 		})
 	})

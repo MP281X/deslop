@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, HashSet, Option} from 'effect'
+import {Array, Cause, DateTime, HashSet, Option, Predicate} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -10,7 +10,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthRoute} from '#reads'
 
-import {homeOf, requestBoard, totalOf} from './screen.ts'
+import {homeOf, requestBoard, sessionBars, totalOf} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
 import {Writes} from '#identity/screen.ts'
@@ -25,6 +25,7 @@ function session(id: string, browser: string, seenHoursAgo = 0) {
 	return ListedSession.make({
 		address: Option.some('10.0.0.1'),
 		browser,
+		createdAt: DateTime.makeUnsafe(DateTime.toEpochMillis(now) - seenHoursAgo * HOUR),
 		current: false,
 		id: SessionId.make(id),
 		lastActivityAt: Option.none(),
@@ -163,7 +164,7 @@ it('preserves the server’s most-recent-activity order across ranges and keeps 
 		now
 	)
 	assert.deepStrictEqual(
-		Array.map(board.rows, row => [row.id, row.active, row.daysLeft]),
+		Array.map(board.rows, row => [row.id, row.hasRequests, row.daysLeft]),
 		[
 			['fresh', false, 30],
 			['busy', true, 27],
@@ -174,6 +175,26 @@ it('preserves the server’s most-recent-activity order across ranges and keeps 
 		DateTime.toEpochMillis(board.rows[0]?.endsAt ?? now),
 		DateTime.toEpochMillis(now) - HOUR + 30 * 24 * HOUR
 	)
+})
+
+it('distinguishes a known sign-in from recorded requests, and a quiet browser from a busy one', () => {
+	const [legacy, quiet] = Option.getOrThrow(
+		homeOf(
+			modelOf(
+				[session('legacy', 'Safari', 480), phone, mac],
+				AsyncResult.success([sent('phone', 17, 1, 0), sent('mac', 0, 4000, 0)])
+			),
+			now,
+			Option.some(viewer)
+		).board
+	).rows
+	if (Predicate.isUndefined(legacy) || Predicate.isUndefined(quiet)) return assert.fail('Expected sessions')
+	assert.strictEqual(legacy.time.label, 'Signed in')
+	assert.strictEqual(legacy.time.short, '20 d ago')
+	assert.strictEqual(legacy.time.spoken, 'Signed in 20 d ago')
+	assert.isFalse(legacy.hasRequests)
+	assert.isTrue(quiet.hasRequests)
+	assert.isAbove(sessionBars(quiet, 'green', 'red').up[0]?.y ?? 0, 0.9)
 })
 
 it('draws each section once its own reads arrive, and says where one could not be read', () => {

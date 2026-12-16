@@ -10,7 +10,7 @@ import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
 
-import {tracesSite} from './screen.ts'
+import {processSection, tracesSite} from './screen.ts'
 
 import {cover} from '#inventory/web.ts'
 import {machinePage, problemRow, toneOf, withChart} from '#machine/web.ts'
@@ -57,8 +57,9 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	]
 	return {
 		content: () =>
-			withChart(h, directory, app, chart =>
-				list(h, {
+			withChart(h, directory, app, (chart, pick) => {
+				const processes = processSection(app, pick)
+				return list(h, {
 					columns: true,
 					key: app.item.id,
 					rows: [
@@ -71,9 +72,11 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 						...chart,
 
 						Option.isSome(app.hourProblem) && section(h, 'hour', '', problemRow(h, 'hour-problem', app.hourProblem)),
-						(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
-							section(h, 'processes', app.processTitle, [
-								...Array.map(app.processes, process =>
+						(Array.isReadonlyArrayNonEmpty(processes.rows) ||
+							Option.isSome(processes.note) ||
+							Option.isSome(processes.problem)) &&
+							section(h, 'processes', processes.title, [
+								...Array.map(processes.rows, process =>
 									Row.Root(h, {key: process.key}).children(
 										Row.Content(h).children(
 											Row.Title(h, {text: process.label, wrap: true}),
@@ -81,7 +84,14 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 										)
 									)
 								),
-								problemRow(h, 'processes-problem', app.processProblem)
+								Option.getOrUndefined(
+									Option.map(processes.note, text =>
+										Row.Root(h, {key: 'processes-note'}).children(
+											Row.Content(h).children(Row.Title(h, {text, tone: 'inactive'}))
+										)
+									)
+								),
+								problemRow(h, 'processes-problem', processes.problem)
 							]),
 						Array.isReadonlyArrayNonEmpty(links) &&
 							section(
@@ -117,7 +127,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 							])
 					]
 				})
-			),
+			}),
 		lead: cover(h, app.item),
 		read: READY,
 		status: app.status.tone === 'healthy' ? undefined : Row.State(h, app.status.tone, app.status.text),

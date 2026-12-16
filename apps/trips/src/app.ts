@@ -226,10 +226,10 @@ const Screen = definition.make({
 				open: true,
 				select: (rowId: FlightId) => Message.Select({id: rowId})
 			}),
-			// The share the list's status speaks for: a failure first, since it asks for a tap, else the ones on their way.
 			settling: read.settling,
+			// The shares that need a look, each with its cause, apart from the ones on their way.
 			shares: {
-				failed: Array.findFirst(model.shares, share => share.state !== 'sending'),
+				answered: Array.filter(model.shares, share => share.state !== 'sending'),
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
 			stale: read.stale,

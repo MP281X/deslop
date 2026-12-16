@@ -16,7 +16,7 @@ import {inlineRow, statusMessage} from '@deslop/components/web/styles'
 import type {ScopeScreen} from '#app'
 
 import {SLOTS} from '#activity/contract.ts'
-import {linePaths} from '#activity/shared.ts'
+import {linePaths, olderLabel} from '#activity/shared.ts'
 import {appTile} from '#activity/web.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
@@ -144,15 +144,26 @@ function hourSection(h: WebHost, screen: ScopeScreen) {
 	const live = screen.hour.live
 		? undefined
 		: screen.incidents.live(Row.Action(h).attr('data-live', ''), 'click').children('Live')
+	const options = screen.hour.live ? {caption: 'Last hour'} : {trailing: live}
 	if (PaneRead.is('Loading')(screen.hour.read)) {
-		return section(h, 'hour', screen.hour.title ?? 'Runs', bones(h, 'apps', 4), {trailing: live})
+		return section(h, 'hour', screen.hour.title ?? 'Runs', bones(h, 'apps', 4), options).class('scope-hour')
 	}
 	if (PaneRead.is('Failed')(screen.hour.read)) return retryRow(h, screen.hour.read.message, screen.retry)
+	const lines = screen.hour.lines ?? []
+	if (Array.isReadonlyArrayEmpty(lines)) {
+		return section(
+			h,
+			'hour',
+			screen.hour.title ?? 'Runs',
+			Row.Root(h, {key: 'none'}).children(Row.Content(h).children(Row.Title(h, {text: 'No apps in this hour'}))),
+			options
+		).class('scope-hour')
+	}
 	return section(
 		h,
 		'hour',
 		screen.hour.title ?? 'Runs',
-		Array.map(screen.hour.lines ?? [], line =>
+		Array.map(lines, line =>
 			Row.Root(h, {key: `app:${line.app}`}).children(
 				Row.Content(h, {
 					current: Option.contains(screen.selection.id, `app:${line.app}`),
@@ -182,14 +193,14 @@ function hourSection(h: WebHost, screen: ScopeScreen) {
 					)
 			)
 		),
-		screen.hour.live ? {caption: 'Last hour'} : {trailing: live}
-	)
+		options
+	).class('scope-hour')
 }
 
-// The last ten days' incidents, the newest first: the app's mark, the operation that failed and how long ago. A press replays its hour, a second press the live one; under the chosen one, the span it broke at and what it said, which opens the trace.
+// The last ten days' incidents, the newest few first and Show older for a page more: the app's mark, the operation that failed and how long ago. A press replays its hour, a second press the live one; the chosen row is busy until that hour lands. Under the chosen one, the span it broke at and what it said, which opens the trace.
 function incidentSection(h: WebHost, screen: ScopeScreen) {
 	if (PaneRead.is('Loading')(screen.incidents.read)) {
-		return section(h, 'incidents', 'Incidents', bones(h, 'incidents', 3))
+		return section(h, 'incidents', 'Incidents', bones(h, 'incidents', 3)).class('scope-incidents')
 	}
 	if (PaneRead.is('Failed')(screen.incidents.read)) return retryRow(h, screen.incidents.read.message, screen.retry)
 	if (Array.isReadonlyArrayEmpty(screen.incidents.rows)) {
@@ -198,13 +209,11 @@ function incidentSection(h: WebHost, screen: ScopeScreen) {
 			'incidents',
 			'Incidents',
 			Row.Root(h, {key: 'none'}).children(Row.Content(h).children(Row.Title(h, {text: 'None in 10 days'})))
-		)
+		).class('scope-incidents')
 	}
-	return section(
-		h,
-		'incidents',
-		'Incidents',
-		Array.flatMap(screen.incidents.rows, row => {
+	const replaying = PaneRead.is('Loading')(screen.hour.read)
+	return section(h, 'incidents', 'Incidents', [
+		...Array.flatMap(screen.incidents.rows, row => {
 			const chosen = screen.incidents.chosen === row.trace
 			return [
 				Row.Root(h, {key: row.id}).children(
@@ -217,6 +226,7 @@ function incidentSection(h: WebHost, screen: ScopeScreen) {
 						}
 					})
 						.class('scope-incident')
+						.attr('aria-busy', chosen && replaying ? 'true' : undefined)
 						.children(appTile(h, row.app), Row.Title(h, {text: row.name}), Row.Value(h, {text: row.ago}))
 				),
 				...pipe(
@@ -241,20 +251,27 @@ function incidentSection(h: WebHost, screen: ScopeScreen) {
 					)
 				)
 			]
-		})
-	)
+		}),
+		screen.incidents.older > 0 &&
+			Row.Root(h, {key: 'older'}).children(
+				Row.Content(h),
+				screen.incidents.showOlder(Row.Action(h), 'click').children(olderLabel(screen.incidents.more))
+			)
+	]).class('scope-incidents')
 }
 
 // The home: every app's hour over the last ten days' incidents. The logs and metrics have their own pages, each with its search.
 export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.mode === 'logs') return list(h, {key: 'home', rows: logResults(h, screen, filter)})
 	if (filter.mode === 'metrics') return metricResults(h, screen, filter)
+	// Wide enough, the hour and the incidents stand side by side.
 	return list(h, {
 		key: 'home',
 		rows: [
-			Predicate.isNotUndefined(screen.incidents.notice) && retryRow(h, screen.incidents.notice, screen.retry),
+			Predicate.isNotUndefined(screen.incidents.notice) &&
+				retryRow(h, screen.incidents.notice, screen.retry).class('scope-notice'),
 			hourSection(h, screen),
 			incidentSection(h, screen)
 		]
-	})
+	}).class('scope-home')
 }

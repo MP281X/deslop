@@ -178,6 +178,7 @@ export const metricsHandlers = MetricsRpcs.toLayer(
 	Effect.map(Metrics, metrics =>
 		MetricsRpcs.of({
 			'metrics.app': metrics.watchApp,
+			'metrics.processDays': metrics.watchProcessDays,
 			'metrics.starts': Function.constant(metrics.watchStarts),
 			'metrics.watch': metrics.watch
 		})

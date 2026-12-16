@@ -1,4 +1,17 @@
-import {Effect, Filter, Function, Layer, MutableRef, Number, Option, Predicate, Schema, Stream} from 'effect'
+import {
+	Array,
+	Effect,
+	Filter,
+	Function,
+	Layer,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	Stream,
+	Struct
+} from 'effect'
 
 import {Command, Component, Head, Mount} from 'effect/ui'
 
@@ -10,6 +23,7 @@ import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 import {PortfolioRoute} from '#app'
 
 import {CvScreen} from '#cv/screen.ts'
+import {roomPosition} from '#presence/shared.ts'
 
 const Print = Command.make('Portfolio/Print', {args: {}}, () => Effect.sync(() => print()))
 
@@ -21,15 +35,23 @@ function profileScroll(page: HTMLElement) {
 	return {height: page.clientHeight, top: page.scrollTop, width: page.clientWidth}
 }
 
+// An installed page on the Duo draws under the system column beside it, where the iPhone apps keep their toolbar, so Print moves there; a browser, or a phone's matching notch insets, has no column.
+function markSystemColumn(page: HTMLElement) {
+	const bounds = page.getBoundingClientRect()
+	document.documentElement.toggleAttribute('data-system-column', innerWidth - bounds.right - bounds.left >= 44)
+}
+
 const KeepContactCvVisible = Mount.makeStream('Portfolio/KeepContactCvVisible', {}, (page: HTMLElement) => {
 	const narrow = matchMedia('(width < 640px)')
 	const frame = MutableRef.make({...profileScroll(page), atBottom: false, narrow: narrow.matches})
+	markSystemColumn(page)
 	return Stream.fromEventListener<Event>(page, 'scroll', {passive: true}).pipe(
 		Stream.merge(Stream.fromEventListener<Event>(window, 'resize')),
 		Stream.tap(event =>
 			Effect.sync(() => {
 				const previous = MutableRef.get(frame)
 				if (event.type === 'resize') {
+					markSystemColumn(page)
 					if (previous.atBottom && !previous.narrow && narrow.matches) {
 						const cv = page.querySelector('#contact-cv')
 						const footer = page.querySelector('footer')
@@ -61,34 +83,40 @@ const motion = Stream.suspend(() => {
 	)
 })
 
-// The host has no pointermove event; a swipe scrolls instead of painting a trail.
-const pointerPositions = Stream.fromEventListener<PointerEvent>(document, 'pointermove', {passive: true}).pipe(
+// A mouse or pen moves the cursor by hovering. The browser cancels a touch's pointer once it pans, so a finger is read from touches instead.
+const hovers = Stream.fromEventListener<PointerEvent>(document, 'pointermove', {passive: true}).pipe(
+	Stream.filter(event => event.pointerType !== 'touch'),
+	Stream.map(event => ({points: [{clientX: event.clientX, clientY: event.clientY}], target: event.target}))
+)
+
+// A finger moves the cursor while it touches the page, through the scroll it starts: passive touch events keep arriving without holding the scroll back.
+const touches = Stream.fromEventListener<TouchEvent>(document, 'touchstart', {passive: true}).pipe(
+	Stream.merge(Stream.fromEventListener<TouchEvent>(document, 'touchmove', {passive: true})),
+	Stream.map(event => ({
+		points: Array.map(Array.fromIterable(event.touches), touch => ({clientX: touch.clientX, clientY: touch.clientY})),
+		target: event.target
+	}))
+)
+
+const pointerPositions = hovers.pipe(
+	Stream.merge(touches),
 	Stream.filterMap(
-		Filter.fromPredicateOption(event => {
-			if (event.pointerType === 'touch' || !(event.target instanceof Element)) return Option.none()
-			return Option.map(Option.fromNullishOr(event.target.closest<HTMLElement>('#portfolio-page')), page => ({
-				event,
-				page
-			}))
+		Filter.fromPredicateOption(input => {
+			if (!(input.target instanceof Element)) return Option.none()
+			const page = input.target.closest<HTMLElement>('#portfolio-page')
+			const point = Option.getOrUndefined(Array.head(input.points))
+			if (Predicate.isNull(page) || Predicate.isUndefined(point)) return Option.none()
+			return Option.map(roomPosition(input.points, readViewport()), position => ({page, point, position}))
 		})
 	),
 	// The drawn own cursor follows these variables without waiting for a render.
 	Stream.tap(move =>
 		Effect.sync(() => {
-			move.page.style.setProperty('--pointer-x', `${move.event.clientX}px`)
-			move.page.style.setProperty('--pointer-y', `${move.event.clientY}px`)
+			move.page.style.setProperty('--pointer-x', `${move.point.clientX}px`)
+			move.page.style.setProperty('--pointer-y', `${move.point.clientY}px`)
 		})
 	),
-	Stream.filterMap(
-		Filter.fromPredicateOption(move => {
-			const size = readViewport()
-			if (size.width === 0 || size.height === 0) return Option.none()
-			return Option.some({
-				x: Number.clamp(move.event.clientX / size.width, {maximum: 0.999999, minimum: 0}),
-				y: Number.clamp(move.event.clientY / size.height, {maximum: 0.999999, minimum: 0})
-			})
-		})
-	)
+	Stream.map(Struct.get('position'))
 )
 
 // The page owns this app for its whole life.

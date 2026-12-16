@@ -18,7 +18,7 @@ import {Handset} from '#board/screen.ts'
 import {nativeCall, decodeReply} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
 import type {BookingDocument, DocumentId} from '#flights/contract.ts'
-import {SettledShares} from '#flights/screen.ts'
+import {NativeShares, settledShares} from '#flights/screen.ts'
 import type {ShareId} from '#flights/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
@@ -135,9 +135,9 @@ const layerActions = Layer.succeed(Handset, {
 	shares: Option.some({
 		drop: (id: ShareId) => nativeCall(() => trips.dropShare(id), 'The shared booking could not be removed.'),
 		retry: (id: ShareId) => nativeCall(() => trips.retryShare(id), 'The shared booking could not be sent again.'),
-		settle: Effect.flatMap(
-			nativeCall(() => trips.settleShares(), 'The shared bookings could not be read.'),
-			decodeReply(SettledShares, 'The shared bookings could not be read.')
+		settle: nativeCall(() => trips.settleShares(), 'The shared bookings could not be read.').pipe(
+			Effect.flatMap(decodeReply(NativeShares, 'The shared bookings could not be read.')),
+			Effect.map(settledShares)
 		)
 	})
 })

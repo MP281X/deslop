@@ -152,6 +152,7 @@ export const Modifier = Schema.TaggedUnion({
 	tabViewStyle: {indexDisplayMode: Schema.Literal('never'), type: Schema.Literal('page')},
 	tag: {tag: Schema.Union([Schema.String, Schema.Finite])},
 	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},
+	timelineMark: {first: Schema.Boolean, inset: Schema.Finite, last: Schema.Boolean, stop: Schema.Boolean},
 	tint: {tint: ShapeStyle},
 	// Deslop's own: the system's success or error haptic, played each time `count` changes.
 	writeHaptic: {count: Schema.Finite, feedback: WriteFeedback}

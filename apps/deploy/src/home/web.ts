@@ -254,7 +254,9 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 									.children(
 										h.span.class('deploy-name').children(LogoTile(h, {symbol: 'server.rack'})),
 										gauge(h, 'CPU', usage.cpu, {history: screen.history, whole: 100}),
-										gauge(h, 'RAM', usage.memory, {history: screen.history, whole: Number.max(1, machine.memoryTotal)})
+										gauge(h, 'RAM', usage.memory, {history: screen.history, whole: Number.max(1, machine.memoryTotal)}),
+										// Disk is what the disks hold now, as the machine's page says; the hour doesn't average it.
+										gauge(h, 'Disk', machine.diskUsed, {history: screen.history, whole: machine.diskTotal})
 									)
 							),
 						// How old the list is once it isn't live, at its first heading's end.

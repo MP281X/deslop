@@ -114,14 +114,20 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 	const progress = AsyncResult.value(model.progress)
 	const turned = Option.getOrUndefined(turnPage(current, {opened: target.number, pages}))
 	if (Predicate.isUndefined(turned)) return model
-	// Crossing away from broken art must not finish the chapter it leaves.
-	const before: readonly number[] = reading.turns[reading.turn] ?? []
+	// Crossing only finishes a chapter when its final turn was the one actually read.
+	const before = reading.turns[reading.turn]
+	const end = Predicate.isUndefined(before) ? undefined : reading.pages[Array.lastNonEmpty(before)]
+	const finished =
+		Predicate.isNotUndefined(before) &&
+		Predicate.isNotUndefined(end) &&
+		end.page === Number.decrement(end.count) &&
+		Array.every(before, page => HashSet.has(model.loaded, page))
 	const pending = pipe(
 		turned.saves,
 		Array.filter(
 			(save, at) =>
 				at === Number.decrement(turned.saves.length) ||
-				(ReadingIntent.isAnyOf(['Finish'])(save.intent) && Array.every(before, page => HashSet.has(model.loaded, page)))
+				(ReadingIntent.isAnyOf(['Finish'])(save.intent) && finished && Equal.equals(save.intent.chapter, end.chapter))
 		),
 		// A Read or Unread on its way decides the chapter; a turn does not overtake it.
 		Array.filter(
@@ -164,7 +170,17 @@ export function replaced<Model extends ChaptersModel>(model: Model): Model {
 	})
 }
 
-// The pager came to rest on the turn that starts at this page, or on the place of the next chapter's first page. A page turns one turn at a time, so a rest further away is the pager losing its place, never a turn.
+// Where the pager rests among the turns: a turn's place, or one past the last for the next chapter's.
+function placeOf(reading: NonNullable<ReturnType<typeof chapterView>>, page: number) {
+	if (page === reading.pages.length) return reading.turns.length
+	return pipe(
+		reading.turns,
+		Array.findFirstIndex(pair => Array.contains(pair, page)),
+		Option.getOrElse(Function.constant(-1))
+	)
+}
+
+// The pager came to rest on the turn that starts at this page, or on the place of the next chapter's first page. A page turns one turn at a time, so a rest further away is the pager losing its place, never a turn. A gesture with a verified origin can land farther away.
 export function rested<Model extends ChaptersModel>(model: Model, page: number): Model {
 	const reading = chapterView(model)
 	const reader = Option.getOrUndefined(model.reader)
@@ -174,11 +190,7 @@ export function rested<Model extends ChaptersModel>(model: Model, page: number):
 		if (reading.turn !== Number.decrement(reading.turns.length)) return replaced(model)
 		return {...model, reader: Option.some(ReadingState.make(Struct.assign(reader, {edge: true})))}
 	}
-	const index = pipe(
-		reading.turns,
-		Array.findFirstIndex(pair => Array.contains(pair, page)),
-		Option.getOrElse(Function.constant(-1))
-	)
+	const index = placeOf(reading, page)
 	if (index !== reading.turn) {
 		if (Math.abs(index - reading.turn) > 1) return replaced(model)
 		return turnTo(model, index)
@@ -187,12 +199,12 @@ export function rested<Model extends ChaptersModel>(model: Model, page: number):
 	return {...model, reader: Option.some(ReadingState.make(Struct.assign(reader, {edge: false})))}
 }
 
-// A new shape moves the pager only when the turn shown changes its pages or its place among the turns. A wide page further on reflows only the slots after the turn shown, so a swipe on its way still lands where it was going.
+// A new shape moves the pager only when the turn shown changes its pages. Slots are found by their first page, so a wide page that reflows the turns before or after the one shown leaves a swipe on its way landing where it was going.
 export function reshaped<Model extends ChaptersModel>(before: Model, after: Model): Model {
 	const was = chapterView(before)
 	const now = chapterView(after)
 	if (Predicate.isUndefined(was) || Predicate.isUndefined(now) || was.turn < 0) return after
-	if (was.turn === now.turn && Equal.equals(was.turns[was.turn], now.turns[now.turn])) return after
+	if (Equal.equals(was.turns[was.turn], now.turns[now.turn])) return after
 	return replaced(after)
 }
 
@@ -211,8 +223,21 @@ export function settleTurn<Model extends ChaptersModel & {renderer: number}>(
 	) {
 		return model
 	}
-	const origin = reader.edge ? reading.pages.length : reading.turns[reading.turn]?.[0]
-	const turned = event.from === `${origin}` ? rested(model, event.page) : model
+	// The pager names a slot by its first page; a wide page that split the turn shown can leave it naming the other.
+	const from = Option.getOrElse(Number.parse(event.from), Function.constant(-1))
+	if (reader.edge) {
+		if (from !== reading.pages.length) return replaced(model)
+	} else if (!Array.contains(reading.turns[reading.turn] ?? [], from)) {
+		return replaced(model)
+	}
+	// A rapid sequence may settle only once. The starting slot and placement are verified above,
+	// so take the final known slot directly, without marking intermediate pages as seen.
+	const destination = placeOf(reading, event.page)
+
+	const turned =
+		destination >= 0 && destination < reading.turns.length && destination !== reading.turn
+			? turnTo(model, destination)
+			: rested(model, event.page)
 	// A rest the strip does not turn to puts the pager back on the turn shown, so it never drifts into slots that hold no pages.
 	return turned === model ? replaced(model) : turned
 }
@@ -269,13 +294,21 @@ function pagesOf(
 	options: {readonly visible: boolean}
 ) {
 	if (Predicate.isUndefined(reading)) return []
+	// A page not yet drawn takes its partner's shape, as a chapter's pages mostly share one, so the spread barely moves when it draws.
+	const guess = pipe(
+		indexes,
+		Array.findFirst(index =>
+			Option.flatMap(Option.fromUndefinedOr(reading.pages[index]), page => HashMap.get(model.shapes, page.src))
+		),
+		Option.getOrElse(Function.constant(0.71))
+	)
 	return Array.getSomes(
 		Array.map(indexes, (index, place) => {
 			const pairSide = place === 1 ? ('left' as const) : ('right' as const)
 			const side = indexes.length < 2 ? ('single' as const) : pairSide
 			return Option.map(Option.fromUndefinedOr(reading.pages[index]), page => ({
 				...page,
-				aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
+				aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(guess))),
 				drawn: HashSet.has(model.loaded, index),
 				failed: HashSet.has(model.failed, page.src),
 				index,

@@ -33,7 +33,7 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 								if (screen.emptyExposures) {
 									return unavailable<never>(system, {symbol: 'globe', title: 'No exposed services'})
 								}
-								return screen.exposuresPage ? exposuresList(screen, theme) : home(screen, directory, layout)
+								return screen.exposuresPage ? exposuresList(screen, theme, layout) : home(screen, directory, layout)
 							},
 							notice: screen.notice,
 							read: screen.inventoryRead,

@@ -1,4 +1,4 @@
-import {Number, Array, Option, Predicate, Struct} from 'effect'
+import {Number, Array, Function, Option, Predicate, Struct} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
@@ -7,22 +7,9 @@ import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {spreadFrame} from './screen.ts'
-
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
-type Turn = OpmScreen['turns'][number]
-type Pages = Turn['pages']
-
-// A page fills the pane alone, or its half of a spread: its frame, and how far its centre lies from the pane's.
-function placed(screen: OpmScreen, pages: Pages, side: Pages[number]['side']) {
-	const place = {...spreadFrame(pages, screen.readerSize), single: undefined}[side]
-	if (Predicate.isUndefined(place)) return [FILL]
-	return [
-		Modifier.cases.frame.make({height: Option.some(place.height), width: Option.some(place.width)}),
-		Modifier.cases.offset.make({x: place.left + place.width / 2 - screen.readerSize.width / 2, y: 0})
-	]
-}
+type Page = OpmScreen['turns'][number]['pages'][number]
 
 // The system's spinner where a page will stand.
 function waiting(label: string) {
@@ -34,72 +21,47 @@ function failure(screen: OpmScreen, title: string) {
 	return unavailable<never>(system, {retry: screen.retry, symbol: 'exclamationmark.triangle', title})
 }
 
-// One slot of the pager: a page, or the two of a spread.
-function turnView(screen: OpmScreen, turn: Turn) {
-	return system
-		.Overlay<never>()
-		.prop('modifiers', [
-			turn.pages.length > 1
-				? Modifier.cases.frame.make({
-						height: Option.some(screen.readerSize.height),
-						width: Option.some(screen.readerSize.width)
-					})
-				: FILL
-		])
-		.children(
-			Array.map(turn.pages, page => {
-				const key = `${screen.renderer}:${page.index}:${page.src}`
-				const place = placed(screen, turn.pages, page.side)
-				// Download retries keep their slot while the other pages remain readable.
-				if (page.failed || page.downloadFailed) {
-					return (
-						page.offline
-							? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This Page Needs the Network'})
-							: unavailable<never>(system, {
-									symbol: 'arrow.clockwise',
-									title: `Retrying Page ${Number.increment(page.page)}`
-								})
-					)
-						.prop('modifiers', [
-							...place,
-							Modifier.cases.accessibilityLabel.make({label: `Page ${Number.increment(page.page)}`})
-						])
-						.key(key)
-				}
-				return Option.match(page.file, {
-					onNone: () =>
-						system
-							.Progress<never>()
-							.key(key)
-							.prop('modifiers', [...place, Modifier.cases.accessibilityLabel.make({label: 'Loading page'})]),
-					onSome: file => {
-						const location = [page.index, page.src, screen.renderer, file] as const
-						return screen
-							.shape(
-								screen.shape(
-									system.sourceImage<never>(
-										file,
-										[
-											...place,
-											Modifier.cases.accessibilityHidden.make({hidden: !page.visible}),
-											Modifier.cases.accessibilityLabel.make({label: `Page ${Number.increment(page.page)}`})
-										],
-										{progress: true}
-									),
-									'error',
-									...location
-								),
-								'load',
-								...location
-							)
-							.key(key)
-					}
-				})
-			})
+// One page of a slot. The pager frames it from the slot's own size, alone or at its side of the spread, so it carries no frame of its own.
+function pageView(screen: OpmScreen, page: Page) {
+	const key = `${screen.renderer}:${page.index}:${page.src}`
+	const label = Modifier.cases.accessibilityLabel.make({label: `Page ${Number.increment(page.page)}`})
+	// Download retries keep their slot while the other pages remain readable.
+	if (page.failed || page.downloadFailed) {
+		return (
+			page.offline
+				? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This Page Needs the Network'})
+				: unavailable<never>(system, {symbol: 'arrow.clockwise', title: `Retrying Page ${Number.increment(page.page)}`})
 		)
+			.prop('modifiers', [label])
+			.key(key)
+	}
+	return Option.match(page.file, {
+		onNone: () =>
+			system
+				.Progress<never>()
+				.key(key)
+				.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Loading page'})]),
+		onSome: file => {
+			const location = [page.index, page.src, screen.renderer, file] as const
+			return screen
+				.shape(
+					screen.shape(
+						system.sourceImage<never>(file, [Modifier.cases.accessibilityHidden.make({hidden: !page.visible}), label], {
+							progress: true
+						}),
+						'error',
+						...location
+					),
+					'load',
+					...location
+				)
+				.key(key)
+		}
+	})
 }
 
 const pagerView = packageView<{
+	aspects: readonly number[]
 	keys: readonly string[]
 	mounted: readonly string[]
 	placed: number
@@ -107,9 +69,9 @@ const pagerView = packageView<{
 	selection: string
 }>('ChapterPagerView', {topSettled: (node, payload: unknown, host) => host.fire(node, 'settled', payload)}, 'OpmReader')
 
-// Only nearby turns cross the bridge.
+// Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner.
 function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const turns = Array.filter(screen.turns, turn => Array.isReadonlyArrayNonEmpty(turn.pages))
+	const pages = Array.flatMap(screen.turns, turn => Array.map(turn.pages, page => ({page, slot: turn.key})))
 	const edge: OpmScreen['edge'] = screen.edge
 	const tail = Array.fromNullishOr(edge?.key)
 	return screen
@@ -121,12 +83,14 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 				.prop('selection', reader.selection)
 				.prop('placed', reader.placed)
 				.prop('keys', [...Array.map(screen.turns, Struct.get('key')), ...tail])
-				.prop('mounted', [...Array.map(turns, Struct.get('key')), ...tail])
+				.prop('mounted', [...Array.map(pages, Struct.get('slot')), ...tail])
+				// The edge fills its slot as a page alone does.
+				.prop('aspects', [...Array.map(pages, entry => entry.page.aspect), ...Array.map(tail, Function.constant(0))])
 				.prop('modifiers', [FILL, Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')})]),
 			'settled'
 		)
 		.children(
-			Array.map(turns, turn => turnView(screen, turn).key(turn.key)),
+			Array.map(pages, entry => pageView(screen, entry.page)),
 			Predicate.isNotUndefined(edge) &&
 				system
 					.Group<never>()

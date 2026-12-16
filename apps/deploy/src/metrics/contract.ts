@@ -164,7 +164,27 @@ export class AppHistoryFrame extends Schema.Class<AppHistoryFrame, {readonly bra
 	upsert: AppHour.fields.processes
 }) {}
 
+// Four-hour process means keyed by the same absolute slots as the ten-day chart.
+export class ProcessDays extends Schema.Class<ProcessDays, {readonly brand: unique symbol}>('deploy/ProcessDays')({
+	slots: Schema.Array(Schema.Tuple([Schema.Int, ProcessTracks]))
+}) {}
+
+export class ProcessDaysFrame extends Schema.Class<ProcessDaysFrame, {readonly brand: unique symbol}>(
+	'deploy/ProcessDaysFrame'
+)({
+	remove: Schema.Array(Schema.Int),
+	revision: Schema.Int,
+	status: Schema.Struct({time: DateTimeUtcFromFiniteMillis}),
+	upsert: ProcessDays.fields.slots
+}) {}
+
 export const MetricsRpcs = RpcGroup.make(
+	Rpc.make('metrics.processDays', {
+		error: Schema.Union([AuthError, DeployError]),
+		payload: AppRequest,
+		stream: true,
+		success: ProcessDaysFrame
+	}),
 	Rpc.make('metrics.watch', {
 		error: Schema.Union([AuthError, DeployError]),
 		payload: HistoryQuery,
@@ -260,6 +280,23 @@ export class ProcessSample extends Model.Class<ProcessSample>('ProcessSample')({
 	time: MachineSample.fields.time
 }) {
 	static readonly table = 'process_samples'
+}
+
+export class ProcessTotal extends Model.Class<ProcessTotal>('ProcessTotal')({
+	...ProcessLabel.fields,
+	cpu: Schema.Finite,
+	memory: Schema.Finite,
+	readings: Schema.Int,
+	time: ProcessSample.fields.time,
+	unread: Schema.Int
+}) {}
+
+export class ProcessHour extends Model.Class<ProcessHour>('ProcessHour')({
+	...ProcessTotal.fields,
+	app: AppId,
+	hour: Schema.Int
+}) {
+	static readonly table = 'process_hours'
 }
 
 // What the history reads or writes, each failing on its own.

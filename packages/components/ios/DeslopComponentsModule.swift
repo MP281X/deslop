@@ -67,6 +67,9 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("meterRows") { _, _, _ in
         MeterRows()
       }
+      ViewModifierRegistry.register("timelineMark") { params, appContext, _ in
+        try TimelineMark(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register("rowAnchor") { params, appContext, _ in
         try RowAnchor(from: params, appContext: appContext)
       }

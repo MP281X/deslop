@@ -187,6 +187,24 @@ body,
 		}
 	}
 }
+/* An installed page on the Duo has the system column beside it, which holds the iPhone apps' toolbar; Print sits there, below the status, where the app keeps its own. */
+.portfolio-system-print {
+	display: none;
+}
+@media screen {
+	[data-system-column] {
+		& .portfolio-mast .portfolio-print {
+			display: none;
+		}
+		& .portfolio-system-print {
+			display: grid;
+			position: fixed;
+			top: calc(env(safe-area-inset-top) + 10.75rem);
+			right: calc((env(safe-area-inset-right) - 2.75rem) / 2);
+			z-index: 55;
+		}
+	}
+}
 .portfolio-quick {
 	display: flex;
 	flex-wrap: wrap;
@@ -438,38 +456,29 @@ body,
 	.portfolio-cursor:not(.own) {
 		transition: transform 90ms linear;
 	}
-	.portfolio-stage {
+	@media (240px <= width < 1024px) and (height >= 64px) {
+		.portfolio-stage + .portfolio-column {
+			padding-top: 4rem;
+		}
+		.portfolio-cursor.bot.over-column span {
+			display: block;
+		}
+	}
+	/* Every cursor sits where the room has it, at every width, so each one moves along its own trail. */
+	.portfolio-stage,
+	.portfolio-pointer {
 		display: contents;
 	}
 	@media (hover: hover) and (pointer: fine) {
-		.portfolio-pointer {
-			display: contents;
-		}
 		.portfolio-drawn-cursor,
 		.portfolio-drawn-cursor a {
 			cursor: none;
 		}
 	}
-	/* Reserve the row before the first scene so joining the room doesn't move the text. */
-	@media (width < 64rem), (pointer: coarse) {
-		.portfolio-stage {
-			display: flex;
-			justify-content: center;
-			align-items: center;
-			gap: 2rem;
-			height: 3rem;
-		}
-		.portfolio-stage + .portfolio-column {
-			padding-top: 0;
-		}
-		.portfolio-cursor.bot {
-			position: static;
-			flex-direction: row;
-			translate: none;
-			transform: var(--cursor-drift);
-			& span {
-				display: block;
-			}
+	/* A finger's cursor marks where it touches among the other visitors, under the text, rather than replacing a pointer above it. */
+	@media not all and (hover: hover) and (pointer: fine) {
+		.portfolio-cursor.own {
+			z-index: 5;
 		}
 	}
 }

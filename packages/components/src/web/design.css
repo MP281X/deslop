@@ -61,20 +61,74 @@
 	}
 }
 
-.design-menu-item {
-	border-radius: 6px;
+.design-menu {
+	background: var(--overlay);
+	border: 1px solid var(--pressed);
+	border-radius: 10px;
+	box-shadow: 0 8px 24px var(--scrim);
+	box-sizing: border-box;
+	color: var(--ink);
+	font: 400 14px/20px var(--font-sans);
+	inline-size: max-content;
+	inset: auto;
+	margin: 4px 0;
+	max-block-size: calc(100dvh - 24px);
+	max-inline-size: calc(100dvw - 24px);
+	min-inline-size: min(184px, 100dvw - 24px);
+	overflow-y: auto;
+	overscroll-behavior-y: contain;
+	padding: 4px;
+	position-area: block-end span-inline-start;
+	position-try-fallbacks:
+		flip-block,
+		flip-inline,
+		flip-block flip-inline;
 }
-
-.design-menu-item:hover,
+.design-menu-account {
+	color: var(--ink2);
+	font: 500 13px/20px var(--font-sans);
+	margin-block-end: 4px;
+	padding: 4px 8px 8px;
+	border-bottom: 1px solid var(--hairline);
+	overflow-wrap: anywhere;
+}
+.design-menu-item {
+	align-items: center;
+	background: none;
+	border: 0;
+	border-radius: 6px;
+	box-sizing: border-box;
+	color: inherit;
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	gap: 8px;
+	min-height: 32px;
+	padding: 4px 8px;
+	text-align: start;
+	text-decoration: none;
+	width: 100%;
+}
+.design-menu-item:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+.design-menu-item:not(:disabled):hover,
 .design-menu-item:focus-visible,
 .design-menu-item[aria-pressed='true'] {
-	background-color: var(--selected) !important;
+	background: var(--selected);
 }
-
-/* A touch screen gets a 44 px target for every item. */
+.design-menu-item:active:not(:disabled) {
+	background: var(--pressed);
+}
 @media (pointer: coarse) {
 	.design-menu-item {
-		min-height: 44px !important;
+		min-height: 44px;
+		gap: 12px;
+		padding-inline: 12px;
+	}
+	.design-menu-account {
+		padding-inline: 12px;
 	}
 }
 

@@ -10,6 +10,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 export class ListedSession extends Model.Class<ListedSession>('ListedSession')({
 	address: Model.FieldOption(Schema.String),
 	browser: Schema.String,
+	createdAt: Schema.DateTimeUtcFromMillis,
 	current: Schema.Boolean,
 	id: SessionId,
 	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
