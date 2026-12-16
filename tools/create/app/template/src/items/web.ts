@@ -1,4 +1,4 @@
-import {String, Array, Function, Option, Predicate} from 'effect'
+import {String, Array, Function, Option} from 'effect'
 
 import {PaneRead, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
@@ -19,17 +19,14 @@ import {STALE, Shown, addToolbar, paneRead, shownDetail, staleLine} from './scre
 
 const ADD_FORM = 'add-item'
 
-export function itemRow(h: WebHost, item: Item, options: {screen?: ItemsScreen} = {}) {
-	const screen = options.screen
+function itemRow(h: WebHost, item: Item, screen: ItemsScreen) {
 	return Row.Root(h, {key: item.id}).children(
 		Row.Content(h, {
-			current: Predicate.isNotUndefined(screen) && Option.contains(screen.selection.id, item.id),
-			target: Predicate.isUndefined(screen)
-				? undefined
-				: {
-						href: AppRoute.print(AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})),
-						open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, item.id)
-					}
+			current: Option.contains(screen.selection.id, item.id),
+			target: {
+				href: AppRoute.print(AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})),
+				open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, item.id)
+			}
 		}).children(
 			LogoTile(h, {symbol: 'doc.text'}),
 			String.isEmpty(item.line)
@@ -101,7 +98,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 											)
 										)
 									),
-									...Array.map(screen.list, item => itemRow(h, item, {screen}))
+									...Array.map(screen.list, item => itemRow(h, item, screen))
 								])
 							}),
 						controls: headerActions(h, addToolbar(screen)),

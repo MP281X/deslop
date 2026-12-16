@@ -127,6 +127,7 @@ function band(
 	const active = (options.fraction ?? 0) >= NEARLY_FULL ? 'warning' : 'healthy'
 	const tone = Predicate.isUndefined(options.fraction) ? 'inactive' : active
 	const figure = Option.map(Option.fromUndefinedOr(options.value), figureText)
+
 	const label = `${options.note} ${Predicate.isUndefined(options.fraction) ? 'unavailable' : Option.getOrElse(figure, Function.constant('—'))}`
 	return h.div
 		.key(key)
@@ -333,6 +334,25 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 							const diskTotal = machine.diskTotal / 1e9
 							const disk = Option.getOrElse(machine.diskUsed, Function.constant(0)) / 1e9
 							return h.div.key(MACHINE).children(
+								diskTotal > 0 &&
+									band(h, 'disk', {
+										chart: LinePlot(h, {
+											label: `Disk used in GB, last ${rangeLabel(HOUR)}`,
+											points: Array.map(board.moments, moment =>
+												pipe(
+													moment,
+													Option.flatMap(Struct.get('storage')),
+													Option.map(bytes => bytes / 1e9)
+												)
+											),
+											tickLabel: value => tickFormat.format(value),
+											ticks: capacityTicks(diskTotal),
+											times
+										}),
+										fraction: Option.isNone(machine.diskUsed) ? undefined : disk / diskTotal,
+										note: 'Disk used',
+										value: capacityFigure(disk)
+									}),
 								band(h, 'cpu', {
 									chart: LinePlot(h, {
 										label: `CPU, last ${rangeLabel(HOUR)}`,
@@ -359,25 +379,6 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 										fraction: Option.isNone(usage.memory) ? undefined : ram / ramTotal,
 										note: 'RAM',
 										value: capacityFigure(ram)
-									}),
-								diskTotal > 0 &&
-									band(h, 'disk', {
-										chart: LinePlot(h, {
-											label: `Disk in GB, last ${rangeLabel(HOUR)}`,
-											points: Array.map(board.moments, moment =>
-												pipe(
-													moment,
-													Option.flatMap(Struct.get('storage')),
-													Option.map(bytes => bytes / 1e9)
-												)
-											),
-											tickLabel: value => tickFormat.format(value),
-											ticks: capacityTicks(diskTotal),
-											times
-										}),
-										fraction: Option.isNone(machine.diskUsed) ? undefined : disk / diskTotal,
-										note: 'Disk',
-										value: capacityFigure(disk)
 									}),
 								contextSection(h, directory, Option.none(), Option.none())
 							)

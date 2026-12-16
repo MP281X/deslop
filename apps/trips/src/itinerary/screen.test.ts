@@ -238,7 +238,7 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 			route: part.route
 		}))
 	}
-	const change = Option.some({text: 'change 55\u00a0min · Stansted → Victoria', tight: false})
+	const change = Option.some({instruction: 'Stansted → Victoria', tight: false, wait: '55\u00a0min'})
 	// The coach is the next departure, so it is in progress before it leaves.
 	assert.deepStrictEqual(journeys(at('22:15')), [
 		{
@@ -528,7 +528,7 @@ it('groups a travel day under its route, with the next departure in progress and
 			found.departs,
 			found.gate,
 			found.state,
-			Option.map(found.onward, Struct.get('text'))
+			found.onward
 		]),
 		[
 			[
@@ -537,7 +537,7 @@ it('groups a travel day under its route, with the next departure in progress and
 				'14:50',
 				Option.none(),
 				{state: 'healthy', text: 'Arrived 15:56'},
-				Option.some('change 23\u00a0min · platform 10 → 9')
+				Option.some({instruction: 'Platform 10 → 9', tight: false, wait: '23\u00a0min'})
 			],
 			[
 				'RV9741',
@@ -545,7 +545,7 @@ it('groups a travel day under its route, with the next departure in progress and
 				'16:19',
 				Option.some('9'),
 				{state: 'progress', text: 'In 14\u00a0min'},
-				Option.some('change 54\u00a0min')
+				Option.some({instruction: 'Change trains', tight: false, wait: '54\u00a0min'})
 			],
 			[
 				'RV3414',
@@ -613,7 +613,10 @@ it('names a platform once when the change stays on it', () => {
 		)
 	]
 	assert.deepStrictEqual(
-		Option.map(itinerary(same, rome('16:05'), []).sections[0]?.legs[0]?.onward ?? Option.none(), Struct.get('text')),
-		Option.some('change 23\u00a0min · platform 10')
+		Option.map(
+			itinerary(same, rome('16:05'), []).sections[0]?.legs[0]?.onward ?? Option.none(),
+			Struct.get('instruction')
+		),
+		Option.some('Platform 10')
 	)
 })

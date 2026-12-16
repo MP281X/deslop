@@ -3,7 +3,6 @@ import {
 	Duration,
 	Effect,
 	Formatter,
-	Function,
 	HashSet,
 	Layer,
 	Number,
@@ -26,10 +25,10 @@ import {appView, layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
-import {attributesFlat, compactLog} from '#search/results.ts'
+import {attributesFlat, compactLog, diagnosticText} from '#search/results.ts'
 import {AppName, SpanId, SpanLocator, TelemetryError, TraceId, appName} from '#telemetry/contract.ts'
 import type {Attributes, DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import {HTTP_REASONS} from '#telemetry/screen.ts'
+import {HTTP_REASONS, spanFailureText} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {brokenSpans, diagnosis} from '#telemetry/shared.ts'
 
@@ -224,7 +223,7 @@ function render(data) {
     button.type = 'button'
     button.setAttribute('aria-expanded', 'false')
     button.setAttribute('aria-controls', id)
-    const aria = span.name + ', ' + exactTime(ms) + ' at +' + exactTime(offset) + (span.error ? ', ' + span.error : '')
+    const aria = span.name + ', ' + exactTime(ms) + ' at +' + exactTime(offset) + (span.error ? ', failed' : '')
     button.setAttribute('aria-label', aria)
     const nameNode = el('span', '', span.name)
     nameNode.title = span.name
@@ -299,7 +298,7 @@ function render(data) {
     mainNode.title = mainText
     button.append(mainNode, el('span', 'scope-trace-sub', subText), el('span', 'scope-trace-dur', dur))
     const failureText = fmtFailure(row.failure, row.operation)
-    button.setAttribute('aria-label', (sameOp ? when : mainText + ', ' + when) + ', ' + spanCount + ', ' + dur + (failureText ? ', failed: ' + failureText : ''))
+    button.setAttribute('aria-label', (sameOp ? when : mainText + ', ' + when) + ', ' + spanCount + ', ' + dur + (failureText ? ', failed' : ''))
     const attr = el('div', 'scope-attr')
     attr.id = id
     attr.hidden = true
@@ -380,92 +379,6 @@ function render(data) {
 `
 
 export const TRACES: AppUri = 'ui://scope/traces'
-
-function httpStatusLabel(code: string) {
-	const reason = HTTP_REASONS[code]
-	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} · ${reason}`
-}
-
-function httpAddress(value: string) {
-	if (!URL.canParse(value)) return Option.none<{readonly host: string; readonly pathname: string}>()
-	const url = new URL(value)
-	return url.protocol === 'http:' || url.protocol === 'https:'
-		? Option.some({host: url.host, pathname: url.pathname})
-		: Option.none()
-}
-
-function httpDetailFromUrl(name: string, method: Option.Option<string>, address: string) {
-	return Option.map(httpAddress(address), url => {
-		if (name === Option.match(method, {onNone: () => url.pathname, onSome: verb => `${verb} ${url.pathname}`})) {
-			return url.host
-		}
-		return Option.match(method, {
-			onNone: () => `${url.host}${url.pathname}`,
-			onSome: verb => `${verb} ${url.host}${url.pathname}`
-		})
-	})
-}
-
-function httpStatusFromAttributes(attributes: Attributes) {
-	const code = attributes['http.response.status_code']
-	if (Schema.is(Schema.Int)(code) && Number.between(code, {maximum: 599, minimum: 100})) return Option.some(`${code}`)
-	if (Predicate.isString(code) && Option.isSome(String.match(code, /^[1-5]\d{2}$/u))) return Option.some(code)
-	return Option.none<string>()
-}
-
-// One failed span's concise error and non-redundant HTTP target detail, shared by show_trace timeline rows and trace_span.
-export function spanFailureText(span: TraceSpan, attributes: Option.Option<Attributes> = Option.none()) {
-	const message = diagnosis(span)
-	const attrDetail = Option.flatMap(attributes, values => {
-		const method = pipe(values, Record.get('http.request.method'), Option.filter(Predicate.isString))
-		return pipe(
-			Record.get(values, 'url.full'),
-			Option.filter(Predicate.isString),
-			Option.flatMap(address => httpDetailFromUrl(span.name, method, address))
-		)
-	})
-	const parsedStatus = pipe(
-		message,
-		Option.flatMap(text =>
-			String.match(text, /^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/\S+)\)$/u)
-		),
-		Option.map(matched => ({
-			detail: httpDetailFromUrl(
-				span.name,
-				Option.fromUndefinedOr(matched.groups?.['method']),
-				matched.groups?.['address'] ?? ''
-			),
-			error: Option.some(httpStatusLabel(matched.groups?.['status'] ?? ''))
-		}))
-	)
-	const parsedCode = pipe(
-		message,
-		Option.flatMap(text => String.match(text, /^(?:HTTP\s+)?(?<status>[45]\d{2})$/u)),
-		Option.map(matched => ({detail: attrDetail, error: Option.some(httpStatusLabel(matched.groups?.['status'] ?? ''))}))
-	)
-	return pipe(
-		parsedStatus,
-		Option.orElse(() => parsedCode),
-		Option.getOrElse(() =>
-			Option.match(message, {
-				onNone: () => ({
-					detail: attrDetail,
-					error: Option.some(
-						pipe(
-							attributes,
-							Option.flatMap(httpStatusFromAttributes),
-							Option.match({onNone: Function.constant('Failed'), onSome: httpStatusLabel})
-						)
-					)
-				}),
-				onSome: text => ({
-					detail: attrDetail,
-					error: Option.some(String.replaceAll(text, /https?:\/\/\S+/giu, '[URL]'))
-				})
-			})
-		)
-	)
-}
 
 class TraceInput extends Schema.Class<TraceInput, {readonly brand: unique symbol}>('scope/TraceInput')({
 	id: Schema.annotateEncoded<typeof TraceId>({
@@ -619,7 +532,7 @@ export function verdictOf(
 		id: tree.id,
 		ms: Duration.toMillis(tree.durationMs),
 		omitted: Option.liftPredicate(plan.omitted, count => count > 0),
-		operation: Option.map(plan.root, Struct.get('name')),
+		operation: Option.map(plan.root, span => diagnosticText(span.name)),
 		spans: tree.spans.length + tree.omitted,
 		timeline: Array.map(plan.selected, span => {
 			const key = SpanLocator.key(span)
@@ -629,18 +542,14 @@ export function verdictOf(
 			return TimelineSpan.make({
 				app: Option.liftPredicate(spanApp, value => !Option.contains(traceApp, value)),
 				detail: Predicate.isUndefined(failure) ? Option.none() : failure.detail,
-				error: Predicate.isUndefined(failure) ? Option.none() : failure.error,
+				error: Predicate.isUndefined(failure) ? Option.none() : Option.map(failure.error, diagnosticText),
 				logs: pipe(
 					tree.failure,
 					Option.filter(locator => SpanLocator.same(span, locator) && Array.isReadonlyArrayNonEmpty(failureLogs)),
-					Option.map(() =>
-						Array.map(failureLogs, log =>
-							pipe(log.message, String.replaceAll(/https?:\/\/\S+/giu, '[URL]'), String.slice(0, 300))
-						)
-					)
+					Option.map(() => Array.map(failureLogs, log => pipe(log.message, diagnosticText, String.slice(0, 300))))
 				),
 				ms: Duration.toMillis(span.durationMs),
-				name: span.name,
+				name: diagnosticText(span.name),
 				offsetMs: Number.max(0, Duration.toMillis(span.offsetMs)),
 				spanId: span.spanId,
 				traceId: Option.liftPredicate(span.traceId, id => id !== tree.id)
@@ -712,11 +621,13 @@ export const traceAppHandlers = traceAppTools.toLayer(
 						attributesFlat(kept.value.attributes, kept.value.name, {failedSpan: kept.value.failed}),
 						() => ({})
 					),
-					error: failed ? spanFailureText(found.value, Option.some(kept.value.attributes)).error : Option.none(),
+					error: failed
+						? Option.map(spanFailureText(found.value, Option.some(kept.value.attributes)).error, diagnosticText)
+						: Option.none(),
 					logs: Array.map(page.logs, compactLog),
 					more: Option.isSome(page.next),
 					ms: Duration.toMillis(found.value.durationMs),
-					name: found.value.name,
+					name: diagnosticText(found.value.name),
 					offsetMs: Number.max(0, Duration.toMillis(found.value.offsetMs))
 				})
 			}, asTelemetryError)

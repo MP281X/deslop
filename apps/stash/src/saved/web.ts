@@ -23,10 +23,10 @@ function state(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryR
 
 function retry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	return (
-		note.status === 'failed' &&
+		note.indicator?.state === 'error' &&
 		!Array.contains(screen.waiting, note.id) &&
 		screen.canCapture &&
-		screen.retryNote(Row.Action(h), 'click', note.id).children(RETRY)
+		screen.retryNote(Row.Action(h).attr('aria-label', `Retry ${note.title}`), 'click', note.id).children(RETRY)
 	)
 }
 
@@ -38,30 +38,30 @@ export function opens(screen: StashScreen, note: Pick<ReturnType<typeof libraryR
 	}
 }
 
-// A save in the list: its picture or, without one, its source's mark at the same size, so every row starts on one edge; then its title, and who posted it with its state at the line's end, so the title keeps the row's width. A failed read says why under its title.
+// A save in the list: its picture or, without one, its source's mark at the same size, so every row starts on one edge; then its title, and who posted it with its state at the line's end, so the title keeps the row's width. The open save explains a failed read.
 export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+	const current = Option.exists(screen.article, shown => shown.note.id === note.id)
+	const inReader = current && screen.articleOpen
 	return Row.Root(h, {busy: Array.contains(screen.waiting, note.id), key: note.id})
 		.class('stash-row')
 		.children(
-			Row.Content(h, {
-				current: Option.contains(screen.selection.id, `save:${note.id}`),
-				target: opens(screen, note)
-			}).children(
+			Row.Content(h, {current, target: opens(screen, note)}).children(
 				thumbnail(h, screen, note),
 				Row.Labels(h).children(
 					Row.Title(h, {text: note.title}),
-					note.status === 'failed' && h.span.class('stash-reason').children(note.line),
-					// Where the save is from: its source's mark, then the source and who posted it.
+					!inReader && note.status === 'failed' && Row.Line(h, {wrap: true}).children(note.line),
+
 					Row.Line(h)
 						.class('stash-byline')
 						.children(
-							sourceIcon(h, note),
-							String.isNonEmpty(note.byline) && h.span.children(note.byline),
-							state(h, screen, note)
+							h.span.children(String.isNonEmpty(note.byline) ? note.byline : note.mark.label),
+							!inReader && (Predicate.isNotUndefined(note.indicator) || Array.contains(screen.waiting, note.id))
+								? state(h, screen, note)
+								: h.time.children(note.day)
 						)
 				)
 			),
-			retry(h, screen, note)
+			!inReader && retry(h, screen, note)
 		)
 }
 
@@ -110,10 +110,15 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 							h.div.class('stash-story').children(
 								h.h2.children(note.title),
 								String.isNonEmpty(note.description) && h.p.class('stash-standfirst').children(note.description),
-								note.status !== 'ready' &&
+								Predicate.isNotUndefined(note.indicator) &&
 									h.p
-										.class('stash-standfirst')
-										.children(shownState, note.status === 'failed' && note.line, retry(h, screen, note)),
+										.class('stash-problem')
+										.attr('role', 'status')
+										.children(
+											shownState,
+											note.status === 'failed' ? note.line : note.status === 'ready' && 'Saved copy',
+											retry(h, screen, note)
+										),
 
 								Array.isReadonlyArrayNonEmpty(body) &&
 									figureSection(h, 'kept', found.summaryOnly ? 'Offline · Summary' : '', body),
@@ -159,6 +164,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 				}),
 				lead: sourceIcon(h, note),
 				read: screen.articleRead,
+				subtitle: found.saved,
 				title: String.isNonEmpty(note.byline) ? note.byline : note.mark.label
 			}
 		}

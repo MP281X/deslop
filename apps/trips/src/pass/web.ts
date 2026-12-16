@@ -93,7 +93,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 			if (screen.loading) return unavailable(LOADING)
 			if (screen.missing) return unavailable(PaneRead.Failed({message: 'Not found', retry: false}))
 			return unavailable(
-				PaneRead.Failed({message: 'Paste or drop a booking email, image, PDF or Wallet pass here.', retry: false})
+				PaneRead.Failed({message: 'Drop a booking email, image, PDF or Wallet pass here.', retry: false})
 			)
 		},
 		onSome: found =>

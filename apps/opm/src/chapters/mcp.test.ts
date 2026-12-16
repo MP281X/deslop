@@ -45,6 +45,10 @@ const positions = HashMap.fromIterable(
 it('counts as new only the unread chapters after the newest one opened, none before one is, manga first', () => {
 	const rows = chapterRows(entries, positions)
 	assert.deepStrictEqual(
+		Array.map(latestOf(rows), series => Option.map(series.resume, Struct.get('number'))),
+		[Option.some(ChapterNumber.make(201)), Option.none()]
+	)
+	assert.deepStrictEqual(
 		Array.map(latestOf(rows), series => [series.series, Option.map(series.latest, Struct.get('number')), series.newer]),
 		[
 			['manga', Option.some(ChapterNumber.make(202)), 1],

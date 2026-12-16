@@ -78,5 +78,7 @@ export function libraryRow(note: NoteItem, now: DateTime.Utc) {
 		return {...row, indicator: {label: 'Failed', state: 'error'} as const, line: reasonOf(note), status: note.status}
 	}
 	if (note.status === 'organizing') return {...row, indicator: READING, status: note.status}
-	return {...row, indicator: undefined, status: note.status}
+	const active = note.reread === 'reading' ? READING : undefined
+	const indicator = note.reread === 'failed' ? ({label: 'Update failed', state: 'error'} as const) : active
+	return {...row, indicator, status: note.status}
 }

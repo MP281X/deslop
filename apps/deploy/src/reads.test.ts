@@ -9,8 +9,7 @@ import {
 	InventoryItem,
 	InventoryWatch,
 	ItemId,
-	Process,
-	ProcessId,
+	ProcessTrack,
 	ProcessLabel,
 	SourceRead,
 	UnitId
@@ -30,16 +29,7 @@ const watch = InventoryWatch.make({
 			kind: 'service',
 			name: UnitId.make('deslop-web.service'),
 			owned: Option.some(true),
-			processes: Option.some([
-				Process.make({
-					cpu: Option.none(),
-					label,
-					memory: 1,
-					name: 'node --token=x',
-					parent: ProcessId.make(1),
-					pid: ProcessId.make(2)
-				})
-			]),
+			processes: Option.some([ProcessTrack.make({cpu: Option.none(), key: 'executable:node', label, memory: 1})]),
 			scope: Option.some('user'),
 			state: 'running',
 			url: Option.none()

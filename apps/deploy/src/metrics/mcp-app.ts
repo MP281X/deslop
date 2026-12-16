@@ -18,6 +18,7 @@ ${MCP_ICON_STYLE}
 #out .deploy-res-app{display:flex;align-items:center;gap:8px;min-width:0}
 #out .deploy-res-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #out .deploy-res-val{text-align:right;white-space:nowrap;font:400 12px/16px var(--font-mono,ui-monospace,monospace);color:var(--ink2)}
+@media (min-width:520px){#out .deploy-res-plots.machine{grid-template-columns:repeat(3,minmax(0,1fr))}}
 #out .deploy-res-plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:8px 0;border-top:1px solid var(--hairline)}
 #out .deploy-res-plot{display:grid;gap:4px;min-width:0}
 #out .deploy-res-plot-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font:400 12px/16px var(--font-sans,system-ui,sans-serif);color:var(--ink3)}
@@ -136,11 +137,14 @@ function render(data, args) {
       return root
     }
     if (!filter) {
+      plots.classList.add('machine')
       plots.append(
-        sparkline('Machine CPU', data.series.cpuPct, 100, 'cpu', 'var(--progress)'),
-        sparkline('Machine RAM', data.series.memoryPct, 100, 'cpu', 'var(--scheduled)')
+        sparkline('Disk used',data.series.diskPct,100,'cpu','var(--ink2)'),
+        sparkline('CPU', data.series.cpuPct, 100, 'cpu', 'var(--progress)'),
+        sparkline('RAM', data.series.memoryPct, 100, 'cpu', 'var(--scheduled)')
       )
       root.append(plots)
+      if(!apps.length) return root
     }
   }
   const rows = apps.length > 0
@@ -155,7 +159,8 @@ function render(data, args) {
       : []
   if (rows.length > 0) {
     const thead = el('div', 'deploy-res-row deploy-res-thead')
-    thead.append(el('span', '', 'App'), el('span', '', 'Avg CPU'), el('span', '', 'Avg RAM'))
+    const period = apps.length ? 'Avg ' : 'Current '
+    thead.append(el('span', '', apps.length ? 'App' : 'Machine'), el('span', '', period+'CPU'), el('span', '', period+'RAM'))
     root.append(thead)
     for (const item of rows) {
       const row = el('div', 'deploy-res-row')

@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {DateTime, Option} from 'effect'
 
-import {boundary, processPeaks} from './screen.ts'
+import {contributor, peakPick, processPeaks} from './screen.ts'
 
 import {ProcessLabel} from '#inventory/contract.ts'
 import {boardOf} from '#machine/screen.ts'
@@ -32,9 +32,14 @@ it('retains a transient peak and gaps, clipping both ends to the board', () => {
 	assert.deepEqual(points.cpu[59], Option.some(6))
 })
 
-it('never stacks a workload beyond a measured machine total or across a missing reading', () => {
-	assert.deepEqual(boundary([Option.some(10), Option.none()], [Option.some(8)], [Option.some(9), Option.some(5)]), [
-		Option.some(10),
-		Option.none()
-	])
+it('uses the selected resource and minute, leaving disk and gaps unattributed', () => {
+	const rows = [
+		{cpu: [Option.some(8), Option.none()], key: 'a', memory: [Option.some(1), Option.some(9)]},
+		{cpu: [Option.some(3), Option.none()], key: 'b', memory: [Option.some(4), Option.none()]}
+	] as const
+	assert.deepEqual(contributor(rows, 'cpu', 0), Option.some('a'))
+	assert.deepEqual(contributor(rows, 'memory', 0), Option.some('b'))
+	assert.deepEqual(contributor(rows, 'storage', 0), Option.none())
+	assert.deepEqual(contributor(rows, 'cpu', 1), Option.none())
+	assert.deepEqual(peakPick(rows[0], 'memory'), Option.some({index: 1, metric: 'memory'}))
 })

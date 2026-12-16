@@ -6,7 +6,7 @@ import {processRows, processRowsBetween} from './screen.ts'
 
 import {InventoryItem, ItemId, Process, ProcessLabel, UnitId} from '#inventory/contract.ts'
 import {AppHour, ProcessHistory, ProcessUsage} from '#metrics/contract.ts'
-import {processKey} from '#metrics/shared.ts'
+import {processKey, processTrackUsage} from '#metrics/shared.ts'
 
 const MB = 1e6
 const now = DateTime.makeUnsafe(900_000_000)
@@ -49,12 +49,14 @@ it('lists each executable once with what its live instances hold together, heavi
 	const rows = processRows(
 		{
 			...service,
-			processes: Option.some([
-				process('supervisor', 1, 0, 45),
-				process('node', 2, 1, 30),
-				process('node', 3, 1, 25),
-				process('queue', 4, 1, 20)
-			])
+			processes: Option.some(
+				processTrackUsage([
+					process('supervisor', 1, 0, 45),
+					process('node', 2, 1, 30),
+					process('node', 3, 1, 25),
+					process('queue', 4, 1, 20)
+				])
+			)
 		},
 		now,
 		Option.some(hour([track('node', 99, 60)]))
@@ -62,7 +64,7 @@ it('lists each executable once with what its live instances hold together, heavi
 	assert.deepStrictEqual(
 		Array.map(rows, row => [row.label, row.value]),
 		[
-			['node', '— · 55\u00a0MB'],
+			['Node.js', '— · 55\u00a0MB'],
 			['supervisor', '— · 45\u00a0MB'],
 			['queue', '— · 20\u00a0MB']
 		]
@@ -71,7 +73,11 @@ it('lists each executable once with what its live instances hold together, heavi
 
 it('adds what stopped in the last hour after the live processes, marked stopped, and leaves out older ones', () => {
 	const rows = processRows(
-		{...service, processes: Option.some([process('server', 1, 0, 10)])},
+		{
+			...service,
+			processes: Option.some(processTrackUsage([process('server', 1, 0, 10)])),
+			processesAt: Option.some(now)
+		},
 		now,
 		Option.some(hour([track('retired', 7, 240, 60), track('older', 900, 3610)]))
 	)
@@ -128,4 +134,12 @@ it('reads each executable as its mean over the picked span, not live, counting a
 
 it('reads nothing for a span the hour holds no readings in', () => {
 	assert.isEmpty(processRowsBetween(hour([readings('server', [30, Option.some(1), 10])]), minuteAgo))
+})
+
+it('requires a successful scan after the last observation to infer an exit', () => {
+	const history = Option.some(hour([track('node', 2, 3)]))
+	const stale = {...service, processes: Option.some([]), processesAt: Option.some(DateTime.subtract(now, {seconds: 5}))}
+	assert.isEmpty(processRows(stale, now, history))
+	assert.isEmpty(processRows(service, now, history))
+	assert.strictEqual(processRows({...stale, processesAt: Option.some(now)}, now, history)[0]?.value, 'Stopped')
 })

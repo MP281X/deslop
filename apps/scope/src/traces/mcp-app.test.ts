@@ -2,9 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Function, Number, Option, Order, String, Struct, pipe} from 'effect'
 
-import {spanFailureText, verdictOf} from './mcp-app.ts'
+import {verdictOf} from './mcp-app.ts'
 
 import {AppName, ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import {spanFailureText} from '#telemetry/screen.ts'
 
 function span(
 	id: number,
@@ -163,6 +164,15 @@ it('derives HTTP status from span attributes when a failed span records no error
 		Option.some({'http.request.method': 'POST', 'http.response.status_code': 404, 'url.full': 'https://a.example/mcp'})
 	)
 	assert.deepEqual(detail, {detail: Option.some('a.example'), error: Option.some('HTTP 404 · Not Found')})
+	const repeated = span(3, 100, 4, Option.some(root), {
+		error: Option.some('POST /mcp'),
+		name: 'POST /mcp',
+		status: 'failed'
+	})
+	assert.deepEqual(
+		spanFailureText(repeated, Option.some({'http.response.status_code': 502})).error,
+		Option.some('HTTP 502 · Bad Gateway')
+	)
 })
 
 it('keeps a single-span trace visible and handles a log-only trace with no spans', () => {

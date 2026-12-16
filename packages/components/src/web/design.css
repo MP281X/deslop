@@ -62,6 +62,7 @@
 }
 
 .design-menu {
+	border-radius: 10px;
 	background: var(--overlay);
 	border: 1px solid var(--pressed);
 	box-shadow: 0 4px 12px var(--scrim);
@@ -92,6 +93,7 @@
 	overflow-wrap: anywhere;
 }
 .design-menu-item {
+	border-radius: 6px;
 	align-items: center;
 	background: none;
 	border: 0;
@@ -142,7 +144,7 @@
 .design-icon-control {
 	background: transparent;
 	border: 0;
-	border-radius: 0;
+	border-radius: 6px;
 	color: inherit;
 	cursor: pointer;
 	display: inline-flex;
@@ -196,8 +198,8 @@
 	outline-offset: 0;
 }
 .design-menu .design-menu-item:focus-visible {
-	outline: 1px solid var(--edge);
-	outline-offset: -1px;
+	outline: 2px solid var(--ink2);
+	outline-offset: -2px;
 }
 
 .design-toolbar button:has(svg) {

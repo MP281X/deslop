@@ -12,6 +12,8 @@ import type {ProcessHistory} from '#metrics/contract.ts'
 
 export type Metric = typeof Metric.Type
 export const Metric = Schema.Literals(['cpu', 'memory'])
+export type TimelineMetric = typeof TimelineMetric.Type
+export const TimelineMetric = Schema.Literals(['cpu', 'memory', 'storage'])
 export type Series = readonly Option.Option<number>[]
 
 export function peak(points: Series) {
@@ -42,20 +44,6 @@ export function processPeaks(board: Board, track: ProcessHistory) {
 	return {cpu, memory}
 }
 
-// Machine readings and cgroup readings are independent. Clamp each successive
-// boundary so a late cgroup read can never paint beyond the machine total.
-export function boundary(total: Series, base: Series, values: Series) {
-	return Array.map(total, (limit, i) =>
-		Option.map(limit, cap =>
-			Number.min(
-				cap,
-				(Option.getOrUndefined(base[i] ?? Option.none()) ?? 0) +
-					(Option.getOrUndefined(values[i] ?? Option.none()) ?? 0)
-			)
-		)
-	)
-}
-
 class Sort extends Schema.Class<Sort, {readonly brand: unique symbol}>('deploy/Sort')({
 	ascending: Schema.Boolean,
 	metric: Metric
@@ -72,20 +60,60 @@ export function ranked<A extends Record<Metric, Series>>(
 	)
 }
 
+// A disk measurement belongs to the whole machine. CPU and RAM can identify
+// the highest observed process in the expanded workload at this minute.
+export function contributor(
+	rows: readonly (Record<Metric, Series> & {readonly key: string})[],
+	metric: TimelineMetric,
+	index: number
+) {
+	if (metric === 'storage') return Option.none<string>()
+	return pipe(
+		rows,
+		Array.reduce({key: Option.none<string>(), value: 0}, (best, row) => {
+			const value = Option.getOrUndefined(row[metric][index] ?? Option.none()) ?? 0
+			return value > best.value ? {key: Option.some(row.key), value} : best
+		}),
+		Struct.get('key')
+	)
+}
+
+export function peakPick(row: Record<Metric, Series>, metric: TimelineMetric) {
+	const primary = metric === 'memory' ? 'memory' : 'cpu'
+	const other = primary === 'cpu' ? 'memory' : 'cpu'
+	const chosen = peak(row[primary]) > 0 || Array.every(row[other], Option.isNone) ? primary : other
+	return pipe(
+		row[chosen],
+		Array.findFirstIndex(Option.contains(peak(row[chosen]))),
+		Option.map(index => ({index, metric: chosen}) as const)
+	)
+}
+
 export type Message = typeof Message.Type
-export const Message = UiSchema.TaggedEnum({Pick: {slot: Schema.Int}, Sort: {metric: Metric}})
+export const Message = UiSchema.TaggedEnum({
+	Pick: {metric: TimelineMetric, process: Schema.Option(Schema.String), slot: Schema.Int},
+	Sort: {metric: Metric}
+})
 
 // The overview follows just the expanded workload. A late frame belongs to the old selection.
 export const Monitor = Component.define({
 	message: Message,
-	model: Schema.Struct({slot: Schema.Option(Schema.Int), sort: Schema.Option(Sort)}),
+	model: Schema.Struct({
+		metric: TimelineMetric,
+		process: Schema.Option(Schema.String),
+		slot: Schema.Option(Schema.Int),
+		sort: Schema.Option(Sort)
+	}),
 	name: 'DeployMonitor',
 	props: Schema.Struct({first: Schema.Int}),
 	restore: false
 }).make({
-	init: () => ({slot: Option.none(), sort: Option.none()}),
+	init: () => ({metric: 'cpu' as const, process: Option.none(), slot: Option.none(), sort: Option.none()}),
 	parts: (p, model) => ({
 		...model,
+		focus: p.part((el, key: string, at: {index: number; metric: TimelineMetric}) =>
+			el.on('click', Message.Pick({metric: at.metric, process: Option.some(key), slot: p.props.first + at.index}))
+		),
 		index: pipe(
 			model.slot,
 			Option.map(slot => slot - p.props.first),
@@ -93,13 +121,22 @@ export const Monitor = Component.define({
 			Option.getOrElse(() => Number.decrement(SLOTS))
 		),
 		order: p.part((el, metric: Metric) => el.on('click', Message.Sort({metric}))),
-		watch: p.part((el, mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>) =>
-			el.onMount(Mount.map(mount, tap => Message.Pick({slot: p.props.first + tap.index})))
+		watch: p.part((el, metric: TimelineMetric, mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>) =>
+			el.onMount(
+				Mount.map(mount, tap => Message.Pick({metric, process: Option.none(), slot: p.props.first + tap.index}))
+			)
 		)
 	}),
 	update: {
 		Pick: ($, message) =>
-			$.evolve({slot: Option.liftPredicate(message.slot, slot => slot !== $.props.first + Number.decrement(SLOTS))}),
+			$.evolve({
+				metric: message.metric,
+				process: message.process,
+				slot: Option.liftPredicate(
+					message.slot,
+					slot => Option.isSome(message.process) || slot !== $.props.first + Number.decrement(SLOTS)
+				)
+			}),
 		Sort: ($, message) =>
 			$.evolve({
 				sort: Option.some(

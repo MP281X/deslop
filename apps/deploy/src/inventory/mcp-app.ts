@@ -28,9 +28,9 @@ ${MCP_ICON_STYLE}
 #out .deploy-state-badge[data-tone='progress'] .deploy-state-dot{background:var(--progress)}
 #out .deploy-state-badge[data-tone='scheduled']{color:var(--scheduled)}
 #out .deploy-state-badge[data-tone='scheduled'] .deploy-state-dot{background:var(--scheduled)}
-#out .deploy-procs{grid-column:1 / -1;display:grid;margin:4px 0 0 24px;padding-left:8px;border-left:1px solid var(--hairline)}
+#out .deploy-procs{grid-column:1 / -1;display:grid;margin:4px 0 0 24px;padding-left:8px}
 #out .deploy-proc{display:grid;grid-template-columns:minmax(0,1fr) 52px 60px;align-items:center;column-gap:8px;min-height:24px;font:400 12px/16px var(--font-mono,ui-monospace,monospace)}
-#out .deploy-proc-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
+#out .deploy-proc-name{min-width:0;overflow-wrap:anywhere;color:var(--ink2)}
 #out .deploy-proc-val{text-align:right;color:var(--ink3)}
 #out .deploy-note{padding:4px 0;font:400 12px/16px var(--font-sans,system-ui,sans-serif);color:var(--ink3)}
 #out .deploy-err{padding:4px 0;font:400 12px/16px var(--font-sans,system-ui,sans-serif);color:var(--error);overflow-wrap:anywhere}
@@ -83,7 +83,7 @@ function renderProcesses(nodes, omitted) {
     for (const node of list) {
       const row = el('div', 'deploy-proc')
       const name = el('span', 'deploy-proc-name', node.detail ? node.name + ' · ' + node.detail : node.name)
-      if (depth > 0) name.style.paddingLeft = Math.min(depth, 5) * 8 + 'px'
+      if (depth > 0) name.style.paddingLeft = Math.min(depth, 5) * 12 + 'px'
       row.append(name, el('span', 'deploy-proc-val', formatCpu(node.cpu)), el('span', 'deploy-proc-val', formatRam(node.mib)))
       box.append(row)
       if (Array.isArray(node.children) && node.children.length > 0) walk(node.children, depth + 1)

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, DateTime, Duration, Function, HashSet, Option, String, Struct, pipe} from 'effect'
+import {Number, Array, DateTime, Duration, Function, HashSet, Option, Record, String, Struct, pipe} from 'effect'
 
 import {
 	TimelineRow,
@@ -13,6 +13,7 @@ import {
 	omittedLabel,
 	spanStates,
 	timelineOf,
+	toggleSpan,
 	unitOf,
 	waterfallSpans,
 	waterfallTicks
@@ -299,4 +300,24 @@ it('keeps the cause and the selection even when failures alone fill the waterfal
 	assert.isTrue(plan.drawn(cause))
 	assert.isTrue(plan.drawn(active))
 	assert.strictEqual(plan.spans.length, SPAN_ROWS)
+})
+
+it('keeps independent disclosures for identical span ids from linked traces', () => {
+	const first = SpanLocator.of(span(1, 'gateway-server', 0, 4, Option.none()))
+	const linked = SpanLocator.make({spanId: first.spanId, traceId: TraceId.make('11111111111111111111111111111111')})
+	const open = toggleSpan(toggleSpan({}, first), linked)
+	assert.deepStrictEqual(Record.keys(open), [SpanLocator.key(first), SpanLocator.key(linked)])
+	assert.deepStrictEqual(Record.keys(toggleSpan(open, first)), [SpanLocator.key(linked)])
+})
+
+it('keeps independent failure origins ahead of the wrappers that carry them', () => {
+	const wrappers = Array.map(chain(200), item => failed(item, 'Timeout'))
+	const second = failed(span(300, 'gateway-server', 210, 1, Option.none()), 'Refused')
+	const plan = waterfallSpans([...wrappers, second], Duration.seconds(1), {
+		active: Option.none(),
+		failure: Option.some(keyAt(wrappers, 199)),
+		open: false
+	})
+	assert.isTrue(plan.drawn(keyAt(wrappers, 199)))
+	assert.isTrue(plan.drawn(SpanLocator.key(second)))
 })

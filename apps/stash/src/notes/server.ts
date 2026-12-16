@@ -292,7 +292,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				id: NoteId,
 				version: Option.Option<number> = Option.none()
 			) {
-				if (Option.isNone(version) && (yield* get(id)).status !== 'failed') return
+				if (Option.isNone(version)) yield* get(id)
 				yield* Effect.forEach(
 					Option.toArray(
 						yield* runs.exclusive(

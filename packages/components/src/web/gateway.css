@@ -1,79 +1,10 @@
-/* A key's or server's row on the home: its logo, its line over the range across the row, then its figure on one edge. */
-[data-app='gateway'] .gateway-trend-row {
-	gap: 12px;
-	min-height: 44px;
-}
-
-[data-app='gateway'] .gateway-trend {
-	display: block;
-	flex: 1 1 0;
-	height: 24px;
-	min-width: 0;
-	overflow: visible;
-}
-
-[data-app='gateway'] .gateway-trend > path {
-	fill: none;
-	stroke: var(--ink2);
-	stroke-linejoin: round;
-	stroke-width: 1.5px;
-}
-
-[data-app='gateway'] .gateway-trend-row > .design-figure {
-	flex: none;
-	min-width: 56px;
-	text-align: end;
-}
-
-/* Spend by app and by model, and the rows beside list_mcp_connections: the mark, then the name with any exception as its coloured word at the line's end, and under them the bar across the row. */
-[data-app='gateway'] .gateway-row-content {
-	gap: 8px;
-}
-
-[data-app='gateway'] .gateway-row-content > .design-row-labels {
-	gap: 4px;
-	padding-block: 8px;
-}
-
-[data-app='gateway'] .gateway-line {
-	align-items: center;
-	display: flex;
-	gap: 8px;
-	min-width: 0;
-}
-
-[data-app='gateway'] .gateway-line > .design-row-title {
-	flex: 0 1 auto;
-}
-
-[data-app='gateway'] .gateway-line > .design-row-status {
-	margin-inline-start: auto;
-}
-
-[data-app='gateway'] .gateway-amount {
-	width: 100%;
-}
-
-[data-app='gateway'] .gateway-row > .split-button {
-	margin-inline-end: 8px;
-	padding-inline: 8px;
-}
-[data-app='gateway'] [data-instructions] {
-	background: none;
-	border: 0;
-	cursor: pointer;
-	font: inherit;
-	padding: 0;
-	text-align: start;
-}
-
 .gateway-add > [role='alert'] {
 	align-items: flex-start;
 	display: flex;
 	gap: 8px;
 }
 
-/* The MCP view's bar and figure take a fixed share so they line up across rows, small enough that a name and its state stay whole beside the action. */
+/* A spend row’s bar and figure take a fixed share so they line up across rows, small enough that a name and its state stay whole beside the action. */
 [data-app='gateway'] .gateway-figure {
 	flex: 0 0 30%;
 	margin-inline-end: 8px;
@@ -104,5 +35,199 @@
 	[data-app='gateway'] .gateway-figure > .design-meter {
 		grid-row: 2;
 		width: 100%;
+	}
+}
+
+@media (width >= 640px) {
+	.split[data-app='gateway']:is([data-open], [data-beside]) {
+		grid-template-columns: clamp(308px, 46%, 640px) minmax(0, 1fr);
+	}
+}
+
+.gateway-tools,
+.gateway-no-results,
+.gateway-name {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.gateway-tools,
+.gateway-no-results {
+	justify-content: space-between;
+	padding-block: 8px;
+}
+.gateway-tools .split-search {
+	flex: 1;
+	height: 32px;
+}
+.gateway-tools .split-search input {
+	font: inherit;
+}
+.gateway-tools .split-search input::-webkit-search-cancel-button {
+	display: block;
+}
+.gateway-count {
+	font: 400 12px/16px var(--font-sans);
+	color: var(--ink3);
+	padding-block: 8px;
+}
+.gateway-name {
+	font-weight: 500;
+}
+.gateway-name .design-tile {
+	width: 20px;
+	height: 20px;
+}
+.gateway-name .design-tile:has(img[data-pixel]) {
+	background: none;
+	border: 0;
+}
+.gateway-name .design-tile img[data-pixel] {
+	width: 100%;
+	height: 100%;
+}
+
+.gateway-servers {
+	--cells: minmax(0, 1fr) 44px 84px 128px 88px;
+}
+.gateway-keys {
+	--cells: minmax(0, 1fr) 112px 96px 128px 88px;
+}
+[data-app='gateway'] :is(.gateway-servers, .gateway-keys) > h2,
+.gateway-entry {
+	display: grid;
+	grid-template-columns: var(--cells);
+	gap: 8px;
+	align-items: center;
+}
+.gateway-entry {
+	margin-inline: 0;
+	border-block-start: 1px solid var(--hairline);
+}
+.gateway-entry > .gateway-cells {
+	display: grid;
+	grid-template-columns: subgrid;
+	grid-column: 1 / -2;
+	padding-inline: 0;
+}
+.gateway-entry > .split-button {
+	justify-self: end;
+	margin-inline-end: 0;
+	padding-inline: 8px;
+	min-height: 28px;
+}
+.gateway-entry .design-row-status {
+	font: 400 13px/16px var(--font-sans);
+	overflow-wrap: anywhere;
+}
+.gateway-servers .design-row-status,
+.gateway-servers > h2 .split-trailing > :last-child {
+	padding-inline-start: 8px;
+}
+:is(.gateway-servers, .gateway-keys) > h2 > .split-trailing {
+	display: contents;
+}
+.gateway-servers .split-trailing > :first-child,
+:is(.gateway-servers, .gateway-keys) .split-trailing > :nth-child(2),
+.gateway-entry .design-figure {
+	text-align: end;
+}
+.gateway-mask {
+	font: 400 13px/20px var(--font-mono);
+	color: var(--ink2);
+}
+@container (width < 560px) {
+	.gateway-keys {
+		--cells: minmax(0, 1fr) 104px 80px;
+	}
+	.gateway-keys .gateway-cells {
+		grid-column: 1 / -1;
+	}
+	.gateway-keys .design-row-status {
+		grid-column: 1 / 3;
+		grid-row: 2;
+	}
+	.gateway-keys .gateway-entry > .split-button {
+		grid-column: 3;
+		grid-row: 1;
+		align-self: end;
+		margin-bottom: 4px;
+	}
+	.gateway-keys .gateway-entry:has(button) .gateway-cells {
+		grid-row: 1;
+		grid-template-rows: 36px 36px;
+		row-gap: 0;
+	}
+	.gateway-servers {
+		--cells: minmax(0, 1fr) 80px 108px;
+	}
+	.gateway-servers .gateway-tool-count,
+	.gateway-servers .split-trailing > :first-child {
+		display: none;
+	}
+	.gateway-servers .gateway-cells {
+		grid-column: 1 / -1;
+		grid-row: 1;
+	}
+	.gateway-servers .design-row-status,
+	.gateway-servers > h2 .split-trailing > :last-child {
+		padding-inline-start: 0;
+		justify-self: end;
+	}
+	.gateway-servers .gateway-entry:has(button) .design-row-status {
+		grid-row: 2;
+		grid-column: 1 / 3;
+		justify-self: start;
+	}
+	.gateway-servers .gateway-entry:has(button) .gateway-cells {
+		row-gap: 0;
+		padding-block: 4px;
+	}
+	.gateway-servers .gateway-entry > .split-button {
+		grid-column: 3;
+		grid-row: 1;
+	}
+}
+@container (width < 340px) {
+	.gateway-servers {
+		--cells: minmax(0, 1fr) 68px 96px;
+	}
+	.gateway-keys {
+		--cells: minmax(0, 1fr) 80px;
+	}
+	.gateway-keys .gateway-mask {
+		grid-column: 1;
+		grid-row: 2;
+		padding-inline-start: calc(16px + 12px);
+	}
+	.gateway-keys .gateway-cells {
+		row-gap: 0;
+		padding-block: 4px;
+	}
+	.gateway-keys .split-trailing > :first-child {
+		display: none;
+	}
+	.gateway-keys .gateway-entry:has(button) .gateway-cells {
+		grid-template-rows: auto auto 36px;
+	}
+	.gateway-keys .design-row-status {
+		grid-row: 3;
+		grid-column: 1;
+	}
+	.gateway-keys .gateway-entry > .split-button {
+		grid-column: 2;
+	}
+	.gateway-entry .design-row-status {
+		font-size: 12px;
+	}
+}
+@media (pointer: coarse) {
+	.gateway-entry > .split-button,
+	.gateway-tools .split-search {
+		min-height: 36px;
+	}
+	.gateway-tools .split-search input {
+		font-size: 16px;
 	}
 }

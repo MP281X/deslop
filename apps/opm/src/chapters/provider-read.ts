@@ -43,6 +43,9 @@ export const makeProviderRead = Effect.gen(function* () {
 	return {
 		// A saved page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
 		probe: Effect.fnUntraced(function* (url: string) {
+			// Only a remote page can report that its host removed it.
+			const protocol = URL.parse(url)?.protocol
+			if (protocol !== 'https:' && protocol !== 'http:') return false
 			return yield* Effect.withSpan(
 				withOutcome(
 					fetchDecoded(

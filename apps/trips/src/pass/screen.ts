@@ -38,7 +38,7 @@ import {
 	travellersLine
 } from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
-import {delayText, positionOf} from '#itinerary/screen.ts'
+import {delayText, positionOf, stopsOf} from '#itinerary/screen.ts'
 import type {LegState} from '#itinerary/screen.ts'
 import {
 	bookedPlaces,
@@ -254,21 +254,9 @@ export function boardingPass(
 			time: Option.getOrElse(times.value, Function.constant('')),
 			was: times.was
 		} satisfies Moment,
-		...pipe(
-			flight.live,
-			Option.flatMap(Struct.get('stops')),
-			Option.getOrElse(Array.empty),
-			Array.map(
-				(stop, index) =>
-					({
-						id: `stop-${index}`,
-						kind: 'call',
-						name: stop.name,
-						spot: Option.none(),
-						time: clockIn(stop.at, flight.from.timeZone),
-						was: Option.none()
-					}) satisfies Moment
-			)
+		...Array.map(
+			stopsOf(flight),
+			stop => ({...stop, kind: 'call', spot: Option.none(), was: Option.none()}) satisfies Moment
 		),
 		{
 			id: 'to',

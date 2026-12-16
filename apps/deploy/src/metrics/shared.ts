@@ -19,18 +19,10 @@ import {
 	pipe
 } from 'effect'
 
-import {
-	AppHistoryFrame,
-	AppHour,
-	MachineHistory,
-	ProcessDays,
-	ProcessHistory,
-	ProcessTrack,
-	ProcessUsage
-} from './contract.ts'
+import {AppHistoryFrame, AppHour, MachineHistory, ProcessDays, ProcessHistory, ProcessUsage} from './contract.ts'
 import type {BandId, MachineHistoryFrame, ProcessDaysFrame, ProcessTracks} from './contract.ts'
 
-import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX, ProcessLabel} from '#inventory/contract.ts'
+import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX, ProcessLabel, ProcessTrack} from '#inventory/contract.ts'
 import type {AppId, Process} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
@@ -171,7 +163,9 @@ function processViews(tracks: Tracks, time: DateTime.Utc) {
 				Option.map(entry =>
 					ProcessHistory.make({
 						key: entry[1].key,
-						label: entry[1].label,
+						label: ProcessLabel.make({detail: '', name: entry[1].label.name}),
+						// Keep the first observed link even if Linux later reparents the child.
+						parentKey: Array.findFirst(sorted, row => row[1].parentKey),
 						samples: Array.map(sorted, row =>
 							ProcessUsage.make({...Struct.pick(row[1], ['cpu', 'memory']), time: DateTime.makeUnsafe(row[0])})
 						)
@@ -219,7 +213,7 @@ export function appHistoryFrames<E, R>(source: Stream.Stream<AppHistoryFrame, E,
 										Option.getOrElse(Array.empty<ProcessTrack>),
 										Array.append(
 											ProcessTrack.make({
-												...Struct.pick(track, ['key', 'label']),
+												...Struct.pick(track, ['key', 'label', 'parentKey']),
 												...Struct.pick(sample, ['cpu', 'memory'])
 											})
 										)
@@ -295,6 +289,7 @@ export function processAverage(totals: {
 // An instance keeps its key through exec and reparenting. A snapshot without identity
 // can only describe the whole executable, like the older stored readings.
 export function processTrackUsage(rows: readonly Process[]) {
+	const instances = Record.fromIterableBy(rows, row => String.String(row.pid))
 	return pipe(
 		rows,
 		Array.groupBy(row =>
@@ -307,11 +302,15 @@ export function processTrackUsage(rows: readonly Process[]) {
 			return ProcessTrack.make({
 				cpu: Option.liftPredicate(Number.sumAll(measured), () => measured.length === group[1].length),
 				key: group[0],
-				label: Option.match(first.instance, {
-					onNone: () => first.label,
-					onSome: key => ProcessLabel.make({detail: `· ${String.slice(key, 0, 6)}`, name: first.label.name})
-				}),
-				memory: Number.sumAll(Array.map(group[1], Struct.get('memory')))
+				label: first.label,
+				memory: Number.sumAll(Array.map(group[1], Struct.get('memory'))),
+				parentKey: pipe(
+					first.instance,
+					Option.filter(() => first.pid !== first.parent),
+					Option.flatMap(() => Record.get(instances, String.String(first.parent))),
+					Option.flatMap(Struct.get('instance')),
+					Option.map(key => `${INSTANCE_TRACK_PREFIX}${key}`)
+				)
 			})
 		})
 	)

@@ -1,4 +1,4 @@
-import {Array, Number, Cause, Effect, Function, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Number, Cause, Effect, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
@@ -98,8 +98,6 @@ export class BookingDraft extends Schema.Class<BookingDraft, {readonly brand: un
 export type ImportIntent = typeof ImportIntent.Type
 export const ImportIntent = Schema.TaggedUnion({
 	File: {selection: Schema.OptionFromUndefinedOr(TicketSelection)},
-	// Several files pasted at once, refused before any is read.
-	Several: {},
 	Text: {text: Schema.String}
 })
 
@@ -110,15 +108,6 @@ export function bookingFile(selection: Option.Option<TicketSelection>) {
 export class BookingCapture extends Schema.Class<BookingCapture, {readonly brand: unique symbol}>(
 	'trips/BookingCapture'
 )({dropped: Schema.Boolean, input: Schema.OptionFromOptional(ImportIntent)}) {}
-
-// What a page pastes: in the open sheet it fills the sheet, with the sheet closed it adds its booking as a drop does.
-export function bookingPastes(
-	device: {readonly paste: Stream.Stream<ImportIntent>},
-	state: readonly [boolean, boolean]
-) {
-	if (!state[0] && !state[1]) return Stream.empty
-	return Stream.map(device.paste, input => BookingCapture.make({dropped: !state[0], input: Option.some(input)}))
-}
 
 // The draft a capture leaves, and the import it starts, if any.
 export type BookingStart = {readonly draft: BookingDraft; readonly intent: Option.Option<ImportIntent>}
@@ -142,11 +131,7 @@ export function startBooking(paste: BookingDraft, request: BookingCapture) {
 	)
 	const replaced = Option.match(input, {
 		onNone: () => paste.selection,
-		onSome: ImportIntent.match({
-			File: file => file.selection,
-			Several: () => Option.none<TicketSelection>(),
-			Text: () => Option.none<TicketSelection>()
-		})
+		onSome: ImportIntent.match({File: file => file.selection, Text: () => Option.none<TicketSelection>()})
 	})
 	return Option.some<BookingStart>({
 		draft: BookingDraft.make(

@@ -138,7 +138,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		})
 		yield* Effect.gen(function* () {
 			const note = Option.getOrUndefined(yield* asNotesError(unread(yield* DateTime.now)))
-			if (Predicate.isUndefined(note)) return yield* Effect.sleep('1 minute')
+			if (Predicate.isUndefined(note)) return yield* runs.waitForReread
 			const outcome = yield* Effect.result(
 				detached('Notes.reread', withOutcome(readNote(Struct.pick(note, ['id', 'version']))), {
 					attributes: {'note.id': note.id}

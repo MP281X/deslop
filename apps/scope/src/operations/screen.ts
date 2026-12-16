@@ -105,6 +105,14 @@ export function incidentSearch(search: Search, trace: Option.Option<TraceId>): S
 	return {...search, incident: Option.filter(trace, id => !Option.contains(search.incident, id))}
 }
 
+// On the web the incident opens its trace in one press, including from another app’s detail.
+export function incidentTrace(search: Search, id: TraceId): Search {
+	return logSearch(
+		{...search, all: Option.none(), incident: Option.some(id), source: Option.none(), view: Option.none()},
+		{span: Option.none(), trace: id}
+	)
+}
+
 export type ActiveOperation = {
 	app: ListOverview['apps'][number]
 	operation: ListOverview['apps'][number]['operations'][number]
@@ -306,6 +314,7 @@ export const Message = UiSchema.TaggedEnum({
 	Metrics: {range: TimeFrame, result: MetricListRead},
 	// A page more of the older incidents.
 	OlderIncidents: {shown: Schema.Int},
+	OpenIncident: {trace: TraceId},
 	OpenLink: {url: Schema.String},
 	Operation: {operation: OperationKey},
 	Overview: {range: TimeFrame, result: OverviewRead},

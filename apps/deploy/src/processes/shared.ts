@@ -1,27 +1,108 @@
-import {Array, Filter, Function, MutableHashSet, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Function, MutableHashSet, Number, Option, Order, Record, String, Struct, Tuple, pipe} from 'effect'
 
-import {AppId} from '#inventory/contract.ts'
-import type {InventoryItem, Process, ProcessId, ProcessLabel} from '#inventory/contract.ts'
+import {AppId, ProcessLabel} from '#inventory/contract.ts'
+import type {InventoryItem, Process, ProcessTrack} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
+import {processTrackUsage} from '#metrics/shared.ts'
+
+const NAMES: Readonly<Record<string, string>> = {
+	chrome: 'Chrome',
+	chromium: 'Chromium',
+	claude: 'Claude Code',
+	codex: 'Codex',
+	'codex-x86_64-unknown-linux-musl': 'Codex',
+	firefox: 'Firefox',
+	git: 'Git',
+	node: 'Node.js',
+	python: 'Python',
+	python3: 'Python',
+	rg: 'ripgrep',
+	't3-code': 'T3 Code',
+	t3code: 'T3 Code',
+	tsc: 'TypeScript',
+	tsgo: 'TypeScript',
+	tsserver: 'TypeScript Server'
+}
+
+export type ProcessIdentity = {
+	readonly key: string
+	readonly label: ProcessLabel
+	readonly parentKey: Option.Option<string>
+}
+
+function processName(label: ProcessLabel) {
+	return pipe(
+		NAMES,
+		Record.get(label.name),
+		Option.getOrElse(() => label.name)
+	)
+}
+
+type Branch<A> = {readonly children: readonly Branch<A>[]; readonly row: A; readonly title: string}
+
+// Siblings with the same executable get short ordinals independent of their usage sort.
+// A missing ancestor leaves a root. Never borrow another instance of that executable.
+function processForest<A extends ProcessIdentity>(rows: readonly A[]) {
+	const keys = MutableHashSet.fromIterable(Array.map(rows, Struct.get('key')))
+	const children = Array.groupBy(rows, row =>
+		pipe(
+			row.parentKey,
+			Option.filter(key => MutableHashSet.has(keys, key)),
+			Option.getOrElse(Function.constant(''))
+		)
+	)
+	const seen = MutableHashSet.empty<string>()
+	function build(siblings: readonly A[]): readonly Branch<A>[] {
+		const titles = pipe(
+			siblings,
+			Array.groupBy(row => processName(row.label)),
+			Record.toEntries,
+			Array.flatMap(entry =>
+				pipe(
+					entry[1],
+					Array.sortWith(Struct.get('key'), Order.String),
+					Array.map((row, i) =>
+						Tuple.make(row.key, entry[1].length > 1 ? `${entry[0]} ${Number.increment(i)}` : entry[0])
+					)
+				)
+			),
+			Record.fromEntries
+		)
+		return Array.flatMap(siblings, row => {
+			if (MutableHashSet.has(seen, row.key)) return []
+			MutableHashSet.add(seen, row.key)
+			return [{children: build(children[row.key] ?? []), row, title: titles[row.key] ?? processName(row.label)}]
+		})
+	}
+
+	// Cycles in a damaged sample must not hide an unrelated subtree or recurse forever.
+	return [...build(children[''] ?? []), ...build(Array.filter(rows, row => !MutableHashSet.has(seen, row.key)))]
+}
+
+export function processList<A extends ProcessIdentity>(rows: readonly A[]) {
+	function flatten(nodes: readonly Branch<A>[], depth: number): readonly {depth: number; row: A; title: string}[] {
+		return Array.flatMap(nodes, node => [
+			{depth, row: node.row, title: node.title},
+			...flatten(node.children, Number.increment(depth))
+		])
+	}
+	return flatten(processForest(rows), 0)
+}
 
 // A node's figures include its subtree.
 export type ProcessNode = {
 	children: readonly ProcessNode[]
 	cpu: Option.Option<number>
+	key: string
 	label: ProcessLabel
 	memory: number
-	pid: ProcessId
 	small: boolean
 }
 
 function usage(nodes: readonly ProcessNode[]) {
 	return {
-		cpu: pipe(
-			nodes,
-			Array.map(Struct.get('cpu')),
-			Array.getSomes,
-			Array.match({onEmpty: () => Option.none(), onNonEmpty: values => Option.some(Number.sumAll(values))})
-		),
+		cpu: pipe(nodes, Array.map(Struct.get('cpu')), Option.all, Option.map(Number.sumAll)),
 		memory: Number.sumAll(Array.map(nodes, Struct.get('memory')))
 	}
 }
@@ -41,49 +122,21 @@ function settle(children: readonly ProcessNode[], appMemory: number) {
 	)
 }
 
-// A child that says the same thing as its parent is the same row: hide it, keep its descendants, and leave its usage in the parent's total.
-function absorb(label: ProcessLabel, children: readonly ProcessNode[]): readonly ProcessNode[] {
-	const [matching, other] = Array.partition(
-		children,
-		Filter.fromPredicate(child => child.label.name === label.name && child.label.detail === label.detail)
-	)
-	if (Array.isArrayEmpty(matching)) return children
-	return [...other, ...absorb(label, Array.flatMap(matching, Struct.get('children')))]
-}
-
-function fold(node: ProcessNode): ProcessNode {
-	return {...node, children: absorb(node.label, Array.map(node.children, fold))}
-}
-
-// The processes as a tree, a child with its parent's label folded into the parent.
-export function processTree(rows: readonly Process[]) {
-	const pids = MutableHashSet.fromIterable(Array.map(rows, Struct.get('pid')))
-	const children = Array.groupBy(rows, row => String.String(row.parent))
-	const visited = MutableHashSet.empty<ProcessId>()
-	function build(row: Process): ProcessNode {
-		MutableHashSet.add(visited, row.pid)
-		const below = pipe(
-			Record.get(children, `${row.pid}`),
-			Option.getOrElse(Array.empty<Process>),
-			Array.filter(child => !MutableHashSet.has(visited, child.pid)),
-			Array.map(build)
-		)
+// MCP reports the usage of each subtree, including same-name descendants.
+export function processTree(rows: readonly ProcessTrack[]) {
+	function build(branch: Branch<ProcessTrack>): ProcessNode {
+		const children = Array.map(branch.children, build)
 		const self: ProcessNode = {
 			children: [],
-			cpu: row.cpu,
-			label: row.label,
-			memory: row.memory,
-			pid: row.pid,
+			cpu: branch.row.cpu,
+			key: branch.row.key,
+			label: ProcessLabel.make({detail: '', name: branch.title}),
+			memory: branch.row.memory,
 			small: false
 		}
-		return {...self, ...usage([self, ...below]), children: below}
+		return {...self, ...usage([self, ...children]), children}
 	}
-	const trees = pipe(
-		Array.filter(rows, row => !MutableHashSet.has(pids, row.parent)),
-		// A malformed source whose parents form a cycle has no root, so its first process starts the tree.
-		Array.match({onEmpty: () => Array.take(rows, 1), onNonEmpty: Function.identity}),
-		Array.map(row => fold(build(row)))
-	)
+	const trees = Array.map(processForest(rows), build)
 	const appMemory = usage(trees).memory
 	function place(node: ProcessNode): ProcessNode {
 		return {...node, children: settle(Array.map(node.children, place), appMemory)}
@@ -125,15 +178,22 @@ export function processOwner(cgroup: string) {
 	)
 }
 
-export function attachProcesses(items: readonly InventoryItem[], records: readonly {owner: AppId; process: Process}[]) {
+export function attachProcesses(
+	items: readonly InventoryItem[],
+	records: readonly {owner: AppId; process: Process}[],
+	processesAt: DateTime.Utc
+) {
 	const owners = Array.groupBy(records, Struct.get('owner'))
 	return Array.map(items, item => ({
 		...item,
 		processes: Option.some(
-			Array.map(
-				item.kind === 'service' || item.kind === 'container' ? (owners[itemOwner(item)] ?? []) : [],
-				Struct.get('process')
+			processTrackUsage(
+				Array.map(
+					item.kind === 'service' || item.kind === 'container' ? (owners[itemOwner(item)] ?? []) : [],
+					Struct.get('process')
+				)
 			)
-		)
+		),
+		processesAt: Option.some(processesAt)
 	}))
 }

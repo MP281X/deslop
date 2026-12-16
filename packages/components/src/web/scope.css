@@ -24,26 +24,18 @@
 }
 
 /* An app's hour: its mark beside a line that fills the row, under faint quarter-hour rules. */
-.scope-hour-row {
-	gap: 12px;
-	min-height: 60px;
+.scope-hour-row,
+.scope-incident {
+	gap: 8px;
+	min-height: 36px;
 }
 
 .scope-line {
 	display: block;
 	flex: 1;
-	height: 40px;
+	height: 26px;
 	min-width: 0;
 	overflow: visible;
-}
-
-@container (width >= 440px) {
-	.scope-hour-row {
-		gap: 16px;
-	}
-	.scope-line {
-		height: 42px;
-	}
 }
 
 .scope-line path {
@@ -67,12 +59,6 @@
 	stroke-width: 2.5px;
 }
 
-/* An incident: the app's mark, the operation that failed and its age; the chosen one reads heavier and gives up its age to the hour that now says when, and waits dimmed while that hour loads. */
-.scope-incident {
-	gap: 12px;
-	min-height: 44px;
-}
-
 .scope-incident > .design-row-title {
 	white-space: normal;
 	overflow-wrap: anywhere;
@@ -80,35 +66,13 @@
 }
 
 .scope-incident[aria-current='true'] > .design-row-title {
-	font-weight: 600;
+	font-weight: 500;
 }
 
 .scope-incident > .design-row-value {
 	flex: none;
 	color: var(--ink2);
 	font-variant-numeric: tabular-nums;
-}
-
-.scope-incident[aria-current='true'] > .design-row-value {
-	visibility: hidden;
-}
-
-.scope-incident[aria-busy='true'] {
-	cursor: progress;
-	opacity: 0.6;
-}
-
-/* Why the chosen incident failed, under it, its text set in line with the incident's name past the 24 px mark and its 12 px gap. */
-.scope-cause {
-	padding-block: 4px;
-	padding-inline-start: calc(8px + 24px + 12px);
-}
-
-.scope-cause code {
-	color: var(--error);
-	font: 500 13px/20px var(--font-mono);
-	letter-spacing: -0.02em;
-	overflow-wrap: anywhere;
 }
 
 /* Keep operation names aligned and give the failed share all the space below the name. */
@@ -136,39 +100,11 @@
 	color: var(--ink2);
 	font: 400 12px/16px var(--font-sans);
 }
-.scope-failure {
-	align-items: center;
-	display: grid;
-	grid-template-columns: auto minmax(0, 1fr) auto;
-	gap: 4px 8px;
-	margin: 0;
-	min-height: 32px;
-}
-.scope-failure-text {
-	overflow-wrap: anywhere;
-}
-.scope-failure-text strong {
-	color: var(--error);
-	font-weight: 500;
-}
-.scope-host {
-	grid-column: 2/-1;
-	overflow-wrap: anywhere;
-	color: var(--ink2);
-	font: 400 12px/16px var(--font-sans);
-}
-.scope-duration {
-	font: 400 12px/16px var(--font-mono);
-}
+
 .scope-columns:empty {
 	display: none;
 }
-.scope-columns:empty + .split-section:has(.design-time-waterfall) > h2 {
-	position: absolute;
-	clip-path: inset(50%);
-}
 
-.scope-failure code,
 .scope-run-state code {
 	font: 400 13px/20px var(--font-mono);
 	letter-spacing: -0.02em;
@@ -183,9 +119,8 @@
 }
 
 /* The detail's sections a step apart: the chart beside the slowest runs, then the waterfall; side by side or wrapped, neither column draws a rule. */
-.scope-columns,
-.scope-columns + .split-section {
-	margin-block-start: 16px;
+.scope-columns:not(:empty) + .split-section {
+	margin-block-start: 12px;
 }
 
 .scope-columns > .split-section + .split-section {
@@ -230,43 +165,121 @@
 	margin: 0;
 }
 
-/* The MCP trace: its operation's mark, name and state, then its age, length and spans; under 560 px the facts take their own line. */
-.scope-trace-head {
-	align-items: center;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0 8px;
-	min-height: 28px;
+/* Keep a single time axis across the rows, with exact timing in each open span. */
+.scope-waterfall {
+	border: 1px solid var(--hairline);
+	border-radius: 6px;
+	overflow: clip;
+	font-variant-numeric: tabular-nums;
 }
 
-.scope-trace-head > code {
-	font: 500 12px/20px var(--font-mono);
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.scope-waterfall .design-time-row,
+.scope-waterfall .design-time-scale {
+	grid-template-columns: clamp(100px, 34%, 260px) minmax(0, 1fr);
+	gap: 8px;
+	padding-inline: 8px;
 }
 
-.scope-trace-facts {
-	color: var(--ink3);
-	margin-inline-start: auto;
-	white-space: nowrap;
+.scope-waterfall .design-time-scale {
+	border-block-end: 0;
+	color: var(--ink2);
 }
 
-.scope-trace-head ~ .design-time-waterfall {
+.scope-waterfall :is(.design-time-track, .design-time-ticks) {
+	grid-column: 2;
+	grid-row: 1;
+}
+
+.scope-waterfall .design-time-row {
+	min-height: 35px;
 	border-block-start: 1px solid var(--hairline);
-	margin-block-start: 8px;
-	padding-block-start: 8px;
+	padding-block: 4px;
 }
 
-@container (width < 560px) {
-	.scope-trace-state {
-		margin-inline-start: auto;
+.scope-waterfall .design-time-label {
+	padding-inline-start: calc(var(--depth, 0) * 8px);
+}
+
+.scope-waterfall .design-time-label > span:last-child {
+	font: 400 13px/18px var(--font-sans);
+	text-wrap: wrap;
+}
+
+.scope-waterfall .design-time-row[aria-expanded='true'] {
+	background: var(--hover);
+}
+
+.scope-waterfall .design-time-row[data-state='failed'][aria-expanded='true'] {
+	background: color-mix(in srgb, var(--error) 10%, transparent);
+}
+
+.scope-waterfall .design-time-track {
+	align-self: center;
+	background:
+		linear-gradient(to right, var(--hairline) 1px, transparent 1px) 0 0 / 25% 100%,
+		var(--hover);
+	height: 10px;
+}
+
+.scope-waterfall .design-time-track > i {
+	border-radius: 4px;
+	inset-inline-start: min(var(--left), 100% - 4px);
+	min-width: 4px;
+	height: 8px;
+}
+
+.scope-waterfall [data-state='failed'] .design-time-track > i {
+	background: repeating-linear-gradient(
+		120deg,
+		var(--error) 0 4px,
+		color-mix(in srgb, var(--error) 55%, transparent) 4px 5px
+	);
+}
+
+.scope-waterfall .design-time-fold,
+.scope-waterfall .design-time-heading {
+	padding-inline: 8px;
+	color: var(--ink2);
+}
+
+.scope-attributes {
+	color: var(--ink2);
+	font: 400 12px/16px var(--font-sans);
+	padding: 0 8px 4px;
+	overflow-wrap: anywhere;
+}
+
+.scope-timing {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	min-height: 32px;
+	font-variant-numeric: tabular-nums;
+}
+
+.scope-timing > strong {
+	color: var(--error);
+	font-weight: 500;
+	margin-inline-end: auto;
+}
+
+@container (width < 385px) {
+	.scope-waterfall .design-time-label > span:last-child {
+		font-size: 12px;
 	}
-	.scope-trace-facts {
-		flex-basis: 100%;
-		margin-inline-start: 0;
-		min-height: 24px;
+
+	.scope-timing {
+		column-gap: 8px;
+	}
+}
+
+@media (pointer: coarse) {
+	.scope-waterfall button.design-time-row,
+	.scope-hour-row,
+	.scope-incident {
+		min-height: 44px;
 	}
 }
 

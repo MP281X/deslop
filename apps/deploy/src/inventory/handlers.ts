@@ -29,7 +29,7 @@ class PageInput extends InventoryQuery.extend<PageInput>('deploy/PageInput')({
 export const inventoryTools = Toolkit.make(
 	Tool.make('list_apps', {
 		description:
-			'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names and includes process trees. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
+			'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
 		failure: DeployError,
 		parameters: PageInput,
 		success: AppList.mapFields(fields => ({

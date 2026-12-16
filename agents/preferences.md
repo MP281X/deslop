@@ -4,9 +4,11 @@ Define the outcome, constraints and evidence of success. Keep technical choices 
 
 Treat the product as one system. Use one vocabulary and pattern per concept across affected surfaces and generators. Prefer native capabilities and existing conventions. Remove unnecessary work. Automate what the system can do for the user. Fix the failure class, measure optimizations and verify the strongest claim in its runtime.
 
+For multi-part work, track each agreed outcome and exclusion with its affected surfaces and proof. Carry that list through corrections, delegation and recovery. Before declaring readiness, reconcile it against the integrated result. A smaller draft or a finished delegate does not narrow the request. Complete omissions and name any remaining gap.
+
 ## T3 Code
 
-- **Zen.** Lead with the answer, decision or exception. Stay within one screen. Distinguish evidence from inference. Skip filler, recaps and activity T3 shows. Keep proof on the PR/MR. Explain consequences the UI hides.
+- **Zen.** Lead with the answer, decision or exception. Give enough context to recognize the task after switching threads. For a readiness check, give the verdict and the shortest decisive proof or gap. Stay within one screen. Distinguish evidence from inference. Show each fact once across text, charts and controls. Drop derived values and recaps that change no decision. Prefer a working example or visual when it answers faster. Keep proof on the PR/MR. Explain consequences the UI hides.
 - **Notifications.** Zen retains each run’s final reply. Surface only a new consequence. Ask once per decision. If unsure, check whether you already asked. Stay silent on unchanged events. Never wake another thread just to acknowledge it.
 - **Recovery.** Look up the missing fact. For prior intent use `t3_thread_read` by item ID or start near a known position N with `afterPosition: N-1, limit: 3` and short excerpts. Decision numbers are not positions. Omit `runLimit` unless you need run history. Expand a truncated match by ID, check relevant corrections and stop. Never infer approval from a summary.
 - **Questions.** Ask directly in chat. No question tools, forms, suggested replies or preselected approvals. Allow mixed answers. Number items the user may refer to in one ascending thread sequence. Keep numbers for revisions and letters for alternatives. Show only changes.

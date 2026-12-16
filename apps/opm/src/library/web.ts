@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {countOf, percentOf} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
@@ -76,8 +76,8 @@ function readLink(h: WebHost, screen: OpmScreen, chapter: ChapterRow, label: str
 		)
 }
 
-// What a chapter's row says after its cover, in the web list and the MCP view alike: its number over a quiet line with the page reached in blue or its day, how far it is read as a bar while part read, and a dot while it is new.
-export function chapterCells(h: WebHost, chapter: ChapterRow, line: string) {
+// Show the saved page or release date below the chapter number.
+function chapterCells(h: WebHost, chapter: ChapterRow, line: string) {
 	const position = stateOf(chapter)
 	return [
 		Row.Labels(h).children(
@@ -108,19 +108,24 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options:
 					open: link => screen.previewed(link, ROW_OPEN, chapter.identity, () => matchMedia('(width < 640px)').matches)
 				}
 			}).children(
-				cover(h, screen, chapter, {height: 61, width: 42}),
+				cover(h, screen, chapter, {height: 44, width: 32}),
 				chapterCells(h, chapter, chapter.name === chapter.data.title ? '' : chapter.name)
 			)
 		)
 }
 
-// The series as the sidebar's pages under OPM, each with its number of chapters.
+function withNewCount(label: string, rows: readonly ChapterRow[]) {
+	const fresh = Array.countBy(rows, Struct.get('fresh'))
+	return fresh > 0 ? `${label} · ${fresh} new` : label
+}
+
+// Surface new chapters in the series menu without interrupting the reader.
 export function seriesPages(screen: OpmScreen): readonly NavPage[] {
 	return Array.map(listedSeries(screen.shelves), series => ({
 		count: Option.some(screen.shelves[series].length),
 		current: series === screen.series,
 		href: OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(series)}})),
-		label: SERIES_NAMES[series],
+		label: withNewCount(SERIES_NAMES[series], screen.shelves[series]),
 		mark: pipe(
 			Array.head(screen.shelves[series]),
 			Option.flatMap(chapter => Option.fromUndefinedOr(chapter.cover)),
@@ -138,6 +143,7 @@ export function chapterList(h: WebHost, screen: OpmScreen, read: PaneRead) {
 	const shown = Option.getOrUndefined(screen.preview.chapter)
 	const resume = Option.getOrUndefined(screen.resume)
 	const newest = screen.chapters.rows[0]
+	const count = countOf(screen.chapters.rows.length, 'chapter', 'chapters')
 	return {
 		content: () =>
 			list(h, {
@@ -155,7 +161,7 @@ export function chapterList(h: WebHost, screen: OpmScreen, read: PaneRead) {
 		],
 		lead: Predicate.isUndefined(newest) ? undefined : cover(h, screen, newest, {height: 28, width: 20}),
 		read,
-		subtitle: screen.chapters.empty ? undefined : countOf(screen.chapters.rows.length, 'chapter', 'chapters'),
+		subtitle: screen.chapters.empty ? undefined : withNewCount(count, screen.chapters.rows),
 		title: SERIES_NAMES[screen.series]
 	} satisfies ColumnOptions<never>
 }

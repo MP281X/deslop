@@ -1,4 +1,4 @@
-import {Array, Predicate, Record, Schema, String} from 'effect'
+import {Array, Record, Schema, String} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -69,7 +69,7 @@ function Entry<M>(
 		)
 }
 
-export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly SectionName[]} = {}) {
+export function ReadingSections<M>(h: WebHost<M>) {
 	const sections = {
 		contact: () =>
 			Section(
@@ -85,7 +85,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 							...(String.startsWith(item.href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {})
 						})
 						.class('portfolio-contact')
-						.style({...row, gap: '0.5rem', height: '1.75rem'})
+						.style({...row, gap: '0.5rem'})
 						.children(Icon(h, item.icon), h.span.children(item.label), h.span.children(item.value))
 				)
 			),
@@ -131,7 +131,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 			),
 		profile: () =>
 			h.header.children(
-				h.h1.children(ProfileScreen.name, Predicate.isUndefined(options.sections) && ReadStatus(h, {})),
+				h.h1.children(ProfileScreen.name, ReadStatus(h, {})),
 				h.span.style({color: 'var(--primary)'}).children(ProfileScreen.profile.title),
 				h.p.children(ProfileScreen.summary),
 				h.p.children(ProfileScreen.profile.location),
@@ -139,14 +139,18 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 					.class('portfolio-quick')
 					.attr('aria-label', 'Contact')
 					.children(
-						Array.map(ProfileScreen.quickContacts, contact =>
-							h.a
-								.key(contact.label)
-								.attrs({
-									href: contact.href,
-									...(String.startsWith(contact.href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {})
-								})
-								.children(Icon(h, contact.icon), contact.label)
+						Array.map(
+							[...ProfileScreen.quickContacts, {href: ProfileScreen.cvPath, icon: 'fileText', label: 'CV'} as const],
+							contact =>
+								h.a
+									.key(contact.label)
+									.attrs({
+										href: contact.href,
+										...(String.startsWith(contact.href, 'https://')
+											? {rel: 'noopener noreferrer', target: '_blank'}
+											: {})
+									})
+									.children(Icon(h, contact.icon), contact.label)
 						)
 					)
 			),
@@ -186,5 +190,5 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 	return h.div
 		.class('portfolio-column')
 		.style({'--edge-gap': '1.5rem', alignItems: 'center', zIndex: '10'})
-		.children(Array.map(options.sections ?? SectionName.literals, name => sections[name]()))
+		.children(Array.map(SectionName.literals, name => sections[name]()))
 }

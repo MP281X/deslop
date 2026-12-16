@@ -9,7 +9,6 @@ import {
 	Predicate,
 	Record,
 	String,
-	Struct,
 	Tuple,
 	pipe
 } from 'effect'
@@ -37,13 +36,37 @@ import type {
 } from '#telemetry/contract.ts'
 import {diagnosis, logLevelOf} from '#telemetry/shared.ts'
 
+// Apply the same boundary to result text, timeline logs and expanded details.
+export function diagnosticText(text: string) {
+	return pipe(
+		text,
+		String.replaceAll(/https?:\/\/[^\s]+/giu, '[URL]'),
+		String.replaceAll(/\b(?:Bearer|Basic)\s+[^\s,;]+/giu, '[credential]'),
+		String.replaceAll(
+			/\b(?:authorization|cookie|password|token|secret|api[_-]?key)\s*[:=]\s*[^\r\n]+/giu,
+			'[credential]'
+		)
+	)
+}
+
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.
 export function attributesFlat(attributes: Attributes, name: string, options: {readonly failedSpan: boolean}) {
 	const entries = pipe(
 		Record.toEntries(attributes),
 		Array.flatMap(entry => {
 			const value = entry[1]
-			if (Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) {
+			if (
+				Option.isSome(
+					String.match(
+						entry[0],
+						/(?:authorization|cookie|token|secret|password|api[_-]?key|^url\.(?:full|query|fragment|user|password)$)/iu
+					)
+				)
+			) {
+				return []
+			}
+			if (Predicate.isString(value)) return [[entry[0], diagnosticText(value)] as const]
+			if (Predicate.isNumber(value) || Predicate.isBoolean(value)) {
 				return [[entry[0], value] as const]
 			}
 			return []
@@ -53,8 +76,8 @@ export function attributesFlat(attributes: Attributes, name: string, options: {r
 			const value = entry[1]
 			if (
 				Array.contains(
-					// `url.full` already holds the path, query and host.
-					['service.name', 'rpc.system.name', 'url.scheme', 'server.port', 'url.path', 'url.query', 'server.address'],
+					// HTTP target details are supplied independently of the raw request URL.
+					['service.name', 'rpc.system.name', 'url.scheme', 'server.port', 'url.path', 'server.address'],
 					key
 				) ||
 				String.startsWith(key, 'code.')
@@ -86,7 +109,7 @@ const newestFailureLast = pipe(
 export function traceRow(row: FoundTrace) {
 	const side = sideOf(row.service, row.runtime)
 	const relay = Option.flatMap(row.relay, attributes => attributesFlat(attributes, 'Gateway.call', {failedSpan: false}))
-	const error = diagnosis(row)
+	const error = Option.map(diagnosis(row), diagnosticText)
 	return TraceRow.make({
 		app: appName(row.service),
 		at: row.start,
@@ -95,7 +118,7 @@ export function traceRow(row: FoundTrace) {
 		),
 		id: row.id,
 		ms: row.duration.pipe(Duration.toMillis, Number.round(1), Duration.millis),
-		operation: row.name,
+		operation: diagnosticText(row.name),
 		server: pipe(
 			relay,
 			Option.flatMap(Record.get('mcp.server')),
@@ -114,10 +137,11 @@ export function traceRow(row: FoundTrace) {
 }
 
 export function compactLog(log: DiagnosticLog) {
+	const message = diagnosticText(log.message)
 	return CompactLog.make({
 		at: log.time,
-		...Struct.pick(log, ['message']),
 		level: logLevelOf(log.severity),
+		message,
 		span: Option.map(Option.all({spanId: log.spanId, traceId: log.traceId}), SpanLocator.of)
 	})
 }

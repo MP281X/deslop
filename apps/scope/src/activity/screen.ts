@@ -168,7 +168,7 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 }
 
 // What the screen reads: the account, the overview and the home's activity of the range, the metrics while shown, the picked trace and its diagnostics, and the route.
-export function subscriptionsOf(model: Model, now: DateTime.Utc) {
+export function subscriptionsOf(model: Model, now: DateTime.Utc, platform: {readonly web: boolean}) {
 	const traced = traceReadsOf(model)
 	const trace = Option.getOrUndefined(
 		Option.map(traced.id, id => TimelineQuery.make({id, span: traced.selected.pickedSpan}))
@@ -201,7 +201,11 @@ export function subscriptionsOf(model: Model, now: DateTime.Utc) {
 				)
 			)
 		),
-		...diagnosticSubscriptions(traced.diagnostics, Message.Diagnostic),
+		// The web’s span rows subscribe independently while expanded.
+		...diagnosticSubscriptions(
+			platform.web ? {span: Option.none(), trace: traced.diagnostics.trace} : traced.diagnostics,
+			Message.Diagnostic
+		),
 		watching &&
 			Subscription.make('Scope/Overview', rangeOf(model.route.search), range =>
 				observeRead(

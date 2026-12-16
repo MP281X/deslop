@@ -8,7 +8,7 @@ import {dayOf, inZone} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {Action, StashRoute, articleOf, navigation, parentOf, newestTag, tagOf, rangeOf} from '#reads'
+import {Action, StashRoute, articleOf, navigation, parentOf, sourceTag, newestTag, tagOf, rangeOf} from '#reads'
 
 import {Message, paneOf, settle, tagOfRowId, tagPreviews, valueOf, viewOf} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
@@ -100,7 +100,11 @@ export function showing(model: Model, next: Model) {
 }
 
 export function articleSearch(model: Model) {
-	return {range: Option.some(rangeOf(model.route)), tag: shownTag(model)}
+	// Search spans every tag. Only a sibling opened from the tag's list inherits that tag.
+	const tag = String.isEmpty(String.trim(model.search.text))
+		? Option.orElse(sourceTag(model.route), () => shownTag(model))
+		: Option.none<TagName>()
+	return {range: Option.some(rangeOf(model.route)), tag}
 }
 
 export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {

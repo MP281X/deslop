@@ -47,6 +47,7 @@ const POST = 'https://example.com/article'
 const VIDEO = 'https://www.youtube.com/watch?v=USeyDcWyVCc'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
+const SECOND = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 const USER = UserId.make('github:1')
 const GONE = NotesError.make({message: 'The post is gone.', reason: Option.some('Unreachable')})
 const REFUSAL = MediaError.make({
@@ -323,6 +324,37 @@ it.layer(NodeServices.layer)(test => {
 				[transient.status, transient.failure, transient.issue],
 				['failed', Option.some('Transient'), Option.some('Stash could not hear the video.')]
 			)
+		})
+	)
+
+	test.effect(
+		'retries one failed update and keeps its saved copy until the new read succeeds',
+		Effect.fnUntraced(function* () {
+			const failing = yield* Ref.make(1)
+			const server = yield* start(failing, yield* Ref.make('interface'))
+			const other = UserId.make('github:2')
+			for (const id of [FIRST, SECOND]) {
+				yield* server.sql`INSERT INTO notes(id,createdAt,requester,source,status,title,summary,text,content,url,rereadIssue)
+					VALUES(${id},1,${USER},'Website','ready','Saved','Original',${POST},'Old copy',${POST},'private provider details')`
+			}
+			yield* server.notes.retry(other, FIRST)
+			const kept = yield* server.article.pipe(
+				Stream.filter(note => Option.contains(note.rereadIssue, GONE.message)),
+				Stream.runHead,
+				Effect.flatMap(Effect.fromOption)
+			)
+			assert.deepStrictEqual(
+				[kept.requester, kept.content, kept.summary, kept.status],
+				[other, 'Old copy', 'Original', 'ready']
+			)
+			yield* server.notes.retry(other, FIRST)
+			const updated = yield* server.article.pipe(
+				Stream.filter(note => Option.isSome(note.document)),
+				Stream.runHead,
+				Effect.flatMap(Effect.fromOption)
+			)
+			assert.deepStrictEqual([updated.title, updated.rereadIssue], ['An article', Option.none()])
+			assert.deepStrictEqual((yield* server.notes.get(SECOND)).rereadIssue, Option.some('private provider details'))
 		})
 	)
 

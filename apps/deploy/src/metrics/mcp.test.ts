@@ -152,7 +152,7 @@ it('aggregates apps across the whole window rather than only the latest sample a
 	const result = focusedResourceHistory({history, snapshot}, input)
 
 	assert.deepStrictEqual(result.host, Option.some('worker'))
-	assert.deepStrictEqual(Array.map(result.apps, Struct.get('name')), ['gateway', 't3code', 'scope'])
+	assert.deepStrictEqual(Array.map(result.apps, Struct.get('name')), ['gateway', 'T3 Code', 'scope'])
 	assert.deepStrictEqual(result.apps[0]?.cpu, Option.some(20))
 	assert.deepStrictEqual(result.apps[0]?.cpuMax, Option.some(40))
 	assert.strictEqual(result.apps[0]?.mib, 100)
@@ -182,7 +182,7 @@ it('defaults to 60 minutes, memory sort, limit 10 and series false', () => {
 	assert.isFalse(input.series)
 
 	const result = focusedResourceHistory({history, snapshot}, input)
-	assert.deepStrictEqual(Array.map(result.apps, Struct.get('name')), ['t3code', 'scope', 'gateway', 'stash'])
+	assert.deepStrictEqual(Array.map(result.apps, Struct.get('name')), ['T3 Code', 'scope', 'gateway', 'stash'])
 })
 
 it('filters by app substring and adds aligned per-app series only when series=true', () => {
@@ -247,4 +247,18 @@ it('weights partial machine slots by measured time and keeps current CPU separat
 	const result = focusedResourceHistory({history: read, snapshot}, Schema.decodeSync(ResourceHistoryInput)({}))
 	assert.deepEqual(result.cpuPct.mean, Option.some(2))
 	assert.deepEqual(Option.flatMap(result.now, Struct.get('cpuPct')), Option.some(90))
+})
+
+it('breaks apparent ties on unrounded readings before limiting the result', () => {
+	const close = Sample.make(
+		Struct.assign(latest, {
+			apps: Option.some([
+				AppSample.make({cpu: Option.some(1.04), cpuCoverage: Option.some(MINUTE), id: GATEWAY, memory: MIB}),
+				AppSample.make({cpu: Option.some(0.96), cpuCoverage: Option.some(MINUTE), id: SCOPE, memory: 500 * MIB})
+			])
+		})
+	)
+	const window = HistoryRead.make(Struct.assign(history, {samples: [close], slots: [Option.some(close)]}))
+	const input = Schema.decodeSync(ResourceHistoryInput)({limit: 1, minutes: 60, sort: 'cpu'})
+	assert.strictEqual(focusedResourceHistory({history: window, snapshot}, input).apps[0]?.name, 'gateway')
 })

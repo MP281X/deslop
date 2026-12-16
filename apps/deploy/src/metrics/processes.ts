@@ -21,12 +21,11 @@ import {
 } from 'effect'
 
 import type {AppHistoryFrame, AppHour, ProcessTotal, ProcessTracks, ProcessSample} from './contract.ts'
-import {ProcessTrack} from './contract.ts'
 import {historySlot} from './history.ts'
 import {historyFrames, packAppHistory, processAverage, processKey, sameHistoryInfo} from './shared.ts'
 import type {HistoryRows, HistorySnapshot} from './shared.ts'
 
-import {AppRequest, EXECUTABLE_TRACK_PREFIX, ProcessLabel} from '#inventory/contract.ts'
+import {AppRequest, EXECUTABLE_TRACK_PREFIX, ProcessLabel, ProcessTrack} from '#inventory/contract.ts'
 import type {DeployError} from '#machine/contract.ts'
 
 const HOUR = Duration.hours(1)

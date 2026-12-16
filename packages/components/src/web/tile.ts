@@ -24,7 +24,7 @@ export type TileOptions = MarkOptions & {
 	readonly tint?: string
 }
 
-// The neutral square every service's mark sits on.
+// Keep each mark on the same baseline.
 const tile = {
 	...positioned,
 	alignItems: 'center',
@@ -33,7 +33,7 @@ const tile = {
 	justifyContent: 'center'
 } satisfies Html.Style
 
-// A logo on the neutral square tile every service shares, or a glyph in its colour.
+// A service logo or a glyph in its colour.
 export function LogoTile<M>(h: Html.H<M>, options: TileOptions) {
 	return h.span
 		.class('design-tile')

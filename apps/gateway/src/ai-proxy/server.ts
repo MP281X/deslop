@@ -193,7 +193,9 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			Request: AiKey.fields.owner,
 			Result: AiKeyEntry,
 			execute: owner =>
-				sql`SELECT addedAt, provider, last4, lastStatus FROM ${sql(AiKey.table)} WHERE owner = ${owner} ORDER BY provider`
+				// Even a short, rejected key must hide something between the longest prefix (sk-ant-) and its suffix.
+				sql`SELECT addedAt, provider, CASE WHEN length(secret) > 11 THEN last4 ELSE '' END AS last4, lastStatus
+					FROM ${sql(AiKey.table)} WHERE owner = ${owner} ORDER BY provider`
 		})
 		const findKey = SqlSchema.findOneOption({
 			Request: Schema.Struct({owner: AiKey.fields.owner, provider: AiProvider}),

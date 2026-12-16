@@ -16,7 +16,7 @@ import {
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
+import {appView} from '@deslop/runtime/server/mcp-app'
 
 import {
 	ChapterNumber,
@@ -36,7 +36,7 @@ import {
 	Position
 } from './contract.ts'
 import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
-import {LATEST, latestView} from './mcp-app.ts'
+import {LATEST} from './mcp-app.ts'
 import {Chapters} from './server.ts'
 
 // A chapter as the model and the page see it: no page or cover links, only where reading stands.
@@ -53,7 +53,8 @@ export class ChapterRow extends Schema.Class<ChapterRow, {readonly brand: unique
 export class SeriesLatest extends Schema.Class<SeriesLatest, {readonly brand: unique symbol}>('opm/SeriesLatest')({
 	latest: Schema.OptionFromOptionalKey(ChapterRow),
 	name: Schema.String,
-	newer: Schema.Int,
+	newer: Schema.Natural,
+	resume: Schema.OptionFromOptionalKey(ChapterRow),
 	series: Series
 }) {}
 
@@ -65,7 +66,7 @@ export class MarkInput extends Schema.Class<MarkInput, {readonly brand: unique s
 
 export const latestTools = Toolkit.make(
 	Tool.make('latest_chapters', {
-		description: 'Latest manga and webcomic chapters, reading status and new counts.',
+		description: 'Newest manga and webcomic chapters, new counts and where to resume. Page indexes start at zero.',
 		failure: ChaptersError,
 		parameters: Tool.EmptyParams,
 		success: Schema.Struct({series: Schema.Array(SeriesLatest)})
@@ -73,21 +74,12 @@ export const latestTools = Toolkit.make(
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(LATEST)),
-	Tool.make('recent_chapters', {
-		description: 'Each series’ newest chapter and the one to pick up, for the latest chapters page.',
-		failure: ChaptersError,
-		parameters: Tool.EmptyParams,
-		success: McpFragment
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appOnly(LATEST)),
 	Tool.make('mark_chapter', {
 		description:
 			'Mark one chapter read or unread, only when the user asks; unread forgets where reading stood, so it opens from its first page.',
 		failure: Schema.Union([ChaptersError, ReadingError]),
 		parameters: MarkInput,
-		success: Schema.Struct({...ChapterRow.fields, newer: Schema.Int})
+		success: Schema.Struct({chapter: ChapterRow, shelf: SeriesLatest})
 	})
 		.annotate(Tool.Destructive, false)
 		.annotate(Tool.Idempotent, true)
@@ -126,10 +118,18 @@ export function latestOf(rows: readonly ChapterRow[]) {
 				Array.map(Struct.get('number'))
 			)
 		)
+		const newer = Array.filter(own, row => isNewRelease(row.reading, row.number, opened))
+		const resume = pipe(
+			own,
+			Array.findFirst(row => row.reading === 'reading'),
+			Option.orElse(() => Array.last(newer)),
+			Option.filter(row => row !== own[0])
+		)
 		return SeriesLatest.make({
 			latest: Array.head(own),
 			name: SERIES_NAMES[series],
-			newer: Array.length(Array.filter(own, row => isNewRelease(row.reading, row.number, opened))),
+			newer: newer.length,
+			resume,
 			series
 		}) satisfies SeriesLatest
 	})
@@ -151,13 +151,14 @@ export const latestToolHandlers = latestTools.toLayer(
 				const catalogue = yield* Effect.flatMap(Stream.runHead(chapters.events), Effect.fromOption)
 				const progress = yield* readProgress
 				const positions = HashMap.fromIterable(Array.map(progress.upserted, point => Tuple.make(point.key, point)))
-				return {entries: catalogue.upserted, positions, progress, rows: chapterRows(catalogue.upserted, positions)}
+				return {entries: catalogue.upserted, positions, progress}
 			}),
 			'NoSuchElementError',
 			cause => Effect.fail(ChaptersError.make({cause: Option.some(cause), message: 'The chapters could not be read.'}))
 		)
 		return latestTools.of({
-			latest_chapters: () => Effect.map(snapshot, read => ({series: latestOf(read.rows)})),
+			latest_chapters: () =>
+				Effect.map(snapshot, read => ({series: latestOf(chapterRows(read.entries, read.positions))})),
 			// A mark is written once, against the version it read; a commit from another reader in between is reported, not overwritten.
 			mark_chapter: Effect.fnUntraced(function* (input) {
 				const read = yield* snapshot
@@ -186,28 +187,12 @@ export const latestToolHandlers = latestTools.toLayer(
 					Array.map((yield* readProgress).upserted, point => Tuple.make(point.key, point))
 				)
 				const rows = chapterRows(read.entries, positions)
-				const newer = pipe(
-					rows,
-					latestOf,
-					Array.findFirst(value => value.series === input.series),
-					Option.match({onNone: Function.constant(0), onSome: value => value.newer})
-				)
-				return yield* pipe(
-					rows,
-					Array.findFirst(row => row.series === input.series && row.number === input.number),
-					Effect.fromOption,
-					Effect.mapBoth({
-						onFailure: () => ReadingError.make({message: 'The chapter is unavailable.'}),
-						onSuccess: chapter => Struct.assign(chapter, {newer})
-					})
-				)
-			}),
-			// The page's rows in the web app's order, newest first, as its reducer keeps the catalogue.
-			recent_chapters: Effect.fnUntraced(function* () {
-				const read = yield* snapshot
-				const now = yield* DateTime.now
-				const entries = Array.sort(read.entries, Order.flip(byChapterNumber))
-				return yield* renderMcp(h => latestView(h, {entries, now, positions: read.positions}))
+				const shelf = Array.findFirst(latestOf(rows), value => value.series === input.series)
+				const chapter = Array.findFirst(rows, row => row.series === input.series && row.number === input.number)
+				if (Option.isNone(shelf) || Option.isNone(chapter)) {
+					return yield* ReadingError.make({message: 'The chapter is unavailable.'})
+				}
+				return {chapter: chapter.value, shelf: shelf.value}
 			})
 		})
 	})

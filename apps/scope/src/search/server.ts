@@ -30,7 +30,7 @@ import {
 	TracesAnswer
 } from './contract.ts'
 import type {FindTracesParams, ListOperationsParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
-import {attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
+import {attributesFlat, diagnosticText, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
 
 import {LOG_LEVELS, Log, LogCursor, SourceLog, Span, appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
@@ -242,19 +242,20 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					input.limit
 				)
 				return LogsAnswer.make({
-					logs: Array.map(page.items, log =>
-						LogRow.make({
+					logs: Array.map(page.items, log => {
+						const message = diagnosticText(log.message)
+						return LogRow.make({
 							app: appName(log.service),
 							at: log.time,
 							attrs: attributesFlat(log.attributes, '', {failedSpan: false}),
 							id: log.id,
-							...Struct.pick(log, ['message']),
 							level: logLevelOf(log.severity),
+							message,
 							side: sideOf(log.service, log.runtime),
 							span: log.spanId,
 							trace: log.traceId
 						})
-					),
+					}),
 					nextCursor: Option.map(page.last, LogCursor.after)
 				})
 			}, asTelemetryError),

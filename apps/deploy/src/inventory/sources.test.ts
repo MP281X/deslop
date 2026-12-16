@@ -136,11 +136,13 @@ it.layer(Digest.layerWebCrypto)(test => {
 						url: Option.none()
 					})
 				],
-				read.records
+				read.records,
+				read.time
 			)
 			const wire = yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))(
 				Snapshot.make({items, sources: [], time: read.time})
 			)
+			assert.strictEqual(Array.fromIterable(String.matchAll(wire, /"(?:pid|parent)":/gu)).length, 0)
 			assert.include(wire, '"label":{"detail":"","name":"node"}')
 			assert.strictEqual(Array.fromIterable(String.matchAll(wire, /_MARKER/gu)).length, 0)
 		})

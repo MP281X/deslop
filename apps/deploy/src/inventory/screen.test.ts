@@ -10,7 +10,7 @@ import {
 	InventoryWatch,
 	ItemId,
 	PortItem,
-	Process,
+	ProcessTrack,
 	ProcessLabel,
 	SourceRead,
 	UnitId
@@ -19,7 +19,7 @@ import {absenceConfirmed, badgeOf, listItem, rowsOf} from './screen.ts'
 
 import {LIVE, ProcessPick, appDetail, processSection} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
-import {AppHour, ProcessDays, ProcessHistory, ProcessTrack, ProcessUsage} from '#metrics/contract.ts'
+import {AppHour, ProcessDays, ProcessHistory, ProcessUsage} from '#metrics/contract.ts'
 import {processKey} from '#metrics/shared.ts'
 
 const SERVICE = InventoryItem.make({
@@ -104,7 +104,7 @@ function unit(name: string, health: InventoryItem['health'], memory: number) {
 		kind: 'service',
 		name: UnitId.make(`${name}.service`),
 		processes: Option.some([
-			Schema.decodeSync(Process)({label: {detail: '', name: 'node'}, memory, name: 'node', parent: 0, pid: 1})
+			Schema.decodeSync(ProcessTrack)({key: 'executable:node', label: {detail: '', name: 'node'}, memory})
 		]),
 		scope: Option.some('user'),
 		state: 'active',

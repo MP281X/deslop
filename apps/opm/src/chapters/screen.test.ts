@@ -211,6 +211,22 @@ it('settles quick turns in either direction and ignores stale placements and imp
 	assert.strictEqual(pageOf(settleTurn(model, {...swipe, page: 99})), 0)
 })
 
+it('carries a verified run of turns to a pending chapter without saving skipped pages', () => {
+	const first = manga(253, ['a', 'b', 'c', 'd'])
+	const next = manga(254, ['e', 'f'])
+	const model = {...catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))), renderer: 1}
+	const edge = settleTurn(model, {from: '0', page: 4, placed: 0, renderer: 1})
+	assert.isTrue(Option.exists(edge.reader, Struct.get('edge')))
+	assert.isEmpty(visibleSaves(edge).updates)
+	const arrived = rested(manifested(edge, keyOf(next), answer(next)), 4)
+	assert.strictEqual(pageOf(arrived), 4)
+	const loaded = visibleSaves(imageOf(arrived, {aspect: 0.7, index: 4, src: 'e'}))
+	assert.deepStrictEqual(
+		Array.map(loaded.updates, save => save.intent.chapter.number),
+		[254]
+	)
+})
+
 it('keeps a swipe on its way when a wide page further on decodes, and re-places the pager when the spread shown splits', () => {
 	const pages = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const
 	const model = {...open(manga(253, pages)), readerSize: ReaderSize.make({height: 669, width: 951}), renderer: 1}

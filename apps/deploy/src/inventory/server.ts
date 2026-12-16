@@ -147,14 +147,12 @@ export class Inventory extends Context.Service<
 			const machineSources = inventorySources(command, listeners.withProbes, settled)
 			const [services, invalidateServices] = yield* Effect.cachedInvalidateWithTTL(machineSources.services, '4 seconds')
 			const measuredProcesses = Cache.get(scans, 'inventory').pipe(
-				Effect.flatMap(current => measure(processState, current)),
-				Effect.matchEffect({
-					onFailure: cause =>
-						Effect.map(Ref.get(processState), state => ({
-							error: Option.some(cause.message),
-							records: Option.match(state, {onNone: Array.empty, onSome: read => read.readings})
-						})),
-					onSuccess: records => Effect.succeed({error: Option.none<string>(), records})
+				Effect.flatMap(current =>
+					Effect.map(measure(processState, current), records => ({records, time: current.time}))
+				),
+				Effect.match({
+					onFailure: cause => ({error: Option.some(cause.message), scan: Option.none()}),
+					onSuccess: measurement => ({error: Option.none<string>(), scan: Option.some(measurement)})
 				})
 			)
 
@@ -167,10 +165,11 @@ export class Inventory extends Context.Service<
 						const [units, rest] = yield* Effect.all([services, machineSources.rest], {concurrency: 'unbounded'})
 						const sources = [...units, ...rest]
 						const collected = yield* Fiber.join(processing)
-						const items = attachProcesses(
-							Array.flatMap(sources, source => source.items),
-							collected.records
-						)
+						const raw = Array.flatMap(sources, source => source.items)
+						const items = Option.match(collected.scan, {
+							onNone: () => raw,
+							onSome: measurement => attachProcesses(raw, measurement.records, measurement.time)
+						})
 						yield* Effect.annotateCurrentSpan(
 							'failed',
 							Array.length(Array.filter(items, item => item.health === 'error'))

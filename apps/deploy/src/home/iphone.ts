@@ -109,13 +109,13 @@ function overviewRow(
 							(theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 								.prop('spacing', 12)
 								.children(
-									gauge(theme, 'CPU', options.usage.cpu, {history: options.history, whole: options.whole.cpu}),
-									gauge(theme, 'RAM', options.usage.memory, {history: options.history, whole: options.whole.memory}),
 									...Option.toArray(
 										Option.map(options.disk, disk =>
-											gauge(theme, 'Disk', disk.used, {history: options.history, whole: disk.total})
+											gauge(theme, 'Disk used', disk.used, {history: options.history, whole: disk.total})
 										)
-									)
+									),
+									gauge(theme, 'CPU', options.usage.cpu, {history: options.history, whole: options.whole.cpu}),
+									gauge(theme, 'RAM', options.usage.memory, {history: options.history, whole: options.whole.memory})
 								),
 						// A job's next run or a port's state ends the row, across the gauges' width, as on the web.
 						onSome: line =>

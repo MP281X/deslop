@@ -36,7 +36,7 @@ import {artwork} from './artwork.gen.ts'
 import {NoteId, NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
 import {
 	CaptureOffer,
-	Clipboard,
+	DroppedItem,
 	captureTarget,
 	coverPath,
 	isYouTube,
@@ -116,6 +116,7 @@ export const Message = UiSchema.TaggedEnum({
 	ConfirmDelete: {id: NoteId},
 	DismissDelete: {},
 	DismissedProblem: {},
+	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
 	ListShown: {shown: Schema.Boolean},
@@ -126,7 +127,6 @@ export const Message = UiSchema.TaggedEnum({
 	// `/` on the web, which shows the search field and moves focus to it.
 	OpenSearch: {},
 	Page: {result: Model.fields.page, tag: Schema.String},
-	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	Route: {route: StashRoute},
 	Run: {action: Action},
@@ -225,7 +225,7 @@ export function begin(model: Model, action: Action) {
 	})
 }
 
-// A write answered: a failure says why and wakes its row at once; a success keeps the row waiting until the note it changed arrives, then plays its haptic. A capture has no row to wait in.
+// A write answered: a failure says why and wakes its row at once; a success keeps the row waiting until the note it changed arrives, then plays its haptic. A capture has no row to wait in. A retry can already have failed identically when the next update arrives.
 export function settle(model: Model, action: Action, problem: Option.Option<string>) {
 	const id = writtenNote(action)
 	const isWrite = !Action.isAnyOf(['OpenLink'])(action)
@@ -238,7 +238,11 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
 			if (!Option.contains(id, found.id)) return Result.succeed(found)
-			if (Option.isSome(problem) || Action.isAnyOf(['Capture'])(action) || changed(found, valueOf(model.notes))) {
+			if (
+				Option.isSome(problem) ||
+				Action.isAnyOf(['Capture', 'Retry'])(action) ||
+				changed(found, valueOf(model.notes))
+			) {
 				return Result.failVoid
 			}
 			return Result.succeed(Waiting.make({before: found.before, id: found.id, settled: true}))

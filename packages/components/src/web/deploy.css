@@ -1,98 +1,3 @@
-.deploy-row-content {
-	align-items: center;
-	display: grid;
-}
-.deploy-name {
-	align-items: center;
-	display: flex;
-	gap: 12px;
-	min-width: 0;
-}
-/* Folded, the list stands alone, so the machine shown beside it on a wider screen is not marked. */
-@media (width < 640px) {
-	.deploy-machine.design-row:has(> [aria-current='true']) {
-		background: none;
-	}
-}
-
-/* The mark and two gauges share the same columns across workloads. */
-.deploy-row-content[data-overview] {
-	column-gap: 16px;
-	grid-template-areas: none;
-	grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
-	min-height: 44px;
-	padding-block: 0;
-}
-.deploy-row-content[data-overview] > * {
-	grid-area: auto;
-}
-.deploy-row-content[data-overview] .deploy-name {
-	grid-column: auto;
-	padding: 0;
-}
-/* The machine's row adds its disks as a third gauge. */
-.deploy-machine .deploy-row-content[data-overview] {
-	grid-template-columns: 24px repeat(3, minmax(0, 1fr));
-}
-/* The name gets the width of both gauges, even in a narrow sidebar. */
-.deploy-row-content[data-overview]:has(> .design-row-title) {
-	padding-block: 8px;
-	row-gap: 4px;
-}
-.deploy-row-content[data-overview]:has(> .design-row-title) .deploy-name {
-	grid-row: 1 / 3;
-}
-.deploy-row-content[data-overview] > .design-row-title {
-	grid-column: 2 / -1;
-	overflow-wrap: anywhere;
-	white-space: normal;
-}
-/* A job's next run or a port's state ends the row, across the meters' columns. */
-.deploy-row-content[data-overview] > .design-row-value {
-	grid-column: 2 / -1;
-	justify-self: end;
-}
-.deploy-gauge {
-	align-items: center;
-	color: var(--ink2);
-	display: flex;
-	gap: 8px;
-	min-width: 0;
-}
-.deploy-gauge > .design-meter,
-.deploy-gauge > .deploy-pending {
-	flex: 1;
-}
-/* A meter still reading: its bare track, breathing until the hour arrives; a dash is a reading that never came. */
-.deploy-pending {
-	animation: deploy-pending 1.2s ease-in-out infinite alternate;
-	background: var(--track);
-	border-radius: 4px;
-	display: block;
-	height: 4px;
-	min-width: 0;
-	opacity: 0.6;
-}
-@keyframes deploy-pending {
-	to {
-		opacity: 0.2;
-	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.deploy-pending {
-		animation: none;
-		opacity: 0.35;
-	}
-}
-/* How old the list is once it isn't live, at its first heading's end. */
-.deploy-age {
-	align-items: center;
-	color: var(--ink3);
-	display: inline-flex;
-	font-variant-numeric: tabular-nums;
-	gap: 4px;
-	white-space: nowrap;
-}
 /* The ten days behind the hour sit lower than the hour's own lines. */
 [data-app='deploy'] .deploy-context .design-plot {
 	--plot-height: clamp(56px, 8dvh, 88px);
@@ -167,10 +72,11 @@
 	max-inline-size: 1072px;
 }
 .deploy-monitor {
-	--name-width: clamp(160px, 24%, 224px);
+	--name-width: clamp(128px, 29%, 176px);
 	--more: 32px;
 	--gap: 16px;
-	--inset: 8px;
+
+	font: 400 13px/18px var(--font-sans);
 	font-variant-numeric: tabular-nums;
 }
 .deploy-lane {
@@ -178,7 +84,7 @@
 	grid-template-columns: var(--name-width) repeat(2, minmax(0, 1fr));
 	align-items: center;
 	column-gap: var(--gap);
-	padding-inline: var(--inset) calc(var(--more) + var(--inset));
+	padding: 0 var(--more) 0 0;
 	width: 100%;
 	box-sizing: border-box;
 }
@@ -213,22 +119,51 @@
 	color: var(--ink2);
 	font: 400 12px/16px var(--font-sans);
 }
+[data-app='deploy'] .split-head:has(.deploy-caption) {
+	min-height: 44px;
+	gap: 8px;
+}
+[data-app='deploy'] .split-head:has(.deploy-caption) > h1 {
+	flex: none;
+	font: 500 14px/20px var(--font-sans);
+}
+[data-app='deploy'] .split-head:has(.deploy-caption) > .split-lead {
+	margin: 0;
+}
+[data-app='deploy'] .split-controls:has(.deploy-caption),
 .deploy-caption {
-	padding-inline: var(--inset);
-	border-bottom: 1px solid var(--hairline);
+	flex: 1;
+	min-width: 0;
 }
 .deploy-caption a {
 	color: var(--ink);
-	font-weight: 500;
+	font: 500 14px/20px var(--font-sans);
 	min-height: 32px;
+	min-width: 0;
+	text-decoration: none;
+}
+.deploy-caption a > span:last-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .deploy-caption [role='status'] {
 	margin-inline-end: auto;
 }
 .deploy-caption time {
-	border-inline-start: 1px solid var(--hairline);
-	padding-inline-start: 8px;
+	font-variant-numeric: tabular-nums;
 	min-width: 5ch;
+}
+.deploy-monitor .design-tile,
+.split-head:has(.deploy-caption) .design-tile {
+	height: 20px;
+	width: 20px;
+	background: none;
+	border: none;
+}
+.deploy-monitor .design-tile > img,
+.split-head:has(.deploy-caption) .design-tile > img {
+	width: 100%;
+	height: 100%;
 }
 .deploy-sort button {
 	min-height: 32px;
@@ -248,13 +183,6 @@
 .deploy-caption a:hover {
 	color: var(--ink);
 }
-.deploy-disk {
-	flex-wrap: wrap;
-	width: 80%;
-}
-.deploy-disk .design-meter {
-	width: 100%;
-}
 .deploy-totals {
 	padding-block-end: 12px;
 }
@@ -264,7 +192,8 @@
 }
 .deploy-main .deploy-lane,
 .deploy-details {
-	min-height: calc(28px + 12px);
+	font-weight: 500;
+	min-height: 36px;
 }
 .deploy-details {
 	position: absolute;
@@ -296,19 +225,39 @@
 	flex: none;
 	width: 12px;
 }
-.deploy-processes .deploy-lane {
-	min-height: 44px;
-	padding-inline-start: var(--inset);
+[data-app='deploy'] [data-process] {
+	padding-inline-start: calc(min(var(--depth), 5) * 12px);
 }
-.deploy-processes small {
-	font-size: inherit;
-	color: var(--ink3);
-	overflow-wrap: anywhere;
+.deploy-processes .deploy-lane {
+	min-height: 32px;
+}
+.deploy-processes .deploy-lane + [data-root] {
+	border-top: 1px solid var(--hairline);
 }
 .deploy-processes .deploy-identity {
-	padding-inline-start: 12px;
 	min-width: 0;
 	gap: 4px;
+	padding-inline-start: calc(16px + min(var(--depth), 4) * 16px);
+}
+.deploy-processes .deploy-label {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.deploy-processes [data-stopped] .design-icon:last-child {
+	color: var(--ink2);
+}
+.deploy-processes .deploy-lane:hover {
+	background: var(--hover);
+}
+.deploy-processes .deploy-lane[aria-pressed='true'] {
+	background: color-mix(in srgb, var(--progress) 12%, transparent);
+	color: var(--ink);
+	font-weight: 500;
+	--trace: var(--progress);
+}
+.deploy-processes .deploy-lane[aria-pressed='true'] .deploy-track:after {
+	background: var(--ink);
+	opacity: 0.8;
 }
 .deploy-message {
 	padding: 8px 16px;
@@ -342,50 +291,61 @@
 	pointer-events: none;
 }
 .deploy-totals .deploy-track {
-	height: 76px;
+	height: 56px;
 	color: var(--ink2);
 	background: linear-gradient(to bottom, var(--hairline) 1px, transparent 1px) 0 0 / 100% 50%;
+}
+.deploy-readout {
+	display: none;
+	position: absolute;
+	inset: 0 auto auto 0;
+	background: var(--surface);
+	color: var(--ink);
+	font: 500 12px/16px var(--font-sans);
+	pointer-events: none;
+}
+.deploy-totals:has(:focus-visible) .deploy-readout {
+	display: block;
 }
 .deploy-totals .deploy-track:after {
 	inset-block: 0;
 	opacity: 1;
 }
-@media (pointer: coarse) {
-	.deploy-monitor {
-		--more: 44px;
-	}
-	.deploy-monitor :is(button, a) {
-		min-height: 44px;
-	}
-}
-@container (width < 560px) {
+@container (width < 520px) {
 	.deploy-monitor {
 		--gap: 8px;
-		--name-width: clamp(100px, 36%, 152px);
-		--inset: 0px;
+		--name-width: clamp(110px, 36%, 144px);
 		font: 400 12px/16px var(--font-sans);
 	}
 	.deploy-identity,
-	.deploy-sort button {
+	.deploy-sort button,
+	.deploy-caption,
+	.deploy-caption a {
 		gap: 4px;
 	}
 	.deploy-processes .deploy-identity {
-		display: grid;
-		grid-template-columns: 24px minmax(0, 1fr);
-		row-gap: 0;
+		padding-inline-start: calc(4px + min(var(--depth), 4) * 12px);
 	}
-	.deploy-processes .design-tile {
-		grid-row: span 2;
+	.deploy-totals .deploy-track {
+		height: 46px;
 	}
-	.deploy-processes .deploy-identity small {
-		grid-column: 2;
+	[data-app='deploy'] .split-head:has(.deploy-caption) > h1,
+	.deploy-caption a {
+		font: 500 12px/16px var(--font-sans);
+	}
+	[data-app='deploy'] .split-head:has(.deploy-caption),
+	[data-app='deploy'] .split-controls:has(.deploy-caption) {
+		gap: 4px;
 	}
 }
-.deploy-identity small {
-	flex: none;
-}
-.deploy-main .deploy-lane[aria-expanded='true'] .deploy-identity {
-	grid-column: 1 / -1;
+@container (width < 320px) {
+	.deploy-caption a .design-icon,
+	.deploy-caption > span:nth-last-child(2) {
+		display: none;
+	}
+	.deploy-monitor {
+		--more: 24px;
+	}
 }
 .deploy-main .deploy-lane[aria-expanded='true'] .deploy-label {
 	white-space: normal;

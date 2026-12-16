@@ -30,17 +30,17 @@ import {LocalBoard} from '#itinerary/contract.ts'
 const IMAGE_ERROR = 'The booking image is too large.'
 const PDF_TYPE = 'application/pdf'
 
-it('opens a dropped booking in the Paste draft and refuses a second input until it finishes', () => {
+it('opens a dropped booking in the booking draft and refuses a second input until it finishes', () => {
 	const input = bookingFile(
 		Option.some(new PickedBooking(Effect.succeed(TicketSource.cases.pdf.make({pdf: Uint8Array.of(37)}))))
 	)
-	const pasted = startBooking(
+	const typed = startBooking(
 		BookingDraft.make(Struct.assign(BookingDraft.empty, {open: true})),
 		BookingCapture.make({dropped: false, input: Option.some(input)})
 	)
 	const dropped = startBooking(BookingDraft.empty, BookingCapture.make({dropped: true, input: Option.some(input)}))
 	assert.isTrue(Option.isSome(dropped), 'Drop did not open the booking draft')
-	assert.deepStrictEqual(dropped, pasted)
+	assert.deepStrictEqual(dropped, typed)
 	assert.isTrue(Option.exists(dropped, capture => Option.contains(capture.intent, input)))
 	assert.deepStrictEqual(
 		Option.flatMap(dropped, capture =>
@@ -53,7 +53,7 @@ it('opens a dropped booking in the Paste draft and refuses a second input until 
 	)
 })
 
-it('imports a dropped link without replacing the open Paste draft', () => {
+it('imports a dropped link without replacing the open booking draft', () => {
 	const draft = BookingDraft.make(Struct.assign(BookingDraft.empty, {open: true}))
 	const input = ImportIntent.cases.Text.make({text: 'https://example.com/booking'})
 	assert.deepStrictEqual(

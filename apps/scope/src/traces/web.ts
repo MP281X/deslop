@@ -3,6 +3,7 @@ import {
 	Duration,
 	Effect,
 	Function,
+	HashSet,
 	MutableRef,
 	Number,
 	Option,
@@ -10,15 +11,16 @@ import {
 	Schema,
 	Stream,
 	String,
-	Struct,
 	pipe
 } from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
 import {Mount} from 'effect/ui'
 
-import {durationFigure} from '@deslop/components/format'
+import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, stateMark} from '@deslop/components/web/row'
+import {Row} from '@deslop/components/web/row'
+import {section} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'
 
@@ -29,16 +31,19 @@ import {
 	INDENT_LEVELS,
 	milliseconds,
 	omittedLabel,
-	spanLabel,
-	spanStates,
+	type Chart,
+	type Disclosures,
 	timelineOf,
 	unitOf,
 	waterfallSpans
 } from './screen.ts'
-import type {Chart} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
-import {SpanLocator} from '#telemetry/contract.ts'
+import {levelMark} from '#list/web.ts'
+import {DiagnosticRead, SpanLocator, type TraceId, type TraceSpan} from '#telemetry/contract.ts'
+import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
+
+export type DetailScreen = ScopeScreen & {disclosures: Disclosures}
 
 const NavigateSpans = Mount.makeStream(
 	'NavigateScopeSpans',
@@ -49,6 +54,16 @@ const NavigateSpans = Mount.makeStream(
 				Effect.gen(function* () {
 					const current = MutableRef.make(initial.spans)
 					function onKeyDown(event: KeyboardEvent) {
+						if (
+							event.key === 'Escape' &&
+							event.target instanceof HTMLButtonElement &&
+							event.target.matches('[data-span-key][aria-expanded="true"]')
+						) {
+							event.preventDefault()
+							event.stopPropagation()
+							event.target.click()
+							return
+						}
 						if (!Schema.is(SpanDirection)(event.key)) return
 						if (
 							!(event.target instanceof HTMLButtonElement) ||
@@ -75,153 +90,198 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// A trace's spans on one grid under their ruler: each name indented by its depth; its bar along the trace's time in its state's colour; its duration with the unit dimmed. Short spans fold into one row that opens them, and past the row limit one quiet line says how many more the trace kept.
-function waterfall(
-	host: WebHost,
-	chart: Omit<Chart, 'width'>,
-	options: {readonly open: boolean; readonly screen?: ScopeScreen}
+// The log entries read so far, oldest first, with More beneath while there are others.
+export function logs(
+	h: WebHost,
+	screen: DetailScreen,
+	page: ReturnType<typeof logRows>,
+	options: {span?: string} = {}
 ) {
-	const live = Predicate.isNotUndefined(options.screen)
-	// The static page holds its short spans too, so its bridge can open them without a read.
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.failed) return []
+	return [
+		section(h, 'logs', Predicate.isUndefined(options.span) ? 'Trace logs' : 'Logs', [
+			...Array.map(page.entries, log =>
+				Row.Root(h, {code: true, key: log.id}).children(
+					Row.Content(h).children(
+						levelMark(h, log.level),
+						Row.Title(h, {text: log.text, tone: log.failed ? 'error' : undefined, wrap: true}),
+						!String.isEmpty(log.time) && Row.Value(h, {text: log.time, wrap: true})
+					)
+				)
+			),
+			page.more &&
+				Row.Root(h, {key: 'pager'}).children(
+					Row.Content(h),
+					(Predicate.isUndefined(options.span)
+						? screen.logPage(Row.Action(h, {prominent: true}), 'click', 'trace')
+						: screen.disclosures.more(Row.Action(h, {prominent: true}), 'click', options.span)
+					).children('More logs')
+				),
+			page.failed &&
+				Row.Root(h, {key: 'pager'}).children(
+					Row.Content(h).children(Row.Title(h, {text: 'Couldn’t load details', tone: 'error'})),
+					screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
+				)
+		])
+	]
+}
+
+function attributes(
+	h: WebHost,
+	screen: DetailScreen,
+	span: TraceSpan,
+	page: NonNullable<ReturnType<Disclosures['page']>>,
+	options: {failed: boolean}
+) {
+	const rows = Array.map(
+		spanDetail(
+			span,
+			Option.getOrElse(page.attributes, () => ({}))
+		).fields,
+		field =>
+			Row.Root(h, {code: true, key: field.id}).children(
+				// A field that names a page is its link out, marked as leaving the app.
+				(Predicate.isUndefined(field.url) ? Row.Content(h) : Row.External(h, {href: field.url})).children(
+					Row.Title(h, {text: field.label, wrap: true}),
+					!String.isEmpty(field.value) && Row.Value(h, {full: field.full, text: field.value, wrap: true}),
+					Predicate.isNotUndefined(field.url) && Icon(h, 'arrow.up.right', 14)
+				)
+			)
+	)
+	const cause = options.failed ? spanFailureText(span, page.attributes) : undefined
+	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
+	return h.div
+		.class('scope-attributes')
+		.children(
+			h.div
+				.class('scope-timing')
+				.children(
+					Predicate.isNotUndefined(cause) && h.strong.children(Option.getOrUndefined(cause.error)),
+					Predicate.isNotUndefined(cause) &&
+						Option.getOrUndefined(Option.map(cause.detail, detail => h.span.children(detail))),
+					h.span.children(`+${milliseconds(Duration.toMillis(span.offsetMs))}`),
+					h.span.children(milliseconds(Duration.toMillis(span.durationMs)))
+				),
+			AsyncResult.isInitial(page.result) && h.span.attr('role', 'status').children('Loading details…'),
+			missing && h.span.attr('role', 'status').children('No kept span has this locator'),
+			Array.isReadonlyArrayNonEmpty(rows) && section(h, 'fields', '', rows),
+			...logs(h, screen, logRows(Option.some(page)), {span: SpanLocator.key(span)})
+		)
+}
+
+// Only the span where a failure began gets a striped bar. A wrapper can carry the same error through the entire tree.
+export function spanChart(h: WebHost, screen: DetailScreen, id: TraceId, chart: Chart) {
+	if (Array.isReadonlyArrayEmpty(chart.spans)) return h.p.children('No spans recorded')
 	const plan = waterfallSpans(chart.spans, chart.duration, {
 		active: chart.active,
 		failure: chart.failure,
-		open: options.open || !live
+		open: screen.spans
 	})
-	const stateOf = spanStates(chart.spans)
-	const expanded = options.open ? 'true' : 'false'
-	const lines = Array.filter(timelineOf(chart.spans, chart.duration), line =>
-		Option.match(TimelineRow.isAnyOf(['Track'])(line) ? line.span : Option.none(), {
-			onNone: Function.constTrue,
-			onSome: span => plan.drawn(SpanLocator.key(span))
-		})
+	const lines = Array.filter(
+		timelineOf(chart.spans, chart.duration),
+		line => !TimelineRow.isAnyOf(['Track'])(line) || Option.isNone(line.span) || plan.drawn(line.id)
 	)
-	return (Predicate.isUndefined(options.screen) ? host.div : host.div.onMount(NavigateSpans({spans: plan.spans})))
-		.class('design-time-waterfall')
-		.attrs({'aria-label': 'Spans', 'data-open': options.open ? '' : undefined, role: 'group'})
+	const spans = Array.flatMap(lines, line => (TimelineRow.isAnyOf(['Track'])(line) ? Option.toArray(line.span) : []))
+	const picked = Option.map(screen.route.search.span, SpanLocator.key)
+	// Interacting with the default incident makes it the active detail across a fold.
+	return (screen.depth === 0 ? screen.incidents.press(h.div, 'focusin', id) : h.div)
+		.key(id)
+		.onMount(NavigateSpans({spans}))
+		.class('design-time-waterfall scope-waterfall')
+		.attrs({'aria-label': 'Spans', role: 'group'})
 		.children(
+			Option.exists(picked, key => !plan.drawn(key)) &&
+				h.p.attr('role', 'status').children('No kept span has this locator'),
 			Array.map(lines, line => {
 				if (TimelineRow.isAnyOf(['Heading'])(line)) {
-					return host.div.key(line.id).class('design-time-heading').children(line.label)
+					return h.div.key(line.id).class('design-time-heading').children(line.label)
 				}
-				// The ruler: each figure at its own time, the first and last flush with the track's ends, the last carrying the unit.
 				if (TimelineRow.isAnyOf(['Scale'])(line)) {
 					const [start, middle, end] = waterfallTicks(line.start, line.end)
 					const unit = unitOf(Duration.millis(line.end - line.start))
-					return host.div
+					return h.div
 						.key(line.id)
 						.class('design-time-scale')
-						.attr('aria-label', `${unit.show(line.start)} to ${unit.figure(unit.show(line.end))}`)
 						.children(
-							host.span.children('Span'),
-							host.span
+							h.span.children('Span'),
+							h.span
 								.class('design-time-ticks')
-								.attr('aria-hidden', 'true')
 								.children(
-									host.span.children(unit.tick(start)),
-									host.span.children(end > start ? unit.tick(middle) : ''),
-									host.span.children(unit.figure(unit.tick(end)))
-								),
-							host.span.children('Time')
+									h.span.children(unit.tick(start)),
+									h.span.children(end > start ? unit.tick(middle) : ''),
+									h.span.children(unit.figure(unit.tick(end)))
+								)
 						)
 				}
-				const state = Option.match(line.span, {onNone: Function.constant('passed' as const), onSome: stateOf})
-
-				const active = Option.contains(chart.active, line.id)
-				const depth = Option.match(line.span, {onNone: Function.constant(0), onSome: Struct.get('depth')})
-				return Option.match(line.span, {
-					onNone: () => host.div,
-					onSome: span =>
-						(Predicate.isUndefined(options.screen)
-							? host.button.attr('aria-expanded', 'false')
-							: options.screen.selectSpan(host.button, 'click', SpanLocator.of(span))
-						).attrs({
-							'aria-current': active ? ('true' as const) : undefined,
-							'aria-label': spanLabel(span, state, milliseconds(line.ms), line.side),
-							'data-span-key': line.id,
-							type: 'button'
-						})
-				})
-					.key(line.id)
-					.class('design-time-row')
-					.style({'--depth': `${Number.min(depth, INDENT_LEVELS)}`})
-					.attrs({
-						'data-inspected': active && options.screen?.inspecting === true ? '' : undefined,
-						// A short span on the static page waits behind the fold row until the bridge opens it.
-						'data-short': !live && plan.short(line.id) ? '' : undefined,
-						'data-state': state === 'passed' ? undefined : state
-					})
+				const track = h.span
+					.class('design-time-track')
+					.attr('aria-hidden', 'true')
 					.children(
-						host.span
-							.class('design-time-label')
+						Array.map(line.tracks, (mark, index) =>
+							h.i.key(`track:${index}`).style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
+						)
+					)
+				const span = Option.getOrUndefined(line.span)
+				if (Predicate.isUndefined(span)) return h.div.key(line.id).class('design-time-row').children(line.label, track)
+				const failed = HashSet.has(plan.broken, line.id) || Option.contains(chart.failure, line.id)
+				const denied = span.status === 'denied' ? 'denied' : undefined
+				const status = failed ? 'failed' : denied
+				const panel = `scope-details-${line.id}`
+				const page = screen.disclosures.page(line.id)
+				return h.div
+					.key(line.id)
+					.class('scope-span')
+					.children(
+						screen.disclosures
+							.toggle(h.button, 'click', SpanLocator.of(span))
+							.class('design-time-row')
+							.style({'--depth': `${Number.min(span.depth, INDENT_LEVELS)}`})
+							.attrs({
+								'aria-controls': panel,
+								'aria-expanded': Predicate.isNotUndefined(page) ? 'true' : 'false',
+								'aria-label': pipe(
+									[
+										span.name,
+										line.app,
+										Option.getOrUndefined(line.side),
+										status,
+										`+${milliseconds(Duration.toMillis(span.offsetMs))}`,
+										milliseconds(Duration.toMillis(span.durationMs))
+									],
+									Array.filter(Predicate.isNotUndefined),
+									Array.join(', ')
+								),
+								'data-span-key': line.id,
+								'data-state': status,
+								type: 'button'
+							})
 							.children(
-								host.span
-									.attr('title', line.label)
-									.children(pipe(line.label, String.split(/(?<=\.)/u), Array.intersperse(host.wbr)))
+								h.span
+									.class('design-time-label')
+									.children(
+										h.span
+											.attr('title', span.name)
+											.children(pipe(span.name, String.split(/(?<=\.)/u), Array.intersperse(h.wbr)))
+									),
+								track
 							),
-						host.span
-							.class('design-time-track')
-							.attr('aria-hidden', 'true')
-							.children(
-								Array.map(line.tracks, (mark, index) =>
-									host.i
-										.key(`track:${index}`)
-										.style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
-								)
-							),
-						Row.Figure(host, durationFigure(Duration.millis(line.ms)))
+						h.div
+							.attr('id', panel)
+							.children(Predicate.isNotUndefined(page) && attributes(h, screen, span, page, {failed}))
 					)
 			}),
 			plan.hidden > 0 &&
-				(Predicate.isUndefined(options.screen)
-					? host.button.attrs({
-							'data-fold': foldLabel({hidden: plan.hidden, open: false}),
-							'data-unfold': foldLabel({hidden: plan.hidden, open: true})
-						})
-					: options.screen.toggleSpans(host.button, 'click')
-				)
+				screen
+					.toggleSpans(h.button, 'click')
 					.key('fold')
 					.class('design-time-fold')
-					.attrs({'aria-expanded': expanded, type: 'button'})
-					.children(foldLabel({hidden: plan.hidden, open: options.open})),
+					.attrs({'aria-expanded': screen.spans ? 'true' : 'false', type: 'button'})
+					.children(foldLabel({hidden: plan.hidden, open: screen.spans})),
 			plan.clipped + chart.omitted > 0 &&
-				host.p
+				h.p
 					.key('clipped')
 					.class('design-time-fold')
 					.attr('role', 'note')
 					.children(omittedLabel(plan.clipped + chart.omitted))
 		)
-}
-
-// Keep the failing request and its duration together. Its host can wrap below.
-export function failureLine(
-	h: WebHost,
-	failure: {
-		readonly code: string
-		readonly duration?: string
-		readonly http?: {host: string; path: string; status: string}
-		readonly text: string
-	}
-) {
-	return h.div
-		.key('failure')
-		.class('scope-failure')
-		.attr('role', 'status')
-		.children(
-			stateMark(h, 'error'),
-			h.span
-				.class('scope-failure-text')
-				.children(
-					Predicate.isUndefined(failure.http)
-						? [failure.text, ' ', h.code.children(failure.code)]
-						: [h.strong.children(failure.http.status), ' ', h.code.children(failure.http.path)]
-				),
-			Predicate.isNotUndefined(failure.duration) && h.span.class('scope-duration').children(failure.duration),
-			Predicate.isNotUndefined(failure.http) && h.span.class('scope-host').children(failure.http.host)
-		)
-}
-
-// The chosen trace's waterfall, its spans reachable by the arrow keys.
-export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
-	return waterfall(host, chart, {open: screen.spans, screen})
 }

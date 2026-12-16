@@ -4,53 +4,128 @@
 	font-weight: 400;
 }
 
-/* A leg: its mark, its number over its two ends, then its departure over its current gate or platform. The ends shorten before the departure does. */
-.trips-leg > .design-row-content {
-	column-gap: 12px;
-	min-height: 64px;
+/* The station line continues through the calls and turns dashed between services. */
+.trips-leg {
+	--rail: var(--ink3);
+	display: block;
 }
-.trips-leg .design-row-title {
-	font-weight: 600;
-	letter-spacing: -0.02em;
+.trips-leg[data-state='progress'] {
+	--rail: var(--progress);
 }
-.trips-leg .design-row-line {
-	white-space: nowrap;
+.trips-leg[data-state='warning'] {
+	--rail: var(--warning);
 }
-.trips-leg-end {
-	display: grid;
-	flex: none;
-	gap: 4px;
-	justify-items: end;
-	white-space: nowrap;
+.trips-leg[data-state='error'] {
+	--rail: var(--error);
 }
-.trips-leg-end > b {
-	font-variant-numeric: tabular-nums;
-	font-weight: 500;
-}
-.trips-leg-end > span {
-	color: var(--ink2);
-	font-size: 14px;
-}
-.trips-leg-end > span[data-changed] {
-	font-weight: 600;
+.trips-leg[data-state='healthy'] {
+	--rail: var(--healthy);
 }
 
-/* The MCP reply's times: the departure over the arrival, so a leg that crosses midnight (00:06 +1) keeps to its column. */
-.trips-times {
+.trips-leg > .design-row-content {
+	display: block;
+	padding: 0;
+}
+.trips-leg .trips-point,
+#out .trips-leg summary {
+	display: grid;
+	grid-template-columns: 48px 8px minmax(0, 1fr) auto auto;
+	align-items: center;
+	column-gap: 8px;
+	min-height: 36px;
+	padding-inline: 8px;
+	overflow-wrap: anywhere;
+	list-style: none;
+}
+.trips-leg summary {
+	cursor: pointer;
+}
+.trips-leg summary::-webkit-details-marker {
+	display: none;
+}
+.trips-leg summary:hover {
+	background: var(--hover);
+}
+.trips-point > time {
 	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
 }
-.trips-times > b {
-	font-weight: 600;
+.trips-point > b {
+	font-weight: 500;
 }
-.trips-times > span:nth-child(2) {
+.trips-point > i {
+	align-self: stretch;
+	position: relative;
+	grid-column: 2;
+	color: var(--rail);
+}
+.trips-point > i::before {
+	content: '';
+	position: absolute;
+	inset: 0 auto 0 50%;
+	border-left: 1px solid;
+}
+.trips-point:not(.trips-state, .trips-change) > i::after {
+	content: '';
+	position: absolute;
+	inset: 50% auto auto 50%;
+	transform: translate(-50%, -50%);
+	width: 8px;
+	height: 8px;
+	background: currentColor;
+	border-radius: 50%;
+}
+.trips-leg:first-child :is(summary, .design-row-content:first-child > :first-child) > i::before {
+	top: 50%;
+}
+.trips-leg:not(:has(.trips-change)) .trips-arrival > i::before {
+	bottom: 50%;
+}
+.trips-point.trips-stop > i::after {
+	width: 4px;
+	height: 4px;
+}
+.trips-number,
+.trips-leg .trips-stop,
+.trips-leg .trips-state,
+.trips-leg .trips-change {
+	font: 400 12px/16px var(--font-sans);
+	color: var(--ink2);
+}
+.trips-number {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+	max-width: 80px;
+}
+.trips-number:last-child,
+.trips-arrival > .design-icon {
+	grid-column: 4 / -1;
+}
+.trips-leg .trips-stop,
+.trips-leg .trips-state {
+	min-height: 24px;
+}
+.trips-leg .trips-change {
+	min-height: 32px;
+}
+.trips-change > i::before {
+	border-left-style: dashed;
 	color: var(--ink3);
 }
-.trips-call .trips-times {
-	display: grid;
+.trips-change > span,
+.trips-state > span,
+.trips-stop > span {
+	grid-column: 3 / -1;
 }
-.trips-call .trips-dash {
-	display: none;
+.trips-change > span {
+	font-weight: 500;
+}
+.trips-state .design-row-status {
+	vertical-align: middle;
+	white-space: normal;
+}
+#out .trips-leg .trips-point {
+	padding-inline: 0;
 }
 
 /* The leg open: the line under its number, then its itinerary beside its facts. */
@@ -102,14 +177,14 @@
 	align-items: center;
 	column-gap: 12px;
 	display: grid;
-	grid-template-columns: 3.25em 10px minmax(0, 1fr) max-content;
-	min-height: 56px;
+	grid-template-columns: 3.25em 10px minmax(0, 1fr) fit-content(36%);
+	min-height: 40px;
 	position: relative;
 }
 .trips-itinerary > li[data-kind='call'] {
 	color: var(--ink2);
-	font-size: 14px;
-	min-height: 28px;
+	font-size: 13px;
+	min-height: 24px;
 }
 .trips-itinerary > li[data-kind='places'] {
 	color: var(--ink2);
@@ -177,101 +252,13 @@
 	display: inline-flex;
 	font-variant-numeric: tabular-nums;
 	gap: 8px;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 }
 .trips-spot > .design-icon {
 	color: var(--ink3);
 }
 .trips-spot > b {
 	font-weight: 600;
-}
-
-/* The MCP reply: a day's heading, then each leg and its state. */
-.trips-reply + .trips-reply {
-	border-top: 1px solid var(--hairline);
-	margin-top: 8px;
-	padding-top: 8px;
-}
-.trips-reply-head {
-	align-items: center;
-	display: flex;
-	gap: 8px;
-	min-height: 28px;
-}
-.trips-reply-head > span:nth-child(2) {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.trips-call {
-	align-items: center;
-	column-gap: 12px;
-	display: grid;
-	grid-template-areas: 'times route number state';
-	grid-template-columns: 5.5em minmax(0, 1fr) 72px 196px;
-	min-height: 32px;
-	padding-block: 4px;
-}
-.trips-reply-head + .trips-call {
-	border-top: 1px solid var(--hairline);
-	padding-top: 4px;
-}
-.trips-call > .trips-times {
-	grid-area: times;
-}
-.trips-call-route {
-	grid-area: route;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.trips-call > .trips-call-number {
-	grid-area: number;
-}
-.trips-times > .trips-call-number,
-.trips-call-post {
-	display: none;
-}
-.trips-call-state {
-	display: grid;
-	grid-area: state;
-	justify-items: start;
-	min-width: 0;
-}
-
-/* A phone's reply: the times and number over the stations, the state at the end. */
-@container (width < 560px) {
-	.trips-call {
-		grid-template-areas: 'times state' 'route state';
-		grid-template-columns: minmax(0, 1fr) auto;
-		padding-block: 4px;
-	}
-	.trips-call > .trips-call-number,
-	.trips-call-inline {
-		display: none;
-	}
-	.trips-call .trips-times {
-		display: block;
-	}
-	.trips-call .trips-dash,
-	.trips-times > .trips-call-number {
-		display: inline;
-	}
-	.trips-call-route {
-		color: var(--ink3);
-		white-space: normal;
-	}
-	.trips-call-state {
-		justify-items: end;
-	}
-	.trips-call-post {
-		display: block;
-		font-size: 12px;
-		line-height: 16px;
-	}
 }
 
 .trips-booking-text {

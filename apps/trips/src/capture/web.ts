@@ -1,8 +1,8 @@
-import {Array, Effect, Option, Predicate, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {HtmlFiles} from 'effect/ui/html'
 
-import {dropTarget, editsText} from '@deslop/components/web/drop'
+import {dropTarget} from '@deslop/components/web/drop'
 import type {WebHost} from '@deslop/components/web/page'
 import {PrimaryButton} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
@@ -52,31 +52,6 @@ class TypedBooking extends Schema.Class<TypedBooking, {readonly brand: unique sy
 	fields: Schema.Struct({text: Schema.String})
 }) {}
 
-// The file, else the booking text, the page was pasted; several files at once are refused before any is read.
-export const pastedBookings = Stream.callback<ImportIntent>(queue => {
-	function paste(event: ClipboardEvent) {
-		const files = event.clipboardData?.files
-		const file = files?.item(0)
-		const text = String.trim(event.clipboardData?.getData('text/plain') ?? '')
-		if (Predicate.isNullish(file) && String.isEmpty(text)) return
-		// Typing or pasting text into the sheet's field stays there until Add booking.
-		if (Predicate.isNullish(file) && editsText(event.target)) return
-		event.preventDefault()
-		if ((files?.length ?? 0) > 1) {
-			Queue.offerUnsafe(queue, ImportIntent.cases.Several.make({}))
-			return
-		}
-		Queue.offerUnsafe(
-			queue,
-			Predicate.isNullish(file) ? ImportIntent.cases.Text.make({text}) : bookingFile(Option.some(offer(file)))
-		)
-	}
-	return Effect.acquireRelease(
-		Effect.sync(() => document.addEventListener('paste', paste)),
-		() => Effect.sync(() => document.removeEventListener('paste', paste))
-	)
-})
-
 // The text or file dropped on the page, as what to add.
 export function droppedBookings(options: {available: boolean}) {
 	return Stream.map(dropTarget('Drop an image, PDF or Wallet pass to add a booking', options), input => {
@@ -85,7 +60,7 @@ export function droppedBookings(options: {available: boolean}) {
 	})
 }
 
-// The sheet a pasted or dropped booking opens while it is read, where a failed one is tried again, and where a file is chosen or text typed.
+// The sheet a dropped booking opens while it is read, where a failed one is tried again, and where a file is chosen or text typed.
 export function bookingSheet(h: WebHost, screen: TripsScreen) {
 	const choose = screen.choose(h.input, 'change', (payload: unknown) =>
 		pipe(
@@ -118,7 +93,7 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 				h.p.style(caption).children(bookingInstructions),
 				...Option.toArray(Option.map(screen.error, text => h.p.attr('role', 'alert').children(text))),
 				screen.pasteRefused &&
-					h.p.attr('role', 'alert').children('A booking was already being added. Paste it again once it finishes.'),
+					h.p.attr('role', 'alert').children('A booking was already being added. Try again once it finishes.'),
 				h.label
 					.class('split-button split-file')
 					.children(

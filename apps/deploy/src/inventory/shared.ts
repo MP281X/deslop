@@ -90,6 +90,7 @@ export function workloadName(item: InventoryItem) {
 	return pipe(
 		Match.value(item),
 		Match.when({kind: 'port'}, port => Option.getOrElse(port.process, () => port.name)),
+		Match.when({kind: 'service', name: 't3code.service'}, Function.constant('T3 Code')),
 		Match.when({kind: 'container', name: String.startsWith('deslop-')}, container =>
 			String.replace(String.slice(container.name, 7), /-[0-9]+$/u, '')
 		),

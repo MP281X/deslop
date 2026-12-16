@@ -4,6 +4,7 @@ import {
 	Array,
 	HashSet,
 	Duration,
+	Equal,
 	Function,
 	MutableList,
 	Number,
@@ -18,6 +19,7 @@ import {
 } from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Component, UiSchema} from 'effect/ui'
 
 import {
 	ageOf,
@@ -37,10 +39,21 @@ import type {Tone} from '@deslop/components/tokens'
 import type {ScopeReadFailure} from '#reads'
 
 import {problemDot} from '#operations/screen.ts'
-import {DiagnosticRead, Side, SpanLocator, TraceRead, TraceSpan, appName, sideOf} from '#telemetry/contract.ts'
-import type {OperationTrace, TraceId, TraceTree} from '#telemetry/contract.ts'
+import {DiagnosticRead, Side, SpanLocator, TraceRead, TraceSpan, TraceId, appName, sideOf} from '#telemetry/contract.ts'
+import type {OperationTrace, TraceTree} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
-import {failureOf, logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
+import {
+	changePage,
+	diagnosticOf,
+	diagnosticSubscriptions,
+	DiagnosticStates,
+	DiagnosticUpdate,
+	failureOf,
+	logRows,
+	recordDiagnostic,
+	spanOf,
+	spanDetail
+} from '#telemetry/screen.ts'
 import {brokenSpans, diagnosis} from '#telemetry/shared.ts'
 
 const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
@@ -194,7 +207,8 @@ export function detailOf(options: {
 			options.operation,
 			Option.orElse(() => Option.map(root, Struct.get('name'))),
 			Option.getOrElse(Function.constant(label))
-		)
+		),
+		traceId: active.id
 	}
 }
 
@@ -455,6 +469,7 @@ export function waterfallSpans(
 		return Option.contains(options.active, key) || Option.contains(origin, key)
 	}
 	const causes = Array.filter(spans, span => span.status === 'failed' || pinned(span))
+	const broken = brokenSpans(spans)
 	const failing = pipe(
 		causes,
 		Array.flatMap(span =>
@@ -485,6 +500,8 @@ export function waterfallSpans(
 	const drawn = pipe(
 		[
 			...Array.filter(causes, pinned),
+			// A long chain of wrappers carrying the same error must not crowd out a second cause.
+			...Array.filter(causes, span => HashSet.has(broken, SpanLocator.key(span))),
 			...causes,
 			...Array.filter(wanted, first),
 			...Array.filter(wanted, span => !first(span) && !isShort(SpanLocator.key(span))),
@@ -496,6 +513,7 @@ export function waterfallSpans(
 		HashSet.fromIterable
 	)
 	return {
+		broken,
 		// The spans the trace kept beyond the rows drawn, the fold aside.
 		clipped: Number.max(0, spans.length - SPAN_ROWS),
 		drawn: (id: string) => HashSet.has(drawn, id),
@@ -505,3 +523,95 @@ export function waterfallSpans(
 		spans: Array.filter(spans, span => HashSet.has(drawn, SpanLocator.key(span)))
 	}
 }
+
+// A disclosure reads only its own span. The trace id scopes linked spans whose ids belong to another trace.
+export type DisclosureMessage = typeof DisclosureMessage.Type
+export const DisclosureMessage = UiSchema.TaggedEnum({
+	Diagnostic: DiagnosticUpdate.fields,
+	More: {key: Schema.String},
+	Reset: {},
+	Toggle: {locator: SpanLocator}
+})
+
+export type OpenSpans = typeof OpenSpans.Type
+export const OpenSpans = Schema.Record(
+	Schema.String,
+	Schema.Struct({diagnostics: DiagnosticStates, locator: SpanLocator})
+)
+
+export function toggleSpan(spans: OpenSpans, locator: SpanLocator) {
+	const key = SpanLocator.key(locator)
+	if (Record.has(spans, key)) return Record.remove(spans, key)
+	return Record.set(spans, key, {diagnostics: {span: Option.none(), trace: Option.none()}, locator})
+}
+
+function initialSpans(pinned: Option.Option<SpanLocator>) {
+	return Option.match(pinned, {
+		onNone: () => Record.empty<string, OpenSpans[string]>(),
+		onSome: locator => toggleSpan({}, locator)
+	})
+}
+
+function spanReads(id: Option.Option<TraceId>, row: OpenSpans[string]) {
+	return {
+		span: Option.map(id, trace => diagnosticOf(trace, Option.some(row.locator), row.diagnostics.span)),
+		trace: Option.none()
+	} satisfies DiagnosticSelection
+}
+
+function updateSpan(
+	spans: OpenSpans,
+	key: string,
+	update: (row: OpenSpans[string]) => Option.Option<DiagnosticStates>
+) {
+	const row = spans[key]
+	if (Predicate.isUndefined(row)) return spans
+	return Option.match(update(row), {
+		onNone: () => spans,
+		onSome: diagnostics => Record.set(spans, key, {...row, diagnostics})
+	})
+}
+
+export const TraceDisclosures = Component.define({
+	message: DisclosureMessage,
+	model: OpenSpans,
+	name: 'ScopeSpanDetails',
+	props: Schema.Struct({id: Schema.Option(TraceId), pinned: Schema.Option(SpanLocator)}),
+	restore: false
+}).make({
+	init: $ => initialSpans($.props.pinned),
+	onPropsChange: (props, previous) =>
+		Equal.equals(props.id, previous.id) && Equal.equals(props.pinned, previous.pinned)
+			? undefined
+			: DisclosureMessage.Reset(),
+	parts: (p, model) => ({
+		more: p.part((el, event: string, key: string) => el.on(event, DisclosureMessage.More({key}))),
+		page: (key: string) =>
+			pipe(
+				Record.get(model, key),
+				Option.flatMap(row => spanReads(p.props.id, row).span),
+				Option.getOrUndefined
+			),
+		toggle: p.part((el, event: string, locator: SpanLocator) => el.on(event, DisclosureMessage.Toggle({locator})))
+	}),
+	subscriptions: $ =>
+		Array.flatMap(Record.values($.model), row =>
+			diagnosticSubscriptions(spanReads($.props.id, row), DisclosureMessage.Diagnostic)
+		),
+	update: {
+		Diagnostic: ($, message) =>
+			Option.match(message.key.span, {
+				onNone: () => $.model,
+				onSome: locator =>
+					updateSpan($.model, SpanLocator.key(locator), row =>
+						recordDiagnostic(row.diagnostics, spanReads($.props.id, row), message)
+					)
+			}),
+		More: ($, message) =>
+			updateSpan($.model, message.key, row => changePage(row.diagnostics, spanReads($.props.id, row), {scope: 'span'})),
+		Reset: $ => $.set(initialSpans($.props.pinned)),
+		Toggle: ($, message) => $.set(toggleSpan($.model, message.locator))
+	}
+})
+
+export type Disclosures = Component.Headless.Parts<typeof TraceDisclosures>

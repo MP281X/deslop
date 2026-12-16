@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Option, Predicate} from 'effect'
+import {Array, DateTime, Function, Number, Option, Predicate} from 'effect'
 
 import {percentOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -118,8 +118,17 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 											// One that stopped within the hour steps back, and says so where its memory was.
 											color: process.stopped ? palette.ink2 : undefined,
 											id: process.key,
+											mark:
+												process.depth > 0
+													? system
+															.Spacer<never>()
+															.prop('modifiers', [
+																Modifier.cases.frame.make({width: Option.some(Number.min(5, process.depth) * 12)})
+															])
+													: undefined,
 											name: process.label,
-											value: process.value
+											value: process.value,
+											wrap: true
 										})
 									),
 									Option.getOrUndefined(

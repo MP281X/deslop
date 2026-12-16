@@ -25,7 +25,7 @@ import icon from '#web/icon.svg'
 
 runApp({
 	icon,
-	// A pasted ticket travels in one frame: up to 4 MB of image, plus framing.
+	// A ticket travels in one frame: up to 4 MB of image, plus framing.
 	maxFrameSize: ByteSize.mebibytes(5),
 	routes: Layer.mergeAll(
 		layerRpc({

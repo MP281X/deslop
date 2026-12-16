@@ -56,6 +56,7 @@ const Screen = definition.make({
 		mcpUsage: AsyncResult.initial(),
 		route: initial.props.route,
 		savedSignOut: false,
+		serverQuery: '',
 		servers: AsyncResult.initial(),
 		usagePeriod: periodOf(initial.props.route),
 		writes: {count: 0, feedback: 'success' as const}
@@ -142,12 +143,18 @@ const Screen = definition.make({
 				open: p.part((el, event: string, item: DirectoryPane) => el.on(event, Message.DirectoryOpened({pane: item}))),
 				pane,
 				period: range,
+				searchServers: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
+					el.on(event, (payload: unknown) =>
+						Option.getOrUndefined(Option.map(text(payload), query => Message.SearchServers({query})))
+					)
+				),
 				selection: selection(p, {
 					back: Message.DirectoryBack(),
 					id: Option.map(pane, paneId),
 					open: Option.isSome(pane),
 					select: () => Message.DirectoryBack()
 				}),
+				serverQuery: model.serverQuery,
 				submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(
 						event,

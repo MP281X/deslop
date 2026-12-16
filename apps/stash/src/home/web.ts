@@ -1,7 +1,8 @@
-import {Array, Function, Option, String} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 
+import {countOf} from '@deslop/components/format'
 import {shellProblem} from '@deslop/components/shell'
 import '@deslop/components/web/library.css'
 import {colors} from '@deslop/components/tokens'
@@ -20,7 +21,7 @@ import {StashRoute} from '#reads'
 
 import {Message, tagRowId} from './screen.ts'
 
-import type {libraryRow} from '#notes/screen.ts'
+import {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
 import {image, pile} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
@@ -41,7 +42,10 @@ function tagRow(h: WebHost, screen: StashScreen, found: Tagged) {
 					href: StashRoute.Tag.href({params: {tag: found.tag}, search: {range: Option.some(screen.home.range)}}),
 					open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, found.tag)
 				}
-			}).children(pile(h, screen, found.previews), Row.Title(h, {text: found.tag}))
+			}).children(
+				Array.isReadonlyArrayEmpty(found.previews) ? Icon(h, 'tag', 16) : pile(h, screen, found.previews),
+				Row.Title(h, {text: found.tag})
+			)
 		)
 }
 
@@ -89,7 +93,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Option.Option.V
 						screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
 					)
 				).attr('role', 'status'),
-			Array.isReadonlyArrayNonEmpty(notes) && section(h, 'notes', 'Notes', notes),
+			Array.isReadonlyArrayNonEmpty(notes) && section(h, 'notes', 'Saves', notes),
 			!results.failed &&
 				(results.loading || (Array.isReadonlyArrayEmpty(tags) && Array.isReadonlyArrayEmpty(notes))) &&
 				h.p
@@ -102,10 +106,18 @@ function searchResults(h: WebHost, screen: StashScreen, results: Option.Option.V
 	})
 }
 
-// A tag's rules sit beside the list, so the home and a tag's page are one screen. The list holds every save, or every tag when the toolbar switches to them; its search shows only once `/` opens it.
+// A tag's rules sit beside the list, so the home and a tag's page are one screen. The list holds every save, or every tag when the toolbar switches to them; search is also reachable with `/`.
 export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => CaptureOffer) {
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
+			const tagged = Option.map(screen.parent.tag, tag => ({
+				rows: pipe(
+					screen.home.notes,
+					Array.filter(note => Array.contains(note.tags, tag)),
+					Array.map(note => libraryRow(note, screen.now))
+				),
+				tag
+			}))
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
 			return h.div.children(
 				splitPane(h, {
@@ -122,11 +134,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 					list: {
 						content: () => [
 							empty &&
-								h.p
-									.key('empty')
-									.class('split-state')
-									.style(statusMessage)
-									.children('Paste a link or drop a photo to save it.'),
+								h.p.key('empty').class('split-state').style(statusMessage).children('Drop a link or photo to save it.'),
 							...Option.toArray(
 								Option.map(screen.actionProblem, problem =>
 									Row.Root(h, {key: 'problem'})
@@ -139,9 +147,19 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							),
 							Option.match(screen.home.results, {
 								onNone: () =>
-									screen.view === 'tags'
-										? tagList(h, screen)
-										: list(h, {key: 'saves', rows: section(h, 'saves', '', entries(h, screen, screen.home.rows))}),
+									Option.match(tagged, {
+										onNone: () =>
+											screen.view === 'tags'
+												? tagList(h, screen)
+												: list(h, {key: 'saves', rows: section(h, 'saves', '', entries(h, screen, screen.home.rows))}),
+										onSome: found =>
+											list(h, {
+												key: found.tag,
+												rows: section(h, 'tagged', found.tag, entries(h, screen, found.rows), {
+													caption: countOf(found.rows.length, 'save', 'saves')
+												})
+											})
+									}),
 								onSome: results => searchResults(h, screen, results)
 							})
 						],
@@ -152,6 +170,16 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 									Mount.map(WatchLayout({}), bounds => Message.ListShown({shown: bounds.width > 0}))
 								)
 								.children(
+									!empty &&
+										!screen.searchOpen &&
+										screen
+											.openSearch(
+												h.button
+													.class('design-control design-icon-control design-toolbar-symbol')
+													.attrs({'aria-label': 'Search saves', title: 'Search saves (/)', type: 'button'}),
+												'click'
+											)
+											.children(Icon(h, 'magnifyingglass', ICON_SIZE)),
 									h.label
 										.class('design-control design-icon-control design-toolbar-symbol stash-photo')
 										.attr('title', 'Choose photo')
@@ -182,13 +210,13 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 										autocomplete: 'off',
 										enterkeyhint: 'search',
 										name: 'search',
-										placeholder: 'Search Notes',
+										placeholder: 'Search saves or #tag',
 										spellcheck: 'false',
 										type: 'search'
 									})
 									.value(screen.searchText)
 							),
-						title: screen.view === 'tags' ? 'Tags' : 'Stash'
+						title: screen.view === 'tags' && Option.isNone(tagged) ? 'Tags' : 'Stash'
 					},
 					notice: screen.saved,
 					retry: screen.retry

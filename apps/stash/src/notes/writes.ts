@@ -336,6 +336,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			const due = DateTime.toEpochMillis(DateTime.add(yield* DateTime.now, {hours: 1}))
 			yield* asNotesError(sql`UPDATE notes SET retries = retries + 1, retryAt = ${due}
 				WHERE id = ${id} AND (SELECT version FROM note_changes WHERE id = ${id}) = ${version}`)
+			yield* reactivity.invalidate({noteDetail: [id]})
 		}),
 		findLatest,
 		findNote,
@@ -374,6 +375,20 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		retired,
 		retry: Effect.fnUntraced(function* (id: NoteId, requester: UserId, version: Option.Option<number>) {
 			const note = Option.getOrUndefined(yield* findNote(id))
+			if (
+				note?.status === 'ready' &&
+				Option.isNone(note.document) &&
+				Option.isSome(note.rereadIssue) &&
+				Option.isNone(version)
+			) {
+				// Leave the note ready throughout. Only the successful read transaction may replace its words and tags.
+				yield* Reactivity.mutation(
+					sql`UPDATE notes SET requester = ${requester}, rereadIssue = NULL, retries = 0, retryAt = NULL WHERE id = ${id}`,
+					detailKeys(id)
+				)
+				yield* sql.afterCommit(Effect.asVoid(runs.reread))
+				return true
+			}
 			if (note?.status !== 'failed') return false
 			if (Option.isNone(version)) {
 				yield* storeChange(note, NoteChange.cases.retry.make({requester}))

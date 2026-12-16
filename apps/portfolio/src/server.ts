@@ -62,7 +62,7 @@ runApp({
 		Layer.merge(cvPage),
 		Layer.merge(
 			layerMcp({
-				instructions: 'show_profile shows the public portfolio: experience, projects, skills and the CV.',
+				instructions: 'show_profile shows the public portfolio: current role, projects and the CV.',
 				registrations: McpServer.toolkit(profileTools).pipe(
 					Layer.provide(profileToolHandlers),
 					Layer.merge(profileResource)

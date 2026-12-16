@@ -140,6 +140,7 @@ final class ReadingPosition {
 }
 
 extension EnvironmentValues {
+  @Entry var detailColumn: Binding<NavigationSplitViewColumn>? = nil
   @Entry var readingPosition: ReadingPosition? = nil
   // Both columns show side by side, so neither title is large.
   @Entry var paneBeside = false
@@ -192,6 +193,7 @@ struct TimelineMark: ViewModifier, Record {
 
 struct PaneSplitView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneSplitProps
+  @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
   @State private var bent = false
   @Environment(\.horizontalSizeClass) private var width
   @State private var portrait = false
@@ -280,7 +282,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
       // During a fold the size class can change before the new window settles.
       // Keep the compact navigation controller sized to the current proposal.
       GeometryReader { bounds in
-        NavigationSplitView { list } detail: { detail }
+        NavigationSplitView(preferredCompactColumn: $preferredColumn) { list } detail: { detail }
           .frame(width: bounds.size.width, height: bounds.size.height)
       }
     }
@@ -289,6 +291,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
   private var detail: some View {
     detailPosition.key = props.detailPlace.isEmpty ? "" : "detail:\(props.detailPlace)"
     return column(1, position: detailPosition)
+      .environment(\.detailColumn, $preferredColumn)
   }
 
   private var list: some View {

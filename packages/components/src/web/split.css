@@ -94,6 +94,7 @@
 }
 
 .split-side:popover-open {
+	border-radius: 10px;
 	background: var(--overlay);
 	color: var(--ink);
 	border: 1px solid var(--pressed);
@@ -113,6 +114,7 @@
 }
 
 .split-nav {
+	border-radius: 6px;
 	align-items: center;
 	color: var(--ink2);
 	display: flex;
@@ -259,7 +261,7 @@
 
 .split-head > h1 {
 	flex: 0 1 auto;
-	font: 600 16px/24px var(--font-sans);
+	font: 500 14px/20px var(--font-sans);
 	letter-spacing: -0.01em;
 	margin: 0;
 	min-width: 0;
@@ -276,13 +278,14 @@
 	min-width: 0;
 	gap: 4px;
 	color: var(--ink2);
-	font: 400 12px/16px var(--font-sans);
+	font: 400 14px/20px var(--font-sans);
 	letter-spacing: 0;
 }
 .split-path {
 	gap: 8px;
 }
 .split-path h1 {
+	font-weight: 500;
 	color: var(--ink);
 	margin: 0;
 }
@@ -387,6 +390,7 @@
 .split-back,
 .split-head .design-toolbar .design-control,
 .split-button {
+	border-radius: 6px;
 	align-items: center;
 	background: var(--canvas);
 	border: 1px solid var(--pressed);
@@ -483,6 +487,7 @@
 
 /* Search: a field with its glass, and the key that focuses it where a keyboard is likely. It keeps the header's line while the column has room and takes a line of its own under the title when it does not. */
 .split-search {
+	border-radius: 6px;
 	align-items: center;
 	border: 1px solid var(--edge);
 	box-sizing: border-box;
@@ -628,27 +633,7 @@
 		padding-inline-end: 8px;
 	}
 }
-/* A small button still draws 32 px; its 44 px target reaches (44 − 32) / 2 past it above and below. */
-@media (width < 640px), (pointer: coarse) {
-	.split-button,
-	.split-head .design-toolbar .design-control:not(.design-toolbar-symbol) {
-		position: relative;
-	}
-	.split-button::after,
-	.split-head .design-toolbar .design-control:not(.design-toolbar-symbol)::after {
-		content: '';
-		inset: calc((32px - 44px) / 2) 0;
-		position: absolute;
-	}
-}
-
 @media (pointer: coarse) {
-	.split-nav,
-	.split-back,
-	.split-head .design-toolbar .design-control.design-toolbar-symbol {
-		min-height: 44px;
-		min-width: 44px;
-	}
 	.split-sheet :is(input, select) {
 		min-height: 44px;
 	}

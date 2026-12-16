@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -21,12 +21,10 @@ import type {GatewayScreen} from '#app'
 
 import {
 	barsOf,
-	callTrend,
 	callsOver,
 	dollarTick,
 	homeGroups,
 	keyOver,
-	keyTrend,
 	lookupRead,
 	problemOf,
 	spanOf,
@@ -41,7 +39,7 @@ import {serverState} from '#connections/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {serverDetail, serverMark} from '#connections/web.ts'
 import {REPLACE} from '#entry/screen.ts'
-import {rowAction, trendRow} from '#figure/web.ts'
+import {directoryRow, rowAction} from '#figure/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
 // What both columns draw from: the board over the range, and the keys and servers as rows.
@@ -109,7 +107,17 @@ function keyState(key: KeyRow) {
 	)
 }
 
-// The home: a list read that failed, then the servers and the keys, each its logo, its line over the range and its figure, what needs attention first; then the spend by app and by model.
+function connectServer(h: WebHost, screen: GatewayScreen, server: ServerRow) {
+	return Option.getOrUndefined(
+		Option.map(server.action, label =>
+			rowAction(h, {disabled: screen.busy, label, name: server.name}, (el, event) =>
+				screen.connect(el, event, server.id)
+			)
+		)
+	)
+}
+
+// Filter just the server directory, without changing the open detail or its usage window.
 export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	// A range change keeps the old board until the next read. Never label old spend as the new range.
 	const current = pipe(
@@ -131,53 +139,93 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 			}
 		}
 	}
-	const groups = homeGroups(screen.directory.period, directory, {
-		key: key => {
-			const state = keyState(key)
-			return trendRow(h, {
-				...target(DirectoryPane.cases.Key.make({provider: key.provider})),
-				figure: Option.match(spent, {
-					onNone: () => UNKNOWN,
-					onSome: found => spendAmount(keyOver(found.board, found.slots, key.provider))
-				}),
-				mark: LogoTile(h, {brand: key.provider, ...(Predicate.isNotUndefined(state) && {state: state.state})}),
-				name: key.name,
-				state: Option.fromUndefinedOr(state),
-				trend: Option.map(spent, found => keyTrend(found.board, key.provider))
-			})
-		},
-		server: server => {
-			const state = serverState(server)
-			const issue = state.state !== 'healthy'
-			return trendRow(h, {
-				...target(DirectoryPane.cases.Server.make({id: server.id})),
-				figure: Option.match(called, {
-					onNone: () => UNKNOWN,
-					onSome: found =>
-						Figure.make({
-							prefix: '',
-							slot: 'none',
-							unit: '',
-							value: countFormat.format(callsOver(found.board, found.slots, server.id))
-						})
-				}),
-				mark: serverMark(h, server, issue ? {state: state.state} : {}),
-				name: server.name,
-				showName: Option.isNone(server.mark),
-				state: Option.liftPredicate(state, () => issue),
-				trend: Option.map(called, found => callTrend(found.board, server.id))
-			})
+	const query = String.toLowerCase(String.trim(screen.directory.serverQuery))
+	const servers = Array.filter(directory.servers, server =>
+		String.includes(String.toLowerCase(`${server.name} ${server.id} ${server.host}`), query)
+	)
+	const filtering = String.isNonEmpty(query)
+	const groups = homeGroups(
+		screen.directory.period,
+		{keys: filtering ? [] : directory.keys, servers},
+		{
+			key: key => {
+				const state = keyState(key)
+				return directoryRow(h, {
+					...target(DirectoryPane.cases.Key.make({provider: key.provider})),
+					action: Predicate.isNotUndefined(state) && replaceKey(h, screen, key),
+					figure: Option.match(spent, {
+						onNone: () => UNKNOWN,
+						onSome: found => spendAmount(keyOver(found.board, found.slots, key.provider))
+					}),
+					mark: LogoTile(h, {brand: key.provider}),
+					masked: key.masked,
+					name: key.name,
+					state
+				})
+			},
+			server: server =>
+				directoryRow(h, {
+					...target(DirectoryPane.cases.Server.make({id: server.id})),
+					action: connectServer(h, screen, server),
+					figure: Option.match(called, {
+						onNone: () => UNKNOWN,
+						onSome: found =>
+							Figure.make({
+								prefix: '',
+								slot: 'none',
+								unit: '',
+								value: countFormat.format(callsOver(found.board, found.slots, server.id))
+							})
+					}),
+					mark: serverMark(h, server),
+					name: server.name,
+					state: serverState(server),
+					tools: countFormat.format(server.tools)
+				})
 		}
-	})
+	)
+	const count =
+		Option.isSome(screen.servers.value) &&
+		h.div
+			.class('gateway-count')
+			.attr('role', 'status')
+			.children(
+				`${servers.length} of ${directory.servers.length} ${directory.servers.length === 1 ? 'server' : 'servers'}`
+			)
 	return list(h, {
 		key: 'home',
 		rows: [
 			retryRows(h, screen, [screen.servers, screen.keys, screen.aiUsage, screen.mcpUsage]),
-			...Array.map(groups, group => section(h, group.key, group.title, group.rows, {trailing: group.trailing})),
-			...Option.match(spent, {
-				onNone: Array.empty,
-				onSome: found => spendSections(h, spendParts(screen.aiUsage.value, found.board, found.slots, Option.none()))
-			})
+			...Array.flatMap(groups, group => {
+				const connections = group.key === 'servers'
+				return [
+					section(h, group.key, connections ? group.title : 'Provider', group.rows, {
+						trailing: [
+							h.span.children(connections ? 'Tools' : 'Key'),
+							h.span.children(group.trailing),
+							connections && h.span.children('Status')
+						]
+					}).class(connections ? 'gateway-servers' : 'gateway-keys'),
+					connections && count
+				]
+			}),
+			filtering &&
+				Array.isReadonlyArrayEmpty(servers) &&
+				h.div
+					.class('gateway-no-results')
+					.children(
+						'No servers found',
+						screen.directory.searchServers(Row.Action(h), 'click', () => Option.some('')).children('Clear search')
+					),
+			filtering && Array.isReadonlyArrayEmpty(servers) && count,
+			...pipe(
+				spent,
+				Option.filter(() => !filtering),
+				Option.match({
+					onNone: Array.empty,
+					onSome: found => spendSections(h, spendParts(screen.aiUsage.value, found.board, found.slots, Option.none()))
+				})
+			)
 		]
 	})
 }
@@ -278,7 +326,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 						names: [],
 						reads: [screen.keys, screen.aiUsage],
 						status: Option.none<View.Input<never>>(),
-						subtitle: key.tail,
+						subtitle: key.masked,
 						title: key.name
 					}))
 				),
@@ -290,13 +338,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 						const state = serverState(server)
 						const healthy = state.state === 'healthy'
 						return {
-							action: Option.getOrUndefined(
-								Option.map(server.action, label =>
-									rowAction(h, {disabled: screen.busy, label, name: server.name}, (el, event) =>
-										screen.connect(el, event, server.id)
-									)
-								)
-							),
+							action: connectServer(h, screen, server),
 							// Why it needs him, in full, with the one action that answers it.
 							attention: healthy
 								? Option.none()

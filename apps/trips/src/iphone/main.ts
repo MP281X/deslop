@@ -119,7 +119,6 @@ const layerActions = Layer.succeed(Handset, {
 	openUrl: Effect.fnUntraced(function* (url: string) {
 		yield* nativeCall(() => Linking.openURL(url), 'The link could not be opened.')
 	}),
-	paste: Stream.empty,
 	push: Option.some({
 		device: Effect.flatMap(
 			nativeCall(() => trips.device(), 'iOS did not name this iPhone.'),

@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Number, Option, Order, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Option, Order, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -9,7 +9,6 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {GatewayReadFailure} from '#reads'
 
 import {FailureReason, McpUsageWindow, ServerId, WatchedConnection, callable, failureMessage} from './contract.ts'
-import type {ConnectionItem} from './contract.ts'
 
 import {Flag} from '#gateway/shared.ts'
 
@@ -69,6 +68,7 @@ export type ServerRow = {
 	readonly names: readonly string[]
 	// Why the server needs him, said beside it, or what the connect it started last says.
 	readonly problem: Option.Option<string>
+	readonly tools: number
 }
 
 export function serverState(server: ServerRow) {
@@ -79,7 +79,7 @@ export function serverState(server: ServerRow) {
 }
 
 // Why a server needs him, as its read says: its authorization expired, its last failure, or it never connected.
-export function reasonOf(server: Schema.Struct.Type<typeof ConnectionItem.fields>) {
+export function reasonOf(server: ConnectionItemFields) {
 	if (server.status === 'Expired') return Option.some('Authorization expired')
 	if (server.status === 'Renewal unconfirmed') return Option.some(server.status)
 	if (server.status === 'Renewal due') return Option.some('Authorization is due to renew')
@@ -90,86 +90,91 @@ export function reasonOf(server: Schema.Struct.Type<typeof ConnectionItem.fields
 	)
 }
 
-export function serverRows(
-	servers: readonly WatchedConnection[],
-	notes: Readonly<Record<ServerId, string>>
-): readonly ServerRow[] {
-	return pipe(
+export function orderedServers<A extends ConnectionItemFields>(servers: readonly A[]) {
+	return Array.sortWith(
 		servers,
-		Array.sortWith((server: WatchedConnection) => {
+		(server: A) => {
 			if (server.status === 'Expired' || server.status === 'Renewal unconfirmed' || Option.isSome(server.error)) {
 				return 0
 			}
 			if (server.status === 'Not connected') return 1
 			return 2
-		}, Order.Number),
-		Array.map(server => {
-			const note = Record.get(notes, server.id)
-			const problem = Option.orElse(note, () => reasonOf(server))
-			const flag = Option.match(note, {
-				onNone: () => {
-					if (server.status === 'Expired') return Option.some(Flag.warning('Expired'))
-					if (server.status === 'Renewal unconfirmed') return Option.some(Flag.warning('Unconfirmed'))
-					return pipe(
-						server.error,
-						// A failure in the words that fit beside a name.
-						Option.map(
-							FailureReason.match({
-								AuthorizationDeclined: () => Flag.error('Declined'),
-								AwaitingDiscovery: () => Flag.progress('Checking tools…'),
-								HttpStatus: value => Flag.error(`HTTP ${value.code}`),
-								InvalidCallback: () => Flag.error('Sign-in mismatch'),
-								InvalidResponse: () => Flag.error('Invalid response'),
-								Refused: () => Flag.error('Refused'),
-								RenewalUnconfirmed: () => Flag.warning('Unconfirmed'),
-								Timeout: () => Flag.error('Timed out'),
-								Unauthorized: () => Flag.error('Unauthorized'),
-								Unavailable: () => Flag.error('Unavailable'),
-								Unknown: () => Flag.error('Failed')
-							})
-						),
-						Option.orElse(() =>
-							pipe(
-								server.status,
-								Option.liftPredicate(status => status === 'Renewal due'),
-								Option.map(() => Flag.warning('Renewal due'))
-							)
-						),
-						Option.orElse(() =>
-							pipe(
-								server.status,
-								Option.liftPredicate(status => status === 'Not connected'),
-								Option.map(() => Flag.warning('Not connected'))
-							)
-						)
-					)
-				},
-				onSome: text => Option.some(text === 'Connecting…' ? Flag.progress(text) : Flag.error('Failed'))
-			})
-
-			return {
-				action: pipe(
-					flag,
-					Option.filter(found => found.state !== 'progress'),
-					Option.map(() => (callable(server) ? 'Reconnect' : 'Sign in'))
-				),
-				addedAt: server.addedAt,
-				flag,
-				host: server.host,
-				id: server.id,
-				mark: markOf(Option.some(server)),
-				name: server.name,
-				names: server.names,
-				problem
-			}
-		})
+		},
+		Order.Number
 	)
 }
 
-// Each server's calls over a usage window, summed across its buckets.
-export function callsByServer(window: McpUsageWindow): Record<ServerId, number> {
-	return Record.fromIterableWith(window.report, server => [
-		server.id,
-		Number.sumAll(Array.map(server.series, Struct.get('calls')))
-	])
+export type ConnectionItemFields = {
+	readonly error: Option.Option<FailureReason>
+	readonly status: WatchedConnection['status']
+}
+
+export function serverCondition(server: ConnectionItemFields, note: Option.Option<string>) {
+	const problem = Option.orElse(note, () => reasonOf(server))
+	const flag = Option.match(note, {
+		onNone: () => {
+			if (server.status === 'Expired') return Option.some(Flag.warning('Expired'))
+			if (server.status === 'Renewal unconfirmed') return Option.some(Flag.warning('Unconfirmed'))
+			return pipe(
+				server.error,
+				// A failure in the words that fit beside a name.
+				Option.map(
+					FailureReason.match({
+						AuthorizationDeclined: () => Flag.error('Declined'),
+						AwaitingDiscovery: () => Flag.progress('Checking tools…'),
+						HttpStatus: value => Flag.error(`HTTP ${value.code}`),
+						InvalidCallback: () => Flag.error('Sign-in mismatch'),
+						InvalidResponse: () => Flag.error('Invalid response'),
+						Refused: () => Flag.error('Refused'),
+						RenewalUnconfirmed: () => Flag.warning('Unconfirmed'),
+						Timeout: () => Flag.error('Timed out'),
+						Unauthorized: () => Flag.error('Unauthorized'),
+						Unavailable: () => Flag.error('Unavailable'),
+						Unknown: () => Flag.error('Failed')
+					})
+				),
+				Option.orElse(() =>
+					pipe(
+						server.status,
+						Option.liftPredicate(status => status === 'Renewal due'),
+						Option.map(() => Flag.warning('Renewal due'))
+					)
+				),
+				Option.orElse(() =>
+					pipe(
+						server.status,
+						Option.liftPredicate(status => status === 'Not connected'),
+						Option.map(() => Flag.warning('Not connected'))
+					)
+				)
+			)
+		},
+		onSome: text => Option.some(text === 'Connecting…' ? Flag.progress(text) : Flag.error('Failed'))
+	})
+
+	return {
+		action: pipe(
+			flag,
+			Option.filter(found => found.state !== 'progress'),
+			Option.map(() => (callable(server) ? ('Reconnect' as const) : ('Sign in' as const)))
+		),
+		flag,
+		problem
+	}
+}
+
+export function serverRows(
+	servers: readonly WatchedConnection[],
+	notes: Readonly<Record<ServerId, string>>
+): readonly ServerRow[] {
+	return Array.map(orderedServers(servers), server => ({
+		...serverCondition(server, Record.get(notes, server.id)),
+		addedAt: server.addedAt,
+		host: server.host,
+		id: server.id,
+		mark: markOf(Option.some(server)),
+		name: server.name,
+		names: server.names,
+		tools: server.tools
+	}))
 }

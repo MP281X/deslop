@@ -144,12 +144,17 @@ function measuredCpu(app: AppSample) {
 	return Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))
 }
 
-type RankedApp = {readonly id: AppId; readonly usage: AppResourceUsage}
+type RankedApp = {
+	readonly cpu: Option.Option<number>
+	readonly id: AppId
+	readonly memory: number
+	readonly usage: AppResourceUsage
+}
 
 const cpuOrder = Order.mapInput(Order.flip(Order.Number), (entry: RankedApp) =>
-	Option.getOrElse(entry.usage.cpu, Function.constant(-1))
+	Option.getOrElse(entry.cpu, Function.constant(-1))
 )
-const memoryOrder = Order.mapInput(Order.flip(Order.Number), (entry: RankedApp) => entry.usage.mib)
+const memoryOrder = Order.mapInput(Order.flip(Order.Number), (entry: RankedApp) => entry.memory)
 const byName = pipe(
 	Order.String,
 	Order.mapInput((entry: RankedApp) => String.toLowerCase(entry.usage.name)),
@@ -203,7 +208,9 @@ export function focusedResourceHistory(
 			const meanMib = Option.match(entry[1].memory, {onNone: Function.constant(0), onSome: mib})
 			const peak = Record.get(peaks, id)
 			return {
+				cpu: entry[1].cpu,
 				id,
+				memory: Option.getOrElse(entry[1].memory, Function.constant(0)),
 				usage: AppResourceUsage.make({
 					cpu: Option.map(entry[1].cpu, roundedPercent),
 					cpuMax: Option.flatMap(peak, Struct.get('cpuMax')),
