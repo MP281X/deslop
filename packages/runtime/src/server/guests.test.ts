@@ -9,7 +9,7 @@ import {TestClock} from 'effect/testing'
 import {Auth} from './auth.ts'
 import {makeGuests} from './guests.ts'
 
-import {AuthError, AuthReason, ON_BEHALF_HEADER, UserId} from '#shared/auth.ts'
+import {AuthError, AuthReason, CLIENT_HEADER, ON_BEHALF_HEADER, SESSION_COOKIE, UserId} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
 const denied = Effect.fail(AuthError.make({message: 'Sign in', reason: AuthReason.cases.SignIn.make({})}))
@@ -75,6 +75,43 @@ it.layer(NodeCrypto.layer)(test => {
 			assert.deepStrictEqual(
 				Array.map(snapshots, guest => Option.map(guest.user, Struct.get('name'))),
 				[Option.some('public'), Option.none(), Option.some('public'), Option.none()]
+			)
+		})
+	)
+
+	test.effect(
+		'rechecks matching tabs together without sharing identity across credentials or addresses',
+		Effect.fnUntraced(function* () {
+			const answer = yield* Ref.make<Effect.Effect<Account, AuthError>>(
+				Effect.succeed(Account.make({admin: false, id: UserId.make('github:7'), name: 'public', signOut: true}))
+			)
+			const auth = Auth.makeContext(
+				() => denied,
+				() => Effect.flatten(Ref.get(answer))
+			)
+			const guests = yield* Effect.provide(makeGuests('portfolio'), auth)
+			const cookie = Option.getOrThrow(Array.head((yield* guests.start({})).cookies.cookies))
+			function watch(token: string, address: string) {
+				return guests.watch(
+					Headers.fromInput({
+						[CLIENT_HEADER]: address,
+						cookie: `${cookie.name}=${cookie.value}; ${SESSION_COOKIE}=${token}`
+					})
+				)
+			}
+			const first = yield* watch('one', 'a').pipe(Stream.take(2), Stream.runCollect, Effect.forkScoped)
+			yield* TestClock.adjust('1 minute')
+			yield* Ref.set(answer, denied)
+			yield* Stream.runHead(watch('two', 'a'))
+			yield* Stream.runHead(watch('one', 'b'))
+			yield* TestClock.adjust('1 second')
+			assert.isUndefined(first.pollUnsafe())
+			const sibling = Option.getOrThrow(yield* Stream.runHead(watch('one', 'a')))
+			assert.isTrue(Option.isNone(sibling.user))
+			const snapshots = yield* Fiber.join(first)
+			assert.deepStrictEqual(
+				Array.map(snapshots, session => Option.isSome(session.user)),
+				[true, false]
 			)
 		})
 	)

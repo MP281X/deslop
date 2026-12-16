@@ -59,7 +59,7 @@ function at(id: VisitorId, x: number, y: number) {
 // A tab in the room: its cursor's public id, the scene it read last, a wait for the first scene that matches, and how many scenes it has read.
 const tab = Effect.fnUntraced(function* (
 	presence: typeof Presence.Service,
-	session: Guest,
+	session: Guest | Stream.Stream<Guest>,
 	connection: number,
 	payload: JoinVisitor = join
 ) {
@@ -67,16 +67,18 @@ const tab = Effect.fnUntraced(function* (
 	const seen = yield* SubscriptionRef.make<Option.Option<Scene>>(Option.none())
 	const read = yield* Ref.make(0)
 
-	const fiber = yield* presence.join(payload, connection, session).pipe(
-		Stream.runForEach(
-			Effect.fnUntraced(function* (scene) {
-				yield* SubscriptionRef.set(seen, Option.some(scene))
-				yield* Ref.update(read, Number.increment)
-				yield* Deferred.succeed(ready, scene)
-			})
-		),
-		Effect.forkScoped
-	)
+	const fiber = yield* presence
+		.join(payload, connection, Stream.isStream(session) ? session : Stream.succeed(session))
+		.pipe(
+			Stream.runForEach(
+				Effect.fnUntraced(function* (scene) {
+					yield* SubscriptionRef.set(seen, Option.some(scene))
+					yield* Ref.update(read, Number.increment)
+					yield* Deferred.succeed(ready, scene)
+				})
+			),
+			Effect.forkScoped
+		)
 	const own = (yield* Deferred.await(ready)).own
 	return {
 		fiber,
@@ -100,7 +102,9 @@ it.effect(
 		const presence = yield* room
 		const point = MoveVisitor.make({x: 0.72, y: 0.4})
 		const joined = yield* Effect.forkScoped(
-			Stream.runHead(presence.join(JoinVisitor.make({at: Option.some(point), color: '#da702c'}), 7, GUEST))
+			Stream.runHead(
+				presence.join(JoinVisitor.make({at: Option.some(point), color: '#da702c'}), 7, Stream.succeed(GUEST))
+			)
 		)
 		yield* publish
 		const scene = Option.getOrThrow(yield* Fiber.join(joined))
@@ -199,13 +203,19 @@ it.effect(
 			index => tab(presence, guest(`00000000-0000-4000-8000-${String.padStart(`${index}`, 12, '0')}`), 1000 + index),
 			{concurrency: 1, discard: true}
 		)
-		assert.instanceOf(yield* Effect.flip(Stream.runHead(presence.join(join, 5000, guest('overflow')))), PresenceError)
+		assert.instanceOf(
+			yield* Effect.flip(Stream.runHead(presence.join(join, 5000, Stream.succeed(guest('overflow'))))),
+			PresenceError
+		)
 		const shared = guest('00000000-0000-4000-8000-000000000000')
 		yield* Effect.forEach(Array.range(0, 127), index => tab(presence, shared, 2000 + index), {
 			concurrency: 1,
 			discard: true
 		})
-		assert.instanceOf(yield* Effect.flip(Stream.runHead(presence.join(join, 5001, shared))), PresenceError)
+		assert.instanceOf(
+			yield* Effect.flip(Stream.runHead(presence.join(join, 5001, Stream.succeed(shared)))),
+			PresenceError
+		)
 	})
 )
 
@@ -271,7 +281,7 @@ it.effect(
 			key: GUEST.id,
 			name: account.name
 		})
-		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 2, GUEST)))
+		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 2, Stream.succeed(GUEST))))
 		assert.notStrictEqual(signed.own, scene.own)
 		assert.deepStrictEqual(Array.map(scene.visitors, Struct.pick(['github', 'name'])), [
 			{github: true, name: 'public-login'},
@@ -291,7 +301,7 @@ it.effect(
 			User.make({admin: false, id: UserId.make('github:4'), name: 'private@example.test'})
 		]) {
 			const scene = Option.getOrThrow(
-				yield* Stream.runHead(presence.join(join, 1, guest(GUEST.id, Option.some(person))))
+				yield* Stream.runHead(presence.join(join, 1, Stream.succeed(guest(GUEST.id, Option.some(person)))))
 			)
 			assert.deepStrictEqual(Array.map(scene.visitors, Struct.pick(['github', 'name'])), [
 				{github: false, name: 'Guest-a3b4c5'}
@@ -329,8 +339,7 @@ it.effect(
 		const presence = yield* room
 		const account = User.make({admin: false, id: UserId.make('github:7'), name: 'public-login'})
 		const current = yield* SubscriptionRef.make(guest(GUEST.id, Option.some(account)))
-		const scenes = yield* SubscriptionRef.changes(current).pipe(
-			Stream.switchMap(session => presence.join(join, 1, session)),
+		const scenes = yield* presence.join(join, 1, SubscriptionRef.changes(current)).pipe(
 			Stream.changesWith((previous, next) => previous.own === next.own),
 			Stream.take(2),
 			Stream.runCollect,
@@ -374,8 +383,7 @@ it.effect(
 
 		// Revoking one device releases only its slot on the account cursor and rejoins it as a separate guest.
 		const revoking = yield* SubscriptionRef.make(deviceOne)
-		const revokingScenes = yield* SubscriptionRef.changes(revoking).pipe(
-			Stream.switchMap(session => presence.join(join, 6, session)),
+		const revokingScenes = yield* presence.join(join, 6, SubscriptionRef.changes(revoking)).pipe(
 			Stream.changesWith((previous, next) => previous.own === next.own),
 			Stream.take(2),
 			Stream.runCollect,
@@ -467,5 +475,63 @@ it.effect(
 		yield* Fiber.interrupt(fourth.fiber)
 		yield* Fiber.interrupt(replacement.fiber)
 		yield* Fiber.interrupt(overflow.fiber)
+	})
+)
+
+it.effect(
+	'keeps an anonymous cursor in place through an Auth outage and counts only one visit',
+	Effect.fnUntraced(function* () {
+		const presence = yield* room
+		const seen = yield* Ref.make(0)
+		yield* presence.visits.pipe(
+			Stream.runForEach(() => Ref.update(seen, Number.increment)),
+			Effect.forkScoped
+		)
+		const current = yield* SubscriptionRef.make<Guest>(GUEST)
+		const visitor = yield* tab(presence, SubscriptionRef.changes(current), 1)
+		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.35}), 1)
+		yield* publish
+		yield* SubscriptionRef.set(current, {...GUEST, authAvailable: false})
+		yield* publish
+		assert.isTrue(at(visitor.own, 0.2, 0.35)(yield* visitor.latest))
+		yield* presence.move(MoveVisitor.make({x: 0.8, y: 0.35}), 1)
+		yield* SubscriptionRef.set(current, GUEST)
+		yield* publish
+		assert.isTrue(at(visitor.own, 0.8, 0.35)(yield* visitor.latest))
+		yield* presence.move(MoveVisitor.make({x: 0.9, y: 0.35}), 1)
+		yield* publish
+		assert.strictEqual(yield* Ref.get(seen), 1)
+	})
+)
+
+it.effect(
+	'removes and restores a verified name without resetting the pointer or sending another alert',
+	Effect.fnUntraced(function* () {
+		const presence = yield* room
+		const seen = yield* Ref.make(0)
+		yield* presence.visits.pipe(
+			Stream.runForEach(() => Ref.update(seen, Number.increment)),
+			Effect.forkScoped
+		)
+		const account = User.make({admin: false, id: UserId.make('github:8'), name: 'public-login'})
+		const signed = guest(GUEST.id, Option.some(account))
+		const current = yield* SubscriptionRef.make<Guest>(signed)
+		const visitor = yield* tab(presence, SubscriptionRef.changes(current), 1)
+		yield* presence.move(MoveVisitor.make({x: 0.32, y: 0.81}), 1)
+		yield* publish
+		yield* SubscriptionRef.set(current, {...GUEST, authAvailable: false})
+		yield* publish
+		const anonymous = yield* visitor.latest
+		assert.isTrue(at(anonymous.own, 0.32, 0.81)(anonymous))
+		assert.deepStrictEqual(Array.map(anonymous.visitors, Struct.get('name')), ['Guest-a3b4c5'])
+		yield* presence.move(MoveVisitor.make({x: 0.35, y: 0.85}), 1)
+		yield* SubscriptionRef.set(current, signed)
+		yield* publish
+		const recovered = yield* visitor.latest
+		assert.isTrue(at(recovered.own, 0.35, 0.85)(recovered))
+		assert.deepStrictEqual(Array.map(recovered.visitors, Struct.get('name')), ['public-login'])
+		yield* presence.move(MoveVisitor.make({x: 0.52, y: 0.4}), 1)
+		yield* publish
+		assert.strictEqual(yield* Ref.get(seen), 1)
 	})
 )

@@ -1,4 +1,4 @@
-import {ByteSize, Effect, FileSystem, Layer, Path, Stream} from 'effect'
+import {ByteSize, Effect, FileSystem, Layer, Path} from 'effect'
 
 import {McpServer} from 'effect/ai'
 import {HttpServerResponse} from 'effect/http'
@@ -50,7 +50,7 @@ runApp({
 				const guests = yield* GuestSessions
 				return PresenceRpcs.of({
 					'presence.join': (payload, options) =>
-						Stream.switchMap(guests.watch(options.headers), guest => presence.join(payload, options.client.id, guest)),
+						presence.join(payload, options.client.id, guests.watch(options.headers)),
 					'presence.move': (payload, options) => presence.move(payload, options.client.id)
 				})
 			})
