@@ -41,7 +41,9 @@ export const StashRoute = Route.union({
 		params: {id: NoteId},
 		search: {range: Schema.OptionFromOptional(TimeFrame), tag: Schema.OptionFromOptional(TagName)}
 	}),
-	Home: Route.make('/', {search: {range: Schema.OptionFromOptional(TimeFrame)}}),
+	Home: Route.make('/', {
+		search: {range: Schema.OptionFromOptional(TimeFrame), view: Schema.OptionFromOptional(Schema.Literal('tags'))}
+	}),
 	NotFound: Route.make('/*'),
 	Tag: Route.make('/tags/:tag', {params: {tag: TagName}, search: {range: Schema.OptionFromOptional(TimeFrame)}})
 })
@@ -462,7 +464,8 @@ export function sourceTag(route: StashRoute) {
 export function parentOf(route: StashRoute) {
 	const search = {range: Option.some(rangeOf(route))}
 	return Option.match(sourceTag(route), {
-		onNone: () => StashRoute.Home({search}),
+		onNone: () =>
+			StashRoute.Home({search: {...search, view: Option.map(tagOf(route), Function.constant('tags' as const))}}),
 		onSome: tag => StashRoute.Tag({params: {tag}, search})
 	})
 }
@@ -478,7 +481,12 @@ export const navigation = workspaceNavigation(
 	(previous, target) =>
 		previous._tag === target._tag &&
 		rangeOf(previous) === rangeOf(target) &&
-		Equal.equals(tagOf(previous), tagOf(target))
+		Equal.equals(tagOf(previous), tagOf(target)) &&
+		!(
+			Predicate.isTagged(previous, 'Home') &&
+			Predicate.isTagged(target, 'Home') &&
+			!Equal.equals(previous.search.view, target.search.view)
+		)
 )
 
 export const layerStash = Layer.provideMerge(

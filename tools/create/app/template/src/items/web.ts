@@ -60,7 +60,9 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 					app: 'template-app',
 					back: Option.map(screen.selection.id, () => ({
 						href: AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
-						press: screen.selection.back
+						label: 'Items',
+						press: screen.selection.back,
+						symbol: 'list.bullet'
 					})),
 					detail: Shown.match(shownDetail(screen, read), {
 						Item: found =>

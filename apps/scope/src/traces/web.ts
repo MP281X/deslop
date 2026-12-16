@@ -1,4 +1,18 @@
-import {Array, Duration, Effect, Function, MutableRef, Option, Predicate, Schema, Stream, Struct} from 'effect'
+import {
+	Array,
+	Duration,
+	Effect,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Mount} from 'effect/ui'
 
@@ -12,12 +26,14 @@ import {
 	waterfallTicks,
 	TimelineRow,
 	foldLabel,
+	INDENT_LEVELS,
 	milliseconds,
-	shownSpans,
+	omittedLabel,
 	spanLabel,
 	spanStates,
 	timelineOf,
-	unitOf
+	unitOf,
+	waterfallSpans
 } from './screen.ts'
 import type {Chart} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
@@ -59,34 +75,45 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// A trace's spans on one grid under their ruler: each name indented by its depth; its bar along the trace's time in its state's colour; its duration with the unit dimmed. Short spans fold into one row that opens them. The MCP view delegates presses to its host bridge and needs no live navigation mount: its fold row is a button the bridge opens in place.
+// A trace's spans on one grid under their ruler: each name indented by its depth; its bar along the trace's time in its state's colour; its duration with the unit dimmed. Short spans fold into one row that opens them, and past the row limit one quiet line says how many more the trace kept. The MCP view delegates presses to its host bridge and needs no live navigation mount: it draws its short spans behind its fold row, which the bridge opens in place.
 export function waterfall(
 	host: WebHost,
 	chart: Omit<Chart, 'width'>,
 	options: {readonly open: boolean; readonly screen?: ScopeScreen}
 ) {
-	const unit = unitOf(chart.duration)
-	const folded = shownSpans(chart.spans, chart.duration)
+	const live = Predicate.isNotUndefined(options.screen)
+	// The static page holds its short spans too, so its bridge can open them without a read.
+	const plan = waterfallSpans(chart.spans, chart.duration, {
+		active: chart.active,
+		failure: chart.failure,
+		open: options.open || !live
+	})
 	const stateOf = spanStates(chart.spans)
 	const expanded = options.open ? 'true' : 'false'
-	return (Predicate.isUndefined(options.screen) ? host.div : host.div.onMount(NavigateSpans({spans: chart.spans})))
+	const lines = Array.filter(timelineOf(chart.spans, chart.duration), line =>
+		Option.match(TimelineRow.isAnyOf(['Track'])(line) ? line.span : Option.none(), {
+			onNone: Function.constTrue,
+			onSome: span => plan.drawn(SpanLocator.key(span))
+		})
+	)
+	return (Predicate.isUndefined(options.screen) ? host.div : host.div.onMount(NavigateSpans({spans: plan.spans})))
 		.class('design-time-waterfall')
-		.attr('data-overview', Predicate.isUndefined(options.screen) ? undefined : '')
 		.attrs({'aria-label': 'Spans', 'data-open': options.open ? '' : undefined, role: 'group'})
 		.children(
-			Array.map(timelineOf(chart.spans, chart.duration), line => {
+			Array.map(lines, line => {
 				if (TimelineRow.isAnyOf(['Heading'])(line)) {
 					return host.div.key(line.id).class('design-time-heading').children(line.label)
 				}
 				// The ruler: each figure at its own time, the first and last flush with the track's ends, the last carrying the unit.
 				if (TimelineRow.isAnyOf(['Scale'])(line)) {
 					const [start, middle, end] = waterfallTicks(line.start, line.end)
+					const unit = unitOf(Duration.millis(line.end - line.start))
 					return host.div
 						.key(line.id)
 						.class('design-time-scale')
 						.attr('aria-label', `${unit.show(line.start)} to ${unit.figure(unit.show(line.end))}`)
 						.children(
-							host.span,
+							host.span.children('Span'),
 							host.span
 								.class('design-time-ticks')
 								.attr('aria-hidden', 'true')
@@ -95,7 +122,7 @@ export function waterfall(
 									host.span.children(end > start ? unit.tick(middle) : ''),
 									host.span.children(unit.figure(unit.tick(end)))
 								),
-							host.span
+							host.span.children('Time')
 						)
 				}
 				const state = Option.match(line.span, {onNone: Function.constant('passed' as const), onSome: stateOf})
@@ -117,15 +144,21 @@ export function waterfall(
 				})
 					.key(line.id)
 					.class('design-time-row')
-					.style({'--depth': `${depth}`})
+					.style({'--depth': `${Number.min(depth, INDENT_LEVELS)}`})
 					.attrs({
 						'data-inspected': active && options.screen?.inspecting === true ? '' : undefined,
-						// A short span waits behind the fold row until the waterfall opens.
-						'data-short': folded.shown(line.id) ? undefined : '',
+						// A short span on the static page waits behind the fold row until the bridge opens it.
+						'data-short': !live && plan.short(line.id) ? '' : undefined,
 						'data-state': state === 'passed' ? undefined : state
 					})
 					.children(
-						host.span.class('design-time-label').children(host.span.attr('title', line.label).children(line.label)),
+						host.span
+							.class('design-time-label')
+							.children(
+								host.span
+									.attr('title', line.label)
+									.children(pipe(line.label, String.split(/(?<=\.)/u), Array.intersperse(host.wbr)))
+							),
 						host.span
 							.class('design-time-track')
 							.attr('aria-hidden', 'true')
@@ -136,33 +169,55 @@ export function waterfall(
 										.style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
 								)
 							),
-						Predicate.isUndefined(options.screen) && Row.Figure(host, durationFigure(Duration.millis(line.ms)))
+						Row.Figure(host, durationFigure(Duration.millis(line.ms)))
 					)
 			}),
-			folded.hidden > 0 &&
+			plan.hidden > 0 &&
 				(Predicate.isUndefined(options.screen)
 					? host.button.attrs({
-							'data-fold': foldLabel({hidden: folded.hidden, open: false}),
-							'data-unfold': foldLabel({hidden: folded.hidden, open: true})
+							'data-fold': foldLabel({hidden: plan.hidden, open: false}),
+							'data-unfold': foldLabel({hidden: plan.hidden, open: true})
 						})
 					: options.screen.toggleSpans(host.button, 'click')
 				)
 					.key('fold')
 					.class('design-time-fold')
 					.attrs({'aria-expanded': expanded, type: 'button'})
-					.children(foldLabel({hidden: folded.hidden, open: options.open}))
+					.children(foldLabel({hidden: plan.hidden, open: options.open})),
+			plan.clipped + chart.omitted > 0 &&
+				host.p
+					.key('clipped')
+					.class('design-time-fold')
+					.attr('role', 'note')
+					.children(omittedLabel(plan.clipped + chart.omitted))
 		)
 }
 
-// Why the trace failed, in one line: the failure's mark, then what failed and where, the place in mono.
-export function failureLine(h: WebHost, failure: {readonly code: string; readonly text: string}) {
-	return h.p
+// Keep the failing request and its duration together. Its host can wrap below.
+export function failureLine(
+	h: WebHost,
+	failure: {
+		readonly code: string
+		readonly duration?: string
+		readonly http?: {host: string; path: string; status: string}
+		readonly text: string
+	}
+) {
+	return h.div
 		.key('failure')
 		.class('scope-failure')
 		.attr('role', 'status')
 		.children(
 			stateMark(h, 'error'),
-			h.span.class('scope-failure-text').children(failure.text, ' ', h.code.children(failure.code))
+			h.span
+				.class('scope-failure-text')
+				.children(
+					Predicate.isUndefined(failure.http)
+						? [failure.text, ' ', h.code.children(failure.code)]
+						: [h.strong.children(failure.http.status), ' ', h.code.children(failure.http.path)]
+				),
+			Predicate.isNotUndefined(failure.duration) && h.span.class('scope-duration').children(failure.duration),
+			Predicate.isNotUndefined(failure.http) && h.span.class('scope-host').children(failure.http.host)
 		)
 }
 

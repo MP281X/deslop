@@ -4,11 +4,23 @@ import {Array, DateTime, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {ExposureName, InventoryItem, InventoryWatch, ItemId, PortItem, Process, SourceRead, UnitId} from './contract.ts'
+import {
+	ExposureName,
+	InventoryItem,
+	InventoryWatch,
+	ItemId,
+	PortItem,
+	Process,
+	ProcessLabel,
+	SourceRead,
+	UnitId
+} from './contract.ts'
 import {absenceConfirmed, badgeOf, listItem, rowsOf} from './screen.ts'
 
-import {appDetail} from '#app-detail/screen.ts'
+import {LIVE, ProcessPick, appDetail, processSection} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
+import {AppHour, ProcessDays, ProcessHistory, ProcessTrack, ProcessUsage} from '#metrics/contract.ts'
+import {processKey} from '#metrics/shared.ts'
 
 const SERVICE = InventoryItem.make({
 	active: true,
@@ -70,6 +82,7 @@ function portFacts(exposures: readonly InventoryItem[]) {
 		appDetail(
 			container,
 			{latest: Option.none(), now: DateTime.makeUnsafe(0), processesCurrent: true},
+			AsyncResult.initial(),
 			AsyncResult.initial()
 		).facts,
 		Array.filter(fact => fact.label === 'Port'),
@@ -205,4 +218,73 @@ it('keeps a failed job and its reason visible alongside its next run', () => {
 		['Jobs', {text: 'Failed', tone: 'error'}, 'exit 137', 'app']
 	)
 	assert.isTrue(String.startsWith(job.next.text, 'Next '))
+})
+
+// A processes section as it reads: its title, each row's figures, and its note.
+function sectionText(section: ReturnType<typeof processSection>) {
+	return [section.title, Array.map(section.rows, Struct.get('value')), Option.getOrUndefined(section.note)]
+}
+
+it('keeps live, minute and four-hour process readings distinct, including pending and empty selections', () => {
+	const at = DateTime.makeUnsafe(3_600_000)
+	const label = ProcessLabel.make({detail: '', name: 'node'})
+	const hour = AppHour.make({
+		processError: Option.none(),
+		processes: [
+			ProcessHistory.make({
+				key: processKey(label),
+				label,
+				samples: [ProcessUsage.make({cpu: Option.some(3), memory: 7e6, time: DateTime.subtract(at, {seconds: 90})})]
+			})
+		],
+		restartError: Option.none(),
+		restartPending: false,
+		restarts: [],
+		time: at
+	})
+	const row = {exposures: [], item: {...unit('app', 'quiet', 50e6), owned: Option.some(true)}, listeners: []}
+	const context = {latest: Option.none(), now: at, processesCurrent: true}
+	const days = ProcessDays.make({
+		slots: [[7, [ProcessTrack.make({cpu: Option.some(9), key: processKey(label), label, memory: 21e6})]]]
+	})
+	const loaded = appDetail(row, context, AsyncResult.success(hour), AsyncResult.success(days))
+	const slot = ProcessPick.cases.Slot.make({
+		end: DateTime.subtract(at, {seconds: 60}),
+		label: '00:59',
+		start: DateTime.subtract(at, {seconds: 120})
+	})
+	assert.deepStrictEqual(sectionText(processSection(loaded, LIVE)), [
+		'1 active · CPU / RAM',
+		['— · 50\u00a0MB'],
+		undefined
+	])
+	assert.deepStrictEqual(sectionText(processSection(loaded, slot)), [
+		'00:59 · Avg CPU / RAM',
+		['3\u00a0% · 7\u00a0MB'],
+		undefined
+	])
+	assert.deepStrictEqual(
+		sectionText(processSection(loaded, ProcessPick.cases.Slot.make({...slot, end: at, start: slot.end}))),
+		['Processes · 00:59', [], 'No process readings']
+	)
+	assert.deepStrictEqual(
+		sectionText(processSection(appDetail(row, context, AsyncResult.initial(), AsyncResult.initial()), slot)),
+		['Processes · 00:59', [], 'Reading…']
+	)
+	const day = ProcessPick.cases.Day.make({label: '11 Dec 08:00–12:00', slot: 7})
+	assert.deepStrictEqual(sectionText(processSection(loaded, day)), [
+		'11 Dec 08:00–12:00 · Avg CPU / RAM',
+		['9\u00a0% · 21\u00a0MB'],
+		undefined
+	])
+	assert.deepStrictEqual(sectionText(processSection(loaded, {...day, slot: 8})), [
+		'Processes · 11 Dec 08:00–12:00',
+		[],
+		'No process readings'
+	])
+	assert.deepStrictEqual(sectionText(processSection({...loaded, processDays: AsyncResult.initial()}, day)), [
+		'Processes · 11 Dec 08:00–12:00',
+		[],
+		'Reading…'
+	])
 })

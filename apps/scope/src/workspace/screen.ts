@@ -15,7 +15,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {Action, ScopeRoute, appPageOf, keptNotice, paneRead, rangeOf, runsHome, toggleView, type Search} from '#reads'
 
 import {activityRead, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
-import {incidentOf, incidentRows, linesOf, replayTitle} from '#activity/shared.ts'
+import {INCIDENT_PAGE, incidentOf, incidentPage, incidentRows, linesOf, replayTitle} from '#activity/shared.ts'
 import {linksOf, operationHeading} from '#directory/screen.ts'
 import {chosenMetric, metricReadOf, metricSearch, metricStateOf, metricsUpdate, selectedRow} from '#metrics/screen.ts'
 import {
@@ -108,6 +108,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			diagnostics: {span: Option.none(), trace: Option.none()},
 			hour: {first: Option.none(), result: AsyncResult.initial()},
 			incidents: AsyncResult.initial(),
+			incidentsShown: INCIDENT_PAGE,
 			metric: Option.none(),
 			metrics: AsyncResult.initial(),
 			opened: Option.none(),
@@ -139,6 +140,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				Option.getOrElse(Array.empty)
 			)
 			const shown = incidentOf(incidents, shownIncident(model))
+			const listed = incidentPage(incidents, model.incidentsShown, model.route.search.incident)
 			const listRead = paneRead(model.overview, 'Operations')
 			const overviewNotice = keptNotice(model.overview, 'operations')
 			const runsRead = paneRead(model.activity, 'Runs')
@@ -214,16 +216,19 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				directorySource: directory,
 				// The hour of every app, the newest failure first.
 				hour: hourOf(model, hourFirst(model, p.props.now), p.props.now),
-				// The last ten days' incidents, the chosen one pressed; a press replays its hour, a second one returns to the live hour.
+				// The last ten days' incidents, the newest few and Show older for a page more, the chosen one pressed; a press replays its hour, a second one returns to the live hour.
 				incidents: {
 					chosen: Option.getOrUndefined(model.route.search.incident),
 					live: p.part((el, event: string) => el.on(event, Message.Incident({trace: Option.none()}))),
+					more: listed.more,
 					notice: keptNotice(model.incidents, 'incidents'),
+					older: listed.older,
 					press: p.part((el, event: string, trace: TraceId) =>
 						el.on(event, Message.Incident({trace: Option.some(trace)}))
 					),
 					read: paneRead(model.incidents, 'Incidents'),
-					rows: incidentRows(incidents, p.props.now)
+					rows: incidentRows(listed.rows, p.props.now),
+					showOlder: p.part((el, event: string) => el.on(event, Message.OlderIncidents({shown: listed.rows.length})))
 				},
 				inspecting: Option.isSome(traced.selected.pickedSpan),
 				links: linksOf(model.route.search, traced.selected.activeKey),
@@ -333,6 +338,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				const next = metricsUpdate($.model, message.range, message.result)
 				return Predicate.isUndefined(next) ? $.model : $.evolve(next)
 			},
+			OlderIncidents: ($, message) => $.evolve({incidentsShown: message.shown + INCIDENT_PAGE}),
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Operation: ($, message) =>
 				navigate(
@@ -375,8 +381,16 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Spans: $ => $.evolve({spans: !$.model.spans}),
 			Trace: ($, message) => selectTrace($, message.id, Option.none()),
 			TraceRead: ($, message) => {
-				if (!Option.contains(pickedTraceOf($.model), message.id)) return $.model
-				return $.evolve({trace: Option.some({id: message.id, result: message.result})})
+				const traced = traceReadsOf($.model)
+				if (
+					!Option.contains(traced.id, message.query.id) ||
+					!Equal.equals(traced.selected.pickedSpan, message.query.span)
+				) {
+					return $.model
+				}
+				// Keep the waterfall in place while a different span of the same trace is pinned.
+				if (AsyncResult.isInitial(message.result) && Option.isSome(AsyncResult.value(traced.read))) return $.model
+				return $.evolve({trace: Option.some({id: message.query.id, result: message.result})})
 			}
 		}
 	})

@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Option} from 'effect'
 
 import {Control} from '@deslop/components/model'
 import type {AnchoredConfirmation} from '@deslop/components/native/confirmation'
@@ -38,28 +38,27 @@ export function endQuestion(screen: ListedScreen, session: BoardRow, from: Endin
 
 export function sessionDetail(h: PhoneHost, screen: ListedScreen, theme: Theme, board: Board, session: BoardRow) {
 	const palette = iphonePalettes[theme.scheme]
-	const chart = {
-		...boardAxis(board, screen.home.range),
-		...sessionBars(board, Option.some(session), palette.healthy, palette.error)
-	}
+	const chart = {...boardAxis(board, screen.home.range), ...sessionBars(session, palette.healthy, palette.error)}
 	return BoardState(h, {
 		key: `detail:${session.id}`,
 		props: {first: board.first, span: screen.home.range},
 		view: state => {
-			const cell = chartCell<never>(system, theme, {chart, pick: state.pick, total: Option.none()})
+			const cell =
+				session.hasRequests && chartCell<never>(system, theme, {chart, pick: state.pick, total: Option.none()})
 			return list<never>(system, {
 				key: `session:${session.id}`,
 				rows: [
 					cell,
 					section<never>(system, 'from', '', [
-						fact<never>(system, theme, {id: 'browser', name: SESSION_LABELS.browser, value: session.browser}),
+						!session.hasRequests && fact<never>(system, theme, {id: 'empty', name: SESSION_LABELS.empty, wrap: true}),
+						fact<never>(system, theme, {
+							id: 'browser',
+							name: SESSION_LABELS.browser,
+							value: session.current ? `${session.browser} · This browser` : session.browser
+						}),
 						fact<never>(system, theme, {id: 'device', name: SESSION_LABELS.device, value: session.device}),
 						fact<never>(system, theme, {id: 'address', name: SESSION_LABELS.address, value: session.address}),
-						fact<never>(system, theme, {
-							id: 'activity',
-							name: SESSION_LABELS.lastActive,
-							value: Option.getOrElse(session.seen, Function.constant('—'))
-						})
+						fact<never>(system, theme, {id: 'activity', name: session.time.label, value: session.time.value})
 					])
 				]
 			})

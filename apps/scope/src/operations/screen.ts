@@ -27,7 +27,7 @@ import {
 import {ActivityOverview, Hour, Incidents} from '#activity/contract.ts'
 import {incidentOf, replayFirst} from '#activity/shared.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
-import {AppName, OperationKey, SpanId, SpanLocator, TraceId, TraceRead} from '#telemetry/contract.ts'
+import {AppName, OperationKey, SpanId, SpanLocator, TimelineQuery, TraceId, TraceRead} from '#telemetry/contract.ts'
 import type {Runtime} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
@@ -271,6 +271,8 @@ export const Model = Schema.Struct({
 	// The hour the home draws, by its first minute or none for the last hour.
 	hour: Schema.Struct({first: Schema.Option(Schema.Int), result: HourRead}),
 	incidents: IncidentsRead,
+	// How many of the newest incidents the home lists; Show older lists a page more.
+	incidentsShown: Schema.Int,
 	// The metric the URL names, with the range it was read for.
 	metric: Schema.OptionFromOptionalKey(
 		Schema.Struct({app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead})
@@ -302,6 +304,8 @@ export const Message = UiSchema.TaggedEnum({
 	Metric: {app: AppName, name: Schema.String},
 	MetricRead: {app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead},
 	Metrics: {range: TimeFrame, result: MetricListRead},
+	// A page more of the older incidents.
+	OlderIncidents: {shown: Schema.Int},
 	OpenLink: {url: Schema.String},
 	Operation: {operation: OperationKey},
 	Overview: {range: TimeFrame, result: OverviewRead},
@@ -310,7 +314,7 @@ export const Message = UiSchema.TaggedEnum({
 	Span: {locator: SpanLocator},
 	Spans: {},
 	Trace: {id: TraceId},
-	TraceRead: {id: TraceId, result: TimelineResult}
+	TraceRead: {query: TimelineQuery, result: TimelineResult}
 })
 
 // The incident the home shows beside its hour: the one chosen, else the newest while the hour is live.

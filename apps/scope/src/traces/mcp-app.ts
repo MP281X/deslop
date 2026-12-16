@@ -79,7 +79,7 @@ class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: unique sy
 export const traceAppTools = Toolkit.make(
 	Tool.make('show_trace', {
 		description:
-			'Read a trace: its duration, span count, the failing span with its error and log lines, and the 3 slowest spans; the user sees every span inline as a waterfall. The user can share a span ID explicitly. Use trace_span for its attributes and logs.',
+			'Read a trace: its duration, span count, the failing span with its error and log lines, and the 3 slowest spans; the inline waterfall reports how many spans it omits. The user can share a span ID explicitly. Use trace_span for its attributes and logs.',
 		failure: TelemetryError,
 		parameters: TraceInput,
 		success: TraceVerdict
@@ -88,7 +88,7 @@ export const traceAppTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(WATERFALL)),
 	Tool.make('trace_waterfall', {
-		description: 'Every span of a trace, for the waterfall page.',
+		description: 'The trace waterfall with the number of spans omitted.',
 		failure: TelemetryError,
 		parameters: TraceInput,
 		success: McpFragment
@@ -115,7 +115,7 @@ export const traceAppTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 )
 
-// What the model keeps: the failure with its own lines and where the time went, while the page draws every span.
+// What the model keeps: the failure with its own lines and where the time went, with the full count even for a partial waterfall.
 export function verdictOf(tree: TraceTree, failureLogs: readonly DiagnosticLog[]) {
 	return TraceVerdict.make({
 		failure: pipe(
@@ -136,11 +136,11 @@ export function verdictOf(tree: TraceTree, failureLogs: readonly DiagnosticLog[]
 			Array.take(3),
 			Array.map(SpanVerdict.of)
 		),
-		spans: tree.spans.length
+		spans: tree.spans.length + tree.omitted
 	})
 }
 
-// The trace as the reply shows it: its operation's mark and name with whether it failed, its age, length and spans, why it failed, then every span on the trace's time.
+// The trace as the reply shows it: its operation's mark and name with whether it failed, its age, length and spans, why it failed, then the waterfall on the trace's time.
 function traceView(h: WebHost, tree: TraceTree, now: DateTime.Utc) {
 	const root = Array.findFirst(tree.spans, span => span.depth === 0)
 	const failure = Option.flatMap(tree.failure, locator =>
@@ -164,7 +164,11 @@ function traceView(h: WebHost, tree: TraceTree, now: DateTime.Utc) {
 						.class('scope-trace-facts')
 						.children(
 							Array.join(
-								[agoOf(tree.start, now), durationOf(tree.durationMs), countOf(tree.spans.length, 'span', 'spans')],
+								[
+									agoOf(tree.start, now),
+									durationOf(tree.durationMs),
+									countOf(tree.spans.length + tree.omitted, 'span', 'spans')
+								],
 								' · '
 							)
 						)
@@ -172,7 +176,17 @@ function traceView(h: WebHost, tree: TraceTree, now: DateTime.Utc) {
 			...Option.toArray(Option.map(failure, span => failureLine(h, failureOf(span)))),
 			Array.isReadonlyArrayEmpty(tree.spans)
 				? Row.Root(h, {key: 'empty'}).children(Row.Content(h).children(Row.Title(h, {text: 'No spans recorded'})))
-				: waterfall(h, {active: Option.none(), duration: tree.durationMs, spans: tree.spans}, {open: false})
+				: waterfall(
+						h,
+						{
+							active: Option.map(tree.failure, SpanLocator.key),
+							duration: tree.durationMs,
+							failure: Option.map(tree.failure, SpanLocator.key),
+							omitted: tree.omitted,
+							spans: tree.spans
+						},
+						{open: false}
+					)
 						.key('waterfall')
 						.attr('data-trace', tree.id)
 		]
@@ -249,7 +263,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			readonly spanId: SpanId
 			readonly traceId?: TraceId
 		}) {
-			const read = yield* telemetry.readTimeline(input.id)
+			const read = yield* telemetry.readTimeline(input.id, {spanId: input.spanId})
 			const found = Array.findFirst(
 				read.tree.spans,
 				span => span.spanId === input.spanId && (Predicate.isUndefined(input.traceId) || input.traceId === span.traceId)
@@ -281,7 +295,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 		}, asTelemetryError)
 		return traceAppTools.of({
 			show_trace: Effect.fnUntraced(function* (input) {
-				const read = yield* telemetry.readTimeline(input.id)
+				const read = yield* telemetry.readTimeline(input.id, {slowest: true})
 				const logs = yield* Option.match(read.tree.failure, {
 					onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
 					onSome: span => Effect.map(logsOf(read.ids, span, FAILURE_LOGS), Struct.get('logs'))

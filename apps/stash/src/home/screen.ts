@@ -101,7 +101,6 @@ export const Model = Schema.Struct({
 	tags: ReadTags,
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
-	view: HomeView,
 	waiting: Schema.Array(Waiting),
 	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
 })
@@ -144,6 +143,11 @@ export const Message = UiSchema.TaggedEnum({
 // The web's search field, which `/` shows and focuses.
 export const SearchField = focusTarget('StashSearch')
 
+export function viewOf(route: StashRoute): HomeView {
+	if (StashRoute.isAnyOf(['Home'])(route)) return Option.isSome(route.search.view) ? 'tags' : 'saves'
+	return Option.isSome(tagOf(route)) || Option.isSome(sourceTag(route)) ? 'tags' : 'saves'
+}
+
 export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
@@ -164,7 +168,6 @@ export function initialModel(route: StashRoute): Model {
 		searchOpen: false,
 		tags: AsyncResult.initial(),
 		thumbnails: {},
-		view: Option.isSome(tagOf(route)) || Option.isSome(sourceTag(route)) ? 'tags' : 'saves',
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
 	}

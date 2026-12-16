@@ -1,4 +1,4 @@
-import {Array, Option, Struct} from 'effect'
+import {Array, Option, String, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -49,8 +49,11 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 	return h.div.children(
 		splitPane(h, {
 			app: 'auth',
-			back: Option.map(screen.directory.selected, () => ({
+			back: Option.map(screen.directory.selected, id => ({
 				href: AuthRoute.Home.href({search: {}}),
+				...(String.startsWith(id, 'person:')
+					? {label: 'People', symbol: 'list.bullet' as const}
+					: {label: 'Sessions', symbol: 'rectangle.on.rectangle' as const}),
 				press: screen.directory.back
 			})),
 			beside: true,

@@ -37,7 +37,7 @@ import type {InventoryItem} from '#inventory/contract.ts'
 import {ownerOf} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
-import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
+import {appHistoryFrames, machineHistoryFrames, processDaysFrames} from '#metrics/shared.ts'
 import {AlertDevice} from '#push/contract.ts'
 
 export type DeployReadFailure = typeof DeployReadFailure.Type
@@ -200,6 +200,12 @@ const makeReads = Effect.fnUntraced(function* () {
 		context: historyAtom(TEN_DAYS),
 		inventory: saved.read(inventoryAtom, copy => Option.some(copy.inventory)),
 		metrics: saved.read(hourAtom, Struct.get('machine')),
+		processDays: Atom.family((id: AppId) => {
+			const frames = processDaysFrames(
+				Stream.unwrap(Client.useSync(call => call('metrics.processDays', AppRequest.make({id}))))
+			)
+			return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
+		}),
 		registerToken: Effect.fnUntraced(function* (token: ApnsToken, generation: number) {
 			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
 			if (!Option.contains(registry.get(signedInAtom), generation)) return

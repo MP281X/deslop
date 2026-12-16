@@ -200,6 +200,17 @@ it('takes a rest more than one turn away, or on the next chapter from the middle
 	assert.isTrue(Option.exists(turned.reader, reader => reader.placed === 0))
 })
 
+it('settles quick turns in either direction and ignores stale placements and impossible destinations', () => {
+	const model = {...open(manga(253, ['a', 'b', 'c', 'd', 'e', 'f'])), renderer: 1}
+	const swipe = {from: '0', page: 3, placed: 0, renderer: 1}
+	assert.strictEqual(pageOf(settleTurn(model, {...swipe, page: 5})), 5)
+	const third = settleTurn(model, swipe)
+	assert.strictEqual(pageOf(third), 3)
+	assert.strictEqual(pageOf(settleTurn(third, {...swipe, from: '3', page: 0})), 0)
+	assert.strictEqual(settleTurn(model, {...swipe, placed: 5}), model)
+	assert.strictEqual(pageOf(settleTurn(model, {...swipe, page: 99})), 0)
+})
+
 it('keeps a swipe on its way when a wide page further on decodes, and re-places the pager when the spread shown splits', () => {
 	const pages = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const
 	const model = {...open(manga(253, pages)), readerSize: ReaderSize.make({height: 669, width: 951}), renderer: 1}
@@ -439,6 +450,12 @@ it('settles one page per swipe across chapters and discards stale rests after fo
 		ReadingIntent.cases.Turn.make({chapter: TARGET_ID, page: 0})
 	])
 	const forward = {from: '0', page: 1, placed: 0, renderer: 3}
+	const broken = imageOf(opened.model, {aspect: 0, index: 1, src: 'b'})
+	const jumped = settleTurn(broken, {...forward, page: 2})
+	assert.deepStrictEqual(
+		Array.map(visibleSaves(jumped).updates, save => save.intent._tag),
+		['Turn']
+	)
 	const last = settleTurn(opened.model, forward)
 	assert.strictEqual(pageOf(last), 1)
 	const repeated = settleTurn(last, forward)

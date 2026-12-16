@@ -99,24 +99,35 @@ struct ShareQueue: Sendable {
   }
 }
 
-// The server's answer to a body, recorded beside it by whichever process heard it.
+// The server's answer to a body, recorded beside it by whichever process heard it. Only what the server said for a
+// person is kept: its JSON or plain-text refusal, else why no answer arrived. Trips turns it into the cause it shows.
 struct ShareAnswer: Codable {
   // The most of an answer kept: a receipt naming every flight of a long trip.
   static let maxBytes = 64_000
 
   let message: String
+  // 0 when no answer from the configured server arrived.
   let status: Int
   // The cancellations a taken share held that matched no reservation, so they changed nothing.
   let unmatched: Int?
 
-  init(data: Data, response: URLResponse?) {
-    status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    // A refusal is JSON with its message, or the message as text; a taken share's answer is its receipt.
+  init(data: Data, response: URLResponse?, error: Error?) {
+    let http = response as? HTTPURLResponse
+    status = http?.statusCode ?? 0
     struct Refusal: Decodable { let message: String }
     struct Receipt: Decodable { let unmatchedCancellations: Int }
-    let text = String(decoding: data.prefix(1_000), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-    message = (try? JSONDecoder().decode(Refusal.self, from: data))?.message ?? text
     unmatched = (try? JSONDecoder().decode(Receipt.self, from: data))?.unmatchedCancellations
+    if let error {
+      message = error.localizedDescription
+    } else if http == nil {
+      message = "The upload was redirected away from Trips."
+    } else if let refusal = try? JSONDecoder().decode(Refusal.self, from: data) {
+      message = refusal.message
+    } else if http?.mimeType == "text/plain" {
+      message = String(decoding: data.prefix(1_000), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    } else {
+      message = ""
+    }
   }
 
   static func file(for body: URL) -> URL {
@@ -124,8 +135,6 @@ struct ShareAnswer: Codable {
   }
 
   var accepted: Bool { (200..<300).contains(status) }
-  // A refusal the server will repeat; a sign-in, an outage or no answer at all is worth sending again.
-  var refused: Bool { (400..<500).contains(status) && status != 401 && status != 403 && status != 408 && status != 429 }
 }
 
 // Do not send an authenticated request to an endpoint other than the one the app configured.
@@ -161,7 +170,7 @@ final class ShareRecorder: ShareRedirectGuard, URLSessionDataDelegate, @unchecke
     guard let name = task.taskDescription else { return }
     // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as the server's.
     let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
-    if let encoded = try? JSONEncoder().encode(ShareAnswer(data: data, response: response)) {
+    if let encoded = try? JSONEncoder().encode(ShareAnswer(data: data, response: response, error: error)) {
       try? encoded.write(to: ShareAnswer.file(for: folder.appendingPathComponent(name)), options: .atomic)
     }
   }

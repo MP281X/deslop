@@ -24,12 +24,12 @@ const BROWSERS = [
 // A session ends this many days after its last accepted request.
 export const IDLE_DAYS = 30
 
-// How many minutes a slot holds in each range, and how many slots a range draws, so every range draws at most 60 bars.
-export const SLOT_MINUTES = {'1h': 1, '7d': 180, '10m': 1, '24h': 60, '30d': 720} as const satisfies Record<
+// How many minutes a slot holds in each range, and how many slots a range draws, including both partial days at the edges of a rolling month.
+export const SLOT_MINUTES = {'1h': 1, '7d': 180, '10m': 1, '24h': 60, '30d': 1440} as const satisfies Record<
 	TimeFrame,
 	number
 >
-export const SLOTS = {'1h': 60, '7d': 56, '10m': 10, '24h': 24, '30d': 60} as const satisfies Record<TimeFrame, number>
+export const SLOTS = {'1h': 60, '7d': 56, '10m': 10, '24h': 24, '30d': 31} as const satisfies Record<TimeFrame, number>
 
 export function deviceOf(userAgent: string) {
 	return pipe(

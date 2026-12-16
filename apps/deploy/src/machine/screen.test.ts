@@ -1,10 +1,21 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Number, Option, Struct} from 'effect'
+import {Array, DateTime, Duration, Number, Option, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {historyNotice, boardOf, cpuAt as cpuReading, linePoints, memoryAt, usedLabel} from './screen.ts'
+import {inZone} from '@deslop/components/format'
+
+import {
+	dayReadout,
+	historyNotice,
+	boardOf,
+	cpuAt as cpuReading,
+	linePoints,
+	memoryAt,
+	slotSpan,
+	usedLabel
+} from './screen.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import {AppSample, Disk, MachineHistory, Sample} from '#metrics/contract.ts'
@@ -101,4 +112,29 @@ it('keeps a measured zero in the service line and leaves unread slots out', () =
 	const idle = Struct.assign(history, {samples: [sample(0, 0, [app(web, 0, 0)])]})
 	const points = linePoints(boardOf(idle, 'hour'), 'blue', Option.some(web), cpuReading)
 	assert.deepStrictEqual(points, [{color: 'blue', value: 0, x: 59, y: 0}])
+})
+
+it('spans each slot over exactly the readings the board files in it', () => {
+	// The samples 30, 10 and 0 minutes before the newest fill slots 29, 49 and 59.
+	Array.forEach([30, 10, 0], ago => {
+		const index = 59 - ago
+		const time = DateTime.makeUnsafe(DateTime.toEpochMillis(now) - ago * 60_000)
+		const span = slotSpan(board, index)
+		assert.isTrue(Option.isSome(board.moments[index] ?? Option.none()))
+		assert.isTrue(DateTime.isGreaterThan(time, span.start) && DateTime.isLessThanOrEqualTo(time, span.end))
+	})
+	const last = slotSpan(board, Number.decrement(board.moments.length))
+	assert.strictEqual(Duration.toMillis(DateTime.distance(last.start, last.end)), 60_000)
+	assert.isTrue(DateTime.isLessThanOrEqualTo(now, last.end))
+})
+
+it('distinguishes adjacent four-hour intervals and clips the outer edges to the displayed ten days', () => {
+	const time = DateTime.makeUnsafe('2026-12-16T13:04:00Z')
+	const days = boardOf(Struct.assign(history, {time}), 'days')
+	assert.strictEqual(
+		DateTime.toEpochMillis(slotSpan(days, 0).start),
+		DateTime.toEpochMillis(DateTime.subtract(time, {days: 10}))
+	)
+	assert.notStrictEqual(dayReadout(days, 29), dayReadout(days, 30))
+	assert.isTrue(String.endsWith(dayReadout(days, 59), inZone(time, 'minute')))
 })

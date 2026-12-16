@@ -26,6 +26,22 @@ import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, SpanLocator, 
 import type {Attributes, TraceId, TraceSpan, TraceTree} from './contract.ts'
 import {diagnosis, logLevelOf} from './shared.ts'
 
+// Name common HTTP failures even when the trace records only the numeric code.
+const REASONS: Readonly<Record<string, string>> = {
+	'400': 'Bad Request',
+	'401': 'Unauthorized',
+	'403': 'Forbidden',
+	'404': 'Not Found',
+	'405': 'Method Not Allowed',
+	'408': 'Request Timeout',
+	'409': 'Conflict',
+	'429': 'Too Many Requests',
+	'500': 'Internal Server Error',
+	'502': 'Bad Gateway',
+	'503': 'Service Unavailable',
+	'504': 'Gateway Timeout'
+}
+
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
 const HTTP_ATTRIBUTES = [
 	'http.request.method',
@@ -266,6 +282,11 @@ function httpUrl(value: string) {
 	return undefined
 }
 
+function httpStatus(code: string) {
+	const reason = REASONS[code]
+	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} ${reason}`
+}
+
 // Why a span failed, in one line every surface words alike: an HTTP status from the request it names, such as `HTTP 404 from` and `POST api.example.com/mcp`, else its diagnosis in the span it names.
 export function failureOf(span: TraceSpan) {
 	const message = Option.getOrElse(diagnosis(span), Function.constant('Failed without a message'))
@@ -275,6 +296,11 @@ export function failureOf(span: TraceSpan) {
 		Option.flatMap(parts =>
 			Option.map(Option.fromUndefinedOr(httpUrl(parts.groups?.['address'] ?? '')), url => ({
 				code: `${parts.groups?.['method'] ?? ''} ${urlLabel(url)}`,
+				http: {
+					host: url.host,
+					path: `${parts.groups?.['method'] ?? ''} ${url.pathname}`,
+					status: httpStatus(parts.groups?.['status'] ?? '')
+				},
 				text: `HTTP ${parts.groups?.['status'] ?? ''} from`
 			}))
 		),

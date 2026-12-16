@@ -1,4 +1,4 @@
-import {Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {overlay} from '@deslop/components/native'
@@ -20,7 +20,7 @@ import {notCurrent} from '#flights/screen.ts'
 import {home} from '#home/iphone.ts'
 import {detail} from '#pass/iphone.ts'
 
-// Trips' one screen: the legs beside the one open, the share queue's status under them, and over them a failure when one asks to be read.
+// Trips' one screen: the legs beside the one open, shared bookings that need a look above them, and over them a failure when one asks to be read.
 export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 	return NativeTheme(host, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
@@ -44,11 +44,12 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 					splitPane<never>(host, system, {
 						detail: detail(screen, theme),
 						list: {
-							accessory: shareStatus(screen, theme.scheme),
+							accessory: shareStatus(screen),
 							content: layout =>
 								pipe(
 									screen.itinerary,
-									Option.filter(flights => flights.count > 0),
+									// A shared booking that needs a look keeps the list, even before any trip.
+									Option.filter(flights => flights.count > 0 || Array.isReadonlyArrayNonEmpty(screen.shares.answered)),
 									Option.match({
 										onNone: () =>
 											unavailable<never>(system, {

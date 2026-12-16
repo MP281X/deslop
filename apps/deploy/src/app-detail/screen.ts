@@ -1,8 +1,9 @@
-import {Array, DateTime, Equal, Function, Option, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Equal, Function, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {durationOf, inZone} from '@deslop/components/format'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
 
@@ -13,8 +14,8 @@ import {ownerOf, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {Sample} from '#metrics/contract.ts'
 import {appCpu, restartReason} from '#metrics/screen.ts'
-import type {AppRead} from '#metrics/screen.ts'
-import {processRows} from '#processes/screen.ts'
+import type {AppRead, ProcessDaysRead} from '#metrics/screen.ts'
+import {processRows, processRowsAt, processRowsBetween} from '#processes/screen.ts'
 
 function endpointsOf(row: Row) {
 	const ports = pipe(
@@ -127,7 +128,7 @@ function appFacts(
 
 // Why the hour's processes or restarts may be missing: the one read failed, which is one problem with one Retry, or it landed but the server couldn't sample or follow the journal, each said on the section it belongs to. A loaded hour without either is whole, so an empty one means none.
 function hourProblems(read: AppRead) {
-	const failed = AsyncResult.isFailure(read)
+	const failed = AsyncResult.isFailure(read) && !(isSavedRead(read) && read.waiting)
 	const hour = AsyncResult.value(read)
 	return {
 		hour: failed,
@@ -140,7 +141,8 @@ function hourProblems(read: AppRead) {
 export function appDetail(
 	row: Row,
 	context: {readonly latest: Option.Option<Sample>; readonly now: DateTime.Utc; readonly processesCurrent: boolean},
-	read: AppRead
+	read: AppRead,
+	processDays: ProcessDaysRead
 ) {
 	const app = AsyncResult.value(read)
 	const problems = hourProblems(read)
@@ -161,6 +163,9 @@ export function appDetail(
 		hourProblem: problems.hour ? Option.some('Couldn’t read the last hour') : Option.none(),
 		item: row.item,
 		name: workloadName(row.item),
+		// Device copies contain restarts but no process history.
+		processDays,
+		processHour: isSavedRead(read) ? Option.none() : app,
 		processProblem: charted && problems.processes ? Option.some('Couldn’t read process history') : Option.none(),
 		processTitle: Option.match(row.item.processes, {
 			onNone: Function.constant('Processes'),
@@ -179,6 +184,52 @@ export function appDetail(
 			Option.isSome(row.item.next)
 				? {text: 'Scheduled', tone: 'scheduled' as const}
 				: itemStatus(row.item)
+	}
+}
+
+// A minute uses raw observations. The same absolute slot on both ten-day
+// plots identifies one coverage-weighted process average.
+export type ProcessPick = typeof ProcessPick.Type
+export const ProcessPick = Schema.TaggedUnion({
+	Day: {label: Schema.String, slot: Schema.Int},
+	Live: {},
+	Slot: {end: Schema.DateTimeUtc, label: Schema.String, start: Schema.DateTimeUtc}
+})
+
+export const LIVE = ProcessPick.cases.Live.make({})
+
+export function processSection(app: ReturnType<typeof appDetail>, pick: ProcessPick) {
+	if (ProcessPick.isAnyOf(['Live'])(pick)) {
+		return {note: Option.none<string>(), problem: app.processProblem, rows: app.processes, title: app.processTitle}
+	}
+	const day = Predicate.isTagged(pick, 'Day')
+	const title = `Processes · ${pick.label}`
+	if (Option.isNone(ownerOf(app.item))) {
+		return {note: Option.some('Process history unavailable'), problem: Option.none<string>(), rows: [], title}
+	}
+	const failed = day
+		? AsyncResult.isFailure(app.processDays)
+		: Option.isSome(app.hourProblem) || Option.isSome(app.processProblem)
+	const result = day
+		? Option.map(AsyncResult.value(app.processDays), days => processRowsAt(days, pick.slot))
+		: Option.map(app.processHour, hour => processRowsBetween(hour, pick))
+	const rows = Option.getOrElse(result, Array.empty)
+	if (Array.isReadonlyArrayEmpty(rows)) {
+		return {
+			note: Option.liftPredicate(Option.isNone(result) ? 'Reading…' : 'No process readings', () => !failed),
+			problem: Option.liftPredicate(
+				'Couldn’t read process history',
+				() => failed && (day || Option.isNone(app.hourProblem))
+			),
+			rows,
+			title
+		}
+	}
+	return {
+		note: Option.none<string>(),
+		problem: Option.liftPredicate('Couldn’t refresh process history', () => failed),
+		rows,
+		title: `${pick.label} · Avg CPU / RAM`
 	}
 }
 

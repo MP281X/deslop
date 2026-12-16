@@ -18,6 +18,7 @@ import type {ScopeScreen} from '#app'
 
 import {SLOTS} from '#activity/contract.ts'
 import {appTile} from '#activity/iphone.ts'
+import {olderLabel} from '#activity/shared.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
 import {MODES} from '#search/screen.ts'
@@ -34,6 +35,9 @@ const LEVELS = {
 } as const satisfies Record<LogLevel, SFSymbol>
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics'} as const
+
+// The height of an app's line in the hour.
+const LINE_HEIGHT = 40
 
 export function retryRow(theme: Theme, message: string, press: Press) {
 	return section<never>(
@@ -173,13 +177,42 @@ function metricResults(screen: ScopeScreen, theme: Theme, filter: BrowserParts) 
 	]
 }
 
+// A section's heading as the system sets it.
+function heading(text: string) {
+	return system
+		.Slot<never>()
+		.prop('name', 'header')
+		.children(system.Text<never>().prop('text', text).prop('modifiers', [SECONDARY]))
+}
+
+// A section still on its first read: its heading stays, so the home keeps its shape, over the system's spinner in place of its rows.
+function waitingSection(key: string, label: string, header: ReturnType<typeof heading>) {
+	return system
+		.Section<never>()
+		.key(key)
+		.children(
+			header,
+			system
+				.Slot<never>()
+				.prop('name', 'content')
+				.children(
+					system
+						.Progress<never>()
+						.key(`${key}:loading`)
+						.prop('modifiers', [
+							Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+							Modifier.cases.accessibilityLabel.make({label})
+						])
+				)
+		)
+}
+
 // Every app's hour, the newest failure first and the quiet apps last: its mark beside a line in quiet ink, red only where it reaches a failed run, a quiet app's blank. Selecting a row opens the app's operations. A replayed hour names itself and offers the live one back.
 function hourSection(screen: ScopeScreen, theme: Theme) {
 	const palette = iphonePalettes[theme.scheme]
 	const trailing = screen.hour.live
 		? system.Text<never>().prop('text', 'Last hour').prop('modifiers', [SECONDARY])
 		: screen.incidents.live(system.Button<never>().prop('label', 'Live'), 'buttonPress')
-	if (PaneRead.is('Loading')(screen.hour.read)) return loadingSection<never>(system, 'hour')
 	if (PaneRead.is('Failed')(screen.hour.read)) return retryRow(theme, screen.hour.read.message, screen.retry)
 	// The heading names the hour, and at its end Last hour or the Live button.
 	const header = system
@@ -195,6 +228,21 @@ function hourSection(screen: ScopeScreen, theme: Theme) {
 				trailing
 			)
 		)
+	// The hour on its way keeps its heading, so a replay says which hour it waits for and keeps Live in reach.
+	if (PaneRead.is('Loading')(screen.hour.read)) return waitingSection('hour', 'Loading runs', header)
+	const lines = screen.hour.lines ?? []
+	if (Array.isReadonlyArrayEmpty(lines)) {
+		return system
+			.Section<never>()
+			.key('hour')
+			.children(
+				header,
+				system
+					.Slot<never>()
+					.prop('name', 'content')
+					.children(row<never>(system, theme, {id: 'hour:none', name: 'No apps in this hour'}))
+			)
+	}
 	return system
 		.Section<never>()
 		.key('hour')
@@ -204,7 +252,7 @@ function hourSection(screen: ScopeScreen, theme: Theme) {
 				.Slot<never>()
 				.prop('name', 'content')
 				.children(
-					Array.map(screen.hour.lines ?? [], line => {
+					Array.map(lines, line => {
 						const id = `app:${line.app}`
 						return system
 							.Stack<never>()
@@ -221,7 +269,9 @@ function hourSection(screen: ScopeScreen, theme: Theme) {
 								appTile(system, theme.scheme, line.app),
 								// Each stretch is its own series, sharing its ends with its neighbours, so a colour never bleeds into the next.
 								line.state === 'quiet'
-									? system.Spacer<never>().prop('modifiers', [Modifier.cases.frame.make({height: Option.some(34)})])
+									? system
+											.Spacer<never>()
+											.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(LINE_HEIGHT)})])
 									: MirrorChart<never>({
 											down: [],
 											line: true,
@@ -241,7 +291,7 @@ function hourSection(screen: ScopeScreen, theme: Theme) {
 												})
 											)
 										}).prop('modifiers', [
-											Modifier.cases.frame.make({height: Option.some(34), maxWidth: Option.some(Infinity)}),
+											Modifier.cases.frame.make({height: Option.some(LINE_HEIGHT), maxWidth: Option.some(Infinity)}),
 											Modifier.cases.accessibilityHidden.make({hidden: true})
 										])
 							)
@@ -250,9 +300,11 @@ function hourSection(screen: ScopeScreen, theme: Theme) {
 		)
 }
 
-// The last ten days' incidents, the newest first: the app's mark, the operation that failed and how long ago. A tap replays its hour in place, a second tap the live one; under the chosen one, the span it broke at and what it said, which opens the trace.
+// The last ten days' incidents, the newest few first and Show older for a page more: the app's mark, the operation that failed and how long ago. A tap replays its hour in place, a second tap the live one; while that hour is on its way the chosen row holds a spinner where its age was. Under the chosen one, the span it broke at and what it said, which opens the trace.
 function incidentSection(screen: ScopeScreen, theme: Theme) {
-	if (PaneRead.is('Loading')(screen.incidents.read)) return loadingSection<never>(system, 'incidents')
+	if (PaneRead.is('Loading')(screen.incidents.read)) {
+		return waitingSection('incidents', 'Loading incidents', heading('Incidents'))
+	}
 	if (PaneRead.is('Failed')(screen.incidents.read)) {
 		return retryRow(theme, screen.incidents.read.message, screen.retry)
 	}
@@ -263,11 +315,9 @@ function incidentSection(screen: ScopeScreen, theme: Theme) {
 			])
 		])
 	}
-	return section<never>(
-		system,
-		'incidents',
-		'Incidents',
-		Array.flatMap(screen.incidents.rows, incident => {
+	const replaying = PaneRead.is('Loading')(screen.hour.read)
+	return section<never>(system, 'incidents', 'Incidents', [
+		...Array.flatMap(screen.incidents.rows, incident => {
 			const chosen = screen.incidents.chosen === incident.trace
 			return [
 				screen.incidents.press(
@@ -281,13 +331,15 @@ function incidentSection(screen: ScopeScreen, theme: Theme) {
 						])
 						.children(
 							row<never>(system, theme, {
+								action: chosen && replaying ? system.Progress<never>().key('replaying') : undefined,
 								headline: chosen,
 								id: incident.id,
 								// SwiftUI reads the trailing value after this label.
 								label: `${incident.app}, ${incident.name}`,
 								mark: appTile(system, theme.scheme, incident.app),
 								name: incident.name,
-								value: incident.ago
+								// The chosen row's age gives way, as its hour now says when.
+								value: chosen ? undefined : incident.ago
 							}).prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
 						),
 					'buttonPress',
@@ -311,8 +363,17 @@ function incidentSection(screen: ScopeScreen, theme: Theme) {
 						]
 					: [])
 			]
-		})
-	)
+		}),
+		screen.incidents.older > 0 &&
+			screen.incidents.showOlder(
+				system
+					.Button<never>()
+					.key('incidents:older')
+					.prop('label', olderLabel(screen.incidents.more))
+					.prop('modifiers', [Modifier.cases.rowAnchor.make({key: 'incidents:older'})]),
+				'buttonPress'
+			)
+	])
 }
 
 // The home: every app's hour over the last ten days' incidents.

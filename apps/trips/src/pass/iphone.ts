@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Number, Option} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -22,6 +22,15 @@ import {stateColor} from '#home/iphone.ts'
 
 // The time column's width, so each moment's station starts on one edge.
 const TIME_WIDTH = 56
+const TRACK = 20
+
+// Stack time and station together at accessibility sizes, with the line to their left.
+function timeline(theme: Theme, options: {readonly first: boolean; readonly last: boolean; readonly stop: boolean}) {
+	return [
+		...(theme.large ? [Modifier.cases.padding.make({leading: Option.some(TRACK)})] : []),
+		Modifier.cases.timelineMark.make({...options, inset: (theme.large ? 0 : TIME_WIDTH) + TRACK / 2})
+	]
+}
 
 // A row of the pass: its name, the line under it, its one number, and colour when it is wrong.
 function passRow(scheme: Scheme, item: PassRow) {
@@ -66,7 +75,7 @@ function spotOf(theme: Theme, spot: Spot) {
 }
 
 // A moment of the leg on its clock: its time, struck through beside the booked one once it moved, then its station or step, then where to be. A call on the way reads quieter.
-function momentRow(theme: Theme, item: Moment) {
+function momentRow(theme: Theme, item: Moment, position: {readonly first: boolean; readonly last: boolean}) {
 	const call = item.kind === 'call'
 	const time = system
 		.Column<never>()
@@ -76,7 +85,7 @@ function momentRow(theme: Theme, item: Moment) {
 			'modifiers',
 			theme.large
 				? []
-				: [Modifier.cases.frame.make({alignment: Option.some('leading'), minWidth: Option.some(TIME_WIDTH)})]
+				: [Modifier.cases.frame.make({alignment: Option.some('leading'), width: Option.some(TIME_WIDTH)})]
 		)
 		.children(
 			text(item.time, [
@@ -100,8 +109,8 @@ function momentRow(theme: Theme, item: Moment) {
 		)
 	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 		.key(item.id)
-		.prop('spacing', MARK_GAP)
-		.prop('modifiers', [Modifier.cases.rowAnchor.make({key: item.id})])
+		.prop('spacing', theme.large ? 3 : TRACK)
+		.prop('modifiers', timeline(theme, {...position, stop: true}))
 		.children(
 			time,
 			text(item.name, [
@@ -149,35 +158,46 @@ function passList(screen: TripsScreen, theme: Theme, id: string, pass: BoardingP
 							)
 					)
 				),
-				...Array.flatMap(pass.moments, item => [
-					momentRow(theme, item),
-					// Where the travellers sit when the departure does not say it, under its station: the coach, then the seats at the row's end.
-					...(item.id === 'from'
-						? Option.toArray(
-								Option.map(pass.places, places =>
-									system
-										.Stack<never>()
-										.key('places')
-										.prop('spacing', MARK_GAP)
-										.prop('modifiers', [Modifier.cases.rowAnchor.make({key: 'places'})])
-										.children(
-											text(
-												Option.match(places.coach, {onNone: Function.constant(''), onSome: coach => `Coach ${coach}`}),
-												[
-													Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-													SECONDARY,
-													LEADING,
-													...(theme.large
-														? []
-														: [Modifier.cases.padding.make({leading: Option.some(TIME_WIDTH + MARK_GAP)})])
-												]
-											),
-											...Option.toArray(Option.map(places.seat, seat => spotOf(theme, seat)))
+				system
+					.Column<never>()
+					.key('route')
+					.prop('spacing', 0)
+					.prop('alignment', 'leading')
+					.prop('modifiers', [Modifier.cases.rowAnchor.make({key: 'route'})])
+					.children(
+						...Array.flatMap(pass.moments, (item, index) => [
+							momentRow(theme, item, {first: index === 0, last: index === Number.decrement(pass.moments.length)}),
+							// Where the travellers sit when the departure does not say it, under its station: the coach, then the seats at the row's end.
+							...(item.id === 'from'
+								? Option.toArray(
+										Option.map(pass.places, places =>
+											system
+												.Stack<never>()
+												.key('places')
+												.prop('spacing', MARK_GAP)
+												.prop('modifiers', timeline(theme, {first: false, last: false, stop: false}))
+												.children(
+													text(
+														Option.match(places.coach, {
+															onNone: Function.constant(''),
+															onSome: coach => `Coach ${coach}`
+														}),
+														[
+															Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+															SECONDARY,
+															LEADING,
+															...(theme.large
+																? []
+																: [Modifier.cases.padding.make({leading: Option.some(TIME_WIDTH + TRACK)})])
+														]
+													),
+													...Option.toArray(Option.map(places.seat, seat => spotOf(theme, seat)))
+												)
 										)
-								)
-							)
-						: [])
-				])
+									)
+								: [])
+						])
+					)
 			]),
 			Array.isReadonlyArrayNonEmpty(pass.details) &&
 				section<never>(

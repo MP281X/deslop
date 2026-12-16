@@ -3,14 +3,13 @@ import {Array, Duration, Function, Number, Option, Predicate, String, Struct, pi
 import type {View} from 'effect/ui'
 
 import {slotCaption} from '@deslop/components/board'
-import {figureText} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {bones} from '@deslop/components/web/place'
-import {Row, meter} from '@deslop/components/web/row'
+import {Row, meter, quantity} from '@deslop/components/web/row'
 import {chartCell, figureSection, legend, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
@@ -66,7 +65,7 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 	]
 }
 
-// The slowest kept runs: each run's age, whether it passed or the span it failed in, and its duration as a bar in its state's colour; the one under the waterfall marked.
+// The slowest kept runs: each run's age, whether it passed or the span it failed in, and its duration as a bar in its state's colour against the slowest beside its figure; the one under the waterfall marked.
 function runs(h: WebHost, screen: ScopeScreen) {
 	const slowest = Array.take(screen.runs, SLOWEST)
 	if (!Array.isReadonlyArrayNonEmpty(slowest)) return false
@@ -100,9 +99,9 @@ function runs(h: WebHost, screen: ScopeScreen) {
 									Option.map(item.failedIn, broken => h.code.attr('title', broken).children(broken))
 								)
 							),
-						meter(h, Duration.toMillis(item.duration) / longest, {
-							label: figureText(item.figure),
-							tone: Option.isSome(item.failedIn) ? 'error' : 'healthy'
+						quantity(h, Duration.toMillis(item.duration) / longest, item.figure, {
+							tone: Option.isSome(item.failedIn) ? 'error' : 'healthy',
+							width: 64
 						})
 					)
 			)
@@ -236,14 +235,6 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 	)
 }
 
-// The detail's header: the app's mark and the operation's name in mono.
-function header(h: WebHost, heading: ScopeScreen['operationHeading']) {
-	return Option.match(heading, {
-		onNone: () => ({code: true}),
-		onSome: found => ({code: true, lead: appTile(h, found.app)})
-	})
-}
-
 // An app's operations over the day, the failing first with their failed share; a row opens its runs.
 function appOperations(h: WebHost, screen: ScopeScreen) {
 	return list(h, {
@@ -299,10 +290,12 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
+		const app = heading?.app ?? Option.getOrUndefined(found.app)
 		return {
-			// The operation's own chart is the list's, cut to it.
+			code: true,
 			content: () => operation(h, screen, Option.some(found)),
-			...header(h, screen.operationHeading),
+			controls: [h.span.class('scope-when').children(Icon(h, 'clock', 14), found.age)],
+			lead: Predicate.isUndefined(app) ? undefined : appTile(h, app),
 			read: screen.detailRead,
 			title: heading?.name ?? found.title
 		}
@@ -310,8 +303,9 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 	// A failed read supplies the pane's own state. A loading one keeps the operation drawn when it is known, else the pane's skeleton.
 	if (found.state !== 'empty') {
 		return {
+			code: true,
 			content: Function.constUndefined,
-			...header(h, screen.operationHeading),
+			lead: Predicate.isUndefined(heading) ? undefined : appTile(h, heading.app),
 			read: screen.detailRead,
 			title: heading?.name ?? '',
 			waiting: Predicate.isUndefined(heading) ? undefined : () => operation(h, screen, Option.none())

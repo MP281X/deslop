@@ -1,10 +1,12 @@
 import {Number, Array, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {SqlSchema} from 'effect/sql'
-import type {SqlClient} from 'effect/sql'
+import type {SqlClient, Statement} from 'effect/sql'
 
-import {AppHistory, MachineSample, ProcessSample, Sample} from './contract.ts'
+import {AppHistory, MachineSample, ProcessHour, ProcessSample, ProcessTotal, Sample} from './contract.ts'
 import {STEPS, retention} from './history.ts'
+
+import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
 
 // The history's tables, as the sampler writes them and the charts read them.
 export function makeStore(sql: SqlClient.SqlClient) {
@@ -92,13 +94,57 @@ export function makeStore(sql: SqlClient.SqlClient) {
 		Request: Schema.NonEmptyArray(ProcessSample.insert),
 		execute: rows => sql`INSERT OR REPLACE INTO ${sql(ProcessSample.table)} ${sql.insert(rows)}`
 	})
-	const deleteProcessSamples = SqlSchema.void({
+	// Count a reading once, on its first executable. An absent executable contributed
+	// zero, whereas a present one without a CPU delta didn't measure CPU.
+	const hour = Duration.toMillis(Duration.hours(1))
+	function rawTotals(where: Statement.Fragment) {
+		return sql`
+			SELECT app, CAST((time - 1) / ${hour} AS INTEGER) AS hour,
+				value ->> '$.label.name' AS name, value ->> '$.label.detail' AS detail,
+				MAX(time) AS time, SUM(position = 1) AS readings, TOTAL(value ->> '$.cpu') AS cpu,
+				SUM((value ->> '$.cpu') IS NULL) AS unread, TOTAL(value ->> '$.memory') AS memory
+			FROM (
+				SELECT s.app, s.time, j.value, ROW_NUMBER() OVER (PARTITION BY s.app, s.time ORDER BY j.key) AS position
+				FROM process_samples s, json_each(s.processes) j
+				WHERE ${where} AND (j.value ->> '$.key') GLOB ${`${EXECUTABLE_TRACK_PREFIX}*`}
+			)
+			GROUP BY app, hour, name, detail`
+	}
+	// This runs in the same transaction as the delete. A failed prune retries
+	// exactly the same raw rows, and no reading can be counted in both tables.
+	const compactProcesses = SqlSchema.void({
 		Request: ProcessSample.fields.time,
-		execute: before => sql`DELETE FROM ${sql(ProcessSample.table)} WHERE time <= ${before}`
+		execute: Effect.fnUntraced(function* (now) {
+			const cutoff = now - hour
+			const oldest = Math.floor((now - Duration.toMillis(Duration.days(10))) / hour)
+			yield* sql`
+				INSERT INTO ${sql(ProcessHour.table)}
+				${rawTotals(sql`s.time > ${oldest * hour} AND s.time <= ${cutoff}`)}
+				ON CONFLICT (app, hour, name, detail) DO UPDATE SET
+					time = MAX(time, excluded.time), readings = readings + excluded.readings,
+					cpu = cpu + excluded.cpu, unread = unread + excluded.unread, memory = memory + excluded.memory`
+			yield* sql`DELETE FROM process_samples WHERE time <= ${cutoff}`
+			yield* sql`DELETE FROM ${sql(ProcessHour.table)} WHERE hour < ${oldest}`
+		})
+	})
+	const listProcessHours = SqlSchema.findAll({
+		Request: Schema.Struct({app: ProcessSample.fields.app, now: ProcessSample.fields.time}),
+		Result: ProcessTotal,
+		execute: query => {
+			const after = query.now - Duration.toMillis(Duration.days(10))
+			return sql`
+				SELECT hour, name, detail, MAX(time) OVER (PARTITION BY hour) AS time, readings, cpu, unread, memory
+				FROM (
+					SELECT * FROM ${sql(ProcessHour.table)} WHERE app = ${query.app} AND hour >= ${Math.floor(after / hour)}
+					UNION ALL
+					${rawTotals(sql`s.app = ${query.app} AND s.time > ${after} AND s.time <= ${query.now}`)}
+				)`
+		}
 	})
 	// Each series keeps its range, and a bucket goes once all of it has aged out.
 
 	return {
+		compactProcesses,
 		deleteExpired: SqlSchema.void({
 			Request: Sample.fields.time,
 			execute: now =>
@@ -114,8 +160,8 @@ export function makeStore(sql: SqlClient.SqlClient) {
 					{concurrency: 1}
 				)
 		}),
-		deleteProcessSamples,
 		listBuckets,
+		listProcessHours,
 		listProcessSamples,
 		listSeries,
 		saveProcessSamples,

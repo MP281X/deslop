@@ -7,6 +7,8 @@ import {
 	Function,
 	HashMap,
 	Iterable,
+	Number,
+	Record,
 	Option,
 	PubSub,
 	RcMap,
@@ -18,14 +20,65 @@ import {
 	pipe
 } from 'effect'
 
-import type {AppHistoryFrame, AppHour, ProcessSample, ProcessTracks} from './contract.ts'
-import {historyFrames, packAppHistory, sameHistoryInfo} from './shared.ts'
+import type {AppHistoryFrame, AppHour, ProcessTotal, ProcessTracks, ProcessSample} from './contract.ts'
+import {ProcessTrack} from './contract.ts'
+import {historySlot} from './history.ts'
+import {historyFrames, packAppHistory, processAverage, processKey, sameHistoryInfo} from './shared.ts'
 import type {HistoryRows, HistorySnapshot} from './shared.ts'
 
-import {AppRequest, EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
+import {AppRequest, EXECUTABLE_TRACK_PREFIX, ProcessLabel} from '#inventory/contract.ts'
 import type {DeployError} from '#machine/contract.ts'
 
 const HOUR = Duration.hours(1)
+
+// The chart's oldest slot includes any visible part of the preceding slot.
+// Weight by readings across hours, including the unpruned end of an hour.
+export function processSlots(
+	previous: HistoryRows<ProcessTracks>,
+	totals: readonly ProcessTotal[],
+	time: DateTime.Utc
+) {
+	const range = Duration.days(10)
+	const start = DateTime.subtractDuration(time, range)
+	return pipe(
+		totals,
+		Array.filter(row => DateTime.isGreaterThan(row.time, start) && DateTime.isLessThanOrEqualTo(row.time, time)),
+		Array.groupBy(row => `${historySlot(range, time, row.time)}`),
+		Record.values,
+		Array.map(group => {
+			const slot = historySlot(range, time, group[0].time)
+			const readings = Number.sumAll(Array.map(group, Struct.get('readings')))
+			const tracks = pipe(
+				group,
+				Array.groupBy(row => processKey(ProcessLabel.make(row))),
+				Record.toEntries,
+				Array.map(entry => {
+					const [key, rows] = entry
+					return ProcessTrack.make({
+						...processAverage({
+							cpu: Number.sumAll(Array.map(rows, Struct.get('cpu'))),
+							memory: Number.sumAll(Array.map(rows, Struct.get('memory'))),
+							readings,
+							unread: Number.sumAll(Array.map(rows, Struct.get('unread')))
+						}),
+						key,
+						label: ProcessLabel.make(rows[0])
+					})
+				})
+			)
+			const saved = HashMap.get(previous, slot)
+			return Tuple.make(
+				slot,
+				pipe(
+					saved,
+					Option.filter(Equal.equals(tracks)),
+					Option.getOrElse(() => tracks)
+				)
+			)
+		}),
+		HashMap.fromIterable
+	)
+}
 
 type Status = AppHistoryFrame['status']
 type Snapshot = HistorySnapshot<ProcessTracks, Status>

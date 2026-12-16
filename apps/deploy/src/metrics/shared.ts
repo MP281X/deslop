@@ -19,8 +19,16 @@ import {
 	pipe
 } from 'effect'
 
-import {AppHistoryFrame, AppHour, MachineHistory, ProcessHistory, ProcessTrack, ProcessUsage} from './contract.ts'
-import type {BandId, MachineHistoryFrame, ProcessTracks} from './contract.ts'
+import {
+	AppHistoryFrame,
+	AppHour,
+	MachineHistory,
+	ProcessDays,
+	ProcessHistory,
+	ProcessTrack,
+	ProcessUsage
+} from './contract.ts'
+import type {BandId, MachineHistoryFrame, ProcessDaysFrame, ProcessTracks} from './contract.ts'
 
 import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
 import type {AppId, Process, ProcessLabel} from '#inventory/contract.ts'
@@ -113,6 +121,12 @@ function applyFrames<A, S, P, B, E, R>(
 export function machineHistoryFrames<E, R>(source: Stream.Stream<MachineHistoryFrame, E, R>) {
 	return applyFrames(source, Function.constUndefined, Function.constUndefined, (_projection, snapshot) =>
 		MachineHistory.make({...snapshot.status, samples: Array.map(ordered(snapshot.rows), entry => entry[1])})
+	)
+}
+
+export function processDaysFrames<E, R>(source: Stream.Stream<ProcessDaysFrame, E, R>) {
+	return applyFrames(source, Function.constUndefined, Function.constUndefined, (_projection, snapshot) =>
+		ProcessDays.make({slots: HashMap.toEntries(snapshot.rows)})
 	)
 }
 
@@ -258,6 +272,24 @@ export function sameHistoryInfo<S extends {readonly time: DateTime.Utc}>(before:
 
 export function processKey(label: ProcessLabel) {
 	return `${EXECUTABLE_TRACK_PREFIX}${label.name.length}:${label.name}${label.detail.length}:${label.detail}`
+}
+
+// All service readings count toward memory. A missing executable used nothing.
+// A present executable without a CPU delta is excluded from that mean alone.
+export function processAverage(totals: {
+	readonly cpu: number
+	readonly memory: number
+	readonly readings: number
+	readonly unread: number
+}) {
+	return {
+		cpu: pipe(
+			totals.readings - totals.unread,
+			Option.liftPredicate(weight => weight > 0),
+			Option.map(weight => totals.cpu / weight)
+		),
+		memory: totals.memory / totals.readings
+	}
 }
 
 // A trace sums the original processes with the same executable, independently of parentage.

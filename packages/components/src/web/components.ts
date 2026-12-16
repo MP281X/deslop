@@ -50,7 +50,7 @@ export function accountNotice<M>(h: Html.H<M>, notice: Option.Option<string>) {
 			.style({
 				backgroundColor: colors.canvas,
 				borderColor: colors.hairline,
-				borderRadius: '6px',
+
 				borderWidth: '1px',
 				bottom: '40px',
 				left: '12px',

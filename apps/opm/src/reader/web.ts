@@ -4,6 +4,7 @@ import {
 	Exit,
 	Filter,
 	Function,
+	MutableRef,
 	Number,
 	Option,
 	Predicate,
@@ -76,9 +77,18 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 	const parent = node.parentElement
 	if (Predicate.isNull(parent)) return Stream.empty
 	// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
+	// Scroll animation can outlast several key presses or taps. Advance the last requested
+	// slot until the strip settles or the reader interrupts it with a drag.
+	const requested = MutableRef.make(slot)
+	function reset(event: Event) {
+		if (event.type === 'pointercancel' || event.target === node) MutableRef.set(requested, slot)
+	}
 	function turn(step: number) {
-		const next = step > 0 ? slot.nextElementSibling : slot.previousElementSibling
-		next?.scrollIntoView({
+		const current = MutableRef.get(requested)
+		const next = step > 0 ? current.nextElementSibling : current.previousElementSibling
+		if (Predicate.isNull(next)) return
+		MutableRef.set(requested, next)
+		next.scrollIntoView({
 			behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
 			block: 'nearest',
 			inline: 'start'
@@ -102,6 +112,8 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 	return watch<never>(() => {
 		parent.addEventListener('keydown', keydown)
 		node.addEventListener('click', click)
+		node.addEventListener('pointercancel', reset)
+		node.addEventListener('scrollend', reset)
 		const frame = requestAnimationFrame(() => {
 			if (options.place && Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1) {
 				slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
@@ -111,6 +123,8 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 			cancelAnimationFrame(frame)
 			parent.removeEventListener('keydown', keydown)
 			node.removeEventListener('click', click)
+			node.removeEventListener('pointercancel', reset)
+			node.removeEventListener('scrollend', reset)
 		}
 	})
 }
@@ -220,6 +234,9 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 								.key(turn.key)
 								.attrs({'data-turn': turn.key})
 								.children(
+									// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
+									Array.isReadonlyArrayEmpty(turn.pages) &&
+										h.span.key('wait').class('opm-spinner').attrs({'aria-label': 'Loading page', role: 'status'}),
 									Array.isReadonlyArrayNonEmpty(turn.pages) &&
 										// The turn's pages laid out as a spread, or alone.
 										h.div

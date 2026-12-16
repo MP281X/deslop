@@ -4,11 +4,18 @@ import SwiftUI
 
 final class ChapterPagerProps: UIBaseViewProps {
   @Field var keys: [String] = []
+  // Each child's slot and the shape of its page, in reading order: a spread's right page, then its left.
   @Field var mounted: [String] = []
+  @Field var aspects: [Double] = []
   @Field var selection = ""
   @Field var renderer = 0
   @Field var placed = 0
   var onSettled = EventDispatcher()
+}
+
+private struct Leaf {
+  let aspect: CGFloat
+  let view: AnyView
 }
 
 private struct Placement: Equatable {
@@ -38,18 +45,28 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     pending.last ?? props.selection
   }
 
+  // A slot is named by its first page. When a wide page reflows the slots, a name that no longer exists falls to the slot now holding that page.
+  private func resolved(_ slot: String) -> String? {
+    if props.keys.contains(slot) { return slot }
+    guard let page = Int(slot) else { return nil }
+    return props.keys.last { key in Int(key).map { $0 <= page } ?? false }
+  }
+
   var body: some View {
     GeometryReader { frame in
       ScrollViewReader { proxy in
         ScrollView(.horizontal) {
           // The window includes the neighbouring turns so their images decode
-          // before a swipe. All other slots are empty and keep their stable IDs.
+          // before a swipe. All other slots keep their stable IDs and show a spinner.
           HStack(spacing: 0) {
             ForEach(props.keys, id: \.self) { key in
               ZStack {
                 Color.clear
-                artwork(key)
-                  .environment(\.layoutDirection, .leftToRight)
+                // Each slot lays its pages out from its own size, so a spread always fits the slot it stands in, through folds and rotations.
+                GeometryReader { slot in
+                  artwork(key, in: slot.size)
+                }
+                .environment(\.layoutDirection, .leftToRight)
               }
               .containerRelativeFrame([.horizontal, .vertical])
               .id(key)
@@ -92,7 +109,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
           if phase == .interacting {
             // Catching a swipe that is still settling keeps the turn it started from.
             if gesture == nil {
-              gesture = Placement(renderer: props.renderer, placed: props.placed, selection: target)
+              gesture = Placement(renderer: props.renderer, placed: props.placed, selection: resolved(target) ?? target)
             }
           } else if phase == .idle {
             let origin = gesture
@@ -118,10 +135,9 @@ struct ChapterPagerView: ExpoSwiftUI.View {
 
   // A tapped turn settles as a swipe does: it reports the page it lands on, unless that is the next chapter's edge or the strip's end.
   private func turn(_ proxy: ScrollViewProxy, by step: Int) {
-    guard gesture == nil, let index = props.keys.firstIndex(of: target) else { return }
+    guard gesture == nil, let origin = resolved(target), let index = props.keys.firstIndex(of: origin) else { return }
     let next = index + step
     guard props.keys.indices.contains(next), let page = Int(props.keys[next]) else { return }
-    let origin = target
     let slot = props.keys[next]
     pending.append(slot)
     withAnimation(reduceMotion ? nil : .default) {
@@ -135,19 +151,42 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   }
 
   private func place(_ proxy: ScrollViewProxy, force: Bool) {
-    let slot = target
-    guard props.keys.contains(slot), force || position != slot else { return }
+    guard let slot = resolved(target), force || position != slot else { return }
     position = slot
     proxy.scrollTo(slot, anchor: .center)
   }
 
-  @ViewBuilder
-  private func artwork(_ key: String) -> some View {
-    if let children = props.children,
-       let index = props.mounted.firstIndex(of: key),
-       children.indices.contains(index) {
+  // The pages mounted in a slot, in reading order. Children and their slots arrive apart; until they agree, the slot shows the spinner rather than another slot's page.
+  private func leaves(_ key: String) -> [Leaf] {
+    guard let children = props.children, children.count == props.mounted.count,
+          props.aspects.count == props.mounted.count
+    else { return [] }
+    return props.mounted.indices.compactMap { index in
+      guard props.mounted[index] == key else { return nil }
       let view: any View = children[index].childView
-      AnyView(view)
+      return Leaf(aspect: CGFloat(props.aspects[index]), view: AnyView(view))
+    }
+  }
+
+  // A page alone fills its slot. A spread's two pages share one height, as large as the slot allows, and meet at the spine in its middle: the left page first, as the slot reads left to right.
+  @ViewBuilder
+  private func artwork(_ key: String, in size: CGSize) -> some View {
+    let found = leaves(key)
+    if found.count == 2, found.allSatisfy({ $0.aspect > 0 }), size.width > 0, size.height > 0 {
+      let right = found[0]
+      let left = found[1]
+      let height = min(size.height, size.width / (left.aspect + right.aspect))
+      HStack(spacing: 0) {
+        left.view.frame(width: height * left.aspect, height: height, alignment: .trailing)
+        right.view.frame(width: height * right.aspect, height: height, alignment: .leading)
+      }
+      .frame(width: size.width, height: size.height)
+    } else if found.count == 1, let page = found.first {
+      page.view.frame(width: size.width, height: size.height)
+    } else {
+      // A slot the screen has not mounted yet, as after a run of quick swipes, waits visibly where its pages will stand.
+      ProgressView()
+        .frame(width: size.width, height: size.height)
     }
   }
 }

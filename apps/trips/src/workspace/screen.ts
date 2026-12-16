@@ -24,6 +24,7 @@ import {
 	ShareAction,
 	WriteCause,
 	type WriteFailure,
+	navigation,
 	writeProblem
 } from '#reads'
 
@@ -129,7 +130,7 @@ export const Message = UiSchema.TaggedEnum({
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
 	Select: {id: FlightId},
 	Shares: {settled: SettledShares},
-
+	ShowList: {},
 	Waited: {}
 })
 
@@ -364,6 +365,8 @@ export const update = {
 		}
 		return $.evolve({shares: message.settled.queued})
 	},
+	// The web breadcrumb always opens the board. Back still retraces an onward connection.
+	ShowList: $ => $.run(navigation.issue('back', $.model.route, home)),
 	Waited: $ => $.evolve({waited: true})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
 

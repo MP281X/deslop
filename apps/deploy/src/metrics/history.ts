@@ -67,6 +67,11 @@ function firstSlot(slot: Duration.Duration, time: DateTime.Utc) {
 	return slotAt(slot, time) - 59
 }
 
+export function historySlot(range: Duration.Duration, now: DateTime.Utc, time: DateTime.Utc) {
+	const slot = Duration.divideUnsafe(range, 60)
+	return Number.max(firstSlot(slot, now), slotAt(slot, time))
+}
+
 // Average known readings by how long each was measured, so unread time between them weighs nothing.
 function mean(
 	bucket: readonly Sample[],
@@ -211,8 +216,6 @@ export function updateHistory(
 	now: DateTime.Utc
 ) {
 	const window = chartWindow(range, now)
-	// A range's slot width: every range draws 60 slots.
-	const slot = Duration.divideUnsafe(range, 60)
 	const start = {dirty: HashSet.empty<number>(), raw: previous.raw}
 	function index(next: typeof start, row: Sample, id: number) {
 		const old = Option.getOrUndefined(HashMap.get(next.raw, id))
@@ -221,7 +224,7 @@ export function updateHistory(
 			return {dirty: HashSet.add(next.dirty, old.key), raw: HashMap.remove(next.raw, id)}
 		}
 		// The fraction of a slot at the left of the rolling window belongs in its first slot.
-		const key = Number.max(firstSlot(slot, now), slotAt(slot, row.time))
+		const key = historySlot(range, now, row.time)
 		const visible = DateTime.isLessThanOrEqualTo(row.time, now)
 		if (
 			old?.row === row &&

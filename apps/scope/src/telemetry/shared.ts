@@ -30,6 +30,7 @@ export function brokenSpans(spans: readonly TraceSpan[]) {
 	)
 	return pipe(
 		failed,
+		Array.filter(span => !span.failedChildOmitted),
 		Array.map(SpanLocator.key),
 		Array.filter(key => !HashSet.has(parents, key)),
 		HashSet.fromIterable

@@ -15,6 +15,7 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
+import {shareSection} from '#capture/iphone.ts'
 import type {Itinerary, Leg} from '#itinerary/screen.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
 import {Dialog} from '#workspace/screen.ts'
@@ -121,7 +122,7 @@ function legActions(screen: TripsScreen, leg: Leg) {
 	]
 }
 
-// The trips list: a quiet line when nothing is ahead, then every travel day under its date, coming ones first. A swipe opens a leg's ticket or deletes it.
+// The trips list: shared bookings that need a look, a quiet line when nothing is ahead, then every travel day under its date, coming ones first. A swipe opens a leg's ticket or deletes it.
 export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: ColumnLayout) {
 	// The leg a delete asks about, from its own row, then waits on: it dims in place with a spinner until it goes.
 	const asked = Option.filter(screen.dialog, Dialog.isAnyOf(['Delete']))
@@ -129,6 +130,7 @@ export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layo
 		key: 'home',
 
 		rows: [
+			shareSection(screen, theme),
 			flights.coming === 0 &&
 				section<never>(
 					system,

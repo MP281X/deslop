@@ -4,48 +4,20 @@ import UIKit
 import UniformTypeIdentifiers
 
 // Tapping Trips queues each ticket in the App Group for a background upload and closes the sheet at once; Trips
-// shows the booking being read and lands it in its day. Only a share that cannot be queued keeps the sheet, to say why.
-final class ShareViewController: UIViewController {
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    view.backgroundColor = .clear
-    guard let context = extensionContext else { return }
-    let host = UIHostingController(rootView: ShareStatusView(context: context))
-    host.view.backgroundColor = .clear
-    host.view.frame = view.bounds
-    host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    addChild(host)
-    view.addSubview(host.view)
-    host.didMove(toParent: self)
+// shows the booking being read and lands it in its day. Only a share that cannot be queued stays, to say why.
+final class ShareViewController: ShareHostController {
+  override func sending(_ context: NSExtensionContext) -> String {
+    "Sending \(SharedTicket.name(in: Self.inputs(context).items))"
   }
-}
 
-private struct ShareStatusView: View {
-  let context: NSExtensionContext
-  private let content: [String]
-  private let items: [NSItemProvider]
-  @State private var phase: ShareStatus.Phase
+  override func queue(_ context: NSExtensionContext) async throws {
+    let inputs = Self.inputs(context)
+    try await SharedTicket.queue(inputs.items, content: inputs.content)
+  }
 
-  init(context: NSExtensionContext) {
-    self.context = context
+  private static func inputs(_ context: NSExtensionContext) -> (items: [NSItemProvider], content: [String]) {
     let inputs = context.inputItems.compactMap { $0 as? NSExtensionItem }
-    content = inputs.compactMap { $0.attributedContentText?.string }
-    items = inputs.flatMap { $0.attachments ?? [] }
-    _phase = State(initialValue: .sending("Sending \(SharedTicket.name(in: items))"))
-  }
-
-  var body: some View {
-    ShareStatus(phase: phase) { context.completeRequest(returningItems: nil) }
-      .task {
-        do {
-          try await SharedTicket.queue(items, content: content)
-          context.completeRequest(returningItems: nil)
-        } catch is CancellationError {
-          return
-        } catch {
-          phase = .failed(error.localizedDescription)
-        }
-      }
+    return (inputs.flatMap { $0.attachments ?? [] }, inputs.compactMap { $0.attributedContentText?.string })
   }
 }
 
@@ -62,7 +34,7 @@ private enum SharedTicket {
   // Some senders attach a preview to the booking text. Keep the text when the preview is the only image.
   static func queue(_ providers: [NSItemProvider], content: [String]) async throws {
     let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
-    guard let app, let queue = try? ShareQueue(app: app) else { throw failure("Open Trips once, then share again.") }
+    guard let app, let queue = try? ShareQueue(app: app) else { throw failure("This build of Trips can’t queue shares. Update Trips from TestFlight.") }
     let attachments = providers.filter {
       $0.hasItemConformingToTypeIdentifier("com.apple.pkpass")
         || $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)

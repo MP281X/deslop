@@ -94,10 +94,9 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
-// A session's row: its device glyph, its browser, and when it last did anything, or that it is this browser. The dot is the row's one state cue, so its word is said only to a screen reader; where it is from and its requests are on its page.
+// A session's row: its device glyph, its browser, and when it last did anything, or when it signed in. The dot is the row's one state cue, so its word is said only to a screen reader; where it is from and its requests are on its page.
 function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow) {
 	const place = opening(screen, Pane.cases.Session.make({id: session.id}))
-	const seen = session.current ? Option.some('This browser') : session.seen
 	const state = sessionState(session)
 	return Row.Root(h, {busy: HashSet.has(screen.endPending, session.id), key: place.id})
 		.class('auth-session')
@@ -105,8 +104,16 @@ function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow) {
 			Row.Content(h, {current: place.active, target: place.link}).children(
 				LogoTile(h, {state: state.state, symbol: deviceSymbol(session.device), tint: colors.ink2}),
 				Row.Title(h, {text: session.browser}),
-				h.span.style(visuallyHidden).children(session.device, ', ', state.label),
-				Option.getOrUndefined(Option.map(seen, text => Row.Value(h, {text})))
+				h.span
+					.style(visuallyHidden)
+					.children(
+						session.device,
+						', ',
+						state.label,
+						session.current ? ', This browser' : '',
+						`, ${session.time.label} `
+					),
+				Row.Value(h, {text: session.time.short})
 			)
 		)
 }
@@ -190,7 +197,7 @@ function unavailable(line: string) {
 // A session's page: its requests over the range and when it was last active, its requests as bars, allowed up and denied down; then what it is and where from. End session unless it is this browser.
 function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Board, session: BoardRow) {
 	const status = sessionState(session)
-	const bars = sessionBars(board, Option.some(session), colors.healthy, colors.error)
+	const bars = sessionBars(session, colors.healthy, colors.error)
 	return {
 		// The board's slot a tap chose, kept by the chart's state.
 		content: () =>
@@ -205,35 +212,39 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 					return list(h, {
 						key: `session:${session.id}`,
 						rows: [
-							figureSection(
-								h,
-								'requests',
-								'Requests',
-								chartCell(h, {
-									chart: boardChart(board, screen, picked, {
-										...bars,
-										counts: session.counts,
-										height: 'clamp(120px, 20dvh, 240px)',
-										label: `${sessionName(session)} requests`
+							session.hasRequests &&
+								figureSection(
+									h,
+									'requests',
+									'Requests',
+									chartCell(h, {
+										chart: boardChart(board, screen, picked, {
+											...bars,
+											counts: session.counts,
+											height: 'clamp(120px, 20dvh, 240px)',
+											label: `${sessionName(session)} requests`
+										}),
+										total: Option.none()
 									}),
-									total: Option.none()
-								}),
-								{
-									// How long one bar is beside the heading, or the picked bar's moment, and the allowed requests green over the denied ones red, keyed at its end, as every chart says them.
-									caption: slotCaption(board, screen.home.range, picked.at),
-									trailing: legend(h, [
-										{color: colors.healthy, label: 'allowed'},
-										{color: colors.error, label: 'denied'}
-									])
-								}
-							),
+									{
+										// How long one bar is beside the heading, or the picked bar's moment, and the allowed requests green over the denied ones red, keyed at its end, as every chart says them.
+										caption: slotCaption(board, screen.home.range, picked.at),
+										trailing: legend(h, [
+											{color: colors.healthy, label: 'allowed'},
+											{color: colors.error, label: 'denied'}
+										])
+									}
+								),
 							facts(h, 'facts', [
+								{label: session.time.label, symbol: 'clock', value: session.time.value},
+								...(session.hasRequests
+									? []
+									: [{label: 'Requests', symbol: 'waveform.path.ecg' as const, value: SESSION_LABELS.empty}]),
 								{
-									label: SESSION_LABELS.lastActive,
-									symbol: 'clock',
-									value: Option.getOrElse(session.seen, Function.constant('—'))
+									label: SESSION_LABELS.browser,
+									symbol: 'globe',
+									value: session.current ? `${session.browser} · This browser` : session.browser
 								},
-								{label: SESSION_LABELS.browser, symbol: 'globe', value: session.browser},
 								{label: SESSION_LABELS.device, symbol: deviceSymbol(session.device), value: session.device},
 								{label: SESSION_LABELS.address, symbol: 'link', value: h.span.style(mono).children(session.address)}
 							])

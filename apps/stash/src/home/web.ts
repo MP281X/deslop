@@ -110,7 +110,12 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 			return h.div.children(
 				splitPane(h, {
 					app: 'stash',
-					back: Option.map(screen.selection.id, () => ({...screen.parent, press: screen.selection.back})),
+					back: Option.map(screen.selection.id, () => ({
+						href: screen.parent.href,
+						label: Option.getOrElse(screen.parent.tag, () => (screen.view === 'tags' ? 'Tags' : 'Stash')),
+						press: screen.selection.back,
+						symbol: Option.isSome(screen.parent.tag) || screen.view === 'tags' ? 'tag' : 'list.bullet'
+					})),
 					beside: Option.isSome(screen.article) || Option.isSome(screen.detail),
 					detail: screen.articleOpen || Option.isSome(screen.article) ? article(h, screen) : detail(h, screen),
 					detailKey: screen.selection.id,

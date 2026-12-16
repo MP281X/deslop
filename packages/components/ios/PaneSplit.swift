@@ -148,9 +148,45 @@ extension EnvironmentValues {
 struct RowAnchor: ViewModifier, Record {
   @Field var key = ""
   func body(content: Content) -> some View {
+    // Measure both separator guides on the full row, even for a single short label.
     content.id(key)
+      .frame(maxWidth: .infinity, alignment: .leading)
       .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
       .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+  }
+}
+
+// Each stop draws to its own edges, so a wrapping label lengthens the line between stops.
+struct TimelineMark: ViewModifier, Record {
+  @Field var inset: Double = 0
+  @Field var first = false
+  @Field var last = false
+  @Field var stop = true
+
+  func body(content: Content) -> some View {
+    content.frame(maxWidth: .infinity, minHeight: stop ? 60 : 36, alignment: .leading)
+      .padding(.vertical, 3)
+      .background(alignment: .leading) {
+        Canvas { context, size in
+          let middle = size.height / 2
+          let gap: CGFloat = stop ? 4 : 0
+          var line = Path()
+          if !first {
+            line.move(to: CGPoint(x: inset, y: 0))
+            line.addLine(to: CGPoint(x: inset, y: middle - gap))
+          }
+          if !last {
+            line.move(to: CGPoint(x: inset, y: middle + gap))
+            line.addLine(to: CGPoint(x: inset, y: size.height))
+          }
+          context.stroke(line, with: .color(.secondary.opacity(0.65)), lineWidth: 1.5)
+          if stop {
+            let ring = CGRect(x: inset - gap, y: middle - gap, width: 2 * gap, height: 2 * gap)
+            context.stroke(Path(ellipseIn: ring), with: .color(.secondary), lineWidth: 2)
+          }
+        }
+        .accessibilityHidden(true)
+      }
   }
 }
 

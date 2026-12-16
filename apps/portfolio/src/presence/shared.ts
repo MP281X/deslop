@@ -18,6 +18,18 @@ const CHANNELS: Record<Color, {blue: number; green: number; red: number}> = {
 	'#da702c': {blue: 0x2c, green: 0x70, red: 0xda}
 }
 
+// Where a mouse, a pen or the one finger on the page sits, as fractions of the viewport the room shares; a pinch's second finger or an empty viewport moves nothing.
+export function roomPosition(
+	points: readonly {readonly clientX: number; readonly clientY: number}[],
+	viewport: {readonly height: number; readonly width: number}
+) {
+	if (points.length !== 1 || viewport.width <= 0 || viewport.height <= 0) return Option.none()
+	return Option.map(Array.head(points), point => ({
+		x: Number.clamp(point.clientX / viewport.width, {maximum: 0.999999, minimum: 0}),
+		y: Number.clamp(point.clientY / viewport.height, {maximum: 0.999999, minimum: 0})
+	}))
+}
+
 // The latest 180 positions in the order cursors reached them; a recolour starts a new stretch where the cursor is.
 export function appendTrails(
 	trails: Visitors,
