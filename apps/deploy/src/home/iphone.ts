@@ -270,6 +270,88 @@ function previewRow(screen: DeployScreen, app: App, content: Content<never>) {
 	)
 }
 
+function tracks(
+	theme: Theme,
+	machine: Machine,
+	colWidth: number,
+	title: string,
+	values: Record<Metric, Series>,
+	options: {readonly pending?: boolean} = {}
+) {
+	return system
+		.Stack<never>()
+		.prop('spacing', 8)
+		.children(
+			theme.large && system.Spacer<never>(),
+			...Array.map(['cpu', 'memory'] as const, metric =>
+				system
+					.Column<never>()
+					.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(colWidth)})])
+					.children(
+						nativeSparkline(theme, values[metric], metric === 'cpu' ? 100 : machine.memoryTotal, metric, {
+							label: `${title} ${LABEL[metric]}`,
+							...options
+						})
+					)
+			),
+			historyReference(CAPACITY_MIDPOINT)
+		)
+}
+
+function processTracks(theme: Theme, machine: Machine, colWidth: number, proc: ReturnType<typeof subtree>) {
+	const palette = iphonePalettes[theme.scheme]
+	return Array.map(proc.rows, entry => {
+		const rowKey = `${proc.id}:${entry.row.key}`
+		const indent = Number.min(5, Number.increment(entry.depth)) * 8
+
+		return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+			.key(rowKey)
+			.prop('spacing', 8)
+			.prop('modifiers', [
+				NO_SEPARATOR,
+				Modifier.cases.rowAnchor.make({key: rowKey}),
+				Modifier.cases.accessibilityElement.make({children: 'combine'}),
+				Modifier.cases.accessibilityLabel.make({
+					label: Array.join(
+						[
+							entry.row.stopped ? `${entry.title}, stopped` : entry.title,
+							seriesSummary('cpu', entry.row.cpu, 100),
+							seriesSummary('memory', entry.row.memory, machine.memoryTotal)
+						],
+						', '
+					)
+				})
+			])
+			.children(
+				system
+					.Stack<never>()
+					.prop('spacing', 6)
+					.prop('modifiers', [FILL, Modifier.cases.padding.make({leading: Option.some(indent)})])
+					.children(
+						nativeProcessIcon(theme, entry.row.label.name, entry.title),
+						system
+							.Text<never>()
+							.prop('text', entry.title)
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+								Modifier.cases.foregroundStyle.make({style: palette.ink2}),
+								...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 2})])
+							]),
+						entry.row.stopped &&
+							system
+								.Image<never>()
+								.prop('systemName', 'stop')
+								.prop('modifiers', [
+									Modifier.cases.font.make({size: Option.some(10)}),
+									Modifier.cases.foregroundStyle.make({style: palette.ink3}),
+									HIDDEN
+								])
+					),
+				tracks(theme, machine, colWidth, entry.title, entry.row, {pending: proc.pending})
+			)
+	})
+}
+
 function workloadRows(
 	theme: Theme,
 	screen: DeployScreen,
@@ -278,7 +360,6 @@ function workloadRows(
 	series: Record<Metric, Series> & {readonly app: App},
 	colWidth: number
 ) {
-	const palette = iphonePalettes[theme.scheme]
 	const proc = subtree(board, series.app.item, screen)
 
 	const mark = markOf(series.app.title, Option.some(series.app.item))
@@ -289,26 +370,6 @@ function workloadRows(
 		scheme: theme.scheme,
 		symbol: symbolOf(series.app.title)
 	})
-	function tracks(title: string, values: Record<Metric, Series>, options: {readonly pending?: boolean} = {}) {
-		return system
-			.Stack<never>()
-			.prop('spacing', 8)
-			.children(
-				theme.large && system.Spacer<never>(),
-				...Array.map(['cpu', 'memory'] as const, metric =>
-					system
-						.Column<never>()
-						.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(colWidth)})])
-						.children(
-							nativeSparkline(theme, values[metric], metric === 'cpu' ? 100 : machine.memoryTotal, metric, {
-								label: `${title} ${LABEL[metric]}`,
-								...options
-							})
-						)
-				),
-				historyReference(CAPACITY_MIDPOINT)
-			)
-	}
 	const rootRow = (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 		.key(series.app.id)
 		.prop('spacing', 8)
@@ -350,7 +411,7 @@ function workloadRows(
 						]),
 					nativeRestartBadge(theme, series.app.restarts)
 				),
-			tracks(series.app.title, series)
+			tracks(theme, machine, colWidth, series.app.title, series)
 		)
 
 	const root =
@@ -385,60 +446,10 @@ function workloadRows(
 							)
 					)
 			: rootRow
-	const children = Array.map(proc.rows, entry => {
-		const rowKey = `${series.app.id}:${entry.row.key}`
-		const indent = Number.min(5, Number.increment(entry.depth)) * 12
-
-		return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
-			.key(rowKey)
-			.prop('spacing', 8)
-			.prop('modifiers', [
-				NO_SEPARATOR,
-				Modifier.cases.rowAnchor.make({key: rowKey}),
-				Modifier.cases.accessibilityElement.make({children: 'combine'}),
-				Modifier.cases.accessibilityLabel.make({
-					label: Array.join(
-						[
-							entry.row.stopped ? `${entry.title}, stopped` : entry.title,
-							seriesSummary('cpu', entry.row.cpu, 100),
-							seriesSummary('memory', entry.row.memory, machine.memoryTotal)
-						],
-						', '
-					)
-				})
-			])
-			.children(
-				system
-					.Stack<never>()
-					.prop('spacing', 6)
-					.prop('modifiers', [FILL, Modifier.cases.padding.make({leading: Option.some(indent)})])
-					.children(
-						nativeProcessIcon(theme, entry.row.label.name, entry.title),
-						system
-							.Text<never>()
-							.prop('text', entry.title)
-							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-								Modifier.cases.foregroundStyle.make({style: palette.ink2}),
-								...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 1})])
-							]),
-						entry.row.stopped &&
-							system
-								.Image<never>()
-								.prop('systemName', 'stop')
-								.prop('modifiers', [
-									Modifier.cases.font.make({size: Option.some(10)}),
-									Modifier.cases.foregroundStyle.make({style: palette.ink3}),
-									HIDDEN
-								])
-					),
-				tracks(entry.title, entry.row, {pending: proc.pending})
-			)
-	})
 	return [
 		series.app.section === 'Previews' ? previewRow(screen, series.app, rootRow) : root,
 		proc.error && text('Process history incomplete', [SECONDARY]),
-		...children
+		...processTracks(theme, machine, colWidth, proc)
 	]
 }
 
@@ -512,13 +523,64 @@ function group(key: string, title: string, age: Option.Option<string>, rows: Con
 }
 
 // The overview list: machine last-hour histories (icons only), time-aligned app & expanded process table, then jobs/ports.
+function processHeader(directory: Directory, screen: DeployScreen, width: number) {
+	return system
+		.Stack<never>()
+		.key('headers')
+		.prop('spacing', 8)
+		.prop('modifiers', [NO_SEPARATOR])
+		.children(
+			system.Spacer<never>(),
+			...Array.map(['cpu', 'memory'] as const, metric =>
+				system
+					.Column<never>()
+					.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(width)})])
+					.children(resourceHeaderIcon(directory.theme, screen, metric))
+			),
+			historyReference(CAPACITY_MIDPOINT, {hidden: true})
+		)
+}
+
+function processAxis(board: Board, colWidth: number) {
+	const axis = Array.filter(capacityAxis(board), (_tick, index) => colWidth >= 150 || index !== 1)
+	return system
+		.Stack<never>()
+		.key('time')
+		.prop('spacing', 8)
+		.prop('modifiers', [NO_SEPARATOR])
+		.children(
+			system.Spacer<never>(),
+			...Array.makeBy(2, () =>
+				historyTicks(axis).prop('modifiers', [Modifier.cases.frame.make({width: Option.some(colWidth)})])
+			),
+			historyReference(CAPACITY_MIDPOINT, {hidden: true})
+		)
+}
+
+export function detailHistories(screen: DeployScreen, directory: Directory) {
+	const board = Option.getOrUndefined(directory.board)
+	const machine = Option.getOrUndefined(screen.machine)
+	if (Predicate.isUndefined(screen.detail) || Predicate.isUndefined(board) || Predicate.isUndefined(machine)) return
+	const processes = subtree(board, screen.detail.item, {collapsed: [], sort: screen.sort, track: screen.track})
+	if (!processes.hasChildren) return
+	const width = 72
+	return [
+		processHeader(directory, screen, width),
+		...processTracks(directory.theme, machine, width, processes),
+		processAxis(board, width)
+	]
+}
+
 export function home(screen: DeployScreen, directory: Directory, layout: ColumnLayout) {
 	const board = Option.getOrUndefined(directory.board)
 	const host = Option.getOrUndefined(screen.machine)
 	const ready = Predicate.isNotUndefined(board) && Predicate.isNotUndefined(host)
-	const colWidth = layout.beside ? 64 : 76
+	// The full-width overview has room for both histories. Only the open
+	// detail constrains this table to the sidebar.
+	const sidebar = layout.beside && Option.isSome(screen.selection.id)
+	const overviewWidth = layout.beside ? 168 : 68
+	const colWidth = sidebar ? 64 : overviewWidth
 
-	const axis = ready ? Array.filter(capacityAxis(board), (_tick, index) => index !== 1) : []
 	const trackedApps = ready
 		? pipe(
 				screen.list,
@@ -559,34 +621,9 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 			ready &&
 				Array.isReadonlyArrayNonEmpty(trackedApps) &&
 				group('workloads', '', Option.none(), [
-					system
-						.Stack<never>()
-						.key('sort')
-						.prop('spacing', 8)
-						.prop('modifiers', [NO_SEPARATOR])
-						.children(
-							system.Spacer<never>(),
-							...Array.map(['cpu', 'memory'] as const, metric =>
-								system
-									.Column<never>()
-									.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(colWidth)})])
-									.children(resourceHeaderIcon(directory.theme, screen, metric))
-							),
-							historyReference(CAPACITY_MIDPOINT, {hidden: true})
-						),
+					processHeader(directory, screen, colWidth),
 					...Array.flatMap(trackedApps, row => workloadRows(directory.theme, screen, host, board, row, colWidth)),
-					system
-						.Stack<never>()
-						.key('time')
-						.prop('spacing', 8)
-						.prop('modifiers', [NO_SEPARATOR])
-						.children(
-							system.Spacer<never>(),
-							...Array.makeBy(2, () =>
-								historyTicks(axis).prop('modifiers', [Modifier.cases.frame.make({width: Option.some(colWidth)})])
-							),
-							historyReference(CAPACITY_MIDPOINT, {hidden: true})
-						)
+					processAxis(board, colWidth)
 				]),
 			...Array.map(SECTIONS, title => {
 				const rows = remaining[title] ?? []

@@ -395,6 +395,26 @@
 	}
 }
 
+/* Keep a pair of legible hour ranges when the overview becomes a sidebar. */
+@container (width < 336px) {
+	.deploy-lane {
+		grid-template-columns: repeat(2, minmax(0, 1fr)) 28px;
+	}
+	.deploy-lane > .deploy-identity {
+		grid-column: 1 / -1;
+	}
+	.deploy-sort,
+	.deploy-time {
+		& > :first-child {
+			display: none;
+		}
+	}
+	.deploy-monitor .deploy-details {
+		inset: 0 0 auto auto;
+		height: 24px;
+	}
+}
+
 @container (width < 320px) {
 	.deploy-caption a .design-icon {
 		display: none;

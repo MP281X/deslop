@@ -14,7 +14,7 @@ import type {DeployScreen} from '#app'
 
 import {processSection, tracesSite} from './screen.ts'
 
-import {nativeProcessIcon} from '#home/iphone.ts'
+import {detailHistories, nativeProcessIcon} from '#home/iphone.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {machinePage, problemRow, withChart} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
@@ -87,6 +87,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 				{id: Option.some(itemOwner(app.item)), key: `detail:${app.item.id}`},
 				(chart, pick) => {
 					const processes = processSection(app, pick)
+					const histories = detailHistories(screen, directory)
 					return list<never>(system, {
 						key: app.item.id,
 						rows: [
@@ -107,38 +108,40 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 							...(app.charted ? chart : []),
 							Option.isSome(app.hourProblem) &&
 								section<never>(system, 'hour', '', problemRow(directory, 'hour-problem', app.hourProblem)),
-							(Array.isReadonlyArrayNonEmpty(processes.rows) ||
+							(Predicate.isNotUndefined(histories) ||
+								Array.isReadonlyArrayNonEmpty(processes.rows) ||
 								Option.isSome(processes.note) ||
 								Option.isSome(processes.problem)) &&
 								section<never>(system, 'processes', 'Processes', [
-									...Array.map(processes.rows, process =>
-										row<never>(system, directory.theme, {
-											action: process.stopped
-												? system
-														.Image<never>()
-														.prop('systemName', 'stop')
-														.prop('modifiers', [
-															Modifier.cases.font.make({size: Option.some(11)}),
-															Modifier.cases.foregroundStyle.make({style: palette.ink3}),
-															Modifier.cases.accessibilityLabel.make({label: 'Stopped'})
-														])
-												: undefined,
-											color: process.stopped ? palette.ink2 : undefined,
-											id: process.key,
-											mark: system
-												.Stack<never>()
-												.prop('spacing', 0)
-												.prop(
-													'modifiers',
-													process.depth > 0
-														? [Modifier.cases.padding.make({leading: Option.some(Number.min(5, process.depth) * 12)})]
-														: []
-												)
-												.children(nativeProcessIcon(directory.theme, process.name, process.label)),
-											name: process.label,
-											wrap: true
-										})
-									),
+									...(histories ??
+										Array.map(processes.rows, process =>
+											row<never>(system, directory.theme, {
+												action: process.stopped
+													? system
+															.Image<never>()
+															.prop('systemName', 'stop')
+															.prop('modifiers', [
+																Modifier.cases.font.make({size: Option.some(11)}),
+																Modifier.cases.foregroundStyle.make({style: palette.ink3}),
+																Modifier.cases.accessibilityLabel.make({label: 'Stopped'})
+															])
+													: undefined,
+												color: process.stopped ? palette.ink2 : undefined,
+												id: process.key,
+												mark: system
+													.Stack<never>()
+													.prop('spacing', 0)
+													.prop(
+														'modifiers',
+														process.depth > 0
+															? [Modifier.cases.padding.make({leading: Option.some(Number.min(5, process.depth) * 12)})]
+															: []
+													)
+													.children(nativeProcessIcon(directory.theme, process.name, process.label)),
+												name: process.label,
+												wrap: true
+											})
+										)),
 									Option.getOrUndefined(
 										Option.map(processes.note, name =>
 											row<never>(system, directory.theme, {color: palette.ink2, id: 'processes-note', name})

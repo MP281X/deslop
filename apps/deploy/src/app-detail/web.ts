@@ -12,7 +12,7 @@ import type {DeployScreen} from '#app'
 
 import {processSection, tracesSite} from './screen.ts'
 
-import {processIcon} from '#home/view.ts'
+import {detailHistories, processIcon} from '#home/view.ts'
 import {cover} from '#inventory/web.ts'
 import {machinePage, problemRow, toneOf, withChart} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
@@ -60,6 +60,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 		content: () =>
 			withChart(h, screen, directory, app, (chart, pick) => {
 				const processes = processSection(app, pick)
+				const histories = detailHistories(h, screen, directory.board)
 				return list(h, {
 					columns: true,
 					key: app.item.id,
@@ -73,22 +74,29 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 						...chart,
 
 						Option.isSome(app.hourProblem) && section(h, 'hour', '', problemRow(h, 'hour-problem', app.hourProblem)),
-						(Array.isReadonlyArrayNonEmpty(processes.rows) ||
+						(Predicate.isNotUndefined(histories) ||
+							Array.isReadonlyArrayNonEmpty(processes.rows) ||
 							Option.isSome(processes.note) ||
 							Option.isSome(processes.problem)) &&
 							section(h, 'processes', 'Processes', [
-								...Array.map(processes.rows, process =>
-									Row.Root(h, {key: process.key})
-										.style({'--depth': `${process.depth}`})
-										.attr('data-process', '')
-										.children(
-											Row.Content(h).children(
-												processIcon(h, process.name, process.label),
-												Row.Title(h, {text: process.label, tone: process.stopped ? 'inactive' : undefined, wrap: true}),
-												process.stopped && Icon(h, 'stop', 12)
-											)
-										)
-								),
+								...(Predicate.isNotUndefined(histories)
+									? [histories]
+									: Array.map(processes.rows, process =>
+											Row.Root(h, {key: process.key})
+												.style({'--depth': `${process.depth}`})
+												.attr('data-process', '')
+												.children(
+													Row.Content(h).children(
+														processIcon(h, process.name, process.label),
+														Row.Title(h, {
+															text: process.label,
+															tone: process.stopped ? 'inactive' : undefined,
+															wrap: true
+														}),
+														process.stopped && Icon(h, 'stop', 12)
+													)
+												)
+										)),
 								Option.getOrUndefined(
 									Option.map(processes.note, text =>
 										Row.Root(h, {key: 'processes-note'}).children(

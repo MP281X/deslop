@@ -300,13 +300,36 @@ export function resourceBands(h: WebHost, board: Board, machine: Machine, id: Op
 	)
 }
 
+function processAxis(h: WebHost, board: Board) {
+	const axis = capacityAxis(board)
+	return h.div
+		.class('deploy-lane deploy-time')
+		.children(h.span.attr('aria-hidden', 'true'), historyAxis(h, axis), historyAxis(h, axis))
+}
+
+export function detailHistories(h: WebHost, screen: DeployScreen, history: Option.Option<Board>) {
+	const machine = Option.getOrUndefined(screen.machine)
+	const board = Option.getOrUndefined(history)
+	if (Predicate.isUndefined(screen.detail) || Predicate.isUndefined(board) || Predicate.isUndefined(machine)) return
+	const processes = subtree(board, screen.detail.item, {collapsed: [], sort: screen.sort, track: screen.track})
+	if (!processes.hasChildren) return
+	return h.div
+		.class('deploy-monitor')
+		.children(
+			h.div
+				.class('deploy-lane deploy-sort')
+				.children(h.span.attr('aria-hidden', 'true'), Icon(h, SYMBOL.cpu, 14), Icon(h, SYMBOL.memory, 14)),
+			descendants(h, board, machine, processes),
+			processAxis(h, board)
+		)
+}
+
 export function monitor(h: WebHost, screen: DeployScreen, machine: Machine, board: Board) {
 	const rows = pipe(
 		screen.list,
 		Array.filter(app => !app.job && app.item.kind !== 'port'),
 		Array.map(app => ({...timeline(board, Option.some(itemOwner(app.item))), app}))
 	)
-	const axis = capacityAxis(board)
 	return h.div.class('deploy-monitor').children(
 		resourceBands(h, board, machine, Option.none()),
 		Array.isReadonlyArrayNonEmpty(rows) &&
@@ -318,9 +341,6 @@ export function monitor(h: WebHost, screen: DeployScreen, machine: Machine, boar
 			Option.match({onNone: () => rows, onSome: sort => ranked(rows, sort)}),
 			Array.map(row => workload(h, screen, board, machine, row))
 		),
-		Array.isReadonlyArrayNonEmpty(rows) &&
-			h.div
-				.class('deploy-lane deploy-time')
-				.children(h.span.attr('aria-hidden', 'true'), historyAxis(h, axis), historyAxis(h, axis))
+		Array.isReadonlyArrayNonEmpty(rows) && processAxis(h, board)
 	)
 }
