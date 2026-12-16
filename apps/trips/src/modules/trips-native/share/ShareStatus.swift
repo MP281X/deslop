@@ -1,10 +1,8 @@
 import SwiftUI
 import UIKit
 
-// The share sheet's extension, the same in Trips and Stash. It asks iOS for a transparent full-screen presentation in
-// place of the system's card, so a share that queues at once never opens a drawer: the sheet just closes, with a
-// success tap. Only a share still reading after a moment shows a spinner capsule, and only one that can't be queued
-// stays, in a capsule with its cause, until Close or a tap outside returns to the app that shared.
+// Share hosts choose the presentation. On an open Duo they use the extension's preferred size;
+// on the cover display they can still use the full screen. Keep the action within thumb reach there.
 class ShareHostController: UIViewController {
   override init(nibName: String?, bundle: Bundle?) {
     super.init(nibName: nibName, bundle: bundle)
@@ -22,8 +20,18 @@ class ShareHostController: UIViewController {
   // Reads and queues the share; a thrown error's description is the cause shown.
   func queue(_ context: NSExtensionContext) async throws {}
 
+  private func sizeForStatus() {
+    // Reserve room for three lines before the first frame, even while the provider is still reading.
+    let line = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection).lineHeight
+    preferredContentSize = CGSize(width: 390, height: max(60, ceil(3 * line) + 16) + 56)
+  }
+
   override func viewDidLoad() {
     super.viewDidLoad()
+    sizeForStatus()
+    registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: ShareHostController, _) in
+      controller.sizeForStatus()
+    }
     view.backgroundColor = .clear
     guard let context = extensionContext else { return }
     let host = UIHostingController(
