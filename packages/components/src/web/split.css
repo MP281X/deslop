@@ -550,10 +550,6 @@
 	color: var(--ink3);
 }
 
-.split-search > input::-webkit-search-cancel-button {
-	display: none;
-}
-
 .split-search > kbd {
 	border: 1px solid var(--edge);
 	border-radius: 4px;
