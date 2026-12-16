@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {percentOf} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
@@ -67,7 +67,7 @@ function gauge(
 		)
 }
 
-// A row of the list: its mark, which names our own apps by itself, then the hour's CPU and RAM, or when a job runs. A section with any named row keeps a name column in every row, so its meters line up.
+// A row of the list: its mark, which names our own apps by itself, then the hour's CPU and RAM, or when a job runs.
 function overviewRow(
 	theme: Theme,
 	options: {
@@ -76,7 +76,6 @@ function overviewRow(
 		readonly label: string
 		readonly mark: ReturnType<typeof LogoTile<never>>
 		readonly name: Option.Option<string>
-		readonly named: boolean
 		readonly trailing: Option.Option<string>
 		readonly usage: Usage
 		readonly whole: {readonly cpu: number; readonly memory: number}
@@ -94,24 +93,27 @@ function overviewRow(
 		])
 		.children(
 			options.mark,
-			options.named &&
-				text(Option.getOrElse(options.name, Function.constant('')), [
-					Modifier.cases.lineLimit.make({limit: 1}),
-					Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
-				]),
-			...Option.match(options.trailing, {
-				onNone: () => [
-					gauge(theme, 'CPU', options.usage.cpu, {history: options.history, whole: options.whole.cpu}),
-					gauge(theme, 'RAM', options.usage.memory, {history: options.history, whole: options.whole.memory})
-				],
-				onSome: line => [
-					text(line, [SECONDARY, Modifier.cases.lineLimit.make({limit: 1}), Modifier.cases.monospacedDigit.make({})])
-				]
-			})
+			system
+				.Column<never>()
+				.prop('alignment', 'leading')
+				.prop('spacing', 4)
+				.children(
+					...Option.toArray(Option.map(options.name, name => text(name))),
+					Option.match(options.trailing, {
+						onNone: () =>
+							(theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+								.prop('spacing', 12)
+								.children(
+									gauge(theme, 'CPU', options.usage.cpu, {history: options.history, whole: options.whole.cpu}),
+									gauge(theme, 'RAM', options.usage.memory, {history: options.history, whole: options.whole.memory})
+								),
+						onSome: line => text(line, [SECONDARY, Modifier.cases.monospacedDigit.make({})])
+					})
+				)
 		)
 }
 
-function appRow(theme: Theme, screen: DeployScreen, app: App, usage: Usage, options: {readonly named: boolean}) {
+function appRow(theme: Theme, screen: DeployScreen, app: App, usage: Usage) {
 	const mark = markOf(app.title, Option.some(app.item))
 	const corner = cornerOf(app)
 	return overviewRow(theme, {
@@ -126,7 +128,7 @@ function appRow(theme: Theme, screen: DeployScreen, app: App, usage: Usage, opti
 			symbol: app.job ? 'arrow.clockwise' : symbolOf(app.title)
 		}),
 		name: Option.liftPredicate(app.title, () => !recognizable(app.title, app.item)),
-		named: options.named,
+
 		// A job says when it runs next, a port that it listens.
 		trailing: Option.liftPredicate(
 			app.job ? app.next.text : app.status.text,
@@ -188,7 +190,7 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 							label: machine.name,
 							mark: LogoTile<never>(system, {scheme: directory.theme.scheme, symbol: 'server.rack'}),
 							name: Option.none(),
-							named: false,
+
 							trailing: Option.none(),
 							usage: means.machine,
 							whole: {cpu: 100, memory: Number.max(1, machine.memoryTotal)}
@@ -199,14 +201,12 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 			...Array.map(SECTIONS, title => {
 				const rows = groups[title] ?? []
 				if (Array.isReadonlyArrayEmpty(rows)) return false
-				const named = Array.some(rows, app => !recognizable(app.title, app.item))
+
 				return group(
 					title,
 					title,
 					Option.none(),
-					Array.map(rows, app =>
-						appRow(directory.theme, screen, app, means.apps[itemOwner(app.item)] ?? NO_USAGE, {named})
-					)
+					Array.map(rows, app => appRow(directory.theme, screen, app, means.apps[itemOwner(app.item)] ?? NO_USAGE))
 				)
 			})
 		],

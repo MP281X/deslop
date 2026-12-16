@@ -46,8 +46,8 @@ export type ColumnOptions<M> = {
 	readonly waiting?: (() => View.Input<M>) | undefined
 }
 
-// The list's address, and the press that returns to it in place.
-export type Back = {readonly href: string; readonly press: Press}
+// When a detail opens another detail, Back stays visible even beside the list.
+export type BackOptions = {readonly href: string; readonly nested?: boolean; readonly press: Press}
 
 // A page of the current app, in its page menu.
 export type NavPage = {
@@ -70,7 +70,7 @@ function column<M>(
 	h: Html.H<M>,
 	pane: ColumnOptions<M>,
 	place: {
-		readonly back: Option.Option<Back>
+		readonly back: Option.Option<BackOptions>
 		readonly contentKey: string
 		readonly name: string
 		readonly notice?: string | undefined
@@ -104,7 +104,7 @@ function column<M>(
 							back.press(
 								RowLink(h, Option.some(back.href))
 									.class('split-back')
-									.attr('data-back', '')
+									.attr('data-back', back.nested === true ? 'nested' : '')
 									.attr('aria-label', 'Back')
 									.children(Icon(h, 'chevron.left', 16)),
 								ROW_OPEN
@@ -182,7 +182,7 @@ export function splitPane<M>(
 		// The app's name in the catalog, such as `deploy`.
 		readonly app: string
 		// Where Back leads while an item is chosen; none shows the overview alone.
-		readonly back: Option.Option<Back>
+		readonly back: Option.Option<BackOptions>
 		// The detail has a default, such as the machine or the chapter in progress, so wherever the list has room the detail draws it beside the list before any item is chosen. Folded, the list stands alone.
 		readonly beside?: boolean | undefined
 		readonly detail: ColumnOptions<M>

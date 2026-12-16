@@ -29,7 +29,7 @@ import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, LoadPicture, Refused, StashRoute, problemText} from '#reads'
+import {Action, LoadPicture, Refused, StashRoute, problemText, sourceTag, tagOf} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 
@@ -92,6 +92,7 @@ export const Model = Schema.Struct({
 	page: AsyncResult.Schema({error: ReadFailure, success: Page}),
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
+	returned: Schema.Option(NoteId),
 	route: StashRoute,
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
@@ -156,13 +157,14 @@ export function initialModel(route: StashRoute): Model {
 		page: AsyncResult.initial(),
 		problem: Option.none(),
 		refused: [],
+		returned: Option.none(),
 		route,
 		savedSignOut: false,
 		search: {result: AsyncResult.initial(), revision: 0, text: ''},
 		searchOpen: false,
 		tags: AsyncResult.initial(),
 		thumbnails: {},
-		view: 'saves',
+		view: Option.isSome(tagOf(route)) || Option.isSome(sourceTag(route)) ? 'tags' : 'saves',
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
 	}

@@ -43,7 +43,7 @@
 	.split:is([data-open], [data-beside]) > [data-pane='detail'] {
 		border-inline-start: 1px solid var(--hairline);
 	}
-	.split:is([data-open], [data-beside]) .split-back {
+	.split:is([data-open], [data-beside]) .split-back:not([data-back='nested']) {
 		display: none;
 	}
 }

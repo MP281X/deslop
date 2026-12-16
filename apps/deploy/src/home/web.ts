@@ -198,13 +198,7 @@ function gauge(
 }
 
 // One row of the list: the mark, which names our own apps by itself, its corner saying what needs a look; then the hour's CPU and RAM, or when a job runs.
-function overviewRow(
-	h: WebHost,
-	screen: DeployScreen,
-	directory: Directory,
-	app: App,
-	options: {readonly named: boolean}
-) {
+function overviewRow(h: WebHost, screen: DeployScreen, directory: Directory, app: App) {
 	const open = opening(screen, app.id)
 	const shown = !recognizable(app.title, app.item)
 	const usage = pipe(
@@ -220,11 +214,10 @@ function overviewRow(
 		.children(
 			Row.Content(h, {current: open.active, label: rowLabel(app), target: open.link})
 				.class('deploy-row-content')
-				.attrs({'data-named': options.named ? '' : undefined, 'data-overview': ''})
+				.attr('data-overview', '')
 				.children(
-					h.span
-						.class('deploy-name')
-						.children(cover(h, app.item, cornerOf(app)), shown && Row.Title(h, {text: app.title})),
+					h.span.class('deploy-name').children(cover(h, app.item, cornerOf(app))),
+					shown && Row.Title(h, {text: app.title}),
 					...(app.job || app.item.kind === 'port'
 						? [Row.Value(h, {text: when})]
 						: [
@@ -280,14 +273,13 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 			),
 			...Array.map(SECTIONS, title => {
 				const rows = groups[title] ?? []
-				const named = Array.some(rows, app => !recognizable(app.title, app.item))
 				return (
 					Array.isReadonlyArrayNonEmpty(rows) &&
 					section(
 						h,
 						title,
 						title,
-						Array.map(rows, app => overviewRow(h, screen, directory, app, {named}))
+						Array.map(rows, app => overviewRow(h, screen, directory, app))
 					)
 				)
 			})

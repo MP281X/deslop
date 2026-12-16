@@ -29,6 +29,7 @@ import {
 	navigation,
 	parentOf,
 	rangeOf,
+	sourceTag,
 	tagOf
 } from './reads.ts'
 
@@ -175,7 +176,7 @@ const Screen = Component.define({
 			),
 			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
 			pageRead: paneOf(model.page),
-			parent: StashRoute.print(parentOf(model.route)),
+			parent: {href: StashRoute.print(parentOf(model.route)), nested: Option.isSome(sourceTag(model.route))},
 			pending: writing(model),
 			// The file this device keeps for a row's picture, by the picture's key.
 			picture: (note: Parameters<typeof availablePicture>[1]) => availablePicture(model.thumbnails, note),
@@ -186,6 +187,7 @@ const Screen = Component.define({
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
 			),
+			returned: model.returned,
 			routeMissing: notFound,
 			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
 			saved: Option.getOrUndefined(savedNotice(model.notes)),
@@ -363,6 +365,9 @@ const Screen = Component.define({
 					...$.model,
 					capturing: Option.none(),
 					duplicate: Option.filter($.model.duplicate, id => Option.contains(articleOf(input.route), id)),
+					returned: Option.filter(articleOf($.model.route), () =>
+						Option.exists(sourceTag($.model.route), tag => Option.contains(tagOf(input.route), tag))
+					),
 					route: input.route
 				})
 			)

@@ -343,6 +343,8 @@ it('names the author without a status on completed saves', () => {
 it('restores a source’s tag and range from its address, then returns to the list', () => {
 	const source = Option.getOrThrow(StashRoute.parse(`/saves/${ID}?tag=Travel&range=24h`))
 	const parent = parentOf(source)
+	assert.strictEqual(initialModel(source).view, 'tags')
+	assert.strictEqual(initialModel(parent).view, 'tags')
 	assert.strictEqual(StashRoute.print(parent), '/tags/Travel?range=24h')
 	assert.strictEqual(StashRoute.print(parentOf(parent)), '/?range=24h')
 })

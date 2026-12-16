@@ -130,7 +130,7 @@
 		padding-inline-start: 0;
 	}
 }
-/* The list compares workloads at a glance: a mark, then the hour's CPU and RAM at one scale. A group with a named row keeps a name column in every row, so its meters line up. */
+/* The mark and two gauges share the same columns across workloads. */
 .deploy-row-content[data-overview] {
 	column-gap: 16px;
 	grid-template-areas: none;
@@ -138,15 +138,25 @@
 	min-height: 44px;
 	padding-block: 0;
 }
-.deploy-row-content[data-overview][data-named] {
-	grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1fr);
-}
 .deploy-row-content[data-overview] > * {
 	grid-area: auto;
 }
 .deploy-row-content[data-overview] .deploy-name {
 	grid-column: auto;
 	padding: 0;
+}
+/* The name gets the width of both gauges, even in a narrow sidebar. */
+.deploy-row-content[data-overview]:has(> .design-row-title) {
+	padding-block: 8px;
+	row-gap: 4px;
+}
+.deploy-row-content[data-overview]:has(> .design-row-title) .deploy-name {
+	grid-row: 1 / 3;
+}
+.deploy-row-content[data-overview] > .design-row-title {
+	grid-column: 2 / -1;
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 /* A job's next run or a port's state ends the row, across the meters' columns. */
 .deploy-row-content[data-overview] > .design-row-value {

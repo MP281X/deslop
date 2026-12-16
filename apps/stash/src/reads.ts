@@ -455,7 +455,7 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 }
 
 // A source opened from a tag is one level deeper. Direct links and reloads can restore its parent too.
-function sourceTag(route: StashRoute) {
+export function sourceTag(route: StashRoute) {
 	return StashRoute.isAnyOf(['Article'])(route) ? route.search.tag : Option.none<TagName>()
 }
 

@@ -77,9 +77,11 @@
 	width: 9px;
 }
 [data-opm] .opm-chapter .opm-new > span {
-	clip-path: inset(50%);
-	position: absolute;
-	white-space: nowrap;
+	display: none;
+}
+[data-opm] .opm-chapter .design-row-line {
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 
 /* A read chapter recedes: its cover dims and its name turns to the second ink. */
