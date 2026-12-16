@@ -1,163 +1,120 @@
-import {Array, Function, Option, Predicate, String, Struct} from 'effect'
+import {Array, Option, Struct} from 'effect'
 
-import type {View} from 'effect/ui'
-
+import {countOf} from '@deslop/components/format'
 import {colors} from '@deslop/components/tokens'
-import type {State} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row, stateMark} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
-import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
 
+import {line} from '#flights/shared.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
-import type {Itinerary, LegState} from '#itinerary/screen.ts'
+import type {Itinerary, Leg, LegState} from '#itinerary/screen.ts'
 
-type Day = Itinerary['sections'][number]
-type DayLeg = Day['legs'][number]
-
-// Arrived and waiting legs read quietly; the rest carry their state's colour.
-function loud(state: State) {
-	return state !== 'healthy' && state !== 'inactive'
-}
-
-// A leg's mark: its mode's glyph, in its state's colour when it is next, under way or wrong.
-function legTile(h: WebHost, leg: DayLeg) {
-	return LogoTile(h, {symbol: leg.symbol, ...(loud(leg.state.state) ? {tint: colors[leg.state.state]} : {})})
-}
-
-// A leg's state: the system's mark in its colour, or a clock in grey while the leg is only scheduled.
-export function legStatus(h: WebHost, state: LegState, text: View.Input<never> = state.text) {
+export function legStatus(h: WebHost, state: LegState) {
 	return Row.Status(h, {tone: state.state}).children(
 		state.state === 'inactive' ? Icon(h, 'clock', 14) : stateMark(h, state.state),
-		h.span.children(text)
+		h.span.children(state.text)
 	)
 }
 
-// A leg's times: its departure, with the days it crossed since the day began, over its arrival; one line where the row is narrow.
-function legTimes(h: WebHost, leg: DayLeg, options: {readonly number?: string} = {}) {
-	return h.span
-		.class('trips-times')
+// A leg keeps both ends visible when its intermediate stops are folded away.
+function journeyLeg(h: WebHost, leg: Leg, screen: Option.Option<TripsScreen>) {
+	const current = Option.exists(screen, found => Option.contains(found.defaultId, leg.id))
+	const stops = Array.isReadonlyArrayNonEmpty(leg.stops)
+	const departure = [
+		h.time.children(leg.departs),
+		h.i,
+		h.b.children(leg.from),
+		h.span.class('trips-number').children(Icon(h, leg.symbol, 14), leg.number)
+	]
+	const showState = leg.state.state !== 'inactive' || Option.isSome(leg.post)
+	const post = Option.filter(
+		leg.post,
+		() => !leg.changed && leg.state.state !== 'inactive' && leg.state.state !== 'error'
+	)
+	const arrival = [
+		h.time.children(leg.arrives),
+		h.i,
+		h.b.children(leg.to),
+		Option.isSome(screen) && Icon(h, 'chevron.right', 12)
+	]
+	const target = Option.map(
+		screen,
+		found =>
+			({
+				current,
+				label: leg.label,
+				target: {
+					href: TripsRoute.print(flightRoute(leg.id)),
+					open: link => found.selection.select(link, ROW_OPEN, leg.id)
+				}
+			}) satisfies Parameters<typeof Row.Content<never>>[1]
+	)
+	return Row.Root(h, {key: leg.id})
+		.class('trips-leg')
+		.attr('data-state', leg.state.state)
 		.children(
-			h.b.children(leg.departs),
-			h.span.children(h.span.class('trips-dash').children(' – '), leg.arrives),
-			Predicate.isNotUndefined(options.number) && h.span.class('trips-call-number').children(' · ', options.number)
+			stops &&
+				h.details.attr('open', current ? '' : undefined).children(
+					h.summary.class('trips-point').children(...departure, Row.Disclosure(h)),
+					Array.map(leg.stops, stop =>
+						h.div
+							.key(stop.id)
+							.class('trips-point trips-stop')
+							.children(h.time.children(stop.time), h.i, h.span.children(stop.name))
+					)
+				),
+			Row.Content(h, Option.getOrUndefined(target)).children(
+				!stops && h.span.class('trips-point').children(...departure),
+				showState &&
+					h.span
+						.class('trips-point trips-state')
+						.children(h.i, legStatus(h, {state: leg.state.state, text: line([Option.some(leg.state.text), post])})),
+				h.span.class('trips-point trips-arrival').children(...arrival)
+			),
+			...Option.toArray(
+				Option.map(leg.onward, change =>
+					h.div
+						.class('trips-point trips-change')
+						.style(change.tight ? {color: colors.warning} : {})
+						.children(
+							h.time.children(change.wait),
+							h.i,
+							h.span.children(change.tight ? stateMark(h, 'warning') : '⇄', ' ', change.instruction)
+						)
+				)
+			)
 		)
 }
 
-// A leg's end of the row: its departure, in its state's colour once late or failed, over its current gate or platform, amber once it moved, or why it will not go.
-function legEnd(h: WebHost, leg: DayLeg) {
-	const failed = leg.state.state === 'error'
-	const tone = failed ? 'error' : 'warning'
-	return h.span.class('trips-leg-end').children(
-		h.b.style(failed || leg.late ? {color: colors[tone]} : {}).children(leg.departs),
-		failed
-			? h.span.style({color: colors.error}).children(leg.state.text)
-			: Option.match(leg.gate, {
-					onNone: Function.constUndefined,
-					onSome: gate =>
-						h.span
-							.attr('data-changed', leg.changed ? '' : undefined)
-							.style(leg.changed ? {color: colors.warning} : {})
-							.children(gate)
-				})
+function daySection(h: WebHost, day: Itinerary['sections'][number], screen: Option.Option<TripsScreen>) {
+	const trains = Array.every(day.legs, leg => leg.mode === 'train')
+	return section(
+		h,
+		day.key,
+		day.title,
+		Array.map(day.legs, leg => journeyLeg(h, leg, screen)),
+		{caption: trains ? countOf(day.legs.length, 'train', 'trains') : day.duration}
 	)
 }
 
-// The list: a line when nothing is ahead, then every travel day under its date, the coming ones first. A leg says its number over its two ends, beside its departure over its gate.
 export function directory(h: WebHost, flights: Itinerary, screen: TripsScreen) {
 	return list(h, {
 		key: 'home',
 		rows: [
-			flights.coming === 0 &&
-				section(
-					h,
-					'empty',
-					'',
-					Row.Root(h, {key: 'empty'}).children(
-						Row.Content(h).children(
-							LogoTile(h, {symbol: 'clock'}),
-							Row.Title(h, {text: 'No upcoming trips', tone: 'inactive'})
-						)
-					)
-				),
-			...Array.map(flights.sections, day =>
-				section(
-					h,
-					day.key,
-					day.title,
-					Array.map(day.legs, leg =>
-						Row.Root(h, {key: leg.id})
-							.class('trips-leg')
-							.children(
-								Row.Content(h, {
-									current: Option.contains(screen.defaultId, leg.id),
-									label: leg.label,
-									target: {
-										href: TripsRoute.print(flightRoute(leg.id)),
-										open: link => screen.selection.select(link, ROW_OPEN, leg.id)
-									}
-								}).children(
-									legTile(h, leg),
-									Row.Labels(h).children(Row.Title(h, {text: leg.number}), Row.Line(h).children(leg.ends)),
-									legEnd(h, leg)
-								)
-							)
-					)
-				)
-			)
+			flights.coming === 0 && h.p.class('trips-quiet').children('No upcoming trips'),
+			...Array.map(flights.sections, day => daySection(h, day, Option.some(screen)))
 		]
 	})
 }
 
-// The MCP reply: each coming travel day under its name and time, then each leg with its state.
+// Full days are available only when the person asks for them inside the MCP App.
 export function itineraryReply(h: WebHost, flights: Itinerary) {
 	const days = Array.filter(flights.sections, Struct.get('coming'))
-	if (Array.isReadonlyArrayEmpty(days)) return h.p.class('trips-reply-empty').children('No upcoming trips')
-	return Array.map(days, day =>
-		h.section
-			.key(day.key)
-			.class('trips-reply')
-			.children(
-				h.div
-					.class('trips-reply-head')
-					.children(
-						LogoTile(h, {symbol: Array.headNonEmpty(day.legs).symbol}),
-						h.span.children(h.b.children(day.title), ' ', h.span.class('trips-quiet').children(day.route)),
-						h.span.class('trips-quiet').children(day.duration)
-					),
-
-				Array.map(day.legs, leg => {
-					// Where the next leg is boarded, said beside its wait.
-					const post = Option.filter(leg.post, () => leg.state.state === 'progress')
-					return h.div
-						.key(leg.id)
-						.class('trips-call')
-						.children(
-							legTimes(h, leg, {number: leg.number}),
-							h.span.class('trips-call-route').children(leg.route),
-							h.span.class('trips-call-number trips-quiet').children(leg.number),
-							// Its state, with where it is boarded once it is next.
-							h.span.class('trips-call-state').children(
-								// A phone's reply says Arrived without the time, which the times beside it already show.
-								legStatus(h, leg.state, [
-									leg.state.state === 'healthy' ? 'Arrived' : leg.state.text,
-									leg.state.state === 'healthy' && h.span.class('trips-call-inline').children(` ${leg.arrives}`),
-									...Option.toArray(
-										Option.map(post, found =>
-											h.span.class('trips-call-inline').children(` · ${String.toLowerCase(found)}`)
-										)
-									)
-								]),
-								...Option.toArray(
-									Option.map(post, found => h.span.class('trips-call-post trips-quiet').children(found))
-								)
-							)
-						)
-				})
-			)
-	)
+	if (Array.isReadonlyArrayEmpty(days)) return h.p.class('trips-quiet').children('No upcoming trips')
+	return Array.map(days, day => daySection(h, day, Option.none()))
 }

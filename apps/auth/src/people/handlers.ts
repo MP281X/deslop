@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Schema, Stream, Struct} from 'effect'
+import {Array, DateTime, Effect, Schema, Stream} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -6,7 +6,7 @@ import {requireAdmin} from '@deslop/runtime/server/auth'
 import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
 import {AuthError, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shared/auth'
 
-import {AdmitParams, PeopleReadError, Person, PeopleRpcs} from './contract.ts'
+import {AdmitParams, PeopleReadError, PeopleRpcs} from './contract.ts'
 import {PEOPLE, peopleView} from './mcp-app.ts'
 import {peopleRows} from './screen.ts'
 import {People} from './server.ts'
@@ -14,10 +14,10 @@ import {People} from './server.ts'
 export const peopleTools = Toolkit.make(
 	Tool.make('list_people', {
 		dependencies: [CurrentUser],
-		description: 'List people and access requests. Only admins may list people.',
+		description: 'Count people and waiting access requests. Only admins may open the private directory.',
 		failure: Schema.Union([AuthError, PeopleReadError]),
 		parameters: Tool.EmptyParams,
-		success: Schema.Struct({people: Schema.Array(Person)})
+		success: Schema.Struct({people: Schema.Natural, waiting: Schema.Natural})
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Destructive, false)
@@ -27,9 +27,9 @@ export const peopleTools = Toolkit.make(
 	Tool.make('admit_person', {
 		dependencies: [CurrentUser],
 		description: 'Allow or decline one waiting access request, for the people page.',
-		failure: AuthError,
+		failure: Schema.Union([AuthError, PeopleReadError]),
 		parameters: AdmitParams,
-		success: Person
+		success: McpFragment
 	})
 		.annotate(Tool.Destructive, true)
 		.annotate(Tool.Strict, true)
@@ -50,12 +50,13 @@ export const peopleTools = Toolkit.make(
 		dependencies: [CurrentUser],
 		description:
 			'Remove a person and their browser sessions by id. Admins cannot be removed. Tailnet people return on their next request.',
-		failure: AuthError,
+		failure: Schema.Union([AuthError, PeopleReadError]),
 		parameters: Schema.Struct({id: UserId}),
-		success: Person
+		success: McpFragment
 	})
 		.annotate(Tool.Destructive, true)
 		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appOnly(PEOPLE))
 )
 
 // Read per call from the request's CurrentUser, so each tool proves an admin anew.
@@ -64,21 +65,30 @@ const peopleAdmin = CurrentUser.use(user => requireAdmin(user, 'Only an admin ca
 export const peopleToolHandlers = peopleTools.toLayer(
 	Effect.gen(function* () {
 		const people = yield* People
+		const rows = Effect.gen(function* () {
+			const listed = yield* Effect.flatMap(peopleAdmin, people.list)
+			const now = yield* DateTime.now
+			return yield* renderMcp(h => peopleView(h, peopleRows(listed, now)))
+		})
 		return {
-			admit_person: input => Effect.flatMap(peopleAdmin, admin => people.admit(input, admin)),
+			admit_person: Effect.fnUntraced(function* (input) {
+				yield* people.admit(input, yield* peopleAdmin)
+				return yield* rows
+			}),
 			list_people: () =>
 				peopleAdmin.pipe(
 					Effect.flatMap(people.list),
-					// The model gets each person without their sessions' activity.
-					Effect.map(listed => ({people: Array.map(listed, person => Person.make(Struct.omit(person, ['sessions'])))}))
+					// Identity and activity are only read by the private view.
+					Effect.map(listed => ({
+						people: listed.length,
+						waiting: Array.countBy(listed, person => person.role === 'Waiting')
+					}))
 				),
-			// Everyone list_people returns, the admin too, drawn as the web app draws them.
-			people_rows: Effect.fnUntraced(function* () {
-				const listed = yield* Effect.flatMap(peopleAdmin, people.list)
-				const now = yield* DateTime.now
-				return yield* renderMcp(h => peopleView(h, peopleRows(listed, now)))
-			}),
-			remove_person: input => Effect.flatMap(peopleAdmin, admin => people.remove(input.id, admin))
+			people_rows: () => rows,
+			remove_person: Effect.fnUntraced(function* (input) {
+				yield* people.remove(input.id, yield* peopleAdmin)
+				return yield* rows
+			})
 		}
 	})
 )

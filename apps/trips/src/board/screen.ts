@@ -35,8 +35,7 @@ import {reduceFlights, reduceDocuments, changed, applyBooking} from './shared.ts
 import type {RunningActivities} from '#activities/contract.ts'
 import {Board, FlightDocument, FlightsError, ReadBoard} from '#flights/contract.ts'
 import type {BoardEvent, BookingDocument, DocumentId, FlightId, BookingUpload, ImportId} from '#flights/contract.ts'
-import type {BookingCapture, ImportIntent, SettledShares, ShareId} from '#flights/screen.ts'
-import {bookingPastes} from '#flights/screen.ts'
+import type {ImportIntent, SettledShares, ShareId} from '#flights/screen.ts'
 import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contract.ts'
 import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
@@ -82,7 +81,7 @@ export type ShareQueue = {
 	readonly settle: Effect.Effect<SettledShares, FlightsError>
 }
 
-// What each host does on its own: the iPhone keeps the board and registers for push, the web reads what is pasted.
+// What each host does on its own: the iPhone keeps the board and registers for push, the web accepts drops.
 export class Handset extends Context.Service<
 	Handset,
 	{
@@ -104,7 +103,6 @@ export class Handset extends Context.Service<
 			read: Effect.Effect<BookingDocument, E>
 		) => Effect.Effect<void, E | FlightsError>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
-		readonly paste: Stream.Stream<ImportIntent>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		// Refreshes existing Live Activities and restarts any iOS dropped.
 		readonly restoreActivities: Option.Option<
@@ -422,12 +420,6 @@ export function keepBoard(options: {ready: boolean}) {
 export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drain(reads.register)))
 
 export const activated = Stream.unwrap(Effect.map(Handset, Struct.get('activation')))
-
-export function pasted<M>(options: {available: boolean; open: boolean}, show: (capture: BookingCapture) => M) {
-	return Subscription.make('paste', [options.open, options.available] as const, state =>
-		Stream.unwrap(Handset.useSync(device => Stream.map(bookingPastes(device, state), show)))
-	)
-}
 
 export function bookingDrops(options: {available: boolean}) {
 	return Stream.unwrap(

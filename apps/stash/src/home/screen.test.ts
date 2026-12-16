@@ -42,6 +42,7 @@ function note(status: NoteItem['status']) {
 		issue: Option.none(),
 		openUrl: Option.none(),
 		picture: Option.none(),
+		reread: 'none',
 		status,
 		summary: '',
 		tags: [],

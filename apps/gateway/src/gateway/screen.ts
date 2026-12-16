@@ -76,14 +76,16 @@ export const GatewayChoice = Schema.Union([AddChoice, Schema.Literal('submit-ent
 
 const directoryFields = {
 	entryDraft: Schema.OptionFromUndefinedOr(Entry),
-	entrySheet: Schema.OptionFromUndefinedOr(EntrySheet)
+	entrySheet: Schema.OptionFromUndefinedOr(EntrySheet),
+	serverQuery: Schema.String
 }
 
 const directoryMessages = {
 	DirectoryBack: {},
 	DirectoryOpened: {pane: DirectoryPane},
 	EntryEdited: {entry: Entry},
-	EntrySheet: {sheet: Schema.OptionFromUndefinedOr(EntrySheet)}
+	EntrySheet: {sheet: Schema.OptionFromUndefinedOr(EntrySheet)},
+	SearchServers: {query: Schema.String}
 }
 
 export function paneId(pane: DirectoryPane) {
@@ -254,7 +256,7 @@ export const update = definition.update({
 		const done = $.evolve({
 			...completion.state,
 			entryDraft: added ? Option.none() : $.model.entryDraft,
-			...(added && {entrySheet: Option.none()}),
+			...(added && {entrySheet: Option.none(), serverQuery: ''}),
 			fieldVersion: added ? Number.increment($.model.fieldVersion) : $.model.fieldVersion,
 			// A server added already connected is done here; one that went on to its authorization page ends when that returns.
 			...(added && Option.isNone(message.result) && {writes: ended($.model, 'success')})
@@ -401,6 +403,7 @@ export const update = definition.update({
 		})
 	},
 	SavedSignOut: ($, message) => $.evolve({savedSignOut: message.value}),
+	SearchServers: ($, message) => $.evolve({serverQuery: message.query}),
 	Servers: ($, message) =>
 		$.evolve({
 			connectErrors: Record.filter($.model.connectErrors, (_error, id) =>

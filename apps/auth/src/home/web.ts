@@ -6,7 +6,7 @@ import {compactCountFormat} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {colors} from '@deslop/components/tokens'
-import {Menu} from '@deslop/components/web/controls'
+import {Icon} from '@deslop/components/web'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
@@ -15,7 +15,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {chartCell, facts, figureSection, headerActions, legend, list, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {mono, visuallyHidden} from '@deslop/components/web/styles'
+import {mono} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import {AuthRoute} from '#reads'
@@ -29,7 +29,8 @@ import {
 	paneId,
 	sessionBars,
 	sessionName,
-	sessionState
+	sessionState,
+	totalOf
 } from './screen.ts'
 import type {Board, BoardRow, Count} from './screen.ts'
 
@@ -48,7 +49,7 @@ type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions
 function opening(screen: ListedScreen, pane: Pane) {
 	const id = paneId(pane)
 	return {
-		active: Option.isSome(screen.directory.selected) && Option.exists(screen.shown, found => paneId(found) === id),
+		active: Option.exists(screen.shown, found => paneId(found) === id),
 		id,
 		link: {
 			href: AuthRoute.Home.href({
@@ -94,42 +95,68 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
-// A session's row: its device glyph, its browser, and when it last did anything, or when it signed in. The dot is the row's one state cue, so its word is said only to a screen reader; where it is from and its requests are on its page.
-function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow) {
+function sessionRow(h: WebHost, screen: ListedScreen, board: Board, session: BoardRow) {
 	const place = opening(screen, Pane.cases.Session.make({id: session.id}))
-	const state = sessionState(session)
+	// One tick per calendar day, scaled to this browser’s busiest day.
+	const totals = Array.map(session.counts, totalOf)
+	const peak = Array.reduce(totals, 1, Number.max)
+	const requests = Number.sumAll(totals)
+	const activity = h.span
+		.class('auth-activity')
+		.attrs({'aria-label': `${requests} requests in 30 days`, role: 'img'})
+		.children(
+			Array.map(totals, (count, index) => {
+				const day = momentLabel(board, screen.home.range, index)
+				return h.i
+					.key(`${index}`)
+					.attrs({'data-active': count > 0 ? '' : undefined, title: `${day} · ${count} requests`})
+					.style({height: `${(count / peak) * 100}%`})
+			})
+		)
 	return Row.Root(h, {busy: HashSet.has(screen.endPending, session.id), key: place.id})
 		.class('auth-session')
 		.children(
 			Row.Content(h, {current: place.active, target: place.link}).children(
-				LogoTile(h, {state: state.state, symbol: deviceSymbol(session.device), tint: colors.ink2}),
-				Row.Title(h, {text: session.browser}),
 				h.span
-					.style(visuallyHidden)
+					.class('auth-browser')
+					.attr('title', sessionName(session))
 					.children(
-						session.device,
-						', ',
-						state.label,
-						session.current ? ', This browser' : '',
-						`, ${session.time.label} `
+						Icon(h, deviceSymbol(session.device), 16),
+						Row.Title(h, {text: session.browser}),
+						session.current &&
+							h.span.class('auth-current').attrs({'aria-label': 'This browser', role: 'img', title: 'This browser'})
 					),
-				Row.Value(h, {text: session.time.short})
+				h.span.class('auth-device').children(session.device),
+				activity,
+				h.time
+					.attrs({'aria-label': session.time.spoken, title: `${session.time.label} · ${session.time.value}`})
+					.children(session.time.short)
 			)
 		)
 }
 
-// The viewer's sessions, most recently active first. An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
 function sessionsList(h: WebHost, screen: ListedScreen, board: Board) {
+	if (Array.isReadonlyArrayEmpty(board.rows)) {
+		return section(
+			h,
+			'sessions',
+			'Sessions',
+			Row.Root(h, {key: 'no-sessions'}).children(Row.Content(h).children(Row.Title(h, {text: NO_SESSIONS.title})))
+		)
+	}
 	return section(
 		h,
 		'sessions',
-		'Sessions',
-		Array.isReadonlyArrayNonEmpty(board.rows)
-			? Array.map(board.rows, session => sessionRow(h, screen, session))
-			: Row.Root(h, {key: 'no-sessions'}).children(
-					Row.Content(h).children(Row.Labels(h).children(Row.Title(h, {text: NO_SESSIONS.title, wrap: true})))
-				)
-	)
+		`Sessions · ${board.rows.length}`,
+		Array.map(board.rows, session => sessionRow(h, screen, board, session)),
+		{
+			trailing: [
+				h.span.class('auth-device').children('Device'),
+				h.span.children(`Requests · ${screen.home.range}`),
+				h.span.children('Age')
+			]
+		}
+	).class('auth-sessions')
 }
 
 function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
@@ -143,22 +170,26 @@ function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
 	if (!person.waiting || screen.kind !== 'directory' || Option.isNone(screen.ask)) {
 		return root.children(Row.Content(h, {current: place.active, target: place.link}).children(identity))
 	}
-	const label = `Allow ${person.handle} to sign in?`
-	const disabled = Option.isSome(screen.answering)
-	return root.children(
-		h.button
-			.class('design-row-content')
-			.attrs({'aria-controls': place.id, 'aria-label': label, popovertarget: place.id, type: 'button'})
-			.disabled(disabled)
-			.children(identity, pending ? h.span.class('split-spinner') : Row.Disclosure(h)),
-		Menu(h, {
-			choose: screen.toolbar.choose,
-			id: place.id,
-			items: personCommands(person, {disabled}),
-			label,
-			prompt: label
-		}).attr('popover', 'auto')
-	)
+	const actions = personCommands(person, {disabled: Option.isSome(screen.answering)})
+	return root
+		.class('auth-request')
+		.children(
+			Row.Content(h).children(identity),
+			h.span
+				.class('auth-decisions')
+				.children(
+					Array.map(actions, action =>
+						screen.choose(
+							Row.Action(h, {disabled: action.disabled, prominent: !action.destructive})
+								.key(action.id)
+								.attr('aria-label', `${action.label} ${person.handle}`)
+								.children(action.label),
+							'click',
+							() => Option.some(action.id)
+						)
+					)
+				)
+		)
 }
 
 // Requests stay in reach even when there are no sessions for this browser.
@@ -171,16 +202,17 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 					h,
 					'answer',
 					'Access requests',
-					Array.map(screen.waiting, person => personRow(h, screen, person))
+					Array.map(screen.waiting, person => personRow(h, screen, person)),
+					{count: screen.waiting.length}
 				),
+			Option.getOrUndefined(Option.map(directory.board, board => sessionsList(h, screen, board))),
 			Array.isReadonlyArrayNonEmpty(screen.members) &&
 				section(
 					h,
 					'people',
 					'People',
 					Array.map(screen.members, person => personRow(h, screen, person))
-				),
-			Option.getOrUndefined(Option.map(directory.board, board => sessionsList(h, screen, board)))
+				)
 		]
 	})
 }
@@ -237,6 +269,9 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 								),
 							facts(h, 'facts', [
 								{label: session.time.label, symbol: 'clock', value: session.time.value},
+								...(session.time.label === 'Signed in'
+									? []
+									: [{label: 'Signed in', symbol: 'clock' as const, value: session.signedIn}]),
 								...(session.hasRequests
 									? []
 									: [{label: 'Requests', symbol: 'waveform.path.ecg' as const, value: SESSION_LABELS.empty}]),

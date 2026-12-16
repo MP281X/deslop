@@ -174,22 +174,27 @@ function hourSection(h: WebHost, screen: ScopeScreen) {
 					.attr('title', line.label)
 					.children(
 						appTile(h, line.app),
-						h
-							.el('svg')
-							.attr('class', 'scope-line')
-							.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox: `0 0 ${Number.decrement(SLOTS)} 40`})
-							.children(
-								h.el('path').attrs({class: 'scope-line-rules', d: 'M14.75 0V40M29.5 0V40M44.25 0V40'}),
-								...Array.map(linePaths(line), path =>
-									h
-										.el('path')
-										.attrs({
-											d: path.d,
-											'data-failed': path.failed ? '' : undefined,
-											'vector-effect': 'non-scaling-stroke'
-										})
+						line.state !== 'quiet' &&
+							h
+								.el('svg')
+								.attr('class', 'scope-line')
+								.attrs({
+									'aria-hidden': 'true',
+									preserveAspectRatio: 'none',
+									viewBox: `0 0 ${Number.decrement(SLOTS)} 40`
+								})
+								.children(
+									h.el('path').attrs({class: 'scope-line-rules', d: 'M14.75 0V40M29.5 0V40M44.25 0V40'}),
+									...Array.map(linePaths(line), path =>
+										h
+											.el('path')
+											.attrs({
+												d: path.d,
+												'data-failed': path.failed ? '' : undefined,
+												'vector-effect': 'non-scaling-stroke'
+											})
+									)
 								)
-							)
 					)
 			)
 		),
@@ -197,7 +202,7 @@ function hourSection(h: WebHost, screen: ScopeScreen) {
 	).class('scope-hour')
 }
 
-// The last ten days' incidents, the newest few first and Show older for a page more: the app's mark, the operation that failed and how long ago. A press replays its hour, a second press the live one; the chosen row is busy until that hour lands. Under the chosen one, the span it broke at and what it said, which opens the trace.
+// Open the trace and replay its hour together. The waterfall holds the cause.
 function incidentSection(h: WebHost, screen: ScopeScreen) {
 	if (PaneRead.is('Loading')(screen.incidents.read)) {
 		return section(h, 'incidents', 'Incidents', bones(h, 'incidents', 3)).class('scope-incidents')
@@ -211,47 +216,21 @@ function incidentSection(h: WebHost, screen: ScopeScreen) {
 			Row.Root(h, {key: 'none'}).children(Row.Content(h).children(Row.Title(h, {text: 'None in 10 days'})))
 		).class('scope-incidents')
 	}
-	const replaying = PaneRead.is('Loading')(screen.hour.read)
 	return section(h, 'incidents', 'Incidents', [
-		...Array.flatMap(screen.incidents.rows, row => {
-			const chosen = screen.incidents.chosen === row.trace
-			return [
-				Row.Root(h, {key: row.id}).children(
-					Row.Content(h, {
-						current: chosen,
-						label: row.label,
-						target: {
-							href: screen.links.incident(Option.some(row.trace)),
-							open: link => screen.incidents.press(link, ROW_OPEN, row.trace)
-						}
-					})
-						.class('scope-incident')
-						.attr('aria-busy', chosen && replaying ? 'true' : undefined)
-						.children(appTile(h, row.app), Row.Title(h, {text: row.name}), Row.Value(h, {text: row.ago}))
-				),
-				...pipe(
-					Option.toArray(Option.fromUndefinedOr(row.cause)),
-					Array.filter(() => chosen),
-					Array.map(cause =>
-						Row.Root(h, {key: `${row.id}:cause`}).children(
-							Row.Content(h, {
-								target: {
-									href: screen.links.log(row.trace, Option.none()),
-									open: link => screen.logTarget(link, ROW_OPEN, row.trace, Option.none())
-								}
-							})
-								.class('scope-cause')
-								.children(
-									Row.Labels(h).children(
-										cause.span ? h.code.children(cause.name) : Row.Line(h, {wrap: true}).children(cause.name),
-										Predicate.isNotUndefined(cause.line) && Row.Line(h, {wrap: true}).children(cause.line)
-									)
-								)
-						)
-					)
-				)
-			]
-		}),
+		...Array.map(screen.incidents.rows, row =>
+			Row.Root(h, {key: row.id}).children(
+				Row.Content(h, {
+					current: screen.activeTrace === `trace:${row.trace}`,
+					label: row.label,
+					target: {
+						href: screen.links.incident(row.trace),
+						open: link => screen.incidents.press(link, ROW_OPEN, row.trace)
+					}
+				})
+					.class('scope-incident')
+					.children(appTile(h, row.app), Row.Title(h, {text: row.name}), Row.Value(h, {text: row.ago}))
+			)
+		),
 		screen.incidents.older > 0 &&
 			Row.Root(h, {key: 'older'}).children(
 				Row.Content(h),

@@ -16,6 +16,8 @@ Use the smallest example from the user's work that makes the decision clear. Kee
 
 ## Design
 
+Before showing a proposal, try to answer the user's question from it without narration. Use realistic volume, repeated names and sparse or failed data. Check what the underlying data can actually distinguish. If the example hides the hard case, revise it. Remove each label, control or graphic whose absence changes no decision. Preserve accessible equivalents.
+
 Start design exploration with the user's examples and relevant production screens or flows from Mobbin on the target platform. Discover Mobbin’s `search_screens` and `search_flows` tools even when deferred. Inspect the images. Look for what makes the task easy, then prototype with the product’s own data. Credit references shown. If Mobbin is unavailable, say so and use available examples. Never present an invented reference as observed.
 
 - Make the important difference visible at a glance. Use meaningful colour, real marks, thumbnails and recognizable symbols. Pair state colours with another cue. Green means healthy, amber needs attention, red failed, blue in progress or new and grey inactive.
@@ -39,7 +41,7 @@ Walker: stay out of source and reports. Confirm the running build. Start at the 
 
 - **Web:** keyboard and pointer, resize mid-task. In an authorized browser session use `auditPage()` from `node references/run.js audit`.
 
-Link fresh captures to the build and flag gaps. The lead inspects them against the goal. Missing, stale or ambiguous proof blocks readiness. After fixes, independently replay affected paths only.
+Ask what the walker could identify or accomplish unaided and what evidence led there. Opening a control proves only that it opens. Link fresh captures to the build and flag gaps. The lead checks the result against the goal and compares it with the accepted frame at matching scale, state and density. Check hierarchy, visible rows, labels, interaction and contrast. Fix unexplained drift. If the reference itself fails the task, flag the conflict and resolve it against the user's latest direction. Missing, stale or ambiguous proof blocks readiness. After fixes, independently replay affected paths only.
 
 ## Evidence
 

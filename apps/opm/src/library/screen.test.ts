@@ -138,6 +138,8 @@ it('picks up first the series holding a chapter part read', () => {
 it('counts a chapter opened at its first page as opened, so older releases are not new', () => {
 	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(3), saved([{done: false, number: 243, page: 0}]))
 	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [true, true, false, false])
+	assert.deepStrictEqual(numberOf(rows), Option.some('243'))
+	assert.strictEqual(rows[2]?.progress?.line, 'Page 1 of 10')
 })
 
 const marked = ChapterIdentity.make({number: ChapterNumber.make(245), series: 'manga' as const})

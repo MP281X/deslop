@@ -4,18 +4,20 @@
 	gap: 8px;
 }
 
-/* A narrow header keeps its title: the cover before it goes, and Resume, like every primary action, keeps only its word. */
+/* Keep the destination visible when the list is the only pane on screen. */
 @container (width < 440px) {
 	[data-opm] .split-head > .split-lead,
-	[data-opm] .opm-read > :not(.opm-verb) {
+	[data-opm] .opm-read > svg {
 		display: none;
 	}
 }
 
-/* A list pane this narrow sits beside the chapter shown, whose header already reads it, so the list gives its Resume's room to the series' name. */
-@container (width < 340px) {
-	[data-opm] [data-pane='list'] .opm-read {
-		display: none;
+/* A narrow list beside the chapter gives its action space to the title. */
+@media (width >= 640px) {
+	@container (width < 340px) {
+		[data-opm] [data-pane='list'] .opm-read {
+			display: none;
+		}
 	}
 }
 
@@ -41,27 +43,24 @@
 
 /* A row: the cover, the number over the page reached or the day, the bar while part read, and a dot while new. */
 [data-opm] .opm-chapter {
-	min-height: 82px;
+	min-height: 56px;
 }
 [data-opm] .opm-chapter > .design-row-content {
 	align-items: center;
 	column-gap: 12px;
 	display: grid;
-	grid-template-columns: 42px minmax(0, 1fr) auto;
+	grid-template-columns: 32px minmax(0, 1fr) auto;
 }
 [data-opm] .opm-chapter .opm-cover {
 	border-radius: 4px;
 }
 [data-opm] .opm-chapter .opm-cover[data-missing] {
-	height: 61px;
-	width: 42px;
+	height: 44px;
+	width: 32px;
 }
 [data-opm] .opm-chapter .design-row-labels {
 	gap: 4px;
 	min-width: 0;
-}
-[data-opm] .opm-chapter .design-meter {
-	margin-top: 8px;
 }
 [data-opm] .opm-chapter .opm-page {
 	color: var(--progress);
@@ -72,9 +71,9 @@
 [data-opm] .opm-chapter .opm-new {
 	background: currentColor;
 	border-radius: 50%;
-	height: 9px;
+	height: 8px;
 	overflow: hidden;
-	width: 9px;
+	width: 8px;
 }
 [data-opm] .opm-chapter .opm-new > span {
 	display: none;
@@ -184,4 +183,13 @@
 	height: 24px;
 	mask: radial-gradient(farthest-side, transparent calc(100% - 4px), currentColor calc(100% - 4px));
 	width: 24px;
+}
+
+[data-opm] .split-page-status button {
+	pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+	[data-opm] .opm-spinner {
+		animation: split-wait 1ms linear 300ms backwards;
+	}
 }

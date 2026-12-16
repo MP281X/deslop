@@ -9,12 +9,12 @@ import {TripsApp} from '#app'
 import {layerTrips} from '#reads'
 
 import {Handset} from '#board/screen.ts'
-import {droppedBookings, pastedBookings} from '#capture/web.ts'
+import {droppedBookings} from '#capture/web.ts'
 import type {BookingDocument, DocumentId} from '#flights/contract.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import {TripsPage} from '#workspace/web.ts'
 
-// The page opens a link by leaving for it and reads what is pasted itself.
+// The page opens a link by leaving for it.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
 	checkDistance() {
@@ -34,7 +34,6 @@ const layerActions = Layer.succeed(Handset, {
 	openUrl(url) {
 		return Effect.sync(() => location.assign(url))
 	},
-	paste: pastedBookings,
 	push: Option.none(),
 	restoreActivities: Option.none(),
 	// The page keeps no tickets of its own.

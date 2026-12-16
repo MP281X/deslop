@@ -6,7 +6,7 @@ import type {SqlClient, Statement} from 'effect/sql'
 import {AppHistory, MachineSample, ProcessHour, ProcessSample, ProcessTotal, Sample} from './contract.ts'
 import {STEPS, retention} from './history.ts'
 
-import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
+import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
 
 // The history's tables, as the sampler writes them and the charts read them.
 export function makeStore(sql: SqlClient.SqlClient) {
@@ -94,19 +94,24 @@ export function makeStore(sql: SqlClient.SqlClient) {
 		Request: Schema.NonEmptyArray(ProcessSample.insert),
 		execute: rows => sql`INSERT OR REPLACE INTO ${sql(ProcessSample.table)} ${sql.insert(rows)}`
 	})
-	// Count a reading once, on its first executable. An absent executable contributed
-	// zero, whereas a present one without a CPU delta didn't measure CPU.
+	// Aggregate instances before counting readings. One missing CPU delta makes that
+	// executable's reading unknown, even when several siblings started together.
 	const hour = Duration.toMillis(Duration.hours(1))
 	function rawTotals(where: Statement.Fragment) {
 		return sql`
-			SELECT app, CAST((time - 1) / ${hour} AS INTEGER) AS hour,
-				value ->> '$.label.name' AS name, value ->> '$.label.detail' AS detail,
-				MAX(time) AS time, SUM(position = 1) AS readings, TOTAL(value ->> '$.cpu') AS cpu,
-				SUM((value ->> '$.cpu') IS NULL) AS unread, TOTAL(value ->> '$.memory') AS memory
+			SELECT app, CAST((time - 1) / ${hour} AS INTEGER) AS hour, name, detail,
+				MAX(time) AS time, SUM(position = 1) AS readings, TOTAL(cpu) AS cpu,
+				SUM(cpu IS NULL) AS unread, TOTAL(memory) AS memory
 			FROM (
-				SELECT s.app, s.time, j.value, ROW_NUMBER() OVER (PARTITION BY s.app, s.time ORDER BY j.key) AS position
+				SELECT s.app, s.time, j.value ->> '$.label.name' AS name,
+					CASE WHEN (j.value ->> '$.key') GLOB ${`${INSTANCE_TRACK_PREFIX}*`} THEN ''
+						ELSE j.value ->> '$.label.detail' END AS detail,
+					CASE WHEN COUNT(j.value ->> '$.cpu') = COUNT(*) THEN TOTAL(j.value ->> '$.cpu') END AS cpu,
+					TOTAL(j.value ->> '$.memory') AS memory,
+					ROW_NUMBER() OVER (PARTITION BY s.app, s.time) AS position
 				FROM process_samples s, json_each(s.processes) j
 				WHERE ${where} AND (j.value ->> '$.key') GLOB ${`${EXECUTABLE_TRACK_PREFIX}*`}
+				GROUP BY s.app, s.time, name, detail
 			)
 			GROUP BY app, hour, name, detail`
 	}

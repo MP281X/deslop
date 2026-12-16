@@ -8,7 +8,7 @@ import type {Search} from '#reads'
 import {ScopeRoute} from '#reads'
 
 import {metricSearch} from '#metrics/screen.ts'
-import {SIDES, appSearch, incidentSearch, logSearch, select} from '#operations/screen.ts'
+import {SIDES, appSearch, incidentTrace, logSearch, select} from '#operations/screen.ts'
 import type {ActiveOperation} from '#operations/screen.ts'
 import {MODES} from '#search/screen.ts'
 import type {BrowserMode} from '#search/screen.ts'
@@ -55,8 +55,7 @@ export function operationLine(heading: Option.Option.Value<ReturnType<typeof ope
 export function linksOf(search: Search, active: Option.Option<OperationKey>) {
 	return {
 		app: (app: AppName) => ScopeRoute.print(ScopeRoute.Home({search: appSearch(search, app)})),
-		incident: (trace: Option.Option<TraceId>) =>
-			ScopeRoute.print(ScopeRoute.Home({search: incidentSearch(search, trace)})),
+		incident: (trace: TraceId) => ScopeRoute.print(ScopeRoute.Home({search: incidentTrace(search, trace)})),
 		log: (trace: TraceId, span: Option.Option<SpanId>) =>
 			ScopeRoute.print(ScopeRoute.Home({search: logSearch(search, {span, trace})})),
 		metric: (metric: {readonly app: AppName; readonly name: string}) =>

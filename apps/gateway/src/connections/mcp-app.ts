@@ -1,147 +1,101 @@
-import type {Record} from 'effect'
-import {Array, Function, Number, Option, Struct, pipe} from 'effect'
+import {Effect, Layer, Schema} from 'effect'
 
-import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import {list, section} from '@deslop/components/web/split'
-import {caption} from '@deslop/components/web/styles'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
-import {WatchedConnection} from './contract.ts'
-import type {ConnectionState, ServerId} from './contract.ts'
-import {serverRows} from './screen.ts'
-import type {ServerRow} from './screen.ts'
-import {serverRow} from './web.ts'
+import {gatewayUrl} from './server.ts'
 
 import {GATEWAY_PAGE_ID} from '#gateway/pages.ts'
-import {connectPath} from '#grants/contract.ts'
-
-// Read the current instructions only when their row opens. Authorization runs in the browser.
-const SCRIPT = `
-out.addEventListener('click', async event => {
-  const button = event.target.closest('button')
-  if (!button || button.disabled) return
-  const {connect, instructions} = button.dataset
-  if (connect) {
-    button.disabled = true
-    try {
-      const result = await app.open(connect)
-      if (result?.isError) failed('Could not open Gateway.')
-    } catch (error) {
-      if (button.isConnected) failed(error.message)
-    } finally {
-      button.disabled = false
-    }
-  } else if (instructions) {
-    const expanded = button.getAttribute('aria-expanded') === 'true'
-    await refresh(expanded ? original : {...original, open: instructions})
-    if (document.activeElement === document.body) out.querySelector('[data-instructions="' + instructions + '"]')?.focus({preventScroll:true})
-  }
-})
-`
+import {CONNECT_PATH} from '#grants/contract.ts'
 
 export const CONNECTIONS: AppUri = `ui://${GATEWAY_PAGE_ID}/connections`
 
-// What the page shows: the servers as the web app rows them with their calls over the last day, and the one server asked for with its instructions.
-export type ConnectionsView = {
-	readonly origin: Option.Option<string>
-	readonly servers: readonly {
-		// None where the caller may not read usage.
-		readonly calls: Option.Option<number>
-		readonly instructions: Option.Option<string>
-		readonly row: ServerRow
-	}[]
-	readonly single: boolean
+// A named result already contains its instructions. In a list fetch only the text the reader opens.
+const SCRIPT = `
+function render({servers}, args) {
+  const list = document.createElement('div')
+  if (!servers.length) list.textContent = 'No servers'
+  for (const server of servers) {
+    const row = document.createElement('div')
+    row.className = 'connection'
+    const details = document.createElement('details')
+    const summary = document.createElement('summary')
+    const name = document.createElement('span')
+    name.textContent = server.id
+    const tools = document.createElement('span')
+    tools.textContent = server.tools + (server.tools === 1 ? ' tool' : ' tools')
+    const status = document.createElement('span')
+    status.textContent = server.error && server.status !== 'Connected' ? server.status + ' · ' + server.error : server.error || server.status
+    status.style.color = server.error === 'Checking tools…' ? 'var(--progress)' : server.error ? 'var(--error)' : server.status === 'Connected' ? 'var(--healthy)' : 'var(--warning)'
+    summary.append(name, tools, status)
+    const text = document.createElement('p')
+    details.append(summary, text)
+    if (args?.server || server.instructions !== undefined) {
+      text.textContent = server.instructions || 'No instructions'
+      details.open = true
+    } else {
+      details.ontoggle = async () => {
+        if (!details.open || text.textContent) return
+        text.textContent = 'Loading…'
+        try {
+          const result = await app.latest(app.call(TOOL, {server:server.id}))
+          text.textContent = result.servers[0].instructions || 'No instructions'
+        } catch (error) {
+          details.open = false
+          text.textContent = ''
+          failed(error.message)
+        }
+      }
+    }
+    row.append(details)
+    if (server.action) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'split-button'
+      button.textContent = server.action
+      button.setAttribute('aria-label', server.action + ' ' + server.id)
+      button.onclick = async () => {
+        button.disabled = true
+        try {
+          const result = await app.latest(app.open(connect + '?' + new URLSearchParams({id:server.id,period:'24h'})))
+          if (result?.isError) failed('Could not open Gateway.')
+        } catch (error) { failed(error.message) }
+        finally { button.disabled = false }
+      }
+      row.append(button)
+    }
+    list.append(row)
+  }
+  return list
 }
+`
 
-// The view of the servers listed: each with its calls where they were read, and the one asked for with its instructions.
-export function connectionsOf(
-	servers: readonly ConnectionState[],
-	calls: Option.Option<Record<ServerId, number>>,
-	options: {
-		readonly open: Option.Option<ServerId>
-		readonly origin: Option.Option<string>
-		readonly server: Option.Option<ServerId>
-	}
-): ConnectionsView {
-	const instructions = pipe(
-		Option.orElse(options.server, () => options.open),
-		Option.flatMap(id => Array.findFirst(servers, server => server.id === id)),
-		Option.map(server => ({
-			id: server.id,
-			text: Option.getOrElse(server.instructions, Function.constant('No instructions'))
-		}))
-	)
-	return {
-		origin: options.origin,
-		servers: Array.map(
-			serverRows(
-				Array.map(servers, server => WatchedConnection.of(server)),
-				{}
-			),
-			row => ({
-				calls: Option.map(calls, found => found[row.id] ?? 0),
-				instructions: Option.flatMap(instructions, found =>
-					Option.liftPredicate(found.text, () => found.id === row.id)
-				),
-				row
-			})
-		),
-		single: Option.isSome(options.server)
-	}
+export const connectionsResource = Layer.unwrap(
+	Effect.gen(function* () {
+		const connect = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.String))(
+			new URL(CONNECT_PATH, yield* gatewayUrl).href
+		)
+		return layerMcpView({
+			name: 'MCP connections',
+			script: `const connect = ${connect}\n${SCRIPT}`,
+			style: `
+.connection{display:flex;align-items:flex-start;gap:8px;padding-block:4px}
+.connection details{min-width:0;flex:1}
+#out .connection summary{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1.5fr);gap:8px;min-height:28px;overflow-wrap:anywhere}
+.connection summary span:first-child{font-weight:500}
+.connection summary span:first-child::before{content:'';display:inline-block;border-block:4px solid transparent;border-inline-start:4px solid var(--ink3);margin-inline-end:8px}
+.connection details[open] summary span:first-child::before{transform:rotate(90deg)}
+.connection summary span:nth-child(2){color:var(--ink3);text-align:end}
+.connection summary span:last-child{text-align:end}
+.connection summary:hover span:first-child{text-decoration:underline}
+.connection p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;color:var(--ink2)}
+@container view (width < 560px){
+ #out .connection summary{grid-template-columns:1fr auto;row-gap:0}
+ .connection summary span:last-child{grid-column:1 / -1;text-align:start}
 }
-
-// A named server opens directly. A list lets the reader choose whose instructions to read.
-export function connectionsView(h: WebHost, view: ConnectionsView) {
-	const most = Array.reduce(Array.getSomes(Array.map(view.servers, Struct.get('calls'))), 1, Number.max)
-	return h.div.attr('data-app', 'gateway').children(
-		list(h, {
-			key: 'connections',
-			rows: Array.isReadonlyArrayEmpty(view.servers)
-				? h.p.style(caption).children('No servers')
-				: section(
-						h,
-						'servers',
-						'Servers',
-						Array.flatMap(view.servers, server => [
-							serverRow(h, server.row, {
-								action: Option.getOrUndefined(
-									Option.map(Option.all({label: server.row.action, origin: view.origin}), action =>
-										Row.Action(h)
-											.attrs({
-												'aria-label': `${action.label} ${server.row.name}`,
-												'data-connect': new URL(connectPath({id: server.row.id, period: '24h'}), action.origin).href
-											})
-											.children(action.label)
-									)
-								),
-								calls: server.calls,
-								disclosure: view.single ? undefined : {expanded: Option.isSome(server.instructions), id: server.row.id},
-								key: server.row.id,
-								most,
-								precise: true
-							}),
-							// A server's instructions come from that server, so they are drawn as text only.
-							...Option.toArray(
-								Option.map(server.instructions, text =>
-									Row.Root(h, {key: `instructions:${server.row.id}`}).children(
-										Row.Content(h).children(Row.Title(h, {text, wrap: true}))
-									)
-								)
-							)
-						]),
-						{trailing: 'Calls · 24 h'}
-					)
+`,
+			tool: 'list_mcp_connections',
+			uri: CONNECTIONS
 		})
-	)
-}
-
-// The page T3 shows beside list_mcp_connections: the Gateway's own server rows, servers with a problem first.
-export const connectionsResource = layerMcpView({
-	name: 'MCP connections',
-	read: 'mcp_connection_rows',
-	script: SCRIPT,
-	tool: 'list_mcp_connections',
-	uri: CONNECTIONS
-})
+	})
+)

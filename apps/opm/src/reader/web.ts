@@ -232,7 +232,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 						Array.map(screen.turns, turn =>
 							h.div
 								.key(turn.key)
-								.attrs({'data-turn': turn.key})
+								.attrs({'aria-hidden': turn.key === reader.selection ? undefined : 'true', 'data-turn': turn.key})
 								.children(
 									// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
 									Array.isReadonlyArrayEmpty(turn.pages) &&
@@ -280,7 +280,11 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 																		.attrs({role: 'status'})
 																		.children(
 																			h.span.style({color: colors.progress}).children(Icon(h, 'arrow.clockwise', 20)),
-																			`Retrying Page ${Number.increment(page.page)}`
+																			`Retrying Page ${Number.increment(page.page)}`,
+																			turn.key === reader.selection &&
+																				screen
+																					.retryPage(h.button.class('split-button').attr('type', 'button'), page.src)
+																					.children('Retry now')
 																		)
 																: screen
 																		.watch(
@@ -312,10 +316,19 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 									gap: '8px',
 									margin: '0'
 								})
-								.attrs({'data-turn': screen.edge.key, role: 'status'})
+								.attrs({
+									'aria-hidden': screen.edge.selected ? undefined : 'true',
+									'data-turn': screen.edge.key,
+									role: 'status'
+								})
 								.children(
 									screen.edge.failed && Icon(h, 'exclamationmark.triangle', 20),
-									screen.edge.failed ? `Couldn’t Load Chapter ${screen.edge.number}` : `Chapter ${screen.edge.number}`
+									screen.edge.failed
+										? `Couldn’t Load Chapter ${screen.edge.number}`
+										: `Loading Chapter ${screen.edge.number}`,
+									screen.edge.failed &&
+										screen.edge.selected &&
+										screen.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
 								)
 					)
 		)

@@ -9,7 +9,9 @@ import {Query} from '#notes/shared.ts'
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
 export function listingQueries(sql: SqlClient.SqlClient) {
 	// Repeated TikTok title slides use the next image when available. Documents keep their original order.
-	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture'])))},
+	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'reread'])))},
+			CASE WHEN status != 'ready' OR document IS NOT NULL THEN 'none'
+				WHEN rereadIssue IS NOT NULL THEN 'failed' ELSE 'reading' END AS reread,
 			(SELECT '/api/notes/' || id || '/pictures/' ||
 				CASE WHEN first.fingerprint IS NOT NULL AND EXISTS (
 					SELECT 1 FROM note_pictures peer WHERE peer.fingerprint = first.fingerprint AND peer.noteId != first.noteId

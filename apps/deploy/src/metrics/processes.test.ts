@@ -1,16 +1,43 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Fiber, HashMap, Number, Option, PubSub, Queue, Ref, Result, Stream, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Effect,
+	Fiber,
+	HashMap,
+	Number,
+	Option,
+	PubSub,
+	Queue,
+	Ref,
+	Result,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {ProcessSample, ProcessTrack, ProcessUsage, ProcessTotal} from './contract.ts'
+import {ProcessSample, ProcessUsage, ProcessTotal} from './contract.ts'
 import type {AppHistoryFrame} from './contract.ts'
 import {makeAppHistories, processSlots} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
+import {appHistoryFrames, packAppHistory, processTrackUsage} from './shared.ts'
 
-import {AppId, AppRequest, EXECUTABLE_TRACK_PREFIX, ProcessLabel} from '#inventory/contract.ts'
+import {
+	AppId,
+	AppRequest,
+	EXECUTABLE_TRACK_PREFIX,
+	INSTANCE_TRACK_PREFIX,
+	Process,
+	ProcessId,
+	ProcessLabel,
+	ProcessTrack
+} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
+import {processList} from '#processes/shared.ts'
 
 const APP = AppId.make('service:user:deslop-deploy.service')
 
@@ -141,4 +168,110 @@ it('weights partial hours within the chart slot and excludes missing CPU deltas,
 	assert.deepStrictEqual(Option.getOrThrow(HashMap.get(slots, Number.increment(key)))[0]?.cpu, Option.none())
 	const changed = processSlots(slots, [...totals, ProcessTotal.make({...total, time: now})], now)
 	assert.strictEqual(Option.getOrThrow(HashMap.get(changed, key)), first)
+})
+
+function worker(instance: string, pid: number, cpu: Option.Option<number>) {
+	return Process.make({
+		cpu,
+		instance: Option.some(instance),
+		label: ProcessLabel.make({detail: '', name: 'node'}),
+		memory: 10,
+		name: 'node',
+		parent: ProcessId.make(1),
+		pid: ProcessId.make(pid)
+	})
+}
+
+it.effect(
+	'keeps single-sample jobs and reused process IDs distinct alongside older executable totals',
+	Effect.fnUntraced(function* () {
+		yield* TestClock.setTime(10_000)
+		const first = worker('abcdef', 25, Option.some(4))
+		const brief = worker('bcdefa', 26, Option.none())
+		const reused = worker('cdefab', 26, Option.some(2))
+		function sample(time: number, rows: readonly Process[]) {
+			return ProcessSample.make({app: APP, processes: processTrackUsage(rows), time: DateTime.makeUnsafe(time)})
+		}
+		const stored = [row(1000, 5), sample(2000, [first, brief]), sample(3000, [first, reused])]
+		const changes = yield* PubSub.unbounded<ProcessUpdate>()
+		const watch = yield* makeAppHistories(
+			() => Effect.succeed(stored),
+			changes,
+			() => Stream.empty
+		)
+		const hour = Option.getOrThrow(yield* Stream.runHead(appHistoryFrames(watch(AppRequest.make({id: APP})))))
+		assert.deepStrictEqual(
+			Array.map(hour.processes, track => Array.map(track.samples, Struct.get('cpu'))),
+			[[Option.none()], [Option.some(4), Option.some(4)], [Option.none()], [Option.some(2)]]
+		)
+		assert.lengthOf(Array.dedupe(Array.map(hour.processes, Struct.get('key'))), 4)
+		assert.isTrue(Array.every(hour.processes, track => String.isEmpty(track.label.detail)))
+	}, Effect.scoped)
+)
+
+it.effect(
+	'retains the recorded parent when a child outlives it and its PID is reused',
+	Effect.fnUntraced(function* () {
+		const parent = worker('a', 25, Option.some(2))
+		const child = Process.make(Struct.assign(worker('b', 26, Option.some(3)), {parent: parent.pid}))
+		const reparented = worker('b', 26, Option.some(5))
+		const unrelated = worker('c', 25, Option.some(1))
+		const status = {
+			processError: Option.none<string>(),
+			restartError: Option.none<string>(),
+			restartPending: false,
+			restarts: [],
+			time: DateTime.makeUnsafe(3000)
+		}
+		function frame(revision: number, ...rows: readonly Process[]) {
+			return packAppHistory({
+				remove: [],
+				revision,
+				status,
+				upsert: [[1000 * Number.increment(revision), processTrackUsage(rows)]]
+			})
+		}
+		const hour = Option.getOrThrow(
+			yield* Stream.runLast(appHistoryFrames(Stream.make(frame(0, parent, child), frame(1, unrelated, reparented))))
+		)
+		assert.deepStrictEqual(
+			Array.map(processList(hour.processes), entry => [entry.title, entry.depth, entry.row.samples.length]),
+			[
+				['Node.js 1', 0, 1],
+				['Node.js', 1, 2],
+				['Node.js 2', 0, 1]
+			]
+		)
+	})
+)
+
+it('keeps older instance readings ungrouped and discards their display hashes', () => {
+	const legacy = ProcessTrack.make({
+		cpu: Option.some(2),
+		key: `${INSTANCE_TRACK_PREFIX}abcdef`,
+		label: ProcessLabel.make({detail: '· abcdef', name: 'node'}),
+		memory: 10
+	})
+	const frame = packAppHistory({
+		remove: [],
+		revision: 0,
+		status: {
+			processError: Option.none(),
+			restartError: Option.none(),
+			restartPending: false,
+			restarts: [],
+			time: DateTime.makeUnsafe(2000)
+		},
+		upsert: [[1000, [legacy, ...processTrackUsage([worker('another', 17, Option.some(3))])]]]
+	})
+	assert.isTrue(
+		Array.every(frame.upsert, track => Option.isNone(track.parentKey) && String.isEmpty(track.label.detail))
+	)
+	assert.deepStrictEqual(
+		Array.map(processList(frame.upsert), entry => [entry.title, entry.depth]),
+		[
+			['Node.js 1', 0],
+			['Node.js 2', 0]
+		]
+	)
 })

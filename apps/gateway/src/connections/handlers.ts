@@ -3,13 +3,13 @@ import {Array, Effect, Option, Predicate, Schema, Stream, Struct, pipe} from 'ef
 import {Tool, Toolkit} from 'effect/ai'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
-import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
+import {appView} from '@deslop/runtime/server/mcp-app'
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {ConnectionItem, ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId} from './contract.ts'
-import {CONNECTIONS, connectionsOf, connectionsView} from './mcp-app.ts'
-import {callsByServer} from './screen.ts'
-import {Connections, gatewayUrl} from './server.ts'
+import {ConnectionItem, ConnectionsRpcs, ConnectionStatus, failureMessage, ServerId} from './contract.ts'
+import {CONNECTIONS} from './mcp-app.ts'
+import {ServerAction, orderedServers, serverCondition} from './screen.ts'
+import {Connections} from './server.ts'
 import {removedServer} from './storage.ts'
 
 import {Gateway} from '#gateway/server.ts'
@@ -22,6 +22,7 @@ class ListParams extends Schema.Class<ListParams, {readonly brand: unique symbol
 
 export const connectionsTools = Toolkit.make(
 	Tool.make('list_mcp_connections', {
+		dependencies: [CurrentUser],
 		description:
 			"Use when an MCP tool is missing or failing, or to see each server's state; returns each server's id, status, tool count and error, and one server's own instructions when named.",
 		failure: AuthError,
@@ -29,7 +30,8 @@ export const connectionsTools = Toolkit.make(
 		success: Schema.Struct({
 			servers: Schema.Array(
 				Schema.Struct({
-					error: Schema.OptionFromOptionalKey(FailureReason),
+					action: Schema.OptionFromOptionalKey(ServerAction),
+					error: Schema.OptionFromOptionalKey(Schema.String),
 					id: ServerId,
 					instructions: Schema.OptionFromOptionalKey(Schema.String),
 					status: ConnectionStatus,
@@ -41,17 +43,6 @@ export const connectionsTools = Toolkit.make(
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(CONNECTIONS)),
-	// The connections page's rows, drawn as the web app draws them, with one server's instructions open.
-	Tool.make('mcp_connection_rows', {
-		dependencies: [CurrentUser],
-		description: 'The connections page’s rows, for the connections page.',
-		failure: AuthError,
-		parameters: Schema.Struct({...ListParams.fields, open: Schema.OptionFromOptionalKey(ServerId)}),
-		success: McpFragment
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appOnly(CONNECTIONS)),
 	Tool.make('remove_mcp_server', {
 		dependencies: [CurrentUser],
 		description:
@@ -70,7 +61,7 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 	Effect.gen(function* () {
 		const connections = yield* Connections
 		const gateway = yield* Gateway
-		const base = yield* gatewayUrl
+
 		// Every server, or the one named, which must exist.
 		const listed = Effect.fnUntraced(function* (server: Option.Option<ServerId>) {
 			const all = yield* connections.definitions
@@ -89,31 +80,16 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 		})
 		return connectionsTools.of({
 			list_mcp_connections: Effect.fnUntraced(function* (input) {
-				const id = Option.getOrUndefined(input.server)
+				const servers = yield* listed(input.server)
+				const admin = (yield* CurrentUser).admin
 				return {
-					servers: Array.map(yield* listed(input.server), server => ({
-						error: server.error,
-						instructions: id === server.id ? server.instructions : Option.none<string>(),
+					servers: Array.map(orderedServers(servers), server => ({
+						action: admin ? serverCondition(server, Option.none()).action : Option.none<ServerAction>(),
+						error: Option.map(server.error, failureMessage),
+						instructions: Option.contains(input.server, server.id) ? server.instructions : Option.none<string>(),
 						...Struct.pick(server, ['id', 'status', 'tools'])
 					}))
 				}
-			}),
-			mcp_connection_rows: Effect.fnUntraced(function* (input) {
-				const servers = yield* listed(input.server)
-				// Each server's calls over the last day, which only an admin may read.
-				const admin = yield* Effect.option(requireAdmin(yield* CurrentUser, 'Only an admin can manage MCP servers'))
-				const calls = yield* Option.match(admin, {
-					onNone: () => Effect.succeedNone,
-					onSome: user =>
-						Stream.runHead(connections.usage('24h', user)).pipe(
-							Effect.option,
-							Effect.map(Option.flatten),
-							Effect.map(Option.map(callsByServer))
-						)
-				})
-				const origin = Option.as(admin, base)
-				const view = connectionsOf(servers, calls, {open: input.open, origin, server: input.server})
-				return yield* renderMcp(h => connectionsView(h, view))
 			}),
 			remove_mcp_server: Effect.fnUntraced(function* (input) {
 				yield* connections.remove(

@@ -3,25 +3,27 @@ import {Array, Option} from 'effect'
 import type {View} from 'effect/ui'
 
 import type {WebHost} from '@deslop/components/web/page'
+import {Row, quantity} from '@deslop/components/web/row'
 import {section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import {appMarkOf} from '#connections/screen.ts'
-import {gatewayRow} from '#figure/web.ts'
 import {spendAmount} from '#usage/screen.ts'
 import type {Part} from '#usage/screen.ts'
 
 // Each part's spend as a bar against the group's largest, so the heaviest app or model fills its column.
 function partRows(h: WebHost, kind: string, parts: readonly Part[], mark: (part: Part) => View.Input<never>) {
 	return Array.map(parts, part =>
-		gatewayRow(h, {
-			amount: {figure: spendAmount(part.use), fraction: part.fraction},
-			brand: Option.getOrUndefined(part.brand),
-			key: `${kind}:${part.name}`,
-			mark: mark(part),
-			name: part.label,
-			precise: true
-		})
+		Row.Root(h, {key: `${kind}:${part.name}`}).children(
+			Row.Content(h).children(
+				mark(part),
+				Row.Title(h, {text: part.label}),
+				quantity(h, part.fraction, spendAmount(part.use), {
+					...Option.getOrUndefined(Option.map(part.brand, brand => ({brand}))),
+					width: 64
+				}).class('gateway-figure')
+			)
+		)
 	)
 }
 

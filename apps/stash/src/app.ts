@@ -18,7 +18,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
 	Action,
-	ReadPaste,
+	ReadDrop,
 	Run,
 	Settle,
 	StashReads,
@@ -176,6 +176,7 @@ const Screen = Component.define({
 					)
 				)
 			),
+			openSearch: p.part((el, event: string) => el.on(event, Message.OpenSearch())),
 			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
 			pageRead: paneOf(model.page),
 			parent: {href: StashRoute.print(parentOf(model.route)), tag: sourceTag(model.route)},
@@ -339,7 +340,12 @@ const Screen = Component.define({
 				: $.model,
 		DismissDelete: $ => $.evolve({deleting: Option.none()}),
 		DismissedProblem: $ => $.evolve({problem: Option.none()}),
-		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: input.offer}), Message.Pasted)),
+		DropRead: ($, input) =>
+			Option.match(input.input, {
+				onNone: () => $.evolve({problem: input.problem}),
+				onSome: droppedItem => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: droppedItem}))
+			}),
+		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
 		ListShown: ($, input) => (input.shown === $.model.listShown ? $.model : $.evolve({listShown: input.shown})),
 		LoadPicture: loadPicture,
@@ -355,11 +361,6 @@ const Screen = Component.define({
 			if (!Option.contains(shownTag($.model), input.tag)) return $.model
 			return $.evolve({page: input.result})
 		},
-		Pasted: ($, input) =>
-			Option.match(input.input, {
-				onNone: () => $.evolve({problem: input.problem}),
-				onSome: pasted => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: pasted}))
-			}),
 		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
 		Route: ($, input) => {
 			const next = $.set(

@@ -33,6 +33,7 @@ import {
 	pickedTraceOf,
 	hourFirst,
 	incidentSearch,
+	incidentTrace,
 	selectionFor,
 	shownIncident,
 	traceReadsOf,
@@ -74,7 +75,7 @@ function hourOf(model: Model, first: Option.Option<number>, now: Parameters<type
 	}
 }
 
-export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
+export function screenFor(navigation: ReturnType<typeof scopeNavigation>, platform: {readonly web: boolean}) {
 	type Step = Component.Step<Model, Message, never>
 	function navigate($: Step, search: Search, intent: RouteIntent = 'change') {
 		return $.run(navigation.issue(intent, $.model.route, ScopeRoute.Home({search})))
@@ -224,13 +225,12 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					notice: keptNotice(model.incidents, 'incidents'),
 					older: listed.older,
 					press: p.part((el, event: string, trace: TraceId) =>
-						el.on(event, Message.Incident({trace: Option.some(trace)}))
+						el.on(event, platform.web ? Message.OpenIncident({trace}) : Message.Incident({trace: Option.some(trace)}))
 					),
 					read: paneRead(model.incidents, 'Incidents'),
 					rows: incidentRows(listed.rows, p.props.now),
 					showOlder: p.part((el, event: string) => el.on(event, Message.OlderIncidents({shown: listed.rows.length})))
 				},
-				inspecting: Option.isSome(traced.selected.pickedSpan),
 				links: linksOf(model.route.search, traced.selected.activeKey),
 				listRead,
 				// The next page of a scope's entries: the web's More, the iPhone's last row coming on screen.
@@ -272,7 +272,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
 				runs: Array.map(traces, item => runRow(item, p.props.now)),
 				searchOwner: Option.map(AsyncResult.value(model.account), Struct.get('id')),
-				selectSpan: p.part((el, event: string, locator: SpanLocator) => el.on(event, Message.Span({locator}))),
 				selection: {
 					back: p.part((el, event: string) => el.on(event, Message.Back())),
 					id: selectedRow(model.route.search, {active, opened}),
@@ -293,7 +292,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				toolbar: {actions: [], choose: p.part(chooseToolbar(Action, Message.Action))}
 			}
 		},
-		subscriptions: $ => subscriptionsOf($.model, $.props.now),
+		subscriptions: $ => subscriptionsOf($.model, $.props.now, platform),
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: ($, message) => {
@@ -339,6 +338,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				return Predicate.isUndefined(next) ? $.model : $.evolve(next)
 			},
 			OlderIncidents: ($, message) => $.evolve({incidentsShown: message.shown + INCIDENT_PAGE}),
+			OpenIncident: ($, message) => navigate($, incidentTrace($.model.route.search, message.trace), 'select'),
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Operation: ($, message) =>
 				navigate(

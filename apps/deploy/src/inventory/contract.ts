@@ -46,14 +46,25 @@ export class ProcessLabel extends Schema.Class<ProcessLabel, {readonly brand: un
 
 // Only executable-derived history keys and labels are safe to publish.
 export const EXECUTABLE_TRACK_PREFIX = 'executable:'
+export const INSTANCE_TRACK_PREFIX = `${EXECUTABLE_TRACK_PREFIX}instance:`
 
 export class Process extends Schema.Class<Process, {readonly brand: unique symbol}>('deploy/Process')({
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
+	instance: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
 	label: ProcessLabel,
 	memory: Schema.Finite,
 	name: Schema.String,
 	parent: ProcessId,
 	pid: ProcessId
+}) {}
+
+// A missing parent key means we observed no parent in this workload. Never infer one from a label.
+export class ProcessTrack extends Schema.Class<ProcessTrack, {readonly brand: unique symbol}>('deploy/ProcessTrack')({
+	cpu: Process.fields.cpu,
+	key: Schema.String,
+	label: ProcessLabel,
+	memory: Process.fields.memory,
+	parentKey: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone))
 }) {}
 
 // Which systemd manager runs a unit.
@@ -103,7 +114,11 @@ export const InventoryFields = Schema.Struct({
 	port: pipe(Schema.OptionFromOptionalKey(Schema.Int), Schema.withConstructorDefault(Effect.succeedNone)),
 	process: pipe(OptionalTextFromEmpty, Schema.withConstructorDefault(Effect.succeedNone)),
 	processes: pipe(
-		Schema.OptionFromOptionalKey(Schema.Array(Process)),
+		Schema.OptionFromOptionalKey(Schema.Array(ProcessTrack)),
+		Schema.withConstructorDefault(Effect.succeedNone)
+	),
+	processesAt: pipe(
+		Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
 	protocol: pipe(

@@ -6,7 +6,7 @@ import {Model} from 'effect/schema'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, DurationFromSeconds} from '@deslop/runtime/shared/time'
 
-import {AppId, AppRequest, Process, ProcessLabel, TextFromEmpty} from '#inventory/contract.ts'
+import {AppId, AppRequest, ProcessTrack, ProcessLabel, TextFromEmpty} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type BandId = typeof BandId.Type
@@ -106,14 +106,7 @@ export class HistoryRead extends MachineHistory.extend<HistoryRead>('deploy/Hist
 	slots: Schema.Array(Schema.Option(Sample.json))
 }) {}
 
-const processUsageFields = Struct.pick(Process.fields, ['cpu', 'memory'])
-// One process's usage at one measurement, under the history key its label was published with.
-export class ProcessTrack extends Schema.Class<ProcessTrack, {readonly brand: unique symbol}>('deploy/ProcessTrack')({
-	...processUsageFields,
-	key: Schema.String,
-	label: ProcessLabel
-}) {}
-
+const processUsageFields = Struct.pick(ProcessTrack.fields, ['cpu', 'memory'])
 export type ProcessTracks = typeof ProcessTracks.Type
 export const ProcessTracks = Schema.Array(ProcessTrack)
 
@@ -125,7 +118,7 @@ export class ProcessUsage extends Schema.Class<ProcessUsage, {readonly brand: un
 // A process's usage over the hour, labelled once.
 export class ProcessHistory extends Schema.Class<ProcessHistory, {readonly brand: unique symbol}>(
 	'deploy/ProcessHistory'
-)({key: Schema.String, label: ProcessLabel, samples: Schema.Array(ProcessUsage)}) {}
+)({...Struct.pick(ProcessTrack.fields, ['key', 'label', 'parentKey']), samples: Schema.Array(ProcessUsage)}) {}
 
 export class AppHour extends Schema.Class<AppHour, {readonly brand: unique symbol}>('deploy/AppHour')({
 	processError: TextFromEmpty,

@@ -53,7 +53,7 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 	// On a phone the cards cover the room. Give the bots space to move above
 	// them, projecting the trail through the same coordinates as its cursor.
 	const compact = viewport.width < 1024 && viewport.height >= 64 && viewport.width >= 240
-	const lane = (viewport.width - 64) / Number.max(scene.bots.length, 1)
+	const lane = (viewport.width - 16) / Number.max(scene.bots.length, 1)
 	const bots = Array.map(scene.bots, Struct.get('id'))
 	function position(point: Visitor) {
 		if (!compact) return point
@@ -61,7 +61,8 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 		if (Predicate.isUndefined(at)) return point
 		return Visitor.make(
 			Struct.assign(point, {
-				x: (12 + lane * at + (lane - 76) * point.x) / viewport.width,
+				// Leave room for the label and pointer even when the bots move towards each other.
+				x: (8 + lane * at + Number.max(0, lane - 120) * point.x) / viewport.width,
 				y: (4 + 36 * point.y) / viewport.height
 			})
 		)

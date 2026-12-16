@@ -181,18 +181,23 @@ function placeOf(reading: NonNullable<ReturnType<typeof chapterView>>, page: num
 }
 
 // The pager came to rest on the turn that starts at this page, or on the place of the next chapter's first page. A page turns one turn at a time, so a rest further away is the pager losing its place, never a turn. A gesture with a verified origin can land farther away.
-export function rested<Model extends ChaptersModel>(model: Model, page: number): Model {
+export function rested<Model extends ChaptersModel>(
+	model: Model,
+	page: number,
+	options: {readonly verified?: boolean} = {}
+): Model {
 	const reading = chapterView(model)
 	const reader = Option.getOrUndefined(model.reader)
 	if (Predicate.isUndefined(reader) || Predicate.isUndefined(reading)) return model
 	if (page === reading.pages.length) {
 		if (reader.edge || Predicate.isUndefined(nextTargetOf(model))) return model
-		if (reading.turn !== Number.decrement(reading.turns.length)) return replaced(model)
+		if (options.verified !== true && reading.turn !== Number.decrement(reading.turns.length)) return replaced(model)
 		return {...model, reader: Option.some(ReadingState.make(Struct.assign(reader, {edge: true})))}
 	}
 	const index = placeOf(reading, page)
 	if (index !== reading.turn) {
-		if (Math.abs(index - reading.turn) > 1) return replaced(model)
+		// The waiting slot becomes the new chapter's first page, even after several quick turns.
+		if (options.verified !== true && !reader.edge && Math.abs(index - reading.turn) > 1) return replaced(model)
 		return turnTo(model, index)
 	}
 	if (!reader.edge) return model
@@ -232,12 +237,7 @@ export function settleTurn<Model extends ChaptersModel & {renderer: number}>(
 	}
 	// A rapid sequence may settle only once. The starting slot and placement are verified above,
 	// so take the final known slot directly, without marking intermediate pages as seen.
-	const destination = placeOf(reading, event.page)
-
-	const turned =
-		destination >= 0 && destination < reading.turns.length && destination !== reading.turn
-			? turnTo(model, destination)
-			: rested(model, event.page)
+	const turned = rested(model, event.page, {verified: true})
 	// A rest the strip does not turn to puts the pager back on the turn shown, so it never drifts into slots that hold no pages.
 	return turned === model ? replaced(model) : turned
 }

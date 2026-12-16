@@ -2,14 +2,14 @@ import {String, Array, Effect, Function, Option, Predicate, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
-import {Control} from '@deslop/components/model'
-import '@deslop/components/web/gateway.css'
 import {shellProblem} from '@deslop/components/shell'
+import '@deslop/components/web/gateway.css'
 import {Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
+import {Menu} from '@deslop/components/web/controls'
 import type {WebHost} from '@deslop/components/web/page'
 import {stateMark} from '@deslop/components/web/row'
-import {PrimaryButton, headerActions, sheet, splitPane} from '@deslop/components/web/split'
+import {PrimaryButton, headerActions, searchField, sheet, splitPane} from '@deslop/components/web/split'
 
 import type {GatewayScreen} from '#app'
 import {GatewayRoute} from '#reads'
@@ -112,32 +112,37 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 					detail: detail(h, screen, directory),
 					detailKey: screen.directory.selection.id,
 					list: {
-						content: () =>
+						content: () => [
+							h.div.class('gateway-tools').children(
+								searchField(
+									h,
+									screen.directory
+										.searchServers(h.input, 'input', inputValue)
+										.attrs({
+											'aria-label': 'Search servers',
+											autocomplete: 'off',
+											placeholder: 'Search servers…',
+											type: 'search'
+										})
+										.value(screen.directory.serverQuery)
+								),
+								PrimaryButton(h, {disabled: !screen.writable || screen.busy})
+									.attrs({'aria-controls': 'gateway-choices', popovertarget: 'gateway-choices'})
+									.children(Icon(h, 'plus', 16), ADD, Icon(h, 'chevron.down', 14)),
+								Menu(h, {choose: screen.toolbar.choose, id: 'gateway-choices', items: ADD_ITEMS, label: ADD}).attr(
+									'popover',
+									'auto'
+								)
+							),
 							screen.directory.lists.empty
 								? h.div
 										.class('split-state')
 										.attr('role', 'status')
 										.children(Icon(h, 'key', 32), h.p.children('No keys or servers'))
-								: home(h, screen, directory),
-						controls: [
-							// Add leads the header, as on the iPhone: a key or a server's address, each in its sheet.
-							headerActions(h, {
-								...screen.toolbar,
-								actions: [
-									Control.cases.Menu.make({
-										disabled: !screen.writable,
-										id: 'add',
-										items: ADD_ITEMS,
-										label: ADD,
-										primary: true,
-										symbol: Option.some('plus')
-									}),
-									...screen.toolbar.actions
-								]
-							})
+								: home(h, screen, directory)
 						],
+						controls: headerActions(h, screen.toolbar),
 						read: screen.directory.lists.read,
-
 						title: 'Gateway'
 					},
 					notice: Option.getOrUndefined(screen.directory.lists.note),

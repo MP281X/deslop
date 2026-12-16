@@ -27,7 +27,7 @@ import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {captureLocation, newNote} from './changes.ts'
 import {Capture, Note, NoteChange, NoteDestination, NotesError} from './contract.ts'
-import type {CoverRevision, FileType, Image, NoteId} from './contract.ts'
+import type {CoverRevision, FileType, Image, NoteId, Source, TagName} from './contract.ts'
 import {coverFiles} from './cover.ts'
 import {migrations} from './migrations.ts'
 import type {NoteFiles} from './migrations.ts'
@@ -215,6 +215,24 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			image: Effect.fn('Notes.image')(function* (id: NoteId, revision: CoverRevision) {
 				return yield* asNotesError(Effect.flatMap(get(id), note => covers.read(note, revision)))
 			}),
+			// The newest saved note matching optional source and tag filters; fails clearly when none match.
+			latest: Effect.fn('Notes.latest')(function* (input: {
+				readonly source: Option.Option<Source>
+				readonly tag: Option.Option<TagName>
+			}) {
+				const tag = Option.map(input.tag, raw => String.toLowerCase(String.replace(String.trim(raw), /^#/u, '')))
+				const found = yield* asNotesError(writes.findLatest({source: input.source, tag}))
+				if (Option.isNone(found)) {
+					return yield* NotesError.make({
+						message:
+							Option.isNone(input.source) && Option.isNone(input.tag)
+								? 'No saved notes yet.'
+								: 'No saved note matches that filter; try search_notes.',
+						reason: Option.none()
+					})
+				}
+				return Note.make(Struct.pick(found.value, Struct.keys(Note.fields)))
+			}),
 			persist: writes.persist,
 			// A picture of a note read whole, by its place in the document.
 			picture: Effect.fn('Notes.picture')(
@@ -274,7 +292,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				id: NoteId,
 				version: Option.Option<number> = Option.none()
 			) {
-				if (Option.isNone(version) && (yield* get(id)).status !== 'failed') return
+				if (Option.isNone(version)) yield* get(id)
 				yield* Effect.forEach(
 					Option.toArray(
 						yield* runs.exclusive(

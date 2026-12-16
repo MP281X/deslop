@@ -23,7 +23,7 @@ export class Account extends Schema.Class<Account, {readonly brand: unique symbo
 	}
 }
 
-// A person as tools return them to the model, which never sees when anyone was last active.
+// A person returned after an admin decision, without session activity.
 export class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('auth/Person')({
 	...Account.fields,
 	requestedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),

@@ -188,6 +188,8 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	]),
 	// The first picture of the document, the cover of a note not read whole yet.
 	picture: Model.FieldOption(Schema.String),
+	// Only the state of a saved copy's update goes over the wire. The provider's message stays private.
+	reread: Schema.Literals(['none', 'reading', 'failed']),
 	status: NoteStatus,
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}

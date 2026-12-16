@@ -6,7 +6,7 @@ import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {AuthError, CurrentAdmin, failureOptions} from '@deslop/runtime/shared/auth'
 
-import {Callback, ConnectParams, ServerParams} from './contract.ts'
+import {Callback, CONNECT_PATH, ConnectParams, ServerParams} from './contract.ts'
 import {flowLifetime} from './flow.ts'
 import {Grants} from './server.ts'
 
@@ -75,7 +75,7 @@ export const grantsHttp = layerHttp(
 			),
 			route.admin(
 				'GET',
-				'/oauth/connect',
+				CONNECT_PATH,
 				returning(
 					Effect.gen(function* () {
 						const request = yield* HttpServerRequest.HttpServerRequest

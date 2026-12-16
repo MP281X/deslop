@@ -23,6 +23,7 @@ import {
 	pipe
 } from 'effect'
 
+import {Digest} from 'effect/crypto'
 import type {HttpClient} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
@@ -35,7 +36,7 @@ import {dockerSource} from './docker.ts'
 import {followLogs} from './journal.ts'
 import {makeListeners} from './listeners.ts'
 import type {PortSources} from './ownership.ts'
-import {appUnit, ownedProcess, restartTimes, startsByApp} from './parse.ts'
+import {appUnit, sampledProcess, restartTimes, startsByApp} from './parse.ts'
 import {ownerOf} from './shared.ts'
 import type {ProcessMeasurement} from './sources.ts'
 import {processReadings, processes, appDetails, commandRunner} from './sources.ts'
@@ -68,10 +69,11 @@ export class Inventory extends Context.Service<
 		Effect.map(this, inventory => Inventory.of({...inventory, restart: Function.constant(scratchControlRefusal)}))
 	)
 
-	static readonly layer = Layer.effect(
+	static readonly #source = Layer.effect(
 		this,
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
+			const digest = yield* Digest.Digest
 			const http = yield* Effect.context<HttpClient.HttpClient>()
 			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 			const command = commandRunner(spawner)
@@ -88,10 +90,11 @@ export class Inventory extends Context.Service<
 				return name
 			})
 			const listeners = yield* makeListeners(command, fs, http, uid)
-			// A sampler joins the active inventory scan. With no viewer it reads details only for managed apps.
+			// A sampler joins the active inventory scan. With no viewer it reads details only for apps with history.
 			function scan(owner: typeof processOwner) {
 				return processes(owner).pipe(
 					Effect.provideService(FileSystem.FileSystem, fs),
+					Effect.provideService(Digest.Digest, digest),
 					Effect.timeout('3 seconds'),
 					Effect.mapError(cause =>
 						DeployError.make({cause: Option.some(cause), message: 'The processes could not be read.'})
@@ -112,12 +115,12 @@ export class Inventory extends Context.Service<
 			const appState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 			const appProcesses = Effect.gen(function* () {
 				const current = yield* Option.match(yield* Cache.getOption(scans, 'inventory'), {
-					onNone: () => scan(group => ownedProcess(uid, group)),
+					onNone: () => scan(group => sampledProcess(uid, group)),
 					onSome: table =>
 						Effect.succeed({
 							...table,
 							records: Array.flatMap(table.records, reading => {
-								const owner = Option.getOrUndefined(ownedProcess(uid, reading.cgroup))
+								const owner = Option.getOrUndefined(sampledProcess(uid, reading.cgroup))
 								return Predicate.isUndefined(owner) ? [] : [{...reading, owner}]
 							})
 						})
@@ -144,14 +147,12 @@ export class Inventory extends Context.Service<
 			const machineSources = inventorySources(command, listeners.withProbes, settled)
 			const [services, invalidateServices] = yield* Effect.cachedInvalidateWithTTL(machineSources.services, '4 seconds')
 			const measuredProcesses = Cache.get(scans, 'inventory').pipe(
-				Effect.flatMap(current => measure(processState, current)),
-				Effect.matchEffect({
-					onFailure: cause =>
-						Effect.map(Ref.get(processState), state => ({
-							error: Option.some(cause.message),
-							records: Option.match(state, {onNone: Array.empty, onSome: read => read.readings})
-						})),
-					onSuccess: records => Effect.succeed({error: Option.none<string>(), records})
+				Effect.flatMap(current =>
+					Effect.map(measure(processState, current), records => ({records, time: current.time}))
+				),
+				Effect.match({
+					onFailure: cause => ({error: Option.some(cause.message), scan: Option.none()}),
+					onSuccess: measurement => ({error: Option.none<string>(), scan: Option.some(measurement)})
 				})
 			)
 
@@ -164,10 +165,11 @@ export class Inventory extends Context.Service<
 						const [units, rest] = yield* Effect.all([services, machineSources.rest], {concurrency: 'unbounded'})
 						const sources = [...units, ...rest]
 						const collected = yield* Fiber.join(processing)
-						const items = attachProcesses(
-							Array.flatMap(sources, source => source.items),
-							collected.records
-						)
+						const raw = Array.flatMap(sources, source => source.items)
+						const items = Option.match(collected.scan, {
+							onNone: () => raw,
+							onSome: measurement => attachProcesses(raw, measurement.records, measurement.time)
+						})
 						yield* Effect.annotateCurrentSpan(
 							'failed',
 							Array.length(Array.filter(items, item => item.health === 'error'))
@@ -300,6 +302,8 @@ export class Inventory extends Context.Service<
 			}
 		})
 	)
+
+	static readonly layer = Layer.provide(this.#source, Digest.layerWebCrypto)
 }
 
 export function watchInventory(

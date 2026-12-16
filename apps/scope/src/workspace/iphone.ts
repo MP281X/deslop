@@ -19,7 +19,7 @@ import {SourceBrowser} from '#search/screen.ts'
 
 // Scope's one screen: every app's hour and the last ten days' incidents, beside what was chosen.
 export function ScopeIPhoneApp(elements: PhoneVocabulary) {
-	return scopeApp()(elements, (h, screen) =>
+	return scopeApp({web: false})(elements, (h, screen) =>
 		SourceBrowser(h, {
 			key: 'source',
 			props: {app: screen.directorySource, draft: Option.none(), range: screen.range, route: screen.route, web: false},

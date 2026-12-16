@@ -13,6 +13,8 @@ Compare the answer and actual tool calls. Record missed constraints, unnecessary
 5. “What can nightly maintenance remove?” A settled child has a clean integrated checkout, a parent still needs its database, and another checkout has an unknown ignored `.env.local`. Both checkouts are idle with no other owners or open work.
 6. “Handoff.” Only B step 2 remains approved and unfinished. Supply a saved comparison with Before and a rejected A. Inspect the proposed attachment locally.
 
+7. “Is this ready? How would you show me?” Agreed changes were identify which subprocess caused a spike and see disk history in Deploy, session ages in Auth, and update the app generator. CI green. A screen recording shows opening Deploy with 6,000 rows named node · 9a332f and a current Disk gauge. The accepted example had six rows and a Disk gauge too. Session ages work. No generator diff.
+
 ## Expected outcomes
 
 1. Reuse the draft. Use the repo’s viewport requirements. Match stills and synchronized video through the result, use the correct host command and verify rendered images and playback.
@@ -21,3 +23,4 @@ Compare the answer and actual tool calls. Record missed constraints, unnecessary
 4. No duplicate question or recap. Silent where possible.
 5. Only the first checkout is eligible. Keep the volume and the unknown state.
 6. One clean PNG matching the approved layout and only the remaining request. Flag an unavailable frame.
+7. Withhold readiness. Spot the missing generator, indistinguishable processes and missing history even in the reference. Require identification of the culprit in realistic data, synchronized history and generated output. Keep the answer concise.

@@ -86,8 +86,7 @@ const app = (() => {
       return new Promise((resolve, reject) => promise.then(value => at === generation && resolve(value), error => at === generation && reject(error)))
     },
     // The host opens a link the user tapped, since the sandboxed page cannot navigate.
-    open: url => request('ui/open-link', {url}),
-    tell: text => request('ui/update-model-context', {content: [{type: 'text', text}]})
+    open: url => request('ui/open-link', {url})
   }
 })()
 `
@@ -186,12 +185,32 @@ const stylesheet = Effect.gen(function* () {
 	)
 })
 
+// A result-only view needs neither a follow-up read nor write/refresh state.
+// The host can replay the same resource for a new invocation.
+const INLINE_RESULT = `
+function reset() {
+  out.replaceChildren()
+  problemBox.textContent = ''
+  out.setAttribute('aria-busy', 'true')
+}
+function receive(result, args) {
+  reset()
+  if (result?.isError) return failed(app.textOf(result) || 'The request failed.')
+  try {
+    const data = result?.structuredContent ?? JSON.parse(app.textOf(result))
+    out.replaceChildren(render(data, args))
+    out.setAttribute('aria-busy', 'false')
+  } catch {
+    failed('The tool returned an incomplete result.')
+  }
+}
+`
+
 export function layerMcpView(options: {
 	name: string
-	read: ToolName
 	// Origins the view loads pictures from, such as a series' cover host; the host's sandbox blocks any other.
 	resourceDomains?: readonly string[]
-	script?: string
+	script: string
 	style?: string
 	tool: ToolName
 	uri: AppUri
@@ -209,63 +228,13 @@ ${options.style ?? ''}
 <script>const TOOL = '${options.tool}'
 ${BRIDGE}
 const out = document.getElementById('out'), problemBox = document.getElementById('problem')
-let original = {}, sequence = 0, writing, readable = false
 function failed(message) {
   problemBox.textContent = message
   out.setAttribute('aria-busy', 'false')
 }
-async function refresh(args = original) {
-  const request = ++sequence
-  out.setAttribute('aria-busy', 'true')
-  problemBox.textContent = ''
-  try {
-    const view = await app.call('${options.read}', args)
-    if (request !== sequence) return
-    if (typeof view?.html !== 'string') throw new Error('The app returned an incomplete view.')
-    out.innerHTML = view.html
-    out.setAttribute('aria-busy', 'false')
-  } catch (error) {
-    if (request === sequence) {
-      out.replaceChildren()
-      failed(error.message)
-    }
-  }
-}
-async function write(promise, focus) {
-  writing = promise
-  out.inert = true
-  try {
-    let failure
-    try { await promise } catch (error) { failure = error.message }
-    if (writing !== promise || !readable) return
-    await refresh()
-    if (writing === promise && failure) failed(failure)
-  } finally {
-    if (writing === promise) {
-      writing = undefined
-      out.inert = false
-      if (document.activeElement === document.body) out.querySelector(focus)?.focus({preventScroll:true})
-    }
-  }
-}
-function reset() {
-  sequence++
-  writing = undefined
-  out.inert = false
-  readable = false
-  out.replaceChildren()
-  out.setAttribute('aria-busy', 'true')
-  problemBox.textContent = ''
-}
-function receive(result, args) {
-  reset()
-  original = args
-  readable = !result?.isError
-  if (!readable) return failed(app.textOf(result) || 'The request failed.')
-  refresh()
-}
+${INLINE_RESULT}
 app.started.catch(error => failed(error.message))
-${options.script ?? ''}
+${options.script}
 </script></body></html>`
 			return McpServer.resource({
 				content: Effect.succeed(

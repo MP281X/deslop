@@ -4,9 +4,9 @@ import {PaneRead} from '@deslop/components/panes'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {noteRow} from '#home/screen.ts'
 import {Lesson} from '#notes/contract.ts'
 import type {NoteItem, Page, RuleChange, TagName} from '#notes/contract.ts'
+import {libraryRow} from '#notes/screen.ts'
 
 // Whether the detail may say it has nothing to show: only once the notes are read. Until then it waits on them, or offers their failure and Retry.
 export const absenceConfirmed = PaneRead.is('Ready')
@@ -44,7 +44,7 @@ export function ruleSections(
 				HashMap.get(citations, line.lesson),
 				Option.getOrElse(Array.empty<NoteItem['id']>),
 				Array.filterMap(id => pipe(byId, Record.get(id), Result.fromOption(Function.constVoid))),
-				Array.map(note => noteRow(note, now))
+				Array.map(note => libraryRow(note, now))
 			)
 		}
 	}
@@ -62,7 +62,7 @@ export function ruleSections(
 		notes: pipe(
 			notes,
 			Array.filter(note => Array.contains(note.tags, tag)),
-			Array.map(note => noteRow(note, now))
+			Array.map(note => libraryRow(note, now))
 		),
 		rest: pipe(
 			rules,

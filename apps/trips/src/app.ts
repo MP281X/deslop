@@ -19,7 +19,6 @@ import {
 	activated,
 	bookingDrops,
 	keepBoard,
-	pasted,
 	registering,
 	reopenBoard,
 	savedDocuments
@@ -248,7 +247,7 @@ const Screen = definition.make({
 				)
 			),
 			submitDisabled: pending,
-			// Bookings arrive by share, paste or drop.
+			// Bookings arrive by share, file, text or drop.
 			toolbar: {
 				actions: Array.empty<ToolbarAction>(),
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -317,10 +316,6 @@ const Screen = definition.make({
 			),
 			Subscription.make('drop', Option.isSome(account), available =>
 				Stream.map(bookingDrops({available}), Message.Import)
-			),
-			pasted(
-				{available: Option.isSome(account) && Option.isNone($.model.dialog), open: $.model.paste.open},
-				Message.Import
 			),
 			Option.isSome(account)
 				? queuedShares({sending: Array.some($.model.shares, share => share.state === 'sending')}, settled =>

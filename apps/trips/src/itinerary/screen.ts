@@ -84,6 +84,16 @@ function waitWords(flight: Flight, now: DateTime.Utc) {
 	return `In ${spanOf(wait)}`
 }
 
+// Stops follow the departure station’s clock in both the timeline and the pass.
+export function stopsOf(flight: Flight) {
+	return pipe(
+		flight.live,
+		Option.flatMap(Struct.get('stops')),
+		Option.getOrElse(Array.empty),
+		Array.map((stop, index) => ({id: `stop-${index}`, name: stop.name, time: clockIn(stop.at, flight.from.timeZone)}))
+	)
+}
+
 function legOf(
 	day: Journey,
 	index: number,
@@ -163,25 +173,26 @@ function legOf(
 				changeOf(flight, next),
 				Option.filter(change => Duration.isPositive(change.now)),
 				Option.match({
-					onNone: () => ({text: 'Connection at risk', tight: true}),
+					onNone: () => ({instruction: 'Connection at risk', tight: true, wait: ''}),
 					onSome: change => ({
-						text: line([
-							Option.some(`change ${spanOf(change.now)}`),
-							Option.orElse(stationChange(flight, next), () =>
+						instruction: pipe(
+							stationChange(flight, next),
+							Option.orElse(() =>
 								pipe(
 									Option.all({
 										from: Option.flatMap(flight.live, Struct.get('arrivalPlatform')),
-										// A change already made keeps the platform it was made at.
 										to: DateTime.isGreaterThanOrEqualTo(now, departureOf(next))
 											? gateAt(next, now).lastKnown
 											: gateAt(next, now).current
 									}),
 									Option.filter(() => flight.mode === 'train' && next.mode === 'train' && options.current !== false),
-									Option.map(posts => postMove('platform', posts.from, posts.to))
+									Option.map(posts => postMove('Platform', posts.from, posts.to))
 								)
-							)
-						]),
-						tight: change.tight
+							),
+							Option.getOrElse(() => (flight.mode === 'train' && next.mode === 'train' ? 'Change trains' : 'Change'))
+						),
+						tight: change.tight,
+						wait: spanOf(change.now)
 					})
 				})
 			)
@@ -194,6 +205,7 @@ function legOf(
 		departs,
 		// Its two ends told apart at a glance, under its number: "VCE → CDG", "MI C.le → RM Termini".
 		ends: `${short.from} → ${short.to}`,
+		from: flight.mode === 'flight' ? ends.from : flight.from.name,
 		gate,
 		id: flight.id,
 		// What VoiceOver says for the row: its number, its stations in full, its departure and gate, then its state and the change after it.
@@ -207,7 +219,7 @@ function legOf(
 				changed && Option.isNone(problem)
 					? Option.liftPredicate(delayText(delayOf(flight)), () => late)
 					: Option.liftPredicate(state.text, () => state.state !== 'inactive'),
-				Option.map(onward, Struct.get('text'))
+				Option.map(onward, change => String.trim(`${change.wait} ${change.instruction}`))
 			]),
 			', '
 		),
@@ -222,11 +234,11 @@ function legOf(
 			Option.orElse(() => Option.map(lastKnownGate(flight, now, options), last => `${last.label} ${last.value}`)),
 			Option.filter(() => going && !cancelledOf(flight))
 		),
-		// Its two stations by name; a flight's by their codes.
-		route: flight.mode === 'flight' ? `${ends.from} → ${ends.to}` : `${flight.from.name} → ${flight.to.name}`,
 		state,
+		stops: stopsOf(flight),
 		symbol: MODE_SYMBOLS[flight.mode],
-		ticket
+		ticket,
+		to: flight.mode === 'flight' ? ends.to : flight.to.name
 	}
 }
 

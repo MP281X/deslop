@@ -34,7 +34,7 @@ import {RpcContracts} from '#contracts'
 
 import {AppId, AppRequest, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {ownerOf} from '#inventory/shared.ts'
+import {historyApp} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {AppHour, HistoryQuery, MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames, processDaysFrames} from '#metrics/shared.ts'
@@ -176,7 +176,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			Option.liftPredicate(route, isDetail),
 			Option.flatMap(appOf),
 			Option.flatMap(item => Record.get(items, item)),
-			Option.flatMap(ownerOf),
+			Option.flatMap(historyApp),
 			Option.getOrUndefined
 		)
 		return Option.some(

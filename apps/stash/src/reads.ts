@@ -33,7 +33,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {NoteId, NotesError, NotesRpcs, NoteItem, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
-import {CaptureOffer, Clipboard} from '#notes/shared.ts'
+import {CaptureOffer, DroppedItem} from '#notes/shared.ts'
 
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
@@ -353,7 +353,7 @@ export class LoadPicture extends Command.Service<LoadPicture>()('Stash/LoadPictu
 
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
-	Capture: {id: NoteId, input: Clipboard},
+	Capture: {id: NoteId, input: DroppedItem},
 	Discard: {id: ShareId},
 	OpenLink: {url: Schema.String},
 	Remove: {id: NoteId},
@@ -379,7 +379,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 			use => request =>
 				Action.match(request.action, {
 					Capture: input =>
-						Clipboard.match(input.input, {
+						DroppedItem.match(input.input, {
 							Link: link => use.reads.capture(input.id, link.text),
 							Photo: photo =>
 								Option.match(use.device.savePhoto, {
@@ -409,23 +409,23 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 	)
 }
 
-const pasted = {
+const droppedItem = {
 	onFailure: (cause: Cause.Cause<unknown>) => ({
-		input: Option.none<Clipboard>(),
+		input: Option.none<DroppedItem>(),
 		problem: Option.some(problemText(cause))
 	}),
-	onSuccess: (input: Clipboard) => ({input: Option.some(input), problem: Option.none<string>()})
+	onSuccess: (input: DroppedItem) => ({input: Option.some(input), problem: Option.none<string>()})
 }
 
 // Reads a drop before sending anything, so an unreadable one says why without a request.
-export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
+export class ReadDrop extends Command.Service<ReadDrop>()('Stash/ReadDrop', {
 	args: {offer: CaptureOffer},
 	success: Schema.Struct({
-		input: Schema.OptionFromOptional(Clipboard),
+		input: Schema.OptionFromOptional(DroppedItem),
 		problem: Schema.OptionFromOptional(Schema.String)
 	})
 }) {
-	static readonly layer = this.toLayer(Effect.succeed(request => Effect.matchCause(request.offer.read, pasted)))
+	static readonly layer = this.toLayer(Effect.succeed(request => Effect.matchCause(request.offer.read, droppedItem)))
 }
 
 // The saves the share extension queued, once the account answers: the failed ones stay for Retry. None when the queue could not be read, so the last look stands. The account check joins one already on its way, so an activation reads it once.
@@ -490,6 +490,6 @@ export const navigation = workspaceNavigation(
 )
 
 export const layerStash = Layer.provideMerge(
-	Layer.mergeAll(LoadPicture.layer, Run.layer, ReadPaste.layer, Settle.layer),
+	Layer.mergeAll(LoadPicture.layer, Run.layer, ReadDrop.layer, Settle.layer),
 	StashReads.layer
 )

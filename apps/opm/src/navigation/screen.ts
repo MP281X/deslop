@@ -300,6 +300,7 @@ export function chapterParts(
 		reads,
 		renderer: model.renderer,
 		resume,
+		retryPage: p.part((el, src: string) => el.on('click', Message.PageRetry({src}))),
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
 		saveAlert: Option.map(issue, place => ({

@@ -10,7 +10,7 @@ import {DeployRoute, isDetail, scopePath} from '#reads'
 import {ItemId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {accessLabel, host, shown, reasonOf, itemStatus, problemOf} from '#inventory/screen.ts'
-import {ownerOf, workloadName} from '#inventory/shared.ts'
+import {historyApp, ownerOf, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {Sample} from '#metrics/contract.ts'
 import {appCpu, restartReason} from '#metrics/screen.ts'
@@ -204,7 +204,7 @@ export function processSection(app: ReturnType<typeof appDetail>, pick: ProcessP
 	}
 	const day = Predicate.isTagged(pick, 'Day')
 	const title = `Processes · ${pick.label}`
-	if (Option.isNone(ownerOf(app.item))) {
+	if (Option.isNone(historyApp(app.item))) {
 		return {note: Option.some('Process history unavailable'), problem: Option.none<string>(), rows: [], title}
 	}
 	const failed = day

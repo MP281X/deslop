@@ -77,12 +77,15 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 							Option.isSome(processes.problem)) &&
 							section(h, 'processes', processes.title, [
 								...Array.map(processes.rows, process =>
-									Row.Root(h, {key: process.key}).children(
-										Row.Content(h).children(
-											Row.Title(h, {text: process.label, wrap: true}),
-											!String.isEmpty(process.value) && Row.Value(h, {text: process.value, wrap: true})
+									Row.Root(h, {key: process.key})
+										.style({'--depth': `${process.depth}`})
+										.attr('data-process', '')
+										.children(
+											Row.Content(h).children(
+												Row.Title(h, {text: process.label, wrap: true}),
+												!String.isEmpty(process.value) && Row.Value(h, {text: process.value, wrap: true})
+											)
 										)
-									)
 								),
 								Option.getOrUndefined(
 									Option.map(processes.note, text =>

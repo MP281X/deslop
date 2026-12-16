@@ -1,11 +1,11 @@
-import {Effect, Layer, Option, Predicate, Queue, Schema, Stream, String} from 'effect'
+import {Effect, Layer, Option, Predicate, Schema, Stream, String} from 'effect'
 import type {Cause} from 'effect'
 
 import {FetchHttpClient, HttpBody, HttpClientRequest} from 'effect/http'
 import type {HttpClient, HttpClientError} from 'effect/http'
 import {Router} from 'effect/ui'
 
-import {dropTarget, editsText} from '@deslop/components/web/drop'
+import {dropTarget} from '@deslop/components/web/drop'
 import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {encodeJpeg} from '@deslop/runtime/web/image'
@@ -16,7 +16,7 @@ import {Device, StashRoute, layerStash} from '#reads'
 
 import {Stash} from '#home/web.ts'
 import {NotesError, NoteId} from '#notes/contract.ts'
-import {CaptureInput, Clipboard, copiedLink} from '#notes/shared.ts'
+import {CaptureInput, DroppedItem, droppedLink} from '#notes/shared.ts'
 
 function imageReadError(cause: Option.Option<unknown>) {
 	return NotesError.make({cause, message: 'The photo could not be read.', reason: Option.none()})
@@ -33,7 +33,7 @@ const readImage = Effect.fnUntraced(function* (image: Blob) {
 	if (jpeg.size > 20_000_000) {
 		return yield* NotesError.make({message: 'The photo is larger than 20 MB.', reason: Option.none()})
 	}
-	return Clipboard.cases.Photo.make({jpeg})
+	return DroppedItem.cases.Photo.make({jpeg})
 })
 
 function unconfirmedPhoto(cause: HttpClientError.HttpClientError | Cause.TimeoutError) {
@@ -68,38 +68,10 @@ const savePhoto = Effect.fnUntraced(
 // A dropped link is read as a link, anything else as an image.
 function dropped(input: string | Blob) {
 	if (Predicate.isString(input)) {
-		return new CaptureInput(Effect.map(copiedLink(input), text => Clipboard.cases.Link.make({text})))
+		return new CaptureInput(Effect.map(droppedLink(input), text => DroppedItem.cases.Link.make({text})))
 	}
 	return new CaptureInput(readImage(input))
 }
-
-const pastes = Stream.callback<File | string>(queue => {
-	function paste(event: ClipboardEvent) {
-		if (
-			event.defaultPrevented ||
-			editsText(event.target) ||
-			Predicate.isNull(event.clipboardData) ||
-			event.clipboardData.files.length > 1
-		) {
-			return
-		}
-		const file = event.clipboardData.files.item(0)
-		const text = String.trim(event.clipboardData.getData('text/plain'))
-		if (
-			Predicate.isNull(file)
-				? Option.isNone(String.match(text, /^https?:\/\/\S+$/iu))
-				: !String.startsWith(file.type, 'image/')
-		) {
-			return
-		}
-		event.preventDefault()
-		Queue.offerUnsafe(queue, file ?? text)
-	}
-	return Effect.acquireRelease(
-		Effect.sync(() => document.addEventListener('paste', paste)),
-		() => Effect.sync(() => document.removeEventListener('paste', paste))
-	)
-})
 
 // The page reads drops, opens posts in a new tab, and has no share extension whose saves it hands over.
 const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
@@ -107,10 +79,7 @@ const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
 		activation: Stream.never,
 		discardShare: () => Effect.void,
 		drop: Option.some((available: boolean) =>
-			dropTarget('Drop a link or image to save', {available}).pipe(
-				Stream.merge(available ? pastes : Stream.empty),
-				Stream.map(dropped)
-			)
+			Stream.map(dropTarget('Drop a link or photo to save', {available}), dropped)
 		),
 		openLink: (url: string) =>
 			Effect.sync(() => {

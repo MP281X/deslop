@@ -403,3 +403,46 @@ it.layer(notesLayer)(test =>
 		})
 	)
 )
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'reads the latest saved note directly, optionally filtered by source and tag',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const empty = yield* Effect.flip(notes.latest({source: Option.none(), tag: Option.none()}))
+			assert.instanceOf(empty, NotesError)
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://www.tiktok.com/@lena/video/1'}))
+			yield* readWith(notes, [], 'interface')
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://x.com/lena/status/2'}))
+			yield* notes.read(SECOND, {
+				author: Option.none(),
+				document: 'An X post',
+				organization: Organization.make({
+					definitions: [],
+					lessons: [],
+					summary: 'X summary',
+					tags: [TagName.make('typography')],
+					title: 'X title'
+				}),
+				pictures: [],
+				version: yield* notes.revision(SECOND)
+			})
+			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Plain latest note'}))
+			assert.strictEqual((yield* notes.latest({source: Option.none(), tag: Option.none()})).id, THIRD)
+			assert.strictEqual((yield* notes.latest({source: Option.some('X'), tag: Option.none()})).id, SECOND)
+			assert.strictEqual((yield* notes.latest({source: Option.some('TikTok'), tag: Option.none()})).id, FIRST)
+			assert.strictEqual(
+				(yield* notes.latest({source: Option.none(), tag: Option.some(TagName.make('#Interface'))})).id,
+				FIRST
+			)
+			assert.strictEqual(
+				(yield* notes.latest({source: Option.some('X'), tag: Option.some(TagName.make('typography'))})).id,
+				SECOND
+			)
+			const unmatched = yield* Effect.flip(
+				notes.latest({source: Option.some('TikTok'), tag: Option.some(TagName.make('typography'))})
+			)
+			assert.instanceOf(unmatched, NotesError)
+		})
+	)
+)

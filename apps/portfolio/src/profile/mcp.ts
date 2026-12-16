@@ -1,19 +1,18 @@
-import {Array, Effect, Function, Schema} from 'effect'
+import {Array, Effect, Function, Schema, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
+import {appView} from '@deslop/runtime/server/mcp-app'
 
 import {PROFILE} from './mcp-app.ts'
 import {ProfileScreen} from './shared.ts'
-import {ReadingSections} from './view.ts'
 
 // The public profile only: who, what they build, where they worked and how to reach them. The room's visitors never appear.
 class Summary extends Schema.Class<Summary, {readonly brand: unique symbol}>('portfolio/Summary')({
 	current: Schema.String,
 	cv: Schema.String,
 	name: Schema.String,
-	projects: Schema.Array(Schema.String),
+	projects: Schema.Array(Schema.Struct({href: Schema.String, name: Schema.String})),
 	summary: Schema.String,
 	title: Schema.String
 }) {
@@ -24,7 +23,7 @@ class Summary extends Schema.Class<Summary, {readonly brand: unique symbol}>('po
 		}),
 		cv: `https://${ProfileScreen.profile.portfolio}${ProfileScreen.cvPath}`,
 		name: ProfileScreen.name,
-		projects: Array.map(ProfileScreen.projects, project => project.name),
+		projects: Array.map(ProfileScreen.projects, Struct.pick(['href', 'name'])),
 		summary: ProfileScreen.summary,
 		title: ProfileScreen.profile.title
 	})
@@ -33,31 +32,15 @@ class Summary extends Schema.Class<Summary, {readonly brand: unique symbol}>('po
 export const profileTools = Toolkit.make(
 	Tool.make('show_profile', {
 		description:
-			'The public portfolio in short: name, title, summary, current role, project names and the CV link; the user sees the whole profile, experience, projects and CV inline.',
+			'The public portfolio in short: name, title, summary, current role, public project links and the CV link.',
 		parameters: Tool.EmptyParams,
 		success: Summary
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appView(PROFILE)),
-	Tool.make('profile_details', {
-		description: 'The whole public profile, for the profile page.',
-		parameters: Tool.EmptyParams,
-		success: McpFragment
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appOnly(PROFILE))
+		.annotate(Tool.Meta, appView(PROFILE))
 )
 
 export const profileToolHandlers = profileTools.toLayer(
-	Effect.succeed(
-		profileTools.of({
-			profile_details: () =>
-				renderMcp(h =>
-					ReadingSections(h, {sections: ['profile', 'projects', 'experience', 'skills', 'education', 'contact']})
-				),
-			show_profile: () => Effect.succeed(Summary.profile)
-		})
-	)
+	Effect.succeed(profileTools.of({show_profile: () => Effect.succeed(Summary.profile)}))
 )

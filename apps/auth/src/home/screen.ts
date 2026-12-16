@@ -3,6 +3,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Schema, String, Str
 import type {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
+import {agoOf} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
@@ -36,6 +37,7 @@ export type BoardRow = {
 	readonly hasRequests: boolean
 	readonly id: SessionId
 	readonly recent: boolean
+	readonly signedIn: string
 	readonly time: ReturnType<typeof sessionTime>
 }
 
@@ -168,6 +170,7 @@ export function requestBoard(model: Model, now: DateTime.Utc, viewer: Option.Opt
 				session.lastActivityAt,
 				at => DateTime.toEpochMillis(at) > DateTime.toEpochMillis(now) - Duration.toMillis(Duration.hours(1))
 			),
+			signedIn: agoOf(session.createdAt, now),
 			time: sessionTime(session, now),
 			...leaseOf(session.lastSeenAt, now)
 		} satisfies BoardRow

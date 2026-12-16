@@ -1,8 +1,9 @@
-import {Array, Duration, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {slotCaption} from '@deslop/components/board'
+import {rangeLabel} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
 import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
@@ -19,9 +20,8 @@ import {boardOfActivity} from '#activity/screen.ts'
 import type {Row as ActivityRow} from '#activity/screen.ts'
 import {appTitle} from '#activity/shared.ts'
 import {appTile, boardChart, picking} from '#activity/web.ts'
-import {levelMark, retryRow} from '#list/web.ts'
-import type {LogScope, logRows} from '#telemetry/screen.ts'
-import {failureLine, spanChart} from '#traces/web.ts'
+import {retryRow} from '#list/web.ts'
+import {logs, spanChart, type DetailScreen} from '#traces/web.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
@@ -37,36 +37,8 @@ function unavailable(line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// The log entries read so far, oldest first, with More beneath while there are others.
-function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.failed) return []
-	return [
-		section(h, `logs:${scope}`, title, [
-			...Array.map(page.entries, log =>
-				Row.Root(h, {code: true, key: log.id}).children(
-					Row.Content(h).children(
-						levelMark(h, log.level),
-						Row.Title(h, {text: log.text, tone: log.failed ? 'error' : undefined, wrap: true}),
-						!String.isEmpty(log.time) && Row.Value(h, {text: log.time, wrap: true})
-					)
-				)
-			),
-			page.more &&
-				Row.Root(h, {key: 'pager'}).children(
-					Row.Content(h),
-					screen.logPage(Row.Action(h, {prominent: true}), 'click', scope).children('More logs')
-				),
-			page.failed &&
-				Row.Root(h, {key: 'pager'}).children(
-					Row.Content(h).children(Row.Title(h, {text: 'Couldn’t load logs', tone: 'error'})),
-					screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
-				)
-		])
-	]
-}
-
 // The slowest kept runs: each run's age, whether it passed or the span it failed in, and its duration as a bar in its state's colour against the slowest beside its figure; the one under the waterfall marked.
-function runs(h: WebHost, screen: ScopeScreen) {
+function runs(h: WebHost, screen: DetailScreen) {
 	const slowest = Array.take(screen.runs, SLOWEST)
 	if (!Array.isReadonlyArrayNonEmpty(slowest)) return false
 	const longest = Array.reduce(slowest, 1, (most, item) => Number.max(most, Duration.toMillis(item.duration)))
@@ -109,79 +81,29 @@ function runs(h: WebHost, screen: ScopeScreen) {
 	)
 }
 
-// The selected span's attributes and logs.
-function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
-	const found = Option.getOrUndefined(ready.span)
-	const rows = Predicate.isUndefined(found)
-		? []
-		: Array.map(found.fields, field =>
-				Row.Root(h, {code: true, key: field.id}).children(
-					// A field that names a page is its link out, marked as leaving the app.
-					(Predicate.isUndefined(field.url) ? Row.Content(h) : Row.External(h, {href: field.url})).children(
-						Row.Title(h, {text: field.label, wrap: true}),
-						!String.isEmpty(field.value) && Row.Value(h, {full: field.full, text: field.value, wrap: true}),
-						Predicate.isNotUndefined(field.url) && Icon(h, 'arrow.up.right', 14)
-					)
-				)
-			)
-	const failure = Option.map(ready.spanFailure, said => failureLine(h, said))
-	return [
-		...(Predicate.isNotUndefined(found) && (Array.isReadonlyArrayNonEmpty(rows) || Option.isSome(failure))
-			? [section(h, 'span', found.title, [...Option.toArray(failure), ...rows])]
-			: []),
-		...(ready.spanMissing
-			? [
-					section(
-						h,
-						'missing',
-						'',
-						Row.Root(h, {key: 'missing'}).children(
-							Row.Content(h).children(Row.Title(h, {text: 'No kept span has this locator'}))
-						)
-					)
-				]
-			: []),
-		...logs(h, screen, 'span', 'Logs', ready.spanLogs),
-		...logs(h, screen, 'trace', 'Trace logs', ready.logs)
-	]
-}
-
-// What the waterfall's trace is: the latest failure the operation opened on, a failed run picked from its runs, or a run.
-function runTitle(found: Ready, options: {readonly picked: boolean}) {
-	if (Option.isNone(found.failure)) return 'Run'
-	return options.picked ? 'Failed run' : 'Latest failure'
-}
-
-// The operation: why its trace failed, its runs over the range beside its slowest runs, the trace's waterfall, then the chosen span. Until the chosen run's trace is read, the figures, chart and runs stay drawn from the operation, and only the waterfall waits.
-function body(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>, chart: View.Input<never>) {
+// Keep the operation’s runs in place while the trace loads. Incidents go straight to the waterfall.
+function body(h: WebHost, screen: DetailScreen, ready: Option.Option<Ready>, chart: View.Input<never>) {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const key = heading?.name ?? Option.match(ready, {onNone: Function.constant(''), onSome: found => found.title})
-	const picked = Option.isSome(screen.route.search.trace)
-	return h.div.key(`operation:${key}`).children(
-		Predicate.isNotUndefined(screen.detailNotice) && retryRow(h, screen.detailNotice, screen.retry),
-		...Option.toArray(
-			pipe(
-				ready,
-				Option.flatMap(Struct.get('failure')),
-				Option.map(failure => failureLine(h, failure))
-			)
-		),
-		h.div.key('columns').class('scope-columns').children(chart, runs(h, screen)),
-		Option.match(ready, {
-			onNone: () => figureSection(h, 'waterfall', 'Spans', bones(h, 'spans', 6)),
-			onSome: found =>
-				Array.isReadonlyArrayNonEmpty(found.chart.spans) &&
-				figureSection(h, 'waterfall', runTitle(found, {picked}), spanChart(h, screen, found.chart))
-		}),
-		list(h, {
-			key: `span:${key}`,
-			rows: Option.match(ready, {onNone: Array.empty, onSome: found => span(h, screen, found)})
-		})
-	)
+	return h.div
+		.key(`operation:${key}`)
+		.children(
+			Predicate.isNotUndefined(screen.detailNotice) && retryRow(h, screen.detailNotice, screen.retry),
+			h.div.key('columns').class('scope-columns').children(chart, runs(h, screen)),
+			Option.match(ready, {
+				onNone: () => figureSection(h, 'waterfall', 'Spans', bones(h, 'spans', 6)),
+				onSome: found => figureSection(h, 'waterfall', '', spanChart(h, screen, found.traceId, found.chart))
+			}),
+			list(h, {
+				key: `span:${key}`,
+				rows: Option.match(ready, {onNone: Array.empty, onSome: found => logs(h, screen, found.logs)})
+			})
+		)
 }
 
 // The operation's pane: the chart cut to it from the list's runs, over its body.
-function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>) {
+function operation(h: WebHost, screen: DetailScreen, ready: Option.Option<Ready>) {
+	if (Option.isNone(screen.route.search.operation)) return body(h, screen, ready, false)
 	return Option.match(
 		Option.all({activity: Option.fromUndefinedOr(screen.activity), heading: screen.operationHeading}),
 		{
@@ -236,7 +158,7 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 }
 
 // An app's operations over the day, the failing first with their failed share; a row opens its runs.
-function appOperations(h: WebHost, screen: ScopeScreen) {
+function appOperations(h: WebHost, screen: DetailScreen) {
 	return list(h, {
 		key: 'operations',
 		rows: [
@@ -247,7 +169,9 @@ function appOperations(h: WebHost, screen: ScopeScreen) {
 						h,
 						'operations',
 						'',
-						Row.Root(h, {key: 'none'}).children(Row.Content(h).children(Row.Title(h, {text: 'No runs today'})))
+						Row.Root(h, {key: 'none'}).children(
+							Row.Content(h).children(Row.Title(h, {text: `No runs in the last ${rangeLabel(screen.range)}`}))
+						)
 					),
 				onNonEmpty: operations =>
 					section(
@@ -278,7 +202,7 @@ function appOperations(h: WebHost, screen: ScopeScreen) {
 }
 
 // The detail beside or over the list: an app's operations, the chosen operation, or beside the home the incident it shows.
-export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
+export function detail(h: WebHost, screen: DetailScreen): ColumnOptions<never> {
 	if (Predicate.isNotUndefined(screen.appPage)) {
 		return {
 			content: () => appOperations(h, screen),
@@ -311,7 +235,7 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 			waiting: Predicate.isUndefined(heading) ? undefined : () => operation(h, screen, Option.none())
 		}
 	}
-	if (Predicate.isNotUndefined(heading)) return unavailable('No runs today')
+	if (Predicate.isNotUndefined(heading)) return unavailable(`No runs in the last ${rangeLabel(screen.range)}`)
 	if (Option.isSome(screen.selection.id)) return unavailable('Not found')
 	return {content: Function.constUndefined, read: READY, title: ''}
 }

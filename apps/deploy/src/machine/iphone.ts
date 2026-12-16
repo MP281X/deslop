@@ -159,11 +159,11 @@ export function withChart(
 			}
 			return rows(
 				[
+					...(Option.isNone(options.id)
+						? [line('Disk used', disk, shown(Option.flatMap(moment, Struct.get('storage')), bytesLabel))]
+						: []),
 					line('CPU', cpu, Option.isSome(state.hour.at) ? shown(cpuAt(moment, options.id), percentOf) : options.cpu),
 					line('RAM', memory, shown(memoryAt(moment, options.id), bytesLabel)),
-					...(Option.isNone(options.id)
-						? [line('Disk', disk, shown(Option.flatMap(moment, Struct.get('storage')), bytesLabel))]
-						: []),
 					...contextCells(directory, options.id, state.days),
 					...(Option.isSome(state.hour.at) || Option.isSome(state.days.at)
 						? [

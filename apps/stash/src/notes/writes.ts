@@ -23,7 +23,18 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 
 import type {newNote} from './changes.ts'
 import {RetryPlan, changeNote, retryPlan} from './changes.ts'
-import {NamedTag, Note, NoteChange, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
+import {
+	NamedTag,
+	Note,
+	NoteChange,
+	NoteId,
+	NoteTag,
+	NotesError,
+	RetiredNote,
+	Source,
+	Tag,
+	TagEntry
+} from './contract.ts'
 import type {Capture, CaptureLocation, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
 import type {Staged} from './pictures.ts'
@@ -99,6 +110,24 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		execute: request => sql`
 				SELECT * FROM notes WHERE id = ${request.id} OR identity = ${request.identity}
 				ORDER BY id = ${request.id} DESC
+				LIMIT 1
+			`
+	})
+	// The newest note matching optional source and tag filters, ordered as the list orders notes.
+	const findLatest = SqlSchema.findOneOption({
+		Request: Schema.Struct({source: Schema.Option(Source), tag: Schema.Option(Schema.String)}),
+		Result: Note,
+		execute: request => sql`
+				SELECT * FROM notes
+				WHERE ${sql.and([
+					sql`1`,
+					...Array.map(Option.toArray(request.source), source => sql`source = ${source}`),
+					...Array.map(
+						Option.toArray(request.tag),
+						tag => sql`EXISTS (SELECT 1 FROM note_tags WHERE noteId = notes.id AND tag = ${tag})`
+					)
+				])}
+				ORDER BY createdAt DESC, id DESC
 				LIMIT 1
 			`
 	})
@@ -307,7 +336,9 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			const due = DateTime.toEpochMillis(DateTime.add(yield* DateTime.now, {hours: 1}))
 			yield* asNotesError(sql`UPDATE notes SET retries = retries + 1, retryAt = ${due}
 				WHERE id = ${id} AND (SELECT version FROM note_changes WHERE id = ${id}) = ${version}`)
+			yield* reactivity.invalidate({noteDetail: [id]})
 		}),
+		findLatest,
 		findNote,
 		findSaved,
 		// A new note is searchable and waits for a claim from the transaction that saves it.
@@ -344,6 +375,20 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		retired,
 		retry: Effect.fnUntraced(function* (id: NoteId, requester: UserId, version: Option.Option<number>) {
 			const note = Option.getOrUndefined(yield* findNote(id))
+			if (
+				note?.status === 'ready' &&
+				Option.isNone(note.document) &&
+				Option.isSome(note.rereadIssue) &&
+				Option.isNone(version)
+			) {
+				// Leave the note ready throughout. Only the successful read transaction may replace its words and tags.
+				yield* Reactivity.mutation(
+					sql`UPDATE notes SET requester = ${requester}, rereadIssue = NULL, retries = 0, retryAt = NULL WHERE id = ${id}`,
+					detailKeys(id)
+				)
+				yield* sql.afterCommit(Effect.asVoid(runs.reread))
+				return true
+			}
 			if (note?.status !== 'failed') return false
 			if (Option.isNone(version)) {
 				yield* storeChange(note, NoteChange.cases.retry.make({requester}))

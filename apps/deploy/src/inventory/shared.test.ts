@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number, Option, Order, Schema, Struct, pipe} from 'effect'
+import {Array, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {ExposureName, InventoryItem, ItemId, Process, ProcessLabel, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
-import {workloads} from './shared.ts'
+import {historyApp, ownerOf, workloads} from './shared.ts'
 
 import {processTrackUsage} from '#metrics/shared.ts'
 import {processOwner, processTree} from '#processes/shared.ts'
@@ -76,8 +76,13 @@ function label(name: string, detail = '') {
 	return ProcessLabel.make({detail, name})
 }
 
-function pids(nodes: readonly ProcessNode[]): number[] {
-	return Array.flatMap(nodes, node => [...Array.filter([node.pid], pid => pid > 0), ...pids(node.children)])
+function keys(nodes: readonly ProcessNode[]): string[] {
+	return Array.flatMap(nodes, node => [node.key, ...keys(node.children)])
+}
+function treeOf(rows: readonly Process[]) {
+	return processTree(
+		processTrackUsage(Array.map(rows, row => Process.make(Struct.assign(row, {instance: Option.some(`${row.pid}`)}))))
+	)
 }
 
 function reads(parent: number) {
@@ -87,6 +92,14 @@ function reads(parent: number) {
 		{label: label('worker'), memory: 2, name: 'worker', parent, pid: parent + 2}
 	])
 }
+
+it('offers the local T3 Code service history without ownership', () => {
+	const item = service('t3code.service', 'user')
+	assert.deepStrictEqual(historyApp(item), Option.some('service:user:t3code.service'))
+	assert.deepStrictEqual(ownerOf(item), Option.none())
+	assert.deepStrictEqual(historyApp(service('t3code.service', 'system')), Option.none())
+	assert.deepStrictEqual(historyApp(service('foreign.service', 'user')), Option.none())
+})
 
 it('attributes nested agent slices to their owning service', () => {
 	assert.deepStrictEqual(
@@ -190,7 +203,7 @@ it('lists an owned exposure on its own when the service it reaches is hidden', (
 })
 
 it('nests children heaviest first and keeps every process exactly once', () => {
-	const tree = processTree(
+	const tree = treeOf(
 		Schema.decodeSync(Schema.Array(Process))([
 			{cpu: 1, label: label('node'), memory: 100, name: 'node', parent: 0, pid: 1},
 			{cpu: 4, label: label('claude', 'opus'), memory: 300, name: 'claude', parent: 1, pid: 2},
@@ -203,32 +216,32 @@ it('nests children heaviest first and keeps every process exactly once', () => {
 	assert.deepStrictEqual(tree[0]?.cpu, Option.some(5))
 	assert.deepStrictEqual(
 		Array.map(tree[0]?.children ?? [], node => node.label.name),
-		['claude', 'chrome']
+		['Claude Code', 'Chrome']
 	)
-	assert.deepStrictEqual(Array.sort(pids(tree), Order.Number), [1, 2, 3, 4])
+	assert.lengthOf(Array.dedupe(keys(tree)), 4)
 })
 
-it('folds a child with its parent’s label, keeping its usage and descendants', () => {
-	const tree = processTree(
+it('keeps a child with its parent’s label and its own descendants', () => {
+	const tree = treeOf(
 		Schema.decodeSync(Schema.Array(Process))([
 			{cpu: 1, label: label('claude', 'opus'), memory: 10, name: 'sh', parent: 0, pid: 1},
 			{cpu: 2, label: label('claude', 'opus'), memory: 20, name: 'claude', parent: 1, pid: 2},
 			{cpu: 3, label: label('tool'), memory: 30, name: 'tool', parent: 2, pid: 3}
 		])
 	)
-	assert.strictEqual(tree[0]?.pid, 1)
-	assert.deepStrictEqual(tree[0]?.label, label('claude', 'opus'))
+	assert.strictEqual(tree[0]?.key, 'executable:instance:1')
+	assert.deepStrictEqual(tree[0]?.label, label('Claude Code'))
 	assert.strictEqual(tree[0]?.memory, 60)
 	assert.deepStrictEqual(tree[0]?.cpu, Option.some(6))
 	assert.deepStrictEqual(
 		Array.map(tree[0]?.children ?? [], node => node.label.name),
-		['tool']
+		['Claude Code']
 	)
-	assert.deepStrictEqual(Array.sort(pids(tree), Order.Number), [1, 3])
+	assert.lengthOf(Array.dedupe(keys(tree)), 3)
 })
 
 it('mutes processes that barely use anything without folding them away', () => {
-	const tree = processTree(
+	const tree = treeOf(
 		Schema.decodeSync(Schema.Array(Process))([
 			{cpu: 2, label: label('postgres'), memory: 1000, name: 'postgres', parent: 0, pid: 1},
 			{cpu: 0, label: label('writer'), memory: 300, name: 'writer', parent: 1, pid: 2},
@@ -246,15 +259,15 @@ it('mutes processes that barely use anything without folding them away', () => {
 		Array.map(tree[0]?.children ?? [], node => ({name: node.label.name, small: node.small})),
 		[
 			{name: 'writer', small: false},
-			{name: 'worker', small: true},
-			{name: 'worker', small: true},
-			{name: 'worker', small: true}
+			{name: 'worker 1', small: true},
+			{name: 'worker 2', small: true},
+			{name: 'worker 3', small: true}
 		]
 	)
 })
 
 it('keeps unknown CPU unknown and terminates cyclic source relationships', () => {
-	const tree = processTree(
+	const tree = treeOf(
 		Schema.decodeSync(Schema.Array(Process))([
 			{label: label('node'), memory: 1, name: 'node', parent: 2, pid: 1},
 			{label: label('node', 'worker'), memory: 2, name: 'node', parent: 1, pid: 2}
@@ -265,7 +278,7 @@ it('keeps unknown CPU unknown and terminates cyclic source relationships', () =>
 	assert.strictEqual(tree[0]?.memory, 3)
 })
 
-it('tracks process roles across a restart without inventing identities for matching siblings', () => {
+it('keeps executable totals for snapshots without instance identities', () => {
 	const before = processTrackUsage(reads(1))
 	assert.deepStrictEqual(processTrackUsage(reads(44)), before)
 	assert.lengthOf(before, 2)
@@ -277,4 +290,14 @@ it('tracks process roles across a restart without inventing identities for match
 		),
 		Option.some(5)
 	)
+})
+
+it('leaves a subtree CPU total unknown until every child has a delta', () => {
+	const roots = treeOf(
+		Array.map(reads(12), row =>
+			Process.make(Struct.assign(row, {cpu: row.pid === 12 ? Option.some(2) : Option.none()}))
+		)
+	)
+	assert.deepStrictEqual(roots[0]?.cpu, Option.none())
+	assert.strictEqual(roots[0]?.memory, 10)
 })

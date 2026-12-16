@@ -139,7 +139,12 @@ const Screen = Component.define({
 			)
 			const step = $.set(denied(next.catalogue) ? newRenderer(model) : model)
 			// Chapters that arrive in a list already drawn slide in, on the web, as the browser does a layout change.
-			if ($.model.native || !Option.isSome(AsyncResult.value($.model.catalogue)) || model.library === $.model.library) {
+			if (
+				$.model.native ||
+				isChapter(model.route) ||
+				!Option.isSome(AsyncResult.value($.model.catalogue)) ||
+				model.library === $.model.library
+			) {
 				return step
 			}
 			return step.viewTransition(['design-layout'])

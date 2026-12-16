@@ -186,11 +186,11 @@ export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision
 	return Option.getOrUndefined(Option.map(note.coverRevision, revision => `/api/images/${note.id}/${revision}`))
 }
 
-// The link a copied text holds, with the scheme it may lack, or why none can be saved.
-export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string) {
-	const text = String.trim(copy)
+// The link a drop holds, with the scheme it may lack, or why none can be saved.
+export const droppedLink = Effect.fn('Notes.droppedLink')(function* (drop: string) {
+	const text = String.trim(drop)
 	if (String.isEmpty(text)) {
-		return yield* NotesError.make({message: 'Copy a link or image first.', reason: Option.none()})
+		return yield* NotesError.make({message: 'Drop a link or photo.', reason: Option.none()})
 	}
 	if (Predicate.isNotUndefined(captureUrl(text))) return text
 	if (
@@ -199,7 +199,7 @@ export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string)
 	) {
 		return `https://${text}`
 	}
-	return yield* NotesError.make({message: 'The copied text holds no link.', reason: Option.none()})
+	return yield* NotesError.make({message: 'Drop a web link or photo.', reason: Option.none()})
 })
 
 export const atDevice = Effect.fn('Notes.atDevice')(function* <A>(message: string, call: () => PromiseLike<A>) {
@@ -210,13 +210,13 @@ export const atDevice = Effect.fn('Notes.atDevice')(function* <A>(message: strin
 	})
 })
 
-export type Clipboard = typeof Clipboard.Type
+export type DroppedItem = typeof DroppedItem.Type
 // A dropped photo stays the one JPEG Blob the browser encoded, so no base64 copy of it is held while it uploads.
-export const Clipboard = Schema.TaggedUnion({Link: {text: Schema.String}, Photo: {jpeg: Schema.instanceOf(Blob)}})
+export const DroppedItem = Schema.TaggedUnion({Link: {text: Schema.String}, Photo: {jpeg: Schema.instanceOf(Blob)}})
 
 export class CaptureInput {
-	readonly read: Effect.Effect<Clipboard, NotesError>
-	constructor(read: Effect.Effect<Clipboard, NotesError>) {
+	readonly read: Effect.Effect<DroppedItem, NotesError>
+	constructor(read: Effect.Effect<DroppedItem, NotesError>) {
 		this.read = read
 	}
 }

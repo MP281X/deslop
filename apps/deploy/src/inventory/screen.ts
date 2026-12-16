@@ -25,7 +25,7 @@ import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {InventoryItem, InventoryWatch, ItemId} from './contract.ts'
-import type {Process} from './contract.ts'
+import type {ProcessTrack} from './contract.ts'
 import {rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
@@ -198,8 +198,8 @@ export function absenceConfirmed(inventory: InventoryRead, id: ItemId) {
 	)
 }
 
-const brands = [
-	{pale: false, pattern: /\bt3code\b/u, source: brandMarks.t3},
+export const brands = [
+	{pale: false, pattern: /\bt3 ?code\b/iu, source: brandMarks.t3},
 	{pale: true, pattern: /\b(?:node|nodejs)(?:-MainThread)?\b/iu, source: artwork.nodejs},
 	{pale: false, pattern: /\bbun(?:\.native)?\b/u, source: artwork.bun},
 	{pale: false, pattern: /\b(?:postgres|postgresql|postmaster)\b/u, source: artwork.postgresql},
@@ -220,14 +220,14 @@ export function markOf(name: string, item: Option.Option<InventoryItem>) {
 	const process = pipe(
 		item,
 		Option.flatMap(Struct.get('processes')),
-		Option.getOrElse(Array.empty<Process>),
+		Option.getOrElse(Array.empty<ProcessTrack>),
 		Array.match({
 			onEmpty: Function.constant(''),
 			onNonEmpty: entries =>
 				Array.max(
 					entries,
-					Order.mapInput(Number.Order, (entry: Process) => entry.memory)
-				).name
+					Order.mapInput(Number.Order, (entry: ProcessTrack) => entry.memory)
+				).label.name
 		})
 	)
 	return pipe(

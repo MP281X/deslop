@@ -8,6 +8,7 @@ import {
 	appSearch,
 	directorySource,
 	incidentSearch,
+	incidentTrace,
 	logSearch,
 	operationRows,
 	parentSearch,
@@ -182,6 +183,9 @@ it('opens an app’s operations a level down and keeps a replayed incident throu
 	assert.strictEqual(print(parentSearch(app, {dismissed: false})), print(replaying))
 	// The trace an incident opens folded comes back to the replayed hour.
 	const traced = logSearch(replaying, {span: Option.none(), trace})
+	assert.strictEqual(print(incidentTrace(home, trace)), print(traced))
+	assert.strictEqual(print(incidentTrace(opened, trace)), print(traced))
+	assert.strictEqual(print(incidentTrace(traced, trace)), print(traced))
 	assert.strictEqual(levelOf(traced), 1)
 	assert.strictEqual(print(parentSearch(traced, {dismissed: true})), print(replaying))
 })

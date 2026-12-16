@@ -1,4 +1,4 @@
-import {Schema} from 'effect'
+import {Effect, Schema} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -6,7 +6,7 @@ import {Model} from 'effect/schema'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 export class ItemsError extends Schema.TaggedError<ItemsError, {readonly brand: unique symbol}>()('ItemsError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	message: Schema.String
 }) {}
 
