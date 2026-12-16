@@ -1,7 +1,7 @@
 .design-tile {
 	background: var(--tile);
 	border: 1px solid var(--hairline);
-	border-radius: 6px;
+	border-radius: 4px;
 	display: inline-flex;
 	flex: none;
 	height: 24px;

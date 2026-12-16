@@ -235,14 +235,6 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 	)
 }
 
-// The detail's header: the app's mark and the operation's name in mono.
-function header(h: WebHost, heading: ScopeScreen['operationHeading']) {
-	return Option.match(heading, {
-		onNone: () => ({code: true}),
-		onSome: found => ({code: true, lead: appTile(h, found.app)})
-	})
-}
-
 // An app's operations over the day, the failing first with their failed share; a row opens its runs.
 function appOperations(h: WebHost, screen: ScopeScreen) {
 	return list(h, {
@@ -298,10 +290,12 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
+		const app = heading?.app ?? Option.getOrUndefined(found.app)
 		return {
-			// The operation's own chart is the list's, cut to it.
+			code: true,
 			content: () => operation(h, screen, Option.some(found)),
-			...header(h, screen.operationHeading),
+			controls: [h.span.class('scope-when').children(Icon(h, 'clock', 14), found.age)],
+			lead: Predicate.isUndefined(app) ? undefined : appTile(h, app),
 			read: screen.detailRead,
 			title: heading?.name ?? found.title
 		}
@@ -309,8 +303,9 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 	// A failed read supplies the pane's own state. A loading one keeps the operation drawn when it is known, else the pane's skeleton.
 	if (found.state !== 'empty') {
 		return {
+			code: true,
 			content: Function.constUndefined,
-			...header(h, screen.operationHeading),
+			lead: Predicate.isUndefined(heading) ? undefined : appTile(h, heading.app),
 			read: screen.detailRead,
 			title: heading?.name ?? '',
 			waiting: Predicate.isUndefined(heading) ? undefined : () => operation(h, screen, Option.none())

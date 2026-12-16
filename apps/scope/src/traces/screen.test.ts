@@ -143,7 +143,11 @@ it('marks where a failure began, says it as an HTTP status from its request, and
 		...Array.makeBy(3, index => span(10 + index, '@deslop/gateway-server', 600, 0.1, Option.some(passed)))
 	]
 	assert.deepStrictEqual(Array.fromIterable(brokenSpans(spans)), [SpanLocator.key(request)])
-	assert.deepStrictEqual(failureOf(request), {code: 'POST api.example.com/mcp', text: 'HTTP 404 from'})
+	assert.deepStrictEqual(failureOf(request), {
+		code: 'POST api.example.com/mcp',
+		http: {host: 'api.example.com', path: 'POST /mcp', status: 'HTTP 404 Not Found'},
+		text: 'HTTP 404 from'
+	})
 	assert.deepStrictEqual(failureOf(failed(passed, 'Timeout')), {code: 'Span 4', text: 'Timeout in'})
 	const folded = waterfallSpans(spans, root.durationMs, {active: Option.none(), open: false})
 	assert.strictEqual(folded.hidden, 3)

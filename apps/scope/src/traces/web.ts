@@ -1,4 +1,18 @@
-import {Array, Duration, Effect, Function, MutableRef, Number, Option, Predicate, Schema, Stream, Struct} from 'effect'
+import {
+	Array,
+	Duration,
+	Effect,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Mount} from 'effect/ui'
 
@@ -99,7 +113,7 @@ export function waterfall(
 						.class('design-time-scale')
 						.attr('aria-label', `${unit.show(line.start)} to ${unit.figure(unit.show(line.end))}`)
 						.children(
-							host.span,
+							host.span.children('Span'),
 							host.span
 								.class('design-time-ticks')
 								.attr('aria-hidden', 'true')
@@ -108,7 +122,7 @@ export function waterfall(
 									host.span.children(end > start ? unit.tick(middle) : ''),
 									host.span.children(unit.figure(unit.tick(end)))
 								),
-							host.span
+							host.span.children('Time')
 						)
 				}
 				const state = Option.match(line.span, {onNone: Function.constant('passed' as const), onSome: stateOf})
@@ -138,7 +152,13 @@ export function waterfall(
 						'data-state': state === 'passed' ? undefined : state
 					})
 					.children(
-						host.span.class('design-time-label').children(host.span.attr('title', line.label).children(line.label)),
+						host.span
+							.class('design-time-label')
+							.children(
+								host.span
+									.attr('title', line.label)
+									.children(pipe(line.label, String.split(/(?<=\.)/u), Array.intersperse(host.wbr)))
+							),
 						host.span
 							.class('design-time-track')
 							.attr('aria-hidden', 'true')
@@ -173,15 +193,31 @@ export function waterfall(
 		)
 }
 
-// Why the trace failed, in one line: the failure's mark, then what failed and where, the place in mono.
-export function failureLine(h: WebHost, failure: {readonly code: string; readonly text: string}) {
-	return h.p
+// Keep the failing request and its duration together. Its host can wrap below.
+export function failureLine(
+	h: WebHost,
+	failure: {
+		readonly code: string
+		readonly duration?: string
+		readonly http?: {host: string; path: string; status: string}
+		readonly text: string
+	}
+) {
+	return h.div
 		.key('failure')
 		.class('scope-failure')
 		.attr('role', 'status')
 		.children(
 			stateMark(h, 'error'),
-			h.span.class('scope-failure-text').children(failure.text, ' ', h.code.children(failure.code))
+			h.span
+				.class('scope-failure-text')
+				.children(
+					Predicate.isUndefined(failure.http)
+						? [failure.text, ' ', h.code.children(failure.code)]
+						: [h.strong.children(failure.http.status), ' ', h.code.children(failure.http.path)]
+				),
+			Predicate.isNotUndefined(failure.duration) && h.span.class('scope-duration').children(failure.duration),
+			Predicate.isNotUndefined(failure.http) && h.span.class('scope-host').children(failure.http.host)
 		)
 }
 

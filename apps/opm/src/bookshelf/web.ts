@@ -40,7 +40,9 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 							back: Option.liftPredicate(
 								{
 									href: OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(screen.series)}})),
-									press: (el, event) => screen.choose(el, event, () => Option.some(LEAVE_CHAPTER))
+									label: 'Chapters',
+									press: (el, event) => screen.choose(el, event, () => Option.some(LEAVE_CHAPTER)),
+									symbol: 'book.closed.fill' as const
 								},
 								() => screen.preview.chosen
 							),

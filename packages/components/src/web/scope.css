@@ -73,11 +73,18 @@
 	min-height: 44px;
 }
 
+.scope-incident > .design-row-title {
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+}
+
 .scope-incident[aria-current='true'] > .design-row-title {
 	font-weight: 600;
 }
 
 .scope-incident > .design-row-value {
+	flex: none;
 	color: var(--ink2);
 	font-variant-numeric: tabular-nums;
 }
@@ -122,18 +129,43 @@
 	width: 100%;
 }
 
-/* Why the trace failed, on one line under the header. */
+.scope-when {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+	color: var(--ink2);
+	font: 400 12px/16px var(--font-sans);
+}
 .scope-failure {
 	align-items: center;
-	display: flex;
-	gap: 8px;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	gap: 4px 8px;
 	margin: 0;
 	min-height: 32px;
 }
-
 .scope-failure-text {
-	min-width: 0;
 	overflow-wrap: anywhere;
+}
+.scope-failure-text strong {
+	color: var(--error);
+	font-weight: 500;
+}
+.scope-host {
+	grid-column: 2/-1;
+	overflow-wrap: anywhere;
+	color: var(--ink2);
+	font: 400 12px/16px var(--font-sans);
+}
+.scope-duration {
+	font: 400 12px/16px var(--font-mono);
+}
+.scope-columns:empty {
+	display: none;
+}
+.scope-columns:empty + .split-section:has(.design-time-waterfall) > h2 {
+	position: absolute;
+	clip-path: inset(50%);
 }
 
 .scope-failure code,

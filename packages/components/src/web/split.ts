@@ -13,7 +13,7 @@ import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {DetailDrawn, KeepPlace, loadingPane} from './place.ts'
 import {meter} from './row.ts'
-import {ICON_SIZE, Icon} from './style.ts'
+import {Icon} from './style.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
@@ -45,8 +45,13 @@ export type ColumnOptions<M> = {
 	readonly waiting?: (() => View.Input<M>) | undefined
 }
 
-// When a detail opens another detail, Back stays visible even beside the list.
-export type BackOptions = {readonly href: string; readonly nested?: boolean; readonly press: Press}
+// A breadcrumb names the actual parent route. Plain and modified clicks follow the same address.
+export type BackOptions = {
+	readonly href: string
+	readonly label: string
+	readonly press: Press
+	readonly symbol: SymbolName
+}
 
 // A page of the current app, in its page menu.
 export type NavPage = {
@@ -84,6 +89,44 @@ function column<M>(
 				h.span.key('compact').attr('data-compact', '').children(pane.compactTitle)
 			]
 	const heading = String.isEmpty(pane.title) ? undefined : `split-title-${place.name}`
+	const lead = Predicate.isUndefined(pane.lead)
+		? undefined
+		: h.span.class('split-lead').attr('aria-hidden', 'true').children(pane.lead)
+	const name = h.h1.attrs({'data-code': pane.code === true ? '' : undefined, id: heading, tabindex: '-1'})
+	const path = Option.match(place.back, {
+		onNone: () => [
+			lead,
+			Predicate.isNotUndefined(heading) &&
+				name.children(
+					place.pages === true
+						? h.button
+								.key('switch')
+								.class('split-switch')
+								.attrs({popovertarget: PAGES, type: 'button'})
+								.children(title, Icon(h, 'chevron.down', 14))
+						: title
+				)
+		],
+		onSome: back =>
+			h.nav
+				.class('split-path')
+				.attr('aria-label', 'Breadcrumb')
+				.children(
+					back.press(
+						RowLink(h, Option.some(back.href))
+							.class('split-parent')
+							.attrs({'data-back': '', title: back.label})
+							.children(Icon(h, back.symbol, 16), h.span.children(back.label)),
+						ROW_OPEN
+					),
+					Predicate.isNotUndefined(heading) && [
+						Icon(h, 'chevron.right', 14),
+						name
+							.attrs({'aria-current': 'page', title: pane.title})
+							.children(lead ?? Icon(h, 'doc.text', 16), h.span.children(title))
+					]
+				)
+	})
 	return h.section
 		.key(place.name)
 		.class('split-column')
@@ -98,30 +141,7 @@ function column<M>(
 				.class('split-head')
 				.style(container)
 				.children(
-					Option.getOrUndefined(
-						Option.map(place.back, back =>
-							back.press(
-								RowLink(h, Option.some(back.href))
-									.class('split-back')
-									.attr('data-back', back.nested === true ? 'nested' : '')
-									.attr('aria-label', 'Back')
-									.children(Icon(h, 'chevron.left', 16)),
-								ROW_OPEN
-							)
-						)
-					),
-					Predicate.isNotUndefined(pane.lead) &&
-						h.span.class('split-lead').attr('aria-hidden', 'true').children(pane.lead),
-					Predicate.isNotUndefined(heading) &&
-						h.h1.attrs({'data-code': pane.code === true ? '' : undefined, id: heading, tabindex: '-1'}).children(
-							place.pages === true
-								? h.button
-										.key('switch')
-										.class('split-switch')
-										.attrs({popovertarget: PAGES, type: 'button'})
-										.children(title, Icon(h, 'chevron.down', 14))
-								: title
-						),
+					path,
 					Predicate.isNotUndefined(place.notice) && readNotice(h, place.notice, place.name),
 					Predicate.isNotUndefined(pane.status) && h.span.class('split-status').children(pane.status),
 					Predicate.isNotUndefined(pane.subtitle) &&
@@ -200,7 +220,7 @@ export function splitPane<M>(
 		.onMount(KeepPlace({}))
 		.attrs({
 			'data-beside': options.beside === true ? '' : undefined,
-			'data-open': Option.isSome(options.back) ? '' : undefined
+			'data-open': Option.isSome(options.back) ? Option.getOrElse(options.detailKey, Function.constant('')) : undefined
 		})
 		.children(
 			Array.isReadonlyArrayNonEmpty(options.pages ?? []) &&
@@ -404,7 +424,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 				const content = Option.match(action.symbol, {
 					onNone: () => label,
 					onSome: name => [
-						Icon(h, name, ICON_SIZE),
+						Icon(h, name, 16),
 						// The primary action keeps its verb beside its symbol.
 						action.primary && h.span.class('split-action-label').children(label)
 					]
@@ -444,7 +464,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 						Button(h, {props: {}})
 							.class('design-control design-icon-control design-toolbar-symbol')
 							.attrs({'aria-controls': narrowId, 'aria-label': 'More', popovertarget: narrowId, title: 'More'})
-							.children(Icon(h, 'ellipsis', ICON_SIZE)),
+							.children(Icon(h, 'ellipsis', 16)),
 						Menu(h, {choose: toolbar.choose, id: narrowId, items: narrow.items, label: 'More'}).attr('popover', 'auto')
 					)
 		)

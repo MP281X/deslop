@@ -12,7 +12,7 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {DeployRoute, appOf, isDetail} from '#reads'
 
-import {appDetail, routeDepth, selectRoute} from '#app-detail/screen.ts'
+import {appDetail, listRoute, routeDepth, selectRoute} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
 import {absenceConfirmed, listItem, rowsOf, inventoryFields, inventoryMessages} from '#inventory/screen.ts'
@@ -208,6 +208,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 					})
 				)
 			: undefined,
+		parent: listRoute(model.route, {missing: missingApp(model.route, model.inventory)}),
 		reads: [model.inventory, model.metrics, model.appHistory],
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,

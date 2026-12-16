@@ -21,9 +21,6 @@
 		width: 36px;
 		height: 36px;
 	}
-	.auth-person .design-menu-item {
-		min-height: 44px;
-	}
 	[data-pane='detail'] .split-controls [aria-label='End session'] {
 		color: var(--error);
 	}

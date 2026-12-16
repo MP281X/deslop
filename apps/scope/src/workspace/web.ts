@@ -5,9 +5,10 @@ import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebVocabulary} from '@deslop/components/web/page'
 import {headerActions, splitPane} from '@deslop/components/web/split'
+import type {BackOptions} from '@deslop/components/web/split'
 
 import {scopeApp} from '#app'
-import {ScopeRoute} from '#reads'
+import {appPageOf, ScopeRoute, viewOf, type Search} from '#reads'
 
 import {detail} from '#detail/web.ts'
 import {home} from '#list/web.ts'
@@ -17,6 +18,18 @@ import {SourceBrowser} from '#search/screen.ts'
 import {closeButton, reloadSearch, SaveSearch, searchField, viewPages} from '#search/web.ts'
 
 const ui = webComponents<never>()
+
+function parent(search: Search, press: BackOptions['press']) {
+	const target = parentSearch(search, {dismissed: false})
+	const link = {href: ScopeRoute.print(ScopeRoute.Home({search: target})), press}
+	if (Option.isSome(target.trace)) return {...link, label: 'Trace', symbol: 'list.bullet' as const}
+	if (appPageOf(target)) return {...link, label: 'Operations', symbol: 'list.bullet' as const}
+	if (viewOf(target) === 'logs') return {...link, label: 'Logs', symbol: 'doc.text' as const}
+	if (viewOf(target) === 'metrics') return {...link, label: 'Metrics', symbol: 'waveform.path.ecg' as const}
+	return appPageOf(search)
+		? {...link, label: 'Runs', symbol: 'waveform.path.ecg' as const}
+		: {...link, label: 'Incidents', symbol: 'waveform.path.ecg' as const}
+}
 
 // Scope's one screen: every app's hour and the last ten days' incidents, beside what was chosen.
 export function ScopeWebApp(elements: WebVocabulary) {
@@ -40,16 +53,8 @@ export function ScopeWebApp(elements: WebVocabulary) {
 						h.div.onMount(SaveSearch({owner: screen.searchOwner, value: filter.value})).children(
 							splitPane(h, {
 								app: 'scope',
-								back: Option.liftPredicate(
-									{
-										// The list's address: the operations, metrics or logs it was opened from.
-										href: ScopeRoute.print(
-											ScopeRoute.Home({search: parentSearch(screen.route.search, {dismissed: true})})
-										),
-										press: screen.selection.back
-									},
-									() => screen.depth > 0
-								),
+								back:
+									screen.depth > 0 ? Option.some(parent(screen.route.search, screen.selection.back)) : Option.none(),
 								beside: screen.detail.state !== 'empty' || Option.isSome(screen.metric),
 								detail: Option.match(screen.metric, {
 									onNone: () => detail(h, screen),

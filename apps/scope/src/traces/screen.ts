@@ -155,6 +155,8 @@ export function detailOf(options: {
 	const start = Option.match(active.summary, {onNone: () => trace.start, onSome: summary => summary.start})
 
 	return {
+		age: agoOf(start, options.now),
+		app: Option.map(root, span => appName(span.service)),
 		chart: {
 			active: Option.map(focus, SpanLocator.key),
 			duration: trace.durationMs,
@@ -163,12 +165,11 @@ export function detailOf(options: {
 			spans: trace.spans,
 			width: options.chartWidth
 		} satisfies Chart,
-		// The trace's name, its age and how many spans it kept, such as `8a24724 · 1 h ago · 36 spans`.
 		// Why the trace failed, from the span where it broke.
 		failure: pipe(
 			trace.failure,
 			Option.flatMap(locator => Array.findFirst(trace.spans, span => SpanLocator.same(span, locator))),
-			Option.map(failureOf)
+			Option.map(span => ({...failureOf(span), duration: durationOf(span.durationMs)}))
 		),
 		line: pipe(
 			[label, ageOf(start, options.now), durationOf(trace.durationMs)],

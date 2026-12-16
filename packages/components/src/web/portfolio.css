@@ -173,12 +173,16 @@ body,
 	width: 2.75rem;
 	height: 2.75rem;
 	border: 1px solid var(--border);
-	border-radius: 50%;
-	background: var(--muted);
+	border-radius: 0;
+	background: transparent;
+	@media (pointer: fine) {
+		width: 2rem;
+		height: 2rem;
+	}
 	color: var(--foreground);
 	& .portfolio-icon {
-		width: 1.25rem;
-		height: 1.25rem;
+		width: 1rem;
+		height: 1rem;
 		color: inherit;
 	}
 	@media (hover: hover) {

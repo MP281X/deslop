@@ -159,6 +159,7 @@ export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 								)
 						]
 					}),
+				lead: Icon(h, 'tag', 16),
 				read: screen.pageRead,
 				subtitle: countOf(found.notes.length, 'note', 'notes'),
 				title: found.tag

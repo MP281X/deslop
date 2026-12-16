@@ -232,6 +232,7 @@ const Screen = definition.make({
 				answered: Array.filter(model.shares, share => share.state !== 'sending'),
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
+			showList: p.part((el, event: string) => el.on(event, Message.ShowList())),
 			stale: read.stale,
 			// The text typed in the sheet, else the failed booking tried again.
 			submit: p.part((el, event: string, typed: (payload: unknown) => Option.Option<string>) =>

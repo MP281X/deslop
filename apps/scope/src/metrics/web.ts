@@ -17,11 +17,12 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {chartBars, metricFacts, metricHeadline, metricKpis, figureText} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
+import {appTile} from '#activity/web.ts'
 import {retryRow} from '#list/web.ts'
 
 // A metric's detail beside or over the list: its chart over the range, its facts, then one row per label value.
 export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, retry: Press): ColumnOptions<never> {
-	const heading = {subtitle: metric.app, title: metric.name}
+	const heading = {lead: appTile(h, metric.app), subtitle: metric.app, title: metric.name}
 	return Option.match(AsyncResult.value(metric.result), {
 		onNone: () => ({content: Function.constUndefined, read: metric.read, ...heading}),
 		onSome: detail => {

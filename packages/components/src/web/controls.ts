@@ -15,11 +15,11 @@ const BUTTON = {
 	alignItems: 'center',
 	backgroundColor: 'transparent',
 	borderColor: colors.edge,
-	borderRadius: '6px',
+
 	borderStyle: 'solid',
 	borderWidth: '1px',
 	display: 'flex',
-	font: '500 14px/20px var(--font-sans)',
+	font: '500 12px/16px var(--font-sans)',
 	justifyContent: 'center',
 	minHeight: '32px',
 	paddingInline: '12px'
@@ -30,7 +30,7 @@ export function webLabel(item: Control) {
 	return Option.getOrElse(item.webLabel, () => item.label)
 }
 
-// The popover under a menu, the one elevated surface: items sit 4 px inside it, so their radius is 10 − 4 = 6. Each is its symbol and label, destructive ones in red after a separator.
+// A menu item pairs a symbol with its label. Destructive commands follow a separator.
 export function Menu<M>(
 	h: Html.H<M>,
 	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly MenuItem[]; label: string; prompt?: string}

@@ -10,7 +10,7 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {Action, StashRoute, articleOf, navigation, parentOf, newestTag, tagOf, rangeOf} from '#reads'
 
-import {Message, paneOf, settle, tagOfRowId, tagPreviews, valueOf} from '#home/screen.ts'
+import {Message, paneOf, settle, tagOfRowId, tagPreviews, valueOf, viewOf} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
@@ -25,7 +25,7 @@ export function selected(id: string): Option.Option<Message> {
 // The save the detail shows: the one chosen, else on the home's saves the newest ready one, the list's first row that opens, so the open Duo's second screen is the row the list selects. Over the tags, the detail opens on a tag.
 export function shownArticle(model: Model) {
 	return Option.orElse(articleOf(model.route), () =>
-		StashRoute.isAnyOf(['Home'])(model.route) && model.view === 'saves'
+		StashRoute.isAnyOf(['Home'])(model.route) && viewOf(model.route) === 'saves'
 			? pipe(
 					valueOf(model.notes),
 					Array.findFirst(note => note.status === 'ready'),

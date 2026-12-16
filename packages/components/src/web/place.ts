@@ -4,6 +4,7 @@ import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {watch} from './layout.ts'
+import {ROW_OPEN} from './menu.ts'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
 import {row, stack, visuallyHidden} from '#src/web/styles.ts'
@@ -73,6 +74,13 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		const hidden = new WeakSet<Element>()
 		const focused = new WeakMap<Element, HTMLElement>()
 		const state = {frame: 0, pane: node}
+		const openers = new WeakMap<Element, HTMLAnchorElement>()
+		// The link that opened the reader may be a cause under a selected incident.
+		function opened(event: Event) {
+			if (!(event.target instanceof HTMLAnchorElement)) return
+			const list = event.target.closest<HTMLElement>('[data-pane="list"]')
+			if (Predicate.isNotNull(list)) openers.set(list, event.target)
+		}
 		function scrolled(event: Event) {
 			if (
 				event.target instanceof HTMLElement &&
@@ -89,13 +97,23 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			// Tabbing through the list on the way to the reader can pass its opener.
 			if (pane.getAttribute('data-pane') === 'detail') {
 				const list = pane.parentElement?.querySelector<HTMLElement>('[data-pane="list"]')
-				const opener = list?.querySelector<HTMLElement>('a[aria-current="true"]')
-				if (list instanceof HTMLElement && opener instanceof HTMLElement) focused.set(list, opener)
+				if (list instanceof HTMLElement) {
+					const prior = openers.get(list)
+					const opener = prior?.isConnected === true ? prior : list.querySelector<HTMLElement>('a[aria-current="true"]')
+					if (opener instanceof HTMLElement) focused.set(list, opener)
+				}
 			}
 			focused.set(pane, event.target)
 			state.pane = pane
 		}
 
+		// Returning to a list or the same pane restores its link. A fold can leave it off screen.
+		function focusPane(pane: HTMLElement) {
+			const prior = pane === state.pane || pane.getAttribute('data-pane') === 'list' ? focused.get(pane) : undefined
+			const target = prior?.isConnected === true ? prior : fallback(pane)
+			target?.focus({preventScroll: true})
+			target?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+		}
 		function restore(options: {removed?: HTMLButtonElement} = {}) {
 			cancelAnimationFrame(state.frame)
 			state.frame = requestAnimationFrame(() => {
@@ -107,24 +125,31 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				) {
 					return
 				}
-				// A full-screen reader hides both columns. Returning to the same one restores its link, too.
-				if (state.pane.checkVisibility()) {
-					const prior = focused.get(state.pane)
-					const target = prior?.isConnected === true ? prior : fallback(state.pane)
-					target?.focus({preventScroll: true})
-					return
-				}
+				if (state.pane.checkVisibility()) return focusPane(state.pane)
 				for (const pane of node.querySelectorAll<HTMLElement>(':scope > [data-pane]')) {
-					if (pane.checkVisibility()) {
-						const prior = focused.get(pane)
-						const target =
-							pane.getAttribute('data-pane') === 'list' && prior?.isConnected === true ? prior : fallback(pane)
-						target?.focus({preventScroll: true})
-						return
-					}
+					if (pane.checkVisibility()) return focusPane(pane)
 				}
 			})
 		}
+		// At desktop widths closing a detail can leave both panes visible. No resize fires.
+		const selection = new MutationObserver(() => {
+			const list = node.querySelector<HTMLElement>(':scope > [data-pane="list"]')
+			if (Predicate.isNull(list)) return
+			if (node.hasAttribute('data-open')) {
+				// Returning from a nested detail can leave its original link mounted in the list.
+				const prior = openers.get(list)
+				if (Predicate.isNotUndefined(prior) && prior.href !== node.ownerDocument.URL) {
+					openers.delete(list)
+					focused.delete(list)
+				}
+				return
+			}
+			openers.delete(list)
+			if (state.pane.getAttribute('data-pane') !== 'detail') return
+			state.pane = list
+			restore()
+		})
+		selection.observe(node, {attributeFilter: ['data-open']})
 		const resized = new ResizeObserver(entries => {
 			// A resize within a visible pane leaves focus where the user put it.
 			if (
@@ -150,11 +175,14 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		}
 		for (const pane of node.querySelectorAll(':scope > [data-pane]')) resized.observe(pane)
 		node.addEventListener('scroll', scrolled, {capture: true, passive: true})
+		node.addEventListener(ROW_OPEN, opened, true)
 		node.addEventListener('focusin', focusIn)
 		node.addEventListener('focusout', focusOut)
 		return () => {
 			cancelAnimationFrame(state.frame)
 			resized.disconnect()
+			selection.disconnect()
+			node.removeEventListener(ROW_OPEN, opened, true)
 			node.removeEventListener('scroll', scrolled, {capture: true})
 			node.removeEventListener('focusin', focusIn)
 			node.removeEventListener('focusout', focusOut)
