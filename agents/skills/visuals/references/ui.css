@@ -74,7 +74,7 @@ button svg {
 	outline-offset: 2px;
 }
 
-/* After and Before share the width. Variants and a journey's steps keep 280px each and snap sideways past that, with the next one in view. */
+/* After and Before share the width. Variants and a journey's steps keep their mock's drawn width, or 280px, and snap sideways past that with the next one in view. */
 .grid,
 .rail {
 	display: grid;
@@ -83,7 +83,7 @@ button svg {
 	column-gap: var(--gap);
 }
 .rail {
-	grid-auto-columns: max(min(280px, 78%), calc((100% - (var(--n) - 1) * var(--gap)) / var(--n)));
+	grid-auto-columns: max(min(var(--w, 280px), 92%), calc((100% - (var(--n) - 1) * var(--gap)) / var(--n)));
 	overflow-x: auto;
 	scroll-snap-type: x mandatory;
 	scrollbar-width: thin;

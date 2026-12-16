@@ -212,6 +212,11 @@ function panel(title, columns, note = '', pick = '') {
 		(note ? '<small>' + text(note) + '</small>' : '') +
 		'</header>' +
 		body
+	// A rail shows each mock at the width it was drawn, so a wide sheet stays legible and the next variant peeks in.
+	for (const rail of section.querySelectorAll('.rail')) {
+		const widths = [...rail.querySelectorAll('.draw')].map(mock => Number(mock.dataset.w))
+		if (widths.length) rail.style.setProperty('--w', Math.max(...widths) + 'px')
+	}
 	if (FRAME) {
 		if (labels.filter(label => label === FRAME.choice).length !== 1) throw Error('Expected one accepted column')
 		if (FRAME.step > steps) throw Error('Missing accepted frame')

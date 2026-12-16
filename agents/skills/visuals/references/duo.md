@@ -50,7 +50,7 @@ panel('Row stays put', [
 ])
 ```
 
-- **Frames.** No frame is taller than 420px, or 300px under 640px, and none sits in a card. Variants and steps keep 280px each and snap sideways past that. After and Before always share the width.
+- **Frames.** No frame is taller than 420px, or 300px under 640px, and none sits in a card. Variants and steps keep the width their mock was drawn at, or 280px, and snap sideways past that. After and Before always share the width.
 - **Mocks.** `crop(width, html)` draws the real app UI at `width` px, the narrowest it holds, and scales to fit the frame. In the sibling CSS, `:scope` is the mock's root: set the app's background, colour and padding there. Label mockups with `note`.
 - **Captures.** `shot(key, alt, w, h, ...marks)` takes marks as `[tone, x, y, width, height]` in capture pixels; one `['area', x, y, width, height]` shows only that region so it stays legible. `clip(key, poster, alt, w, h)` gets one Play control per section. Match task, data, viewport, start and duration across sides. `file(key)` gives a mock a media URL.
 - **Marks.** `data-mark="add|chg|del|tap"` on the changed element: green added, amber changed, red removed, blue tapped. A mark that would be clipped turns inward.
