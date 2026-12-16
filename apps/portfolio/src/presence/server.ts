@@ -9,6 +9,7 @@ import {
 	Function,
 	Layer,
 	MutableHashMap,
+	MutableRef,
 	MutableHashSet,
 	HashSet,
 	Option,
@@ -103,10 +104,36 @@ function sceneAt(visitors: Visitors, seconds: number) {
 	} satisfies {bots: Visitors; visitors: Visitors}
 }
 
+function identity(session: Guest, owner: Option.Option<UserId>) {
+	const github = Option.flatMap(session.user, user =>
+		Option.isSome(String.match(user.id, /^github:[1-9]\d*$/u))
+			? Schema.decodeOption(GitHubLogin)(user.name)
+			: Option.none()
+	)
+	return {
+		github: Option.isSome(github),
+		isOwner: Option.exists(session.user, user => Option.contains(owner, user.id)),
+		key: Option.match(session.user, {onNone: () => `guest:${session.id}`, onSome: user => `account:${user.id}`}),
+		name: Option.getOrElse(github, () => `Guest-${String.slice(session.id, 0, 6)}`)
+	}
+}
+
+type Socket = {
+	connection: number
+	counted: MutableRef.MutableRef<boolean>
+	due: Option.Option<DateTime.Utc>
+	point: MutableRef.MutableRef<{color: Color; x: number; y: number}>
+	verified: boolean
+}
+
 export class Presence extends Context.Service<
 	Presence,
 	{
-		readonly join: (payload: JoinVisitor, connection: number, session: Guest) => Stream.Stream<Scene, PresenceError>
+		readonly join: (
+			payload: JoinVisitor,
+			connection: number,
+			sessions: Stream.Stream<Guest>
+		) => Stream.Stream<Scene, PresenceError>
 		readonly move: (payload: MoveVisitor, connection: number) => Effect.Effect<void, PresenceError>
 		readonly owner: Option.Option<UserId>
 		readonly visits: Stream.Stream<void>
@@ -124,7 +151,7 @@ export class Presence extends Context.Service<
 			const visits = yield* Queue.sliding<void>(1)
 			const random = yield* SecureRandom.SecureRandom
 			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
-			const connections = MutableHashMap.empty<number, {due: Option.Option<DateTime.Utc>; id: VisitorId}>()
+			const connections = MutableHashMap.empty<number, {id: VisitorId; socket: Socket}>()
 			// One cursor per signed-in account or guest session; a visitor remains until its last tab or device closes.
 			const room = yield* SubscriptionRef.make<{
 				guests: Record<string, {id: VisitorId; tabs: number}>
@@ -158,127 +185,130 @@ export class Presence extends Context.Service<
 				const joined = Option.getOrUndefined(MutableHashMap.get(connections, connection))
 				if (Predicate.isUndefined(joined)) return yield* PresenceError.make({message: 'Join the room first'})
 				const now = yield* DateTime.now
-				const due = Option.getOrElse(joined.due, () => now)
+				const due = Option.getOrElse(joined.socket.due, () => now)
 				if (DateTime.isLessThan(now, DateTime.subtractDuration(due, MOVE_SPACING))) {
 					return yield* PresenceError.make({message: 'Cursor changes are arriving too fast'})
 				}
-				joined.due = Option.some(pipe(due, DateTime.max(now), DateTime.addDuration(MOVE_SPACING)))
-				return joined.id
+				joined.socket.due = Option.some(pipe(due, DateTime.max(now), DateTime.addDuration(MOVE_SPACING)))
+				return joined
 			})
 
-			return Presence.of({
-				join: (payload, connection, session) =>
-					// The lifetime of a visit stays in the room.
-					Stream.withSpan(
-						Stream.unwrap(
-							Effect.gen(function* () {
-								// A guest cookie alone must never move a signed-in cursor or inherit its label.
-								const github = Option.flatMap(session.user, user =>
-									Option.isSome(String.match(user.id, /^github:[1-9]\d*$/u))
-										? Schema.decodeOption(GitHubLogin)(user.name)
-										: Option.none()
-								)
-								const name = Option.getOrElse(github, () => `Guest-${String.slice(session.id, 0, 6)}`)
-								const key = Option.match(session.user, {
-									onNone: () => `guest:${session.id}`,
-									onSome: user => `account:${user.id}`
-								})
-								const isOwner = Option.exists(session.user, user => Option.contains(owner, user.id))
-								// 48 random bits: unique among 128 visitors and unrelated to the key.
-								const fresh = VisitorId.make(
-									`v-${pipe(yield* random.uuidV4(), String.replace('-', ''), String.slice(0, 12))}`
-								)
+			const enter = Effect.fnUntraced(function* (socket: Socket, person: ReturnType<typeof identity>) {
+				const connection = socket.connection
+				const point = MutableRef.get(socket.point)
+				const key = person.key
+				// 48 random bits: unique among 128 visitors and unrelated to the key.
+				const fresh = VisitorId.make(`v-${pipe(yield* random.uuidV4(), String.replace('-', ''), String.slice(0, 12))}`)
 
-								const joined = yield* Effect.acquireRelease(
-									SubscriptionRef.modify(room, scene => {
-										const guest = Record.get(scene.guests, key)
-										if (
-											MutableHashMap.has(connections, connection) ||
-											MutableHashMap.size(connections) >= 256 ||
-											(Option.isNone(guest) && scene.visitors.length >= ROOM_SIZE)
-										) {
-											return [Option.none(), scene]
-										}
-										const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
-										// During an outage Auth cannot rule out a self-visit.
-										if (isOwner || !session.authAvailable) MutableHashSet.add(silent, id)
-										MutableHashMap.set(connections, connection, {due: Option.none(), id})
-										return [
-											Option.some(id),
-											{
-												...scene,
-												guests: {
-													...scene.guests,
-													[key]: {
-														id,
-														tabs: Option.match(guest, {
-															onNone: Function.constant(1),
-															onSome: present => Number.increment(present.tabs)
-														})
-													}
-												},
-												visitors: Option.isNone(guest)
-													? Array.append(
-															scene.visitors,
-															Visitor.make({
-																color: availableColor(scene.visitors, payload.color),
-																github: Option.isSome(github),
-																id,
-																name,
-																...pipe(
-																	payload.at,
-																	Option.getOrElse(Function.constant({x: 0.5, y: 0.5})),
-																	Struct.pick(['x', 'y'])
-																)
-															})
-														)
-													: scene.visitors
-											}
-										]
-									}),
-									Option.match({
-										onNone: () => Effect.void,
-										onSome: leaving =>
-											SubscriptionRef.update(room, scene => {
-												MutableHashMap.remove(connections, connection)
-												const guest = Option.getOrUndefined(Record.get(scene.guests, key))
-												if (Predicate.isUndefined(guest)) return scene
-												if (guest.tabs > 1) {
-													return {
-														...scene,
-														guests: {...scene.guests, [key]: {id: leaving, tabs: Number.decrement(guest.tabs)}}
-													}
-												}
-												MutableHashSet.remove(silent, leaving)
-												const visitors = Array.filter(scene.visitors, Predicate.not(Visitor.withId(leaving)))
-												return {guests: Record.remove(scene.guests, key), visitors}
+				const joined = yield* Effect.acquireRelease(
+					SubscriptionRef.modify(room, scene => {
+						const guest = Record.get(scene.guests, key)
+						if (
+							MutableHashMap.has(connections, connection) ||
+							MutableHashMap.size(connections) >= 256 ||
+							(Option.isNone(guest) && scene.visitors.length >= ROOM_SIZE)
+						) {
+							return [Option.none(), scene]
+						}
+						const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
+						if (person.isOwner || MutableRef.get(socket.counted)) MutableHashSet.add(silent, id)
+						MutableHashMap.set(connections, connection, {id, socket})
+						return [
+							Option.some(id),
+							{
+								...scene,
+								guests: {
+									...scene.guests,
+									[key]: {
+										id,
+										tabs: Option.match(guest, {
+											onNone: Function.constant(1),
+											onSome: present => Number.increment(present.tabs)
+										})
+									}
+								},
+								visitors: Option.isNone(guest)
+									? Array.append(
+											scene.visitors,
+											Visitor.make({
+												...point,
+												color: availableColor(scene.visitors, point.color),
+												github: person.github,
+												id,
+												name: person.name
 											})
-									})
+										)
+									: scene.visitors
+							}
+						]
+					}),
+					Option.match({
+						onNone: () => Effect.void,
+						onSome: leaving =>
+							SubscriptionRef.update(room, scene => {
+								MutableRef.set(
+									socket.point,
+									pipe(
+										Array.findFirst(scene.visitors, Visitor.withId(leaving)),
+										Option.getOrElse(Function.constant(point)),
+										Struct.pick(['color', 'x', 'y'])
+									)
 								)
-								if (Option.isNone(joined)) {
-									return yield* PresenceError.make({message: 'Room capacity reached or connection already joined'})
+								MutableRef.set(socket.counted, MutableHashSet.has(silent, leaving))
+								MutableHashMap.remove(connections, connection)
+								const guest = Option.getOrUndefined(Record.get(scene.guests, key))
+								if (Predicate.isUndefined(guest)) return scene
+								if (guest.tabs > 1) {
+									return {...scene, guests: {...scene.guests, [key]: {id: leaving, tabs: Number.decrement(guest.tabs)}}}
 								}
-								const own = joined.value
-								// Seed the socket from the room while the throttled publication catches up.
-								const bots = (yield* SubscriptionRef.get(published)).bots
-								const visitors = (yield* SubscriptionRef.get(room)).visitors
-								const initial = Scene.make({bots, own, visitors})
-								const changes = SubscriptionRef.changes(published).pipe(
-									Stream.filter(scene => Array.some(scene.visitors, Visitor.withId(own))),
-									Stream.map(scene => Scene.make({...scene, own}))
-								)
-								return Stream.succeed(initial).pipe(
-									Stream.concat(changes),
-									Stream.buffer({capacity: 1, strategy: 'sliding'})
-								)
+								MutableHashSet.remove(silent, leaving)
+								const visitors = Array.filter(scene.visitors, Predicate.not(Visitor.withId(leaving)))
+								return {guests: Record.remove(scene.guests, key), visitors}
 							})
-						),
-						'Presence.join',
-						{sampled: false}
-					),
+					})
+				)
+				if (Option.isNone(joined)) {
+					return yield* PresenceError.make({message: 'Room capacity reached or connection already joined'})
+				}
+				const own = joined.value
+				// Seed the socket from the room while the throttled publication catches up.
+				const bots = (yield* SubscriptionRef.get(published)).bots
+				const visitors = (yield* SubscriptionRef.get(room)).visitors
+				const initial = Scene.make({bots, own, visitors})
+				const changes = SubscriptionRef.changes(published).pipe(
+					Stream.filter(scene => Array.some(scene.visitors, Visitor.withId(own))),
+					Stream.map(scene => Scene.make({...scene, own}))
+				)
+				return Stream.succeed(initial).pipe(Stream.concat(changes), Stream.buffer({capacity: 1, strategy: 'sliding'}))
+			})
+			return Presence.of({
+				join: (payload, connection, sessions) =>
+					Stream.suspend(() => {
+						// Auth can change the label or the room key, but it doesn't start a new visit.
+						const socket: Socket = {
+							connection,
+							counted: MutableRef.make(false),
+							due: Option.none(),
+							point: MutableRef.make({
+								color: payload.color,
+								...pipe(payload.at, Option.getOrElse(Function.constant({x: 0.5, y: 0.5})), Struct.pick(['x', 'y']))
+							}),
+							verified: false
+						}
+						return sessions.pipe(
+							Stream.map(session => {
+								socket.verified = session.authAvailable
+								return identity(session, owner)
+							}),
+							Stream.changesWith((a, b) => a.key === b.key && a.name === b.name),
+							Stream.switchMap(person => Stream.unwrap(enter(socket, person))),
+							Stream.withSpan('Presence.join', {sampled: false})
+						)
+					}),
 				// Anyone may send 20 moves a second per socket, so both presence spans stay unsampled.
 				move: Effect.fn('Presence.move', {sampled: false})(function* (payload, connection) {
-					const id = yield* admit(connection)
+					const joined = yield* admit(connection)
+					const id = joined.id
 					yield* SubscriptionRef.updateSome(room, scene => {
 						const index = Option.getOrUndefined(Array.findFirstIndex(scene.visitors, Visitor.withId(id)))
 						if (Predicate.isUndefined(index)) return Option.none()
@@ -288,7 +318,7 @@ export class Presence extends Context.Service<
 							Array.replace(scene.visitors, index, Visitor.moved(visitor, payload))
 						)
 						if (Predicate.isUndefined(visitors)) return Option.none()
-						if (!MutableHashSet.has(silent, id)) {
+						if (joined.socket.verified && !MutableHashSet.has(silent, id)) {
 							MutableHashSet.add(silent, id)
 							Queue.offerUnsafe(visits, undefined)
 						}
