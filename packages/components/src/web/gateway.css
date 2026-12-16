@@ -125,7 +125,7 @@
 .gateway-servers > h2 .split-trailing > :last-child {
 	padding-inline-start: 8px;
 }
-:is(.gateway-servers, .gateway-keys) > h2 > .split-trailing {
+[data-app='gateway'] :is(.gateway-servers, .gateway-keys) > h2 > .split-trailing {
 	display: contents;
 }
 .gateway-servers .split-trailing > :first-child,

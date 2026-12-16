@@ -206,7 +206,7 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 							connections && h.span.children('Status')
 						]
 					}).class(connections ? 'gateway-servers' : 'gateway-keys'),
-					connections && count
+					connections && filtering && count
 				]
 			}),
 			filtering &&
