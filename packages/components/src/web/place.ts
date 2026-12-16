@@ -160,7 +160,10 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 					}
 					if (!hidden.delete(entry.target)) return found
 					const scroller = entry.target.querySelector('[data-scroll]')
-					if (Predicate.isNotNull(scroller)) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
+					// A parent link can already have restored focus before this resize arrives.
+					if (Predicate.isNotNull(scroller) && !scroller.contains(entry.target.ownerDocument.activeElement)) {
+						scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
+					}
 					return true
 				})
 			) {
