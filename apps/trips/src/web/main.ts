@@ -118,10 +118,12 @@ const openTicket = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.
 	})
 	if (at !== MutableRef.get(epoch)) return yield* FlightsError.make({message: 'Session changed.'})
 	const url = URL.createObjectURL(new Blob([new Uint8Array(ticket.data)], {type: ticket.mime}))
-	if (ticket.mime === 'application/vnd.apple.pkpass') {
+	// Browsers without a PDF viewer leave an empty tab when handed a PDF blob.
+	const pass = ticket.mime === 'application/vnd.apple.pkpass'
+	if (pass || (ticket.mime === 'application/pdf' && !navigator.pdfViewerEnabled)) {
 		const link = document.createElement('a')
 		link.href = url
-		link.download = `ticket-${id}.pkpass`
+		link.download = `ticket-${id}.${pass ? 'pkpass' : 'pdf'}`
 		link.click()
 	} else {
 		// Use the browser’s zoomable document viewer. A blocked tab still opens the ticket in this window.
