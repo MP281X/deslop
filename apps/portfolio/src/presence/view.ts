@@ -110,14 +110,6 @@ function Footer<M>(h: WebHost<M>, roster: PresenceModel['roster'], color: Presen
 		)
 	}
 	return h.footer.children(
-		h.div
-			.class('portfolio-strip')
-			.attrs({'aria-hidden': 'true', tabindex: '-1'})
-			.children(
-				Array.map(visitors, person =>
-					h.div.key(person.id).style({'--cursor-color': person.color}).children(Icon(h, 'cursor'), Name(h, person))
-				)
-			),
 		h.div.children(
 			h.div
 				.class('portfolio-presence')

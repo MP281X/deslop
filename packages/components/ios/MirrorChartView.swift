@@ -59,6 +59,9 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var readouts: [String] = []
   @Field var span: String = ""
   @Field var label: String = ""
+  @Field var history = false
+  @Field var verticalGuide = true
+  @Field var activity = false
   @Field var line = false
   @Field var unit: MirrorUnit = .count
   var onScrub = EventDispatcher()
@@ -71,18 +74,68 @@ struct MirrorChartView: ExpoSwiftUI.View {
     self.props = props
   }
 
+  @ViewBuilder
   var body: some View {
-    MirrorChart(
-      up: props.up.map(\.bar),
-      down: props.down.map(\.bar),
-      slots: props.slots,
-      ticks: props.ticks.map(\.value),
-      readouts: props.readouts,
-      span: props.span,
-      label: props.label,
-      unit: props.unit,
-      line: props.line,
-      scrubbing: { slot in props.onScrub(["scrub": slot ?? -1]) }
-    )
+    if props.activity {
+      Canvas { context, size in
+        let slot = size.width / CGFloat(max(props.slots, 1))
+        let baseline = size.height * 0.7
+        context.fill(Path(CGRect(x: 0, y: baseline, width: size.width, height: 0.5)), with: .color(.secondary.opacity(0.5)))
+        for (bars, extent) in [(props.up, -baseline), (props.down, size.height - baseline)] {
+          for bar in bars {
+            let rect = CGRect(x: (CGFloat(bar.x) + 0.1) * slot, y: baseline, width: slot * 0.8, height: extent * CGFloat(bar.y))
+            context.fill(Path(rect.standardized), with: .color(bar.color ?? .gray))
+          }
+        }
+      }
+    } else if props.history && !props.line {
+      history
+    } else {
+      MirrorChart(
+        up: props.up.map(\.bar),
+        down: props.down.map(\.bar),
+        slots: props.slots,
+        ticks: props.ticks.map(\.value),
+        readouts: props.readouts,
+        span: props.span,
+        label: props.label,
+        unit: props.unit,
+        line: props.line,
+        scrubbing: { slot in props.onScrub(["scrub": slot ?? -1]) }
+      )
+      .background { if props.history { history } }
+    }
+  }
+
+  // Static histories have no gesture, fitted axis or empty-state overlay. Even a quiet row keeps its guides.
+  private var history: some View {
+    let bars = props.line ? [] : props.up
+    let vertical = props.verticalGuide
+    let slots = props.slots
+    return Canvas { context, size in
+      let guide = Color.primary.opacity(0.18)
+      var path = Path()
+      path.move(to: CGPoint(x: 0, y: size.height / 2))
+      path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+      if vertical {
+        path.move(to: CGPoint(x: size.width - 0.5, y: 0))
+        path.addLine(to: CGPoint(x: size.width - 0.5, y: size.height))
+      }
+      context.stroke(path, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+      if vertical {
+        context.fill(Path(CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)), with: .color(.secondary.opacity(0.5)))
+      }
+      let slot = size.width / CGFloat(max(slots, 1))
+      var previous = -1
+      var top = size.height
+      for bar in bars {
+        if previous != bar.x { top = size.height }
+        previous = bar.x
+        let height = min(top, size.height * CGFloat(bar.y))
+        top -= height
+        let rect = CGRect(x: (CGFloat(bar.x) + 0.125) * slot, y: top, width: slot * 0.75, height: height)
+        context.fill(Path(rect), with: .color(bar.color ?? .gray))
+      }
+    }
   }
 }

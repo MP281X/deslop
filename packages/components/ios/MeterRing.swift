@@ -24,19 +24,17 @@ struct MeterRingView: ExpoSwiftUI.View {
     let stroke = StrokeStyle(lineWidth: width, lineCap: .round)
     let circle = Circle().inset(by: width / 2)
     ZStack {
-      // Leave the lower quarter open, like the Duo status gauge.
-      circle.trim(from: 0, to: 0.75)
-        .stroke(Color.primary.opacity(0.22), style: stroke)
-        .rotationEffect(.degrees(135))
+      circle.stroke(Color.primary.opacity(0.22), style: stroke)
       if props.value > 0 {
-        circle.trim(from: 0, to: 0.75 * props.value)
+        circle.trim(from: 0, to: props.value)
           .stroke(props.tint ?? .secondary, style: stroke)
-          .rotationEffect(.degrees(135))
+          .rotationEffect(.degrees(-90))
       }
-      Image(systemName: props.symbol)
-        .font(.system(size: size * 0.38, weight: .semibold))
-        .foregroundStyle(.primary)
-        .offset(y: size * 0.025)
+      if !props.symbol.isEmpty {
+        Image(systemName: props.symbol)
+          .font(.system(size: size * 0.38, weight: .semibold))
+          .foregroundStyle(.primary)
+      }
     }
     .frame(width: size, height: size)
     .accessibilityElement(children: .ignore)

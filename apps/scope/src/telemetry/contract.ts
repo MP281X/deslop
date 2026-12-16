@@ -4,7 +4,7 @@ import type {DateTime} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {APP_NAMES} from '@deslop/components/apps'
+import {SERVICE_NAMES} from '@deslop/components/apps'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -231,6 +231,12 @@ export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand
 	start: DateTimeUtcFromFiniteMillis
 }) {}
 
+export type OperationState = typeof OperationState.Type
+export const OperationState = Schema.Literals(['failing', 'partial', 'recovered', 'slow', 'healthy'])
+
+export type AppState = typeof AppState.Type
+export const AppState = Schema.Literals([...OperationState.literals, 'quiet'])
+
 // One operation as one side of the app started it: the same name from its web client and its server are two.
 export class Operation extends Schema.Class<Operation, {readonly brand: unique symbol}>('scope/Operation')({
 	count: Schema.Int,
@@ -239,8 +245,10 @@ export class Operation extends Schema.Class<Operation, {readonly brand: unique s
 	p50Ms: DurationFromFiniteMillis,
 	p95Ms: DurationFromFiniteMillis,
 	runtime: Runtime,
+	state: OperationState,
 	// The slowest first; an operation exists because a trace started it, so it keeps at least that one.
-	traces: Schema.NonEmptyArray(OperationTrace)
+	traces: Schema.NonEmptyArray(OperationTrace),
+	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
 }) {}
 
 export class Overview extends Schema.Class<Overview, {readonly brand: unique symbol}>('scope/Overview')({
@@ -268,11 +276,15 @@ export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique s
 
 export class TimelineQuery extends Schema.Class<TimelineQuery, {readonly brand: unique symbol}>('scope/TimelineQuery')({
 	id: TraceId,
+	page: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	span: Schema.OptionFromOptionalKey(SpanLocator)
 }) {}
 
 export type TraceRead = typeof TraceRead.Type
-export const TraceRead = Schema.TaggedUnion({Missing: {}, Present: {trace: TraceTree}})
+export const TraceRead = Schema.TaggedUnion({
+	Missing: {},
+	Present: {page: Schema.Natural, pages: Schema.Natural, trace: TraceTree}
+})
 
 // Where the next page of logs starts: after this record in time, then id, order.
 export class LogCursor extends Schema.Class<LogCursor, {readonly brand: unique symbol}>('scope/LogCursor')(
@@ -309,7 +321,7 @@ export function appName(service: ServiceName) {
 // The apps under apps/: telemetry from any other program is neither stored nor shown.
 export function ourService(service: ServiceName) {
 	const name: string = appName(service)
-	return Array.some(APP_NAMES, app => app === name)
+	return Array.some(SERVICE_NAMES, app => app === name)
 }
 
 // Trace ids as one JSON parameter, however many a query names.

@@ -4,6 +4,8 @@ import {Array, Cause, DateTime, Option, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployRoute, scopePath} from './reads.ts'
 import {inventoryAge, inventoryStatus, selectHistory} from './workspace/screen.ts'
@@ -175,7 +177,7 @@ it('says a kept inventory failed to refresh and how old it is, and nothing of a 
 	})
 	assert.deepStrictEqual(inventoryStatus(AsyncResult.waiting(result)), Option.none())
 	assert.deepStrictEqual(inventoryAge(AsyncResult.waiting(result), now), Option.none())
-	assert.deepStrictEqual(inventoryStatus(outage), Option.some('Couldn’t refresh apps'))
+	assert.deepStrictEqual(inventoryStatus(outage), Option.some('Couldn’t refresh apps. Check the Deploy service.'))
 	assert.deepStrictEqual(inventoryAge(outage, DateTime.add(now, {minutes: 8})), Option.some('8\u00a0min ago'))
 	assert.strictEqual(rowsOf(outage).length, 1)
 })
@@ -200,4 +202,22 @@ it('leaves the detail empty when there are no exposures to select', () => {
 	const selected = selectHistory(empty, route, inventory([first], {failed: false}), {implicitDetailVisible: true})
 	assert.isTrue(Option.isNone(selected.defaultApp))
 	assert.isTrue(Option.isNone(selected.effectiveApp))
+})
+
+it('retains the selected workload through a transport outage and clears the notice after a fresh scan', () => {
+	const current = inventory([second], {failed: false})
+	const outage = AsyncResult.failureWithPrevious(
+		Cause.fail(AuthError.make({message: 'Disconnected', reason: AuthReason.cases.Unavailable.make({})})),
+		{previous: Option.some(current)}
+	)
+	const route = DeployRoute.Home({search: {app: Option.some(second)}})
+	const active = selectHistory(empty, route, current, {implicitDetailVisible: false})
+	const lost = selectHistory(active, route, outage, {implicitDetailVisible: false})
+	assert.deepStrictEqual(inventoryStatus(lost.inventory), Option.some('Reconnecting to Deploy…'))
+	assert.deepStrictEqual(lost.effectiveApp, Option.some(secondKey))
+	assert.lengthOf(rowsOf(lost.inventory), 1)
+	const resumed = selectHistory(lost, route, inventory([first, second], {failed: false}), {implicitDetailVisible: true})
+	assert.deepStrictEqual(resumed.effectiveApp, lost.effectiveApp)
+	assert.deepStrictEqual(inventoryStatus(resumed.inventory), Option.none())
+	assert.lengthOf(rowsOf(resumed.inventory), 2)
 })

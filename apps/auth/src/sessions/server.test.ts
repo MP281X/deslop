@@ -23,9 +23,9 @@ import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {CLIENT_HEADER, UserId} from '@deslop/runtime/shared/auth'
+import type {ListedSession} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import type {ListedSession} from './contract.ts'
 import {Sessions} from './server.ts'
 
 import {machineCaller} from '#tailnet/server.ts'

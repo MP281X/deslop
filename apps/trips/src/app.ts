@@ -1,38 +1,31 @@
-import {Array, Boolean, DateTime, Effect, HashMap, Option, Schema, Stream, String, pipe, Struct, Function} from 'effect'
+import {Array, DateTime, Effect, Option, Predicate, Schema, Stream, String, Struct, Function, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
-import type {View, Component} from 'effect/ui'
+import type {Component, View} from 'effect/ui'
 
-import {Control, chooseRow, chooseToolbar, accountMenu, signOutChoice} from '@deslop/components/model'
-import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import {accountMenu, chooseRow, signOutChoice} from '@deslop/components/model'
+import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead} from '@deslop/runtime/client/shell'
+import {observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection} from '@deslop/runtime/client/workspace'
 
-import {
-	TripsReads,
-	activated,
-	bookingDrops,
-	keepBoard,
-	registering,
-	reopenBoard,
-	savedDocuments
-} from './board/screen.ts'
-import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
-import {boardingPass} from './pass/screen.ts'
-import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
-import {Message, Writes, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
+import {TripsReads, activated, keepBoard, registering, reopenBoard, savedDocuments} from './board/screen.ts'
+import {tripDetail} from './pass/screen.ts'
+import {Run, navigation} from './reads.ts'
+import {TicketPreview} from './tickets/view.ts'
+import {Message, Writes, definition, ownerOf, update} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
-import {BookingDraft, ImportIntent, bookingFile, shownBoard} from '#flights/screen.ts'
-import type {ShareId, TicketSelection} from '#flights/screen.ts'
-import {arrived, mapsLink, isBooked, nextGateExpiry} from '#flights/shared.ts'
+import {notCurrent, shownBoard} from '#flights/screen.ts'
+import type {ShareId} from '#flights/screen.ts'
+import {nextGateExpiry} from '#flights/shared.ts'
+import {ticketOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
@@ -40,21 +33,16 @@ import {gateCutover} from '#tracking/screen.ts'
 // How long a saved board stands in quietly while the server still answers, so a normal launch never flashes a saved notice.
 const SETTLE = '2 seconds'
 
-// A leg row's ticket action is named by the ticket it opens.
-const TICKET = 'ticket:'
-
-// What a leg row's action asks for: its ticket, else the question before the leg is deleted; nothing for an id it does not know.
-function legChoice(chosen: string) {
-	if (!String.startsWith(chosen, TICKET)) {
+function legChoice(chosen: string, flightId: FlightId) {
+	if (chosen === 'details') return Message.Details({flightId})
+	if (String.startsWith(chosen, 'ticket:')) {
 		return Option.getOrUndefined(
-			Option.map(Schema.decodeOption(FlightId)(chosen), leg => Message.OpenedDelete({id: leg}))
+			Option.map(Schema.decodeOption(DocumentId)(String.slice(chosen, 'ticket:'.length)), id =>
+				Message.Select({document: Option.some(id), id: flightId})
+			)
 		)
 	}
-	return Option.getOrUndefined(
-		Option.map(Schema.decodeOption(DocumentId)(String.slice(chosen, TICKET.length)), ticket =>
-			Message.OpenDocument({id: ticket})
-		)
-	)
+	return Option.getOrUndefined(Option.map(Schema.decodeOption(FlightId)(chosen), id => Message.OpenedDelete({id})))
 }
 
 const Screen = definition.make({
@@ -63,10 +51,16 @@ const Screen = definition.make({
 		board: AsyncResult.initial(),
 		copy: Option.none(),
 		copyReady: false,
+		detailVisible: false,
+		details: false,
 		dialog: Option.none(),
+		document: Option.none(),
 		error: Option.none(),
-		paste: BookingDraft.empty,
+		expandedStops: [],
+		openingDocument: Option.none(),
+		pastOpen: Option.none(),
 		reachable: true,
+		renumbered: [],
 		route: $.props.route,
 		savedDocuments: [],
 		shares: [],
@@ -75,7 +69,7 @@ const Screen = definition.make({
 		writes: Writes.none
 	}),
 	parts: (p, model) => {
-		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking), p.isRunning(OpenDocument)])
+		const pending = p.isRunning(Run)
 		const now = DateTime.max(
 			p.props.now,
 			Option.getOrElse(model.woke, () => p.props.now)
@@ -83,126 +77,116 @@ const Screen = definition.make({
 		const read = shownBoard(model)
 		const flights = Option.map(read.snapshot, Struct.get('flights'))
 		const documents = pipe(read.snapshot, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty))
-		const target = targetOf(model.route)
-		const id = Option.match(Option.all({flights, target}), {
-			onNone: () => Option.map(target, Struct.get('id')),
-			onSome: pair => Option.some(openedFlight(pair.flights, pair.target, now))
-		})
+		const id = targetOf(model.route)
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
 		const loaded = Option.isNone(read.problem) && Option.isSome(flights) && !notFound
 		const listed = pipe(
 			flights,
 			Option.filter(() => loaded),
-			Option.map(rows => itinerary(rows, now, documents, {current: !read.local && !read.stale}))
-		)
-		const flight = Option.match(id, {
-			// A past-only list still has a pass to show in the other pane. Never substitute it for a missing link.
-			onNone: () =>
-				pipe(
-					flights,
-					Option.flatMap(rows => boardOf(rows, now)),
-					Option.orElse(() => Option.flatMap(listed, Struct.get('latest')))
-				),
-			onSome: found => Option.flatMap(flights, rows => HashMap.get(flightIndex(rows).byId, found))
-		})
-		const missing = Option.isSome(target) && Option.isSome(flights) && Option.isNone(flight)
-		const board = pipe(
-			Option.all({flight, flights}),
-			Option.filter(() => loaded),
-			Option.map(found =>
-				boardingPass(found.flight, found.flights, now, {
+			Option.map(rows =>
+				itinerary(rows, now, documents, {
 					current: !read.local && !read.stale,
-					documents,
-					saved: model.savedDocuments
+					followDay: TripsRoute.isAnyOf(['Day'])(model.route),
+					renumbered: model.renumbered,
+					saved: model.savedDocuments,
+					target: id
 				})
 			)
 		)
-		const detailToolbar = pipe(
-			flight,
-			// Directions to the departure only while the leg is still ahead of someone booked on it.
-			Option.filter(found => Array.some(found.travellers, isBooked) && !arrived(found, now)),
-			Option.map(found => {
-				const href = mapsLink(found.from, 'directions')
-				return toolbarButton(
-					Control.cases.Link.make({href, id: 'directions', label: 'Directions', symbol: Option.some('location')}),
-					Message.OpenUrl({url: href})
-				)
-			}),
-			Option.toArray
+		const selected = Option.flatMap(listed, Struct.get('selected'))
+		const missing = Option.isSome(id) && loaded && Option.isNone(selected)
+		const board = Option.map(selected, day => tripDetail(day, now))
+		const defaultId = Option.flatMap(listed, Struct.get('focus'))
+		const tickets = pipe(listed, Option.map(Struct.get('documents')), Option.getOrElse(Array.empty))
+		const ticket = ticketOf(tickets, model.document)
+		const details = model.details || Array.isReadonlyArrayEmpty(tickets)
+		const previewId = pipe(
+			ticket,
+			Option.filter(
+				doc =>
+					!details &&
+					doc.mime !== 'application/vnd.apple.pkpass' &&
+					(model.detailVisible || Option.isSome(id)) &&
+					(!read.local || doc.saved)
+			),
+			Option.map(Struct.get('id'))
 		)
-
 		const failure = pipe(
 			read.problem,
 			Option.filter(problem => !isDeniedCause(problem)),
 			Option.map(() => {
+				if (Predicate.isNotUndefined(read.failureReason)) return read.failureReason
 				if (model.copyReady && Option.isNone(model.copy) && !model.reachable) {
-					return 'No saved board on this device'
+					return 'No trips saved on this device. Trips will load when you reconnect.'
 				}
-				return 'Couldn’t load Trips'
+				return 'Waiting for Trips to reconnect…'
 			})
 		)
 		const loading = Option.isNone(read.problem) && Option.isNone(flights) && !notFound
-		const presses = Array.flatMap(detailToolbar, Struct.get('messages'))
+		const owner = ownerOf(model.account)
+		const pastOpen = Option.getOrElse(model.pastOpen, () =>
+			Option.exists(
+				listed,
+				found =>
+					(found.coming === 0 || Option.exists(selected, Struct.get('past'))) &&
+					Array.isReadonlyArrayNonEmpty(found.past)
+			)
+		)
 		return {
 			board,
-			cancel: p.part((el, event: string) =>
-				el.on(
-					event,
-					Message.PasteVisibility({open: false}),
-					event === 'cancel' ? {preventDefault: true as const} : undefined
-				)
-			),
 			checkDistance: p.part((el, event: string, point: {latitude: number; longitude: number; name: string}) =>
 				el.on(event, Message.CheckDistance(point))
-			),
-			// The one file chosen in the sheet, added as a dropped one is.
-			choose: p.part((el, event: string, picked: (payload: unknown) => Option.Option<TicketSelection>) =>
-				el.on(event, payload =>
-					Option.getOrUndefined(
-						Option.map(picked(payload), file =>
-							Message.Import({dropped: false, input: Option.some(bookingFile(Option.some(file)))})
-						)
-					)
-				)
 			),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(
 				chooseRow<Message>({
 					back: Message.Back(),
-					open: row => Option.map(Schema.decodeOption(FlightId)(row), chosen => Message.Select({id: chosen}))
+					open: row =>
+						Option.map(Schema.decodeOption(FlightId)(row), chosen =>
+							Message.Select({document: Option.none(), id: chosen})
+						)
 				})
 			),
 			confirm: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ConfirmedDelete({id: flightId}))),
-			connect: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.Connect({id: flightId}))),
-			defaultId: Option.map(flight, Struct.get('id')),
-			detailToolbar: Array.map(detailToolbar, Struct.get('action')),
+			defaultId,
+			detailPlace: Option.getOrUndefined(
+				Option.map(defaultId, dayId => `${Option.getOrElse(owner, Function.constant('local'))}:day:${dayId}`)
+			),
+			details,
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
-			error: model.paste.open ? model.paste.error : model.error,
+			error: model.error,
+			expandedStops: model.expandedStops,
 			itinerary: listed,
-			// A leg row's swipe or long press: its ticket, else the question before it is deleted.
+			// Actions in the selected leg and its journey.
 			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, payload => Option.match(idOf(payload), {onNone: Function.constUndefined, onSome: legChoice}))
+				el.on(event, payload =>
+					Option.match(Option.all([idOf(payload), defaultId]), {
+						onNone: Function.constUndefined,
+						onSome: choice => legChoice(choice[0], choice[1])
+					})
+				)
 			),
+			listPlace: `${Option.getOrElse(owner, Function.constant('local'))}:trips`,
 			// Waiting for the board, or the board failed with nothing saved to show; a refusal is the shell's.
 			listRead: Option.match(failure, {
 				onNone: () => (loading ? LOADING : READY),
-				onSome: message => PaneRead.Failed({message, retry: true})
+				onSome: message => PaneRead.Failed({message, retry: false})
 			}),
 			loading,
 			local: read.local,
 			missing,
+			notice: notCurrent(read, Option.flatMap(listed, Struct.get('notice'))),
 			openDocument: p.part((el, event: string, docId: DocumentId) => el.on(event, Message.OpenDocument({id: docId}))),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenUrl({url}))),
-			pasteOpen: model.paste.open,
-			pasteRefused: model.paste.state === 'refused' || model.paste.state === 'retry',
+			openingDocument: model.openingDocument,
+			pastOpen,
 			pending,
+			previewId,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
-			requestDelete: p.part(chooseToolbar(FlightId, Message.OpenedDelete)),
-			retryImport: Boolean.every([Option.isSome(model.paste.error), Option.isSome(model.paste.selection)]),
 			retryShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.RetryShare({id: shareId}))),
 			routeMissing: notFound,
 			selection: selection(p, {
@@ -217,15 +201,14 @@ const Screen = definition.make({
 									: Option.some(
 											pipe(
 												id,
-												Option.orElse(() => Option.map(flight, Struct.get('id'))),
+												Option.orElse(() => defaultId),
 												Option.getOrElse(Function.constant('board'))
 											)
 										)
 						}),
 				open: true,
-				select: (rowId: FlightId) => Message.Select({id: rowId})
+				select: (rowId: FlightId) => Message.Select({document: Option.none(), id: rowId})
 			}),
-			settling: read.settling,
 			// The shares that need a look, each with its cause, apart from the ones on their way.
 			shares: {
 				answered: Array.filter(model.shares, share => share.state !== 'sending'),
@@ -234,33 +217,10 @@ const Screen = definition.make({
 			showList: p.part((el, event: string) => el.on(event, Message.ShowList())),
 			signOutAccount: loaded ? signOutAccount({account: model.account, saved: read.signOut}) : Option.none(),
 			stale: read.stale,
-			// The text typed in the sheet, else the failed booking tried again.
-			submit: p.part((el, event: string, typed: (payload: unknown) => Option.Option<string>) =>
-				el.on(
-					event,
-					payload =>
-						Message.Import({
-							dropped: false,
-							input: Option.map(typed(payload), text => ImportIntent.cases.Text.make({text}))
-						}),
-					{preventDefault: true}
-				)
-			),
-			submitDisabled: pending,
-			// Bookings arrive by share, file, text or drop.
-			toolbar: {
-				actions: Array.empty<ToolbarAction>(),
-				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
-					el.on(event, payload => {
-						const actionId = idOf(payload)
-						return pipe(
-							Array.findFirst(presses, item => Option.contains(actionId, item.id)),
-							Option.map(Struct.get('onPress')),
-							Option.getOrUndefined
-						)
-					})
-				)
-			},
+			ticket,
+			tickets,
+			togglePast: p.part((el, event: string) => el.on(event, Message.TogglePast({open: !pastOpen}))),
+			toggleStops: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ToggleStops({id: flightId}))),
 			writes: model.writes
 		}
 	},
@@ -273,6 +233,10 @@ const Screen = definition.make({
 		// The board on show, saved or live, so a gate it shows stops being advertised on time.
 		const expires = Option.flatMap(shownBoard($.model).snapshot, board => nextGateExpiry(board.flights, now))
 		return [
+			Subscription.make(
+				'detail-pane',
+				observeDetailPane(visible => Message.DetailVisible({visible}))
+			),
 			reopenBoard(copy => Message.Reopened({copy})),
 			keepBoard({ready: $.model.copyReady}),
 			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
@@ -314,9 +278,6 @@ const Screen = definition.make({
 				'foreground',
 				Stream.map(activated, () => Message.Reread({foreground: true}))
 			),
-			Subscription.make('drop', Option.isSome(account), available =>
-				Stream.map(bookingDrops({available}), Message.Import)
-			),
 			Option.isSome(account)
 				? queuedShares({sending: Array.some($.model.shares, share => share.state === 'sending')}, settled =>
 						Message.Shares({settled})
@@ -327,7 +288,10 @@ const Screen = definition.make({
 	update
 })
 
-export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
+export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
+	readonly preview: Component.Headless.Parts<typeof TicketPreview>
+	readonly toolbar: ToolbarOptions
+}
 
 const app = shellApp({
 	every: '1 minute',
@@ -342,17 +306,23 @@ export function TripsApp<V extends View.Elements, R>(
 	view: (h: View.WithTags<never, unknown, V>, screen: TripsScreen) => View.Content<never, R>
 ) {
 	return app(elements, (h, screen) =>
-		view(h, {
-			...screen,
-			reload: (el, event) => screen.retry(screen.reload(el, event), event),
-			toolbar: {
-				actions: accountMenu({
-					account: screen.signOutAccount,
-					app: 'Trips',
-					pending: screen.pending || screen.accountSignOut.pending
-				}),
-				choose: signOutChoice(screen.toolbar.choose, screen.accountSignOut.pressWhen)
-			}
+		TicketPreview(h, {
+			key: 'ticket-preview',
+			props: {id: screen.previewId, local: screen.local},
+			view: preview =>
+				view(h, {
+					...screen,
+					preview,
+					reload: (el, event) => screen.retry(screen.reload(el, event), event),
+					toolbar: {
+						actions: accountMenu({
+							account: screen.signOutAccount,
+							app: 'Trips',
+							pending: screen.pending || screen.accountSignOut.pending
+						}),
+						choose: signOutChoice(screen.legAction, screen.accountSignOut.pressWhen)
+					}
+				})
 		})
 	)
 }

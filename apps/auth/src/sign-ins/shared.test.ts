@@ -2,7 +2,7 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Option} from 'effect'
 
-import {returnTarget} from './shared.ts'
+import {returnTarget} from '@deslop/runtime/shared/identity'
 
 describe('browser return URLs', () => {
 	it.each([

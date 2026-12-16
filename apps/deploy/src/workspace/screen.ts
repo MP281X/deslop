@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Equal, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Duration, Equal, Function, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
@@ -6,19 +6,27 @@ import {UiSchema} from 'effect/ui'
 import {agoOf} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
 import {readState} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {DeployRoute, appOf, isDetail} from '#reads'
+import {DeployRoute, Page, appOf, isDetail} from '#reads'
 
 import {appDetail, listRoute, routeDepth, selectRoute} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
+import {Metric, Sort, ranked, timeline} from '#home/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
-import {absenceConfirmed, listItem, rowsOf, inventoryFields, inventoryMessages} from '#inventory/screen.ts'
+import {
+	absenceConfirmed,
+	listItem,
+	workloadPage,
+	rowsOf,
+	inventoryFields,
+	inventoryMessages
+} from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
-import {historyApp} from '#inventory/shared.ts'
-import {MACHINE, historyNotice, machineDetail} from '#machine/screen.ts'
+import {historyApp, itemOwner} from '#inventory/shared.ts'
+import {MACHINE, boardOf, boardOfHistory, historyNotice, machineDetail} from '#machine/screen.ts'
 import {
 	metricsFields,
 	metricsMessages,
@@ -28,7 +36,28 @@ import {
 	type ProcessDaysRead
 } from '#metrics/screen.ts'
 
-const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Couldn’t refresh apps'} as const
+const LIST_STATUS = {
+	failed: 'Couldn’t load apps. Check the Deploy service.',
+	stale: 'Couldn’t refresh apps. Check the Deploy service.'
+} as const
+
+export const PAGES = {
+	apps: {label: 'Apps', symbol: 'square.grid.2x2'},
+	exposures: {label: 'Exposures', symbol: 'globe'},
+	jobs: {label: 'Jobs', symbol: 'clock'},
+	machine: {label: 'Machine', symbol: 'server.rack'},
+	previews: {label: 'Previews', symbol: 'eye'}
+} as const
+
+export function pageOf(route: DeployRoute): Page {
+	return DeployRoute.isAnyOf(['Home'])(route)
+		? Option.getOrElse(route.search.page, Function.constant('apps' as const))
+		: 'apps'
+}
+
+export function pageSearch(page: Page) {
+	return Option.liftPredicate(page, value => value !== 'apps')
+}
 
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve and restore copy field by field.
@@ -37,11 +66,12 @@ export const Model = Schema.Struct({
 	...metricsFields,
 	defaultApp: Schema.Option(ItemId),
 	effectiveApp: Schema.Option(AppId),
-	expanded: Schema.Option(AppId),
+	expanded: Schema.Array(Schema.String),
 	implicitDetailVisible: Schema.Boolean,
 	route: DeployRoute,
 	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount),
-	tracks: AppRead
+	sort: Schema.Option(Sort),
+	tracks: Schema.Record(AppId, AppRead)
 })
 
 export type Message = typeof Message.Type
@@ -50,11 +80,12 @@ export const Message = UiSchema.TaggedEnum({
 	...metricsMessages,
 	Account: {signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)},
 	Back: {},
-	Expand: {id: AppId},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
 	Route: {route: DeployRoute},
-	ShowPage: {exposures: Schema.Boolean},
+	ShowPage: {page: Page},
+	Sort: {metric: Metric},
+	ToggleRoot: {key: Schema.String},
 	Tracks: {id: AppId, result: AppRead}
 })
 
@@ -77,6 +108,9 @@ export function inventoryAge(inventory: InventoryRead, now: DateTime.Utc) {
 // Why the inventory can't be trusted whole, said under the list's title: a read that failed, or sources it couldn't read.
 export function inventoryStatus(inventory: InventoryRead) {
 	if (isSavedRead(inventory)) return Option.none<string>()
+	if (AsyncResult.isFailure(inventory) && Option.exists(Cause.findErrorOption(inventory.cause), isDropped)) {
+		return Option.some('Reconnecting to Deploy…')
+	}
 	if (!AsyncResult.isSuccess(inventory)) return Option.map(readState([inventory]), state => LIST_STATUS[state])
 	const failed = pipe(
 		inventory.value.sources,
@@ -104,7 +138,7 @@ export function selectHistory(
 	const rows = rowsOf(inventory)
 	// The machine is shown until a service is chosen, as soon as there is an inventory to show it from.
 	const defaultApp =
-		DeployRoute.isAnyOf(['Home'])(route) && Option.isSome(route.search.page)
+		pageOf(route) === 'exposures'
 			? Option.map(Array.head(exposureRows(rows)), Struct.get('opens'))
 			: Option.liftPredicate(MACHINE, () => Option.isSome(AsyncResult.value(inventory)))
 	const target = Option.orElse(appOf(route), () => defaultApp)
@@ -151,16 +185,43 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const id = Option.orElse(appOf(model.route), () => model.defaultApp)
 	const row = Array.findFirst(rows, candidate => Option.contains(id, candidate.item.id))
 	const home = Option.liftPredicate(model.route, DeployRoute.isAnyOf(['Home']))
-	const exposuresPage = Option.exists(home, route => Option.isSome(route.search.page))
+	const page = pageOf(model.route)
+	const exposuresPage = page === 'exposures'
 	const exposures = exposureRows(rows)
 	const listStatus = denied ? Option.some('Inventory access denied') : inventoryStatus(model.inventory)
 	const startsFailure =
 		AsyncResult.isFailure(model.starts) ||
 		Option.exists(AsyncResult.value(model.starts), found => Option.isSome(found.error))
 	const age = denied ? Option.none<string>() : inventoryAge(model.inventory, now)
+	const list = pipe(
+		rows,
+		Array.filter(entry => entry.item.kind !== 'exposure' && workloadPage(entry.item) === page),
+		Array.map(entry => listItem(entry, now, startsOf(model.starts, entry.item)))
+	)
+	// Inventory and process history can arrive before machine samples. Keep the same roots and tap targets while they load.
+	const board = Option.map(history, hour => boardOfHistory(hour, 'hour'))
+	const processBoard = Option.getOrElse(board, () =>
+		boardOf(
+			{
+				disks: [],
+				error: Option.none(),
+				latestCpu: Option.none(),
+				load: [],
+				samples: [],
+				stale: false,
+				time: Option.match(snapshot, {onNone: () => now, onSome: Struct.get('time')})
+			},
+			'hour'
+		)
+	)
+	const workloads = pipe(
+		list,
+		Array.filter(app => page === 'apps' && app.item.kind !== 'port'),
+		Array.map(app => ({...timeline(processBoard, Option.some(itemOwner(app.item))), app}))
+	)
+	const warning = historyNotice(model.metrics, now)
 	return {
-		// How old the list is once it isn't live, beside its first heading.
-		age,
+		board,
 		// The ten days a detail sets its hour against, and whether they are read yet.
 		context: {
 			history: Option.isSome(blockingFailure(model.context)) ? Option.none() : AsyncResult.value(model.context),
@@ -177,19 +238,24 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			)
 		),
 		emptyExposures: exposuresPage && Array.isReadonlyArrayEmpty(exposures) && Option.isNone(id),
+		emptyLabel: `No ${String.toLowerCase(PAGES[page].label)}`,
 		// Every HTTPS address Deploy owns, for the Exposures page.
 		exposures,
-		// The Exposures page is shown in place of the Overview.
 		exposuresPage,
 		// The hour's state where the list draws its meters: pending, failed, or read, which may hold no samples.
 		history: historyState(model.metrics),
 		// The history failed with nothing kept to draw.
 		historyRead: Option.match(failure, {
 			onNone: () => (AsyncResult.isInitial(model.metrics) ? LOADING : READY),
-			onSome: cause =>
-				isDeniedCause(cause)
-					? PaneRead.Failed({message: 'History access denied', retry: false})
-					: PaneRead.Failed({message: 'Couldn’t load history', retry: false})
+			onSome: cause => {
+				if (isDeniedCause(cause)) return PaneRead.Failed({message: 'History access denied', retry: false})
+				return PaneRead.Failed({
+					message: Option.exists(Cause.findErrorOption(cause), isDropped)
+						? 'Reconnecting to Deploy…'
+						: 'Couldn’t load history. Check the Deploy service.',
+					retry: false
+				})
+			}
 		}),
 		// The link a row opens: the route Select goes to.
 		href: (target: ItemId) =>
@@ -201,11 +267,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		inventoryRead: Option.isSome(snapshot)
 			? READY
 			: Option.match(listStatus, {onNone: () => LOADING, onSome: message => PaneRead.Failed({message, retry: false})}),
-		list: pipe(
-			rows,
-			Array.filter(entry => entry.item.kind !== 'exposure'),
-			Array.map(entry => listItem(entry, now, startsOf(model.starts, entry.item)))
-		),
+		list,
 		machine: Option.map(snapshot, value => machineDetail(value, history)),
 		machineSelected: Option.contains(id, MACHINE),
 		// An old list's age says enough: its history is as old.
@@ -213,16 +275,28 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			? Option.getOrUndefined(
 					Option.orElse(listStatus, () => {
 						if (!exposuresPage && startsFailure) return Option.some('Couldn’t load app starts')
-						if ((exposuresPage && Option.isNone(id)) || Option.isSome(age)) return Option.none()
-						return historyNotice(model.metrics, now)
+						if (Option.isSome(age)) return Option.map(age, value => `Last read ${value}`)
+						if (exposuresPage && Option.isNone(id)) return Option.none()
+						return warning
 					})
 				)
 			: undefined,
+		page,
 		parent: listRoute(model.route, {missing: missingApp(model.route, model.inventory)}),
-		reads: [model.inventory, model.metrics, model.appHistory],
+		processBoard,
+		reads: [
+			model.inventory,
+			model.metrics,
+			model.appHistory,
+			model.starts,
+			...(page === 'apps' ? Record.values(model.tracks) : [])
+		],
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,
 		scopeOrigin: Option.flatMap(snapshot, Struct.get('scopeOrigin')),
-		title: exposuresPage ? 'Exposures' : 'Deploy'
+		simple: Array.filter(list, app => page !== 'apps' || app.item.kind === 'port'),
+		stale: Option.isSome(age) || Option.isSome(warning),
+		title: PAGES[page].label,
+		workloads: Option.match(model.sort, {onNone: () => workloads, onSome: sort => ranked(workloads, sort)})
 	}
 }

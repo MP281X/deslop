@@ -1,4 +1,4 @@
-import {Predicate, Schema} from 'effect'
+import {Effect, Predicate, Schema} from 'effect'
 
 // Tailscale's user ids exceed JavaScript's safe integers, so every number in its answers is read as the decimal text it wrote.
 function exactNumbers(_key: string, value: unknown, context: {readonly source?: string}) {
@@ -16,6 +16,8 @@ export class Profile extends Schema.Class<Profile, {readonly brand: unique symbo
 }) {}
 
 export class Node extends Schema.Class<Node, {readonly brand: unique symbol}>('auth/Node')({
+	ComputedName: Schema.OptionFromOptionalNullOr(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	Name: Schema.OptionFromOptionalNullOr(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	Tags: Schema.OptionFromOptionalNullOr(Schema.Array(Schema.String))
 }) {}
 

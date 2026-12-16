@@ -24,7 +24,17 @@ import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/l
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerGuestPageProtocol} from '@deslop/runtime/web/client'
 
-import {Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Scene, Visitor, Visitors} from './contract.ts'
+import {
+	PREFERRED,
+	Color,
+	JoinVisitor,
+	MoveVisitor,
+	PresenceError,
+	PresenceRpcs,
+	Scene,
+	Visitor,
+	Visitors
+} from './contract.ts'
 import {appendTrails} from './shared.ts'
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
@@ -73,13 +83,10 @@ class RpcClient extends AtomRpc.Service<RpcClient>()('@deslop/portfolio/presence
 	protocol: layerGuestPageProtocol
 }) {}
 
-// The guest's colour; the joined scene overwrites the tab's random pick, so tabs of the same guest share it.
-const ownColorAtom = Atom.make(
+// The guest's colour; the joined scene overwrites the tab's random pick, so tabs and devices of the same visitor share it.
+const ownColorAtom = Atom.make<Color>(
 	Array.headNonEmpty(
-		Array.rotate(
-			Color.literals,
-			Math.floor(Random.Random.defaultValue().nextDoubleUnsafe() * Array.length(Color.literals))
-		)
+		Array.rotate(PREFERRED, Math.floor(Random.Random.defaultValue().nextDoubleUnsafe() * PREFERRED.length))
 	)
 )
 
@@ -207,7 +214,7 @@ export type PresenceHost = {
 
 export function initialPresence(host: PresenceHost): PresenceModel {
 	return {
-		color: Color.literals[0],
+		color: PREFERRED[0],
 		cursor: Option.none(),
 		roster: AsyncResult.initial(),
 		scene: Option.none(),

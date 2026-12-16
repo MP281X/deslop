@@ -91,7 +91,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 											selection: {id: screen.selection.id, select: screen.chosen}
 										}),
 							read,
-							title: 'Items',
+							title: 'template-app',
 							toolbar: addToolbar(screen)
 						},
 						presentation:

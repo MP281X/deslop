@@ -48,7 +48,7 @@ import {
 	Traveller,
 	bareUrlMessage
 } from './contract.ts'
-import type {BoardEvent, ExtractedFlights, ImportChannel} from './contract.ts'
+import type {BoardEvent, ExtractedFlights} from './contract.ts'
 import {Extractor, extractionFailure} from './extractor.ts'
 import {BookingSource, importOutage, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
@@ -157,12 +157,11 @@ const flightsLayer = Flights.layer.pipe(
 	Layer.provide(Layer.merge(NodeServices.layer, SecureRandom.layerWebCrypto))
 )
 
-function submit(text: string, channel: ImportChannel) {
+function submit(text: string) {
 	return Effect.flatMap(Flights, flights =>
 		flights.save(
 			USER,
-			Effect.succeed(BookingSource.cases.read.make({source: TicketSource.cases.text.make({text}), walletPass: false})),
-			channel
+			Effect.succeed(BookingSource.cases.read.make({source: TicketSource.cases.text.make({text}), walletPass: false}))
 		)
 	)
 }
@@ -170,7 +169,7 @@ function submit(text: string, channel: ImportChannel) {
 function share(document: ExtractedFlights) {
 	return Effect.andThen(
 		Effect.sync(() => MutableRef.set(next, Effect.succeed(document))),
-		submit('ticket', 'share')
+		submit('ticket')
 	)
 }
 
@@ -186,12 +185,12 @@ it.layer(flightsLayer)(test =>
 			const flights = yield* Flights
 			const started = yield* Deferred.make<void>()
 			MutableRef.set(next, Effect.andThen(Deferred.succeed(started, undefined), Effect.never))
-			const foreground = yield* Effect.forkScoped(Effect.flip(submit('ticket', 'foreground')))
+			const pending = yield* Effect.forkScoped(Effect.flip(submit('ticket')))
 			yield* Deferred.await(started)
-			yield* TestClock.adjust('44 seconds')
-			assert.isUndefined(foreground.pollUnsafe())
+			yield* TestClock.adjust('209 seconds')
+			assert.isUndefined(pending.pollUnsafe())
 			yield* TestClock.adjust('1 second')
-			assert.strictEqual(timeError(yield* Fiber.join(foreground)).reason, 'preparation-timeout')
+			assert.strictEqual(timeError(yield* Fiber.join(pending)).reason, 'preparation-timeout')
 			assert.deepStrictEqual(yield* flights.list, [])
 
 			const read = yield* Deferred.make<void>()
@@ -202,7 +201,7 @@ it.layer(flightsLayer)(test =>
 					Effect.as([flight('553', 'FCO', 'SLOW', '2026-11-23T15:40', 'BOARD')])
 				)
 			)
-			const shared = yield* Effect.forkScoped(Effect.flip(submit('ticket', 'share')))
+			const shared = yield* Effect.forkScoped(Effect.flip(submit('ticket')))
 			yield* TestClock.adjust('209 seconds')
 			yield* Deferred.await(read)
 			assert.isUndefined(shared.pollUnsafe())
@@ -226,12 +225,12 @@ it.layer(flightsLayer)(test =>
 				})
 			)
 			assert.strictEqual(
-				timeError(yield* Effect.flip(submit('  https://example.test/ticket  ', 'foreground'))).message,
+				timeError(yield* Effect.flip(submit('  https://example.test/ticket  '))).message,
 				bareUrlMessage
 			)
 			assert.strictEqual(MutableRef.get(reads), 0)
 			assert.strictEqual(
-				(yield* submit('Reservation ref BOARD — https://example.test/ticket', 'share')).receipt.inserted.count,
+				(yield* submit('Reservation ref BOARD — https://example.test/ticket')).receipt.inserted.count,
 				1
 			)
 			assert.strictEqual(MutableRef.get(reads), 1)
@@ -381,8 +380,7 @@ it.layer(flightsLayer)(test =>
 						source: TicketSource.cases.text.make({text: 'Wallet pass JSON'}),
 						walletPass: true
 					})
-				),
-				'share'
+				)
 			)
 			assert.deepStrictEqual(
 				Array.flatMap(wallet.upserted, leg => Array.map(leg.travellers, Struct.get('boardingPass'))),
@@ -404,7 +402,7 @@ it.layer(flightsLayer)(test =>
 					Stream.pipeThroughChannel(Zip.encode()),
 					Stream.mkUint8Array
 				)
-				const saved = yield* flights.save(USER, passBooking(bytes), 'share')
+				const saved = yield* flights.save(USER, passBooking(bytes))
 				assert.deepStrictEqual(
 					Array.map(saved.upserted, leg => ({
 						airline: leg.airline,
@@ -449,7 +447,7 @@ it.layer(flightsLayer)(test =>
 			const untyped = yield* Stream.make(
 				Zip.file('pass.json', '{"boardingPass":{"primaryFields":[{"key":"f","label":"Flight","value":"FR 1234"}]}}')
 			).pipe(Stream.pipeThroughChannel(Zip.encode()), Stream.mkUint8Array)
-			assert.strictEqual(yield* Effect.flip(flights.save(USER, passBooking(untyped), 'share')), down)
+			assert.strictEqual(yield* Effect.flip(flights.save(USER, passBooking(untyped))), down)
 		})
 	)
 )
@@ -560,8 +558,7 @@ it.layer(flightsLayer)(test =>
 					USER,
 					Effect.succeed(
 						BookingSource.cases.read.make({source: TicketSource.cases.text.make({text}), walletPass: false})
-					),
-					'foreground'
+					)
 				)
 			}
 			yield* save('Boarding pass SAM123 for Sam Example, seat 12A', '12A')
@@ -586,8 +583,7 @@ it.layer(flightsLayer)(test =>
 			MutableRef.set(next, Effect.succeed(ticket))
 			const imported = yield* flights.save(
 				USER,
-				Effect.succeed(BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf}), walletPass: false})),
-				'foreground'
+				Effect.succeed(BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf}), walletPass: false}))
 			)
 			assert.lengthOf(imported.documents, 1)
 			const doc = Option.getOrThrow(Array.head(imported.documents))
@@ -753,10 +749,9 @@ it.layer(flightsLayer)(test => {
 			const saved = yield* flights.save(
 				USER,
 				Effect.succeed(BookingSource.cases.typed.make({extraction})),
-				'share',
 				Option.some(identity)
 			)
-			const replay = yield* flights.save(USER, Effect.die('duplicate extraction'), 'share', Option.some(identity))
+			const replay = yield* flights.save(USER, Effect.die('duplicate extraction'), Option.some(identity))
 			assert.deepStrictEqual(replay.receipt, saved.receipt)
 			assert.deepStrictEqual(replay.cut, saved.cut)
 			assert.deepStrictEqual(replay.upserted, [])
@@ -770,13 +765,12 @@ it.layer(flightsLayer)(test => {
 				flights.save(
 					USER,
 					Effect.die('must refuse'),
-					'share',
 					Option.some({...identity, bytes: new TextEncoder().encode('other')})
 				)
 			)
 			assert.isTrue(Schema.is(FlightsError)(clash))
 			const wrongOwner = yield* Effect.flip(
-				flights.save(UserId.make('github:2'), Effect.die('must refuse'), 'share', Option.some(identity))
+				flights.save(UserId.make('github:2'), Effect.die('must refuse'), Option.some(identity))
 			)
 			assert.isTrue(Schema.is(FlightsError)(wrongOwner))
 		})
@@ -800,7 +794,7 @@ it.layer(flightsLayer)(test =>
 			assert.deepStrictEqual(yield* flights.list, [])
 
 			MutableRef.set(next, Effect.fail(importOutage('The AI is busy.', 'rate limited')))
-			assert.isTrue(retryable(timeError(yield* Effect.flip(submit('ticket', 'share')))))
+			assert.isTrue(retryable(timeError(yield* Effect.flip(submit('ticket')))))
 		})
 	)
 )
@@ -858,7 +852,7 @@ it.layer(flightsLayer)(test =>
 					}
 				]
 			})
-			yield* flights.save(USER, Effect.succeed(BookingSource.cases.typed.make({extraction})), 'share')
+			yield* flights.save(USER, Effect.succeed(BookingSource.cases.typed.make({extraction})))
 			const travellers = Array.flatMap(yield* flights.list, Struct.get('travellers'))
 			assert.deepStrictEqual(
 				Array.map(travellers, held => [held.coach, held.seat]),

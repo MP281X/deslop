@@ -1,203 +1,130 @@
-/* Each span shares a time axis and a column for the exact duration. */
 .design-time-waterfall {
 	container-type: inline-size;
 	min-width: 0;
 }
-
 .design-time-row,
 .design-time-scale {
 	align-items: center;
-	column-gap: 8px;
+	column-gap: 12px;
 	display: grid;
-	/* Names take a share of the row, so a wide pane shows them whole beside a long bar and a narrow one keeps the bar. */
-	grid-template-columns: clamp(128px, 36%, 384px) minmax(0, 1fr) 56px;
-	min-height: 28px;
+	grid-template-columns: clamp(112px, 30%, 320px) minmax(0, 1fr) 56px;
 	min-width: 0;
+	padding-inline: 4px;
+	font: 400 13px/18px var(--font-sans);
+	font-variant-numeric: tabular-nums;
 }
-
+.design-time-scale,
+.design-time-value {
+	color: var(--ink2);
+	font-size: 12px;
+	min-height: 28px;
+}
+.design-time-value,
+.design-time-scale > span:last-child {
+	text-align: end;
+	min-height: 0;
+}
 .design-time-row {
-	background: none;
-	border: 0;
+	--bar: #65baff;
 	color: var(--ink);
-	font: 400 13px/20px var(--font-sans);
-	padding: 0;
+	background: none;
+	cursor: pointer;
+	border: 0;
+	border-radius: 8px;
+	min-height: 44px;
+	padding-block: 0;
 	text-align: start;
 	width: 100%;
 }
-
-button.design-time-row {
-	cursor: pointer;
+.design-time-row[data-root] {
+	--bar: #ada1ff;
 }
-
+.design-time-row[data-state='failed'] {
+	--bar: var(--error);
+}
+.design-time-row[data-state='denied'] {
+	--bar: var(--warning);
+}
+.design-time-row[aria-expanded='true'] {
+	background: var(--hover);
+	border-end-start-radius: 0;
+	border-end-end-radius: 0;
+}
 @media (hover: hover) {
-	button.design-time-row:hover {
+	.design-time-row:hover {
 		background: var(--hover);
 	}
 }
-
-button.design-time-row[data-inspected] {
-	background: var(--selected);
-}
-
-button.design-time-row:focus-visible {
+.design-time-row:focus-visible {
 	outline: 2px solid var(--ink);
 	outline-offset: -2px;
 }
-
-/* A short span waits behind the fold row until the waterfall opens. */
-.design-time-waterfall:not([data-open]) > .design-time-row[data-short] {
-	display: none;
-}
-
-/* The name in mono, stepped in by its depth. */
 .design-time-label {
-	align-items: center;
 	display: flex;
+	align-items: center;
 	gap: 4px;
-	min-width: 0;
+	padding-block: 4px;
 	padding-inline-start: calc(var(--depth, 0) * 8px);
-}
-
-.design-time-label > span:last-child {
-	font: 400 12px/16px var(--font-mono);
-	min-width: 0;
 	overflow-wrap: anywhere;
-	text-wrap: balance;
 }
-
-/* Vertical guides connect every span to the same ruler. */
+.design-time-label::before {
+	content: '';
+	background: var(--bar);
+	width: 7px;
+	height: 7px;
+	flex: none;
+	border-radius: calc(4px / 2);
+}
 .design-time-track {
 	align-self: stretch;
 	display: flex;
 	align-items: center;
-	min-width: 0;
 	position: relative;
-	background: linear-gradient(to right, var(--hairline) 1px, transparent 1px) 0 0 / 50% 100%;
+	min-width: 0;
+	background: linear-gradient(to right, var(--hairline) 1px, transparent 1px) 0 0 / 25% 100%;
 	border-inline-end: 1px solid var(--hairline);
 }
 .design-time-track > i {
-	background: var(--ink3);
-	height: 6px;
+	background: var(--bar);
+	height: 8px;
+	border-radius: calc(4px / 2);
 	inset-inline-start: min(var(--left), 100% - 2px);
 	min-width: 2px;
 	position: absolute;
 	width: var(--width);
 }
-.design-time-row[data-state='failed'] {
-	color: var(--error);
-}
-.design-time-scale > span:last-child {
-	text-align: end;
-}
-.design-time-row[data-state='failed'] .design-time-track > i {
-	background: var(--error);
-	opacity: 1;
-}
-
-.design-time-row[data-state='denied'] .design-time-track > i {
-	background: var(--warning);
-	opacity: 1;
-}
-
-.design-time-row > .design-figure {
-	font: 400 12px/16px var(--font-sans);
-	text-align: end;
-}
-
-/* The ruler: each figure at its own time, the first and last flush with the track's ends. */
-.design-time-scale {
-	color: var(--ink3);
-	font: 400 12px/16px var(--font-sans);
-	font-variant-numeric: tabular-nums;
-	min-height: 32px;
-	border-block-end: 1px solid var(--hairline);
-}
-
 .design-time-ticks {
-	height: 16px;
 	position: relative;
+	height: 18px;
 }
-
 .design-time-ticks > span {
 	position: absolute;
-	top: 0;
+	left: var(--tick);
 	transform: translateX(-50%);
 	white-space: nowrap;
 }
-
-.design-time-ticks > span:first-child {
-	left: 0;
-	transform: none;
-}
-
-.design-time-ticks > span:nth-child(2) {
-	left: 50%;
-}
-
-.design-time-ticks > span:last-child {
-	left: 100%;
-	transform: translateX(-100%);
-}
-
-.design-time-heading {
-	border-block-start: 1px solid var(--hairline);
-	color: var(--ink3);
-	font: 500 12px/16px var(--font-sans);
-	margin-block-start: 4px;
-	padding-block-start: 8px;
-}
-
-/* The shorter spans, folded into one quiet row that opens them. */
-.design-time-fold {
-	align-items: center;
-	background: none;
-	border: 0;
-	color: var(--ink3);
-	display: flex;
-	font: 400 12px/16px var(--font-sans);
-	min-height: 28px;
-	padding: 0;
-}
-
-button.design-time-fold {
-	cursor: pointer;
-}
-
-@media (hover: hover) {
-	button.design-time-fold:hover {
-		color: var(--ink2);
-	}
-}
-
 @container (width < 400px) {
-	.design-time-ticks > span:nth-child(2) {
+	.design-time-ticks > span:nth-child(even) {
 		display: none;
 	}
+	.design-time-track {
+		background-size: 50% 100%;
+	}
+	.design-time-label {
+		font-size: 12px;
+		padding-inline-start: calc(var(--depth, 0) * 4px);
+	}
 }
-@container (width < 300px) {
+@container (width < 290px) {
 	.design-time-row,
 	.design-time-scale {
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: 1fr auto;
 	}
 	.design-time-track,
 	.design-time-ticks {
 		grid-column: 1/-1;
 		grid-row: 2;
-		height: 12px;
-	}
-	.design-time-ticks {
 		height: 20px;
+		margin-inline: 16px;
 	}
-}
-@media (pointer: coarse) {
-	button.design-time-row,
-	button.design-time-fold {
-		min-height: 44px;
-	}
-}
-
-/* Reserve the two summary lines immediately so fast reads have one layout. */
-[data-span-detail][aria-busy] {
-	min-height: 68px;
-	color: var(--ink2);
 }

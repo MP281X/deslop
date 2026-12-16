@@ -1,8 +1,7 @@
 import {Array, Function, HashSet, Option, Predicate, String, pipe} from 'effect'
 
-import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {MARK_GAP, list, meter, opensMark, section} from '@deslop/components/native/pane'
+import {MARK_GAP, list, meter, row, section} from '@deslop/components/native/pane'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -12,8 +11,10 @@ import type {Scheme} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {SERIES_GLYPHS} from './screen.ts'
+import {SERIES_GLYPHS, listedSeries} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
+
+import {SERIES_NAMES} from '#chapters/contract.ts'
 
 // A cover's size in every chapter row, large enough to tell chapters apart at a glance.
 const CHAPTER_COVER = {height: 61, width: 42}
@@ -74,11 +75,11 @@ function line(theme: Theme, value: string, modifiers: readonly Modifier[] = []) 
 		.prop('modifiers', theme.large ? modifiers : [...modifiers, Modifier.cases.lineLimit.make({limit: 1})])
 }
 
-// A chapter: its cover, its number over the page reached in the progress colour or the day it came out, how far it is read, a dot while it is new, and the system's chevron; a read chapter recedes. A tap opens it at its saved page, a swipe or a long press marks it read or unread. At accessibility sizes the parts stack so the text keeps the full width.
+// Progress is a ring beside the date. VoiceOver also gets the exact saved page.
 function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 	const palette = iphonePalettes[theme.scheme]
 	const reading = chapter.state === 'reading'
-	const position = chapter.progress?.line ?? chapter.date
+
 	const text = system
 		.Column<never>()
 		.prop('alignment', 'leading')
@@ -88,25 +89,24 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 			// VoiceOver reads the chapter, its state and where it stands as one, as a Settings row.
 			Modifier.cases.accessibilityElement.make({children: 'combine'}),
 			Modifier.cases.accessibilityLabel.make({
-				label: pipe([chapter.display, chapter.status, position], Array.filter(String.isNonEmpty), Array.join(', '))
+				label: pipe(
+					[chapter.display, chapter.status, chapter.progress?.line ?? chapter.date],
+					Array.filter(String.isNonEmpty),
+					Array.join(', ')
+				)
 			})
 		])
 		.children(
-			line(theme, chapter.display, [
+			line(theme, chapter.data.title, [
 				...(chapter.muted ? [Modifier.cases.foregroundStyle.make({style: palette.ink2})] : []),
 				NAME_FIT
 			]),
-			String.isNonEmpty(position) &&
-				line(theme, position, [
+			String.isNonEmpty(chapter.date) &&
+				line(theme, chapter.date, [
 					SUBHEADLINE,
 					Modifier.cases.monospacedDigit.make({}),
-					Modifier.cases.foregroundStyle.make({style: reading ? palette.progress : palette.ink2})
-				]),
-			reading &&
-				system
-					.Stack<never>()
-					.prop('modifiers', [Modifier.cases.padding.make({top: Option.some(6)})])
-					.children(meter<never>(system, theme.scheme, chapter.ratio, {label: chapter.status, tone: 'progress'}))
+					Modifier.cases.foregroundStyle.make({style: palette.ink2})
+				])
 		)
 	const fresh =
 		chapter.fresh &&
@@ -118,27 +118,41 @@ function chapterRow(screen: OpmScreen, theme: Theme, chapter: ChapterRow) {
 				Modifier.cases.foregroundStyle.make({style: palette[chapter.indicator]}),
 				HIDDEN
 			])
-	return swipeRow(system, {
-		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
-		choose: screen.choose,
-		content: (theme.large
+	return (
+		theme.large
 			? system.Column<never>().prop('alignment', 'leading').prop('spacing', 8)
 			: system.Stack<never>().prop('spacing', MARK_GAP)
+	)
+		.key(chapter.data.id)
+		.prop('modifiers', [
+			Modifier.cases.rowAnchor.make({key: chapter.data.id}),
+			Modifier.cases.tag.make({tag: chapter.data.id}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'})
+		])
+		.children(
+			coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
+			text,
+			fresh,
+			reading &&
+				meter<never>(system, theme.scheme, chapter.ratio, {
+					label: chapter.progress?.line ?? chapter.status,
+					ring: {size: 20, symbol: ''},
+					tone: 'progress'
+				}).prop('modifiers', [HIDDEN])
 		)
-			.key(chapter.data.id)
-			.prop('modifiers', [
-				Modifier.cases.rowAnchor.make({key: chapter.data.id}),
-				Modifier.cases.tag.make({tag: chapter.data.id}),
-				Modifier.cases.contentShape.make({shape: 'rectangle'})
-			])
-			.children(
-				coverMark(screen, theme.scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
-				text,
-				fresh,
-				opensMark<never>(system, 'inside')
-			),
-		id: chapter.data.id,
-		tint: palette.ink
+}
+
+export function seriesList(screen: OpmScreen, theme: Theme) {
+	return list<never>(system, {
+		key: 'series',
+		rows: Array.map(listedSeries(screen.shelves), series =>
+			row<never>(system, theme, {
+				id: series,
+				mark: system.Image<never>().prop('systemName', SERIES_GLYPHS[series]).prop('modifiers', [HIDDEN]),
+				name: SERIES_NAMES[series]
+			})
+		),
+		selection: {id: Option.some(screen.series), select: screen.seriesChosen}
 	})
 }
 

@@ -1,163 +1,80 @@
-/* OPM: a series' chapters as rows with their covers, states and reading bars, beside the chapter shown with its cover and how far it was read. */
-
-[data-opm] .opm-read {
-	gap: 8px;
+[data-opm] {
+	--sidebar: 126px;
 }
-
-/* Keep the destination visible when the list is the only pane on screen. */
-@container (width < 440px) {
-	[data-opm] .split-head > .split-lead,
-	[data-opm] .opm-read > svg {
-		display: none;
+[data-opm] .split-nav {
+	height: 28px;
+	margin-inline: -8px;
+}
+[data-opm] [data-pane='detail'] .split-head {
+	display: none;
+}
+[data-opm] [data-pane='detail'] .split-content {
+	padding-block-start: 12px;
+}
+@media (width < 640px) {
+	.split[data-opm] {
+		grid-template-rows: auto minmax(0, 1fr);
+	}
+	.split[data-opm] > [data-pane='detail'] {
+		display: flex;
+		background: var(--panel);
+		border-radius: 10px;
+	}
+	[data-opm] [data-pane='list'] .split-content {
+		flex: none !important;
+		padding-block: 0 4px;
+	}
+	.opm-series {
+		display: flex;
+		gap: 16px;
+	}
+	[data-opm] .split-nav {
+		height: 44px;
 	}
 }
-
-/* A narrow list beside the chapter gives its action space to the title. */
-@media (width >= 640px) {
-	@container (width < 340px) {
-		[data-opm] [data-pane='list'] .opm-read {
-			display: none;
-		}
-	}
-}
-
-/* A cover keeps the page's top, framed by a hairline so a white page holds its edge on the canvas. */
 [data-opm] .opm-cover {
-	box-shadow: inset 0 0 0 1px var(--hairline);
+	border-radius: 4px;
 	object-position: center top;
 }
 [data-opm] .opm-cover[data-missing] {
-	align-items: center;
-	background: var(--tile);
-	border-radius: 4px;
-	box-sizing: border-box;
-	color: var(--ink3);
-	display: flex;
-	flex: none;
-	justify-content: center;
-}
-[data-opm] .split-lead > .opm-cover[data-missing] {
-	height: 28px;
-	width: 20px;
-}
-
-/* A row: the cover, the number over the page reached or the day, the bar while part read, and a dot while new. */
-[data-opm] .opm-chapter {
-	min-height: 56px;
-}
-[data-opm] .opm-chapter > .design-row-content {
-	align-items: center;
-	column-gap: 12px;
 	display: grid;
-	grid-template-columns: 32px minmax(0, 1fr) auto;
+	place-items: center;
+	width: 34px;
+	height: 48px;
+	background: var(--tile);
+	color: var(--ink3);
 }
-[data-opm] .opm-chapter .opm-cover {
-	border-radius: 4px;
+[data-opm] .opm-chapter {
+	min-height: 64px;
+	position: relative;
 }
-[data-opm] .opm-chapter .opm-cover[data-missing] {
-	height: 44px;
-	width: 32px;
+[data-opm] .opm-chapter + .opm-chapter::before {
+	content: '';
+	position: absolute;
+	inset: 0 8px auto;
+	border-top: 1px solid var(--hairline);
+}
+[data-opm] .opm-chapter .design-row-content {
+	gap: 12px;
+}
+[data-opm] .opm-chapter .design-row-title {
+	font-weight: 500;
 }
 [data-opm] .opm-chapter .design-row-labels {
 	gap: 4px;
-	min-width: 0;
 }
-[data-opm] .opm-chapter .opm-page {
-	color: var(--progress);
-	font-variant-numeric: tabular-nums;
-}
-
-/* A new chapter's mark: a dot in the new tone, its word kept for assistive technology. */
-[data-opm] .opm-chapter .opm-new {
-	background: currentColor;
+[data-opm] .opm-new {
+	background: var(--new);
 	border-radius: 50%;
-	height: 8px;
-	overflow: hidden;
-	width: 8px;
+	height: 9px;
+	width: 9px;
 }
-[data-opm] .opm-chapter .opm-new > span {
-	display: none;
-}
-[data-opm] .opm-chapter .design-row-line {
-	overflow-wrap: anywhere;
-	white-space: normal;
-}
-
 /* A read chapter recedes: its cover dims and its name turns to the second ink. */
 [data-opm] .opm-chapter[data-state='read'] .opm-cover {
 	opacity: 0.5;
 }
 [data-opm] .opm-chapter[data-state='read'] .design-row-title {
 	color: var(--ink2);
-}
-
-/* The detail: the cover at reading size, beside how far it was read over what the chapter is. */
-[data-opm] .opm-detail {
-	align-items: start;
-	column-gap: 24px;
-	display: grid;
-	grid-template-areas:
-		'art progress'
-		'art facts';
-	grid-template-columns: min(52%, 60dvh) minmax(0, 1fr);
-	grid-template-rows: auto 1fr;
-	row-gap: 16px;
-}
-[data-opm] .opm-art {
-	grid-area: art;
-}
-[data-opm] .opm-art > .opm-cover {
-	aspect-ratio: 240 / 341;
-	border-radius: 8px;
-	height: auto;
-	width: 100%;
-}
-[data-opm] .opm-detail > .split-facts {
-	grid-area: facts;
-}
-
-/* How far it was read: the ring with its share inside, then the page reached over what is left. */
-[data-opm] .opm-progress {
-	align-items: center;
-	display: flex;
-	gap: 12px;
-	grid-area: progress;
-}
-[data-opm] .opm-ring {
-	display: grid;
-	flex: none;
-	place-items: center;
-}
-[data-opm] .opm-ring > * {
-	grid-area: 1 / 1;
-}
-[data-opm] .opm-ring > b {
-	font: 600 13px/16px var(--font-sans);
-}
-[data-opm] .opm-progress strong {
-	display: block;
-	font: 600 20px/28px var(--font-sans);
-	letter-spacing: -0.02em;
-}
-[data-opm] .opm-progress small {
-	color: var(--ink3);
-	display: block;
-	font: 400 12px/16px var(--font-sans);
-}
-
-/* Narrow, a smaller cover beside the ring, and the facts under both. */
-@container (width < 480px) {
-	[data-opm] .opm-detail {
-		grid-template-areas:
-			'art progress'
-			'facts facts';
-		grid-template-columns: 112px minmax(0, 1fr);
-		grid-template-rows: auto auto;
-	}
-	[data-opm] .opm-progress {
-		align-items: flex-start;
-		flex-direction: column;
-	}
 }
 
 /* A chapter or page on its way: a turning ring where the page will stand, shown only once a load outlasts 300 ms, as every wait is. */

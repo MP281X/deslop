@@ -1,102 +1,111 @@
-import type {DateTime} from 'effect'
-import {Array, HashMap, Option, Schema, String, Tuple, pipe} from 'effect'
+import {Array, HashMap, Option, Predicate, Redacted, Result, Schema, String, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {InkedBrand} from '@deslop/components/tokens'
+import {UserId} from '@deslop/runtime/shared/auth'
 
-import {GatewayReadFailure} from '#reads'
+import {GatewayReadFailure, readValue} from '#reads'
 
-import {AiKeyEntry} from './contract.ts'
-import type {AiProvider} from './contract.ts'
-
-import {Flag} from '#gateway/shared.ts'
+import {AiKeyEntry, AiKeySecret, AiProvider, AiSetKey, keyProvider} from './contract.ts'
 
 const REFUSED_STATUSES = [401, 403]
-// Our own apps whose name is not its id's one plain word.
-const APP_NAMES: Readonly<Record<string, string>> = {opm: 'OPM'}
-// Each provider's name, and what its keys start with.
+
+export function inputValue(payload: unknown) {
+	if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) return Option.some(payload.value)
+	return Option.none<string>()
+}
+
+// A key pasted whole grows the field by at least this much at once; typing never does.
+export const PASTED_LENGTH = 20
+
+// Each fixed provider's name and required secret prefix.
 export const PROVIDERS = {
 	anthropic: {name: 'Anthropic', prefix: 'sk-ant-'},
 	openai: {name: 'OpenAI', prefix: 'sk-'},
 	opencode: {name: 'OpenCode', prefix: 'oc_sk_'}
-} satisfies Record<AiProvider, {name: string; prefix: string}>
-// The order keys are listed and charted in.
-export const PROVIDER_ORDER: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
+} as const satisfies Record<AiProvider, {readonly name: string; readonly prefix: string}>
+
+export type KeyEntryDraft = typeof KeyEntryDraft.Type
+export const KeyEntryDraft = Schema.Redacted(Schema.String)
 
 export type KeysRead = typeof KeysRead.Type
 export const KeysRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(AiKeyEntry)})
 
-export const aiProxyFields = {keys: KeysRead}
-export const aiProxyMessages = {Keys: {result: KeysRead}}
+export const keysFields = {
+	keyBusy: Schema.Boolean,
+	keyDraft: Schema.OptionFromOptional(KeyEntryDraft),
+	keyError: Schema.OptionFromOptional(Schema.String),
+	keyVersion: Schema.Int,
+	keys: KeysRead,
+	replacing: Schema.OptionFromOptional(AiProvider)
+}
 
-export type KeyRow = {
-	readonly addedAt: DateTime.Utc
-	// Why the key needs replacing, in a word beside its name.
-	readonly flag: Option.Option<Flag>
-	// The key as shown anywhere: its provider's prefix and last four characters.
+export const keysMessages = {
+	DismissReplaceKey: {},
+	KeyEdited: {entry: KeyEntryDraft, submit: Schema.Boolean},
+	KeySaveFailed: {error: Schema.String, viewer: UserId},
+	KeySaved: {viewer: UserId},
+	Keys: {result: KeysRead, viewer: UserId},
+	OpenReplaceKey: {provider: AiProvider}
+}
+
+export type FixedKeyRow = {
 	readonly masked: string
 	readonly name: string
-	// Why the key needs replacing, said beside it.
 	readonly problem: Option.Option<string>
 	readonly provider: AiProvider
-	// Its last four characters, all a list row needs to tell it apart.
-	readonly tail: string
+	readonly saved: boolean
 }
 
-// Each person holds at most one key per provider.
-export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
-	const byProvider = HashMap.fromIterable(
-		Array.map(keys, key => {
-			const refused = Option.filter(key.lastStatus, status => Array.contains(REFUSED_STATUSES, status))
-			const row = {
-				addedAt: key.addedAt,
-				flag: Option.map(refused, () => Flag.error('Rejected')),
-				masked: `${PROVIDERS[key.provider].prefix}…${key.last4}`,
-				name: PROVIDERS[key.provider].name,
-				problem: Option.map(refused, status => `Key refused (${status})`),
-				provider: key.provider,
-				tail: `…${key.last4}`
-			} satisfies KeyRow
-			return Tuple.make(key.provider, row)
-		})
-	)
-	return Array.getSomes(Array.map(PROVIDER_ORDER, provider => HashMap.get(byProvider, provider)))
-}
-
-// An app as its row names it: our own by its name, any other caller's id as title-cased words.
-export function appName(app: string) {
-	return (
-		APP_NAMES[app] ??
+// Always lists all three fixed providers, masked when present.
+export function fixedKeyRows(keys: readonly AiKeyEntry[]): readonly FixedKeyRow[] {
+	const byProvider = HashMap.fromIterable(Array.map(keys, entry => Tuple.make(entry.provider, entry)))
+	return Array.map(AiProvider.literals, provider =>
 		pipe(
-			String.split(app, '-'),
-			Array.map(word => String.capitalize(word)),
-			Array.join(' ')
+			byProvider,
+			HashMap.get(provider),
+			Option.match({
+				onNone: () =>
+					({
+						masked: 'Not set',
+						name: PROVIDERS[provider].name,
+						problem: Option.none(),
+						provider,
+						saved: false
+					}) satisfies FixedKeyRow,
+				onSome: entry => {
+					const refused = Option.filter(entry.lastStatus, status => Array.contains(REFUSED_STATUSES, status))
+					return {
+						masked: String.isEmpty(entry.last4) ? '••••' : `•••• ${entry.last4}`,
+						name: PROVIDERS[provider].name,
+						problem: Option.map(refused, status => `Key refused (${status})`),
+						provider,
+						saved: true
+					} satisfies FixedKeyRow
+				}
+			})
 		)
 	)
 }
 
-// A model as its row names it: Claude's by its family and version, as `claude-haiku-5-5` reads Claude Haiku 5.5, under its maker's logo; any other by its id, under OpenAI's where it is one of theirs.
-export function modelOf(id: string): {readonly brand: Option.Option<InkedBrand>; readonly name: string} {
-	const words = String.split(id, '-')
-	if (words[0] === 'claude') {
-		// A dated snapshot names the same model.
-		const [family, version] = pipe(
-			words,
-			Array.filter(word => Option.isNone(String.match(word, /^\d{8}$/u))),
-			Array.span(word => Option.isNone(String.match(word, /^\d+$/u)))
-		)
-		return {
-			brand: Option.some('claude'),
-			name: Array.join(
-				[
-					...Array.map(family, String.capitalize),
-					...(Array.isReadonlyArrayNonEmpty(version) ? [Array.join(version, '.')] : [])
-				],
-				' '
-			)
-		}
+export function keysOf(keys: KeysRead) {
+	return Option.match(readValue(keys), {onNone: Array.empty<FixedKeyRow>, onSome: fixedKeyRows})
+}
+
+export function replaceWords(provider: AiProvider) {
+	const meta = PROVIDERS[provider]
+	return {
+		field: `New ${meta.name} key`,
+		hint: `Paste a key starting with ${meta.prefix}`,
+		submit: 'Replace',
+		title: `Replace ${meta.name} key`
 	}
-	if (Option.isSome(String.match(id, /^(?:gpt-|o\d)/u))) return {brand: Option.some('openai'), name: id}
-	return {brand: Option.none(), name: id}
+}
+
+// Validates that a pasted or submitted secret matches the fixed provider being replaced.
+export function replaceOutcome(provider: AiProvider, value: string): Result.Result<AiSetKey, string> {
+	if (Schema.is(AiKeySecret)(value) && keyProvider(value) === provider) {
+		return Result.succeed(AiSetKey.make({secret: Redacted.make(value)}))
+	}
+	return Result.fail(`Paste an ${PROVIDERS[provider].name} key (${PROVIDERS[provider].prefix}).`)
 }

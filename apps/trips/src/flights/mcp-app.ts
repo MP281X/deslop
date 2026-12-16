@@ -24,22 +24,42 @@ function render({coming, next, changed}) {
   const label = 'live itinerary · ' + coming + (coming === 1 ? ' leg' : ' legs')
   heading.textContent = 'Show ' + label
   days.append(heading)
-  days.ontoggle = async () => {
-    if (!days.open && days.childElementCount === 1) return
-    heading.textContent = (days.open ? 'Hide ' : 'Show ') + label
-    if (!days.open || days.childElementCount > 1) return
-    const board = document.createElement('div')
-    board.textContent = 'Loading…'
-    days.append(board)
+  let delay = 1000
+  let timer
+  const board = document.createElement('div')
+  async function load() {
+    if (!days.open || !days.isConnected) return
     try {
       const result = await app.latest(app.call('itinerary_legs', {}))
-      if (typeof result?.html !== 'string') throw new Error()
+      if (typeof result?.html !== 'string') {
+        board.textContent = 'Open Trips to view this itinerary.'
+        return
+      }
       board.innerHTML = result.html
-    } catch {
-      board.remove()
-      days.open = false
-      heading.textContent = 'Couldn’t load the live itinerary · Retry'
+    } catch (error) {
+      if (!days.open || !days.isConnected) return
+      if (/sign.in|denied|refused|forbidden|unauthorized|permission|not found|unknown tool/i.test(error.message)) {
+        board.textContent = 'Check your Trips sign-in and reopen the itinerary.'
+        return
+      }
+      board.textContent = 'Reconnecting…'
+      timer = setTimeout(load, delay)
+      delay = Math.min(delay * 2, 30000)
     }
+  }
+  board.onclick = event => {
+    const link = event.target.closest('a.trips-map')
+    if (!link) return
+    event.preventDefault()
+    app.open(link.href)
+  }
+  days.ontoggle = () => {
+    heading.textContent = (days.open ? 'Hide ' : 'Show ') + label
+    clearTimeout(timer)
+    if (!days.open || board.childElementCount) return
+    board.textContent = 'Loading…'
+    days.append(board)
+    load()
   }
   view.append(days)
   return view

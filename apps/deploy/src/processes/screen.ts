@@ -21,6 +21,7 @@ function roleRow(entry: {depth: number; row: ProcessTrack; title: string}, optio
 		depth: entry.depth,
 		key: entry.row.key,
 		label: entry.title,
+		name: entry.row.label.name,
 		stopped: options.stopped,
 		value: options.stopped
 			? 'Stopped'

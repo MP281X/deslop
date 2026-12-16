@@ -18,6 +18,18 @@ it.effect(
 		assert.isNotEmpty(sideEffectFindings('packages/runtime', components))
 		assert.deepStrictEqual(sideEffectFindings('tools/create/package/template', pure), [])
 		assert.isNotEmpty(sideEffectFindings('tools/create/package/template', yield* Schema.decodeEffect(Workspace)('{}')))
+		const service = yield* Schema.decodeEffect(Workspace)(
+			'{"config":{"service":true},"sideEffects":["./src/server.ts","./dist/server.js"]}'
+		)
+		assert.deepStrictEqual(sideEffectFindings('apps/identity', service), [])
+		assert.isNotEmpty(
+			sideEffectFindings(
+				'apps/identity',
+				yield* Schema.decodeEffect(Workspace)(
+					'{"config":{"service":true},"sideEffects":["./src/server.ts","./dist/server.js","./src/iphone/main.ts"]}'
+				)
+			)
+		)
 		const phone = yield* Schema.decodeEffect(Workspace)('{"sideEffects":["./src/iphone/main.ts"]}')
 		assert.isNotEmpty(sideEffectFindings('apps/notes', phone))
 		assert.isNotEmpty(sideEffectFindings('tools/create/app/template', phone))

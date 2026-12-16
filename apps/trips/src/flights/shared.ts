@@ -141,6 +141,10 @@ export function titleOf(flight: Flight) {
 	const printed = String.startsWith(flight.number, flight.airlineCode)
 		? flight.number
 		: `${flight.airlineCode} ${flight.number}`
+	if (flight.mode === 'train' && String.isNonEmpty(flight.airlineCode)) {
+		const number = String.trim(String.slice(printed, flight.airlineCode.length))
+		return String.isEmpty(number) ? flight.airlineCode : `${flight.airlineCode} ${number}`
+	}
 	return flight.airlineCode.length > 3 ? printed : String.replaceAll(printed, /\s+/gu, '')
 }
 
@@ -167,35 +171,6 @@ export function endsOf(flight: Flight) {
 	}
 }
 
-// The two ends told apart at a glance: a flight's airport codes; within one city, each station's own name, "Termini → Tiburtina"; else each station's province code, or its city, before its own name, Centrale as the board shortens it, "MI C.le → RM Termini", or the code alone for a city's only station.
-export function shortEndsOf(flight: Flight) {
-	if (flight.mode === 'flight') {
-		return {
-			from: Option.getOrElse(flight.from.code, () => cityOf(flight.from)),
-			to: Option.getOrElse(flight.to.code, () => cityOf(flight.to))
-		}
-	}
-	const within = String.toUpperCase(cityOf(flight.from)) === String.toUpperCase(cityOf(flight.to))
-	function end(place: Place) {
-		const city = cityOf(place)
-		const prefix = Option.getOrElse(place.code, () => city)
-		// The station's own name within its city, as its departures board tells it from the city's others: "Roma Termini" is "Termini"; none when the name is the city's alone or does not start with it.
-		return pipe(
-			place.name,
-			Option.liftPredicate(name => String.startsWith(String.toLowerCase(name), `${String.toLowerCase(city)} `)),
-			Option.map(name => String.trim(String.slice(name, city.length))),
-			Option.filter(String.isNonEmpty),
-			Option.match({
-				// The station and its city may be in different languages. Prefer an unambiguous code to a clipped pair of full names.
-				onNone: () => (!within && (place.name === city || Option.isSome(place.code)) ? prefix : place.name),
-				onSome: part => (within ? part : `${prefix} ${String.replace(part, /\bCentrale\b/u, 'C.le')}`)
-			})
-		)
-	}
-	return {from: end(flight.from), to: end(flight.to)}
-}
-
-// A field the newer ticket leaves out keeps what the older one printed.
 export const HORIZON = Duration.hours(47)
 
 const TRACKED = Duration.hours(46)
@@ -441,4 +416,8 @@ export function samePlace(left: Place, right: Place) {
 		String.toUpperCase(cityOf(left)) === String.toUpperCase(cityOf(right)) &&
 		String.toUpperCase(String.trim(left.name)) === String.toUpperCase(String.trim(right.name))
 	)
+}
+
+export function moved(booked: DateTime.Utc, latest: DateTime.Utc) {
+	return !DateTime.Equivalence(DateTime.startOf(booked, 'minute'), DateTime.startOf(latest, 'minute'))
 }

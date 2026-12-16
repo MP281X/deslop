@@ -34,8 +34,7 @@ import {ChapterKey, ChapterIdentity, ReadingIntent, SERIES_NAMES, Series, keyOf}
 import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {MarkChoice, OpmRoute, libraryOf, listedSeries, resumeOf, targetOf} from '#library/screen.ts'
-import type {ChapterRow} from '#library/screen.ts'
+import {OpmRoute, listedSeries, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
@@ -58,21 +57,11 @@ export const Model = Schema.Struct({
 	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
 	route: OpmRoute,
 	// The last failed save the reader was told of, by its write's sequence.
-	seenSave: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-	// Each finished Read or Unread mark, and how the last one ended, for one haptic each.
-	writes: Schema.Struct({count: Schema.Natural, feedback: Schema.Literals(['error', 'success'])}).pipe(
-		Schema.withConstructorDefault(Effect.succeed({count: 0, feedback: 'success' as const}))
-	)
+	seenSave: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
 })
 
-export const RESUME = 'resume'
-
-// What the web detail's Back chooses: the list again.
-export const LEAVE_CHAPTER = 'leave-chapter'
-
 export type Step = typeof Step.Type
-// What OPM's controls name besides a chapter's Read or Unread: a series, the way back from a chapter's detail, or Back out of a chapter.
-export const Step = Schema.Union([Series, Schema.Literals([LEAVE_CHAPTER, 'back'])])
+export const Step = Schema.Union([Series, Schema.Literal('back')])
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
@@ -86,10 +75,10 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Chosen: {id: Step},
 	Image: {...chaptersMessages.Image, renderer: Schema.Natural, uri: Schema.OptionFromOptionalKey(Schema.String)},
-	Mark: {mark: MarkChoice},
+
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
 	PageRetry: {src: Schema.String},
-	Preview: {chapter: ChapterKey},
+
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
 	SaveSeen: {sequence: Schema.Natural},
@@ -208,12 +197,6 @@ export function chapterParts(
 				)
 		})
 	)
-	const picked = Option.flatMap(libraryOf(model.route).search.selected, number =>
-		Array.findFirst(chapters.chapters.rows, row => row.data.number === number)
-	)
-	// The chapter to pick up in the series shown.
-	const resume = resumeOf(chapters.chapters.rows)
-	const openResume = Option.map(resume, chapter => Message.Select({chapter: Option.some(chapter.identity)}))
 	return {
 		...chapters,
 		// The chapter a native list's selection opens.
@@ -222,37 +205,13 @@ export function chapterParts(
 				open: id => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)}))
 			})
 		),
-		choose: p.part(
-			chooseToolbar(Schema.Union([Step, MarkChoice, Schema.Literal(RESUME)]), choice => {
-				if (choice.id === RESUME) return Option.getOrUndefined(openResume)
-				return Predicate.isString(choice.id) ? Message.Chosen({id: choice.id}) : Message.Mark({mark: choice.id})
-			})
-		),
+		choose: p.part(chooseToolbar(Step, choice => Message.Chosen({id: choice.id}))),
 		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
 			el.on(event, Message.CoverFailed({id, src}))
 		),
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
-		// Where a chapter's row opens, for the web's links.
-		href: (id: ChapterKey) =>
-			pipe(
-				model.library.entries,
-				HashMap.get(id),
-				Option.map(chapter =>
-					OpmRoute.print(
-						OpmRoute.Library({
-							params: {},
-							search: {
-								...libraryOf(model.route).search,
-								chapter: Option.some(chapter.number),
-								series: Option.some(chapter.series)
-							}
-						})
-					)
-				),
-				Option.getOrUndefined
-			),
 		// What the saved copy on screen says about its age, once the live read stopped waiting.
 		notice: pipe(
 			[model.catalogue, model.manifest, model.progress],
@@ -261,21 +220,8 @@ export function chapterParts(
 		),
 		// The chapters on screen are the copy saved on this device, as the account is not admitted.
 		offline: Option.isSome(model.offline),
-		// The chapter the web's detail shows: the one chosen in the list, else the one to pick up, beside the list where there is room.
 		// Whose library is on screen, so a split mounted in this one's place resumes a column only for the same account; none until the account is read.
 		owner: pipe(viewer, Option.map(Struct.get('id')), Option.getOrElse(Function.constant(''))),
-		preview: {chapter: Option.orElse(picked, () => resumeOf(chapters.chapters.rows)), chosen: Option.isSome(picked)},
-		// Where a chapter's row in the web list leads: its detail.
-		previewHref: (row: ChapterRow) =>
-			OpmRoute.print(
-				OpmRoute.Library({
-					params: {},
-					search: {chapter: Option.none(), selected: Option.some(row.data.number), series: Option.some(chapters.series)}
-				})
-			),
-		previewed: p.part((el, event: string, id: ChapterKey, folded: () => boolean) =>
-			el.on(event, () => (folded() ? Message.Select({chapter: Option.some(id)}) : Message.Preview({chapter: id})))
-		),
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
 		readerBack: p.part((el, event: string) =>
 			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Chosen({id: 'back'}) : undefined))
@@ -299,8 +245,6 @@ export function chapterParts(
 		readerSize: model.readerSize,
 		reads,
 		renderer: model.renderer,
-		resume,
-		retryPage: p.part((el, src: string) => el.on('click', Message.PageRetry({src}))),
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
 		saveAlert: Option.map(issue, place => ({
@@ -325,6 +269,11 @@ export function chapterParts(
 			open: Predicate.isNotUndefined(target),
 			select: id => Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)})
 		}),
+		seriesChosen: p.part(
+			chooseRow<Message>({
+				open: id => Option.map(Schema.decodeUnknownOption(Series)(id), series => Message.Chosen({id: series}))
+			})
+		),
 		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
 			el.on(event, payload => {
 				if (event === 'error') {
@@ -364,8 +313,7 @@ export function chapterParts(
 				}
 			})
 		})),
-		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount)),
-		writes: model.writes
+		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 	}
 }
 

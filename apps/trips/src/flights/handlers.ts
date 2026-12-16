@@ -9,47 +9,21 @@ import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {counted} from '@deslop/runtime/shared/metrics'
 
 import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, ImportReceipt, TicketSource} from './contract.ts'
-import type {BookingUpload} from './contract.ts'
 import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
+import {boardingPages} from '#tickets/render.ts'
+
 // Booking imports by channel and how they ended.
 const imports = Metric.counter('trips.imports', {description: 'Booking imports by channel and outcome'})
-
-// A Wallet pass chosen on the web goes through the same pass reader as one shared from the iPhone.
-function uploaded(source: BookingUpload) {
-	if (Predicate.isTagged(source, 'pass')) return passBooking(source.pass)
-	return Effect.succeed(BookingSource.cases.read.make({source, walletPass: false}))
-}
-
-function uploadIdentity(request: {readonly id: ImportId; readonly source: BookingUpload}) {
-	return {
-		bytes: Predicate.isTagged(request.source, 'pass')
-			? request.source.pass
-			: TicketSource.match(request.source, {
-					image: item => item.image,
-					pdf: item => item.pdf,
-					text: item => new TextEncoder().encode(item.text)
-				}),
-		id: request.id,
-		type: request.source._tag
-	}
-}
 
 export const flightsHandlers = FlightsRpcs.toLayer(
 	Effect.map(Flights, flights => ({
 		'flights.document': request => flights.document(request.id),
 		'flights.events': () => flights.events,
-		'flights.remove': request => flights.remove(request.id),
-		'flights.save': request =>
-			counted(
-				imports,
-				outcome => ({channel: 'foreground', outcome}),
-				Effect.flatMap(CurrentUser, user =>
-					flights.save(user.id, uploaded(request.source), 'foreground', Option.some(uploadIdentity(request)))
-				)
-			)
+		'flights.pages': request => Effect.flatMap(flights.document(request.id), boardingPages),
+		'flights.remove': request => flights.remove(request.id)
 	}))
 )
 
@@ -106,7 +80,7 @@ export const flightsHttp = layerHttp(
 				const result = yield* counted(
 					imports,
 					outcome => ({channel: 'share', outcome}),
-					flights.save((yield* CurrentUser).id, source(bytes), 'share', Option.some({bytes, id, type}))
+					flights.save((yield* CurrentUser).id, source(bytes), Option.some({bytes, id, type}))
 				)
 				return yield* HttpServerResponse.schemaJson(ImportReceipt)(result.receipt)
 			}).pipe(
@@ -127,7 +101,7 @@ export const flightsHttp = layerHttp(
 								Match.orElse(() => HttpServerResponse.text('The transfer was interrupted.', {status: 503}))
 							)
 						),
-					// Share keeps a 5xx for Retry and lets a 4xx go as the ticket's own refusal.
+					// Share retains an uncertain upload for the traveller to check before sending again.
 					ImportError: error =>
 						HttpServerResponse.schemaJson(
 							Schema.Struct(Struct.pick(ImportError.fields, ['issues', 'message', 'reason']))

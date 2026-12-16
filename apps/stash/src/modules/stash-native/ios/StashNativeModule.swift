@@ -8,6 +8,7 @@ public final class StashNativeModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("StashNative")
+    View(StashSourceView.self)
 
     Function("readSession") {
       try StashServer(app: .main).secret()

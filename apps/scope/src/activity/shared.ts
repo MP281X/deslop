@@ -1,31 +1,35 @@
-import {
-	Array,
-	DateTime,
-	Function,
-	HashMap,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	Schema,
-	String,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
 import {APP_TITLES} from '@deslop/components/apps'
-import {agoOf, countFormat, countOf, dayOf, inZone, isSameDay} from '@deslop/components/format'
+import {dayOf, durationOf, inZone, isSameDay} from '@deslop/components/format'
 import {appMarks} from '@deslop/components/marks'
+import type {SFSymbol, SymbolName} from '@deslop/components/model'
+import type {Tone} from '@deslop/components/tokens'
 
 import {MINUTE, SLOTS} from './contract.ts'
-import type {Hour, Incident} from './contract.ts'
+import type {Hour, HourOperation, Incident} from './contract.ts'
 
-import type {AppName, TraceId} from '#telemetry/contract.ts'
+import {OperationKey} from '#telemetry/contract.ts'
+import type {AppName, AppState, TraceId} from '#telemetry/contract.ts'
+import {APP_STATE_RANK, excessOverUsual} from '#telemetry/shared.ts'
 
-// The order lines take: failing, then active, then quiet.
-const RANK = {active: 1, failing: 0, quiet: 2} satisfies Record<LineState, number>
+// Accessible labels, icons and tones for every health state across web and iPhone.
+export const STATE_INFO = {
+	failing: {label: 'Failing', nativeSymbol: 'xmark.circle', symbol: 'xmark.octagon', tone: 'error'},
+	healthy: {label: 'Healthy', nativeSymbol: 'checkmark.circle', symbol: 'checkmark', tone: 'healthy'},
+	partial: {
+		label: 'Partial failure',
+		nativeSymbol: 'exclamationmark.circle',
+		symbol: 'exclamationmark.circle',
+		tone: 'warning'
+	},
+	quiet: {label: 'Quiet', nativeSymbol: 'minus.circle', symbol: 'stop', tone: 'inactive'},
+	recovered: {label: 'Recovered', nativeSymbol: 'arrow.2.circlepath', symbol: 'arrow.clockwise', tone: 'warning'},
+	slow: {label: 'Slower than usual', nativeSymbol: 'clock', symbol: 'clock', tone: 'warning'}
+} as const satisfies Record<
+	AppState,
+	{readonly label: string; readonly nativeSymbol: SFSymbol; readonly symbol: SymbolName; readonly tone: Tone}
+>
 
 export function sourceMark(app: string) {
 	return Option.getOrUndefined(
@@ -33,115 +37,131 @@ export function sourceMark(app: string) {
 	)
 }
 
-// How a line's stretch is drawn: quiet ink, or red where it reaches a minute with a failed run.
-export type Stretch = {readonly failed: boolean; readonly from: number; readonly to: number}
-
-// Where an app stands in the hour: it failed, it ran, or it was quiet.
-export type LineState = typeof LineState.Type
-export const LineState = Schema.Literals(['failing', 'active', 'quiet'])
-
-// One app's hour: its runs in each minute, oldest first, and the stretches of its line; a quiet app has neither.
-export type Line = {
-	readonly app: AppName
-	readonly failures: number
-	// What VoiceOver and a screen reader say for the row.
-	readonly label: string
-	readonly peak: number
-	readonly runs: readonly number[]
-	readonly state: LineState
-	readonly stretches: readonly Stretch[]
+// An app's name as its own title writes it, such as OPM.
+export function appTitle(app: string) {
+	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, app)) ?? String.capitalize(app)
 }
 
 function minuteOf(at: DateTime.DateTime) {
 	return Math.floor(DateTime.toEpochMillis(at) / MINUTE)
 }
 
-// The line's stretches over its minutes, each sharing its ends with its neighbours: a step is red when either of its minutes had a failed run.
-export function stretchesOf(failed: readonly boolean[]) {
+function hourAxis(first: number) {
+	return Array.map([0, SLOTS / 2, SLOTS], offset => inZone(DateTime.makeUnsafe((first + offset) * MINUTE), 'minute'))
+}
+
+export type HistoryBar = {readonly at: number; readonly base: number; readonly excess: number}
+
+function samplesOf(first: number, operation: HourOperation) {
+	const usual = Option.map(operation.usualMs, Duration.toMillis)
 	return pipe(
-		failed,
-		Array.zipWith(Array.drop(failed, 1), (here, next) => here || next),
-		Array.match({
-			onEmpty: Array.empty<Stretch>,
-			onNonEmpty: steps =>
-				pipe(
-					steps,
-					Array.map((red, step) => ({red, step})),
-					Array.groupWith((left, right) => left.red === right.red),
-					Array.map(group => ({
-						failed: group[0].red,
-						from: group[0].step,
-						to: Number.increment(Array.lastNonEmpty(group).step)
-					}))
-				)
+		operation.slots,
+		Array.filter(slot => slot.runs > 0 && slot.at >= first && slot.at < first + SLOTS),
+		Array.map(slot => {
+			const duration = Duration.toMillis(slot.durationMs)
+			return {at: slot.at - first, duration, excess: excessOverUsual(duration, usual)}
 		})
 	)
 }
 
-// One app's line, with what orders it: when it last failed and how much it ran.
-function lineOf(app: Hour['apps'][number], first: number) {
-	const byMinute = HashMap.fromIterable(Array.map(app.slots, slot => Tuple.make(slot.at - first, slot)))
-	const slots = Array.makeBy(SLOTS, index => HashMap.get(byMinute, index))
-	const runs = Array.map(slots, slot => Option.match(slot, {onNone: Function.constant(0), onSome: Struct.get('runs')}))
-	const failed = Array.map(slots, slot => Option.exists(slot, found => found.failures > 0))
-	const total = Number.sumAll(runs)
-	const failures = Number.sumAll(Array.map(app.slots, Struct.get('failures')))
-	const ran: LineState = total > 0 ? 'active' : 'quiet'
-	const state: LineState = failures > 0 ? 'failing' : ran
+function scaleOf(rows: readonly {readonly samples: ReturnType<typeof samplesOf>}[]) {
+	const peak = Array.reduce(rows, 0, (maximum, row) =>
+		Array.reduce(row.samples, maximum, (high, sample) => Number.max(high, sample.duration))
+	)
+	// Round the midpoint up in the unit shown. Every row uses twice that duration as its ceiling.
+	const half = Number.max(1, peak / 2)
+	const smallUnit = half >= 1000 ? 1000 : 1
+	const unit = half >= MINUTE ? MINUTE : smallUnit
+	const step = unit * 10 ** Math.floor(Math.log10(half / unit))
+	const middle = Math.ceil(half / step) * step
+	return {midpoint: peak > 0 ? durationOf(Duration.millis(middle)) : '', top: middle * 2}
+}
+
+// One pixel distinguishes a quick run from an empty minute. Only measured excess gets a cap.
+function history(name: string, state: AppState, samples: ReturnType<typeof samplesOf>, top: number) {
+	const bars = Array.map(samples, sample => {
+		const total = Number.max(1 / 42, sample.duration / top)
+		const excess = sample.excess > 0 ? total * (sample.excess / sample.duration) : 0
+		return {at: sample.at, base: total - excess, excess} satisfies HistoryBar
+	})
+	const spikes = state !== 'slow' && Array.some(bars, bar => bar.excess > 0)
+	return {bars, label: `${name}, ${STATE_INFO[state].label}${spikes ? ', above usual duration' : ''}`, name, state}
+}
+
+export function appOperationHistories(hour: Hour, app: AppName) {
+	const operations = pipe(
+		hour.apps,
+		Array.findFirst(candidate => candidate.name === app),
+		Option.match({onNone: Array.empty<HourOperation>, onSome: Struct.get('operations')})
+	)
+	const rows = Array.map(operations, op => ({op, samples: samplesOf(hour.first, op)}))
+	const scale = scaleOf(rows)
+	const names = Array.groupBy(operations, Struct.get('name'))
 	return {
-		app: app.name,
-		failures,
-		label: pipe(
-			[
-				app.name,
-				total > 0 ? countOf(total, 'run', 'runs') : 'No runs',
-				failures > 0 ? `${countFormat.format(failures)} failed` : ''
-			],
-			Array.filter(String.isNonEmpty),
-			Array.join(', ')
-		),
-		newest: pipe(failed, Array.findLastIndex(Function.identity), Option.getOrElse(Function.constant(-1))),
-		runs: state === 'quiet' ? [] : runs,
-		state,
-		stretches: state === 'quiet' ? [] : stretchesOf(failed),
-		total
+		axis: hourAxis(hour.first),
+		midpoint: scale.midpoint,
+		rows: Array.map(rows, row => {
+			const key = OperationKey.make({app, name: row.op.name, runtime: row.op.runtime})
+			return {
+				...history(
+					(names[row.op.name]?.length ?? 0) > 1 ? `${row.op.name} · ${row.op.runtime}` : row.op.name,
+					row.op.state,
+					row.samples,
+					scale.top
+				),
+				app,
+				id: OperationKey.id(key),
+				key
+			}
+		})
 	}
 }
 
-// Every app with a mark, and any other app while it fails: the failing first, the newest failure first, then the busiest, then the quiet ones.
-export function linesOf(hour: Hour) {
-	// Include only visible apps in the scale, so a hidden worker cannot flatten the other lines.
+// The longest operation in a minute supplies both parts of the bar. Never transfer a shorter operation's excess onto it.
+export function overviewAppHistories(hour: Hour) {
 	const rows = pipe(
 		hour.apps,
-		Array.map(app => lineOf(app, hour.first)),
-		Array.filter(line => line.state === 'failing' || Predicate.isNotUndefined(sourceMark(line.app))),
-		Array.sort(
-			pipe(
-				Order.mapInput(Order.Number, (line: ReturnType<typeof lineOf>) => RANK[line.state]),
-				Order.combine(Order.mapInput(Order.flip(Order.Number), line => line.newest)),
-				Order.combine(Order.mapInput(Order.flip(Order.Number), line => line.total)),
-				Order.combine(Order.mapInput(Order.String, line => line.app))
+		Array.map(app => ({
+			app,
+			samples: pipe(
+				app.operations,
+				Array.flatMap(op => samplesOf(hour.first, op)),
+				Array.groupBy(sample => String.String(sample.at)),
+				Record.values,
+				Array.map(group =>
+					Array.reduce(group, Array.headNonEmpty(group), (previous, sample) =>
+						sample.duration > previous.duration ||
+						(sample.duration === previous.duration && sample.excess > previous.excess)
+							? sample
+							: previous
+					)
+				),
+				Array.sortWith(Struct.get('at'), Order.Number)
 			)
-		)
+		})),
+		Array.sortWith(row => APP_STATE_RANK[row.app.state], Order.Number)
 	)
-	const peak = Array.reduce(rows, 1, (high, row) => Array.reduce(row.runs, high, Number.max))
-	return Array.map(rows, row => ({...Struct.omit(row, ['newest', 'total']), peak}) satisfies Line)
+	const scale = scaleOf(rows)
+	return {
+		axis: hourAxis(hour.first),
+		midpoint: scale.midpoint,
+		rows: Array.map(rows, row => ({
+			...history(appTitle(row.app.name), row.app.state, row.samples, scale.top),
+			app: row.app.name,
+			id: `app:${row.app.name}` as const
+		}))
+	}
 }
 
-// A line as SVG paths over 0…59 by 0…40, scaled to the busiest minute across visible apps: the red stretches after the quiet ones, so a shared end reads red.
-export function linePaths(line: Line) {
-	return pipe(
-		line.stretches,
-		Array.sortWith(Struct.get('failed'), Order.Boolean),
-		Array.map(stretch => ({
-			d: `M${pipe(
-				Array.range(stretch.from, stretch.to),
-				Array.map(minute => `${minute} ${(38 - ((line.runs[minute] ?? 0) / line.peak) * 35).toFixed(2)}`),
-				Array.join('L')
-			)}`,
-			failed: stretch.failed
-		}))
-	)
+export type HistoryRow =
+	| ReturnType<typeof overviewAppHistories>['rows'][number]
+	| ReturnType<typeof appOperationHistories>['rows'][number]
+
+export function durationPoints(item: HistoryRow, palette: {readonly progress: string; readonly warning: string}) {
+	return Array.flatMap(item.bars, bar => [
+		...(bar.base > 0 ? [{color: palette.progress, x: bar.at, y: bar.base}] : []),
+		...(bar.excess > 0 ? [{color: palette.warning, x: bar.at, y: bar.excess}] : [])
+	])
 }
 
 // The first minute of the hour an incident is replayed in: the hour around it, or its first three quarters when it lasted longer, never past now.
@@ -165,70 +185,7 @@ export function replayTitle(first: number, now: DateTime.DateTime) {
 	return isSameDay(from, now) ? hours : `${dayOf(from, now)} · ${hours}`
 }
 
-// An incident's row: its app's mark, the operation that failed and how long ago it last did; why it failed waits for a tap.
-export function incidentRows(incidents: readonly Incident[], now: DateTime.DateTime) {
-	return Array.map(incidents, incident => {
-		const ago = agoOf(incident.end, now)
-		return {
-			ago,
-			app: incident.app,
-			// Why it failed: the span it broke at, unless that is the operation itself, over what it said, unless that only repeats the span; or what it said alone.
-			cause: pipe(
-				incident.span,
-				Option.filter(span => span !== incident.name),
-				Option.map(span => ({
-					line: Option.getOrUndefined(Option.filter(incident.error, error => error !== span)),
-					name: span,
-					span: true
-				})),
-				Option.orElse(() => Option.map(incident.error, error => ({line: undefined, name: error, span: false}))),
-				Option.getOrUndefined
-			),
-			id: `incident:${incident.trace}` as const,
-			incident,
-			label: `${incident.app}, ${incident.name}, ${ago}`,
-			name: incident.name,
-			trace: incident.trace
-		}
-	})
-}
-
-// How many incidents the home lists at first, and how many more each Show older adds.
-export const INCIDENT_PAGE = 5
-
-// The incidents the home lists: the newest `shown`, and down to the chosen one wherever it falls, with how many older wait and how many the next page adds.
-export function incidentPage<A extends {readonly trace: TraceId}>(
-	rows: readonly A[],
-	shown: number,
-	chosen: Option.Option<TraceId>
-) {
-	const listed = Array.take(
-		rows,
-		pipe(
-			chosen,
-			Option.flatMap(id => Array.findFirstIndex(rows, row => row.trace === id)),
-			Option.match({onNone: Function.constant(0), onSome: Number.increment}),
-			Number.max(shown)
-		)
-	)
-	return {
-		more: Number.min(rows.length - listed.length, INCIDENT_PAGE),
-		older: rows.length - listed.length,
-		rows: listed
-	}
-}
-
-// The row that lists a page more of the older incidents.
-export function olderLabel(more: number) {
-	return `Show ${countFormat.format(more)} older`
-}
-
 // The incident a trace names, among the ten days held.
 export function incidentOf(incidents: readonly Incident[], trace: Option.Option<TraceId>) {
 	return Option.flatMap(trace, id => Array.findFirst(incidents, incident => incident.trace === id))
-}
-
-// An app's name as its own title writes it, such as OPM.
-export function appTitle(app: string) {
-	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, app)) ?? String.capitalize(app)
 }

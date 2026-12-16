@@ -1,12 +1,26 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Option} from 'effect'
+import {Array, DateTime, Option} from 'effect'
 
-import {contributor, peakPick, processPeaks} from './screen.ts'
+import {AsyncResult} from 'effect/reactivity'
 
-import {ProcessLabel} from '#inventory/contract.ts'
+import {inZone} from '@deslop/components/format'
+
+import {
+	capacityAxis,
+	capacityPoints,
+	inventoryHistory,
+	peakSlot,
+	peakTone,
+	processPeaks,
+	subtree,
+	trackAxis,
+	toggleRoot
+} from './screen.ts'
+
+import {InventoryItem, ItemId, ProcessLabel, ProcessTrack, UnitId} from '#inventory/contract.ts'
 import {boardOf} from '#machine/screen.ts'
-import {ProcessHistory, ProcessUsage} from '#metrics/contract.ts'
+import {AppHour, ProcessHistory, ProcessUsage} from '#metrics/contract.ts'
 
 function sample(ms: number, cpu: number) {
 	return ProcessUsage.make({cpu: Option.some(cpu), memory: 100 - cpu, time: DateTime.makeUnsafe(ms)})
@@ -32,14 +46,138 @@ it('retains a transient peak and gaps, clipping both ends to the board', () => {
 	assert.deepEqual(points.cpu[59], Option.some(6))
 })
 
-it('uses the selected resource and minute, leaving disk and gaps unattributed', () => {
-	const rows = [
-		{cpu: [Option.some(8), Option.none()], key: 'a', memory: [Option.some(1), Option.some(9)]},
-		{cpu: [Option.some(3), Option.none()], key: 'b', memory: [Option.some(4), Option.none()]}
-	] as const
-	assert.deepEqual(contributor(rows, 'cpu', 0), Option.some('a'))
-	assert.deepEqual(contributor(rows, 'memory', 0), Option.some('b'))
-	assert.deepEqual(contributor(rows, 'storage', 0), Option.none())
-	assert.deepEqual(contributor(rows, 'cpu', 1), Option.none())
-	assert.deepEqual(peakPick(rows[0], 'memory'), Option.some({index: 1, metric: 'memory'}))
+it('locates peaks against capacity without turning gaps into readings', () => {
+	const values = [Option.none(), Option.some(9), Option.some(1)]
+	assert.deepStrictEqual(peakSlot(values, 12), Option.some({fraction: 0.75, index: 1, value: 9}))
+	assert.deepStrictEqual(peakSlot(values, 0), Option.none())
+	assert.deepStrictEqual(peakSlot([Option.none()], 12), Option.none())
+	assert.strictEqual(peakTone(0.75), 'warning')
+	assert.strictEqual(peakTone(0.9), 'error')
+})
+
+it('opens a whole workload or a detail root, keeping live and sampled descendants together', () => {
+	const time = DateTime.makeUnsafe(3_600_000)
+	const board = boardOf(
+		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
+		'hour'
+	)
+	const label = ProcessLabel.make({detail: '', name: 'node'})
+	const parent = ProcessTrack.make({cpu: Option.none(), key: 'executable:instance:a', label, memory: 10})
+	const child = ProcessTrack.make({
+		cpu: Option.none(),
+		key: 'executable:instance:b',
+		label,
+		memory: 10,
+		parentKey: Option.some(parent.key)
+	})
+	const grandchild = ProcessTrack.make({
+		cpu: Option.none(),
+		key: 'executable:instance:c',
+		label,
+		memory: 10,
+		parentKey: Option.some(child.key)
+	})
+	const item = InventoryItem.make({
+		detail: '',
+		id: ItemId.make('user:deslop-proof.service'),
+		kind: 'service',
+		name: UnitId.make('deslop-proof.service'),
+		owned: Option.some(true),
+		processes: Option.some([parent, child, grandchild]),
+		processesAt: Option.some(time),
+		scope: Option.some('user'),
+		state: 'active',
+		url: Option.none()
+	})
+	const hour = AppHour.make({
+		processError: Option.none(),
+		processes: [
+			ProcessHistory.make({key: 'executable:node', label, samples: [sample(3_600_000, 9)]}),
+			ProcessHistory.make({key: parent.key, label, samples: [sample(3_600_000, 5)]}),
+			ProcessHistory.make({key: child.key, label, parentKey: child.parentKey, samples: [sample(3_540_000, 3)]})
+		],
+		restartError: Option.none(),
+		restartPending: false,
+		restarts: [],
+		time
+	})
+	const first = inventoryHistory(
+		{...item, processesAt: Option.some(DateTime.subtract(time, {minutes: 2}))},
+		Option.none()
+	)
+	const history = inventoryHistory(item, first)
+	const state = {expanded: [], sort: Option.none(), track: () => Option.some(AsyncResult.success(hour))}
+	const closed = subtree(board, item, state)
+	assert.isTrue(closed.hasChildren)
+	assert.isFalse(closed.expanded)
+	assert.isEmpty(closed.rows)
+	const expanded = toggleRoot(state.expanded, closed.id)
+	const observed = subtree(board, item, {...state, expanded, track: () => history})
+	assert.deepStrictEqual(observed.rows[0]?.row.memory[57], Option.some(10))
+	assert.deepStrictEqual(observed.rows[0]?.row.memory[58], Option.none())
+	assert.deepStrictEqual(observed.rows[0]?.row.memory[59], Option.some(10))
+	const open = subtree(board, item, {...state, expanded})
+	assert.deepStrictEqual(
+		Array.map(open.rows, entry => [entry.row.key, entry.depth]),
+		[
+			[parent.key, 1],
+			[child.key, 2],
+			[grandchild.key, 3]
+		]
+	)
+	assert.deepStrictEqual(open.rows[0]?.row.cpu[59], Option.some(5))
+	assert.deepStrictEqual(open.rows[1]?.row.cpu[58], Option.some(3))
+	assert.deepStrictEqual(open.rows[2]?.row.memory[59], Option.some(10))
+	assert.isTrue(Array.every(open.rows, entry => Option.isNone(entry.toggle)))
+	assert.isEmpty(subtree(board, item, {...state, expanded: toggleRoot(expanded, closed.id)}).rows)
+	const detail = subtree(board, item, {...state, expanded}, {detail: true})
+	assert.lengthOf(detail.rows, 1)
+	const key = Option.getOrThrow(detail.rows[0]?.toggle ?? Option.none())
+	const branch = subtree(board, item, {...state, expanded: toggleRoot(expanded, key)}, {detail: true})
+	assert.deepStrictEqual(
+		Array.map(branch.rows, entry => [entry.depth, Option.isSome(entry.toggle)]),
+		[
+			[0, true],
+			[1, false],
+			[2, false]
+		]
+	)
+	assert.isFalse(subtree(board, {...item, processes: Option.some([])}, {...state, track: Option.none}).hasChildren)
+})
+
+it('labels the boundaries of end-stamped minutes, leaving missing slots blank and capping high readings', () => {
+	const time = DateTime.makeUnsafe(3_600_000)
+	const board = boardOf(
+		{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], samples: [], stale: false, time},
+		'hour'
+	)
+	assert.deepStrictEqual(
+		capacityAxis(board),
+		Array.map([0, 1_800_000, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
+	)
+	assert.deepStrictEqual(trackAxis(board, {stale: false}), ['−1 h', 'Now'])
+	assert.deepStrictEqual(
+		trackAxis(board, {stale: true}),
+		Array.map([0, 3_600_000], ms => inZone(DateTime.makeUnsafe(ms), 'minute'))
+	)
+	const points = capacityPoints(
+		{
+			capacity: 100,
+			metric: 'cpu',
+			note: 'CPU',
+			points: [Option.some(0), Option.none(), Option.some(50), Option.some(75), Option.some(105)]
+		},
+		{error: 'red', progress: 'blue', warning: 'orange'}
+	)
+	assert.deepStrictEqual(
+		Array.map(points, p => [p.x, p.y, p.color]),
+		[
+			[0, 1 / 42, 'blue'],
+			[2, 0.5, 'blue'],
+			[3, 0.65, 'blue'],
+			[3, 0.1, 'orange'],
+			[4, 0.9, 'blue'],
+			[4, 0.1, 'red']
+		]
+	)
 })

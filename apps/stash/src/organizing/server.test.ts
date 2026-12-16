@@ -305,6 +305,18 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
+		'leaves a lost paid answer for an explicit new read',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
+				transcriptFailure: MediaError.make({message: 'Lost response', reason: Option.some('Unconfirmed')})
+			})
+			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: VIDEO}))
+			const failed = yield* server.settled()
+			assert.deepStrictEqual([failed.failure, failed.retryAt], [Option.some('Permanent'), Option.none()])
+		})
+	)
+
+	test.effect(
 		'preserves Gateway Refused transcription instructions as Unavailable, and keeps other media errors generic',
 		Effect.fnUntraced(function* () {
 			const refused = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {transcriptFailure: REFUSAL})

@@ -1,11 +1,11 @@
-import type {DateTime} from 'effect'
 import {
-	Number,
 	Array,
 	Cause,
+	DateTime,
 	Equal,
 	Function,
 	Iterable,
+	Number,
 	Option,
 	Order,
 	Record,
@@ -24,8 +24,9 @@ import type {Component} from 'effect/ui'
 
 import {ageOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
+import {executableMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, isDropped} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
@@ -45,6 +46,12 @@ import {
 	sourceOf
 } from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
+
+const SITES: Readonly<Record<string, string>> = {
+	'developer.chrome.com': 'Chrome',
+	'nodejs.org': 'Node.js',
+	'typescriptlang.org': 'TypeScript'
+}
 
 // The iPhone's estimate of a tag pill's parts, in points at the default text size: its padding and gap, its stacked previews, and each letter of its name.
 const PILL = {gap: 8, letter: 7, padding: 20, previews: 30}
@@ -85,6 +92,9 @@ export const Model = Schema.Struct({
 	capturing: Schema.Option(NoteId),
 	deleting: Schema.Option(NoteId),
 	duplicate: Schema.Option(NoteId),
+	// The same note may be cited by several different rules. Only expanded citations read its body.
+	excerpts: Schema.Record(NoteId, Schema.String),
+	expanded: Schema.Record(Schema.String, NoteId),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
 	// Whether the web's list is on screen, so `/` opens a search only where it can show.
 	listShown: Schema.Boolean,
@@ -118,6 +128,7 @@ export const Message = UiSchema.TaggedEnum({
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
+	Excerpt: {id: NoteId, text: Schema.String},
 	Feed: {result: Model.fields.feed},
 	ListShown: {shown: Schema.Boolean},
 	LoadPicture: {key: Schema.String},
@@ -126,8 +137,10 @@ export const Message = UiSchema.TaggedEnum({
 	OpenArticle: {id: NoteId},
 	// `/` on the web, which shows the search field and moves focus to it.
 	OpenSearch: {},
+	OpenSource: {id: NoteId, tag: TagName},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
+	RetryPictures: {},
 	Route: {route: StashRoute},
 	Run: {action: Action},
 	SavedSignOut: {value: Schema.Boolean},
@@ -137,6 +150,7 @@ export const Message = UiSchema.TaggedEnum({
 	ShowAs: {view: HomeView},
 	Tags: {result: Model.fields.tags},
 	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
+	ToggleSource: {id: NoteId, key: Schema.String},
 	Wake: {}
 })
 
@@ -155,6 +169,8 @@ export function initialModel(route: StashRoute): Model {
 		capturing: Option.none(),
 		deleting: Option.none(),
 		duplicate: Option.none(),
+		excerpts: {},
+		expanded: {},
 		feed: AsyncResult.initial(),
 		listShown: false,
 		notes: AsyncResult.initial(),
@@ -323,7 +339,12 @@ function sourceMark(link: Option.Option<string>, options: {readonly photo: boole
 			if (host === 'github.com' || host === 'gist.github.com') {
 				return {label: 'GitHub', pale: true, source: artwork.github}
 			}
-			return {label: host, symbol: 'link' as const}
+
+			return pipe(
+				Record.get(SITES, host),
+				Option.flatMap(name => Option.map(executableMark(name), source => ({label: name, source}))),
+				Option.getOrElse(() => ({label: host, symbol: 'link' as const}))
+			)
 		}
 	})
 }
@@ -338,15 +359,19 @@ function caption(value: string) {
 	)
 }
 
-// A save's day with its weekday, as "Sun 13 Dec", and its year before this one.
-export function savedDay(at: DateTime.Utc, now: DateTime.Utc) {
-	const day = dayOf(at, now)
-	return day === inZone(at, 'day') ? inZone(at, 'weekday') : day
+// Resolve the device zone once per clock tick, including after a change of zone.
+const zones = new WeakMap<DateTime.Utc, DateTime.TimeZone.Named>()
+
+function localDay(at: DateTime.Utc, now: DateTime.Utc) {
+	const zone = zones.get(now) ?? DateTime.zoneMakeLocal()
+	zones.set(now, zone)
+	return dayOf(DateTime.setZone(at, zone), now)
 }
 
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const link = openTarget(note)
 	const photo = Option.isSome(note.file)
+	const day = localDay(note.createdAt, now)
 	const mark = sourceMark(link, {photo})
 	const cover = Option.fromUndefinedOr(coverPath(note))
 	// Only the listing's own saved, revisioned pictures (including generated video stills) can be requested.
@@ -367,18 +392,16 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		byline: Option.getOrElse(author, Function.constant('')),
 		cover,
 		// The day it was saved, as "13 Dec".
-		day: dayOf(note.createdAt, now),
+		day,
 		description: note.summary,
-		// Saved within the last day.
 		id: note.id,
 		line: ageOf(note.createdAt, now),
 		link,
 		mark,
 		picture,
-		saved: savedDay(note.createdAt, now),
 		title:
 			photo && note.status !== 'ready'
-				? `Photo · ${dayOf(note.createdAt, now)} ${inZone(note.createdAt, 'second')}`
+				? `Photo · ${day} ${inZone(note.createdAt, 'second')}`
 				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Saved Link' : mark.label))
 	}
 }
@@ -396,7 +419,10 @@ export function tagPreviews(
 ) {
 	return pipe(
 		notes,
-		Iterable.filter(note => Array.contains(note.tags, options.tag)),
+		Iterable.filter(
+			note =>
+				(Option.isSome(note.picture) || Option.isSome(note.coverRevision)) && Array.contains(note.tags, options.tag)
+		),
 		Iterable.map(note => noteRow(note, options.now)),
 		Iterable.filter(row => Option.isSome(availablePicture(thumbnails, row))),
 		Iterable.take(options.count),
@@ -469,12 +495,12 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 	)
 }
 
-// How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. A refusal is the shell's, so Retry answers only an outage, and an outage after a first answer leaves the last one on screen.
+// How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. Live subscriptions reopen automatically. A failure after a first answer leaves the last value on screen.
 export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return Option.match(blockingFailure(read), {
 		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
 		onSome: cause =>
-			PaneRead.Failed({message: problemText(cause), retry: !isDeniedCause(cause) && !needsSignInCause(cause)})
+			PaneRead.Failed({message: isDropped(Cause.squash(cause)) ? 'Reconnecting…' : problemText(cause), retry: false})
 	})
 }
 

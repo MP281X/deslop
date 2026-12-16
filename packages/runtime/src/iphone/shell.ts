@@ -41,6 +41,8 @@ declare type DeviceModule = {
 
 const device = requireNativeModule<DeviceModule>('DeslopComponents')
 
+declare type NotificationEvents = {addListener: (event: 'openPeople', listener: () => void) => {remove: () => void}}
+
 // Everything an iPhone app takes from its name: its origins and scheme, the Keychain session and router.
 export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly files?: {readonly clear: Effect.Effect<void, SnapshotError>; readonly folder: string}
@@ -188,6 +190,15 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						Layer.provide(FetchHttpClient.layer),
 						Layer.provideMerge(
 							iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
+								...(options.name === 'gateway'
+									? {
+											subscribe: go =>
+												requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener(
+													'openPeople',
+													() => go('/?section=people')
+												)
+										}
+									: {}),
 								...Option.match(Option.fromUndefinedOr(options.link), {onNone: () => ({}), onSome: link => ({link})}),
 								...Option.match(Option.fromUndefinedOr(options.replace), {
 									onNone: () => ({}),

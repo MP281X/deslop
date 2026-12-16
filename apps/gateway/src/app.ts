@@ -1,282 +1,559 @@
-import {Array, Function, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
+import {
+	Equal,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Predicate,
+	Redacted,
+	Result,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Router, Subscription} from 'effect/ui'
-import type {View, Component} from 'effect/ui'
+import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {accountMenu, chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {observe} from '@deslop/runtime/client/atom'
-import {needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {observeRead} from '@deslop/runtime/client/shell'
-import {signOutAccount} from '@deslop/runtime/client/sign-out'
-import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
-import {selection} from '@deslop/runtime/client/workspace'
+import {Refresh, observeRead} from '@deslop/runtime/client/shell'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import {slide} from '@deslop/runtime/client/workspace'
+import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import type {AskedAct} from '@deslop/runtime/shared/identity'
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import type {Entry} from './reads.ts'
-import {GatewayReads, GatewayRoute, navigation, periodOf} from './reads.ts'
+import {
+	GatewayReads,
+	GatewayRoute,
+	type GatewaySection,
+	EndSession,
+	ReplaceKey,
+	StartSignIn,
+	isDetail,
+	isHome,
+	navigation
+} from './reads.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
-import {keyRows} from '#ai-proxy/screen.ts'
-import type {ServerId} from '#connections/contract.ts'
-import {serverRows} from '#connections/screen.ts'
+import {PASTED_LENGTH, keysOf, replaceOutcome} from '#ai-proxy/screen.ts'
+import type {KeyEntryDraft} from '#ai-proxy/screen.ts'
+import {homeOf, sectionFromId, sectionOfRoute, selectedSection} from '#home/screen.ts'
 import {
-	connectionFeedback,
-	definition,
-	DirectoryPane,
-	GatewayChoice,
 	Message,
-	paneFromId,
-	paneId,
-	paneOf,
-	update,
-	writable
-} from '#gateway/screen.ts'
-import {readPane} from '#usage/screen.ts'
+	Model,
+	Writes,
+	accessState,
+	actOn,
+	adminOf,
+	answerOf,
+	answeringAdmin,
+	confirmable,
+	failureOf,
+	isMember,
+	isViewer,
+	leaveGone,
+	memberOf,
+	pickStep,
+	returnAfter,
+	sameAccount,
+	sameSessionOwner,
+	sealedSignOut,
+	signed,
+	type withSignOut
+} from '#identity/screen.ts'
+import {
+	Admission,
+	AdmissionTarget,
+	Answer,
+	Asking,
+	peopleGroups,
+	peopleOf,
+	problem,
+	questionOf
+} from '#people/screen.ts'
+import type {AuthRow} from '#people/screen.ts'
+import {endable, endingOf, isListed} from '#sessions/screen.ts'
 
-function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: Entry) => Message) {
+function readKeyEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: KeyEntryDraft) => Message) {
 	return (payload: unknown) => Option.getOrUndefined(Option.map(text(payload), value => message(Redacted.make(value))))
 }
 
-const Screen = definition.make({
-	init: initial => ({
+export type KeyToolbarChoice = typeof KeyToolbarChoice.Type
+export const KeyToolbarChoice = Schema.Union([Answer, Schema.Literal('submit-key')])
+
+function canReplace(model: Model) {
+	return (
+		AsyncResult.isSuccess(model.account) && Option.isSome(memberOf(model.account)) && AsyncResult.isSuccess(model.keys)
+	)
+}
+
+const resetSessions = {
+	endFailed: Option.none(),
+	endPending: HashSet.empty<SessionId>(),
+	ending: Option.none<SessionId>(),
+	expanded: Option.none<SessionId>()
+}
+
+const Screen = Component.define({
+	message: Message,
+	model: Model,
+	name: 'GatewayScreen',
+	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: GatewayRoute}),
+	restore: false
+}).make({
+	init: $ => ({
 		account: AsyncResult.initial(),
-		aiUsage: AsyncResult.initial(),
-		busy: false,
-		connectErrors: {},
-		connectFeedback: Option.none(),
-		entryDraft: Option.none(),
-		entrySheet: Option.none(),
-		fieldError: Option.none(),
-		fieldVersion: 0,
+		admission: Option.none(),
+		asking: Option.none(),
+		...resetSessions,
+		keyBusy: false,
+		keyDraft: Option.none(),
+		keyError: Option.none(),
+		keyVersion: 0,
 		keys: AsyncResult.initial(),
-		mcpUsage: AsyncResult.initial(),
-		route: initial.props.route,
-		savedSignOut: false,
-		serverQuery: '',
-		servers: AsyncResult.initial(),
-		usagePeriod: periodOf(initial.props.route),
-		writes: {count: 0, feedback: 'success' as const}
+		people: AsyncResult.initial(),
+		replacing: Option.none(),
+		requests: AsyncResult.initial(),
+		route: $.props.route,
+		sessions: AsyncResult.initial(),
+		signInError: Option.none(),
+		writes: Writes.make({count: 0, feedback: 'success'})
 	}),
 	parts: (p, model) => {
-		const keys = readPane(model.keys, 'AI keys')
-		const servers = readPane(model.servers, 'MCP servers')
-		const aiUsage = readPane(model.aiUsage, 'AI spend')
-		const mcpUsage = readPane(model.mcpUsage, 'MCP usage')
-		const range = periodOf(model.route)
+		const viewer = signed(model.account)
+		const isAdmin = Option.exists(viewer, found => found.role === 'Admin')
 		const choose = p.part(
-			chooseToolbar(GatewayChoice, choice => {
-				if (choice.id !== 'submit-entry') return Message.Chosen({id: choice.id})
-				return Option.getOrUndefined(Option.map(model.entryDraft, entry => Message.SubmitField({entry})))
+			chooseToolbar(KeyToolbarChoice, choice => {
+				if (choice.id === 'submit-key') {
+					return Option.getOrUndefined(Option.map(model.keyDraft, entry => Message.KeyEdited({entry, submit: true})))
+				}
+				return Message.Answer({answer: choice.id})
 			})
 		)
-		const pane = paneOf(model.route)
-		const saved = isSavedRead(model.servers)
-		const live = writable(model)
-		const listed = Option.isSome(keys.value) || Option.isSome(servers.value)
-
-		return {
-			adding: model.busy && !Option.exists(model.connectFeedback, feedback => feedback.outcome === 'connecting'),
-			aiUsage,
-			back: p.part((el, event: string) => el.on(event, Message.Back())),
-			busy: model.busy,
-			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
-			// The server a Reconnect waits on: its row dims in place with a spinner, every other row stays usable.
-			connecting: pipe(
-				model.connectFeedback,
-				Option.filter(feedback => model.busy && feedback.outcome === 'connecting'),
-				Option.map(Struct.get('id'))
-			),
+		const ending = endingOf(model.ending, model.sessions, p.props.now)
+		const activeSection = sectionOfRoute(model.route, {admin: isAdmin})
+		const chosenSection = selectedSection(model.route, {admin: isAdmin})
+		const answered = {
+			account: pipe(viewer, Option.filter(Struct.get('signOut')), Option.map(Struct.get('name'))),
+			answering: pipe(model.admission, Option.filter(Struct.get('pending')), Option.map(Struct.get('id'))),
+			askEndSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.AskEndSession({id}))),
+			canEndSession: AsyncResult.isSuccess(model.account) && AsyncResult.isSuccess(model.sessions),
+			choose,
 			directory: {
-				// The row a native list's selection opens, or none after Back.
+				back: p.part((el, event: string) => el.on(event, Message.Pick({section: Option.none()}))),
 				chosen: p.part(
 					chooseRow<Message>({
-						back: Message.DirectoryBack(),
-						open: id =>
-							Option.some(
-								Option.match(paneFromId(id), {
-									onNone: () => Message.DirectoryBack(),
-									onSome: chosen => Message.DirectoryOpened({pane: chosen})
-								})
-							)
+						back: Message.Pick({section: Option.none()}),
+						open: id => Option.some(Message.Pick({section: sectionFromId(id)}))
 					})
 				),
-				dismissSheet: p.part((el, event: string) => el.on(event, Message.EntrySheet({sheet: Option.none()}))),
-				draft: Option.match(model.entryDraft, {onNone: Function.constant(''), onSome: Redacted.value}),
+				open: p.part((el, event: string, section: GatewaySection) =>
+					el.on(event, Message.Pick({section: Option.some(section)}))
+				),
+				selected: chosenSection
+			},
+			endPending: model.endPending,
+			endSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.EndSession({id}))),
+			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
+			expanded: model.expanded,
+			failure: failureOf(model),
+			failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
+			keys: {
+				busy: model.keyBusy,
+				dismiss: p.part((el, event: string) => el.on(event, Message.DismissReplaceKey())),
+				draft: Option.match(model.keyDraft, {onNone: Function.constant(''), onSome: Redacted.value}),
 				edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(
 						event,
-						readEntry(text, entry => Message.EntryEdited({entry}))
+						readKeyEntry(text, entry => Message.KeyEdited({entry, submit: false}))
 					)
 				),
-				entrySheet: model.entrySheet,
-				// Where each key or server opens from here, for the web's links: the full list stays behind it when it is open.
-				href: (item: DirectoryPane) =>
-					GatewayRoute.print(
-						GatewayRoute.Home({
-							search: {
-								...DirectoryPane.match(item, {
-									Key: key => ({key: Option.some(key.provider), period: Option.some(range)}),
-									Server: server => ({period: Option.some(range), server: Option.some(server.id)})
-								})
-							}
-						})
-					),
-				lists: {
-					empty:
-						Option.isNone(pane) &&
-						Option.exists(keys.value, Array.isReadonlyArrayEmpty) &&
-						Option.exists(servers.value, Array.isReadonlyArrayEmpty) &&
-						!Option.exists(aiUsage.value, usage => Array.isReadonlyArrayNonEmpty(usage.report.series)),
-					note: saved && listed ? savedNotice(model.servers) : Option.none<string>(),
-					read: listed
-						? READY
-						: pipe(
-								[keys.read, servers.read],
-								Array.findFirst(PaneRead.is('Failed')),
-								Option.getOrElse(() => LOADING)
-							)
-				},
-				open: p.part((el, event: string, item: DirectoryPane) => el.on(event, Message.DirectoryOpened({pane: item}))),
-				pane,
-				period: range,
-				searchServers: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
-					el.on(event, (payload: unknown) =>
-						Option.getOrUndefined(Option.map(text(payload), query => Message.SearchServers({query})))
-					)
+				error: model.keyError,
+				openReplace: p.part((el, event: string, provider: AiProvider) =>
+					el.on(event, Message.OpenReplaceKey({provider}))
 				),
-				selection: selection(p, {
-					back: Message.DirectoryBack(),
-					id: Option.map(pane, paneId),
-					open: Option.isSome(pane),
-					select: () => Message.DirectoryBack()
-				}),
-				serverQuery: model.serverQuery,
+				replacing: model.replacing,
+				rows: keysOf(model.keys),
 				submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(
 						event,
-						readEntry(text, entry => Message.SubmitField({entry}))
+						readKeyEntry(text, entry => Message.KeyEdited({entry, submit: true}))
 					)
 				),
-				// The range the usage drawn was read for, the last one until a new range's first read arrives.
-				usagePeriod: model.usagePeriod
+				version: String.String(model.keyVersion),
+				writable: canReplace(model)
 			},
-			fieldError: model.fieldError,
-			fieldVersion: String.String(model.fieldVersion),
-			keys: {...keys, rows: Option.map(keys.value, keyRows)},
-			mcpUsage,
-			// A sign-in gates the whole page; an RPC's access denial belongs to its pane.
-			reads: [
-				model.account,
-				...Array.filter([model.keys, model.servers, model.aiUsage, model.mcpUsage], read =>
-					Option.exists(AsyncResult.cause<unknown, unknown>(read), needsSignInCause)
-				)
-			],
-			// A key's Replace, from its row or its page: the sheet opens for that provider.
-			replace: p.part((el, event: string, provider: AiProvider) => el.on(event, Message.ReplaceKey({provider}))),
-			routeMissing: !GatewayRoute.isAnyOf(['Home'])(model.route),
-			servers: {
-				...servers,
-				rows: Option.map(servers.value, items => {
-					const rows = serverRows(items, connectionFeedback(model))
-					// Without live access a server cannot be signed in to from here.
-					return live ? rows : Array.map(rows, row => ({...row, action: Option.none()}))
-				})
-			},
-			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
-			toolbarChoose: choose,
-			// Adding, replacing and connecting wait for live access.
-			writable: live,
+			reads: [],
+			routeMissing: false,
+			section: activeSection,
+			toggleActivity: p.part((el, event: string, id: SessionId) => el.on(event, Message.ToggleActivity({id}))),
 			writes: model.writes
+		} as const
+		const route = model.route
+		if (!isHome(route)) {
+			return {
+				...answered,
+				back: p.part((el, event: string) => el.on(event, Message.Back())),
+				kind: 'not-found'
+			} as const
 		}
+		const ask = {
+			cancel: p.part((el, event: string) => el.on(event, Message.CancelAsk())),
+			confirm: p.part((el, event: string, asked: {readonly act: AskedAct; readonly id: UserId}) =>
+				el.on(event, Message.Confirm({act: asked.act, id: asked.id}))
+			),
+			prompt: questionOf(model.people, model.asking)
+		}
+		const home = homeOf(model, p.props.now, viewer)
+		function listedWith(people: readonly AuthRow[]) {
+			const groups = peopleGroups(people)
+			return {...answered, ending, home, ...groups, people}
+		}
+		if (AsyncResult.isInitial(model.account)) {
+			return {...listedWith([]), ask: Option.none<typeof ask>(), kind: 'directory'} as const
+		}
+		return Option.match(memberOf(model.account), {
+			onNone: () => {
+				const state = accessState(model.account, viewer)
+				return {
+					...answered,
+					entries: state === 'sign-in' ? [] : problem(model.account, 'account'),
+					error: Option.orElse(model.signInError, () => route.search.error),
+					kind: 'access',
+					signIn: p.part((el, event: string) => el.on(event, Message.SignIn())),
+					startingSignIn: p.isRunning(StartSignIn),
+					state
+				} as const
+			},
+			onSome: signedIn => {
+				if (signedIn.role !== 'Admin') return {...listedWith([]), kind: 'sessions'} as const
+				const listed = listedWith(peopleOf(model.people, p.props.now))
+				const admin = answeringAdmin(model)
+				return {...listed, ask: Option.map(admin, () => ask), kind: 'directory'} as const
+			}
+		})
 	},
-	subscriptions: state => {
-		const period = periodOf(state.model.route)
-		const home = GatewayRoute.isAnyOf(['Home'])(state.model.route)
+	subscriptions: $ => {
+		const home = isHome($.model.route)
+		const member = memberOf($.model.account)
 		return [
-			Router.subscription(GatewayRoute, state.model.route, route => Message.Route({route})),
-			home &&
-				(Option.isSome(state.model.route.search.connection) || Option.isSome(state.model.route.search.outcome)) &&
-				Subscription.make('connect-return', GatewayRoute.print(state.model.route), () =>
-					Stream.make(Message.ConsumeConnectReturn())
-				),
+			Router.subscription(GatewayRoute, $.model.route, route => Message.Route({route})),
 			home &&
 				Subscription.make(
 					'account',
 					observeRead(
 						GatewayReads.useSync(reads => reads.account),
-						result => Message.Account({result})
+						result => Message.Account({result: AsyncResult.map(result, Option.some)})
 					)
 				),
-			Subscription.make(
-				'saved-sign-out',
-				Stream.unwrap(
-					GatewayReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value})))
-				)
-			),
+			home && sealedSignOut,
 			home &&
-				Subscription.make(
-					'keys',
-					observeRead(
-						GatewayReads.useSync(reads => reads.keys),
-						result => Message.Keys({result})
-					)
+				pipe(
+					adminOf($.model.account),
+					Option.map(admin =>
+						Subscription.make('people', admin.id, id =>
+							observeRead(
+								GatewayReads.useSync(reads => reads.people(id)),
+								result => Message.People({result, viewer: id})
+							)
+						)
+					),
+					Option.getOrUndefined
+				),
+			isHome($.model.route) &&
+				Option.contains($.model.route.search.section, 'keys') &&
+				pipe(
+					member,
+					Option.map(found =>
+						Subscription.make('keys', found.id, id =>
+							observeRead(
+								GatewayReads.useSync(reads => reads.keys(id)),
+								result => Message.Keys({result, viewer: id})
+							)
+						)
+					),
+					Option.getOrUndefined
 				),
 			home &&
-				Subscription.make(
-					'servers',
-					observeRead(
-						GatewayReads.useSync(reads => reads.servers),
-						result => Message.Servers({result})
-					)
+				Option.isSome($.model.expanded) &&
+				!isSavedRead($.model.account) &&
+				pipe(
+					member,
+					Option.map(found =>
+						Subscription.make('requests', found.id, id =>
+							observeRead(
+								GatewayReads.useSync(reads => reads.requests(id)),
+								result => Message.Requests({result, viewer: id})
+							)
+						)
+					),
+					Option.getOrUndefined
 				),
 			home &&
-				Subscription.make('ai-usage', period, range =>
-					observeRead(
-						GatewayReads.useSync(reads => reads.aiUsage(range)),
-						result => Message.AiUsage({period: range, result})
-					)
-				),
-			home &&
-				Subscription.make('mcp-usage', period, range =>
-					observeRead(
-						GatewayReads.useSync(reads => reads.mcpUsage(range)),
-						result => Message.McpUsage({period: range, result})
-					)
+				pipe(
+					member,
+					Option.map(found =>
+						Subscription.make('sessions', found.id, id =>
+							observeRead(
+								GatewayReads.useSync(reads => reads.sessions(id)),
+								result => Message.Sessions({result, viewer: id})
+							)
+						)
+					),
+					Option.getOrUndefined
 				)
 		]
 	},
-	update
+	update: {
+		Account: ($, message) => {
+			const previous = signed($.model.account)
+			const next = signed(message.result)
+			const returning = returnAfter($.model.route, message.result)
+			// A waiting session can become a member without a new cookie or app launch.
+			const refresh =
+				Option.exists(previous, viewer => viewer.role === 'Waiting') &&
+				Option.exists(next, viewer => viewer.role !== 'Waiting') &&
+				AsyncResult.isSuccess(message.result)
+					? [Command.asNoop(Refresh.make({}))]
+					: []
+			if (sameAccount(previous, next)) return $.evolve({account: message.result}).run(...returning)
+			return $.evolve({
+				account: message.result,
+				admission: Option.none(),
+				asking: Option.none(),
+				...resetSessions,
+				keyBusy: false,
+				keyDraft: Option.none(),
+				keyError: Option.none(),
+				keys: sameSessionOwner(previous, next) ? $.model.keys : AsyncResult.initial(),
+				people: AsyncResult.initial(),
+				replacing: Option.none(),
+				requests: AsyncResult.initial(),
+				sessions: sameSessionOwner(previous, next) ? $.model.sessions : AsyncResult.initial(),
+				signInError: Option.none()
+			}).run(...returning, ...refresh)
+		},
+		Admission: ($, message) => {
+			if (
+				!isViewer($.model.account, message.viewer) ||
+				!Option.exists($.model.admission, found => found.id === message.id)
+			) {
+				return $.model
+			}
+			return $.evolve({
+				admission: Option.flatMap(found => Admission.settled(found, message.error)),
+				writes: Writes.next($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
+			})
+		},
+		Answer: ($, message) =>
+			Option.match(answerOf($.model, message.answer), {
+				onNone: () => $.model,
+				onSome: found => {
+					// Approving and denying a waiting request act directly; only removing an existing member asks first.
+					if (found.answer.act === 'remove') {
+						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.answer.id}))})
+					}
+					return $.evolve({admission: Option.some(Admission.sent(AdmissionTarget.make({id: found.answer.id})))}).run(
+						actOn(found.admin.id, found.answer)
+					)
+				}
+			}),
+		AskEndSession: ($, message) =>
+			$.evolve({ending: Option.map(endable($.model.sessions, $.model.endPending, message.id), Struct.get('id'))}),
+		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: GatewayRoute.Home({search: {}})}))),
+		CancelAsk: $ => $.evolve({asking: Option.none()}),
+		CancelEndSession: $ => $.evolve({ending: Option.none()}),
+		Confirm: ($, message) =>
+			Option.match(confirmable($.model, message), {
+				onNone: () => $.evolve({asking: Option.none()}),
+				onSome: found =>
+					$.evolve({
+						admission: Option.some(Admission.sent(AdmissionTarget.make({id: found.target.id}))),
+						asking: Option.none()
+					}).run(actOn(found.admin.id, found.target))
+			}),
+		DismissFailure: $ =>
+			$.evolve({admission: Option.filter($.model.admission, Struct.get('pending')), endFailed: Option.none()}),
+		DismissReplaceKey: $ =>
+			$.model.keyBusy
+				? $.model
+				: $.evolve({keyDraft: Option.none(), keyError: Option.none(), replacing: Option.none()}),
+		EndSession: ($, message) =>
+			pipe(
+				memberOf($.model.account),
+				Option.filter(
+					() =>
+						AsyncResult.isSuccess($.model.account) &&
+						Option.contains($.model.ending, message.id) &&
+						Option.isSome(endable($.model.sessions, $.model.endPending, message.id))
+				),
+				Option.match({
+					onNone: () => $.evolve({ending: Option.none()}),
+					onSome: viewer =>
+						$.evolve({
+							endFailed: Option.none(),
+							endPending: HashSet.add($.model.endPending, message.id),
+							ending: Option.none()
+						}).run(
+							Command.match(EndSession.make({id: message.id}), {
+								onFailure: error => Message.SessionEndFailed({error: error.message, id: message.id, viewer: viewer.id}),
+								onSuccess: () => Message.SessionEnded({viewer: viewer.id})
+							})
+						)
+				})
+			),
+		KeyEdited: ($, message) => {
+			if ($.model.keyBusy) return $.model
+			const provider = Option.getOrUndefined($.model.replacing)
+			const viewer = Option.getOrUndefined(memberOf($.model.account))
+			if (Predicate.isUndefined(provider) || Predicate.isUndefined(viewer) || !canReplace($.model)) return $.model
+			const value = String.trim(Redacted.value(message.entry))
+			const previous = Option.match($.model.keyDraft, {
+				onNone: Function.constant(0),
+				onSome: draft => Redacted.value(draft).length
+			})
+			if (!message.submit && value.length - previous < PASTED_LENGTH) {
+				return $.evolve({keyDraft: Option.some(message.entry), keyError: Option.none()})
+			}
+			return Result.match(replaceOutcome(provider, value), {
+				onFailure: error =>
+					$.evolve({
+						keyDraft: Option.none(),
+						keyError: Option.some(error),
+						keyVersion: Number.increment($.model.keyVersion)
+					}),
+				onSuccess: input =>
+					$.evolve({keyBusy: true, keyDraft: Option.some(message.entry), keyError: Option.none()}).run(
+						Command.match(ReplaceKey.make({secret: input.secret}), {
+							onFailure: error => Message.KeySaveFailed({error: error.message, viewer: viewer.id}),
+							onSuccess: () => Message.KeySaved({viewer: viewer.id})
+						})
+					)
+			})
+		},
+		KeySaveFailed: ($, message) => {
+			if (!isViewer($.model.account, message.viewer)) return $.model
+			return $.evolve({
+				keyBusy: false,
+				keyError: Option.some(message.error),
+				writes: Writes.next($.model.writes, 'error')
+			})
+		},
+		KeySaved: ($, message) => {
+			if (!isViewer($.model.account, message.viewer)) return $.model
+			return $.evolve({
+				keyBusy: false,
+				keyDraft: Option.none(),
+				keyError: Option.none(),
+				keyVersion: Number.increment($.model.keyVersion),
+				replacing: Option.none(),
+				writes: Writes.next($.model.writes, 'success')
+			})
+		},
+		Keys: ($, message) => {
+			if (!isMember($.model.account, message.viewer)) return $.model
+			return $.evolve({keys: message.result})
+		},
+		OpenReplaceKey: ($, message) => {
+			if ($.model.keyBusy || !canReplace($.model)) return $.model
+			return $.evolve({
+				keyDraft: Option.none(),
+				keyError: Option.none(),
+				keyVersion: Number.increment($.model.keyVersion),
+				replacing: Option.some(message.provider)
+			})
+		},
+		People: ($, message) => {
+			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
+			return $.evolve({
+				asking: Option.filter(target => Option.isSome(questionOf(message.result, Option.some(target)))),
+				people: message.result
+			}).run(...leaveGone($.model.route, {people: message.result}))
+		},
+		Pick: ($, message) =>
+			Option.match(pickStep($.model, message.section), {onNone: () => $.model, onSome: step => $.run(step)}),
+		Requests: ($, message) => {
+			if (!isMember($.model.account, message.viewer) || Option.isNone($.model.expanded)) return $.model
+			return $.evolve({requests: message.result})
+		},
+		Route: ($, message) => {
+			const moved = !Equal.equals(
+				isHome($.model.route) ? $.model.route.search.section : Option.none(),
+				isHome(message.route) ? message.route.search.section : Option.none()
+			)
+			const next = $.evolve({
+				admission: moved ? Option.filter($.model.admission, Struct.get('pending')) : $.model.admission,
+				endFailed: moved ? Option.none() : $.model.endFailed,
+				...(moved && {
+					ending: Option.none<SessionId>(),
+					expanded: Option.none<SessionId>(),
+					requests: AsyncResult.initial()
+				}),
+				route: message.route
+			})
+			if (isDetail($.model.route) !== isDetail(message.route)) {
+				return slide(next, isDetail, $.model.route, message.route)
+			}
+			if (moved) return next.viewTransition(['design-layout'])
+			return next
+		},
+		SessionEndFailed: ($, message) => {
+			if (!isViewer($.model.account, message.viewer)) return $.model
+			return $.evolve({
+				endFailed: Option.some({error: message.error, id: message.id}),
+				endPending: HashSet.remove($.model.endPending, message.id),
+				writes: Writes.next($.model.writes, 'error')
+			})
+		},
+		SessionEnded: ($, message) => {
+			if (!isViewer($.model.account, message.viewer)) return $.model
+			return $.evolve({writes: Writes.next($.model.writes, 'success')})
+		},
+		Sessions: ($, message) => {
+			if (!isMember($.model.account, message.viewer)) return $.model
+			const expanded = Option.filter($.model.expanded, id => isListed(message.result, id))
+			return $.evolve({
+				endPending: HashSet.filter($.model.endPending, id => isListed(message.result, id)),
+				ending: Option.filter(id => Option.isSome(endable(message.result, $.model.endPending, id))),
+				expanded,
+				requests: Option.isSome(expanded) ? $.model.requests : AsyncResult.initial(),
+				sessions: message.result
+			}).run(...leaveGone($.model.route, {sessions: message.result}))
+		},
+		SignIn: $ => {
+			if (!isHome($.model.route)) return $.model
+			return $.evolve({signInError: Option.none()}).run(
+				pipe(
+					StartSignIn.make({next: $.model.route.search.next}),
+					Command.match({
+						onFailure: error => Message.SignInFailed({error}),
+						onSuccess: Function.constant(Component.noop)
+					})
+				)
+			)
+		},
+		SignInFailed: ($, message) => $.evolve({signInError: Option.some(message.error.message)}),
+		ToggleActivity: ($, message) => {
+			if (!isListed($.model.sessions, message.id)) return $.model
+			return Option.contains($.model.expanded, message.id)
+				? $.evolve({expanded: Option.none(), requests: AsyncResult.initial()})
+				: $.evolve({expanded: Option.some(message.id)})
+		}
+	}
 })
 
-const app = shellApp({
+export type ShellScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
+export type GatewayScreen = ReturnType<typeof withSignOut>
+
+export const App = shellApp({
 	every: '1 minute',
 	name: 'Gateway',
 	props: Schema.Struct({route: GatewayRoute}),
 	screen: Screen,
 	workspace: navigation.layer
 })
-
-export type GatewayScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
-	readonly signOutProblem: Option.Option<string>
-	readonly toolbar: ToolbarOptions
-}
-
-export function GatewayApp<V extends View.Elements, R>(
-	elements: View.Vocabulary<V>,
-	view: (h: View.WithTags<never, unknown, V>, screen: GatewayScreen) => View.Content<never, R>
-) {
-	return app(elements, (h, screen) =>
-		view(h, {
-			...screen,
-			signOutProblem: screen.accountSignOut.problem,
-			toolbar: {
-				actions: accountMenu({account: screen.signOutAccount, app: 'Gateway', pending: screen.accountSignOut.pending}),
-				choose: signOutChoice(screen.toolbarChoose, screen.accountSignOut.pressWhen)
-			}
-		})
-	)
-}

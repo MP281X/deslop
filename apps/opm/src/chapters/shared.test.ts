@@ -188,7 +188,6 @@ function rowFor(chapter: ReadingChapter, page: number) {
 			chapter.series,
 			DateTime.makeUnsafe(0),
 			{
-				canMark: false,
 				places: HashMap.empty(),
 				positions: HashMap.make([
 					keyOf(chapter),

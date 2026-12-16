@@ -1,13 +1,35 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {Array, DateTime, Option, Result} from 'effect'
 
-import {modelOf} from './screen.ts'
+import {AiKeyEntry} from './contract.ts'
+import {fixedKeyRows, replaceOutcome, replaceWords} from './screen.ts'
 
-it('names a Claude model by its family and version under its logo, and any other by its id', () => {
-	assert.deepEqual(modelOf('claude-haiku-5-5'), {brand: Option.some('claude'), name: 'Claude Haiku 5.5'})
-	assert.deepEqual(modelOf('claude-sonnet-4-5-20250929'), {brand: Option.some('claude'), name: 'Claude Sonnet 4.5'})
-	assert.deepEqual(modelOf('claude-opus-5'), {brand: Option.some('claude'), name: 'Claude Opus 5'})
-	assert.deepEqual(modelOf('gpt-5.1-codex'), {brand: Option.some('openai'), name: 'gpt-5.1-codex'})
-	assert.deepEqual(modelOf('kimi-k2'), {brand: Option.none(), name: 'kimi-k2'})
+const at = DateTime.makeUnsafe('2026-12-16T15:00:00Z')
+
+it('always lists the three fixed providers in order, masked when saved and marked when refused', () => {
+	const rows = fixedKeyRows([
+		AiKeyEntry.make({addedAt: at, last4: '6120', lastStatus: Option.none(), provider: 'opencode'}),
+		AiKeyEntry.make({addedAt: at, last4: '1773', lastStatus: Option.some(401), provider: 'anthropic'})
+	])
+	assert.deepStrictEqual(
+		Array.map(rows, row => [row.provider, row.name, row.masked, row.saved, row.problem]),
+		[
+			['anthropic', 'Anthropic', '•••• 1773', true, Option.some('Key refused (401)')],
+			['openai', 'OpenAI', 'Not set', false, Option.none()],
+			['opencode', 'OpenCode', '•••• 6120', true, Option.none()]
+		]
+	)
+})
+
+it('accepts only a key whose prefix matches the fixed provider being replaced', () => {
+	assert.isTrue(Result.isSuccess(replaceOutcome('anthropic', 'sk-ant-api03-example1234')))
+	assert.isTrue(Result.isSuccess(replaceOutcome('openai', 'sk-proj-example1234')))
+	assert.isTrue(Result.isSuccess(replaceOutcome('opencode', 'oc_sk_example1234')))
+	assert.deepStrictEqual(
+		replaceOutcome('anthropic', 'sk-proj-example1234'),
+		Result.fail('Paste an Anthropic key (sk-ant-).')
+	)
+	assert.deepStrictEqual(replaceOutcome('openai', 'not-a-key'), Result.fail('Paste an OpenAI key (sk-).'))
+	assert.strictEqual(replaceWords('opencode').title, 'Replace OpenCode key')
 })

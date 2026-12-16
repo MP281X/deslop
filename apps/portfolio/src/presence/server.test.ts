@@ -7,6 +7,7 @@ import {
 	Deferred,
 	Effect,
 	Fiber,
+	HashSet,
 	Layer,
 	Number,
 	Option,
@@ -29,7 +30,7 @@ import {DEVELOPER, User, UserId} from '@deslop/runtime/shared/auth'
 import {Presence} from './server.ts'
 
 import type {Scene, VisitorId} from '#presence/contract.ts'
-import {JoinVisitor, MoveVisitor, PresenceError, Visitor} from '#presence/contract.ts'
+import {BOT_COLORS, ROOM_SIZE, Color, JoinVisitor, MoveVisitor, PresenceError, Visitor} from '#presence/contract.ts'
 
 function guest(key: string, user: Option.Option<User> = Option.none()) {
 	return {authAvailable: true, id: GuestId.make(key), user} satisfies Guest
@@ -56,12 +57,17 @@ function at(id: VisitorId, x: number, y: number) {
 }
 
 // A tab in the room: its cursor's public id, the scene it read last, a wait for the first scene that matches, and how many scenes it has read.
-const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, session: Guest, connection: number) {
+const tab = Effect.fnUntraced(function* (
+	presence: typeof Presence.Service,
+	session: Guest,
+	connection: number,
+	payload: JoinVisitor = join
+) {
 	const ready = yield* Deferred.make<Scene>()
 	const seen = yield* SubscriptionRef.make<Option.Option<Scene>>(Option.none())
 	const read = yield* Ref.make(0)
 
-	const fiber = yield* presence.join(join, connection, session).pipe(
+	const fiber = yield* presence.join(payload, connection, session).pipe(
 		Stream.runForEach(
 			Effect.fnUntraced(function* (scene) {
 				yield* SubscriptionRef.set(seen, Option.some(scene))
@@ -114,7 +120,7 @@ it.effect(
 		// The scene names the guest by its public id alone; the key stays with its tabs.
 		assert.deepStrictEqual(
 			Array.findFirst(scene.visitors, visitor => visitor.id === first.own),
-			Option.some(Visitor.make({color: '#da702c', github: false, id: first.own, name: 'Guest-a3b4c5', x: 0.5, y: 0.5}))
+			Option.some(Visitor.make({color: '#d0a215', github: false, id: first.own, name: 'Guest-a3b4c5', x: 0.5, y: 0.5}))
 		)
 
 		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.3}), 1)
@@ -127,7 +133,7 @@ it.effect(
 		yield* publish
 		assert.deepStrictEqual(
 			Array.findFirst((yield* observer.latest).visitors, visitor => visitor.id === first.own),
-			Option.some(Visitor.make({color: '#da702c', github: false, id: first.own, name: 'Guest-a3b4c5', x: 0.2, y: 0.3}))
+			Option.some(Visitor.make({color: '#d0a215', github: false, id: first.own, name: 'Guest-a3b4c5', x: 0.2, y: 0.3}))
 		)
 		yield* Fiber.interrupt(first.fiber)
 		yield* presence.move(MoveVisitor.make({x: 0.7, y: 0.7}), 2)
@@ -337,5 +343,129 @@ it.effect(
 			Array.map(yield* Fiber.join(scenes), scene => Array.map(scene.visitors, Struct.get('github'))),
 			[[true], [false]]
 		)
+	})
+)
+
+it.effect(
+	'shares one cursor across devices and sibling tabs for the same signed-in account without leaking private names',
+	Effect.fnUntraced(function* () {
+		const presence = yield* room
+		const account = User.make({admin: false, id: UserId.make('github:7'), name: 'public-login'})
+		const deviceOne = guest('device-one', Option.some(account))
+		const deviceTwo = guest('device-two', Option.some(account))
+
+		const first = yield* tab(presence, deviceOne, 1)
+		const sibling = yield* tab(presence, deviceOne, 2)
+		const secondDevice = yield* tab(presence, deviceTwo, 3)
+		yield* publish
+
+		assert.strictEqual(sibling.own, first.own)
+		assert.strictEqual(secondDevice.own, first.own)
+		const signedScene = yield* secondDevice.latest
+		assert.deepStrictEqual(Array.map(signedScene.visitors, Struct.pick(['github', 'name'])), [
+			{github: true, name: 'public-login'}
+		])
+
+		yield* Fiber.interrupt(first.fiber)
+		yield* Fiber.interrupt(sibling.fiber)
+		yield* presence.move(MoveVisitor.make({x: 0.65, y: 0.25}), 3)
+		yield* publish
+		assert.isTrue(at(first.own, 0.65, 0.25)(yield* secondDevice.latest))
+
+		// Revoking one device releases only its slot on the account cursor and rejoins it as a separate guest.
+		const revoking = yield* SubscriptionRef.make(deviceOne)
+		const revokingScenes = yield* SubscriptionRef.changes(revoking).pipe(
+			Stream.switchMap(session => presence.join(join, 6, session)),
+			Stream.changesWith((previous, next) => previous.own === next.own),
+			Stream.take(2),
+			Stream.runCollect,
+			Effect.forkScoped
+		)
+		yield* publish
+		yield* SubscriptionRef.set(revoking, guest('device-one'))
+		yield* publish
+		const [beforeRevoke, afterRevoke] = yield* Fiber.join(revokingScenes)
+		assert.strictEqual(beforeRevoke?.own, first.own)
+		assert.notStrictEqual(afterRevoke?.own, first.own)
+		assert.deepStrictEqual(Array.map(afterRevoke?.visitors ?? [], Struct.pick(['github', 'name'])), [
+			{github: true, name: 'public-login'},
+			{github: false, name: 'Guest-device'}
+		])
+
+		// A private account also merges across devices while keeping an anonymous public alias.
+		const privateUser = User.make({admin: false, id: UserId.make('tailnet:example'), name: 'private'})
+		const privateOne = yield* tab(presence, guest('priv-a1b2c3', Option.some(privateUser)), 4)
+		const privateTwo = yield* tab(presence, guest('priv-d4e5f6', Option.some(privateUser)), 5)
+		yield* publish
+		assert.strictEqual(privateTwo.own, privateOne.own)
+		const merged = yield* privateTwo.latest
+		assert.deepStrictEqual(Array.map(merged.visitors, Struct.pick(['github', 'name'])), [
+			{github: true, name: 'public-login'},
+			{github: false, name: 'Guest-priv-a'}
+		])
+
+		yield* Fiber.interrupt(secondDevice.fiber)
+		yield* Fiber.interrupt(privateOne.fiber)
+		yield* Fiber.interrupt(privateTwo.fiber)
+	})
+)
+
+it.effect(
+	'assigns unique colours across visitors and bots and reclaims freed colours',
+	Effect.fnUntraced(function* () {
+		const presence = yield* room
+		const botPreference = JoinVisitor.make({at: Option.none(), color: BOT_COLORS[0]})
+		const first = yield* tab(presence, guest('visitor-1'), 1, botPreference)
+		const second = yield* tab(presence, guest('visitor-2'), 2, botPreference)
+		const third = yield* tab(presence, guest('visitor-3'), 3, botPreference)
+		const fourth = yield* tab(presence, guest('visitor-4'), 4, botPreference)
+		yield* publish
+
+		const full = yield* fourth.latest
+		const allColors = pipe(full.bots, Array.appendAll(full.visitors), Array.map(Struct.get('color')))
+		assert.strictEqual(Array.length(allColors), 6)
+		assert.strictEqual(HashSet.size(HashSet.fromIterable(allColors)), 6)
+
+		// Free one visitor's colour and verify the next visitor reclaims it instead of colliding.
+		const freed = Option.getOrThrow(Array.findFirst(full.visitors, Visitor.withId(second.own))).color
+		yield* Fiber.interrupt(second.fiber)
+		yield* publish
+		const replacement = yield* tab(presence, guest('visitor-5'), 5, botPreference)
+		yield* publish
+		const afterReplace = yield* replacement.latest
+		assert.deepStrictEqual(
+			pipe(afterReplace.visitors, Array.findFirst(Visitor.withId(replacement.own)), Option.map(Struct.get('color'))),
+			Option.some(freed)
+		)
+		assert.strictEqual(
+			pipe(
+				afterReplace.bots,
+				Array.appendAll(afterReplace.visitors),
+				Array.map(Struct.get('color')),
+				HashSet.fromIterable,
+				HashSet.size
+			),
+			6
+		)
+
+		assert.strictEqual(HashSet.size(HashSet.fromIterable(Color.literals)), ROOM_SIZE + 2)
+		const overflow = yield* tab(presence, guest('visitor-6'), 6, botPreference)
+		yield* publish
+		const overflowScene = yield* overflow.latest
+		assert.strictEqual(
+			pipe(
+				overflowScene.bots,
+				Array.appendAll(overflowScene.visitors),
+				Array.map(Struct.get('color')),
+				HashSet.fromIterable,
+				HashSet.size
+			),
+			7
+		)
+		yield* Fiber.interrupt(first.fiber)
+		yield* Fiber.interrupt(third.fiber)
+		yield* Fiber.interrupt(fourth.fiber)
+		yield* Fiber.interrupt(replacement.fiber)
+		yield* Fiber.interrupt(overflow.fiber)
 	})
 )

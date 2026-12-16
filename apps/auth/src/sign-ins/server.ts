@@ -14,8 +14,7 @@ import {
 	SESSION_COOKIE,
 	UserId
 } from '@deslop/runtime/shared/auth'
-
-import {returnTarget} from './shared.ts'
+import {returnTarget} from '@deslop/runtime/shared/identity'
 
 import {AppSignIn, CallbackParams, GitHubOAuthState, SignInParams, WaitingSignIn} from '#github/contract.ts'
 import {GitHub} from '#github/server.ts'
@@ -89,12 +88,13 @@ export class SignIns extends Context.Service<
 			const origins = yield* Origins
 			const canonical = origins.app.origin
 			const local = Option.isNone(origins.domain)
+			const home = Option.match(origins.domain, {onNone: () => canonical, onSome: domain => domain.gateway.origin})
 			function nativeCallback(app: AppSignIn['app'], answer: URLSearchParams) {
 				return new URL(`/signed-in/${app}?${answer}`, canonical).href
 			}
 			function nextOf(query: URLSearchParams) {
 				return pipe(
-					returnTarget(query.get('next') ?? canonical, canonical, local ? 'local' : 'public'),
+					returnTarget(query.get('next') ?? home, canonical, local ? 'local' : 'public'),
 					Effect.fromOption,
 					Effect.mapError(() =>
 						AuthError.make({message: 'Invalid return URL', reason: AuthReason.cases.Refused.make({})})
@@ -143,12 +143,12 @@ export class SignIns extends Context.Service<
 								if (Predicate.isUndefined(app)) {
 									return finishedAt(
 										state,
-										signed.role === 'Waiting' ? `/?${new URLSearchParams({next: pending.next})}` : pending.next,
+										signed.role === 'Waiting' ? `${home}/?${new URLSearchParams({next: pending.next})}` : pending.next,
 										{session: signed.secret}
 									)
 								}
-								// Auth can show its own live account while waiting. Other apps must not receive a session until admitted.
-								if (app === 'auth' || signed.role !== 'Waiting') {
+								// Gateway can show its own live account while waiting. Other apps must not receive a session until admitted.
+								if (app === 'gateway' || signed.role !== 'Waiting') {
 									return finishedAt(
 										state,
 										nativeCallback(app, new URLSearchParams({session: Redacted.value(signed.secret)}))
@@ -168,7 +168,7 @@ export class SignIns extends Context.Service<
 								finishedAt(
 									state,
 									Option.match(pending.app, {
-										onNone: () => `/?${new URLSearchParams({error: error.message, next: pending.next})}`,
+										onNone: () => `${home}/?${new URLSearchParams({error: error.message, next: pending.next})}`,
 										onSome: app => nativeCallback(app.app, new URLSearchParams({error: error.message}))
 									})
 								)

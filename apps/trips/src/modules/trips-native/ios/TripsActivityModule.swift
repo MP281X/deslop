@@ -1,7 +1,6 @@
 import ActivityKit
 import ExpoModulesCore
 import PassKit
-import PDFKit
 import UIKit
 
 public final class TripsActivityModule: Module {
@@ -34,53 +33,11 @@ public final class TripsActivityModule: Module {
             }
         }.runOnQueue(.main)
 
-        // The ticket is a file the app keeps, so it opens with no connection: a Wallet pass as itself, to add or show, PDFs and images in a zoomable view in this process.
         AsyncFunction("openDocument") { (url: URL) throws in
-            guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileNoSuchFile) }
-            guard let presenter = Self.topViewController() else { throw CocoaError(.fileReadUnknown) }
-            if url.pathExtension == "pkpass" {
-                let pass = try PKPass(data: Data(contentsOf: url))
-                guard let controller = PKAddPassesViewController(pass: pass) else { throw CocoaError(.featureUnsupported) }
-                presenter.present(controller, animated: true)
-                return
-            }
-            let document: PDFDocument
-            if url.pathExtension == "jpg" {
-                guard let image = UIImage(contentsOfFile: url.path), let page = PDFPage(image: image) else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-                document = PDFDocument()
-                document.insert(page, at: 0)
-            } else {
-                guard let pdf = PDFDocument(url: url), pdf.pageCount > 0 else { throw CocoaError(.fileReadCorruptFile) }
-                document = pdf
-            }
-            let ticket = UIViewController()
-            let preview = PDFView()
-            preview.document = document
-            preview.autoScales = true
-            // Keep the entire code clear of the Duo's side toolbar in either pose.
-            ticket.view.backgroundColor = .systemGroupedBackground
-            preview.translatesAutoresizingMaskIntoConstraints = false
-            ticket.view.addSubview(preview)
-            let area = ticket.view.safeAreaLayoutGuide
-            NSLayoutConstraint.activate([
-                preview.leadingAnchor.constraint(equalTo: area.leadingAnchor),
-                preview.trailingAnchor.constraint(equalTo: area.trailingAnchor),
-                preview.topAnchor.constraint(equalTo: area.topAnchor),
-                preview.bottomAnchor.constraint(equalTo: area.bottomAnchor)
-            ])
-            ticket.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak ticket] _ in
-                ticket?.dismiss(animated: true)
-            })
-            ticket.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [weak ticket] _ in
-                let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-                share.popoverPresentationController?.sourceItem = ticket?.navigationItem.rightBarButtonItem
-                ticket?.present(share, animated: true)
-            })
-            let controller = UINavigationController(rootViewController: ticket)
-            controller.modalPresentationStyle = .fullScreen
-            controller.modalTransitionStyle = .crossDissolve
+            guard url.isFileURL, url.pathExtension == "pkpass",
+                  let presenter = Self.topViewController() else { throw CocoaError(.fileReadUnknown) }
+            let pass = try PKPass(data: Data(contentsOf: url))
+            guard let controller = PKAddPassesViewController(pass: pass) else { throw CocoaError(.featureUnsupported) }
             presenter.present(controller, animated: true)
         }.runOnQueue(.main)
 

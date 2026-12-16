@@ -1,58 +1,10 @@
 import {Schema} from 'effect'
 
-import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcAdmin, RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
-import {LocalCause} from '@deslop/runtime/shared/cause'
+import {User} from '@deslop/runtime/shared/auth'
 
 import {TailnetUserId} from '#tailnet/contract.ts'
-
-// Admins come from GITHUB_ADMINS; a member is someone the tailnet has seen or a GitHub account an admin allowed; anyone else who signed in from a browser waits for one.
-export type Role = typeof Role.Type
-export const Role = Schema.Literals(['Admin', 'Member', 'Waiting'])
-
-export class Account extends Schema.Class<Account, {readonly brand: unique symbol}>('auth/Account')({
-	...User.fields,
-	fullName: Schema.OptionFromOptionalKey(Schema.String),
-	role: Role
-}) {
-	// Only a member or an admin is in; anyone else waits for an admin.
-	static isIn(account: {readonly role: Role}) {
-		return account.role !== 'Waiting'
-	}
-}
-
-// A person returned after an admin decision, without session activity.
-export class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('auth/Person')({
-	...Account.fields,
-	requestedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
-	since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
-}) {}
-
-// A person as the people page lists them, with when each of their live browser sessions last made a request, if it has.
-export class ListedPerson extends Schema.Class<ListedPerson, {readonly brand: unique symbol}>('auth/ListedPerson')({
-	...Person.fields,
-	sessions: Schema.Array(Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis))
-}) {}
-
-export class AdmitParams extends Schema.Class<AdmitParams, {readonly brand: unique symbol}>('auth/AdmitParams')({
-	allow: Schema.Boolean,
-	id: UserId
-}) {}
-
-export class PeopleReadError extends Schema.TaggedError<PeopleReadError, {readonly brand: unique symbol}>()(
-	'PeopleReadError',
-	{cause: LocalCause, message: Schema.String}
-) {}
-
-export const PeopleRpcs = RpcGroup.make(
-	Rpc.make('people.watch', {error: PeopleReadError, stream: true, success: Schema.Array(ListedPerson)}).middleware(
-		RpcAdmin
-	),
-	Rpc.make('people.admit', {error: AuthError, payload: AdmitParams, success: Person}).middleware(RpcAdmin),
-	Rpc.make('people.remove', {error: AuthError, payload: {id: UserId}, success: Person}).middleware(RpcAdmin)
-).middleware(RpcMember)
 
 export type MemberStatus = typeof MemberStatus.Type
 export const MemberStatus = Schema.Literals(['Waiting', 'Allowed'])

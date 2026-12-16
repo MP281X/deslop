@@ -19,13 +19,14 @@ import {
 } from 'effect'
 
 import type {Headers} from 'effect/http'
-import {IpNetwork, NetAddress} from 'effect/net'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, DEVELOPER, IdentifyRequest, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {SignedAccount} from '@deslop/runtime/shared/identity'
+import type {Role} from '@deslop/runtime/shared/identity'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {counted} from '@deslop/runtime/shared/metrics'
 import {Recipients} from '@deslop/runtime/shared/notifications'
@@ -33,13 +34,11 @@ import type {RecipientRoles} from '@deslop/runtime/shared/notifications'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {GitHub} from '#github/server.ts'
-import {SignedAccount} from '#identity/contract.ts'
-import type {Role} from '#people/contract.ts'
 import {People, memberAccessFields, adminIds, authorizeMember, roleOf} from '#people/server.ts'
 import type {Entry} from '#people/server.ts'
 import {Sessions, cutoff} from '#sessions/server.ts'
 import type {Profile, TailnetUserId} from '#tailnet/contract.ts'
-import {Tailnet, isMachine} from '#tailnet/server.ts'
+import {Tailnet, isMachine, isTailnetAddress} from '#tailnet/server.ts'
 import type {Machine} from '#tailnet/server.ts'
 
 // A person's role as a notification device's owner: only an admitted one hears anything.
@@ -59,10 +58,6 @@ function methodOf(request: IdentifyRequest) {
 // Whether a waiting browser resolves as the person it is, or only a member does.
 export type Admittance = typeof Admittance.Type
 export const Admittance = Schema.Literals(['members', 'waiting'])
-
-// Tailscale's address ranges.
-const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
-const V6 = IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')
 
 const signInFirst = AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
 
@@ -172,10 +167,7 @@ export class Identity extends Context.Service<
 							if (Predicate.isUndefined(user)) return yield* signInFirst
 							return {id: (yield* tailnet(user)).id, signOut: false}
 						}
-						const ip = Option.getOrUndefined(Result.getSuccess(NetAddress.ipFromString(address)))
-						if (Predicate.isUndefined(ip) || !(IpNetwork.contains(V4, ip) || IpNetwork.contains(V6, ip))) {
-							return yield* signInFirst
-						}
+						if (!isTailnetAddress(address)) return yield* signInFirst
 						const found = yield* owners.whois(address)
 						yield* requireUntagged(found.Node.Tags)
 						yield* Effect.annotateCurrentSpan('method', 'tailnet')

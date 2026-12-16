@@ -1,4 +1,4 @@
-import {Cause, Effect, Layer, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Cause, Effect, Layer, Option, Predicate, Schema, pipe} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -11,16 +11,8 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Handset, TripsReads} from './board/screen.ts'
 
-import {
-	BookingImport,
-	DocumentId,
-	FlightId,
-	FlightsError,
-	ImportError,
-	TicketSource,
-	rejectBookingLink
-} from '#flights/contract.ts'
-import {PickedBooking, ImportIntent, SettledShares, ShareId, TicketSelection} from '#flights/screen.ts'
+import {DocumentId, FlightId, FlightsError, ImportError} from '#flights/contract.ts'
+import {SettledShares, ShareId} from '#flights/screen.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 
 export type Action = typeof Action.Type
@@ -47,11 +39,14 @@ export function writeProblem(cause: WriteCause) {
 			if (Predicate.isError(defect)) return defect.message
 			return Cause.pretty(cause)
 		},
-		onSome: error => error.message
+		onSome: error =>
+			Schema.is(WriteError)(error) && error.outcome === 'uncertain'
+				? 'Trips couldn’t confirm the deletion. Check the trip after reconnecting before deleting again.'
+				: error.message
 	})
 }
 
-// Neither a failure nor a save when the person left the picker alone.
+// Neither a failure nor a save when another write already held the lock.
 class Written extends Schema.Class<Written, {readonly brand: unique symbol}>('trips/Written')({
 	error: Schema.OptionFromUndefinedOr(WriteCause),
 	saved: Schema.Boolean
@@ -82,84 +77,6 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 					}),
 					reads.exclusive.withPermitsIfAvailable(1),
 					Effect.map(Option.getOrElse(() => Written.make({error: Option.none(), saved: false})))
-				)
-		})
-	)
-}
-
-export type ImportOutcome = typeof ImportOutcome.Type
-export const ImportOutcome = Schema.TaggedUnion({
-	Accepted: {booking: BookingImport},
-	Cancelled: {},
-	Failed: {error: WriteCause, selection: Schema.OptionFromUndefinedOr(TicketSelection)}
-})
-
-export class ImportBooking extends Command.Service<ImportBooking>()('Trips/ImportBooking', {
-	args: {intent: ImportIntent},
-	success: ImportOutcome
-}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* TripsReads
-			const registry = yield* AtomRegistry.AtomRegistry
-
-			return request =>
-				pipe(
-					Effect.gen(function* () {
-						const generation = registry.get(reads.generation)
-						if (Option.isNone(registry.get(reads.owner))) {
-							return yield* FlightsError.make({message: 'Sign in to save a booking.'})
-						}
-						function send(file: PickedBooking) {
-							return file.read.pipe(
-								Effect.flatMap(ticket => reads.save(registry, generation, {id: file.id, source: ticket})),
-								Effect.timeoutOrElse({
-									duration: '44.5 seconds',
-									orElse: () =>
-										WriteError.make({
-											cause: new Cause.TimeoutError(),
-											message: 'Trips did not get an import reply. The booking may have been saved.',
-											outcome: 'uncertain'
-										})
-								}),
-								Effect.matchCause({
-									onFailure: error => ImportOutcome.cases.Failed.make({error, selection: Option.some(file)}),
-									onSuccess: booking => ImportOutcome.cases.Accepted.make({booking})
-								})
-							)
-						}
-						if (ImportIntent.isAnyOf(['Text'])(request.intent)) {
-							const text = String.trim(request.intent.text)
-							yield* rejectBookingLink(text)
-							return yield* send(
-								new PickedBooking(
-									Effect.mapError(TicketSource.cases.text.makeEffect({text}), cause =>
-										FlightsError.make({
-											cause: Option.some(cause),
-											message: 'Enter booking text, up to 60,000 characters.'
-										})
-									),
-									Option.some(text)
-								)
-							)
-						}
-
-						if (Option.isNone(request.intent.selection)) return ImportOutcome.cases.Cancelled.make({})
-						return yield* send(request.intent.selection.value)
-					}),
-					reads.exclusive.withPermitsIfAvailable(1),
-					Effect.match({
-						onFailure: error =>
-							ImportOutcome.cases.Failed.make({
-								error: Cause.fail(error),
-								selection: ImportIntent.match(request.intent, {
-									File: intent => intent.selection,
-
-									Text: () => Option.none<TicketSelection>()
-								})
-							}),
-						onSuccess: result => Option.getOrElse(result, () => ImportOutcome.cases.Cancelled.make({}))
-					})
 				)
 		})
 	)
@@ -205,7 +122,7 @@ export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}
 	)
 }
 
-// Opens a saved ticket on iPhone or in a browser tab on the web.
+// Opens a Wallet pass on the iPhone or downloads it on the web.
 export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDocument', {
 	args: {id: DocumentId},
 	error: WriteFailure
@@ -234,12 +151,12 @@ export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 	static readonly layer = this.toLayer(Effect.map(Handset, device => request => device.openUrl(request.url)))
 }
 
-// Back from a flight: one step in the history, or the list itself when the flight was the way in.
-export class CloseFlight extends Command.Service<CloseFlight>()('Trips/CloseFlight', {args: {}}) {
+// Back from a trip: one step in the history, or the list itself when the trip was the way in.
+export class CloseTrip extends Command.Service<CloseTrip>()('Trips/CloseTrip', {args: {}}) {
 	static readonly layer = this.toLayer(backOrHome(home))
 }
 
-// The home is the top level, the list of every flight and a flight's page below it.
+// The home is the top level, the list of every trip and a trip's page below it.
 function routeDepth(route: TripsRoute) {
 	if (TripsRoute.isAnyOf(['Home'])(route) && Option.isNone(route.search.pane)) return 0
 	return 1
@@ -255,13 +172,12 @@ export const navigation = workspaceNavigation(
 export const layerTrips = Layer.provideMerge(
 	Layer.mergeAll(
 		Run.layer,
-		ImportBooking.layer,
 		ActOnShare.layer,
 		Reload.layer,
 		OpenDocument.layer,
 		CheckDistance.layer,
 		OpenUrl.layer,
-		CloseFlight.layer
+		CloseTrip.layer
 	),
 	TripsReads.layer
 )

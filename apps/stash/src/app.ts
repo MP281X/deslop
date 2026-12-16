@@ -1,4 +1,4 @@
-import {Array, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Option, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -57,12 +57,12 @@ import {
 	waitingNotes,
 	writing
 } from '#home/screen.ts'
+import {matchText, savedMatches} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {RowChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
-import type {CaptureOffer} from '#notes/shared.ts'
-import {ruleSections} from '#rules/screen.ts'
+import {excerpt, ruleSections} from '#rules/screen.ts'
 import {
 	back,
 	isDetail,
@@ -100,6 +100,9 @@ const Screen = Component.define({
 		const notes = valueOf(model.notes)
 		const query = String.trim(model.search.text)
 		const searching = String.isNonEmpty(query)
+
+		const matches =
+			isSavedRead(model.notes) && searching ? AsyncResult.success(savedMatches(notes, query)) : model.search.result
 		const tag = tagOf(model.route)
 		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
@@ -111,14 +114,6 @@ const Screen = Component.define({
 			actionProblem: model.problem,
 			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({id}))),
 			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
-			choosePhoto: p.part((el, event: string, offer: (file: Blob) => CaptureOffer) =>
-				el.on(event, payload => {
-					if (!Schema.is(Schema.Struct({files: Schema.Tuple([Schema.instanceOf(Blob)])}))(payload)) {
-						return undefined
-					}
-					return Message.Dropped({offer: offer(Array.headNonEmpty(payload.files))})
-				})
-			),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
 			// Escape in the web's search field closes it, as does leaving it empty.
@@ -129,7 +124,11 @@ const Screen = Component.define({
 			deleting: model.deleting,
 			// The tag the detail shows, the chosen one or the newest, with its rules over the range.
 			detail: Option.map(shown, found => ({
-				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), notes, found, range, p.props.now),
+				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), notes, found, range, {
+					excerpts: model.excerpts,
+					expanded: model.expanded,
+					now: p.props.now
+				}),
 				tag: found
 			})),
 			dismissDelete: p.part((el, event: string) => el.on(event, Message.DismissDelete())),
@@ -147,9 +146,8 @@ const Screen = Component.define({
 				refused: searching ? [] : Array.map(model.refused, shareRow),
 				results: searching
 					? Option.some({
-							failed: AsyncResult.isFailure(model.search.result),
-							loading: AsyncResult.isInitial(model.search.result),
-							rows: Array.map(valueOf(model.search.result), note => libraryRow(note, p.props.now)),
+							read: paneOf(matches),
+							rows: Array.map(valueOf(matches), note => libraryRow(note, p.props.now)),
 							tags: Array.map(tagMatches(notes, query), previews)
 						})
 					: Option.none(),
@@ -162,8 +160,8 @@ const Screen = Component.define({
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
 			),
 			loadPicture: p.part((el, event: string, key: string) => el.on(event, Message.LoadPicture({key}))),
+			matchText: matchText(query),
 			notesRead: paneOf(model.notes),
-			now: p.props.now,
 			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
 			openNote: p.part((el, event: string, id: string) =>
 				el.on(event, () =>
@@ -177,6 +175,9 @@ const Screen = Component.define({
 				)
 			),
 			openSearch: p.part((el, event: string) => el.on(event, Message.OpenSearch())),
+			openSource: p.part((el, event: string, id: NoteId, from: TagName) =>
+				el.on(event, Message.OpenSource({id, tag: from}))
+			),
 			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
 			pageRead: paneOf(model.page),
 			parent: {href: StashRoute.print(parentOf(model.route)), tag: sourceTag(model.route)},
@@ -186,6 +187,7 @@ const Screen = Component.define({
 			pictureFailed: p.part((el, event: string, key: string) =>
 				el.on(event, Message.Thumbnail({file: Option.none(), key}))
 			),
+			pictureUnavailable: (key: string) => model.thumbnails[key] === 'failed',
 			reads: notFound ? Array.empty() : [model.account, model.notes],
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
@@ -219,6 +221,9 @@ const Screen = Component.define({
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
 			source: articleSearch(model),
 			thumbnail: (key: string) => keptFile(model.thumbnails, key),
+			toggleSource: p.part((el, event: string, key: string, id: NoteId) =>
+				el.on(event, Message.ToggleSource({id, key}))
+			),
 			toolbarChoose: p.part(chooseToolbar(HomeView, input => Message.ShowAs({view: input.id}))),
 			// Saves or tags, which the list's toolbar switches between.
 			view,
@@ -291,6 +296,22 @@ const Screen = Component.define({
 				),
 				Option.toArray
 			),
+			...Array.map(readable ? Array.dedupe(Record.values($.model.expanded)) : [], id =>
+				Subscription.make(
+					`excerpt:${id}`,
+					observeRead(
+						StashReads.useSync(reads => reads.article(id)),
+						result =>
+							Message.Excerpt({
+								id,
+								text: Option.match(AsyncResult.value(result), {
+									onNone: () => (AsyncResult.isInitial(result) ? 'Loading…' : 'Excerpt unavailable'),
+									onSome: body => excerpt(body, id)
+								})
+							})
+					)
+				)
+			),
 			...pipe(
 				tag,
 				Option.filter(() => readable),
@@ -312,13 +333,23 @@ const Screen = Component.define({
 						result => Message.Search({result, revision})
 					)
 				),
-			Subscription.make('drop', admitted, available =>
+			Subscription.make('drop', admitted && AsyncResult.isSuccess($.model.notes), available =>
 				Stream.map(dropped({available}), offer => Message.Dropped({offer}))
 			),
 			Subscription.make(
 				'activation',
 				Stream.map(activated, () => Message.Wake())
 			),
+			// A failed picture can recover while the notes stream stays connected.
+			Record.some($.model.thumbnails, result => result === 'failed') &&
+				Subscription.make(
+					'pictures',
+					pipe(
+						Stream.tick('30 seconds'),
+						Stream.drop(1),
+						Stream.map(() => Message.RetryPictures())
+					)
+				),
 			// Shares Stash has not taken, or whose first upload may be lost, are looked at each minute until it does; one it refused for good waits to be deleted.
 			Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
 				Subscription.make(
@@ -346,10 +377,20 @@ const Screen = Component.define({
 				onSome: droppedItem => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: droppedItem}))
 			}),
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
+		Excerpt: ($, input) =>
+			Array.contains(Record.values($.model.expanded), input.id)
+				? $.evolve({excerpts: {...$.model.excerpts, [input.id]: input.text}})
+				: $.model,
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
 		ListShown: ($, input) => (input.shown === $.model.listShown ? $.model : $.evolve({listShown: input.shown})),
 		LoadPicture: loadPicture,
-		Notes: ($, input) => $.set(showing($.model, landed($.model, input.result))),
+		Notes: ($, input) => {
+			const next = $.set(showing($.model, landed($.model, input.result)))
+			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
+			return AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
+				? next.run(Command.map(Settle.make({recheck: false}), refused => Message.Refused({refused})))
+				: next
+		},
 		Open: ($, input) => {
 			if (Option.contains(tagOf($.model.route), input.tag)) return $.model
 			const route = StashRoute.Tag({params: {tag: input.tag}, search: {range: Option.some(rangeOf($.model.route))}})
@@ -357,11 +398,13 @@ const Screen = Component.define({
 		},
 		OpenArticle: ($, input) => openArticle($, input.id),
 		OpenSearch: $ => $.evolve({searchOpen: true}).run(SearchField.focus),
+		OpenSource: ($, input) => openArticle($, input.id, Option.some(input.tag)),
 		Page: ($, input) => {
 			if (!Option.contains(shownTag($.model), input.tag)) return $.model
 			return $.evolve({page: input.result})
 		},
 		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
+		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
 			const next = $.set(
 				showing($.model, {
@@ -399,9 +442,20 @@ const Screen = Component.define({
 		},
 		Tags: ($, input) => $.evolve({tags: input.result}),
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
+		ToggleSource: ($, input) => {
+			const expanded = Record.has($.model.expanded, input.key)
+				? Record.remove($.model.expanded, input.key)
+				: {...$.model.expanded, [input.key]: input.id}
+			return $.evolve({
+				excerpts: Array.contains(Record.values(expanded), input.id)
+					? $.model.excerpts
+					: Record.remove($.model.excerpts, input.id),
+				expanded
+			})
+		},
 		Wake: $ =>
 			$.evolve({thumbnails: retryPictures($.model)}).run(
-				Command.map(Settle.make({}), refused => Message.Refused({refused}))
+				Command.map(Settle.make({recheck: true}), refused => Message.Refused({refused}))
 			)
 	}
 })

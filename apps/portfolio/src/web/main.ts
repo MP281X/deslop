@@ -111,6 +111,19 @@ const pointerPositions = hovers.pipe(
 	Stream.map(Struct.get('position'))
 )
 
+const resizes = Stream.fromEventListener(window, 'resize').pipe(
+	// Drop stale pixel overrides so the drawn own cursor falls back to its scaled room coordinates after a resize.
+	Stream.tap(() =>
+		Effect.sync(() => {
+			const page = document.getElementById('portfolio-page')
+			if (Predicate.isNull(page)) return
+			page.style.removeProperty('--pointer-x')
+			page.style.removeProperty('--pointer-y')
+		})
+	),
+	Stream.map(readViewport)
+)
+
 // The page owns this app for its whole life.
 Effect.gen(function* () {
 	const root = document.getElementById('root')
@@ -150,12 +163,7 @@ Effect.gen(function* () {
 					elements =>
 						view.ProfilePage(
 							elements,
-							{
-								motion,
-								pointer: pointerPositions,
-								resize: Stream.map(Stream.fromEventListener(window, 'resize'), readViewport),
-								viewport: readViewport
-							},
+							{motion, pointer: pointerPositions, resize: resizes, viewport: readViewport},
 							KeepContactCvVisible({})
 						),
 					{},

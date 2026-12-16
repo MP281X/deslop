@@ -8,7 +8,6 @@ import {
 	Number,
 	Option,
 	Predicate,
-	Record,
 	Schema,
 	String,
 	Stream,
@@ -17,7 +16,7 @@ import {
 
 import {Component, Mount} from 'effect/ui'
 
-import {colors, designVariables} from '@deslop/components/tokens'
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
@@ -30,6 +29,7 @@ import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {OpmRoute} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame} from '#reader/screen.ts'
+import {scanPath, scanBounds} from '#reader/shared.ts'
 
 export type ImageEvent = typeof ImageEvent.Type
 export const ImageEvent = Schema.Literals(['load', 'error'])
@@ -53,15 +53,51 @@ function imageEvents(image: HTMLImageElement, type: ImageEvent) {
 	)
 }
 
+function frameScan(image: HTMLImageElement) {
+	const width: number = image.naturalWidth
+	const height: number = image.naturalHeight
+	const original = pageAspect(width, height)
+	if (
+		width >= height ||
+		width * height > 16_000_000 ||
+		!String.startsWith(image.getAttribute('src') ?? '', '/api/scans/')
+	) {
+		return original
+	}
+	const canvas = document.createElement('canvas')
+	canvas.width = width
+	canvas.height = height
+	const context = canvas.getContext('2d')
+	if (Predicate.isNull(context)) return original
+	context.drawImage(image, 0, 0)
+	const frame = scanBounds(width, height, context.getImageData(0, 0, width, height).data)
+	canvas.width = 0
+	if (frame.width === width && frame.height === height) return original
+	const style: CSSStyleDeclaration = image.style
+	style.setProperty('--pixel', `min(100cqw / ${frame.width},100cqh / ${frame.height})`)
+	style.width = `calc(var(--pixel) * ${width})`
+	style.height = `calc(var(--pixel) * ${height})`
+	style.left = `calc(50% - var(--pixel) * ${frame.left + frame.width / 2})`
+	style.top = `calc(50% - var(--pixel) * ${frame.top + frame.height / 2})`
+	style.clipPath = `inset(${(100 * frame.top) / height}% ${(100 * (width - frame.width - frame.left)) / width}% ${(100 * (height - frame.height - frame.top)) / height}% ${(100 * frame.left) / width}%)`
+	return pageAspect(frame.width, frame.height)
+}
+
 // A page's shape once it loads, or none when it failed; a failed one drops its source.
-const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) =>
+const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}, (node: unknown, params) =>
 	Stream.fromEffect(
 		Effect.acquireUseRelease(
 			Effect.succeed(mountedImage(node)),
 			image =>
 				imageEvents(image, 'load').pipe(
 					Stream.merge(imageEvents(image, 'error')),
-					Stream.map(() => pageAspect(image.naturalWidth, image.naturalHeight)),
+					Stream.filter(event => {
+						if (event.type !== 'error' || image.getAttribute('src') === params.src) return true
+						// The original still works when the same-origin reader is unreachable.
+						image.setAttribute('src', params.src)
+						return false
+					}),
+					Stream.map(() => frameScan(image)),
 					pageImage
 				),
 			(image, exit) =>
@@ -102,6 +138,7 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 	}
 	// A tap or click on the page's outer thirds turns it, within a thumb's reach on a folded phone; the middle third and any control keep theirs.
 	function click(event: MouseEvent) {
+		if ((window.visualViewport?.scale ?? 1) > 1) return
 		if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button'))) return
 		const frame = node.getBoundingClientRect()
 		if (frame.width <= 0) return
@@ -188,12 +225,9 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		.style({
 			...positioned,
 			...clipped,
-			// Manga pages are white, so the reader's surround is the light canvas in either scheme, and what stands on it takes the light scheme's inks.
-			...Record.fromEntries(designVariables('light')),
 			background: colors.canvas,
-			colorScheme: 'light',
 			minHeight: '0',
-			touchAction: 'none',
+			touchAction: 'pan-x pinch-zoom',
 			userSelect: 'none'
 		})
 		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
@@ -206,8 +240,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							.style(statusMessage)
 							.children(
 								h.span.style({color: colors.error}).children(Icon(h, 'exclamationmark.triangle', 24)),
-								h.p.attr('role', 'status').children(`Couldn’t Load ${reader.title}`),
-								screen.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
+								h.p.attr('role', 'status').children(`Couldn’t Load ${reader.title}`)
 							)),
 			reader.ready &&
 				screen
@@ -223,9 +256,10 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 					.style({
 						inset: '0',
 						overflowX: 'auto',
+						overflowY: 'hidden',
 						overscrollBehaviorX: 'contain',
 						scrollbarWidth: 'none',
-						touchAction: 'pan-x'
+						touchAction: 'pan-x pinch-zoom'
 					})
 					.attr('aria-label', 'Pages')
 					.children(
@@ -280,16 +314,12 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 																		.attrs({role: 'status'})
 																		.children(
 																			h.span.style({color: colors.progress}).children(Icon(h, 'arrow.clockwise', 20)),
-																			`Retrying Page ${Number.increment(page.page)}`,
-																			turn.key === reader.selection &&
-																				screen
-																					.retryPage(h.button.class('split-button').attr('type', 'button'), page.src)
-																					.children('Retry now')
+																			`Retrying Page ${Number.increment(page.page)}`
 																		)
 																: screen
 																		.watch(
 																			h.img,
-																			Mount.map(PageShape({}), aspect =>
+																			Mount.map(PageShape({src: page.src}), aspect =>
 																				imaged(page.index, page.src, aspect, screen.renderer)
 																			)
 																		)
@@ -298,7 +328,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 																			alt: `Page ${Number.increment(page.page)}`,
 																			draggable: 'false',
 																			referrerpolicy: 'no-referrer',
-																			src: page.src
+																			src: scanPath(page.src)
 																		})
 														)
 												)
@@ -325,10 +355,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 									screen.edge.failed && Icon(h, 'exclamationmark.triangle', 20),
 									screen.edge.failed
 										? `Couldn’t Load Chapter ${screen.edge.number}`
-										: `Loading Chapter ${screen.edge.number}`,
-									screen.edge.failed &&
-										screen.edge.selected &&
-										screen.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
+										: `Loading Chapter ${screen.edge.number}`
 								)
 					)
 		)

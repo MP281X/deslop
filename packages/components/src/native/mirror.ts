@@ -1,23 +1,21 @@
-import {Array, Equal, Option, Schema} from 'effect'
+import {Array, Option, Schema} from 'effect'
 
-import {Component, UiSchema} from 'effect/ui'
+import {Modifier, SECONDARY} from './modifiers.ts'
+import {NO_SEPARATOR, packageView, system} from './swift-ui.ts'
 
-import {packageView} from './swift-ui.ts'
-
-import {isScrub, momentLabel, ticksOf} from '#src/shared/board.ts'
+import {momentLabel, ticksOf} from '#src/shared/board.ts'
 import type {Axis} from '#src/shared/board.ts'
-import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
+import type {MirrorTick, PlotPoint} from '#src/shared/slots.ts'
 
 // What a chart's bars count, which its axis labels and VoiceOver name: things, as "20K", or bytes, as "20 GB".
 export type MirrorUnit = typeof MirrorUnit.Type
 export const MirrorUnit = Schema.Literals(['bytes', 'count', 'percent', 'usd'])
 
-// Lines sharing a scale pass only the normalized height. Raw values ask Swift Charts to fit a count axis to this chart alone.
-export type PlotPoint = MirrorBar | Omit<MirrorBar, 'value'>
-
 export type MirrorOptions = {
+	readonly activity?: boolean
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
 	readonly down: readonly PlotPoint[]
+	readonly history?: boolean
 	// What VoiceOver names the chart, such as `Tokens`; its value is the slot's readout, which swiping up or down moves as a finger would.
 	readonly label?: string | undefined
 	readonly line?: boolean | undefined
@@ -31,6 +29,7 @@ export type MirrorOptions = {
 	// Things by default.
 	readonly unit?: MirrorUnit | undefined
 	readonly up: readonly PlotPoint[]
+	readonly verticalGuide?: boolean
 }
 
 // The finger can inspect every slot; on a phone only alternate ticks fit under the plot.
@@ -57,40 +56,78 @@ export function MirrorChart<M>(options: MirrorOptions) {
 		.prop('readouts', options.readouts)
 		.prop('span', options.span)
 		.prop('label', options.label ?? '')
+		.prop('activity', options.activity ?? false)
+		.prop('history', options.history ?? false)
+		.prop('verticalGuide', options.verticalGuide ?? true)
 		.prop('line', options.line ?? false)
 		.prop('unit', options.unit ?? 'count')
 }
 
-export type BoardMessage = typeof BoardMessage.Type
-export const BoardMessage = UiSchema.TaggedEnum({Scrubbed: {slot: Schema.OptionFromUndefinedOr(Schema.Finite)}})
+const TICK = [
+	SECONDARY,
+	Modifier.cases.font.make({textStyle: Option.some('caption2')}),
+	Modifier.cases.monospacedDigit.make({}),
+	Modifier.cases.lineLimit.make({limit: 1}),
+	Modifier.cases.minimumScaleFactor.make({factor: 0.75})
+]
 
-// Use absolute slots to keep the selection as new readings arrive. A change of range clears it without remounting the list.
-export const BoardState = Component.define({
-	message: BoardMessage,
-	model: Schema.Struct({slot: Schema.OptionFromUndefinedOr(Schema.Finite)}),
-	name: 'DeslopBoard',
-	props: Schema.Struct({first: Schema.Finite, span: Schema.String}),
-	restore: false
-}).make({
-	init: () => ({slot: Option.none()}),
-	onPropsChange: (props, previous) =>
-		props.span === previous.span ? undefined : BoardMessage.Scrubbed({slot: Option.none()}),
-	parts: (p, state) => ({
-		pick: p.part(el =>
-			el.on('scrub', payload => {
-				// The slot a finger dragging across is on, -1 once it lifts.
-				if (!isScrub(payload)) return undefined
-				return BoardMessage.Scrubbed({
-					slot: payload.scrub < 0 ? Option.none() : Option.some(p.props.first + payload.scrub)
-				})
-			})
-		),
-		slot: state.slot
-	}),
-	update: {
-		Scrubbed: ($, message) => {
-			if (Equal.equals(message.slot, $.model.slot)) return $.model
-			return $.evolve({slot: message.slot})
-		}
-	}
-})
+export function historyReference(midpoint: string, options: {readonly hidden?: boolean} = {}) {
+	return system
+		.Text<never>()
+		.prop('text', midpoint)
+		.prop('modifiers', [
+			...TICK,
+			...(options.hidden === true
+				? [Modifier.cases.opacity.make({value: 0}), Modifier.cases.accessibilityHidden.make({hidden: true})]
+				: []),
+			Modifier.cases.fixedSize.make({horizontal: true}),
+			Modifier.cases.frame.make({alignment: Option.some('trailing'), minWidth: Option.some(28)})
+		])
+}
+
+export function historyPlot(
+	points: readonly PlotPoint[],
+	slots: number,
+	midpoint: string,
+	options: {readonly verticalGuide?: boolean} = {}
+) {
+	return system
+		.Stack<never>()
+		.prop('spacing', 8)
+		.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: true})])
+		.children(
+			MirrorChart<never>({
+				down: [],
+				history: true,
+				readouts: [],
+				slots,
+				span: 'hour',
+				ticks: [],
+				up: points,
+				...options
+			}).prop('modifiers', [Modifier.cases.frame.make({height: Option.some(42), maxWidth: Option.some(Infinity)})]),
+			historyReference(midpoint)
+		)
+}
+
+export function historyTicks(ticks: readonly string[]) {
+	return system
+		.Stack<never>()
+		.prop('spacing', 0)
+		.children(
+			...Array.flatMap(ticks, (tick, index) => [
+				index > 0 && system.Spacer<never>().prop('minLength', 0),
+				system.Text<never>().prop('text', tick).prop('modifiers', TICK)
+			])
+		)
+}
+
+// Reserve exactly the same trailing width as the labels in the rows, including at larger text sizes.
+export function historyAxis(ticks: readonly string[], leading: number, midpoint: string) {
+	return system
+		.Stack<never>()
+		.key('axis')
+		.prop('spacing', 8)
+		.prop('modifiers', [NO_SEPARATOR, Modifier.cases.padding.make({leading: Option.some(leading)})])
+		.children(historyTicks(ticks), historyReference(midpoint, {hidden: true}))
+}

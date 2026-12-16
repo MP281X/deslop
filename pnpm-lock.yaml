@@ -254,30 +254,9 @@ importers:
       '@effect/platform-node':
         specifier: latest
         version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.1))
-      '@effect/ui-native':
-        specifier: latest
-        version: 4.2.1(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.1)(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
-      '@expo/ui':
-        specifier: 'catalog:'
-        version: 58.1.2(@babel/core@7.29.19(supports-color@8.1.1))(expo@58.1.3(@babel/core@7.29.19(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
         version: 4.2.1
-      expo:
-        specifier: latest
-        version: 58.1.3(@babel/core@7.29.19(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      expo-secure-store:
-        specifier: latest
-        version: 58.0.4(expo@58.1.3(@babel/core@7.29.19(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
-      expo-web-browser:
-        specifier: latest
-        version: 58.1.0(expo@58.1.3(@babel/core@7.29.19(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
-      react:
-        specifier: latest
-        version: 19.3.1
-      react-native:
-        specifier: 'catalog:'
-        version: 0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
   apps/deploy:
     devDependencies:

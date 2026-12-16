@@ -105,6 +105,8 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 		return {complete: Array.isReadonlyArrayEmpty(failures), text: Option.some(text)}
 	}
 	if (Array.isReadonlyArrayEmpty(failures)) return {complete: true, text: Option.none<string>()}
+	const unconfirmed = Array.findFirst(failures, failure => Option.contains(failure.reason, 'Unconfirmed'))
+	if (Option.isSome(unconfirmed)) return yield* unconfirmed.value
 	if (Option.isNone(refusal)) {
 		return yield* MediaError.make({
 			cause: Option.some(Redacted.make(failures)),

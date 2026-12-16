@@ -1,10 +1,9 @@
-import {String, Array, Function, Option, Predicate} from 'effect'
+import {String, Array, Function, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {ticksOf} from '@deslop/components/board'
 import {compactCountFormat, countPart, shortHash} from '@deslop/components/format'
-import type {Press} from '@deslop/components/model'
 import {colors} from '@deslop/components/tokens'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
@@ -18,10 +17,9 @@ import {chartBars, metricFacts, metricHeadline, metricKpis, figureText} from './
 import type {ScopeMetric} from './screen.ts'
 
 import {appTile} from '#activity/web.ts'
-import {retryRow} from '#list/web.ts'
 
 // A metric's detail beside or over the list: its chart over the range, its facts, then one row per label value.
-export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, retry: Press): ColumnOptions<never> {
+export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame): ColumnOptions<never> {
 	const heading = {lead: appTile(h, metric.app), subtitle: metric.app, title: metric.name}
 	return Option.match(AsyncResult.value(metric.result), {
 		onNone: () => ({content: Function.constUndefined, read: metric.read, ...heading}),
@@ -33,7 +31,6 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 						columns: true,
 						key: `metric:${metric.app}:${metric.name}`,
 						rows: [
-							Predicate.isNotUndefined(metric.notice) && retryRow(h, metric.notice, retry),
 							detail.count === 0
 								? h.p.class('split-state').style(statusMessage).children('No samples in this range')
 								: kpiStrip(h, 'kpis', metricKpis(detail)),

@@ -7,7 +7,7 @@ import {compactCountFormat, countPart, durationOf} from '@deslop/components/form
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
-import {keptNotice, paneRead, rangeOf, viewOf} from '#reads'
+import {keptNotice, overviewPageOf, paneRead, rangeOf, viewOf} from '#reads'
 import type {ScopeReadFailure, Search} from '#reads'
 
 import type {MetricDetail, MetricFigure, MetricKind, MetricList, MetricSummary} from './contract.ts'
@@ -97,7 +97,7 @@ export function chosenMetric(id: string, metrics: Option.Option<MetricList>) {
 	)
 }
 
-// The list row the URL opens: its metric, else its operation, or the trace a link named alone; none on the list itself.
+// The list row the URL opens: its metric, an app in the sidebar, All apps overview, else its operation or trace; none on the list itself.
 export function selectedRow(
 	search: Search,
 	options: {readonly active: Option.Option<string>; readonly opened: boolean}
@@ -106,7 +106,7 @@ export function selectedRow(
 	return pipe(
 		Option.all({app: search.source, name: search.metric}),
 		Option.map(metricRowId),
-		// An app's operations and what they open keep its line selected.
+		// An app's operations and what they open keep its row selected in the App sidebar.
 		Option.orElse(() =>
 			pipe(
 				search.source,
@@ -114,6 +114,7 @@ export function selectedRow(
 				Option.map(app => `app:${app}`)
 			)
 		),
+		Option.orElse(() => Option.liftPredicate('overview', () => overviewPageOf(search))),
 		Option.orElse(() => Option.orElseSome(options.active, Function.constant('trace')))
 	)
 }
@@ -125,12 +126,12 @@ export function metricHeadline(detail: MetricDetail) {
 	return figureText(detail.total, detail.unit)
 }
 
-// The three headline figures at the top of a metric's detail, matching Operations' KPI strip.
+// The three headline figures at the top of a metric's detail (no textual p50).
 export function metricKpis(detail: MetricDetail) {
 	if (detail.kind === 'histogram') {
 		return Tuple.make(
-			{label: 'p50', value: figureText(detail.p50, detail.unit)},
-			{label: 'p95', value: figureText(detail.p95, detail.unit)},
+			{label: 'Typical', value: figureText(detail.p50, detail.unit)},
+			{label: '95th', value: figureText(detail.p95, detail.unit)},
 			{label: 'Observations', value: compactCountFormat.format(detail.count)}
 		)
 	}
@@ -160,8 +161,8 @@ export function metricFigures(detail: MetricDetail) {
 		return {
 			count: countPart(detail.count, 'observation', 'observations'),
 			figures: [
-				figureOf('p50', detail.p50, detail.unit),
-				figureOf('p95', detail.p95, detail.unit),
+				figureOf('Typical', detail.p50, detail.unit),
+				figureOf('95th', detail.p95, detail.unit),
 				figureOf('Fastest', detail.min, detail.unit),
 				figureOf('Slowest', detail.max, detail.unit)
 			]
@@ -243,11 +244,11 @@ export function metricStateOf(model: Model) {
 					onSome: found => found.result
 				})
 			)
-			return {...query, notice: keptNotice(result, 'this metric'), read: paneRead(result, 'This Metric'), result}
+			return {...query, notice: keptNotice(result, 'this metric'), read: paneRead(result, 'this metric'), result}
 		}),
 		metrics: Option.getOrUndefined(AsyncResult.value(model.metrics)),
 		metricsNotice: keptNotice(model.metrics, 'metrics'),
-		metricsRead: paneRead(model.metrics, 'Metrics')
+		metricsRead: paneRead(model.metrics, 'metrics')
 	}
 }
 

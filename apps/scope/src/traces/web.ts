@@ -3,15 +3,14 @@ import {
 	Duration,
 	Effect,
 	Function,
-	HashSet,
 	MutableRef,
 	Number,
 	Option,
 	Predicate,
 	Schema,
 	Stream,
-	String,
-	pipe
+	Struct,
+	String
 } from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -24,26 +23,12 @@ import {section} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'
 
-import {
-	waterfallTicks,
-	TimelineRow,
-	foldLabel,
-	INDENT_LEVELS,
-	milliseconds,
-	omittedLabel,
-	type Chart,
-	type Disclosures,
-	timelineOf,
-	unitOf,
-	waterfallSpans
-} from './screen.ts'
+import {milliseconds, type Disclosures} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
 import {levelMark} from '#list/web.ts'
-import {DiagnosticRead, SpanLocator, type TraceId, type TraceSpan} from '#telemetry/contract.ts'
+import {DiagnosticRead, SpanLocator, type TraceSpan} from '#telemetry/contract.ts'
 import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
-
-export type DetailScreen = ScopeScreen & {disclosures: Disclosures}
 
 const NavigateSpans = Mount.makeStream(
 	'NavigateScopeSpans',
@@ -91,13 +76,8 @@ const NavigateSpans = Mount.makeStream(
 )
 
 // The log entries read so far, oldest first, with More beneath while there are others.
-export function logs(
-	h: WebHost,
-	screen: DetailScreen,
-	page: ReturnType<typeof logRows>,
-	options: {span?: string} = {}
-) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.failed) return []
+export function logs(h: WebHost, screen: ScopeScreen, page: ReturnType<typeof logRows>, options: {span?: string} = {}) {
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return []
 	return [
 		section(h, 'logs', Predicate.isUndefined(options.span) ? 'Trace logs' : 'Logs', [
 			...Array.map(page.entries, log =>
@@ -117,21 +97,17 @@ export function logs(
 						: screen.disclosures.more(Row.Action(h, {prominent: true}), 'click', options.span)
 					).children('More logs')
 				),
-			page.failed &&
-				Row.Root(h, {key: 'pager'}).children(
-					Row.Content(h).children(Row.Title(h, {text: 'Couldn’t load details', tone: 'error'})),
-					screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
-				)
+			Predicate.isNotUndefined(page.problem) &&
+				Row.Root(h, {key: 'pager'}).children(Row.Content(h).children(Row.Title(h, {text: page.problem, wrap: true})))
 		])
 	]
 }
 
 function attributes(
 	h: WebHost,
-	screen: DetailScreen,
+	screen: ScopeScreen,
 	span: TraceSpan,
-	page: NonNullable<ReturnType<Disclosures['page']>>,
-	options: {failed: boolean}
+	page: NonNullable<ReturnType<Disclosures['page']>>
 ) {
 	const rows = Array.map(
 		spanDetail(
@@ -148,7 +124,7 @@ function attributes(
 				)
 			)
 	)
-	const cause = options.failed ? spanFailureText(span, page.attributes) : undefined
+	const cause = span.status === 'ok' ? undefined : spanFailureText(span, page.attributes)
 	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
 	return h.div
 		.class('scope-attributes')
@@ -156,132 +132,84 @@ function attributes(
 			h.div
 				.class('scope-timing')
 				.children(
-					Predicate.isNotUndefined(cause) && h.strong.children(Option.getOrUndefined(cause.error)),
 					Predicate.isNotUndefined(cause) &&
-						Option.getOrUndefined(Option.map(cause.detail, detail => h.span.children(detail))),
-					h.span.children(`+${milliseconds(Duration.toMillis(span.offsetMs))}`),
-					h.span.children(milliseconds(Duration.toMillis(span.durationMs)))
+						h.strong.children(Array.join(Array.getSomes([cause.error, cause.detail]), ' · ')),
+					h.span.children(`Start   +${milliseconds(Duration.toMillis(span.offsetMs))}`)
 				),
 			AsyncResult.isInitial(page.result) && h.span.attr('role', 'status').children('Loading details…'),
-			missing && h.span.attr('role', 'status').children('No kept span has this locator'),
+			missing && h.span.attr('role', 'status').children('This span is no longer available'),
 			Array.isReadonlyArrayNonEmpty(rows) && section(h, 'fields', '', rows),
 			...logs(h, screen, logRows(Option.some(page)), {span: SpanLocator.key(span)})
 		)
 }
 
-// Only the span where a failure began gets a striped bar. A wrapper can carry the same error through the entire tree.
-export function spanChart(h: WebHost, screen: DetailScreen, id: TraceId, chart: Chart) {
-	if (Array.isReadonlyArrayEmpty(chart.spans)) return h.p.children('No spans recorded')
-	const plan = waterfallSpans(chart.spans, chart.duration, {
-		active: chart.active,
-		failure: chart.failure,
-		open: screen.spans
-	})
-	const lines = Array.filter(
-		timelineOf(chart.spans, chart.duration),
-		line => !TimelineRow.isAnyOf(['Track'])(line) || Option.isNone(line.span) || plan.drawn(line.id)
-	)
-	const spans = Array.flatMap(lines, line => (TimelineRow.isAnyOf(['Track'])(line) ? Option.toArray(line.span) : []))
-	const picked = Option.map(screen.route.search.span, SpanLocator.key)
-	// Interacting with the default incident makes it the active detail across a fold.
-	return (screen.depth === 0 ? screen.incidents.press(h.div, 'focusin', id) : h.div)
-		.key(id)
+export function spanChart(h: WebHost, screen: ScopeScreen, ready: Extract<ScopeScreen['detail'], {state: 'ready'}>) {
+	if (Array.isReadonlyArrayEmpty(ready.chart.rows)) return h.p.children('No spans recorded')
+	const spans = Array.map(ready.chart.rows, Struct.get('span'))
+	function turn(text: string, index: number) {
+		return screen.turnTrace(Row.Action(h), 'click', index).children(text)
+	}
+	return h.div
+		.key(`${ready.traceId}:${ready.page}`)
 		.onMount(NavigateSpans({spans}))
-		.class('design-time-waterfall scope-waterfall')
+		.class('design-time-waterfall')
 		.attrs({'aria-label': 'Spans', role: 'group'})
 		.children(
-			Option.exists(picked, key => !plan.drawn(key)) &&
-				h.p.attr('role', 'status').children('No kept span has this locator'),
-			Array.map(lines, line => {
-				if (TimelineRow.isAnyOf(['Heading'])(line)) {
-					return h.div.key(line.id).class('design-time-heading').children(line.label)
-				}
-				if (TimelineRow.isAnyOf(['Scale'])(line)) {
-					const [start, middle, end] = waterfallTicks(line.start, line.end)
-					const unit = unitOf(Duration.millis(line.end - line.start))
-					return h.div
-						.key(line.id)
-						.class('design-time-scale')
-						.children(
-							h.span.children('Span'),
-							h.span
-								.class('design-time-ticks')
-								.children(
-									h.span.children(unit.tick(start)),
-									h.span.children(end > start ? unit.tick(middle) : ''),
-									h.span.children(unit.figure(unit.tick(end)))
-								)
-						)
-				}
-				const track = h.span
-					.class('design-time-track')
-					.attr('aria-hidden', 'true')
+			ready.pages > 1 &&
+				h.div
+					.class('scope-pages')
 					.children(
-						Array.map(line.tracks, (mark, index) =>
-							h.i.key(`track:${index}`).style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
+						ready.page > 0 && turn('Previous', Number.decrement(ready.page)),
+						h.span.attr('role', 'status').children(`Page ${Number.increment(ready.page)} of ${ready.pages}`),
+						Number.increment(ready.page) < ready.pages && turn('Next', Number.increment(ready.page))
+					),
+			Option.exists(screen.route.search.span, locator => !Array.some(spans, span => SpanLocator.same(span, locator))) &&
+				h.p.attr('role', 'status').children('This span is no longer available'),
+			h.div
+				.key('scale')
+				.class('design-time-scale')
+				.children(
+					h.span.children(ready.chart.start),
+					h.span.class('design-time-ticks').children(
+						Array.map(ready.chart.ticks, (tick, i) =>
+							h.span
+								.key(`tick:${i}`)
+								.style({'--tick': `${i * 25}%`})
+								.children(tick)
 						)
-					)
-				const span = Option.getOrUndefined(line.span)
-				if (Predicate.isUndefined(span)) return h.div.key(line.id).class('design-time-row').children(line.label, track)
-				const failed = HashSet.has(plan.broken, line.id) || Option.contains(chart.failure, line.id)
-				const denied = span.status === 'denied' ? 'denied' : undefined
-				const status = failed ? 'failed' : denied
-				const panel = `scope-details-${line.id}`
-				const page = screen.disclosures.page(line.id)
+					),
+					h.span.children(ready.chart.unit)
+				),
+			Array.map(ready.chart.rows, row => {
+				const panel = `scope-details-${row.id}`
+				const read = screen.disclosures.page(row.id)
 				return h.div
-					.key(line.id)
+					.key(row.id)
 					.class('scope-span')
 					.children(
 						screen.disclosures
-							.toggle(h.button, 'click', SpanLocator.of(span))
+							.toggle(h.button, 'click', SpanLocator.of(row.span))
 							.class('design-time-row')
-							.style({'--depth': `${Number.min(span.depth, INDENT_LEVELS)}`})
+							.style({'--depth': `${row.depth}`})
 							.attrs({
 								'aria-controls': panel,
-								'aria-expanded': Predicate.isNotUndefined(page) ? 'true' : 'false',
-								'aria-label': pipe(
-									[
-										span.name,
-										line.app,
-										Option.getOrUndefined(line.side),
-										status,
-										`+${milliseconds(Duration.toMillis(span.offsetMs))}`,
-										milliseconds(Duration.toMillis(span.durationMs))
-									],
-									Array.filter(Predicate.isNotUndefined),
-									Array.join(', ')
-								),
-								'data-span-key': line.id,
-								'data-state': status,
+								'aria-expanded': Predicate.isNotUndefined(read) ? 'true' : 'false',
+								'aria-label': row.label,
+								'data-root': row.span.depth === 0 ? '' : undefined,
+								'data-span-key': row.id,
+								'data-state': row.state,
 								type: 'button'
 							})
 							.children(
+								h.span.class('design-time-label').children(h.span.children(row.span.name)),
 								h.span
-									.class('design-time-label')
-									.children(
-										h.span
-											.attr('title', span.name)
-											.children(pipe(span.name, String.split(/(?<=\.)/u), Array.intersperse(h.wbr)))
-									),
-								track
+									.class('design-time-track')
+									.attr('aria-hidden', 'true')
+									.children(h.i.style({'--left': `${row.left * 100}%`, '--width': `${row.fraction * 100}%`})),
+								h.span.class('design-time-value').children(row.value)
 							),
-						h.div
-							.attr('id', panel)
-							.children(Predicate.isNotUndefined(page) && attributes(h, screen, span, page, {failed}))
+						h.div.attr('id', panel).children(Predicate.isNotUndefined(read) && attributes(h, screen, row.span, read))
 					)
-			}),
-			plan.hidden > 0 &&
-				screen
-					.toggleSpans(h.button, 'click')
-					.key('fold')
-					.class('design-time-fold')
-					.attrs({'aria-expanded': screen.spans ? 'true' : 'false', type: 'button'})
-					.children(foldLabel({hidden: plan.hidden, open: screen.spans})),
-			plan.clipped + chart.omitted > 0 &&
-				h.p
-					.key('clipped')
-					.class('design-time-fold')
-					.attr('role', 'note')
-					.children(omittedLabel(plan.clipped + chart.omitted))
+			})
 		)
 }

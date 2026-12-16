@@ -36,9 +36,6 @@ export const grid = {display: 'grid'} as const satisfies Html.Style
 // Lets a flex or grid child shrink below its content.
 export const shrinks = {minWidth: '0'} as const satisfies Html.Style
 
-// Sets code and identifiers in the monospace face.
-export const mono = {fontFamily: 'var(--font-mono)'} as const satisfies Html.Style
-
 // A long URL or identifier would otherwise overflow its column.
 export const breaks = {overflowWrap: 'anywhere'} as const satisfies Html.Style
 
@@ -74,6 +71,3 @@ export const statusMessage = {
 	justifyContent: 'center',
 	textAlign: 'center'
 } as const satisfies Html.Style
-
-// A sheet's fields stacked over its actions.
-export const form = {flexDirection: 'column', gap: '12px', minHeight: '0'} as const satisfies Html.Style

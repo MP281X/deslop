@@ -374,9 +374,9 @@ it('measures a train that left by its arrival against the booked one, told apart
 			)
 		),
 		[
-			[['lands 45', 'BA553 arrives 45\u00a0min late', 'Now arrives 09:45']],
+			[['lands 45', 'BA 553 arrives 45\u00a0min late', 'Now arrives 09:45']],
 			[],
-			[['lands 30', 'BA553 arrives 30\u00a0min late', 'Now arrives 09:30']]
+			[['lands 30', 'BA 553 arrives 30\u00a0min late', 'Now arrives 09:30']]
 		]
 	)
 	// The departure's 30-minute step told on the ground leaves the landing's own 30-minute step owed.
@@ -509,11 +509,11 @@ it('tells a train delay in fifteen-minute steps of whole minutes', () => {
 		[
 			Option.none(),
 			Option.none(),
-			Option.some(['15', 'FR1234 is 15\u00a0min late', 'Now departs 10:45']),
-			Option.some(['15', 'FR1234 is 29\u00a0min late', 'Now departs 10:59']),
-			Option.some(['15', 'FR1234 is 29\u00a0min late', 'Now departs 10:59']),
-			Option.some(['30', 'FR1234 is 30\u00a0min late', 'Now departs 11:00']),
-			Option.some(['45', 'FR1234 is 50\u00a0min late', 'Now departs 11:20'])
+			Option.some(['15', 'FR 1234 is 15\u00a0min late', 'Now departs 10:45']),
+			Option.some(['15', 'FR 1234 is 29\u00a0min late', 'Now departs 10:59']),
+			Option.some(['15', 'FR 1234 is 29\u00a0min late', 'Now departs 10:59']),
+			Option.some(['30', 'FR 1234 is 30\u00a0min late', 'Now departs 11:00']),
+			Option.some(['45', 'FR 1234 is 50\u00a0min late', 'Now departs 11:20'])
 		]
 	)
 })

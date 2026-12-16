@@ -1,10 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, String, Struct} from 'effect'
+import {Array, Cause, DateTime, Option, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
+import {Socket} from 'effect/socket'
 
 import {dayOf, inZone} from '@deslop/components/format'
+import {PaneRead} from '@deslop/components/panes'
 
 import {Action, SavedArticle, SavedStash, StashRoute, parentOf} from '#reads'
 
@@ -15,6 +18,7 @@ import {
 	keptFile,
 	landed,
 	noteRow,
+	paneOf,
 	pillLines,
 	settle,
 	tagMatches,
@@ -24,9 +28,11 @@ import {
 	writing
 } from './screen.ts'
 import type {Model} from './screen.ts'
+import {matchText, savedMatches} from './shared.ts'
 
-import {NoteId, NoteItem, Page, TagItem, TagName} from '#notes/contract.ts'
+import {NoteId, NoteItem, Page, Rule, TagItem, TagName} from '#notes/contract.ts'
 import {libraryRow} from '#notes/screen.ts'
+import {ruleSections} from '#rules/screen.ts'
 import {reading, showing, shownArticle, shownTag} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
@@ -43,6 +49,7 @@ function note(status: NoteItem['status']) {
 		openUrl: Option.none(),
 		picture: Option.none(),
 		reread: 'none',
+		retryAt: Option.none(),
 		status,
 		summary: '',
 		tags: [],
@@ -132,11 +139,20 @@ it('identifies a saved photo even when the organizer was unavailable', () => {
 		)
 		assert.strictEqual(row.title, `Photo · ${dayOf(photo.createdAt, now)} ${inZone(photo.createdAt, 'second')}`)
 		assert.deepStrictEqual(row.picture, Option.some(`/api/images/${ID}/original`))
-		assert.strictEqual(row.line, 'AI unavailable')
+		assert.strictEqual(row.line, 'Check your AI key in Gateway.')
 	}
 })
 
-it('shows the same failed state with a readable reason for temporary and permanent failures', () => {
+it('shows scheduled reads as pending until they finish or exhaust the schedule', () => {
+	const post = note('failed')
+	const scheduled = libraryRow(
+		NoteItem.make({...post, failure: Option.some('Transient' as const), retryAt: Option.some(post.createdAt)}),
+		post.createdAt
+	)
+	assert.deepStrictEqual(scheduled.indicator, {label: 'Waiting to read', state: 'progress'})
+})
+
+it('shows a readable reason for permanent or exhausted failures', () => {
 	const post = note('failed')
 	for (const scenario of [
 		['Permanent', 'The link points to a private network.', 'The link points to a private network.'],
@@ -186,7 +202,8 @@ it('drops the previous article body before showing the next title', () => {
 	}
 	const next = showing(model, {...model, route: StashRoute.Article({params: {id: second}, search: {}})})
 	assert.isTrue(AsyncResult.isInitial(next.article))
-	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).body, 'Second summary')
+	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).body, '')
+	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).note.description, 'Second summary')
 })
 
 it('uses only bundled marks and retains the original target when a title or byline is an address', () => {
@@ -245,14 +262,15 @@ it('shows the summary while the body loads, and calls it a summary only when the
 	const model = {...listing(AsyncResult.success([ready])), route: StashRoute.Article({params: {id: ID}, search: {}})}
 	const loading = reading(model, ready.createdAt)
 	assert.strictEqual(loading.articleRead._tag, 'Ready')
-	assert.strictEqual(Option.getOrThrow(loading.article).body, 'The summary')
+	assert.strictEqual(Option.getOrThrow(loading.article).body, '')
 	assert.isFalse(Option.getOrThrow(loading.article).summaryOnly)
 	const shown = reading({...model, article: AsyncResult.success('The body')}, ready.createdAt)
 	assert.strictEqual(Option.getOrThrow(shown.article).body, 'The body')
 	assert.strictEqual(Option.getOrThrow(shown.article).note.description, 'The summary')
-	assert.strictEqual(Option.getOrThrow(loading.article).note.description, '')
+	assert.strictEqual(Option.getOrThrow(loading.article).note.description, 'The summary')
 	const same = reading({...model, article: AsyncResult.success(' The summary ')}, ready.createdAt)
-	assert.strictEqual(Option.getOrThrow(same.article).note.description, '')
+	assert.strictEqual(Option.getOrThrow(same.article).note.description, 'The summary')
+	assert.strictEqual(Option.getOrThrow(same.article).body, '')
 })
 
 it('keeps the bodies and pages read last for saves and tags that still exist, newest first', () => {
@@ -354,4 +372,93 @@ it('restores a source’s tag and range from its address, then returns to the li
 	assert.strictEqual(StashRoute.print(parent), '/tags/Travel?range=24h')
 	assert.strictEqual(StashRoute.print(parentOf(parent)), '/?range=24h&view=tags')
 	assert.strictEqual(viewOf(parentOf(parent)), 'tags')
+})
+
+it('keeps the summary and selection through a dropped article read and recovers the body in place', () => {
+	const post = NoteItem.make({...note('ready'), summary: 'From the window'})
+	const model = listing(AsyncResult.success([post]))
+	const dropped: Model['article'] = AsyncResult.failure(
+		Cause.fail(RpcClientError.RpcClientError.make({reason: Socket.SocketReadError.make({cause: 'offline'})}))
+	)
+	assert.deepStrictEqual(paneOf(dropped), PaneRead.Failed({message: 'Reconnecting…', retry: false}))
+	const prior = Option.getOrThrow(reading({...model, article: dropped}, post.createdAt).article)
+	const recovered = Option.getOrThrow(
+		reading({...model, article: AsyncResult.success('## Marseille')}, post.createdAt).article
+	)
+	assert.isTrue(prior.summaryOnly)
+	assert.deepStrictEqual(
+		[prior.note.id, prior.note.description, recovered.note.id, recovered.note.description, recovered.body],
+		[ID, post.summary, ID, post.summary, '## Marseille']
+	)
+})
+
+it('highlights literal search terms and tag names without changing the saved spelling', () => {
+	const parts = matchText('c++ #performance lat latency')('C++ Performance · LATENCY latency')
+	assert.deepStrictEqual(pipe(parts, Array.filter(Struct.get('match')), Array.map(Struct.get('text'))), [
+		'C++',
+		'Performance',
+		'LATENCY',
+		'latency'
+	])
+	assert.strictEqual(pipe(parts, Array.map(Struct.get('text')), Array.join('')), 'C++ Performance · LATENCY latency')
+})
+
+it('searches offline summaries and requires every requested tag', () => {
+	const row = NoteItem.make({...note('ready'), summary: 'Lower latency', tags: [TRAVEL]})
+	assert.deepStrictEqual(savedMatches([row], '#travel LAT'), [row])
+	const accented = NoteItem.make(Struct.assign(row, {title: 'Café concatenate'}))
+	assert.deepStrictEqual(savedMatches([accented], 'cafe'), [accented])
+	assert.deepStrictEqual(savedMatches([accented], 'cat'), [])
+	assert.deepStrictEqual(matchText('cafe')('Café'), [{match: true, text: 'Café'}])
+	assert.deepStrictEqual(savedMatches([row], '#travel #other LAT'), [])
+})
+
+it('keeps the expanded rule page while reading its source and drops it on a different tag', () => {
+	const page = Page.make({definition: Option.none(), revision: 2, rules: [], tag: TRAVEL, updatedAt: Option.none()})
+	const parent = StashRoute.Tag({params: {tag: TRAVEL}, search: {}})
+	const model = {
+		...initialModel(parent),
+		excerpts: {[ID]: 'Words'},
+		expanded: {source: ID},
+		page: AsyncResult.success(page)
+	}
+	const opened = showing(model, {
+		...model,
+		route: StashRoute.Article({params: {id: ID}, search: {tag: Option.some(TRAVEL)}})
+	})
+	const returned = showing(opened, {...opened, route: parentOf(opened.route)})
+	assert.strictEqual(returned.page, model.page)
+	assert.deepStrictEqual(returned.expanded, model.expanded)
+	assert.deepStrictEqual(returned.excerpts, model.excerpts)
+	const another = showing(returned, {
+		...returned,
+		route: StashRoute.Tag({params: {tag: TagName.make('another')}, search: {}})
+	})
+	assert.deepStrictEqual(another.expanded, {})
+	assert.deepStrictEqual(another.excerpts, {})
+})
+
+it('expands one citation without expanding another rule that cites the same save', () => {
+	const savedNote = NoteItem.make({...note('ready'), tags: [TRAVEL]})
+	const page = Page.make({
+		definition: Option.none(),
+		revision: 1,
+		rules: Array.map(['First', 'Second'], heading => Rule.make({heading, notes: [ID], rule: 'Use the timetable'})),
+		tag: TRAVEL,
+		updatedAt: Option.none()
+	})
+	function citations(expanded: Model['expanded']) {
+		return Array.flatMap(
+			ruleSections(Option.some(page), [], [savedNote], TRAVEL, '24h', {
+				excerpts: {[ID]: 'A departure at noon.'},
+				expanded,
+				now: savedNote.createdAt
+			}).rest,
+			Struct.get('cited')
+		)
+	}
+	const second = Option.getOrThrow(Array.last(citations({})))
+	const opened = citations({[second.key]: ID})
+	assert.deepStrictEqual(Array.map(opened, Struct.get('expanded')), [false, true])
+	assert.strictEqual(Option.getOrThrow(Array.last(opened)).text, 'A departure at noon.')
 })

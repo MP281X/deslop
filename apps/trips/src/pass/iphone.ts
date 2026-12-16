@@ -1,346 +1,338 @@
-import {Array, Function, Number, Option} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
 
+import {deleteItem} from '@deslop/components/components'
 import type {SFSymbol} from '@deslop/components/model'
+import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {MARK_GAP, linkRow, list, row, section} from '@deslop/components/native/pane'
+import {fact, linkRow, list, section} from '@deslop/components/native/pane'
+import type {Leaf} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LogoTile} from '@deslop/components/native/tile'
 import {LOADING, READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
-import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {headlineOf} from './screen.ts'
-import type {BoardingPass, Moment, PassRow, Spot} from './screen.ts'
+import type {TripDetail} from './screen.ts'
 
-import {notCurrent} from '#flights/screen.ts'
-import {stateColor} from '#home/iphone.ts'
+import {detailAction, ticketActions} from '#home/screen.ts'
+import type {Leg} from '#itinerary/screen.ts'
+import {ticketContent} from '#tickets/iphone.ts'
+import {Dialog} from '#workspace/screen.ts'
 
-// The time column's width, so each moment's station starts on one edge.
-const TIME_WIDTH = 56
-const TRACK = 20
-
-// Stack time and station together at accessibility sizes, with the line to their left.
-function timeline(theme: Theme, options: {readonly first: boolean; readonly last: boolean; readonly stop: boolean}) {
-	return [
-		...(theme.large ? [Modifier.cases.padding.make({leading: Option.some(TRACK)})] : []),
-		Modifier.cases.timelineMark.make({...options, inset: (theme.large ? 0 : TIME_WIDTH) + TRACK / 2})
-	]
-}
-
-// A row of the pass: its name, the line under it, its one number, and colour when it is wrong.
-function passRow(scheme: Scheme, item: PassRow) {
-	return {
-		color: stateColor(scheme, item.status),
-		id: item.id,
-		name: item.name,
-		subtitle: item.subtitle,
-		value: Option.getOrUndefined(item.value),
-		wrap: true
-	}
-}
-
+const TIME_WIDTH = 68
+const TRACK = 36
 const DIGITS = Modifier.cases.monospacedDigit.make({})
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+const SMALL = Modifier.cases.font.make({textStyle: Option.some('footnote')})
+const BODY = Modifier.cases.font.make({textStyle: Option.some('subheadline')})
+const HEADING = Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')})
+const PLAIN = Modifier.cases.buttonStyle.make({style: 'plain'})
 
-function text(value: string, modifiers: readonly Modifier[]) {
+function text(value: string, modifiers: readonly Modifier[] = []) {
 	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
 }
 
-// Where to be at a moment, at its row's end: its symbol, then the gate or platform, amber once it moved, or the seats; VoiceOver hears what it is.
-function spotOf(theme: Theme, spot: Spot) {
+function place(symbol: SFSymbol, label: string, value: string) {
 	return system
 		.Stack<never>()
-		.prop('spacing', 6)
+		.prop('spacing', 4)
 		.prop('modifiers', [
-			Modifier.cases.fixedSize.make({horizontal: true}),
 			Modifier.cases.accessibilityElement.make({children: 'ignore'}),
-			Modifier.cases.accessibilityLabel.make({label: `${spot.label}${spot.changed ? ' changed to' : ''} ${spot.value}`})
+			Modifier.cases.accessibilityLabel.make({label: `${label} ${value}`})
 		])
-		.children(
-			system
-				.Image<never>()
-				.prop('systemName', spot.symbol)
-				.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
-			text(spot.value, [
-				Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('semibold')}),
-				DIGITS,
-				...(spot.changed ? [Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].warning})] : [])
-			])
-		)
+		.children(system.Image<never>().prop('systemName', symbol).prop('modifiers', [BODY]), text(value, [BODY, DIGITS]))
 }
 
-// A moment of the leg on its clock: its time, struck through beside the booked one once it moved, then its station or step, then where to be. A call on the way reads quieter.
-function momentRow(theme: Theme, item: Moment, position: {readonly first: boolean; readonly last: boolean}) {
-	const call = item.kind === 'call'
-	const time = system
+function timeline(screen: TripsScreen, theme: Theme, leg: Leg) {
+	const palette = iphonePalettes[theme.scheme]
+	const warning = Modifier.cases.foregroundStyle.make({style: palette.warning})
+	const past = leg.past ? [SECONDARY] : []
+	const inset = (theme.large ? 0 : TIME_WIDTH) + TRACK / 2
+	const expanded = Array.contains(screen.expandedStops, leg.id)
+	function currentValue(value: string, options: {readonly changed: boolean}, modifiers: readonly Modifier[] = []) {
+		if (!options.changed) return text(value, modifiers)
+		return text(value, [
+			...modifiers,
+			Modifier.cases.foregroundStyle.make({style: iphonePalettes.light.ink}),
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(4),
+				shape: Option.some('roundedRectangle'),
+				style: palette.highlight
+			}),
+			Modifier.cases.accessibilityLabel.make({label: `Changed to ${value}`})
+		])
+	}
+	function labelled(label: string, value: string, options: {readonly changed: boolean}) {
+		return system
+			.Stack<never>()
+			.prop('alignment', 'firstTextBaseline')
+			.prop('spacing', 4)
+			.prop('modifiers', [Modifier.cases.accessibilityElement.make({children: 'combine'})])
+			.children(
+				text(label, [SMALL, SECONDARY]),
+				currentValue(value, options, options.changed ? [SMALL, DIGITS] : [SMALL, DIGITS, SECONDARY])
+			)
+	}
+	function station(name: string, url: string) {
+		return screen.openUrl(
+			system
+				.Button<never>()
+				.prop('label', name)
+				.prop('modifiers', [
+					PLAIN,
+					HEADING,
+					Modifier.cases.foregroundStyle.make({style: palette.progress}),
+					Modifier.cases.accessibilityLabel.make({label: `Open ${name} in Apple Maps`}),
+					Modifier.cases.frame.make({minHeight: Option.some(44)})
+				]),
+			'buttonPress',
+			url
+		)
+	}
+	function line(id: string, time: string, content: Leaf<never>) {
+		const small = id !== 'from' && id !== 'to'
+		const timeCell = currentValue(
+			time,
+			{changed: (id === 'from' && leg.departsChanged) || (id === 'to' && leg.arrivesChanged)},
+			[
+				DIGITS,
+				...(small ? [SMALL, SECONDARY] : past),
+				Modifier.cases.minimumScaleFactor.make({factor: 0.8}),
+				Modifier.cases.lineLimit.make({limit: 1})
+			]
+		)
+		const column = system
+			.Column<never>()
+			.prop('alignment', theme.large ? 'leading' : 'trailing')
+			.prop(
+				'modifiers',
+				theme.large
+					? []
+					: [Modifier.cases.frame.make({alignment: Option.some('trailing'), width: Option.some(TIME_WIDTH)})]
+			)
+			.children(timeCell)
+		return (
+			theme.large
+				? system.Column<never>().prop('alignment', 'leading')
+				: system.Stack<never>().prop('alignment', 'firstTextBaseline')
+		)
+			.key(id)
+			.prop('spacing', theme.large ? 4 : TRACK)
+			.prop('modifiers', [
+				...(theme.large ? [Modifier.cases.padding.make({leading: Option.some(TRACK)})] : []),
+				...(id === 'change'
+					? []
+					: [
+							Modifier.cases.timelineMark.make({first: id === 'from', inset, last: id === 'to', stop: id !== 'service'})
+						])
+			])
+			.children(column, content)
+	}
+	const places = [
+		...Option.toArray(Option.map(leg.carriage, value => place('train.side.front.car', 'Carriage', value))),
+		...Option.toArray(Option.map(leg.seat, value => place('chair', 'Seat', value)))
+	]
+	const service = system
 		.Column<never>()
 		.prop('alignment', 'leading')
-		.prop('spacing', 0)
-		.prop(
-			'modifiers',
-			theme.large
-				? []
-				: [Modifier.cases.frame.make({alignment: Option.some('leading'), width: Option.some(TIME_WIDTH)})]
-		)
+		.prop('spacing', 6)
+		.prop('modifiers', [LEADING, ...past])
 		.children(
-			text(item.time, [
-				Modifier.cases.font.make({
-					textStyle: Option.some(call ? 'subheadline' : 'body'),
-					weight: Option.some(call ? 'regular' : 'semibold')
-				}),
-				DIGITS,
-				...(call ? [SECONDARY] : [])
-			]),
+			(theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+				.prop('spacing', 12)
+				.children(currentValue(leg.number, {changed: leg.numberChanged}, [BODY]), ...places),
+			...Option.toArray(Option.map(leg.boarding, at => labelled('Boards', at, {changed: leg.boardingChanged}))),
+			String.isNonEmpty(leg.state.text) &&
+				text(leg.state.text, [SMALL, Modifier.cases.foregroundStyle.make({style: palette[leg.state.state]})]),
+			Array.isReadonlyArrayNonEmpty(leg.stops) &&
+				screen.toggleStops(
+					system
+						.Button<never>()
+						.prop('label', `${leg.stops.length} ${leg.stops.length === 1 ? 'stop' : 'stops'}`)
+						.prop('systemImage', expanded ? 'chevron.down' : 'chevron.right')
+						.prop('modifiers', [PLAIN, SMALL, SECONDARY]),
+					'buttonPress',
+					leg.id
+				)
+		)
+	const route = system
+		.Column<never>()
+		.key(leg.id)
+		.prop('spacing', 0)
+		.prop('alignment', 'leading')
+		.prop('modifiers', [Modifier.cases.rowAnchor.make({key: leg.id})])
+		.children(
+			line(
+				'from',
+				leg.departs,
+				system
+					.Column<never>()
+					.prop('alignment', 'leading')
+					.prop('modifiers', [LEADING])
+					.children(
+						station(leg.from, leg.fromMapUrl),
+						...Option.toArray(Option.map(leg.gate, gate => labelled(gate.label, gate.value, gate)))
+					)
+			),
+			line('service', leg.duration, service),
+			...(expanded
+				? Array.map(leg.stops, stop => line(stop.id, stop.time, text(stop.name, [SMALL, SECONDARY, LEADING])))
+				: []),
+			line(
+				'to',
+				leg.arrives,
+				system
+					.Column<never>()
+					.prop('alignment', 'leading')
+					.prop('modifiers', [LEADING])
+					.children(
+						station(leg.to, leg.toMapUrl),
+						...Option.toArray(Option.map(leg.arrivalPlatform, value => labelled('Platform', value, {changed: false})))
+					)
+			),
 			...Option.toArray(
-				Option.map(item.was, was =>
-					text(was, [
-						Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-						SECONDARY,
-						DIGITS,
-						Modifier.cases.strikethrough.make({isActive: true, pattern: 'solid'})
-					])
+				Option.map(leg.onward, change =>
+					line('change', change.wait, text(change.instruction, [SMALL, change.tight ? warning : SECONDARY, LEADING]))
 				)
 			)
 		)
-	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
-		.key(item.id)
-		.prop('spacing', theme.large ? 3 : TRACK)
-		.prop('modifiers', timeline(theme, {...position, stop: true}))
-		.children(
-			time,
-			text(item.name, [
-				Modifier.cases.font.make({textStyle: Option.some(call ? 'subheadline' : 'body')}),
-				...(call ? [SECONDARY] : []),
-				LEADING
-			]),
-			...Option.toArray(Option.map(item.spot, spot => spotOf(theme, spot)))
-		)
+	const ask = pipe(
+		screen.dialog,
+		Option.filter(Dialog.isAnyOf(['Delete'])),
+		Option.filter(dialog => dialog.id === leg.id)
+	)
+	return swipeRow<never>(system, {
+		actions: screen.local || screen.stale ? [] : [deleteItem(leg.id, {disabled: screen.pending})],
+		choose: screen.legAction,
+		confirmation: {
+			action: 'Delete',
+			asked: Option.exists(ask, dialog => !dialog.pending),
+			confirm: (el, event) => screen.confirm(el, event, leg.id),
+			dismiss: screen.dismiss,
+			title: `Delete ${leg.number}?`
+		},
+		content: route,
+		id: leg.id,
+		pending: Option.exists(ask, Struct.get('pending'))
+	})
 }
 
-// The pass's page: its headline and what it counts down to, the leg on its clock under its operator, then the rest of what is known, the onward leg, links and who sits where.
-function passList(screen: TripsScreen, theme: Theme, id: string, pass: BoardingPass) {
-	const headline = headlineOf(pass)
+function passList(screen: TripsScreen, theme: Theme, pass: TripDetail) {
+	const only = pass.entries[0]
+	if (
+		!theme.large &&
+		pass.entries.length === 1 &&
+		Predicate.isNotUndefined(only) &&
+		Array.isReadonlyArrayEmpty(pass.details) &&
+		Array.isReadonlyArrayEmpty(pass.trackLinks) &&
+		Array.isReadonlyArrayEmpty(pass.travellers) &&
+		!Array.contains(screen.expandedStops, only.leg.id)
+	) {
+		return system
+			.Column<never>()
+			.key(`day:${pass.id}`)
+			.prop('modifiers', [
+				Modifier.cases.frame.make({maxWidth: Option.some(276)}),
+				Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
+			])
+			.children(timeline(screen, theme, only.leg))
+	}
+
 	return list<never>(system, {
-		key: `flight:${id}`,
+		key: `day:${pass.id}`,
 		rows: [
-			section<never>(system, 'itinerary', pass.airline, [
-				...Option.toArray(
-					Option.map(headline, found =>
-						system
-							.Column<never>()
-							.key('status')
-							.prop('alignment', 'leading')
-							.prop('spacing', 2)
-							.prop('modifiers', [Modifier.cases.rowAnchor.make({key: 'status'}), LEADING])
-							.children(
-								text(found.text, [
-									Modifier.cases.font.make({textStyle: Option.some('headline')}),
-									Modifier.cases.contentTransition.make({transitionType: 'numericText'}),
-									...(found.state === 'inactive'
-										? []
-										: [Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme][found.state]})])
-								]),
-								...Option.toArray(
-									Option.map(pass.countdown, countdown =>
-										text(countdown, [
-											Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-											SECONDARY,
-											DIGITS,
-											Modifier.cases.contentTransition.make({transitionType: 'numericText'})
-										])
-									)
-								)
-							)
-					)
-				),
-				system
-					.Column<never>()
-					.key('route')
-					.prop('spacing', 0)
-					.prop('alignment', 'leading')
-					.prop('modifiers', [Modifier.cases.rowAnchor.make({key: 'route'})])
-					.children(
-						...Array.flatMap(pass.moments, (item, index) => [
-							momentRow(theme, item, {first: index === 0, last: index === Number.decrement(pass.moments.length)}),
-							// Where the travellers sit when the departure does not say it, under its station: the coach, then the seats at the row's end.
-							...(item.id === 'from'
-								? Option.toArray(
-										Option.map(pass.places, places =>
-											system
-												.Stack<never>()
-												.key('places')
-												.prop('spacing', MARK_GAP)
-												.prop('modifiers', timeline(theme, {first: false, last: false, stop: false}))
-												.children(
-													text(
-														Option.match(places.coach, {
-															onNone: Function.constant(''),
-															onSome: coach => `Coach ${coach}`
-														}),
-														[
-															Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-															SECONDARY,
-															LEADING,
-															...(theme.large
-																? []
-																: [Modifier.cases.padding.make({leading: Option.some(TIME_WIDTH + TRACK)})])
-														]
-													),
-													...Option.toArray(Option.map(places.seat, seat => spotOf(theme, seat)))
-												)
-										)
-									)
-								: [])
-						])
-					)
-			]),
-			Array.isReadonlyArrayNonEmpty(pass.details) &&
-				section<never>(
-					system,
-					'facts',
-					'Details',
-					Array.map(pass.details, fact =>
-						row<never>(system, theme, {id: fact.label, name: fact.label, value: fact.value})
-					)
-				),
-			...Option.toArray(
-				Option.map(pass.connection, found =>
-					section<never>(
-						system,
-						'connection',
-						'Next connection',
-						// The onward leg opens over this one, so Back returns to it.
-						linkRow<never>(system, theme, {...passRow(theme.scheme, found), opens: 'inside'}, el =>
-							screen.connect(el, 'buttonPress', found.target)
+			section<never>(
+				system,
+				'timeline',
+				'',
+				Array.map(pass.entries, entry => timeline(screen, theme, entry.leg))
+			),
+			...Array.flatMap(pass.entries, entry =>
+				Option.toArray(
+					Option.map(entry.transfer, point =>
+						linkRow<never>(
+							system,
+							theme,
+							{
+								id: `distance:${entry.leg.id}`,
+								name: 'Check distance',
+								opens: 'inside',
+								subtitle: point.name,
+								wrap: true
+							},
+							el => screen.checkDistance(el, 'buttonPress', point)
 						)
 					)
 				)
 			),
-			...Option.toArray(
-				Option.map(pass.transfer, point =>
-					linkRow<never>(
-						system,
-						theme,
-						{id: 'distance', name: 'Check distance', opens: 'inside', subtitle: point.name, wrap: true},
-						el => screen.checkDistance(el, 'buttonPress', point)
+			Array.isReadonlyArrayNonEmpty(pass.details) &&
+				section<never>(
+					system,
+					'facts',
+					'',
+					Array.map(pass.details, item =>
+						fact<never>(system, theme, {id: item.id, name: item.label, value: item.value, wrap: true})
 					)
+				),
+			...Array.map(pass.trackLinks, item =>
+				linkRow<never>(system, theme, {id: item.id, name: item.name, opens: 'outside', wrap: true}, el =>
+					screen.openUrl(el, 'buttonPress', item.url)
 				)
 			),
-			section<never>(
-				system,
-				'places',
-				'Links',
-				Array.map(pass.links, item =>
-					linkRow<never>(
-						system,
-						theme,
-						{
-							id: item.id,
-							mark: LogoTile<never>(system, {
-								scheme: theme.scheme,
-								symbol: item.id === 'track' ? 'bus' : 'mappin',
-								tint: iphonePalettes[theme.scheme].ink2
-							}),
-							name: item.name,
-							opens: 'outside',
-							subtitle: item.subtitle,
-							wrap: true
-						},
-						el => screen.openUrl(el, 'buttonPress', item.url)
-					)
-				)
-			),
-
 			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
 				section<never>(
 					system,
 					'travellers',
 					'Travellers',
-					Array.map(pass.travellers, traveller => row<never>(system, theme, passRow(theme.scheme, traveller)))
+					Array.map(pass.travellers, item =>
+						fact<never>(system, theme, {
+							color: Option.getOrUndefined(Option.map(item.status, status => iphonePalettes[theme.scheme][status])),
+							id: item.id,
+							name: item.name,
+							subtitle: item.subtitle,
+							value: Option.getOrUndefined(item.value),
+							wrap: true
+						})
+					)
 				)
 		]
 	})
 }
 
-// A ticket kept on this iPhone opens with no connection; one not kept yet is fetched and kept when opened, and says so.
-function ticketLabel(doc: BoardingPass['documents'][number], label: string) {
-	return doc.saved ? label : `Download ${label}`
-}
-
-function ticketSymbol(doc: BoardingPass['documents'][number], symbol: SFSymbol) {
-	return doc.saved ? symbol : ('icloud.and.arrow.down' satisfies SFSymbol)
-}
-
-const TICKET = [
-	Modifier.cases.buttonStyle.make({style: 'glassProminent'}),
-	Modifier.cases.buttonBorderShape.make({shape: 'capsule'})
-]
-
-// The leg open beside or over the list: the one chosen, else the next one or the most recent past trip.
 export function detail(screen: TripsScreen, theme: Theme) {
-	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
-		// With no leg, the list says so once; the detail beside it stays blank.
+	return Option.match(screen.board, {
 		onNone: () =>
 			({
 				content: () =>
 					screen.missing &&
 					unavailable<never>(system, {
-						cause: 'This leg is no longer on the board.',
+						cause: 'This trip is no longer on the board.',
 						symbol: 'questionmark.folder',
 						title: 'Not Found'
 					}),
 				read: screen.loading ? LOADING : READY,
 				title: ''
 			}) satisfies ColumnOptions<never>,
-		onSome: found =>
+		onSome: pass =>
 			({
-				// The pass's primary action in the toolbar: its ticket as a tinted glass capsule, or a menu of them when the booking printed several.
-				accessory: Array.match(found.board.documents, {
-					onEmpty: Function.constUndefined,
-					onNonEmpty: documents =>
-						documents.length === 1
-							? screen.openDocument(
-									system
-										.Button<never>()
-										.key('ticket')
-										.prop('label', ticketLabel(documents[0], 'Ticket'))
-										.prop('systemImage', ticketSymbol(documents[0], 'ticket'))
-										.prop('modifiers', [...TICKET, Modifier.cases.tint.make({tint: iphonePalettes[theme.scheme].ink})]),
-									'buttonPress',
-									documents[0].id
-								)
-							: system
-									.Menu<never>()
-									.key('tickets')
-									.prop('label', 'Tickets')
-									.prop('systemImage', 'ticket')
-									.prop('modifiers', [...TICKET, Modifier.cases.tint.make({tint: iphonePalettes[theme.scheme].ink})])
-									.children(
-										Array.map(documents, doc =>
-											screen.openDocument(
-												system
-													.Button<never>()
-													.key(doc.id)
-													.prop('label', ticketLabel(doc, doc.label))
-													.prop('systemImage', ticketSymbol(doc, doc.symbol)),
-												'buttonPress',
-												doc.id
-											)
-										)
-									)
-				}),
-				content: () => passList(screen, theme, found.id, found.board),
+				content: () => (screen.details ? passList(screen, theme, pass) : ticketContent(screen)),
+				place: screen.detailPlace,
 				read: READY,
-				// A saved board, or one kept through an outage, says so on every page it shows, the pass a push away from the list included.
-				subtitle: notCurrent(screen) ?? found.board.day,
-				title: found.board.title,
-				// Delete is the list row's swipe.
-				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+				subtitle: !screen.details && Option.exists(screen.ticket, Struct.get('saved')) ? 'Saved offline' : undefined,
+				title: screen.details
+					? pass.title
+					: Option.match(screen.ticket, {onNone: Function.constant('Choose a ticket'), onSome: doc => doc.label}),
+				titleMenu:
+					!screen.details && screen.tickets.length > 1 && Option.isSome(screen.ticket)
+						? {choose: screen.legAction, items: ticketActions(screen)}
+						: undefined,
+				toolbar: {
+					actions: Array.isReadonlyArrayNonEmpty(screen.tickets) ? [detailAction(screen)] : [],
+					choose: screen.legAction
+				}
 			}) satisfies ColumnOptions<never>
 	})
 }

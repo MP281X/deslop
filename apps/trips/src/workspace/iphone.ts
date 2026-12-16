@@ -16,7 +16,6 @@ import type {TripsScreen} from '#app'
 import {Dialog} from './screen.ts'
 
 import {shareStatus} from '#capture/iphone.ts'
-import {notCurrent} from '#flights/screen.ts'
 import {home} from '#home/iphone.ts'
 import {detail} from '#pass/iphone.ts'
 
@@ -60,7 +59,8 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 										onSome: flights => home(screen, theme, flights, layout)
 									})
 								),
-							notice: notCurrent(screen),
+							notice: screen.notice,
+							place: screen.listPlace,
 							read: screen.listRead,
 							title: 'Trips',
 							toolbar: screen.toolbar

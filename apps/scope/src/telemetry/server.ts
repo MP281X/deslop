@@ -7,7 +7,7 @@ import {
 	Duration,
 	Effect,
 	Function,
-	HashSet,
+	HashMap,
 	Layer,
 	MutableHashMap,
 	MutableList,
@@ -19,6 +19,7 @@ import {
 	Schema,
 	Stream,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -48,10 +49,29 @@ import {diagnosticReads, UNAVAILABLE} from './diagnostics.ts'
 import {sharedTail, slotWake} from './live.ts'
 import {migrations} from './migrations.ts'
 import {effectiveRuntime} from './senders.ts'
-import {diagnosis} from './shared.ts'
+import {
+	BASELINE_DAYS,
+	BASELINE_MIN_SAMPLES,
+	OPERATION_STATE_RANK,
+	classifyOperationState,
+	diagnosis,
+	rollupAppState
+} from './shared.ts'
 import {appTotals, overviewOf} from './tree.ts'
 
-import {ActivityOverview, Count, Hour, Incident, Incidents, MINUTE, OperationCount, SLOTS} from '#activity/contract.ts'
+import {
+	ActivityOverview,
+	Count,
+	Hour,
+	HourApp,
+	HourOperation,
+	HourSlot,
+	Incident,
+	Incidents,
+	MINUTE,
+	OperationCount,
+	SLOTS
+} from '#activity/contract.ts'
 
 // The home shows this many operations, a failed run counting as this many runs.
 const BUSIEST = 30
@@ -91,7 +111,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		})
 		const OperationQuery = Schema.Struct({
 			...OverviewRange.fields,
-			name: Schema.OptionFromNullOr(CountedOperation.fields.name)
+			name: Schema.OptionFromNullOr(CountedOperation.fields.name),
+			until: Schema.OptionFromNullOr(Span.fields.start)
 		})
 		function sample(query: typeof OperationQuery.Encoded) {
 			return sql`
@@ -104,6 +125,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					-- Keep the start/name range seek outside the sender lookup, even after ANALYZE.
 					FROM traces CROSS JOIN senders ON senders.id = traces.resource
 					WHERE ${operationTrace} AND traces.start >= ${query.cutoff}
+					${Option.match(Option.fromNullOr(query.until), {
+						onNone: () => sql``,
+						onSome: until => sql`AND traces.start < ${until}`
+					})}
 					AND (traces.rooted OR traces.start < ${query.settledBefore})
 					${Option.match(Option.fromNullOr(query.name), {
 						onNone: () => sql``,
@@ -111,17 +136,90 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					})}
 				)`
 		}
-		const listOperationCounts = SqlSchema.findAll({
+		const RawOperationCount = Schema.Struct({
+			...Struct.omit(CountedOperation.fields, ['state', 'usualMs']),
+			interleavedPasses: Schema.Int,
+			trailingFailures: Schema.Int,
+			trailingPasses: Schema.Int
+		})
+		const listRawOperationCounts = SqlSchema.findAll({
 			Request: OperationQuery,
-			Result: CountedOperation,
+			Result: RawOperationCount,
 			execute: query => sql`
-				WITH ${sample(query)}
-				SELECT app, runtime, name, count(*) AS count, sum(failed) AS failures, max(start) AS latest, ${percentiles}
-				FROM sample GROUP BY app, runtime, name ORDER BY min(start), min(arrival)
+				WITH ${sample(query)}, ordered AS (
+					SELECT *, row_number() OVER (PARTITION BY app, runtime, name ORDER BY start, arrival) AS seq
+					FROM sample
+				)
+				SELECT app, runtime, name, count(*) AS count, sum(failed) AS failures,
+					max(start) AS latest, ${percentiles},
+					count(*) - coalesce(max(seq) FILTER (WHERE NOT failed), 0) AS trailingFailures,
+					count(*) - coalesce(max(seq) FILTER (WHERE failed), 0) AS trailingPasses,
+					coalesce(max(seq) FILTER (WHERE failed) - min(seq) FILTER (WHERE failed)
+						+ 1 - sum(failed), 0) AS interleavedPasses
+				FROM ordered AS sample GROUP BY app, runtime, name
+				ORDER BY min(sample.start), min(sample.arrival)
 			`
 		})
 		// The operations a query picks, encoded from the counted rows as SQL reads them.
 		const PickedOperation = Schema.Struct(OperationKey.fields)
+		// Seek by operation and time. Only earlier passing runs can establish usual duration.
+		const listUsualBaselines = SqlSchema.findAll({
+			Request: Schema.Struct({
+				apps: OverviewRange.fields.apps,
+				baselineStart: Span.fields.start,
+				cutoff: Span.fields.start,
+				picked: Schema.fromJsonString(Schema.Array(PickedOperation)),
+				settledBefore: Span.fields.start
+			}),
+			Result: Schema.Struct({...OperationKey.fields, usualMs: HourSlot.fields.durationMs}),
+			execute: query => sql`
+				WITH senders AS MATERIALIZED (
+					SELECT root.id, ${effectiveRuntime(sql, sql`root.service`, sql`root.runtime`)} AS runtime, apps.value AS app
+					FROM resources AS root JOIN json_each(${query.apps}) AS apps ON apps.key = root.service
+				), picked AS (
+					SELECT value ->> 'app' AS app, value ->> 'runtime' AS runtime, value ->> 'name' AS name
+					FROM json_each(${query.picked})
+				), baseline AS MATERIALIZED (
+					SELECT picked.*, (
+						SELECT json_group_array(duration ORDER BY duration) FROM (
+							SELECT traces.duration
+							FROM traces CROSS JOIN senders ON senders.id = traces.resource
+							WHERE ${operationTrace} AND traces.broken IS NULL
+							AND traces.name = picked.name AND senders.app = picked.app AND senders.runtime = picked.runtime
+							AND traces.start >= ${query.baselineStart} AND traces.start < ${query.cutoff}
+							AND (traces.rooted OR traces.start < ${query.settledBefore})
+							ORDER BY traces.start DESC, traces.id DESC LIMIT 100
+						)
+					) AS durations FROM picked
+				)
+				SELECT app, runtime, name, json_extract(durations,
+					'$[' || ((json_array_length(durations) * 75 + 99) / 100 - 1) || ']') AS usualMs
+				FROM baseline WHERE json_array_length(durations) >= ${BASELINE_MIN_SAMPLES}
+			`
+		})
+		const listOperationCounts = Effect.fnUntraced(function* (query: typeof OperationQuery.Type) {
+			const raw = yield* listRawOperationCounts(query)
+			if (Array.isReadonlyArrayEmpty(raw)) return []
+			const baselines = pipe(
+				yield* listUsualBaselines({
+					apps: query.apps,
+					baselineStart: DateTime.subtractDuration(query.cutoff, Duration.days(BASELINE_DAYS)),
+					cutoff: query.cutoff,
+					picked: raw,
+					settledBefore: query.settledBefore
+				}),
+				Array.map(row => Tuple.make(OperationKey.of(row), row.usualMs)),
+				HashMap.fromIterable
+			)
+			return Array.map(raw, row => {
+				const usualMs = HashMap.get(baselines, OperationKey.of(row))
+				return CountedOperation.make({
+					...Struct.pick(row, ['app', 'count', 'failures', 'latest', 'name', 'p50Ms', 'p95Ms', 'runtime']),
+					state: classifyOperationState({...row, usualMs}),
+					usualMs
+				})
+			})
+		})
 		const listKeptTraces = SqlSchema.findAll({
 			Request: Schema.Struct({...OperationQuery.fields, picked: Schema.fromJsonString(Schema.Array(PickedOperation))}),
 			Result: Schema.Struct({
@@ -206,7 +304,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				apps: Record.fromIterableWith(services, row => [row.service, appName(row.service)]),
 				cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
 				name,
-				settledBefore
+				settledBefore,
+				until: Option.none<DateTime.Utc>()
 			}
 			const selection = pick(yield* listOperationCounts(query))
 
@@ -253,7 +352,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					cutoff: DateTime.makeUnsafe(first * slot),
 					name: Option.none<string>(),
 					settledBefore,
-					slot
+					slot,
+					until: Option.none<DateTime.Utc>()
 				}),
 				row => row.at >= first && row.at < first + SLOTS
 			)
@@ -296,17 +396,25 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				slot
 			})
 		})
-		// Every app's runs and failures in each minute of an hour: what it ran, settled as the overview counts it.
-		const listHourSlots = SqlSchema.findAll({
-			Request: Schema.Struct({...OperationQuery.fields, until: Span.fields.start}),
-			Result: Schema.Struct({app: AppName, ...Count.fields}),
+		// Every operation's runs, failures and p95 duration in each minute of an hour: what ran, settled as the overview counts it.
+		const listHourOperationSlots = SqlSchema.findAll({
+			Request: OperationQuery,
+			Result: Schema.Struct({...OperationKey.fields, ...HourSlot.fields}),
 			execute: query => sql`
 				WITH ${sample(query)}
-				SELECT app, CAST(start / ${MINUTE} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures
-				FROM sample WHERE start < ${query.until} GROUP BY app, at
+				SELECT app, runtime, name, CAST(start / ${MINUTE} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures,
+					coalesce(json_extract(json_group_array(sample.duration ORDER BY sample.duration),
+						'$[' || max(0, (count(*) * 95 + 99) / 100 - 1) || ']'), 0) AS durationMs
+				FROM sample GROUP BY app, runtime, name, at ORDER BY at
 			`
 		})
-		// The hour from a minute, or the last one: every app Scope keeps, the quiet ones with no slots.
+		const operationOrder = pipe(
+			Order.mapInput(Order.Number, (operation: HourOperation) => OPERATION_STATE_RANK[operation.state]),
+			Order.combine(Order.mapInput(Order.flip(Order.Number), operation => operation.failures)),
+			Order.combine(Order.mapInput(Order.flip(Order.Number), operation => operation.count)),
+			Order.combine(Order.mapInput(Order.String, operation => operation.name))
+		)
+		// The hour from a minute, or the last one: every app Scope keeps, with every active operation's minute history and reliable usual baseline; quiet apps stay selectable with empty operations and slots.
 		const readHour = Effect.fnUntraced(function* (from: Option.Option<number>) {
 			const now = yield* DateTime.now
 			const first = Option.getOrElse(
@@ -315,26 +423,52 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			)
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			const apps = yield* keptApps(settledBefore)
-			const ran = pipe(
-				yield* listHourSlots({
-					apps,
-					cutoff: DateTime.makeUnsafe(first * MINUTE),
-					name: Option.none(),
-					settledBefore,
-					until: DateTime.makeUnsafe((first + SLOTS) * MINUTE)
-				}),
+			const cutoff = DateTime.makeUnsafe(first * MINUTE)
+			const until = DateTime.makeUnsafe((first + SLOTS) * MINUTE)
+			const query = {apps, cutoff, name: Option.none<string>(), settledBefore, until: Option.some(until)}
+			const counted = yield* listOperationCounts(query)
+			const slotRows = Array.filter(
+				yield* listHourOperationSlots(query),
+				row => row.at >= first && row.at < first + SLOTS
+			)
+			const slotsByOp = OperationKey.group(slotRows, OperationKey.of, row =>
+				HourSlot.make({at: row.at, durationMs: row.durationMs, failures: row.failures, runs: row.runs})
+			)
+			const opsByApp = pipe(
+				counted,
+				Array.map(row => ({
+					app: row.app,
+					operation: HourOperation.make({
+						count: row.count,
+						failures: row.failures,
+						name: row.name,
+						runtime: row.runtime,
+						slots: pipe(slotsByOp, HashMap.get(OperationKey.of(row)), Option.getOrElse(Array.empty<HourSlot>)),
+						state: row.state,
+						usualMs: row.usualMs
+					})
+				})),
 				Array.groupBy(Struct.get('app')),
-				Record.values,
-				Array.map(appTotals)
+				Record.map(group => pipe(group, Array.map(Struct.get('operation')), Array.sort(operationOrder)))
 			)
-			const named = HashSet.fromIterable(Array.map(ran, Struct.get('name')))
-			const quiet = pipe(
-				Record.values(apps),
-				Array.dedupe,
-				Array.filter(name => !HashSet.has(named, name)),
-				Array.map(name => ({name, slots: Array.empty<Count>()}))
+			const totalsByApp = pipe(
+				slotRows,
+				Array.groupBy(Struct.get('app')),
+				Record.map(group => appTotals(group).slots)
 			)
-			return Hour.make({apps: Array.sortWith([...ran, ...quiet], Struct.get('name'), Order.String), first})
+			const appNames = pipe([...Record.values(apps), ...Record.keys(opsByApp)], Array.dedupe, Array.sort(Order.String))
+			return Hour.make({
+				apps: Array.map(appNames, name => {
+					const operations = pipe(opsByApp, Record.get(name), Option.getOrElse(Array.empty<HourOperation>))
+					return HourApp.make({
+						name,
+						operations,
+						slots: pipe(totalsByApp, Record.get(name), Option.getOrElse(Array.empty<Count>)),
+						state: rollupAppState(Array.map(operations, Struct.get('state')))
+					})
+				}),
+				first
+			})
 		})
 		// The last ten days' failed runs, grouped per operation into incidents wherever two failures are more than the gap apart.
 		const listIncidents = SqlSchema.findAll({

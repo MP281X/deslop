@@ -16,6 +16,9 @@ export const MCP_CLIENT_HELPERS = `
 const APP_MARKS = ${Formatter.formatJson(appMarks)}
 const BRAND_MARKS = ${Formatter.formatJson(Array.map(brands, entry => ({flags: entry.pattern.flags, pale: entry.pale, pattern: entry.pattern.source, source: entry.source})))}.map(entry=>({...entry,regex:new RegExp(entry.pattern,entry.flags)}))
 const GLYPHS = {
+  cpu: ['M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3'],
+  ram: ['M2 6h20v11H2z M5 10v3m4-3v3m4-3v3m4-3v3 M6 17v2m6-2v2m6-2v2'],
+  disk: ['M3 13l3-9h12l3 9v7H3z M3 13h18 M6 16.5h1m3 0h1'],
   clock: ['M12 6v6l4 2', 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20'],
   cube: ['M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3', 'M12 12l8-4.5', 'M12 12v9', 'M12 12L4 7.5'],
   globe: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20', 'M2 12h20', 'M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10'],

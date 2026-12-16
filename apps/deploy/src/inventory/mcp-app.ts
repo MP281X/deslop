@@ -1,7 +1,12 @@
+import {Array, Formatter, Option, Record, String, Tuple, pipe} from 'effect'
+
+import {executableMark} from '@deslop/components/marks'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
 import {MCP_CLIENT_HELPERS, MCP_ICON_STYLE} from './mcp.ts'
+
+import {NAMES, PROCESS_SYMBOLS} from '#processes/shared.ts'
 
 export const APPS: AppUri = 'ui://deploy/apps'
 
@@ -29,31 +34,41 @@ ${MCP_ICON_STYLE}
 #out .deploy-state-badge[data-tone='scheduled']{color:var(--scheduled)}
 #out .deploy-state-badge[data-tone='scheduled'] .deploy-state-dot{background:var(--scheduled)}
 #out .deploy-procs{grid-column:1 / -1;display:grid;margin:4px 0 0 24px;padding-left:8px}
-#out .deploy-proc{display:grid;grid-template-columns:minmax(0,1fr) 52px 60px;align-items:center;column-gap:8px;min-height:24px;font:400 12px/16px var(--font-mono,ui-monospace,monospace)}
-#out .deploy-proc-name{min-width:0;overflow-wrap:anywhere;color:var(--ink2)}
-#out .deploy-proc-val{text-align:right;color:var(--ink3)}
+#out .deploy-proc{display:flex;align-items:center;column-gap:8px;min-height:24px;font:400 12px/16px var(--font-sans,system-ui,sans-serif)}
+#out .deploy-procs[hidden]{display:none}
+#out .deploy-fold{grid-column:1 / -1;display:grid;grid-template-columns:subgrid;align-items:center;padding:0;min-height:32px;text-align:start;font:inherit;background:none;border:0;color:inherit;cursor:pointer}
+#out .deploy-proc-icon img{width:14px;height:14px;display:block}
+#out .deploy-proc-name{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere;color:var(--ink2)}
 #out .deploy-note{padding:4px 0;font:400 12px/16px var(--font-sans,system-ui,sans-serif);color:var(--ink3)}
 #out .deploy-err{padding:4px 0;font:400 12px/16px var(--font-sans,system-ui,sans-serif);color:var(--error);overflow-wrap:anywhere}
 @container view (width < 440px){
 #out .deploy-item{grid-template-columns:minmax(0,1fr);row-gap:4px}
 #out .deploy-item-meta{justify-content:flex-start;padding-left:24px}
 #out .deploy-procs{margin-left:12px}
-#out .deploy-proc{grid-template-columns:minmax(0,1fr) 44px 52px}
 }
 `
 
 const SCRIPT = `
 ${MCP_CLIENT_HELPERS}
-function heaviestProcess(nodes) {
-  let best = {mib: -1, name: ''}
-  const stack = Array.isArray(nodes) ? [...nodes] : []
-  while (stack.length > 0) {
-    const node = stack.pop()
-    if (!node) continue
-    if (typeof node.mib === 'number' && node.mib > best.mib) best = {mib: node.mib, name: String(node.name || '')}
-    if (Array.isArray(node.children)) stack.push(...node.children)
-  }
-  return best.name
+const PROGRAMS = ${Formatter.formatJson(
+	pipe(
+		[...Record.keys(PROCESS_SYMBOLS), ...Record.keys(NAMES), ...Record.values(NAMES)],
+		Array.flatMap(name =>
+			Option.toArray(Option.map(executableMark(name), src => Tuple.make(String.toLowerCase(name), src)))
+		),
+		Record.fromEntries
+	)
+)}
+const expanded = new Set()
+function processIcon(name) {
+  const key = String(name).toLowerCase().replace(/ [0-9]+$/, '')
+  if (!Object.hasOwn(PROGRAMS,key)) return iconTile(name)
+  const mark = el('span','deploy-proc-icon')
+  const image = el('img')
+  image.alt = ''
+  image.src = PROGRAMS[key]
+  mark.append(image)
+  return mark
 }
 function statusBadge(tone, label) {
   const badge = el('span', 'deploy-state-badge')
@@ -83,8 +98,9 @@ function renderProcesses(nodes, omitted) {
     for (const node of list) {
       const row = el('div', 'deploy-proc')
       const name = el('span', 'deploy-proc-name', node.detail ? node.name + ' · ' + node.detail : node.name)
-      if (depth > 0) name.style.paddingLeft = Math.min(depth, 5) * 12 + 'px'
-      row.append(name, el('span', 'deploy-proc-val', formatCpu(node.cpu)), el('span', 'deploy-proc-val', formatRam(node.mib)))
+      name.prepend(processIcon(node.name))
+      if (depth > 0) name.style.paddingLeft = Math.min(depth, 5) * 8 + 'px'
+      row.append(name)
       box.append(row)
       if (Array.isArray(node.children) && node.children.length > 0) walk(node.children, depth + 1)
     }
@@ -108,8 +124,8 @@ function render(data) {
     if (groupCount > 1) group.append(el('div', 'deploy-group-title', 'Apps'))
     for (const item of apps) {
       const row = el('div', 'deploy-item')
-      const main = el('div', 'deploy-item-main')
-      const text = el('div', 'deploy-item-text')
+      const main = el('span', 'deploy-item-main')
+      const text = el('span', 'deploy-item-text')
       text.append(el('span', 'deploy-item-name', String(item.name || item.id || '')))
       if (item.failure) {
         const sub = el('span', 'deploy-item-sub', String(item.failure))
@@ -117,15 +133,30 @@ function render(data) {
         text.append(sub)
       }
       const fallback = String(item.id || '').startsWith('docker:') ? 'cube' : 'terminal'
-      main.append(iconTile(item.name, fallback, heaviestProcess(item.processes)), text)
-      const meta = el('div', 'deploy-item-meta')
+      main.append(iconTile(item.name, fallback), text)
+      const meta = el('span', 'deploy-item-meta')
       if (item.url) meta.append(el('span', '', hostOf(item.url)))
       else if (Array.isArray(item.ports) && item.ports.length > 0) meta.append(el('span', '', item.ports.map(p => ':' + p).join(' ')))
       const state = appStatus(item)
       meta.append(statusBadge(state.tone, state.label))
       row.append(main, meta)
       if (Array.isArray(item.processes) && item.processes.length > 0) {
-        row.append(renderProcesses(item.processes, item.processesOmitted))
+        const tree = renderProcesses(item.processes, item.processesOmitted)
+        const button = el('button', 'deploy-fold')
+        button.type = 'button'
+        button.append(main,meta)
+        const update = () => {
+          tree.hidden = !expanded.has(item.id)
+          button.setAttribute('aria-expanded', String(!tree.hidden))
+          button.setAttribute('aria-label', (tree.hidden ? 'Expand ' : 'Collapse ') + item.name + ' processes')
+        }
+        button.addEventListener('click', () => {
+          if (tree.hidden) expanded.add(item.id)
+          else expanded.delete(item.id)
+          update()
+        })
+        update()
+        row.append(button,tree)
       }
       group.append(row)
     }
@@ -136,8 +167,8 @@ function render(data) {
     if (groupCount > 1) group.append(el('div', 'deploy-group-title', 'Jobs'))
     for (const job of jobs) {
       const row = el('div', 'deploy-item')
-      const main = el('div', 'deploy-item-main')
-      const text = el('div', 'deploy-item-text')
+      const main = el('span', 'deploy-item-main')
+      const text = el('span', 'deploy-item-text')
       text.append(el('span', 'deploy-item-name', String(job.name || job.id || '')))
       if (job.failure) {
         const sub = el('span', 'deploy-item-sub', String(job.failure))
@@ -145,7 +176,7 @@ function render(data) {
         text.append(sub)
       }
       main.append(iconTile(job.name, 'clock'), text)
-      const meta = el('div', 'deploy-item-meta')
+      const meta = el('span', 'deploy-item-meta')
       if (job.failure) meta.append(statusBadge('error', 'Failed'))
       else if (job.running) meta.append(statusBadge('healthy', 'Running'))
       else if (job.next) meta.append(statusBadge('scheduled', formatNext(job.next)))
@@ -160,8 +191,8 @@ function render(data) {
     if (groupCount > 1) group.append(el('div', 'deploy-group-title', 'HTTPS'))
     for (const site of exposures) {
       const row = el('div', 'deploy-item')
-      const main = el('div', 'deploy-item-main')
-      const text = el('div', 'deploy-item-text')
+      const main = el('span', 'deploy-item-main')
+      const text = el('span', 'deploy-item-text')
       text.append(el('span', 'deploy-item-name', hostOf(site.url) || String(site.name || '')))
       if (site.failure) {
         const sub = el('span', 'deploy-item-sub', String(site.failure))
@@ -169,7 +200,7 @@ function render(data) {
         text.append(sub)
       }
       main.append(iconTile('', 'globe'), text)
-      const meta = el('div', 'deploy-item-meta')
+      const meta = el('span', 'deploy-item-meta')
       if (typeof site.port === 'number') meta.append(el('span', '', ':' + site.port))
       meta.append(statusBadge(site.failure ? 'error' : 'healthy', site.access === 'public' ? 'Public' : 'Tailnet'))
       row.append(main, meta)

@@ -1,14 +1,13 @@
 import {Array, Option, String, pipe} from 'effect'
 
-import {accessLabel, host, markOf, reasonOf, shown} from '#inventory/screen.ts'
-import {workloadName} from '#inventory/shared.ts'
+import {accessLabel, host, markOf, reasonOf, shown, workloadTitle} from '#inventory/screen.ts'
 import type {Row} from '#inventory/shared.ts'
 
 // Every HTTPS address Deploy owns: its host, then the service it reaches and why the machine does not serve it as saved, and who reaches it in its state's colour. A row opens the service.
 export function exposureRows(rows: readonly Row[]) {
 	return Array.flatMap(rows, row =>
 		Array.map(row.exposures, site => {
-			const service = Option.liftPredicate(workloadName(row.item), () => row.item.kind !== 'exposure')
+			const service = Option.liftPredicate(workloadTitle(row.item), () => row.item.kind !== 'exposure')
 			return {
 				host: Option.match(site.url, {onNone: () => shown(site.port, port => `Port ${port}`), onSome: host}),
 				id: site.id,

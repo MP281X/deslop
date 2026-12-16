@@ -319,9 +319,8 @@ function pagesOf(
 	)
 }
 
-function shelvesOf(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
+function shelvesOf(model: ChaptersModel, now: DateTime.Utc) {
 	const saved = {
-		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
 		places: model.places,
 		positions: Option.getOrUndefined(AsyncResult.value(model.progress))?.positions ?? emptyPositions
 	}
@@ -344,7 +343,7 @@ function implicitOf(shelves: ReturnType<typeof shelvesOf>, shown: Option.Option<
 export function shownSeries(model: ChaptersModel, now: DateTime.Utc, shown: Option.Option<Series>) {
 	if (Option.isSome(libraryOf(model.route).search.series)) return shown
 	if (!AsyncResult.isSuccess(model.catalogue) || !AsyncResult.isSuccess(model.progress)) return shown
-	return implicitOf(shelvesOf(model, now, {viewer: true}), shown)
+	return implicitOf(shelvesOf(model, now), shown)
 }
 
 export function chaptersScreen(
@@ -360,7 +359,7 @@ export function chaptersScreen(
 		Option.flatMap(Struct.get('inView')),
 		Option.orElse(() => Option.map(Option.fromUndefinedOr(target), Struct.get('number')))
 	)
-	const shelves = shelvesOf(model, now, options)
+	const shelves = shelvesOf(model, now)
 	// The series chosen, else the one the open Duo shows beside the list before any tap.
 	const series = Option.getOrElse(libraryOf(model.route).search.series, () =>
 		Option.getOrElse(implicitOf(shelves, options.shown), Function.constant<Series>('manga'))

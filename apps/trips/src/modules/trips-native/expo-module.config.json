@@ -1,4 +1,4 @@
 {
 	"platforms": ["apple"],
-	"apple": {"modules": ["TripsActivityModule"], "appDelegateSubscribers": ["TripsAppSubscriber"]}
+	"apple": {"modules": ["TripsActivityModule", "TripsTicketModule"], "appDelegateSubscribers": ["TripsAppSubscriber"]}
 }

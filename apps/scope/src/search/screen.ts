@@ -5,10 +5,11 @@ import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {focusTarget, ownKey, pageKeys} from '@deslop/components/keys'
 import type {SymbolName} from '@deslop/components/model'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeSearch} from '@deslop/runtime/client/shell'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ScopeReads, ScopeReadFailure, ScopeRoute, viewOf, viewSearch} from '#reads'
+import {ScopeReads, ScopeReadFailure, ScopeRoute, keptNotice, readProblem, viewOf, viewSearch} from '#reads'
 
 import {AppName, SourceLog, SourceLogQuery} from '#telemetry/contract.ts'
 
@@ -145,7 +146,6 @@ export const SourceBrowser = Component.define({
 			closeKeys: p.part((el, event: string) =>
 				el.on(event, ownKey('Escape', SearchMessage.Closed()), {preventDefault: true})
 			),
-			failed: current && AsyncResult.isFailure(model.result),
 			input: p.part((el, event: string) =>
 				el.ref(SearchField.ref).on(event, value => {
 					if (Predicate.hasProperty(value, 'value') && Predicate.isString(value.value)) {
@@ -157,7 +157,10 @@ export const SourceBrowser = Component.define({
 			label: PLACEHOLDERS[view],
 			loading: !current || AsyncResult.isInitial(model.result),
 			mode: view,
+			notice: current && view === 'logs' ? keptNotice(model.result, 'logs') : undefined,
 			open: p.part((el, event: string) => el.ref(SearchButton.ref).on(event, SearchMessage.Opened())),
+			problem:
+				current && Option.isNone(AsyncResult.value(model.result)) ? readProblem(model.result, 'logs') : undefined,
 			rows: current
 				? Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>)
 				: Array.empty<SourceLog>(),
@@ -213,13 +216,14 @@ export const SourceBrowser = Component.define({
 				: $.evolve({opened: false, returning: false, value: ''}).run(changeView($.props.route, input.mode)),
 		Read: ($, input) => {
 			if (viewOf($.props.route.search) !== 'logs' || input.key !== readKey($.props, $.model.value)) return $.model
-			// A read asked again for the same text keeps its answer until the new one lands.
-			if (
-				AsyncResult.isInitial(input.result) &&
-				$.model.answers === input.key &&
-				Option.isSome(AsyncResult.value($.model.result))
-			) {
-				return $.model
+			// A repeated search keeps its matching rows during an outage, never across a refusal.
+			if ($.model.answers === input.key && Option.isSome(AsyncResult.value($.model.result))) {
+				if (AsyncResult.isInitial(input.result)) return $.model
+				if (AsyncResult.isFailure(input.result) && !isDeniedCause(input.result.cause)) {
+					return $.evolve({
+						result: AsyncResult.failureWithPrevious(input.result.cause, {previous: Option.some($.model.result)})
+					})
+				}
 			}
 			return $.evolve({answers: input.key, result: input.result})
 		},

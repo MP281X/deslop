@@ -47,6 +47,9 @@ export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}
 	audience: Schema.Union([Schema.Literals(['admin', 'members']), Schema.Struct({owner: UserId})]),
 	body: Schema.String,
 	keys: Schema.Array(Schema.String),
+	path: Schema.OptionFromOptionalKey(Schema.Literal('/?section=people')).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	),
 	title: Schema.String
 }) {
 	// Whether a phone of this owner, whose account Auth checked as this role, may show the notice.
@@ -73,17 +76,19 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 		cooldown: Duration.Input
 	) {
 		const eligible = Array.filter(notices, notice => Notice.reaches(notice, device.owner, role))
-		const open = Array.flatMap(eligible, notice => notice.keys)
-		const keys = HashSet.fromIterable(open)
+		const keys = HashSet.fromIterable(Array.flatMap(eligible, Struct.get('keys')))
 		const kept = Array.filter(device.delivered, key => HashSet.has(keys, key))
 		const previous = HashSet.fromIterable(kept)
-		return {
-			kept,
-			open,
-			pending: Option.exists(device.sentAt, at => pipe(at, DateTime.addDuration(cooldown), DateTime.isGreaterThan(now)))
-				? []
-				: Array.filter(eligible, notice => Array.some(notice.keys, key => !HashSet.has(previous, key)))
-		}
+		// Approval requests can expire within Gateway's normal cooldown. A faster
+		// reminder must not acknowledge unrelated alerts we did not send.
+		const pending = Array.filter(eligible, notice => {
+			const wait = Option.contains(notice.path, '/?section=people') ? '1 minute' : cooldown
+			if (Option.exists(device.sentAt, at => pipe(at, DateTime.addDuration(wait), DateTime.isGreaterThan(now)))) {
+				return false
+			}
+			return Array.some(notice.keys, key => !HashSet.has(previous, key))
+		})
+		return {kept, open: Array.dedupe(Array.appendAll(kept, Array.flatMap(pending, Struct.get('keys')))), pending}
 	}
 
 	static recipient(this: void, device: Registered) {
@@ -137,6 +142,11 @@ export const notificationStore = Effect.gen(function* () {
 				}
 				if (!Array.isReadonlyArrayNonEmpty(delivery.pending)) return
 				const first = Array.headNonEmpty(delivery.pending)
+				const path = pipe(
+					delivery.pending,
+					Array.findFirst(item => Option.isSome(item.path)),
+					Option.flatMap(Struct.get('path'))
+				)
 				const alert = {
 					body: pipe(delivery.pending, Array.map(Struct.get('body')), Array.join(' ')),
 					title: delivery.pending.length === 1 ? first.title : 'Multiple issues need attention'
@@ -145,7 +155,10 @@ export const notificationStore = Effect.gen(function* () {
 				const answer = yield* apns.sendToDevice(
 					{bundle: bundleIds(options.app).release, token: device.token},
 					'alert',
-					{aps: {alert, ...(options.quiet ? {'interruption-level': 'passive'} : {sound: 'default'})}},
+					{
+						...Option.match(path, {onNone: () => ({}), onSome: destination => ({path: destination})}),
+						aps: {alert, ...(options.quiet ? {'interruption-level': 'passive'} : {sound: 'default'})}
+					},
 					options.quiet ? 5 : 10,
 					Option.some(options.app)
 				)

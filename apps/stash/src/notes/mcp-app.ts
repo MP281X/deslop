@@ -10,7 +10,7 @@ function safeUrl(value) {
   if (typeof value !== 'string' || !value.trim()) return undefined
   try {
     const parsed = new URL(value)
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : undefined
+    return !parsed.username && !parsed.password && (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : undefined
   } catch {
     return undefined
   }
@@ -128,14 +128,14 @@ export const notesResource = layerMcpView({
 	name: 'Stash notes',
 	script: SCRIPT,
 	style: `
-.stash-list{display:grid;gap:12px}
-.stash-item{display:grid;gap:4px;min-width:0}
+.stash-list{display:grid;gap:8px}
+.stash-item{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
 .stash-head{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;min-width:0}
 .stash-link,.stash-title{min-width:0;font-weight:500;color:var(--ink);overflow-wrap:anywhere}
 .stash-link{text-decoration:none}
 .stash-link:hover{text-decoration:underline;text-underline-offset:2px}
 .stash-link:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}
-.stash-meta{display:inline-flex;align-items:center;gap:8px;flex:0 0 auto;color:var(--ink3);font-size:12px;line-height:16px;white-space:nowrap}
+.stash-meta{display:inline-flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0;color:var(--ink3);font-size:12px;line-height:16px}
 .stash-facts{color:var(--ink3)}
 .stash-summary{margin:0;color:var(--ink2);font-size:12px;line-height:18px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .stash-tags{display:flex;flex-wrap:wrap;gap:4px 8px;color:var(--ink3);font-size:12px;line-height:16px}

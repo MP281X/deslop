@@ -48,6 +48,9 @@ export const DeployReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
+export type Page = typeof Page.Type
+export const Page = Schema.Literals(['apps', 'jobs', 'previews', 'machine', 'exposures'])
+
 export type DeployRoute = typeof DeployRoute.Type
 export const DeployRoute = Route.union({
 	Home: Route.make('/', {
@@ -55,8 +58,8 @@ export const DeployRoute = Route.union({
 			app: Schema.OptionFromOptional(ItemId),
 			// The service a job was opened from: Back returns to it.
 			from: Schema.OptionFromOptional(ItemId),
-			// The sidebar page shown: Overview without it.
-			page: Schema.OptionFromOptional(Schema.Literal('exposures')),
+			// The default page is Apps.
+			page: Schema.OptionFromOptional(Page),
 			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process']))
 		}
 	}),
@@ -76,7 +79,7 @@ export function appOf(route: DeployRoute) {
 	return Option.none<ItemId>()
 }
 
-// The window the screens read: the last hour, set against ten days where a detail has room for it. The MCP tools keep every precise range.
+// The screen shows the last hour. MCP keeps the full range of history queries.
 export const HOUR = '1h' satisfies TimeFrame
 export const TEN_DAYS = Duration.days(10)
 
@@ -165,12 +168,12 @@ const makeReads = Effect.fnUntraced(function* () {
 		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', AppRequest.make({id})))))
 		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	})
-	// Only reads the route watches: an app's hour only while its detail is open.
+	// The saved copy only needs the selected app's restarts. Process histories stay in memory.
 	const saved = yield* deviceView(shell, SavedDeploy, DeployRoute, (read, route, previous) => {
 		if (!DeployRoute.isAnyOf(['Home'])(route)) return Option.none()
 		const watch = Option.getOrUndefined(read(inventoryAtom))
 		if (Predicate.isUndefined(watch)) return Option.none()
-		// The app whose detail the route opens, which alone reads an hour.
+		// The app whose detail the route opens.
 		const items = Record.fromIterableBy(watch.items, Struct.get('id'))
 		const id = pipe(
 			Option.liftPredicate(route, isDetail),

@@ -2,11 +2,25 @@ import assert from 'node:assert/strict'
 
 import {it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, MutableHashMap, MutableRef, Option, Stream, String, pipe} from 'effect'
+import {
+	Array,
+	Deferred,
+	Effect,
+	Fiber,
+	Function,
+	MutableHashMap,
+	MutableRef,
+	Option,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {makeTickets} from './screen.ts'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+
+import {makeTickets, resumeTicketRead} from './screen.ts'
 import type {TicketDisk} from './screen.ts'
 
 import {BookingDocument, DocumentId} from '#flights/contract.ts'
@@ -123,24 +137,49 @@ it.effect(
 )
 
 it.effect(
-	'tries a failed ticket again and tells the board when it lands',
+	'resumes after an outage, retaining an older saved pass and opening both tickets offline',
 	Effect.fnUntraced(function* () {
 		const memory = memoryDisk()
 		const tickets = makeTickets(memory.disk)
 		const attempts = MutableRef.make(0)
+		yield* tickets.download(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass')))
 		const changes = yield* tickets.saved.pipe(Stream.take(2), Stream.runCollect, Effect.forkChild)
 		const fiber = yield* Effect.forkChild(
-			tickets.keep([PDF], id =>
-				Effect.suspend(() =>
-					MutableRef.incrementAndGet(attempts) < 3
-						? Effect.fail('offline')
-						: Effect.succeed(document(id, 'application/pdf'))
-				)
+			tickets.keep(
+				[PDF],
+				id =>
+					Effect.suspend(() =>
+						MutableRef.incrementAndGet(attempts) < 3
+							? Effect.fail(AuthError.make({message: 'Offline', reason: AuthReason.cases.Unavailable.make({})}))
+							: Effect.succeed(document(id, 'application/pdf'))
+					).pipe(resumeTicketRead(Function.constTrue)),
+				[PASS, PDF]
 			)
 		)
 		yield* TestClock.adjust('1 minute')
 		yield* Fiber.join(fiber)
 		assert.strictEqual(MutableRef.get(attempts), 3)
-		assert.deepStrictEqual(yield* Fiber.join(changes), [[], [PDF]])
+		assert.deepStrictEqual(yield* Fiber.join(changes), [[PASS], [PDF, PASS]])
+		assert.strictEqual(yield* tickets.open(PDF, Effect.die('offline')), `file:///tickets/${PDF}.pdf`)
+		assert.strictEqual(yield* tickets.open(PASS, Effect.die('offline')), `file:///tickets/${PASS}.pkpass`)
+	})
+)
+
+it.effect(
+	'stops a ticket read on a refusal or a changed account',
+	Effect.fnUntraced(function* () {
+		const attempts = MutableRef.make(0)
+		const refused = AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})})
+		const offline = AuthError.make({message: 'Offline', reason: AuthReason.cases.Unavailable.make({})})
+		for (const error of [refused, offline]) {
+			const failure = yield* pipe(
+				Effect.sync(() => MutableRef.increment(attempts)),
+				Effect.andThen(Effect.fail(error)),
+				resumeTicketRead(() => error === refused),
+				Effect.flip
+			)
+			assert.strictEqual(failure, error)
+		}
+		assert.strictEqual(MutableRef.get(attempts), 2)
 	})
 )

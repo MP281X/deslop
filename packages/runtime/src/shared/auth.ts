@@ -1,4 +1,17 @@
-import {Array, Context, Duration, Effect, Match, Option, Predicate, Schedule, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	Duration,
+	Effect,
+	Function,
+	Match,
+	Option,
+	Predicate,
+	Schedule,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 import type {Brand} from 'effect'
 
 import {HttpClient} from 'effect/http'
@@ -193,3 +206,8 @@ export class RpcAdmin extends RpcMiddleware.Service<RpcAdmin, {provides: Current
 export function isSignOutConfirmed(status: number) {
 	return status === 303 || (status >= 200 && status < 300)
 }
+
+// The destination service records the use. Both services still check the caller.
+export const Forwarded = Context.Reference<boolean>('@deslop/runtime/shared/auth/Forwarded', {
+	defaultValue: Function.constFalse
+})

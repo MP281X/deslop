@@ -5,12 +5,12 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {AuthError, AuthReason, failureOptions, IDENTIFY_PATH, IdentifyRequest} from '@deslop/runtime/shared/auth'
+import {IdentityRpcs, SignedAccount} from '@deslop/runtime/shared/identity'
 import {RECIPIENTS_PATH, RecipientRoles, Recipients} from '@deslop/runtime/shared/notifications'
 import {Account} from '@deslop/runtime/shared/schema'
 
 import {Identity, recipientRoles, watchIdentity} from './server.ts'
 
-import {IdentityRpcs, SignedAccount} from '#identity/contract.ts'
 import {machineCaller} from '#tailnet/server.ts'
 
 export function authResponse<E, R>(effect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) {

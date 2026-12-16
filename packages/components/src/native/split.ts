@@ -47,6 +47,7 @@ export type ColumnOptions<M> = {
 // Where a column's toolbar item sits.
 export type ToolbarPlacement = typeof ToolbarPlacement.Type
 export const ToolbarPlacement = Schema.Literals([
+	'compactPrincipal',
 	'largeSubtitle',
 	'primaryAction',
 	'principal',
@@ -78,6 +79,7 @@ function column<M>(
 	pane: ColumnOptions<M>,
 	place: {
 		readonly beside: boolean
+		readonly compactMenu?: boolean | undefined
 		readonly extra?: Option.Option<ToolbarOptions> | undefined
 		readonly large: boolean
 		readonly profile: Option.Option<Leaf<M>>
@@ -149,7 +151,10 @@ function column<M>(
 			),
 			...Option.toArray(
 				Option.map(Option.fromUndefinedOr(pane.titleMenu), menu =>
-					toolbarItem<M>('title-menu', {placement: 'principal', prominent: true}).children(
+					toolbarItem<M>('title-menu', {
+						placement: place.compactMenu === true ? 'compactPrincipal' : 'principal',
+						prominent: true
+					}).children(
 						ui
 							.Menu<M>()
 							.prop('label', pane.title)
@@ -213,8 +218,10 @@ function column<M>(
 
 // The system's split in Swift, its first child the list and its second the detail.
 const split = packageView<{
+	readonly compactDetail: boolean
 	readonly detailPlace: string
 	readonly listPlace: string
+	readonly listWidth: number
 	readonly scopedSearch: boolean
 	readonly single: boolean
 }>('PaneSplitView', {})
@@ -224,8 +231,11 @@ export function splitPane<M>(
 	h: Native.H<M>,
 	ui: SwiftUI,
 	options: {
+		// A fixed sidebar switches the detail via its title menu when folded.
+		readonly compactDetail?: boolean
 		readonly detail: ColumnOptions<M>
 		readonly list: ColumnOptions<M>
+		readonly listWidth?: number
 		readonly presentation?: Leaf<M> | undefined
 		readonly retry: Press
 		readonly scopedSearch?: boolean
@@ -244,18 +254,20 @@ export function splitPane<M>(
 			key: 'beside',
 			view: beside => {
 				// Only landscape has a side rail. In portrait leave the account with the list so it cannot displace the detail title.
-				const rail = beside.rail && options.single !== true
+				const rail = (beside.rail && options.single !== true) || (!beside.beside && options.compactDetail === true)
 				const listColumn = column(ui, rail ? {...options.list, toolbar: undefined} : options.list, {
 					beside: beside.beside,
 					large: !beside.beside,
 					profile: rail ? Option.none() : profile,
 					retry: options.retry
 				})
+
 				const detailColumn = column(
 					ui,
 					beside.beside ? options.detail : {...options.detail, notice: options.detail.notice ?? options.list.notice},
 					{
 						beside: beside.beside,
+						compactMenu: options.compactDetail,
 						extra: rail ? listActions : Option.none(),
 						large: !beside.beside && options.detail.large === true,
 						profile: rail ? profile : Option.none(),
@@ -269,8 +281,10 @@ export function splitPane<M>(
 					.children(
 						split<M>()
 							.prop('scopedSearch', options.scopedSearch === true)
+							.prop('compactDetail', options.compactDetail === true)
 							.prop('single', options.single === true)
 							.prop('listPlace', options.list.place ?? '')
+							.prop('listWidth', options.listWidth ?? 300)
 							.prop('detailPlace', options.detail.place ?? '')
 							.children(
 								ui

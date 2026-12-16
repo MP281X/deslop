@@ -212,13 +212,11 @@ export function boardOf(flights: FlightList, now: DateTime.Utc) {
 	)
 }
 
-// The flight a link opens: that one, or for the Live Activity's day link the flight the day is at.
-export function openedFlight(flights: FlightList, target: {day: boolean; id: FlightId}, now: DateTime.Utc) {
-	if (!target.day) return target.id
+// The travel day a link opens: the whole journey containing that leg, keyed by its first leg.
+export function openedDay(flights: FlightList, id: FlightId) {
 	return pipe(
-		HashMap.get(flightIndex(flights).byId, target.id),
+		HashMap.get(flightIndex(flights).byId, id),
 		Option.flatMap(flight => journeyOf(flights, flight)),
-		Option.flatMap(journey => Array.get(journey, legIndexOf(journey, now))),
-		Option.match({onNone: () => target.id, onSome: flight => flight.id})
+		Option.map(day => Array.headNonEmpty(day).id)
 	)
 }

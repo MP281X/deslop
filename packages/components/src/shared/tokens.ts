@@ -25,6 +25,7 @@ export const Role = Schema.Literals([
 	'group',
 	'hairline',
 	'healthy',
+	'highlight',
 	'hover',
 	'inactive',
 	'ink',
@@ -33,6 +34,7 @@ export const Role = Schema.Literals([
 	'mark',
 	'new',
 	'overlay',
+	'panel',
 	'pressed',
 	'progress',
 	'scheduled',
@@ -43,7 +45,7 @@ export const Role = Schema.Literals([
 	'warning'
 ])
 
-// The web's surfaces and inks. One canvas carries the sidebar, list and detail; only an overlay is elevated. Every state has one tone.
+// The web's surfaces and inks. The sidebar sits on the canvas beside the main panel. Every state has one tone.
 export const webPalettes = {
 	dark: {
 		canvas: '#0a0a0a',
@@ -53,6 +55,7 @@ export const webPalettes = {
 		group: '#1c1c1c',
 		hairline: 'rgba(255,255,255,.08)',
 		healthy: '#3ecf8e',
+		highlight: '#ffda44',
 		hover: 'rgba(255,255,255,.06)',
 		inactive: '#a1a1a1',
 		ink: '#f5f5f5',
@@ -60,13 +63,14 @@ export const webPalettes = {
 		ink3: '#a1a1a1',
 		// The strike through an unavailable option or a disabled edge. Never text.
 		mark: '#525252',
-		new: '#68afff',
+		new: '#a6afff',
 		overlay: '#171717',
+		panel: '#101010',
 		pressed: 'rgba(255,255,255,.1)',
-		progress: '#5b9dff',
+		progress: '#a6afff',
 		scheduled: '#66e0d5',
 		scrim: 'rgba(0,0,0,.5)',
-		selected: 'rgba(255,255,255,.09)',
+		selected: '#1c1c1c',
 		tile: '#222222',
 		track: 'rgba(255,255,255,.09)',
 		warning: '#f5ae39'
@@ -79,6 +83,7 @@ export const webPalettes = {
 		group: '#f5f5f5',
 		hairline: 'rgba(0,0,0,.08)',
 		healthy: '#146c44',
+		highlight: '#ffda44',
 		hover: 'rgba(0,0,0,.03)',
 		inactive: '#606060',
 		ink: '#171717',
@@ -87,6 +92,7 @@ export const webPalettes = {
 		mark: '#c4c4cc',
 		new: '#1558b6',
 		overlay: '#ffffff',
+		panel: '#fafafa',
 		pressed: 'rgba(0,0,0,.08)',
 		progress: '#1558b6',
 		scheduled: '#005f5f',
@@ -106,6 +112,7 @@ export const iphonePalettes = {
 		group: '#1c1c1e',
 		hairline: '#38383b',
 		healthy: '#30d158',
+		highlight: '#ffda44',
 		inactive: '#b0b0b7',
 		ink: '#ffffff',
 		ink2: '#b0b0b7',
@@ -122,6 +129,7 @@ export const iphonePalettes = {
 		group: '#ffffff',
 		hairline: '#c6c6c8',
 		healthy: '#19652e',
+		highlight: '#ffda44',
 		inactive: '#555559',
 		ink: '#000000',
 		ink2: '#545459',
@@ -161,9 +169,8 @@ export function brandInk(brand: InkedBrand) {
 	return `light-dark(${brandInks[brand].light}, ${brandInks[brand].dark})` as const
 }
 
-// Corresponding workload traces keep the same hue in both schemes.
-export function workloadInk(index: number) {
-	const hues = [250, 220, 170, 300, 55, 340]
-	const hue = hues[index % hues.length]
-	return `light-dark(oklch(48% 0.1 ${hue}), oklch(82% 0.09 ${hue}))`
-}
+// Resource histories keep their identity even at high utilization.
+export const resourceInks = {
+	dark: {cpu: '#56aaff', memory: '#bba1ff'},
+	light: {cpu: '#1558b6', memory: '#7035be'}
+} as const

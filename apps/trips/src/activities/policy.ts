@@ -210,6 +210,7 @@ export function urgencyOf(props: ActivityProps) {
 	return {
 		delay: Number.round(Duration.toMinutes(props.delay) / 5, 0),
 		gate: props.gate,
+		held: props.held,
 		phase: props.phase,
 		problems: Array.getSomes(Array.map(props.steps, Struct.get('problem')))
 	}

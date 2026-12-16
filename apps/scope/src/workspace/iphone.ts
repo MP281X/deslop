@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Function, Option, Predicate} from 'effect'
 
 import type {PhoneVocabulary} from '@deslop/components/native/app'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -17,9 +17,9 @@ import {home} from '#list/iphone.ts'
 import {metricDetail} from '#metrics/iphone.ts'
 import {SourceBrowser} from '#search/screen.ts'
 
-// Scope's one screen: every app's hour and the last ten days' incidents, beside what was chosen.
+// Keep the app sidebar mounted beside the selected history or trace.
 export function ScopeIPhoneApp(elements: PhoneVocabulary) {
-	return scopeApp({web: false})(elements, (h, screen) =>
+	return scopeApp(elements, (h, screen) =>
 		SourceBrowser(h, {
 			key: 'source',
 			props: {app: screen.directorySource, draft: Option.none(), range: screen.range, route: screen.route, web: false},
@@ -31,24 +31,21 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 							h.view.style(frame(theme.scheme)).children(
 								splitPane<never>(h, system, {
 									detail: Option.match(screen.metric, {
-										onNone: () => detail(h, screen, theme),
+										onNone: () => detail(screen, theme),
 										onSome: metric =>
-											metricDetail(metric, {
-												list: Option.fromUndefinedOr(screen.metrics),
-												range: screen.range,
-												retry: screen.retry,
-												theme
-											})
+											metricDetail(metric, {list: Option.fromUndefinedOr(screen.metrics), range: screen.range, theme})
 									}),
 									list: {
 										content: layout => home(h, screen, theme, filter, layout),
 										// Log search draws its own read state under the field.
-										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
-										title: 'Scope',
+										notice: screen.notice ?? screen.disclosures.notice ?? filter.notice,
+										read: {logs: READY, metrics: screen.metricsRead, operations: screen.hour.read}[filter.mode],
+										title: screen.sidebar?.title ?? 'Scope',
 										toolbar: toolbarOf(screen, filter.mode),
 										// The same list while a mode's first read lands, so the search keeps the keyboard and only the rows wait.
 										waiting: layout => home(h, screen, theme, filter, layout)
 									},
+									listWidth: Predicate.isNotUndefined(screen.sidebar) ? 208 : 300,
 									presentation: accountAlert<never>(system, screen.accountSignOut),
 									retry: screen.retry,
 									scopedSearch: true

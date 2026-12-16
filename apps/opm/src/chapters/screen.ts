@@ -8,8 +8,8 @@ import type {ProgressPoint} from './contract.ts'
 import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, ReadingIntent, keyOf} from './contract.ts'
 import {PlannedSave, Places, openedPlace, savedPage} from './shared.ts'
 
-import {targetOf, Library, emptyLibrary, indexLibrary, markTurn} from '#library/screen.ts'
-import type {MarkChoice, OpmRoute} from '#library/screen.ts'
+import {targetOf, Library, emptyLibrary, indexLibrary} from '#library/screen.ts'
+import type {OpmRoute} from '#library/screen.ts'
 import {denied} from '#offline/screen.ts'
 
 export const emptyPositions = HashMap.empty<ChapterKey, ProgressPoint>()
@@ -63,29 +63,6 @@ export const chaptersMessages = {
 export type ChaptersModel = Schema.Struct.Type<typeof chaptersFields> & {
 	readonly native: boolean
 	readonly route: OpmRoute
-}
-
-export function markedChapter<Model extends ChaptersModel>(model: Model, mark: MarkChoice) {
-	if (!AsyncResult.isSuccess(model.progress)) return undefined
-	const turn = markTurn(model.library, model.places, model.progress.value, mark)
-	if (Predicate.isUndefined(turn)) return undefined
-	const key = turn.intent.chapter
-	return Option.match(model.reader, {
-		onNone: () => ({model, turn}),
-		onSome: reader => ({
-			model: {
-				...model,
-				reader: Option.some(
-					ReadingState.make(
-						Struct.assign(reader, {
-							pending: Array.filter(reader.pending, save => !Equal.equals(save.intent.chapter, key))
-						})
-					)
-				)
-			},
-			turn
-		})
-	})
 }
 
 const initialReader = ReadingState.make({})

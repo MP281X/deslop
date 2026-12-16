@@ -1,68 +1,42 @@
-import {Effect, Layer, Option, pipe} from 'effect'
+import {Effect, Layer, Option} from 'effect'
 
 import {Router} from 'effect/ui'
-import {WebBrowserResultType, openAuthSessionAsync} from 'expo-web-browser'
 
 import {registerPhone} from '@deslop/components/native/app'
+import {NativeTheme} from '@deslop/components/native/theme'
+import {Authenticate} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
-import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
-import {GatewayApp} from '#app'
-import {GatewayRoute, Open, layerGateway} from '#reads'
+import {App} from '#app'
+import {GatewayRoute, isHome, ReturnTo, StartSignIn, layerGateway} from '#reads'
 
-import {Directory} from '#gateway/iphone.ts'
-import {ConnectReturn} from '#grants/contract.ts'
+import {Workspace} from '#identity/iphone.ts'
+import {withSignOut} from '#identity/screen.ts'
 
-const origins = iphoneOrigins('gateway')
-
-// Use Gateway’s existing callback to finish the browser session on this row and range.
-const layerActions = Open.toLayer(request => {
-	const start = new URL(`${origins.appOrigin}${request.path}`)
-	start.searchParams.set('native', '1')
-	return Effect.gen(function* () {
-		const result = yield* Effect.tryPromise({
-			catch: cause =>
-				AuthError.make({
-					cause: Option.some(cause),
-					message: 'Could not open the server’s authorization page',
-					reason: AuthReason.cases.Failed.make({})
-				}),
-			try: () => openAuthSessionAsync(start.href, `${origins.scheme}://`)
-		})
-		if (result.type === WebBrowserResultType.CANCEL || result.type === WebBrowserResultType.DISMISS) {
-			return Option.some(ConnectReturn.make({connection: request.id, outcome: 'cancelled', period: request.period}))
-		}
-		if (result.type !== 'success') {
-			return yield* AuthError.make({
-				message: 'Gateway could not confirm the connection',
-				reason: AuthReason.cases.Failed.make({})
-			})
-		}
-		return yield* pipe(
-			ConnectReturn.fromNativeUrl(result.url),
-			Option.filter(returned => returned.connection === request.id && returned.period === request.period),
-			Option.match({
-				onNone: () =>
-					AuthError.make({
-						message: 'Gateway could not confirm the connection',
-						reason: AuthReason.cases.Failed.make({})
-					}),
-				onSome: Effect.succeedSome
-			})
-		)
-	})
-})
+// Gateway owns the approval screen. The shell owns the iPhone session.
+const layerActions = Layer.provideMerge(
+	Layer.mergeAll(
+		StartSignIn.toLayer(Effect.map(Authenticate, authenticate => () => Effect.asVoid(authenticate({})))),
+		ReturnTo.toLayer(() => Effect.void)
+	),
+	layerGateway
+)
 
 registerPhone(
-	elements => GatewayApp(elements, (h, screen) => Directory(h, screen)),
+	elements => App(elements, (h, screen) => NativeTheme(h, theme => Workspace(h, withSignOut(screen), theme))),
 	Router.props(GatewayRoute),
 	app =>
 		Layer.provide(
 			app,
-			layerGateway.pipe(
-				Layer.provideMerge(layerActions),
-				Layer.provideMerge(layerIPhoneShell({name: 'gateway', notifications: true, route: GatewayRoute}))
+			Layer.provideMerge(
+				layerActions,
+				layerIPhoneShell({
+					name: 'gateway',
+					notifications: true,
+					replace: person =>
+						isHome(person) && (Option.isSome(person.search.person) || Option.contains(person.search.section, 'people')),
+					route: GatewayRoute
+				})
 			)
 		)
 )

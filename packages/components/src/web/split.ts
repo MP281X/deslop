@@ -16,6 +16,7 @@ import {meter} from './row.ts'
 import {Icon} from './style.ts'
 
 import {countFormat} from '#src/shared/format.ts'
+import {appMarks} from '#src/shared/marks.ts'
 import {Control, checkedActions} from '#src/shared/model.ts'
 import type {Press, SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead} from '#src/shared/panes.ts'
@@ -23,6 +24,7 @@ import {drawsChart} from '#src/shared/slots.ts'
 import {container, muted, shrinks, statusMessage, wraps} from '#src/web/styles.ts'
 
 const PAGES = 'split-pages'
+const appIcons: Readonly<Record<string, string>> = appMarks
 
 export type ColumnOptions<M> = {
 	// The title is an identifier, drawn in mono, such as an operation's name.
@@ -214,6 +216,8 @@ export function splitPane<M>(
 		readonly retry: Press
 	}
 ) {
+	const logo = appIcons[options.app] ?? '/apple-touch-icon.png'
+	const mark = h.img.class('split-brand').attrs({alt: '', height: '16', src: logo, width: '16'})
 	return h.main
 		.class('split')
 		.attr('data-app', options.app)
@@ -274,14 +278,18 @@ export function splitPane<M>(
 								)
 						)
 					),
-			column(h, options.list, {
-				back: Option.none(),
-				contentKey: 'content',
-				name: 'list',
-				notice: options.notice,
-				pages: Array.isReadonlyArrayNonEmpty(options.pages ?? []),
-				retry: options.retry
-			}),
+			column(
+				h,
+				{...options.list, lead: options.list.lead ?? mark},
+				{
+					back: Option.none(),
+					contentKey: 'content',
+					name: 'list',
+					notice: options.notice,
+					pages: Array.isReadonlyArrayNonEmpty(options.pages ?? []),
+					retry: options.retry
+				}
+			),
 			column(h, options.detail, {
 				back: options.back,
 				contentKey: Option.match(options.detailKey, {
@@ -357,15 +365,6 @@ export function figureSection<M>(
 	options: SectionOptions<M> = {}
 ) {
 	return sectionOf(h, key, title, h.div.children(figure), options)
-}
-
-// A chart's key at its heading's end: a square of each series' colour beside its quiet name, such as passed and failed.
-export function legend<M>(h: Html.H<M>, series: readonly {readonly color: string; readonly label: string}[]) {
-	return h.span
-		.class('split-legend')
-		.children(
-			Array.map(series, item => h.span.key(item.label).children(h.i.style({background: item.color}), item.label))
-		)
 }
 
 // A sheet's primary action, the one control filled in ink, can submit a named form or run an independent command.

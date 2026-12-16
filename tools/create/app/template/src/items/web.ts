@@ -57,7 +57,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 					app: 'template-app',
 					back: Option.map(screen.selection.id, () => ({
 						href: AppRoute.print(AppRoute.Home({search: {item: screen.id, pane: Option.some('items')}})),
-						label: 'Items',
+						label: 'template-app',
 						press: screen.selection.back,
 						symbol: 'list.bullet'
 					})),
@@ -107,7 +107,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 							Array.isReadonlyArrayEmpty(screen.list) && Option.isNone(stale) && PaneRead.is('Ready')(read)
 								? PaneRead.Failed({message: 'No items', retry: false})
 								: read,
-						title: 'Items'
+						title: 'template-app'
 					},
 					retry: screen.retry
 				}),

@@ -1,13 +1,9 @@
 import type {Native} from '@effect/ui-native'
 
-import {Number, String, Array, Option, Predicate, Schema, Struct} from 'effect'
+import {Number, String, Array, Option, Predicate, Schema} from 'effect'
 
-import type {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
-import {figureValue} from './figures.ts'
-import {MirrorChart} from './mirror.ts'
-import type {MirrorOptions} from './mirror.ts'
 import {Modifier, SECONDARY, listSurface} from './modifiers.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
@@ -17,7 +13,6 @@ import type {Theme} from './theme.ts'
 
 import {STATE_SYMBOLS} from '#src/shared/model.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
-import {drawsChart} from '#src/shared/slots.ts'
 import {iphonePalettes, type State, type Scheme, type MeterTone} from '#src/shared/tokens.ts'
 
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
@@ -52,53 +47,6 @@ export type ButtonElement<M> = Native.ViewElement<
 	string,
 	SwiftUIViewEncoded<'Button'>
 >
-
-// A cell that is not drawn: false is no child at all. Named, so a cell is one type rather than a choice the schemas own.
-export type NotDrawn = false
-
-// A section's element, for a cell that is one only sometimes and no child at all otherwise.
-export type SectionElement<M> = Native.Element<
-	M,
-	never,
-	Record<string, unknown>,
-	string,
-	Native.ViewStyle,
-	SwiftUIViewEncoded<'Section'>
->
-
-// A numeric column moves below the label when rows stack at accessibility sizes.
-export function countedSection<M>(
-	ui: SwiftUI,
-	theme: Theme,
-	key: string,
-	title: string,
-	unit: string,
-	rows: Content<M>
-) {
-	const header = theme.large
-		? ui.Column<M>().prop('alignment', 'leading')
-		: ui.Stack<M>().prop('alignment', 'firstTextBaseline')
-	return ui
-		.Section<M>()
-		.key(key)
-		.children(
-			ui
-				.Slot<M>()
-				.prop('name', 'header')
-				.children(
-					header.prop('modifiers', [SECONDARY]).children(
-						ui.Text<M>().prop('text', title),
-						!theme.large && ui.Spacer<M>(),
-						String.isNonEmpty(unit) &&
-							ui
-								.Text<M>()
-								.prop('text', unit)
-								.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')})])
-					)
-				),
-			ui.Slot<M>().prop('name', 'content').children(rows)
-		)
-}
 
 // A grouped list's section: an optional header over its rows.
 export function section<M>(ui: SwiftUI, key: string, title: string, rows: Content<M>) {
@@ -308,104 +256,6 @@ export function linkRow<M>(
 				row(ui, theme, {...options, action: opensMark<M>(ui, options.opens)}).prop('modifiers', [
 					Modifier.cases.contentShape.make({shape: 'rectangle'})
 				])
-			)
-	)
-}
-
-// A chart and its reading. The column toolbar owns the time range.
-export function chartCell<M>(
-	ui: SwiftUI,
-	theme: Theme,
-	options: {
-		// Omit the plot while waiting for the first sample. Reserve its real height without inventing bars.
-		readonly chart?: MirrorOptions | undefined
-		// A second fact under the figure, such as a problem in its colour.
-		readonly detail?: {readonly color: string; readonly text: string} | undefined
-
-		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure hidden until the new range arrives.
-		readonly held?: boolean | undefined
-		readonly key?: string
-		readonly pick: View.Part<string, []>
-		// The glyph of what the chart measures, such as a resource, leading its figure as the web's chart leads with it.
-		readonly symbol?: SFSymbol | undefined
-		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
-	}
-): NotDrawn | SectionElement<M> {
-	const drawn = Predicate.isUndefined(options.chart) || drawsChart(options.chart)
-	const accessible = theme.large
-	if (!drawn && Option.isNone(options.total)) return false
-	const held = Predicate.isUndefined(options.chart) || options.held === true
-	const figure = Option.map(options.total, total =>
-		ui
-			.Column<M>()
-			.prop('alignment', 'leading')
-			.prop('spacing', 2)
-			.children(
-				(accessible
-					? ui.Column<M>().prop('alignment', 'leading')
-					: ui.Stack<M>().prop('alignment', 'firstTextBaseline')
-				)
-					.prop('spacing', 4)
-					.children(
-						Predicate.isNotUndefined(options.symbol) &&
-							ui
-								.Image<M>()
-								.prop('systemName', options.symbol)
-								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('body')}),
-									SECONDARY,
-									Modifier.cases.accessibilityHidden.make({hidden: true})
-								]),
-						figureValue<M>(ui, total.value, {held}),
-						ui
-							.Text<M>()
-							.prop('text', total.unit)
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')}), SECONDARY])
-					),
-				Predicate.isNotUndefined(options.detail) &&
-					ui
-						.Text<M>()
-						.prop('text', options.detail.text)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-							Modifier.cases.monospacedDigit.make({}),
-							Modifier.cases.foregroundStyle.make({style: options.detail.color}),
-							...(held
-								? [Modifier.cases.opacity.make({value: 0}), Modifier.cases.accessibilityHidden.make({hidden: true})]
-								: Array.empty<Modifier>())
-						])
-			)
-	)
-	return section<M>(
-		ui,
-		options.key ?? 'chart',
-		'',
-		ui
-			.Column<M>()
-			.key('chart')
-			.prop('alignment', 'leading')
-			.prop('spacing', 12)
-			.children(
-				Option.getOrUndefined(figure),
-				drawn &&
-					ui
-						.Column<M>()
-						// The axis labels stop growing where they would overlap.
-						.prop('modifiers', [
-							Modifier.cases.frame.make({height: Option.some(CHART_HEIGHT)}),
-							Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
-						])
-						.children(
-							Predicate.isUndefined(options.chart)
-								? ui.Progress<M>().prop('modifiers', [Modifier.cases.delayedProgress.make({})])
-								: options.pick(
-										MirrorChart<M>({
-											...options.chart,
-											// VoiceOver names an unnamed chart by what its figure counts, such as `tokens`.
-											label: options.chart.label ?? Option.getOrUndefined(Option.map(options.total, Struct.get('unit')))
-										})
-									)
-						)
 			)
 	)
 }

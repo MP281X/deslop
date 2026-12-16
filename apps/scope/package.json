@@ -65,6 +65,7 @@
 		"iphone": {
 			"auth": true,
 			"icon": "./src/iphone/app.icon",
+			"inlineModule": true,
 			"ios": {
 				"deploymentTarget": "26.0",
 				"entitlements": {

@@ -35,7 +35,7 @@ class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/Se
 export const searchTools = Toolkit.make(
 	Tool.make('list_operations', {
 		description:
-			'Inspect root operations failure-first with runs and latency; failedTraces counts runs with any failed span, even one the operation handled, and denied sign-ins are not failures. Use a failure or slowest trace id with show_trace, or continue the live list with nextCursor.',
+			'Inspect root operations failure-first with runs, latency, state (failing, partial, recovered, slow, healthy) and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the operation handled, and denied sign-ins are not failures. Use a failure or slowest trace id with show_trace, or continue the live list with nextCursor.',
 		failure: TelemetryError,
 		parameters: ListOperationsParams,
 		success: OperationsAnswer

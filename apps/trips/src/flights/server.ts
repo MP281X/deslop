@@ -36,7 +36,6 @@ import {
 	Board,
 	BoardCut,
 	BookingImport,
-	type ImportChannel,
 	FlightChanges,
 	FlightId,
 	Flight,
@@ -273,13 +272,12 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 
 		const prepareBooking = Effect.fnUntraced(function* <E, R>(
 			userId: UserId,
-			source: Effect.Effect<BookingSource, E, R>,
-			channel: ImportChannel
+			source: Effect.Effect<BookingSource, E, R>
 		) {
 			return yield* prepare(source, booking => extractor.read(userId, booking), places.airport).pipe(
 				Effect.provideService(SecureRandom.SecureRandom, random),
 				Effect.timeoutOrElse({
-					duration: channel === 'share' ? '210 seconds' : '45 seconds',
+					duration: '210 seconds',
 					orElse: () =>
 						ImportError.make({
 							issues: Option.none(),
@@ -349,11 +347,11 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			save: Effect.fn('Flights.save')(function* <E, R>(
 				userId: UserId,
 				source: Effect.Effect<BookingSource, E, R>,
-				channel: ImportChannel,
+
 				identity: Option.Option<ImportIdentity> = Option.none()
 			) {
-				yield* Effect.annotateCurrentSpan({channel, userId})
-				const prepareTicket = prepareBooking(userId, source, channel)
+				yield* Effect.annotateCurrentSpan({channel: 'share', userId})
+				const prepareTicket = prepareBooking(userId, source)
 				return yield* withOutcome(
 					receipts(identity, userId, prepareTicket, ticket => merge(ticket.flights, ticket.attachment))
 				)

@@ -1,175 +1,182 @@
-import {Array, Function, Option, Struct} from 'effect'
+import {Array, Option, String} from 'effect'
 
-import {deleteItem} from '@deslop/components/components'
-import {Control} from '@deslop/components/model'
-import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {MARK_GAP, fact, list, section} from '@deslop/components/native/pane'
+import {list, section} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
-import {system} from '@deslop/components/native/swift-ui'
+import type {ColumnAlignment} from '@deslop/components/native/swift-ui'
+import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LogoTile} from '@deslop/components/native/tile'
 import {shownItem} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
-import type {Scheme} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {shareSection} from '#capture/iphone.ts'
-import type {Itinerary, Leg} from '#itinerary/screen.ts'
-import type {ProblemStatus} from '#itinerary/shared.ts'
-import {Dialog} from '#workspace/screen.ts'
+import {boardingOrder, cardOf} from './screen.ts'
 
-// A leg's colour, only when something is wrong with it.
-export function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>) {
-	return Option.match(status, {
-		onNone: Function.constUndefined,
-		onSome: found => (found === 'error' ? iphonePalettes[scheme].error : iphonePalettes[scheme].warning)
-	})
-}
+import {shareSection} from '#capture/iphone.ts'
+import type {Itinerary, Leg, TripDay} from '#itinerary/screen.ts'
 
 const DIGITS = Modifier.cases.monospacedDigit.make({})
-const SUBHEADLINE = Modifier.cases.font.make({textStyle: Option.some('subheadline')})
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+const BODY = Modifier.cases.font.make({textStyle: Option.some('subheadline')})
+const SMALL = Modifier.cases.font.make({textStyle: Option.some('footnote')})
+const CODE = Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})
+const STRONG = Modifier.cases.font.make({textStyle: Option.some('headline')})
 
-function text(value: string, modifiers: readonly Modifier[]) {
+function text(value: string, modifiers: readonly Modifier[] = []) {
 	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
 }
 
-// A leg: its mode's mark carrying its state, its number over its two ends, then its departure over its current gate or platform, amber once it moved, or why it will not go. The departure takes its state's colour once late or failed.
-function legRow(theme: Theme, leg: Leg, options: {readonly pending: boolean}) {
+function legCard(leg: Leg, theme: Theme, layout: ColumnLayout) {
 	const palette = iphonePalettes[theme.scheme]
-	const failed = leg.state.state === 'error'
-	const tone = failed ? palette.error : palette.warning
-	// Each line keeps one line, shrinking a step before it shortens, so legs keep one height; at accessibility sizes everything wraps.
-	const fit = theme.large
-		? Array.empty<Modifier>()
-		: [Modifier.cases.lineLimit.make({limit: 1}), Modifier.cases.minimumScaleFactor.make({factor: 0.83})]
-	const names = system
-		.Column<never>()
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.prop('modifiers', [LEADING])
-		.children(
-			text(leg.number, [Modifier.cases.font.make({textStyle: Option.some('headline')}), ...fit]),
-			text(leg.ends, [SUBHEADLINE, SECONDARY, ...fit])
+	const short = layout.beside && !theme.large
+	const card = cardOf(leg)
+	const highlight = theme.scheme === 'dark' ? palette.highlight : palette.warning
+	function value(label: string, options: {readonly changed: boolean}, modifiers: readonly Modifier[]) {
+		return text(
+			label,
+			options.changed
+				? [
+						...Array.filter(modifiers, modifier => modifier !== SECONDARY),
+						Modifier.cases.foregroundStyle.make({style: highlight}),
+						Modifier.cases.accessibilityLabel.make({label: `Changed to ${label}`})
+					]
+				: modifiers
 		)
-	const below = failed
-		? Option.some(
-				text(leg.state.text, [SUBHEADLINE, Modifier.cases.foregroundStyle.make({style: palette.error}), ...fit])
-			)
-		: Option.map(leg.gate, gate =>
-				text(
-					gate,
-					leg.changed
-						? [
-								Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
-								Modifier.cases.foregroundStyle.make({style: palette.warning}),
-								DIGITS
-							]
-						: [SUBHEADLINE, SECONDARY, DIGITS]
+	}
+	function endpoint(alignment: ColumnAlignment, name: string, time: string, options: {readonly changed: boolean}) {
+		return system
+			.Column<never>()
+			.prop('alignment', alignment)
+			.prop('spacing', 4)
+			.children(text(name, [CODE]), value(time, options, [BODY, DIGITS, SECONDARY]))
+	}
+	function rule() {
+		return system
+			.Spacer<never>()
+			.prop('minLength', 0)
+			.prop('modifiers', [
+				Modifier.cases.frame.make({height: Option.some(1)}),
+				Modifier.cases.background.make({style: palette.hairline})
+			])
+	}
+	const gate = Option.getOrUndefined(
+		Option.map(leg.gate, post =>
+			value(short ? post.value : `${post.label} ${post.value}`, post, short ? [STRONG, SECONDARY] : [BODY])
+		)
+	)
+	const route = short
+		? system
+				.Stack<never>()
+				.prop('spacing', 6)
+				.children(text(card.route, [STRONG, LEADING]), gate)
+		: system
+				.Stack<never>()
+				.prop('spacing', 8)
+				.children(
+					endpoint('leading', leg.fromShort, leg.departs, {changed: leg.departsChanged}),
+					system
+						.Stack<never>()
+						.prop('spacing', 0)
+						.children(
+							rule(),
+							system
+								.Image<never>()
+								.prop('systemName', leg.symbol)
+								.prop('modifiers', [SECONDARY, Modifier.cases.accessibilityHidden.make({hidden: true})]),
+							rule()
+						),
+					endpoint('trailing', leg.toShort, leg.arrives, {changed: leg.arrivesChanged})
 				)
-			)
-	const end = system
+	const facts = theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>()
+	const service = short
+		? system
+				.Stack<never>()
+				.prop('spacing', 2)
+				.children(
+					value(leg.number, {changed: leg.numberChanged}, [SMALL, SECONDARY]),
+					text(' · ', [SMALL, SECONDARY]),
+					value(leg.departs, {changed: leg.departsChanged}, [SMALL, DIGITS, SECONDARY]),
+					text('–', [SMALL, SECONDARY]),
+					value(leg.arrives, {changed: leg.arrivesChanged}, [SMALL, DIGITS, SECONDARY])
+				)
+		: facts
+				.prop('spacing', 6)
+				.children(
+					value(leg.number, {changed: leg.numberChanged}, [BODY]),
+					!theme.large && system.Spacer<never>(),
+					gate,
+					!theme.large && system.Spacer<never>(),
+					...Option.toArray(Option.map(card.seat, seat => text(seat, [BODY, SECONDARY])))
+				)
+	return system
 		.Column<never>()
-		.prop('alignment', theme.large ? 'leading' : 'trailing')
-		.prop('spacing', 2)
-		.prop('modifiers', theme.large ? [] : [Modifier.cases.fixedSize.make({horizontal: true})])
-		.children(
-			text(leg.departs, [
-				Modifier.cases.font.make({textStyle: Option.some('body'), weight: Option.some('medium')}),
-				DIGITS,
-				...(failed || leg.late ? [Modifier.cases.foregroundStyle.make({style: tone})] : [])
-			]),
-			...Option.toArray(below)
-		)
-	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 		.key(leg.id)
-		.prop('spacing', MARK_GAP)
+		.prop('alignment', 'leading')
+		.prop('spacing', short ? 3 : 12)
 		.prop('modifiers', [
+			LEADING,
+			Modifier.cases.padding.make(short ? {bottom: Option.some(3), top: Option.some(3)} : {all: Option.some(16)}),
+			...(short
+				? []
+				: [
+						Modifier.cases.background.make({
+							cornerRadius: Option.some(20),
+							shape: Option.some('roundedRectangle'),
+							style: palette.group
+						}),
+						Modifier.cases.listRowBackground.make({color: palette.canvas})
+					]),
+			NO_SEPARATOR,
 			Modifier.cases.rowAnchor.make({key: leg.id}),
 			Modifier.cases.tag.make({tag: leg.id}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.accessibilityElement.make({children: 'combine'}),
-			Modifier.cases.accessibilityLabel.make({label: leg.label}),
-			...(options.pending
-				? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
-				: Array.empty<Modifier>())
+			Modifier.cases.accessibilityElement.make({children: 'combine'})
 		])
 		.children(
-			LogoTile<never>(system, {
-				scheme: theme.scheme,
-				state: leg.state.state,
-				// The row's label already says its state.
-				symbol: leg.symbol
-			}),
-			names,
-			end,
-			options.pending && system.Progress<never>().key('pending')
+			route,
+			service,
+			String.isNonEmpty(leg.state.text) &&
+				text(leg.state.text, [SMALL, Modifier.cases.foregroundStyle.make({style: palette[leg.state.state]})]),
+			...Option.toArray(
+				Option.map(card.warning, change =>
+					text(change.instruction, [SMALL, Modifier.cases.foregroundStyle.make({style: palette.warning})])
+				)
+			)
 		)
 }
 
-// What a swipe or a long press on a leg offers: its ticket first while the leg is ahead, so a full swipe opens it, then Delete while the board takes writes.
-function legActions(screen: TripsScreen, leg: Leg) {
-	return [
-		...Option.toArray(
-			Option.map(leg.ticket, ticket =>
-				Control.cases.Command.make({id: `ticket:${ticket}`, label: 'Ticket', symbol: Option.some('ticket')})
-			)
-		),
-		// The saved board, or the live one kept through an outage, takes no writes.
-		...(screen.local || screen.stale ? [] : [deleteItem(leg.id, {disabled: false})])
-	]
-}
-
-// The trips list: shared bookings that need a look, a quiet line when nothing is ahead, then every travel day under its date, coming ones first. A swipe opens a leg's ticket or deletes it.
 export function home(screen: TripsScreen, theme: Theme, flights: Itinerary, layout: ColumnLayout) {
-	// The leg a delete asks about, from its own row, then waits on: it dims in place with a spinner until it goes.
-	const asked = Option.filter(screen.dialog, Dialog.isAnyOf(['Delete']))
+	function dayRow(day: TripDay) {
+		return section<never>(
+			system,
+			day.id,
+			`${day.title} · ${day.destination}`,
+			Array.map(boardingOrder(day), leg => legCard(leg, theme, layout))
+		)
+	}
 	return list<never>(system, {
 		key: 'home',
-
 		rows: [
 			shareSection(screen, theme),
-			flights.coming === 0 &&
-				section<never>(
-					system,
-					'empty',
-					'',
-					fact<never>(system, theme, {
-						id: 'empty',
-						mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: 'calendar'}),
-						name: 'No upcoming trips'
-					})
+			...Array.map(flights.upcoming, dayRow),
+			Array.isReadonlyArrayNonEmpty(flights.past) &&
+				screen.togglePast(
+					system
+						.Button<never>()
+						.key('past-toggle')
+						.prop('label', 'Past trips')
+						.prop('systemImage', screen.pastOpen ? 'chevron.down' : 'chevron.right')
+						.prop('modifiers', [
+							SECONDARY,
+							Modifier.cases.accessibilityLabel.make({
+								label: screen.pastOpen ? 'Collapse past trips' : 'Expand past trips'
+							})
+						]),
+					'buttonPress'
 				),
-			...Array.map(flights.sections, part =>
-				section<never>(
-					system,
-					part.key,
-					part.title,
-					Array.map(part.legs, leg => {
-						const ask = Option.filter(asked, dialog => dialog.id === leg.id)
-						const pending = Option.exists(ask, Struct.get('pending'))
-						return swipeRow(system, {
-							actions: legActions(screen, leg),
-							choose: screen.legAction,
-							confirmation: {
-								action: 'Delete',
-								asked: Option.exists(ask, dialog => !dialog.pending),
-								confirm: (el, event) => screen.confirm(el, event, leg.id),
-								dismiss: screen.dismiss,
-								title: `Delete ${Option.match(ask, {onNone: () => leg.number, onSome: dialog => dialog.name})}?`
-							},
-							content: legRow(theme, leg, {pending}),
-							id: leg.id,
-							pending,
-							tint: iphonePalettes[theme.scheme].ink
-						})
-					})
-				)
-			)
+			...(screen.pastOpen ? Array.map(flights.past, dayRow) : [])
 		],
-		// Beside the open detail, the leg it shows is selected before any tap.
 		selection: {
 			id: shownItem<string>({beside: layout.beside, chosen: screen.selection.id, opensOn: screen.defaultId}),
 			select: screen.chosen

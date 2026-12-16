@@ -71,6 +71,9 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 	watch<never>(() => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The split needs an HTML element')
 		const scrolls = new WeakMap<Element, number>()
+		// An open sidebar can be tall enough to clamp the old list offset to zero.
+		// Its temporary layout must not overwrite the position Back will restore.
+		const departures = new WeakMap<Element, number>()
 		const hidden = new WeakSet<Element>()
 		const focused = new WeakMap<Element, HTMLElement>()
 		const state = {frame: 0, pane: node}
@@ -79,7 +82,12 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		function opened(event: Event) {
 			if (!(event.target instanceof HTMLAnchorElement)) return
 			const list = event.target.closest<HTMLElement>('[data-pane="list"]')
-			if (Predicate.isNotNull(list)) openers.set(list, event.target)
+			if (Predicate.isNull(list)) return
+			openers.set(list, event.target)
+			const scroller = event.target.closest<HTMLElement>('[data-scroll]')
+			if (Predicate.isNotNull(scroller) && list.parentElement?.hasAttribute('data-open') === false) {
+				departures.set(scroller, scroller.scrollTop)
+			}
 		}
 		function scrolled(event: Event) {
 			if (
@@ -145,6 +153,15 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				return
 			}
 			openers.delete(list)
+			const scroller = list.querySelector<HTMLElement>('[data-scroll]')
+			if (Predicate.isNotNull(scroller)) {
+				const departure = departures.get(scroller)
+				departures.delete(scroller)
+				if (Predicate.isNotUndefined(departure) && hidden.has(list)) {
+					scrolls.set(scroller, departure)
+					scroller.scrollTop = departure
+				}
+			}
 			if (state.pane.getAttribute('data-pane') !== 'detail') return
 			state.pane = list
 			restore()

@@ -15,20 +15,16 @@ import {
 } from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Component, Mount, UiSchema} from 'effect/ui'
 
-import {HEADROOM, SLOTS, isScrub, momentLabel} from '@deslop/components/board'
-import {inZone, percentOf} from '@deslop/components/format'
-import type {MirrorTap} from '@deslop/components/web/mirror'
+import {SLOTS} from '@deslop/components/board'
+import {inZone} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {HOUR, TEN_DAYS} from '#reads'
 
-import {LIVE, ProcessPick} from '#app-detail/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
 import type {AppId, InventoryWatch} from '#inventory/contract.ts'
-import {shown} from '#inventory/screen.ts'
 import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import type {MetricsRead} from '#metrics/screen.ts'
@@ -37,8 +33,8 @@ export const MACHINE = ItemId.make('machine')
 
 export type Resource = typeof Resource.Type
 export const Resource = Schema.Literals(['CPU', 'RAM', 'Disk used'])
-export const RESOURCE_SYMBOLS = {CPU: 'cpu', 'Disk used': 'internaldrive', RAM: 'memorychip'} as const
-// Past this share of what there is, a meter turns amber.
+// High utilization turns amber; near capacity turns red.
+export const HIGH_LOAD = 0.75
 export const NEARLY_FULL = 0.9
 
 export function machineHost(snapshot: Pick<InventoryWatch, 'items'>) {
@@ -66,7 +62,6 @@ export function machineDetail(snapshot: InventoryWatch, history: Option.Option<M
 	const total = Number.sumAll(Array.map(disks, Struct.get('total')))
 
 	return {
-		cpu: shown(Option.flatMap(history, Struct.get('latestCpu')), percentOf),
 		disk: total > 0 ? usedLabel(used, total) : '—',
 		diskTotal: total,
 		diskUsed: Option.liftPredicate(used, () => total > 0),
@@ -165,105 +160,6 @@ export function dayReadout(board: Board, index: number) {
 	return `${day} ${inZone(span.start, 'minute')}–${until === day ? '' : `${until} `}${inZone(end, 'minute')}`
 }
 
-const readouts = new WeakMap<Board, readonly string[]>()
-
-export function dayReadouts(board: Board) {
-	const saved = readouts.get(board)
-	if (Predicate.isNotUndefined(saved)) return saved
-	const labels = Array.makeBy(board.moments.length, index => dayReadout(board, index))
-	readouts.set(board, labels)
-	return labels
-}
-
-// The moment a tap chose, else the latest read: every number follows it.
-export function momentAt(board: Board, at: Option.Option<number>) {
-	const index = Option.getOrElse(at, () =>
-		pipe(
-			board.moments,
-			Array.findLastIndex(Option.isSome),
-			Option.getOrElse(Function.constant(Number.decrement(SLOTS)))
-		)
-	)
-	return {index, moment: Option.flatten(Option.fromUndefinedOr(board.moments[index]))}
-}
-
-export type ChartMessage = typeof ChartMessage.Type
-export const ChartMessage = UiSchema.TaggedEnum({
-	Choose: {slot: Schema.Int, span: Span, toggle: Schema.Boolean},
-	Live: {}
-})
-
-// Both pairs of plots share a single absolute selection. Selecting the other
-// range moves the rule. Keep the time when a finger lifts to scroll down to the processes.
-export const ChartState = Component.define({
-	message: ChartMessage,
-	model: Schema.Option(Schema.Struct({slot: Schema.Int, span: Span})),
-	name: 'DeployCharts',
-	props: Schema.Struct({days: Schema.Int, hour: Schema.Int}),
-	restore: false
-}).make({
-	init: Option.none,
-	parts: (p, selected) => {
-		function range(span: Span) {
-			const first = p.props[span]
-			return {
-				at: pipe(
-					selected,
-					Option.filter(choice => choice.span === span),
-					Option.map(choice => choice.slot - first),
-					Option.filter(index => index >= 0 && index < SLOTS)
-				),
-				pick: p.part(el =>
-					el.on('scrub', payload => {
-						if (!isScrub(payload) || payload.scrub < 0) return undefined
-						return ChartMessage.Choose({slot: first + payload.scrub, span, toggle: false})
-					})
-				),
-				watch: p.part((el, mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>) =>
-					el.onMount(Mount.map(mount, tap => ChartMessage.Choose({slot: first + tap.index, span, toggle: !tap.keyed})))
-				)
-			}
-		}
-		return {
-			days: range('days'),
-			hour: range('hour'),
-			live: p.part((el, event: string) => el.on(event, ChartMessage.Live()))
-		}
-	},
-	update: {
-		Choose: ($, message) => {
-			if (
-				message.toggle &&
-				Option.exists($.model, current => current.span === message.span && current.slot === message.slot)
-			) {
-				return $.set(Option.none())
-			}
-			return $.set(Option.some({slot: message.slot, span: message.span}))
-		},
-		Live: $ => $.set(Option.none())
-	}
-})
-
-export type ChartParts = Component.Headless.Parts<typeof ChartState>
-
-export function chartPick(
-	boards: {readonly board: Option.Option<Board>; readonly context: {readonly board: Option.Option<Board>}},
-	state: ChartParts
-) {
-	return pipe(
-		Option.all([boards.context.board, state.days.at]),
-		Option.map(found =>
-			ProcessPick.cases.Day.make({label: dayReadout(found[0], found[1]), slot: found[0].first + found[1]})
-		),
-		Option.orElse(() =>
-			Option.map(Option.all([boards.board, state.hour.at]), found =>
-				ProcessPick.cases.Slot.make({...slotSpan(found[0], found[1]), label: momentLabel(found[0], HOUR, found[1])})
-			)
-		),
-		Option.getOrElse(() => LIVE)
-	)
-}
-
 const boards = new WeakMap<HistoryFields, Board>()
 
 // The history as a board over its span, kept for as long as the history is the one drawn; each span has its own history.
@@ -273,12 +169,6 @@ export function boardOfHistory(history: HistoryFields, span: Span) {
 	const board = boardOf(history, span)
 	boards.set(history, board)
 	return board
-}
-
-// A ten-day board's time labels: the date of a slot, and "now" for the last.
-export function dayLabel(board: Board, index: number) {
-	if (index === Number.decrement(board.moments.length)) return 'now'
-	return inZone(slotSpan(board, index).start, 'day')
 }
 
 export function historyWarning(history: HistoryFields, now: DateTime.Utc) {
@@ -312,10 +202,6 @@ export function memoryAt(moment: Option.Option<Moment>, id: Option.Option<AppId>
 	})
 }
 
-export function readingTime(moment: Option.Option<Moment>) {
-	return shown(moment, value => inZone(value.time, 'second'))
-}
-
 // The share of the machine's CPU a service, or the whole machine, used in a moment; none for a moment that didn't read it.
 export function cpuAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
 	return Option.match(id, {
@@ -330,11 +216,27 @@ export function cpuAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
 }
 
 // A measured zero keeps the line on the baseline. Only absent readings interrupt it.
-export function linePoints(board: Board, color: string, id: Option.Option<AppId>, read: typeof memoryAt) {
-	const readings = Array.map(board.moments, moment => read(moment, id))
-	const peak = Array.reduce(Array.getSomes(readings), 1e-6, Number.max)
-	const scale = read === cpuAt && Option.isNone(id) ? 100 : peak * HEADROOM
+// Normalized to a fixed 0–100% scale of real capacity, omitting raw value so Swift Charts draws no auto-fitted axis labels.
+export function fixedLinePoints(readings: readonly Option.Option<number>[], color: string, capacity: number) {
+	if (capacity <= 0) return Array.empty<{readonly color: string; readonly x: number; readonly y: number}>()
 	return Array.flatMap(readings, (reading, x) =>
-		Option.match(reading, {onNone: () => [], onSome: value => [{color, value, x, y: value / scale}]})
+		Option.match(reading, {
+			onNone: () => [],
+			onSome: value => [{color, x, y: Number.clamp(value / capacity, {maximum: 1, minimum: 0})}]
+		})
+	)
+}
+
+export function linePoints(
+	board: Board,
+	color: string,
+	id: Option.Option<AppId>,
+	read: typeof memoryAt,
+	capacity: number
+) {
+	return fixedLinePoints(
+		Array.map(board.moments, moment => read(moment, id)),
+		color,
+		capacity
 	)
 }

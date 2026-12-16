@@ -1,161 +1,79 @@
-import {Array, Number, Cause, Effect, Function, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Function, HashSet, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
 
+import {inZone} from '@deslop/components/format'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
-import {FlightsError, IMAGE_BYTES, ImportId, TicketSource, WalletUpload} from './contract.ts'
-import type {BookingUpload, ReadBoard} from './contract.ts'
+import {FlightsError, tripNumberOf} from './contract.ts'
+import type {Flight, FlightId, FlightList, ReadBoard} from './contract.ts'
+import {daysBetween, samePlace} from './shared.ts'
 
 import type {LocalBoard} from '#itinerary/contract.ts'
 
 // The most of a server message a share's cause repeats.
 const CAUSE_LENGTH = 240
 
-const NOT_SENT = 'Booking not sent'
+const UNCONFIRMED = 'Booking unconfirmed'
 
-// Hold the host's read of the picked original, not another stored copy.
-export class PickedBooking {
-	readonly id = ImportId.make(SecureRandom.uuidV4Unsafe())
-	readonly read: Effect.Effect<BookingUpload, FlightsError>
-	readonly text: Option.Option<string>
-	constructor(read: Effect.Effect<BookingUpload, FlightsError>, text: Option.Option<string> = Option.none()) {
-		this.text = text
-		this.read = read
-	}
-}
-
-// Browsers often give a pass no type, so its extension names it too.
-function isWalletPass(file: {readonly name: string; readonly type: string}) {
-	return file.type === 'application/vnd.apple.pkpass' || String.endsWith(String.toLowerCase(file.name), '.pkpass')
-}
-
-// The picker's metadata rejects an empty file or an oversized PDF or pass early; an image is shrunk before it is sent, so only the bytes read from it must fit.
-export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
-	file: {readonly name: string; readonly size: number; readonly type: string},
-	read: {
-		readonly image: Effect.Effect<Uint8Array, FlightsError>
-		readonly imageError: string
-		readonly pass: Effect.Effect<Uint8Array, FlightsError>
-		readonly pdf: Effect.Effect<Uint8Array, FlightsError>
-	}
-) {
-	const pass = isWalletPass(file)
-	if (file.size === 0 || ((pass || file.type === 'application/pdf') && file.size > IMAGE_BYTES)) {
-		return yield* FlightsError.make({message: 'Choose an image, PDF or Wallet pass up to 4 MB.'})
-	}
-	if (pass) {
-		return yield* Effect.mapError(WalletUpload.makeEffect({pass: yield* read.pass}), cause =>
-			FlightsError.make({cause: Option.some(cause), message: 'The Wallet pass could not be read.'})
+// A rebooking can replace the service id. Only follow a removed flight to a new one
+// when the same ticket identifies a single replacement on that route and date.
+function sameTicket(before: Flight, after: Flight) {
+	return (
+		samePlace(before.from, after.from) &&
+		samePlace(before.to, after.to) &&
+		daysBetween(before.departs, before.from.timeZone, after.departs, after.from.timeZone) === 0 &&
+		Array.some(before.travellers, person =>
+			Option.exists(person.ticket, ticket =>
+				Array.some(after.travellers, other => Option.contains(other.ticket, ticket))
+			)
 		)
-	}
-	if (file.type === 'application/pdf') {
-		return yield* Effect.mapError(TicketSource.cases.pdf.makeEffect({pdf: yield* read.pdf}), cause =>
-			FlightsError.make({cause: Option.some(cause), message: 'The booking PDF could not be read.'})
-		)
-	}
-	return yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* read.image}), cause =>
-		FlightsError.make({cause: Option.some(cause), message: read.imageError})
 	)
-})
-
-export type TicketSelection = typeof TicketSelection.Type
-export const TicketSelection = Schema.instanceOf(PickedBooking)
-
-// `attempt` counts the imports the draft started and never goes back, so a reply names the one it answers.
-export class BookingDraft extends Schema.Class<BookingDraft, {readonly brand: unique symbol}>('trips/BookingDraft')({
-	attempt: Schema.Int,
-	error: Schema.OptionFromUndefinedOr(Schema.String),
-	open: Schema.Boolean,
-	selection: Schema.OptionFromUndefinedOr(TicketSelection),
-	state: Schema.Literals(['ready', 'importing', 'refused', 'retry'])
-}) {
-	static readonly empty = BookingDraft.make({
-		attempt: 0,
-		error: Option.none(),
-		open: false,
-		selection: Option.none(),
-		state: 'ready' as const
-	})
-
-	static importing(paste: BookingDraft) {
-		return paste.state === 'importing' || paste.state === 'refused'
-	}
-
-	// Whether a reply is to the import the draft waits on, never one a reset or a later import left behind.
-	static awaits(paste: BookingDraft, attempt: number) {
-		return BookingDraft.importing(paste) && paste.attempt === attempt
-	}
-
-	// An empty draft that still counts the imports before it.
-	static cleared(paste: BookingDraft, options: {readonly open: boolean}) {
-		return BookingDraft.make(Struct.assign(BookingDraft.empty, {attempt: paste.attempt, open: options.open}))
-	}
 }
 
-export type ImportIntent = typeof ImportIntent.Type
-export const ImportIntent = Schema.TaggedUnion({
-	File: {selection: Schema.OptionFromUndefinedOr(TicketSelection)},
-	Text: {text: Schema.String}
-})
-
-export function bookingFile(selection: Option.Option<TicketSelection>) {
-	return ImportIntent.cases.File.make({selection})
+function uniqueMatch(flight: Flight, candidates: FlightList) {
+	const matches = Array.filter(candidates, other => sameTicket(flight, other))
+	return matches.length === 1 ? Array.head(matches) : Option.none<Flight>()
 }
 
-export class BookingCapture extends Schema.Class<BookingCapture, {readonly brand: unique symbol}>(
-	'trips/BookingCapture'
-)({dropped: Schema.Boolean, input: Schema.OptionFromOptional(ImportIntent)}) {}
-
-// The draft a capture leaves, and the import it starts, if any.
-export type BookingStart = {readonly draft: BookingDraft; readonly intent: Option.Option<ImportIntent>}
-
-export function startBooking(paste: BookingDraft, request: BookingCapture) {
-	if ((!paste.open && !request.dropped) || (Option.isNone(request.input) && Option.isNone(paste.selection))) {
-		return Option.none<BookingStart>()
-	}
-	if (BookingDraft.importing(paste)) {
-		return Option.as(request.input, {
-			draft: BookingDraft.make(Struct.assign(paste, {state: 'refused' as const})),
-			intent: Option.none<ImportIntent>()
-		})
-	}
-	// A submitted form repeats its text on Retry. Reuse its original receipt unless the text changed.
-	const input = Option.filter(
-		request.input,
-		next =>
-			!ImportIntent.isAnyOf(['Text'])(next) ||
-			!Option.exists(paste.selection, picked => Option.contains(picked.text, String.trim(next.text)))
+export function changedNumbers(before: FlightList, after: FlightList, marked: readonly FlightId[]) {
+	const changed = HashSet.fromIterable(marked)
+	const old = Record.fromIterableBy(before, Struct.get('id'))
+	const kept = HashSet.fromIterable(Array.map(after, Struct.get('id')))
+	const removed = Array.filter(before, flight => flight.mode === 'flight' && !HashSet.has(kept, flight.id))
+	const added = Array.filter(after, flight => flight.mode === 'flight' && !Record.has(old, flight.id))
+	return pipe(
+		after,
+		Array.filter(flight => flight.mode === 'flight' && String.isNonEmpty(flight.number)),
+		Array.filter(flight => {
+			if (HashSet.has(changed, flight.id)) return true
+			return pipe(
+				Record.get(old, flight.id),
+				Option.orElse(() =>
+					Option.filter(uniqueMatch(flight, removed), former => Option.isSome(uniqueMatch(former, added)))
+				),
+				Option.exists(
+					former =>
+						String.isNonEmpty(former.number) &&
+						(former.airlineCode !== flight.airlineCode || tripNumberOf(former.number) !== tripNumberOf(flight.number))
+				)
+			)
+		}),
+		Array.map(Struct.get('id'))
 	)
-	const replaced = Option.match(input, {
-		onNone: () => paste.selection,
-		onSome: ImportIntent.match({File: file => file.selection, Text: () => Option.none<TicketSelection>()})
-	})
-	return Option.some<BookingStart>({
-		draft: BookingDraft.make(
-			Struct.assign(paste, {
-				attempt: Number.increment(paste.attempt),
-				error: Option.none(),
-				open: true,
-				selection: replaced,
-				state: 'importing' as const
-			})
-		),
-		intent: Option.orElse(input, () => Option.map(paste.selection, selection => bookingFile(Option.some(selection))))
-	})
 }
 
-export function importButton(options: {retry: boolean}, otherwise: string) {
-	return options.retry ? 'Retry import' : otherwise
-}
-
-// What a title says when its board isn't current: a saved copy, or the live one kept through an outage; nothing when it is, or while a saved copy waits a moment for the live one.
-export function notCurrent(screen: {readonly local: boolean; readonly settling: boolean; readonly stale: boolean}) {
-	if (screen.local) return screen.settling ? undefined : SAVED_VIEW
-	if (screen.stale) return 'Couldn’t refresh Trips'
-	return undefined
+// Board timestamps come from the successful read or saved snapshot, never the failed refresh.
+export function notCurrent(read: ReturnType<typeof shownBoard>, overdue: Option.Option<string> = Option.none()) {
+	if (read.settling) return undefined
+	if (!read.local && !read.stale) return Option.getOrUndefined(overdue)
+	const reason =
+		read.failureReason ?? (read.local ? 'Showing saved trips while reconnecting.' : 'Connection lost. Reconnecting…')
+	const summary = Option.match(read.updatedAt, {
+		onNone: () => reason,
+		onSome: at => `${reason} Last updated ${inZone(at, 'day')} at ${inZone(at, 'minute')}.`
+	})
+	return Option.match(overdue, {onNone: () => summary, onSome: detail => `${summary} ${detail}`})
 }
 
 // The saved board shows at once in place of a live one not yet read, through a pending sign-in, a stall and an outage, but never after a refusal; the reads layer withholds the copy once credentials change or the account is blocked. It takes no writes, and it says it is saved only once the live read failed, the server is out of reach or the first moments passed.
@@ -168,11 +86,21 @@ export function shownBoard(model: {
 }) {
 	const problem = Option.orElse(blockingFailure(model.account), () => blockingFailure(model.board))
 	const live = AsyncResult.value(model.board)
+	const previous = AsyncResult.isFailure(model.board) ? model.board.previousSuccess : Option.none()
+	const success = AsyncResult.isSuccess(model.board) ? Option.some(model.board) : previous
 	const local = Option.filter(
 		model.copy,
 		() => Option.isNone(live) && !isDeniedCause(Option.getOrElse(problem, () => Cause.empty))
 	)
 	return {
+		failureReason: AsyncResult.isFailure(model.board)
+			? pipe(
+					Cause.findErrorOption(model.board.cause),
+					Option.filter(Schema.is(FlightsError)),
+					Option.map(Struct.get('message')),
+					Option.getOrUndefined
+				)
+			: undefined,
 		local: Option.isSome(local),
 		problem: Option.filter(problem, () => Option.isNone(local)),
 		settling: Option.isSome(local) && model.reachable && !model.waited && Option.isNone(problem),
@@ -183,7 +111,15 @@ export function shownBoard(model: {
 			Option.map(Struct.get('board')),
 			Option.orElse(() => live)
 		),
-		stale: Option.isSome(live) && AsyncResult.isFailure(model.board) && Option.isNone(problem)
+		stale:
+			Option.isSome(live) &&
+			(!model.reachable || AsyncResult.isFailure(model.board) || AsyncResult.isFailure(model.account)) &&
+			Option.isNone(problem),
+		updatedAt: pipe(
+			local,
+			Option.map(Struct.get('savedAt')),
+			Option.orElse(() => Option.map(success, result => DateTime.makeUnsafe(result.timestamp)))
+		)
 	}
 }
 
@@ -229,11 +165,11 @@ function answered(status: number, said: Option.Option<string>, unmatched: Option
 	if (status === 0) {
 		return {
 			cause: Option.match(said, {
-				onNone: Function.constant('Trips couldn’t be reached.'),
-				onSome: text => `Trips couldn’t be reached. ${text}`
+				onNone: Function.constant('Check Trips before sending again. Trips couldn’t be reached.'),
+				onSome: text => `Check Trips before sending again. Trips couldn’t be reached. ${text}`
 			}),
 			state: 'failed' as const,
-			title: NOT_SENT
+			title: UNCONFIRMED
 		}
 	}
 	if (status >= 200 && status < 300) {
@@ -251,20 +187,20 @@ function answered(status: number, said: Option.Option<string>, unmatched: Option
 		})
 	}
 	if (status === 401) {
-		return {cause: 'Trips needs you to sign in again. Sign in, then Retry.', state: 'failed' as const, title: NOT_SENT}
+		return {cause: 'Sign in to Trips before sending again.', state: 'failed' as const, title: UNCONFIRMED}
 	}
 	if (status === 403) {
 		return {
 			cause: Option.getOrElse(said, Function.constant('Trips refused this iPhone’s sign-in.')),
 			state: 'failed' as const,
-			title: NOT_SENT
+			title: UNCONFIRMED
 		}
 	}
 	if (status === 408 || status === 429 || status >= 500) {
 		return {
 			cause: Option.getOrElse(said, () => `Trips is unavailable right now (HTTP ${status}).`),
 			state: 'failed' as const,
-			title: NOT_SENT
+			title: UNCONFIRMED
 		}
 	}
 	if (status >= 400) {
@@ -274,19 +210,19 @@ function answered(status: number, said: Option.Option<string>, unmatched: Option
 			title: 'Booking not added'
 		}
 	}
-	return {cause: `Trips answered unexpectedly (HTTP ${status}).`, state: 'failed' as const, title: NOT_SENT}
+	return {cause: `Trips answered unexpectedly (HTTP ${status}).`, state: 'failed' as const, title: UNCONFIRMED}
 }
 
-// The share as Trips says it: what happened, its cause in words, and whether Retry can help.
+// The share as Trips says it: what happened, its cause in words, and whether another send can help.
 export function queuedShare(share: NativeShare) {
 	return QueuedShare.make({
 		id: share.id,
 		...NativeShare.match(share, {
 			Answered: found => answered(found.status, spoken(found.message), found.unmatched),
 			Interrupted: () => ({
-				cause: 'The upload stopped before Trips answered.',
+				cause: 'Check Trips before sending again. The upload stopped before Trips answered.',
 				state: 'failed' as const,
-				title: NOT_SENT
+				title: UNCONFIRMED
 			}),
 			Sending: () => ({cause: '', state: 'sending' as const, title: ''})
 		})

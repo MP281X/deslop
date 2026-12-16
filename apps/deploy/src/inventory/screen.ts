@@ -1,7 +1,6 @@
 import {
 	DateTime,
 	Duration,
-	Match,
 	Array,
 	Function,
 	Number,
@@ -17,8 +16,9 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {APP_TITLES} from '@deslop/components/apps'
 import {ageOf, inZone} from '@deslop/components/format'
-import {appMarks, brandMarks} from '@deslop/components/marks'
+import {appMarks, brandMarks, executableMark} from '@deslop/components/marks'
 import type {State} from '@deslop/components/tokens'
 
 import {DeployReadFailure} from '#reads'
@@ -28,6 +28,8 @@ import {InventoryItem, InventoryWatch, ItemId} from './contract.ts'
 import type {ProcessTrack} from './contract.ts'
 import {rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
+
+import {processSymbol} from '#processes/shared.ts'
 
 const ROW_SOURCES: Readonly<Record<string, string>> = {
 	docker: 'Docker',
@@ -71,7 +73,7 @@ export function accessLabel(site: InventoryItem) {
 
 function schedule(next: Option.Option<DateTime.Utc>) {
 	return Option.match(next, {
-		onNone: () => ({text: 'None scheduled', tone: 'inactive'}) as const,
+		onNone: () => ({text: '—', tone: 'inactive'}) as const,
 		onSome: at => ({text: `Next ${inZone(at, 'minute')}`, tone: 'scheduled'}) as const
 	})
 }
@@ -97,7 +99,12 @@ export function problemOf(item: InventoryItem, now: DateTime.Utc) {
 	)
 }
 
-export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
+export const JOB_SYMBOL = 'clock' as const
+export const RESTART_SYMBOL = 'arrow.clockwise' as const
+
+export function restartsCount(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
+	return Array.countBy(restarts, at => Duration.toHours(DateTime.distance(at, now)) <= 1)
+}
 
 export class Badge extends Schema.Class<Badge, {readonly brand: unique symbol}>('deploy/Badge')({
 	label: Schema.String,
@@ -146,26 +153,50 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restarts: readon
 	return Option.some(Badge.make({label: reason, symbol: 'exclamationmark.triangle', text: reason, tone: item.health}))
 }
 
-// A row of the list: its section, when a job runs next and what its badge says.
-export function listItem(row: Pick<Row, 'item'>, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
-	const job = Option.contains(row.item.scheduled, true)
+const TITLES: Readonly<Record<string, string>> = {...APP_TITLES, auth: 'Auth'}
+
+export function workloadTitle(item: InventoryItem) {
+	const name = workloadName(item)
+	return pipe(
+		TITLES,
+		Record.get(name),
+		Option.getOrElse(() => name)
+	)
+}
+
+export function workloadPage(item: InventoryItem) {
+	if (Option.contains(item.scheduled, true)) return 'jobs' as const
+	if (item.kind === 'service' && String.startsWith(item.name, 'preview-')) return 'previews' as const
+	return 'apps' as const
+}
+
+export function listItem(row: Omit<Row, 'listeners'>, now: DateTime.Utc, restarts: readonly DateTime.Utc[]) {
+	const page = workloadPage(row.item)
+	const job = page === 'jobs'
+	const status = itemStatus(row.item)
+	const next = schedule(row.item.next)
 	return {
 		badge: badgeOf(row.item, now, restarts),
 		id: row.item.id,
 		item: row.item,
 		job,
-		next: schedule(row.item.next),
+		next,
+		page,
+		previewUrl:
+			page === 'previews'
+				? pipe(
+						[row.item, ...row.exposures],
+						Array.map(Struct.get('url')),
+						Array.getSomes,
+						Array.findFirst(url => URL.canParse(url) && Option.isSome(String.match(url, /^https?:\/\//iu))),
+						Option.getOrUndefined
+					)
+				: undefined,
 		reason: problemOf(row.item, now),
-		section: pipe(
-			Match.value(row.item),
-			Match.when(() => job, Function.constant('Jobs')),
-			Match.when({kind: 'container'}, Function.constant('Containers')),
-			Match.when({name: String.startsWith('preview-')}, Function.constant('Previews')),
-			Match.when({name: String.startsWith('deslop-')}, Function.constant('Apps')),
-			Match.orElse(Function.constant('Services'))
-		),
-		status: itemStatus(row.item),
-		title: workloadName(row.item)
+		restarts: restartsCount(restarts, now),
+		status,
+		title: workloadTitle(row.item),
+		trailing: job && !row.item.running && Option.isSome(row.item.next) ? next.text : status.text
 	}
 }
 
@@ -214,7 +245,7 @@ export const brands = [
 // A workload's logo: our own app's icon, else the brand of the program it runs. A white `pale` mark needs a dark backing.
 export function markOf(name: string, item: Option.Option<InventoryItem>) {
 	const app = Option.getOrUndefined(
-		Record.get<string, string>(appMarks, Array.headNonEmpty(String.split(name, /[ -]/u)))
+		Record.get<string, string>(appMarks, String.toLowerCase(Array.headNonEmpty(String.split(name, /[ -]/u))))
 	)
 	if (Predicate.isNotUndefined(app)) return {pale: false, pixel: true, source: app}
 	const process = pipe(
@@ -230,6 +261,8 @@ export function markOf(name: string, item: Option.Option<InventoryItem>) {
 				).label.name
 		})
 	)
+	const program = Option.getOrUndefined(Option.orElse(executableMark(name), () => executableMark(process)))
+	if (Predicate.isNotUndefined(program)) return {pale: false, pixel: false, source: program}
 	return pipe(
 		brands,
 		Array.findFirst(candidate => Option.isSome(String.match(`${name} ${process}`, candidate.pattern))),
@@ -238,20 +271,31 @@ export function markOf(name: string, item: Option.Option<InventoryItem>) {
 	)
 }
 
-// Our own app's icon names the app, so its row needs no name beside it; any other mark doesn't say which workload it is.
-export function recognizable(name: string, item: InventoryItem) {
-	return markOf(name, Option.some(item))?.pixel === true
+// What the list says at first glance, in the mark's corner: a failure or warning as a dot. Recorded starts appear beside the name with their count.
+export function cornerOf(app: {readonly status: Status}) {
+	return {state: app.status.tone === 'error' || app.status.tone === 'warning' ? app.status.tone : undefined}
 }
 
-// What the list says at first glance, in the mark's corner: a failure or warning as a dot, else a start recorded in the hour.
-export function cornerOf(app: {readonly badge: Option.Option<Badge>; readonly status: Status}) {
-	const state = app.status.tone === 'error' || app.status.tone === 'warning' ? app.status.tone : undefined
+function executableArtwork(name: string) {
+	return pipe(
+		brands,
+		Array.findFirst(candidate => Option.isSome(String.match(name, candidate.pattern))),
+		Option.map(entry => ({pale: entry.pale, source: entry.source}))
+	)
+}
 
+export function processMark(name: string, title = '') {
+	const found = Option.orElse(executableArtwork(name), () =>
+		String.isNonEmpty(title) ? executableArtwork(title) : Option.none()
+	)
 	return {
-		badge: Option.exists(app.badge, badge => badge.symbol === 'arrow.clockwise')
-			? ('arrow.clockwise' as const)
-			: undefined,
-		state
+		pale: Option.exists(found, Struct.get('pale')),
+		source: pipe(
+			executableMark(name),
+			Option.orElse(() => executableMark(title)),
+			Option.orElse(() => Option.map(found, Struct.get('source')))
+		),
+		symbol: processSymbol(name)
 	}
 }
 

@@ -10,13 +10,13 @@ import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {AuthError, AuthReason, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {SignedAccount} from '@deslop/runtime/shared/identity'
 
 import {SignIns, loginCookie} from './server.ts'
 
 import {AppSignIn, GitHubOAuthState, GitHubUser, PendingSignIn, SignInParams} from '#github/contract.ts'
 import {pendingSignIns} from '#github/pending.ts'
 import {GitHub} from '#github/server.ts'
-import {SignedAccount} from '#identity/contract.ts'
 import {Identity} from '#identity/server.ts'
 import {Member} from '#people/contract.ts'
 import {People} from '#people/server.ts'
@@ -172,7 +172,7 @@ it.layer(layer())(test => {
 			assert.deepStrictEqual(
 				[refused.target, refused.session],
 				[
-					`/?${new URLSearchParams({error: 'The sign-in expired; sign in again', next: 'https://stash.example.test/'})}`,
+					`https://gateway.example.test/?${new URLSearchParams({error: 'The sign-in expired; sign in again', next: 'https://stash.example.test/'})}`,
 					Option.none()
 				]
 			)
@@ -180,7 +180,7 @@ it.layer(layer())(test => {
 			assert.deepStrictEqual(
 				[cancelled.target, cancelled.session],
 				[
-					`/?${new URLSearchParams({error: 'GitHub sign-in was cancelled', next: 'https://stash.example.test/'})}`,
+					`https://gateway.example.test/?${new URLSearchParams({error: 'GitHub sign-in was cancelled', next: 'https://stash.example.test/'})}`,
 					Option.none()
 				]
 			)
@@ -201,7 +201,7 @@ it.layer(layer())(test => {
 			}
 			assert.equal(
 				yield* signIns.signOut(new URLSearchParams(), Headers.fromInput({origin: 'https://auth.example.test'})),
-				'https://auth.example.test/'
+				'https://gateway.example.test/'
 			)
 		})
 	)
@@ -213,18 +213,27 @@ const purposes = MutableRef.make(Array.empty<IdentifyPurpose>())
 
 it.layer(layer(admission, forgotten, purposes))(test =>
 	test.effect(
-		'only the matching native flow returns on approval, refuses on denial and forgets only its session on expiry',
+		'Gateway shows waiting sessions, and only the matching native flow can finish after approval',
 		Effect.fnUntraced(function* () {
 			const signIns = yield* SignIns
 			const awaiting = yield* signIns.finish(
 				new URLSearchParams({code: 'code', state: 'stash'}),
 				Headers.fromInput({cookie: `${loginCookie('stash')}=stash`})
 			)
-			const ownAuth = yield* signIns.finish(
-				new URLSearchParams({code: 'code', state: 'auth'}),
-				Headers.fromInput({cookie: `${loginCookie('auth')}=auth`})
+			const browser = yield* signIns.finish(
+				new URLSearchParams({code: 'code', state: 'state'}),
+				Headers.fromInput({cookie: `${loginCookie('state')}=state`})
 			)
-			assert.equal(ownAuth.target, 'https://auth.example.test/signed-in/auth?session=secret')
+			assert.equal(
+				browser.target,
+				`https://gateway.example.test/?${new URLSearchParams({next: 'https://stash.example.test/'})}`
+			)
+			assert.isTrue(Option.isSome(browser.session))
+			const ownGateway = yield* signIns.finish(
+				new URLSearchParams({code: 'code', state: 'gateway'}),
+				Headers.fromInput({cookie: `${loginCookie('gateway')}=gateway`})
+			)
+			assert.equal(ownGateway.target, 'https://auth.example.test/signed-in/gateway?session=secret')
 			assert.equal(awaiting.target, '/auth/github/wait?app=stash&state=stash')
 			assert.isTrue(Option.isNone(awaiting.session))
 			const sealed = Option.getOrThrow(awaiting.waiting)
@@ -233,7 +242,7 @@ it.layer(layer(admission, forgotten, purposes))(test =>
 			})
 			const wait = signIns.wait(new URLSearchParams({app: 'stash', state: 'stash'}), headers)
 			assert.isTrue(Option.isNone(yield* wait))
-			assert.deepStrictEqual(MutableRef.get(purposes), ['verify', 'verify', 'verify'])
+			assert.deepStrictEqual(MutableRef.get(purposes), ['verify', 'verify', 'verify', 'verify'])
 			assert.isTrue(
 				Result.isFailure(
 					yield* Effect.result(signIns.wait(new URLSearchParams({app: 'deploy', state: 'stash'}), headers))

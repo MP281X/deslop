@@ -7,7 +7,7 @@ import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 export type AiProvider = typeof AiProvider.Type
-export const AiProvider = Schema.Literals(['opencode', 'anthropic', 'openai'])
+export const AiProvider = Schema.Literals(['anthropic', 'openai', 'opencode'])
 export type AiKeySecret = typeof AiKeySecret.Type
 export const AiKeySecret = Schema.String.check(
 	Schema.isPattern(/^(?:oc_sk_|sk-)[A-Za-z0-9_-]+$/u, {

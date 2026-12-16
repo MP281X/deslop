@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Option, pipe} from 'effect'
 
-import {roomPosition} from './shared.ts'
+import {cursorLayout, roomPosition} from './shared.ts'
 
 import {MoveVisitor} from '#presence/contract.ts'
 
@@ -47,4 +47,37 @@ it('keeps a finger scrolling the page where it rests on screen, and moves the cu
 		Array.makeBy(6, step => roomPosition([{clientX: 120 + step * 12, clientY: 400 - step * 40}], DUO))
 	)
 	assert.deepStrictEqual(meaningfulSteps(swipe), Array.replicate(true, 5))
+})
+
+it('keeps cursors inside the viewport after resizing to smaller screens and hides labels over the reading column', () => {
+	const DESKTOP = {height: 982, width: 1512}
+	const SAFARI = {height: 678, width: 382}
+	const point = Option.getOrThrow(roomPosition([{clientX: 1480, clientY: 970}], DESKTOP))
+
+	const onDesktop = cursorLayout({github: false, name: 'You', ...point}, DESKTOP)
+	assert.isFalse(onDesktop.over)
+	assert.isTrue(onDesktop.flipped)
+	assert.isAtMost(onDesktop.x, DESKTOP.width)
+	assert.isTrue(onDesktop.upward)
+	assert.isAtMost(onDesktop.y, DESKTOP.height)
+
+	// After resizing down to Duo folded / Safari, the same room coordinates stay strictly on screen.
+	const onDuo = cursorLayout({github: false, name: 'You', ...point}, DUO)
+	assert.isTrue(onDuo.over)
+	assert.isAtLeast(onDuo.x, 0)
+	assert.isAtMost(onDuo.x, DUO.width)
+	assert.isAtLeast(onDuo.y, 0)
+	assert.isTrue(onDuo.upward)
+	assert.isAtMost(onDuo.y, DUO.height)
+
+	// A long GitHub name near the left edge of a narrow screen hides its label and stays unflipped so the icon stays on screen.
+	const narrowLeft = cursorLayout(
+		{github: true, name: 'a-very-long-github-username-for-testing', x: 0.02, y: 0.999999},
+		SAFARI
+	)
+	assert.isTrue(narrowLeft.over)
+	assert.isFalse(narrowLeft.flipped)
+	assert.isAtLeast(narrowLeft.x, 0)
+	assert.isTrue(narrowLeft.upward)
+	assert.isAtMost(narrowLeft.y, SAFARI.height)
 })

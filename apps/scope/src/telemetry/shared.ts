@@ -1,7 +1,90 @@
-import {Array, HashSet, Option, String, pipe} from 'effect'
+import {Array, Duration, Function, HashSet, Option, String, pipe} from 'effect'
 
 import {LOG_LEVELS, SpanLocator} from './contract.ts'
-import type {LogLevel, TraceSpan} from './contract.ts'
+import type {AppState, LogLevel, OperationState, TraceSpan} from './contract.ts'
+
+// Minimum passing baseline samples required to establish a reliable usual duration.
+export const BASELINE_MIN_SAMPLES = 5
+// Historical lookback for the usual baseline duration (7 days).
+export const BASELINE_DAYS = 7
+// Excess above usual must exceed both a relative ratio and a small ms floor so fast-op jitter never flashes orange.
+export const EXCESS_RATIO = 1.05
+export const EXCESS_MIN_MS = 5
+// Reliable operation-level slowness thresholds.
+export const SLOW_RATIO = 1.5
+export const SLOW_MIN_EXCESS_MS = 50
+export const SINGLE_SLOW_RATIO = 2.5
+export const SINGLE_SLOW_MIN_EXCESS_MS = 200
+
+export const OPERATION_STATE_RANK: Readonly<Record<OperationState, number>> = {
+	failing: 0,
+	healthy: 4,
+	partial: 1,
+	recovered: 3,
+	slow: 2
+}
+
+export const APP_STATE_RANK: Readonly<Record<AppState, number>> = {...OPERATION_STATE_RANK, quiet: 5}
+
+// Excess duration above a reliable usual baseline; returns 0 when within usual or when no reliable baseline exists.
+export function excessOverUsual(durationMs: number, usualMs: Option.Option<number>) {
+	return Option.match(usualMs, {
+		onNone: Function.constant(0),
+		onSome: usual => {
+			if (usual < 0 || durationMs <= usual * EXCESS_RATIO) return 0
+			const delta = durationMs - usual
+			return delta >= EXCESS_MIN_MS ? delta : 0
+		}
+	})
+}
+
+// Whether an operation's current duration is reliably slower than its usual baseline.
+export function isReliablySlow(duration: Duration.Duration, usual: Option.Option<Duration.Duration>, count: number) {
+	if (count <= 0) return false
+	return Option.match(usual, {
+		onNone: Function.constFalse,
+		onSome: baseline => {
+			const currentMs = Duration.toMillis(duration)
+			const usualMs = Duration.toMillis(baseline)
+			const excess = currentMs - usualMs
+			if (count >= 2) return currentMs >= usualMs * SLOW_RATIO && excess >= SLOW_MIN_EXCESS_MS
+			return currentMs >= usualMs * SINGLE_SLOW_RATIO && excess >= SINGLE_SLOW_MIN_EXCESS_MS
+		}
+	})
+}
+
+// Classify an operation from settled window outcomes and a reliable usual baseline:
+// - failing: all runs failed, or an unbroken streak of 2+ failures at the tail.
+// - recovered: failed earlier in the window, then cleanly recovered (no interleaved flapping, or 3+ consecutive trailing passes).
+// - partial: mixed passes and failures that are neither fully down nor cleanly recovered.
+// - slow: all runs passed, and duration reliably exceeds usual.
+// - healthy: all runs passed within usual duration (or insufficient baseline to claim slow).
+export function classifyOperationState(stats: {
+	readonly count: number
+	readonly failures: number
+	readonly interleavedPasses: number
+	readonly p50Ms: Duration.Duration
+	readonly trailingFailures: number
+	readonly trailingPasses: number
+	readonly usualMs: Option.Option<Duration.Duration>
+}): OperationState {
+	if (stats.failures > 0) {
+		if (stats.failures === stats.count || stats.trailingFailures >= 2) return 'failing'
+		if (stats.trailingPasses >= 1) {
+			if (stats.interleavedPasses === 0 || stats.trailingPasses >= 3) return 'recovered'
+			return 'partial'
+		}
+		return 'partial'
+	}
+	return isReliablySlow(stats.p50Ms, stats.usualMs, stats.count) ? 'slow' : 'healthy'
+}
+
+// Roll up operation states to an app's state, worst active condition first; an app with no runs in the window is quiet.
+export function rollupAppState(states: readonly OperationState[]): AppState {
+	return Array.reduce<OperationState, AppState>(states, 'quiet', (worst, state) =>
+		APP_STATE_RANK[state] < APP_STATE_RANK[worst] ? state : worst
+	)
+}
 
 // The diagnostic a failed span is remembered by: its exception's message or its status line, first line only, no stack trace.
 export function diagnosis(span: {readonly error: Option.Option<string>; readonly exception: Option.Option<string>}) {

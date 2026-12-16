@@ -1,10 +1,9 @@
-import {Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Record, Schema, Stream, Tuple, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {chooseRow} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import {missingSelectionMotion} from '@deslop/components/navigation'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -14,11 +13,13 @@ import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
-import {DeployReads, DeployRoute, appOf, isDetail} from './reads.ts'
-import {Model, Message, missingApp, screenOf, selectHistory} from './workspace/screen.ts'
+import {DeployReads, DeployRoute, Page, appOf, isDetail} from './reads.ts'
+import {Model, Message, missingApp, pageOf, pageSearch, screenOf, selectHistory} from './workspace/screen.ts'
 
+import {type Metric, inventoryHistory, nextSort, toggleRoot} from '#home/screen.ts'
 import {type AppId, ItemId} from '#inventory/contract.ts'
-import {rowsOf} from '#inventory/screen.ts'
+import {rowsOf, workloadPage} from '#inventory/screen.ts'
+import {historyApp, itemOwner} from '#inventory/shared.ts'
 import {serviceNotifications} from '#push/screen.ts'
 
 // A job returns to the service it opened from, anything else to the list.
@@ -26,6 +27,82 @@ const navigation = workspaceNavigation(DeployRoute, routeDepth, (previous, targe
 	if (!isDetail(target)) return Option.contains(routeDepth(previous), 0)
 	return Option.contains(routeDepth(previous), 1) && Equal.equals(appOf(previous), appOf(target))
 })
+
+function subscriptions(model: Model) {
+	// Collapsing changes presentation only. The same read keeps its history across a fold or outage.
+	const overviewApps =
+		DeployRoute.isAnyOf(['Home'])(model.route) && pageOf(model.route) === 'apps'
+			? pipe(
+					rowsOf(model.inventory),
+					Array.filter(
+						row => workloadPage(row.item) === 'apps' && row.item.kind !== 'port' && row.item.kind !== 'exposure'
+					),
+					Array.flatMap(row => Option.toArray(historyApp(row.item))),
+					Array.dedupe
+				)
+			: Array.empty<AppId>()
+	return [
+		serviceNotifications,
+		...Array.map(overviewApps, id =>
+			Subscription.make(`tracks:${id}`, id, app =>
+				observeRead(
+					DeployReads.useSync(reads => reads.app(app)),
+					result => Message.Tracks({id: app, result})
+				)
+			)
+		),
+		Router.subscription(DeployRoute, model.route, route => Message.Route({route})),
+		Subscription.make(
+			'detail-pane',
+			observeDetailPane(visible => Message.ImplicitDetailVisibility({visible}))
+		),
+		DeployRoute.isAnyOf(['Home'])(model.route) &&
+			Subscription.make(
+				'inventory',
+				observeRead(
+					DeployReads.useSync(reads => reads.inventory),
+					result => Message.Inventory({result})
+				)
+			),
+		DeployRoute.isAnyOf(['Home'])(model.route) &&
+			Subscription.make(
+				'metrics',
+				observeRead(
+					DeployReads.useSync(reads => reads.metrics),
+					result => Message.Metrics({result})
+				)
+			),
+		DeployRoute.isAnyOf(['Home'])(model.route) &&
+			Subscription.make(
+				'starts',
+				observeRead(
+					DeployReads.useSync(reads => reads.starts),
+					result => Message.Starts({result})
+				)
+			),
+		DeployRoute.isAnyOf(['Home'])(model.route) &&
+			Subscription.make(
+				'account',
+				Stream.unwrap(
+					DeployReads.useSync(reads =>
+						observeRead(reads.account, result =>
+							Message.Account({signOutAccount: signOutAccount({account: result, saved: reads.savedSignOut()})})
+						)
+					)
+				)
+			),
+		Option.getOrUndefined(
+			Option.map(model.effectiveApp, id =>
+				Subscription.make('app', id, app =>
+					observeRead(
+						DeployReads.useSync(reads => reads.app(app)),
+						result => Message.AppHistory({id: app, result})
+					)
+				)
+			)
+		)
+	]
+}
 
 const Screen = Component.define({
 	message: Message,
@@ -39,7 +116,7 @@ const Screen = Component.define({
 		metrics: AsyncResult.initial(),
 		route: props.route,
 		starts: AsyncResult.initial(),
-		tracks: AsyncResult.initial()
+		tracks: {}
 	})
 }).make({
 	init: $ => ({
@@ -47,130 +124,46 @@ const Screen = Component.define({
 		context: AsyncResult.initial(),
 		defaultApp: Option.none(),
 		effectiveApp: Option.none(),
-		expanded: Option.none(),
+		expanded: [],
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
 		processDays: AsyncResult.initial(),
 		route: $.props.route,
 		signOutAccount: Option.none(),
+		sort: Option.none(),
 		starts: AsyncResult.initial(),
-		tracks: AsyncResult.initial()
+		tracks: {}
 	}),
 	parts: (p, model) => ({
 		...screenOf(model, p.props.now),
-		choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
-			el.on(event, value => {
-				const action = Option.getOrUndefined(id(value))
-				if (Predicate.isUndefined(action)) return undefined
-				if (action === 'resources' || action === 'exposures') {
-					return Message.ShowPage({exposures: action === 'exposures'})
-				}
-				return undefined
-			})
-		),
+		choose: p.part(chooseToolbar(Page, choice => Message.ShowPage({page: choice.id}))),
 		chosen: p.part(
 			chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
 		),
-		expand: p.part((el, id: AppId) => el.on('click', Message.Expand({id}))),
 		expanded: model.expanded,
 		openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
+		order: p.part((el, event: string, metric: Metric) => el.on(event, Message.Sort({metric}))),
+		pageChosen: p.part(
+			chooseRow<Message>({
+				open: id => Option.map(Schema.decodeUnknownOption(Page)(id), page => Message.ShowPage({page}))
+			})
+		),
 		selection: selection(p, {
 			back: Message.Back(),
 			id: appOf(model.route),
 			open: isDetail(model.route),
 			select: id => Message.Select({id: ItemId.make(id)})
 		}),
+		showPage: p.part((el, event: string, page: Page) => el.on(event, Message.ShowPage({page}))),
 		signOutAccount: model.signOutAccount,
-		tracks: model.tracks
+		sort: model.sort,
+		toggleRoot: p.part((el, event: string, id: string) => el.on(event, Message.ToggleRoot({key: id}))),
+		// Exposures keeps only the selected app's subscription alive.
+		track: (id: AppId) =>
+			Option.contains(model.effectiveApp, id) ? Option.some(model.appHistory) : Option.fromUndefinedOr(model.tracks[id])
 	}),
-	subscriptions: $ => [
-		serviceNotifications,
-		Option.getOrUndefined(
-			pipe(
-				$.model.expanded,
-				Option.filter(() => DeployRoute.isAnyOf(['Home'])($.model.route) && Option.isNone($.model.route.search.page)),
-				Option.map(id =>
-					Subscription.make('tracks', id, app =>
-						observeRead(
-							DeployReads.useSync(reads => reads.app(app)),
-							result => Message.Tracks({id: app, result})
-						)
-					)
-				)
-			)
-		),
-		Router.subscription(DeployRoute, $.model.route, route => Message.Route({route})),
-		Subscription.make(
-			'detail-pane',
-			observeDetailPane(visible => Message.ImplicitDetailVisibility({visible}))
-		),
-		DeployRoute.isAnyOf(['Home'])($.model.route) &&
-			Subscription.make(
-				'inventory',
-				observeRead(
-					DeployReads.useSync(reads => reads.inventory),
-					result => Message.Inventory({result})
-				)
-			),
-		DeployRoute.isAnyOf(['Home'])($.model.route) &&
-			Subscription.make(
-				'metrics',
-				observeRead(
-					DeployReads.useSync(reads => reads.metrics),
-					result => Message.Metrics({result})
-				)
-			),
-		DeployRoute.isAnyOf(['Home'])($.model.route) &&
-			Subscription.make(
-				'starts',
-				observeRead(
-					DeployReads.useSync(reads => reads.starts),
-					result => Message.Starts({result})
-				)
-			),
-		// Ten days only while a detail is on screen.
-		DeployRoute.isAnyOf(['Home'])($.model.route) &&
-			($.model.implicitDetailVisible || isDetail($.model.route)) &&
-			Subscription.make(
-				'context',
-				observeRead(
-					DeployReads.useSync(reads => reads.context),
-					result => Message.Context({result})
-				)
-			),
-		DeployRoute.isAnyOf(['Home'])($.model.route) &&
-			Subscription.make(
-				'account',
-				Stream.unwrap(
-					DeployReads.useSync(reads =>
-						observeRead(reads.account, result =>
-							Message.Account({signOutAccount: signOutAccount({account: result, saved: reads.savedSignOut()})})
-						)
-					)
-				)
-			),
-		Option.getOrUndefined(
-			Option.map($.model.effectiveApp, id =>
-				Subscription.make('processDays', id, app =>
-					observeRead(
-						DeployReads.useSync(reads => reads.processDays(app)),
-						result => Message.ProcessDays({id: app, result})
-					)
-				)
-			)
-		),
-		Option.getOrUndefined(
-			Option.map($.model.effectiveApp, id =>
-				Subscription.make('app', id, app =>
-					observeRead(
-						DeployReads.useSync(reads => reads.app(app)),
-						result => Message.AppHistory({id: app, result})
-					)
-				)
-			)
-		)
-	],
+	subscriptions: $ => subscriptions($.model),
 	update: {
 		Account: ($, message) => $.evolve({signOutAccount: message.signOutAccount}),
 		AppHistory: ($, message) => {
@@ -186,17 +179,31 @@ const Screen = Component.define({
 				)
 			),
 		Context: ($, message) => $.evolve({context: message.result}),
-		Expand: ($, message) =>
-			$.evolve({
-				expanded: Option.liftPredicate(message.id, id => !Option.contains($.model.expanded, id)),
-				tracks: AsyncResult.initial()
-			}),
 		ImplicitDetailVisibility: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
-		Inventory: ($, message) =>
-			$.evolve(
-				selectHistory($.model, $.model.route, message.result, {implicitDetailVisible: $.model.implicitDetailVisible})
-			),
+		Inventory: ($, message) => {
+			const tracks = pipe(
+				rowsOf(message.result),
+				Array.flatMap(row => {
+					if (row.item.kind !== 'service' && row.item.kind !== 'container') return []
+					if (workloadPage(row.item) !== 'apps') return []
+					const id = itemOwner(row.item)
+					const previous = Record.get($.model.tracks, id)
+					return Option.toArray(
+						Option.map(Option.isSome(historyApp(row.item)) ? previous : inventoryHistory(row.item, previous), result =>
+							Tuple.make(id, result)
+						)
+					)
+				}),
+				Record.fromEntries
+			)
+			return $.evolve({
+				...selectHistory($.model, $.model.route, message.result, {
+					implicitDetailVisible: $.model.implicitDetailVisible
+				}),
+				tracks
+			})
+		},
 		Metrics: ($, message) => $.evolve({metrics: message.result}),
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 		ProcessDays: ($, message) => {
@@ -229,20 +236,16 @@ const Screen = Component.define({
 					Router.patchSearch(
 						DeployRoute,
 						$.model.route,
-						{
-							app: Option.none(),
-							from: Option.none(),
-							page: message.exposures ? Option.some('exposures' as const) : Option.none(),
-							pane: Option.none()
-						},
+						{app: Option.none(), from: Option.none(), page: pageSearch(message.page), pane: Option.none()},
 						{history: 'push', scroll: false}
 					)
 				)
 			)
 		},
+		Sort: ($, message) => $.evolve({sort: nextSort($.model.sort, message.metric)}),
 		Starts: ($, message) => $.evolve({starts: message.result}),
-		Tracks: ($, message) =>
-			Option.contains($.model.expanded, message.id) ? $.evolve({tracks: message.result}) : $.model
+		ToggleRoot: ($, message) => $.evolve({expanded: toggleRoot($.model.expanded, message.key)}),
+		Tracks: ($, message) => $.evolve({tracks: {...$.model.tracks, [message.id]: message.result}})
 	}
 })
 

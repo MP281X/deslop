@@ -1,3 +1,4 @@
+import type {Scope} from 'effect'
 import {
 	Array,
 	Cause,
@@ -8,7 +9,6 @@ import {
 	Function,
 	Layer,
 	Option,
-	Predicate,
 	Redacted,
 	Semaphore,
 	Stream,
@@ -30,16 +30,17 @@ import type {Account} from '@deslop/runtime/shared/schema'
 import {RpcContracts} from '#contracts'
 import type {FlightsReadFailure} from '#reads'
 
-import {reduceFlights, reduceDocuments, changed, applyBooking} from './shared.ts'
+import {changed, reduceDocuments, reduceFlights} from './shared.ts'
 
 import type {RunningActivities} from '#activities/contract.ts'
-import {Board, FlightDocument, FlightsError, ReadBoard} from '#flights/contract.ts'
-import type {BoardEvent, BookingDocument, DocumentId, FlightId, BookingUpload, ImportId} from '#flights/contract.ts'
-import type {ImportIntent, SettledShares, ShareId} from '#flights/screen.ts'
+import {Board, FlightDocument, ReadBoard} from '#flights/contract.ts'
+import type {BoardEvent, BookingDocument, DocumentId, FlightId, FlightsError} from '#flights/contract.ts'
+import type {SettledShares, ShareId} from '#flights/screen.ts'
 import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contract.ts'
 import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
 import {registerPhone, restoreActivities} from '#push/screen.ts'
+import {resumeTicketRead} from '#tickets/screen.ts'
 
 const EMPTY = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
 
@@ -54,26 +55,6 @@ function sameRevision(before: ReadBoard, after: ReadBoard) {
 	)
 }
 
-// A failed subscription can carry the board seen before a save. Keep the error and the newer acknowledgement together.
-export function withAcknowledgement(
-	arriving: AsyncResult.AsyncResult<ReadBoard, FlightsReadFailure>,
-	saved: Option.Option<ReadBoard>
-) {
-	if (AsyncResult.isFailure(arriving) && isDeniedCause(arriving.cause)) return arriving
-	return Option.match(saved, {
-		onNone: () => arriving,
-		onSome: board =>
-			AsyncResult.map(arriving, found =>
-				Option.exists(
-					Option.all([found.cut, board.cut]),
-					cuts => cuts[0].epoch === cuts[1].epoch && cuts[0].revision < cuts[1].revision
-				)
-					? board
-					: found
-			)
-	})
-}
-
 // The bookings the share sheet queued on the iPhone: a look at what is still on its way, and sending one again or letting it go.
 export type ShareQueue = {
 	readonly drop: (id: ShareId) => Effect.Effect<void, FlightsError>
@@ -81,7 +62,7 @@ export type ShareQueue = {
 	readonly settle: Effect.Effect<SettledShares, FlightsError>
 }
 
-// What each host does on its own: the iPhone keeps the board and registers for push, the web accepts drops.
+// What each host does on its own: keeping tickets offline, opening tickets and maps, push and share queue.
 export class Handset extends Context.Service<
 	Handset,
 	{
@@ -91,24 +72,32 @@ export class Handset extends Context.Service<
 			longitude: number
 			name: string
 		}) => Effect.Effect<void, FlightsError>
-		readonly drop: Option.Option<(options: {available: boolean}) => Stream.Stream<ImportIntent>>
-		// Keeps a copy of each ticket on the iPhone and drops the rest, so a pass opens with no connection. Tickets have their own files: saving or losing the board never touches them.
+		// Drops all locally kept ticket copies, such as when a session is refused or signed out.
+		readonly clearDocuments: Effect.Effect<void>
+		// Download current tickets and keep previously downloaded tickets until they leave the board.
 		readonly keepDocuments: <E>(
 			ids: readonly DocumentId[],
-			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>
+			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
+			retained: readonly DocumentId[]
 		) => Effect.Effect<void>
-		// Opens a ticket, from the iPhone's kept copy when it has one.
+		// Wallet opens in the system presenter.
 		readonly openDocument: <E>(
 			id: DocumentId,
 			read: Effect.Effect<BookingDocument, E>
 		) => Effect.Effect<void, E | FlightsError>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
+		// Scoped local URL for an inline PDF or image.
+		readonly previewDocument: <E>(
+			id: DocumentId,
+			read: Effect.Effect<BookingDocument, E>,
+			rendered: Effect.Effect<readonly Uint8Array[], E>
+		) => Effect.Effect<{pages: readonly string[]; uri: string}, E | FlightsError, Scope.Scope>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		// Refreshes existing Live Activities and restarts any iOS dropped.
 		readonly restoreActivities: Option.Option<
 			(running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
 		>
-		// The tickets kept on the device, at once and after each change.
+		// The tickets kept on this device, at once and after each change.
 		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>
 		readonly shares: Option.Option<ShareQueue>
 	}
@@ -163,12 +152,12 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 							Function.flow(
 								Function.identity<Cause.Cause<FlightsReadFailure>>,
 								Option.liftPredicate(isDeniedCause),
-								// A refused board withdraws the saved one for this sign-in, on screen at once and on disk.
+								// A refused board withdraws the saved one and any cached tickets for this sign-in.
 								Option.match({
 									onNone: () => Effect.void,
 									onSome: () => {
 										get.set(refusedAtom, generation)
-										return shell.refuseSnapshot(generation)
+										return Effect.andThen(shell.refuseSnapshot(generation), device.clearDocuments)
 									}
 								})
 							)
@@ -178,19 +167,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				)
 			})
 		)
-		const ackAtoms = Atom.family((_account: Account['id']) =>
-			Atom.make(Option.none<{board: ReadBoard; generation: number}>())
-		)
-		const boardAtoms = Atom.family((account: Account['id']) =>
-			Atom.readable(get => {
-				const saved = Option.getOrUndefined(get(ackAtoms(account)))
-				const generation = get(shell.credentials)
-				return withAcknowledgement(
-					get(streamAtoms(account)),
-					saved?.generation === generation ? Option.some(saved.board) : Option.none()
-				)
-			})
-		)
+		const boardAtoms = streamAtoms
 		// The saved board belongs to the launch sign-in alone: a refusal, new credentials or a block withdraw it at once.
 		const localAtom = Atom.readable(get => {
 			const generation = get(shell.credentials)
@@ -209,7 +186,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 						if (Option.isSome(registry.get(copyAtom))) return
 						registry.set(
 							copyAtom,
-							Option.some(LocalBoard.make({board: Board.make(copy.value.value), signOut: copy.value.signOut}))
+							Option.some(
+								LocalBoard.make({
+									board: Board.make(copy.value.value),
+									savedAt: copy.value.savedAt,
+									signOut: copy.value.signOut
+								})
+							)
 						)
 					})
 				)
@@ -288,11 +271,6 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			onNone: () => Stream.empty,
 			onSome: source => registerPhone(source, Atom.toStream(signedInAtom), recovered, registerToken)
 		})
-		function write<A, E>(effect: Effect.Effect<A, E, Client>) {
-			return Effect.flatMap(shell.writeContext(Client.runtime), context =>
-				writeOutcome(Effect.provideContext(effect, context))
-			)
-		}
 		const runningOn = Effect.fnUntraced(function* (phone: PushPhone) {
 			const registry = yield* AtomRegistry.AtomRegistry
 			return yield* Client.pipe(
@@ -311,21 +289,42 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					found[1]
 				)
 		})
-		function document(id: DocumentId) {
-			return write(Effect.flatMap(Client, call => call('flights.document', {id})))
-		}
+		const sessions = yield* AtomRegistry.AtomRegistry
+		// The socket may reopen while fetching a ticket. Never carry the read to another sign-in.
+		const document = Effect.fn('TripsReads.document')(function* (id: DocumentId) {
+			const generation = sessions.get(shell.credentials)
+			const context = yield* shell.writeContext(Client.runtime)
+			return yield* pipe(
+				Client,
+				Effect.flatMap(call => call('flights.document', {id})),
+				Effect.provideContext(context),
+				resumeTicketRead(() => generation === sessions.get(shell.credentials) && !sessions.get(shell.blocked))
+			)
+		})
+
 		return {
 			account: shell.account,
 			boardAtoms,
 			document,
 			exclusive,
-			generation: shell.credentials,
 			owner: ownerAtom,
 			reachable: shell.reachable,
 			refresh(registry: AtomRegistry.AtomRegistry) {
 				Option.map(registry.get(ownerAtom), account => registry.refresh(streamAtoms(account)))
 			},
-			register: Stream.merge(register, restore),
+			register: pipe(
+				register,
+				Stream.merge(restore),
+				Stream.merge(
+					pipe(
+						Atom.toStream(shell.credentials),
+						Stream.changes,
+						Stream.drop(1),
+						Stream.mapEffect(Function.constant(device.clearDocuments)),
+						Stream.drain
+					)
+				)
+			),
 			// A credential change retires both streams, even for the same owner and revision.
 			remember: Atom.toStream(sessionAtom).pipe(
 				Stream.changes,
@@ -345,12 +344,15 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 									Effect.fnUntraced(
 										function* (board) {
 											const registry = yield* AtomRegistry.AtomRegistry
-											const saved = SavedTrips.make(yield* savedTrips(board, yield* DateTime.now))
+											const savedAt = yield* DateTime.now
+											const saved = SavedTrips.make(yield* savedTrips(board, savedAt))
 
 											if (session.generation === 0 && Option.contains(registry.get(signedInAtom), session.generation)) {
 												registry.set(
 													copyAtom,
-													Option.some(LocalBoard.make({board: Board.make(saved), signOut: session.account.signOut}))
+													Option.some(
+														LocalBoard.make({board: Board.make(saved), savedAt, signOut: session.account.signOut})
+													)
 												)
 											}
 											yield* snapshot.save(session.generation, saved)
@@ -360,13 +362,25 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 								),
 								Stream.merge(
 									live.pipe(
-										Stream.mapEffect(keptTickets),
-										Stream.changesWith(Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())),
-										Stream.switchMap(ids =>
+										Stream.mapEffect(board =>
+											Effect.map(keptTickets(board), ids => ({
+												ids,
+												retained: Array.map(board.documents, Struct.get('id'))
+											}))
+										),
+										Stream.changesWith(
+											Equivalence.Struct({
+												ids: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>()),
+												retained: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())
+											})
+										),
+										Stream.switchMap(tickets =>
 											pipe(
 												Stream.merge(device.activation, recovered),
 												Stream.prepend([undefined]),
-												Stream.mapEffect(Function.constant(device.keepDocuments(ids, document)))
+												Stream.mapEffect(
+													Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained))
+												)
 											)
 										)
 									)
@@ -377,29 +391,23 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					})
 				)
 			),
-			remove: Effect.fn('TripsReads.remove')((id: FlightId) =>
-				write(Effect.flatMap(Client, call => call('flights.remove', {id})))
-			),
-			reopen,
-			save: Effect.fn('TripsReads.save')(function* (
-				registry: AtomRegistry.AtomRegistry,
-				generation: number,
-				ticket: {id: ImportId; source: BookingUpload}
-			) {
-				const call = yield* Client
-				if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) {
-					return yield* FlightsError.make({message: 'Sign in to save a booking.'})
-				}
-				const booking = yield* call('flights.save', ticket)
-				if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) return booking
-				const account = Option.getOrUndefined(registry.get(ownerAtom))
-				if (Predicate.isUndefined(account)) return booking
-				const current = Option.getOrUndefined(AsyncResult.value(registry.get(boardAtoms(account))))
-				if (Predicate.isNotUndefined(current)) {
-					registry.set(ackAtoms(account), Option.some({board: applyBooking(current, booking), generation}))
-				}
-				return booking
-			}, write)
+			remove: Effect.fn('TripsReads.remove')(function* (id: FlightId) {
+				const context = yield* shell.writeContext(Client.runtime)
+				return yield* pipe(
+					Client,
+					Effect.flatMap(call => call('flights.remove', {id})),
+					Effect.provideContext(context),
+					writeOutcome
+				)
+			}),
+			rendered: Effect.fn('TripsReads.rendered')(function* (id: DocumentId) {
+				const context = yield* shell.writeContext(Client.runtime)
+				return yield* Client.pipe(
+					Effect.flatMap(call => call('flights.pages', {id})),
+					Effect.provideContext(context)
+				)
+			}),
+			reopen
 		}
 	})
 }) {
@@ -420,17 +428,3 @@ export function keepBoard(options: {ready: boolean}) {
 export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drain(reads.register)))
 
 export const activated = Stream.unwrap(Effect.map(Handset, Struct.get('activation')))
-
-export function bookingDrops(options: {available: boolean}) {
-	return Stream.unwrap(
-		Handset.useSync(device =>
-			pipe(
-				device.drop,
-				Option.toArray,
-				Stream.fromIterable,
-				Stream.flatMap(drop => drop(options)),
-				Stream.map(input => ({dropped: true, input: Option.some(input)}))
-			)
-		)
-	)
-}

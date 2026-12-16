@@ -12,6 +12,7 @@ import {latestResource} from '#chapters/mcp-app.ts'
 import {latestToolHandlers, latestTools} from '#chapters/mcp.ts'
 import {Chapters} from '#chapters/server.ts'
 import {Push} from '#push/server.ts'
+import {scans} from '#reader/server.ts'
 import icon from '#web/icon.svg'
 
 const handlers = RpcContracts.toLayer(
@@ -32,6 +33,7 @@ const handlers = RpcContracts.toLayer(
 runApp({
 	icon,
 	routes: layerRpc({group: RpcContracts, handlers}).pipe(
+		Layer.merge(scans),
 		Layer.merge(
 			layerMcp({
 				instructions:

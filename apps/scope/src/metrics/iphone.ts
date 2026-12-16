@@ -1,9 +1,8 @@
-import {String, Array, Function, Option, Predicate, pipe} from 'effect'
+import {String, Array, Function, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {countPart, shortHash} from '@deslop/components/format'
-import type {Press} from '@deslop/components/model'
 import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {CHART_HEIGHT, list, row, section} from '@deslop/components/native/pane'
@@ -18,8 +17,6 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import type {MetricDetail, MetricList} from './contract.ts'
 import {chartBars, metricFigures, metricLine, figureText} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
-
-import {retryRow} from '#list/iphone.ts'
 
 // The one figure block: each figure once over the chart of the range, and the count they rest on under it.
 function chart(detail: MetricDetail, range: TimeFrame, color: string) {
@@ -109,12 +106,7 @@ function chart(detail: MetricDetail, range: TimeFrame, color: string) {
 // A metric's detail on the iPhone: its figures over its chart of the range, then one row per label value. Its kind and unit sit under its name, from the list's row until the metric itself is read.
 export function metricDetail(
 	metric: ScopeMetric,
-	look: {
-		readonly list: Option.Option<MetricList>
-		readonly range: TimeFrame
-		readonly retry: Press
-		readonly theme: Theme
-	}
+	look: {readonly list: Option.Option<MetricList>; readonly range: TimeFrame; readonly theme: Theme}
 ): ColumnOptions<never> {
 	const palette = iphonePalettes[look.theme.scheme]
 	const heading = {
@@ -141,7 +133,6 @@ export function metricDetail(
 				list<never>(system, {
 					key: `metric:${metric.app}:${metric.name}`,
 					rows: [
-						Predicate.isNotUndefined(metric.notice) && retryRow(look.theme, metric.notice, look.retry),
 						detail.count === 0
 							? listMessage<never>(system, {symbol: 'chart.bar', title: 'No Samples in This Range'})
 							: chart(detail, look.range, palette.ink2),

@@ -30,6 +30,7 @@ import doorLeftHandOpenMask from './symbols/door.left.hand.open.svg'
 import ellipsisMask from './symbols/ellipsis.png'
 import exclamationmarkCircleMask from './symbols/exclamationmark.circle.png'
 import warning from './symbols/exclamationmark.triangle.svg'
+import eyeMask from './symbols/eye.svg'
 import globeMask from './symbols/globe.svg'
 import infoCircleMask from './symbols/info.circle.svg'
 import internaldriveMask from './symbols/internaldrive.svg'
@@ -52,6 +53,7 @@ import plusMask from './symbols/plus.png'
 import pointTopleftDownToPointBottomrightCurvepathMask from './symbols/point.topleft.down.to.point.bottomright.curvepath.svg'
 import rectangleOnRectangleMask from './symbols/rectangle.on.rectangle.svg'
 import rectanglePortraitAndArrowRightMask from './symbols/rectangle.portrait.and.arrow.right.png'
+import scrollMask from './symbols/scroll.svg'
 import serverRackMask from './symbols/server.rack.svg'
 import squareAndArrowUpMask from './symbols/square.and.arrow.up.png'
 import squareGrid2x2Mask from './symbols/square.grid.2x2.svg'
@@ -101,6 +103,7 @@ const images = {
 	ellipsis: ellipsisMask,
 	'exclamationmark.circle': exclamationmarkCircleMask,
 	'exclamationmark.triangle': embedded(warning),
+	eye: embedded(eyeMask),
 	globe: embedded(globeMask),
 	'info.circle': embedded(infoCircleMask),
 	internaldrive: embedded(internaldriveMask),
@@ -123,6 +126,7 @@ const images = {
 	'point.topleft.down.to.point.bottomright.curvepath': embedded(pointTopleftDownToPointBottomrightCurvepathMask),
 	'rectangle.on.rectangle': embedded(rectangleOnRectangleMask),
 	'rectangle.portrait.and.arrow.right': rectanglePortraitAndArrowRightMask,
+	scroll: embedded(scrollMask),
 	'server.rack': embedded(serverRackMask),
 	'square.and.arrow.up': squareAndArrowUpMask,
 	'square.grid.2x2': embedded(squareGrid2x2Mask),
