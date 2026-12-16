@@ -198,7 +198,7 @@ export function absenceConfirmed(inventory: InventoryRead, id: ItemId) {
 	)
 }
 
-const brands = [
+export const brands = [
 	{pale: false, pattern: /\bt3code\b/u, source: brandMarks.t3},
 	{pale: true, pattern: /\b(?:node|nodejs)(?:-MainThread)?\b/iu, source: artwork.nodejs},
 	{pale: false, pattern: /\bbun(?:\.native)?\b/u, source: artwork.bun},

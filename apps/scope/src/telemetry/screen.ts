@@ -26,8 +26,19 @@ import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, SpanLocator, 
 import type {Attributes, TraceId, TraceSpan, TraceTree} from './contract.ts'
 import {diagnosis, logLevelOf} from './shared.ts'
 
+// The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
+const HTTP_ATTRIBUTES = [
+	'http.request.method',
+	'http.response.status_code',
+	'server.address',
+	'server.port',
+	'url.full',
+	'url.path',
+	'url.scheme'
+] as const
+
 // Name common HTTP failures even when the trace records only the numeric code.
-const REASONS: Readonly<Record<string, string>> = {
+export const HTTP_REASONS: Readonly<Record<string, string>> = {
 	'400': 'Bad Request',
 	'401': 'Unauthorized',
 	'403': 'Forbidden',
@@ -41,17 +52,6 @@ const REASONS: Readonly<Record<string, string>> = {
 	'503': 'Service Unavailable',
 	'504': 'Gateway Timeout'
 }
-
-// The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
-const HTTP_ATTRIBUTES = [
-	'http.request.method',
-	'http.response.status_code',
-	'server.address',
-	'server.port',
-	'url.full',
-	'url.path',
-	'url.scheme'
-] as const
 
 export type DiagnosticResult = typeof DiagnosticResult.Type
 export const DiagnosticResult = AsyncResult.Schema({error: ScopeReadFailure, success: DiagnosticRead})
@@ -283,7 +283,7 @@ function httpUrl(value: string) {
 }
 
 function httpStatus(code: string) {
-	const reason = REASONS[code]
+	const reason = HTTP_REASONS[code]
 	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} ${reason}`
 }
 

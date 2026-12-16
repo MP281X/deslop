@@ -160,3 +160,10 @@ export const brandInks = {
 export function brandInk(brand: InkedBrand) {
 	return `light-dark(${brandInks[brand].light}, ${brandInks[brand].dark})` as const
 }
+
+// Corresponding workload traces keep the same hue in both schemes.
+export function workloadInk(index: number) {
+	const hues = [250, 220, 170, 300, 55, 340]
+	const hue = hues[index % hues.length]
+	return `light-dark(oklch(48% 0.1 ${hue}), oklch(82% 0.09 ${hue}))`
+}

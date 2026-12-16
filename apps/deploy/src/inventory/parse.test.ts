@@ -5,7 +5,7 @@ import {Array, DateTime, HashSet, Option, Record, Schema, String, Struct} from '
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, UnitId} from './contract.ts'
 import {
 	appUnit,
-	ownedProcess,
+	sampledProcess,
 	ownedUnits,
 	packagedUnits,
 	restartTimes,
@@ -65,8 +65,20 @@ it('tells a unit a system package installed from his own and transient ones by i
 
 it('samples only processes in the matching user manager and slice', () => {
 	const cgroup = '0::/user.slice/user-1000.slice/user@1000.service/deslop.slice/deslop-scope.service/worker\n'
-	assert.deepStrictEqual(ownedProcess(1000, cgroup), Option.some(AppId.make('service:user:deslop-scope.service')))
-	assert.deepStrictEqual(ownedProcess(1001, cgroup), Option.none())
+	assert.deepStrictEqual(sampledProcess(1000, cgroup), Option.some(AppId.make('service:user:deslop-scope.service')))
+	assert.deepStrictEqual(sampledProcess(1001, cgroup), Option.none())
+})
+
+it('samples only T3 Code and its agents in this user manager without granting control', () => {
+	const base = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/'
+	const app = AppId.make('service:user:t3code.service')
+	assert.deepStrictEqual(sampledProcess(1000, `${base}t3code.service\n`), Option.some(app))
+	assert.deepStrictEqual(sampledProcess(1000, `${base}app-t3code.slice/agents.slice/job.scope\n`), Option.some(app))
+	assert.deepStrictEqual(sampledProcess(1000, `${base}t3code.service-other\n`), Option.none())
+	assert.deepStrictEqual(sampledProcess(1000, `${base}app-t3code-other.slice/job.scope\n`), Option.none())
+	assert.deepStrictEqual(sampledProcess(1001, `${base}t3code.service\n`), Option.none())
+	assert.deepStrictEqual(sampledProcess(1000, '0::/system.slice/t3code.service\n'), Option.none())
+	assert.deepStrictEqual(appUnit(app), Option.none())
 })
 
 it('marks a new invocation at the journalled start, not when the restart was queued', () => {

@@ -1,12 +1,14 @@
 import {Array, Function, Option} from 'effect'
 
 import '@deslop/components/web/deploy.css'
+import {appMarks} from '@deslop/components/marks'
 import {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {Icon} from '@deslop/components/web'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, splitPane} from '@deslop/components/web/split'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 import {DeployRoute, isDetail} from '#reads'
@@ -46,7 +48,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						press: screen.selection.back,
 						symbol: Option.isSome(service) ? 'server.rack' : listSymbol
 					})),
-					beside: !screen.emptyExposures && PaneRead.is('Ready')(screen.inventoryRead),
+					beside: screen.exposuresPage && !screen.emptyExposures && PaneRead.is('Ready')(screen.inventoryRead),
 					detail: detail(h, screen, directory),
 					detailKey: screen.selection.id,
 					list: {
@@ -66,6 +68,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 								.children(Icon(h, screen.exposuresPage ? 'square.grid.2x2' : 'globe', 20)),
 							headerActions(h, accountToolbar(screen))
 						],
+						lead: LogoTile(h, {pixel: true, source: appMarks.deploy}),
 						read: screen.inventoryRead,
 						title: screen.title
 					},

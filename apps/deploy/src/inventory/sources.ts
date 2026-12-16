@@ -21,6 +21,7 @@ import {
 	pipe
 } from 'effect'
 
+import {Digest} from 'effect/crypto'
 import {ChildProcessSpawner} from 'effect/process'
 
 import {executeProcess} from '@deslop/runtime/server/process'
@@ -256,6 +257,9 @@ const processCounters = Effect.fnUntraced(function* (stat: string) {
 export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgroup: string) => Option.Option<AppId>) {
 	const fs = yield* FileSystem.FileSystem
 	const stat = yield* fs.readFileString('/proc/stat')
+	const boot = yield* fs.readFileString('/proc/sys/kernel/random/boot_id')
+	const digest = yield* Digest.Digest
+	const encoder = new TextEncoder()
 
 	const total = Duration.millis(
 		Number.sumAll(
@@ -276,6 +280,9 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 				const processStat = yield* fs.readFileString(`/proc/${pid}/stat`)
 				const label = executableLabel(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
 				const counters = yield* processCounters(processStat)
+				// PID and start ticks identify an incarnation only within one boot. Keep all three out of history.
+				const identity = encoder.encode(`${boot}:${pid}:${Duration.toMillis(counters.start)}`)
+				const instance = String.slice(yield* digest.digestHex(Digest.sha256, identity), 0, 24)
 
 				const values = pipe(
 					String.trim(status),
@@ -306,7 +313,9 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 				return {
 					cgroup,
 					owner,
-					process: Process.make(Struct.assign(parsed, {cpu: Option.none(), label, name: label.name})),
+					process: Process.make(
+						Struct.assign(parsed, {cpu: Option.none(), instance: Option.some(instance), label, name: label.name})
+					),
 					...counters
 				}
 			}, Effect.option),

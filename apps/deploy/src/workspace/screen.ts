@@ -17,10 +17,16 @@ import {exposureRows} from '#exposures/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
 import {absenceConfirmed, listItem, rowsOf, inventoryFields, inventoryMessages} from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
-import {ownerOf} from '#inventory/shared.ts'
+import {historyApp} from '#inventory/shared.ts'
 import {MACHINE, historyNotice, machineDetail} from '#machine/screen.ts'
-import {metricsFields, metricsMessages, startsOf} from '#metrics/screen.ts'
-import type {AppRead, MetricsRead, ProcessDaysRead} from '#metrics/screen.ts'
+import {
+	metricsFields,
+	metricsMessages,
+	startsOf,
+	AppRead,
+	type MetricsRead,
+	type ProcessDaysRead
+} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Couldn’t refresh apps'} as const
 
@@ -31,9 +37,11 @@ export const Model = Schema.Struct({
 	...metricsFields,
 	defaultApp: Schema.Option(ItemId),
 	effectiveApp: Schema.Option(AppId),
+	expanded: Schema.Option(AppId),
 	implicitDetailVisible: Schema.Boolean,
 	route: DeployRoute,
-	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)
+	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount),
+	tracks: AppRead
 })
 
 export type Message = typeof Message.Type
@@ -42,10 +50,12 @@ export const Message = UiSchema.TaggedEnum({
 	...metricsMessages,
 	Account: {signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)},
 	Back: {},
+	Expand: {id: AppId},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
 	Route: {route: DeployRoute},
-	ShowPage: {exposures: Schema.Boolean}
+	ShowPage: {exposures: Schema.Boolean},
+	Tracks: {id: AppId, result: AppRead}
 })
 
 // A stream stays waiting for its next emission, including immediately after a fresh reading.
@@ -103,7 +113,7 @@ export function selectHistory(
 			? pipe(
 					rows,
 					Array.findFirst(row => Option.contains(target, row.item.id)),
-					Option.flatMap(row => ownerOf(row.item))
+					Option.flatMap(row => historyApp(row.item))
 				)
 			: Option.none()
 	return {

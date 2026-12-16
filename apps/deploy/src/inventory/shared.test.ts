@@ -4,7 +4,7 @@ import {Array, Number, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {ExposureName, InventoryItem, ItemId, Process, ProcessLabel, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
-import {workloads} from './shared.ts'
+import {historyApp, ownerOf, workloads} from './shared.ts'
 
 import {processTrackUsage} from '#metrics/shared.ts'
 import {processOwner, processTree} from '#processes/shared.ts'
@@ -87,6 +87,14 @@ function reads(parent: number) {
 		{label: label('worker'), memory: 2, name: 'worker', parent, pid: parent + 2}
 	])
 }
+
+it('offers the local T3 Code service history without ownership', () => {
+	const item = service('t3code.service', 'user')
+	assert.deepStrictEqual(historyApp(item), Option.some('service:user:t3code.service'))
+	assert.deepStrictEqual(ownerOf(item), Option.none())
+	assert.deepStrictEqual(historyApp(service('t3code.service', 'system')), Option.none())
+	assert.deepStrictEqual(historyApp(service('foreign.service', 'user')), Option.none())
+})
 
 it('attributes nested agent slices to their owning service', () => {
 	assert.deepStrictEqual(
@@ -265,7 +273,7 @@ it('keeps unknown CPU unknown and terminates cyclic source relationships', () =>
 	assert.strictEqual(tree[0]?.memory, 3)
 })
 
-it('tracks process roles across a restart without inventing identities for matching siblings', () => {
+it('keeps executable totals for snapshots without instance identities', () => {
 	const before = processTrackUsage(reads(1))
 	assert.deepStrictEqual(processTrackUsage(reads(44)), before)
 	assert.lengthOf(before, 2)

@@ -46,9 +46,11 @@ export class ProcessLabel extends Schema.Class<ProcessLabel, {readonly brand: un
 
 // Only executable-derived history keys and labels are safe to publish.
 export const EXECUTABLE_TRACK_PREFIX = 'executable:'
+export const INSTANCE_TRACK_PREFIX = `${EXECUTABLE_TRACK_PREFIX}instance:`
 
 export class Process extends Schema.Class<Process, {readonly brand: unique symbol}>('deploy/Process')({
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
+	instance: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
 	label: ProcessLabel,
 	memory: Schema.Finite,
 	name: Schema.String,

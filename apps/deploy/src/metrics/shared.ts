@@ -30,8 +30,8 @@ import {
 } from './contract.ts'
 import type {BandId, MachineHistoryFrame, ProcessDaysFrame, ProcessTracks} from './contract.ts'
 
-import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
-import type {AppId, Process, ProcessLabel} from '#inventory/contract.ts'
+import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX, ProcessLabel} from '#inventory/contract.ts'
+import type {AppId, Process} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type HistoryRows<A> = HashMap.HashMap<number, A>
@@ -167,7 +167,7 @@ function processViews(tracks: Tracks, time: DateTime.Utc) {
 			const sorted = ordered(rows)
 			const view = pipe(
 				sorted,
-				Array.head,
+				Array.last,
 				Option.map(entry =>
 					ProcessHistory.make({
 						key: entry[1].key,
@@ -292,18 +292,25 @@ export function processAverage(totals: {
 	}
 }
 
-// A trace sums the original processes with the same executable, independently of parentage.
+// An instance keeps its key through exec and reparenting. A snapshot without identity
+// can only describe the whole executable, like the older stored readings.
 export function processTrackUsage(rows: readonly Process[]) {
 	return pipe(
 		rows,
-		Array.groupBy(row => processKey(row.label)),
+		Array.groupBy(row =>
+			Option.match(row.instance, {onNone: () => processKey(row.label), onSome: key => `${INSTANCE_TRACK_PREFIX}${key}`})
+		),
 		Record.toEntries,
 		Array.map(group => {
+			const first = group[1][0]
 			const measured = Array.flatMap(group[1], row => Option.toArray(row.cpu))
 			return ProcessTrack.make({
 				cpu: Option.liftPredicate(Number.sumAll(measured), () => measured.length === group[1].length),
 				key: group[0],
-				label: group[1][0].label,
+				label: Option.match(first.instance, {
+					onNone: () => first.label,
+					onSome: key => ProcessLabel.make({detail: `· ${String.slice(key, 0, 6)}`, name: first.label.name})
+				}),
 				memory: Number.sumAll(Array.map(group[1], Struct.get('memory')))
 			})
 		})

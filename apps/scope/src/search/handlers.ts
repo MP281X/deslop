@@ -2,6 +2,8 @@ import {Effect, Schema, pipe, Array, Number, Option, Record, Struct} from 'effec
 
 import {Tool, Toolkit} from 'effect/ai'
 
+import {appView} from '@deslop/runtime/server/mcp-app'
+
 import {
 	FindTracesParams,
 	LatencyAnswer,
@@ -17,6 +19,7 @@ import {attributeWindow, sliceWhole, withinBudget} from './results.ts'
 import {Search} from './server.ts'
 
 import {LogCursor, TelemetryError} from '#telemetry/contract.ts'
+import {TRACES} from '#traces/mcp-app.ts'
 
 // search_logs' bounds on one row's text and attributes, resumed with the same filters.
 class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/SearchLogsInput')({
@@ -47,7 +50,8 @@ export const searchTools = Toolkit.make(
 		success: TracesAnswer
 	})
 		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true),
+		.annotate(Tool.Strict, true)
+		.annotate(Tool.Meta, appView(TRACES)),
 	Tool.make('search_logs', {
 		description:
 			'Find logs by text, app, severity or trace, newest first, including correlation ids for show_trace. Continue with nextCursor; textOffset and attributeCursor resume bounded messages and attributes with the same filters.',

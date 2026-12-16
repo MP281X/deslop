@@ -1,0 +1,302 @@
+import {
+	Array,
+	Duration,
+	Effect,
+	Function,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
+
+import {AppUsage, HistoryQuery, MachineNow, MetricSeries, ResourceHistory} from './contract.ts'
+import type {AppSample, HistoryRead, Sample} from './contract.ts'
+import {meansOf} from './screen.ts'
+import {bandName, chartWindow, roundedPercent} from './shared.ts'
+
+import {AppId} from '#inventory/contract.ts'
+import type {Snapshot} from '#inventory/contract.ts'
+import {ownerNames} from '#inventory/shared.ts'
+import {machineHost} from '#machine/screen.ts'
+
+export type ResourceSort = typeof ResourceSort.Type
+export const ResourceSort = Schema.Literals(['cpu', 'memory'])
+
+export type ResourceLimit = typeof ResourceLimit.Type
+export const ResourceLimit = pipe(
+	Schema.Int.check(Schema.isBetween({maximum: 15, minimum: 1})),
+	Schema.withDecodingDefaultTypeKey(Effect.succeed(10))
+)
+
+export class ResourceHistoryInput extends Schema.Class<ResourceHistoryInput, {readonly brand: unique symbol}>(
+	'deploy/ResourceHistoryInput'
+)({
+	app: Schema.OptionFromOptionalKey(
+		Schema.String.annotate({description: 'A substring of an app or unit name to focus the read on matching apps.'})
+	),
+	limit: ResourceLimit.annotate({description: 'Maximum number of apps to return (1-15).'}),
+	minutes: pipe(HistoryQuery.fields.minutes, Schema.withDecodingDefaultTypeKey(Effect.succeed(Duration.minutes(60)))),
+	series: pipe(
+		Schema.Boolean,
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
+		Schema.annotate({description: 'Include aligned 60-point history with null gaps when timing or spikes matter.'})
+	),
+	sort: pipe(
+		ResourceSort,
+		Schema.withDecodingDefaultTypeKey(Effect.succeed('memory' as const)),
+		Schema.annotate({description: 'Rank apps by window mean cpu or memory.'})
+	)
+}) {}
+
+export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: unique symbol}>('deploy/MetricSummary')(
+	{
+		last: Schema.OptionFromOptionalKey(Schema.Finite),
+		max: Schema.OptionFromOptionalKey(Schema.Finite),
+		mean: Schema.OptionFromOptionalKey(Schema.Finite),
+		min: Schema.OptionFromOptionalKey(Schema.Finite),
+		samples: Schema.Int
+	}
+) {
+	static of(
+		points: readonly Option.Option<number>[],
+		slots: HistoryRead['slots'],
+		coverage: (sample: Sample) => Duration.Duration
+	) {
+		const weighted = Array.reduce(points, {sum: 0, weight: 0}, (total, point, index) => {
+			const weight = pipe(
+				Array.get(slots, index),
+				Option.flatten,
+				Option.map(coverage),
+				Option.map(Duration.toMillis),
+				Option.getOrElse(Function.constant(0))
+			)
+			return Option.match(point, {
+				onNone: () => total,
+				onSome: reading => ({sum: total.sum + weight * reading, weight: total.weight + weight})
+			})
+		})
+		const values = Array.getSomes(points)
+		return MetricSummary.make({
+			// The newest reading, even when the newest slot has none.
+			last: Array.last(values),
+			max: Array.match(values, {
+				onEmpty: () => Option.none(),
+				onNonEmpty: measured => Option.some(Array.max(measured, Order.Number))
+			}),
+			mean: weighted.weight > 0 ? Option.some(roundedPercent(weighted.sum / weighted.weight)) : Option.none(),
+			min: Array.match(values, {
+				onEmpty: () => Option.none(),
+				onNonEmpty: measured => Option.some(Array.min(measured, Order.Number))
+			}),
+			samples: values.length
+		})
+	}
+}
+
+export class AppResourceUsage extends AppUsage.extend<AppResourceUsage>('deploy/AppResourceUsage')({
+	cpuMax: Schema.OptionFromOptionalKey(Schema.Finite),
+	mibMax: Schema.Int
+}) {}
+
+export class AppSeries extends Schema.Class<AppSeries, {readonly brand: unique symbol}>('deploy/AppSeries')({
+	cpuPct: MetricSeries,
+	mib: MetricSeries,
+	name: Schema.String
+}) {}
+
+export class ResourceSeries extends Schema.Class<ResourceSeries, {readonly brand: unique symbol}>(
+	'deploy/ResourceSeries'
+)({
+	apps: Schema.OptionFromOptionalKey(Schema.Array(AppSeries)),
+	cpuPct: MetricSeries,
+	diskPct: MetricSeries,
+	memoryPct: MetricSeries
+}) {}
+
+export class ResourceSummary extends Schema.Class<ResourceSummary, {readonly brand: unique symbol}>(
+	'deploy/ResourceSummary'
+)(
+	ResourceHistory.mapFields(fields => ({
+		...fields,
+		apps: Schema.Array(AppResourceUsage),
+		cpuPct: MetricSummary,
+		diskPct: MetricSummary,
+		host: Schema.OptionFromOptionalKey(Schema.String),
+		memoryPct: MetricSummary,
+		series: Schema.OptionFromOptionalKey(ResourceSeries)
+	}))
+) {}
+
+function gib(bytes: number) {
+	return Number.round(bytes / 1024 ** 3, 1)
+}
+
+function mib(bytes: number) {
+	return Number.round(bytes / 1024 ** 2, 0)
+}
+
+function measuredCpu(app: AppSample) {
+	return Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))
+}
+
+type RankedApp = {readonly id: AppId; readonly usage: AppResourceUsage}
+
+const cpuOrder = Order.mapInput(Order.flip(Order.Number), (entry: RankedApp) =>
+	Option.getOrElse(entry.usage.cpu, Function.constant(-1))
+)
+const memoryOrder = Order.mapInput(Order.flip(Order.Number), (entry: RankedApp) => entry.usage.mib)
+const byName = pipe(
+	Order.String,
+	Order.mapInput((entry: RankedApp) => String.toLowerCase(entry.usage.name)),
+	Order.combine(Order.mapInput(Order.String, (entry: RankedApp) => entry.id))
+)
+const byCpu = pipe(cpuOrder, Order.combine(memoryOrder), Order.combine(byName))
+const byMemory = pipe(memoryOrder, Order.combine(cpuOrder), Order.combine(byName))
+
+// Focused window summary for agents: window-weighted app CPU/RAM means and peaks, optional app filter, explicit ranking and limit, and optional aligned 60-point series.
+export function focusedResourceHistory(
+	value: {readonly history: HistoryRead; readonly snapshot: Snapshot},
+	input: ResourceHistoryInput
+) {
+	const labels = ownerNames(value.snapshot)
+	const latest = Array.last(value.history.samples)
+	const storageTotal = Array.match(value.history.disks, {
+		onEmpty: () => Option.none<number>(),
+		onNonEmpty: disks => Option.some(Number.sumAll(Array.map(disks, Struct.get('total'))))
+	})
+	const query = pipe(input.app, Option.filter(String.isNonEmpty), Option.map(String.toLowerCase))
+	const means = meansOf(value.history.samples)
+	const peaks = pipe(
+		value.history.samples,
+		Array.flatMap(sample =>
+			pipe(
+				sample.apps,
+				Option.filter(() => Duration.isPositive(sample.appsCoverage)),
+				Option.getOrElse(Array.empty<AppSample>)
+			)
+		),
+		Array.groupBy(Struct.get('id')),
+		Record.map(rows => ({
+			cpuMax: pipe(
+				rows,
+				Array.map(measuredCpu),
+				Array.getSomes,
+				Array.match({
+					onEmpty: () => Option.none<number>(),
+					onNonEmpty: values => Option.some(roundedPercent(Array.max(values, Order.Number)))
+				})
+			),
+			mibMax: pipe(rows, Array.map(Struct.get('memory')), Array.max(Order.Number), mib)
+		}))
+	)
+
+	const rankedApps = pipe(
+		Record.toEntries(means.apps),
+		Array.map(entry => {
+			const id = AppId.make(entry[0])
+			const name = bandName(id, labels)
+			const meanMib = Option.match(entry[1].memory, {onNone: Function.constant(0), onSome: mib})
+			const peak = Record.get(peaks, id)
+			return {
+				id,
+				usage: AppResourceUsage.make({
+					cpu: Option.map(entry[1].cpu, roundedPercent),
+					cpuMax: Option.flatMap(peak, Struct.get('cpuMax')),
+					mib: meanMib,
+					mibMax: Option.match(peak, {
+						onNone: Function.constant(meanMib),
+						onSome: found => Number.max(meanMib, found.mibMax)
+					}),
+					name
+				})
+			} satisfies RankedApp
+		}),
+		Array.filter(entry =>
+			Option.match(query, {
+				onNone: Function.constTrue,
+				onSome: filter =>
+					Array.some([entry.usage.name, entry.id], text => String.includes(String.toLowerCase(text), filter))
+			})
+		),
+		Array.sort(input.sort === 'cpu' ? byCpu : byMemory),
+		Array.take(input.limit)
+	)
+
+	function series(read: (sample: Sample) => Option.Option<number>) {
+		return Array.map(value.history.slots, slot => pipe(slot, Option.flatMap(read), Option.map(roundedPercent)))
+	}
+
+	const cpuSeries = series(point => point.cpu)
+	const diskSeries = series(point => {
+		const used = Option.getOrUndefined(point.storageUsed)
+		const total = Option.getOrUndefined(storageTotal)
+		if (Predicate.isUndefined(used) || Predicate.isUndefined(total) || total <= 0) return Option.none()
+		return Option.some((used / total) * 100)
+	})
+	const memorySeries = series(point =>
+		point.memoryTotal > 0 ? Option.some((point.memoryUsed / point.memoryTotal) * 100) : Option.none()
+	)
+
+	const slotApps = Array.map(value.history.slots, slot =>
+		pipe(
+			slot,
+			Option.filter(sample => Duration.isPositive(sample.appsCoverage)),
+			Option.flatMap(Struct.get('apps'))
+		)
+	)
+	const focusedSeries =
+		input.series && Option.isSome(query) && Array.isReadonlyArrayNonEmpty(rankedApps)
+			? Option.some(
+					Array.map(rankedApps, entry => {
+						const readings = Array.map(slotApps, apps =>
+							Option.flatMap(
+								apps,
+								Array.findFirst(app => app.id === entry.id)
+							)
+						)
+						return AppSeries.make({
+							cpuPct: Array.map(readings, reading =>
+								pipe(reading, Option.flatMap(measuredCpu), Option.map(roundedPercent))
+							),
+							mib: Array.map(readings, reading => Option.map(reading, app => mib(app.memory))),
+							name: entry.usage.name
+						})
+					})
+				)
+			: Option.none<readonly AppSeries[]>()
+
+	return ResourceSummary.make({
+		apps: Array.map(rankedApps, Struct.get('usage')),
+		cpuPct: MetricSummary.of(cpuSeries, value.history.slots, Struct.get('cpuCoverage')),
+		diskPct: MetricSummary.of(diskSeries, value.history.slots, Struct.get('storageCoverage')),
+		error: value.history.error,
+		from: chartWindow(input.minutes, value.history.time).start,
+		host: Option.map(machineHost(value.snapshot), hostname => Array.headNonEmpty(String.split(hostname, '.'))),
+		memoryPct: MetricSummary.of(memorySeries, value.history.slots, Struct.get('memoryCoverage')),
+		now: Option.map(latest, point =>
+			MachineNow.make({
+				cpuPct: pipe(
+					value.history.latestCpu,
+					Option.orElse(() => point.cpu),
+					Option.map(roundedPercent)
+				),
+				diskGiB: Option.map(point.storageUsed, gib),
+				diskTotalGiB: Option.map(storageTotal, gib),
+				load: Option.liftPredicate(value.history.load, Array.isReadonlyArrayNonEmpty),
+				memoryGiB: gib(point.memoryUsed),
+				memoryTotalGiB: gib(point.memoryTotal)
+			})
+		),
+		series: Option.liftPredicate(
+			ResourceSeries.make({apps: focusedSeries, cpuPct: cpuSeries, diskPct: diskSeries, memoryPct: memorySeries}),
+			() => input.series
+		),
+		stale: Option.liftPredicate(true as const, () => value.history.stale),
+		stepSeconds: Duration.divideUnsafe(input.minutes, 60)
+	})
+}

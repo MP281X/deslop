@@ -1,259 +1,149 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
-
-import {countFormat} from '@deslop/components/format'
-import type {WebHost} from '@deslop/components/web/page'
-import {Row} from '@deslop/components/web/row'
-import {list} from '@deslop/components/web/split'
-import {caption} from '@deslop/components/web/styles'
-import {LogoTile} from '@deslop/components/web/tile'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
 
-import type {NoteId} from './contract.ts'
-import {RETRY, type libraryRow} from './screen.ts'
-
-// The rest of the notes and Read on add their rows under the last; a note's row reads it under itself and closes it again. Each button waits while it reads, and a read that lands after the page moved on is dropped.
+// Minimal visual rendering of the exact search_notes result shown to the agent, with no refetch and interactive opening of original links.
 const SCRIPT = `
-// A read's rows, out of the view's own wrapper, to stand in the list.
-const rows = html => {
-  const parsed = document.createElement('template')
-  parsed.innerHTML = html
-  return [...(parsed.content.querySelector('.mcp-view') ?? parsed.content).childNodes]
-}
-const busy = async (button, work) => {
-  button.disabled = true
-  try { await work() } catch (error) { if (button.isConnected) failed(error.message) } finally { button.disabled = false }
-}
-out.addEventListener('click', async event => {
-  const button = event.target.closest('button')
-  if (!button || button.disabled) return
-  const {more, next, note, read, retry} = button.dataset
-  let item = button.closest('[role=listitem]')
-  if (retry !== undefined) {
-    button.disabled = true
-    problemBox.textContent = ''
-    try {
-      let method = 'retry_note'
-      do {
-        const view = await app.latest(app.call(method, {id: retry}))
-        if (!item.isConnected) return
-        const fresh = rows(view.html).find(row => row.matches?.('[role=listitem]'))
-        if (!fresh) throw new Error('The save could not be refreshed.')
-        const focused = item.contains(document.activeElement)
-        for (const shown of out.querySelectorAll('[data-doc="' + CSS.escape(retry) + '"]')) shown.remove()
-        item.replaceWith(fresh)
-        item = fresh
-        if (focused) item.querySelector('[data-read]').focus({preventScroll:true})
-        method = 'note_row'
-      } while (item.hasAttribute('data-reading'))
-    } catch (error) {
-      if (item.isConnected) failed(error.message)
-    } finally { button.disabled = false }
-    return
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const X_HOSTS = new Set(['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com', 't.co'])
+
+function safeUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return undefined
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : undefined
+  } catch {
+    return undefined
   }
-  if (more !== undefined) return busy(button, async () => {
-    const page = await app.latest(app.call('notes_rows', JSON.parse(more)))
-    if (item.isConnected) item.replaceWith(...rows(page.html))
-  })
-  if (next !== undefined) return busy(button, async () => {
-    const text = await app.latest(app.call('note_text', {id: note, offset: Number(next)}))
-    if (!item.isConnected) return
-    item.after(...rows(text.html))
-    button.remove()
-  })
-  if (read === undefined) return
-  if (button.getAttribute('aria-expanded') === 'true') {
-    for (const shown of out.querySelectorAll('[data-doc="' + CSS.escape(read) + '"]')) shown.remove()
-    return button.setAttribute('aria-expanded', 'false')
+}
+
+function sourceLabel(href) {
+  if (!href) return 'Note'
+  try {
+    const host = new URL(href).hostname.toLowerCase()
+    if (X_HOSTS.has(host)) return 'X'
+    if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) return 'TikTok'
+    if (host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com')) return 'YouTube'
+    if (host === 'github.com' || host === 'gist.github.com') return 'GitHub'
+    return host.replace(/^www\\./u, '')
+  } catch {
+    return ''
   }
-  busy(button, async () => {
-    const text = await app.latest(app.call('note_text', {id: read}))
-    if (!item.isConnected) return
-    item.after(...rows(text.html))
-    button.setAttribute('aria-expanded', 'true')
-  })
+}
+
+function formatSaved(value) {
+  if (typeof value !== 'string') return ''
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/u.exec(value.trim())
+  if (!match) return value.trim()
+  const year = Number(match[1])
+  const month = Number(match[2]) - 1
+  const day = Number(match[3])
+  if (!MONTHS[month]) return value.trim()
+  return year === new Date().getUTCFullYear() ? day + ' ' + MONTHS[month] : day + ' ' + MONTHS[month] + ' ' + year
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+function render(payload, args) {
+  const fragment = document.createDocumentFragment()
+  const notes = payload.notes
+  if (notes.length === 0) {
+    const query = typeof args?.query === 'string' ? args.query.trim() : ''
+    fragment.append(el('p', 'stash-empty', query ? 'No results for “' + query + '”' : 'No notes yet'))
+    return fragment
+  }
+
+  const list = el('div', 'stash-list')
+  list.setAttribute('role', 'list')
+
+  for (const note of notes) {
+    const item = el('div', 'stash-item')
+    item.setAttribute('role', 'listitem')
+
+    const href = safeUrl(note?.url)
+    const source = sourceLabel(href)
+    const saved = formatSaved(note?.saved)
+    const titleText = (typeof note?.title === 'string' && note.title.trim()) || source || 'Saved note'
+
+    const head = el('div', 'stash-head')
+    if (href) {
+      const link = el('a', 'stash-link', titleText)
+      link.href = href
+      link.rel = 'noopener noreferrer'
+      head.append(link)
+    } else {
+      head.append(el('span', 'stash-title', titleText))
+    }
+
+    const meta = el('span', 'stash-meta')
+    if (note?.status === 'organizing' || note?.status === 'failed') {
+      const state = el('span', 'design-row-status', note.status === 'organizing' ? 'Reading' : 'Failed')
+      state.dataset.state = note.status === 'organizing' ? 'progress' : 'error'
+      meta.append(state)
+    }
+    const facts = [source, saved].filter(Boolean).join(' · ')
+    if (facts) meta.append(el('span', 'stash-facts', facts))
+    if (meta.childNodes.length > 0) head.append(meta)
+    item.append(head)
+
+    const summary = typeof note?.summary === 'string' ? note.summary.trim() : ''
+    if (summary && summary !== titleText) item.append(el('p', 'stash-summary', summary))
+
+    const tags = Array.isArray(note?.tags)
+      ? note.tags.filter(tag => typeof tag === 'string' && tag.trim().length > 0)
+      : []
+    if (tags.length > 0) {
+      const tagRow = el('div', 'stash-tags')
+      for (const tag of tags) tagRow.append(el('span', 'stash-tag', '#' + tag.trim()))
+      item.append(tagRow)
+    }
+
+    list.append(item)
+  }
+
+  fragment.append(list)
+  if (typeof payload.total === 'number' && payload.total > notes.length) {
+    fragment.append(el('p', 'stash-count', notes.length + ' of ' + payload.total))
+  }
+  return fragment
+}
+
+out.addEventListener('click', event => {
+  const link = event.target.closest('a[href]')
+  if (!link) return
+  event.preventDefault()
+  const href = safeUrl(link.getAttribute('href'))
+  if (href) app.open(href).catch(error => failed(error.message))
 })
 `
 
 export const NOTES: AppUri = 'ui://stash/notes'
 
-// How much of a note one Read or Read on shows.
-export const NOTE_TEXT = 12_000
-
-export type ReadingBlock = {readonly heading: boolean; readonly text: string}
-
-// Saved posts are untrusted: their Markdown is read as text, headings kept and pictures named, with no links or markup of their own.
-export function readingBlocks(markdown: string): readonly ReadingBlock[] {
-	return pipe(
-		String.split(markdown, /\n{2,}/u),
-		Array.map(String.trim),
-		Array.filter(String.isNonEmpty),
-		Array.map(block =>
-			pipe(
-				block,
-				String.match(/^#{1,6}\s+(?<title>.*)$/su),
-				Option.match({
-					onNone: () => ({
-						heading: false,
-						text: pipe(
-							block,
-							String.replaceAll(/!\[[^\]]*\]\([^)]*\)/gu, '[picture]'),
-							String.replaceAll(/\[(?<label>[^\]]+)\]\([^)]*\)/gu, '$<label>')
-						)
-					}),
-					onSome: found => ({heading: true, text: found.groups?.['title'] ?? ''})
-				})
-			)
-		)
-	)
-}
-
-export type NotesPage = {
-	// The arguments that read the next page's rows, when there is one.
-	readonly more: Option.Option<string>
-	readonly notes: readonly {
-		// The note's picture as a data URL, since the page loads nothing from Stash or elsewhere.
-		readonly picture: Option.Option<string>
-		readonly row: ReturnType<typeof libraryRow>
-	}[]
-	readonly query: string
-	// How many match after these rows.
-	readonly remaining: number
-}
-
-// The first read and a retry draw the same row, including its picture and failure reason.
-export function noteView(h: WebHost, note: NotesPage['notes'][number]) {
-	const failed = note.row.status === 'failed'
-	const state = Predicate.isUndefined(note.row.indicator)
-		? undefined
-		: Row.State(h, note.row.indicator.state, note.row.indicator.label)
-	return Row.Root(h, {key: `note:${note.row.id}`})
-		.attrs({'data-reading': note.row.status === 'organizing' ? '' : undefined})
-		.children(
-			h.button
-				.class('stash-note')
-				.attrs({'aria-expanded': 'false', 'data-read': note.row.id, type: 'button'})
-				.children(
-					h.span
-						.class('stash-mark')
-						.attr('aria-hidden', 'true')
-						.children(
-							Option.match(note.picture, {
-								onNone: () => LogoTile(h, {...note.row.mark, symbol: note.row.mark.symbol ?? 'link'}),
-								onSome: source => h.img.attrs({alt: '', src: source})
-							})
-						),
-					h.span.class('stash-note-words').children(
-						h.span.class('stash-note-title').children(note.row.title),
-						failed
-							? h.span.class('stash-reason').children(note.row.line)
-							: h.span.class('stash-note-line').children(note.row.description),
-						// Where it is from and when, then its state, so a new or failed note keeps its source.
-						h.span.class('stash-note-short').children(`${note.row.mark.label} · ${note.row.day}`, state)
-					),
-					h.span.class('stash-note-from').children(h.span.children(note.row.byline), state),
-					h.span.class('stash-note-day').children(note.row.day)
-				),
-			failed && Row.Action(h).attr('data-retry', note.row.id).children(RETRY)
-		)
-}
-
-export function pageRows(h: WebHost, page: NotesPage) {
-	return [
-		...Array.map(page.notes, note => noteView(h, note)),
-		...Option.toArray(
-			Option.map(page.more, more =>
-				Row.Root(h, {key: `more:${more}`})
-					.class('stash-more')
-					.children(
-						h.button
-							.class('stash-note')
-							.attrs({'data-more': more, type: 'button'})
-							.children(`${countFormat.format(page.remaining)} more`)
-					)
-			)
-		)
-	]
-}
-
-// The page beside search_notes: the notes it found, newest first, each read in place, and how many more match.
-export function notesView(h: WebHost, page: NotesPage) {
-	const query = String.trim(page.query)
-	const empty = String.isEmpty(query) ? 'No notes yet' : `No results for “${query}”`
-	return list(h, {
-		key: `notes:${query}`,
-		rows: Array.isReadonlyArrayEmpty(page.notes)
-			? h.p.style(caption).children(empty)
-			: h.div.attr('role', 'list').children(pageRows(h, page))
-	})
-}
-
-// A piece of a note's text under its row, with Read on while more is left.
-export function noteTextView(
-	h: WebHost,
-	note: {
-		readonly blocks: readonly ReadingBlock[]
-		readonly id: NoteId
-		readonly next: Option.Option<number>
-		readonly offset: number
-	}
-) {
-	return Row.Root(h, {key: `doc:${note.id}:${note.offset}`})
-		.attr('data-doc', note.id)
-		.children(
-			h.div
-				.class('stash-doc')
-				.children(
-					Array.isReadonlyArrayEmpty(note.blocks)
-						? h.p.children('Nothing saved yet')
-						: Array.map(note.blocks, (block, index) =>
-								block.heading ? h.h3.key(`${index}`).children(block.text) : h.p.key(`${index}`).children(block.text)
-							)
-				),
-			...Option.toArray(
-				Option.map(note.next, next =>
-					Row.Action(h)
-						.attrs({'data-next': `${next}`, 'data-note': note.id})
-						.children('Read on')
-				)
-			)
-		)
-}
-
-// The page T3 shows beside search_notes: the notes it found, each with its picture and read in place, without the model reading them.
+// The minimal view T3 shows beside search_notes: renders the exact structured result shown to the agent, with clickable original links and no refetch.
 export const notesResource = layerMcpView({
 	name: 'Stash notes',
-	read: 'notes_rows',
 	script: SCRIPT,
 	style: `
-.stash-note{display:grid;min-width:0;grid-template-columns:44px minmax(0,1fr) minmax(80px,.5fr) 96px;column-gap:12px;align-items:center;width:100%;min-height:44px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:start;cursor:pointer}
-.stash-note:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}
-.stash-note:disabled{cursor:default;color:var(--ink3)}
-.stash-mark{display:grid;place-items:center;width:44px;height:33px;border-radius:4px;overflow:hidden;background:var(--tile)}
-.stash-mark>img{width:100%;height:100%;object-fit:cover}
-#out .stash-mark>.design-tile{width:100%;height:100%;border-radius:4px}
-.stash-note-words{display:grid;min-width:0}
-.stash-note-words>span:where(:not(.stash-reason)),.stash-note-from>span:first-child,.stash-note-day{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stash-note-from{display:grid;justify-items:start;min-width:0}
-.stash-note-line,.stash-note-short{color:var(--ink3);font-size:12px;line-height:16px}
-.stash-note-short{display:none}
-.stash-note-from,.stash-note-day{color:var(--ink3)}
-.stash-note-day{text-align:end}
-.stash-more{border-top:1px solid var(--hairline);margin-top:4px}
-.stash-more>.stash-note{grid-template-columns:1fr;min-height:32px;color:var(--ink3)}
-[data-doc]{display:block}
-.stash-doc{max-height:60vh;overflow:auto;overflow-wrap:anywhere}
-.stash-doc h3{margin:8px 0 4px;font:600 13px/20px var(--font-sans)}
-.stash-doc p{margin:0 0 8px;white-space:pre-wrap}
-@container view (width >= 560px){
-#out [role=list]:has([data-retry]) .design-row:has(>[data-read]){display:grid;grid-template-columns:minmax(0,1fr) 64px}
-#out [data-retry]{margin-inline-end:0}
-}
+.stash-list{display:grid;gap:12px}
+.stash-item{display:grid;gap:4px;min-width:0}
+.stash-head{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;min-width:0}
+.stash-link,.stash-title{min-width:0;font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.stash-link{text-decoration:none}
+.stash-link:hover{text-decoration:underline;text-underline-offset:2px}
+.stash-link:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}
+.stash-meta{display:inline-flex;align-items:center;gap:8px;flex:0 0 auto;color:var(--ink3);font-size:12px;line-height:16px;white-space:nowrap}
+.stash-facts{color:var(--ink3)}
+.stash-summary{margin:0;color:var(--ink2);font-size:12px;line-height:18px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.stash-tags{display:flex;flex-wrap:wrap;gap:4px 8px;color:var(--ink3);font-size:12px;line-height:16px}
+.stash-count,.stash-empty{margin:8px 0 0;color:var(--ink3);font-size:12px;line-height:16px}
+.stash-empty{margin-top:0}
 @container view (width < 560px){
-.stash-note{grid-template-columns:44px minmax(0,1fr);padding:4px 0}
-.stash-note-words>.stash-note-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}
-.stash-note-line,.stash-note-from,.stash-note-day{display:none}
-.stash-note-short{display:flex;align-items:center;gap:4px}
+.stash-head{flex-direction:column;align-items:flex-start;gap:4px}
+.stash-meta{white-space:normal;flex-wrap:wrap}
 }
 `,
 	tool: 'search_notes',

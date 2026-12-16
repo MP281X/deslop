@@ -1,50 +1,13 @@
-/* Deploy: the machine, then every workload by its mark with the hour's CPU and RAM as bars at one scale; the MCP table keeps the measured values in aligned columns. */
-.deploy-head,
 .deploy-row-content {
-	--deploy-columns: minmax(0, 1fr) 84px minmax(92px, 0.6fr) minmax(100px, 0.65fr);
 	align-items: center;
-	column-gap: 12px;
 	display: grid;
-	grid-template-columns: var(--deploy-columns);
 }
-
-.deploy-head {
-	color: var(--ink3);
-	font: 400 12px/16px var(--font-sans);
-	letter-spacing: 0;
-	min-height: 28px;
-}
-
-.deploy-head > :nth-child(n + 3) {
-	text-align: end;
-}
-
-.deploy-row {
-	min-height: 36px;
-}
-
 .deploy-name {
 	align-items: center;
 	display: flex;
 	gap: 12px;
 	min-width: 0;
 }
-
-.deploy-state {
-	display: flex;
-	min-width: 0;
-}
-
-/* Keep a long status within its column. */
-.deploy-state > .design-row-status {
-	flex-shrink: 1;
-	min-width: 0;
-}
-
-.deploy-reading {
-	min-width: 0;
-}
-
 /* Folded, the list stands alone, so the machine shown beside it on a wider screen is not marked. */
 @media (width < 640px) {
 	.deploy-machine.design-row:has(> [aria-current='true']) {
@@ -52,84 +15,6 @@
 	}
 }
 
-/* Narrow, the state goes under the name and each number sits over its bar. */
-@container (width < 440px) {
-	.deploy-head,
-	.deploy-row-content {
-		--deploy-columns: minmax(0, 1fr) 56px 64px;
-	}
-
-	.deploy-head > [data-state] {
-		display: none;
-	}
-
-	.deploy-row-content {
-		grid-template-areas: 'name cpu ram' 'state cpu ram';
-		padding-block: 8px;
-		row-gap: 0;
-	}
-
-	.deploy-name {
-		grid-area: name;
-	}
-
-	.deploy-state {
-		grid-area: state;
-		padding-inline-start: calc(24px + 12px); /* the mark and its gap */
-	}
-
-	.deploy-row-content > .deploy-reading:nth-of-type(3) {
-		grid-area: cpu;
-	}
-
-	.deploy-row-content > .deploy-reading:nth-of-type(4) {
-		grid-area: ram;
-	}
-
-	.deploy-reading > .design-quantity,
-	.deploy-reading > .design-quantity[data-ring] {
-		grid-template-columns: minmax(0, 1fr);
-		justify-items: end;
-		row-gap: 4px;
-	}
-
-	.deploy-reading > .design-quantity:not([data-ring]) > .design-meter {
-		grid-row: 2;
-		height: 3px;
-		width: 100%;
-	}
-
-	/* The machine's rings become bars under their numbers, in the same colour. */
-	.deploy-reading > .design-quantity[data-ring] > .design-meter {
-		aspect-ratio: auto;
-		background: linear-gradient(to right, currentColor var(--amount), var(--track) var(--amount));
-		border-radius: 4px;
-		grid-row: 2;
-		height: 3px;
-		justify-self: stretch;
-		mask: none;
-		width: 100% !important;
-	}
-}
-
-@container (width < 320px) {
-	.deploy-head {
-		display: none;
-	}
-	.deploy-row-content {
-		grid-template-areas: 'name name state' '. cpu ram';
-		grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
-		row-gap: 4px;
-	}
-	.deploy-name {
-		grid-column: 1 / -1;
-		padding-inline-end: calc(44px + 24px);
-	}
-	.deploy-state {
-		justify-self: end;
-		padding-inline-start: 0;
-	}
-}
 /* The mark and two gauges share the same columns across workloads. */
 .deploy-row-content[data-overview] {
 	column-gap: 16px;
@@ -276,4 +161,237 @@
 	font: 400 13px/18px var(--font-sans);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
+}
+
+.split[data-app='deploy']:has(.deploy-monitor):not([data-open], [data-beside]) {
+	max-inline-size: 1072px;
+}
+.deploy-monitor {
+	--name-width: clamp(160px, 24%, 224px);
+	--more: 32px;
+	--gap: 16px;
+	--inset: 8px;
+	font-variant-numeric: tabular-nums;
+}
+.deploy-lane {
+	display: grid;
+	grid-template-columns: var(--name-width) repeat(2, minmax(0, 1fr));
+	align-items: center;
+	column-gap: var(--gap);
+	padding-inline: var(--inset) calc(var(--more) + var(--inset));
+	width: 100%;
+	box-sizing: border-box;
+}
+.deploy-monitor :is(button, a) {
+	background: none;
+	color: inherit;
+	cursor: pointer;
+	text-decoration: none;
+	border: 0;
+	font: inherit;
+	text-align: start;
+}
+.deploy-monitor :is(button, a):focus-visible,
+.deploy-track:focus-within {
+	outline: 1px solid var(--ink);
+	outline-offset: -1px;
+}
+.deploy-caption,
+.deploy-caption a,
+.deploy-disk,
+.deploy-identity,
+.deploy-sort button {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+.deploy-caption,
+.deploy-sort,
+.deploy-disk,
+.deploy-processes,
+.deploy-message {
+	color: var(--ink2);
+	font: 400 12px/16px var(--font-sans);
+}
+.deploy-caption {
+	padding-inline: var(--inset);
+	border-bottom: 1px solid var(--hairline);
+}
+.deploy-caption a {
+	color: var(--ink);
+	font-weight: 500;
+	min-height: 32px;
+}
+.deploy-caption [role='status'] {
+	margin-inline-end: auto;
+}
+.deploy-caption time {
+	border-inline-start: 1px solid var(--hairline);
+	padding-inline-start: 8px;
+	min-width: 5ch;
+}
+.deploy-sort button {
+	min-height: 32px;
+	padding: 0;
+}
+.deploy-sort .deploy-direction {
+	visibility: hidden;
+	display: flex;
+}
+.deploy-sort [data-up] {
+	transform: rotate(180deg);
+}
+.deploy-sort button:is([data-selected], :hover, :focus-visible) .deploy-direction {
+	visibility: visible;
+}
+.deploy-sort button:is([data-selected], :hover),
+.deploy-caption a:hover {
+	color: var(--ink);
+}
+.deploy-disk {
+	flex-wrap: wrap;
+	width: 80%;
+}
+.deploy-disk .design-meter {
+	width: 100%;
+}
+.deploy-totals {
+	padding-block-end: 12px;
+}
+.deploy-main {
+	position: relative;
+	border-top: 1px solid var(--hairline);
+}
+.deploy-main .deploy-lane,
+.deploy-details {
+	min-height: calc(28px + 12px);
+}
+.deploy-details {
+	position: absolute;
+	inset: 0 0 0 auto;
+	display: grid;
+	place-items: center;
+	width: var(--more);
+}
+.deploy-main:is(:has([aria-expanded='true']), :has([aria-current='true'])),
+.deploy-processes {
+	background: var(--group);
+}
+.deploy-monitor .deploy-main :is(button, a):hover {
+	background: var(--hover);
+}
+.deploy-label {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+.deploy-identity {
+	padding-block: 4px;
+	line-height: 16px;
+}
+.deploy-fold {
+	color: var(--ink2);
+	display: flex;
+	flex: none;
+	width: 12px;
+}
+.deploy-processes .deploy-lane {
+	min-height: 44px;
+	padding-inline-start: var(--inset);
+}
+.deploy-processes small {
+	font-size: inherit;
+	color: var(--ink3);
+	overflow-wrap: anywhere;
+}
+.deploy-processes .deploy-identity {
+	padding-inline-start: 12px;
+	min-width: 0;
+	gap: 4px;
+}
+.deploy-message {
+	padding: 8px 16px;
+}
+.deploy-track {
+	position: relative;
+	display: block;
+	height: 24px;
+	color: var(--trace);
+	border-bottom: 1px solid var(--hairline);
+}
+.deploy-track svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+.deploy-track path[stroke] {
+	stroke-width: 1.5;
+}
+.deploy-track[data-single] path[stroke] {
+	stroke-width: 4;
+}
+.deploy-track:after {
+	content: '';
+	position: absolute;
+	inset: -4px auto -4px var(--cursor);
+	background: var(--ink3);
+	opacity: 0.5;
+	width: 1px;
+	pointer-events: none;
+}
+.deploy-totals .deploy-track {
+	height: 76px;
+	color: var(--ink2);
+	background: linear-gradient(to bottom, var(--hairline) 1px, transparent 1px) 0 0 / 100% 50%;
+}
+.deploy-totals .deploy-track:after {
+	inset-block: 0;
+	opacity: 1;
+}
+@media (pointer: coarse) {
+	.deploy-monitor {
+		--more: 44px;
+	}
+	.deploy-monitor :is(button, a) {
+		min-height: 44px;
+	}
+}
+@container (width < 560px) {
+	.deploy-monitor {
+		--gap: 8px;
+		--name-width: clamp(100px, 36%, 152px);
+		--inset: 0px;
+		font: 400 12px/16px var(--font-sans);
+	}
+	.deploy-identity,
+	.deploy-sort button {
+		gap: 4px;
+	}
+	.deploy-processes .deploy-identity {
+		display: grid;
+		grid-template-columns: 24px minmax(0, 1fr);
+		row-gap: 0;
+	}
+	.deploy-processes .design-tile {
+		grid-row: span 2;
+	}
+	.deploy-processes .deploy-identity small {
+		grid-column: 2;
+	}
+}
+.deploy-identity small {
+	flex: none;
+}
+.deploy-main .deploy-lane[aria-expanded='true'] .deploy-identity {
+	grid-column: 1 / -1;
+}
+.deploy-main .deploy-lane[aria-expanded='true'] .deploy-label {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.deploy-main .deploy-lane:focus-visible .deploy-label {
+	white-space: normal;
+	overflow-wrap: anywhere;
 }

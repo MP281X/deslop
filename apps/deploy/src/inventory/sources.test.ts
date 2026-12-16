@@ -2,6 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Effect, FileSystem, Option, Record, Schema, String} from 'effect'
 
+import {Digest} from 'effect/crypto'
+
 import {AppId, InventoryItem, ItemId, Process, Snapshot, UnitId} from './contract.ts'
 import {processReadings, processes, units} from './sources.ts'
 
@@ -72,57 +74,75 @@ it.effect(
 	})
 )
 
-it.effect(
-	'reads process counters after a comm with spaces and parentheses, skipping an incomplete process',
-	Effect.fnUntraced(function* () {
-		const files: Readonly<Record<string, string>> = {
-			'/proc/42/cgroup': 'owned',
-			'/proc/42/cmdline': '/usr/bin/node\0--model=INLINE_MARKER\0--target\0FLAG_MARKER\0POSITION_MARKER\0',
-			'/proc/42/stat': '42 (name ) with spaces) S 0 0 0 0 0 0 0 0 0 0 11 12 0 0 0 0 0 0 19',
-			'/proc/42/status': 'Name:\tTITLE_MARKER\nPid:\t42\nPPid:\t1\nRssAnon:\t9 kB',
-			'/proc/87/cgroup': 'owned',
-			'/proc/87/cmdline': '',
-			'/proc/87/stat': '87 (broken) S',
-			'/proc/87/status': 'Name:\tbroken\nPid:\t87',
-			'/proc/stat': 'cpu 1 2 3 4 5 6 7 8 9 10'
-		}
-		const read = yield* Effect.provideService(
-			processes(cgroup => Option.liftPredicate(AppId.make('service:user:fixture.service'), () => cgroup === 'owned')),
-			FileSystem.FileSystem,
-			FileSystem.makeNoop({
-				readDirectory: () => Effect.succeed(['42', '87', 'sys']),
-				readFileString: path => Effect.succeed(Option.getOrThrow(Record.get(files, path))),
-				readLink: () => Effect.succeed('/usr/bin/node')
+function readProcesses(contents: Readonly<Record<string, string>>) {
+	return Effect.provideService(
+		processes(() => Option.some(AppId.make('service:user:fixture.service'))),
+		FileSystem.FileSystem,
+		FileSystem.makeNoop({
+			readDirectory: () => Effect.succeed(['42', '87', 'sys']),
+			readFileString: path => Effect.succeed(Option.getOrThrow(Record.get(contents, path))),
+			readLink: () => Effect.succeed('/usr/bin/node')
+		})
+	)
+}
+
+it.layer(Digest.layerWebCrypto)(test => {
+	test.effect(
+		'reads process counters after a comm with spaces and parentheses, skipping an incomplete process',
+		Effect.fnUntraced(function* () {
+			const files: Readonly<Record<string, string>> = {
+				'/proc/42/cgroup': 'owned',
+				'/proc/42/cmdline': '/usr/bin/node\0--model=INLINE_MARKER\0--target\0FLAG_MARKER\0POSITION_MARKER\0',
+				'/proc/42/stat': '42 (name ) with spaces) S 0 0 0 0 0 0 0 0 0 0 11 12 0 0 0 0 0 0 19',
+				'/proc/42/status': 'Name:\tTITLE_MARKER\nPid:\t42\nPPid:\t1\nRssAnon:\t9 kB',
+				'/proc/87/cgroup': 'owned',
+				'/proc/87/cmdline': '',
+				'/proc/87/stat': '87 (broken) S',
+				'/proc/87/status': 'Name:\tbroken\nPid:\t87',
+				'/proc/stat': 'cpu 1 2 3 4 5 6 7 8 9 10',
+				'/proc/sys/kernel/random/boot_id': 'boot'
+			}
+			const read = yield* readProcesses(files)
+			assert.strictEqual(Duration.toMillis(read.total), 360)
+			const identity = read.records[0]?.process.instance
+			assert.isDefined(identity)
+			assert.isTrue(Option.isSome(identity))
+			assert.deepStrictEqual((yield* readProcesses(files)).records[0]?.process.instance, identity)
+			const reuse = yield* readProcesses({
+				...files,
+				'/proc/42/stat': '42 (new) S 0 0 0 0 0 0 0 0 0 0 11 12 0 0 0 0 0 0 20'
 			})
-		)
-		assert.strictEqual(Duration.toMillis(read.total), 360)
-		assert.deepStrictEqual(
-			Array.map(read.records, record => ({
-				memory: record.process.memory,
-				pid: record.process.pid,
-				start: Duration.toMillis(record.start),
-				ticks: Duration.toMillis(record.ticks)
-			})),
-			[{memory: 9216, pid: 42, start: 190, ticks: 230}]
-		)
-		const items = attachProcesses(
-			[
-				InventoryItem.make({
-					detail: '',
-					id: ItemId.make('user:fixture.service'),
-					kind: 'service',
-					name: UnitId.make('fixture.service'),
-					scope: Option.some('user'),
-					state: 'running',
-					url: Option.none()
-				})
-			],
-			read.records
-		)
-		const wire = yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))(
-			Snapshot.make({items, sources: [], time: read.time})
-		)
-		assert.include(wire, '"label":{"detail":"","name":"node"}')
-		assert.strictEqual(Array.fromIterable(String.matchAll(wire, /_MARKER/gu)).length, 0)
-	})
-)
+			const reboot = yield* readProcesses({...files, '/proc/sys/kernel/random/boot_id': 'next'})
+			assert.notDeepEqual(reuse.records[0]?.process.instance, identity)
+			assert.notDeepEqual(reboot.records[0]?.process.instance, identity)
+			assert.deepStrictEqual(
+				Array.map(read.records, record => ({
+					memory: record.process.memory,
+					pid: record.process.pid,
+					start: Duration.toMillis(record.start),
+					ticks: Duration.toMillis(record.ticks)
+				})),
+				[{memory: 9216, pid: 42, start: 190, ticks: 230}]
+			)
+			const items = attachProcesses(
+				[
+					InventoryItem.make({
+						detail: '',
+						id: ItemId.make('user:fixture.service'),
+						kind: 'service',
+						name: UnitId.make('fixture.service'),
+						scope: Option.some('user'),
+						state: 'running',
+						url: Option.none()
+					})
+				],
+				read.records
+			)
+			const wire = yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))(
+				Snapshot.make({items, sources: [], time: read.time})
+			)
+			assert.include(wire, '"label":{"detail":"","name":"node"}')
+			assert.strictEqual(Array.fromIterable(String.matchAll(wire, /_MARKER/gu)).length, 0)
+		})
+	)
+})

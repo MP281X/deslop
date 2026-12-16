@@ -3,7 +3,7 @@ import {Array, DateTime, Function, HashSet, Number, Option, Order, String, Struc
 import {axisPosition} from '@deslop/components/chart'
 import {percentOf} from '@deslop/components/format'
 
-import type {InventoryItem, ProcessLabel} from '#inventory/contract.ts'
+import {INSTANCE_TRACK_PREFIX, type InventoryItem, type ProcessLabel} from '#inventory/contract.ts'
 import type {AppHour, ProcessDays} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import {processAverage, processTrackUsage} from '#metrics/shared.ts'
@@ -45,7 +45,7 @@ export function processRowsAt(history: ProcessDays, slot: number) {
 	)
 }
 
-// A service's processes by executable over one span of the hour, heaviest first: each one's mean over the span's readings of the service. A reading that didn't hold an executable counts it as using nothing then, as an app missing from a measured sample does; one whose CPU wasn't read yet counts for memory alone. Executables the span never read are absent.
+// A service's processes by instance over one span of the hour, heaviest first: each one's mean over the span's readings of the service. A reading that didn't hold an executable counts it as using nothing then, as an app missing from a measured sample does; one whose CPU wasn't read yet counts for memory alone. Executables the span never read are absent.
 export function processRowsBetween(history: AppHour, span: Span) {
 	const tracks = Array.map(history.processes, track => ({
 		samples: Array.filter(
@@ -80,13 +80,20 @@ export function processRowsBetween(history: AppHour, span: Span) {
 	)
 }
 
-// A service's processes by executable, heaviest first: what each one's live instances hold together, then each one that stopped in the last hour, which says so in place of a memory it no longer holds.
+// A service's processes by instance, heaviest first: the live readings, then each one that stopped in the last hour, which says so in place of a memory it no longer holds.
 export function processRows(item: InventoryItem, now: DateTime.Utc, history: Option.Option<AppHour>) {
 	const live = processTrackUsage(Option.getOrElse(item.processes, Array.empty))
 	const running = HashSet.fromIterable(Array.map(live, Struct.get('key')))
+	// During rollout an executable summary can overlap its new instance tracks.
+	const names = HashSet.fromIterable(Array.map(live, role => role.label.name))
 	const stopped = pipe(
 		Option.match(history, {onNone: Array.empty<AppHour['processes'][number]>, onSome: found => found.processes}),
-		Array.filter(track => Option.isSome(item.processes) && !HashSet.has(running, track.key)),
+		Array.filter(
+			track =>
+				Option.isSome(item.processes) &&
+				!HashSet.has(running, track.key) &&
+				(String.startsWith(track.key, INSTANCE_TRACK_PREFIX) || !HashSet.has(names, track.label.name))
+		),
 		Array.flatMap(track =>
 			pipe(
 				track.samples,

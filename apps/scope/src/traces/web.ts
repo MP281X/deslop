@@ -75,8 +75,8 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// A trace's spans on one grid under their ruler: each name indented by its depth; its bar along the trace's time in its state's colour; its duration with the unit dimmed. Short spans fold into one row that opens them, and past the row limit one quiet line says how many more the trace kept. The MCP view delegates presses to its host bridge and needs no live navigation mount: it draws its short spans behind its fold row, which the bridge opens in place.
-export function waterfall(
+// A trace's spans on one grid under their ruler: each name indented by its depth; its bar along the trace's time in its state's colour; its duration with the unit dimmed. Short spans fold into one row that opens them, and past the row limit one quiet line says how many more the trace kept.
+function waterfall(
 	host: WebHost,
 	chart: Omit<Chart, 'width'>,
 	options: {readonly open: boolean; readonly screen?: ScopeScreen}

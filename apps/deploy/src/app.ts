@@ -1,4 +1,4 @@
-import {Equal, Option, Predicate, Schema, Stream} from 'effect'
+import {Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -17,7 +17,7 @@ import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployReads, DeployRoute, appOf, isDetail} from './reads.ts'
 import {Model, Message, missingApp, screenOf, selectHistory} from './workspace/screen.ts'
 
-import {ItemId} from '#inventory/contract.ts'
+import {type AppId, ItemId} from '#inventory/contract.ts'
 import {rowsOf} from '#inventory/screen.ts'
 import {serviceNotifications} from '#push/screen.ts'
 
@@ -38,7 +38,8 @@ const Screen = Component.define({
 		context: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
 		route: props.route,
-		starts: AsyncResult.initial()
+		starts: AsyncResult.initial(),
+		tracks: AsyncResult.initial()
 	})
 }).make({
 	init: $ => ({
@@ -46,13 +47,15 @@ const Screen = Component.define({
 		context: AsyncResult.initial(),
 		defaultApp: Option.none(),
 		effectiveApp: Option.none(),
+		expanded: Option.none(),
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
 		processDays: AsyncResult.initial(),
 		route: $.props.route,
 		signOutAccount: Option.none(),
-		starts: AsyncResult.initial()
+		starts: AsyncResult.initial(),
+		tracks: AsyncResult.initial()
 	}),
 	parts: (p, model) => ({
 		...screenOf(model, p.props.now),
@@ -69,6 +72,8 @@ const Screen = Component.define({
 		chosen: p.part(
 			chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
 		),
+		expand: p.part((el, id: AppId) => el.on('click', Message.Expand({id}))),
+		expanded: model.expanded,
 		openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 		selection: selection(p, {
 			back: Message.Back(),
@@ -76,10 +81,25 @@ const Screen = Component.define({
 			open: isDetail(model.route),
 			select: id => Message.Select({id: ItemId.make(id)})
 		}),
-		signOutAccount: model.signOutAccount
+		signOutAccount: model.signOutAccount,
+		tracks: model.tracks
 	}),
 	subscriptions: $ => [
 		serviceNotifications,
+		Option.getOrUndefined(
+			pipe(
+				$.model.expanded,
+				Option.filter(() => DeployRoute.isAnyOf(['Home'])($.model.route) && Option.isNone($.model.route.search.page)),
+				Option.map(id =>
+					Subscription.make('tracks', id, app =>
+						observeRead(
+							DeployReads.useSync(reads => reads.app(app)),
+							result => Message.Tracks({id: app, result})
+						)
+					)
+				)
+			)
+		),
 		Router.subscription(DeployRoute, $.model.route, route => Message.Route({route})),
 		Subscription.make(
 			'detail-pane',
@@ -166,6 +186,11 @@ const Screen = Component.define({
 				)
 			),
 		Context: ($, message) => $.evolve({context: message.result}),
+		Expand: ($, message) =>
+			$.evolve({
+				expanded: Option.liftPredicate(message.id, id => !Option.contains($.model.expanded, id)),
+				tracks: AsyncResult.initial()
+			}),
 		ImplicitDetailVisibility: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
 		Inventory: ($, message) =>
@@ -215,7 +240,9 @@ const Screen = Component.define({
 				)
 			)
 		},
-		Starts: ($, message) => $.evolve({starts: message.result})
+		Starts: ($, message) => $.evolve({starts: message.result}),
+		Tracks: ($, message) =>
+			Option.contains($.model.expanded, message.id) ? $.evolve({tracks: message.result}) : $.model
 	}
 })
 

@@ -15,11 +15,12 @@ import {RpcContracts} from '#contracts'
 import {exposuresToolHandlers, exposuresTools} from '#exposures/handlers.ts'
 import {Exposures} from '#exposures/server.ts'
 import {inventoryHandlers, inventoryToolHandlers, inventoryTools} from '#inventory/handlers.ts'
-import {healthResource} from '#inventory/mcp-app.ts'
+import {appsResource} from '#inventory/mcp-app.ts'
 import {Inventory} from '#inventory/server.ts'
 import {liveHostControls} from '#machine/controls.ts'
 import {Machine} from '#machine/server.ts'
 import {metricsHandlers, metricsToolHandlers, metricsTools} from '#metrics/handlers.ts'
+import {resourcesResource} from '#metrics/mcp-app.ts'
 import {Metrics} from '#metrics/server.ts'
 import {pushHandlers} from '#push/handlers.ts'
 import {ServiceAlerts} from '#push/server.ts'
@@ -83,10 +84,11 @@ runApp({
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(inventoryHandlers, metricsHandlers, pushHandlers)}),
 			layerMcp({
 				instructions:
-					'Use list_apps for the machine’s inventory and read_resource_history for resource comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',
+					'Use list_apps for the machine’s inventory and read_resource_history for focused window CPU/RAM comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',
 				registrations: McpServer.toolkit(toolkit).pipe(
 					Layer.provide(Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers)),
-					Layer.merge(healthResource)
+					Layer.merge(appsResource),
+					Layer.merge(resourcesResource)
 				)
 			})
 		),

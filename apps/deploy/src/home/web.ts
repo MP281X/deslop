@@ -1,17 +1,15 @@
 import {Array, Function, Number, Option, Predicate, Record, Struct, pipe} from 'effect'
 
-import {Figure, memoryFigure, percentFigure, percentOf, rangeLabel} from '@deslop/components/format'
-import {colors} from '@deslop/components/tokens'
-import type {Tone} from '@deslop/components/tokens'
+import {percentOf} from '@deslop/components/format'
 import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, meter, quantity} from '@deslop/components/web/row'
+import {Row, meter} from '@deslop/components/web/row'
 import {list, section} from '@deslop/components/web/split'
-import {visuallyHidden} from '@deslop/components/web/styles'
 import {LogoTile} from '@deslop/components/web/tile'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
+
+import {monitor} from './view.ts'
 
 import {SECTIONS, cornerOf, recognizable, rowLabel} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
@@ -21,151 +19,9 @@ import type {Resource} from '#machine/screen.ts'
 import {opening} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 import {NO_USAGE, bytesLabel} from '#metrics/screen.ts'
-import type {Usage} from '#metrics/screen.ts'
-
-const UNREAD = Figure.make({prefix: '', slot: 'none', unit: '', value: '—'})
 
 export type App = DeployScreen['list'][number]
-type Machine = Option.Option.Value<DeployScreen['machine']>
-
-// The MCP table's reading: the measured value beside its share of capacity, a ring for the machine; a dash where the range read nothing.
-function reading(
-	h: WebHost,
-	label: string,
-	value: Option.Option<number>,
-	options: {
-		readonly figure: (value: number) => Figure
-		readonly ring: boolean
-		readonly whole: number
-		readonly width: number
-	}
-) {
-	return h.span
-		.class('deploy-reading')
-		.children(
-			h.span.style(visuallyHidden).children(`${label} `),
-			quantity(
-				h,
-				Option.match(value, {
-					onNone: Function.constant(0),
-					onSome: found => (options.whole > 0 ? found / options.whole : 0)
-				}),
-				Option.match(value, {onNone: Function.constant(UNREAD), onSome: options.figure}),
-				options.ring ? {ring: 16, tone: 'healthy', width: options.width} : {width: options.width}
-			)
-		)
-}
-
-// One row of the MCP table: its mark and name, its state in colour, then its measured CPU and RAM.
-export function usageRow(
-	h: WebHost,
-	unit: {
-		readonly key: string
-		readonly mark: ReturnType<typeof LogoTile<never>>
-		readonly reason?: string | undefined
-		readonly state?: ReturnType<typeof Row.State<never>>
-		readonly title: string
-		readonly tone?: Tone | undefined
-	},
-	usage: Usage,
-	scale: {readonly cpu: number; readonly memory: number; readonly ring: boolean}
-) {
-	return Row.Root(h, {key: unit.key})
-		.class('deploy-row')
-		.children(
-			Row.Content(h)
-				.class('deploy-row-content')
-				.children(
-					h.span.class('deploy-name').children(
-						unit.mark,
-						Predicate.isUndefined(unit.reason)
-							? Row.Title(h, {text: unit.title})
-							: Row.Labels(h).children(
-									Row.Title(h, {text: unit.title, wrap: true}),
-									Row.Line(h, {wrap: true})
-										.style({color: colors[unit.tone ?? 'warning']})
-										.children(unit.reason)
-								)
-					),
-					h.span.class('deploy-state').children(unit.state),
-					reading(h, 'CPU', usage.cpu, {figure: percentFigure, ring: scale.ring, whole: scale.cpu, width: 48}),
-					reading(h, 'RAM', usage.memory, {
-						figure: bytes => memoryFigure(bytes / 1e6),
-						ring: scale.ring,
-						whole: scale.memory,
-						width: 56
-					})
-				)
-		)
-}
-
-function appState(h: WebHost, app: App) {
-	const badge = Option.getOrUndefined(app.badge)
-	if (badge?.symbol === 'arrow.clockwise' && app.item.health === 'quiet') {
-		return Row.Status(h, {tone: badge.tone === 'quiet' ? 'progress' : badge.tone})
-			.attr('title', badge.label)
-			.children(Icon(h, badge.symbol, 14), h.span.children(badge.text))
-	}
-	return Row.State(h, app.status.tone, app.status.text)
-}
-
-// The MCP App's groups: the same readings and exceptions as the list, with every measured value.
-export function workloadSections(h: WebHost, apps: readonly App[], means: Directory['means'], memoryTotal: number) {
-	const groups = Array.groupBy(apps, Struct.get('section'))
-	const scale = {cpu: 100, memory: memoryTotal, ring: false}
-	return Array.map(SECTIONS, title => {
-		const rows = groups[title] ?? []
-		return (
-			Array.isReadonlyArrayNonEmpty(rows) &&
-			section(
-				h,
-				title,
-				title,
-				Array.map(rows, app => {
-					const mark = cover(h, app.item)
-					if (app.job || app.item.kind === 'port') {
-						return Row.Root(h, {key: app.id}).children(
-							Row.Content(h).children(
-								mark,
-								Row.Labels(h).children(
-									Row.Title(h, {text: app.title, wrap: Predicate.isNotUndefined(app.reason)}),
-									Predicate.isNotUndefined(app.reason) &&
-										Row.Line(h, {wrap: true}).style({color: colors[app.status.tone]}).children(app.reason),
-									app.job && app.status.text !== app.next.text && Row.Line(h).children(app.next.text)
-								),
-								appState(h, app)
-							)
-						)
-					}
-					return usageRow(
-						h,
-						{key: app.id, mark, reason: app.reason, state: appState(h, app), title: app.title, tone: app.status.tone},
-						pipe(
-							means,
-							Option.flatMap(found => Record.get(found.apps, itemOwner(app.item))),
-							Option.getOrElse(Function.constant(NO_USAGE))
-						),
-						scale
-					)
-				}),
-				{count: rows.length}
-			)
-		)
-	})
-}
-
-export function usageHead(h: WebHost, range: TimeFrame) {
-	return h.div
-		.key('head')
-		.class('deploy-head')
-		.attr('aria-hidden', 'true')
-		.children(
-			h.span.children(`Mean · ${rangeLabel(range)} window`),
-			h.span.attr('data-state', '').children('State'),
-			h.span.children('CPU'),
-			h.span.children('RAM')
-		)
-}
+export type Machine = Option.Option.Value<DeployScreen['machine']>
 
 // A meter of the hour's mean at one scale across every row: still reading, not read, or read.
 function gauge(
@@ -230,6 +86,33 @@ function overviewRow(h: WebHost, screen: DeployScreen, directory: Directory, app
 
 // The list: the machine, then each group of workloads, those that need a look first.
 export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
+	const board = Option.getOrUndefined(directory.board)
+	const host = Option.getOrUndefined(screen.machine)
+	if (Predicate.isNotUndefined(board) && Predicate.isNotUndefined(host)) {
+		const other = pipe(
+			screen.list,
+			Array.filter(app => app.job || app.item.kind === 'port'),
+			Array.groupBy(Struct.get('section'))
+		)
+		return list(h, {
+			key: 'home',
+			rows: [
+				monitor(h, screen, host, board),
+				...Array.map(SECTIONS, title => {
+					const rows = other[title] ?? []
+					return (
+						Array.isReadonlyArrayNonEmpty(rows) &&
+						section(
+							h,
+							title,
+							title,
+							Array.map(rows, app => overviewRow(h, screen, directory, app))
+						)
+					)
+				})
+			]
+		})
+	}
 	const groups = Array.groupBy(screen.list, Struct.get('section'))
 	return list(h, {
 		key: 'home',

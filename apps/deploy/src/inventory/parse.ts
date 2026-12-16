@@ -18,7 +18,7 @@ import {
 } from 'effect'
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, ProcessIdFromString, UnitId} from './contract.ts'
-import {CADDY_UNIT, ipv4Reachable} from './shared.ts'
+import {CADDY_UNIT, T3_CODE, ipv4Reachable} from './shared.ts'
 
 const APP_UNIT = /^deslop-[a-z0-9-]+\.service$/u
 
@@ -220,17 +220,14 @@ export function appUnit(id: AppId) {
 	)
 }
 
-export function ownedProcess(uid: number, cgroup: string) {
-	return pipe(
-		cgroup,
-		String.match(
-			/^0::\/user\.slice\/user-(?<slice>\d+)\.slice\/user@(?<manager>\d+)\.service\/deslop\.slice\/(?<unit>[^/\n]+)/u
-		),
-		Option.filter(match => match.groups?.['slice'] === `${uid}` && match.groups['manager'] === `${uid}`),
-		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['unit'])),
-		Option.filter(appUnitName),
-		Option.map(unit => AppId.make(`service:user:${unit}`))
-	)
+// History alone follows T3 Code's service and the sibling slice holding its agents.
+export function sampledProcess(uid: number, cgroup: string) {
+	const prefix = `0::/user.slice/user-${uid}.slice/user@${uid}.service/`
+	if (!String.startsWith(cgroup, prefix)) return Option.none<AppId>()
+	const [slice, unit] = pipe(cgroup, String.slice(prefix.length), String.split(/[/\n]/u))
+	if (slice === 'app.slice' && (unit === 't3code.service' || unit === 'app-t3code.slice')) return Option.some(T3_CODE)
+	if (slice !== 'deslop.slice' || Predicate.isUndefined(unit) || !appUnitName(unit)) return Option.none<AppId>()
+	return Option.some(AppId.make(`service:user:${unit}`))
 }
 
 // A completed start needs evidence of an earlier run in this boot. A stop or scheduled restart can supply it after the earlier start has rotated away.

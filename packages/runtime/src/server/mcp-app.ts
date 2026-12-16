@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Function, Layer, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Layer, Option, Path, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import {McpSchema, McpServer} from 'effect/ai'
 import type {View} from 'effect/ui'
@@ -186,9 +186,30 @@ const stylesheet = Effect.gen(function* () {
 	)
 })
 
+// A result-only view needs neither a follow-up read nor write/refresh state.
+// The host can replay the same resource for a new invocation.
+const INLINE_RESULT = `
+function reset() {
+  out.replaceChildren()
+  problemBox.textContent = ''
+  out.setAttribute('aria-busy', 'true')
+}
+function receive(result, args) {
+  reset()
+  if (result?.isError) return failed(app.textOf(result) || 'The request failed.')
+  try {
+    const data = result?.structuredContent ?? JSON.parse(app.textOf(result))
+    out.replaceChildren(render(data, args))
+    out.setAttribute('aria-busy', 'false')
+  } catch {
+    failed('The tool returned an incomplete result.')
+  }
+}
+`
+
 export function layerMcpView(options: {
 	name: string
-	read: ToolName
+	read?: ToolName
 	// Origins the view loads pictures from, such as a series' cover host; the host's sandbox blocks any other.
 	resourceDomains?: readonly string[]
 	script?: string
@@ -209,11 +230,13 @@ ${options.style ?? ''}
 <script>const TOOL = '${options.tool}'
 ${BRIDGE}
 const out = document.getElementById('out'), problemBox = document.getElementById('problem')
-let original = {}, sequence = 0, writing, readable = false
 function failed(message) {
   problemBox.textContent = message
   out.setAttribute('aria-busy', 'false')
 }
+${
+	Predicate.isNotUndefined(options.read)
+		? `let original = {}, sequence = 0, writing, readable = false
 async function refresh(args = original) {
   const request = ++sequence
   out.setAttribute('aria-busy', 'true')
@@ -263,6 +286,9 @@ function receive(result, args) {
   readable = !result?.isError
   if (!readable) return failed(app.textOf(result) || 'The request failed.')
   refresh()
+}
+`
+		: INLINE_RESULT
 }
 app.started.catch(error => failed(error.message))
 ${options.script ?? ''}

@@ -33,11 +33,9 @@ export type PlotOptions = {
 	readonly tone?: Tone | undefined
 }
 
-// One series as a line in its state's colour over a soft fill, on round gridlines labelled at the end, with time along the foot.
-export function LinePlot<M>(h: Html.H<M>, options: PlotOptions) {
-	const top = Number.max(1e-9, Option.getOrElse(Array.last(options.ticks), Function.constant(1)))
+export function plotPaths(points: PlotOptions['points'], top: number) {
 	// Unbroken runs of readings over a viewBox one unit per slot wide and 100 high: a slot not read breaks the line and its fill.
-	const readings = Array.map(options.points, (point, index) =>
+	const readings = Array.map(points, (point, index) =>
 		Option.map(point, value => ({index, y: 100 - (Number.clamp(value, {maximum: top, minimum: 0}) / top) * 100}))
 	)
 	const runs = Array.isReadonlyArrayNonEmpty(readings)
@@ -62,35 +60,43 @@ export function LinePlot<M>(h: Html.H<M>, options: PlotOptions) {
 		),
 		Array.join('')
 	)
-	const fill = pipe(
-		runs,
-		Array.map(
-			Array.match({
-				onEmpty: Function.constant(''),
-				onNonEmpty: run =>
-					`M${Array.headNonEmpty(run).index} 100L${pipe(
-						run,
-						Array.map(point => `${point.index} ${point.y.toFixed(2)}`),
-						Array.join('L')
-					)}L${Array.lastNonEmpty(run).index} 100Z`
-			})
+	return {
+		fill: pipe(
+			runs,
+			Array.map(
+				Array.match({
+					onEmpty: Function.constant(''),
+					onNonEmpty: run =>
+						`M${Array.headNonEmpty(run).index} 100L${pipe(
+							run,
+							Array.map(point => `${point.index} ${point.y.toFixed(2)}`),
+							Array.join('L')
+						)}L${Array.lastNonEmpty(run).index} 100Z`
+				})
+			),
+			Array.join('')
 		),
-		Array.join('')
-	)
-	const viewBox = `0 0 ${Number.max(1, Number.decrement(options.points.length))} 100`
+		line,
+		viewBox: `0 0 ${Number.max(1, Number.decrement(points.length))} 100`
+	}
+}
 
+// One series as a line in its state's colour over a soft fill, on round gridlines labelled at the end, with time along the foot.
+export function LinePlot<M>(h: Html.H<M>, options: PlotOptions) {
+	const top = Number.max(1e-9, Option.getOrElse(Array.last(options.ticks), Function.constant(1)))
+	const plot = plotPaths(options.points, top)
 	const area = h.div.class('design-plot-area').children(
 		Array.map(options.ticks, tick => h.i.key(String.String(tick)).style({'--at': String.String(tick / top)})),
 		h
 			.el('svg')
 			.attr('class', 'design-plot-fill')
-			.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox})
-			.children(h.el('path').attrs({d: fill})),
+			.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox: plot.viewBox})
+			.children(h.el('path').attrs({d: plot.fill})),
 		h
 			.el('svg')
 			.attr('class', 'design-plot-line')
-			.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox})
-			.children(h.el('path').attrs({d: line, 'vector-effect': 'non-scaling-stroke'})),
+			.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox: plot.viewBox})
+			.children(h.el('path').attrs({d: plot.line, 'vector-effect': 'non-scaling-stroke'})),
 		options.scrub?.picked === true &&
 			h.i
 				.class('design-plot-picked')

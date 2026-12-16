@@ -18,6 +18,7 @@ import {AppId, ExposureName, ItemId, UnitId} from './contract.ts'
 import type {InventoryItem, ServiceScope, Snapshot} from './contract.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
+export const T3_CODE = AppId.make('service:user:t3code.service')
 
 type SocketAddress = {
 	readonly address: InventoryItem['address']
@@ -73,10 +74,16 @@ export function itemOwner(item: InventoryItem) {
 	return AppId.make(`service:${Option.getOrElse(item.scope, Function.constant('system'))}:${serviceUnit(item)}`)
 }
 
-// The app a row restarts and charts: only a service Deploy owns has one.
+// Only a service Deploy owns can be managed.
 export function ownerOf(item: InventoryItem) {
 	if (item.kind !== 'service' || !Option.contains(item.owned, true)) return Option.none()
 	return Option.some(itemOwner(item))
+}
+
+// History also covers the local user's T3 Code service, independently of ownership.
+export function historyApp(item: InventoryItem) {
+	if (item.kind === 'service' && itemOwner(item) === T3_CODE) return Option.some(T3_CODE)
+	return ownerOf(item)
 }
 
 export function workloadName(item: InventoryItem) {

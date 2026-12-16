@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, DateTime, Duration, Function, Option, String, Struct} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, String, Struct, pipe} from 'effect'
 
-import {verdictOf} from './mcp-app.ts'
+import {spanFailureText, verdictOf} from './mcp-app.ts'
 
 import {AppName, ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 
@@ -11,24 +11,30 @@ function span(
 	start: number,
 	duration: number,
 	parent: Option.Option<TraceSpan>,
-	error = Option.none<string>()
+	options: {
+		readonly error?: Option.Option<string>
+		readonly name?: string
+		readonly service?: string
+		readonly status?: typeof TraceSpan.fields.status.Type
+	} = {}
 ) {
 	const time = Duration.millis(duration)
+	const error = options.error ?? Option.none<string>()
 	return TraceSpan.make({
 		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => Number.increment(current.depth)}),
 		duration: Option.some(time),
 		durationMs: time,
 		error,
 		exception: Option.none(),
-		name: `Span ${id}`,
+		name: options.name ?? `Span ${id}`,
 		offsetMs: Duration.millis(start),
 		parent: Option.map(parent, SpanLocator.of),
 		run: Option.none(),
 		runtime: 'unknown',
-		service: ServiceName.make('@deslop/deploy-server'),
+		service: ServiceName.make(options.service ?? '@deslop/deploy-server'),
 		spanId: SpanId.make(String.padStart(`${id}`, 16, '0')),
 		start: DateTime.makeUnsafe(start),
-		status: Option.isSome(error) ? 'failed' : 'ok',
+		status: options.status ?? (Option.isSome(error) ? 'failed' : 'ok'),
 		traceId: TraceId.make('00000000000000000000000000000150'),
 		version: Option.none()
 	})
@@ -36,7 +42,7 @@ function span(
 
 const root = span(1, 0, 900, Option.none())
 const slow = span(2, 10, 600, Option.some(root))
-const broken = span(3, 20, 2, Option.some(slow), Option.some('Could not verify the port\nat stack'))
+const broken = span(3, 20, 2, Option.some(slow), {error: Option.some('Could not verify the port\nat stack')})
 const quick = span(4, 700, 5, Option.some(root))
 const tree = TraceTree.make({
 	durationMs: root.durationMs,
@@ -48,17 +54,159 @@ const tree = TraceTree.make({
 
 it('gives the model the failing span, its first error line and the slowest spans below the root', () => {
 	const verdict = verdictOf(tree, [])
-	assert.deepEqual(
-		verdict.failure,
-		Option.some({
-			app: AppName.make('deploy'),
-			error: 'Could not verify the port',
-			logs: [],
-			ms: 2,
-			name: 'Span 3',
-			spanId: broken.spanId
-		})
-	)
-	assert.deepEqual(Array.map(verdict.slowest, Struct.get('name')), ['Span 2', 'Span 4', 'Span 3'])
+	const origin = Array.findFirst(verdict.timeline, row => row.spanId === broken.spanId)
+	assert.deepEqual(Option.flatMap(origin, Struct.get('error')), Option.some('Could not verify the port'))
 	assert.strictEqual(verdict.spans, 4)
+	assert.deepEqual(verdict.app, Option.some(AppName.make('deploy')))
+	assert.deepEqual(verdict.operation, Option.some('Span 1'))
+	assert.deepEqual(verdict.omitted, Option.none())
+	assert.deepEqual(Array.map(verdict.timeline, Struct.get('name')), ['Span 2', 'Span 3', 'Span 4'])
+})
+
+it('keeps multiple failures with HTTP formatting and timing offsets without marking wrapper spans failed', () => {
+	const gateway = '@deslop/gateway-server'
+	const discover = span(10, 0, 1200, Option.none(), {name: 'Gateway.discover', service: gateway, status: 'failed'})
+	const firstFail = span(11, 41, 243, Option.some(discover), {
+		error: Option.some('StatusCode error (404 POST https://upstream.example/mcp)'),
+		name: 'POST /mcp',
+		service: gateway
+	})
+	const retry = span(12, 290, 760, Option.some(discover), {name: 'Retry', service: gateway, status: 'failed'})
+	const secondFail = span(13, 337, 682, Option.some(retry), {
+		error: Option.some('StatusCode error (502 POST https://upstream.example/mcp)'),
+		name: 'POST /mcp',
+		service: gateway
+	})
+	const catalogue = span(14, 1067, 131, Option.some(discover), {name: 'Catalogue', service: gateway})
+	const multiTree = TraceTree.make({
+		durationMs: discover.durationMs,
+		failure: Option.some(SpanLocator.of(firstFail)),
+		id: discover.traceId,
+		spans: [discover, firstFail, retry, secondFail, catalogue],
+		start: DateTime.makeUnsafe(0)
+	})
+	const verdict = verdictOf(multiTree, [])
+	assert.deepEqual(verdict.app, Option.some(AppName.make('gateway')))
+	assert.deepEqual(verdict.operation, Option.some('Gateway.discover'))
+	assert.deepEqual(verdict.omitted, Option.none())
+	assert.deepEqual(
+		Array.map(verdict.timeline, entry => ({
+			detail: entry.detail,
+			error: entry.error,
+			ms: entry.ms,
+			name: entry.name,
+			offsetMs: entry.offsetMs
+		})),
+		[
+			{
+				detail: Option.some('upstream.example'),
+				error: Option.some('HTTP 404 · Not Found'),
+				ms: 243,
+				name: 'POST /mcp',
+				offsetMs: 41
+			},
+			{detail: Option.none(), error: Option.none(), ms: 760, name: 'Retry', offsetMs: 290},
+			{
+				detail: Option.some('upstream.example'),
+				error: Option.some('HTTP 502 · Bad Gateway'),
+				ms: 682,
+				name: 'POST /mcp',
+				offsetMs: 337
+			},
+			{detail: Option.none(), error: Option.none(), ms: 131, name: 'Catalogue', offsetMs: 1067}
+		]
+	)
+})
+
+it('bounds large timelines to twelve spans, retains failures and slowest work, and reports exact omissions', () => {
+	const rootSpan = span(1, 0, 1000, Option.none(), {name: 'POST /mcp', service: '@deslop/gateway-server'})
+	const children = Array.makeBy(24, index => {
+		const regular = index === 18 ? 400 : 10 + index
+		const duration = index === 20 ? 500 : regular
+		return span(index + 2, index * 20, duration, Option.some(rootSpan), {
+			error:
+				index === 3 || index === 15 ? Option.some('StatusCode error (502 POST https://a.example/mcp)') : Option.none(),
+			name: `child-${index}`,
+			service: '@deslop/gateway-server'
+		})
+	})
+	const largeTree = TraceTree.make({
+		durationMs: rootSpan.durationMs,
+		failure: pipe(children, Array.get(3), Option.map(SpanLocator.of)),
+		id: rootSpan.traceId,
+		omitted: 200,
+		spans: [rootSpan, ...children],
+		start: DateTime.makeUnsafe(0)
+	})
+	const verdict = verdictOf(largeTree, [])
+	assert.strictEqual(verdict.spans, 225)
+	assert.strictEqual(verdict.timeline.length, 12)
+	// 225 total minus 1 root in header minus 12 shown in timeline = 212 omitted.
+	assert.deepEqual(verdict.omitted, Option.some(212))
+	const names = Array.map(verdict.timeline, Struct.get('name'))
+	assert.isTrue(Array.contains(names, 'child-3'))
+	assert.isTrue(Array.contains(names, 'child-15'))
+	assert.isTrue(Array.contains(names, 'child-20'))
+	assert.isTrue(Array.contains(names, 'child-18'))
+	const offsets = Array.map(verdict.timeline, Struct.get('offsetMs'))
+	assert.deepEqual(offsets, Array.sort(offsets, Order.Number))
+})
+
+it('derives HTTP status from span attributes when a failed span records no error message', () => {
+	const silentFail = span(2, 50, 248.2, Option.some(root), {
+		name: 'POST /mcp',
+		service: '@deslop/gateway-server',
+		status: 'failed'
+	})
+	const detail = spanFailureText(
+		silentFail,
+		Option.some({'http.request.method': 'POST', 'http.response.status_code': 404, 'url.full': 'https://a.example/mcp'})
+	)
+	assert.deepEqual(detail, {detail: Option.some('a.example'), error: Option.some('HTTP 404 · Not Found')})
+})
+
+it('keeps a single-span trace visible and handles a log-only trace with no spans', () => {
+	const solo = span(1, 0, 12, Option.none(), {
+		error: Option.some('404'),
+		name: 'GET /health',
+		service: '@deslop/scope-server'
+	})
+	const soloVerdict = verdictOf(
+		TraceTree.make({
+			durationMs: solo.durationMs,
+			failure: Option.some(SpanLocator.of(solo)),
+			id: solo.traceId,
+			spans: [solo],
+			start: DateTime.makeUnsafe(0)
+		}),
+		[]
+	)
+	assert.strictEqual(soloVerdict.timeline.length, 1)
+	assert.deepEqual(soloVerdict.timeline[0]?.error, Option.some('HTTP 404 · Not Found'))
+	assert.deepEqual(soloVerdict.omitted, Option.none())
+
+	const logOnly = verdictOf(
+		TraceTree.make({
+			durationMs: Duration.zero,
+			failure: Option.none(),
+			id: solo.traceId,
+			spans: [],
+			start: DateTime.makeUnsafe(0)
+		}),
+		[]
+	)
+	assert.strictEqual(logOnly.timeline.length, 0)
+	assert.deepEqual(logOnly.omitted, Option.none())
+	assert.deepEqual(logOnly.operation, Option.none())
+})
+
+it('keeps queries and credentials out of diagnostics even with punctuation or truncation', () => {
+	for (const route of ['/users/(v1)', String.repeat('/', 310), '/foo']) {
+		const failure = span(1, 0, 1, Option.none(), {
+			error: Option.some(`StatusCode error (404 POST https://user:secret@example.com${route}?token=secret)`)
+		})
+		const result = spanFailureText(failure, Option.none())
+		assert.isFalse(Option.exists(result.error, String.includes('secret')))
+		assert.isFalse(Option.exists(result.detail, String.includes('secret')))
+	}
 })

@@ -1,6 +1,21 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Fiber, HashMap, Number, Option, PubSub, Queue, Ref, Result, Stream, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Effect,
+	Fiber,
+	HashMap,
+	Number,
+	Option,
+	PubSub,
+	Queue,
+	Ref,
+	Result,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -8,8 +23,9 @@ import {ProcessSample, ProcessTrack, ProcessUsage, ProcessTotal} from './contrac
 import type {AppHistoryFrame} from './contract.ts'
 import {makeAppHistories, processSlots} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
+import {appHistoryFrames, processTrackUsage} from './shared.ts'
 
-import {AppId, AppRequest, EXECUTABLE_TRACK_PREFIX, ProcessLabel} from '#inventory/contract.ts'
+import {AppId, AppRequest, EXECUTABLE_TRACK_PREFIX, Process, ProcessId, ProcessLabel} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 const APP = AppId.make('service:user:deslop-deploy.service')
@@ -142,3 +158,41 @@ it('weights partial hours within the chart slot and excludes missing CPU deltas,
 	const changed = processSlots(slots, [...totals, ProcessTotal.make({...total, time: now})], now)
 	assert.strictEqual(Option.getOrThrow(HashMap.get(changed, key)), first)
 })
+
+function worker(instance: string, pid: number, cpu: Option.Option<number>) {
+	return Process.make({
+		cpu,
+		instance: Option.some(instance),
+		label: ProcessLabel.make({detail: '', name: 'node'}),
+		memory: 10,
+		name: 'node',
+		parent: ProcessId.make(1),
+		pid: ProcessId.make(pid)
+	})
+}
+
+it.effect(
+	'keeps single-sample jobs and reused process IDs distinct alongside older executable totals',
+	Effect.fnUntraced(function* () {
+		yield* TestClock.setTime(10_000)
+		const first = worker('abcdef', 25, Option.some(4))
+		const brief = worker('bcdefa', 26, Option.none())
+		const reused = worker('cdefab', 26, Option.some(2))
+		function sample(time: number, rows: readonly Process[]) {
+			return ProcessSample.make({app: APP, processes: processTrackUsage(rows), time: DateTime.makeUnsafe(time)})
+		}
+		const stored = [row(1000, 5), sample(2000, [first, brief]), sample(3000, [first, reused])]
+		const changes = yield* PubSub.unbounded<ProcessUpdate>()
+		const watch = yield* makeAppHistories(
+			() => Effect.succeed(stored),
+			changes,
+			() => Stream.empty
+		)
+		const hour = Option.getOrThrow(yield* Stream.runHead(appHistoryFrames(watch(AppRequest.make({id: APP})))))
+		assert.deepStrictEqual(
+			Array.map(hour.processes, track => Array.map(track.samples, Struct.get('cpu'))),
+			[[Option.none()], [Option.some(4), Option.some(4)], [Option.none()], [Option.some(2)]]
+		)
+		assert.lengthOf(Array.dedupe(Array.map(hour.processes, track => track.label.detail)), 4)
+	}, Effect.scoped)
+)
