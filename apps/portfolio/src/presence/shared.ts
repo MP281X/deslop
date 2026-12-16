@@ -1,5 +1,6 @@
-import {Array, Function, HashMap, HashSet, Number, Option, Record, Struct, pipe} from 'effect'
+import {Array, Function, HashMap, HashSet, Number, Option, Predicate, Record, Struct, pipe} from 'effect'
 
+import {extraColors} from './contract.ts'
 import type {Color, Visitor, VisitorId, Visitors} from './contract.ts'
 
 // The trail grid's pitch in CSS pixels; a cell paints all but the 2px of grid line.
@@ -8,8 +9,9 @@ const CELL = 26
 // Each pass is a translucent square over the passes before it.
 const PASS_OPACITY = 0.22
 
-// Each palette colour's channels, for blending passes; a colour added to the palette fails the type check here.
+// Blend trails using the same RGB channels that produced the wire colours.
 const CHANNELS: Record<Color, {blue: number; green: number; red: number}> = {
+	...Record.fromIterableBy(extraColors, Struct.get('hex')),
 	'#3aa99f': {blue: 0x9f, green: 0xa9, red: 0x3a},
 	'#8b7ec8': {blue: 0xc8, green: 0x7e, red: 0x8b},
 	'#4385be': {blue: 0xbe, green: 0x85, red: 0x43},
@@ -28,6 +30,27 @@ export function roomPosition(
 		x: Number.clamp(point.clientX / viewport.width, {maximum: 0.999999, minimum: 0}),
 		y: Number.clamp(point.clientY / viewport.height, {maximum: 0.999999, minimum: 0})
 	}))
+}
+
+// Pixel placement of a cursor inside the viewport: keeps the cursor on screen across resizes and hides labels over the 768px reading column.
+export function cursorLayout(
+	cursor: {readonly github: boolean; readonly name: string; readonly x: number; readonly y: number},
+	viewport: {readonly height: number; readonly width: number}
+) {
+	const x = Number.clamp(cursor.x * viewport.width, {maximum: Number.max(0, viewport.width), minimum: 0})
+	// An 8px glyph plus 28px for the icon and padding.
+	const labelWidth = cursor.name.length * 8 + (cursor.github ? 45 : 28)
+	// The label sits right of the cursor, or left of it near the screen's edge, and hides where it would cover the 768px column.
+	const labelFlipped = x + labelWidth > viewport.width - 8
+	const start = labelFlipped ? x - labelWidth : x
+	const over = start < (viewport.width + 768) / 2 && start + labelWidth > (viewport.width - 768) / 2
+
+	return {
+		flipped: over ? x + 16 > viewport.width : labelFlipped,
+		over,
+		x,
+		y: Number.clamp(cursor.y * viewport.height, {maximum: Number.max(0, viewport.height - 20), minimum: 0})
+	}
 }
 
 // The latest 180 positions in the order cursors reached them; a recolour starts a new stretch where the cursor is.
@@ -96,10 +119,12 @@ export function trailCells(trails: Visitors, viewport: {height: number; width: n
 			const opacity = 1 - (1 - PASS_OPACITY) ** Array.length(colors)
 			const blended = Array.reduce(colors, {blue: 0, green: 0, red: 0}, (sum, color, depth) => {
 				const weight = (PASS_OPACITY * (1 - PASS_OPACITY) ** depth) / opacity
+				const rgb = CHANNELS[color]
+				if (Predicate.isUndefined(rgb)) return sum
 				return {
-					blue: sum.blue + CHANNELS[color].blue * weight,
-					green: sum.green + CHANNELS[color].green * weight,
-					red: sum.red + CHANNELS[color].red * weight
+					blue: sum.blue + rgb.blue * weight,
+					green: sum.green + rgb.green * weight,
+					red: sum.red + rgb.red * weight
 				}
 			})
 			// Thousandths of a channel are finer than any screen shows, and keep float noise out of the page.

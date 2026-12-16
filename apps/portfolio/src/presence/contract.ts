@@ -1,4 +1,4 @@
-import {Schema, Struct, pipe} from 'effect'
+import {Array, Number, String, Schema, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
@@ -13,9 +13,24 @@ export class PresenceError extends Schema.TaggedError<PresenceError, {readonly b
 export type VisitorId = typeof VisitorId.Type
 export const VisitorId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(32)), Schema.brand('PortfolioVisitorId'))
 
-// A visitor's cursor and trail stay in the same palette.
+// A visitor's cursor and trail stay in the same palette; the server bots hold two of its colours.
+export const BOT_COLORS = ['#4385be', '#ce5d97'] as const
+export const PREFERRED = ['#da702c', '#d0a215', '#3aa99f', '#8b7ec8'] as const
+export const ROOM_SIZE = 128
+
+// Keep the site's four original visitor colours first. Spread overflow around the hue circle.
+export const extraColors = Array.makeBy(ROOM_SIZE - PREFERRED.length, index => {
+	const hue = index * 2.399963229728653
+	function channel(phase: number) {
+		return Number.round(144 + 78 * Math.cos(hue + phase), 0)
+	}
+	const red = channel(0)
+	const green = channel((-2 * Math.PI) / 3)
+	const blue = channel((2 * Math.PI) / 3)
+	return {blue, green, hex: `#${String.padStart((red * 65_536 + green * 256 + blue).toString(16), 6, '0')}`, red}
+})
 export type Color = typeof Color.Type
-export const Color = Schema.Literals(['#da702c', '#d0a215', '#3aa99f', '#4385be', '#8b7ec8', '#ce5d97'])
+export const Color = Schema.Literals([...PREFERRED, ...BOT_COLORS, ...Array.map(extraColors, Struct.get('hex'))])
 
 // Anyone can send a cursor, and every page draws and resends it: positions stay on the viewport and labels stay short.
 export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbol}>('portfolio/Visitor')({

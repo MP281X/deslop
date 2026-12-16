@@ -10,9 +10,10 @@ import {
 	Layer,
 	MutableHashMap,
 	MutableHashSet,
-	Queue,
+	HashSet,
 	Option,
 	Predicate,
+	Queue,
 	Record,
 	Schedule,
 	Schema,
@@ -28,8 +29,28 @@ import {SecureRandom} from 'effect/crypto'
 import type {Guest} from '@deslop/runtime/server/guests'
 import {GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
 
-import {Color, MoveVisitor, PresenceError, Scene, Visitor, VisitorId} from '#presence/contract.ts'
+import {
+	BOT_COLORS,
+	ROOM_SIZE,
+	Color,
+	MoveVisitor,
+	PresenceError,
+	Scene,
+	Visitor,
+	VisitorId
+} from '#presence/contract.ts'
 import type {JoinVisitor, Visitors} from '#presence/contract.ts'
+
+function availableColor(visitors: readonly Visitor[], preferred: Color) {
+	const used = HashSet.fromIterable(pipe(visitors, Array.map(Struct.get('color')), Array.appendAll(BOT_COLORS)))
+	if (!HashSet.has(used, preferred)) return preferred
+	// The palette covers the whole room, and capacity is checked before joining.
+	return pipe(
+		Color.literals,
+		Array.findFirst(candidate => !HashSet.has(used, candidate)),
+		Option.getOrElse(Function.constant(preferred))
+	)
+}
 
 // Only GitHub accounts with public login names have a label. Auth also names tailnet
 // logins, the local developer (github:0) and accounts with placeholder display names.
@@ -44,7 +65,7 @@ const MOVE_SPACING = Duration.millis(50)
 
 const SERVER_BOTS = [
 	{
-		color: Color.literals[3],
+		color: BOT_COLORS[0],
 		id: VisitorId.make('server-alpha'),
 		name: 'Alpha · bot',
 		xFreq: 0.47,
@@ -53,7 +74,7 @@ const SERVER_BOTS = [
 		yPhase: 0
 	},
 	{
-		color: Color.literals[5],
+		color: BOT_COLORS[1],
 		id: VisitorId.make('server-beta'),
 		name: 'Beta · bot',
 		xFreq: 0.83,
@@ -104,7 +125,7 @@ export class Presence extends Context.Service<
 			const random = yield* SecureRandom.SecureRandom
 			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
 			const connections = MutableHashMap.empty<number, {due: Option.Option<DateTime.Utc>; id: VisitorId}>()
-			// One cursor per guest key; a visitor remains until its last tab closes.
+			// One cursor per signed-in account or guest session; a visitor remains until its last tab or device closes.
 			const room = yield* SubscriptionRef.make<{
 				guests: Record<string, {id: VisitorId; tabs: number}>
 				visitors: Visitors
@@ -159,8 +180,8 @@ export class Presence extends Context.Service<
 								)
 								const name = Option.getOrElse(github, () => `Guest-${String.slice(session.id, 0, 6)}`)
 								const key = Option.match(session.user, {
-									onNone: () => session.id,
-									onSome: user => `${session.id}:${user.id}:${name}`
+									onNone: () => `guest:${session.id}`,
+									onSome: user => `account:${user.id}`
 								})
 								const isOwner = Option.exists(session.user, user => Option.contains(owner, user.id))
 								// 48 random bits: unique among 128 visitors and unrelated to the key.
@@ -174,7 +195,7 @@ export class Presence extends Context.Service<
 										if (
 											MutableHashMap.has(connections, connection) ||
 											MutableHashMap.size(connections) >= 256 ||
-											(Option.isNone(guest) && scene.visitors.length >= 128)
+											(Option.isNone(guest) && scene.visitors.length >= ROOM_SIZE)
 										) {
 											return [Option.none(), scene]
 										}
@@ -200,7 +221,7 @@ export class Presence extends Context.Service<
 													? Array.append(
 															scene.visitors,
 															Visitor.make({
-																color: payload.color,
+																color: availableColor(scene.visitors, payload.color),
 																github: Option.isSome(github),
 																id,
 																name,
