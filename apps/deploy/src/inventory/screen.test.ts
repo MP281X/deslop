@@ -198,10 +198,34 @@ it('lists every exposure under the service it reaches, who reaches it, or why it
 	)
 })
 
+it('uses only an available web address for a preview, preserving its port and path', () => {
+	const now = DateTime.makeUnsafe(0)
+	const item = InventoryItem.make({...SERVICE, kind: 'service', name: UnitId.make('preview-one.service')})
+	const url = 'https://worker.example.com:23456/review/'
+	const linked = site('preview', {})
+	const exposures = [
+		InventoryItem.make({...linked, url: Option.none()}),
+		InventoryItem.make({...linked, url: Option.some('file:///tmp/')}),
+		InventoryItem.make({...linked, url: Option.some(url)})
+	]
+	assert.strictEqual(listItem({exposures, item}, now, []).previewUrl, url)
+	assert.isUndefined(listItem({exposures: [], item}, now, []).previewUrl)
+	assert.isUndefined(listItem({exposures, item: SERVICE}, now, []).previewUrl)
+})
+
+it('uses only reported job times and preserves failures when the timer has no next start', () => {
+	const now = DateTime.makeUnsafe(0)
+	const item = InventoryItem.make({...SERVICE, active: false, scheduled: Option.some(true), state: 'inactive'})
+	assert.strictEqual(listItem({exposures: [], item}, now, []).trailing, '—')
+	const failed = InventoryItem.make({...item, health: 'error'})
+	assert.strictEqual(listItem({exposures: [], item: failed}, now, []).trailing, 'Failed')
+})
+
 it('keeps a failed job and its reason visible alongside its next run', () => {
 	const now = DateTime.makeUnsafe('2026-12-13T14:00:00Z')
 	const job = listItem(
 		{
+			exposures: [],
 			item: InventoryItem.make({
 				...SERVICE,
 				failure: Option.some({at: Option.none(), reason: 'exit 137'}),

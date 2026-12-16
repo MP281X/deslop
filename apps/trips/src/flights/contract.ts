@@ -56,7 +56,6 @@ export class ImportError extends Schema.TaggedError<ImportError, {readonly brand
 	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout', 'outage'])
 }) {}
 
-export const bookingInstructions = 'Choose or drop a booking image, PDF or Wallet pass, or enter its text.'
 export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 
 export const rejectBookingLink = Effect.fn('Flights.rejectBookingLink')(function* (text: string) {
@@ -74,15 +73,6 @@ export const TicketSource = Schema.TaggedUnion({
 	pdf: {pdf: Schema.Uint8Array.check(Schema.isMinLength(1), Schema.isMaxLength(IMAGE_BYTES))},
 	text: {text: Schema.NonEmptyString.check(Schema.isMaxLength(60_000))}
 })
-
-// A Wallet pass chosen on the web, sent whole for the server's pass reader, as a pass shared from the iPhone is.
-export type WalletUpload = typeof WalletUpload.Type
-export const WalletUpload = Schema.TaggedStruct('pass', {
-	pass: Schema.Uint8Array.check(Schema.isMinLength(1), Schema.isMaxLength(IMAGE_BYTES))
-})
-
-export type BookingUpload = typeof BookingUpload.Type
-export const BookingUpload = Schema.Union([TicketSource, WalletUpload])
 
 export type FlightId = typeof FlightId.Type
 export const FlightId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('FlightId'))
@@ -256,9 +246,6 @@ export class FlightChanges extends Schema.Class<FlightChanges, {readonly brand: 
 	}
 }
 
-export type ImportChannel = typeof ImportChannel.Type
-export const ImportChannel = Schema.Literals(['foreground', 'share', 'mcp'])
-
 export class ImportReceipt extends Schema.Class<ImportReceipt, {readonly brand: unique symbol}>('trips/ImportReceipt')({
 	cancelled: Schema.Array(FlightId),
 	inserted: FlightChanges,
@@ -413,10 +400,5 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 export const FlightsRpcs = RpcGroup.make(
 	Rpc.make('flights.document', {error: FlightsError, payload: {id: DocumentId}, success: BookingDocument}),
 	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
-	Rpc.make('flights.save', {
-		error: Schema.Union([FlightsError, ImportError]),
-		payload: {id: ImportId, source: BookingUpload},
-		success: BookingImport
-	}),
 	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}, success: Schema.Boolean})
 ).middleware(RpcMember)

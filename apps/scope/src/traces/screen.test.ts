@@ -5,21 +5,17 @@ import {Number, Array, DateTime, Duration, Function, HashSet, Option, Record, St
 import {
 	TimelineRow,
 	Track,
-	foldLabel,
 	milliseconds,
-	ownFailure,
 	spanLabel,
-	SPAN_ROWS,
 	omittedLabel,
 	spanStates,
 	timelineOf,
 	toggleSpan,
 	unitOf,
-	waterfallSpans,
 	waterfallTicks
 } from './screen.ts'
 
-import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan} from '#telemetry/contract.ts'
 import {failureOf} from '#telemetry/screen.ts'
 import {brokenSpans} from '#telemetry/shared.ts'
 
@@ -125,12 +121,7 @@ function failed(found: TraceSpan, error: string) {
 	})
 }
 
-// The key of the span at an index the test built.
-function keyAt(spans: readonly TraceSpan[], index: number) {
-	return SpanLocator.key(Option.getOrThrow(Array.get(spans, index)))
-}
-
-it('marks where a failure began, says it as an HTTP status from its request, and folds the shorter spans', () => {
+it('marks where a failure began, says it as an HTTP status from its request, and keeps shorter spans in the waterfall', () => {
 	const status = 'StatusCode error (404 POST https://api.example.com/mcp)'
 	const root = failed(span(1, '@deslop/gateway-server', 0, 1000, Option.none()), status)
 	const upstream = failed(span(2, '@deslop/gateway-server', 10, 900, Option.some(root)), status)
@@ -150,16 +141,7 @@ it('marks where a failure began, says it as an HTTP status from its request, and
 		text: 'HTTP 404 from'
 	})
 	assert.deepStrictEqual(failureOf(failed(passed, 'Timeout')), {code: 'Span 4', text: 'Timeout in'})
-	const folded = waterfallSpans(spans, root.durationMs, {active: Option.none(), open: false})
-	assert.strictEqual(folded.hidden, 3)
-	assert.deepStrictEqual(
-		Array.map(spans, found => folded.drawn(SpanLocator.key(found))),
-		[true, true, true, true, false, false, false]
-	)
-	// A picked short span stays drawn with the fold closed; opened, every span draws.
-	const picked = waterfallSpans(spans, root.durationMs, {active: Option.some(keyAt(spans, 5)), open: false})
-	assert.isTrue(picked.drawn(keyAt(spans, 5)))
-	assert.strictEqual(waterfallSpans(spans, root.durationMs, {active: Option.none(), open: true}).spans.length, 7)
+	assert.strictEqual(timelineOf(spans, root.durationMs).length, Number.increment(spans.length))
 	assert.isTrue(HashSet.isEmpty(brokenSpans([passed])))
 })
 
@@ -174,7 +156,7 @@ it('labels a trace’s ruler in the unit its duration reads in, with grouped dig
 	assert.strictEqual(milliseconds(1224.2), '1,224.2\u00a0ms')
 })
 
-it('marks a failure where it began and on the root, the spans it passed through passed, and words a span’s own failure once', () => {
+it('marks a failure where it began and on the root, the spans it passed through passed, without disclosing the diagnostic in a closed row', () => {
 	const status = 'StatusCode error (404 POST https://api.example.com/mcp)'
 	const root = failed(span(1, '@deslop/gateway-server', 0, 1000, Option.none()), status)
 	const upstream = failed(span(2, '@deslop/gateway-server', 10, 900, Option.some(root)), status)
@@ -208,35 +190,14 @@ it('marks a failure where it began and on the root, the spans it passed through 
 		'denied',
 		'denied'
 	])
-	const tree = TraceTree.make({
-		durationMs: root.durationMs,
-		failure: Option.some(SpanLocator.of(request)),
-		id: root.traceId,
-		spans,
-		start: root.start
-	})
-	// The failure line already says the request's and the root's failure; the denied span says its own.
-	assert.deepStrictEqual(
-		Array.map(spans, found => ownFailure(tree, found)),
-		[Option.none(), Option.none(), Option.none(), Option.some({code: 'Span 4', text: 'Sign in required in'})]
+	assert.strictEqual(
+		spanLabel(request, stateOf(request), milliseconds(200), Option.none()),
+		'Span 3, gateway, Failed, 200\u00a0ms at 20\u00a0ms'
 	)
 	assert.strictEqual(
 		spanLabel(upstream, stateOf(upstream), milliseconds(900), Option.none()),
-		'Span 2, gateway, 900\u00a0ms at 10\u00a0ms'
+		'Span 2, gateway, Passed, 900\u00a0ms at 10\u00a0ms'
 	)
-})
-
-it('folds the spans under a failure whose parents loop without walking them forever', () => {
-	const first = failed(span(1, '@deslop/gateway-server', 0, 1000, Option.none()), 'Timeout')
-	const second = span(2, '@deslop/gateway-server', 10, 900, Option.some(first))
-	const looped = [
-		TraceSpan.make({...Struct.pick(first, Struct.keys(TraceSpan.fields)), parent: Option.some(SpanLocator.of(second))}),
-		second,
-		...Array.makeBy(3, index => span(10 + index, '@deslop/gateway-server', 600, 0.1, Option.some(second)))
-	]
-	const folded = waterfallSpans(looped, first.durationMs, {active: Option.none(), open: false})
-	assert.strictEqual(folded.hidden, 3)
-	assert.deepStrictEqual(foldLabel({hidden: folded.hidden, open: false}), '3 shorter spans')
 })
 
 // A long chain of nested runtime spans, each a hop deeper, as linked runs of one proxy hang under each other.
@@ -248,58 +209,18 @@ function chain(count: number, options: {readonly failAt?: number; readonly from?
 	})[1]
 }
 
-it('draws at most the row limit of a deep trace of thousands of spans, the failure and the picked span first, and steps names in only so far', () => {
-	const root = span(0, '@deslop/gateway-server', 0, 60_000, Option.none())
-	const spans = [root, ...chain(4000, {failAt: 3990, from: root})]
-	const picked = keyAt(spans, 2500)
-	const open = waterfallSpans(spans, root.durationMs, {active: Option.some(picked), open: true})
-	assert.strictEqual(open.spans.length, SPAN_ROWS)
-	assert.strictEqual(open.clipped, spans.length - SPAN_ROWS)
-	assert.isTrue(open.drawn(picked))
-	assert.isTrue(open.drawn(keyAt(spans, 3990)))
-	// Walk order holds: each drawn span's offset is no earlier than the one before it.
-	assert.isTrue(
-		pipe(
-			open.spans,
-			Array.drop(1),
-			Array.every((found, index) =>
-				Duration.isGreaterThanOrEqualTo(found.offsetMs, open.spans[index]?.offsetMs ?? Duration.zero)
-			)
-		)
-	)
-	const folded = waterfallSpans(spans, root.durationMs, {active: Option.none(), open: false})
-	assert.isAtMost(folded.spans.length, SPAN_ROWS)
-	assert.strictEqual(folded.spans.length + folded.hidden, SPAN_ROWS)
-	assert.strictEqual(folded.clipped, spans.length - SPAN_ROWS)
-	assert.strictEqual(omittedLabel(open.clipped), '3,881 more spans not drawn')
-	assert.strictEqual(omittedLabel(1), '1 more span not drawn')
-})
-
-it('draws a trace whose parents loop through every span without walking forever', () => {
-	const spans = chain(2000, {failAt: 1000})
+it('includes every returned span in walk order even for deep traces and parent cycles', () => {
+	const spans = chain(512, {failAt: 399})
 	const head = Option.getOrThrow(Array.head(spans))
 	const last = Option.getOrThrow(Array.last(spans))
 	const looped = [
 		TraceSpan.make({...Struct.pick(head, Struct.keys(TraceSpan.fields)), parent: Option.some(SpanLocator.of(last))}),
 		...Array.drop(spans, 1)
 	]
-	const plan = waterfallSpans(looped, Duration.millis(30), {active: Option.none(), open: true})
-	assert.strictEqual(plan.spans.length, SPAN_ROWS)
-	assert.isTrue(plan.drawn(keyAt(spans, 999)))
-})
-
-it('keeps the cause and the selection even when failures alone fill the waterfall', () => {
-	const spans = Array.map(chain(200), item => failed(item, 'Timeout'))
-	const cause = keyAt(spans, 190)
-	const active = keyAt(spans, 199)
-	const plan = waterfallSpans(spans, Duration.seconds(1), {
-		active: Option.some(active),
-		failure: Option.some(cause),
-		open: false
-	})
-	assert.isTrue(plan.drawn(cause))
-	assert.isTrue(plan.drawn(active))
-	assert.strictEqual(plan.spans.length, SPAN_ROWS)
+	const tracks = Array.filter(timelineOf(looped, Duration.seconds(1)), TimelineRow.isAnyOf(['Track']))
+	assert.deepStrictEqual(Array.map(tracks, Struct.get('id')), Array.map(looped, SpanLocator.key))
+	assert.strictEqual(omittedLabel(2), '2 more spans not drawn')
+	assert.strictEqual(omittedLabel(1), '1 more span not drawn')
 })
 
 it('keeps independent disclosures for identical span ids from linked traces', () => {
@@ -313,11 +234,7 @@ it('keeps independent disclosures for identical span ids from linked traces', ()
 it('keeps independent failure origins ahead of the wrappers that carry them', () => {
 	const wrappers = Array.map(chain(200), item => failed(item, 'Timeout'))
 	const second = failed(span(300, 'gateway-server', 210, 1, Option.none()), 'Refused')
-	const plan = waterfallSpans([...wrappers, second], Duration.seconds(1), {
-		active: Option.none(),
-		failure: Option.some(keyAt(wrappers, 199)),
-		open: false
-	})
-	assert.isTrue(plan.drawn(keyAt(wrappers, 199)))
-	assert.isTrue(plan.drawn(SpanLocator.key(second)))
+	const origins = brokenSpans([...wrappers, second])
+	assert.isTrue(HashSet.has(origins, SpanLocator.key(Option.getOrThrow(Array.last(wrappers)))))
+	assert.isTrue(HashSet.has(origins, SpanLocator.key(second)))
 })

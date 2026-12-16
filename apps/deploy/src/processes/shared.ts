@@ -1,12 +1,14 @@
 import type {DateTime} from 'effect'
 import {Array, Function, MutableHashSet, Number, Option, Order, Record, String, Struct, Tuple, pipe} from 'effect'
 
+import type {SymbolName} from '@deslop/components/model'
+
 import {AppId, ProcessLabel} from '#inventory/contract.ts'
 import type {InventoryItem, Process, ProcessTrack} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {processTrackUsage} from '#metrics/shared.ts'
 
-const NAMES: Readonly<Record<string, string>> = {
+export const NAMES: Readonly<Record<string, string>> = {
 	chrome: 'Chrome',
 	chromium: 'Chromium',
 	claude: 'Claude Code',
@@ -23,6 +25,72 @@ const NAMES: Readonly<Record<string, string>> = {
 	tsc: 'TypeScript',
 	tsgo: 'TypeScript',
 	tsserver: 'TypeScript Server'
+}
+
+export const PROCESS_SYMBOLS: Readonly<Record<string, SymbolName>> = {
+	ag: 'magnifyingglass',
+	antigravity: 'bolt',
+	bun: 'bolt',
+	caddy: 'globe',
+	cargo: 'bolt',
+	chrome: 'rectangle.on.rectangle',
+	chromium: 'rectangle.on.rectangle',
+	clang: 'bolt',
+	claude: 'bolt',
+	cloudflared: 'globe',
+	codex: 'bolt',
+	'codex-x86_64-unknown-linux-musl': 'bolt',
+	containerd: 'cube',
+	curl: 'globe',
+	'dbus-daemon': 'server.rack',
+	docker: 'cube',
+	dockerd: 'cube',
+	esbuild: 'bolt',
+	fd: 'magnifyingglass',
+	find: 'magnifyingglass',
+	firefox: 'rectangle.on.rectangle',
+	gcc: 'bolt',
+	gh: 'point.topleft.down.to.point.bottomright.curvepath',
+	git: 'point.topleft.down.to.point.bottomright.curvepath',
+	go: 'bolt',
+	grep: 'magnifyingglass',
+	jj: 'point.topleft.down.to.point.bottomright.curvepath',
+	journald: 'server.rack',
+	make: 'bolt',
+	mysqld: 'internaldrive',
+	nginx: 'globe',
+	opencode: 'bolt',
+	podman: 'cube',
+	postgres: 'internaldrive',
+	postgresql: 'internaldrive',
+	postmaster: 'internaldrive',
+	redis: 'internaldrive',
+	'redis-server': 'internaldrive',
+	rg: 'magnifyingglass',
+	ripgrep: 'magnifyingglass',
+	runc: 'cube',
+	rustc: 'bolt',
+	sqlite: 'internaldrive',
+	sqlite3: 'internaldrive',
+	ssh: 'globe',
+	sshd: 'globe',
+	systemd: 'server.rack',
+	tailscaled: 'globe',
+	tsc: 'bolt',
+	tsgo: 'bolt',
+	tsserver: 'bolt',
+	turbo: 'bolt',
+	vite: 'bolt',
+	vp: 'bolt',
+	webkit: 'rectangle.on.rectangle',
+	wget: 'globe'
+}
+
+export function processSymbol(name: string): SymbolName {
+	const key = String.toLowerCase(name)
+	if (String.startsWith(key, 'node')) return 'bolt'
+	if (Option.isSome(String.match(key, /docker|container/u))) return 'cube'
+	return pipe(PROCESS_SYMBOLS, Record.get(key), Option.getOrElse(Function.constant('terminal' as const)))
 }
 
 export type ProcessIdentity = {

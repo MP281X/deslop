@@ -10,7 +10,11 @@ export function iphoneRouter(
 	routes: Router.Routes,
 	appOrigin: string,
 	scheme: string,
-	options: {link?: (url: string) => Option.Option<IPhoneLink>; replace?: (location: Router.Location) => boolean} = {}
+	options: {
+		link?: (url: string) => Option.Option<IPhoneLink>
+		replace?: (location: Router.Location) => boolean
+		subscribe?: (go: (path: string) => void) => {remove: () => void}
+	} = {}
 ) {
 	function linkOf(url: string) {
 		const custom = options.link?.(url)
@@ -28,6 +32,18 @@ export function iphoneRouter(
 			const router = yield* Router.Router
 			// Each followed link runs in the layer's scope, so closing the app interrupts it.
 			const runLink = yield* FiberSet.makeRuntime()
+			const subscribe = options.subscribe
+			if (Predicate.isNotUndefined(subscribe)) {
+				yield* Effect.acquireRelease(
+					Effect.sync(() =>
+						subscribe(path => {
+							const route = Option.getOrUndefined(routes.parse(path))
+							if (Predicate.isNotUndefined(route)) runLink(router.replace(route))
+						})
+					),
+					subscription => Effect.sync(() => subscription.remove())
+				)
+			}
 			yield* Effect.acquireRelease(
 				Effect.sync(() =>
 					Linking.addEventListener('url', event => {

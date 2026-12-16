@@ -16,9 +16,8 @@ function waiting(label: string) {
 	return system.Progress<never>().prop('modifiers', [FILL, Modifier.cases.accessibilityLabel.make({label})])
 }
 
-// The reader's own failure: what could not load, and the one Retry that asks again.
-function failure(screen: OpmScreen, title: string) {
-	return unavailable<never>(system, {retry: screen.retry, symbol: 'exclamationmark.triangle', title})
+function failure(title: string) {
+	return unavailable<never>(system, {symbol: 'exclamationmark.triangle', title})
 }
 
 // One page of a slot. The pager frames it from the slot's own size, alone or at its side of the spread, so it carries no frame of its own.
@@ -96,18 +95,16 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 					.Group<never>()
 					.key('edge')
 					.children(
-						edge.failed
-							? failure(screen, `Couldn’t Load Chapter ${edge.number}`)
-							: waiting(`Loading chapter ${edge.number}`)
+						edge.failed ? failure(`Couldn’t Load Chapter ${edge.number}`) : waiting(`Loading chapter ${edge.number}`)
 					)
 		)
 }
 
-// The one state of the pane: the system's spinner where the page will stand, Apple's empty-state view with the one Retry, or the pages.
+// The one state of the pane: the system's spinner where the page will stand, Apple's empty-state view, or the pages.
 function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	if (reader.waiting || (reader.ready && screen.readerSize.width <= 0)) return waiting(`Loading ${reader.title}`)
 	if (reader.ready) return pager(screen, reader)
-	return failure(screen, `Couldn’t Load ${reader.title}`)
+	return failure(`Couldn’t Load ${reader.title}`)
 }
 
 // The reader fills the screen edge to edge with no bars: the system's edge swipe goes back.

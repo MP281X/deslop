@@ -1,0 +1,263 @@
+import {Array, DateTime, Duration, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
+
+import type {AsyncResult} from 'effect/reactivity'
+
+import {HEADROOM, bars, momentLabel} from '@deslop/components/board'
+import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
+import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import type {SignedAccount, ListedSession, SlotRequests} from '@deslop/runtime/shared/identity'
+import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
+
+import {GatewaySection, isDetail, isHome, REQUEST_WINDOW, readValue} from '#reads'
+import type {GatewayRoute, Reader} from '#reads'
+
+import type {Model} from '#identity/screen.ts'
+import {problem} from '#people/screen.ts'
+import {sessionTime} from '#sessions/screen.ts'
+import {browserOf, deviceOf} from '#sessions/shared.ts'
+
+const NONE = {allowed: 0, denied: 0}
+
+export const SECTION_TITLES = {keys: 'AI keys', people: 'People', sessions: 'My sessions'} as const satisfies Record<
+	GatewaySection,
+	string
+>
+
+export function sections(options: {readonly admin: boolean}) {
+	return Array.filter(GatewaySection.literals, section => section !== 'people' || options.admin)
+}
+
+export function axisLabels(board: Board) {
+	return Array.map([0, Math.floor(board.slots / 2), Number.decrement(board.slots)], index =>
+		momentLabel(board, REQUEST_WINDOW, index)
+	)
+}
+
+export const NO_SESSIONS = {title: 'No Browser Sessions'} as const
+
+export type Count = {readonly allowed: number; readonly denied: number}
+
+export type BoardRow = {
+	readonly address: string
+	readonly browser: ReturnType<typeof browserOf>
+	readonly counts: readonly Count[]
+	readonly current: boolean
+	// Whole days, rounded up, until it ends by itself, IDLE_DAYS after its last accepted request.
+	readonly daysLeft: number
+	readonly device: string
+	// Hostname when known from tailnet, else IP address.
+	readonly endpoint: string
+	// When it ends by itself.
+	readonly endsAt: DateTime.Utc
+	// It made requests in the selected range.
+	readonly hasRequests: boolean
+	readonly id: SessionId
+	readonly time: ReturnType<typeof sessionTime>
+}
+
+export type Board = {
+	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
+	readonly first: number
+	// True only when real request counts answered for this window.
+	readonly hasActivity: boolean
+	readonly moments: readonly Count[]
+	readonly rows: readonly BoardRow[]
+	// One slot's length in milliseconds, for the time axis.
+	readonly slot: number
+	readonly slots: number
+}
+
+// When a session last renewed its lease ends, and the whole days left until then.
+export function leaseOf(lastSeenAt: DateTime.Utc, now: DateTime.Utc) {
+	const endsAt = DateTime.add(lastSeenAt, {days: IDLE_DAYS})
+	const left = DateTime.toEpochMillis(endsAt) - DateTime.toEpochMillis(now)
+	return {daysLeft: Number.max(0, Math.ceil(left / Duration.toMillis(Duration.days(1)))), endsAt}
+}
+
+// A session leads with its browser and the device it runs on.
+export function sessionName(session: BoardRow) {
+	if (session.device === 'Browser') return session.browser
+	return `${session.browser} · ${session.device}`
+}
+
+function sum(counts: readonly Count[]) {
+	return {
+		allowed: Number.sumAll(Array.map(counts, Struct.get('allowed'))),
+		denied: Number.sumAll(Array.map(counts, Struct.get('denied')))
+	}
+}
+
+export function totalOf(count: Count) {
+	return count.allowed + count.denied
+}
+
+// Only one session is plotted at a time. A busy browser must not flatten another's requests.
+export function sessionBars(row: BoardRow, allowed: string, denied: string) {
+	const rowAllowed = Array.reduce(row.counts, 1, (peak, count) => Number.max(peak, count.allowed))
+	const rowDenied = Array.reduce(row.counts, 1, (peak, count) => Number.max(peak, count.denied))
+	return {
+		down: Array.flatMap(row.counts, (count, at) =>
+			bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM)
+		),
+		up: Array.flatMap(row.counts, (count, at) =>
+			bars(at, [{color: allowed, value: count.allowed}], rowAllowed * HEADROOM)
+		)
+	}
+}
+
+// What a row of the list opens beside it: a person or a browser session (kept for deep links).
+export type Pane = typeof Pane.Type
+export const Pane = Schema.TaggedUnion({Person: {id: UserId}, Session: {id: SessionId}})
+
+export function paneId(pane: Pane) {
+	return Pane.match(pane, {Person: person => `person:${person.id}`, Session: found => `session:${found.id}`})
+}
+
+// The row the route deep-linked to, if any.
+export function paneOfRoute(route: GatewayRoute) {
+	if (!isHome(route)) return Option.none<Pane>()
+	return pipe(
+		route.search.person,
+		Option.map(id => Pane.cases.Person.make({id})),
+		Option.orElse(() => Option.map(route.search.session, id => Pane.cases.Session.make({id})))
+	)
+}
+
+export function sectionFromId(id: string) {
+	return Schema.decodeUnknownOption(GatewaySection)(id)
+}
+
+// Active sidebar section: explicit search section, else People for a person deep-link, else My sessions.
+export function sectionOfRoute(route: GatewayRoute, options: {readonly admin: boolean}): GatewaySection {
+	if (!isHome(route)) return 'sessions'
+	return Option.match(route.search.section, {
+		onNone: () => (options.admin && Option.isSome(route.search.person) ? 'people' : 'sessions'),
+		onSome: found => (found === 'people' && !options.admin ? 'sessions' : found)
+	})
+}
+
+// Folded mobile only opens detail once a section or deep-linked item is selected.
+export function selectedSection(
+	route: GatewayRoute,
+	options: {readonly admin: boolean}
+): Option.Option<GatewaySection> {
+	if (!isDetail(route)) return Option.none()
+	return Option.some(sectionOfRoute(route, options))
+}
+
+function buildBoard(
+	sessions: readonly ListedSession[],
+	requests: Option.Option<readonly SlotRequests[]>,
+	now: DateTime.Utc,
+	range: TimeFrame
+) {
+	const slots = SLOTS[range]
+	const slot = SLOT_MINUTES[range] * 60_000
+	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - Number.decrement(slots)
+	const hasActivity = Option.isSome(requests)
+	const bySession = pipe(requests, Option.getOrElse(Array.empty<SlotRequests>), Array.groupBy(Struct.get('session')))
+	const rows = Array.map(sessions, session => {
+		const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
+			String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
+		)
+		const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
+		const address = Option.getOrElse(session.address, Function.constant('Unknown IP'))
+		const counts = hasActivity
+			? Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? []))
+			: Array.empty<Count>()
+		return {
+			address,
+			browser: browserOf(session.browser),
+			counts,
+			current: session.current,
+			device,
+			endpoint: Option.getOrElse(session.host, () => address),
+			hasRequests: hasActivity && totalOf(sum(counts)) > 0,
+			id: session.id,
+			time: sessionTime(session, now),
+			...leaseOf(session.lastSeenAt, now)
+		} satisfies BoardRow
+	})
+	return {
+		first,
+		hasActivity,
+		moments: hasActivity
+			? Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE)))
+			: Array.empty<Count>(),
+		rows,
+		slot,
+		slots
+	} satisfies Board
+}
+
+// The requests of a range as slots, newest last; none until sessions answer, and if requests are still loading wait unless requests failed outright.
+export function requestBoard(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>, range: TimeFrame) {
+	const listed = readValue(model.sessions)
+	if (Option.isNone(viewer) || Option.isNone(listed)) return Option.none<Board>()
+	const sent = readValue(model.requests)
+	if (
+		Option.isNone(sent) &&
+		!isSavedRead(model.sessions) &&
+		Array.isReadonlyArrayEmpty(problem(model.requests, 'requests'))
+	) {
+		return Option.none<Board>()
+	}
+	return Option.map(listed, rows => buildBoard(rows, sent, now, range))
+}
+
+function readState(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Reader) {
+	return {missing: Option.isNone(readValue(result)), notices: problem(result, reader)}
+}
+
+// Live subscriptions reconnect on their own. Keep the last permitted rows visible.
+function readOf(reads: readonly ReturnType<typeof readState>[]) {
+	const missing = Array.filter(reads, Struct.get('missing'))
+	if (Array.isReadonlyArrayEmpty(missing)) return READY
+	return Option.match(Array.head(Array.flatMap(missing, Struct.get('notices'))), {
+		onNone: () => LOADING,
+		onSome: found => PaneRead.Failed({message: found.text, retry: false})
+	})
+}
+
+// A section's outage never hides navigation or another section's data.
+function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
+	const admin = Option.exists(viewer, found => found.role === 'Admin')
+	const section = sectionOfRoute(model.route, {admin})
+	const sessions = readState(model.sessions, 'sessions')
+	const requests = readState(model.requests, 'requests')
+	const people = readState(model.people, 'people')
+	const keys = readState(model.keys, 'keys')
+	const saved = isSavedRead(model.account) && !model.account.waiting
+	const offline = PaneRead.Failed({message: 'Waiting for a connection…', retry: false})
+	const sessionReads =
+		isSavedRead(model.sessions) || (requests.missing && Array.isReadonlyArrayNonEmpty(requests.notices))
+			? [sessions]
+			: [sessions, requests]
+	const reads = {
+		keys: saved && keys.missing ? offline : readOf([keys]),
+		people: saved && people.missing ? offline : readOf([people]),
+		sessions: saved && sessions.missing ? offline : readOf(sessionReads)
+	}
+	return {
+		sectionReads: reads,
+		stale: pipe(
+			{keys: [keys], people: [people], sessions: [sessions, requests]}[section],
+			Array.filter(found => !found.missing || PaneRead.is('Ready')(reads[section])),
+			Array.flatMap(Struct.get('notices')),
+			Array.head,
+			Option.map(Struct.get('text'))
+		)
+	}
+}
+
+export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
+	const reads = readsOf(model, viewer)
+	return {
+		board: requestBoard(model, now, viewer, REQUEST_WINDOW),
+		range: REQUEST_WINDOW,
+		sectionReads: reads.sectionReads,
+		stale: isSavedRead(model.account) ? savedNotice(model.account) : reads.stale
+	}
+}

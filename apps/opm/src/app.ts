@@ -22,15 +22,14 @@ import {
 	forgetChapters,
 	isChapter,
 	manifested,
-	markedChapter,
 	readerFor,
 	refreshArt,
 	revisedArt
 } from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
-import {OpmRoute, coverOf, finishedMarks, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
-import {LEAVE_CHAPTER, Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
+import {OpmRoute, coverOf, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
+import {Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
 import {
 	chapterView,
@@ -67,24 +66,11 @@ function closeChapter($: Step) {
 	return $.run(goBack($.model, HOME, {chapter: Option.none()}))
 }
 
-// The series the menu switches to; Back from the web's detail leaves the chapter chosen there.
-function chooseSeries($: Step, id: Series | typeof LEAVE_CHAPTER) {
+function chooseSeries($: Step, id: Series) {
 	const route = libraryOf($.model.route)
-	if (id === LEAVE_CHAPTER) {
-		return $.run(
-			Command.asNoop(Router.patchSearch(OpmRoute, route, {selected: Option.none()}, {history: 'replace', ...SCROLL}))
-		)
-	}
 	if (Option.contains(route.search.series, id)) return $.model
 	return $.run(
-		Command.asNoop(
-			Router.patchSearch(
-				OpmRoute,
-				route,
-				{chapter: Option.none(), selected: Option.none(), series: Option.some(id)},
-				SCROLL
-			)
-		)
+		Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter: Option.none(), series: Option.some(id)}, SCROLL))
 	)
 }
 
@@ -220,27 +206,6 @@ const Screen = Component.define({
 			}
 			return $.set(model)
 		},
-		Mark: ($, next) => {
-			const mark = markedChapter($.model, next.mark)
-			if (Predicate.isUndefined(mark)) return $.model
-			const step = $.set({
-				...mark.model,
-				implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)
-			}).run(saveProgress($.model, [mark.turn]))
-			const route = libraryOf($.model.route)
-			// The web marks the chapter its detail shows; pinning it keeps the detail on it once it is no longer the one to pick up.
-			if ($.model.native || Option.isSome(route.search.selected)) return step
-			return step.run(
-				Command.asNoop(
-					Router.patchSearch(
-						OpmRoute,
-						route,
-						{selected: Option.some(next.mark.key.number), series: Option.some(next.mark.key.series)},
-						{history: 'replace', ...SCROLL}
-					)
-				)
-			)
-		},
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPages($.model)(next.index, next.src)) return $.model
 			// A page that did not download stays in the window: its stream asks again by itself. A new file is decoded afresh.
@@ -255,34 +220,12 @@ const Screen = Component.define({
 			if (!HashSet.has($.model.failed, next.src)) return $.model
 			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
 		},
-		// The web list's chapter, shown in the detail: the first choice pushes a page, another replaces it.
-		Preview: ($, next) =>
-			pipe(
-				$.model.library.entries,
-				HashMap.get(next.chapter),
-				Option.match({
-					onNone: () => $.model,
-					onSome: chapter =>
-						$.run(
-							openItem($.model.route, route => Option.isSome(libraryOf(route).search.selected), {
-								chapter: Option.none(),
-								selected: Option.some(chapter.number),
-								series: Option.some(chapter.series)
-							})
-						)
-				})
-			),
 		Progress: ($, next) => {
-			const marks = finishedMarks($.model.places, next.places, AsyncResult.value(next.progress))
-			const feedback = Array.every(marks, Function.identity) ? ('success' as const) : ('error' as const)
 			const model = {
 				...$.model,
 				implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries),
 				places: next.places,
-				progress: next.progress,
-				writes: Array.isReadonlyArrayEmpty(marks)
-					? $.model.writes
-					: {count: $.model.writes.count + marks.length, feedback}
+				progress: next.progress
 			}
 			if (denied(next.progress)) return $.set(newRenderer(forgetChapters(model)))
 			return $.set(model)

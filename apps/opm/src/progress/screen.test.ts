@@ -33,7 +33,7 @@ import {
 } from '#chapters/contract.ts'
 import {Place, Progress, PlannedSave, PlaceState, pendingPlaces} from '#chapters/shared.ts'
 import type {Places} from '#chapters/shared.ts'
-import {indexLibrary, libraryRows, markTurn} from '#library/screen.ts'
+import {indexLibrary, libraryRows} from '#library/screen.ts'
 
 const chapter = ChapterIdentity.make({number: ChapterNumber.make(240), series: 'manga'})
 const key = keyOf(chapter)
@@ -147,7 +147,7 @@ it.layer(AtomRegistry.layer)(test => {
 				)
 			])
 			function row(places: Places) {
-				const selection = {canMark: true, places, positions: progress.positions}
+				const selection = {places, positions: progress.positions}
 				return Option.getOrThrow(Array.head(libraryRows(library, 'manga', DateTime.makeUnsafe(0), selection)))
 			}
 			const last = request(9, 3)
@@ -162,10 +162,6 @@ it.layer(AtomRegistry.layer)(test => {
 				)
 			])
 			assert.isFalse(row(saving).muted)
-			assert.isTrue(row(saving).mark?.disabled)
-			assert.isUndefined(markTurn(library, saving, progress, {done: true, key}))
-			assert.isUndefined(markTurn(library, saving, progress, {done: false, key}))
-
 			yield* save(last)
 			assert.strictEqual(MutableRef.get(sent), 1)
 			const failed = registry.get(placesAtom)

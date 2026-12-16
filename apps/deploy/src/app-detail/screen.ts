@@ -126,7 +126,7 @@ function appFacts(
 	] satisfies readonly Fact[]
 }
 
-// Why the hour's processes or restarts may be missing: the one read failed, which is one problem with one Retry, or it landed but the server couldn't sample or follow the journal, each said on the section it belongs to. A loaded hour without either is whole, so an empty one means none.
+// Why the hour's processes or restarts may be missing: a read failure applies to both. Report sampler and journal failures separately.
 function hourProblems(read: AppRead) {
 	const failed = AsyncResult.isFailure(read) && !(isSavedRead(read) && read.waiting)
 	const hour = AsyncResult.value(read)

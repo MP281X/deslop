@@ -8,9 +8,9 @@ import {layerHttp} from '@deslop/runtime/server/http'
 import {Origins} from '@deslop/runtime/server/origins'
 import {SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
+import {parentDomain} from '@deslop/runtime/shared/identity'
 
 import {SignIns, loginCookie} from './server.ts'
-import {parentDomain} from './shared.ts'
 
 import {AppSignIn} from '#github/contract.ts'
 import {authResponse} from '#identity/handlers.ts'
@@ -21,12 +21,11 @@ function waitingPage(options: {readonly unavailable: boolean}) {
 	const text = options.unavailable ? 'Couldn’t check your sign-in. Retrying…' : 'Waiting for an admin'
 	return HttpServerResponse.html(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="${webPalettes.light.canvas}">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${webPalettes.dark.canvas}">
-<meta http-equiv="refresh" content="5"><title>Auth</title></head>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="${webPalettes.dark.canvas}">
+<meta http-equiv="refresh" content="5"><title>Gateway</title></head>
 <body style="display:grid;place-items:center;min-height:100dvh;margin:0;
-background:light-dark(${webPalettes.light.canvas},${webPalettes.dark.canvas});color:light-dark(${webPalettes.light.ink3},${webPalettes.dark.ink3});
+background:${webPalettes.dark.canvas};color:${webPalettes.dark.ink3};
 font:13px/18px system-ui"><p role="status">${text}</p></body></html>`)
 }
 

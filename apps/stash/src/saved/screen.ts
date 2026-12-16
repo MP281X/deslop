@@ -1,11 +1,12 @@
-import {Array, Equal, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Cause, Equal, Function, Option, Schema, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import type {Component} from 'effect/ui'
 
-import {dayOf, inZone} from '@deslop/components/format'
+import {inZone} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {isDropped} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {Action, StashRoute, articleOf, navigation, parentOf, sourceTag, newestTag, tagOf, rangeOf} from '#reads'
@@ -41,30 +42,33 @@ export function reading(model: Model, now: DateTime.Utc) {
 	const item = Array.findFirst(valueOf(model.notes), note => Option.contains(id, note.id))
 	const read = paneOf(model.notes)
 	const body = AsyncResult.value(model.article)
-	const offline = isSavedRead(model.notes) || isSavedRead(model.article)
+	const offline =
+		isSavedRead(model.notes) ||
+		isSavedRead(model.article) ||
+		(AsyncResult.isFailure(model.article) && isDropped(Cause.squash(model.article.cause)))
 	const loaded = Option.match(item, {
 		onNone: () => (PaneRead.is('Ready')(read) ? PaneRead.Failed({message: 'Save unavailable', retry: false}) : read),
 		onSome: () => (offline || AsyncResult.isInitial(model.article) ? READY : paneOf(model.article))
 	})
 	return {
 		article: Option.map(item, note => {
-			const content = note.status === 'ready' ? Option.getOrElse(body, () => note.summary) : ''
+			const content = note.status === 'ready' ? Option.getOrElse(body, Function.constant('')) : ''
 			const row = libraryRow(note, now)
 			const summary = String.trim(row.description)
 			return {
-				body: content,
+				body: summary === String.trim(content) ? '' : content,
 				duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
-				note: {
-					...row,
-					description: summary === String.trim(content) || summary === String.trim(row.title) ? '' : row.description
-				},
-				saved: `${dayOf(note.createdAt, now)} · ${inZone(note.createdAt, 'minute')}`,
+				note: {...row, description: summary === String.trim(row.title) ? '' : row.description},
+				saved: `${row.day} · ${inZone(note.createdAt, 'minute')}`,
 				summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
 				// Each tag as a pill over its two newest pictures, which opens its rules and sources.
-				tags: Array.map(note.tags, tag => ({
-					previews: tagPreviews(valueOf(model.notes), model.thumbnails, {count: 2, now, tag}),
-					tag
-				}))
+				tags:
+					note.status === 'ready' && !offline && Option.isNone(body)
+						? []
+						: Array.map(note.tags, tag => ({
+								previews: tagPreviews(valueOf(model.notes), model.thumbnails, {count: 2, now, tag}),
+								tag
+							}))
 			}
 		}),
 		articleOpen: Option.isSome(articleOf(model.route)),

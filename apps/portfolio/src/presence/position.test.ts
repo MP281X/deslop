@@ -58,7 +58,8 @@ it('keeps cursors inside the viewport after resizing to smaller screens and hide
 	assert.isFalse(onDesktop.over)
 	assert.isTrue(onDesktop.flipped)
 	assert.isAtMost(onDesktop.x, DESKTOP.width)
-	assert.isAtMost(onDesktop.y, DESKTOP.height - 20)
+	assert.isTrue(onDesktop.upward)
+	assert.isAtMost(onDesktop.y, DESKTOP.height)
 
 	// After resizing down to Duo folded / Safari, the same room coordinates stay strictly on screen.
 	const onDuo = cursorLayout({github: false, name: 'You', ...point}, DUO)
@@ -66,7 +67,8 @@ it('keeps cursors inside the viewport after resizing to smaller screens and hide
 	assert.isAtLeast(onDuo.x, 0)
 	assert.isAtMost(onDuo.x, DUO.width)
 	assert.isAtLeast(onDuo.y, 0)
-	assert.isAtMost(onDuo.y, DUO.height - 20)
+	assert.isTrue(onDuo.upward)
+	assert.isAtMost(onDuo.y, DUO.height)
 
 	// A long GitHub name near the left edge of a narrow screen hides its label and stays unflipped so the icon stays on screen.
 	const narrowLeft = cursorLayout(
@@ -76,5 +78,6 @@ it('keeps cursors inside the viewport after resizing to smaller screens and hide
 	assert.isTrue(narrowLeft.over)
 	assert.isFalse(narrowLeft.flipped)
 	assert.isAtLeast(narrowLeft.x, 0)
-	assert.isAtMost(narrowLeft.y, SAFARI.height - 20)
+	assert.isTrue(narrowLeft.upward)
+	assert.isAtMost(narrowLeft.y, SAFARI.height)
 })

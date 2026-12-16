@@ -30,13 +30,14 @@ import {
 	UserId,
 	asAuthError
 } from '@deslop/runtime/shared/auth'
+import {AdmitParams} from '@deslop/runtime/shared/identity'
 import {Recipient} from '@deslop/runtime/shared/notifications'
 
 import {Identity, recipientRoles} from './server.ts'
 
 import {GitHubUser} from '#github/contract.ts'
 import {GitHub} from '#github/server.ts'
-import {AdmitParams, Member} from '#people/contract.ts'
+import {Member} from '#people/contract.ts'
 import {People} from '#people/server.ts'
 import {CookieSession} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'

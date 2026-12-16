@@ -58,7 +58,10 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 						},
 						presentation: accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.retry,
-						single: screen.emptyExposures || !PaneRead.is('Ready')(screen.inventoryRead)
+						single:
+							(!screen.exposuresPage && Option.isNone(screen.selection.id)) ||
+							screen.emptyExposures ||
+							!PaneRead.is('Ready')(screen.inventoryRead)
 					})
 				)
 			},

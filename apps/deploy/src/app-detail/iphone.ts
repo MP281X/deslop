@@ -1,6 +1,5 @@
 import {Array, DateTime, Function, Number, Option, Predicate} from 'effect'
 
-import {percentOf} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
@@ -15,7 +14,7 @@ import type {DeployScreen} from '#app'
 
 import {processSection, tracesSite} from './screen.ts'
 
-import {shown} from '#inventory/screen.ts'
+import {nativeProcessIcon} from '#home/iphone.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {machinePage, problemRow, withChart} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
@@ -80,12 +79,12 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 	]
 	const palette = iphonePalettes[directory.theme.scheme]
 	return {
-		// A service's page: its CPU and RAM histories, active processes, links and facts. All but the chart is drawn from the inventory already held, so the page is whole on the first frame.
 		content: () =>
 			withChart(
 				h,
+				screen,
 				directory,
-				{cpu: shown(app.cpu, percentOf), id: Option.some(itemOwner(app.item)), key: `detail:${app.item.id}`},
+				{id: Option.some(itemOwner(app.item)), key: `detail:${app.item.id}`},
 				(chart, pick) => {
 					const processes = processSection(app, pick)
 					return list<never>(system, {
@@ -106,28 +105,37 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 									})
 								),
 							...(app.charted ? chart : []),
-							// The hour's one read failed: one line says so, with the one Retry.
 							Option.isSome(app.hourProblem) &&
 								section<never>(system, 'hour', '', problemRow(directory, 'hour-problem', app.hourProblem)),
 							(Array.isReadonlyArrayNonEmpty(processes.rows) ||
 								Option.isSome(processes.note) ||
 								Option.isSome(processes.problem)) &&
-								section<never>(system, 'processes', processes.title, [
+								section<never>(system, 'processes', 'Processes', [
 									...Array.map(processes.rows, process =>
 										row<never>(system, directory.theme, {
-											// One that stopped within the hour steps back, and says so where its memory was.
+											action: process.stopped
+												? system
+														.Image<never>()
+														.prop('systemName', 'stop')
+														.prop('modifiers', [
+															Modifier.cases.font.make({size: Option.some(11)}),
+															Modifier.cases.foregroundStyle.make({style: palette.ink3}),
+															Modifier.cases.accessibilityLabel.make({label: 'Stopped'})
+														])
+												: undefined,
 											color: process.stopped ? palette.ink2 : undefined,
 											id: process.key,
-											mark:
-												process.depth > 0
-													? system
-															.Spacer<never>()
-															.prop('modifiers', [
-																Modifier.cases.frame.make({width: Option.some(Number.min(5, process.depth) * 12)})
-															])
-													: undefined,
+											mark: system
+												.Stack<never>()
+												.prop('spacing', 0)
+												.prop(
+													'modifiers',
+													process.depth > 0
+														? [Modifier.cases.padding.make({leading: Option.some(Number.min(5, process.depth) * 12)})]
+														: []
+												)
+												.children(nativeProcessIcon(directory.theme, process.name, process.label)),
 											name: process.label,
-											value: process.value,
 											wrap: true
 										})
 									),
@@ -169,7 +177,6 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 				}
 			),
 		read: READY,
-
 		title: app.name
 	} satisfies ColumnOptions<never>
 }

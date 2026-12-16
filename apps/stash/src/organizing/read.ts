@@ -33,7 +33,7 @@ import {Extraction, NoteId, NotesError, Organization, Picture, TagName} from '#n
 import type {Note} from '#notes/contract.ts'
 import {coverName} from '#notes/cover.ts'
 import {Notes} from '#notes/server.ts'
-import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
+import {canonical, captureTarget, sourceOf, UNCONFIRMED} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {timedRead} from '#organizing/timed-read.ts'
 import {Linked, PictureSource, appended, canonicalOf, linksOf, section} from '#sources/document.ts'
@@ -111,6 +111,13 @@ function* makeReader() {
 						)
 					),
 					Effect.mapError(cause => {
+						if (Option.contains(cause.reason, 'Unconfirmed')) {
+							return NotesError.make({
+								cause: Option.some(cause),
+								message: UNCONFIRMED,
+								reason: Option.some('Unconfirmed')
+							})
+						}
 						const refused = Option.contains(cause.reason, 'Refused')
 						return NotesError.make({
 							cause: Option.some(cause),

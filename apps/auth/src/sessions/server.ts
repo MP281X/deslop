@@ -25,11 +25,11 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {AuthError, AuthReason, SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {ListedSession, SlotRequests, IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, ListedSession, LiveSession, RequestCount, SlotRequests} from './contract.ts'
+import {CookieSession, LiveSession, RequestCount} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
-import {IDLE_DAYS, SLOTS, SLOT_MINUTES} from './shared.ts'
 
 import type {Machine} from '#tailnet/server.ts'
 

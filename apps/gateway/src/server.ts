@@ -1,10 +1,11 @@
-import {Layer} from 'effect'
+import {Effect, Layer} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
-import {FetchHttpClient} from 'effect/http'
+import {HttpServerResponse, FetchHttpClient} from 'effect/http'
 
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {Port} from '@deslop/runtime/shared/schema'
 
 import {RpcContracts} from '#contracts'
 
@@ -19,6 +20,7 @@ import {gatewayHttp} from '#gateway/handlers.ts'
 import {Gateway} from '#gateway/server.ts'
 import {grantsHttp} from '#grants/handlers.ts'
 import {Grants} from '#grants/server.ts'
+import {directoryHandlers} from '#identity/handlers.ts'
 import {layerUpstream} from '#network/server.ts'
 import {Upstreams} from '#upstreams/server.ts'
 import {Usage} from '#usage/server.ts'
@@ -37,6 +39,9 @@ const layerServices = Layer.mergeAll(Gateway.layer, Layer.provide(AiProxy.layer,
 
 runApp({
 	icon,
+	middleware: Effect.succeed(app =>
+		Effect.map(app, HttpServerResponse.setHeader('content-security-policy', "frame-ancestors 'none'"))
+	),
 	routes: Layer.mergeAll(
 		Layer.provide(
 			Layer.mergeAll(
@@ -45,7 +50,7 @@ runApp({
 				grantsHttp,
 				layerRpc({
 					group: RpcContracts,
-					handlers: Layer.mergeAll(aiProxyHandlers, aiMeteringHandlers, connectionsHandlers)
+					handlers: Layer.mergeAll(aiProxyHandlers, aiMeteringHandlers, connectionsHandlers, directoryHandlers)
 				}),
 				layerMcp({
 					instructions:
@@ -59,5 +64,6 @@ runApp({
 			layerServices
 		),
 		Usage.layer
-	)
+	),
+	settings: {AUTH_PORT: {description: 'Local Auth service port', flag: 'auth-port', schema: Port}}
 })

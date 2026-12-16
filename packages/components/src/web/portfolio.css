@@ -471,6 +471,12 @@ body,
 	&.own {
 		z-index: 60;
 	}
+	&.upward {
+		margin-top: -20px;
+		& > svg {
+			scale: 1 -1;
+		}
+	}
 	&.flipped {
 		translate: -100%;
 		flex-direction: row-reverse;

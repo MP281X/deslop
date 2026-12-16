@@ -11,9 +11,9 @@ import type {ColumnOptions} from '@deslop/components/web/split'
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {READING, RETRY, type libraryRow} from '#notes/screen.ts'
+import {READING, READ_AGAIN, type libraryRow} from '#notes/screen.ts'
 import {inlineRuns, markdownBlocks} from '#notes/shared.ts'
-import {image, sourceIcon, tagPill, thumbnail} from '#notes/web.ts'
+import {image, tagPill, thumbnail} from '#notes/web.ts'
 
 // What a save's row says of it beyond its words: still being read or a read that failed.
 function state(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
@@ -26,7 +26,9 @@ function retry(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryR
 		note.indicator?.state === 'error' &&
 		!Array.contains(screen.waiting, note.id) &&
 		screen.canCapture &&
-		screen.retryNote(Row.Action(h).attr('aria-label', `Retry ${note.title}`), 'click', note.id).children(RETRY)
+		screen
+			.retryNote(Row.Action(h).attr('aria-label', `Read ${note.title} again`), 'click', note.id)
+			.children(READ_AGAIN)
 	)
 }
 
@@ -57,7 +59,7 @@ export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof l
 							h.span.children(String.isNonEmpty(note.byline) ? note.byline : note.mark.label),
 							!inReader && (Predicate.isNotUndefined(note.indicator) || Array.contains(screen.waiting, note.id))
 								? state(h, screen, note)
-								: h.time.children(note.day)
+								: undefined
 						)
 				)
 			),
@@ -65,8 +67,24 @@ export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof l
 		)
 }
 
-function inline(h: WebHost, text: string) {
-	return Array.map(inlineRuns(text), (run, index) => {
+function inline(h: WebHost, screen: StashScreen, text: string, note: ReturnType<typeof libraryRow>) {
+	return Array.map(inlineRuns(text, note), (run, index) => {
+		const picture = Option.getOrUndefined(run.image)
+		if (Predicate.isNotUndefined(picture)) {
+			if (screen.pictureUnavailable(picture.src)) return h.span.key(`${index}`).children(picture.alt)
+			return screen.pictureFailed(
+				h.img
+					.key(`${index}`)
+					.class('stash-picture')
+					.attrs({...picture, decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer'}),
+				'error',
+				picture.src
+			)
+		}
+		const href = Option.getOrUndefined(run.href)
+		if (Predicate.isNotUndefined(href)) {
+			return h.a.key(`${index}`).attrs({href, rel: 'noopener noreferrer', target: '_blank'}).children(run.text)
+		}
 		if (run.bold) return h.strong.key(`${index}`).children(run.text)
 		if (run.code) return h.code.key(`${index}`).children(run.text)
 		if (run.italic) return h.em.key(`${index}`).children(run.text)
@@ -74,16 +92,25 @@ function inline(h: WebHost, text: string) {
 	})
 }
 
-function block(h: WebHost, content: ReturnType<typeof markdownBlocks>[number], index: number) {
-	if (content.kind === 'heading') return h.h3.key(`${index}`).children(inline(h, content.text))
-	if (content.kind === 'list') {
-		return h.ul
-			.key(`${index}`)
-			.children(...Array.map(content.items, (item, at) => h.li.key(`${at}`).children(inline(h, item))))
+function block(
+	h: WebHost,
+	screen: StashScreen,
+	note: ReturnType<typeof libraryRow>,
+	content: ReturnType<typeof markdownBlocks>[number],
+	index: number
+) {
+	if (content.kind === 'rule') return h.hr.key(`${index}`)
+	if (content.kind === 'heading') {
+		return (content.level <= 2 ? h.h3 : h.h4).key(`${index}`).children(inline(h, screen, content.text, note))
 	}
-	if (content.kind === 'quote') return h.blockquote.key(`${index}`).children(inline(h, content.text))
+	if (content.kind === 'list' || content.kind === 'ordered') {
+		return (content.kind === 'ordered' ? h.ol : h.ul)
+			.key(`${index}`)
+			.children(...Array.map(content.items, (item, at) => h.li.key(`${at}`).children(inline(h, screen, item, note))))
+	}
+	if (content.kind === 'quote') return h.blockquote.key(`${index}`).children(inline(h, screen, content.text, note))
 	if (content.kind === 'code') return h.pre.key(`${index}`).children(h.code.children(content.text))
-	return h.p.key(`${index}`).children(inline(h, content.text))
+	return h.p.key(`${index}`).children(inline(h, screen, content.text, note))
 }
 
 // The open save: its picture across the pane, the title and what Stash kept, when it was saved, the post's own words, then its tags. Open leaves for the post; More holds Delete.
@@ -92,7 +119,9 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 		onNone: () => ({content: Function.constUndefined, read: screen.articleRead, title: ''}),
 		onSome: found => {
 			const note = found.note
-			const body = Array.map(markdownBlocks(found.body), (content, index) => block(h, content, index))
+			const body = Array.map(markdownBlocks(found.body, {owner: note}), (content, index) =>
+				block(h, screen, note, content, index)
+			)
 			const waiting = Array.contains(screen.waiting, note.id)
 			const shownState = state(h, screen, note)
 			return {
@@ -106,8 +135,14 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 									.class('stash-notice')
 									.attr('role', 'status')
 									.children(Row.State(h, 'new', 'Already saved')),
-							image(h, screen, note)?.class('stash-cover'),
+							image(h, screen, note, note.title)?.class('stash-cover'),
 							h.div.class('stash-story').children(
+								h.p
+									.class('stash-source')
+									.children(
+										String.isNonEmpty(note.byline) ? `${note.mark.label} · ${note.byline}` : note.mark.label,
+										h.time.children(found.saved)
+									),
 								h.h2.children(note.title),
 								String.isNonEmpty(note.description) && h.p.class('stash-standfirst').children(note.description),
 								Predicate.isNotUndefined(note.indicator) &&
@@ -120,7 +155,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 											retry(h, screen, note)
 										),
 
-								Array.isReadonlyArrayNonEmpty(body) &&
+								(found.summaryOnly || Array.isReadonlyArrayNonEmpty(body)) &&
 									figureSection(h, 'kept', found.summaryOnly ? 'Offline · Summary' : '', body),
 								// Its tags close the post, each a pill that opens the tag's rules and sources.
 								Array.isReadonlyArrayNonEmpty(found.tags) &&
@@ -139,9 +174,9 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 									href,
 									id: 'open',
 									label: `Open on ${note.mark.label}`,
-									primary: true,
-									symbol: Option.some('arrow.up.right'),
-									webLabel: Option.some('Open')
+									primary: false,
+									symbol: Option.some('eye'),
+									webLabel: Option.none()
 								})
 							)
 						),
@@ -162,10 +197,8 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 					],
 					choose: screen.rowChoice
 				}),
-				lead: sourceIcon(h, note),
 				read: screen.articleRead,
-				subtitle: found.saved,
-				title: String.isNonEmpty(note.byline) ? note.byline : note.mark.label
+				title: ''
 			}
 		}
 	})

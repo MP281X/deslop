@@ -39,27 +39,36 @@ const X_POST = /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
 
 // Emphasis opens and closes against a word, as CommonMark reads it, so a bullet such as ` * item` or a name such as `snake_case` keeps its characters.
 const MARKDOWN_INLINE =
-	/!\[[^\]]*\]\([^)]*\)|\*\*[^*\n]+\*\*|\*(?!\s)[^*\n]+?(?<!\s)\*|(?<![\p{L}\p{N}])_(?!\s)[^_\n]+?(?<!\s)_(?![\p{L}\p{N}])|`[^`\n]+`|\[[^\]]+\]\([^)]*\)/gu
-const LIST_LINE = /^(?:[-*•]|\d+[.)])\s+(?<item>.*)$/u
+	/!?\[(?<label>[^\]\n]*)\]\((?<target>(?:[^()\n]|\([^()\n]*\))*)\)|\*\*[^*\n]+\*\*|\*(?!\s)[^*\n]+?(?<!\s)\*|(?<![\p{L}\p{N}])_(?!\s)[^_\n]+?(?<!\s)_(?![\p{L}\p{N}])|`[^`\n]+`|https?:\/\/[^\s<>"]+/gu
+const LIST_LINE = /^(?:(?<ordered>\d+[.)])|[-*•])\s+(?<item>.*)$/u
 // A bullet inside a line, where a caption lost its line breaks.
 const INLINE_ITEM = /(?:^|\s+)[*•]\s+/u
 // Two or more hashtags closing a paragraph.
 const CLOSING_HASHTAGS = /\s+(?<tags>#[\p{L}\p{N}_]+(?:\s+#[\p{L}\p{N}_]+)+)\s*$/u
-const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
-const IMAGE_ONLY = /^!\[[^\]]*\]\([^)]*\)$/u
-const LINK_LABEL = /^\[(?<label>[^\]]+)\]/u
+export const MARKDOWN_HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
 
+export const UNCONFIRMED = 'Stash could not confirm the AI response. Reading again may incur another charge.'
 export const ORGANIZER_DENIED = 'The organizer was denied access.'
 export const ORGANIZER_FAILED = 'Stash could not organize this save.'
 
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 
-function withoutTrailingPunctuation(link: string): string {
-	const trimmed = String.replace(link, /[.,;:!?\]]+$/u, '')
-	if (String.endsWith(trimmed, ')') && String.split(trimmed, ')').length > String.split(trimmed, '(').length) {
-		return withoutTrailingPunctuation(String.slice(trimmed, 0, -1))
-	}
-	return trimmed
+function withoutTrailingPunctuation(link: string) {
+	// Index the last complete token once, even for arbitrarily long punctuation runs.
+	return String.slice(
+		link,
+		0,
+		Array.reduce(Array.fromIterable(link), {balance: 0, end: 0, offset: 0}, (state, char) => {
+			const offset = state.offset + char.length
+			const closes = char === ')' && state.balance > 0
+
+			return {
+				balance: state.balance + (char === '(' ? 1 : 0) - (closes ? 1 : 0),
+				end: !closes && String.includes('.,;:!?])', char) ? state.end : offset,
+				offset
+			}
+		}).end
+	)
 }
 
 export function sourceOf(url: string) {
@@ -73,7 +82,10 @@ function isWebLink(url: string) {
 	if (Option.isNone(String.match(url, /^https?:\/\//iu))) return false
 	return Option.exists(
 		Option.liftThrowable((value: string) => new URL(value))(url),
-		found => found.protocol === 'https:' || found.protocol === 'http:'
+		found =>
+			(found.protocol === 'https:' || found.protocol === 'http:') &&
+			String.isEmpty(found.username) &&
+			String.isEmpty(found.password)
 	)
 }
 
@@ -276,12 +288,16 @@ export class Query extends Schema.Class<Query, {readonly brand: unique symbol}>(
 }
 
 export type MarkdownKind = typeof MarkdownKind.Type
-export const MarkdownKind = Schema.Literals(['code', 'heading', 'list', 'paragraph', 'quote'])
+export const MarkdownKind = Schema.Literals(['code', 'heading', 'list', 'ordered', 'paragraph', 'quote', 'rule'])
 
-// One styled span of a note's own words.
+export type PictureOwner = {readonly id: NoteId; readonly picture: Option.Option<string>}
+
+// One styled span of a note's own words, optional safe link target, or inline safe image.
 export type MarkdownRun = {
 	readonly bold: boolean
 	readonly code: boolean
+	readonly href: Option.Option<string>
+	readonly image: Option.Option<{readonly alt: string; readonly src: string}>
 	readonly italic: boolean
 	readonly text: string
 }
@@ -293,52 +309,73 @@ export type MarkdownBlock = {
 	readonly text: string
 }
 
-function tokenRun(token: string) {
-	if (String.startsWith(token, '![')) return {bold: false, code: false, italic: false, text: ''}
-	if (String.startsWith(token, '**')) {
-		return {bold: true, code: false, italic: false, text: String.slice(token, 2, -2)}
-	}
-	if (String.startsWith(token, '*') || String.startsWith(token, '_')) {
-		return {bold: false, code: false, italic: true, text: String.slice(token, 1, -1)}
-	}
-	if (String.startsWith(token, '`')) {
-		return {bold: false, code: true, italic: false, text: String.slice(token, 1, -1)}
-	}
+function plainRun(text: string) {
 	return {
 		bold: false,
 		code: false,
+		href: Option.none<string>(),
+		image: Option.none<{readonly alt: string; readonly src: string}>(),
 		italic: false,
-		text: pipe(
-			token,
-			String.match(LINK_LABEL),
-			Option.match({onNone: Function.constant(''), onSome: found => found.groups?.['label'] ?? ''})
-		)
+		text
 	}
 }
 
-// Saved text is untrusted: its Markdown is read as styled text, with images dropped and links kept only as their words.
-export function inlineRuns(text: string): readonly MarkdownRun[] {
+function tokenRuns(match: RegExpMatchArray, owner: PictureOwner) {
+	const token = match[0]
+	const raw = match[2]
+	if (Predicate.isNotUndefined(raw)) {
+		const label = match[1] ?? ''
+		const target = pipe(raw, String.trim, String.replace(/\s+["'][^"']*["']$/u, ''))
+		if (!String.startsWith(token, '!')) return [{...plainRun(label), href: Option.liftPredicate(target, isWebLink)}]
+		// Network pictures are imported by the reader. A post cannot make the visitor fetch an arbitrary URL.
+		return pipe(
+			target,
+			String.match(/^picture:(?<position>\d{1,4})$/u),
+			Option.match({
+				onNone: () => [plainRun(label)],
+				onSome: picture => {
+					const revision = pipe(
+						owner.picture,
+						Option.flatMap(path => String.match(path, /\?v=\.read-[a-zA-Z0-9]+$/u)),
+						Option.flatMap(Array.head),
+						Option.getOrElse(Function.constant(''))
+					)
+					const src = `/api/notes/${owner.id}/pictures/${picture[1]}${revision}`
+					return Option.contains(owner.picture, src) ? [] : [{...plainRun(''), image: Option.some({alt: label, src})}]
+				}
+			})
+		)
+	}
+	if (String.startsWith(token, '**')) return [{...plainRun(String.slice(token, 2, -2)), bold: true}]
+	if (String.startsWith(token, '*') || String.startsWith(token, '_')) {
+		return [{...plainRun(String.slice(token, 1, -1)), italic: true}]
+	}
+	if (String.startsWith(token, '`')) return [{...plainRun(String.slice(token, 1, -1)), code: true}]
+	const cleaned = withoutTrailingPunctuation(token)
+	const trailing = String.slice(token, cleaned.length)
+	const head = {...plainRun(cleaned), href: Option.liftPredicate(cleaned, isWebLink)}
+	return String.isNonEmpty(trailing) ? [head, plainRun(trailing)] : [head]
+}
+
+// Saved text is untrusted: Markdown is read as styled text, safe http(s) links and safe images, with unsafe targets degraded or dropped.
+export function inlineRuns(text: string, owner: PictureOwner): readonly MarkdownRun[] {
 	const [end, chunks] = Array.mapAccum(
 		Array.fromIterable(String.matchAll(text, MARKDOWN_INLINE)),
 		{from: 0},
 		(state, match) => {
 			const at = match.index ?? 0
 			const token = match[0]
-			return Tuple.make(
-				{from: at + token.length},
-				Array.filter(
-					[{bold: false, code: false, italic: false, text: String.slice(text, state.from, at)}, tokenRun(token)],
-					run => String.isNonEmpty(run.text)
-				)
-			)
+			return Tuple.make({from: at + token.length}, [
+				plainRun(String.slice(text, state.from, at)),
+				...tokenRuns(match, owner)
+			])
 		}
 	)
-	const tail: MarkdownRun = {bold: false, code: false, italic: false, text: String.slice(text, end.from)}
 	return pipe(
 		chunks,
 		Array.flatMap(Function.identity),
-		Array.append(tail),
-		Array.filter(run => String.isNonEmpty(run.text))
+		Array.append(plainRun(String.slice(text, end.from))),
+		Array.filter(run => String.isNonEmpty(run.text) || Option.isSome(run.image))
 	)
 }
 
@@ -385,79 +422,83 @@ function prose(text: string) {
 	]
 }
 
-// A block's lines as lists and prose in their order: an indented line under an item continues it.
-function lineBlocks(block: string) {
-	const lines = pipe(
-		block,
-		String.split('\n'),
-		Array.filter(line => String.isNonEmpty(String.trim(line))),
-		Array.map(line =>
-			pipe(
-				String.trim(line),
-				String.match(LIST_LINE),
-				Option.match({
-					onNone: () => ({indented: Option.isSome(String.match(line, /^\s/u)), list: false, text: String.trim(line)}),
-					onSome: match => ({indented: false, list: true, text: String.trim(match.groups?.['item'] ?? '')})
-				})
-			)
-		)
-	)
-	if (!Array.isReadonlyArrayNonEmpty(lines)) return []
+// Keep blank lines and apparent headings inside code intact, including when filtering the agent transcript.
+export function markdownSections(markdown: string) {
 	return pipe(
-		Array.groupWith(lines, (next, head) => head.list && next.indented),
-		Array.map(item => ({
-			list: Array.headNonEmpty(item).list,
-			text: pipe(item, Array.map(Struct.get('text')), Array.join(' '))
-		})),
-		Array.groupWith((next, head) => next.list === head.list),
-		Array.flatMap(run =>
-			Array.headNonEmpty(run).list
-				? [blank('list', {items: Array.map(run, Struct.get('text'))})]
-				: prose(pipe(run, Array.map(Struct.get('text')), Array.join('\n')))
-		)
+		String.replaceAll(markdown, /\r\n?/gu, '\n'),
+		String.split(/(?<fenced>^```[^\n]*\n[\s\S]*?(?:^```[ \t]*$|(?![\s\S])))/mu),
+		Array.flatMap((part, index) =>
+			index % 2 === 1 ? [part] : String.split(part, /^(?<heading>#{1,6}[ \t][^\n]*)$/mu)
+		),
+		Array.flatMap(part => (String.startsWith(part, '```') ? [part] : String.split(part, /\n[ \t]*\n+/u))),
+		Array.map(String.trim),
+		Array.filter(String.isNonEmpty)
 	)
 }
 
-// A note's Markdown as headings, paragraphs, quotes, lists and code, in reading order.
-export function markdownBlocks(markdown: string): readonly MarkdownBlock[] {
-	return pipe(
-		String.split(markdown, /\n{2,}/u),
-		Array.map(String.trim),
-		Array.filter(String.isNonEmpty),
-		Array.flatMap(block => {
-			if (String.startsWith(block, '```')) {
-				return [
-					blank('code', {text: pipe(block, String.replace(/^```[^\n]*\n?/u, ''), String.replace(/\n?```$/u, ''))})
-				]
-			}
-			return pipe(
-				block,
-				String.match(MARKDOWN_HEADING),
-				Option.match({
-					onNone: () => {
-						const lines = pipe(String.split(block, '\n'), Array.map(String.trim), Array.filter(String.isNonEmpty))
-						if (Array.isReadonlyArrayNonEmpty(lines) && Array.every(lines, line => String.startsWith(line, '> '))) {
-							return [
-								blank('quote', {
-									text: pipe(
-										lines,
-										Array.map(line => String.trim(String.slice(line, 2))),
-										Array.join('\n')
-									)
-								})
-							]
-						}
-						return lineBlocks(block)
-					},
-					onSome: found => [
-						blank('heading', {
-							level: found.groups?.['hashes']?.length ?? 1,
-							text: String.trim(found.groups?.['title'] ?? '')
-						})
-					]
+export function markdownBlocks(
+	markdown: string,
+	options: {readonly owner?: PictureOwner} = {}
+): readonly MarkdownBlock[] {
+	return Array.flatMap(markdownSections(markdown), block => {
+		// A picture used as the cover leaves no empty paragraph in the article.
+		if (
+			Predicate.isNotUndefined(options.owner) &&
+			String.startsWith(block, '![') &&
+			Array.isReadonlyArrayEmpty(inlineRuns(block, options.owner))
+		) {
+			return []
+		}
+		if (String.startsWith(block, '```')) {
+			return [blank('code', {text: pipe(block, String.replace(/^```[^\n]*\n?/u, ''), String.replace(/\n?```$/u, ''))})]
+		}
+		if (Option.isSome(String.match(block, /^(?:---+|\*\*\*+|___+)$/u))) return [blank('rule')]
+		const heading = Option.getOrUndefined(String.match(block, MARKDOWN_HEADING))
+		if (Predicate.isNotUndefined(heading)) {
+			return [
+				blank('heading', {
+					level: heading.groups?.['hashes']?.length ?? 1,
+					text: String.trim(heading.groups?.['title'] ?? '')
 				})
-			)
-		}),
-		Array.filter(block => block.kind !== 'paragraph' || Option.isNone(String.match(block.text, IMAGE_ONLY)))
-	)
+			]
+		}
+		// Continuation lines stay with their item. A change of marker starts a different list.
+		return pipe(
+			String.split(block, '\n'),
+			Array.map(line => {
+				const text = String.trim(line)
+				return pipe(
+					text,
+					String.match(LIST_LINE),
+					Option.match({
+						onNone: () => ({
+							indented: Option.isSome(String.match(line, /^\s/u)),
+							kind: String.startsWith(text, '> ') || text === '>' ? 'quote' : 'prose',
+							text
+						}),
+						onSome: match => ({
+							indented: false,
+							kind: Predicate.isNotUndefined(match.groups?.['ordered']) ? 'ordered' : 'unordered',
+							text: String.trim(match.groups?.['item'] ?? '')
+						})
+					})
+				)
+			}),
+			Array.groupWith((next, head) => (head.kind === 'ordered' || head.kind === 'unordered') && next.indented),
+			Array.map(item => ({
+				kind: Array.headNonEmpty(item).kind,
+				text: pipe(item, Array.map(Struct.get('text')), Array.join(' '))
+			})),
+			Array.groupWith((next, head) => next.kind === head.kind),
+			Array.flatMap(run => {
+				const kind = Array.headNonEmpty(run).kind
+				const items = Array.map(run, Struct.get('text'))
+				if (kind === 'prose') return prose(Array.join(items, '\n'))
+				if (kind === 'quote') {
+					return [blank('quote', {text: pipe(items, Array.map(String.replace(/^> ?/u, '')), Array.join('\n'))})]
+				}
+				return [blank(kind === 'ordered' ? 'ordered' : 'list', {items})]
+			})
+		)
+	})
 }

@@ -8,12 +8,11 @@ import type {Search} from '#reads'
 import {ScopeRoute} from '#reads'
 
 import {metricSearch} from '#metrics/screen.ts'
-import {SIDES, appSearch, incidentTrace, logSearch, select} from '#operations/screen.ts'
+import {SIDES, appSearch, logSearch, overviewSearch, select, traceSearch} from '#operations/screen.ts'
 import type {ActiveOperation} from '#operations/screen.ts'
 import {MODES} from '#search/screen.ts'
 import type {BrowserMode} from '#search/screen.ts'
-import {TraceId} from '#telemetry/contract.ts'
-import type {AppName, OperationKey, SpanId} from '#telemetry/contract.ts'
+import type {AppName, OperationKey, SpanId, TraceId} from '#telemetry/contract.ts'
 
 // Keep each SwiftUI toolbar item mounted when its icon changes to Runs. Replacing the item can lose it during a fold.
 export function toolbarOf(screen: ScopeScreen, current: BrowserMode) {
@@ -51,11 +50,10 @@ export function operationLine(heading: Option.Option.Value<ReturnType<typeof ope
 	return pipe([heading.app, heading.side], Array.filter(String.isNonEmpty), Array.join(' · '))
 }
 
-// The URLs the web's rows link to: an app's operations, an incident's hour or the live one, an operation, a run of the opened operation by its row's id, the trace or span a log was written in, and a metric in the chosen range.
-export function linksOf(search: Search, active: Option.Option<OperationKey>) {
+// The URLs the web's rows link to: All apps overview, an app's operations, an operation, a run of the opened operation by its row's id, the trace or span a log was written in, and a metric.
+export function linksOf(search: Search) {
 	return {
 		app: (app: AppName) => ScopeRoute.print(ScopeRoute.Home({search: appSearch(search, app)})),
-		incident: (trace: TraceId) => ScopeRoute.print(ScopeRoute.Home({search: incidentTrace(search, trace)})),
 		log: (trace: TraceId, span: Option.Option<SpanId>) =>
 			ScopeRoute.print(ScopeRoute.Home({search: logSearch(search, {span, trace})})),
 		metric: (metric: {readonly app: AppName; readonly name: string}) =>
@@ -66,23 +64,7 @@ export function linksOf(search: Search, active: Option.Option<OperationKey>) {
 					search: select(search, {operation: key, spanId: Option.none(), traceId: Option.none()}, 'Traces')
 				})
 			),
-		run: (id: string) =>
-			ScopeRoute.print(
-				ScopeRoute.Home({
-					search: Option.match(active, {
-						onNone: () => search,
-						onSome: operation =>
-							select(
-								search,
-								{
-									operation,
-									spanId: Option.none(),
-									traceId: Option.some(TraceId.make(String.slice(id, 'trace:'.length)))
-								},
-								'Trace'
-							)
-					})
-				})
-			)
+		overview: (open = true) => ScopeRoute.print(ScopeRoute.Home({search: overviewSearch(search, {open})})),
+		run: (id: TraceId) => ScopeRoute.print(ScopeRoute.Home({search: traceSearch(search, id)}))
 	}
 }

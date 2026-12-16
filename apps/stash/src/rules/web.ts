@@ -22,7 +22,7 @@ import type {ruleSections} from './screen.ts'
 import {sourceIcon} from '#notes/web.ts'
 import {entry} from '#saved/web.ts'
 
-// The detail's one centred line, said only once the notes are read; until then it waits, or says their read failed with Retry.
+// The detail's one centred line, said only once the notes are read; until then it waits, or shows the read failure.
 function unavailable(screen: StashScreen, line: string) {
 	return {
 		content: Function.constUndefined,

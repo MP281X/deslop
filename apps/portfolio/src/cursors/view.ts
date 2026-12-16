@@ -25,7 +25,7 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size
 	return h.div
 		.key(cursor.id)
 		.attr('aria-hidden', 'true')
-		.class('portfolio-cursor', kind, layout.flipped && 'flipped')
+		.class('portfolio-cursor', kind, layout.flipped && 'flipped', layout.upward && 'upward')
 		.style({
 			...passive,
 			'--cursor-color': cursor.color,

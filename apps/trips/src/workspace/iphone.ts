@@ -2,6 +2,7 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {overlay} from '@deslop/components/native'
+import {Beside} from '@deslop/components/native/beside'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -16,7 +17,6 @@ import type {TripsScreen} from '#app'
 import {Dialog} from './screen.ts'
 
 import {shareStatus} from '#capture/iphone.ts'
-import {notCurrent} from '#flights/screen.ts'
 import {home} from '#home/iphone.ts'
 import {detail} from '#pass/iphone.ts'
 
@@ -41,33 +41,40 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 						})
 				})
 				return host.view.style(frame(theme.scheme)).children(
-					splitPane<never>(host, system, {
-						detail: detail(screen, theme),
-						list: {
-							accessory: shareStatus(screen),
-							content: layout =>
-								pipe(
-									screen.itinerary,
-									// A shared booking that needs a look keeps the list, even before any trip.
-									Option.filter(flights => flights.count > 0 || Array.isReadonlyArrayNonEmpty(screen.shares.answered)),
-									Option.match({
-										onNone: () =>
-											unavailable<never>(system, {
-												cause: 'Share a booking email, PDF or Wallet pass to Trips.',
-												symbol: 'suitcase',
-												title: 'No Trips'
-											}),
-										onSome: flights => home(screen, theme, flights, layout)
-									})
-								),
-							notice: notCurrent(screen),
-							read: screen.listRead,
-							title: 'Trips',
-							toolbar: screen.toolbar
-						},
-						presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
-						retry: screen.reload,
-						writes: screen.writes
+					Beside(host, {
+						key: 'trip-layout',
+						view: arrangement =>
+							splitPane<never>(host, system, {
+								detail: detail(screen, theme, arrangement),
+								list: {
+									accessory: shareStatus(screen),
+									content: layout =>
+										pipe(
+											screen.itinerary,
+											// A shared booking that needs a look keeps the list, even before any trip.
+											Option.filter(
+												flights => flights.count > 0 || Array.isReadonlyArrayNonEmpty(screen.shares.answered)
+											),
+											Option.match({
+												onNone: () =>
+													unavailable<never>(system, {
+														cause: 'Share a booking email, PDF or Wallet pass to Trips.',
+														symbol: 'suitcase',
+														title: 'No Trips'
+													}),
+												onSome: flights => home(screen, theme, flights, layout)
+											})
+										),
+									notice: screen.notice,
+									place: screen.listPlace,
+									read: screen.listRead,
+									title: 'Trips',
+									toolbar: screen.toolbar
+								},
+								presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
+								retry: screen.reload,
+								writes: screen.writes
+							})
 					})
 				)
 			},

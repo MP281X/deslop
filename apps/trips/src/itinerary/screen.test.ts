@@ -19,8 +19,9 @@ import {
 	Place,
 	Traveller
 } from '#flights/contract.ts'
+import {changedNumbers} from '#flights/screen.ts'
 import {lastKnownGate} from '#flights/shared.ts'
-import {boardingPass} from '#pass/screen.ts'
+import {tripDetail} from '#pass/screen.ts'
 
 const BOARDING = {boardingPass: false, status: 'confirmed'} as const
 
@@ -50,10 +51,10 @@ function status(time: string, state: FlightTracking['state'], departure: string)
 		state
 	})
 	const flight = Flight.make({...BOOKED, live: Option.some(live)})
-	return boardingPass(flight, [flight], now).status
+	return itinerary([flight], now, []).sections[0]?.legs[0]?.state
 }
 
-it('shows the phase and puts a departure delay beside it until landing', () => {
+it('shows the operational phase without repeating a changed time or delay', () => {
 	assert.deepStrictEqual(
 		[
 			status('08:40', 'scheduled', '09:20'),
@@ -64,28 +65,23 @@ it('shows the phase and puts a departure delay beside it until landing', () => {
 			status('11:20', 'landed', '09:20')
 		],
 		[
-			Option.some({arrived: false, problem: 'warning', text: 'Delayed 20\u00a0min'}),
-			Option.some({arrived: false, problem: 'warning', text: 'Boarding · Delayed 20\u00a0min'}),
-			Option.some({arrived: false, problem: undefined, text: 'Taxiing'}),
-			Option.some({arrived: false, problem: 'warning', text: 'Taxiing · Delayed 20\u00a0min'}),
-			Option.some({arrived: false, problem: 'warning', text: 'In the air · Delayed 20\u00a0min'}),
-			Option.some({arrived: true, problem: undefined, text: 'Landed'})
+			{state: 'progress', text: ''},
+			{state: 'progress', text: 'Boarding'},
+			{state: 'progress', text: 'Taxiing'},
+			{state: 'progress', text: 'Taxiing'},
+			{state: 'progress', text: 'In the air'},
+			{state: 'inactive', text: ''}
 		]
 	)
 })
 
-it('says a leg nothing reports on arrived once its booked arrival passed, and its length as the list does', () => {
+it('keeps the duration and marks an untracked ride past after arrival', () => {
 	const ride = Flight.make({...BOOKED, live: Option.none(), mode: 'train'})
-	const before = boardingPass(ride, [ride], at('10:00'))
-	const after = boardingPass(ride, [ride], at('11:05'))
-	assert.deepStrictEqual(
-		[before.status, after.status],
-		[
-			Option.some({arrived: false, problem: undefined, text: 'Scheduled'}),
-			Option.some({arrived: true, problem: undefined, text: 'Arrived'})
-		]
-	)
-	assert.strictEqual(after.day, before.day)
+	const before = itinerary([ride], at('10:00'), []).upcoming[0]
+	const after = itinerary([ride], at('12:05'), []).past[0]
+	assert.strictEqual(before?.legs[0]?.inFlight, true)
+	assert.strictEqual(after?.legs[0]?.past, true)
+	assert.strictEqual(after?.duration, before?.duration)
 })
 
 function leg(id: FlightId, arrives: DateTime.Utc) {
@@ -193,13 +189,14 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 	const list = itinerary(all, at('23:40'), documents)
 	assert.strictEqual(list.sections.length, 1)
 	assert.strictEqual(list.sections[0]?.legs.length, 2)
-	assert.deepStrictEqual(list.sections[0]?.legs[0]?.ticket, Option.some(latest.id))
+	const day = Option.getOrThrow(Array.head(list.sections))
+	assert.deepStrictEqual(Array.map(day.documents, Struct.get('id')), [latest.id, old.id])
 	assert.deepStrictEqual(
-		Option.map(boardingPass(inbound, all, at('23:40')).connection, Struct.get('subtitle')),
-		Option.some('55\u00a0min to change · Stansted → Victoria')
+		day.legs[0].onward,
+		Option.some({instruction: 'Stansted → Victoria', tight: false, wait: '55\u00a0min'})
 	)
-	assert.isTrue(Option.isSome(boardingPass(inbound, all, at('23:40')).transfer))
-	assert.isTrue(Option.isNone(boardingPass(inbound, all, at('17:00')).transfer))
+	assert.isTrue(Option.isSome(tripDetail(day, at('23:40')).entries[0]?.transfer ?? Option.none()))
+	assert.isTrue(Option.isNone(tripDetail(day, at('17:00')).entries[0]?.transfer ?? Option.none()))
 })
 
 it('keeps an overnight flight and coach as one travel day, with the station change after the flight, past ones whole', () => {
@@ -255,8 +252,8 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 		{
 			duration: '4\u00a0h\u00a055\u00a0min',
 			legs: [
-				{onward: change, state: 'healthy'},
-				{onward: Option.none(), state: 'healthy'}
+				{onward: change, state: 'inactive'},
+				{onward: Option.none(), state: 'inactive'}
 			],
 			route: 'Milan Bergamo → Oxford'
 		}
@@ -384,23 +381,22 @@ function gated(gate: Option.Option<string>, checked: string) {
 	return Flight.make({...BOOKED, live: Option.some(live)})
 }
 
-it('names the last known gate with its checked time when the gate expired or the board is saved', () => {
+// The day's first leg as the list draws it.
+function legOn(flight: Flight, options: {readonly current: boolean}) {
+	return Option.getOrThrow(
+		Array.head(itinerary([flight], at('08:05'), [], {current: options.current}).sections[0]?.legs ?? [])
+	)
+}
+
+it('keeps the last reported gate in place on a saved board and withdraws a dropped gate', () => {
 	const fresh = gated(Option.some('B12'), '08:00')
 	const last = {checked: '09:00', label: 'Last known gate', value: 'B12'}
 	// A fresh gate on a live board is the gate; on a saved board it is the last one known.
 	assert.deepStrictEqual(lastKnownGate(fresh, at('08:05'), {current: true}), Option.none())
 	assert.deepStrictEqual(lastKnownGate(fresh, at('08:05'), {current: false}), Option.some(last))
-	const next = Option.getOrThrow(itinerary([fresh], at('08:05'), [], {current: false}).next)
-	assert.isTrue(Option.isNone(next.post))
-	assert.strictEqual(Option.getOrThrow(next.issue).text, 'Last known gate B12 · checked 09:00')
-	const pass = boardingPass(fresh, [fresh], at('08:05'), {current: false})
-	assert.deepStrictEqual(Option.map(pass.status, Struct.get('text')), Option.some('Scheduled'))
-	assert.isFalse(Array.some(pass.moments, item => Option.isSome(item.spot)))
-	assert.deepStrictEqual(
-		Array.findFirst(pass.details, fact => fact.label === 'Last known gate'),
-		Option.some({label: 'Last known gate', symbol: 'door.left.hand.open', value: 'B12 · checked 09:00'})
-	)
-	// An expired gate stops being advertised, and the list names it as the last one known.
+	const saved = legOn(fresh, {current: false})
+	assert.deepStrictEqual(saved.gate, Option.some({changed: false, label: 'Gate', value: 'B12'}))
+	// An expired gate still carries its last check for the other surfaces.
 	const expired = gated(Option.some('B12'), '06:00')
 	assert.deepStrictEqual(boardingPost(expired, at('08:40')), Option.some('Last known gate B12'))
 	assert.deepStrictEqual(
@@ -412,48 +408,87 @@ it('names the last known gate with its checked time when the gate expired or the
 	assert.deepStrictEqual(lastKnownGate(fresh, at('12:00'), {current: false}), Option.none())
 })
 
-// The day's first leg as the list draws it.
-function legOn(flight: Flight, options: {readonly current: boolean}) {
-	return Option.getOrThrow(
-		Array.head(itinerary([flight], at('08:05'), [], {current: options.current}).sections[0]?.legs ?? [])
-	)
-}
-
-it('reads a saved board’s gate change as the last known gate in the list, as the pass does', () => {
+it('marks only the changed values, including early arrivals and moved boarding, on live and saved trips', () => {
 	const live = Schema.decodeSync(FlightTracking)({
+		arrivalEstimated: DateTime.toEpochMillis(at('10:58')),
 		checkedAt: DateTime.toEpochMillis(at('08:00')),
+		departureEstimated: DateTime.toEpochMillis(at('09:20')),
 		departureGate: 'B14',
 		previousGate: 'B12',
 		state: 'scheduled'
 	})
 	const moved = Flight.make({...BOOKED, live: Option.some(live)})
-	// Live, the change is current and needs attention.
 	const fresh = legOn(moved, {current: true})
+	assert.deepStrictEqual(fresh.gate, Option.some({changed: true, label: 'Gate', value: 'B14'}))
 	assert.deepStrictEqual(
-		[fresh.changed, fresh.gate, fresh.post, fresh.state],
-		[true, Option.some('B14'), Option.some('Gate B14'), {state: 'warning', text: 'Gate B12 → B14'}]
+		[fresh.departs, fresh.departsChanged, fresh.arrives, fresh.arrivesChanged, fresh.boarding, fresh.boardingChanged],
+		['10:20', true, '10:58', true, Option.some('09:50'), true]
 	)
-	assert.strictEqual(fresh.label, 'FR1234, Milan Bergamo to London Stansted, 10:00, Gate changed to B14')
-	// Saved, the same gate is only the last one known, in the words the pass uses.
-	const saved = legOn(moved, {current: false})
-	const pass = boardingPass(moved, [moved], at('08:05'), {current: false})
-	assert.deepStrictEqual(
-		[saved.changed, saved.gate, saved.post, saved.state.state],
-		[false, Option.none(), Option.some('Last known gate B14'), 'progress']
+	assert.strictEqual(fresh.state.text, '')
+	assert.deepStrictEqual(legOn(moved, {current: false}), fresh)
+	const unchanged = legOn(gated(Option.none(), '08:00'), {current: true})
+	assert.isFalse(
+		unchanged.departsChanged || unchanged.arrivesChanged || unchanged.boardingChanged || unchanged.numberChanged
 	)
-	assert.deepStrictEqual(
-		Array.findFirst(pass.details, fact => fact.label === 'Last known gate'),
-		Option.some({label: 'Last known gate', symbol: 'door.left.hand.open', value: 'B14 · checked 09:00'})
-	)
+})
+
+it('retains the platform change offline and keeps operational alerts separate', () => {
+	const live = Schema.decodeSync(FlightTracking)({
+		arrivalPlatform: '6',
+		checkedAt: DateTime.toEpochMillis(at('08:00')),
+		departureGate: '9',
+		previousGate: '4',
+		state: 'scheduled'
+	})
+	const ride = Flight.make({...BOOKED, live: Option.some(live), mode: 'train'})
+	const saved = legOn(ride, {current: false})
+	assert.deepStrictEqual(saved.gate, Option.some({changed: true, label: 'Platform', value: '9'}))
+	assert.deepStrictEqual(saved.arrivalPlatform, Option.some('6'))
+	assert.deepStrictEqual(saved, legOn(ride, {current: true}))
+	const diverted = Flight.make({
+		...BOOKED,
+		live: Option.some(FlightTracking.make(Struct.assign(live, {state: 'diverted' as const})))
+	})
+	assert.deepStrictEqual(legOn(diverted, {current: false}).state, {state: 'error', text: 'Diverted'})
+})
+
+it('follows a new flight number only for the same flight or an unambiguous rebooking', () => {
+	const travellers = [Traveller.make({...BOARDING, ticket: Option.some('1234567890123')})]
+	const booked = Flight.make({...BOOKED, live: Option.none(), travellers})
+	const renumbered = Flight.make({...BOOKED, live: Option.none(), number: '1235', travellers})
+	const replacement = Flight.make({
+		...BOOKED,
+		id: FlightId.make(uuid(2)),
+		live: Option.none(),
+		number: '1235',
+		travellers
+	})
+	const ambiguous = Flight.make({
+		...BOOKED,
+		id: FlightId.make(uuid(3)),
+		live: Option.none(),
+		number: '1236',
+		travellers
+	})
+	const padded = Flight.make({...BOOKED, live: Option.none(), number: '01234', travellers})
+	assert.deepStrictEqual(changedNumbers([booked], [renumbered], []), [booked.id])
+	assert.deepStrictEqual(changedNumbers([booked], [padded], []), [])
+	assert.deepStrictEqual(changedNumbers([booked], [replacement, ambiguous], []), [])
+	assert.deepStrictEqual(changedNumbers([booked], [booked, replacement], []), [])
+	const marked = changedNumbers([booked], [replacement], [])
+	assert.deepStrictEqual(marked, [replacement.id])
+	assert.deepStrictEqual(changedNumbers([replacement], [replacement], marked), marked)
+	assert.deepStrictEqual(changedNumbers([replacement], [], marked), [])
+	const latest = itinerary([replacement], at('08:00'), [], {renumbered: marked}).upcoming[0]?.legs[0]
+	assert.deepStrictEqual([latest?.number, latest?.numberChanged], ['FR1235', true])
 })
 
 it('says which tickets this device holds', () => {
 	const flight = leg(FlightId.make(uuid(1)), at('11:00'))
-	const pass = boardingPass(flight, [flight], at('08:00'), {
-		documents: [ticket(flight.id, uuid(5)), ticket(flight.id, uuid(6))],
+	const pass = itinerary([flight], at('08:00'), [ticket(flight.id, uuid(5)), ticket(flight.id, uuid(6))], {
 		saved: [DocumentId.make(uuid(6))]
 	})
-	assert.deepStrictEqual(Array.map(pass.documents, Struct.get('saved')), [false, true])
+	assert.deepStrictEqual(Array.map(pass.upcoming[0]?.documents ?? [], Struct.get('saved')), [false, true])
 })
 
 function rome(time: string) {
@@ -524,37 +559,33 @@ it('groups a travel day under its route, with the next departure in progress and
 	assert.deepStrictEqual(
 		Array.map(day?.legs ?? [], found => [
 			found.number,
-			found.ends,
+			found.from,
+			found.to,
 			found.departs,
-			found.gate,
+			Option.map(found.gate, Struct.get('value')),
 			found.state,
 			found.onward
 		]),
 		[
 			[
-				'RV2018',
-				'Torino Porta Nuova → Milano C.le',
+				'RV 2018',
+				'Torino Porta Nuova',
+				'Milano Centrale',
 				'14:50',
 				Option.none(),
-				{state: 'healthy', text: 'Arrived 15:56'},
+				{state: 'inactive', text: ''},
 				Option.some({instruction: 'Platform 10 → 9', tight: false, wait: '23\u00a0min'})
 			],
 			[
-				'RV9741',
-				'Milano C.le → Verona Porta Nuova',
+				'RV 9741',
+				'Milano Centrale',
+				'Verona Porta Nuova',
 				'16:19',
 				Option.some('9'),
-				{state: 'progress', text: 'In 14\u00a0min'},
+				{state: 'progress', text: ''},
 				Option.some({instruction: 'Change trains', tight: false, wait: '54\u00a0min'})
 			],
-			[
-				'RV3414',
-				'Verona Porta Nuova → Bolzano',
-				'19:16',
-				Option.none(),
-				{state: 'inactive', text: 'Scheduled'},
-				Option.none()
-			]
+			['RV 3414', 'Verona Porta Nuova', 'Bolzano', '19:16', Option.none(), {state: 'progress', text: ''}, Option.none()]
 		]
 	)
 })
@@ -567,10 +598,13 @@ function rideEnds(from: typeof Place.Encoded, to: typeof Place.Encoded) {
 		['08:30', '11:40'],
 		Option.none()
 	)
-	return Option.map(Array.head(itinerary([ride], rome('07:00'), []).sections[0]?.legs ?? []), Struct.get('ends'))
+	return Option.map(
+		Array.head(itinerary([ride], rome('07:00'), []).sections[0]?.legs ?? []),
+		item => `${item.from} → ${item.to}`
+	)
 }
 
-it('tells a train’s stations apart by their province codes and own names, and a ride within one city by its stations alone', () => {
+it('keeps the full station names at both ends, including within a city', () => {
 	const roma = {city: 'Roma', code: 'RM', timeZone: 'Europe/Rome'}
 	assert.deepStrictEqual(
 		[
@@ -589,10 +623,10 @@ it('tells a train’s stations apart by their province codes and own names, and 
 			)
 		],
 		[
-			Option.some('MI C.le → RM Termini'),
-			Option.some('Termini → Tiburtina'),
-			Option.some('BG → RM Termini'),
-			Option.some('VE → MI')
+			Option.some('Milano Centrale → Roma Termini'),
+			Option.some('Roma Termini → Roma Tiburtina'),
+			Option.some('Bergamo → Roma Termini'),
+			Option.some('Venezia Santa Lucia → Milano Centrale')
 		]
 	)
 })

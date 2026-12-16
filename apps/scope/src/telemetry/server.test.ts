@@ -478,3 +478,66 @@ it.layer(layer)(test => {
 		})
 	)
 })
+
+it.layer(layer)(test =>
+	test.effect(
+		'uses earlier passing runs of the same operation and reads health from the full outcome sequence',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const telemetry = yield* Telemetry
+			yield* TestClock.setTime(120 * 60_000)
+			const earlier = Array.makeBy(5, index => minuteRun(Number.increment(index), 'slow', 0, Number.increment(index)))
+			const blocked = Array.makeBy(5, index => minuteRun(Number.increment(index), 'sparse', 2, index + 10))
+			const spans = [
+				...earlier,
+				...blocked,
+				...Array.makeBy(4, index => minuteRun(index + 9, 'sparse', 0, index + 20)),
+				{...minuteRun(90, 'slow', 0, 30), endTimeUnixNano: '5430000000000'},
+				{...minuteRun(90, 'sparse', 0, 31), endTimeUnixNano: '5430000000000'},
+				minuteRun(91, 'flaky', 2, 32),
+				minuteRun(92, 'flaky', 0, 33),
+				minuteRun(93, 'flaky', 2, 34),
+				minuteRun(94, 'flaky', 0, 35),
+				minuteRun(95, 'restarted', 2, 36),
+				minuteRun(96, 'restarted', 0, 37),
+				minuteRun(97, 'broken', 2, 38)
+			]
+			yield* ingestion.ingestTraces(
+				yield* Schema.decodeEffect(TracesRequest)({
+					resourceSpans: [
+						{
+							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
+							scopeSpans: [{spans}]
+						}
+					]
+				}),
+				'identified'
+			)
+			const app = pipe(
+				yield* Stream.runHead(telemetry.watchHour(Option.none())),
+				Option.flatMap(hour => Array.head(hour.apps)),
+				Option.getOrThrow
+			)
+			assert.strictEqual(app.state, 'failing')
+			assert.deepStrictEqual(
+				Array.map(app.operations, op => [
+					op.name,
+					op.state,
+					Option.getOrUndefined(Option.map(op.usualMs, Duration.toMillis))
+				]),
+				[
+					['broken', 'failing', undefined],
+					['flaky', 'partial', undefined],
+					['slow', 'slow', 10_000],
+					['restarted', 'recovered', undefined],
+					['sparse', 'healthy', undefined]
+				]
+			)
+			const overview = yield* telemetry.readOverview('1h')
+			assert.sameDeepMembers(
+				Array.map(overview.overview.apps[0]?.operations ?? [], op => [op.name, op.state]),
+				Array.map(app.operations, op => [op.name, op.state])
+			)
+		})
+	)
+)

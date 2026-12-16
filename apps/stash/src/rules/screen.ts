@@ -8,7 +8,7 @@ import {Lesson} from '#notes/contract.ts'
 import type {NoteItem, Page, RuleChange, TagName} from '#notes/contract.ts'
 import {libraryRow} from '#notes/screen.ts'
 
-// Whether the detail may say it has nothing to show: only once the notes are read. Until then it waits on them, or offers their failure and Retry.
+// Whether the detail may say it has nothing to show: only once the notes are read. Until then it waits on them, or shows the read failure.
 export const absenceConfirmed = PaneRead.is('Ready')
 
 function lineOf(rule: {readonly heading: string; readonly rule: string}) {

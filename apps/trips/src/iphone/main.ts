@@ -110,7 +110,8 @@ const layerActions = Layer.succeed(Handset, {
 			'The distance could not be checked.'
 		)
 	}),
-	drop: Option.none(),
+	clearDocuments: Effect.ignore(tickets.clear, {log: 'Warn', message: 'Could not clear offline tickets'}),
+	downloadDocument: tickets.download,
 	keepDocuments: tickets.keep,
 	openDocument: Effect.fn('Trips.openTicket')(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
 		const uri = yield* tickets.open(id, read)

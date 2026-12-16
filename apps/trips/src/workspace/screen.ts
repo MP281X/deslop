@@ -3,7 +3,6 @@ import {Array, Cause, DateTime, Equal, Number, Option, Schema, Struct, pipe} fro
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
-import type {ToolbarAction} from '@deslop/components/model'
 import {slide} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -12,12 +11,11 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {
 	Action,
 	ActOnShare,
-	CloseFlight,
-	FlightsReadFailure,
-	ImportBooking,
-	ImportOutcome,
-	OpenDocument,
 	CheckDistance,
+	CloseTrip,
+	DownloadDocument,
+	FlightsReadFailure,
+	OpenDocument,
 	OpenUrl,
 	Reload,
 	Run,
@@ -28,23 +26,14 @@ import {
 	writeProblem
 } from '#reads'
 
-import {withAcknowledgement} from '#board/screen.ts'
 import {DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
-import {
-	BookingCapture,
-	BookingDraft,
-	QueuedShare,
-	SettledShares,
-	ShareId,
-	shownBoard,
-	startBooking
-} from '#flights/screen.ts'
+import {QueuedShare, SettledShares, ShareId, changedNumbers, shownBoard} from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
 import {
 	LocalBoard,
 	TripsRoute,
+	dayRoute,
 	flightDisappeared,
-	flightRoute,
 	hasFlight,
 	home,
 	isOpen,
@@ -85,18 +74,26 @@ export const Model = Schema.Struct({
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
 	dialog: Schema.OptionFromUndefinedOr(Dialog),
+	// Ticket currently being downloaded for offline use, so the row or menu can show progress.
+	downloadingDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
-	paste: BookingDraft,
+	// Legs whose intermediate stops are expanded in the timeline; preserved across folds.
+	expandedStops: Schema.Array(FlightId),
+	// Ticket currently being opened, so the sidebar/toolbar shows in-flight state.
+	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
+	// Explicit Past trips disclosure state; None collapses when upcoming trips exist and opens when only past trips exist. Preserved across folds.
+	pastOpen: Schema.OptionFromUndefinedOr(Schema.Boolean),
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
+	renumbered: Schema.Array(FlightId),
 	route: TripsRoute,
-	// The tickets this device holds, so a pass says which open with no connection.
+	// The tickets this device holds, so trips show which open with no connection.
 	savedDocuments: Schema.Array(DocumentId),
 	// The bookings shared from other apps that the server has not taken yet.
 	shares: Schema.Array(QueuedShare),
-	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	// The first moments after launch passed, so a saved board says it is saved even while the server still answers.
 	waited: Schema.Boolean,
+	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	writes: Writes
 })
@@ -110,17 +107,15 @@ export const Message = UiSchema.TaggedEnum({
 	ClosedDialog: {},
 	// The delete a row's question confirmed, named by its leg, so it holds whichever of the dialog's close and this arrives first.
 	ConfirmedDelete: {id: FlightId},
-	Connect: {id: FlightId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
+	DocumentDownloaded: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
+	DocumentOpened: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
+	DownloadDocument: {id: DocumentId},
 	DropShare: {id: ShareId},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
-	Import: BookingCapture.fields,
-	// The reply to the draft's import numbered `attempt`.
-	Imported: {attempt: Schema.Int, outcome: ImportOutcome},
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
 	OpenedDelete: {id: FlightId},
-	PasteVisibility: {open: Schema.Boolean},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: WriteCause},
@@ -131,6 +126,8 @@ export const Message = UiSchema.TaggedEnum({
 	Select: {id: FlightId},
 	Shares: {settled: SettledShares},
 	ShowList: {},
+	TogglePast: {open: Schema.Boolean},
+	ToggleStops: {id: FlightId},
 	Waited: {}
 })
 
@@ -154,7 +151,8 @@ export const definition = Component.define({
 			copy: Option.none(),
 			copyReady: false,
 			dialog: Option.none(),
-			paste: BookingDraft.make(Struct.assign(model.paste, {selection: Option.none(), state: 'ready' as const})),
+			downloadingDocument: Option.none(),
+			openingDocument: Option.none(),
 			reachable: true
 		}) satisfies Model
 })
@@ -180,27 +178,32 @@ export const update = {
 			account: message.result,
 			board: AsyncResult.initial(),
 			dialog: Option.none(),
-			paste: BookingDraft.cleared($.model.paste, {open: false})
+			downloadingDocument: Option.none(),
+			expandedStops: [],
+			openingDocument: Option.none(),
+			pastOpen: Option.none(),
+			renumbered: []
 		})
 	},
-	Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
+	Back: $ => $.run(Command.asNoop(CloseTrip.make({}))),
 	Board: ($, message) => {
-		const board = withAcknowledgement(message.result, AsyncResult.value($.model.board))
-		const step = $.evolve({board})
+		const board = message.result
+		const before = Option.map(shownBoard($.model).snapshot, Struct.get('flights'))
+		const renumbered = AsyncResult.isSuccess(board)
+			? Option.match(before, {
+					onNone: () => $.model.renumbered,
+					onSome: flights => changedNumbers(flights, board.value.flights, $.model.renumbered)
+				})
+			: $.model.renumbered
+		const step = $.evolve({board, renumbered})
 		const next = Option.exists(
 			deleting($.model.dialog),
-			dialog => !dialog.pending && (!AsyncResult.isSuccess(board) || !hasFlight(board.value.flights, dialog.id))
+			dialog => !dialog.pending && AsyncResult.isSuccess(board) && !hasFlight(board.value.flights, dialog.id)
 		)
 			? step.evolve({dialog: Option.none()})
 			: step
 		if (!AsyncResult.isSuccess(board)) return next
-		if (
-			!flightDisappeared(
-				board.value.flights,
-				Option.map(shownBoard($.model).snapshot, Struct.get('flights')),
-				Option.map(targetOf($.model.route), Struct.get('id'))
-			)
-		) {
+		if (!flightDisappeared(board.value.flights, before, targetOf($.model.route))) {
 			return next
 		}
 		return next.run(Command.asNoop(Router.replace(TripsRoute, home)))
@@ -231,7 +234,6 @@ export const update = {
 			})
 		)
 	},
-	Connect: ($, message) => $.run(Command.asNoop(Router.push(TripsRoute, flightRoute(message.id)))),
 	Deleted: ($, message) =>
 		pipe(
 			deleting($.model.dialog),
@@ -240,14 +242,49 @@ export const update = {
 				onNone: () => $.model,
 				onSome: dialog =>
 					Option.match(message.error, {
-						onNone: () => $.evolve({dialog: message.saved ? Option.none() : Option.some({...dialog, pending: false})}),
+						onNone: () =>
+							$.evolve({
+								dialog: message.saved ? Option.none() : Option.some({...dialog, pending: false}),
+								writes: message.saved ? Writes.after($.model.writes, 'success') : $.model.writes
+							}),
 						onSome: error =>
 							$.evolve({
 								dialog: Option.some(
 									Dialog.cases.Failure.make({text: writeProblem(error), title: `Couldn’t Delete ${dialog.name}`})
-								)
+								),
+								writes: Writes.after($.model.writes, 'error')
 							})
 					})
+			})
+		),
+	DocumentDownloaded: ($, message) => {
+		const cleared = Option.contains($.model.downloadingDocument, message.id)
+			? Option.none<DocumentId>()
+			: $.model.downloadingDocument
+		return Option.match(message.error, {
+			onNone: () => $.evolve({downloadingDocument: cleared, writes: Writes.after($.model.writes, 'success')}),
+			onSome: error =>
+				$.evolve({
+					downloadingDocument: cleared,
+					error: Option.some(writeProblem(error)),
+					writes: Writes.after($.model.writes, 'error')
+				})
+		})
+	},
+	DocumentOpened: ($, message) => {
+		const cleared = Option.contains($.model.openingDocument, message.id)
+			? Option.none<DocumentId>()
+			: $.model.openingDocument
+		return Option.match(message.error, {
+			onNone: () => $.evolve({openingDocument: cleared}),
+			onSome: error => $.evolve({error: Option.some(writeProblem(error)), openingDocument: cleared})
+		})
+	},
+	DownloadDocument: ($, message) =>
+		$.evolve({downloadingDocument: Option.some(message.id), error: Option.none()}).run(
+			Command.match(DownloadDocument.make({id: message.id}), {
+				onFailure: error => Message.DocumentDownloaded({error: Option.some(Cause.fail(error)), id: message.id}),
+				onSuccess: () => Message.DocumentDownloaded({error: Option.none(), id: message.id})
 			})
 		),
 	DropShare: ($, message) => $.run(actOnShare(ShareAction.cases.Drop.make({id: message.id}))),
@@ -260,51 +297,18 @@ export const update = {
 				)
 			)
 		}),
-	Import: ($, message) =>
-		Option.match(startBooking($.model.paste, BookingCapture.make({dropped: message.dropped, input: message.input})), {
-			onNone: () => $.model,
-			onSome: capture =>
-				Option.match(capture.intent, {
-					onNone: () => $.evolve({paste: capture.draft}),
-					onSome: intent =>
-						$.evolve({paste: capture.draft}).run(
-							Command.map(ImportBooking.make({intent}), (outcome: ImportOutcome) =>
-								Message.Imported({attempt: capture.draft.attempt, outcome})
-							)
-						)
-				})
-		}),
-	Imported: ($, message) => {
-		const paste = $.model.paste
-		if (!BookingDraft.awaits(paste, message.attempt)) return $.model
-		const ignored = paste.state === 'refused'
-		const state = ignored ? ('retry' as const) : ('ready' as const)
-		return ImportOutcome.match(message.outcome, {
-			Accepted: () =>
-				$.evolve({paste: BookingDraft.make(Struct.assign(BookingDraft.cleared(paste, {open: ignored}), {state}))}),
-			Cancelled: () => $.evolve({paste: BookingDraft.make(Struct.assign(paste, {state}))}),
-			Failed: result =>
-				$.evolve({
-					paste: BookingDraft.make(
-						Struct.assign(paste, {
-							error: Option.some(writeProblem(result.error)),
-							// Retry belongs to the input that failed, never one before it.
-							selection: result.selection,
-							state
-						})
-					)
-				})
-		})
-	},
 	OpenDocument: ($, message) =>
-		$.run(
-			Command.match(OpenDocument.make({id: message.id}), {onFailure: openFailure, onSuccess: () => Component.noop})
+		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(
+			Command.match(OpenDocument.make({id: message.id}), {
+				onFailure: error => Message.DocumentOpened({error: Option.some(Cause.fail(error)), id: message.id}),
+				onSuccess: () => Message.DocumentOpened({error: Option.none(), id: message.id})
+			})
 		),
 	OpenUrl: ($, message) =>
 		$.run(Command.match(OpenUrl.make({url: message.url}), {onFailure: openFailure, onSuccess: () => Component.noop})),
 	OpenedDelete: ($, message) => {
 		if (!AsyncResult.isSuccess($.model.board)) return $.model
-		if (Option.isNone(ownerOf($.model.account)) || Option.isSome($.model.dialog) || $.model.paste.open) {
+		if (Option.isNone(ownerOf($.model.account)) || Option.isSome($.model.dialog)) {
 			return $.model
 		}
 		return pipe(
@@ -318,10 +322,6 @@ export const update = {
 					})
 			})
 		)
-	},
-	PasteVisibility: ($, message) => {
-		if (message.open === $.model.paste.open || BookingDraft.importing($.model.paste)) return $.model
-		return $.evolve({error: Option.none(), paste: BookingDraft.cleared($.model.paste, {open: message.open})})
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
@@ -348,7 +348,7 @@ export const update = {
 			message.route
 		),
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
-	Select: ($, message) => $.run(navigateTo($.model.route, flightRoute(message.id))),
+	Select: ($, message) => $.run(navigateTo($.model.route, dayRoute(message.id))),
 	// A share the server took is a finished write, and so is one that newly failed.
 	Shares: ($, message) => {
 		const failed = Array.filter(
@@ -365,13 +365,14 @@ export const update = {
 		}
 		return $.evolve({shares: message.settled.queued})
 	},
-	// The web breadcrumb always opens the board. Back still retraces an onward connection.
+	// The web breadcrumb always opens the trips list.
 	ShowList: $ => $.run(navigation.issue('back', $.model.route, home)),
+	TogglePast: ($, message) => $.evolve({pastOpen: Option.some(message.open)}),
+	ToggleStops: ($, message) =>
+		$.evolve({
+			expandedStops: Array.contains($.model.expandedStops, message.id)
+				? Array.filter($.model.expandedStops, id => id !== message.id)
+				: Array.append($.model.expandedStops, message.id)
+		}),
 	Waited: $ => $.evolve({waited: true})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
-
-type ToolbarItem<M> = {action: ToolbarAction; messages: readonly {id: string; onPress: M}[]}
-
-export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
-	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
-}

@@ -1,8 +1,8 @@
-import {Array, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import '@deslop/components/web/scope.css'
-import type {Press, SymbolName} from '@deslop/components/model'
+import type {SymbolName} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
 import {Icon} from '@deslop/components/web'
 import type {RowLink} from '@deslop/components/web/menu'
@@ -15,11 +15,10 @@ import {inlineRow, statusMessage} from '@deslop/components/web/styles'
 
 import type {ScopeScreen} from '#app'
 
-import {SLOTS} from '#activity/contract.ts'
-import {linePaths, olderLabel} from '#activity/shared.ts'
 import {appTile} from '#activity/web.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
+import {viewLinks} from '#search/web.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 
 // Each level's mark, the same as the iPhone's.
@@ -30,18 +29,6 @@ const LEVELS = {
 	trace: 'point.topleft.down.to.point.bottomright.curvepath',
 	warn: 'exclamationmark.triangle'
 } as const satisfies Record<LogLevel, SymbolName>
-
-export function retryRow(h: WebHost, message: string, press: Press) {
-	return section(
-		h,
-		message,
-		'',
-		Row.Root(h, {key: message}).children(
-			Row.Content(h).children(Row.Title(h, {text: message, tone: 'error', wrap: true})),
-			press(Row.Action(h, {prominent: true}), 'click').children('Retry')
-		)
-	)
-}
 
 // A log entry's level as its mark in a 24 px column: red for an error, amber for a warning, quiet otherwise, and named for a screen reader.
 export function levelMark(h: WebHost, level: LogLevel) {
@@ -61,7 +48,7 @@ function none(h: WebHost, text: string) {
 function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const query = String.trim(filter.value)
 	if (String.isEmpty(query)) return [none(h, 'Enter text to search logs')]
-	if (filter.failed) return [retryRow(h, 'Couldn’t search logs', screen.retry)]
+	if (Predicate.isNotUndefined(filter.problem)) return [none(h, filter.problem)]
 	if (filter.loading) return [none(h, 'Searching logs…')]
 	if (Array.isReadonlyArrayEmpty(filter.rows)) return [none(h, `No logs for “${query}”`)]
 	return [
@@ -92,16 +79,15 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart, facts and labels.
 function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (PaneRead.is('Loading')(screen.metricsRead)) return list(h, {key: 'home', rows: bones(h, 'metrics', 8)})
-	const notice = Predicate.isNotUndefined(screen.metricsNotice) && retryRow(h, screen.metricsNotice, screen.retry)
+
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
-		return list(h, {key: 'home', rows: [notice === false ? none(h, 'No metrics in this time frame') : notice]})
+		return list(h, {key: 'home', rows: [none(h, 'No metrics in this time frame')]})
 	}
 
 	return list(h, {
 		key: 'home',
 		rows: [
-			notice,
 			...pipe(
 				metrics,
 				Array.groupBy(Struct.get('app')),
@@ -139,118 +125,38 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	})
 }
 
-// Every app's hour, the newest failure first and the quiet apps last, each a line under quarter-hour rules, red where it reaches a failed run, a quiet app's blank; a row opens the app's operations. A replayed hour names itself and offers the live one back.
-function hourSection(h: WebHost, screen: ScopeScreen) {
-	const live = screen.hour.live
-		? undefined
-		: screen.incidents.live(Row.Action(h).attr('data-live', ''), 'click').children('Live')
-	const options = screen.hour.live ? {caption: 'Last hour'} : {trailing: live}
-	if (PaneRead.is('Loading')(screen.hour.read)) {
-		return section(h, 'hour', screen.hour.title ?? 'Runs', bones(h, 'apps', 4), options).class('scope-hour')
-	}
-	if (PaneRead.is('Failed')(screen.hour.read)) return retryRow(h, screen.hour.read.message, screen.retry)
-	const lines = screen.hour.lines ?? []
-	if (Array.isReadonlyArrayEmpty(lines)) {
-		return section(
-			h,
-			'hour',
-			screen.hour.title ?? 'Runs',
-			Row.Root(h, {key: 'none'}).children(Row.Content(h).children(Row.Title(h, {text: 'No apps in this hour'}))),
-			options
-		).class('scope-hour')
-	}
-	return section(
-		h,
-		'hour',
-		screen.hour.title ?? 'Runs',
-		Array.map(lines, line =>
-			Row.Root(h, {key: `app:${line.app}`}).children(
-				Row.Content(h, {
-					current: Option.contains(screen.selection.id, `app:${line.app}`),
-					label: line.label,
-					target: {href: screen.links.app(line.app), open: link => screen.openApp(link, ROW_OPEN, line.app)}
-				})
-					.class('scope-hour-row')
-					.attr('title', line.label)
-					.children(
-						appTile(h, line.app),
-						line.state !== 'quiet' &&
-							h
-								.el('svg')
-								.attr('class', 'scope-line')
-								.attrs({
-									'aria-hidden': 'true',
-									preserveAspectRatio: 'none',
-									viewBox: `0 0 ${Number.decrement(SLOTS)} 40`
-								})
-								.children(
-									h.el('path').attrs({class: 'scope-line-rules', d: 'M14.75 0V40M29.5 0V40M44.25 0V40'}),
-									...Array.map(linePaths(line), path =>
-										h
-											.el('path')
-											.attrs({
-												d: path.d,
-												'data-failed': path.failed ? '' : undefined,
-												'vector-effect': 'non-scaling-stroke'
-											})
-									)
-								)
-					)
-			)
-		),
-		options
-	).class('scope-hour')
-}
-
-// Open the trace and replay its hour together. The waterfall holds the cause.
-function incidentSection(h: WebHost, screen: ScopeScreen) {
-	if (PaneRead.is('Loading')(screen.incidents.read)) {
-		return section(h, 'incidents', 'Incidents', bones(h, 'incidents', 3)).class('scope-incidents')
-	}
-	if (PaneRead.is('Failed')(screen.incidents.read)) return retryRow(h, screen.incidents.read.message, screen.retry)
-	if (Array.isReadonlyArrayEmpty(screen.incidents.rows)) {
-		return section(
-			h,
-			'incidents',
-			'Incidents',
-			Row.Root(h, {key: 'none'}).children(Row.Content(h).children(Row.Title(h, {text: 'None in 10 days'})))
-		).class('scope-incidents')
-	}
-	return section(h, 'incidents', 'Incidents', [
-		...Array.map(screen.incidents.rows, row =>
-			Row.Root(h, {key: row.id}).children(
-				Row.Content(h, {
-					current: screen.activeTrace === `trace:${row.trace}`,
-					label: row.label,
-					target: {
-						href: screen.links.incident(row.trace),
-						open: link => screen.incidents.press(link, ROW_OPEN, row.trace)
-					}
-				})
-					.class('scope-incident')
-					.children(appTile(h, row.app), Row.Title(h, {text: row.name}), Row.Value(h, {text: row.ago}))
-			)
-		),
-		screen.incidents.older > 0 &&
-			Row.Root(h, {key: 'older'}).children(
-				Row.Content(h),
-				screen.incidents.showOlder(Row.Action(h), 'click').children(olderLabel(screen.incidents.more))
-			)
-	]).class('scope-incidents')
-}
-
-// The home: every app's hour over the last ten days' incidents. The logs and metrics have their own pages, each with its search.
 export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.mode === 'logs') return list(h, {key: 'home', rows: logResults(h, screen, filter)})
 	if (filter.mode === 'metrics') return metricResults(h, screen, filter)
-	// Wide enough, the hour and the incidents stand side by side.
 	return list(h, {
 		key: 'home',
 		rows: [
-			Predicate.isNotUndefined(screen.incidents.notice) &&
-				retryRow(h, screen.incidents.notice, screen.retry).class('scope-notice'),
-			hourSection(h, screen),
-			incidentSection(h, screen)
+			Row.Root(h, {key: 'overview'}).children(
+				Row.Content(h, {
+					current: screen.overviewActive,
+					target: {href: screen.links.overview(), open: link => screen.openOverview(link, ROW_OPEN, true)}
+				}).children(Icon(h, 'waveform.path.ecg', 14), Row.Title(h, {text: 'All apps'}))
+			),
+			...Array.map(screen.hour.overview?.rows ?? [], row =>
+				Row.Root(h, {key: row.id}).children(
+					Row.Content(h, {
+						current: screen.activeApp === row.app,
+						target: {href: screen.links.app(row.app), open: link => screen.openApp(link, ROW_OPEN, row.app)}
+					}).children(appTile(h, row.app), Row.Title(h, {text: row.name}))
+				)
+			),
+			...pipe(
+				viewLinks(screen.route, filter),
+				Array.drop(1),
+				Array.map(page =>
+					Row.Root(h, {key: page.label}).children(
+						Row.Content(h, {target: {href: page.href, open: link => page.press(link, ROW_OPEN)}}).children(
+							Icon(h, page.symbol, 14),
+							Row.Title(h, {text: page.label})
+						)
+					)
+				)
+			)
 		]
-	}).class('scope-home')
+	}).class('scope-apps')
 }

@@ -51,6 +51,7 @@ import {
 	outageUnlessRefused,
 	recheckUser,
 	RpcAdmin,
+	Forwarded,
 	RpcMember,
 	RpcPublic,
 	SESSION_COOKIE,
@@ -108,8 +109,8 @@ export const clientAddress = HttpMiddleware.make(app =>
 )
 
 // Subscriptions may be opened again by the runtime without the browser doing anything.
-function purposeOf(success: Schema.Constraint) {
-	if (RpcSchema.isStreamSchema(success)) return 'verify'
+function purposeOf(success: Schema.Constraint, options: {readonly forwarded: boolean}) {
+	if (options.forwarded || RpcSchema.isStreamSchema(success)) return 'verify'
 	return 'use'
 }
 
@@ -146,11 +147,16 @@ export class Auth extends Context.Service<
 			Context.add(
 				RpcMember,
 				RpcMember.of((effect, request) =>
-					Effect.flatMap(user(request.headers, purposeOf(request.rpc.successSchema)), found =>
-						effect.pipe(
-							Effect.provideService(CurrentUser, found),
-							Effect.raceFirst(recheckUser(user(request.headers, 'verify', {root: true}), found))
-						)
+					Effect.flatMap(
+						user(
+							request.headers,
+							purposeOf(request.rpc.successSchema, {forwarded: Context.get(request.rpc.annotations, Forwarded)})
+						),
+						found =>
+							effect.pipe(
+								Effect.provideService(CurrentUser, found),
+								Effect.raceFirst(recheckUser(user(request.headers, 'verify', {root: true}), found))
+							)
 					)
 				)
 			),

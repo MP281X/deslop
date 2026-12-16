@@ -1,15 +1,15 @@
 import './mirror.css'
 
-import {Array, Function, Match, Number, Option, Predicate, Queue, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Function, Match, Number, Option, Predicate, Queue, Record, String, Struct, pipe} from 'effect'
 
-import {Component, Mount, UiSchema} from 'effect/ui'
+import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {watch} from './layout.ts'
 
 import {mirrorSpans} from '#src/shared/slots.ts'
-import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
+import type {MirrorBar, MirrorTick, PlotPoint} from '#src/shared/slots.ts'
 import {colors} from '#src/shared/tokens.ts'
 import {fill, passive, positioned, stack} from '#src/web/styles.ts'
 
@@ -92,7 +92,7 @@ export type MirrorOptions = {
 	readonly watch?: View.Part<string, [mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>]>
 }
 
-export function chartSlider<M>(
+function chartSlider<M>(
 	h: Html.H<M>,
 	options: {readonly held?: boolean; readonly label: string; readonly slots: number},
 	moment: NonNullable<MirrorOptions['moment']>
@@ -125,7 +125,13 @@ export function chartSlider<M>(
 		.value(String.String(moment.index))
 }
 
-function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, options: {readonly up: boolean}) {
+function half<M>(
+	h: Html.H<M>,
+	bars: readonly PlotPoint[],
+	slots: number,
+	options: {readonly up: boolean; readonly width?: number}
+) {
+	const width = options.width ?? BAR
 	// Bars of one colour share a path.
 	const groups = Array.groupBy(mirrorSpans(bars), Struct.get('color'))
 	return h
@@ -147,7 +153,7 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, option
 							Array.map(span => {
 								const top = options.up ? (1 - span.to) * 100 : span.from * 100
 								// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an SVG path's h command after a coordinate, not an hour.
-								return `M${(span.x + (1 - BAR) / 2).toFixed(2)} ${top.toFixed(2)}h${BAR}v${((span.to - span.from) * 100).toFixed(2)}h-${BAR}z`
+								return `M${(span.x + (1 - width) / 2).toFixed(2)} ${top.toFixed(2)}h${width}v${((span.to - span.from) * 100).toFixed(2)}h-${width}z`
 							}),
 							Array.join('')
 						),
@@ -155,6 +161,21 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, option
 					})
 			)
 		)
+}
+
+// A static row shares the plot width and one bottom time axis with all its peers.
+export function historyPlot<M>(h: Html.H<M>, points: readonly PlotPoint[], slots: number, midpoint: string) {
+	return h.span
+		.class('design-history')
+		.attr('aria-hidden', 'true')
+		.children(
+			h.span.class('design-history-plot').children(half(h, points, slots, {up: true, width: 0.75})),
+			h.span.class('design-history-midpoint').children(midpoint)
+		)
+}
+
+export function historyAxis<M>(h: Html.H<M>, ticks: readonly string[]) {
+	return h.div.class('design-history-axis').children(Array.map(ticks, tick => h.span.children(tick)))
 }
 
 // Round steps from zero over the tallest stack in a half, such as 0, 1M, 2M and 3M.
@@ -309,45 +330,3 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 				]
 		)
 }
-
-export type BoardMessage = typeof BoardMessage.Type
-export const BoardMessage = UiSchema.TaggedEnum({
-	Moment: {keyed: Schema.Boolean, range: Schema.String, slot: Schema.Finite}
-})
-
-// The moment chosen by a tap or the arrow keys, as the calendar slot it lies in and the range it was chosen in; no moment chosen in the range means the busiest. The range is part of the model, not a key, so choosing one leaves the header and its focus where they are.
-export const BoardState = Component.define({
-	message: BoardMessage,
-	model: Schema.Option(Schema.Struct({range: Schema.String, slot: Schema.Finite})),
-	name: 'DeslopBoard',
-	props: Schema.Struct({first: Schema.Finite, range: Schema.String}),
-	restore: false
-}).make({
-	init: Option.none,
-	parts: (p, chosen) => ({
-		slot: pipe(
-			chosen,
-			Option.filter(found => found.range === p.props.range),
-			Option.map(Struct.get('slot')),
-			Option.getOrUndefined
-		),
-		watch: p.part((el, mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>) =>
-			el.onMount(
-				Mount.map(mount, tap =>
-					BoardMessage.Moment({keyed: tap.keyed, range: p.props.range, slot: p.props.first + tap.index})
-				)
-			)
-		)
-	}),
-	update: {
-		// A second tap on the moment chosen goes back to the busiest; the keyboard only moves it.
-		Moment: ($, message) =>
-			$.set(
-				Option.liftPredicate(
-					{range: message.range, slot: message.slot},
-					next =>
-						message.keyed || !Option.exists($.model, found => found.range === next.range && found.slot === next.slot)
-				)
-			)
-	}
-})

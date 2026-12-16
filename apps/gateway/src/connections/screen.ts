@@ -1,38 +1,12 @@
 import type {DateTime} from 'effect'
 import {Array, Option, Order, Record, Schema, pipe} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
-
 import {appMarks, type MarkOptions} from '@deslop/components/marks'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {GatewayReadFailure} from '#reads'
-
-import {FailureReason, McpUsageWindow, ServerId, WatchedConnection, callable, failureMessage} from './contract.ts'
+import type {ServerId, WatchedConnection} from './contract.ts'
+import {FailureReason, callable, failureMessage} from './contract.ts'
 
 import {Flag} from '#gateway/shared.ts'
-
-export type ServersRead = typeof ServersRead.Type
-export const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(WatchedConnection)})
-export type McpUsageRead = typeof McpUsageRead.Type
-export const McpUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: McpUsageWindow})
-export const connectionsFields = {mcpUsage: McpUsageRead, servers: ServersRead}
-export const connectionsMessages = {
-	McpUsage: {period: TimeFrame, result: McpUsageRead},
-	Perform: {id: ServerId},
-	Servers: {result: ServersRead}
-}
-
-const MARKS_BY_APP: Readonly<Record<string, string>> = appMarks
-
-// Our own app's icon, the one mark every surface gives a host at our app domain.
-export function appMarkOf(app: string) {
-	return pipe(
-		MARKS_BY_APP,
-		Record.get(app),
-		Option.map(source => ({pixel: true, source}) satisfies MarkOptions)
-	)
-}
 
 // What stands for each server by the host it really answers on: our own app's icon at its `<app>.mp281x.xyz`, else the official logo of the service at its own host. The icons are small pixel art.
 const MARKS: Readonly<Record<string, MarkOptions>> = {

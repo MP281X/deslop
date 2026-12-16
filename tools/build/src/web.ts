@@ -2,13 +2,13 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Effect, FileSystem, Hash, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Hash, Option, Path, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import {build} from 'vite-plus'
 import type {Plugin, PluginOption} from 'vite-plus'
 import {build as pack} from 'vite-plus/pack'
 
-import {designVariables, Scheme, webPalettes} from '@deslop/components/tokens'
+import {designVariables, webPalettes} from '@deslop/components/tokens'
 import {offlineWorker} from '@deslop/runtime/web/offline'
 
 const HOUSE = 'html[data-design="house"]'
@@ -43,7 +43,9 @@ class Web extends Schema.Class<Web, {readonly brand: unique symbol}>('build/Web'
 }) {}
 
 export type WebManifest = typeof WebManifest.Type
-export const WebManifest = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({web: Web})}))
+export const WebManifest = Schema.fromJsonString(
+	Schema.Struct({config: Schema.Union([Schema.Struct({service: Schema.Literal(true)}), Schema.Struct({web: Web})])})
+)
 
 function escaped(value: string) {
 	return pipe(value, String.replaceAll('&', '&amp;'), String.replaceAll('<', '&lt;'), String.replaceAll('"', '&quot;'))
@@ -72,31 +74,21 @@ function frameOf(web: Web) {
 	}
 }
 
-function preference(scheme: Scheme) {
-	return `(prefers-color-scheme: ${scheme})`
-}
-
-function tokens(scheme: Scheme) {
-	return pipe(
-		designVariables(scheme),
-		Array.map(entry => `${entry[0]}:${entry[1]}`),
-		Array.join(';')
-	)
-}
-
-const FIRST_PAINT = `${HOUSE}{${tokens('light')};color-scheme:light dark;background:var(--canvas);color:var(--ink)}
-${HOUSE} body{margin:0}
-@media ${preference('dark')}{${HOUSE}{${tokens('dark')}}}`
+const FIRST_PAINT = `${HOUSE}{${pipe(
+	designVariables('dark'),
+	Array.map(entry => `${entry[0]}:${entry[1]}`),
+	Array.join(';')
+)};color-scheme:dark;background:var(--canvas);color:var(--ink)}
+${HOUSE} body{margin:0}`
 
 class WebBuildError extends Schema.TaggedError<WebBuildError, {readonly brand: unique symbol}>()('WebBuildError', {
 	cause: Schema.Defect(),
 	message: Schema.String
 }) {}
 
-const buildApp = Effect.gen(function* () {
+const buildClient = Effect.fnUntraced(function* (web: Web) {
 	const path = yield* Path.Path
 	const fs = yield* FileSystem.FileSystem
-	const web = (yield* Schema.decodeEffect(WebManifest)(yield* fs.readFileString('package.json'))).config.web
 	const frame = frameOf(web)
 	const html = `<!doctype html>
 ${frame.html}
@@ -153,11 +145,7 @@ ${frame.html}
 			if (Option.contains(web.document, 'profile')) return []
 			return [
 				{children: FIRST_PAINT, injectTo: 'head', tag: 'style'},
-				...Array.map(Scheme.literals, scheme => ({
-					attrs: {content: webPalettes[scheme].canvas, media: preference(scheme), name: 'theme-color'},
-					injectTo: 'head' as const,
-					tag: 'meta'
-				}))
+				{attrs: {content: webPalettes.dark.canvas, name: 'theme-color'}, injectTo: 'head', tag: 'meta'}
 			]
 		}
 	}
@@ -165,14 +153,22 @@ ${frame.html}
 		catch: cause => WebBuildError.make({cause, message: 'Vite build failed'}),
 		try: () => build({build: {outDir: 'dist/client'}, plugins: [document, ...plugins]})
 	})
+})
+
+const buildApp = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const config = (yield* Schema.decodeEffect(WebManifest)(yield* fs.readFileString('package.json'))).config
+	const service = Predicate.hasProperty(config, 'service')
+	if (!service) yield* buildClient(config.web)
+	const server = service ? {heap: 512, tools: []} : config.web
 	yield* Effect.tryPromise({
 		catch: cause => WebBuildError.make({cause, message: 'Server pack failed'}),
 		try: () =>
 			pack({
-				banner: `#!/usr/bin/env -S node --max-old-space-size=${web.heap} --report-on-fatalerror`,
-				// Server and web share dist. Keep the client and the executable name in package.json.
-				clean: false,
-				copy: Array.map(web.tools, from => ({from, to: 'bin'})),
+				banner: `#!/usr/bin/env -S node --max-old-space-size=${server.heap} --report-on-fatalerror`,
+				// Never package a stale client when an app becomes a backend service.
+				clean: service,
+				copy: Array.map(server.tools, from => ({from, to: 'bin'})),
 				deps: {alwaysBundle: [/./u], onlyBundle: false},
 				entry: ['src/server.ts'],
 				// The icon a server serves at /icon, as its SVG markup.

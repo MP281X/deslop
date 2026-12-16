@@ -1,4 +1,4 @@
-import {Array, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Option, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -61,7 +61,6 @@ import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {RowChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
-import type {CaptureOffer} from '#notes/shared.ts'
 import {ruleSections} from '#rules/screen.ts'
 import {
 	back,
@@ -111,14 +110,6 @@ const Screen = Component.define({
 			actionProblem: model.problem,
 			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({id}))),
 			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
-			choosePhoto: p.part((el, event: string, offer: (file: Blob) => CaptureOffer) =>
-				el.on(event, payload => {
-					if (!Schema.is(Schema.Struct({files: Schema.Tuple([Schema.instanceOf(Blob)])}))(payload)) {
-						return undefined
-					}
-					return Message.Dropped({offer: offer(Array.headNonEmpty(payload.files))})
-				})
-			),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
 			// Escape in the web's search field closes it, as does leaving it empty.
@@ -147,8 +138,8 @@ const Screen = Component.define({
 				refused: searching ? [] : Array.map(model.refused, shareRow),
 				results: searching
 					? Option.some({
-							failed: AsyncResult.isFailure(model.search.result),
-							loading: AsyncResult.isInitial(model.search.result),
+							read: paneOf(model.search.result),
+
 							rows: Array.map(valueOf(model.search.result), note => libraryRow(note, p.props.now)),
 							tags: Array.map(tagMatches(notes, query), previews)
 						})
@@ -186,6 +177,7 @@ const Screen = Component.define({
 			pictureFailed: p.part((el, event: string, key: string) =>
 				el.on(event, Message.Thumbnail({file: Option.none(), key}))
 			),
+			pictureUnavailable: (key: string) => model.thumbnails[key] === 'failed',
 			reads: notFound ? Array.empty() : [model.account, model.notes],
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
@@ -312,13 +304,23 @@ const Screen = Component.define({
 						result => Message.Search({result, revision})
 					)
 				),
-			Subscription.make('drop', admitted, available =>
+			Subscription.make('drop', admitted && AsyncResult.isSuccess($.model.notes), available =>
 				Stream.map(dropped({available}), offer => Message.Dropped({offer}))
 			),
 			Subscription.make(
 				'activation',
 				Stream.map(activated, () => Message.Wake())
 			),
+			// A failed picture can recover while the notes stream stays connected.
+			Record.some($.model.thumbnails, result => result === 'failed') &&
+				Subscription.make(
+					'pictures',
+					pipe(
+						Stream.tick('30 seconds'),
+						Stream.drop(1),
+						Stream.map(() => Message.RetryPictures())
+					)
+				),
 			// Shares Stash has not taken, or whose first upload may be lost, are looked at each minute until it does; one it refused for good waits to be deleted.
 			Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
 				Subscription.make(
@@ -349,7 +351,13 @@ const Screen = Component.define({
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
 		ListShown: ($, input) => (input.shown === $.model.listShown ? $.model : $.evolve({listShown: input.shown})),
 		LoadPicture: loadPicture,
-		Notes: ($, input) => $.set(showing($.model, landed($.model, input.result))),
+		Notes: ($, input) => {
+			const next = $.set(showing($.model, landed($.model, input.result)))
+			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
+			return AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
+				? next.run(Command.map(Settle.make({recheck: false}), refused => Message.Refused({refused})))
+				: next
+		},
 		Open: ($, input) => {
 			if (Option.contains(tagOf($.model.route), input.tag)) return $.model
 			const route = StashRoute.Tag({params: {tag: input.tag}, search: {range: Option.some(rangeOf($.model.route))}})
@@ -362,6 +370,7 @@ const Screen = Component.define({
 			return $.evolve({page: input.result})
 		},
 		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
+		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
 			const next = $.set(
 				showing($.model, {
@@ -401,7 +410,7 @@ const Screen = Component.define({
 		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
 		Wake: $ =>
 			$.evolve({thumbnails: retryPictures($.model)}).run(
-				Command.map(Settle.make({}), refused => Message.Refused({refused}))
+				Command.map(Settle.make({recheck: true}), refused => Message.Refused({refused}))
 			)
 	}
 })

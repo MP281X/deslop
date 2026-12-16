@@ -1,145 +1,472 @@
-/* Trips: each travel day under its date, then one row per leg. The detail draws the leg on its clock beside its facts; the MCP reply draws the coming days. */
+/* In a split the selected row already names the trip and holds its tickets. */
+@media (width >= 640px) {
+	.split[data-app='trips'] [data-pane='detail']:has(.trips-card) > .split-head {
+		display: none;
+	}
+}
+@media (width < 640px) {
+	.split[data-app='trips'] .trips-sidebar-ticket,
+	.trips-delete {
+		display: none;
+	}
+}
+
 .trips-quiet {
 	color: var(--ink3);
 	font-weight: 400;
 }
 
-/* The station line continues through the calls and turns dashed between services. */
-.trips-leg {
-	--rail: var(--ink3);
-	display: block;
-}
-.trips-leg[data-state='progress'] {
-	--rail: var(--progress);
-}
-.trips-leg[data-state='warning'] {
-	--rail: var(--warning);
-}
-.trips-leg[data-state='error'] {
-	--rail: var(--error);
-}
-.trips-leg[data-state='healthy'] {
-	--rail: var(--healthy);
+/* Sidebar: compact trip rows with leading mode icon, date + muted destination, and trailing ticket control. */
+.trips-sidebar-group {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
 }
 
-.trips-leg > .design-row-content {
-	display: block;
-	padding: 0;
+.trips-sidebar-row {
+	min-height: 48px;
+	gap: 0;
 }
-.trips-leg .trips-point,
-#out .trips-leg summary {
-	display: grid;
-	grid-template-columns: 48px 8px minmax(0, 1fr) auto auto;
-	align-items: center;
-	column-gap: 8px;
-	min-height: 36px;
-	padding-inline: 8px;
-	overflow-wrap: anywhere;
-	list-style: none;
+
+.trips-sidebar-row > .design-row-content {
+	gap: 8px;
+	padding-inline: 8px 4px;
 }
-.trips-leg summary {
-	cursor: pointer;
+
+.trips-sidebar-row > .design-row-content > .design-icon {
+	color: var(--progress);
+	flex: none;
 }
-.trips-leg summary::-webkit-details-marker {
-	display: none;
-}
-.trips-leg summary:hover {
-	background: var(--hover);
-}
-.trips-point > time {
-	font-variant-numeric: tabular-nums;
-}
-.trips-point > b {
-	font-weight: 500;
-}
-.trips-point > i {
-	align-self: stretch;
-	position: relative;
-	grid-column: 2;
-	color: var(--rail);
-}
-.trips-point > i::before {
-	content: '';
-	position: absolute;
-	inset: 0 auto 0 50%;
-	border-left: 1px solid;
-}
-.trips-point:not(.trips-state, .trips-change) > i::after {
-	content: '';
-	position: absolute;
-	inset: 50% auto auto 50%;
-	transform: translate(-50%, -50%);
-	width: 8px;
-	height: 8px;
-	background: currentColor;
-	border-radius: 50%;
-}
-.trips-leg:first-child :is(summary, .design-row-content:first-child > :first-child) > i::before {
-	top: 50%;
-}
-.trips-leg:not(:has(.trips-change)) .trips-arrival > i::before {
-	bottom: 50%;
-}
-.trips-point.trips-stop > i::after {
-	width: 4px;
-	height: 4px;
-}
-.trips-number,
-.trips-leg .trips-stop,
-.trips-leg .trips-state,
-.trips-leg .trips-change {
-	font: 400 12px/16px var(--font-sans);
-	color: var(--ink2);
-}
-.trips-number {
+
+.trips-sidebar-text {
 	display: flex;
-	gap: 4px;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-width: 0;
+	overflow: hidden;
+}
+.trips-sidebar-date {
+	color: var(--ink3);
+	font: 400 12px/16px var(--font-sans);
+}
+.trips-sidebar-dest {
+	color: var(--ink);
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.trips-sidebar-badge {
+	flex: none;
+	font: 500 12px/16px var(--font-sans);
+	white-space: nowrap;
+}
+
+.trips-sidebar-ticket-wrap {
+	display: inline-flex;
+	flex: none;
+	position: relative;
+}
+
+.trips-sidebar-ticket {
 	align-items: center;
-	max-width: 80px;
+	background: none;
+	border: 0;
+	border-radius: 6px;
+	color: var(--progress);
+	cursor: pointer;
+	display: inline-flex;
+	flex: none;
+	height: 32px;
+	justify-content: center;
+	padding: 0;
+	width: 32px;
 }
-.trips-number:last-child,
-.trips-arrival > .design-icon {
-	grid-column: 4 / -1;
+
+@media (hover: hover) {
+	.trips-sidebar-ticket:hover:not(:disabled) {
+		background: var(--hover);
+		color: var(--ink);
+	}
 }
-.trips-leg .trips-stop,
-.trips-leg .trips-state {
-	min-height: 24px;
+
+.trips-sidebar-ticket:disabled {
+	color: var(--mark);
+	cursor: default;
 }
-.trips-leg .trips-change {
-	min-height: 32px;
-}
-.trips-change > i::before {
-	border-left-style: dashed;
+
+.trips-sidebar-row[data-past] > .design-row-content > .design-icon,
+.trips-sidebar-row[data-past] .trips-sidebar-date,
+.trips-sidebar-row[data-past] .trips-sidebar-ticket {
 	color: var(--ink3);
 }
-.trips-change > span,
-.trips-state > span,
-.trips-stop > span {
-	grid-column: 3 / -1;
-}
-.trips-change > span {
-	font-weight: 500;
-}
-.trips-state .design-row-status {
-	vertical-align: middle;
-	white-space: normal;
-}
-#out .trips-leg .trips-point {
-	padding-inline: 0;
+
+/* Past trips disclosure: cleanly separated from upcoming trips without ambiguous headings. */
+.trips-past-group {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
 }
 
-/* The leg open: the line under its number, then its itinerary beside its facts. */
-.trips-summary {
-	color: var(--ink2);
-	margin: 0;
+.trips-past-toggle {
+	align-items: center;
+	background: none;
+	border: 0;
+	border-radius: 8px;
+	color: var(--ink3);
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	gap: 8px;
+	margin-inline: -8px;
+	min-height: 32px;
+	padding-inline: 8px;
+	text-align: start;
+	width: calc(100% + 16px);
 }
-.trips-detail {
-	align-items: start;
+
+.trips-past-toggle > .design-disclosure {
+	margin-inline-start: auto;
+}
+
+@media (hover: hover) {
+	.trips-past-toggle:hover {
+		background: var(--hover);
+		color: var(--ink2);
+	}
+}
+
+/* Center in the space available. Long journeys still scroll from their first stop. */
+.split[data-app='trips'] [data-pane='detail'] .split-content:has(.trips-card) {
+	padding-block: 12px;
+}
+.split-list:has(> .trips-card) {
+	min-height: 100%;
+	align-items: center;
+	justify-content: safe center;
+	padding-block-end: 0;
+}
+.trips-card {
+	display: flex;
+	flex-direction: column;
+	width: fit-content;
+	max-width: 100%;
+	min-width: 0;
+}
+.trips-extra {
+	max-width: 100%;
+}
+.trips-delete {
+	align-items: center;
+	align-self: center;
+	background: none;
+	border: 0;
+	border-radius: 6px;
+	color: var(--ink3);
+	cursor: pointer;
+	height: 32px;
+	justify-content: center;
+	position: absolute;
+	inset-inline-start: 100%;
+	padding: 0;
+	width: 32px;
+}
+
+@media (width >= 640px) {
+	.trips-delete {
+		display: inline-flex;
+	}
+}
+@media (hover: hover) {
+	.trips-leg-group:not(:hover, :focus-within) .trips-delete {
+		opacity: 0;
+	}
+	.trips-delete:hover {
+		background: var(--hover);
+		color: var(--error);
+	}
+}
+
+#out .trips-card {
+	margin-inline: auto;
+	padding-block: 8px;
+}
+
+.trips-leg-group {
+	--rail: var(--progress);
+	display: flex;
+	flex-direction: column;
+}
+
+.trips-leg-group[data-state='error'] {
+	--rail: var(--error);
+}
+
+.trips-leg-group[data-state='inactive'],
+.trips-leg-group[data-past] {
+	--rail: var(--ink3);
+}
+
+/* Each leg shares the time and rail columns. */
+.trips-row {
+	align-items: center;
+	column-gap: 12px;
 	display: grid;
-	gap: 24px;
-	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-	margin-block-start: 16px;
+	grid-template-columns: 68px 12px minmax(0, 1fr);
+	min-height: 56px;
+	font: 400 16px/24px var(--font-sans);
 }
+.trips-service {
+	position: relative;
+	font: 400 14px/20px var(--font-sans);
+}
+
+.trips-stop {
+	min-height: 28px;
+}
+
+.trips-change {
+	min-height: 36px;
+}
+
+.trips-time {
+	color: var(--ink);
+	font-variant-numeric: tabular-nums;
+	font-weight: 400;
+	justify-self: end;
+	text-align: end;
+	white-space: nowrap;
+}
+
+.trips-leg-group[data-past] .trips-time {
+	color: var(--ink2);
+}
+
+.trips-highlight {
+	background: var(--highlight);
+	border-radius: 4px;
+	box-shadow: 0 0 0 2px var(--highlight);
+	font-weight: 600;
+}
+
+.trips-change-label {
+	position: absolute;
+	clip-path: inset(50%);
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.trips-duration {
+	color: var(--ink3);
+	font: 400 12px/16px var(--font-sans);
+	font-variant-numeric: tabular-nums;
+	justify-self: end;
+	text-align: end;
+	white-space: nowrap;
+}
+
+/* Vertical rail with truly transparent hollow circles so it matches any pane background (#101010, #0a0a0a, light or MCP). */
+.trips-rail {
+	align-self: stretch;
+	position: relative;
+}
+
+/* Wrapped gates and additional metadata stay below the first line of their column. */
+.trips-departure,
+.trips-arrival,
+.trips-service {
+	align-items: baseline;
+}
+
+.trips-departure > .trips-rail::before {
+	background: var(--rail);
+	bottom: 0;
+	content: '';
+	left: calc(50% - 1px);
+	position: absolute;
+	top: calc(28px + 4px + 1px);
+	width: 2px;
+}
+
+.trips-departure > .trips-rail::after,
+.trips-arrival > .trips-rail::after {
+	border: 2px solid var(--rail);
+	border-radius: 50%;
+	box-sizing: border-box;
+	content: '';
+	height: 12px;
+	left: 50%;
+	position: absolute;
+	top: 28px;
+	transform: translate(-50%, -50%);
+	width: 12px;
+}
+
+.trips-service > .trips-rail::before {
+	background: var(--rail);
+	bottom: 0;
+	content: '';
+	left: calc(50% - 1px);
+	position: absolute;
+	top: 0;
+	width: 2px;
+}
+
+.trips-stop > .trips-rail::before {
+	background: var(--rail);
+	bottom: 0;
+	content: '';
+	left: calc(50% - 1px);
+	position: absolute;
+	top: 0;
+	width: 2px;
+}
+
+.trips-stop > .trips-rail::after {
+	background: var(--rail);
+	border-radius: 50%;
+	content: '';
+	height: 6px;
+	left: 50%;
+	position: absolute;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	width: 6px;
+}
+
+.trips-arrival > .trips-rail::before {
+	background: var(--rail);
+	height: calc(28px - 4px - 1px);
+	content: '';
+	left: calc(50% - 1px);
+	position: absolute;
+	top: 0;
+	width: 2px;
+}
+
+.trips-change > .trips-rail::before {
+	border-left: 1.5px dashed var(--ink3);
+	bottom: 0;
+	content: '';
+	left: calc(50% - 1px);
+	position: absolute;
+	top: 0;
+}
+
+.trips-station {
+	align-items: center;
+	padding-block: calc(12px / 2);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+.trips-map {
+	color: var(--progress);
+	text-decoration: none;
+	min-height: 44px;
+	display: inline-flex;
+	align-items: center;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.trips-gate {
+	align-items: center;
+	color: var(--ink2);
+	display: inline-flex;
+	font: 500 12px/16px var(--font-sans);
+	gap: 4px;
+	overflow-wrap: anywhere;
+}
+
+.trips-meta {
+	display: flex;
+	padding-block: 16px;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.trips-service-line {
+	align-items: center;
+	color: var(--ink2);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	min-width: 0;
+}
+
+.trips-service-number {
+	color: var(--ink);
+	font-weight: 400;
+	overflow-wrap: anywhere;
+}
+
+.trips-chip {
+	align-items: center;
+	color: var(--ink);
+	display: inline-flex;
+	font-variant-numeric: tabular-nums;
+	gap: 4px;
+	overflow-wrap: anywhere;
+}
+
+.trips-chip > .design-icon {
+	color: var(--ink);
+}
+
+.trips-leg-status {
+	display: inline-flex;
+	min-width: 0;
+}
+
+.trips-leg-status .design-row-status {
+	white-space: normal;
+}
+
+.trips-stops-toggle {
+	align-items: center;
+	background: none;
+	border: 0;
+	border-radius: 4px;
+	color: var(--ink3);
+	cursor: pointer;
+	display: inline-flex;
+	font: 400 12px/16px var(--font-sans);
+	gap: 4px;
+	padding: 0 4px;
+}
+
+.trips-stops-toggle:hover {
+	color: var(--ink2);
+}
+
+.trips-stop-name {
+	color: var(--ink2);
+	font: 400 12px/16px var(--font-sans);
+	overflow-wrap: anywhere;
+}
+
+.trips-change-text {
+	align-items: center;
+	color: var(--ink2);
+	display: inline-flex;
+	font: 500 12px/16px var(--font-sans);
+	gap: 4px;
+}
+
+.trips-map:hover {
+	text-decoration: underline;
+}
+.trips-extra {
+	margin-block-start: 16px;
+	padding-inline: 8px;
+}
+
 .trips-link {
 	align-items: center;
 	color: inherit;
@@ -147,131 +474,62 @@
 	gap: 4px;
 	text-decoration: none;
 }
-.trips-link > span {
-	color: var(--ink3);
-}
 
-/* A fact with a quiet line under it: the onward leg over its change, a traveller over their booking code. */
 .trips-pair {
 	display: grid;
 	justify-items: start;
 }
-.trips-link.trips-pair {
-	display: grid;
-	gap: 0;
-}
+
 .trips-pair > span:first-child {
 	color: var(--ink);
 }
+
 .trips-pair > span:last-child:not(:first-child) {
 	color: var(--ink3);
 }
 
-/* The itinerary: one moment a line, its time, a dot on the line through them, its station or step, and where to be at its end. A call on the way is smaller and quieter; where the travellers sit runs on the line between the departure and the next moment. */
-.trips-itinerary {
-	list-style: none;
-	margin: 0;
-	padding: 0;
+/* MCP App day blocks reuse the exact same timeline cleanly. */
+.trips-mcp-day + .trips-mcp-day {
+	border-top: 1px solid var(--hairline);
+	margin-block-start: 12px;
+	padding-block-start: 12px;
 }
-.trips-itinerary > li {
+
+.trips-mcp-day-head {
 	align-items: center;
-	column-gap: 12px;
-	display: grid;
-	grid-template-columns: 3.25em 10px minmax(0, 1fr) fit-content(36%);
-	min-height: 40px;
-	position: relative;
-}
-.trips-itinerary > li[data-kind='call'] {
-	color: var(--ink2);
-	font-size: 13px;
+	display: flex;
+	gap: 8px;
 	min-height: 24px;
 }
-.trips-itinerary > li[data-kind='places'] {
-	color: var(--ink2);
-	min-height: 32px;
-}
-.trips-moment-time {
-	display: grid;
-	font-variant-numeric: tabular-nums;
-	font-weight: 600;
-	letter-spacing: -0.02em;
-	white-space: nowrap;
-}
-.trips-itinerary > li[data-kind='call'] > .trips-moment-time {
-	font-weight: 400;
-}
-.trips-moment-time > s {
-	color: var(--ink3);
-	font-size: 13px;
-	font-weight: 400;
-}
-.trips-moment-name {
-	min-width: 0;
-	overflow-wrap: anywhere;
-	text-wrap: balance;
-}
-.trips-itinerary > li > i {
-	align-self: stretch;
-	position: relative;
-}
-.trips-itinerary > li > i::before {
-	background: var(--ink3);
-	bottom: 0;
-	content: '';
-	left: calc(50% - 0.75px);
-	position: absolute;
-	top: 0;
-	width: 1.5px;
-}
-.trips-itinerary > li:first-child > i::before {
-	top: 50%;
-}
-.trips-itinerary > li:last-child > i::before {
-	bottom: 50%;
-}
-.trips-itinerary > li:not([data-kind='places']) > i::after {
-	background: var(--canvas);
-	border: 2px solid var(--ink2);
-	border-radius: 50%;
-	box-sizing: border-box;
-	content: '';
-	height: 10px;
-	left: 50%;
-	position: absolute;
-	top: 50%;
-	transform: translate(-50%, -50%);
-	width: 10px;
-}
-.trips-itinerary > li[data-kind='call'] > i::after {
-	border-width: 1.5px;
-	height: 7px;
-	width: 7px;
-}
-.trips-spot {
-	align-items: center;
-	display: inline-flex;
-	font-variant-numeric: tabular-nums;
-	gap: 8px;
-	overflow-wrap: anywhere;
-}
-.trips-spot > .design-icon {
-	color: var(--ink3);
-}
-.trips-spot > b {
-	font-weight: 600;
+
+.trips-mcp-day-head > b {
+	font-weight: 500;
 }
 
-.trips-booking-text {
-	background: var(--canvas);
-	border: 1px solid var(--edge);
-	color: var(--ink);
-	font: inherit;
-	padding: 8px;
-	resize: vertical;
+.trips-mcp-duration {
+	color: var(--ink3);
+	font: 400 12px/16px var(--font-sans);
+	margin-inline-start: auto;
 }
 
+@media (pointer: coarse) {
+	.trips-sidebar-ticket,
+	.trips-delete {
+		height: 44px;
+		width: 44px;
+	}
+	.trips-past-toggle {
+		min-height: 44px;
+	}
+}
 @media (width >= 640px) {
-	.trips-summary .trips-day {
-		display: none;
+	.split-list:has(> .trips-card) {
+		padding-inline: 24px;
+	}
+}
+@container (width < 340px) {
+	.trips-row {
+		column-gap: 8px;
+		grid-template-columns: 64px 12px minmax(0, 1fr);
 	}
 }

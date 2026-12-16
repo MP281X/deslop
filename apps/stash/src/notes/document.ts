@@ -2,13 +2,11 @@ import {Array, Function, Number, Option, String, Tuple, pipe} from 'effect'
 
 import {commentOf} from './content.ts'
 import type {Note} from './contract.ts'
+import {MARKDOWN_HEADING, markdownSections} from './shared.ts'
 
 const URL_ONLY = /^https?:\/\/\S+$/u
 const AUTHOR_URL = /^[^\n]+ · https?:\/\/\S+$/u
 const MEDIA_DETAILS = /^[^\n]+,\s*\d{4}-\d{2}-\d{2},\s*\d{2}:\d{2}$/u
-const HEADING = /^(?<hashes>#{1,6})\s+(?<title>[^\n]*)$/u
-const IMAGE_ONLY = /^!\[[^\]]*\]\([^)]*\)$/u
-
 // A note's whole text; one not read whole yet answers with the texts Stash had saved. The owner's own lines the text does not hold yet, such as words a repeat share brought after its read, follow it once each, without their links.
 export function documentOf(note: Note) {
 	const shown = Option.getOrElse(note.document, () =>
@@ -49,16 +47,14 @@ function metadataBlock(text: string) {
 	)
 }
 
-// What the reader shows of a note: its own words as Markdown, without the title above, source metadata, the transcript the agent reads, a description already under the title, or a Description heading that only opens its words or heads nothing.
+// What the reader shows of a note: its own Markdown including safe links and images, without the title above, source metadata, the transcript the agent reads, a description already under the title, or a Description heading that only opens its words or heads nothing.
 export function articleOf(note: Note) {
 	const items = pipe(
-		String.split(documentOf(note), /\n{2,}/u),
-		Array.map(String.trim),
-		Array.filter(String.isNonEmpty),
+		markdownSections(documentOf(note)),
 		Array.map(block =>
 			pipe(
 				block,
-				String.match(HEADING),
+				String.match(MARKDOWN_HEADING),
 				Option.match({
 					onNone: () => ({heading: 0, text: block}),
 					onSome: found => ({
@@ -78,7 +74,7 @@ export function articleOf(note: Note) {
 				return Tuple.make({skip: 0}, Array.make(item))
 			}
 			if (state.skip > 0) return Tuple.make(state, Array.empty<typeof item>())
-			if (metadataBlock(item.text) || Option.isSome(String.match(item.text, IMAGE_ONLY))) {
+			if (metadataBlock(item.text)) {
 				return Tuple.make(state, Array.empty<typeof item>())
 			}
 			return Tuple.make({skip: 0}, Array.make(item))

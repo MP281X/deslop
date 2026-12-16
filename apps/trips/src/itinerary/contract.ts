@@ -2,6 +2,8 @@ import {Array, DateTime, Duration, Effect, HashSet, Number, Option, Order, Schem
 
 import {Command, Route, Router} from 'effect/ui'
 
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
+
 import {Board, FlightId} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
 
@@ -12,21 +14,20 @@ const search = {pane: Schema.OptionFromOptionalKey(Schema.Literals(['list', 'det
 export type TripsRoute = typeof TripsRoute.Type
 export const TripsRoute = Route.union({
 	Day: Route.make('/day/:id', {params: {id: FlightId}, search}),
-	Flight: Route.make('/flight/:id', {params: {id: FlightId}, search}),
 	Home: Route.make('/', {search}),
 	NotFound: Route.make('/*')
 })
 
 export const home = TripsRoute.Home({search: {pane: Option.none()}})
 
-export function flightRoute(id: FlightId) {
-	return TripsRoute.Flight({params: {id}, search: {pane: Option.none()}})
+export function dayRoute(id: FlightId) {
+	return TripsRoute.Day({params: {id}, search: {pane: Option.none()}})
 }
 
-// The flight a route opens, and whether it is the day the Live Activity links to.
+// The trip a route opens: the id of any leg in that day, resolved to its whole travel day.
 export function targetOf(route: TripsRoute) {
-	if (!TripsRoute.isAnyOf(['Day', 'Flight'])(route)) return Option.none()
-	return Option.some({day: TripsRoute.isAnyOf(['Day'])(route), id: route.params.id})
+	if (!TripsRoute.isAnyOf(['Day'])(route)) return Option.none<FlightId>()
+	return Option.some(route.params.id)
 }
 
 export function isOpen(route: TripsRoute) {
@@ -53,6 +54,7 @@ export function flightDisappeared(after: FlightList, before: Option.Option<Fligh
 
 export class LocalBoard extends Schema.Class<LocalBoard, {readonly brand: unique symbol}>('trips/LocalBoard')({
 	board: Board,
+	savedAt: DateTimeUtcFromFiniteMillis,
 	signOut: Schema.Boolean
 }) {}
 
@@ -109,7 +111,7 @@ export const savedTrips = Effect.fn('Itinerary.savedTrips')(function* (
 	return keeping(yield* most(0, priority.length))
 })
 
-// Tickets of the flights ahead and those landed within the day, each once; older ones stay on the server.
+// Automatically download upcoming and recently arrived tickets. Already saved older tickets stay available.
 export const keptTickets = Effect.fn('Itinerary.keptTickets')(function* (
 	board: Pick<Board, keyof typeof Board.fields>
 ) {

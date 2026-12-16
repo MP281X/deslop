@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Predicate, Schema, Stream, String} from 'effect'
+import {Effect, Function, Layer, Option, Predicate, Schema, Stream, String} from 'effect'
 import type {Cause} from 'effect'
 
 import {FetchHttpClient, HttpBody, HttpClientRequest} from 'effect/http'
@@ -76,7 +76,7 @@ function dropped(input: string | Blob) {
 // The page reads drops, opens posts in a new tab, and has no share extension whose saves it hands over.
 const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
 	Effect.map(client => ({
-		activation: Stream.never,
+		activation: Stream.map(Stream.fromEventListener(window, 'online'), Function.constUndefined),
 		discardShare: () => Effect.void,
 		drop: Option.some((available: boolean) =>
 			Stream.map(dropTarget('Drop a link or photo to save', {available}), dropped)
@@ -96,7 +96,7 @@ const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
 
 mountPage(StashRoute, root =>
 	Layer.provide(
-		mountWeb(elements => StashApp(elements, (h, screen) => Stash(h, screen, dropped)), Router.props(StashRoute), root),
+		mountWeb(elements => StashApp(elements, Stash), Router.props(StashRoute), root),
 		Layer.provideMerge(
 			layerStash,
 			Layer.mergeAll(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/tags/', '/saves/']}))

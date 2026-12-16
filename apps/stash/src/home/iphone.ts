@@ -27,7 +27,8 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					list: {
 						content: layout => saved(screen, theme, layout),
 						notice: screen.saved,
-						noun: 'Notes',
+						noun: 'Saves',
+						place: `stash:${screen.accountGeneration}:${screen.view}`,
 						read: screen.notesRead,
 						title: screen.view === 'tags' ? 'Tags' : 'Stash',
 						toolbar: screen.toolbar

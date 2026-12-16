@@ -18,7 +18,8 @@ import {
 import type {AiError, Prompt} from 'effect/ai'
 import type {HttpClient} from 'effect/http'
 
-import {AiGateway, AiUnavailableError, aiFailure} from '@deslop/runtime/server/ai'
+import type {AiUnavailableError} from '@deslop/runtime/server/ai'
+import {AiGateway, aiFailure} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
@@ -27,7 +28,7 @@ import {ProviderOrganization, cited, normalizeOrganization} from './tags.ts'
 import {fitText} from '#notes/content.ts'
 import {NoteId, NotesError, Rule, TAG_SYMBOLS} from '#notes/contract.ts'
 import type {Lesson, Organization, Picture, TagEntry} from '#notes/contract.ts'
-import {ORGANIZER_DENIED, ORGANIZER_FAILED} from '#notes/shared.ts'
+import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED} from '#notes/shared.ts'
 import type {Linked} from '#sources/document.ts'
 
 // What one note's reading spent, in tokens, so its cost can be told.
@@ -87,6 +88,21 @@ export const Lessons = Schema.fromJsonString(
 // A provider response can contain headers and URLs. Keep it in the redacted cause.
 function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | NotesError | Schema.SchemaError) {
 	if (Predicate.isTagged(cause, 'NotesError')) return cause
+	// A missing response cannot tell us whether the provider billed the request.
+	if (
+		Cause.isTimeoutError(cause) ||
+		(Predicate.isTagged(cause, 'AiError') &&
+			(Predicate.isTagged(cause.reason, 'NetworkError') ||
+				Predicate.isTagged(cause.reason, 'UnknownError') ||
+				Predicate.isTagged(cause.reason, 'InternalProviderError') ||
+				Predicate.isTagged(cause.reason, 'InvalidResponseError')))
+	) {
+		return NotesError.make({
+			cause: Option.some(Redacted.make(cause)),
+			message: UNCONFIRMED,
+			reason: Option.some('Unconfirmed')
+		})
+	}
 	const message =
 		Predicate.isTagged(cause, 'AiError') && Predicate.isTagged(cause.reason, 'AuthenticationError')
 			? ORGANIZER_DENIED
@@ -179,12 +195,6 @@ export class Organizer extends Context.Service<
 							value: response.value
 						})),
 						Effect.timeout('5 minutes'),
-						// An overloaded API or an answer outside the schema usually succeeds on the next try.
-						Effect.retry({
-							times: 1,
-							while: cause =>
-								!Cause.isTimeoutError(cause) && !Schema.is(NotesError)(cause) && !Schema.is(AiUnavailableError)(cause)
-						}),
 						Effect.tap(answer =>
 							Effect.andThen(
 								Effect.annotateCurrentSpan({inputTokens: answer.spent.input, outputTokens: answer.spent.output}),

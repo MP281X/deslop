@@ -1,65 +1,88 @@
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
-import type {View} from 'effect/ui'
-
+import {brandMarks} from '@deslop/components/marks'
+import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
-import {Row, quantity} from '@deslop/components/web/row'
-import {section} from '@deslop/components/web/split'
-import {LogoTile} from '@deslop/components/web/tile'
+import {Row} from '@deslop/components/web/row'
+import {PrimaryButton, sheet} from '@deslop/components/web/split'
 
-import {appMarkOf} from '#connections/screen.ts'
-import {spendAmount} from '#usage/screen.ts'
-import type {Part} from '#usage/screen.ts'
+import {inputValue, replaceWords} from './screen.ts'
 
-// Each part's spend as a bar against the group's largest, so the heaviest app or model fills its column.
-function partRows(h: WebHost, kind: string, parts: readonly Part[], mark: (part: Part) => View.Input<never>) {
-	return Array.map(parts, part =>
-		Row.Root(h, {key: `${kind}:${part.name}`}).children(
-			Row.Content(h).children(
-				mark(part),
-				Row.Title(h, {text: part.label}),
-				quantity(h, part.fraction, spendAmount(part.use), {
-					...Option.getOrUndefined(Option.map(part.brand, brand => ({brand}))),
-					width: 64
-				}).class('gateway-figure')
+import type {ListedScreen} from '#identity/screen.ts'
+
+const FORM = 'gateway-replace-key'
+
+export function keyRows(h: WebHost, screen: ListedScreen) {
+	const keys = screen.keys
+	return Array.map(keys.rows, row => {
+		const label = replaceWords(row.provider).title
+		return Row.Root(h, {key: row.provider})
+			.class('gateway-key')
+			.children(
+				Row.Content(h).children(
+					h.img.attrs({alt: '', height: '16', src: brandMarks[row.provider], width: '16'}),
+					Row.Labels(h).children(
+						Row.Title(h, {text: row.name}),
+						Option.getOrUndefined(Option.map(row.problem, text => Row.Status(h, {tone: 'error'}).children(text)))
+					),
+					Row.Value(h, {text: row.masked})
+				),
+				keys
+					.openReplace(
+						Row.Action(h, {disabled: keys.busy || !keys.writable}).attrs({'aria-label': label, title: label}),
+						'click',
+						row.provider
+					)
+					.children(Icon(h, 'arrow.clockwise', 15))
 			)
-		)
-	)
+	})
 }
 
-function appRows(h: WebHost, apps: readonly Part[]) {
-	return partRows(
-		h,
-		'app',
-		apps,
-		// Each app by its icon, as its own server is.
-		app => LogoTile(h, {...Option.getOrUndefined(appMarkOf(app.name)), symbol: 'app'})
-	)
-}
-
-function modelRows(h: WebHost, models: readonly Part[]) {
-	return partRows(h, 'model', models, model =>
-		LogoTile(h, Option.match(model.brand, {onNone: () => ({symbol: 'bolt'}), onSome: brand => ({brand})}))
-	)
-}
-
-// The home's spend by app and by model, under the same column of bars as the keys.
-export function spendSections(h: WebHost, parts: {readonly apps: readonly Part[]; readonly models: readonly Part[]}) {
-	return [
-		Array.isReadonlyArrayNonEmpty(parts.apps) &&
-			section(h, 'apps', 'Apps', appRows(h, parts.apps), {trailing: 'Spend'}),
-		Array.isReadonlyArrayNonEmpty(parts.models) &&
-			section(h, 'models', 'Models', modelRows(h, parts.models), {trailing: 'Spend'})
-	]
-}
-
-// A key's spend by model and by app, side by side where the pane has room.
-export function keySpendSections(
-	h: WebHost,
-	parts: {readonly apps: readonly Part[]; readonly models: readonly Part[]}
-) {
-	return [
-		Array.isReadonlyArrayNonEmpty(parts.models) && section(h, 'models', 'By model', modelRows(h, parts.models)),
-		Array.isReadonlyArrayNonEmpty(parts.apps) && section(h, 'apps', 'By app', appRows(h, parts.apps))
-	]
+export function replaceSheet(h: WebHost, screen: ListedScreen) {
+	const keys = screen.keys
+	return Option.map(keys.replacing, provider => {
+		const words = replaceWords(provider)
+		const disabled = keys.busy || !keys.writable
+		return sheet(h, {
+			actions: [
+				keys.dismiss(Row.Action(h, {disabled: keys.busy}), 'click').children('Cancel'),
+				PrimaryButton(h, {disabled: disabled || String.isEmpty(keys.draft), form: FORM}).children(
+					keys.busy ? 'Saving…' : words.submit
+				)
+			],
+			body: keys
+				.submit(h.form, 'submit', payload => {
+					if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
+						return Option.none()
+					}
+					return Option.liftPredicate(payload.fields.entry, Predicate.isString)
+				})
+				.attrs({id: FORM, novalidate: ''})
+				.class('split-add')
+				.children(
+					keys
+						.edit(h.input, 'input', inputValue)
+						.key(keys.version)
+						.attrs({
+							'aria-invalid': Option.isSome(keys.error) ? 'true' : undefined,
+							'aria-label': words.field,
+							autocapitalize: 'none',
+							autocomplete: 'off',
+							autofocus: '',
+							enterkeyhint: 'go',
+							name: 'entry',
+							placeholder: words.hint,
+							readonly: disabled ? '' : undefined,
+							spellcheck: 'false',
+							type: 'password'
+						})
+						.value(keys.draft),
+					Option.getOrUndefined(Option.map(keys.error, text => h.p.attr('role', 'alert').children(text)))
+				),
+			dismiss: keys.dismiss,
+			label: words.title,
+			open: true,
+			pending: keys.busy
+		})
+	})
 }

@@ -8,6 +8,7 @@ import {
 	LogCursor,
 	LogId,
 	LogLevel,
+	OperationState,
 	Side,
 	Span,
 	SpanId,
@@ -210,7 +211,16 @@ export class OperationRow extends Schema.Class<OperationRow, {readonly brand: un
 	p95Ms: DurationFromFiniteMillis,
 	runs: Schema.Int,
 	side: Schema.OptionFromOptionalKey(Side),
-	slowest: TraceId
+	slowest: TraceId,
+	state: OperationState.annotate({
+		description: 'Reliable health state in the window: failing, partial, recovered, slow, or healthy.'
+	}),
+	usualMs: Schema.OptionFromOptionalKey(
+		DurationFromFiniteMillis.annotate({
+			description:
+				'75th percentile duration in ms of the last 100 passing runs in the preceding seven days, omitted below five runs.'
+		})
+	)
 }) {}
 
 export class OperationsAnswer extends Schema.Class<OperationsAnswer, {readonly brand: unique symbol}>(

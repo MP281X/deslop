@@ -1,10 +1,15 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Option, Schema, String, Struct} from 'effect'
+import {Array, Cause, DateTime, Duration, Effect, Option, Schema, String, Struct} from 'effect'
 
-import {SavedScope} from './reads.ts'
+import {AsyncResult} from 'effect/reactivity'
 
-import {ActivityOverview, Incident, Incidents} from '#activity/contract.ts'
+import {PaneRead, READY} from '@deslop/components/panes'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+
+import {SavedScope, keptNotice, paneRead} from './reads.ts'
+
+import {Incident, Incidents} from '#activity/contract.ts'
 import {MetricDetail, MetricLabel, MetricLabelValue, MetricList} from '#metrics/contract.ts'
 import {AppName, OperationTrace, TraceId} from '#telemetry/contract.ts'
 
@@ -45,14 +50,15 @@ const overview = {
 					p50Ms: Duration.zero,
 					p95Ms: Duration.zero,
 					runtime: 'server' as const,
-					traces
+					state: 'failing' as const,
+					traces,
+					usualMs: Option.none()
 				}
 			]
 		}
 	]
 }
 
-const activity = ActivityOverview.make({apps: [], first: 0, operations: [], slot: 60_000})
 const metrics = MetricList.make({metrics: []})
 const metric = MetricDetail.make({
 	app,
@@ -85,7 +91,6 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const saved = SavedScope.keep(
 			{
-				activity: Option.some(activity),
 				hour: Option.none(),
 				incidents: Option.some(Incidents.make({incidents: [incident]})),
 				metric: Option.some(metric),
@@ -117,10 +122,9 @@ it.effect(
 	})
 )
 
-it('holds the runs and metrics of the same range only', () => {
+it('holds the metrics of the same range only', () => {
 	const previous = SavedScope.keep(
 		{
-			activity: Option.some(activity),
 			hour: Option.none(),
 			incidents: Option.none(),
 			metric: Option.some(metric),
@@ -131,7 +135,6 @@ it('holds the runs and metrics of the same range only', () => {
 		Option.none()
 	)
 	const unread = {
-		activity: Option.none(),
 		hour: Option.none(),
 		incidents: Option.none(),
 		metric: Option.none(),
@@ -139,10 +142,28 @@ it('holds the runs and metrics of the same range only', () => {
 		overview
 	}
 	const same = SavedScope.keep({...unread, range: '1h'}, Option.some(previous))
-	assert.deepStrictEqual(
-		[same.activity, same.metrics, same.metric],
-		[previous.activity, previous.metrics, previous.metric]
-	)
+	assert.deepStrictEqual([same.metrics, same.metric], [previous.metrics, previous.metric])
 	const other = SavedScope.keep({...unread, range: '24h'}, Option.some(previous))
-	assert.deepStrictEqual([other.activity, other.metrics, other.metric], [Option.none(), Option.none(), Option.none()])
+	assert.deepStrictEqual([other.metrics, other.metric], [Option.none(), Option.none()])
+})
+
+function failed(reason: AuthReason) {
+	return Cause.fail(AuthError.make({message: 'Account unavailable', reason}))
+}
+
+it('keeps a stale timeline through outages, but withholds it after a refusal', () => {
+	const dropped = failed(AuthReason.cases.Unavailable.make({}))
+	const previous = Option.some(AsyncResult.success(overview))
+	const stale = AsyncResult.failureWithPrevious(dropped, {previous})
+	assert.deepStrictEqual(paneRead(stale, 'operations'), READY)
+	assert.strictEqual(keptNotice(stale, 'operations'), 'Reconnecting to operations…')
+	assert.deepStrictEqual(
+		paneRead(AsyncResult.failure(dropped), 'operations'),
+		PaneRead.Failed({message: 'Reconnecting to operations…', retry: false})
+	)
+	const denied = AsyncResult.failureWithPrevious(failed(AuthReason.cases.Refused.make({})), {previous})
+	assert.deepStrictEqual(
+		paneRead(denied, 'operations'),
+		PaneRead.Failed({message: 'Use an account with access to Scope', retry: false})
+	)
 })

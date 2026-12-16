@@ -10,8 +10,8 @@ import {requireAdmin} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {User, UserId} from '@deslop/runtime/shared/auth'
+import {AdmitParams} from '@deslop/runtime/shared/identity'
 
-import {AdmitParams} from './contract.ts'
 import {People} from './server.ts'
 
 import {Sessions} from '#sessions/server.ts'

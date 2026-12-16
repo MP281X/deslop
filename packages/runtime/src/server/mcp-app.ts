@@ -123,7 +123,7 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 	)
 }
 
-// The view inside T3 Code's frame: host variables, two weights, no fills and no rules between rows. A reply is about 728 px wide on a desktop and 360 px on a phone; under 560 px rows take the phone's layout, a value that no longer fits moving under its name.
+// The view inside T3 Code's frame: host colours and a single panel. A reply is about 728 px wide on a desktop and 360 px on a phone; under 560 px rows take the phone's layout, a value that no longer fits moving under its name.
 const MCP_STYLE = `
 :root{color-scheme:light dark;${pipe(
 	designVariables('light'),
@@ -141,7 +141,7 @@ const MCP_STYLE = `
 )};--canvas:transparent}
 html,body{margin:0;background:transparent;color:var(--ink);font:400 13px/20px var(--font-sans,system-ui,sans-serif);letter-spacing:0;font-variant-numeric:tabular-nums;height:auto}
 *{box-sizing:border-box}
-#out.split{display:block;width:100%;max-width:none;min-width:0;container:view/inline-size;height:auto;overflow:visible;color:inherit;background:transparent;font:inherit;letter-spacing:inherit;--gutter:0px}
+#out.split{display:block;width:100%;max-width:none;min-width:0;container:view/inline-size;height:auto;overflow:visible;color:inherit;background:var(--panel);padding:8px 12px;border-radius:10px;font:inherit;letter-spacing:inherit;--gutter:0px}
 #out .split-list{padding:0}
 #out .split-section{padding-block-start:8px}
 #out .split-section:first-child{padding-block-start:0}
@@ -176,10 +176,17 @@ const stylesheet = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const assets = path.join(import.meta.dirname, 'client', 'assets')
+	// A service with no client ships only the styles imported by its MCP views.
+	const files = (yield* fs.exists(assets))
+		? pipe(
+				yield* fs.readDirectory(assets),
+				Array.filter(name => Option.isSome(String.match(name, /^index-.+\.css$/u))),
+				Array.map(name => path.join(assets, name))
+			)
+		: [path.join(import.meta.dirname, 'style.css')]
 	return yield* pipe(
-		yield* fs.readDirectory(assets),
-		Array.filter(name => Option.isSome(String.match(name, /^index-.+\.css$/u))),
-		Effect.forEach(name => fs.readFileString(path.join(assets, name)), {concurrency: 1}),
+		files,
+		Effect.forEach(name => fs.readFileString(name), {concurrency: 1}),
 		Effect.map(Array.join('\n')),
 		Effect.map(String.replaceAll(/@font-face\s*\{[^}]*\}/gu, ''))
 	)

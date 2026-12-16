@@ -54,6 +54,7 @@ export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: 
 			'TooLarge',
 			'Removed',
 			'ReaderPrivate',
+			'Unconfirmed',
 			'Model',
 			'Unavailable'
 		])
@@ -70,7 +71,9 @@ export function failureOf(error: NotesError): Failure {
 		onSome: reason => {
 			if (reason === 'Unavailable') return 'Unavailable'
 			// A private-looking link only stays unread while its site does not answer directly, and a photo may load on the next try.
-			if (reason === 'Invalid' || reason === 'TooLarge' || reason === 'Removed') return 'Permanent'
+			if (reason === 'Invalid' || reason === 'TooLarge' || reason === 'Removed' || reason === 'Unconfirmed') {
+				return 'Permanent'
+			}
 			return 'Transient'
 		}
 	})
@@ -190,6 +193,8 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	picture: Model.FieldOption(Schema.String),
 	// Only the state of a saved copy's update goes over the wire. The provider's message stays private.
 	reread: Schema.Literals(['none', 'reading', 'failed']),
+	// The scheduler alone decides whether another attempt is due.
+	retryAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	status: NoteStatus,
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}

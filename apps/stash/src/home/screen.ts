@@ -1,11 +1,11 @@
-import type {DateTime} from 'effect'
 import {
-	Number,
 	Array,
 	Cause,
+	DateTime,
 	Equal,
 	Function,
 	Iterable,
+	Number,
 	Option,
 	Order,
 	Record,
@@ -25,7 +25,7 @@ import type {Component} from 'effect/ui'
 import {ageOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, isDropped} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
@@ -128,6 +128,7 @@ export const Message = UiSchema.TaggedEnum({
 	OpenSearch: {},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
+	RetryPictures: {},
 	Route: {route: StashRoute},
 	Run: {action: Action},
 	SavedSignOut: {value: Schema.Boolean},
@@ -338,15 +339,19 @@ function caption(value: string) {
 	)
 }
 
-// A save's day with its weekday, as "Sun 13 Dec", and its year before this one.
-export function savedDay(at: DateTime.Utc, now: DateTime.Utc) {
-	const day = dayOf(at, now)
-	return day === inZone(at, 'day') ? inZone(at, 'weekday') : day
+// Resolve the device zone once per clock tick, including after a change of zone.
+const zones = new WeakMap<DateTime.Utc, DateTime.TimeZone.Named>()
+
+function localDay(at: DateTime.Utc, now: DateTime.Utc) {
+	const zone = zones.get(now) ?? DateTime.zoneMakeLocal()
+	zones.set(now, zone)
+	return dayOf(DateTime.setZone(at, zone), now)
 }
 
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const link = openTarget(note)
 	const photo = Option.isSome(note.file)
+	const day = localDay(note.createdAt, now)
 	const mark = sourceMark(link, {photo})
 	const cover = Option.fromUndefinedOr(coverPath(note))
 	// Only the listing's own saved, revisioned pictures (including generated video stills) can be requested.
@@ -367,18 +372,16 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		byline: Option.getOrElse(author, Function.constant('')),
 		cover,
 		// The day it was saved, as "13 Dec".
-		day: dayOf(note.createdAt, now),
+		day,
 		description: note.summary,
-		// Saved within the last day.
 		id: note.id,
 		line: ageOf(note.createdAt, now),
 		link,
 		mark,
 		picture,
-		saved: savedDay(note.createdAt, now),
 		title:
 			photo && note.status !== 'ready'
-				? `Photo · ${dayOf(note.createdAt, now)} ${inZone(note.createdAt, 'second')}`
+				? `Photo · ${day} ${inZone(note.createdAt, 'second')}`
 				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Saved Link' : mark.label))
 	}
 }
@@ -396,7 +399,10 @@ export function tagPreviews(
 ) {
 	return pipe(
 		notes,
-		Iterable.filter(note => Array.contains(note.tags, options.tag)),
+		Iterable.filter(
+			note =>
+				(Option.isSome(note.picture) || Option.isSome(note.coverRevision)) && Array.contains(note.tags, options.tag)
+		),
 		Iterable.map(note => noteRow(note, options.now)),
 		Iterable.filter(row => Option.isSome(availablePicture(thumbnails, row))),
 		Iterable.take(options.count),
@@ -469,12 +475,12 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 	)
 }
 
-// How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. A refusal is the shell's, so Retry answers only an outage, and an outage after a first answer leaves the last one on screen.
+// How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. Live subscriptions reopen automatically. A failure after a first answer leaves the last value on screen.
 export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return Option.match(blockingFailure(read), {
 		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
 		onSome: cause =>
-			PaneRead.Failed({message: problemText(cause), retry: !isDeniedCause(cause) && !needsSignInCause(cause)})
+			PaneRead.Failed({message: isDropped(Cause.squash(cause)) ? 'Reconnecting…' : problemText(cause), retry: false})
 	})
 }
 

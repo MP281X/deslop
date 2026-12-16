@@ -72,3 +72,11 @@ it('drops a Description heading that only opens the post’s words', () => {
 	})
 	assert.strictEqual(articleOf(note), 'The caption.\n\n## Chapters\n\n- [00:00] Start')
 })
+
+it('keeps inline pictures and fenced text through transcript filtering', () => {
+	const article = '## Sketches\n\n![Map](picture:0)\n\n```\nline one\n\n## Transcript\n```'
+	assert.strictEqual(
+		articleOf(Note.make({...READ, document: Option.some(`# Post\n\n${article}\n\n## Transcript\n\nSpoken words`)})),
+		article
+	)
+})

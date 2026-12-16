@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Equal, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Duration, Equal, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
@@ -6,7 +6,7 @@ import {UiSchema} from 'effect/ui'
 import {agoOf} from '@deslop/components/format'
 import {SignOutAccount} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
 import {readState} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
@@ -14,6 +14,7 @@ import {DeployRoute, appOf, isDetail} from '#reads'
 
 import {appDetail, listRoute, routeDepth, selectRoute} from '#app-detail/screen.ts'
 import {exposureRows} from '#exposures/screen.ts'
+import {Metric, Sort} from '#home/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
 import {absenceConfirmed, listItem, rowsOf, inventoryFields, inventoryMessages} from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
@@ -28,20 +29,24 @@ import {
 	type ProcessDaysRead
 } from '#metrics/screen.ts'
 
-const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Couldn’t refresh apps'} as const
+const LIST_STATUS = {
+	failed: 'Couldn’t load apps. Check the Deploy service.',
+	stale: 'Couldn’t refresh apps. Check the Deploy service.'
+} as const
 
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve and restore copy field by field.
 export const Model = Schema.Struct({
 	...inventoryFields,
 	...metricsFields,
+	collapsed: Schema.Array(AppId),
 	defaultApp: Schema.Option(ItemId),
 	effectiveApp: Schema.Option(AppId),
-	expanded: Schema.Option(AppId),
 	implicitDetailVisible: Schema.Boolean,
 	route: DeployRoute,
 	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount),
-	tracks: AppRead
+	sort: Schema.Option(Sort),
+	tracks: Schema.Record(AppId, AppRead)
 })
 
 export type Message = typeof Message.Type
@@ -50,11 +55,12 @@ export const Message = UiSchema.TaggedEnum({
 	...metricsMessages,
 	Account: {signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)},
 	Back: {},
-	Expand: {id: AppId},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	OpenedUrl: {url: Schema.String},
 	Route: {route: DeployRoute},
 	ShowPage: {exposures: Schema.Boolean},
+	Sort: {metric: Metric},
+	ToggleCollapse: {id: AppId},
 	Tracks: {id: AppId, result: AppRead}
 })
 
@@ -77,6 +83,9 @@ export function inventoryAge(inventory: InventoryRead, now: DateTime.Utc) {
 // Why the inventory can't be trusted whole, said under the list's title: a read that failed, or sources it couldn't read.
 export function inventoryStatus(inventory: InventoryRead) {
 	if (isSavedRead(inventory)) return Option.none<string>()
+	if (AsyncResult.isFailure(inventory) && Option.exists(Cause.findErrorOption(inventory.cause), isDropped)) {
+		return Option.some('Reconnecting to Deploy…')
+	}
 	if (!AsyncResult.isSuccess(inventory)) return Option.map(readState([inventory]), state => LIST_STATUS[state])
 	const failed = pipe(
 		inventory.value.sources,
@@ -186,10 +195,15 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// The history failed with nothing kept to draw.
 		historyRead: Option.match(failure, {
 			onNone: () => (AsyncResult.isInitial(model.metrics) ? LOADING : READY),
-			onSome: cause =>
-				isDeniedCause(cause)
-					? PaneRead.Failed({message: 'History access denied', retry: false})
-					: PaneRead.Failed({message: 'Couldn’t load history', retry: false})
+			onSome: cause => {
+				if (isDeniedCause(cause)) return PaneRead.Failed({message: 'History access denied', retry: false})
+				return PaneRead.Failed({
+					message: Option.exists(Cause.findErrorOption(cause), isDropped)
+						? 'Reconnecting to Deploy…'
+						: 'Couldn’t load history. Check the Deploy service.',
+					retry: false
+				})
+			}
 		}),
 		// The link a row opens: the route Select goes to.
 		href: (target: ItemId) =>
@@ -219,7 +233,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 				)
 			: undefined,
 		parent: listRoute(model.route, {missing: missingApp(model.route, model.inventory)}),
-		reads: [model.inventory, model.metrics, model.appHistory],
+		reads: [model.inventory, model.metrics, model.appHistory, model.starts, ...Record.values(model.tracks)],
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,
 		scopeOrigin: Option.flatMap(snapshot, Struct.get('scopeOrigin')),

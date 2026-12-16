@@ -1,12 +1,14 @@
 import {Array, Option, Schema, pipe} from 'effect'
 
+import '@deslop/components/web/auth.css'
 import type {WebHost} from '@deslop/components/web/page'
 import {Row} from '@deslop/components/web/row'
 import {caption} from '@deslop/components/web/styles'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
 import type {AppUri} from '@deslop/runtime/server/mcp-app'
+import {ACTS, AskedAct, QUESTIONS} from '@deslop/runtime/shared/identity'
 
-import {ACTS, AskedAct, PERSON_LABELS, QUESTIONS} from './screen.ts'
+import {PERSON_LABELS} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 import {sessionsCell} from './web.ts'
 
@@ -90,7 +92,7 @@ export function peopleView(h: WebHost, people: readonly AuthRow[]) {
 					h.span.key(label).children(label)
 				)
 			),
-		// Each person as the web app draws them: their face and name over the line that tells them apart, their state, their active sessions, since when, and their acts; an admin's acts' place stays empty so the columns line up.
+		// The private MCP directory shows their face and name over the line that tells them apart, their state, their active sessions, since when, and their acts; an admin's acts' place stays empty so the columns line up.
 		h.div.attr('role', 'list').children(
 			Array.map(people, person =>
 				Row.Root(h, {key: person.id})
@@ -100,7 +102,7 @@ export function peopleView(h: WebHost, people: readonly AuthRow[]) {
 							h.span
 								.class('auth-people-name')
 								.children(
-									Row.Avatar(h, {...person.mark, url: Option.none()}),
+									Row.Avatar(h, person.mark),
 									Row.Labels(h).children(Row.Title(h, {text: person.name}), Row.Line(h).children(person.line))
 								),
 							Row.State(h, person.state.tone, person.state.text),

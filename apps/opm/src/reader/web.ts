@@ -8,7 +8,6 @@ import {
 	Number,
 	Option,
 	Predicate,
-	Record,
 	Schema,
 	String,
 	Stream,
@@ -17,7 +16,7 @@ import {
 
 import {Component, Mount} from 'effect/ui'
 
-import {colors, designVariables} from '@deslop/components/tokens'
+import {colors} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {WatchLayout, watch} from '@deslop/components/web/layout'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
@@ -188,10 +187,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		.style({
 			...positioned,
 			...clipped,
-			// Manga pages are white, so the reader's surround is the light canvas in either scheme, and what stands on it takes the light scheme's inks.
-			...Record.fromEntries(designVariables('light')),
 			background: colors.canvas,
-			colorScheme: 'light',
 			minHeight: '0',
 			touchAction: 'none',
 			userSelect: 'none'
@@ -206,8 +202,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							.style(statusMessage)
 							.children(
 								h.span.style({color: colors.error}).children(Icon(h, 'exclamationmark.triangle', 24)),
-								h.p.attr('role', 'status').children(`Couldn’t Load ${reader.title}`),
-								screen.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
+								h.p.attr('role', 'status').children(`Couldn’t Load ${reader.title}`)
 							)),
 			reader.ready &&
 				screen
@@ -280,11 +275,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 																		.attrs({role: 'status'})
 																		.children(
 																			h.span.style({color: colors.progress}).children(Icon(h, 'arrow.clockwise', 20)),
-																			`Retrying Page ${Number.increment(page.page)}`,
-																			turn.key === reader.selection &&
-																				screen
-																					.retryPage(h.button.class('split-button').attr('type', 'button'), page.src)
-																					.children('Retry now')
+																			`Retrying Page ${Number.increment(page.page)}`
 																		)
 																: screen
 																		.watch(
@@ -325,10 +316,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 									screen.edge.failed && Icon(h, 'exclamationmark.triangle', 20),
 									screen.edge.failed
 										? `Couldn’t Load Chapter ${screen.edge.number}`
-										: `Loading Chapter ${screen.edge.number}`,
-									screen.edge.failed &&
-										screen.edge.selected &&
-										screen.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
+										: `Loading Chapter ${screen.edge.number}`
 								)
 					)
 		)

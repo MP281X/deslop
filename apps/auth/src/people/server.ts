@@ -24,9 +24,10 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, GitHubId, GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
+import type {AdmitParams, Role} from '@deslop/runtime/shared/identity'
+import {Person, ListedPerson, PeopleReadError} from '@deslop/runtime/shared/identity'
 
-import type {AdmitParams, Role} from './contract.ts'
-import {Person, Binding, ListedPerson, Member, MemberStatus, PeopleReadError} from './contract.ts'
+import {Binding, Member, MemberStatus} from './contract.ts'
 import {peopleMigrations} from './migrations.ts'
 
 import {Sessions} from '#sessions/server.ts'
@@ -343,3 +344,17 @@ export class People extends Context.Service<
 		People.migrations
 	)
 }
+
+export const pendingApprovals = Effect.gen(function* () {
+	const sql = yield* SqlClient.SqlClient
+	const admins = yield* adminIds
+	return pipe(
+		yield* SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({id: UserId, requestedAt: Schema.DateTimeUtcFromMillis}),
+			execute: () => sql`SELECT id, requestedAt FROM members WHERE status = 'Waiting' AND requestedAt IS NOT NULL`
+		})(),
+		Array.filter(row => !isAdmin(admins, row.id)),
+		Array.map(row => `approval:${DateTime.formatIso(row.requestedAt)}`)
+	)
+})

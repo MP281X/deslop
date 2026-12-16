@@ -1,31 +1,30 @@
-import {Function, Option, pipe} from 'effect'
+import {Function, Option} from 'effect'
 
 import '@deslop/components/web/trips.css'
+import {appMarks} from '@deslop/components/marks'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
-import {bookingSheet} from '#capture/web.ts'
-import {notCurrent} from '#flights/screen.ts'
 import {directory} from '#home/web.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 import {detail} from '#pass/web.ts'
 
-// Trips' one screen: the legs beside the one open, and over them what is asked of him.
+// Trips' one screen: the sidebar trips beside the open trip timeline, and delete/failure sheets when needed. No plus/editor.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
-			// What is asked of him over the legs: the delete question, the time to an airport, a failure, else the booking sheet.
 			function failureSheet(text: string, dismiss: Sheet<never>['dismiss']) {
 				return {
-					actions: [],
+					actions: [dismiss(h.button.class('split-button').attr('type', 'button'), 'click').children('Close')],
 					body: [h.p.children(text)],
 					dismiss,
 					label: 'Couldn’t complete the action',
@@ -33,40 +32,37 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					pending: false
 				} satisfies Sheet<never>
 			}
-			const asked = Option.match(screen.dialog, {
-				onNone: () =>
-					pipe(
-						screen.error,
-						Option.filter(() => !screen.pasteOpen),
-						Option.match({onNone: () => bookingSheet(h, screen), onSome: text => failureSheet(text, screen.reload)})
-					),
+			const asked: Option.Option<Sheet<never>> = Option.match(screen.dialog, {
+				onNone: () => Option.map(screen.error, text => failureSheet(text, screen.reload)),
 				onSome: active =>
-					Dialog.match(active, {
-						Delete: dialog =>
-							({
-								actions: [
-									screen
-										.dismiss(h.button.class('split-button').attr('type', 'button').disabled(dialog.pending), 'click')
-										.children('Cancel'),
-									screen
-										.confirm(
-											h.button
-												.class('split-button')
-												.attrs({'data-danger': '', type: 'button'})
-												.disabled(dialog.pending),
-											'click',
-											dialog.id
-										)
-										.children(dialog.pending ? 'Deleting…' : 'Delete')
-								],
-								body: [],
-								dismiss: screen.dismiss,
-								label: `Delete ${dialog.name}?`,
-								open: true,
-								pending: dialog.pending
-							}) satisfies Sheet<never>,
-						Failure: dialog => failureSheet(dialog.text, screen.dismiss)
-					})
+					Option.some(
+						Dialog.match(active, {
+							Delete: dialog =>
+								({
+									actions: [
+										screen
+											.dismiss(h.button.class('split-button').attr('type', 'button').disabled(dialog.pending), 'click')
+											.children('Cancel'),
+										screen
+											.confirm(
+												h.button
+													.class('split-button')
+													.attrs({'data-danger': '', type: 'button'})
+													.disabled(dialog.pending),
+												'click',
+												dialog.id
+											)
+											.children(dialog.pending ? 'Deleting…' : 'Delete')
+									],
+									body: [],
+									dismiss: screen.dismiss,
+									label: `Delete ${dialog.name}?`,
+									open: true,
+									pending: dialog.pending
+								}) satisfies Sheet<never>,
+							Failure: dialog => failureSheet(dialog.text, screen.dismiss)
+						})
+					)
 			})
 
 			return h.div.children(
@@ -78,7 +74,6 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						press: screen.showList,
 						symbol: 'list.bullet'
 					})),
-					// The next leg, or the latest past one, stands beside the list before any is chosen.
 					beside: Option.isSome(screen.board),
 					detail: detail(h, screen),
 					detailKey: screen.selection.id,
@@ -89,13 +84,14 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								onSome: flights => directory(h, flights, screen)
 							}),
 						controls: headerActions(h, screen.toolbar),
+						lead: LogoTile(h, {pixel: true, source: appMarks.trips}),
 						read: screen.listRead,
 						title: 'Trips'
 					},
-					notice: notCurrent(screen),
+					notice: screen.notice,
 					retry: screen.reload
 				}),
-				sheet(h, asked),
+				...Option.toArray(Option.map(asked, modal => sheet(h, modal))),
 				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},

@@ -90,7 +90,7 @@ const transcriptionAnswer = Effect.fnUntraced(function* (response: HttpClientRes
 	return yield* MediaError.make({
 		cause: Option.some(Redacted.make(response)),
 		message: `OpenCode Zen answered with status ${response.status}.`,
-		reason: Option.none()
+		reason: response.status >= 500 ? Option.some('Unconfirmed') : Option.none()
 	})
 })
 
@@ -245,7 +245,7 @@ export function audioReader(
 						return MediaError.make({
 							cause: Option.some(Redacted.make(cause)),
 							message: 'OpenCode Zen transcription failed.',
-							reason: Option.none()
+							reason: Option.some('Unconfirmed')
 						})
 					}),
 					Effect.flatMap(response => transcriptOf(response, duration, index)),

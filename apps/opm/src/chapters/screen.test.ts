@@ -19,7 +19,7 @@ import {
 	ReadingIntent,
 	keyOf
 } from './contract.ts'
-import {ReaderSize, catalogued, manifested, markedChapter, readerFor, refreshArt, revisedArt} from './screen.ts'
+import {ReaderSize, catalogued, manifested, readerFor, refreshArt, revisedArt} from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
 import {Place, Progress, PlannedSave, PlaceState} from './shared.ts'
 
@@ -406,33 +406,6 @@ it('shows a rejected turn only in the reader visit that sent it', () => {
 	assert.isUndefined(
 		chaptersScreen({...model, places, readerVisit: 1}, now, {shown: Option.none(), viewer: true}).saveProblem
 	)
-})
-
-it('marks a chapter without moving the open art or saving a superseded turn when its image loads', () => {
-	const first = manga(253, ['253/1', '253/2', '253/3'])
-	const second = manga(254, ['254/1', '254/2'])
-	const model = {
-		...moved(catalogued(open(first), AsyncResult.success(Array.map([second, first], entry))), 1),
-		progress: AsyncResult.success(Progress.make({epoch: 'server', positions: HashMap.empty(), version: 0}))
-	}
-	const other = markedChapter(model, {done: true, key: keyOf(second)})
-	assert.deepStrictEqual(
-		other?.turn,
-		PlannedSave.make({
-			base: ProgressVersion.make({epoch: 'server', version: 0}),
-			intent: ReadingIntent.cases.Mark.make({chapter: keyOf(second), read: true}),
-			pages: 2
-		})
-	)
-	assert.deepStrictEqual(other?.model.reader, model.reader)
-	const marked = pipe(
-		markedChapter(model, {done: true, key: keyOf(first)}),
-		Option.fromUndefinedOr,
-		Option.getOrThrow,
-		result => result.model
-	)
-	assert.strictEqual(pageOf(marked), 1)
-	assert.isEmpty(visibleSaves(imageOf(marked, {aspect: 0.7, index: 1, src: '253/2'})).updates)
 })
 
 it('uses a committed Unread for fresh turns without jumping the open reader', () => {

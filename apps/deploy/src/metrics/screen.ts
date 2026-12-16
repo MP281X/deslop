@@ -97,9 +97,6 @@ export function restartReason(restarts: readonly DateTime.Utc[], now: DateTime.U
 // A reading over the range: CPU in percent of the machine, memory in bytes; none where the range read nothing.
 export type Usage = {readonly cpu: Option.Option<number>; readonly memory: Option.Option<number>}
 
-// What a range that read nothing says: no CPU and no memory.
-export const NO_USAGE: Usage = {cpu: Option.none(), memory: Option.none()}
-
 type Reading = {readonly value: number; readonly weight: Duration.Duration}
 
 // Each reading counts for as long as it was measured, so an hour the sampler was down weighs nothing.

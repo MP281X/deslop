@@ -56,8 +56,12 @@ export function important(item: InventoryItem) {
 	if (item.kind === 'port') return appPort(item)
 	if (item.kind !== 'service') return false
 	if (Option.isSome(String.match(item.name, /^(?:deslop-|preview-|t3code)/u))) return true
-	// A running user service is an app unless a system package installed it.
-	return Option.contains(item.scope, 'user') && item.active && !Option.contains(item.packaged, true)
+	// An idle timer target stays in Jobs between runs. Hide routine packaged services.
+	return (
+		Option.contains(item.scope, 'user') &&
+		(item.active || Option.contains(item.scheduled, true)) &&
+		!Option.contains(item.packaged, true)
+	)
 }
 
 function serviceUnit(item: InventoryItem) {

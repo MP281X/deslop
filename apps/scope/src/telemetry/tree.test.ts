@@ -88,7 +88,9 @@ function counted(input: Input) {
 			name: input.name,
 			p50Ms: Duration.millis(input.duration),
 			p95Ms: Duration.millis(input.duration),
-			runtime: 'server'
+			runtime: 'server',
+			state: input.failed ? 'failing' : 'healthy',
+			usualMs: Option.none()
 		}),
 		trace: Schema.decodeSync(OperationTrace)({duration: input.duration, id: input.id, start: input.start})
 	}

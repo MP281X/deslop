@@ -5,6 +5,7 @@ import UIKit
 
 // Where a column's toolbar item sits.
 enum PaneToolbarPlacement: String, Enumerable {
+  case compactPrincipal
   case largeSubtitle
   case primaryAction
   case principal
@@ -16,7 +17,7 @@ enum PaneToolbarPlacement: String, Enumerable {
     switch self {
     case .largeSubtitle: .largeSubtitle
     case .primaryAction: .primaryAction
-    case .principal: .principal
+    case .compactPrincipal, .principal: .principal
     case .topBarLeading: .topBarLeading
     case .range, .topBarTrailing: .topBarTrailing
     }
@@ -113,7 +114,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
           Button {
             showingNotice.toggle()
           } label: {
-            Circle().fill(.orange).frame(width: 9, height: 9)
+            Circle().fill(.red).frame(width: 9, height: 9)
               .frame(width: 44, height: 44).contentShape(Rectangle())
           }
           .accessibilityLabel(Text(props.notice))
@@ -140,7 +141,11 @@ struct PaneColumnView: ExpoSwiftUI.View {
 
   private var items: [Item] {
     (props.children ?? []).compactMap { child in
-      (child.childView as? ItemView).map { Item(id: child.childIdentity, view: $0) }
+      guard let view = child.childView as? ItemView else { return nil }
+      // The title menu replaces the sidebar on the cover display. Use the same
+      // size class as the split, including the first frame after a fold.
+      if beside && view.props.placement == .compactPrincipal { return nil }
+      return Item(id: child.childIdentity, view: view)
     }
   }
 }

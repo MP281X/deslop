@@ -13,6 +13,7 @@ import {
 	Schema,
 	Struct,
 	SchemaGetter,
+	Stream,
 	Tuple,
 	pipe
 } from 'effect'
@@ -22,7 +23,14 @@ import {RpcClientError} from 'effect/rpc'
 import {Route} from 'effect/ui'
 
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {blockingFailure, isDeniedCause, needsSignInCause, liveAtom} from '@deslop/runtime/client/live-stream'
+import {
+	blockingFailure,
+	isDeniedCause,
+	needsSignInCause,
+	liveAtom,
+	keepValueThroughOutages,
+	reconnectOnDrop
+} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView, isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -31,7 +39,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {ActivityOverview, Hour, Incident, Incidents} from '#activity/contract.ts'
+import {Hour, Incident, Incidents} from '#activity/contract.ts'
 import {MetricDetail, MetricLabel, MetricList, MetricQuery} from '#metrics/contract.ts'
 import type {DiagnosticQuery, SourceLogQuery, TimelineQuery} from '#telemetry/contract.ts'
 import {
@@ -54,31 +62,41 @@ export const ScopeReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
-// Only a live, successful read can establish that a list is empty. A sign-in on its way or a refusal is no failure Retry answers.
+// Live reads reopen on their own. Refusals need an account change and are handled by the shell.
+export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
+	if (!AsyncResult.isFailure(read)) return undefined
+	if (needsSignInCause(read.cause)) return 'Sign in to continue'
+	if (isDeniedCause(read.cause)) return 'Use an account with access to Scope'
+	if (isSavedRead(read)) return Option.getOrUndefined(savedNotice(read))
+	if (
+		Option.exists(
+			Cause.findErrorOption(read.cause),
+			error =>
+				Schema.is(RpcClientError.RpcClientError)(error) && Schema.is(RpcClientError.RpcClientDefect)(error.reason)
+		)
+	) {
+		return 'Update Scope to read this data'
+	}
+	return `Reconnecting to ${noun}…`
+}
+
 export function paneRead(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
-	const failure = blockingFailure(read)
-	if (Option.exists(failure, needsSignInCause)) return PaneRead.Failed({message: 'Signing in…', retry: false})
-	if (Option.exists(failure, isDeniedCause)) return PaneRead.Failed({message: 'Access denied', retry: false})
-	if (Option.isSome(failure)) return PaneRead.Failed({message: `Couldn’t Load ${noun}`, retry: true})
+	if (Option.isSome(blockingFailure(read))) {
+		return PaneRead.Failed({message: readProblem(read, noun) ?? 'Reconnecting…', retry: false})
+	}
 	return AsyncResult.isInitial(read) ? LOADING : READY
 }
 
 export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
-	if (isSavedRead(read)) return Option.getOrUndefined(savedNotice(read))
-	if (AsyncResult.isFailure(read) && Option.isNone(blockingFailure(read))) return `Couldn’t refresh ${noun}`
-	return undefined
+	return Option.isNone(blockingFailure(read)) ? readProblem(read, noun) : undefined
 }
 
 export type ToolView = typeof ToolView.Type
 export const ToolView = Schema.Literals(['metrics', 'logs'])
 
 export type Action = typeof Action.Type
-// What Scope's toolbar and Back name: Back from a detail, the metrics or the logs, or a run of the operation.
-export const Action = Schema.Union([
-	Schema.Literal('dismissed'),
-	Schema.TemplateLiteralParser(['toggle:', ToolView]),
-	Schema.TemplateLiteralParser(['trace:', TraceId])
-])
+// What Scope's toolbar and Back name: Back from a detail, the metrics or the logs.
+export const Action = Schema.Union([Schema.Literal('dismissed'), Schema.TemplateLiteralParser(['toggle:', ToolView])])
 
 export type RouteSpan = typeof RouteSpan.Type
 export const RouteSpan = pipe(
@@ -95,7 +113,7 @@ const fields = {
 	incident: Schema.OptionFromOptionalKey(TraceId),
 	metric: Schema.OptionFromOptionalKey(Schema.String),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
-	pane: Schema.OptionFromOptionalKey(Schema.Literals(['Operations', 'Traces', 'Trace', 'Span'])),
+	pane: Schema.OptionFromOptionalKey(Schema.Literals(['Overview', 'Operations', 'Traces', 'Trace', 'Span'])),
 	range: Schema.OptionFromOptionalKey(TimeFrame),
 	side: Schema.OptionFromOptionalKey(Runtime),
 	source: Schema.OptionFromOptionalKey(AppName),
@@ -144,15 +162,21 @@ export function toggleView(search: Search, tool: ToolView) {
 	return viewSearch(search, viewOf(search) === tool ? 'operations' : tool)
 }
 
-// Whether the URL opens an app's operations beside the hour: an app chosen on the home, as Deploy's Traces link names one.
+// Whether the URL shows the All apps timeline overview (at root or explicitly opened on folded screens).
+export function overviewPageOf(search: Search) {
+	if (Option.isSome(search.metric) || Option.isSome(search.operation) || Option.isSome(search.trace)) return false
+	return viewOf(search) === 'operations' && (Option.isNone(search.source) || Option.isSome(search.all))
+}
+
+// Whether the URL opens an app's operations beside the sidebar, as Deploy's Traces link names one.
 export function appPageOf(search: Search) {
 	if (Option.isSome(search.metric) || Option.isSome(search.operation) || Option.isSome(search.trace)) return false
 	return viewOf(search) === 'operations' && Option.isSome(search.source) && Option.isNone(search.all)
 }
 
-// How deep the URL goes: the home, then an app's operations, a metric, an operation's traces or a trace, then a span.
+// How deep the URL goes: the root, then All apps overview, an app's operations, a metric, an operation's traces or a trace, then a span.
 export function levelOf(search: Search) {
-	if (Option.isSome(search.span)) return 2
+	if (Option.isSome(search.span) || (Option.isSome(search.trace) && Option.isSome(search.operation))) return 2
 	if (
 		appPageOf(search) ||
 		Option.isSome(search.metric) ||
@@ -163,11 +187,6 @@ export function levelOf(search: Search) {
 		return 1
 	}
 	return 0
-}
-
-// Logs and Metrics also open at the root, but only Runs selects an incident beside the list.
-export function runsHome(search: Search) {
-	return viewOf(search) === 'operations' && levelOf(search) === 0
 }
 
 export type ListOverview = typeof ListOverview.Type
@@ -216,7 +235,6 @@ const recentFirst = pipe(
 
 // What the device keeps for the next launch, all of one range: the operations with a few safe trace rows, the runs, and the metrics and one metric's chart once read. No logs, spans, failure messages or trace labels.
 export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique symbol}>('scope/SavedScope')({
-	activity: Schema.OptionFromOptionalKey(ActivityOverview),
 	// The last hour and the incidents, without what a failure said.
 	hour: Schema.OptionFromOptionalKey(Hour),
 	incidents: Schema.OptionFromOptionalKey(Incidents),
@@ -228,7 +246,6 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 	// The live reads of the route, each read the route doesn't watch kept from the copy before when it is of the same range.
 	static keep(
 		current: {
-			readonly activity: Option.Option<ActivityOverview>
 			readonly hour: Option.Option<Hour>
 			readonly incidents: Option.Option<Incidents>
 			readonly metric: Option.Option<MetricDetail>
@@ -240,7 +257,6 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 	) {
 		const kept = Option.filter(previous, copy => copy.range === current.range)
 		return SavedScope.make({
-			activity: Option.orElse(current.activity, () => Option.flatMap(kept, Struct.get('activity'))),
 			hour: Option.orElse(current.hour, () => Option.flatMap(previous, Struct.get('hour'))),
 			incidents: pipe(
 				current.incidents,
@@ -322,7 +338,6 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	const activityAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'activity.watch', range))
 	const hourAtom = liveAtom(shell, Client, 'activity.hour', {first: Option.none()})
 	const incidentsAtom = liveAtom(shell, Client, 'activity.incidents')
 	const overviewAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'telemetry.watch', range))
@@ -339,7 +354,6 @@ const makeReads = Effect.fnUntraced(function* () {
 		return Option.some(
 			SavedScope.keep(
 				{
-					activity: read(activityAtoms(range)),
 					hour: read(hourAtom),
 					incidents: read(incidentsAtom),
 					metric: Predicate.isUndefined(metric)
@@ -355,9 +369,6 @@ const makeReads = Effect.fnUntraced(function* () {
 	})
 	return {
 		account: shell.account,
-		activity: Atom.family((range: TimeFrame) =>
-			saved.read(activityAtoms(range), copy => (copy.range === range ? copy.activity : Option.none()))
-		),
 		diagnostic: Atom.family((query: DiagnosticQuery) => liveAtom(shell, Client, 'telemetry.diagnostic', query)),
 		// The last hour, or a past one from its first minute, which no copy holds.
 		hour: Atom.family((first: Option.Option<number>) =>
@@ -377,7 +388,13 @@ const makeReads = Effect.fnUntraced(function* () {
 		),
 		savedSignOut: () => registry.get(saved.signOut),
 		sourceLogs: (query: SourceLogQuery) =>
-			Client.runtime.atom(Effect.flatMap(Client, call => call('telemetry.searchLogs', query))),
+			shell.stream(Client.runtime, get =>
+				keepValueThroughOutages(
+					get,
+					Stream.fromEffect(Effect.flatMap(Client, call => call('telemetry.searchLogs', query))),
+					reconnectOnDrop
+				)
+			),
 		trace: Atom.family((query: TimelineQuery) => liveAtom(shell, Client, 'telemetry.trace', query))
 	}
 })

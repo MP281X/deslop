@@ -16,6 +16,7 @@ import {
 
 import {Atom, AtomRegistry} from 'effect/reactivity'
 
+import {isDropped} from '@deslop/runtime/client/live-stream'
 import {SnapshotError} from '@deslop/runtime/client/snapshot'
 
 import {DocumentId, FlightsError} from '#flights/contract.ts'
@@ -28,6 +29,17 @@ const EXTENSIONS = {
 } satisfies Record.ReadonlyRecord<DocumentMime, string>
 const PARTIAL = '.partial'
 const TICKET_FAILED = 'The ticket could not be kept on this iPhone.'
+
+// Wait for a dropped connection only for the sign-in that asked. Disk failures, missing tickets
+// and refusals need action. The live board starts another sync when a longer outage ends.
+export function resumeTicketRead(active: () => boolean) {
+	return <E>(read: Effect.Effect<BookingDocument, E>) =>
+		Effect.retry(read, {
+			schedule: Schedule.min([Schedule.exponential('1 second'), Schedule.spaced('10 seconds')]),
+			times: 16,
+			while: error => isDropped(error) && active()
+		})
+}
 
 // The folder the tickets live in, by file name; every call may throw.
 export type TicketDisk = {
@@ -129,22 +141,22 @@ export function makeTickets(disk: TicketDisk) {
 				yield* Effect.try({catch: cause => SnapshotError.make({cause}), try: disk.clear})
 			})
 		),
-		// Keeps these tickets and drops the rest; a ticket that fails is tried again a few times, then on the next board. A sign-out stops it.
+		// Downloads and keeps one ticket on this iPhone without opening it.
+		download: <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) => Effect.asVoid(fetch(id, read)),
+		// Keep downloaded history until its booking leaves the board. A sign-out stops pending downloads.
 		keep: Effect.fnUntraced(
-			function* <E>(ids: readonly DocumentId[], read: (id: DocumentId) => Effect.Effect<BookingDocument, E>) {
+			function* <E>(
+				ids: readonly DocumentId[],
+				read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
+				retained: readonly DocumentId[] = ids
+			) {
 				const at = MutableRef.get(epoch)
-				function current() {
-					return at === MutableRef.get(epoch)
-				}
-				yield* lock.withPermit(prune(at, ids))
+				yield* lock.withPermit(prune(at, retained))
 				yield* Effect.forEach(
 					ids,
 					id =>
-						current()
-							? fetch(id, read(id)).pipe(
-									Effect.retry({schedule: Schedule.exponential('2 seconds'), times: 3, while: current}),
-									Effect.ignore({log: 'Warn', message: TICKET_FAILED})
-								)
+						at === MutableRef.get(epoch)
+							? Effect.ignore(fetch(id, read(id)), {log: 'Warn', message: TICKET_FAILED})
 							: Effect.void,
 					{concurrency: 1, discard: true}
 				)

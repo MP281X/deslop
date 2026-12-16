@@ -1,236 +1,604 @@
-import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
+import {SLOTS} from '@deslop/components/board'
 import {percentOf} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
+import {historyPlot, historyAxis, historyTicks, historyReference, MirrorChart} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {list, meter} from '@deslop/components/native/pane'
+import {list, type Content} from '@deslop/components/native/pane'
 import type {ColumnLayout} from '@deslop/components/native/split'
-import {system} from '@deslop/components/native/swift-ui'
+import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {shownItem} from '@deslop/components/panes'
+import {iphonePalettes} from '@deslop/components/tokens'
 
 import type {DeployScreen} from '#app'
+import {HOUR} from '#reads'
 
-import {SECTIONS, cornerOf, markOf, recognizable, rowLabel, symbolOf} from '#inventory/screen.ts'
+import {
+	CAPACITY_MIDPOINT,
+	capacityAxis,
+	capacityBands,
+	capacityPoints,
+	hasReadings,
+	LABEL,
+	sortLabel,
+	subtree,
+	peakSlot,
+	peakTone,
+	ranked,
+	timeline
+} from './screen.ts'
+import type {Metric, Series, TimelineMetric} from './screen.ts'
+
+import type {AppId} from '#inventory/contract.ts'
+import {
+	JOB_SYMBOL,
+	RESTART_SYMBOL,
+	SECTIONS,
+	cornerOf,
+	markOf,
+	processMark,
+	rowLabel,
+	symbolOf
+} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import type {Directory} from '#machine/iphone.ts'
-import {MACHINE, RESOURCE_SYMBOLS} from '#machine/screen.ts'
-import type {Resource} from '#machine/screen.ts'
-import {NO_USAGE, bytesLabel, meansOf} from '#metrics/screen.ts'
-import type {Usage} from '#metrics/screen.ts'
+import {MACHINE, RESOURCE_SYMBOLS, fixedLinePoints} from '#machine/screen.ts'
+import type {Board} from '#machine/screen.ts'
+import {bytesLabel} from '#metrics/screen.ts'
 
 type App = DeployScreen['list'][number]
+export type Machine = Option.Option.Value<DeployScreen['machine']>
 
-const FILL = Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
+const FILL = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
-// A meter of the hour's mean at one scale across every row: still reading, not read, or read.
-function gauge(
-	theme: Theme,
-	label: Resource,
-	value: Option.Option<number>,
-	options: {readonly history: DeployScreen['history']; readonly whole: number}
-) {
-	const cpu = label === 'CPU'
-	return system
-		.Stack<never>()
-		.key(label)
-		.prop('spacing', 6)
-		.prop('modifiers', [FILL])
-		.children(
+const RESOURCE_ICON = {cpu: RESOURCE_SYMBOLS.CPU, memory: RESOURCE_SYMBOLS.RAM} as const
+
+export function nativeProcessIcon(theme: Theme, name: string, title = '') {
+	const mark = processMark(name, title)
+	const palette = iphonePalettes[theme.scheme]
+	const backed = mark.pale && theme.scheme === 'light'
+	return Option.match(mark.source, {
+		onNone: () =>
 			system
 				.Image<never>()
-				.prop('systemName', RESOURCE_SYMBOLS[label])
+				.prop('systemName', mark.symbol)
 				.prop('modifiers', [
-					SECONDARY,
-					Modifier.cases.font.make({textStyle: Option.some('caption')}),
-					Modifier.cases.accessibilityHidden.make({hidden: true})
+					Modifier.cases.font.make({size: Option.some(13)}),
+					Modifier.cases.foregroundStyle.make({style: palette.ink2}),
+					Modifier.cases.frame.make({height: Option.some(16), width: Option.some(16)}),
+					HIDDEN
 				]),
-			options.history === 'pending'
-				? system
-						.Stack<never>()
-						.prop('modifiers', [FILL, Modifier.cases.opacity.make({value: 0.4})])
-						.children(meter<never>(system, theme.scheme, 0, {label: `${label} reading`, tone: 'inactive'}))
-				: pipe(
-						value,
-						Option.filter(() => options.whole > 0),
-						Option.match({
-							onNone: () =>
-								text('—', [SECONDARY, Modifier.cases.accessibilityLabel.make({label: `${label} not read`})]),
-							onSome: found =>
-								meter<never>(system, theme.scheme, found / options.whole, {
-									label: `${label} ${cpu ? percentOf(found) : bytesLabel(found)}`,
-									tone: cpu ? 'progress' : 'scheduled'
-								})
-						})
-					)
-		)
-}
-
-// A row of the list: its mark, which names our own apps by itself, then the hour's CPU and RAM, or when a job runs.
-function overviewRow(
-	theme: Theme,
-	options: {
-		// The machine's disks, what they hold now beside the hour's CPU and RAM; a workload has none of its own.
-		readonly disk: Option.Option<{readonly total: number; readonly used: Option.Option<number>}>
-		readonly history: DeployScreen['history']
-		readonly id: string
-		readonly label: string
-		readonly mark: ReturnType<typeof LogoTile<never>>
-		readonly name: Option.Option<string>
-		readonly trailing: Option.Option<string>
-		readonly usage: Usage
-		readonly whole: {readonly cpu: number; readonly memory: number}
-	}
-) {
-	return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
-		.key(options.id)
-		.prop('spacing', 12)
-		.prop('modifiers', [
-			Modifier.cases.rowAnchor.make({key: options.id}),
-			Modifier.cases.tag.make({tag: options.id}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.accessibilityElement.make({children: 'combine'}),
-			Modifier.cases.accessibilityLabel.make({label: options.label})
-		])
-		.children(
-			options.mark,
+		onSome: src =>
 			system
-				.Column<never>()
-				.prop('alignment', 'leading')
-				.prop('spacing', 4)
+				.Stack<never>()
 				.prop('modifiers', [
-					Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+					HIDDEN,
+					Modifier.cases.frame.make({height: Option.some(16), width: Option.some(16)}),
+					...(backed
+						? [
+								Modifier.cases.background.make({
+									cornerRadius: Option.some(4),
+									shape: Option.some('roundedRectangle'),
+									style: iphonePalettes.dark.group
+								})
+							]
+						: [])
 				])
 				.children(
-					...Option.toArray(Option.map(options.name, name => text(name))),
-					Option.match(options.trailing, {
-						onNone: () =>
-							(theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
-								.prop('spacing', 12)
-								.children(
-									...Option.toArray(
-										Option.map(options.disk, disk =>
-											gauge(theme, 'Disk used', disk.used, {history: options.history, whole: disk.total})
-										)
-									),
-									gauge(theme, 'CPU', options.usage.cpu, {history: options.history, whole: options.whole.cpu}),
-									gauge(theme, 'RAM', options.usage.memory, {history: options.history, whole: options.whole.memory})
-								),
-						// A job's next run or a port's state ends the row, across the gauges' width, as on the web.
-						onSome: line =>
-							text(line, [
-								SECONDARY,
-								Modifier.cases.monospacedDigit.make({}),
-								Modifier.cases.frame.make({alignment: Option.some('trailing'), maxWidth: Option.some(Infinity)})
-							])
-					})
+					system.sourceImage<never>(src, [
+						Modifier.cases.frame.make({height: Option.some(14), width: Option.some(14)}),
+						HIDDEN
+					])
 				)
-		)
-}
-
-function appRow(theme: Theme, screen: DeployScreen, app: App, usage: Usage) {
-	const mark = markOf(app.title, Option.some(app.item))
-	const corner = cornerOf(app)
-	return overviewRow(theme, {
-		disk: Option.none(),
-		history: screen.history,
-		id: app.id,
-		label: rowLabel(app),
-		mark: LogoTile<never>(system, {
-			...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
-			...(Predicate.isNotUndefined(corner.state) ? {state: corner.state} : {}),
-			...(Predicate.isUndefined(corner.state) && Predicate.isNotUndefined(corner.badge) ? {badge: corner.badge} : {}),
-			scheme: theme.scheme,
-			symbol: app.job ? 'arrow.clockwise' : symbolOf(app.title)
-		}),
-		name: Option.liftPredicate(app.title, () => !recognizable(app.title, app.item)),
-
-		// A job says when it runs next, a port that it listens.
-		trailing: Option.liftPredicate(
-			app.job ? app.next.text : app.status.text,
-			() => app.job || app.item.kind === 'port'
-		),
-		usage,
-		whole: {cpu: 100, memory: Option.getOrUndefined(screen.machine)?.memoryTotal ?? 0}
 	})
 }
 
-function group(
-	key: string,
-	title: string,
-	age: Option.Option<string>,
-	rows: readonly ReturnType<typeof overviewRow>[]
+// With no readouts or raw counts Swift Charts uses the fixed domain without a scrubber.
+function nativeSparkline(
+	theme: Theme,
+	points: Series,
+	capacity: number,
+	metric: Metric,
+	options: {readonly label: string; readonly pending?: boolean}
 ) {
+	const palette = iphonePalettes[theme.scheme]
+	const best = peakSlot(points, capacity)
+
+	const color =
+		palette[
+			Option.getOrUndefined(Option.map(best, found => peakTone(found.fraction))) ??
+				({cpu: 'progress', memory: 'scheduled'} as const)[metric]
+		]
+	const up = fixedLinePoints(points, color, capacity)
+	const frame = Modifier.cases.frame.make({height: Option.some(22), maxWidth: Option.some(Infinity)})
+	if (Array.isReadonlyArrayEmpty(up)) {
+		return text(options.pending === true ? '…' : '—', [
+			SECONDARY,
+			Modifier.cases.font.make({textStyle: Option.some('caption2')}),
+			frame,
+			HIDDEN
+		])
+	}
+	function line(series: typeof up) {
+		return MirrorChart<never>({
+			down: [],
+			history: series === up,
+			label: options.label,
+			line: true,
+			readouts: [],
+			slots: SLOTS,
+			span: HOUR,
+			ticks: [],
+			unit: metric === 'cpu' ? 'percent' : 'bytes',
+			up: series
+		})
+	}
+	// The same domain positions the isolated peak marker at any column width.
+	return system
+		.Overlay<never>()
+		.prop('modifiers', [frame, HIDDEN])
+		.children(
+			line(up),
+			Option.getOrUndefined(Option.map(best, found => line([{color: palette.ink, x: found.index, y: found.fraction}])))
+		)
+}
+
+function nativeRestartBadge(theme: Theme, count: number) {
+	if (count <= 0) return false
+	const palette = iphonePalettes[theme.scheme]
+	const label = `${count === 1 ? '1 restart' : `${count} restarts`} in 1 h`
+	return system
+		.Stack<never>()
+		.prop('spacing', 2)
+		.prop('modifiers', [
+			Modifier.cases.foregroundStyle.make({style: count > 1 ? palette.warning : palette.ink2}),
+			Modifier.cases.fixedSize.make({horizontal: true}),
+			Modifier.cases.accessibilityLabel.make({label})
+		])
+		.children(
+			system
+				.Image<never>()
+				.prop('systemName', RESTART_SYMBOL)
+				.prop('modifiers', [Modifier.cases.font.make({size: Option.some(11), weight: Option.some('medium')}), HIDDEN]),
+			system
+				.Text<never>()
+				.prop('text', String.String(count))
+				.prop('modifiers', [
+					Modifier.cases.font.make({size: Option.some(11), weight: Option.some('medium')}),
+					Modifier.cases.monospacedDigit.make({})
+				])
+		)
+}
+
+function seriesSummary(metric: TimelineMetric, points: Series, capacity: number) {
+	if (capacity <= 0 || !Array.some(points, Option.isSome)) return `${LABEL[metric]} not read`
+	return Option.match(peakSlot(points, capacity), {
+		onNone: () => `${LABEL[metric]} idle`,
+		onSome: found => `${LABEL[metric]} peak ${metric === 'cpu' ? percentOf(found.value) : bytesLabel(found.value)}`
+	})
+}
+
+function resourceHeaderIcon(theme: Theme, screen: DeployScreen, metric: Metric) {
+	const palette = iphonePalettes[theme.scheme]
+	const sorted = Option.filter(screen.sort, current => current.metric === metric)
+	const ascending = Option.exists(sorted, Struct.get('ascending'))
+	const label = sortLabel(sorted, metric)
+	return screen.order(
+		system
+			.Button<never>()
+			.prop('modifiers', [
+				Modifier.cases.buttonStyle.make({style: 'plain'}),
+				Modifier.cases.accessibilityLabel.make({label})
+			])
+			.children(
+				system
+					.Stack<never>()
+					.prop('spacing', 3)
+					.children(
+						system
+							.Image<never>()
+							.prop('systemName', RESOURCE_ICON[metric])
+							.prop('modifiers', [
+								Modifier.cases.font.make({size: Option.some(12)}),
+								Modifier.cases.foregroundStyle.make({style: Option.isSome(sorted) ? palette.ink : palette.ink2}),
+								HIDDEN
+							]),
+						Option.isSome(sorted) &&
+							system
+								.Image<never>()
+								.prop('systemName', ascending ? 'arrow.up' : 'arrow.down')
+								.prop('modifiers', [
+									Modifier.cases.font.make({size: Option.some(10), weight: Option.some('semibold')}),
+									Modifier.cases.foregroundStyle.make({style: palette.ink}),
+									HIDDEN
+								])
+					)
+			),
+		'buttonPress',
+		metric
+	)
+}
+
+export function resourceBands(theme: Theme, machine: Machine, board: Board, id: Option.Option<AppId>) {
+	const palette = iphonePalettes[theme.scheme]
+	const bands = capacityBands(board, machine, id)
+	if (!hasReadings(bands)) return text('No readings in the last hour', [SECONDARY, FILL])
+	return system
+		.Column<never>()
+		.prop('spacing', 16)
+		.children(
+			...Array.map(bands, band =>
+				system
+					.Stack<never>()
+					.key(band.metric)
+					.prop('spacing', 8)
+					.prop('modifiers', [
+						Modifier.cases.accessibilityLabel.make({label: seriesSummary(band.metric, band.points, band.capacity)})
+					])
+					.children(
+						system
+							.Image<never>()
+							.prop('systemName', RESOURCE_SYMBOLS[band.note])
+							.prop('modifiers', [
+								Modifier.cases.font.make({size: Option.some(16)}),
+								SECONDARY,
+								Modifier.cases.frame.make({width: Option.some(24)})
+							]),
+						historyPlot(capacityPoints(band, palette), SLOTS, CAPACITY_MIDPOINT)
+					)
+			),
+			historyAxis(capacityAxis(board), 32, CAPACITY_MIDPOINT)
+		)
+}
+
+function previewRow(screen: DeployScreen, app: App, content: Content<never>) {
+	const modifiers = [NO_SEPARATOR, Modifier.cases.rowAnchor.make({key: app.id})]
+	if (Predicate.isUndefined(app.previewUrl)) {
+		return system.Group<never>().key(app.id).prop('modifiers', modifiers).children(content)
+	}
+	return screen.openUrl(
+		system
+			.Button<never>()
+			.key(app.id)
+			.prop('modifiers', [...modifiers, Modifier.cases.buttonStyle.make({style: 'plain'})])
+			.children(content),
+		'buttonPress',
+		app.previewUrl
+	)
+}
+
+function workloadRows(
+	theme: Theme,
+	screen: DeployScreen,
+	machine: Machine,
+	board: Board,
+	series: Record<Metric, Series> & {readonly app: App},
+	colWidth: number
+) {
+	const palette = iphonePalettes[theme.scheme]
+	const proc = subtree(board, series.app.item, screen)
+
+	const mark = markOf(series.app.title, Option.some(series.app.item))
+	const corner = cornerOf(series.app)
+	const tile = LogoTile<never>(system, {
+		...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
+		...(Predicate.isNotUndefined(corner.state) ? {state: corner.state} : {}),
+		scheme: theme.scheme,
+		symbol: symbolOf(series.app.title)
+	})
+	function tracks(title: string, values: Record<Metric, Series>, options: {readonly pending?: boolean} = {}) {
+		return system
+			.Stack<never>()
+			.prop('spacing', 8)
+			.children(
+				theme.large && system.Spacer<never>(),
+				...Array.map(['cpu', 'memory'] as const, metric =>
+					system
+						.Column<never>()
+						.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(colWidth)})])
+						.children(
+							nativeSparkline(theme, values[metric], metric === 'cpu' ? 100 : machine.memoryTotal, metric, {
+								label: `${title} ${LABEL[metric]}`,
+								...options
+							})
+						)
+				),
+				historyReference(CAPACITY_MIDPOINT)
+			)
+	}
+	const rootRow = (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+		.key(series.app.id)
+		.prop('spacing', 8)
+		.prop('modifiers', [
+			...(proc.hasChildren || series.app.section === 'Previews'
+				? []
+				: [
+						NO_SEPARATOR,
+						Modifier.cases.rowAnchor.make({key: series.app.id}),
+						Modifier.cases.tag.make({tag: series.app.id})
+					]),
+			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			Modifier.cases.accessibilityLabel.make({
+				label: Array.join(
+					[
+						proc.hasChildren && series.app.section !== 'Previews'
+							? `${proc.action} processes, ${rowLabel(series.app)}`
+							: rowLabel(series.app),
+						seriesSummary('cpu', series.cpu, 100),
+						seriesSummary('memory', series.memory, machine.memoryTotal)
+					],
+					', '
+				)
+			})
+		])
+		.children(
+			system
+				.Stack<never>()
+				.prop('spacing', 6)
+				.prop('modifiers', [FILL])
+				.children(
+					tile,
+					system
+						.Text<never>()
+						.prop('text', series.app.title)
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
+							...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 1})])
+						]),
+					nativeRestartBadge(theme, series.app.restarts)
+				),
+			tracks(series.app.title, series)
+		)
+
+	const root =
+		proc.hasChildren && series.app.section !== 'Previews'
+			? system
+					.ContextMenu<never>()
+					.key(series.app.id)
+					.prop('modifiers', [NO_SEPARATOR, Modifier.cases.rowAnchor.make({key: series.app.id})])
+					.children(
+						system
+							.Slot<never>()
+							.prop('name', 'trigger')
+							.children(
+								screen.toggleCollapse(
+									system
+										.Button<never>()
+										.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'plain'})])
+										.children(rootRow),
+									'buttonPress',
+									proc.id
+								)
+							),
+						system
+							.Slot<never>()
+							.prop('name', 'items')
+							.children(
+								screen.selection.select(
+									system.Button<never>().prop('label', 'Show details').prop('systemImage', 'info.circle'),
+									'buttonPress',
+									series.app.id
+								)
+							)
+					)
+			: rootRow
+	const children = Array.map(proc.rows, entry => {
+		const rowKey = `${series.app.id}:${entry.row.key}`
+		const indent = Number.min(5, Number.increment(entry.depth)) * 12
+
+		return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+			.key(rowKey)
+			.prop('spacing', 8)
+			.prop('modifiers', [
+				NO_SEPARATOR,
+				Modifier.cases.rowAnchor.make({key: rowKey}),
+				Modifier.cases.accessibilityElement.make({children: 'combine'}),
+				Modifier.cases.accessibilityLabel.make({
+					label: Array.join(
+						[
+							entry.row.stopped ? `${entry.title}, stopped` : entry.title,
+							seriesSummary('cpu', entry.row.cpu, 100),
+							seriesSummary('memory', entry.row.memory, machine.memoryTotal)
+						],
+						', '
+					)
+				})
+			])
+			.children(
+				system
+					.Stack<never>()
+					.prop('spacing', 6)
+					.prop('modifiers', [FILL, Modifier.cases.padding.make({leading: Option.some(indent)})])
+					.children(
+						nativeProcessIcon(theme, entry.row.label.name, entry.title),
+						system
+							.Text<never>()
+							.prop('text', entry.title)
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+								Modifier.cases.foregroundStyle.make({style: palette.ink2}),
+								...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 1})])
+							]),
+						entry.row.stopped &&
+							system
+								.Image<never>()
+								.prop('systemName', 'stop')
+								.prop('modifiers', [
+									Modifier.cases.font.make({size: Option.some(10)}),
+									Modifier.cases.foregroundStyle.make({style: palette.ink3}),
+									HIDDEN
+								])
+					),
+				tracks(entry.title, entry.row, {pending: proc.pending})
+			)
+	})
+	return [
+		series.app.section === 'Previews' ? previewRow(screen, series.app, rootRow) : root,
+		proc.error && text('Process history incomplete', [SECONDARY]),
+		...children
+	]
+}
+
+function simpleRow(screen: DeployScreen, theme: Theme, app: App) {
+	const mark = app.job ? undefined : markOf(app.title, Option.some(app.item))
+	const corner = cornerOf(app)
+
+	const content = (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+		.key(app.id)
+		.prop('spacing', 10)
+		.prop('modifiers', [
+			...(app.section === 'Previews'
+				? []
+				: [Modifier.cases.rowAnchor.make({key: app.id}), Modifier.cases.tag.make({tag: app.id})]),
+			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			Modifier.cases.accessibilityElement.make({children: 'combine'}),
+			Modifier.cases.accessibilityLabel.make({label: `${rowLabel(app)}, ${app.trailing}`})
+		])
+		.children(
+			LogoTile<never>(system, {
+				...(Predicate.isNotUndefined(mark) && {pale: mark.pale, source: mark.source}),
+				...(Predicate.isNotUndefined(corner.state) ? {state: corner.state} : {}),
+				scheme: theme.scheme,
+				symbol: app.job ? JOB_SYMBOL : symbolOf(app.title)
+			}),
+			system
+				.Text<never>()
+				.prop('text', app.title)
+				.prop('modifiers', [FILL, ...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 1})])]),
+			nativeRestartBadge(theme, app.restarts),
+			system
+				.Text<never>()
+				.prop('text', app.trailing)
+				.prop('modifiers', [
+					SECONDARY,
+					Modifier.cases.monospacedDigit.make({}),
+					Modifier.cases.lineLimit.make({limit: 1}),
+					Modifier.cases.minimumScaleFactor.make({factor: 0.85}),
+					Modifier.cases.fixedSize.make({horizontal: true})
+				])
+		)
+	return app.section === 'Previews' ? previewRow(screen, app, content) : content
+}
+
+function group(key: string, title: string, age: Option.Option<string>, rows: Content<never>) {
 	return system
 		.Section<never>()
 		.key(key)
 		.children(
-			// The heading, with how old the list is at its end once it isn't live.
-			system
-				.Slot<never>()
-				.prop('name', 'header')
-				.children(
-					system.Stack<never>().children(
-						text(title, [SECONDARY]),
-						...Option.match(age, {
-							onNone: () => [],
-							onSome: found => [
-								system.Spacer<never>().prop('minLength', 8),
-								system
-									.Image<never>()
-									.prop('systemName', 'clock')
-									.prop('modifiers', [SECONDARY, Modifier.cases.accessibilityHidden.make({hidden: true})]),
-								text(found, [SECONDARY, Modifier.cases.monospacedDigit.make({})])
-							]
-						})
-					)
-				),
+			!String.isEmpty(title) &&
+				system
+					.Slot<never>()
+					.prop('name', 'header')
+					.children(
+						system
+							.Stack<never>()
+							.children(
+								text(title, [SECONDARY]),
+								...Option.match(age, {
+									onNone: () => [],
+									onSome: found => [
+										system.Spacer<never>().prop('minLength', 8),
+										system.Image<never>().prop('systemName', 'clock').prop('modifiers', [SECONDARY, HIDDEN]),
+										text(found, [SECONDARY, Modifier.cases.monospacedDigit.make({})])
+									]
+								})
+							)
+					),
 			system.Slot<never>().prop('name', 'content').children(rows)
 		)
 }
 
-// The list: the machine, then each group of workloads, those that need a look first.
+// The overview list: machine last-hour histories (icons only), time-aligned app & expanded process table, then jobs/ports.
 export function home(screen: DeployScreen, directory: Directory, layout: ColumnLayout) {
-	const history = Option.flatMap(screen.machine, Struct.get('history'))
-	const means = meansOf(Option.getOrUndefined(history)?.samples ?? [])
-	const groups = Array.groupBy(screen.list, Struct.get('section'))
+	const board = Option.getOrUndefined(directory.board)
+	const host = Option.getOrUndefined(screen.machine)
+	const ready = Predicate.isNotUndefined(board) && Predicate.isNotUndefined(host)
+	const colWidth = layout.beside ? 64 : 76
+
+	const axis = ready ? Array.filter(capacityAxis(board), (_tick, index) => index !== 1) : []
+	const trackedApps = ready
+		? pipe(
+				screen.list,
+				Array.filter(app => !app.job && app.item.kind !== 'port'),
+				Array.map(app => ({...timeline(board, Option.some(itemOwner(app.item))), app})),
+				rows => Option.match(screen.sort, {onNone: () => rows, onSome: sort => ranked(rows, sort)})
+			)
+		: Array.empty()
+
+	const remaining = pipe(
+		screen.list,
+		Array.filter(app => !ready || app.job || app.item.kind === 'port'),
+		Array.groupBy(Struct.get('section'))
+	)
+
 	return list<never>(system, {
 		key: 'home',
 		rows: [
-			...Option.toArray(
-				Option.map(screen.machine, machine =>
-					group('machine', machine.name, screen.age, [
-						overviewRow(directory.theme, {
-							disk: Option.some({total: machine.diskTotal, used: machine.diskUsed}),
-							history: screen.history,
-							id: MACHINE,
-							label: machine.name,
-							mark: LogoTile<never>(system, {scheme: directory.theme.scheme, symbol: 'server.rack'}),
-							name: Option.none(),
-
-							trailing: Option.none(),
-							usage: means.machine,
-							whole: {cpu: 100, memory: Number.max(1, machine.memoryTotal)}
-						})
-					])
-				)
-			),
+			Predicate.isNotUndefined(host) &&
+				group('machine', host.name, screen.age, [
+					system
+						.Column<never>()
+						.key(MACHINE)
+						.prop('modifiers', [
+							NO_SEPARATOR,
+							Modifier.cases.rowAnchor.make({key: MACHINE}),
+							Modifier.cases.tag.make({tag: MACHINE}),
+							Modifier.cases.contentShape.make({shape: 'rectangle'})
+						])
+						.children(
+							Option.match(directory.board, {
+								onNone: () =>
+									text(screen.history === 'pending' ? 'Reading history…' : 'History unavailable', [SECONDARY, FILL]),
+								onSome: found => resourceBands(directory.theme, host, found, Option.none())
+							})
+						)
+				]),
+			ready &&
+				Array.isReadonlyArrayNonEmpty(trackedApps) &&
+				group('workloads', '', Option.none(), [
+					system
+						.Stack<never>()
+						.key('sort')
+						.prop('spacing', 8)
+						.prop('modifiers', [NO_SEPARATOR])
+						.children(
+							system.Spacer<never>(),
+							...Array.map(['cpu', 'memory'] as const, metric =>
+								system
+									.Column<never>()
+									.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(colWidth)})])
+									.children(resourceHeaderIcon(directory.theme, screen, metric))
+							),
+							historyReference(CAPACITY_MIDPOINT, {hidden: true})
+						),
+					...Array.flatMap(trackedApps, row => workloadRows(directory.theme, screen, host, board, row, colWidth)),
+					system
+						.Stack<never>()
+						.key('time')
+						.prop('spacing', 8)
+						.prop('modifiers', [NO_SEPARATOR])
+						.children(
+							system.Spacer<never>(),
+							...Array.makeBy(2, () =>
+								historyTicks(axis).prop('modifiers', [Modifier.cases.frame.make({width: Option.some(colWidth)})])
+							),
+							historyReference(CAPACITY_MIDPOINT, {hidden: true})
+						)
+				]),
 			...Array.map(SECTIONS, title => {
-				const rows = groups[title] ?? []
+				const rows = remaining[title] ?? []
 				if (Array.isReadonlyArrayEmpty(rows)) return false
-
 				return group(
 					title,
 					title,
 					Option.none(),
-					Array.map(rows, app => appRow(directory.theme, screen, app, means.apps[itemOwner(app.item)] ?? NO_USAGE))
+					Array.map(rows, app => simpleRow(screen, directory.theme, app))
 				)
 			})
 		],
-		selection: {
-			id: shownItem<string>({beside: layout.beside, chosen: screen.selection.id, opensOn: Option.some(MACHINE)}),
-			select: screen.chosen
-		}
+		selection: {id: screen.selection.id, select: screen.chosen}
 	})
 }

@@ -1,14 +1,23 @@
-import {Array, DateTime, Number, Option, Order, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, HashSet, Number, Option, Order, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
-import {Component, Mount, UiSchema} from 'effect/ui'
+import {AsyncResult} from 'effect/reactivity'
 
-import {SLOTS} from '@deslop/components/board'
-import type {MirrorTap} from '@deslop/components/web/mirror'
+import {SLOTS, momentLabel} from '@deslop/components/board'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import type {AppId} from '#inventory/contract.ts'
+import {HOUR} from '#reads'
+
+import type {AppId, InventoryItem, ProcessLabel, ProcessTrack} from '#inventory/contract.ts'
+import {INSTANCE_TRACK_PREFIX} from '#inventory/contract.ts'
+import {historyApp, itemOwner} from '#inventory/shared.ts'
 import type {Board} from '#machine/screen.ts'
-import {cpuAt, memoryAt} from '#machine/screen.ts'
-import type {ProcessHistory} from '#metrics/contract.ts'
+import {HIGH_LOAD, NEARLY_FULL, cpuAt, memoryAt, fixedLinePoints} from '#machine/screen.ts'
+import {AppHour, ProcessUsage, ProcessHistory} from '#metrics/contract.ts'
+import type {AppRead} from '#metrics/screen.ts'
+import {checkedSince} from '#processes/screen.ts'
+import {processList} from '#processes/shared.ts'
+
+export const LABEL = {cpu: 'CPU', memory: 'RAM', storage: 'Disk'} as const
 
 export type Metric = typeof Metric.Type
 export const Metric = Schema.Literals(['cpu', 'memory'])
@@ -16,18 +25,89 @@ export type TimelineMetric = typeof TimelineMetric.Type
 export const TimelineMetric = Schema.Literals(['cpu', 'memory', 'storage'])
 export type Series = readonly Option.Option<number>[]
 
+export class Sort extends Schema.Class<Sort, {readonly brand: unique symbol}>('deploy/Sort')({
+	ascending: Schema.Boolean,
+	metric: Metric
+}) {}
+
 export function peak(points: Series) {
 	return Array.reduce(points, 0, (top, point) =>
 		Option.match(point, {onNone: () => top, onSome: value => Number.max(top, value)})
 	)
 }
 
+export function peakSlot(points: Series, capacity: number) {
+	if (capacity <= 0) return Option.none<{readonly fraction: number; readonly index: number; readonly value: number}>()
+	const value = peak(points)
+	if (value <= 0) return Option.none<{readonly fraction: number; readonly index: number; readonly value: number}>()
+	return pipe(
+		points,
+		Array.findFirstIndex(Option.contains(value)),
+		Option.map(index => ({fraction: Number.clamp(value / capacity, {maximum: 1, minimum: 0}), index, value}))
+	)
+}
+
+export function peakTone(fraction: number) {
+	if (fraction >= NEARLY_FULL) return 'error' as const
+	if (fraction >= HIGH_LOAD) return 'warning' as const
+	return undefined
+}
+
 export function timeline(board: Board, id: Option.Option<AppId>) {
 	return {cpu: Array.map(board.moments, m => cpuAt(m, id)), memory: Array.map(board.moments, m => memoryAt(m, id))}
 }
 
+// Deploy files readings by the end of each slot. The hour starts one slot before the first end.
+export function capacityAxis(board: Board) {
+	return Array.map([0, SLOTS / 2, SLOTS], offset => momentLabel(board, HOUR, Number.decrement(offset)))
+}
+
+export const CAPACITY_MIDPOINT = '50%'
+
+export function capacityBands(
+	board: Board,
+	machine: {readonly diskTotal: number; readonly memoryTotal: number},
+	id: Option.Option<AppId>
+) {
+	const totals = timeline(board, id)
+	return [
+		{capacity: 100, metric: 'cpu', note: 'CPU', points: totals.cpu},
+		{capacity: machine.memoryTotal, metric: 'memory', note: 'RAM', points: totals.memory},
+		...(Option.isSome(id)
+			? []
+			: [
+					{
+						capacity: machine.diskTotal,
+						metric: 'storage',
+						note: 'Disk used',
+						points: Array.map(board.moments, moment => Option.flatMap(moment, Struct.get('storage')))
+					} as const
+				])
+	] as const
+}
+export type CapacityBand = ReturnType<typeof capacityBands>[number]
+
+export function hasReadings(bands: readonly CapacityBand[]) {
+	return Array.some(bands, band => band.capacity > 0 && Array.some(band.points, Option.isSome))
+}
+
+// Keep measured idle minutes visible. High readings carry a coloured cap without tinting the rest of the hour.
+export function capacityPoints(
+	band: CapacityBand,
+	palette: {readonly error: string; readonly progress: string; readonly warning: string}
+) {
+	return Array.flatMap(fixedLinePoints(band.points, palette.progress, band.capacity), point => {
+		const tone = peakTone(point.y)
+		if (Predicate.isUndefined(tone)) return [{...point, y: Number.max(1 / 42, point.y)}]
+		return [
+			{...point, y: point.y - 0.1},
+			{color: palette[tone], x: point.x, y: 0.1}
+		]
+	})
+}
+
 // Keep brief spikes, even in a minute with just one observation. Missing processes leave a gap.
-export function processPeaks(board: Board, track: ProcessHistory) {
+export function processPeaks(board: Board, track: Pick<ProcessHistory, 'samples'>) {
 	const cpu = Array.makeBy(SLOTS, () => Option.none<number>())
 	const memory = Array.makeBy(SLOTS, () => Option.none<number>())
 	const end = DateTime.toEpochMillis(board.time)
@@ -44,10 +124,6 @@ export function processPeaks(board: Board, track: ProcessHistory) {
 	return {cpu, memory}
 }
 
-class Sort extends Schema.Class<Sort, {readonly brand: unique symbol}>('deploy/Sort')({
-	ascending: Schema.Boolean,
-	metric: Metric
-}) {}
 export function ranked<A extends Record<Metric, Series>>(
 	rows: readonly A[],
 	sort: {readonly ascending: boolean; readonly metric: Metric}
@@ -60,92 +136,166 @@ export function ranked<A extends Record<Metric, Series>>(
 	)
 }
 
-// A disk measurement belongs to the whole machine. CPU and RAM can identify
-// the highest observed process in the expanded workload at this minute.
-export function contributor(
-	rows: readonly (Record<Metric, Series> & {readonly key: string})[],
-	metric: TimelineMetric,
-	index: number
-) {
-	if (metric === 'storage') return Option.none<string>()
-	return pipe(
-		rows,
-		Array.reduce({key: Option.none<string>(), value: 0}, (best, row) => {
-			const value = Option.getOrUndefined(row[metric][index] ?? Option.none()) ?? 0
-			return value > best.value ? {key: Option.some(row.key), value} : best
-		}),
-		Struct.get('key')
-	)
+// Descending peak, then ascending peak, then back to default order.
+export function nextSort(current: Option.Option<Sort>, metric: Metric) {
+	return Option.match(current, {
+		onNone: () => Option.some(Sort.make({ascending: false, metric})),
+		onSome: found => {
+			if (found.metric !== metric) return Option.some(Sort.make({ascending: false, metric}))
+			if (!found.ascending) return Option.some(Sort.make({ascending: true, metric}))
+			return Option.none<Sort>()
+		}
+	})
 }
 
-export function peakPick(row: Record<Metric, Series>, metric: TimelineMetric) {
-	const primary = metric === 'memory' ? 'memory' : 'cpu'
-	const other = primary === 'cpu' ? 'memory' : 'cpu'
-	const chosen = peak(row[primary]) > 0 || Array.every(row[other], Option.isNone) ? primary : other
-	return pipe(
-		row[chosen],
-		Array.findFirstIndex(Option.contains(peak(row[chosen]))),
-		Option.map(index => ({index, metric: chosen}) as const)
-	)
+export function toggleCollapsed(collapsed: readonly AppId[], id: AppId): readonly AppId[] {
+	return Array.contains(collapsed, id) ? Array.filter(collapsed, existing => existing !== id) : [...collapsed, id]
 }
 
-export type Message = typeof Message.Type
-export const Message = UiSchema.TaggedEnum({
-	Pick: {metric: TimelineMetric, process: Schema.Option(Schema.String), slot: Schema.Int},
-	Sort: {metric: Metric}
-})
+export type ProcessRowSeries = {
+	readonly cpu: Series
+	readonly key: string
+	readonly label: ProcessLabel
+	readonly memory: Series
+	readonly parentKey: Option.Option<string>
+	readonly stopped: boolean
+}
 
-// The overview follows just the expanded workload. A late frame belongs to the old selection.
-export const Monitor = Component.define({
-	message: Message,
-	model: Schema.Struct({
-		metric: TimelineMetric,
-		process: Schema.Option(Schema.String),
-		slot: Schema.Option(Schema.Int),
-		sort: Schema.Option(Sort)
-	}),
-	name: 'DeployMonitor',
-	props: Schema.Struct({first: Schema.Int}),
-	restore: false
-}).make({
-	init: () => ({metric: 'cpu' as const, process: Option.none(), slot: Option.none(), sort: Option.none()}),
-	parts: (p, model) => ({
-		...model,
-		focus: p.part((el, key: string, at: {index: number; metric: TimelineMetric}) =>
-			el.on('click', Message.Pick({metric: at.metric, process: Option.some(key), slot: p.props.first + at.index}))
-		),
-		index: pipe(
-			model.slot,
-			Option.map(slot => slot - p.props.first),
-			Option.filter(i => i >= 0 && i < SLOTS),
-			Option.getOrElse(() => Number.decrement(SLOTS))
-		),
-		order: p.part((el, metric: Metric) => el.on('click', Message.Sort({metric}))),
-		watch: p.part((el, metric: TimelineMetric, mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>) =>
-			el.onMount(
-				Mount.map(mount, tap => Message.Pick({metric, process: Option.none(), slot: p.props.first + tap.index}))
-			)
-		)
-	}),
-	update: {
-		Pick: ($, message) =>
-			$.evolve({
-				metric: message.metric,
-				process: message.process,
-				slot: Option.liftPredicate(
-					message.slot,
-					slot => Option.isSome(message.process) || slot !== $.props.first + Number.decrement(SLOTS)
-				)
-			}),
-		Sort: ($, message) =>
-			$.evolve({
-				sort: Option.some(
-					Sort.make({
-						ascending: Option.exists($.model.sort, current => current.metric === message.metric && !current.ascending),
-						metric: message.metric
-					})
-				)
+// Inventory can lead history by a scan. Keep new children visible while their first sample arrives.
+// During a rollout an older executable summary can overlap several newer instance tracks.
+export function appProcesses(board: Board, item: InventoryItem, read: Option.Option<AppRead>) {
+	const hour = pipe(
+		read,
+		Option.filter(found => !isSavedRead(found)),
+		Option.flatMap(AsyncResult.value)
+	)
+	const failed = Option.exists(read, found => AsyncResult.isFailure(found) && !found.waiting && !isSavedRead(found))
+	const error = failed || Option.exists(hour, found => Option.isSome(found.processError))
+	const pending = Option.isSome(historyApp(item)) && Option.isNone(hour) && !failed
+	const tracks = Option.match(hour, {onNone: Array.empty<ProcessHistory>, onSome: Struct.get('processes')})
+	const live = Option.getOrElse(item.processes, Array.empty)
+	const current = Record.fromIterableBy(live, Struct.get('key'))
+	const known = Record.fromIterableBy(tracks, Struct.get('key'))
+	const names = pipe(
+		[...tracks, ...live],
+		Array.filter(row => String.startsWith(row.key, INSTANCE_TRACK_PREFIX)),
+		Array.map(row => row.label.name),
+		HashSet.fromIterable
+	)
+	return {
+		error,
+		pending,
+		rows: pipe(
+			[...tracks, ...Array.filter(live, row => !Record.has(known, row.key))],
+			Array.filter(row => String.startsWith(row.key, INSTANCE_TRACK_PREFIX) || !HashSet.has(names, row.label.name)),
+			Array.map(row => {
+				const measured = current[row.key]
+				const track = known[row.key]
+				const last = Array.last(track?.samples ?? [])
+				const stopped =
+					Predicate.isUndefined(measured) &&
+					Option.isSome(item.processes) &&
+					Option.exists(last, sample => checkedSince(item, sample.time))
+				return {
+					...processPeaks(board, {
+						samples:
+							track?.samples ??
+							(Predicate.isUndefined(measured)
+								? []
+								: Option.toArray(
+										Option.map(item.processesAt, time =>
+											ProcessUsage.make({cpu: measured.cpu, memory: measured.memory, time})
+										)
+									))
+					}),
+					key: row.key,
+					label: measured?.label ?? row.label,
+					parentKey: Option.orElse(row.parentKey, () => measured?.parentKey ?? Option.none<string>()),
+					stopped
+				} satisfies ProcessRowSeries
 			})
+		)
 	}
-})
-export type MonitorParts = Component.Headless.Parts<typeof Monitor>
+}
+
+export function subtree(
+	board: Board,
+	item: InventoryItem,
+	state: {
+		readonly collapsed: readonly AppId[]
+		readonly sort: Option.Option<Sort>
+		readonly track: (id: AppId) => Option.Option<AppRead>
+	}
+) {
+	const id = itemOwner(item)
+	const proc = appProcesses(board, item, state.track(id))
+	const visible = Array.filter(proc.rows, row => !row.stopped || Array.some(row.memory, Option.isSome))
+	const hasChildren = Array.isReadonlyArrayNonEmpty(visible)
+	const expanded = hasChildren && !Array.contains(state.collapsed, id)
+	const rows = expanded
+		? processList(Option.match(state.sort, {onNone: () => visible, onSome: sort => ranked(visible, sort)}))
+		: []
+	return {
+		action: expanded ? 'Collapse' : 'Expand',
+		error: proc.error,
+		expanded,
+		hasChildren,
+		id,
+		pending: proc.pending,
+		rows
+	}
+}
+
+export function sortLabel(sorted: Option.Option<Sort>, metric: Metric) {
+	const label = LABEL[metric]
+	if (Option.isNone(sorted)) return `Sort by peak ${label}, descending`
+	return Option.exists(sorted, Struct.get('ascending')) ? `Clear ${label} sort` : `Sort by peak ${label}, ascending`
+}
+
+// Containers and other visible services outside the sampler have inventory readings only.
+// Keep those observations in this screen for one hour. Never backfill the time before it opened.
+export function inventoryHistory(item: InventoryItem, previous: Option.Option<AppRead>) {
+	const time = Option.getOrUndefined(item.processesAt)
+	const live = Option.getOrUndefined(item.processes)
+	if (Predicate.isUndefined(time) || Predicate.isUndefined(live)) return previous
+	const last = Option.flatMap(previous, AsyncResult.value)
+	if (Option.exists(last, hour => DateTime.isGreaterThanOrEqualTo(hour.time, time))) return previous
+	const after = DateTime.subtract(time, {hours: 1})
+	const known = pipe(last, Option.map(Struct.get('processes')), Option.getOrElse(Array.empty<ProcessHistory>))
+	const current = Record.fromIterableBy(live, Struct.get('key'))
+	const tracks = Record.fromIterableBy(known, Struct.get('key'))
+	const processes = Array.flatMap(
+		[...known, ...Array.filter(live, row => !Record.has(tracks, row.key))],
+		(row: ProcessTrack | ProcessHistory) => {
+			const scan = current[row.key]
+			const retained = Array.filter(tracks[row.key]?.samples ?? [], sample =>
+				DateTime.isGreaterThan(sample.time, after)
+			)
+			const samples = Predicate.isUndefined(scan)
+				? retained
+				: Array.append(retained, ProcessUsage.make({cpu: scan.cpu, memory: scan.memory, time}))
+			if (Array.isReadonlyArrayEmpty(samples)) return []
+			return [
+				ProcessHistory.make({
+					key: row.key,
+					label: scan?.label ?? row.label,
+					parentKey: Option.orElse(row.parentKey, () => scan?.parentKey ?? Option.none<string>()),
+					samples
+				})
+			]
+		}
+	)
+	if (Array.isReadonlyArrayEmpty(processes)) return Option.none<AppRead>()
+	return Option.some(
+		AsyncResult.success(
+			AppHour.make({
+				processError: Option.none(),
+				processes,
+				restartError: Option.none(),
+				restartPending: false,
+				restarts: [],
+				time
+			})
+		)
+	)
+}

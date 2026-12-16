@@ -4,7 +4,8 @@ import {Array, Context, DateTime, Duration, Effect, Function, Layer, Option, Pre
 import type {AiError} from 'effect/ai'
 import type {HttpClient} from 'effect/http'
 
-import {AiGateway, AiUnavailableError, aiFailure} from '@deslop/runtime/server/ai'
+import type {AiUnavailableError} from '@deslop/runtime/server/ai'
+import {AiGateway, aiFailure} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {FlightExtraction, FlightsError, TicketSource} from './contract.ts'
@@ -118,17 +119,7 @@ Return empty lists when the text confirms no flight, train or FlixBus booking. N
 						return FlightExtraction.make(answer.value)
 					},
 					Effect.timeout('75 seconds'),
-					// An extractor attempt has its own cap, inside the import's overall preparation budget.
-					Effect.retry({
-						times: 1,
-						while: cause =>
-							!Schema.is(AiUnavailableError)(cause) &&
-							!(
-								Predicate.isTagged(cause, 'AiError') &&
-								(Predicate.isTagged(cause.reason, 'InvalidRequestError') ||
-									Array.contains(TICKET_REFUSALS, cause.reason._tag))
-							)
-					}),
+					// A timeout may already have incurred a charge. Keep the booking queued for an explicit resend.
 					Effect.mapError(extractionFailure)
 				)
 			})

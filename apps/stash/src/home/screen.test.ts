@@ -1,10 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, String, Struct} from 'effect'
+import {Array, Cause, DateTime, Option, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
+import {Socket} from 'effect/socket'
 
 import {dayOf, inZone} from '@deslop/components/format'
+import {PaneRead} from '@deslop/components/panes'
 
 import {Action, SavedArticle, SavedStash, StashRoute, parentOf} from '#reads'
 
@@ -15,6 +18,7 @@ import {
 	keptFile,
 	landed,
 	noteRow,
+	paneOf,
 	pillLines,
 	settle,
 	tagMatches,
@@ -43,6 +47,7 @@ function note(status: NoteItem['status']) {
 		openUrl: Option.none(),
 		picture: Option.none(),
 		reread: 'none',
+		retryAt: Option.none(),
 		status,
 		summary: '',
 		tags: [],
@@ -132,11 +137,20 @@ it('identifies a saved photo even when the organizer was unavailable', () => {
 		)
 		assert.strictEqual(row.title, `Photo · ${dayOf(photo.createdAt, now)} ${inZone(photo.createdAt, 'second')}`)
 		assert.deepStrictEqual(row.picture, Option.some(`/api/images/${ID}/original`))
-		assert.strictEqual(row.line, 'AI unavailable')
+		assert.strictEqual(row.line, 'Check your AI key in Gateway.')
 	}
 })
 
-it('shows the same failed state with a readable reason for temporary and permanent failures', () => {
+it('shows scheduled reads as pending until they finish or exhaust the schedule', () => {
+	const post = note('failed')
+	const scheduled = libraryRow(
+		NoteItem.make({...post, failure: Option.some('Transient' as const), retryAt: Option.some(post.createdAt)}),
+		post.createdAt
+	)
+	assert.deepStrictEqual(scheduled.indicator, {label: 'Waiting to read', state: 'progress'})
+})
+
+it('shows a readable reason for permanent or exhausted failures', () => {
 	const post = note('failed')
 	for (const scenario of [
 		['Permanent', 'The link points to a private network.', 'The link points to a private network.'],
@@ -186,7 +200,8 @@ it('drops the previous article body before showing the next title', () => {
 	}
 	const next = showing(model, {...model, route: StashRoute.Article({params: {id: second}, search: {}})})
 	assert.isTrue(AsyncResult.isInitial(next.article))
-	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).body, 'Second summary')
+	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).body, '')
+	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).note.description, 'Second summary')
 })
 
 it('uses only bundled marks and retains the original target when a title or byline is an address', () => {
@@ -245,14 +260,15 @@ it('shows the summary while the body loads, and calls it a summary only when the
 	const model = {...listing(AsyncResult.success([ready])), route: StashRoute.Article({params: {id: ID}, search: {}})}
 	const loading = reading(model, ready.createdAt)
 	assert.strictEqual(loading.articleRead._tag, 'Ready')
-	assert.strictEqual(Option.getOrThrow(loading.article).body, 'The summary')
+	assert.strictEqual(Option.getOrThrow(loading.article).body, '')
 	assert.isFalse(Option.getOrThrow(loading.article).summaryOnly)
 	const shown = reading({...model, article: AsyncResult.success('The body')}, ready.createdAt)
 	assert.strictEqual(Option.getOrThrow(shown.article).body, 'The body')
 	assert.strictEqual(Option.getOrThrow(shown.article).note.description, 'The summary')
-	assert.strictEqual(Option.getOrThrow(loading.article).note.description, '')
+	assert.strictEqual(Option.getOrThrow(loading.article).note.description, 'The summary')
 	const same = reading({...model, article: AsyncResult.success(' The summary ')}, ready.createdAt)
-	assert.strictEqual(Option.getOrThrow(same.article).note.description, '')
+	assert.strictEqual(Option.getOrThrow(same.article).note.description, 'The summary')
+	assert.strictEqual(Option.getOrThrow(same.article).body, '')
 })
 
 it('keeps the bodies and pages read last for saves and tags that still exist, newest first', () => {
@@ -354,4 +370,22 @@ it('restores a source’s tag and range from its address, then returns to the li
 	assert.strictEqual(StashRoute.print(parent), '/tags/Travel?range=24h')
 	assert.strictEqual(StashRoute.print(parentOf(parent)), '/?range=24h&view=tags')
 	assert.strictEqual(viewOf(parentOf(parent)), 'tags')
+})
+
+it('keeps the summary and selection through a dropped article read and recovers the body in place', () => {
+	const post = NoteItem.make({...note('ready'), summary: 'From the window'})
+	const model = listing(AsyncResult.success([post]))
+	const dropped: Model['article'] = AsyncResult.failure(
+		Cause.fail(RpcClientError.RpcClientError.make({reason: Socket.SocketReadError.make({cause: 'offline'})}))
+	)
+	assert.deepStrictEqual(paneOf(dropped), PaneRead.Failed({message: 'Reconnecting…', retry: false}))
+	const prior = Option.getOrThrow(reading({...model, article: dropped}, post.createdAt).article)
+	const recovered = Option.getOrThrow(
+		reading({...model, article: AsyncResult.success('## Marseille')}, post.createdAt).article
+	)
+	assert.isTrue(prior.summaryOnly)
+	assert.deepStrictEqual(
+		[prior.note.id, prior.note.description, recovered.note.id, recovered.note.description, recovered.body],
+		[ID, post.summary, ID, post.summary, '## Marseille']
+	)
 })

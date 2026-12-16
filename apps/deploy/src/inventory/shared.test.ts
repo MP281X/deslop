@@ -169,6 +169,16 @@ it('matches published container routes only to host TCP bindings', () => {
 	)
 })
 
+it('lists an idle user job between starts and hides routine packaged timers', () => {
+	const job = {...service('refresh-index.service', 'user'), active: false, scheduled: Option.some(true)}
+	assert.deepStrictEqual(
+		Array.map(workloads([job]), row => row.item.id),
+		[job.id]
+	)
+	assert.deepStrictEqual(workloads([{...job, packaged: Option.some(true)}]), [])
+	assert.deepStrictEqual(workloads([{...job, scheduled: Option.none()}]), [])
+})
+
 it('keeps a user and a system unit of one name apart', () => {
 	const user = service('deslop-app.service', 'user')
 	const system = service('deslop-app.service', 'system')

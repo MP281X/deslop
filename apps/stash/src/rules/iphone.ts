@@ -92,7 +92,7 @@ function rules(
 	)
 }
 
-// The detail's one empty state, said only once the notes are read, as on the web; until then it waits, or says their read failed with Retry.
+// The detail's one empty state, said only once the notes are read, as on the web; until then it waits, or shows the read failure.
 function unavailableColumn(screen: StashScreen, options: Parameters<typeof unavailable<never>>[1]) {
 	return {
 		content: () => unavailable<never>(system, options),
@@ -139,6 +139,7 @@ export function detail(screen: StashScreen, theme: Theme): ColumnOptions<never> 
 						]
 					}),
 				noun: 'Rules',
+				place: `stash:${screen.accountGeneration}:tag:${tag}`,
 				read: screen.pageRead,
 				subtitle: countOf(found.notes.length, 'note', 'notes'),
 				title: tag

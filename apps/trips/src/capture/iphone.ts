@@ -32,7 +32,7 @@ export function shareStatus(screen: TripsScreen) {
 	)
 }
 
-// The share's own way out: Retry with Discard when sending again can help, else Dismiss once it has been read.
+// The share's own way out: Send Again with Discard when sending again can help, else Dismiss once it has been read.
 function shareActions(screen: TripsScreen, scheme: Scheme, share: QueuedShare) {
 	function quiet(label: string) {
 		return screen.dropShare(
@@ -56,7 +56,9 @@ function shareActions(screen: TripsScreen, scheme: Scheme, share: QueuedShare) {
 		.prop('spacing', 8)
 		.children(
 			quiet('Discard'),
-			rowAction<never>(system, {disabled: false, label: 'Retry'}, el => screen.retryShare(el, 'buttonPress', share.id))
+			rowAction<never>(system, {disabled: false, label: 'Send Again'}, el =>
+				screen.retryShare(el, 'buttonPress', share.id)
+			)
 		)
 }
 

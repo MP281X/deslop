@@ -6,6 +6,7 @@ import UIKit
 final class PaneSplitProps: UIBaseViewProps {
   @Field var scopedSearch = false
   @Field var single = false
+  @Field var compactDetail = false
   // What each column shows, so a split mounted in this one's place resumes
   // only the columns that still show the same thing.
   @Field var listPlace = ""
@@ -180,10 +181,10 @@ struct TimelineMark: ViewModifier, Record {
             line.move(to: CGPoint(x: inset, y: middle + gap))
             line.addLine(to: CGPoint(x: inset, y: size.height))
           }
-          context.stroke(line, with: .color(.secondary.opacity(0.65)), lineWidth: 1.5)
+          context.stroke(line, with: .color(Color(uiColor: .systemBlue)), lineWidth: 1.5)
           if stop {
             let ring = CGRect(x: inset - gap, y: middle - gap, width: 2 * gap, height: 2 * gap)
-            context.stroke(Path(ellipseIn: ring), with: .color(.secondary), lineWidth: 2)
+            context.stroke(Path(ellipseIn: ring), with: .color(Color(uiColor: .systemBlue)), lineWidth: 2)
           }
         }
         .accessibilityHidden(true)
@@ -278,6 +279,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
           .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { portrait = $0 }
           .ignoresSafeArea(.keyboard)
       }
+    } else if props.compactDetail {
+      NavigationStack { detail }
     } else {
       // During a fold the size class can change before the new window settles.
       // Keep the compact navigation controller sized to the current proposal.

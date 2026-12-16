@@ -4,11 +4,9 @@ import {Tool, Toolkit} from 'effect/ai'
 
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import {McpFragment, appOnly, appView, renderMcp} from '@deslop/runtime/server/mcp-app'
-import {CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {FlightsError, Mode, ImportError, ImportId, TicketSource} from './contract.ts'
+import {FlightsError, Mode} from './contract.ts'
 import type {FlightList} from './contract.ts'
-import {BookingSource} from './import.ts'
 import {ITINERARY} from './mcp-app.ts'
 import {Flights} from './server.ts'
 import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
@@ -54,24 +52,6 @@ export const itineraryTools = Toolkit.make(
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true)
 		.annotate(Tool.Meta, appView(ITINERARY)),
-	Tool.make('import_booking', {
-		dependencies: [CurrentUser],
-		description:
-			'Import booking text only on explicit request. May use paid extraction and change existing legs. Supply a new UUID per import and reuse it for retries.',
-		failure: Schema.Union([FlightsError, ImportError]),
-		parameters: Schema.Struct({id: ImportId, text: TicketSource.cases.text.fields.text}),
-		success: Schema.Struct({
-			added: Schema.Natural,
-			cancelled: Schema.Natural,
-			removed: Schema.Natural,
-			unchanged: Schema.Natural,
-			unmatchedCancellations: Schema.Natural,
-			updated: Schema.Natural
-		})
-	})
-		.annotate(Tool.Destructive, true)
-		.annotate(Tool.Idempotent, true)
-		.annotate(Tool.Strict, true),
 	Tool.make('itinerary_legs', {
 		description: 'Every coming leg by day, for the itinerary page.',
 		failure: FlightsError,
@@ -142,23 +122,6 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.gen(function* () {
 		const flights = yield* Flights
 		return itineraryTools.of({
-			import_booking: Effect.fnUntraced(function* (input) {
-				const source = TicketSource.cases.text.make({text: input.text})
-				const booking = yield* flights.save(
-					(yield* CurrentUser).id,
-					Effect.succeed(BookingSource.cases.read.make({source, walletPass: false})),
-					'mcp',
-					Option.some({bytes: new TextEncoder().encode(input.text), id: input.id, type: 'text'})
-				)
-				return {
-					added: booking.receipt.inserted.count,
-					cancelled: booking.receipt.cancelled.length,
-					removed: booking.receipt.removed.count,
-					unchanged: booking.receipt.unchanged.count,
-					unmatchedCancellations: booking.receipt.unmatchedCancellations,
-					updated: booking.receipt.updated.count
-				}
-			}),
 			itinerary_legs: Effect.fnUntraced(function* () {
 				const board = itinerary(yield* flights.list, yield* DateTime.now, [])
 				return yield* renderMcp(h => itineraryReply(h, board))

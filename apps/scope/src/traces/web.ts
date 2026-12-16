@@ -27,23 +27,20 @@ import type {ScopeScreen} from '#app'
 import {
 	waterfallTicks,
 	TimelineRow,
-	foldLabel,
 	INDENT_LEVELS,
 	milliseconds,
 	omittedLabel,
 	type Chart,
 	type Disclosures,
 	timelineOf,
-	unitOf,
-	waterfallSpans
+	unitOf
 } from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
 import {levelMark} from '#list/web.ts'
 import {DiagnosticRead, SpanLocator, type TraceId, type TraceSpan} from '#telemetry/contract.ts'
 import {logRows, spanDetail, spanFailureText} from '#telemetry/screen.ts'
-
-export type DetailScreen = ScopeScreen & {disclosures: Disclosures}
+import {brokenSpans} from '#telemetry/shared.ts'
 
 const NavigateSpans = Mount.makeStream(
 	'NavigateScopeSpans',
@@ -91,13 +88,8 @@ const NavigateSpans = Mount.makeStream(
 )
 
 // The log entries read so far, oldest first, with More beneath while there are others.
-export function logs(
-	h: WebHost,
-	screen: DetailScreen,
-	page: ReturnType<typeof logRows>,
-	options: {span?: string} = {}
-) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.failed) return []
+export function logs(h: WebHost, screen: ScopeScreen, page: ReturnType<typeof logRows>, options: {span?: string} = {}) {
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && Predicate.isUndefined(page.problem)) return []
 	return [
 		section(h, 'logs', Predicate.isUndefined(options.span) ? 'Trace logs' : 'Logs', [
 			...Array.map(page.entries, log =>
@@ -117,21 +109,17 @@ export function logs(
 						: screen.disclosures.more(Row.Action(h, {prominent: true}), 'click', options.span)
 					).children('More logs')
 				),
-			page.failed &&
-				Row.Root(h, {key: 'pager'}).children(
-					Row.Content(h).children(Row.Title(h, {text: 'Couldn’t load details', tone: 'error'})),
-					screen.retry(Row.Action(h, {prominent: true}), 'click').children('Retry')
-				)
+			Predicate.isNotUndefined(page.problem) &&
+				Row.Root(h, {key: 'pager'}).children(Row.Content(h).children(Row.Title(h, {text: page.problem, wrap: true})))
 		])
 	]
 }
 
 function attributes(
 	h: WebHost,
-	screen: DetailScreen,
+	screen: ScopeScreen,
 	span: TraceSpan,
-	page: NonNullable<ReturnType<Disclosures['page']>>,
-	options: {failed: boolean}
+	page: NonNullable<ReturnType<Disclosures['page']>>
 ) {
 	const rows = Array.map(
 		spanDetail(
@@ -148,7 +136,7 @@ function attributes(
 				)
 			)
 	)
-	const cause = options.failed ? spanFailureText(span, page.attributes) : undefined
+	const cause = span.status === 'ok' ? undefined : spanFailureText(span, page.attributes)
 	const missing = Option.exists(AsyncResult.value(page.result), DiagnosticRead.isAnyOf(['Missing']))
 	return h.div
 		.class('scope-attributes')
@@ -170,27 +158,19 @@ function attributes(
 }
 
 // Only the span where a failure began gets a striped bar. A wrapper can carry the same error through the entire tree.
-export function spanChart(h: WebHost, screen: DetailScreen, id: TraceId, chart: Chart) {
+export function spanChart(h: WebHost, screen: ScopeScreen, id: TraceId, chart: Chart) {
 	if (Array.isReadonlyArrayEmpty(chart.spans)) return h.p.children('No spans recorded')
-	const plan = waterfallSpans(chart.spans, chart.duration, {
-		active: chart.active,
-		failure: chart.failure,
-		open: screen.spans
-	})
-	const lines = Array.filter(
-		timelineOf(chart.spans, chart.duration),
-		line => !TimelineRow.isAnyOf(['Track'])(line) || Option.isNone(line.span) || plan.drawn(line.id)
-	)
+	const broken = brokenSpans(chart.spans)
+	const lines = timelineOf(chart.spans, chart.duration)
 	const spans = Array.flatMap(lines, line => (TimelineRow.isAnyOf(['Track'])(line) ? Option.toArray(line.span) : []))
 	const picked = Option.map(screen.route.search.span, SpanLocator.key)
-	// Interacting with the default incident makes it the active detail across a fold.
-	return (screen.depth === 0 ? screen.incidents.press(h.div, 'focusin', id) : h.div)
+	return h.div
 		.key(id)
 		.onMount(NavigateSpans({spans}))
 		.class('design-time-waterfall scope-waterfall')
 		.attrs({'aria-label': 'Spans', role: 'group'})
 		.children(
-			Option.exists(picked, key => !plan.drawn(key)) &&
+			Option.exists(picked, key => !Array.some(spans, span => SpanLocator.key(span) === key)) &&
 				h.p.attr('role', 'status').children('No kept span has this locator'),
 			Array.map(lines, line => {
 				if (TimelineRow.isAnyOf(['Heading'])(line)) {
@@ -223,7 +203,7 @@ export function spanChart(h: WebHost, screen: DetailScreen, id: TraceId, chart: 
 					)
 				const span = Option.getOrUndefined(line.span)
 				if (Predicate.isUndefined(span)) return h.div.key(line.id).class('design-time-row').children(line.label, track)
-				const failed = HashSet.has(plan.broken, line.id) || Option.contains(chart.failure, line.id)
+				const failed = HashSet.has(broken, line.id) || Option.contains(chart.failure, line.id)
 				const denied = span.status === 'denied' ? 'denied' : undefined
 				const status = failed ? 'failed' : denied
 				const panel = `scope-details-${line.id}`
@@ -265,23 +245,10 @@ export function spanChart(h: WebHost, screen: DetailScreen, id: TraceId, chart: 
 									),
 								track
 							),
-						h.div
-							.attr('id', panel)
-							.children(Predicate.isNotUndefined(page) && attributes(h, screen, span, page, {failed}))
+						h.div.attr('id', panel).children(Predicate.isNotUndefined(page) && attributes(h, screen, span, page))
 					)
 			}),
-			plan.hidden > 0 &&
-				screen
-					.toggleSpans(h.button, 'click')
-					.key('fold')
-					.class('design-time-fold')
-					.attrs({'aria-expanded': screen.spans ? 'true' : 'false', type: 'button'})
-					.children(foldLabel({hidden: plan.hidden, open: screen.spans})),
-			plan.clipped + chart.omitted > 0 &&
-				h.p
-					.key('clipped')
-					.class('design-time-fold')
-					.attr('role', 'note')
-					.children(omittedLabel(plan.clipped + chart.omitted))
+			chart.omitted > 0 &&
+				h.p.key('clipped').class('design-time-fold').attr('role', 'note').children(omittedLabel(chart.omitted))
 		)
 }

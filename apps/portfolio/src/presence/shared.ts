@@ -48,8 +48,9 @@ export function cursorLayout(
 	return {
 		flipped: over ? x + 16 > viewport.width : labelFlipped,
 		over,
+		upward: cursor.y * viewport.height > viewport.height - 20,
 		x,
-		y: Number.clamp(cursor.y * viewport.height, {maximum: Number.max(0, viewport.height - 20), minimum: 0})
+		y: Number.clamp(cursor.y * viewport.height, {maximum: Number.max(0, viewport.height), minimum: 0})
 	}
 }
 

@@ -22,6 +22,8 @@ import type {PlatformError} from 'effect'
 import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
+import {APP_NAMES} from '@deslop/components/apps'
+
 // Release steps read the registry and the repository's artifacts; the workflow keeps permissions, locks and signing.
 
 export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly brand: unique symbol}>()('ReleaseError', {
@@ -286,7 +288,7 @@ export const missingBuilds = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const root = yield* repositoryRoot
 	const repository = yield* Config.String('GITHUB_REPOSITORY')
-	const apps = yield* releaseApps(root)
+	const apps = Array.intersection(yield* releaseApps(root), APP_NAMES)
 	const missing = Array.getSomes(
 		yield* Effect.forEach(
 			apps,

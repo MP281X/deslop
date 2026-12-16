@@ -1,16 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Function, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Effect, Option, Schema, Struct} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
+import {inZone} from '@deslop/components/format'
+
 import {flightDisappeared} from './contract.ts'
 
-import {boardOf, comingOf, openedFlight, pastOf} from '#connections/shared.ts'
+import {boardOf, comingOf, openedDay, pastOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {boardingPass} from '#pass/screen.ts'
+import {tripDetail} from '#pass/screen.ts'
 import {alertsOf} from '#push/policy.ts'
 
 const BERGAMO = Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'})
@@ -60,14 +62,10 @@ it('leaves the selected flight alone unless it was on the board and then disappe
 	assert.isFalse(flightDisappeared([SECOND], Option.none(), Option.some(FIRST.id)))
 })
 
-it("opens the Live Activity's day link at the flight the day is at, while a flight's own link stays on it", () => {
+it('opens every Live Activity link on the same travel day', () => {
 	assert.deepStrictEqual(
-		[
-			openedFlight(DAY, {day: true, id: FIRST.id}, at('10:00')),
-			openedFlight(DAY, {day: true, id: FIRST.id}, at('11:05')),
-			openedFlight(DAY, {day: false, id: FIRST.id}, at('11:05'))
-		],
-		[FIRST.id, SECOND.id, FIRST.id]
+		[openedDay(DAY, FIRST.id), openedDay(DAY, SECOND.id)],
+		[Option.some(FIRST.id), Option.some(FIRST.id)]
 	)
 	// The board moves to the connection at landing, not an hour after it.
 	assert.deepStrictEqual(
@@ -137,16 +135,13 @@ it('gives an interleaved connection one feeder on the pass and day', () => {
 		flight('33333333', '205', NEWARK, DUBLIN, at('10:00'), at('16:00')),
 		FIRST
 	]
-	const afterLanding = at('11:05')
-	assert.strictEqual(openedFlight(all, {day: true, id: FIRST.id}, afterLanding), SECOND.id)
-	assert.deepStrictEqual(
-		Option.map(boardingPass(FIRST, all, afterLanding).connection, Struct.get('target')),
-		Option.some(SECOND.id)
-	)
+	assert.deepStrictEqual(openedDay(all, SECOND.id), Option.some(FIRST.id))
+	const day = Array.findFirst(itinerary(all, at('11:05'), []).sections, item => item.id === FIRST.id)
+	assert.deepStrictEqual(Array.map(Option.getOrThrow(day).legs, Struct.get('id')), [FIRST.id, SECOND.id])
 })
 
 it.effect(
-	'drops an expired gate at the airport on both halves of the board and on the pass',
+	'separates the last reported gate from the live gate after expiry',
 	Effect.fnUntraced(function* () {
 		const gate = edit(FIRST_AT_GATE, {live: tracking({checkedAt: at('08:14'), departureGate: Option.some('E38')})})
 		const all = [gate, SECOND]
@@ -157,8 +152,15 @@ it.effect(
 		const expired = yield* DateTime.now
 		assert.deepStrictEqual(nextGateExpiry(all, expired), Option.none())
 		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all}), alert => alert.category === 'gate'))
-		const pass = boardingPass(gate, all, expired)
-		assert.isFalse(Array.some(pass.moments, item => Option.exists(item.spot, spot => spot.label === 'Gate')))
+		const list = itinerary(all, expired, [])
+		const leg = list.sections[0]?.legs[0]
+		assert.deepStrictEqual(leg?.gate, Option.some({changed: false, label: 'Gate', value: 'E38'}))
+		assert.strictEqual(
+			Option.getOrUndefined(list.notice),
+			`Live updates overdue. ${leg?.number} last checked ${inZone(at('08:14'), 'day')} at ${inZone(at('08:14'), 'minute')}.`
+		)
+		assert.strictEqual(leg?.state.text, '')
+		assert.deepStrictEqual(list.sections[0]?.badge, Option.none())
 	})
 )
 
@@ -169,11 +171,8 @@ it.effect(
 		yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T00:01:00+01:00')))
 		const now = yield* DateTime.now
 		assert.deepStrictEqual(pastOf([flying], now), [])
-		assert.strictEqual(openedFlight([flying, SECOND], {day: true, id: FIRST.id}, now), FIRST.id)
-		assert.deepStrictEqual(
-			Option.map(boardingPass(flying, [flying], now).status, Struct.get('text')),
-			Option.some('No update since 10:00')
-		)
+		assert.deepStrictEqual(openedDay([flying, SECOND], FIRST.id), Option.some(FIRST.id))
+		assert.deepStrictEqual(itinerary([flying], now, []).upcoming[0]?.legs[0]?.state, {state: 'progress', text: ''})
 		assert.deepStrictEqual(pastOf([FIRST], now), [FIRST])
 		const arrived = edit(flying, {live: tracking({arrivalActual: Option.some(at('22:30')), state: 'landed'})})
 		assert.deepStrictEqual(pastOf([arrived], now), [])
@@ -192,11 +191,8 @@ it('gives the next flight the lead once an overdue airborne report expires, with
 	assert.strictEqual(Option.getOrUndefined(boardOf([overdue, independent], now))?.id, independent.id)
 	const connected = [overdue, onward]
 	assert.strictEqual(Option.getOrUndefined(boardOf(connected, now))?.id, onward.id)
-	assert.strictEqual(openedFlight(connected, {day: true, id: overdue.id}, now), onward.id)
-	assert.deepStrictEqual(
-		Option.map(boardingPass(overdue, connected, now).status, Struct.get('text')),
-		Option.some('No update since 01:44')
-	)
+	assert.deepStrictEqual(openedDay(connected, onward.id), Option.some(overdue.id))
+	assert.deepStrictEqual(itinerary([overdue], now, []).upcoming[0]?.legs[0]?.state, {state: 'progress', text: ''})
 	assert.deepStrictEqual(pastOf(connected, now), [])
 
 	const recent = edit(overdue, {live: tracking({checkedAt: at('04:16'), state: 'airborne'})})
@@ -205,52 +201,40 @@ it('gives the next flight the lead once an overdue airborne report expires, with
 	const lateReport = edit(overdue, {live: tracking({checkedAt: at('04:22'), state: 'airborne'})})
 	assert.strictEqual(Option.getOrUndefined(boardOf([lateReport, onward], at('04:54')))?.id, lateReport.id)
 	assert.strictEqual(Option.getOrUndefined(boardOf([lateReport, onward], at('04:55')))?.id, onward.id)
-	assert.deepStrictEqual(
-		Option.map(boardingPass(lateReport, [lateReport, onward], at('04:55')).status, Struct.get('text')),
-		Option.some('No update since 05:22')
-	)
+	assert.deepStrictEqual(itinerary([lateReport], at('04:55'), []).upcoming[0]?.legs[0]?.state, {
+		state: 'progress',
+		text: ''
+	})
 })
 
 it('keeps the onward flight but stops quoting a change time after the inbound diverts', () => {
 	const diverted = edit(FIRST, {live: tracking({state: 'diverted'})})
 	const all = [diverted, SECOND]
 	const now = at('10:00')
-	assert.strictEqual(openedFlight(all, {day: true, id: SECOND.id}, now), diverted.id)
+	assert.deepStrictEqual(openedDay(all, SECOND.id), Option.some(diverted.id))
 	assert.deepStrictEqual(
-		Option.map(boardingPass(diverted, all, now).connection, Struct.get('subtitle')),
-		Option.some('Connection at risk · Inbound flight diverted')
+		itinerary(all, now, []).upcoming[0]?.legs[0]?.onward,
+		Option.some({instruction: 'Connection at risk', tight: true, wait: ''})
 	)
 	assert.isFalse(Array.some(alertsOf(SECOND, now, {flights: all}), alert => alert.category === 'connection'))
 })
 
 it('lays a flight on its clock: boarding at its gate, the departure beside its seat, then the arrival, the rest as details', () => {
-	const pass = boardingPass(FIRST_AT_GATE, DAY, at('07:00'))
+	const day = Option.getOrThrow(Array.head(itinerary([FIRST_AT_GATE], at('07:00'), []).sections))
+	const pass = tripDetail(day, at('07:00'))
+	const leg = pass.entries[0]?.leg
 	assert.deepStrictEqual(
-		Array.map(pass.moments, item => [
-			item.time,
-			item.name,
-			Option.map(item.spot, spot => `${spot.label} ${spot.value}`)
-		]),
-		[
-			['09:30', 'Boarding', Option.some('Gate E38')],
-			['10:00', 'Milan Bergamo', Option.some('Seat 14C')],
-			['11:00', 'London Stansted', Option.none()]
-		]
+		[leg?.boarding, leg?.departs, leg?.arrives, leg?.seat, Option.getOrUndefined(leg?.gate ?? Option.none())?.value],
+		[Option.some('09:30'), '10:00', '11:00', Option.some('14C'), 'E38']
 	)
 	assert.deepStrictEqual(Array.map(pass.details, Struct.get('label')), ['Terminal', 'Group', 'Aircraft'])
-	assert.deepStrictEqual(pass.places, Option.none())
-	assert.deepStrictEqual(pass.countdown, Option.some('Boarding in 1\u00a0h\u00a030\u00a0min'))
 })
 
-it('says a cancelled onward leg on the connection instead of the change to it', () => {
+it('shows a cancelled onward leg without a change time', () => {
 	const cancelled = edit(SECOND, {live: tracking({state: 'cancelled'})})
-	assert.deepStrictEqual(
-		Option.map(boardingPass(FIRST, [FIRST, cancelled], at('08:00')).connection, found => ({
-			status: found.status,
-			subtitle: found.subtitle
-		})),
-		Option.some({status: Option.some('error' as const), subtitle: 'Cancelled'})
-	)
+	const day = itinerary([FIRST, cancelled], at('08:00'), []).upcoming[0]
+	assert.deepStrictEqual(day?.legs[0]?.onward, Option.none())
+	assert.deepStrictEqual(day?.legs[1]?.state, {state: 'error', text: 'Cancelled'})
 })
 
 // Each row as the list draws it under its day: its times and the line under its route, and how many legs are still to come.
@@ -262,7 +246,7 @@ function rows(now: DateTime.Utc) {
 			Array.map(
 				section.legs,
 				leg =>
-					`${section.title}: ${leg.number} ${leg.ends} ${leg.departs} ${Option.getOrElse(leg.gate, Function.constant('—'))}`
+					`${section.title}: ${leg.number} ${leg.from} → ${leg.to} ${leg.departs} ${Option.getOrUndefined(leg.gate)?.value ?? '—'}`
 			)
 		)
 	}
@@ -271,10 +255,10 @@ function rows(now: DateTime.Utc) {
 it('gives each row its joined number over its ends, its local departure and, until it arrives, its gate, and counts only the legs to come', () => {
 	assert.deepStrictEqual(rows(at('07:00')), {
 		coming: 2,
-		rows: ['Today: FR1234 BGY → STN 10:00 E38', 'Today: FR206 STN → DUB 18:00 —']
+		rows: ['Today: FR1234 Milan Bergamo → London Stansted 10:00 E38', 'Today: FR206 London Stansted → Dublin 18:00 —']
 	})
 	assert.deepStrictEqual(rows(at('12:30')), {
 		coming: 1,
-		rows: ['Today: FR1234 BGY → STN 10:00 —', 'Today: FR206 STN → DUB 18:00 —']
+		rows: ['Today: FR1234 Milan Bergamo → London Stansted 10:00 —', 'Today: FR206 London Stansted → Dublin 18:00 —']
 	})
 })

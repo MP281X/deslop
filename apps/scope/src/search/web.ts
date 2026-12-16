@@ -72,20 +72,28 @@ export const SaveSearch = Mount.makeStream(
 		)
 )
 
-// The app's pages in the sidebar: each view of the list, the open one current, opened in place.
+// The app sidebar links directly to the tools. The tools share the same destinations in their header.
+export function viewLinks(route: ScopeRoute, filter: BrowserParts) {
+	return Array.map(MODES, mode => ({
+		current: filter.mode === mode.id,
+		href: ScopeRoute.print(ScopeRoute.Home({search: viewSearch(route.search, mode.id)})),
+		label: mode.label,
+		press: ((el, event) => filter.changeMode(el, event, mode.id)) satisfies Press,
+		symbol: mode.symbol
+	}))
+}
+
 export function viewPages(route: ScopeRoute, filter: BrowserParts) {
 	return Array.map(
-		MODES,
-		mode =>
+		viewLinks(route, filter),
+		link =>
 			({
+				...link,
 				count: Option.none(),
-				current: filter.mode === mode.id,
-				href: ScopeRoute.print(ScopeRoute.Home({search: viewSearch(route.search, mode.id)})),
-				label: mode.label,
 				mark: Option.none(),
-				press: Option.some(((el, event) => filter.changeMode(el, event, mode.id)) satisfies Press),
+				press: Option.some(link.press),
 				share: Option.none(),
-				symbol: Option.some(mode.symbol),
+				symbol: Option.some(link.symbol),
 				tint: Option.none()
 			}) satisfies NavPage
 	)

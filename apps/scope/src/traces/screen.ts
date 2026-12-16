@@ -33,14 +33,12 @@ import {
 	shortHash
 } from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import type {RowData} from '@deslop/components/row'
 import type {Tone} from '@deslop/components/tokens'
 
-import type {ScopeReadFailure} from '#reads'
+import {keptNotice, type ScopeReadFailure} from '#reads'
 
-import {problemDot} from '#operations/screen.ts'
-import {DiagnosticRead, Side, SpanLocator, TraceRead, TraceSpan, TraceId, appName, sideOf} from '#telemetry/contract.ts'
-import type {OperationTrace, TraceTree} from '#telemetry/contract.ts'
+import {Side, SpanLocator, TraceRead, TraceSpan, TraceId, appName, sideOf} from '#telemetry/contract.ts'
+import type {OperationTrace} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {
 	changePage,
@@ -48,13 +46,10 @@ import {
 	diagnosticSubscriptions,
 	DiagnosticStates,
 	DiagnosticUpdate,
-	failureOf,
 	logRows,
-	recordDiagnostic,
-	spanOf,
-	spanDetail
+	recordDiagnostic
 } from '#telemetry/screen.ts'
-import {brokenSpans, diagnosis} from '#telemetry/shared.ts'
+import {brokenSpans} from '#telemetry/shared.ts'
 
 const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
 // Milliseconds in each unit a duration reads in.
@@ -85,43 +80,29 @@ export function spanStates(spans: readonly TraceSpan[]) {
 	}
 }
 
-// A span's own failure beside its trace's: where the span did not pass and its failure says what the trace's failure line does not.
-export function ownFailure(trace: TraceTree, span: TraceSpan) {
-	const line = pipe(
-		trace.failure,
-		Option.flatMap(locator => Array.findFirst(trace.spans, found => SpanLocator.same(found, locator))),
-		Option.map(failureOf)
-	)
-	return pipe(
-		Option.some(span),
-		Option.filter(found => spanStates(trace.spans)(found) !== 'passed' && Option.isSome(diagnosis(found))),
-		Option.map(failureOf),
-		Option.filter(own => !Option.exists(line, said => said.code === own.code && said.text === own.text))
-	)
-}
-
-// A run's row: its age leads, the duration closes the line and a failed run names its failing span beneath; a run that did not fail has no line.
-export function runRow(trace: OperationTrace, now: DateTime.Utc) {
-	const reason = Option.map(trace.failure, failure => `Failed in ${failure.span}`)
+// A trace's summary never includes diagnostics. Those belong to its expanded spans.
+export function runRow(trace: OperationTrace, now: DateTime.Utc, operation: Option.Option<string>) {
+	const state = Option.isSome(trace.failure) ? SPAN_STATES.failed : SPAN_STATES.passed
+	const title =
+		Option.getOrUndefined(trace.failure)?.span ??
+		Option.getOrUndefined(trace.label) ??
+		Option.getOrUndefined(operation) ??
+		shortHash(trace.id)
+	const age = agoOf(trace.start, now)
+	const duration = durationOf(trace.duration)
 	return {
-		...({
-			id: `trace:${trace.id}`,
-			line: Option.getOrElse(reason, Function.constant('')),
-			overline: Option.none(),
-			problem: problemDot(Option.getOrElse(reason, Function.constant('')), {failed: Option.isSome(reason)}),
-			summary: Option.none(),
-			title: agoOf(trace.start, now),
-			trailing: Option.some(durationOf(trace.duration))
-		} satisfies RowData<`trace:${TraceId}`>),
-		// For the web's slowest runs: the span a failed run broke in, its duration drawn as a bar and said with its unit dimmed.
-		duration: trace.duration,
-		failedIn: Option.map(trace.failure, Struct.get('span')),
-		figure: durationFigure(trace.duration)
+		age,
+		duration,
+		figure: durationFigure(trace.duration),
+		id: trace.id,
+		label: Array.join([state.label, title, age, duration], ', '),
+		ms: Duration.toMillis(trace.duration),
+		state,
+		title
 	}
 }
 
 export type Chart = {
-	active: Option.Option<string>
 	duration: Duration.Duration
 	failure: Option.Option<string>
 	omitted: number
@@ -138,7 +119,6 @@ export function detailOf(options: {
 	loading: boolean
 	now: DateTime.Utc
 	operation: Option.Option<string>
-	pickedSpan: Option.Option<SpanLocator>
 	read: AsyncResult.AsyncResult<TraceRead, ScopeReadFailure>
 	unavailable: boolean
 }) {
@@ -153,12 +133,6 @@ export function detailOf(options: {
 	if (Predicate.isUndefined(result) || !TraceRead.isAnyOf(['Present'])(result)) return {state: 'loading' as const}
 	const trace = result.trace
 	const root = Array.findFirst(trace.spans, span => span.depth === 0)
-	const focus = spanOf(trace, options.pickedSpan)
-	const spanRead = Option.map(options.diagnostics.span, Struct.get('result'))
-	const selected = Option.flatMap(focus, locator =>
-		Array.findFirst(trace.spans, span => SpanLocator.same(span, locator))
-	)
-	const attributes = Option.flatMap(options.diagnostics.span, Struct.get('attributes'))
 	// The trace's name: the source's own number when it has one, else the id's short form.
 	const label = pipe(
 		active.summary,
@@ -171,37 +145,18 @@ export function detailOf(options: {
 		age: agoOf(start, options.now),
 		app: Option.map(root, span => appName(span.service)),
 		chart: {
-			active: Option.map(focus, SpanLocator.key),
 			duration: trace.durationMs,
 			failure: Option.map(trace.failure, SpanLocator.key),
 			omitted: trace.omitted,
 			spans: trace.spans,
 			width: options.chartWidth
 		} satisfies Chart,
-		// Why the trace failed, from the span where it broke.
-		failure: pipe(
-			trace.failure,
-			Option.flatMap(locator => Array.findFirst(trace.spans, span => SpanLocator.same(span, locator))),
-			Option.map(span => ({...failureOf(span), duration: durationOf(span.durationMs)}))
-		),
 		line: pipe(
 			[label, ageOf(start, options.now), durationOf(trace.durationMs)],
 			Array.filter(String.isNonEmpty),
 			Array.join(' · ')
 		),
 		logs: logRows(options.diagnostics.trace),
-		span: Option.map(selected, span =>
-			spanDetail(
-				span,
-				Option.getOrElse(attributes, () => ({}))
-			)
-		),
-		// The picked span's own failure, where the trace's failure line does not already say it.
-		spanFailure: Option.flatMap(selected, span => ownFailure(trace, span)),
-		spanLogs: logRows(options.diagnostics.span),
-		spanMissing: Option.exists(spanRead, read =>
-			Option.exists(AsyncResult.value(read), DiagnosticRead.isAnyOf(['Missing']))
-		),
 		state: 'ready' as const,
 		title: pipe(
 			options.operation,
@@ -215,14 +170,14 @@ export function detailOf(options: {
 // How the chosen operation's pane stands: its trace still on its way, or failed to load.
 export function detailReadOf(
 	detail: ReturnType<typeof detailOf>,
-	overview: {listRead: PaneRead; opened: boolean; stale: boolean}
+	overview: {listRead: PaneRead; opened: boolean; stale: boolean; traceRead: PaneRead}
 ) {
 	if (detail.state === 'unavailable') {
-		if (overview.stale) return PaneRead.Failed({message: 'Connect to Load Traces', retry: overview.opened})
+		if (overview.stale) return PaneRead.Failed({message: 'Waiting for a connection to load traces', retry: false})
 		return overview.opened ? overview.listRead : READY
 	}
 	if (detail.state === 'loading') return LOADING
-	if (detail.state === 'problem') return PaneRead.Failed({message: 'Couldn’t Load This Trace', retry: true})
+	if (detail.state === 'problem') return overview.traceRead
 	return READY
 }
 
@@ -240,15 +195,10 @@ export function milliseconds(ms: number) {
 	return inUnit(millisecondDigits(ms), 'ms')
 }
 
-// What a screen reader says for a span: its name, app, runtime, duration and start, then its state when it is not passed, with why.
+// Closed rows announce state and timing. Only the expanded panel includes a diagnosis.
 export function spanLabel(span: TraceSpan, state: SpanState, value: string, side: Option.Option<Side>) {
 	const runtime = Option.match(side, {onNone: Function.constant(''), onSome: known => ` ${SIDE[known]}`})
-	const word = String.toLowerCase(SPAN_STATES[state].label)
-	const reason =
-		state === 'passed'
-			? ''
-			: Option.match(diagnosis(span), {onNone: () => `, ${word}`, onSome: message => `, ${word}: ${message}`})
-	return `${span.name}, ${appName(span.service)}${runtime}, ${value} at ${milliseconds(Duration.toMillis(span.offsetMs))}${reason}`
+	return `${span.name}, ${appName(span.service)}${runtime}, ${SPAN_STATES[state].label}, ${value} at ${milliseconds(Duration.toMillis(span.offsetMs))}`
 }
 
 export function resize(payload: unknown) {
@@ -435,93 +385,12 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 	] satisfies readonly TimelineRow[]
 }
 
-// The fold row's words: how many shorter spans it holds, or that it folds them again once they show.
-export function foldLabel(options: {readonly hidden: number; readonly open: boolean}) {
-	return options.open ? 'Fewer spans' : `${countFormat.format(options.hidden)} shorter spans`
-}
-
-// The most span rows a waterfall draws at once, open or folded, so a trace of thousands of spans stays a screenful of work on every surface.
-export const SPAN_ROWS = 120
-
 // The deepest step a span's name takes in; deeper spans line up with it, so a long chain of nested spans keeps its names in view.
 export const INDENT_LEVELS = 5
 
-// What the rows the waterfall leaves out say: the shorter spans the fold holds, and past the row limit how many more the trace kept.
+// The server reports spans beyond the timeline read budget.
 export function omittedLabel(count: number) {
 	return `${countFormat.format(count)} more ${count === 1 ? 'span' : 'spans'} not drawn`
-}
-
-// The spans a waterfall draws, in walk order. The picked span, each that failed and its nearest callers, and each within two levels of the root that lasts at least a thousandth of the trace show; the rest fold into one row that says how many, unless only one would. Open or folded, at most SPAN_ROWS are drawn: the picked span and the failure first, then the longer spans, then the shorter ones.
-export function waterfallSpans(
-	spans: readonly TraceSpan[],
-	duration: Duration.Duration,
-	options: {readonly active: Option.Option<string>; readonly failure?: Option.Option<string>; readonly open: boolean}
-) {
-	const total = Duration.toMillis(duration)
-	const parents = Record.fromIterableWith(spans, span => [
-		SpanLocator.key(span),
-		Option.map(span.parent, SpanLocator.key)
-	])
-	// Keep the nearest callers of each failure. A long call chain must leave room for the cause itself.
-	const origin = options.failure ?? Option.none()
-	function pinned(span: TraceSpan) {
-		const key = SpanLocator.key(span)
-		return Option.contains(options.active, key) || Option.contains(origin, key)
-	}
-	const causes = Array.filter(spans, span => span.status === 'failed' || pinned(span))
-	const broken = brokenSpans(spans)
-	const failing = pipe(
-		causes,
-		Array.flatMap(span =>
-			Array.unfold({at: Option.some(SpanLocator.key(span)), depth: 0}, state =>
-				state.depth > INDENT_LEVELS
-					? Option.none()
-					: Option.map(state.at, key =>
-							Tuple.make(key, {at: Option.flatten(Record.get(parents, key)), depth: Number.increment(state.depth)})
-						)
-			)
-		),
-		HashSet.fromIterable
-	)
-	function first(span: TraceSpan) {
-		return HashSet.has(failing, SpanLocator.key(span))
-	}
-	function longer(span: TraceSpan) {
-		return first(span) || (span.depth <= 2 && Duration.toMillis(span.durationMs) >= total / 1000)
-	}
-	const shorter = pipe(spans, Array.filter(Predicate.not(longer)), Array.map(SpanLocator.key), HashSet.fromIterable)
-	// A fold only offers rows that will actually fit when opened.
-	const revealed = Number.min(HashSet.size(shorter), SPAN_ROWS - (spans.length - HashSet.size(shorter)))
-	const folds = revealed >= 2
-	function isShort(id: string) {
-		return folds && HashSet.has(shorter, id)
-	}
-	const wanted = options.open || !folds ? spans : Array.filter(spans, longer)
-	const drawn = pipe(
-		[
-			...Array.filter(causes, pinned),
-			// A long chain of wrappers carrying the same error must not crowd out a second cause.
-			...Array.filter(causes, span => HashSet.has(broken, SpanLocator.key(span))),
-			...causes,
-			...Array.filter(wanted, first),
-			...Array.filter(wanted, span => !first(span) && !isShort(SpanLocator.key(span))),
-			...Array.filter(wanted, span => !first(span) && isShort(SpanLocator.key(span)))
-		],
-		Array.map(SpanLocator.key),
-		Array.dedupe,
-		Array.take(SPAN_ROWS),
-		HashSet.fromIterable
-	)
-	return {
-		broken,
-		// The spans the trace kept beyond the rows drawn, the fold aside.
-		clipped: Number.max(0, spans.length - SPAN_ROWS),
-		drawn: (id: string) => HashSet.has(drawn, id),
-		// How many shorter spans the fold holds, or none when it would hold fewer than two.
-		hidden: folds ? revealed : 0,
-		short: isShort,
-		spans: Array.filter(spans, span => HashSet.has(drawn, SpanLocator.key(span)))
-	}
 }
 
 // A disclosure reads only its own span. The trace id scopes linked spans whose ids belong to another trace.
@@ -586,6 +455,13 @@ export const TraceDisclosures = Component.define({
 			: DisclosureMessage.Reset(),
 	parts: (p, model) => ({
 		more: p.part((el, event: string, key: string) => el.on(event, DisclosureMessage.More({key}))),
+		notice: pipe(
+			Record.values(model),
+			Array.map(row => Option.map(spanReads(p.props.id, row).span, page => keptNotice(page.result, 'span details'))),
+			Array.getSomes,
+			Array.findFirst(Predicate.isNotUndefined),
+			Option.getOrUndefined
+		),
 		page: (key: string) =>
 			pipe(
 				Record.get(model, key),

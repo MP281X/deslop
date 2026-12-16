@@ -395,7 +395,11 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 				}).pipe(
 					Effect.timeoutOrElse({
 						duration: '1 minute',
-						orElse: () => NotesError.make({message: 'Stash did not answer in time.', reason: Option.none()})
+						orElse: () =>
+							NotesError.make({
+								message: 'Stash could not confirm the action. Check your saves before repeating it.',
+								reason: Option.none()
+							})
 					}),
 					Effect.matchCause({
 						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none<NoteId>()}),
@@ -428,15 +432,15 @@ export class ReadDrop extends Command.Service<ReadDrop>()('Stash/ReadDrop', {
 	static readonly layer = this.toLayer(Effect.succeed(request => Effect.matchCause(request.offer.read, droppedItem)))
 }
 
-// The saves the share extension queued, once the account answers: the failed ones stay for Retry. None when the queue could not be read, so the last look stands. The account check joins one already on its way, so an activation reads it once.
+// The saves the share extension queued, once the account answers: the outstanding ones keep their original capture ids. None when the queue could not be read, so the last look stands. The account check joins one already on its way, so an activation reads it once.
 export class Settle extends Command.Service<Settle>()('Stash/Settle', {
-	args: {},
+	args: {recheck: Schema.Boolean},
 	success: Schema.Option(Schema.Array(Refused))
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(services, use =>
-			Effect.fnUntraced(function* () {
-				use.reads.recheck()
+			Effect.fnUntraced(function* (request) {
+				if (request.recheck) use.reads.recheck()
 				if (
 					Option.isNone(
 						yield* Effect.option(AtomRegistry.getResult(use.registry, use.reads.account, {suspendOnWaiting: true}))

@@ -3,7 +3,6 @@ import {Option, Predicate} from 'effect'
 import type {AtomRegistry} from 'effect/reactivity'
 
 import {failureAlert} from '@deslop/components/components'
-import {Control} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -18,8 +17,8 @@ import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
-import {chapterList, placeOf} from '#library/iphone.ts'
-import {RESUME, seriesMenu} from '#navigation/screen.ts'
+import {chapterList, placeOf, seriesList} from '#library/iphone.ts'
+import {seriesMenu} from '#navigation/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
 // OPM's one screen: the chosen series' chapters, newest first, and a chapter pushed over them, where the edge swipe goes back.
@@ -29,7 +28,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			// Until the chapters are read there is nothing to list.
 			const waited = screen.waiting ? LOADING : READY
-			const read = screen.failed ? PaneRead.Failed({message: 'Couldn’t Load Chapters', retry: true}) : waited
+			const read = screen.failed ? PaneRead.Failed({message: 'Couldn’t Load Chapters', retry: false}) : waited
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')
@@ -48,35 +47,19 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				place: placeOf(screen, `chapters:${screen.series}`),
 				read,
 				title: screen.chapters.empty ? 'OPM' : SERIES_NAMES[screen.series],
-				titleMenu: Predicate.isUndefined(series) ? undefined : {choose: screen.choose, items: series},
-				toolbar: {
-					// The series menu switches the list; Resume leads as the primary action and opens the chapter to pick up.
-					actions: [
-						...screen.profile,
-						...Option.toArray(
-							Option.map(screen.resume, chapter =>
-								Control.cases.Command.make({
-									id: RESUME,
-									label: chapter.state === 'reading' ? 'Resume' : 'Read',
-									nativeSymbol: Option.some('play.fill'),
-									primary: true,
-									symbol: Option.some('play')
-								})
-							)
-						)
-					],
-					choose: screen.choose
-				}
+				titleMenu: Predicate.isUndefined(series) ? undefined : {choose: screen.choose, items: series}
 			}
-			// One column at every width: the chapters are the whole library, and a chapter opens over them.
 			const pane = splitPane<never>(h, system, {
+				compactDetail: true,
 				detail: chapters,
-				list: chapters,
+				list: {
+					content: () => seriesList(screen, theme),
+					read: READY,
+					title: 'OPM',
+					toolbar: {actions: screen.profile, choose: screen.choose}
+				},
 				presentation: Predicate.isUndefined(page) ? presentation : undefined,
-				retry: screen.retry,
-				// Each Read or Unread mark plays one haptic once it lands or fails.
-				single: true,
-				writes: screen.writes
+				retry: screen.retry
 			})
 			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.
 			const stack = Predicate.isUndefined(page)

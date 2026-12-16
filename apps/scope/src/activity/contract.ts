@@ -5,7 +5,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AppName, Runtime, TelemetryError, TraceId} from '#telemetry/contract.ts'
+import {AppName, AppState, OperationState, Runtime, TelemetryError, TraceId} from '#telemetry/contract.ts'
 
 // Every range is drawn in this many slots, the newest last.
 export const SLOTS = 60
@@ -49,9 +49,34 @@ export class ActivityOverview extends Schema.Class<ActivityOverview, {readonly b
 // One minute's length: the home's hour is 60 of them.
 export const MINUTE = 60_000
 
+// One minute's settled activity for a single operation: runs, failures and 95th percentile duration in that minute.
+export class HourSlot extends Schema.Class<HourSlot, {readonly brand: unique symbol}>('scope/HourSlot')({
+	...Count.fields,
+	durationMs: DurationFromFiniteMillis
+}) {}
+
+// One operation's minute-by-minute history over the hour, with its reliable state and historical usual duration.
+export class HourOperation extends Schema.Class<HourOperation, {readonly brand: unique symbol}>('scope/HourOperation')({
+	count: Schema.Int,
+	failures: Schema.Int,
+	name: Schema.String,
+	runtime: Runtime,
+	slots: Schema.Array(HourSlot),
+	state: OperationState,
+	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
+}) {}
+
+// One app in the hour: its operations' minute histories, its rolled-up minute counts and its overall state; a quiet app has neither slots nor operations.
+export class HourApp extends Schema.Class<HourApp, {readonly brand: unique symbol}>('scope/HourApp')({
+	name: AppName,
+	operations: Schema.Array(HourOperation),
+	slots: Schema.Array(Count),
+	state: AppState
+}) {}
+
 // An hour of every app Scope keeps, minute by minute, the oldest minute's number counting from the epoch; an app with no runs in it has no slots.
 export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('scope/Hour')({
-	apps: Schema.Array(Schema.Struct({name: AppName, slots: Schema.Array(Count)})),
+	apps: Schema.Array(HourApp),
 	first: Schema.Int
 }) {}
 

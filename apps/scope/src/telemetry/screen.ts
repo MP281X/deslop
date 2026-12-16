@@ -18,13 +18,13 @@ import {AsyncResult} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
 import {inZone, shortHash} from '@deslop/components/format'
-import {needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 
-import {ScopeReadFailure, ScopeReads} from '#reads'
+import {ScopeReadFailure, ScopeReads, readProblem} from '#reads'
 
 import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, SpanLocator, TraceRead} from './contract.ts'
-import type {Attributes, TraceId, TraceSpan, TraceTree} from './contract.ts'
+import type {Attributes, TraceId, TraceSpan} from './contract.ts'
 import {diagnosis, logLevelOf} from './shared.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
@@ -140,26 +140,7 @@ export function changePage(
 	)
 }
 
-// A deliberate locator never borrows a different span's diagnostic.
-export function spanOf(trace: TraceTree, picked: Option.Option<SpanLocator>) {
-	return pipe(
-		picked,
-		Option.orElse(() => trace.failure),
-		Option.orElse(() =>
-			pipe(
-				trace.spans,
-				Array.findFirst(span => span.depth === 0),
-				Option.map(SpanLocator.of)
-			)
-		)
-	)
-}
-
-export function diagnosticReads(
-	timeline: Option.Option<TraceRead>,
-	pickedSpan: Option.Option<SpanLocator>,
-	diagnostics: DiagnosticStates
-) {
+export function diagnosticReads(timeline: Option.Option<TraceRead>, diagnostics: DiagnosticStates) {
 	return pipe(
 		timeline,
 		Option.filter(TraceRead.isAnyOf(['Present'])),
@@ -167,9 +148,7 @@ export function diagnosticReads(
 			onNone: Function.constant<DiagnosticSelection>({span: Option.none(), trace: Option.none()}),
 			onSome: result =>
 				({
-					span: Option.map(spanOf(result.trace, pickedSpan), locator =>
-						diagnosticOf(result.trace.id, Option.some(locator), diagnostics.span)
-					),
+					span: Option.none(),
 					trace: Option.some(diagnosticOf(result.trace.id, Option.none(), diagnostics.trace))
 				}) satisfies DiagnosticSelection
 		})
@@ -236,9 +215,10 @@ export function recordDiagnostic(diagnostics: DiagnosticStates, reads: Diagnosti
 	)
 }
 
-// A scope's entries, oldest first, each with its level and the second it was written; `more` holds the place of the page that follows, read once it comes on screen, and stays while that page loads. A page whose read failed is `failed` instead, asked again at the same cursor under the entries already read.
+// A scope's entries, oldest first, each with its level and the second it was written; `more` holds the place of the page that follows, read once it comes on screen, and stays while that page loads. Reconnecting resumes the cursor after the entries already read.
 export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
-	const failed = Option.exists(page, value => AsyncResult.isFailure(value.result))
+	const result = Option.getOrUndefined(page)?.result ?? AsyncResult.initial()
+	const problem = Option.isSome(blockingFailure(result)) ? readProblem(result, 'logs') : undefined
 	return {
 		entries: pipe(
 			page,
@@ -257,15 +237,15 @@ export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 				time: inZone(log.time, 'second')
 			}))
 		),
-		failed,
 		more: Option.match(page, {
 			onNone: Function.constFalse,
 			onSome: value =>
-				!failed &&
+				Predicate.isUndefined(problem) &&
 				(Option.isSome(value.next) || (Option.isNone(value.present) && Array.isReadonlyArrayNonEmpty(value.history)))
 		}),
 		// Which page the place of the next one follows, so each page's place is a row of its own.
-		pages: Option.match(page, {onNone: Function.constant(0), onSome: value => value.history.length})
+		pages: Option.match(page, {onNone: Function.constant(0), onSome: value => value.history.length}),
+		problem
 	}
 }
 

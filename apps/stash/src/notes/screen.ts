@@ -1,4 +1,4 @@
-import {Array, Function, Option, Schema, String} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -9,14 +9,14 @@ import {Action, ShareId} from '#reads'
 
 import {NoteId} from './contract.ts'
 import type {NoteItem} from './contract.ts'
-import {ORGANIZER_DENIED, ORGANIZER_FAILED} from './shared.ts'
+import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED} from './shared.ts'
 
 import {Message, noteRow} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 
 // Stash's own reasons a save failed that help its owner, word for word. A stored reason can also hold a provider's or a tool's answer, which can name people or links, so any other text shows as the general reason.
 const SHOWN_REASONS = [
-	'An update interrupted this read. Retry to finish it.',
+	UNCONFIRMED,
 	'Loading the picture took too long.',
 	'Stash could not hear the video.',
 	'The GitHub page is neither a repository nor an issue.',
@@ -43,9 +43,9 @@ const SHOWN_REASONS = [
 ]
 
 export const READING = {label: 'Reading', state: 'progress'} as const
-export const RETRY = 'Retry'
+export const READ_AGAIN = 'Read again'
 
-// The picker and the drop target take saves under the same signed-in account.
+// The drop target takes saves under the same signed-in account.
 export function admittedToStash(account: Model['account']) {
 	return Option.isSome(AsyncResult.value(account)) && !(AsyncResult.isFailure(account) && isDeniedCause(account.cause))
 }
@@ -64,21 +64,36 @@ export function rowMessage(choice: RowChoice) {
 }
 
 function reasonOf(note: NoteItem) {
-	if (Option.contains(note.failure, 'Unavailable')) return 'AI unavailable'
+	if (Option.contains(note.failure, 'Unavailable')) return 'Check your AI key in Gateway.'
 	const issue = Option.getOrElse(note.issue, Function.constant(''))
+	if (issue === 'An update interrupted this read. Retry to finish it.') return 'An update interrupted this read.'
 	if (Option.isSome(String.match(issue, /InsufficientPermissions|HTTP 403/iu))) return ORGANIZER_DENIED
 	if (Option.isSome(String.match(issue, /^(?:The link|The README) answered with status \d{3}\.$/u))) return issue
 	return Array.contains(SHOWN_REASONS, issue) ? issue : ORGANIZER_FAILED
 }
 
-// Every failed save can be retried by hand. Its classification only limits automatic retries.
-export function libraryRow(note: NoteItem, now: DateTime.Utc) {
+// While the scheduler owns the next attempt, a manual action would start the same read twice.
+function makeRow(note: NoteItem, now: DateTime.Utc) {
 	const row = noteRow(note, now)
 	if (note.status === 'failed') {
-		return {...row, indicator: {label: 'Failed', state: 'error'} as const, line: reasonOf(note), status: note.status}
+		const indicator = Option.isSome(note.retryAt)
+			? ({label: 'Waiting to read', state: 'progress'} as const)
+			: ({label: 'Failed', state: 'error'} as const)
+		return {...row, indicator, line: reasonOf(note), status: note.status}
 	}
 	if (note.status === 'organizing') return {...row, indicator: READING, status: note.status}
 	const active = note.reread === 'reading' ? READING : undefined
 	const indicator = note.reread === 'failed' ? ({label: 'Update failed', state: 'error'} as const) : active
 	return {...row, indicator, status: note.status}
+}
+
+// An article, picture or selection update leaves the list unchanged. A new read or clock tick refreshes it.
+const rows = new WeakMap<NoteItem, {readonly now: DateTime.Utc; readonly row: ReturnType<typeof makeRow>}>()
+
+export function libraryRow(note: NoteItem, now: DateTime.Utc) {
+	const cached = rows.get(note)
+	if (Predicate.isNotUndefined(cached) && cached.now === now) return cached.row
+	const row = makeRow(note, now)
+	rows.set(note, {now, row})
+	return row
 }

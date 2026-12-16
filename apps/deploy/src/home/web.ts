@@ -6,8 +6,7 @@ import {list, section} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
 
-import type {MonitorParts} from './screen.ts'
-import {monitor} from './view.ts'
+import {monitor, previewLink, restartBadge} from './view.ts'
 
 import {SECTIONS, cornerOf, rowLabel} from '#inventory/screen.ts'
 import {cover} from '#inventory/web.ts'
@@ -19,17 +18,22 @@ export type Machine = Option.Option.Value<DeployScreen['machine']>
 
 function overviewRow(h: WebHost, screen: DeployScreen, app: App) {
 	const open = opening(screen, app.id)
+	const content =
+		app.section === 'Previews'
+			? previewLink(h, app)
+			: Row.Content(h, {current: open.active, label: rowLabel(app), target: open.link})
 	return Row.Root(h, {key: app.id}).children(
-		Row.Content(h, {current: open.active, label: rowLabel(app), target: open.link}).children(
+		content.children(
 			cover(h, app.item, cornerOf(app)),
-			Row.Title(h, {text: app.title, wrap: true}),
-			Row.Value(h, {text: app.job ? app.next.text : app.status.text, wrap: true})
+			Row.Title(h, {text: app.title}),
+			restartBadge(h, app.restarts),
+			Row.Value(h, {text: app.trailing})
 		)
 	)
 }
 
 // Keep inventory and detail links available while the hour is pending or unavailable.
-export function home(h: WebHost, screen: DeployScreen, directory: Directory, state: MonitorParts) {
+export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const board = Option.getOrUndefined(directory.board)
 	const host = Option.getOrUndefined(screen.machine)
 	const ready = Predicate.isNotUndefined(board) && Predicate.isNotUndefined(host)
@@ -42,9 +46,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory, sta
 	return list(h, {
 		key: 'home',
 		rows: [
-			ready
-				? monitor(h, screen, host, board, state)
-				: h.div.class('deploy-message').attr('role', 'status').children(status),
+			ready ? monitor(h, screen, host, board) : h.div.class('deploy-message').attr('role', 'status').children(status),
 			...Array.map(SECTIONS, title => {
 				const rows = groups[title] ?? []
 				return (

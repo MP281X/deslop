@@ -200,7 +200,11 @@ export function operationPage(overview: Overview, last: Option.Option<CountedOpe
 							p95Ms: operation.p95Ms.pipe(Duration.toMillis, Number.round(1), Duration.millis),
 							runs: operation.count,
 							side: sideOf(entry.name, operation.runtime),
-							slowest: Array.headNonEmpty(operation.traces).id
+							slowest: Array.headNonEmpty(operation.traces).id,
+							state: operation.state,
+							usualMs: Option.map(operation.usualMs, usual =>
+								usual.pipe(Duration.toMillis, Number.round(1), Duration.millis)
+							)
 						})
 					})
 				}

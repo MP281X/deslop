@@ -12,6 +12,7 @@ const WORKSPACE = /^(?:(?:apps|packages|tools)\/[^/]+|tools\/create\/(?:app|pack
 export type Workspace = typeof Workspace.Type
 export const Workspace = Schema.fromJsonString(
 	Schema.Struct({
+		config: Schema.OptionFromOptionalKey(Schema.Struct({service: Schema.OptionFromOptionalKey(Schema.Literal(true))})),
 		dependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		devDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
@@ -83,7 +84,10 @@ const offExpoLine = Effect.fnUntraced(function* (manifest: string, dependencies:
 	)
 })
 
-function sideEffects(folder: string) {
+function sideEffects(folder: string, workspace: Workspace) {
+	if (appWorkspace(folder) && Option.exists(workspace.config, config => Option.isSome(config.service))) {
+		return ['./src/server.ts', './dist/server.js']
+	}
 	const entries = entryPoints(folder)
 	if (appWorkspace(folder)) return [...entries, './dist/server.js', './dist/client/**/*.js', './dist/**/*.css']
 	if (folder === 'packages/components') return ['**/*.css', PHONE_ENTRY]
@@ -93,7 +97,7 @@ function sideEffects(folder: string) {
 
 export function sideEffectFindings(folder: string, workspace: Workspace) {
 	if (Option.isNone(String.match(folder, WORKSPACE))) return []
-	const expected = sideEffects(folder)
+	const expected = sideEffects(folder, workspace)
 	if (Option.contains(workspace.sideEffects, expected)) return []
 	const value = expected === false ? 'false' : `["${Array.join(expected, '", "')}"]`
 	return [`${folder}/package.json: set sideEffects to ${value}.`]

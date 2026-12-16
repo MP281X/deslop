@@ -1,6 +1,3 @@
-html[data-design='house'] {
-	color-scheme: light dark;
-}
 html[data-design='house'] #root {
 	height: 100dvh;
 }

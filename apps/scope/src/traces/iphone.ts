@@ -1,7 +1,8 @@
-import {Array, Duration, Number, Option} from 'effect'
+import {Array, Duration, Number, Option, Predicate} from 'effect'
 
 import {durationOf} from '@deslop/components/format'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
+import type {Leaf} from '@deslop/components/native/pane'
 import {system, type ColumnAlignment} from '@deslop/components/native/swift-ui'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
@@ -10,17 +11,15 @@ import type {ScopeScreen} from '#app'
 
 import {
 	SPAN_STATES,
-	foldLabel,
 	INDENT_LEVELS,
 	milliseconds,
 	omittedLabel,
 	spanLabel,
 	spanStates,
 	unitOf,
-	waterfallSpans,
 	waterfallTicks
 } from './screen.ts'
-import type {Chart, SpanState} from './screen.ts'
+import type {Chart, SpanState, Disclosures} from './screen.ts'
 
 import {SpanLocator, sideOf} from '#telemetry/contract.ts'
 import type {TraceSpan} from '#telemetry/contract.ts'
@@ -40,12 +39,12 @@ function rule(length: number, color: string) {
 		])
 }
 
-// A span's row: its name indented by its depth with its duration at the line's end, and where in the trace it ran as a bar under them. The row is the list's to select, as the system draws a selected row; its bars wait unseen, in their place, until the first row has said how wide a bar may run.
+// A full-width button toggles the span without changing the trace route or the list selection.
 function spanRow(
 	screen: ScopeScreen,
 	span: TraceSpan,
 	layout: Chart,
-	look: {readonly first: boolean; readonly scheme: Scheme; readonly state: SpanState}
+	look: {readonly first: boolean; readonly open: boolean; readonly scheme: Scheme; readonly state: SpanState}
 ) {
 	const palette = iphonePalettes[look.scheme]
 	const total = Number.max(1, Duration.toMillis(layout.duration))
@@ -66,19 +65,18 @@ function spanRow(
 		.prop('alignment', 'leading')
 		.prop('spacing', 6)
 		.prop('modifiers', [
-			Modifier.cases.tag.make({tag: SpanLocator.key(span)}),
 			Modifier.cases.frame.make({
 				alignment: Option.some('leading'),
 				maxWidth: Option.some(10_000),
 				minWidth: Option.some(0)
 			}),
-			Modifier.cases.rowAnchor.make({key: SpanLocator.key(span)}),
+
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.accessibilityLabel.make({label}),
+
 			...(look.first ? [Modifier.cases.onGeometryChange.make({})] : Array.empty())
 		])
 	// The first row tells the screen how wide a bar may run.
-	return (look.first ? screen.resize(column, 'globalEvent') : column).children(
+	const content = (look.first ? screen.resize(column, 'globalEvent') : column).children(
 		system
 			.Stack<never>()
 			.prop('alignment', 'firstTextBaseline')
@@ -125,6 +123,19 @@ function spanRow(
 					.children(rule(bar, palette[tone]))
 			)
 	)
+	return screen.disclosures.toggle(
+		system
+			.Button<never>()
+			.key(SpanLocator.key(span))
+			.prop('modifiers', [
+				Modifier.cases.buttonStyle.make({style: 'plain'}),
+				Modifier.cases.rowAnchor.make({key: SpanLocator.key(span)}),
+				Modifier.cases.accessibilityLabel.make({label: `${label}, ${look.open ? 'expanded' : 'collapsed'}`})
+			])
+			.children(content),
+		'buttonPress',
+		SpanLocator.of(span)
+	)
 }
 
 function tick(text: string, alignment: ColumnAlignment) {
@@ -140,38 +151,37 @@ function tick(text: string, alignment: ColumnAlignment) {
 		])
 }
 
-// The trace's spans in the order they ran, each with its duration and bar, over the round figures of its time. Only the rows the web draws are drawn: the shorter spans wait behind a fold row and a long trace stops at the row limit, saying how many more it kept.
-export function spanRows(screen: ScopeScreen, layout: Chart, look: {readonly scheme: Scheme}) {
+// Each open span inserts its own diagnostic rows directly beneath it.
+export function spanRows(
+	screen: ScopeScreen,
+	layout: Chart,
+	look: {readonly scheme: Scheme},
+	details: (span: TraceSpan, page: NonNullable<ReturnType<Disclosures['page']>>) => readonly Leaf<never>[]
+) {
 	const unit = unitOf(layout.duration)
 	const [start, middle, end] = waterfallTicks(0, Duration.toMillis(layout.duration))
 	const stateOf = spanStates(layout.spans)
-	const plan = waterfallSpans(layout.spans, layout.duration, {
-		active: layout.active,
-		failure: layout.failure,
-		open: screen.spans
-	})
 	return [
-		...Array.map(plan.spans, (span, index) =>
-			spanRow(screen, span, layout, {...look, first: index === 0, state: stateOf(span)})
-		),
-		plan.hidden > 0 &&
-			screen.toggleSpans(
-				system
-					.Button<never>()
-					.key('fold')
-					.prop('label', foldLabel({hidden: plan.hidden, open: screen.spans}))
-					.prop('modifiers', [
-						Modifier.cases.rowAnchor.make({key: 'fold'}),
-						Modifier.cases.font.make({textStyle: Option.some('subheadline')})
-					]),
-				'buttonPress'
-			),
+		Option.exists(
+			screen.route.search.span,
+			locator => !Array.some(layout.spans, span => SpanLocator.same(span, locator))
+		) &&
+			system.Text<never>().key('missing').prop('text', 'No kept span has this locator').prop('modifiers', [SECONDARY]),
+		...Array.flatMap(layout.spans, (span, index) => {
+			const page = screen.disclosures.page(SpanLocator.key(span))
+			const state = stateOf(span)
+			const open = Predicate.isNotUndefined(page)
+			return [
+				spanRow(screen, span, layout, {...look, first: index === 0, open, state}),
+				...(open ? details(span, page) : [])
+			]
+		}),
 		// Past the row limit, one quiet line says how many more spans the trace kept.
-		plan.clipped + layout.omitted > 0 &&
+		layout.omitted > 0 &&
 			system
 				.Text<never>()
 				.key('clipped')
-				.prop('text', omittedLabel(plan.clipped + layout.omitted))
+				.prop('text', omittedLabel(layout.omitted))
 				.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
 		system
 			.Stack<never>()

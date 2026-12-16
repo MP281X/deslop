@@ -12,7 +12,7 @@ import {
 	appName
 } from './contract.ts'
 import type {AppName, CountedOperation, OperationTrace, SpanMetadata, TraceId} from './contract.ts'
-import {brokenSpans} from './shared.ts'
+import {OPERATION_STATE_RANK, brokenSpans} from './shared.ts'
 
 import {Count} from '#activity/contract.ts'
 import type {Use} from '#activity/contract.ts'
@@ -186,14 +186,23 @@ export function overviewOf(
 				group,
 				Array.sort(
 					pipe(
-						Order.flip(Order.Boolean),
-						Order.mapInput((item: CountedTraces) => item.operation.failures > 0),
+						Order.Number,
+						Order.mapInput((item: CountedTraces) => OPERATION_STATE_RANK[item.operation.state]),
 						Order.combine(Order.mapInput(Order.flip(DateTime.Order), (item: CountedTraces) => item.operation.latest))
 					)
 				),
 				Array.map(item =>
 					Operation.make({
-						...Struct.pick(item.operation, ['count', 'failures', 'name', 'p50Ms', 'p95Ms', 'runtime']),
+						...Struct.pick(item.operation, [
+							'count',
+							'failures',
+							'name',
+							'p50Ms',
+							'p95Ms',
+							'runtime',
+							'state',
+							'usualMs'
+						]),
 						traces: item.traces
 					})
 				)

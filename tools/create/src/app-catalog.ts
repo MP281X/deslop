@@ -8,11 +8,14 @@ export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum:
 export type AppManifest = typeof AppManifest.Type
 export const AppManifest = Schema.fromJsonString(
 	Schema.Struct({
-		config: Schema.Struct({
-			iphone: Schema.Struct({auth: Schema.OptionFromOptionalKey(Schema.Boolean)}),
-			port: Port,
-			web: Schema.Struct({title: Schema.String})
-		}),
+		config: Schema.Union([
+			Schema.Struct({port: Port, service: Schema.Literal(true)}),
+			Schema.Struct({
+				iphone: Schema.Struct({auth: Schema.OptionFromOptionalKey(Schema.Boolean)}),
+				port: Port,
+				web: Schema.Struct({title: Schema.String})
+			})
+		]),
 		name: Schema.String
 	})
 )
@@ -36,9 +39,13 @@ const appManifest = Effect.fnUntraced(function* (apps: string, app: string) {
 	if (manifest.name !== `@deslop/${app}`) {
 		return yield* Effect.fail(`${file}: name it @deslop/${app}, after its folder.`)
 	}
+	if (Predicate.hasProperty(manifest.config, 'service')) {
+		return Option.some({app, port: manifest.config.port, service: true, signIn: false, title: app})
+	}
 	return Option.some({
 		app,
 		port: manifest.config.port,
+		service: false,
 		signIn: Option.contains(manifest.config.iphone.auth, true),
 		title: manifest.config.web.title
 	})
@@ -67,10 +74,14 @@ function tuple(names: readonly string[]) {
 
 // The catalog's text, from the app manifests.
 export const appCatalog = Effect.fn('AppCatalog.appCatalog')(function* (root: string) {
-	const entries = yield* appManifests(root)
+	const services = yield* appManifests(root)
+	const entries = Array.filter(services, entry => !entry.service)
 	return `// Written from apps/*/package.json by tools/create/src/app-catalog.ts; \`vp create app\` and \`deslop-lint manifests --fix\` rewrite it.
 
-// Every app under apps/.
+// Service names include backends that emit telemetry without shipping a user interface.
+export const SERVICE_NAMES = ${tuple(Array.map(services, Struct.get('app')))}
+
+// Apps with a web client and an iPhone target.
 export const APP_NAMES = ${tuple(Array.map(entries, Struct.get('app')))}
 
 // The apps whose iPhone app signs in through Auth: \`config.iphone.auth\` in their manifest.
