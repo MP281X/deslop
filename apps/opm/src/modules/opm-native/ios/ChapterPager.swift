@@ -27,6 +27,7 @@ private struct Placement: Equatable {
 struct ChapterPagerView: ExpoSwiftUI.View {
   @ObservedObject var props: ChapterPagerProps
   @State private var position: String?
+  @State private var activation = 0
   @State private var zoom: CGFloat = 1
   @State private var pan: CGSize = .zero
   @GestureState private var pinch: MagnifyGesture.Value?
@@ -57,6 +58,9 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   }
 
   var body: some View {
+    // Capture the current child views in the observed body. An unchanged
+    // slot geometry must not keep the placeholder from an earlier render.
+    let pages = leaves()
     GeometryReader { frame in
       let size = frame.size
       let scale = min(5, max(1, zoom * (pinch?.magnification ?? 1)))
@@ -69,14 +73,11 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             ForEach(props.keys, id: \.self) { key in
               ZStack {
                 Color.clear
-                // Each slot lays its pages out from its own size, so a spread always fits the slot it stands in, through folds and rotations.
-                GeometryReader { slot in
-                  artwork(key, in: slot.size)
-                    .scaleEffect(key == target ? scale : 1)
-                    .offset(key == target ? offset : .zero)
-                    .clipped()
-                }
-                .environment(\.layoutDirection, .leftToRight)
+                artwork(pages[key] ?? [], key: key, in: size)
+                  .scaleEffect(key == target ? scale : 1)
+                  .offset(key == target ? offset : .zero)
+                  .clipped()
+                  .environment(\.layoutDirection, .leftToRight)
               }
               .frame(width: size.width, height: size.height)
               .id(key)
@@ -122,7 +123,16 @@ struct ChapterPagerView: ExpoSwiftUI.View {
         .contentMargins(.all, 0, for: .scrollContent)
         .frame(width: size.width, height: size.height)
         .clipped()
+        .onAppear { place(proxy, force: true) }
         .id(frame.size)
+        .id(activation)
+        // The system can suspend a slot while it is measuring or decoding.
+        // Recreate its layout from the same page, retaining zoom and pan.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+          guard gesture == nil else { return }
+          position = resolved(target)
+          activation += 1
+        }
         .background(Color.black.ignoresSafeArea())
         .onChange(of: destination) { previous, next in
           // An acknowledgement can arrive during the following swipe.
@@ -204,21 +214,23 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   }
 
   // The pages mounted in a slot, in reading order. Children and their slots arrive apart; until they agree, the slot shows the spinner rather than another slot's page.
-  private func leaves(_ key: String) -> [Leaf] {
+  private func leaves() -> [String: [Leaf]] {
     guard let children = props.children, children.count == props.mounted.count,
           props.aspects.count == props.mounted.count
-    else { return [] }
-    return props.mounted.indices.compactMap { index in
-      guard props.mounted[index] == key else { return nil }
+    else { return [:] }
+    var pages: [String: [Leaf]] = [:]
+    for index in props.mounted.indices {
       let view: any View = children[index].childView
-      return Leaf(aspect: CGFloat(props.aspects[index]), view: AnyView(view))
+      pages[props.mounted[index], default: []].append(
+        Leaf(aspect: CGFloat(props.aspects[index]), view: AnyView(view))
+      )
     }
+    return pages
   }
 
   // A page alone fills its slot. A spread's two pages share one height, as large as the slot allows, and meet at the spine in its middle: the left page first, as the slot reads left to right.
   @ViewBuilder
-  private func artwork(_ key: String, in size: CGSize) -> some View {
-    let found = leaves(key)
+  private func artwork(_ found: [Leaf], key: String, in size: CGSize) -> some View {
     if found.count == 2, found.allSatisfy({ $0.aspect > 0 }), size.width > 0, size.height > 0 {
       let right = found[0]
       let left = found[1]
@@ -233,6 +245,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     } else {
       // A slot the screen has not mounted yet, as after a run of quick swipes, waits visibly where its pages will stand.
       ProgressView()
+        .accessibilityLabel("Loading page \((Int(key) ?? 0) + 1)")
         .frame(width: size.width, height: size.height)
     }
   }

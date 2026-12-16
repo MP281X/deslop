@@ -11,6 +11,9 @@ public final class TripsTicketModule: Module {
 
 final class TripsTicketProps: ExpoSwiftUI.ViewProps {
     @Field var uri = ""
+    // The split replaces its SwiftUI subtree on a fold. The ticket owns the
+    // native viewer so its document, scroll offset and pinch stay together.
+    @MainActor fileprivate var viewer: (url: URL, view: UIView)?
 }
 
 // A photograph has no PDF media box. Fit its upright dimensions to the
@@ -38,12 +41,22 @@ private final class PhotoScroll: UIScrollView, UIScrollViewDelegate {
         guard bounds.size != fitted, bounds.width > 0, bounds.height > 0,
               let size = photo.image?.size, size.width > 0, size.height > 0 else { return }
         let factor = fitted == .zero ? 1 : zoomScale / minimumZoomScale
+        let center = fitted == .zero ? CGPoint(x: 0.5, y: 0.5) : CGPoint(
+            x: (contentOffset.x + fitted.width / 2) / photo.frame.width,
+            y: (contentOffset.y + fitted.height / 2) / photo.frame.height
+        )
         fitted = bounds.size
         let fit = min(bounds.width / size.width, bounds.height / size.height)
         maximumZoomScale = max(1, fit * 6)
         minimumZoomScale = fit
         zoomScale = factor * fit
         scrollViewDidZoom(self)
+        func offset(_ fraction: CGFloat, _ length: CGFloat, _ viewport: CGFloat) -> CGFloat {
+            guard length > viewport else { return (length - viewport) / 2 }
+            return min(length - viewport, max(0, fraction * length - viewport / 2))
+        }
+        contentOffset = CGPoint(x: offset(center.x, photo.frame.width, bounds.width),
+                                y: offset(center.y, photo.frame.height, bounds.height))
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { photo }
@@ -61,8 +74,16 @@ private final class PhotoScroll: UIScrollView, UIScrollViewDelegate {
 
 private struct TicketPages: UIViewRepresentable {
     let url: URL
+    let ticket: TripsTicketProps
 
     func makeUIView(context: Context) -> UIView {
+        if let viewer = ticket.viewer, viewer.url == url { return viewer.view }
+        let view = makeViewer()
+        ticket.viewer = (url, view)
+        return view
+    }
+
+    private func makeViewer() -> UIView {
         if url.pathExtension == "jpg", let image = UIImage(contentsOfFile: url.path) {
             return PhotoScroll(image: image)
         }
@@ -100,7 +121,7 @@ struct TripsTicketView: ExpoSwiftUI.View {
     var body: some View {
         if let url = URL(string: props.uri), url.isFileURL {
             GeometryReader { bounds in
-                TicketPages(url: url)
+                TicketPages(url: url, ticket: props)
                     .id(url)
                     .frame(width: bounds.size.width, height: bounds.size.height)
                     .clipped()
