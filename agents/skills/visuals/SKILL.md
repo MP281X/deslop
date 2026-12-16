@@ -23,7 +23,7 @@ Start design exploration with the user's examples and relevant production screen
 - Make the important difference visible at a glance. Use meaningful colour, real marks, thumbnails and recognizable symbols. Pair state colours with another cue. Green means healthy, amber needs attention, red failed, blue in progress or new and grey inactive.
 - Prefer one flat canvas, native controls, clear hierarchy, consistent spacing and a prominent primary action. Cut text, chrome and controls that do no useful work. Use space for content. Check contrast and fit on the actual device.
 - Prefer recognizable row icons, hairlines between groups, equal heights for peers, three type weights, concentric radii and primary actions in the header or toolbar.
-- When the direction is open, compare genuinely different designs on the same task and data. Challenge the favourite against the examples. Discard weak variants. A single clear solution needs no forced alternative.
+- Every design question shows 2–3 genuinely different variants on the same task and data, with your pick. Challenge the pick against the examples and replace weak variants rather than padding them.
 
 ## Handoff
 
@@ -31,7 +31,7 @@ For an approved visual handoff, use the [accepted frames](references/duo.md#acce
 
 ## Visual plans and comparisons
 
-Use the worktree’s [Duo guide](references/duo.md) for prototypes, comparisons and journeys. Preview at the listed widths before rendering. Keep the deciding evidence visible.
+Build every prototype, comparison, journey and video proof with the worktree’s [Duo template](references/duo.md). Keep the deciding evidence visible.
 
 ## Blind UI walk
 

@@ -87,4 +87,4 @@ for d in ~/.t3/userdata/providers/antigravity/*; do
 done
 ```
 
-After merging agent changes, verify the installed revision in `~/deslop` and check these links after the update. Use the [read-only replays](../../../replays.md) in a fresh session of each affected harness to check the installed instructions.
+After merging agent changes, verify the installed revision in `~/deslop` and check these links after the update.

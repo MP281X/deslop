@@ -18,34 +18,51 @@ function file(key) {
 }
 function sized(w, h, html) {
 	if (!(w > 0 && h > 0)) throw Error('Invalid media size')
-	return '<div class="crop"><div class="shot" style="aspect-ratio:' + w + '/' + h + '">' + html + '</div></div>'
+	return '<div class="crop"><div class="shot" style="--r:' + w / h + '">' + html + '</div></div>'
 }
 // A mock drawn at `width` px, the narrowest it holds. A narrower column scales it down and a wider one lets it grow.
 function crop(width, html) {
 	if (!(width > 0)) throw Error('Invalid crop width')
 	return '<div class="crop"><div class="draw" data-w="' + width + '">' + html + '</div></div>'
 }
-// A capture of w by h. Each mark is [tone, x, y, width, height] in the capture's coordinates.
+// A capture of w by h. Each mark is [tone, x, y, width, height] in the capture's coordinates. One ['area', x, y, width, height] shows only that region, at a legible scale.
 function shot(key, alt, w, h, ...marks) {
-	const boxes = marks.map(([tone, x, y, mw, mh]) => {
-		if (!TONES.includes(tone) || !(x >= 0 && y >= 0 && mw > 0 && mh > 0 && x + mw <= w && y + mh <= h))
-			throw Error('Mark outside capture')
-		const box = [x / w, y / h, mw / w, mh / h].map(part => part * 100 + '%')
-		return (
-			'<i data-mark="' +
-			tone +
-			'" style="left:' +
-			box[0] +
-			';top:' +
-			box[1] +
-			';width:' +
-			box[2] +
-			';height:' +
-			box[3] +
-			'"></i>'
-		)
-	})
-	return sized(w, h, '<img alt="' + text(alt) + '" src="' + file(key) + '">' + boxes.join(''))
+	const area = marks.find(([tone]) => tone === 'area') ?? ['area', 0, 0, w, h]
+	const [, ax, ay, aw, ah] = area
+	if (!(ax >= 0 && ay >= 0 && aw > 0 && ah > 0 && ax + aw <= w && ay + ah <= h)) throw Error('Area outside capture')
+	const boxes = marks
+		.filter(([tone]) => tone !== 'area')
+		.map(([tone, x, y, mw, mh]) => {
+			if (!TONES.includes(tone) || !(x >= ax && y >= ay && mw > 0 && mh > 0 && x + mw <= ax + aw && y + mh <= ay + ah))
+				throw Error('Mark outside capture or area')
+			const box = [(x - ax) / aw, (y - ay) / ah, mw / aw, mh / ah].map(part => part * 100 + '%')
+			return (
+				'<i data-mark="' +
+				tone +
+				'" style="left:' +
+				box[0] +
+				';top:' +
+				box[1] +
+				';width:' +
+				box[2] +
+				';height:' +
+				box[3] +
+				'"></i>'
+			)
+		})
+	const view =
+		'<span class="view"><img alt="' +
+		text(alt) +
+		'" src="' +
+		file(key) +
+		'" style="width:' +
+		(w / aw) * 100 +
+		'%;left:' +
+		(-ax / aw) * 100 +
+		'%;top:' +
+		(-ay / ah) * 100 +
+		'%"></span>'
+	return sized(aw, ah, view + boxes.join(''))
 }
 // A recording of w by h that rests on a poster of its end state.
 function clip(key, poster, alt, w, h) {
@@ -100,8 +117,13 @@ function keepMarks(edge, scale) {
 function fit(frame) {
 	const inner = frame.firstElementChild
 	if (!inner.dataset.w) return keepMarks(inner, 1)
-	const scale = Math.min(1, frame.clientWidth / inner.dataset.w)
 	inner.style.zoom = ''
+	inner.style.width = inner.dataset.w + 'px'
+	const scale = Math.min(
+		1,
+		frame.clientWidth / inner.dataset.w,
+		parseFloat(getComputedStyle(frame).maxHeight) / inner.scrollHeight
+	)
 	inner.style.width = scale < 1 ? inner.dataset.w + 'px' : ''
 	inner.style.setProperty('--z', scale)
 	keepMarks(inner, scale)
@@ -120,8 +142,8 @@ const refit = new ResizeObserver(entries => entries.forEach(entry => fit(entry.t
 
 if (FRAME && (FRAME.section < FIRST || FRAME.section >= FIRST + COUNT)) throw Error('Section outside this page')
 let cursor = 0
-// A column is [label, cell] or, for a journey, [label, [step, cell], …]. After and Before sit side by side, other labels are lettered variants in a rail, and journeys run down one column each.
-function panel(title, columns, note = '') {
+// A column is [label, cell] or, for a journey, [label, [step, cell], …]. After and Before sit side by side; other labels are lettered variants on one rail. A journey gives each column a row whose steps run sideways. A mockup is a design question: it needs 2–3 variants and `pick`, the letter you recommend.
+function panel(title, columns, note = '', pick = '') {
 	const no = FIRST + cursor++
 	if (cursor > COUNT) throw Error('Section count exceeds the allocated range')
 	const order = ([label]) => (label === 'Before') - (label === 'After')
@@ -134,27 +156,51 @@ function panel(title, columns, note = '') {
 		list.some(column => column.length - 1 !== steps || column.slice(1).some(cell => Array.isArray(cell) !== journey))
 	)
 		throw Error('Unmatched steps')
-	const variants = list.filter(([label]) => !SIDES[label]).length > 1
+	const named = list.filter(([label]) => !SIDES[label])
+	const variants = named.length > 1
 	let letter = 0
 	const labels = list.map(([label]) => (SIDES[label] ? label : variants ? String.fromCharCode(65 + letter++) : 'Only'))
+	const html = list.flat(2).join('')
+	if (html.includes('class="draw"') && !list.some(([label]) => SIDES[label])) {
+		if (named.length < 2 || named.length > 3) throw Error(no + ': a mockup shows 2–3 genuinely different variants')
+		if (!labels.includes(pick)) throw Error(no + ': set pick to the letter you recommend')
+	}
 	if (FRAME && no !== FRAME.section) return
-	const cells = list.map(([label, ...rest], index) => {
+	const caption = (label, index) => {
 		const badge = SIDES[label] ?? (variants ? '<b>' + labels[index] + '</b>' : '')
 		const side = SIDES[label] ? ' ' + label.toLowerCase() : ''
-		return (
-			'<p class="cap' +
-			side +
+		const mine = labels[index] === pick ? '<small>My pick</small>' : ''
+		return '<p class="cap' + side + '">' + badge + text(label) + mine + '</p>'
+	}
+	const body = journey
+		? list
+				.map(
+					([label, ...rest], index) =>
+						'<div class="journey">' +
+						caption(label, index) +
+						'<div class="rail" tabindex="0" role="group" aria-label="' +
+						text(label) +
+						'" style="--n:' +
+						steps +
+						'">' +
+						rest
+							.map(
+								(cell, step) =>
+									'<div><p class="step"><b>' + (step + 1) + '</b>' + text(cell[0]) + '</p>' + cell[1] + '</div>'
+							)
+							.join('') +
+						'</div></div>'
+				)
+				.join('')
+		: '<div class="grid' +
+			(named.length ? ' rail" tabindex="0' : '') +
+			'" role="group" aria-label="' +
+			text(title) +
+			'" style="--n:' +
+			list.length +
 			'">' +
-			badge +
-			text(label) +
-			'</p>' +
-			rest
-				.map(cell => (journey ? '<p class="step">' + text(cell[0]) + '</p>' + cell[1] : cell))
-				.join('<p class="arrow" aria-hidden="true">↓</p>')
-		)
-	})
-	const rows = Array.from({length: steps}, () => (journey ? 'auto 1fr' : '1fr')).join(' auto ')
-	const rail = !journey && list.some(([label]) => !SIDES[label])
+			list.map(([label, cell], index) => '<div>' + caption(label, index) + cell + '</div>').join('') +
+			'</div>'
 	const section = document.createElement('section')
 	if (FRAME) section.style.setProperty('--gap', FRAME.viewport < 640 ? '8px' : '12px')
 	section.innerHTML =
@@ -164,22 +210,13 @@ function panel(title, columns, note = '') {
 		text(title) +
 		'</h2>' +
 		(note ? '<small>' + text(note) + '</small>' : '') +
-		'</header><div class="grid' +
-		(rail ? ' rail" tabindex="0' : '') +
-		'" role="group" aria-label="' +
-		text(title) +
-		'" style="--n:' +
-		list.length +
-		';grid-template-rows:auto ' +
-		rows +
-		'">' +
-		cells.join('') +
-		'</div>'
+		'</header>' +
+		body
 	if (FRAME) {
 		if (labels.filter(label => label === FRAME.choice).length !== 1) throw Error('Expected one accepted column')
 		if (FRAME.step > steps) throw Error('Missing accepted frame')
 		const index = labels.indexOf(FRAME.choice) * steps + FRAME.step - 1
-		const frames = section.querySelectorAll('.grid > .crop')
+		const frames = section.querySelectorAll('.crop')
 		const frame = frames[index]
 		if (frames.length !== list.length * steps || !frame || frame.querySelector('video')) {
 			throw Error('Expected an accepted still')
@@ -193,7 +230,6 @@ function panel(title, columns, note = '') {
 		if (mock) mock.dataset.w = String(width)
 		frame.style.maxWidth = width + 'px'
 		frame.querySelectorAll('[data-mark]').forEach(el => el.removeAttribute('data-mark'))
-		frame.style.border = '0'
 		frame.style.borderRadius = '0'
 		document.documentElement.style.padding = '0'
 		section.replaceWith(frame)

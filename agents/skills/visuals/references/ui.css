@@ -4,6 +4,8 @@
 }
 /* Safari enlarges small text in scaled mocks unless told not to. */
 html {
+	/* No frame grows past one height, so a tall capture never takes over the reply. An extracted frame keeps it outside its section. */
+	--h: 420px;
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
 }
@@ -72,16 +74,16 @@ button svg {
 	outline-offset: 2px;
 }
 
-/* One column per alternative, filled top to bottom: its caption, then its steps. Rows of 1fr give every step the same height. */
-.grid {
+/* After and Before share the width. Variants and a journey's steps keep 280px each and snap sideways past that, with the next one in view. */
+.grid,
+.rail {
 	display: grid;
 	grid-auto-flow: column;
 	grid-auto-columns: minmax(0, 1fr);
 	column-gap: var(--gap);
 }
-/* Variants share the width while each keeps 320px. Past that they snap sideways with the next one in view. */
 .rail {
-	grid-auto-columns: max(min(320px, 78%), calc((100% - (var(--n) - 1) * var(--gap)) / var(--n)));
+	grid-auto-columns: max(min(280px, 78%), calc((100% - (var(--n) - 1) * var(--gap)) / var(--n)));
 	overflow-x: auto;
 	scroll-snap-type: x mandatory;
 	scrollbar-width: thin;
@@ -89,6 +91,15 @@ button svg {
 }
 .rail > * {
 	scroll-snap-align: start;
+}
+.grid > div,
+.rail > div {
+	display: grid;
+	grid-template-rows: auto 1fr;
+	min-width: 0;
+}
+.journey + .journey {
+	margin-top: 16px;
 }
 .cap {
 	display: flex;
@@ -111,7 +122,13 @@ button svg {
 	width: 16px;
 	height: 16px;
 }
-.cap b {
+.cap small {
+	margin-left: auto;
+	color: var(--muted-foreground);
+	font: 500 12px/16px var(--font-sans);
+}
+.cap b,
+.step b {
 	display: grid;
 	flex: none;
 	place-items: center;
@@ -123,34 +140,55 @@ button svg {
 	font: 600 13px/1 var(--font-sans);
 }
 .step {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	padding-bottom: 4px;
 	color: var(--muted-foreground);
 	font: 500 13px/18px var(--font-sans);
 }
-.arrow {
-	padding: 6px 0;
-	color: var(--muted-foreground);
-	font: 400 18px/1 var(--font-sans);
-	text-align: center;
+.step b {
+	min-width: 18px;
+	height: 18px;
+	font-size: 11px;
 }
 
-/* A crop clips to its border. Inside it a mock may use its own app's theme. */
+/* A frame clips its content at the section's height cap, with no card around it. Inside it a mock may use its own app's theme. */
 .crop {
 	display: grid;
+	justify-items: center;
+	align-items: start;
+	max-height: var(--h);
 	overflow: hidden;
-	border: 1px solid var(--border);
 	border-radius: var(--radius);
-	background: var(--background);
 }
+.draw {
+	width: 100%;
+}
+/* A capture or clip fits inside the frame whole, at its own aspect ratio. */
 .shot {
 	position: relative;
-	align-self: start;
+	width: min(100%, var(--h) * var(--r));
+	aspect-ratio: var(--r);
+	overflow: hidden;
+	border-radius: var(--radius);
 }
-.shot > img,
-.shot > video {
+.shot > video,
+.view {
+	position: absolute;
+	inset: 0;
 	display: block;
 	width: 100%;
 	height: 100%;
+}
+.view {
+	overflow: hidden;
+}
+.view > img {
+	position: absolute;
+	display: block;
+	height: auto;
+	max-width: none;
 }
 .shot > i {
 	position: absolute;
@@ -181,6 +219,9 @@ button svg {
 }
 
 @media (width < 640px) {
+	html {
+		--h: 300px;
+	}
 	section {
 		--gap: 8px;
 		padding: 14px 0;
