@@ -288,7 +288,8 @@ function incidentSection(screen: ScopeScreen, theme: Theme) {
 							row<never>(system, theme, {
 								headline: chosen,
 								id: incident.id,
-								label: incident.label,
+								// SwiftUI reads the trailing value after this label.
+								label: `${incident.app}, ${incident.name}`,
 								mark: appTile(system, theme.scheme, incident.app),
 								name: incident.name,
 								value: incident.ago

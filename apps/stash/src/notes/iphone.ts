@@ -1,4 +1,4 @@
-import {Array, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Number, Option, Predicate, String} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
@@ -572,21 +572,11 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 										text(note.byline, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY])
 								),
 							String.isNonEmpty(note.description) &&
-								note.description !== note.title &&
 								text(note.description, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
 							found.summaryOnly && text('Offline · Summary', [SECONDARY])
 						)
 				)
 			const body = Array.map(blocks, (block, index) => articleBlock(block, index, note, theme).key(`body:${index}`))
-			// Without a kept body, the organizer's summary stands for it.
-			const summary = pipe(
-				Option.liftPredicate(String.trim(note.description), String.isNonEmpty),
-				Option.map(line =>
-					text(line, [Modifier.cases.font.make({textStyle: Option.some('body')}), LEADING]).key('summary')
-				),
-				Option.toArray
-			)
-			const said = Array.isReadonlyArrayNonEmpty(body) ? body : summary
 			// Its tags close the post as pills, in lines as wide as the narrowest column holds, the folded Duo's or the detail's beside the list, and a line each at accessibility sizes.
 			const tags =
 				Array.isReadonlyArrayNonEmpty(found.tags) &&
@@ -624,7 +614,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 							section<never>(system, 'article', '', [
 								head,
 								note.status === 'failed' && failure(screen, theme, note),
-								...said,
+								...body,
 								tags
 							])
 						]

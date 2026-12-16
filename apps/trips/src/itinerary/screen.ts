@@ -203,7 +203,10 @@ function legOf(
 				Option.some(`${flight.from.name} to ${flight.to.name}`),
 				Option.some(departs),
 				Option.map(gate, value => `${postOf(flight)}${changed ? ' changed to' : ''} ${value}`),
-				Option.liftPredicate(state.text, () => state.state !== 'inactive'),
+				// The warning also includes the previous post. Speak the new one once, keeping a concurrent delay.
+				changed && Option.isNone(problem)
+					? Option.liftPredicate(delayText(delayOf(flight)), () => late)
+					: Option.liftPredicate(state.text, () => state.state !== 'inactive'),
 				Option.map(onward, Struct.get('text'))
 			]),
 			', '

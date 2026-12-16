@@ -247,6 +247,10 @@ it('shows the summary while the body loads, and calls it a summary only when the
 	assert.isFalse(Option.getOrThrow(loading.article).summaryOnly)
 	const shown = reading({...model, article: AsyncResult.success('The body')}, ready.createdAt)
 	assert.strictEqual(Option.getOrThrow(shown.article).body, 'The body')
+	assert.strictEqual(Option.getOrThrow(shown.article).note.description, 'The summary')
+	assert.strictEqual(Option.getOrThrow(loading.article).note.description, '')
+	const same = reading({...model, article: AsyncResult.success(' The summary ')}, ready.createdAt)
+	assert.strictEqual(Option.getOrThrow(same.article).note.description, '')
 })
 
 it('keeps the bodies and pages read last for saves and tags that still exist, newest first', () => {

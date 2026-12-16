@@ -433,7 +433,7 @@ it('reads a saved board’s gate change as the last known gate in the list, as t
 		[fresh.changed, fresh.gate, fresh.post, fresh.state],
 		[true, Option.some('B14'), Option.some('Gate B14'), {state: 'warning', text: 'Gate B12 → B14'}]
 	)
-	assert.include(fresh.label, 'Gate changed to B14')
+	assert.strictEqual(fresh.label, 'FR1234, Milan Bergamo to London Stansted, 10:00, Gate changed to B14')
 	// Saved, the same gate is only the last one known, in the words the pass uses.
 	const saved = legOn(moved, {current: false})
 	const pass = boardingPass(moved, [moved], at('08:05'), {current: false})

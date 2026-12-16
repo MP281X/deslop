@@ -47,18 +47,26 @@ export function reading(model: Model, now: DateTime.Utc) {
 		onSome: () => (offline || AsyncResult.isInitial(model.article) ? READY : paneOf(model.article))
 	})
 	return {
-		article: Option.map(item, note => ({
-			body: note.status === 'ready' ? Option.getOrElse(body, () => note.summary) : '',
-			duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
-			note: libraryRow(note, now),
-			saved: `${dayOf(note.createdAt, now)} · ${inZone(note.createdAt, 'minute')}`,
-			summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
-			// Each tag as a pill over its two newest pictures, which opens its rules and sources.
-			tags: Array.map(note.tags, tag => ({
-				previews: tagPreviews(valueOf(model.notes), model.thumbnails, {count: 2, now, tag}),
-				tag
-			}))
-		})),
+		article: Option.map(item, note => {
+			const content = note.status === 'ready' ? Option.getOrElse(body, () => note.summary) : ''
+			const row = libraryRow(note, now)
+			const summary = String.trim(row.description)
+			return {
+				body: content,
+				duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
+				note: {
+					...row,
+					description: summary === String.trim(content) || summary === String.trim(row.title) ? '' : row.description
+				},
+				saved: `${dayOf(note.createdAt, now)} · ${inZone(note.createdAt, 'minute')}`,
+				summaryOnly: note.status === 'ready' && offline && Option.isNone(body),
+				// Each tag as a pill over its two newest pictures, which opens its rules and sources.
+				tags: Array.map(note.tags, tag => ({
+					previews: tagPreviews(valueOf(model.notes), model.thumbnails, {count: 2, now, tag}),
+					tag
+				}))
+			}
+		}),
 		articleOpen: Option.isSome(articleOf(model.route)),
 		articleRead: loaded
 	}
