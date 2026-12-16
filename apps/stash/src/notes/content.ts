@@ -8,10 +8,36 @@ import {NotesError} from './contract.ts'
 import type {Picture} from './contract.ts'
 import {URL_PATTERN, isYouTube, plainText, sourceOf} from './shared.ts'
 
+function isWebHost(url: URL) {
+	return (
+		(url.protocol === 'https:' || url.protocol === 'http:') &&
+		String.isEmpty(url.username) &&
+		String.isEmpty(url.password) &&
+		Result.isFailure(NetAddress.ipFromString(url.hostname)) &&
+		String.includes(url.hostname, '.')
+	)
+}
+
+// Validate before provider selection too: oEmbed receives the whole link. Never log the parser's input or base.
+export function parseUrl(link: string, options: {base?: URL} = {}) {
+	return Option.filter(Option.fromNullishOr(URL.parse(link, options.base)), isWebHost)
+}
+
+export const webUrl = Effect.fn('Content.webUrl')((link: string, options: {base?: URL} = {}) =>
+	pipe(
+		parseUrl(link, options),
+		Effect.fromOption,
+		Effect.mapError(() =>
+			NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')})
+		)
+	)
+)
+
 export function hasVideo(url: string) {
-	const link = new URL(url)
-	if (sourceOf(url) === 'TikTok') return !String.includes(link.pathname, '/photo/')
-	return sourceOf(url) === 'X' || isYouTube(url)
+	return Option.exists(parseUrl(url), link => {
+		if (sourceOf(link.href) === 'TikTok') return !String.includes(link.pathname, '/photo/')
+		return sourceOf(link.href) === 'X' || isYouTube(link.href)
+	})
 }
 
 export function commentOf(text: string) {
@@ -111,13 +137,7 @@ export type PublicUrl = {readonly address: NetAddress.IpAddress; readonly url: U
 
 // A source is read only from a public link; the media tools fetch only links that pass it too.
 export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
-	if (
-		(url.protocol !== 'https:' && url.protocol !== 'http:') ||
-		String.isNonEmpty(url.username) ||
-		String.isNonEmpty(url.password) ||
-		Result.isSuccess(NetAddress.ipFromString(url.hostname)) ||
-		!String.includes(url.hostname, '.')
-	) {
+	if (!isWebHost(url)) {
 		return yield* NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')})
 	}
 	const addresses = yield* Effect.mapError((yield* Dns.Dns).lookup(url.hostname, {family: 'IPv4'}), cause =>

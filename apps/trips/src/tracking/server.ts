@@ -38,7 +38,7 @@ import {FlightAware} from './flightaware.ts'
 import {migrations} from './migrations.ts'
 import {designatorOf, flightTracking, isDue, lookupGroups, reportOf, trackingIdentity, unchangedIn} from './status.ts'
 import type {LookupKey, TrackingIdentity} from './status.ts'
-import {BROWSER, Italo, TrenitaliaRun, VIAGGIATRENO, followed, italoTracking, trenitaliaTracking} from './trains.ts'
+import {BROWSER, Italo, TrenitaliaRun, VIAGGIATRENO, followed, italoTracking, lookupTrenitalia} from './trains.ts'
 
 import {latestBoard, retryBoard} from '#flights/board.ts'
 import {FlightsError, Flight, TripNumber} from '#flights/contract.ts'
@@ -267,36 +267,18 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 		const http = yield* Effect.context<HttpClient.HttpClient>()
 		// Each line names a dated run, "9611 - TORINO PORTA NUOVA - 06/12/26|9611-S00219-1796511600000": its origin and its day; one run must hold the booked leg, and none or several say nothing.
 		const trenitalia = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
-			const keys = pipe(
-				yield* fetchDecoded(
-					trainRequest(`${VIAGGIATRENO}/cercaNumeroTrenoTrenoAutocomplete/${train.number}`),
-					okText,
-					'20 seconds'
-				),
-				String.trim,
-				String.split('\n'),
-				Array.map(line => pipe(line, String.split('|'), Array.get(1))),
-				Array.getSomes
+			const answer = yield* fetchDecoded(
+				trainRequest(`${VIAGGIATRENO}/cercaNumeroTrenoTrenoAutocomplete/${train.number}`),
+				okText,
+				'20 seconds'
 			)
-			const found = Array.getSomes(
-				Array.zipWith(
-					keys,
-					yield* Effect.forEach(
-						keys,
-						key => {
-							const [, origin, day] = String.split(key, '-')
-							return fetchDecoded(
-								trainRequest(`${VIAGGIATRENO}/andamentoTreno/${origin}/${train.number}/${day}`),
-								okJson(TrenitaliaRun.fromTrenitalia),
-								'20 seconds'
-							)
-						},
-						{concurrency: 1}
-					),
-					(key, run) => trenitaliaTracking(run, train, key, now)
+			return yield* lookupTrenitalia(train, now, answer, (origin, day) =>
+				fetchDecoded(
+					trainRequest(`${VIAGGIATRENO}/andamentoTreno/${origin}/${train.number}/${day}`),
+					okJson(TrenitaliaRun.fromTrenitalia),
+					'20 seconds'
 				)
 			)
-			return Option.filter(Array.head(found), () => found.length === 1)
 		})
 		const check = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
 			yield* Effect.annotateCurrentSpan('flightId', train.id)

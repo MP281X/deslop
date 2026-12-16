@@ -106,7 +106,7 @@ export class Handset extends Context.Service<
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<ImportIntent>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
-		// Starts again on the phone the Live Activities iOS dropped.
+		// Refreshes existing Live Activities and restarts any iOS dropped.
 		readonly restoreActivities: Option.Option<
 			(running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
 		>
@@ -222,11 +222,14 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			)
 		)
 
-		const signedInAtom = Atom.readable(get => {
+		const sessionAtom = Atom.readable(get => {
 			const account = get(shell.account)
-			if (get(shell.blocked) || !AsyncResult.isSuccess(account)) return Option.none<number>()
-			return Option.some(get(shell.credentials))
+			if (get(shell.blocked) || !AsyncResult.isSuccess(account)) {
+				return Option.none<{account: Account; generation: number}>()
+			}
+			return Option.some({account: account.value, generation: get(shell.credentials)})
 		})
+		const signedInAtom = Atom.map(sessionAtom, Option.map(Struct.get('generation')))
 
 		const registerToken = Effect.fnUntraced(function* (
 			phone: PushPhone,
@@ -325,54 +328,56 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				Option.map(registry.get(ownerAtom), account => registry.refresh(streamAtoms(account)))
 			},
 			register: Stream.merge(register, restore),
-			// The generation is the sign-in a copy is saved under; a copy never outlives it. Only a board the server sent or acknowledged is saved, once per revision, never one a dropped read left behind.
-			remember: Stream.unwrap(
-				Effect.map(AtomRegistry.AtomRegistry, registry => {
-					const generation = registry.get(shell.credentials)
-					const live = Atom.toStream(ownerAtom).pipe(
-						Stream.changes,
-						Stream.switchMap(
-							Option.match({onNone: () => Stream.empty, onSome: account => Atom.toStream(boardAtoms(account))})
-						),
-						Stream.filter(AsyncResult.isSuccess),
-						Stream.map(Struct.get('value')),
-						Stream.changesWith(sameRevision)
-					)
-					// Tickets follow the live board on their own: each new set once, and again on a foreground or a recovered connection, so one a dropped connection cut off arrives later.
-					return pipe(
-						live,
-						Stream.mapEffect(
-							Effect.fnUntraced(
-								function* (board) {
-									const saved = SavedTrips.make(yield* savedTrips(board, yield* DateTime.now))
-									const account = Option.getOrUndefined(AsyncResult.value(registry.get(shell.account)))
-									if (generation === 0 && registry.get(shell.credentials) === 0 && Predicate.isNotUndefined(account)) {
-										registry.set(
-											copyAtom,
-											Option.some(LocalBoard.make({board: Board.make(saved), signOut: account.signOut}))
-										)
-									}
-									yield* snapshot.save(generation, saved)
-								},
-								Effect.ignore({log: 'Warn', message: 'The board could not be saved on this device'})
+			// A credential change retires both streams, even for the same owner and revision.
+			remember: Atom.toStream(sessionAtom).pipe(
+				Stream.changes,
+				Stream.switchMap(
+					Option.match({
+						onNone: () => Stream.empty,
+						onSome: session => {
+							const live = Atom.toStream(boardAtoms(session.account.id)).pipe(
+								Stream.filter(AsyncResult.isSuccess),
+								Stream.map(Struct.get('value')),
+								Stream.changesWith(sameRevision)
 							)
-						),
-						Stream.merge(
-							live.pipe(
-								Stream.mapEffect(keptTickets),
-								Stream.changesWith(Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())),
-								Stream.switchMap(ids =>
-									pipe(
-										Stream.merge(device.activation, recovered),
-										Stream.prepend([undefined]),
-										Stream.mapEffect(Function.constant(device.keepDocuments(ids, document)))
+							// Retry interrupted ticket downloads when the app returns or reconnects.
+							return pipe(
+								live,
+								Stream.mapEffect(
+									Effect.fnUntraced(
+										function* (board) {
+											const registry = yield* AtomRegistry.AtomRegistry
+											const saved = SavedTrips.make(yield* savedTrips(board, yield* DateTime.now))
+
+											if (session.generation === 0 && Option.contains(registry.get(signedInAtom), session.generation)) {
+												registry.set(
+													copyAtom,
+													Option.some(LocalBoard.make({board: Board.make(saved), signOut: session.account.signOut}))
+												)
+											}
+											yield* snapshot.save(session.generation, saved)
+										},
+										Effect.ignore({log: 'Warn', message: 'The board could not be saved on this device'})
 									)
-								)
+								),
+								Stream.merge(
+									live.pipe(
+										Stream.mapEffect(keptTickets),
+										Stream.changesWith(Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())),
+										Stream.switchMap(ids =>
+											pipe(
+												Stream.merge(device.activation, recovered),
+												Stream.prepend([undefined]),
+												Stream.mapEffect(Function.constant(device.keepDocuments(ids, document)))
+											)
+										)
+									)
+								),
+								Stream.drain
 							)
-						),
-						Stream.drain
-					)
-				})
+						}
+					})
+				)
 			),
 			remove: Effect.fn('TripsReads.remove')((id: FlightId) =>
 				write(Effect.flatMap(Client, call => call('flights.remove', {id})))

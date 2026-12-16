@@ -11,7 +11,9 @@ export class MediaError extends Schema.TaggedError<MediaError, {readonly brand: 
 
 // Gateway's refusal, whose message tells the person what to do.
 export type Refusal = typeof Refusal.Type
-export const Refusal = Schema.fromJsonString(Schema.Struct({error: Schema.Struct({message: Schema.String})}))
+export const Refusal = Schema.fromJsonString(
+	Schema.Struct({error: Schema.Struct({message: Schema.Trim.check(Schema.isMinLength(1))})})
+)
 
 export class Comment extends Schema.Class<Comment, {readonly brand: unique symbol}>('stash/Comment')({
 	author: Schema.OptionFromOptionalNullOr(Schema.String),

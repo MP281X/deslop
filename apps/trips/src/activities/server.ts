@@ -25,8 +25,8 @@ import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 import type {Delivered} from '@deslop/runtime/shared/apns'
 
 import {refreshActiveActivities} from './active.ts'
-import {ACTIVITY_NAME, Activity, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
-import type {Leg, ActivityProps} from './contract.ts'
+import {ACTIVITY_NAME, Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
+import type {Leg} from './contract.ts'
 import {ACTIVITY_CATEGORIES, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
 import type {Span} from './policy.ts'
 import {alertText, projection} from './projection.ts'
@@ -249,9 +249,14 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
 			const key = Tuple.make('refresh', activity.channel)
 			if (yield* Cache.has(channels.retries, key)) return
-			const shown = yield* Schema.encodeEffect(ActivityPropsJson)(activity.props)
+			// Ignore the delivery time when comparing the display and hashing a rejected update.
+			if (
+				Array.isReadonlyArrayEmpty(riding) &&
+				pipe(activity.props, Struct.omit(['updatedAt']), Equal.equals(Struct.omit(showing.props, ['updatedAt'])))
+			) {
+				return
+			}
 			const state = yield* contentState(activity.channel, showing.props)
-			if (state.props === shown && Array.isReadonlyArrayEmpty(riding)) return
 			const props = {
 				'content-state': state,
 				event: 'update' as const,
@@ -270,12 +275,17 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			)
 			if (Option.contains(activity.abandonedUpdate, payload)) return
 			// What the phones riding this update are told, recorded only once Apple accepts it.
+			const updated = ActivityProps.make(Struct.assign(showing.props, {updatedAt: Option.some(showing.now)}))
 			const receipts = receiptsOf(riding, showing.now)
 			const answer = yield* Effect.tapError(
 				apns.broadcast(
 					activity.bundle,
 					activity.channel,
-					{...props, timestamp: DateTime.toEpochSeconds(showing.now)},
+					{
+						...props,
+						'content-state': yield* contentState(activity.channel, updated),
+						timestamp: DateTime.toEpochSeconds(showing.now)
+					},
 					Equal.equals(urgencyOf(activity.props), urgencyOf(showing.props)) && Array.isReadonlyArrayEmpty(riding)
 						? (5 as const)
 						: (10 as const),
@@ -286,7 +296,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			yield* ApnsAnswer.match(answer, {
 				Accepted: Effect.fnUntraced(
 					function* (proof: Delivered) {
-						if (Option.isNone(yield* confirmUpdate({channel: activity.channel, props: showing.props}))) return
+						if (Option.isNone(yield* confirmUpdate({channel: activity.channel, props: updated}))) return
 						yield* push.record(activity, receipts, proof)
 					},
 					sql.withTransaction,

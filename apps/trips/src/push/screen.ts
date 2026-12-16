@@ -52,7 +52,7 @@ export function registerPhone<E, R, R2>(
 	)
 }
 
-// Each time the app comes to the front signed in or its connection returns, the phone starts again the Live Activities the server keeps running on it and iOS dropped, after a restart or an update.
+// Each time the app comes to the front signed in or its connection returns, refresh missed broadcasts and restart dropped Live Activities.
 export function restoreActivities<E, R, R2>(
 	signedIn: Stream.Stream<Option.Option<number>, never, R2>,
 	activation: Stream.Stream<void, never, R2>,

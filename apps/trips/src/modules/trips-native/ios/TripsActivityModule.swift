@@ -110,28 +110,31 @@ public final class TripsActivityModule: Module {
             self.arrivals?.cancel()
         }
 
-        // iOS drops a running activity on a restart or an update: the app starts again on its channel each one the server still updates and the phone no longer shows, and ends any the server no longer updates, that names no channel, or whose state an older build saved and the activity can't draw. A channel iOS refuses fails alone, and the call fails naming each.
+        // A phone can miss a broadcast or lose the whole activity while offline.
         AsyncFunction("restoreActivities") { (running: [RunningActivity]) async throws in
-            let wanted = Set(running.map(\.channel))
             var shown = Set<String>()
             for activity in Activity<LiveActivityAttributes>.activities
             where activity.activityState == .active || activity.activityState == .stale {
-                if let channel = activity.content.state.channel, wanted.contains(channel), activity.content.state.journey != nil {
-                    shown.insert(channel)
-                } else {
+                guard let channel = activity.content.state.channel, activity.content.state.journey != nil,
+                      let item = running.first(where: { $0.channel == channel }) else {
                     await activity.end(nil, dismissalPolicy: .immediate)
+                    continue
+                }
+                shown.insert(channel)
+                let content = item.content
+                // A broadcast can reach the phone before its receipt is committed on the server.
+                if let shown = activity.content.state.journey?.updatedAt,
+                   (content.state.journey?.updatedAt ?? .distantPast) < shown { continue }
+                if activity.content.state != content.state || activity.activityState == .stale {
+                    await activity.update(content)
                 }
             }
             var refused: [String] = []
             for item in running where !shown.contains(item.channel) {
                 do {
-                    let state = LiveActivityAttributes.ContentState(channel: item.channel, name: item.name, props: item.props)
                     _ = try Activity<LiveActivityAttributes>.request(
                         attributes: LiveActivityAttributes(startedAt: item.startedAt, url: item.url),
-                        content: ActivityContent(
-                            state: state,
-                            staleDate: state.journey?.freshUntil
-                        ),
+                        content: item.content,
                         pushType: .channel(item.channel)
                     )
                 } catch {
@@ -201,4 +204,9 @@ struct RunningActivity: Record {
     @Field var props: String = ""
     @Field var startedAt: Double = 0
     @Field var url: String = ""
+
+    var content: ActivityContent<LiveActivityAttributes.ContentState> {
+        let state = LiveActivityAttributes.ContentState(channel: channel, name: name, props: props)
+        return ActivityContent(state: state, staleDate: state.journey?.freshUntil)
+    }
 }
