@@ -435,6 +435,33 @@ importers:
         specifier: 'catalog:'
         version: 0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
+  apps/purcit-in-osteria:
+    devDependencies:
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
+      '@deslop/components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@deslop/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@effect/ui-native':
+        specifier: latest
+        version: 4.2.1(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.1)(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+      effect:
+        specifier: latest
+        version: 4.2.1
+      expo:
+        specifier: latest
+        version: 58.1.3(@babel/core@7.29.19(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
+      react:
+        specifier: latest
+        version: 19.3.1
+      react-native:
+        specifier: 'catalog:'
+        version: 0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
+
   apps/scope:
     devDependencies:
       '@deslop/build':

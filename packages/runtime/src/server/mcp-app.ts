@@ -1,10 +1,10 @@
-import {Array, Effect, FileSystem, Function, Layer, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Layer, Option, Path, Record, Schema, String, pipe} from 'effect'
 
 import {McpSchema, McpServer} from 'effect/ai'
 import type {View} from 'effect/ui'
-import {Html, HtmlServer} from 'effect/ui/html'
 
 import {designVariables} from '@deslop/components/tokens'
+import {renderDocument} from '@deslop/components/web/document'
 import type {WebHost} from '@deslop/components/web/page'
 
 // The host's variable for each role, as T3 Code hands them to an MCP App; a host without one falls back to the house palette.
@@ -114,13 +114,9 @@ export class McpFragment extends Schema.Class<McpFragment, {readonly brand: uniq
 
 // Only app-only reads carry markup. Hydration state stays on the server.
 export function renderMcp(view: (h: WebHost) => View.Input<never>) {
-	const content = Html.component({message: Schema.Never, model: Schema.Null, name: 'McpView'}).make({
-		init: Function.constNull,
-		update: Function.constNull,
-		view: h => h.div.class('mcp-view').children(view(h))
-	})
-	return Effect.map(HtmlServer.renderToHtml(content, {}, {static: true}), rendered =>
-		McpFragment.make({html: rendered.html})
+	return Effect.map(
+		renderDocument('McpView', h => h.div.class('mcp-view').children(view(h))),
+		html => McpFragment.make({html})
 	)
 }
 
