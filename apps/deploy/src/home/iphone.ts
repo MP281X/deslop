@@ -270,10 +270,12 @@ function previewRow(screen: DeployScreen, app: App, content: Content<never>) {
 	)
 }
 
+type TrackLayout = {readonly colWidth: number; readonly stacked: boolean}
+
 function tracks(
 	theme: Theme,
 	machine: Machine,
-	colWidth: number,
+	layout: TrackLayout,
 	title: string,
 	values: Record<Metric, Series>,
 	options: {readonly pending?: boolean} = {}
@@ -282,11 +284,11 @@ function tracks(
 		.Stack<never>()
 		.prop('spacing', 8)
 		.children(
-			theme.large && system.Spacer<never>(),
+			layout.stacked && system.Spacer<never>(),
 			...Array.map(['cpu', 'memory'] as const, metric =>
 				system
 					.Column<never>()
-					.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(colWidth)})])
+					.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(layout.colWidth)})])
 					.children(
 						nativeSparkline(theme, values[metric], metric === 'cpu' ? 100 : machine.memoryTotal, metric, {
 							label: `${title} ${LABEL[metric]}`,
@@ -298,13 +300,13 @@ function tracks(
 		)
 }
 
-function processTracks(theme: Theme, machine: Machine, colWidth: number, proc: ReturnType<typeof subtree>) {
+function processTracks(theme: Theme, machine: Machine, layout: TrackLayout, proc: ReturnType<typeof subtree>) {
 	const palette = iphonePalettes[theme.scheme]
 	return Array.map(proc.rows, entry => {
 		const rowKey = `${proc.id}:${entry.row.key}`
 		const indent = Number.min(5, Number.increment(entry.depth)) * 8
 
-		return (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+		return (layout.stacked ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 			.key(rowKey)
 			.prop('spacing', 8)
 			.prop('modifiers', [
@@ -335,7 +337,7 @@ function processTracks(theme: Theme, machine: Machine, colWidth: number, proc: R
 							.prop('modifiers', [
 								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
 								Modifier.cases.foregroundStyle.make({style: palette.ink2}),
-								...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 2})])
+								...(layout.stacked ? [] : [Modifier.cases.lineLimit.make({limit: 2})])
 							]),
 						entry.row.stopped &&
 							system
@@ -347,7 +349,7 @@ function processTracks(theme: Theme, machine: Machine, colWidth: number, proc: R
 									HIDDEN
 								])
 					),
-				tracks(theme, machine, colWidth, entry.title, entry.row, {pending: proc.pending})
+				tracks(theme, machine, layout, entry.title, entry.row, {pending: proc.pending})
 			)
 	})
 }
@@ -358,7 +360,7 @@ function workloadRows(
 	machine: Machine,
 	board: Board,
 	series: Record<Metric, Series> & {readonly app: App},
-	colWidth: number
+	layout: TrackLayout
 ) {
 	const proc = subtree(board, series.app.item, screen)
 
@@ -370,7 +372,7 @@ function workloadRows(
 		scheme: theme.scheme,
 		symbol: symbolOf(series.app.title)
 	})
-	const rootRow = (theme.large ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
+	const rootRow = (layout.stacked ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 		.key(series.app.id)
 		.prop('spacing', 8)
 		.prop('modifiers', [
@@ -382,6 +384,7 @@ function workloadRows(
 						Modifier.cases.tag.make({tag: series.app.id})
 					]),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			Modifier.cases.accessibilityElement.make({children: 'combine'}),
 			Modifier.cases.accessibilityLabel.make({
 				label: Array.join(
 					[
@@ -407,11 +410,11 @@ function workloadRows(
 						.prop('text', series.app.title)
 						.prop('modifiers', [
 							Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')}),
-							...(theme.large ? [] : [Modifier.cases.lineLimit.make({limit: 1})])
+							...(layout.stacked ? [] : [Modifier.cases.lineLimit.make({limit: 1})])
 						]),
 					nativeRestartBadge(theme, series.app.restarts)
 				),
-			tracks(theme, machine, colWidth, series.app.title, series)
+			tracks(theme, machine, layout, series.app.title, series)
 		)
 
 	const root =
@@ -449,7 +452,7 @@ function workloadRows(
 	return [
 		series.app.section === 'Previews' ? previewRow(screen, series.app, rootRow) : root,
 		proc.error && text('Process history incomplete', [SECONDARY]),
-		...processTracks(theme, machine, colWidth, proc)
+		...processTracks(theme, machine, layout, proc)
 	]
 }
 
@@ -566,7 +569,7 @@ export function detailHistories(screen: DeployScreen, directory: Directory) {
 	const width = 72
 	return [
 		processHeader(directory, screen, width),
-		...processTracks(directory.theme, machine, width, processes),
+		...processTracks(directory.theme, machine, {colWidth: width, stacked: directory.theme.large}, processes),
 		processAxis(board, width)
 	]
 }
@@ -579,7 +582,7 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 	// detail constrains this table to the sidebar.
 	const sidebar = layout.beside && Option.isSome(screen.selection.id)
 	const overviewWidth = layout.beside ? 168 : 68
-	const colWidth = sidebar ? 64 : overviewWidth
+	const colWidth = sidebar ? 84 : overviewWidth
 
 	const trackedApps = ready
 		? pipe(
@@ -622,7 +625,12 @@ export function home(screen: DeployScreen, directory: Directory, layout: ColumnL
 				Array.isReadonlyArrayNonEmpty(trackedApps) &&
 				group('workloads', '', Option.none(), [
 					processHeader(directory, screen, colWidth),
-					...Array.flatMap(trackedApps, row => workloadRows(directory.theme, screen, host, board, row, colWidth)),
+					...Array.flatMap(trackedApps, row =>
+						workloadRows(directory.theme, screen, host, board, row, {
+							colWidth,
+							stacked: sidebar || directory.theme.large
+						})
+					),
 					processAxis(board, colWidth)
 				]),
 			...Array.map(SECTIONS, title => {

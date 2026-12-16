@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {inZone} from '@deslop/components/format'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {Board, ReadBoard} from './contract.ts'
+import {Board, FlightsError, ReadBoard} from './contract.ts'
 import {NativeShare, NativeShares, ShareId, notCurrent, settledShares, shownBoard} from './screen.ts'
 
 import {LocalBoard} from '#itinerary/contract.ts'
@@ -43,6 +43,23 @@ it('keeps the live board through an outage and calls it stale, never a saved one
 	assert.strictEqual(notCurrent(outage, Option.some(overdue)), `Connection lost. Reconnecting… ${UPDATED} ${overdue}`)
 	assert.strictEqual(notCurrent(connected, Option.some(overdue)), overdue)
 	assert.deepStrictEqual([outage.local, outage.stale, Option.isSome(outage.snapshot)], [false, true, true])
+})
+
+it('distinguishes a server read failure from a disconnected device', () => {
+	const message = 'The trips storage failed.'
+	const cause = Cause.fail(FlightsError.make({message}))
+	const board = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
+	const model = {account: AsyncResult.success({}), copy: Option.none(), reachable: true, waited: true}
+	const initial = shownBoard({...model, board: AsyncResult.failure(cause)})
+	assert.strictEqual(initial.failureReason, message)
+	const retained = shownBoard({
+		...model,
+		board: AsyncResult.failure(cause, {
+			previousSuccess: Option.some(AsyncResult.success(board, {timestamp: DateTime.toEpochMillis(LAST_UPDATE)}))
+		})
+	})
+	assert.strictEqual(notCurrent(retained), `${message} ${UPDATED}`)
+	assert.deepStrictEqual(retained.snapshot, Option.some(board))
 })
 
 it('shows the saved board at once, quietly at first, and never over a refusal or a live board', () => {

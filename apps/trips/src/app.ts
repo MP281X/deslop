@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Option, Schema, Stream, String, Struct, Function, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, Predicate, Schema, Stream, String, Struct, Function, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -114,6 +114,7 @@ const Screen = definition.make({
 			read.problem,
 			Option.filter(problem => !isDeniedCause(problem)),
 			Option.map(() => {
+				if (Predicate.isNotUndefined(read.failureReason)) return read.failureReason
 				if (model.copyReady && Option.isNone(model.copy) && !model.reachable) {
 					return 'No trips saved on this device. Trips will load when you reconnect.'
 				}

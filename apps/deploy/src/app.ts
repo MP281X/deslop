@@ -164,7 +164,9 @@ const Screen = Component.define({
 		signOutAccount: model.signOutAccount,
 		sort: model.sort,
 		toggleCollapse: p.part((el, event: string, id: AppId) => el.on(event, Message.ToggleCollapse({id}))),
-		track: (id: AppId) => Option.fromUndefinedOr(model.tracks[id])
+		// Exposures keeps only the selected app's subscription alive.
+		track: (id: AppId) =>
+			Option.contains(model.effectiveApp, id) ? Option.some(model.appHistory) : Option.fromUndefinedOr(model.tracks[id])
 	}),
 	subscriptions: $ => subscriptions($.model),
 	update: {

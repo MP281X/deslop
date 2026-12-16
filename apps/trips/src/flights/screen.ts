@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {inZone} from '@deslop/components/format'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 
-import {tripNumberOf} from './contract.ts'
+import {FlightsError, tripNumberOf} from './contract.ts'
 import type {Flight, FlightId, FlightList, ReadBoard} from './contract.ts'
 import {daysBetween, samePlace} from './shared.ts'
 
@@ -67,7 +67,8 @@ export function changedNumbers(before: FlightList, after: FlightList, marked: re
 export function notCurrent(read: ReturnType<typeof shownBoard>, overdue: Option.Option<string> = Option.none()) {
 	if (read.settling) return undefined
 	if (!read.local && !read.stale) return Option.getOrUndefined(overdue)
-	const reason = read.local ? 'Showing saved trips while reconnecting.' : 'Connection lost. Reconnecting…'
+	const reason =
+		read.failureReason ?? (read.local ? 'Showing saved trips while reconnecting.' : 'Connection lost. Reconnecting…')
 	const summary = Option.match(read.updatedAt, {
 		onNone: () => reason,
 		onSome: at => `${reason} Last updated ${inZone(at, 'day')} at ${inZone(at, 'minute')}.`
@@ -92,6 +93,14 @@ export function shownBoard(model: {
 		() => Option.isNone(live) && !isDeniedCause(Option.getOrElse(problem, () => Cause.empty))
 	)
 	return {
+		failureReason: AsyncResult.isFailure(model.board)
+			? pipe(
+					Cause.findErrorOption(model.board.cause),
+					Option.filter(Schema.is(FlightsError)),
+					Option.map(Struct.get('message')),
+					Option.getOrUndefined
+				)
+			: undefined,
 		local: Option.isSome(local),
 		problem: Option.filter(problem, () => Option.isNone(local)),
 		settling: Option.isSome(local) && model.reachable && !model.waited && Option.isNone(problem),

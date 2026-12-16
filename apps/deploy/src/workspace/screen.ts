@@ -233,7 +233,13 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 				)
 			: undefined,
 		parent: listRoute(model.route, {missing: missingApp(model.route, model.inventory)}),
-		reads: [model.inventory, model.metrics, model.appHistory, model.starts, ...Record.values(model.tracks)],
+		reads: [
+			model.inventory,
+			model.metrics,
+			model.appHistory,
+			model.starts,
+			...(exposuresPage ? [] : Record.values(model.tracks))
+		],
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,
 		scopeOrigin: Option.flatMap(snapshot, Struct.get('scopeOrigin')),
