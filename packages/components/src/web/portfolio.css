@@ -440,6 +440,10 @@ body,
 	}
 	& svg {
 		color: var(--cursor-color);
+		stroke: var(--background);
+		stroke-width: 24;
+		stroke-linejoin: round;
+		paint-order: stroke fill;
 	}
 	& span {
 		background: var(--background);
